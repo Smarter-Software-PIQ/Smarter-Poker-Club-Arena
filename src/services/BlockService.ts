@@ -9,6 +9,7 @@
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { reportError } from '../utils/errorReporter';
+import { sanitizePostgrestFilterValue } from '../utils/postgrestFilter';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -32,6 +33,12 @@ class BlockServiceClass {
   private blockedIds: Set<string> = new Set();
   private cacheUserId: string | null = null;
 
+  constructor() {
+    masterBus.subscribe?.('AUTH_STATE_CHANGED', () => {
+      this.invalidateCache();
+    });
+  }
+
   /**
    * Block a user
    */
@@ -54,11 +61,13 @@ class BlockServiceClass {
       this.blockedIds.add(targetUserId);
 
       // Remove friendship if exists
+      const safeUserId = sanitizePostgrestFilterValue(userId);
+      const safeTargetUserId = sanitizePostgrestFilterValue(targetUserId);
       await supabase
         .from('friendships')
         .delete()
         .or(
-          `and(user_id.eq.${userId},friend_id.eq.${targetUserId}),and(user_id.eq.${targetUserId},friend_id.eq.${userId})`
+          `and(user_id.eq.${safeUserId},friend_id.eq.${safeTargetUserId}),and(user_id.eq.${safeTargetUserId},friend_id.eq.${safeUserId})`
         );
 
       masterBus.emit('USER_BLOCKED', {
@@ -179,21 +188,34 @@ class BlockServiceClass {
   }
 
   /**
-   * Warm the blocked-IDs cache for a user
+   * Warm the blocked-IDs cache for a user.
+   * On error, clears any prior account's cached set and throws cleanly so
+   * account B can never inherit account A's block list.
    */
   private async warmCache(userId: string): Promise<void> {
+    let data: { blocked_id: string }[] | null;
+    let error: unknown;
     try {
-      const { data } = await supabase
+      ({ data, error } = await supabase
         .from('user_blocks')
         .select('blocked_id')
-        .eq('blocker_id', userId);
-
-      this.blockedIds = new Set((data || []).map((row: any) => row.blocked_id));
-      this.cacheUserId = userId;
+        .eq('blocker_id', userId));
     } catch (err) {
-      reportError(err, 'BlockService.Error');
-      this.blockedIds = new Set();
+      this.blockedIds.clear();
+      this.cacheUserId = null;
+      reportError(err, 'BlockService.warmCache');
+      throw err;
     }
+
+    if (error) {
+      this.blockedIds.clear();
+      this.cacheUserId = null;
+      reportError(error, 'BlockService.warmCache');
+      throw error;
+    }
+
+    this.blockedIds = new Set((data || []).map((row) => row.blocked_id));
+    this.cacheUserId = userId;
   }
 
   /**

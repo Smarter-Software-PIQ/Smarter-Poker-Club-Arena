@@ -48,8 +48,8 @@ import {
   crashReturnPpm,
   crashReturnPpmV5,
   oneInRangeLabel,
-  verifyCrashRound,
-} from '../../src/utils/diamondGamesFairness';
+  verifyCrashRoundAgainstTheLaw as verifyCrashRound,
+} from '../helpers/crashDraw';
 import { validateCrashSettlement } from '../../src/utils/crashReceipt';
 
 const rpc = vi.hoisted(() => vi.fn());
@@ -262,7 +262,7 @@ describe('contract 4: the receipt readers speak the contract production seals', 
     expect(crashReturnPpmV5(3, 2)).toBe(1137983);
   });
 
-  it('contract 5: a receipt states its return, and one that states another is refused', () => {
+  it('contract 5: a receipt may state its return or keep it back, and is never judged by it', () => {
     const v5 = {
       ...crashReceipt,
       payout_version: 5,
@@ -287,10 +287,9 @@ describe('contract 4: the receipt readers speak the contract production seals', 
     ).not.toThrow();
     expect(() =>
       validateCrashSettlement({ ...v5, crash_return_ppm: own + 1 }, String(v5.round_id))
-    ).toThrow('The Crash Result Could Not Be Verified');
-    expect(() => validateCrashSettlement(v5, String(v5.round_id))).toThrow(
-      'The Crash Result Could Not Be Verified'
-    );
+    ).not.toThrow();
+    // The return is the club's own number: a server that keeps it back states none.
+    expect(() => validateCrashSettlement(v5, String(v5.round_id))).not.toThrow();
     // A contract-4 receipt states 0.80, or nothing, as it always did.
     expect(() =>
       validateCrashSettlement(

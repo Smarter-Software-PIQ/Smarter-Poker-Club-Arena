@@ -326,7 +326,9 @@ export function createIcmEquityEstimator(
   payouts: number[],
   heroIdx: number,
   mutableIndices: number[] = stacks.map((_, index) => index),
-  maximumTrials: number = MC_MAX_TRIALS
+  maximumTrials: number = MC_MAX_TRIALS,
+  seatOwner?: string,
+  tableShared: boolean = icmTableSharedCacheActive
 ): IcmEquityEstimator {
   const reference = cleanStacks(stacks);
   const prizes = cleanPayouts(payouts);
@@ -405,7 +407,9 @@ export function createIcmEquityEstimator(
             prizes,
             heroIdx,
             mutable,
-            maximumTrials
+            maximumTrials,
+            seatOwner,
+            tableShared
           );
           return revivedField.estimate(clean, trialLimit);
         }
@@ -419,7 +423,15 @@ export function createIcmEquityEstimator(
     };
   }
 
-  return sharedMonteCarloEquityEstimator(reference, prizes, heroIdx, mutable, maximumTrials);
+  return sharedMonteCarloEquityEstimator(
+    reference,
+    prizes,
+    heroIdx,
+    mutable,
+    maximumTrials,
+    seatOwner,
+    tableShared
+  );
 }
 
 /**
@@ -441,25 +453,264 @@ export function createIcmEquityEstimator(
  * (each entry holds at most 240,000 doubles, about 1.9 MB).
  */
 /**
- * Bounded per-process LRU for Monte Carlo clock populations.
- * Because remote clocks only retain the paid-place prefix `min(fixed, prizes)`
- * in a flat Float64Array (~160-350 KB for typical MTT fields instead of 1.9 MB),
- * 32 entries fit 4 concurrent 8-seat tables on one worker under a strict 16 MB
- * byte ceiling without thrashing across seats.
+ * THE CACHE IS SIZED BY THE SEATS A WORKER SERVES, AND KEYED BY WHAT THE POPULATION IS BUILT FROM (MTTCOST15,
+ * PLO-OWNER lead-15, 2026-12-05; docs/horse-root-causes.d "the tournament estimator rebuilt on most decisions").
+ *
+ * The cache held a constant 32 entries ("4 concurrent 8-seat tables") under 16 MB. A 63-64 table MTT puts about
+ * 8 tables x 8 Horse seats on each of 8 workers: one population per seat per field snapshot, more seats than
+ * entries, so an entry was evicted before its seat decided again (0.9 evictions per decision on the Dec 4 stream).
+ * The cap is now ICM_MC_ESTIMATOR_ENTRIES_PER_SEAT entries for every distinct seat (seatOwner) that asked within
+ * the last ICM_MC_SEAT_WINDOW requests, never below ICM_MC_ESTIMATOR_CACHE_MIN_ENTRIES, never above
+ * ICM_MC_ESTIMATOR_CACHE_MAX_ENTRIES, always inside ICM_MC_ESTIMATOR_CACHE_MAX_BYTES. A seat that stops asking
+ * (the event ended, the Horse left) leaves the window and its entries become the oldest: no watcher, no timer.
+ *
+ * The key holds exactly what construction reads: field length, hero index (the generator's seed is drawn from it),
+ * the EFFECTIVE trial count (the live count and the caller's cap enter construction only through it, so two
+ * requests with equal trials build the same population), the payout curve, the mutable slots and every remote
+ * stack. tests/the-icm-estimator-cache-is-keyed-and-sized-by-what-it-serves.law.test.ts holds both.
  */
-export const ICM_MC_ESTIMATOR_CACHE_MAX = 32;
-export const ICM_MC_ESTIMATOR_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+export const ICM_MC_ESTIMATOR_CACHE_MIN_ENTRIES = 32;
+export const ICM_MC_ESTIMATOR_ENTRIES_PER_SEAT = 3;
+export const ICM_MC_ESTIMATOR_CACHE_MAX_ENTRIES = 1_024;
+export const ICM_MC_ESTIMATOR_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+export const ICM_MC_SEAT_WINDOW = 4_096;
+/** Isolated shadow/second-look cache caps: zero shared state with live `mcEstimatorCache`. */
+export const ICM_SHADOW_MC_ESTIMATOR_CACHE_MAX_ENTRIES = 16;
+export const ICM_SHADOW_MC_ESTIMATOR_CACHE_MAX_BYTES = 8 * 1024 * 1024;
+/** @deprecated the floor of the seat-sized cap; kept for callers written against the constant cap. */
+export const ICM_MC_ESTIMATOR_CACHE_MAX = ICM_MC_ESTIMATOR_CACHE_MIN_ENTRIES;
 const MC_ESTIMATE_MEMO_MAX = 1_024;
 
-interface CachedMcEstimator {
-  estimator: IcmEquityEstimator;
-  bytes: number;
+/**
+ * OPTION holdemTournamentIcmCacheIsTableShared (Step 3, default OFF, read === true):
+ * When enabled via withIcmTableSharedCache(true, fn) or explicit tableShared=true,
+ * drops heroIdx from the Plackett-Luce clock seed and cache key so all 9 seats at one
+ * table share ONE built clock population instead of building 9 identical populations.
+ * When OFF (default false), every key, seed, object, and value is 100% bit-identical.
+ */
+let icmTableSharedCacheActive = false;
+/**
+ * Read-only cache mode for shadow / second-look evaluations (N-M12): cache lookups still reuse warm
+ * populations, but NEVER insert, evict, reorder LRU, increment hit/build/eviction stats, mutate
+ * `mcSeatsServed`, or write to `estimateMemo`.
+ */
+let icmTableSharedCacheReadOnlyActive = false;
+
+export function withIcmTableSharedCache<T>(
+  on: boolean,
+  fn: () => T,
+  readOnlyCache: boolean = false
+): T {
+  const prevOn = icmTableSharedCacheActive;
+  const prevRo = icmTableSharedCacheReadOnlyActive;
+  icmTableSharedCacheActive = on;
+  icmTableSharedCacheReadOnlyActive = prevRo || readOnlyCache;
+  try {
+    return fn();
+  } finally {
+    icmTableSharedCacheActive = prevOn;
+    icmTableSharedCacheReadOnlyActive = prevRo;
+  }
 }
 
-const mcEstimatorCache = new Map<string, CachedMcEstimator>();
+export function withIcmTableSharedCacheReadOnly<T>(fn: () => T): T {
+  const prevRo = icmTableSharedCacheReadOnlyActive;
+  icmTableSharedCacheReadOnlyActive = true;
+  try {
+    return fn();
+  } finally {
+    icmTableSharedCacheReadOnlyActive = prevRo;
+  }
+}
+
+export function icmTableSharedCacheOn(): boolean {
+  return icmTableSharedCacheActive;
+}
+
+export function icmTableSharedCacheReadOnly(): boolean {
+  return icmTableSharedCacheReadOnlyActive;
+}
+
+/**
+ * OPTION holdemTournamentIcmClocksAreSharedPerTable (icm24, PLO lead-24, 2026-12-21; default OFF, read `=== true`).
+ *
+ * WHY. In a big field every deciding seat built its own Monte Carlo clock population because the generator seed
+ * holds the seat's index: at one table, in one hand, with not one stack at another table changed, eight Horses built
+ * eight populations of up to 240,000 clocks for the Phase 7 utility and eight more for the icmRisk survival premium
+ * (icm24 profile: 8.4 Phase 7 builds per hand = the deciding seats, 7.6 icmRisk builds; 4-5 ms of a 13.5 ms decision
+ * at 201-800 players left). The seat-seeded population cannot be reused without changing its numbers, so the reuse
+ * is an option, never a speed-only change.
+ *
+ * WHAT. Under withIcmClocksSharedPerTable(true): (1) the Phase 7 utility input carries clocksSharedPerTable, so its
+ * action estimator is the table-shared population (seed without the seat: one per table field snapshot, table seats
+ * mutable, every other stack exact); (2) bubbleFactor called WITHOUT table indices (the icmRisk premium) reads ONE
+ * all-player population keyed by field size, trial count and payout curve only (its clocks do not depend on any
+ * stack), instead of one per hero index. Same trial rule, same caps, same exact path at 10 or fewer, same
+ * HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX: it never sets icmTableSharedCacheActive, which selects the 200-player limit.
+ * Off, nothing here is read and every key, seed and value is what it was.
+ */
+let icmClocksSharedPerTableActive = false;
+let icmClocksSharedServes = 0;
+
+export function withIcmClocksSharedPerTable<T>(on: boolean, fn: () => T): T {
+  const previous = icmClocksSharedPerTableActive;
+  icmClocksSharedPerTableActive = on;
+  try {
+    return fn();
+  } finally {
+    icmClocksSharedPerTableActive = previous;
+  }
+}
+
+export function icmClocksSharedPerTableOn(): boolean {
+  return icmClocksSharedPerTableActive;
+}
+
+/** Receipt only: how many Monte Carlo estimators the shared clocks served since the process started (monotonic). */
+export function icmClocksSharedServeCount(): number {
+  return icmClocksSharedServes;
+}
+
+/**
+ * GRADE REFERENCE SCOPE (icm24 bars B6; tools only: the law aHorseDecisionNeverEntersTheIcmReferenceScope keeps it
+ * out of src/engine and src/services). Inside fn every Monte Carlo population draws `scale` times the trials of the
+ * trial rule from a generator salted by `salt`, in cache entries of their own. scale 1 and salt 0 are exactly the
+ * live estimator (nothing changes: the trial count, the seed and every key are the live ones).
+ */
+let referenceScale = 1;
+let referenceSalt = 0;
+export function withIcmReferenceClocksForGrade<T>(scale: number, salt: number, fn: () => T): T {
+  const previous = [referenceScale, referenceSalt] as const;
+  referenceScale = Number.isSafeInteger(scale) && scale >= 1 ? scale : 1;
+  referenceSalt = Number.isSafeInteger(salt) && salt >= 0 ? salt : 0;
+  try {
+    return fn();
+  } finally {
+    [referenceScale, referenceSalt] = previous;
+  }
+}
+const referenceKeyPrefix = (): string =>
+  referenceScale === 1 && referenceSalt === 0 ? '' : `R${referenceScale}:${referenceSalt}|`;
+
+/** Conservative per-entry memory estimate for `estimateMemo` (string key + result object + Map overhead, N-M12). */
+const MC_ESTIMATE_MEMO_ENTRY_BYTES = 256;
+
+interface SharedMcPopulation {
+  reference: number[];
+  prizes: number[];
+  mutable: number[];
+  mutableSlot: Map<number, number>;
+  immutable: Array<{ stack: number; index: number }>;
+  fixedCount: number;
+  mutableCount: number;
+  remoteCap: number;
+  trials: number;
+  flatMutable: Float64Array;
+  flatRemote: Float64Array;
+  maximum: number;
+  prizeMass: number;
+  prefixErrorBounds: Map<number, number>;
+  estimateMemo: Map<string, { equity: number; errorBound: number; standardError: number }>;
+  bytes: number;
+  /** Back-reference to the live cache entry while resident so `estimateMemo` growth updates cache byte accounting (N-M12). */
+  cachedEntry?: { bytes: number } | null;
+  /** Back-reference to the isolated shadow cache entry while resident (never touches live cache stats or bytes). */
+  shadowEntry?: { bytes: number } | null;
+}
+
+type CachedMcEntry =
+  | { kind: 'hero'; estimator: IcmEquityEstimator; bytes: number }
+  | { kind: 'shared'; population: SharedMcPopulation; bytes: number };
+
+const mcEstimatorCache = new Map<string, CachedMcEntry>();
 let mcEstimatorCacheBytes = 0;
 let mcEstimatorCacheHits = 0;
 let mcEstimatorCacheBuilds = 0;
+let mcEstimatorCacheEvictions = 0;
+/**
+ * Isolated read-only/shadow cache (2026-12-08, audit #277 root fix):
+ * Shadow re-decisions run inside `withIcmTableSharedCacheReadOnly` so they NEVER mutate live
+ * `mcEstimatorCache`, `mcSeatsServed`, live hit/build/eviction stats, or live `estimateMemo`.
+ * Without a shadow-local cache, `holdemTournamentIcmCacheIsTableShared` in shadow suffered 0%
+ * cache hit rate (acted calls only cached hero-keyed entries while shadow looked up table-shared
+ * keys and threw every build away), rebuilding Plackett-Luce populations 10-30x per decision
+ * (34.57ms avg / 129.52ms max -> self_disabled on 15/16 workers). This strictly separate,
+ * bounded shadow LRU lets shadow reuse its own builds across calls and seats with zero
+ * contamination of the acted path.
+ */
+const shadowMcEstimatorCache = new Map<string, CachedMcEntry>();
+let shadowMcEstimatorCacheBytes = 0;
+let shadowMcEstimatorCacheHits = 0;
+let shadowMcEstimatorCacheBuilds = 0;
+let shadowMcEstimatorCacheEvictions = 0;
+/** Seat -> sequence number of its latest request. Pruned inline, every 256 requests. */
+const mcSeatsServed = new Map<string, number>();
+let mcRequestSequence = 0;
+
+function noteSeatServed(seatOwner: string | undefined): void {
+  mcRequestSequence++;
+  if (seatOwner !== undefined) {
+    mcSeatsServed.delete(seatOwner);
+    mcSeatsServed.set(seatOwner, mcRequestSequence);
+  }
+  if ((mcRequestSequence & 255) === 0 || mcSeatsServed.size > ICM_MC_ESTIMATOR_CACHE_MAX_ENTRIES) {
+    // Insertion order is recency order: drop from the oldest until one is inside the window.
+    for (const [owner, sequence] of mcSeatsServed) {
+      if (
+        sequence >= mcRequestSequence - ICM_MC_SEAT_WINDOW &&
+        mcSeatsServed.size <= ICM_MC_ESTIMATOR_CACHE_MAX_ENTRIES
+      )
+        break;
+      mcSeatsServed.delete(owner);
+    }
+  }
+}
+
+/** The entry cap for the seats this process serves now. */
+export function icmEstimatorCacheCapacity(): number {
+  return Math.min(
+    ICM_MC_ESTIMATOR_CACHE_MAX_ENTRIES,
+    Math.max(
+      ICM_MC_ESTIMATOR_CACHE_MIN_ENTRIES,
+      ICM_MC_ESTIMATOR_ENTRIES_PER_SEAT * mcSeatsServed.size
+    )
+  );
+}
+
+/** The trial count construction uses: a pure function of the live count and the caller's cap. */
+function monteCarloTrials(live: number, maximumTrials: number): number {
+  return (
+    referenceScale *
+    Math.min(
+      mcTrials(live),
+      Math.max(
+        MC_MIN_TRIALS,
+        Math.min(
+          MC_MAX_TRIALS,
+          Number.isFinite(maximumTrials) ? Math.floor(maximumTrials) : MC_MAX_TRIALS
+        )
+      )
+    )
+  );
+}
+
+/** Exported for the key law only. */
+export function monteCarloEstimatorKeyForTest(
+  stacks: number[],
+  payouts: number[],
+  heroIdx: number,
+  mutableIndices: number[],
+  maximumTrials: number = MC_MAX_TRIALS,
+  tableShared = false
+): string {
+  const reference = cleanStacks(stacks);
+  const mutable = [...new Set([...mutableIndices, heroIdx])]
+    .filter((index) => Number.isSafeInteger(index) && index >= 0 && index < reference.length)
+    .sort((left, right) => left - right);
+  return tableShared
+    ? monteCarloTableSharedKey(reference, cleanPayouts(payouts), mutable, maximumTrials)
+    : monteCarloEstimatorKey(reference, cleanPayouts(payouts), heroIdx, mutable, maximumTrials);
+}
 
 function monteCarloEstimatorKey(
   reference: number[],
@@ -476,7 +727,326 @@ function monteCarloEstimatorKey(
     if (stack > 0) live++;
     fixed.push(mutableSet.has(index) ? '*' : String(stack));
   }
-  return `${reference.length}|${heroIdx}|${String(maximumTrials)}|${live}|${prizes.join(',')}|${mutable.join(',')}|${fixed.join(',')}`;
+  return `${referenceKeyPrefix()}${reference.length}|${heroIdx}|${monteCarloTrials(live, maximumTrials)}|${prizes.join(',')}|${mutable.join(',')}|${fixed.join(',')}`;
+}
+
+function monteCarloTableSharedKey(
+  reference: number[],
+  prizes: number[],
+  mutable: number[],
+  maximumTrials: number
+): string {
+  const mutableSet = new Set(mutable);
+  let live = 0;
+  const fixed: string[] = [];
+  for (let index = 0; index < reference.length; index++) {
+    const stack = reference[index];
+    if (stack > 0) live++;
+    fixed.push(mutableSet.has(index) ? '*' : String(stack));
+  }
+  return `${referenceKeyPrefix()}T|${reference.length}|${monteCarloTrials(live, maximumTrials)}|${prizes.join(',')}|${mutable.join(',')}|${fixed.join(',')}`;
+}
+
+function evictMcEstimatorCacheIfNeeded(): void {
+  const capacity = icmEstimatorCacheCapacity();
+  while (
+    mcEstimatorCache.size > capacity ||
+    (mcEstimatorCacheBytes > ICM_MC_ESTIMATOR_CACHE_MAX_BYTES && mcEstimatorCache.size > 1)
+  ) {
+    const oldestKey = mcEstimatorCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const evicted = mcEstimatorCache.get(oldestKey);
+    mcEstimatorCache.delete(oldestKey);
+    mcEstimatorCacheEvictions++;
+    if (evicted) {
+      mcEstimatorCacheBytes = Math.max(0, mcEstimatorCacheBytes - evicted.bytes);
+      if (evicted.kind === 'shared') evicted.population.cachedEntry = null;
+    }
+  }
+}
+
+function evictShadowMcEstimatorCacheIfNeeded(): void {
+  while (
+    shadowMcEstimatorCache.size > ICM_SHADOW_MC_ESTIMATOR_CACHE_MAX_ENTRIES ||
+    (shadowMcEstimatorCacheBytes > ICM_SHADOW_MC_ESTIMATOR_CACHE_MAX_BYTES &&
+      shadowMcEstimatorCache.size > 1)
+  ) {
+    const oldestKey = shadowMcEstimatorCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const evicted = shadowMcEstimatorCache.get(oldestKey);
+    shadowMcEstimatorCache.delete(oldestKey);
+    shadowMcEstimatorCacheEvictions++;
+    if (evicted) {
+      shadowMcEstimatorCacheBytes = Math.max(0, shadowMcEstimatorCacheBytes - evicted.bytes);
+      if (evicted.kind === 'shared') evicted.population.shadowEntry = null;
+    }
+  }
+}
+
+function bindSharedHeroEstimator(
+  pop: SharedMcPopulation,
+  heroIdx: number,
+  readOnly: boolean = false,
+  allowShadowMemo: boolean = false
+): IcmEquityEstimator {
+  const heroSlot = pop.mutableSlot.get(heroIdx);
+  if (heroSlot === undefined) throw new Error('ICM estimator requires a mutable hero index');
+  const {
+    reference,
+    prizes,
+    mutable,
+    immutable,
+    fixedCount,
+    mutableCount,
+    remoteCap,
+    trials,
+    flatMutable,
+    flatRemote,
+    maximum,
+    prizeMass,
+    prefixErrorBounds,
+    estimateMemo,
+  } = pop;
+  const prizesLength = prizes.length;
+  return {
+    method: 'plackett_luce_mc',
+    trials,
+    randomClockDraws: trials * (fixedCount + mutableCount),
+    estimate(vector: number[], trialLimit: number = trials): IcmEstimate {
+      if (vector.length !== reference.length) {
+        throw new Error('ICM candidate vector length changed inside one action');
+      }
+      const localStacks = new Array<number>(mutableCount);
+      for (let slot = 0; slot < mutableCount; slot++) {
+        const stack = vector[mutable[slot]];
+        localStacks[slot] = Number.isFinite(stack) && stack > 0 ? stack : 0;
+      }
+      const activeOpponentSlots: number[] = [];
+      const activeOpponentStacks: number[] = [];
+      let modeledPlayers = fixedCount;
+      for (let slot = 0; slot < mutableCount; slot++) {
+        const stack = localStacks[slot];
+        if (stack <= 0) continue;
+        modeledPlayers++;
+        if (slot !== heroSlot) {
+          activeOpponentSlots.push(slot);
+          activeOpponentStacks.push(stack);
+        }
+      }
+      for (let i = 0; i < immutable.length; i++) {
+        const entry = immutable[i];
+        const raw = vector[entry.index];
+        if (raw === entry.stack) continue;
+        const stack = Number.isFinite(raw) && raw > 0 ? raw : 0;
+        if (Math.abs(stack - entry.stack) > 0.005) {
+          throw new Error('ICM remote stack changed inside one action');
+        }
+        if (stack > 0 && entry.stack <= 0) modeledPlayers++;
+        else if (stack <= 0 && entry.stack > 0) modeledPlayers--;
+      }
+      const heroStack = localStacks[heroSlot];
+      const sampleTrials = Math.min(
+        trials,
+        Math.max(MC_MIN_TRIALS, Number.isFinite(trialLimit) ? Math.floor(trialLimit) : trials)
+      );
+      if (heroStack <= 0 || prizeMass <= 0) {
+        return {
+          equity: 0,
+          errorBound: 0,
+          method: 'plackett_luce_mc',
+          modeledPlayers,
+          trials: sampleTrials,
+          standardError: 0,
+        };
+      }
+
+      const isRo = !allowShadowMemo && (readOnly || icmTableSharedCacheReadOnlyActive);
+      let memoKey = `${heroSlot}|${sampleTrials}|${localStacks[0]}`;
+      for (let slot = 1; slot < mutableCount; slot++) memoKey += `,${localStacks[slot]}`;
+      const memoized = estimateMemo.get(memoKey);
+      if (memoized !== undefined) {
+        if (!isRo) {
+          estimateMemo.delete(memoKey);
+          estimateMemo.set(memoKey, memoized);
+        }
+        return {
+          equity: memoized.equity,
+          errorBound: memoized.errorBound,
+          method: 'plackett_luce_mc',
+          modeledPlayers,
+          trials: sampleTrials,
+          standardError: memoized.standardError,
+        };
+      }
+
+      const oppCount = activeOpponentSlots.length;
+      const linearRemote = remoteCap <= 6;
+      const lastRemoteOffset = remoteCap - 1;
+      let mean = 0;
+      let m2 = 0;
+      for (let trial = 0; trial < sampleTrials; trial++) {
+        const mBase = trial * mutableCount;
+        const heroClock = flatMutable[mBase + heroSlot] / heroStack;
+        const rBase = trial * remoteCap;
+        let playersAhead: number;
+        if (remoteCap === 0) {
+          playersAhead = 0;
+        } else if (flatRemote[rBase + lastRemoteOffset] < heroClock) {
+          playersAhead = remoteCap;
+        } else if (linearRemote) {
+          playersAhead = 0;
+          while (playersAhead < lastRemoteOffset && flatRemote[rBase + playersAhead] < heroClock) {
+            playersAhead++;
+          }
+        } else if (flatRemote[rBase] >= heroClock) {
+          playersAhead = 0;
+        } else {
+          let low = 1;
+          let high = lastRemoteOffset;
+          while (low < high) {
+            const mid = (low + high) >>> 1;
+            if (flatRemote[rBase + mid] < heroClock) low = mid + 1;
+            else high = mid;
+          }
+          playersAhead = low;
+        }
+        if (playersAhead < prizesLength) {
+          for (let active = 0; active < oppCount; active++) {
+            if (
+              flatMutable[mBase + activeOpponentSlots[active]] / activeOpponentStacks[active] <
+              heroClock
+            ) {
+              playersAhead++;
+              if (playersAhead >= prizesLength) break;
+            }
+          }
+        }
+        const value = playersAhead < prizesLength ? prizes[playersAhead] : 0;
+        const sample = trial + 1;
+        const delta = value - mean;
+        mean += delta / sample;
+        m2 += delta * (value - mean);
+      }
+
+      const variance = sampleTrials > 1 ? m2 / (sampleTrials - 1) : 0;
+      let prefixErrorBound = prefixErrorBounds.get(sampleTrials);
+      if (prefixErrorBound === undefined) {
+        prefixErrorBound = maximum * Math.sqrt(Math.log(2 / MC_ERROR_ALPHA) / (2 * sampleTrials));
+        if (!isRo) prefixErrorBounds.set(sampleTrials, prefixErrorBound);
+      }
+      const standardError = Math.sqrt(Math.max(0, variance) / sampleTrials);
+      if (!isRo) {
+        const sizeBefore = estimateMemo.size;
+        estimateMemo.set(memoKey, { equity: mean, errorBound: prefixErrorBound, standardError });
+        if (estimateMemo.size > MC_ESTIMATE_MEMO_MAX * 4) {
+          const oldest = estimateMemo.keys().next().value;
+          if (oldest !== undefined) estimateMemo.delete(oldest);
+        }
+        const deltaEntries = estimateMemo.size - sizeBefore;
+        if (deltaEntries > 0) {
+          const addedBytes = deltaEntries * MC_ESTIMATE_MEMO_ENTRY_BYTES;
+          pop.bytes += addedBytes;
+          if (pop.cachedEntry != null) {
+            pop.cachedEntry.bytes += addedBytes;
+            mcEstimatorCacheBytes += addedBytes;
+            evictMcEstimatorCacheIfNeeded();
+          } else if (pop.shadowEntry != null) {
+            pop.shadowEntry.bytes += addedBytes;
+            shadowMcEstimatorCacheBytes += addedBytes;
+            evictShadowMcEstimatorCacheIfNeeded();
+          }
+        }
+      }
+      return {
+        equity: mean,
+        errorBound: prefixErrorBound,
+        method: 'plackett_luce_mc',
+        modeledPlayers,
+        trials: sampleTrials,
+        standardError,
+      };
+    },
+  };
+}
+
+function createSharedMcPopulation(
+  reference: number[],
+  prizes: number[],
+  mutable: number[],
+  maximumTrials: number
+): SharedMcPopulation {
+  const live = reference.filter((stack) => stack > 0).length;
+  const mutableSet = new Set(mutable);
+  const mutableSlot = new Map(mutable.map((index, slot) => [index, slot]));
+  const immutable = reference
+    .map((stack, index) => ({ stack, index }))
+    .filter((entry) => !mutableSet.has(entry.index));
+  let fixedCount = 0;
+  let drawCount = 0;
+  for (let index = 0; index < reference.length; index++) {
+    const stack = reference[index];
+    const isMutable = mutableSet.has(index);
+    if (stack <= 0 && !isMutable) continue;
+    drawCount++;
+    if (!isMutable) fixedCount++;
+  }
+  const drawSlots = new Int32Array(drawCount);
+  const drawStacks = new Float64Array(drawCount);
+  let planIdx = 0;
+  for (let index = 0; index < reference.length; index++) {
+    const stack = reference[index];
+    const slot = mutableSlot.get(index);
+    if (slot === undefined && stack <= 0) continue;
+    drawSlots[planIdx] = slot === undefined ? -1 : slot;
+    drawStacks[planIdx] = stack;
+    planIdx++;
+  }
+  const trials = monteCarloTrials(live, maximumTrials);
+  const mutableCount = mutable.length;
+  const prizesLength = prizes.length;
+  const remoteCap = Math.min(fixedCount, prizesLength);
+  const flatMutable = new Float64Array(trials * mutableCount);
+  const flatRemote = new Float64Array(trials * remoteCap);
+  // Table-shared clock population: constant seed slot (0) independent of heroIdx so all seats on the table share 1 build.
+  fillClockPopulation(
+    0,
+    reference.length,
+    prizesLength,
+    trials,
+    drawSlots,
+    drawStacks,
+    fixedCount,
+    mutableCount,
+    remoteCap,
+    flatMutable,
+    flatRemote
+  );
+  const maximum = prizes.reduce((largest, payout) => Math.max(largest, payout), 0);
+  const errorBound = maximum * Math.sqrt(Math.log(2 / MC_ERROR_ALPHA) / (2 * trials));
+  const prizeMass = payoutMass(prizes);
+  const prefixErrorBounds = new Map<number, number>([[trials, errorBound]]);
+  const estimateMemo = new Map<
+    string,
+    { equity: number; errorBound: number; standardError: number }
+  >();
+  return {
+    reference,
+    prizes,
+    mutable,
+    mutableSlot,
+    immutable,
+    fixedCount,
+    mutableCount,
+    remoteCap,
+    trials,
+    flatMutable,
+    flatRemote,
+    maximum,
+    prizeMass,
+    prefixErrorBounds,
+    estimateMemo,
+    bytes: flatMutable.byteLength + flatRemote.byteLength,
+  };
 }
 
 function sharedMonteCarloEquityEstimator(
@@ -484,15 +1054,84 @@ function sharedMonteCarloEquityEstimator(
   prizes: number[],
   heroIdx: number,
   mutable: number[],
-  maximumTrials: number
+  maximumTrials: number,
+  seatOwner?: string,
+  tableShared: boolean = false
 ): IcmEquityEstimator {
+  const readOnly = icmTableSharedCacheReadOnlyActive;
+  if (!readOnly) noteSeatServed(seatOwner);
+  if (tableShared && icmClocksSharedPerTableActive) icmClocksSharedServes++;
+  if (tableShared) {
+    const key = monteCarloTableSharedKey(reference, prizes, mutable, maximumTrials);
+    const cached = mcEstimatorCache.get(key);
+    if (cached && cached.kind === 'shared') {
+      if (!readOnly) {
+        mcEstimatorCacheHits++;
+        mcEstimatorCache.delete(key);
+        mcEstimatorCache.set(key, cached);
+      }
+      return bindSharedHeroEstimator(cached.population, heroIdx, readOnly, false);
+    }
+    if (readOnly) {
+      const shadowCached = shadowMcEstimatorCache.get(key);
+      if (shadowCached && shadowCached.kind === 'shared') {
+        shadowMcEstimatorCacheHits++;
+        shadowMcEstimatorCache.delete(key);
+        shadowMcEstimatorCache.set(key, shadowCached);
+        return bindSharedHeroEstimator(shadowCached.population, heroIdx, false, true);
+      }
+      const population = createSharedMcPopulation(reference, prizes, mutable, maximumTrials);
+      shadowMcEstimatorCacheBuilds++;
+      const shadowEntry: CachedMcEntry = { kind: 'shared', population, bytes: population.bytes };
+      population.shadowEntry = shadowEntry;
+      shadowMcEstimatorCache.set(key, shadowEntry);
+      shadowMcEstimatorCacheBytes += population.bytes;
+      evictShadowMcEstimatorCacheIfNeeded();
+      return bindSharedHeroEstimator(population, heroIdx, false, true);
+    }
+    const population = createSharedMcPopulation(reference, prizes, mutable, maximumTrials);
+    mcEstimatorCacheBuilds++;
+    const entry: CachedMcEntry = { kind: 'shared', population, bytes: population.bytes };
+    population.cachedEntry = entry;
+    mcEstimatorCache.set(key, entry);
+    mcEstimatorCacheBytes += population.bytes;
+    evictMcEstimatorCacheIfNeeded();
+    return bindSharedHeroEstimator(population, heroIdx, false, false);
+  }
   const key = monteCarloEstimatorKey(reference, prizes, heroIdx, mutable, maximumTrials);
   const cached = mcEstimatorCache.get(key);
-  if (cached) {
-    mcEstimatorCacheHits++;
-    mcEstimatorCache.delete(key);
-    mcEstimatorCache.set(key, cached);
+  if (cached && cached.kind === 'hero') {
+    if (!readOnly) {
+      mcEstimatorCacheHits++;
+      mcEstimatorCache.delete(key);
+      mcEstimatorCache.set(key, cached);
+    }
     return cached.estimator;
+  }
+  if (readOnly) {
+    const shadowCached = shadowMcEstimatorCache.get(key);
+    if (shadowCached && shadowCached.kind === 'hero') {
+      shadowMcEstimatorCacheHits++;
+      shadowMcEstimatorCache.delete(key);
+      shadowMcEstimatorCache.set(key, shadowCached);
+      return shadowCached.estimator;
+    }
+    const built = createMonteCarloEquityEstimatorWithSize(
+      reference,
+      prizes,
+      heroIdx,
+      mutable,
+      maximumTrials
+    );
+    shadowMcEstimatorCacheBuilds++;
+    shadowMcEstimatorCache.set(key, {
+      kind: 'hero',
+      estimator: built.estimator,
+      bytes: built.bytes,
+    });
+    shadowMcEstimatorCacheBytes += built.bytes;
+    evictShadowMcEstimatorCacheIfNeeded();
+    return built.estimator;
   }
   const built = createMonteCarloEquityEstimatorWithSize(
     reference,
@@ -502,18 +1141,9 @@ function sharedMonteCarloEquityEstimator(
     maximumTrials
   );
   mcEstimatorCacheBuilds++;
-  mcEstimatorCache.set(key, built);
+  mcEstimatorCache.set(key, { kind: 'hero', estimator: built.estimator, bytes: built.bytes });
   mcEstimatorCacheBytes += built.bytes;
-  while (
-    mcEstimatorCache.size > ICM_MC_ESTIMATOR_CACHE_MAX ||
-    (mcEstimatorCacheBytes > ICM_MC_ESTIMATOR_CACHE_MAX_BYTES && mcEstimatorCache.size > 1)
-  ) {
-    const oldestKey = mcEstimatorCache.keys().next().value;
-    if (oldestKey === undefined) break;
-    const evicted = mcEstimatorCache.get(oldestKey);
-    mcEstimatorCache.delete(oldestKey);
-    if (evicted) mcEstimatorCacheBytes -= evicted.bytes;
-  }
+  evictMcEstimatorCacheIfNeeded();
   return built.estimator;
 }
 
@@ -521,23 +1151,58 @@ function sharedMonteCarloEquityEstimator(
 export function icmEstimatorCacheStats(): {
   hits: number;
   builds: number;
+  evictions: number;
   size: number;
   bytes: number;
+  seats: number;
 } {
   return {
     hits: mcEstimatorCacheHits,
     builds: mcEstimatorCacheBuilds,
+    evictions: mcEstimatorCacheEvictions,
     size: mcEstimatorCache.size,
     bytes: mcEstimatorCacheBytes,
+    seats: mcSeatsServed.size,
+  };
+}
+
+/** Reuse counters of the isolated shadow Monte Carlo cache (tests and diagnostics only). */
+export function icmShadowEstimatorCacheStatsForTest(): {
+  hits: number;
+  builds: number;
+  evictions: number;
+  size: number;
+  bytes: number;
+} {
+  return {
+    hits: shadowMcEstimatorCacheHits,
+    builds: shadowMcEstimatorCacheBuilds,
+    evictions: shadowMcEstimatorCacheEvictions,
+    size: shadowMcEstimatorCache.size,
+    bytes: shadowMcEstimatorCacheBytes,
   };
 }
 
 /** Tests and benchmarks only: forget every cached clock population. */
 export function resetIcmEstimatorCacheForTest(): void {
+  for (const entry of mcEstimatorCache.values()) {
+    if (entry.kind === 'shared') entry.population.cachedEntry = null;
+  }
   mcEstimatorCache.clear();
   mcEstimatorCacheBytes = 0;
   mcEstimatorCacheHits = 0;
   mcEstimatorCacheBuilds = 0;
+  mcEstimatorCacheEvictions = 0;
+  mcSeatsServed.clear();
+  mcRequestSequence = 0;
+  for (const entry of shadowMcEstimatorCache.values()) {
+    if (entry.kind === 'shared') entry.population.shadowEntry = null;
+  }
+  shadowMcEstimatorCache.clear();
+  shadowMcEstimatorCacheBytes = 0;
+  shadowMcEstimatorCacheHits = 0;
+  shadowMcEstimatorCacheBuilds = 0;
+  shadowMcEstimatorCacheEvictions = 0;
 }
 
 /** The uncached construction, for differential tests only. */
@@ -579,7 +1244,7 @@ function createMonteCarloEquityEstimatorWithSize(
   heroIdx: number,
   mutable: number[],
   maximumTrials: number
-): CachedMcEstimator {
+): { estimator: IcmEquityEstimator; bytes: number } {
   const live = reference.filter((stack) => stack > 0).length;
   const mutableSet = new Set(mutable);
   const mutableSlot = new Map(mutable.map((index, slot) => [index, slot]));
@@ -607,16 +1272,7 @@ function createMonteCarloEquityEstimatorWithSize(
     planIdx++;
   }
 
-  const trials = Math.min(
-    mcTrials(live),
-    Math.max(
-      MC_MIN_TRIALS,
-      Math.min(
-        MC_MAX_TRIALS,
-        Number.isFinite(maximumTrials) ? Math.floor(maximumTrials) : MC_MAX_TRIALS
-      )
-    )
-  );
+  const trials = monteCarloTrials(live, maximumTrials);
   const mutableCount = mutable.length;
   const prizesLength = prizes.length;
   // Ranks beyond prizes.length always pay zero, so retaining only the smallest
@@ -625,40 +1281,19 @@ function createMonteCarloEquityEstimatorWithSize(
   const remoteCap = Math.min(fixedCount, prizesLength);
   const flatMutable = new Float64Array(trials * mutableCount);
   const flatRemote = new Float64Array(trials * remoteCap);
-  const sortScratch = new Float64Array(fixedCount);
-
-  let seed =
-    0x9e3779b9 ^
-    ((heroIdx + 1) * 0x85ebca6b) ^
-    (reference.length * 0xc2b2ae35) ^
-    (prizesLength << 16);
-  const rand = (): number => {
-    seed ^= seed << 13;
-    seed >>>= 0;
-    seed ^= seed >>> 17;
-    seed ^= seed << 5;
-    seed >>>= 0;
-    return Math.max(Number.EPSILON, seed / 0x1_0000_0000);
-  };
-
-  for (let trial = 0; trial < trials; trial++) {
-    const mBase = trial * mutableCount;
-    let clockIndex = 0;
-    for (let k = 0; k < drawCount; k++) {
-      const exponential = -Math.log(rand());
-      const slot = drawSlots[k];
-      if (slot >= 0) flatMutable[mBase + slot] = exponential;
-      else sortScratch[clockIndex++] = exponential / drawStacks[k];
-    }
-    if (clockIndex !== fixedCount) {
-      throw new Error('ICM fixed-clock workspace did not match its live remote field');
-    }
-    sortScratch.sort();
-    const rBase = trial * remoteCap;
-    for (let rank = 0; rank < remoteCap; rank++) {
-      flatRemote[rBase + rank] = sortScratch[rank];
-    }
-  }
+  fillClockPopulation(
+    heroIdx,
+    reference.length,
+    prizesLength,
+    trials,
+    drawSlots,
+    drawStacks,
+    fixedCount,
+    mutableCount,
+    remoteCap,
+    flatMutable,
+    flatRemote
+  );
 
   const heroSlot = mutableSlot.get(heroIdx);
   if (heroSlot === undefined) throw new Error('ICM estimator requires a mutable hero index');
@@ -827,6 +1462,165 @@ function createMonteCarloEquityEstimatorWithSize(
   };
 }
 
+/**
+ * THE CLOCK POPULATION, BUILT WITHOUT THE WORK THAT CANNOT REACH A PAID PLACE (MTTCOST15, 2026-12-05).
+ *
+ * Bit-identical to the construction it replaces (kept below as fillClockPopulationReference and compared on every
+ * law run): the same xorshift32 stream, seeded the same way, one draw per planned clock in the same order; each
+ * mutable (table-local) clock is -Math.log(u) as before; each remote clock is the same expression
+ * (-Math.log(u)) / stack; per trial the smallest `remoteCap` remote clocks are stored sorted ascending.
+ *
+ * What it no longer does: (1) the generator ran as a closure over a captured seed (1.75 ms per 240,000 draws on the
+ * Mac against 0.40 ms inline); (2) it took a logarithm and a division for every remote clock and sorted the whole
+ * remote field per trial, although only the paid-place prefix is kept (86 of 576 at the Nightly 20K). Now a remote
+ * clock is computed only when its uniform draw clears an exact threshold: with tau a bound on the trial's
+ * remoteCap-th clock, u < exp(-tau' * s) * (1 - 1e-9) (tau' = tau * (1 + 1e-9)) implies (-log u) / s > tau, so a
+ * skipped clock can never be among the kept ones. The trial is accepted only if at least remoteCap computed
+ * clocks are <= tau; otherwise it is rebuilt the old way from the same stored draws and tau is re-estimated from it.
+ * The margins are 10^7 times the rounding of exp, log and the division, so the test is conservative everywhere.
+ */
+const PREFILTER_SLACK = 1.4;
+const PREFILTER_MARGIN = 1e-9;
+
+function fillClockPopulation(
+  heroIdx: number,
+  fieldLength: number,
+  prizesLength: number,
+  trials: number,
+  drawSlots: Int32Array,
+  drawStacks: Float64Array,
+  fixedCount: number,
+  mutableCount: number,
+  remoteCap: number,
+  flatMutable: Float64Array,
+  flatRemote: Float64Array
+): void {
+  let seed =
+    0x9e3779b9 ^
+    ((heroIdx + 1) * 0x85ebca6b) ^
+    (fieldLength * 0xc2b2ae35) ^
+    (prizesLength << 16) ^
+    Math.imul(referenceSalt, 0x27d4eb2d);
+  const drawCount = drawSlots.length;
+  const draws = new Float64Array(drawCount);
+  const sortScratch = new Float64Array(fixedCount);
+  // remoteCap === fixedCount keeps every remote clock: nothing to filter.
+  const filter = remoteCap > 0 && remoteCap < fixedCount;
+  const threshold = filter ? new Float64Array(drawCount) : null;
+  const candidates = filter ? new Float64Array(fixedCount) : null;
+  let tau = -1;
+  for (let trial = 0; trial < trials; trial++) {
+    for (let k = 0; k < drawCount; k++) {
+      seed ^= seed << 13;
+      seed >>>= 0;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      seed >>>= 0;
+      draws[k] = Math.max(Number.EPSILON, seed / 0x1_0000_0000);
+    }
+    const mBase = trial * mutableCount;
+    const rBase = trial * remoteCap;
+    if (remoteCap === 0) {
+      // No remote clock is kept: the remote draws only advance the stream.
+      for (let k = 0; k < drawCount; k++) {
+        const slot = drawSlots[k];
+        if (slot >= 0) flatMutable[mBase + slot] = -Math.log(draws[k]);
+      }
+      continue;
+    }
+    if (threshold !== null && candidates !== null && tau > 0) {
+      let count = 0;
+      for (let k = 0; k < drawCount; k++) {
+        const slot = drawSlots[k];
+        if (slot >= 0) flatMutable[mBase + slot] = -Math.log(draws[k]);
+        else if (draws[k] >= threshold[k])
+          candidates[count++] = -Math.log(draws[k]) / drawStacks[k];
+      }
+      if (count >= remoteCap) {
+        const kept = candidates.subarray(0, count);
+        kept.sort();
+        if (kept[remoteCap - 1] <= tau) {
+          for (let rank = 0; rank < remoteCap; rank++) flatRemote[rBase + rank] = kept[rank];
+          continue;
+        }
+      }
+    }
+    let clockIndex = 0;
+    for (let k = 0; k < drawCount; k++) {
+      const exponential = -Math.log(draws[k]);
+      const slot = drawSlots[k];
+      if (slot >= 0) flatMutable[mBase + slot] = exponential;
+      else sortScratch[clockIndex++] = exponential / drawStacks[k];
+    }
+    if (clockIndex !== fixedCount) {
+      throw new Error('ICM fixed-clock workspace did not match its live remote field');
+    }
+    sortScratch.sort();
+    for (let rank = 0; rank < remoteCap; rank++) flatRemote[rBase + rank] = sortScratch[rank];
+    if (threshold !== null) {
+      const bound = sortScratch[remoteCap - 1] * PREFILTER_SLACK;
+      if (Number.isFinite(bound) && bound > 0) {
+        tau = bound;
+        const loose = tau * (1 + PREFILTER_MARGIN);
+        for (let k = 0; k < drawCount; k++)
+          threshold[k] =
+            drawSlots[k] >= 0 ? 2 : Math.exp(-loose * drawStacks[k]) * (1 - PREFILTER_MARGIN);
+      } else {
+        tau = -1;
+      }
+    }
+  }
+}
+
+/** The construction as it stood before 2026-12-05, kept verbatim for the selection law (tests only). */
+export function fillClockPopulationReferenceForTest(
+  heroIdx: number,
+  fieldLength: number,
+  prizesLength: number,
+  trials: number,
+  drawSlots: Int32Array,
+  drawStacks: Float64Array,
+  fixedCount: number,
+  mutableCount: number,
+  remoteCap: number,
+  flatMutable: Float64Array,
+  flatRemote: Float64Array
+): void {
+  const drawCount = drawSlots.length;
+  const sortScratch = new Float64Array(fixedCount);
+  let seed =
+    0x9e3779b9 ^ ((heroIdx + 1) * 0x85ebca6b) ^ (fieldLength * 0xc2b2ae35) ^ (prizesLength << 16);
+  const rand = (): number => {
+    seed ^= seed << 13;
+    seed >>>= 0;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    seed >>>= 0;
+    return Math.max(Number.EPSILON, seed / 0x1_0000_0000);
+  };
+  for (let trial = 0; trial < trials; trial++) {
+    const mBase = trial * mutableCount;
+    let clockIndex = 0;
+    for (let k = 0; k < drawCount; k++) {
+      const exponential = -Math.log(rand());
+      const slot = drawSlots[k];
+      if (slot >= 0) flatMutable[mBase + slot] = exponential;
+      else sortScratch[clockIndex++] = exponential / drawStacks[k];
+    }
+    if (clockIndex !== fixedCount) {
+      throw new Error('ICM fixed-clock workspace did not match its live remote field');
+    }
+    sortScratch.sort();
+    const rBase = trial * remoteCap;
+    for (let rank = 0; rank < remoteCap; rank++) {
+      flatRemote[rBase + rank] = sortScratch[rank];
+    }
+  }
+}
+
+/** The fast construction, exported for the selection law only. */
+export const fillClockPopulationForTest = fillClockPopulation;
+
 /** Direct Monte Carlo of a hero's place in a stack-weighted MH ranking. */
 function plackettLuceEstimate(stacks: number[], payouts: number[], heroIdx: number): IcmEstimate {
   const clean = cleanStacks(stacks);
@@ -960,7 +1754,9 @@ export function bubbleFactor(
   stacks: number[],
   payouts: number[],
   heroIdx: number,
-  riskChips: number
+  riskChips: number,
+  mutableIndices?: number[],
+  seatOwner?: string
 ): number {
   if (riskChips <= 0) return 1;
   const hero = stacks[heroIdx] ?? 0;
@@ -975,13 +1771,74 @@ export function bubbleFactor(
   const risk = Math.min(riskChips, hero, stacks[opponentIdx]);
   if (risk <= 0) return 1;
 
-  const now = icmEquity(stacks, payouts, heroIdx);
   const up = stacks.slice();
   up[heroIdx] = hero + risk;
   up[opponentIdx] = stacks[opponentIdx] - risk;
   const down = stacks.slice();
   down[heroIdx] = hero - risk;
   down[opponentIdx] = stacks[opponentIdx] + risk;
+
+  // When holdemTournamentIcmCacheIsTableShared is ON, evaluate now/up/down on ONE shared clock population
+  // (common random numbers + shared across seats at the table) instead of building 3 unshared populations.
+  if (
+    icmTableSharedCacheActive &&
+    stacks.filter((s) => Number.isFinite(s) && s > 0).length > EXACT_MAX_PLAYERS
+  ) {
+    const mut = mutableIndices ? [...mutableIndices, heroIdx, opponentIdx] : [heroIdx, opponentIdx];
+    const est = createIcmEquityEstimator(
+      stacks,
+      payouts,
+      heroIdx,
+      mut,
+      MC_MAX_TRIALS,
+      seatOwner,
+      true
+    );
+    const now = est.estimate(stacks).equity;
+    const gain = est.estimate(up).equity - now;
+    const busts = (down[heroIdx] ?? 0) <= 0;
+    const downEq =
+      busts && bustPaysPlace
+        ? (cleanPayouts(payouts)[cleanStacks(stacks).filter((s) => s > 0).length - 1] ?? 0)
+        : busts
+          ? 0
+          : est.estimate(down).equity;
+    const loss = now - downEq;
+    if (gain <= 1e-12) return 5;
+    return bubbleFactorOf(now, loss, gain, busts);
+  }
+
+  // holdemTournamentIcmClocksAreSharedPerTable (default OFF): the icmRisk premium (no table indices) reads ONE
+  // all-player population whose clocks depend on no stack and no seat: every hero of this field size shares it.
+  if (
+    icmClocksSharedPerTableActive &&
+    mutableIndices === undefined &&
+    stacks.filter((s) => Number.isFinite(s) && s > 0).length > EXACT_MAX_PLAYERS
+  ) {
+    const est = createIcmEquityEstimator(
+      stacks,
+      payouts,
+      heroIdx,
+      stacks.map((_, index) => index),
+      MC_MAX_TRIALS,
+      seatOwner,
+      true
+    );
+    const now = est.estimate(stacks).equity;
+    const gain = est.estimate(up).equity - now;
+    const busts = (down[heroIdx] ?? 0) <= 0;
+    const downEq =
+      busts && bustPaysPlace
+        ? (cleanPayouts(payouts)[cleanStacks(stacks).filter((s) => s > 0).length - 1] ?? 0)
+        : busts
+          ? 0
+          : est.estimate(down).equity;
+    const loss = now - downEq;
+    if (gain <= 1e-12) return 5;
+    return bubbleFactorOf(now, loss, gain, busts);
+  }
+
+  const now = icmEquity(stacks, payouts, heroIdx);
   const gain = icmEquity(up, payouts, heroIdx) - now;
   const loss = now - equityAfterPot(stacks, down, payouts, heroIdx);
   if (gain <= 1e-12) return 5;
@@ -997,6 +1854,9 @@ export function premiumFromBubbleFactor(factor: number): number {
  * direct pot collision against `counterpartyIdx` risking `riskChips`. A bust
  * is valued at the place the actor finishes (equityAfterPot), as in
  * bubbleFactor.
+ * `foldCostChips` (default 0: the factor exactly as before) values the fold at the actor's stack less those chips:
+ * the forced bets a first-in stack pays before its next spot when it folds now
+ * (holdemTournamentAllInIsPricedOnOpponentPrizeEquity, the open jam only). The win and lose branches are unchanged.
  * Pure & deterministic; consumes zero global PRNG draws.
  */
 export function pairwiseBubbleFactor(
@@ -1004,7 +1864,9 @@ export function pairwiseBubbleFactor(
   payouts: number[],
   actorIdx: number,
   counterpartyIdx: number,
-  riskChips: number
+  riskChips: number,
+  seatOwner?: string,
+  foldCostChips = 0
 ): number {
   if (
     riskChips <= 0 ||
@@ -1022,13 +1884,48 @@ export function pairwiseBubbleFactor(
   const risk = Math.min(riskChips, actorStack, counterStack);
   if (risk <= 0) return 1;
 
-  const now = icmEquity(stacks, payouts, actorIdx);
   const up = stacks.slice();
   up[actorIdx] = actorStack + risk;
   up[counterpartyIdx] = counterStack - risk;
   const down = stacks.slice();
   down[actorIdx] = actorStack - risk;
   down[counterpartyIdx] = counterStack + risk;
+  // the fold branch (foldCostChips 0: the stacks themselves, exactly as before)
+  const foldCost = Number.isFinite(foldCostChips) && foldCostChips > 0 ? foldCostChips : 0;
+  const folded = foldCost > 0 ? stacks.slice() : stacks;
+  if (foldCost > 0) folded[actorIdx] = Math.max(0, actorStack - foldCost);
+
+  if (
+    icmTableSharedCacheActive &&
+    stacks.filter((s) => Number.isFinite(s) && s > 0).length > EXACT_MAX_PLAYERS
+  ) {
+    const est = createIcmEquityEstimator(
+      stacks,
+      payouts,
+      actorIdx,
+      [actorIdx, counterpartyIdx],
+      MC_MAX_TRIALS,
+      seatOwner,
+      true
+    );
+    const now = foldCost > 0 ? est.estimate(folded).equity : est.estimate(stacks).equity;
+    const gain = est.estimate(up).equity - now;
+    const busts = (down[actorIdx] ?? 0) <= 0;
+    const downEq =
+      busts && bustPaysPlace
+        ? (cleanPayouts(payouts)[cleanStacks(stacks).filter((s) => s > 0).length - 1] ?? 0)
+        : busts
+          ? 0
+          : est.estimate(down).equity;
+    const loss = now - downEq;
+    if (gain <= 1e-12) return 5;
+    return bubbleFactorOf(now, loss, gain, busts);
+  }
+
+  const now =
+    foldCost > 0
+      ? equityAfterPot(stacks, folded, payouts, actorIdx)
+      : icmEquity(stacks, payouts, actorIdx);
   const gain = icmEquity(up, payouts, actorIdx) - now;
   const loss = now - equityAfterPot(stacks, down, payouts, actorIdx);
   if (gain <= 1e-12) return 5;
@@ -1093,11 +1990,29 @@ export interface BountyChipEquivalence {
 }
 
 /**
- * Converts a target player's PKO / KO / active Mystery Bounty head into exact
- * chip-equivalent pot overlay (`bountyOverlayChips` / `bountyOverlayBB`).
- * At tournament start a standard 50% PKO head equals ~0.25-0.33 starting stacks;
- * as the regular prize pool concentrates per remaining chip, chip value rises
- * and bounty chip-equivalence scales proportionally.
+ * Converts a covered target's PKO / KO / active Mystery Bounty head into a chip-equivalent pot overlay
+ * (`bountyOverlayChips` / `bountyOverlayBB`): the cash won for the knockout divided by the cash value of one chip.
+ *
+ * TWO CHIP VALUES, AND THE CALLER SAYS WHICH (2026-12-08, docs/horse-root-causes.d/
+ * an-ungated-pko-bounty-change-passed-the-flag-off-check.md):
+ *
+ *  - No `allRemainingEquity` (every live decision until an option says otherwise): the regular-pool value this
+ *    function has computed since #10454. One chip is worth `prizePoolCents / totalChipsInPlay`; without pool totals,
+ *    the buy-in (half of it in a PKO) per starting chip. It prices a chip on the regular prize pool alone, so a PKO
+ *    head comes out about (prize pool + live bounties) / prize pool too large (0.5 starting stacks for a 50/50 PKO
+ *    head at the first hand where the all-equity value is 0.25). It is kept bit for bit because it is what the
+ *    Horses play; #12873 changed it for PKO events with no option (it doubled the chip value by GUESSING that the
+ *    bounty pool equals the prize pool whenever a caller passed none) and that is reverted here.
+ *  - `allRemainingEquity: { remainingBountyCents }`: one chip is worth every cent still to be won with chips, the
+ *    regular prize pool plus the bounties still on live heads, per chip in play. The caller hands over the
+ *    remaining bounty money; nothing is guessed. `remainingBountyCents` is the sum of the heads still in play
+ *    (tournament_players.current_bounty of the live players), NOT `tournaments.bounty_pool`, which is everything
+ *    ever collected and never shrinks. When the pool totals are unreadable (not finite, negative, no chips in play,
+ *    nothing left to win) the value is the whole buy-in per starting chip, which is the same figure at the first
+ *    hand; with no buy-in either the value is unknown and there is no overlay.
+ *
+ * The cash won is half the head in a PKO (the other half goes onto the winner's own head), the whole head in a
+ * flat knockout, and the mean chest of an active mystery bounty.
  */
 export function bountyChipEquivalence(input: {
   headBountyCents: number;
@@ -1111,6 +2026,8 @@ export function bountyChipEquivalence(input: {
   startingStackChips: number;
   bigBlind: number;
   heroCoversTarget: boolean;
+  /** Present: price one chip on the regular pool plus this remaining bounty money. Absent: the regular pool alone. */
+  allRemainingEquity?: { remainingBountyCents: number };
 }): BountyChipEquivalence {
   if (!input.heroCoversTarget) {
     return { collectibleCents: 0, bountyOverlayChips: 0, bountyOverlayBB: 0 };
@@ -1125,13 +2042,33 @@ export function bountyChipEquivalence(input: {
   if (collectibleCents <= 0 || input.startingStackChips <= 0) {
     return { collectibleCents: 0, bountyOverlayChips: 0, bountyOverlayBB: 0 };
   }
-  // Cents of regular prize pool backing each chip currently in play; falls back
-  // to starting-stack buy-in density when live pool totals are absent.
-  const regularBuyInCents = Math.max(1, input.buyInCents * (input.isPko ? 0.5 : 1));
-  const centsPerChip =
-    (input.prizePoolCents ?? 0) > 0 && (input.totalChipsInPlay ?? 0) > 0
-      ? input.prizePoolCents! / input.totalChipsInPlay!
-      : regularBuyInCents / input.startingStackChips;
+  let centsPerChip: number;
+  if (input.allRemainingEquity === undefined) {
+    // Cents of regular prize pool backing each chip currently in play; falls back
+    // to starting-stack buy-in density when live pool totals are absent.
+    const regularBuyInCents = Math.max(1, input.buyInCents * (input.isPko ? 0.5 : 1));
+    centsPerChip =
+      (input.prizePoolCents ?? 0) > 0 && (input.totalChipsInPlay ?? 0) > 0
+        ? input.prizePoolCents! / input.totalChipsInPlay!
+        : regularBuyInCents / input.startingStackChips;
+  } else {
+    const prize = input.prizePoolCents ?? 0;
+    const bounties = input.allRemainingEquity.remainingBountyCents;
+    const chips = input.totalChipsInPlay ?? 0;
+    const poolsReadable =
+      Number.isFinite(prize) &&
+      prize >= 0 &&
+      Number.isFinite(bounties) &&
+      bounties >= 0 &&
+      Number.isFinite(chips) &&
+      chips > 0 &&
+      prize + bounties > 0;
+    centsPerChip = poolsReadable
+      ? (prize + bounties) / chips
+      : Number.isFinite(input.buyInCents) && input.buyInCents > 0
+        ? input.buyInCents / input.startingStackChips
+        : 0;
+  }
   const bountyOverlayChips = centsPerChip > 0 ? collectibleCents / centsPerChip : 0;
   const bb = input.bigBlind > 0 ? input.bigBlind : 1;
   return {

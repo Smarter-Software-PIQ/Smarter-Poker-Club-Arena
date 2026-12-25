@@ -51,6 +51,7 @@ import { readOwnerMigrationWindow, ownerWindowState } from './owner-window-migra
  * on the owning backend before CREATE INDEX. No global setting is changed.
  */
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { committedVersions, rowsForFile } from './recorded-as-this-file.mjs';
 import {
   validateSerialJournalIndex,
   serialJournalConnection,
@@ -58,17 +59,21 @@ import {
 } from './serial-journal-index.mjs';
 import { join } from 'node:path';
 import { supersededBy } from './check-migrations-are-live.mjs';
+import { runPostCommitLiveProofs } from './migration-live-proof-runner.mjs';
 import {
   minutesBeforeBreakWindow,
   concurrentIndexBudget,
 } from './migration-concurrent-preamble.mjs';
 import { migrationTransactionShape } from './migration-transaction-shape.mjs';
+import { readIndexState, removeOwnInvalidIndex } from './failed-concurrent-index-cleanup.mjs';
 import { classifyMigration } from './recording-only.mjs';
 import { migrationCostRisks, isCostChecked } from './migration-cost-shape.mjs';
+import { installerClaimRisks, isClaimChecked } from './migration-installer-claim-shape.mjs';
 import {
   observeWheelWalletReaders,
   WHEEL_WALLET_CUTOVER,
 } from './wheel-wallet-lock-observation.mjs';
+import { waitForPreDdlLocks, executeWithLockTimeoutRetry } from './migration-pre-lock-wait.mjs';
 import { stalePinParts } from './migration-stale-pins.mjs';
 import { handPathParts } from './hand-path-shared-writes.mjs';
 
@@ -120,6 +125,8 @@ import {
   TRANSACTION_BUDGET_SECONDS,
 } from './maintenance-window-migrations.mjs';
 import { ACCOUNTING_ADMISSION_SOURCES } from './accounting-migration-admission.mjs';
+import { releaseFreezeAdmission } from './release-freeze-admission.mjs';
+import { isNonEngineMigration } from './non-engine-migration.mjs';
 
 const DIR = 'supabase/migrations';
 const args = process.argv.slice(2);
@@ -260,6 +267,13 @@ if (isCostChecked(file)) {
   const risks = migrationCostRisks(file, sql);
   if (risks.length) refused(risks.join('\n'));
 }
+// A migration that would force the applier's own deferred claim check is
+// refused before anything is sent (migration-installer-claim-shape.mjs, shared
+// with tests/a-migration-cannot-force-the-installers-claim-check.law.test.ts).
+if (isClaimChecked(file)) {
+  const forced = installerClaimRisks(file, sql);
+  if (forced.length) refused(forced.join('\n'));
+}
 const preamble = shape.ok ? shape.indexes : [];
 let serialJournalIndex;
 try {
@@ -361,6 +375,38 @@ if (!MAINTENANCE_WINDOW && (minute >= 50 || minute <= 3)) {
   );
 }
 
+// THE NIGHTLY RELEASE SCHEMA FREEZE IS AN APPLIER RULE (2026-11-24). The merge
+// dispatcher holds ordinary files merged inside the freeze and sends them at
+// its end; hand dispatches at 2026-11-21 06:38Z and 2026-11-22 07:15Z installed
+// inside it anyway, so every Backup copy lacked them and the routine 04:00
+// cutover kept serving. scripts/ci/release-freeze-admission.mjs decides; an
+// outage that cannot wait passes --release-freeze-override "<why>".
+// Enforced on the production route only: apply-merged-migration.yml sets
+// RELEASE_FREEZE_ENFORCED=true for the step (inherited by the older-first
+// installer's child applier); throwaway-database proofs do not set it and keep
+// their own shifted clocks.
+const IS_NON_ENGINE_MIGRATION = isNonEngineMigration(sql);
+if (process.env.RELEASE_FREEZE_ENFORCED === 'true') {
+  const freeze = releaseFreezeAdmission({
+    nowMs: Date.now(),
+    dryRun: DRY_RUN,
+    maintenanceWindow: MAINTENANCE_WINDOW,
+    nonEngine: IS_NON_ENGINE_MIGRATION,
+    override: argValue('--release-freeze-override'),
+  });
+  if (!freeze.admit) refused(freeze.reason);
+  if (freeze.basis === 'non_engine_migration') {
+    console.log(
+      `[apply] non-engine migration (${file}): admitted without waiting for engine cutover hold or nightly release schema freeze.`
+    );
+  }
+  if (freeze.basis === 'outage_override') {
+    console.log(
+      `[apply] release schema freeze OVERRIDDEN for an outage: ${freeze.override}. This install makes tonight's Backup copy stale; the routine cutover keeps serving until a copy taken after it certifies.`
+    );
+  }
+}
+
 const CONN = process.env.DATABASE_URL;
 if (!CONN) unknown('DATABASE_URL is not set');
 
@@ -429,7 +475,10 @@ try {
       WHERE version = $1 OR name = $2 OR name = left($2, 55)`,
     [version, slug]
   );
-  already = rows;
+  // A row whose version is ANOTHER committed file's records that file, not
+  // this one (recorded-as-this-file.mjs, 2026-12-17: two files shared a
+  // 60-character name and the newer one was skipped as ALREADY-APPLIED).
+  already = rowsForFile(file, rows, committedVersions(readdirSync(DIR)));
 } catch (e) {
   await client.end().catch(() => {});
   unknown(`could not read schema_migrations: ${e.message}`);
@@ -786,6 +835,18 @@ for (const ix of indexPreamble) {
     );
   }
   const t0 = Date.now();
+  // What the catalog holds for this name before the build is sent. Only an
+  // index that was absent here can be this run's own stub afterwards
+  // (failed-concurrent-index-cleanup.mjs). The cash HASH and serial journal
+  // routes keep their own exact recovery and are never cleaned here.
+  let stateBeforeBuild = null;
+  if (cashHashRecoveryDeadline === null && !serialJournalIndex) {
+    try {
+      stateBeforeBuild = await readIndexState(client, ix);
+    } catch {
+      stateBeforeBuild = null;
+    }
+  }
   try {
     // Session-level and outside any transaction block: CONCURRENTLY requires it.
     if (cashHashRecoveryDeadline !== null) {
@@ -808,13 +869,22 @@ for (const ix of indexPreamble) {
     await client.query(ix.statement);
     await client.query('RESET statement_timeout');
   } catch (e) {
+    const cleanup =
+      cashHashRecoveryDeadline === null && !serialJournalIndex
+        ? await removeOwnInvalidIndex(client, ix, stateBeforeBuild)
+        : { removed: false, reason: 'this route keeps its own exact index recovery' };
     await client.end().catch(() => {});
     console.error(
       `[apply] ${ix.name} did not build after ${Date.now() - t0}ms: ${e.code || ''} ${e.message}`
     );
-    console.error(
-      '[apply] A failed CONCURRENTLY build can leave an INVALID index. Inspect its exact catalog and owning operation; do not blindly redispatch or drop it.'
-    );
+    if (cleanup.removed)
+      console.error(
+        `[apply] The INVALID index this run's failed build left (${ix.schema}.${ix.name}, oid ${cleanup.oid}) was removed with DROP INDEX CONCURRENTLY and is proven gone. Nothing of this build remains; fix why it failed before another dispatch.`
+      );
+    else
+      console.error(
+        `[apply] A failed CONCURRENTLY build can leave an INVALID index, and this run did not remove one (${cleanup.reason}). Inspect its exact catalog and owning operation; do not blindly redispatch or drop it.`
+      );
     console.error(
       '[apply] The migration transaction was NOT sent. Preserve any earlier index operation and inspect its durable outcome.'
     );
@@ -942,8 +1012,13 @@ try {
 } catch (e) {
   refused(e.message);
 }
+// Bind the final uncommented COMMIT; on its own line, ignoring trailing blank
+// lines or `-- ...` comments (e.g. rollback notes at EOF). Without this, a
+// trailing `-- COMMIT;` comment was matched as the final COMMIT; and the
+// history INSERT landed inside the comment, causing production to refuse the
+// migration with claim unrecorded (2026-12-14, #13398/#13402).
 const atomicSQL = transactionBody.replace(
-  /^([\s\S]*?(?:^|\n)[ \t]*BEGIN[ \t]*;)([\s\S]*)COMMIT\s*;\s*$/i,
+  /^([\s\S]*?(?:^|\n)[ \t]*BEGIN[ \t]*;)([\s\S]*?(?:^|\n))[ \t]*COMMIT[ \t]*;[ \t]*(?:--[^\n]*)?(?:\r?\n(?:[ \t]*(?:--[^\n]*)?))*$/i,
   (_whole, begin, middle) =>
     begin +
     stalePin.snapshot +
@@ -988,6 +1063,15 @@ if (ordinaryTransaction && file === WHEEL_WALLET_CUTOVER) {
   );
 }
 
+// Pre-DDL transient lock-contention backoff (strictly before BEGIN). Checks
+// pg_locks + pg_stat_activity for active conflicting locks on target tables:
+// fast 3 x 5s = 15s cap for non-autovacuum blockers, expanded up to 36 x 5s =
+// 180s when all blockers are autovacuum/maintenance workers holding
+// ShareUpdateExclusiveLock (zero open transaction / zero locks held).
+if (!DRY_RUN) {
+  await waitForPreDdlLocks(client, transactionBody);
+}
+
 // Ordinary installs must not retain live row locks across an unbounded series
 // of individually short statements. On Nov 2 a membership UPDATE held a payout
 // row for 22.7 s; a statement-only limit did not protect the original writers.
@@ -1016,10 +1100,48 @@ if (MAINTENANCE_WINDOW || ordinaryTransaction) {
   }
 }
 const started = Date.now();
-try {
-  // Send one owning transaction; history retains the exact source bytes.
+const sendTransaction = async () => {
   if (SETTLEMENT_LANE) await withSettlementLane(client, () => client.query(transactionSQL));
   else await client.query(transactionSQL);
+};
+try {
+  // Send one owning transaction; history retains the exact source bytes.
+  // For ordinary single-transaction migrations (excluding NOWAIT cutover), a
+  // clean rollback on transient SQLSTATE 55P03 (lock_timeout, zero committed
+  // work) runs waitForPreDdlLocks again and performs up to 2 bounded retries
+  // inside this same invocation; non-55P03 errors, committed work, and
+  // frozen/break-window states never retry.
+  if (ordinaryTransaction && file !== WHEEL_WALLET_CUTOVER) {
+    await executeWithLockTimeoutRetry({
+      client,
+      sql: transactionBody,
+      send: sendTransaction,
+      canRetry: async () => {
+        const m = new Date().getUTCMinutes();
+        if (m >= 50 || m <= 3) {
+          return {
+            ok: false,
+            reason: `break window :${String(m).padStart(2, '0')} UTC`,
+          };
+        }
+        if (process.env.RELEASE_FREEZE_ENFORCED === 'true') {
+          const freeze = releaseFreezeAdmission({
+            nowMs: Date.now(),
+            dryRun: DRY_RUN,
+            maintenanceWindow: MAINTENANCE_WINDOW,
+            nonEngine: IS_NON_ENGINE_MIGRATION,
+            override: argValue('--release-freeze-override'),
+          });
+          if (!freeze.admit) return { ok: false, reason: freeze.reason };
+        }
+        const refusal = await refusalNow();
+        if (refusal) return { ok: false, reason: refusal };
+        return { ok: true };
+      },
+    });
+  } else {
+    await sendTransaction();
+  }
 } catch (e) {
   await client.end().catch(() => {});
   const definiteRefusal =
@@ -1065,6 +1187,15 @@ try {
 }
 
 console.log('[apply] APPLIED');
+const liveProofResult = await runPostCommitLiveProofs(client, sql);
+if (!liveProofResult.ok) {
+  console.error(
+    `[apply] POST-COMMIT LIVE-PROOF FAILED (${liveProofResult.failures.length}/${liveProofResult.count} proof(s) failed). ` +
+      'The migration transaction already committed; inspect the failed @live-proof: expression(s) immediately.'
+  );
+  await client.end().catch(() => {});
+  process.exit(EXIT_REFUSED);
+}
 if (rakeHistory) {
   try {
     await qualifyRakeReportHistory(client, sql, DRY_RUN);

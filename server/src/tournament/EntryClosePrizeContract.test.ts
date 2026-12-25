@@ -54,6 +54,10 @@ async function run(
     tournamentId: 'event',
     tournamentEntryCloseAnnounced: true,
     prizePoolFinalized: false,
+    // The one door that marks a pool final (theEntryCloseThatFreezesTheSeatsHoldsTheDeal).
+    markPrizePoolFinalized(this: { prizePoolFinalized: boolean }) {
+      this.prizePoolFinalized = true;
+    },
     tournamentCache: { prize_pool: 60, prize_pool_finalized: false },
     captureLifecycleToken: () => lifecycle,
     lifecycleIsCurrent: (candidate: unknown) => candidate === lifecycle,

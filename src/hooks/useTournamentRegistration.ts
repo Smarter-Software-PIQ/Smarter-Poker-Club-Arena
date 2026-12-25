@@ -1,3 +1,4 @@
+import { mttTitle } from '../utils/mttTitle';
 import { useState, useCallback, useEffect, useRef } from 'react';
 /* Dan 2026-08-28: the two "seat not confirmed yet" fallbacks below navigate to
    /tournaments/:id up to 3.6s AFTER the tap, from a hook instance that may live
@@ -15,18 +16,24 @@ import {
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { signUpDialog } from '../components/tournament/signUpDialog';
+import { preloadSignUpArtwork } from '../components/tournament/signUpArtwork';
+import { showMaintenanceBreakDialog } from '../components/tournament/maintenanceBreakDialog';
+import { formatEntryRefusalCopy } from '../lib/entryRefusalCopy';
 import { useToast } from '../components/common/Toast';
 import { reportError } from '../utils/errorReporter';
+import { freezeRefusalText, getEntryFreeze, readEntryFreeze } from './useEntryFreeze';
 import {
   markTournamentEntered,
   rememberTournamentLobby,
   tournamentSeatNavigationOptions,
 } from '../utils/tournamentEntryNavigation';
 import { withTournamentRegistrationReadBoundary } from '../services/TournamentRegistrationReadBoundary';
+import { warmTable } from '../services/tableWarmup';
 import {
   MIDWAY_MTT_SERVER_UPDATE_POPUP_MESSAGE,
   readTournamentStartHoldStatus,
 } from './useTournamentStartHold';
+import { isFreerollTournamentLike } from '../lib/freerollPromoDisclosure';
 
 /**
  * How hard we look for the seat the server was meant to give us.
@@ -46,12 +53,14 @@ const SEAT_LOOKUP_RETRY_MS = 1200;
  */
 export function isLateStatus(status?: string | null): boolean {
   const s = String(status ?? '').toUpperCase();
-  return s === 'RUNNING' || s === 'LATE_REG' || s === 'LATE_REGISTRATION';
+  return s === 'RUNNING' || s === 'LATE_REG' || s === 'LATE_REGISTRATION' || s === 'IN_PROGRESS';
 }
 
 export interface RegisterTournamentParams {
   id: string;
   name: string;
+  /** Source row for the same art as the lobby. Never used for charging. */
+  artworkTournament?: object;
   buy_in_amount: number;
   buy_in_fee?: number;
   /* Dan 2026-08-25: the confirmation is now the full Sign Up card rather than a
@@ -90,6 +99,8 @@ export interface RegisterTournamentParams {
    */
   club_id?: string | null;
   union_id?: string | null;
+  free_buy?: boolean | null;
+  tournament_type?: string | null;
 }
 
 export function useTournamentRegistration(onHold?: () => void) {
@@ -108,7 +119,17 @@ export function useTournamentRegistration(onHold?: () => void) {
     };
   }, []);
   const currentUserId = useUserStore((s: any) => s.user?.id);
+  // The global SignUpHost can outlive this lobby or an account change.
+  const promptOwner = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    promptOwner.current = controller;
+    return () => controller.abort();
+  }, [currentUserId]);
   const username = useUserStore((s: any) => s.user?.username) || 'Player';
+  const registerRef = useRef<
+    (t: RegisterTournamentParams, onSuccess?: () => void) => Promise<void>
+  >(async () => undefined);
 
   const register = useCallback(
     async (t: RegisterTournamentParams, onSuccess?: () => void) => {
@@ -126,6 +147,20 @@ export function useTournamentRegistration(onHold?: () => void) {
          time. The ref flips synchronously, before anything is awaited. */
       if (registeringRef.current) return;
       registeringRef.current = true;
+      const signal = promptOwner.current?.signal;
+      // Beside the reads below, so the card opens with its picture in place.
+      if (!t.startsWhenFull) preloadSignUpArtwork(t.artworkTournament);
+
+      if (getEntryFreeze().frozen) {
+        const displayName = t.startsWhenFull ? t.name : mttTitle(t.artworkTournament, t.name);
+        void readEntryFreeze();
+        showMaintenanceBreakDialog({
+          tournamentName: displayName,
+          onRetry: () => void registerRef.current(t, onSuccess),
+        });
+        registeringRef.current = false;
+        return;
+      }
 
       const isLateReg = t.is_late_registration ?? isLateStatus(t.status);
       if (!isLateReg) {
@@ -162,11 +197,21 @@ export function useTournamentRegistration(onHold?: () => void) {
         reportError(e, 'useTournamentRegistration.findTournamentEntryTicket', {
           tournamentId: t.id,
         });
-        toast.error(
-          e instanceof Error
-            ? e.message
-            : 'Could Not Check For A Tournament Ticket. No Chips Were Charged.'
-        );
+        const frozen = await freezeRefusalText(e);
+        if (frozen) {
+          toast.warning(frozen);
+          const displayName = t.startsWhenFull ? t.name : mttTitle(t.artworkTournament, t.name);
+          showMaintenanceBreakDialog({
+            tournamentName: displayName,
+            onRetry: () => void registerRef.current(t, onSuccess),
+          });
+        } else
+          toast.error(
+            formatEntryRefusalCopy(
+              e,
+              'Could Not Check For A Tournament Ticket. No Chips Were Charged.'
+            )
+          );
         registeringRef.current = false;
         return;
       }
@@ -207,12 +252,19 @@ export function useTournamentRegistration(onHold?: () => void) {
         return;
       }
 
-      const confirmed = await signUpDialog({
-        name: t.name,
+      const displayName = t.startsWhenFull ? t.name : mttTitle(t.artworkTournament, t.name);
+      const confirmedTerms = {
         buyInAmount: t.buy_in_amount,
         buyInFee: t.buy_in_fee ?? 0,
-        bountyAmount: t.bounty_amount ?? 0,
         unitCents: await unitCentsRead,
+        isLateRegistration: t.is_late_registration ?? isLateStatus(t.status),
+      };
+      const confirmed = await signUpDialog({
+        signal,
+        artworkTournament: t.artworkTournament,
+        name: displayName,
+        ...confirmedTerms,
+        bountyAmount: t.bounty_amount ?? 0,
         isPko: t.is_pko,
         isMysteryBounty: t.is_mystery_bounty,
         startTime: t.start_time ?? null,
@@ -221,15 +273,32 @@ export function useTournamentRegistration(onHold?: () => void) {
         clubId: t.club_id ?? null,
         unionId: t.union_id ?? null,
         tournamentId: t.id,
-        isLateRegistration: t.is_late_registration ?? isLateStatus(t.status),
         tournamentTicketId: entryTicket?.id ?? null,
+        promoChipBuyIn: entryTicket?.promoChipBuyIn === true,
         freeBuyTickets: ticketBook?.applies && !ticketBook.usedHere ? ticketBook : null,
+        isFreeroll: isFreerollTournamentLike({
+          buy_in_amount: t.buy_in_amount,
+          free_buy:
+            t.free_buy ??
+            (t.artworkTournament as { free_buy?: boolean | null } | undefined)?.free_buy ??
+            (ticketBook?.applies ? true : null),
+          tournament_type:
+            t.tournament_type ??
+            (t.artworkTournament as { tournament_type?: string | null } | undefined)
+              ?.tournament_type ??
+            null,
+        }),
       });
       if (!confirmed) {
         registeringRef.current = false;
         return;
       }
 
+      if (!aliveRef.current || signal?.aborted) {
+        registeringRef.current = false;
+        if (aliveRef.current) toast.warning('Account changed. Reopen the tournament to register.');
+        return;
+      }
       rememberTournamentLobby(currentUserId, t.id, inTab?.getLobbyTabId?.());
       setIsRegistering(true);
       try {
@@ -237,7 +306,8 @@ export function useTournamentRegistration(onHold?: () => void) {
           t.id,
           currentUserId,
           username,
-          entryTicket?.id ?? null
+          entryTicket?.id ?? null,
+          confirmedTerms
         );
         /* The count the player is left with, read back from the book the
            redeem just wrote rather than worked out here. */
@@ -247,8 +317,10 @@ export function useTournamentRegistration(onHold?: () => void) {
             : null;
         toast.success(
           ticketsAfter?.applies
-            ? `You Are Registered For ${t.name}. ${freeBuyTicketsLeftLine(ticketsAfter)}.`
-            : `You Are Registered For ${t.name}`
+            ? `You Are Registered For ${displayName}. ${freeBuyTicketsLeftLine(ticketsAfter)}.`
+            : entryTicket?.promoChipBuyIn
+              ? `You Are Registered For ${displayName} With A Promo Chip Buy-In`
+              : `You Are Registered For ${displayName}`
         );
 
         /* 2026-08-25, second audit: chips just left this player's wallet and
@@ -393,6 +465,7 @@ export function useTournamentRegistration(onHold?: () => void) {
           if (lookup.state === 'seated') {
             const seatTableId = lookup.tableId;
             markTournamentEntered(currentUserId, t.id);
+            warmTable(seatTableId);
             navigate(`/table/${seatTableId}`, tournamentSeatNavigationOptions(currentUserId, t.id));
           } else if (lookup.state === 'pending') {
             toast.info('You Are Registered. Your Seat Is Being Assigned.');
@@ -404,7 +477,17 @@ export function useTournamentRegistration(onHold?: () => void) {
         }
       } catch (e) {
         reportError(e, 'useTournamentRegistration.register', { tournamentId: t.id });
-        toast.error(e instanceof Error ? e.message : 'Registration Failed, Please Try Again');
+        /* THE FROZEN DOOR SAYS WHEN IT OPENS, HERE TOO (BUG-8D358E96). A player
+           was told "Try Again In A Few Minutes" and tapped Late Register again
+           and again through one five-minute break. */
+        const frozen = await freezeRefusalText(e);
+        if (frozen) {
+          toast.warning(frozen);
+          showMaintenanceBreakDialog({
+            tournamentName: displayName,
+            onRetry: () => void registerRef.current(t, onSuccess),
+          });
+        } else toast.error(formatEntryRefusalCopy(e, 'Registration Failed, Please Try Again'));
       } finally {
         registeringRef.current = false;
         if (aliveRef.current) setIsRegistering(false);
@@ -412,6 +495,8 @@ export function useTournamentRegistration(onHold?: () => void) {
     },
     [currentUserId, username, navigate, toast, inTab, onHold]
   );
+
+  registerRef.current = register;
 
   return { register, isRegistering };
 }

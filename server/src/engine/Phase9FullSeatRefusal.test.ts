@@ -36,7 +36,7 @@ const cents = (amount: number) => Math.round(amount * 100);
 const sortedIds = (ids: string[]) => [...ids].sort();
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   vi.clearAllMocks();
   vi.stubGlobal(
     'fetch',

@@ -119,7 +119,7 @@ export const WalletService = {
    *
    * THE LIVE POOLS, which every server money path actually moves:
    *   PLAYER   club_members.chip_balance   (+ locked_chips held at tables)
-   *   PROMO    club_members.promo_balance
+   *   PROMO    agents.promo_wallet_balance (+ club_members.promo_balance)
    *   BUSINESS agents.agent_wallet_balance (agents only; 0 for everyone else)
    *
    * Club-scoped by nature, so the totals here are the player's chips summed
@@ -147,7 +147,10 @@ export const WalletService = {
          Summed, not picked: the Business wallet is "Commissions And
          Settlements", so it is the sum across the clubs the player agents for,
          exactly as PLAYER is the sum across their club memberships. */
-      supabase.from('agents').select('agent_wallet_balance').eq('user_id', userId),
+      supabase
+        .from('agents')
+        .select('agent_wallet_balance, promo_wallet_balance')
+        .eq('user_id', userId),
     ]);
 
     /* ABSORBED FROM THE CASHIER AUDIT (2026-08-27, P2), whose fix landed on
@@ -167,7 +170,12 @@ export const WalletService = {
     const num = (v: unknown) => Number(v ?? 0) || 0;
     const playerTotal = rows.reduce((sum, r) => sum + num(r.chip_balance), 0);
     const playerLocked = rows.reduce((sum, r) => sum + num(r.locked_chips), 0);
-    const promoTotal = rows.reduce((sum, r) => sum + num(r.promo_balance), 0);
+    /* An agent's promo chips live on the agents row, not the membership: every
+       promo send credits and debits agents.promo_wallet_balance, the figure the
+       Cashier shows. The two columns are separate pots, so they add. */
+    const promoTotal =
+      rows.reduce((sum, r) => sum + num(r.promo_balance), 0) +
+      (agentRes.data || []).reduce((sum, r) => sum + num(r.promo_wallet_balance), 0);
     const businessTotal = (agentRes.data || []).reduce(
       (sum, r) => sum + num(r.agent_wallet_balance),
       0
@@ -224,7 +232,7 @@ export const WalletService = {
    * Mint chips using diamonds.
    *
    * MINTING RULES:
-   * - If the club belongs to a Union, ONLY the Union owner can mint chips.
+   * - A member club has no chip mint, including when the viewer owns its union.
    *   The club's mint functionality is LOCKED once they join a union.
    *   All chips must originate from the Union level and flow down.
    * - If the club is standalone (no union affiliation), the club owner can mint directly.
@@ -249,49 +257,20 @@ export const WalletService = {
     if (!idempotencyKey || typeof idempotencyKey !== 'string') {
       throw new Error('A mint needs an idempotency key held by the caller');
     }
-    // Resolve the authenticated minter. Server-side authorization is enforced by
-    // mint_club_chips (which now rejects a null minter), but we resolve it here so
-    // the union-lock check below is never silently skipped when a caller omits the
-    // id — previously callers that passed no requestingUserId bypassed the lock.
-    let minterId = requestingUserId;
-    if (!minterId) {
-      const authData = await import('../lib/authUtils').then((m) => m.readLocalSession());
-      minterId = authData?.userId;
-    }
-    if (!minterId) throw new Error('Authentication required to mint chips');
-
-    // clubId from a route param may be an integer club_id; resolve to the uuid PK so
-    // the lookup and the mint_club_chips RPC (uuid arg) don't reject it.
+    const callerId =
+      requestingUserId ?? (await import('../lib/authUtils')).readLocalSession()?.userId;
+    if (!callerId) throw new Error('Authentication required to mint chips');
     const resolvedClubId = await resolveClubUUID(clubId);
-
-    // 1. Check if club belongs to a union
-    const { data: club } = await supabase
+    const { readCashierMintScope } = await import('./cashierMintScope');
+    if (!resolvedClubId || (await readCashierMintScope(resolvedClubId)) !== 'club') {
+      throw new Error('Minting Requires An Authorized Standalone Club Bank.');
+    }
+    const { data: club, error: clubError } = await supabase
       .from('clubs')
-      .select('id, name, owner_id, union_id')
+      .select('id, owner_id')
       .eq('id', resolvedClubId)
       .maybeSingle();
-
-    if (!club) throw new Error('Club not found');
-
-    // 2. If club is in a union, minting must go through the union owner
-    if (club.union_id) {
-      const { data: union } = await supabase
-        .from('unions')
-        .select('id, owner_id, name')
-        .eq('id', club.union_id)
-        .maybeSingle();
-
-      if (!union) throw new Error('Union not found');
-
-      // Only the union owner can mint — club owners cannot mint when in a union
-      if (minterId !== union.owner_id) {
-        throw new Error(
-          `Minting is locked for clubs in a union. Only the Union owner (${union.name}) can mint chips. ` +
-            `Contact your union owner for chip allocation.`
-        );
-      }
-    }
-
+    if (clubError || !club) throw new Error('Club Bank Could Not Be Verified.');
     // The price is NOT computed here. /api/club-arena/mint-chips converts the
     // chips with the live rate (fn_ca_bridge_rate, the same function
     // fn_mint_chips_from_diamonds charges at) and reports what it actually
@@ -306,9 +285,14 @@ export const WalletService = {
     // idempotency, and writes the chip_transactions mint row + audit log.
     const {
       data: { session },
+      error: sessionError,
     } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
     const token = session?.access_token;
-    if (!token) throw new Error('Authentication required to mint chips');
+    const minterId = session?.user?.id;
+    if (!token || !minterId || callerId !== minterId) {
+      throw new Error('Authentication required to mint chips');
+    }
 
     const mintResp = await fetch('/api/club-arena/mint-chips', {
       method: 'POST',
@@ -320,7 +304,7 @@ export const WalletService = {
       body: JSON.stringify({
         clubId: resolvedClubId,
         amount: chipAmount,
-        notes: club.union_id ? 'Union mint' : 'Standalone club mint',
+        notes: 'Standalone club mint',
       }),
     });
     const mintData = await mintResp
@@ -331,33 +315,10 @@ export const WalletService = {
     }
     const diamondCost = Number(mintData.diamondsSpent) || 0;
 
-    // 4. Determine who receives the minted chips
-    const mintRecipientId = club.union_id
-      ? (await supabase.from('unions').select('owner_id').eq('id', club.union_id).maybeSingle())
-          .data?.owner_id
-      : club.owner_id;
-
-    // 5. Log mint transaction with full audit trail
-    if (mintRecipientId) {
-      await this.logTransaction(
-        mintRecipientId,
-        'PLAYER',
-        chipAmount,
-        'credit',
-        'mint',
-        club.union_id
-          ? `Union mint: ${chipAmount} chips for ${club.name} (${diamondCost} diamonds spent)`
-          : `Club mint: ${chipAmount} chips (${diamondCost} diamonds spent) - standalone club`,
-        undefined,
-        undefined,
-        clubId
-      );
-    }
-
     // Emit bus event so other pages (CashierPage, ClubFinancials) refresh instantly
     masterBus.emit('BALANCE_UPDATED', {
       source: 'mint',
-      userId: mintRecipientId || clubId,
+      userId: club.owner_id || clubId,
       amount: chipAmount,
     });
 
@@ -475,9 +436,16 @@ export const WalletService = {
 
     if (error) throw error;
     // A { success: false } body must never report as a paid disbursement.
-    const parsed = data as { success?: boolean; error?: string } | null;
+    const parsed = data as { success?: boolean; error?: string; amount?: number | string } | null;
     if (parsed?.success !== true) {
       throw new Error(parsed?.error || 'Promo disbursement outcome is unconfirmed');
+    }
+    // A replayed id answers with the ORIGINAL grant. The receipt is this grant
+    // only when it carries this amount.
+    if (parsed.amount == null || Number(parsed.amount) !== amount) {
+      throw new Error(
+        'The Promo Receipt Does Not Match This Grant. Check The Ledger Before Retrying'
+      );
     }
 
     masterBus.emit('BALANCE_UPDATED', { source: 'promo', userId: playerId });

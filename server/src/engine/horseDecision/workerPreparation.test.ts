@@ -13,6 +13,13 @@ vi.mock('../../services/HorseMindHydrator.js', () => ({ hydrateHorseMind: vi.fn(
 vi.mock('../../services/HorseExploitHydrator.js', () => ({
   hydrateHorseExploitReads: vi.fn(async () => ({ hands: 0, rows: 0 })),
 }));
+// opponentMemoryCountsEveryHand: the boot reader of the hands with no person dealt in is a service of this startup like
+// the others here; it is loaded only while the option is on, and this file's startups never switch it on.
+vi.mock('../../services/HorseEveryHandBoot.js', () => ({
+  loadEveryHandMemory: vi.fn(async () => {
+    throw new Error('the every-hand boot reader must not run in a startup with the option off');
+  }),
+}));
 vi.mock('../../services/BrainTelemetryFlush.js', () => ({
   startBrainTelemetryFlush: vi.fn(),
   stopBrainTelemetryFlush: vi.fn(async () => {}),
@@ -93,7 +100,10 @@ describe('real worker-owned startup preparation', () => {
       expect(prepared).toBe(true);
       ready = true;
     });
-    await vi.waitFor(() => expect(loadGtoChartsForBoot).toHaveBeenCalled());
+    await vi.waitFor(() => {
+      expect(loadGtoChartsForBoot).toHaveBeenCalled();
+      expect(hydrateHorseMindFromDb).toHaveBeenCalled();
+    });
     expect(prepare).not.toHaveBeenCalled();
     expect(ready).toBe(false);
     release();
@@ -170,7 +180,10 @@ describe('real worker-owned startup preparation', () => {
         return error;
       }
     );
-    await vi.waitFor(() => expect(loadGtoChartsForBoot).toHaveBeenCalled());
+    await vi.waitFor(() => {
+      expect(loadGtoChartsForBoot).toHaveBeenCalled();
+      expect(hydrateHorseMindFromDb).toHaveBeenCalled();
+    });
     try {
       expect(finished).toBe(false);
       expect(stopHorseMindPersistence).not.toHaveBeenCalled();
@@ -192,5 +205,33 @@ describe('real worker-owned startup preparation', () => {
     });
     await expect(worker.startServices()).rejects.toThrow('preparation failed');
     expect(stopHorseMindPersistence).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts independent solver and exploit loads immediately beside opponent_memory_schema', async () => {
+    vi.spyOn(equityGovernor, 'startSampling').mockImplementation(() => {});
+    vi.spyOn(equityGovernor, 'stopSampling').mockImplementation(() => {});
+    vi.spyOn(future, 'prepareTournamentFutureHandFacts').mockImplementation(() => {});
+    let releaseSchema!: (status: 'installed' | 'unavailable') => void;
+    vi.mocked(horseOpponentMemorySchema).mockImplementationOnce(
+      () =>
+        new Promise<'installed' | 'unavailable'>((resolve) => {
+          releaseSchema = resolve;
+        })
+    );
+    const startup = worker.startServices();
+    // While opponent_memory_schema is still pending, all independent loads must already have started!
+    await vi.waitFor(() => {
+      expect(horseOpponentMemorySchema).toHaveBeenCalledTimes(1);
+      expect(loadGtoChartsForBoot).toHaveBeenCalledTimes(1);
+      expect(loadGtoPostflopForBoot).toHaveBeenCalledTimes(1);
+      expect(loadGtoPostflopV31ForBoot).toHaveBeenCalledTimes(1);
+      expect(hydrateHorseExploitReads).toHaveBeenCalledTimes(1);
+    });
+    // The durable mind chain still waits for opponent_memory_schema before hydrating.
+    expect(hydrateHorseMindFromDb).not.toHaveBeenCalled();
+    releaseSchema('installed');
+    await startup;
+    expect(hydrateHorseMindFromDb).toHaveBeenCalledTimes(1);
+    expect(hydrateHorseMind).toHaveBeenCalledTimes(1);
   });
 });

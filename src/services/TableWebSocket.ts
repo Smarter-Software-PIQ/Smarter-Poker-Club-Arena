@@ -16,6 +16,8 @@ import { supabase } from '../lib/supabase';
 import { reportError } from '../utils/errorReporter';
 import { roomService } from './RoomService';
 import GameServerAPI from './GameServerAPI';
+import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
+import { randomPresenceKey } from '../lib/presenceKey';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -47,9 +49,27 @@ export interface GameEvent {
   sequence: number;
 }
 
+/**
+ * WHAT A VIEWER PUBLISHES ABOUT ITSELF ON THE TABLE CHANNEL (2026-12-08).
+ *
+ * `table:<id>` is a public Realtime channel: anyone holding the public key and
+ * the table id can join it and read every presence entry. Presence used to
+ * carry every viewer's account id and username, keyed on the account id, at
+ * every table, so an anonymous table (`tables.is_anonymous`, where the engine
+ * shows `Player <seat>` and aliases every other seat's id) handed each seat's
+ * real account to anyone watching the channel, and any table told a listener
+ * who was railing it.
+ *
+ * Presence now never carries identity for an observer, and carries it for a
+ * seated viewer only once the engine has said the table is NOT anonymous
+ * (`anonymity === false`): that is the one case in which the felt already
+ * shows the same name to everyone at the table. Unknown anonymity (before the
+ * first engine snapshot) publishes no identity. The presence key is a random
+ * token per connection, never the account id. Security review F4.3 / F5.8.
+ */
 export interface PlayerPresence {
-  userId: string;
-  username: string;
+  userId?: string;
+  username?: string;
   avatar?: string;
   seatNumber?: number;
   status: 'watching' | 'sitting' | 'away';
@@ -71,6 +91,8 @@ export type ConnectionHandler = (connected: boolean) => void;
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000, 30000]; // Exponential backoff
+const WAKE_JITTER_MIN_MS = 50;
+const WAKE_JITTER_MAX_MS = 300;
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // WEBSOCKET CLIENT CLASS
@@ -84,6 +106,12 @@ export class TableWebSocket {
   private tableId: string;
   private userId: string;
   private username: string;
+  /** false: the engine said this table is not anonymous. true or null: publish no identity. */
+  private anonymity: boolean | null;
+  /** Random per connection; never the account id (2026-12-08). */
+  private readonly presenceKey: string = randomPresenceKey('viewer');
+  private presenceSeat: number | undefined = undefined;
+  private presenceStatus: PlayerPresence['status'] = 'watching';
 
   /** Resync attempts before we accept the gap. getTableState resolves null on failure. */
   private static readonly RESYNC_ATTEMPTS = 3;
@@ -96,6 +124,7 @@ export class TableWebSocket {
   private isConnected = false;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private wakeReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   /**
    * 2026-08-22: terminal flag. The owning hook creates a fresh instance per
    * mount and calls disconnect() on cleanup — but connect() awaits
@@ -112,29 +141,90 @@ export class TableWebSocket {
   private pendingEvents: GameEvent[] = [];
   private cleanupWakeListeners: (() => void) | null = null;
 
-  constructor(tableId: string, userId: string, username: string) {
-    this.tableId = tableId;
+  constructor(tableId: string, userId: string, username: string, anonymity: boolean | null = null) {
+    this.tableId = typeof tableId === 'string' ? tableId.trim() : '';
     this.userId = userId;
     this.username = username;
-    this.attachWakeListeners();
+    this.anonymity = anonymity;
+    if (this.tableId) {
+      this.attachWakeListeners();
+    }
+  }
+
+  /** True only when the engine has said this table is not anonymous. */
+  private get identityMayBePublished(): boolean {
+    return this.anonymity === false;
+  }
+
+  /**
+   * The presence entry this viewer publishes. Identity only for a seated
+   * viewer at a table the engine has declared not anonymous; never for an
+   * observer, never while anonymity is unknown.
+   */
+  presencePayload(): PlayerPresence {
+    const entry: PlayerPresence = {
+      status: this.presenceStatus,
+      joinedAt: Date.now(),
+      ...(this.presenceSeat !== undefined ? { seatNumber: this.presenceSeat } : {}),
+    };
+    if (this.identityMayBePublished && this.presenceSeat !== undefined) {
+      entry.userId = this.userId;
+      entry.username = this.username;
+    }
+    return entry;
+  }
+
+  /**
+   * The engine's word on whether this table is anonymous (null: not known
+   * yet). A change re-publishes this viewer's presence so an entry that
+   * carried identity is replaced at once when a table turns out anonymous.
+   */
+  setAnonymity(anonymity: boolean | null): void {
+    if (this.anonymity === anonymity) return;
+    this.anonymity = anonymity;
+    if (this.isConnected && this.channel && !this.destroyed) {
+      void this.updatePresence({}).catch((error: unknown) =>
+        reportError(error, 'TableWS.presence.anonymity_retrack_failed')
+      );
+    }
   }
 
   private attachWakeListeners(): void {
     if (typeof window === 'undefined' || this.cleanupWakeListeners) return;
-    const onWakeOrOnline = () => {
+    const onWakeOrOnline = (event?: Event) => {
       if (this.destroyed) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       if (!this.isConnected && !this.connectInFlight) {
         this.reconnectAttempt = 0;
         if (this.reconnectTimer) {
           clearTimeout(this.reconnectTimer);
           this.reconnectTimer = null;
         }
+        if (event?.type === 'online') {
+          if (this.wakeReconnectTimer) return;
+          // Small bounded jitter (50-300ms) avoids thundering-herd reconnect storms
+          // across multi-table tabs when network connectivity returns.
+          const jitterMs =
+            WAKE_JITTER_MIN_MS + Math.random() * (WAKE_JITTER_MAX_MS - WAKE_JITTER_MIN_MS);
+          this.wakeReconnectTimer = setTimeout(() => {
+            this.wakeReconnectTimer = null;
+            if (this.destroyed || this.isConnected || this.connectInFlight) return;
+            void this.connect();
+          }, jitterMs);
+          return;
+        }
+        if (this.wakeReconnectTimer) {
+          clearTimeout(this.wakeReconnectTimer);
+          this.wakeReconnectTimer = null;
+        }
         void this.connect();
       }
     };
     window.addEventListener('online', onWakeOrOnline);
     window.addEventListener('focus', onWakeOrOnline);
+    window.addEventListener('pageshow', onWakeOrOnline);
+    window.addEventListener(NATIVE_RESUME_EVENT, onWakeOrOnline);
     const onVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         onWakeOrOnline();
@@ -146,6 +236,8 @@ export class TableWebSocket {
     this.cleanupWakeListeners = () => {
       window.removeEventListener('online', onWakeOrOnline);
       window.removeEventListener('focus', onWakeOrOnline);
+      window.removeEventListener('pageshow', onWakeOrOnline);
+      window.removeEventListener(NATIVE_RESUME_EVENT, onWakeOrOnline);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibility);
       }
@@ -184,7 +276,7 @@ export class TableWebSocket {
   private cancelPendingConnect: (() => void) | null = null;
 
   connect(): Promise<boolean> {
-    if (this.destroyed) return Promise.resolve(false);
+    if (this.destroyed || !this.tableId) return Promise.resolve(false);
     if (this.connectInFlight) return this.connectInFlight;
     if (this.isConnected && this.channel) return Promise.resolve(true);
     this.connectInFlight = this.connectOnce().finally(() => {
@@ -194,6 +286,7 @@ export class TableWebSocket {
   }
 
   private async connectOnce(): Promise<boolean> {
+    if (!this.tableId) return false;
     if (!this.supabase) {
       reportError('Supabase not configured, running in offline mode', 'TableWS.connect.noSupabase');
       return false;
@@ -258,7 +351,7 @@ export class TableWebSocket {
       // Create channel for this table
       this.channel = this.supabase.channel(`table:${this.tableId}`, {
         config: {
-          presence: { key: this.userId },
+          presence: { key: this.presenceKey },
           broadcast: { self: false },
         },
       });
@@ -273,11 +366,17 @@ export class TableWebSocket {
           import('../core/MasterBus').then(
             ({ masterBus }) => {
               masterBus.emit('TIME_BANK_ACTIVATED', {
-                playerId: payload.player_id,
+                // At an anonymous table the engine sends the seat's per-table
+                // alias (never an account id), the seat and `anonymous: true`
+                // (review E2, 2026-12-09); the player's own client knows its
+                // activation by that seat.
+                playerId: typeof payload.player_id === 'string' ? payload.player_id : '',
                 tableId: payload.table_id,
                 secondsGranted: payload.additional_seconds,
                 usesRemaining: payload.uses_remaining ?? 0,
                 totalRemaining: payload.total_remaining ?? 0,
+                ...(typeof payload.seat === 'number' ? { seat: payload.seat } : {}),
+                ...(payload.anonymous === true ? { anonymous: true } : {}),
               });
             },
             (err) => console.warn('[TableWS] Failed to import MasterBus:', err)
@@ -287,8 +386,14 @@ export class TableWebSocket {
           this.handlePresenceSync();
         })
         .on('presence', { event: 'join' }, ({ newPresences }) => {})
-        .on('presence', { event: 'leave' }, ({ leftPresences }) => {})
-        .on(
+        .on('presence', { event: 'leave' }, ({ leftPresences }) => {});
+
+      // Anonymous tables forbid reading/inserting `table_chat` via restrictive
+      // RLS (`table_chat_not_at_an_anonymous_table`), so skip registering a
+      // `postgres_changes` listener there to avoid wasted WAL/RLS fan-out in
+      // `realtime.list_changes`.
+      if (this.anonymity !== true) {
+        this.channel.on(
           'postgres_changes',
           {
             event: 'INSERT',
@@ -304,6 +409,7 @@ export class TableWebSocket {
               .catch(() => {});
           }
         );
+      }
 
       // Subscribe to channel - returns the channel, callback receives status
       // Only register with RoomService after SUBSCRIBED so RoomService never holds a dead channel.
@@ -327,15 +433,14 @@ export class TableWebSocket {
               clearTimeout(this.reconnectTimer);
               this.reconnectTimer = null;
             }
+            if (this.wakeReconnectTimer) {
+              clearTimeout(this.wakeReconnectTimer);
+              this.wakeReconnectTimer = null;
+            }
             roomService.registerChannel(this.tableId, subscribedChannel);
             this.notifyConnection(true);
             try {
-              await subscribedChannel.track({
-                userId: this.userId,
-                username: this.username,
-                status: 'watching',
-                joinedAt: Date.now(),
-              } as PlayerPresence);
+              await subscribedChannel.track(this.presencePayload());
             } catch (error) {
               reportError(error, 'TableWS.presence.track_failed');
             } finally {
@@ -370,6 +475,10 @@ export class TableWebSocket {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    if (this.wakeReconnectTimer) {
+      clearTimeout(this.wakeReconnectTimer);
+      this.wakeReconnectTimer = null;
+    }
 
     // Revoke ownership before awaiting network removal. Late channel callbacks
     // must not resurrect presence or report a successful connection.
@@ -396,6 +505,7 @@ export class TableWebSocket {
 
   private scheduleReconnect(): void {
     if (this.reconnectTimer || this.destroyed) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
     const base = RECONNECT_DELAYS[Math.min(this.reconnectAttempt, RECONNECT_DELAYS.length - 1)];
     // 2026-08-22: jitter. Every client at a table drops at the same moment
@@ -547,7 +657,7 @@ export class TableWebSocket {
     const event: GameEvent = {
       type: 'PLAYER_ACTION',
       tableId: this.tableId,
-      playerId: this.userId,
+      ...(this.identityMayBePublished ? { playerId: this.userId } : {}),
       data: { action, ...data },
       timestamp: Date.now(),
       // 2026-08-22: was `this.lastSequence + 1` — a GUESS that peers read as
@@ -576,8 +686,8 @@ export class TableWebSocket {
     const event: GameEvent = {
       type: 'CHAT_MESSAGE',
       tableId: this.tableId,
-      playerId: this.userId,
-      data: { message, username: this.username },
+      ...(this.identityMayBePublished ? { playerId: this.userId } : {}),
+      data: { message, ...(this.identityMayBePublished ? { username: this.username } : {}) },
       timestamp: Date.now(),
       sequence: 0, // Chat doesn't need ordering
     };
@@ -598,12 +708,9 @@ export class TableWebSocket {
   async updatePresence(updates: Partial<PlayerPresence>): Promise<void> {
     if (this.destroyed || !this.channel || !this.isConnected) return;
 
-    await this.channel.track({
-      userId: this.userId,
-      username: this.username,
-      ...updates,
-      joinedAt: Date.now(),
-    } as PlayerPresence);
+    if ('seatNumber' in updates) this.presenceSeat = updates.seatNumber;
+    if (updates.status) this.presenceStatus = updates.status;
+    await this.channel.track(this.presencePayload());
   }
 
   /**
@@ -754,17 +861,33 @@ export interface UseTableWebSocketResult {
 export function useTableWebSocket(
   tableId: string,
   userId: string,
-  username: string
+  username: string,
+  /** The engine's word on `tables.is_anonymous`; null until it has spoken. */
+  anonymity: boolean | null = null
 ): UseTableWebSocketResult {
   const wsRef = useRef<TableWebSocket | null>(null);
   const usernameRef = useRef(username);
   usernameRef.current = username;
+  const anonymityRef = useRef(anonymity);
+  anonymityRef.current = anonymity;
   const [isConnected, setIsConnected] = useState(false);
   const [presence, setPresence] = useState<TablePresenceState | null>(null);
   const [lastEvent, setLastEvent] = useState<GameEvent | null>(null);
 
   useEffect(() => {
-    const ws = new TableWebSocket(tableId, userId, usernameRef.current);
+    const normalizedTableId = typeof tableId === 'string' ? tableId.trim() : '';
+    if (!normalizedTableId) {
+      wsRef.current = null;
+      setIsConnected(false);
+      setPresence(null);
+      return;
+    }
+    const ws = new TableWebSocket(
+      normalizedTableId,
+      userId,
+      usernameRef.current,
+      anonymityRef.current
+    );
     wsRef.current = ws;
 
     // Set up handlers
@@ -787,6 +910,10 @@ export function useTableWebSocket(
   useEffect(() => {
     wsRef.current?.setUsername(username);
   }, [username]);
+
+  useEffect(() => {
+    wsRef.current?.setAnonymity(anonymity);
+  }, [anonymity]);
 
   const sendAction = useCallback((action: string, data: Record<string, unknown>) => {
     return wsRef.current?.sendAction(action, data) ?? Promise.resolve(false);

@@ -2478,6 +2478,744 @@
       "recoveredFrom": "public.fn_ca_migration_text(20261121143102) md5 3c90b93f9b870be85ae556d29438ad85, equal to the committed file bytes",
       "refusedBy": [],
       "liveVerdict": "Applied directly by Claude (session 01Gw7aDsRQtbAfJZgjgvir7C) through the Supabase MCP at about 14:31 UTC 2026-11-21: hand_source_correction_claim_guard refused the certified correction with HAND_SOURCE_CORRECTION_LEASE_REFUSED (postgres_logs) because its cash branch names each admitted cause. Admits proof_version 20261121142714 only (preimage md5 6d11f374 checked; owner, security, ACL and config unchanged). Read after apply: the engine's resume settled hand #60380607 at 14:31:24 UTC, the kill storm stopped and the table dealt again."
+    },
+    {
+      "version": "20261126185500",
+      "name": "training_game_favorites",
+      "file": "supabase/migrations/20261126185500_training_game_favorites.sql",
+      "md5": "29c3b7726155d7b1b5ed873a5dca9a13",
+      "appliedToProductionAt": "2026-11-26",
+      "recoveredOn": "2026-11-27",
+      "recoveredFrom": "public.fn_ca_migration_text(20261126185500) md5 29c3b7726155d7b1b5ed873a5dca9a13, equal to the committed file bytes",
+      "refusedBy": [],
+      "liveVerdict": "Applied with created_by 'antigravity_sql_push:v4' (the World Hub Training Games Arena Lobby favorites) and never committed here, so Installed and merged migrations agree failed on every pull request. Read from production 2026-11-27: public.training_game_favorites exists with RLS on, exactly the three policies the file creates (select_own, insert_own, delete_own, each auth.uid() = user_id), grants to authenticated of SELECT, INSERT and DELETE only, nothing to anon, 0 rows. No money or seat table is touched."
+    },
+    {
+      "version": "20261127203959",
+      "name": "rename_union_mystery_bounty_to_afternoon",
+      "file": "supabase/migrations/20261127203959_rename_union_mystery_bounty_to_afternoon.sql",
+      "md5": "381ce453fa01924e1810364e8ce9e844",
+      "appliedToProductionAt": "2026-11-27",
+      "recoveredOn": "2026-11-29",
+      "recoveredFrom": "public.fn_ca_migration_text(20261127203959) md5 381ce453fa01924e1810364e8ce9e844, equal to the committed file bytes",
+      "refusedBy": [],
+      "liveVerdict": "Applied through the Supabase MCP (created_by the owner's own account, so from Claude chats on it) and never committed here, so Installed and merged migrations agree failed on main and on every pull request once its 24-hour grace ran out (issue #12431). Read from production 2026-11-29 (read-only): public.fn_ca_midway_weekly_catalog() (not SECURITY DEFINER) contains 'Afternoon Mystery Bounty'; exactly one 'Union Mystery Bounty' remains in it, the fixedBoard key restored by 20261127221054. The function body was rewritten in place by string replace: this repository's last definition of it predates the rename, so a later CREATE OR REPLACE from repository text must carry the rename."
+    },
+    {
+      "version": "20261127210438",
+      "name": "allow_prestart_display_rename_and_rename_afternoon_mystery_bounty",
+      "file": "supabase/migrations/20261127210438_allow_prestart_display_rename_and_rename_afternoon_mystery_bounty.sql",
+      "md5": "c71ea9302838b56f3264ff45554a7ff6",
+      "appliedToProductionAt": "2026-11-27",
+      "recoveredOn": "2026-11-29",
+      "recoveredFrom": "public.fn_ca_migration_text(20261127210438) md5 c71ea9302838b56f3264ff45554a7ff6, equal to the committed file bytes",
+      "refusedBy": [],
+      "liveVerdict": "Applied through the Supabase MCP (created_by the owner's own account, so from Claude chats on it) and never committed here, so Installed and merged migrations agree failed on main and on every pull request once its 24-hour grace ran out (issue #12431). Read from production 2026-11-29 (read-only): public.fn_guard_managed_game_lifecycle() (not SECURITY DEFINER, md5 of pg_get_functiondef 904ddd89157efa46894cb6e8e48f8d54) carries the display-name rename allowance gated on current_user = postgres, app.display_rename_rule = on, an unchanged club_id and status ANNOUNCED or REGISTERING. No ANNOUNCED or REGISTERING tournament is still named 'Union Mystery Bounty'. The guard body was rewritten in place by string replace; a later CREATE OR REPLACE from repository text must carry the allowance or drop it on purpose."
+    },
+    {
+      "version": "20261127221054",
+      "name": "afternoon_mystery_bounty_keep_engine_template_key",
+      "file": "supabase/migrations/20261127221054_afternoon_mystery_bounty_keep_engine_template_key.sql",
+      "md5": "e6eebddaa406b547cdf5b9ef3bb774ab",
+      "appliedToProductionAt": "2026-11-27",
+      "recoveredOn": "2026-11-29",
+      "recoveredFrom": "public.fn_ca_migration_text(20261127221054) md5 e6eebddaa406b547cdf5b9ef3bb774ab, equal to the committed file bytes",
+      "refusedBy": [],
+      "liveVerdict": "Applied through the Supabase MCP (created_by the owner's own account, so from Claude chats on it) and never committed here, so Installed and merged migrations agree failed on main and on every pull request once its 24-hour grace ran out (issue #12431). Read from production 2026-11-29 (read-only): the catalog holds '\"fixedBoard\": \"Union Mystery Bounty (PLO5)\"' exactly once (md5 of pg_get_functiondef e5aceb097afae77a6890e460e3c1d0e1); tournament_schedules 574129d4-2592-4732-856e-144bb51bc9f4 is active and f267fb55-1e15-4ef9-b885-b0bcfb28e94d is inactive, as the statement left them."
+    },
+    {
+      "version": "20261127221116",
+      "name": "cancel_empty_duplicate_union_mystery_bounty_nov28",
+      "file": "supabase/migrations/20261127221116_cancel_empty_duplicate_union_mystery_bounty_nov28.sql",
+      "md5": "15db90c2f988722b122d3d45cbeb88d5",
+      "appliedToProductionAt": "2026-11-27",
+      "recoveredOn": "2026-11-29",
+      "recoveredFrom": "public.fn_ca_migration_text(20261127221116) md5 15db90c2f988722b122d3d45cbeb88d5, equal to the committed file bytes",
+      "refusedBy": [],
+      "liveVerdict": "Applied through the Supabase MCP (created_by the owner's own account, so from Claude chats on it) and never committed here, so Installed and merged migrations agree failed on main and on every pull request once its 24-hour grace ran out (issue #12431). Read from production 2026-11-29 (read-only): tournament eab6f974-05a9-4ba0-a331-0d66b4a3578c is CANCELLED with 0 tournament_players rows; it was cancelled through public.atomic_cancel_tournament after the statement's own empty-field check. One-shot data operation on one row: it declares nothing and cannot replay (it would raise on the already-cancelled event)."
+    },
+    {
+      "version": "20261127221125",
+      "name": "cancel_empty_duplicate_union_mystery_bounty_nov30",
+      "file": "supabase/migrations/20261127221125_cancel_empty_duplicate_union_mystery_bounty_nov30.sql",
+      "md5": "f694ab9cf25b077396a80f8bef9973d9",
+      "appliedToProductionAt": "2026-11-27",
+      "recoveredOn": "2026-11-29",
+      "recoveredFrom": "public.fn_ca_migration_text(20261127221125) md5 f694ab9cf25b077396a80f8bef9973d9, equal to the committed file bytes",
+      "refusedBy": [],
+      "liveVerdict": "Applied through the Supabase MCP (created_by the owner's own account, so from Claude chats on it) and never committed here, so Installed and merged migrations agree failed on main and on every pull request once its 24-hour grace ran out (issue #12431). Read from production 2026-11-29 (read-only): tournament dfa199d5-ce24-4966-9726-59b44989a915 is CANCELLED with 0 tournament_players rows; cancelled through public.atomic_cancel_tournament after the statement's own empty-field check. One-shot data operation on one row: it declares nothing and cannot replay."
+    },
+    {
+      "version": "20261128170942",
+      "name": "training_leaderboard_board_v1",
+      "file": "supabase/migrations/20261128170942_training_leaderboard_board_v1.sql",
+      "md5": "bf7d0d5ac9908704c148ed612421cc6f",
+      "appliedToProductionAt": "2026-11-28",
+      "recoveredOn": "2026-11-29",
+      "recoveredFrom": "public.fn_ca_migration_text(20261128170942) md5 bf7d0d5ac9908704c148ed612421cc6f, equal to the committed file bytes",
+      "refusedBy": [],
+      "liveVerdict": "Applied through the Supabase MCP (created_by the owner's own account, so from Claude chats on it) and never committed here, so Installed and merged migrations agree failed on main and on every pull request once its 24-hour grace ran out (issue #12431). Read from production 2026-11-29 (read-only): public.fn_training_leaderboard_board_v1(text, text, text, text, integer, text, integer, uuid) exists, SECURITY DEFINER, owner postgres, search_path=public pinned; EXECUTE is held by service_role and by neither anon nor authenticated, as the statement's own assertion requires. It reads training_verified_leaderboard and profiles and writes nothing."
+    },
+    {
+      "version": "20261203204625",
+      "name": "bbj_unclaimed_shares_redrive_sweep",
+      "file": "supabase/migrations/20261203204625_bbj_unclaimed_shares_redrive_sweep.sql",
+      "md5": "b40052b000bd16b7b789697a7f5368a1",
+      "appliedToProductionAt": "2026-12-03T20:46:25Z",
+      "recoveredOn": "2026-12-03",
+      "recoveredFrom": "public.fn_ca_migration_text(20261203204625) md5 b40052b000bd16b7b789697a7f5368a1, equal to the committed file bytes",
+      "issue": "Incident 8839f006 (bbj_ledger_delete_guard). Applied through the Supabase MCP while fixing the BBJ recipient credit at its root; this sweep paid the one parked share (35.42 to 86e42f5e, payout 2889ef5a) at 20:46 UTC. The band-aid gate then correctly identified it as compensation, and it was retired in production 22 minutes later by 20261203210827_bbj_parked_share_screams_at_park_not_on_a_timer.",
+      "refusedBy": [
+        "check-no-new-band-aids: periodic work ca-bbj-unclaimed-redrive-15m without a periodic-work reason"
+      ],
+      "liveVerdict": "Read 2026-12-03 21:10 UTC: the finding is FALSE of production today. cron.job holds no ca-bbj-unclaimed-redrive-15m row (unscheduled by 20261203210827), pg_proc holds no fn_bbj_redrive_unclaimed_shares (dropped), ca_money_rpc_registry marks it retired, and ca_guard_defs no longer lists it. The only remaining park cause (no member record in the hand club) is announced at source: bbj_credit_one_recipient now inserts a financial_alerts row (warning, or info for cert/horse payees) in the same transaction that parks the share, and the payout replay path redeems it exactly once."
+    },
+    {
+      "version": "20261203210435",
+      "name": "bbj_money_doors_join_the_guard_watchlist",
+      "file": "supabase/migrations/20261203210435_bbj_money_doors_join_the_guard_watchlist.sql",
+      "md5": "bef93762a837a786be16224a71f000fb",
+      "appliedToProductionAt": "2026-12-03T21:04:35Z",
+      "recoveredOn": "2026-12-03",
+      "recoveredFrom": "public.fn_ca_migration_text(20261203210435) md5 bef93762a837a786be16224a71f000fb, equal to the committed file bytes",
+      "issue": "Incident 8839f006 (bbj_ledger_delete_guard). Applied through the Supabase MCP while hardening the BBJ ledger doors; recorded byte-exact.",
+      "refusedBy": [
+        "tests/a-declared-guard-change-is-recorded-not-raised.law.test.ts: redefines fn_ca_guard_watchlist without fn_ca_declare_guard_redefinition"
+      ],
+      "liveVerdict": "Read 2026-12-03 21:30 UTC: the finding is FALSE of production today. The migration upserted ca_guard_defs for the guards it redefined (the same baseline fn_ca_declare_guard_redefinition writes) instead of calling the canonical declaration; fn_ca_guard_defs_watch reported 0 changes and no INFO notice was opened. The canonical call was then made for fn_ca_guard_watchlist, bbj_credit_one_recipient, fn_bbj_recipient_club and fn_bbj_ledger_delete_guard: every ca_guard_defs.def_hash equals md5 of the live pg_get_functiondef, each carries declared_ref incident 8839f006, and ca_guard_def_history holds each definition text."
+    },
+    {
+      "version": "20261203210827",
+      "name": "bbj_parked_share_screams_at_park_not_on_a_timer",
+      "file": "supabase/migrations/20261203210827_bbj_parked_share_screams_at_park_not_on_a_timer.sql",
+      "md5": "954644bb7b5690c7435b4fa264663611",
+      "appliedToProductionAt": "2026-12-03T21:08:27Z",
+      "recoveredOn": "2026-12-03",
+      "recoveredFrom": "public.fn_ca_migration_text(20261203210827) md5 954644bb7b5690c7435b4fa264663611, equal to the committed file bytes",
+      "issue": "Incident 8839f006 (bbj_ledger_delete_guard). Applied through the Supabase MCP while hardening the BBJ ledger doors; recorded byte-exact.",
+      "refusedBy": [
+        "tests/a-declared-guard-change-is-recorded-not-raised.law.test.ts: redefines fn_ca_guard_watchlist without fn_ca_declare_guard_redefinition"
+      ],
+      "liveVerdict": "Read 2026-12-03 21:30 UTC: the finding is FALSE of production today. The migration upserted ca_guard_defs for the guards it redefined (the same baseline fn_ca_declare_guard_redefinition writes) instead of calling the canonical declaration; fn_ca_guard_defs_watch reported 0 changes and no INFO notice was opened. The canonical call was then made for fn_ca_guard_watchlist, bbj_credit_one_recipient, fn_bbj_recipient_club and fn_bbj_ledger_delete_guard: every ca_guard_defs.def_hash equals md5 of the live pg_get_functiondef, each carries declared_ref incident 8839f006, and ca_guard_def_history holds each definition text."
+    },
+    {
+      "version": "20261203203053",
+      "name": "bbj_recipient_club_resolver_lightning_aware",
+      "file": "supabase/migrations/20261203203053_bbj_recipient_club_resolver_lightning_aware.sql",
+      "md5": "54292a430af081f8618493dc8b4f81f5",
+      "appliedToProductionAt": "2026-12-03T20:30:53Z",
+      "recoveredOn": "2026-12-03",
+      "recoveredFrom": "public.fn_ca_migration_text(20261203203053) md5 54292a430af081f8618493dc8b4f81f5, equal to the committed file bytes",
+      "issue": "Incident 8839f006 (bbj_ledger_delete_guard). Applied through the Supabase MCP as the root-cause fix; recorded byte-exact.",
+      "refusedBy": [
+        "tests/unit/aMergedMigrationIsInstallable.test.ts: not wrapped in BEGIN; ... COMMIT; (applied through the Supabase MCP, which wraps each migration in its own transaction)",
+        "tests/a-migration-proves-its-functions-before-commit.law.test.ts: public.fn_bbj_recipient_club has no inline -- @probe-for DO block"
+      ],
+      "liveVerdict": "Read 2026-12-03 21:40 UTC: public.fn_bbj_recipient_club(uuid,uuid,uuid) exists, SECURITY DEFINER, owner postgres, search_path pinned; EXECUTE held by service_role only (not anon, not authenticated); registered approved in ca_money_rpc_registry; on fn_ca_guard_watchlist with a declared baseline. Probed live 20:31 UTC instead of inline: for payout 2889ef5a it returned the club each of the five recipients was actually paid in (2a1132b9 x4, a0000000 x1), including the Lightning pooled player 86e42f5e whom the old table-only lookup could not resolve."
+    },
+    {
+      "version": "20261203204554",
+      "name": "bbj_recipient_decides_before_it_claims",
+      "file": "supabase/migrations/20261203204554_bbj_recipient_decides_before_it_claims.sql",
+      "md5": "c7580f98f7fdcc9ed2bca8ed32c76170",
+      "appliedToProductionAt": "2026-12-03T20:45:54Z",
+      "recoveredOn": "2026-12-03",
+      "recoveredFrom": "public.fn_ca_migration_text(20261203204554) md5 c7580f98f7fdcc9ed2bca8ed32c76170, equal to the committed file bytes",
+      "issue": "Incident 8839f006 (bbj_ledger_delete_guard). Applied through the Supabase MCP as the root-cause fix; recorded byte-exact.",
+      "refusedBy": [
+        "tests/unit/aMergedMigrationIsInstallable.test.ts: not wrapped in BEGIN; ... COMMIT; (applied through the Supabase MCP, which wraps each migration in its own transaction)",
+        "tests/a-migration-proves-its-functions-before-commit.law.test.ts: public.bbj_credit_one_recipient has no inline -- @probe-for DO block"
+      ],
+      "liveVerdict": "Read 2026-12-03 21:40 UTC: superseded the same hour by 20261203210827, which redefines public.bbj_credit_one_recipient with the identical decide-before-claim body plus the park alert; EXECUTE held by service_role only; on fn_ca_guard_watchlist with a declared baseline. Probed live in rolled-back transactions instead of inline: redeem of the parked 35.42 paid 35.42 once, a replay paid 0, no bbj_ledger_deletions row; a park for an unresolvable recipient returned the share to the backup reserve, recorded the debt, wrote no recipient or credit-key row and removed nothing. The real redeem at 20:46 UTC left payout 2889ef5a at 425.00 of 425.00."
+    },
+    {
+      "version": "20261203210344",
+      "name": "bbj_ledger_tables_are_append_only",
+      "file": "supabase/migrations/20261203210344_bbj_ledger_tables_are_append_only.sql",
+      "md5": "bc558451f04d09fc22b6c2036c473d1e",
+      "appliedToProductionAt": "2026-12-03T21:03:44Z",
+      "recoveredOn": "2026-12-03",
+      "recoveredFrom": "public.fn_ca_migration_text(20261203210344) md5 bc558451f04d09fc22b6c2036c473d1e, equal to the committed file bytes",
+      "issue": "Incident 8839f006 (bbj_ledger_delete_guard). Applied through the Supabase MCP as the root-cause fix; recorded byte-exact.",
+      "refusedBy": [
+        "tests/unit/aMergedMigrationIsInstallable.test.ts: not wrapped in BEGIN; ... COMMIT; (applied through the Supabase MCP, which wraps each migration in its own transaction)"
+      ],
+      "liveVerdict": "Read 2026-12-03 21:40 UTC: public.fn_bbj_ledger_delete_guard refuses removal (42501) without an app.ledger_maintenance reason of 20+ characters, and BEFORE TRUNCATE triggers trg_bbj_recipients_truncate_guard, trg_bbj_payouts_truncate_guard and trg_bbj_winners_truncate_guard exist. Probed live in a rolled-back transaction: DELETE on bbj_payout_recipients refused, TRUNCATE bbj_winners refused, DELETE on bbj_payouts refused (cascade path), row count unchanged at 1454; with a sanctioned reason the removal proceeded and was logged to bbj_ledger_deletions. fn_undeclared_money_triggers() returns 0 rows."
+    },
+    {
+      "version": "20261210052718",
+      "name": "retired_midway_bookings_with_no_person_are_cancelled",
+      "file": "supabase/migrations/20261210052718_retired_midway_bookings_with_no_person_are_cancelled.sql",
+      "md5": "10c30bac5622f243f05efcd73bafe75f",
+      "appliedToProductionAt": "2026-12-10T05:27:18Z",
+      "recoveredOn": "2026-12-10",
+      "recoveredFrom": "public.fn_ca_migration_text(20261210052718) md5 10c30bac5622f243f05efcd73bafe75f, equal to the committed file bytes",
+      "issue": "Retired Midway series bookings (posted before the 20261208074455 calendar cut) kept dealing horse-only paid MTTs. Applied through the Supabase MCP; recorded byte-exact.",
+      "refusedBy": [
+        "scripts/ci/migration-cost-shape.mjs: SET LOCAL statement_timeout = '170s' exceeds the 12 s applier budget (applied through the Supabase MCP, not the applier)"
+      ],
+      "liveVerdict": "Read 2026-12-10 05:30 UTC: smarter_private.retired_booking_cancellations_20261210 holds 44 rows, every one cancelled=false (42501 managed-lifecycle guard, 55P03 lane busy, or P0001 registered player); no tournament row changed status."
+    },
+    {
+      "version": "20261210053018",
+      "name": "a_horse_does_not_buy_into_a_retired_series_booking",
+      "file": "supabase/migrations/20261210053018_a_horse_does_not_buy_into_a_retired_series_booking.sql",
+      "md5": "ed8a4c82e1edb44e301631e9074411cc",
+      "appliedToProductionAt": "2026-12-10T05:30:18Z",
+      "recoveredOn": "2026-12-10",
+      "recoveredFrom": "public.fn_ca_migration_text(20261210053018) md5 ed8a4c82e1edb44e301631e9074411cc, equal to the committed file bytes",
+      "issue": "Horses bought into bookings of retired Midway series one hour before start. Applied through the Supabase MCP as the root-cause fix; recorded byte-exact.",
+      "refusedBy": [
+        "scripts/ci/migration-cost-shape.mjs: SET LOCAL statement_timeout = '15s' exceeds the 12 s applier budget (applied through the Supabase MCP, not the applier)"
+      ],
+      "postImages": [
+        {
+          "function": "public.fn_register_horse_for_tournament(uuid,uuid,boolean)",
+          "md5": "8c042898f3adf7a3a9667b82fb43ef01"
+        }
+      ],
+      "liveVerdict": "Read 2026-12-10 05:32 UTC: fn_register_horse_for_tournament returns {ok:false, reason:horse_skips_retired_series_booking} for a horse on retired booking d74d03ae (Omaha Thursday Opener) and on removed-weekday booking eb91c3d8 (Sunrise Bounty Thu); smarter_private.fn_ca_tournament_is_retired_series_booking is false for the next Nightly 20K, Prime Time Free Buy and Thursday Happy Hour Bounty."
+    },
+    {
+      "version": "20261210154535",
+      "name": "horses_register_for_every_scheduled_tournament_again",
+      "file": "supabase/migrations/20261210154535_horses_register_for_every_scheduled_tournament_again.sql",
+      "md5": "7438a28e134a4675bff72b8b915c5633",
+      "appliedToProductionAt": "2026-12-10T15:45:35Z",
+      "recoveredOn": "2026-12-10",
+      "recoveredFrom": "public.fn_ca_migration_text(20261210154535) md5 7438a28e134a4675bff72b8b915c5633, equal to the committed file bytes",
+      "issue": "Owner order 2026-12-10 09:44 Chicago: every scheduled tournament runs normally and horses register for every booked tournament; deliberate rollback of the 20261210053018 guard applied through the Supabase MCP the minute it was ordered; recorded byte-exact.",
+      "refusedBy": [
+        "tests/a-migration-proves-its-functions-before-commit.law.test.ts: rewrites fn_register_horse_for_tournament through pg_get_functiondef with no -- @probe-for block (the $post$ block asserts the restored body md5 instead)"
+      ],
+      "liveVerdict": "Read 2026-12-10 09:47 Chicago: fn_register_horse_for_tournament(uuid,uuid,boolean) md5 is 7ebcd833d30a509a6547eb469d2ebf07 (the exact pre-Dec-10 body) and contains no horse_skips_retired_series_booking; within two minutes horses had registered into Morning Grinder (17, running), the 9:45 satellite (9, running), Mid-Morning Turbo (18) and Brunch Special PKO (17)."
+    },
+    {
+      "version": "20261210160620",
+      "name": "midway_schedule_keeps_the_sunday_200_and_adds_a_daily_2_30_pm_deep_stack",
+      "file": "supabase/migrations/20261210160620_midway_schedule_keeps_the_sunday_200_and_adds_a_daily_2_30_pm_deep_stack.sql",
+      "md5": "cee32029670acf5b1c79b2e4ab008929",
+      "appliedToProductionAt": "2026-12-10T16:06:20Z",
+      "recoveredOn": "2026-12-10",
+      "recoveredFrom": "public.fn_ca_migration_text(20261210160620) md5 cee32029670acf5b1c79b2e4ab008929, equal to the committed file bytes",
+      "issue": "Owner approval 2026-12-10 10:01 Chicago of the reduced Midway schedule: keep the Sunday 200 Deep Stack weekly and add a daily 2:30 PM tournament. Applied through the Supabase MCP after the 10:00 engine break released; recorded byte-exact.",
+      "refusedBy": [
+        "scripts/ci/check-new-migration-version-collisions.mjs namingProblems: name is 72 characters (production stored the full name in supabase_migrations.schema_migrations)"
+      ],
+      "liveVerdict": "Read 2026-12-10 10:08 Chicago: 16 active Midway series, 74 weekly starts; Sunday 200 Deep Stack (4a367d72) active Sundays 13:00 with the Dec 13 booking registering; Afternoon Deep Stack (NLH) (b14c7932) active every day at 14:30 with today's booking registering; fn_ca_midway_weekly_catalog() returns 145 entries.",
+      "postImages": [
+        {
+          "function": "public.fn_ca_midway_weekly_catalog()",
+          "md5": "ea38585bb7222357cc33764df59ea389"
+        }
+      ],
+      "postImageDerivation": "the pre-image 20261210163403 pins, and reproduced 2026-12-14 by undoing 20261212225327 and 20261210163403 on the installed catalog"
+    },
+    {
+      "version": "20261210163403",
+      "name": "the_sunday_200_satellites_run_again",
+      "file": "supabase/migrations/20261210163403_the_sunday_200_satellites_run_again.sql",
+      "md5": "a28662e623e5e44065832989abc93310",
+      "appliedToProductionAt": "2026-12-10T16:34:03Z",
+      "recoveredOn": "2026-12-10",
+      "recoveredFrom": "public.fn_ca_migration_text(20261210163403) md5 a28662e623e5e44065832989abc93310, equal to the committed file bytes",
+      "issue": "Owner order 2026-12-10 10:31 Chicago: the Sunday 200 is the only satellite target that runs; its four Sunday Deep Stack satellite series run daily again (11:15 AM, 1:15 PM, 5:45 PM, 8:15 PM); applied through the Supabase MCP the minute it was ordered; recorded byte-exact.",
+      "refusedBy": [
+        "applied through the Supabase MCP before its pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-10 10:35 Chicago: 20 active Midway series, 102 weekly starts, 170,250 GTD; the only active satellites are the four Sunday Deep Stack satellite series.",
+      "postImages": [
+        {
+          "function": "public.fn_ca_midway_weekly_catalog()",
+          "md5": "1c8fd69ca6ffb8e3320034690054e13b"
+        }
+      ],
+      "postImageDerivation": "reproduced 2026-12-14 from the installed catalog by undoing 20261212225327, the only later change to it; the same reconstruction one step further reproduces ea38585b, the pre-image this recording pinned"
+    },
+    {
+      "version": "20261210164850",
+      "name": "cash_tables_follow_the_owner_hours_and_human_tables_never_co",
+      "file": "supabase/migrations/20261210164850_cash_tables_follow_the_owner_hours_and_human_tables_never_co.sql",
+      "md5": "963f38f29bec4eab1a2c7c381e2fe07e",
+      "appliedToProductionAt": "2026-12-10T16:48:50Z",
+      "recoveredOn": "2026-12-10",
+      "recoveredFrom": "public.fn_ca_migration_text(20261210164850) md5 963f38f29bec4eab1a2c7c381e2fe07e, equal to the committed file bytes",
+      "issue": "Owner order 2026-12-10 10:40 Chicago: horse-only cash tables run 2 from 03:00-13:59, 2-4 from 14:00-17:59, 5-6 from 18:00-21:59 (22:00-02:59 unchanged at 4); a table with a human is added on top and never counts against the cap; applied through the Supabase MCP the minute it was ordered; recorded byte-exact.",
+      "refusedBy": [
+        "tests/cash-caps-follow-human-play-round-three.law.test.ts: 18:00-21:59 rises from 4 to 6 on the owner's explicit order (law updated in the same change)"
+      ],
+      "postImages": [
+        {
+          "function": "public.fn_cash_hourly_table_range(timestamp with time zone)",
+          "md5": "43390303d75c1058ac81f8bcd3bf49fe"
+        },
+        {
+          "function": "public.fn_cash_hourly_table_capacity_census()",
+          "md5": "b0710f6aaadd56a6d51e51bbe2360f32"
+        },
+        {
+          "function": "public.fn_cash_hourly_slot_plan()",
+          "md5": "e6a582c90596958220299d85e121ef62"
+        },
+        {
+          "function": "public.fn_cash_hourly_table_admissions()",
+          "md5": "babd41b82c053d2304ecc2a28874146a"
+        }
+      ],
+      "liveVerdict": "Read 2026-12-10 10:50 Chicago: fn_cash_hourly_table_range gives 0-2:4, 3-13:2, 14-17:4, 18-21:6, 22-23:4 for 2026-12-11; current hour 10 reads target_min 1, table_cap 2; fn_cash_hourly_table_capacity_census returns no table with a human; every function stays service_role only."
+    },
+    {
+      "version": "20261212163655",
+      "name": "commander_test_week_20261212_auto_runner",
+      "file": "supabase/migrations/20261212163655_commander_test_week_20261212_auto_runner.sql",
+      "md5": "9b063649386e12c9f126d4e14342ac09",
+      "appliedToProductionAt": "2026-12-12T16:36:55Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261212163655) md5 9b063649386e12c9f126d4e14342ac09, equal to the committed file bytes",
+      "issue": "Commander test-week automation (Dec 12): applied through the Supabase MCP under the owner's Supabase management API account and never committed to any repository (no byte match on any Commander or Club Arena branch). Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "check-no-new-band-aids: schedules periodic work (cron job commander-test-week-auto-runner) without a periodic-work line"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: smarter_private.commander_test_week_tick() is SECURITY DEFINER, EXECUTE for no browser role and not for service_role; cron job commander-test-week-auto-runner is active on 1-59/2 * * * *. It drives the Commander test-week simulation; it pays, re-drives and repairs nothing on the Club Arena side. Whether the test week should still run belongs to the Commander lane."
+    },
+    {
+      "version": "20261212172402",
+      "name": "commander_test_week_20261212_varied_runner",
+      "file": "supabase/migrations/20261212172402_commander_test_week_20261212_varied_runner.sql",
+      "md5": "8d71c01f45904bba2103732704ea4f9d",
+      "appliedToProductionAt": "2026-12-12T17:24:02Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261212172402) md5 8d71c01f45904bba2103732704ea4f9d, equal to the committed file bytes",
+      "issue": "Commander test-week automation, varied runner (Dec 12): applied through the Supabase MCP under the owner's Supabase management API account; replaces the tick function of 20261212163655; never committed to any repository. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: smarter_private.commander_test_week_tick() is SECURITY DEFINER with search_path pinned and EXECUTE for no anon, authenticated or service_role caller; only the pg_cron job commander-test-week-auto-runner (recorded with 20261212163655) runs it."
+    },
+    {
+      "version": "20261213042741",
+      "name": "commander_seat_open_calls",
+      "file": "supabase/migrations/20261213042741_commander_seat_open_calls.sql",
+      "md5": "083fb70f167144063aa351b8663fa96a",
+      "appliedToProductionAt": "2026-12-13T04:27:41Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213042741) md5 083fb70f167144063aa351b8663fa96a, equal to the committed file bytes; also byte-identical to the author's file 20261213043000_commander_seat_open_calls.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213043000_commander_seat_open_calls.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "check-explicit-table-access: public.commander_seat_open_calls does not REVOKE ALL from service_role before granting"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: public.commander_seat_open_calls has RLS on and grants only INSERT, SELECT, UPDATE to service_role (no anon, authenticated or PUBLIC grant), which is the end state the finding asks for. All four functions: EXECUTE for service_role only."
+    },
+    {
+      "version": "20261213051243",
+      "name": "commander_automatic_seat_call_sms_opt_in",
+      "file": "supabase/migrations/20261213051243_commander_automatic_seat_call_sms_opt_in.sql",
+      "md5": "8798f5bdcae6ab76a834496fec2308e7",
+      "appliedToProductionAt": "2026-12-13T05:12:43Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213051243) md5 8798f5bdcae6ab76a834496fec2308e7, equal to the committed file bytes; also byte-identical to the author's file 20261213044000_commander_automatic_seat_call_sms_opt_in.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213044000_commander_automatic_seat_call_sms_opt_in.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213062417",
+      "name": "commander_seat_open_call_privileges",
+      "file": "supabase/migrations/20261213062417_commander_seat_open_call_privileges.sql",
+      "md5": "b2596ee2b29b3ac998a81cda4eee94eb",
+      "appliedToProductionAt": "2026-12-13T06:24:17Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213062417) md5 b2596ee2b29b3ac998a81cda4eee94eb, equal to the committed file bytes; also byte-identical to the author's file 20261213053000_commander_seat_open_call_privileges.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213053000_commander_seat_open_call_privileges.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213103345",
+      "name": "commander_seat_open_sms_readiness",
+      "file": "supabase/migrations/20261213103345_commander_seat_open_sms_readiness.sql",
+      "md5": "34ccad0d42bc0324b879d6b1e1eb29e1",
+      "appliedToProductionAt": "2026-12-13T10:33:45Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213103345) md5 34ccad0d42bc0324b879d6b1e1eb29e1, equal to the committed file bytes; also byte-identical to the author's file 20261213060000_commander_seat_open_sms_readiness.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213060000_commander_seat_open_sms_readiness.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213103347",
+      "name": "commander_prelude_inbound_receipts",
+      "file": "supabase/migrations/20261213103347_commander_prelude_inbound_receipts.sql",
+      "md5": "969ca4d8fc60dda8bd65dec34dabb863",
+      "appliedToProductionAt": "2026-12-13T10:33:47Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213103347) md5 969ca4d8fc60dda8bd65dec34dabb863, equal to the committed file bytes; also byte-identical to the author's file 20261213061000_commander_prelude_inbound_receipts.sql on smarter-poker-commander branch agent/01a26d11/seat-open-delivery (head 78d18161)",
+      "issue": "Commander lane (seat-open delivery, session agent/01a26d11): applied through the Supabase MCP under the owner's Supabase management API account; the author's own file is byte-identical on the unmerged Commander branch agent/01a26d11/seat-open-delivery as supabase/migrations/20261213061000_commander_prelude_inbound_receipts.sql, under the author's version, so production's history row named a version no repository holds. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213110317",
+      "name": "expand_commander_tournament_types_for_template_library",
+      "file": "supabase/migrations/20261213110317_expand_commander_tournament_types_for_template_library.sql",
+      "md5": "8803d4c1ea678c293232c2054115e0ea",
+      "appliedToProductionAt": "2026-12-13T11:03:17Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213110317) md5 8803d4c1ea678c293232c2054115e0ea, equal to the committed file bytes",
+      "issue": "Commander tournament template library (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213173105",
+      "name": "commander_r7_deadlock_rpcs_and_invites_delete",
+      "file": "supabase/migrations/20261213173105_commander_r7_deadlock_rpcs_and_invites_delete.sql",
+      "md5": "872fb8d55cd0ff8d3e898e943b8a1738",
+      "appliedToProductionAt": "2026-12-13T17:31:05Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213173105) md5 872fb8d55cd0ff8d3e898e943b8a1738, equal to the committed file bytes",
+      "issue": "Commander R7 deadlock RPCs (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account as a split of Commander main's 20261213170000_commander_r7_deadlock_constraints_and_invites_delete.sql; the applied bytes are not in any repository. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213173121",
+      "name": "commander_r7_invites_and_closed_games_constraints",
+      "file": "supabase/migrations/20261213173121_commander_r7_invites_and_closed_games_constraints.sql",
+      "md5": "2242d750c19f9176f3e2e80704d0e543",
+      "appliedToProductionAt": "2026-12-13T17:31:21Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213173121) md5 2242d750c19f9176f3e2e80704d0e543, equal to the committed file bytes",
+      "issue": "Commander R7 constraints (Dec 13): the second half of the same split of Commander main's 20261213170000; applied through the Supabase MCP under the owner's Supabase management API account. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213203934",
+      "name": "commander_rewards_engine_v2_schema_and_tables",
+      "file": "supabase/migrations/20261213203934_commander_rewards_engine_v2_schema_and_tables.sql",
+      "md5": "23531481187d36c3265e215112eb345d",
+      "appliedToProductionAt": "2026-12-13T20:39:34Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213203934) md5 23531481187d36c3265e215112eb345d, equal to the committed file bytes",
+      "issue": "Commander rewards engine v2 schema (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account as a condensed form of Commander main's 20261213110000_commander_rewards_engine_v2_and_plans_hardening.sql; the applied bytes are not in any repository. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213204033",
+      "name": "commander_rewards_engine_v2_rpcs",
+      "file": "supabase/migrations/20261213204033_commander_rewards_engine_v2_rpcs.sql",
+      "md5": "fb24b18e94d407f6e2b1d25115ed816f",
+      "appliedToProductionAt": "2026-12-13T20:40:33Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213204033) md5 fb24b18e94d407f6e2b1d25115ed816f, equal to the committed file bytes",
+      "issue": "Commander rewards engine v2 RPCs (Dec 13): the RPC half of the same condensed apply; applied through the Supabase MCP under the owner's Supabase management API account. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213230528",
+      "name": "commander_member_ops_17_suite",
+      "file": "supabase/migrations/20261213230528_commander_member_ops_17_suite.sql",
+      "md5": "3d61791ffe2321eb71bd3447553ec627",
+      "appliedToProductionAt": "2026-12-13T23:05:28Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213230528) md5 3d61791ffe2321eb71bd3447553ec627, equal to the committed file bytes",
+      "issue": "Commander member ops 17-item suite (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "check-explicit-table-access: public.commander_sister_exclusion_hashes does not REVOKE ALL from service_role before granting"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: public.commander_sister_exclusion_hashes has RLS on and grants only DELETE, INSERT, SELECT, UPDATE to service_role; no browser role holds any privilege. commander_enroll_member_with_payment and commander_merge_duplicate_members are SECURITY DEFINER, search_path pinned, EXECUTE for service_role only."
+    },
+    {
+      "version": "20261213230722",
+      "name": "commander_phase5_forensic_hardening",
+      "file": "supabase/migrations/20261213230722_commander_phase5_forensic_hardening.sql",
+      "md5": "8437a3881ac3431104b0eed2f30da733",
+      "appliedToProductionAt": "2026-12-13T23:07:22Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213230722) md5 8437a3881ac3431104b0eed2f30da733, equal to the committed file bytes",
+      "issue": "Commander phase 5 forensic hardening (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261213230947",
+      "name": "commander_merge_rpc_audit_category_fix",
+      "file": "supabase/migrations/20261213230947_commander_merge_rpc_audit_category_fix.sql",
+      "md5": "314a0c4eab3896f275375a79d450366d",
+      "appliedToProductionAt": "2026-12-13T23:09:47Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261213230947) md5 314a0c4eab3896f275375a79d450366d, equal to the committed file bytes",
+      "issue": "Commander merge RPC audit category fix (Dec 13): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261214040354",
+      "name": "commander_enroll_member_bundle_checkout",
+      "file": "supabase/migrations/20261214040354_commander_enroll_member_bundle_checkout.sql",
+      "md5": "71b23bab8438a26976be920fcc9eda79",
+      "appliedToProductionAt": "2026-12-14T04:03:54Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261214040354) md5 71b23bab8438a26976be920fcc9eda79, equal to the committed file bytes",
+      "issue": "Commander enroll-member bundle checkout (Dec 14): applied through the Supabase MCP under the owner's Supabase management API account; no repository holds these bytes (Commander branch feat/quick-renew-bundle-20261213 carries the API that calls it). Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "check-ui-dollar: the venue cash-ledger note format('Tournament: %s (Buy-In: $%s, Fee: $%s) (ID: %s)') carries a dollar sign"
+      ],
+      "liveVerdict": "Read 2026-12-17 10:20 Chicago: commander_enroll_member_bundle(bigint,jsonb,uuid,numeric,text,uuid,text,uuid,date,text,jsonb) is SECURITY DEFINER, search_path pinned, EXECUTE for service_role only, and still writes the dollar-sign note into public.commander_cash_transactions.notes (body md5 c909f45a03292c2acbc04884ef953ebf). That note is a physical Commander venue's real-money cash ledger, read only in Club Commander; no Club Arena surface reads commander_cash_transactions. The finding is true of production and belongs to the Commander lane (the source of this function lives in smarter-poker-commander); it is named in docs/changelog/2026-12-17-installed-migrations-recorded-and-drift-tracked.md."
+    },
+    {
+      "version": "20261215022636",
+      "name": "club_invite_chip_offers_table",
+      "file": "supabase/migrations/20261215022636_club_invite_chip_offers_table.sql",
+      "md5": "83f406545b12688bdb24e86dcae86129",
+      "appliedToProductionAt": "2026-12-15T02:26:36Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261215022636) md5 83f406545b12688bdb24e86dcae86129, equal to the committed file bytes",
+      "issue": "World Hub Phase 24 KINGS CLUB invite bonus (Dec 15): applied through the Supabase MCP under the owner's Supabase management API account as the table half of World Hub main's 20261215022753_club_invite_chip_offers_explicit_grants.sql, which World Hub recorded under its own later version only. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "check-explicit-table-access: public.club_invite_chip_offers does not REVOKE ALL from public, anon, authenticated and service_role before granting"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: public.club_invite_chip_offers has RLS on; authenticated holds SELECT only, through policy club_invite_chip_offers_self_read (auth.uid() = user_id); anon and PUBLIC hold nothing (World Hub's 20261215022753 re-issued the explicit grants). 19 offers, all pending, 475.00 in total."
+    },
+    {
+      "version": "20261215022659",
+      "name": "club_invite_chip_offers_claim_rpc_and_seed",
+      "file": "supabase/migrations/20261215022659_club_invite_chip_offers_claim_rpc_and_seed.sql",
+      "md5": "6370354fc8f8286838ff906da44f2e10",
+      "appliedToProductionAt": "2026-12-15T02:26:59Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261215022659) md5 6370354fc8f8286838ff906da44f2e10, equal to the committed file bytes",
+      "issue": "World Hub Phase 24 KINGS CLUB invite bonus (Dec 15): the claim RPC and the 19-player seed half of the same apply; applied through the Supabase MCP under the owner's Supabase management API account. Recorded byte-exact so `Installed and merged migrations agree` stops failing every pull request; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; carries no BEGIN/COMMIT because the MCP statements did not, and wrapping would change its bytes"
+      ],
+      "liveVerdict": "Read 2026-12-17 09:20 Chicago: every function this file declares exists with EXECUTE for service_role only (no anon or authenticated EXECUTE); every table it declares has RLS on and no browser-role grant beyond what the file states; fn_definer_exposure_audit() lists none of them."
+    },
+    {
+      "version": "20261217161320",
+      "name": "home_game_group_timezone_source",
+      "file": "supabase/migrations/20261217161320_home_game_group_timezone_source.sql",
+      "md5": "18d2fae52f8e8f1a53da4c5c0a53d9b0",
+      "appliedToProductionAt": "2026-12-17T16:13:20Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261217161320) md5 18d2fae52f8e8f1a53da4c5c0a53d9b0, equal to the committed file bytes",
+      "issue": "Home Games group time zone source (Dec 17, 10:13 AM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 13:24 Chicago: public.commander_home_groups.timezone defaults to 'America/Chicago'; constraint commander_home_groups_timezone_present exists and is validated; trigger trg_validate_home_group_timezone is enabled; public.fn_validate_home_group_timezone() is SECURITY INVOKER with no anon or authenticated EXECUTE."
+    },
+    {
+      "version": "20261217171640",
+      "name": "home_game_trust_safety_schema",
+      "file": "supabase/migrations/20261217171640_home_game_trust_safety_schema.sql",
+      "md5": "a33761ad5a580a8f74aa0c47dd04fd69",
+      "appliedToProductionAt": "2026-12-17T17:16:40Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261217171640) md5 a33761ad5a580a8f74aa0c47dd04fd69, equal to the committed file bytes",
+      "issue": "Home Games trust and safety tables (Dec 17, 11:16 AM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request; PR #13567's 20261217183046_home_game_trust_safety.sql requires these tables to exist. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 13:24 Chicago: public.hg_terms_acceptance, public.hg_trust_events and public.hg_reports exist with RLS on, no anon privilege, authenticated SELECT only on hg_terms_acceptance (own-row policy), and 0 rows each. hg_reports.group_id and hg_reports.resolved_by and hg_trust_events.actor have no leading index; the index migration that follows this recording builds them."
+    },
+    {
+      "version": "20261217210527",
+      "name": "trivia_solo_leaderboards_rank_every_player",
+      "file": "supabase/migrations/20261217210527_trivia_solo_leaderboards_rank_every_player.sql",
+      "md5": "0fd879652924122942ff2f324be93fe3",
+      "appliedToProductionAt": "2026-12-17T21:05:27Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "public.fn_ca_migration_text(20261217210527) md5 0fd879652924122942ff2f324be93fe3, equal to the committed file bytes",
+      "issue": "Trivia solo leaderboards rank every player (Dec 17, 3:05 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 16:40 Chicago: public.trivia_daily_leaderboard_v1(date, integer, integer, uuid) has definition md5 15327ecd91ea1b59f853bb69def25ce5 and public.trivia_mode_leaderboard_v1(text, text, date, integer, integer, uuid) has 8a5f80c553c318ecdbdecbdf053c050e, the two post-check values this migration pins; neither body mentions is_horse; both stay SECURITY DEFINER and STABLE with no anon or authenticated EXECUTE."
+    },
+    {
+      "version": "20261217234253",
+      "name": "trivia_friend_challenge_horse_answers",
+      "file": "supabase/migrations/20261217234253_trivia_friend_challenge_horse_answers.sql",
+      "md5": "1b1775ef15966d0bb54f0629a5f29341",
+      "appliedToProductionAt": "2026-12-17T23:42:53Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261217234253 joined by newline, md5 1b1775ef15966d0bb54f0629a5f29341, equal to the committed file bytes",
+      "issue": "Trivia friend challenge horse answer table (Dec 17, 5:42 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 7:30 PM Chicago: public.trivia_friend_challenge_horse_answers exists with row level security on and no anon or authenticated SELECT, the state this migration's post-check pins."
+    },
+    {
+      "version": "20261217234421",
+      "name": "trivia_friend_challenges_reach_horses",
+      "file": "supabase/migrations/20261217234421_trivia_friend_challenges_reach_horses.sql",
+      "md5": "3dba7a1fe248e93737d0518631a8bd63",
+      "appliedToProductionAt": "2026-12-17T23:44:21Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261217234421 joined by newline, md5 3dba7a1fe248e93737d0518631a8bd63, equal to the committed file bytes",
+      "issue": "Trivia friend challenges reach horses (Dec 17, 5:44 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 7:30 PM Chicago: public.trivia_friend_challenge_create_v1(uuid, integer, integer, uuid) has definition md5 41cea68edfaf0891379728e027862a29, public.trivia_expire_stale_sessions_v1(integer) has 722af5c25373319eb67869b071c43573 and public.trivia_friend_challenge__horse_answer(uuid, boolean) has 883acf5b14f9d9638072185f82d5fccf, the three post-check values this migration pins; anon has no EXECUTE on trivia_friend_challenge_horse_answers_due_v1."
+    },
+    {
+      "version": "20261218000421",
+      "name": "trivia_friend_challenge_horse_acceptance_is_announced",
+      "file": "supabase/migrations/20261218000421_trivia_friend_challenge_horse_acceptance_is_announced.sql",
+      "md5": "18525b39d7ec7bc67c6a346f8cfa0a22",
+      "appliedToProductionAt": "2026-12-18T00:04:21Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261218000421 joined by newline, md5 18525b39d7ec7bc67c6a346f8cfa0a22, equal to the committed file bytes",
+      "issue": "Trivia friend challenge horse acceptance is announced (Dec 17, 6:04 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 7:30 PM Chicago: public.trivia_friend_challenge_horse_answers has the announced_at column and public.trivia_friend_challenge_horse_acceptances_announce_v1(uuid, text, integer) has definition md5 79e5f75f369bb0133241daf44589c0ca, the post-check value this migration pins, with no authenticated EXECUTE."
+    },
+    {
+      "version": "20261218031557",
+      "name": "trivia_players_are_never_labelled_in_the_browser",
+      "file": "supabase/migrations/20261218031557_trivia_players_are_never_labelled_in_the_browser.sql",
+      "md5": "62f7a453963dfc186d59548f0f15dd64",
+      "appliedToProductionAt": "2026-12-18T03:15:57Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261218031557 joined by newline, md5 62f7a453963dfc186d59548f0f15dd64, equal to the committed file bytes",
+      "issue": "Trivia players are never labelled in the browser (Dec 17, 9:15 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "postImages": [
+        {
+          "function": "public.trivia_tournament_highlights_v2(uuid)",
+          "md5": "84e862ad792615e2ab723e958b802559"
+        }
+      ],
+      "liveVerdict": "Read 2026-12-17 10:20 PM Chicago: public.trivia_tournament_highlights_v2(uuid) has definition md5 84e862ad792615e2ab723e958b802559 with no participant_kind and ACL postgres and service_role only; authenticated has no SELECT on match_kind in trivia_pvp_matches or trivia_pvp_queue, the values this migration's post-check pins."
+    },
+    {
+      "version": "20261218031815",
+      "name": "trivia_weekly_pvp_quest_counts_every_opponent",
+      "file": "supabase/migrations/20261218031815_trivia_weekly_pvp_quest_counts_every_opponent.sql",
+      "md5": "425a098d3bc8c610ce72d2da40c52ccf",
+      "appliedToProductionAt": "2026-12-18T03:18:15Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261218031815 joined by newline, md5 425a098d3bc8c610ce72d2da40c52ccf, equal to the committed file bytes",
+      "issue": "Trivia weekly PvP quest counts every opponent (Dec 17, 9:18 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "postImages": [
+        {
+          "function": "public.trivia_weekly_quests_summary_v1(uuid,date)",
+          "md5": "7dba8308aa4bebfbd9f0eb8aa3b071e8"
+        }
+      ],
+      "liveVerdict": "Read 2026-12-17 10:20 PM Chicago: public.trivia_weekly_quests_summary_v1(uuid, date) has definition md5 7dba8308aa4bebfbd9f0eb8aa3b071e8, names no kind of player, and its ACL is postgres and service_role only, the values this migration's post-check pins."
+    },
+    {
+      "version": "20261218034319",
+      "name": "commander_cash_member_tag_backfill",
+      "file": "supabase/migrations/20261218034319_commander_cash_member_tag_backfill.sql",
+      "md5": "3d15dc8d171c42727caf20b50e145b7f",
+      "appliedToProductionAt": "2026-12-18T03:43:19Z",
+      "recoveredOn": "2026-12-17",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261218034319 joined by newline, md5 3d15dc8d171c42727caf20b50e145b7f, equal to the committed file bytes",
+      "issue": "Commander cash member tag backfill (Dec 17, 9:43 PM Chicago): applied through the Supabase MCP under the owner's Supabase management API account before any pull request, and no repository carried it. Recorded byte-exact the same day so `Installed and merged migrations agree` stays green once its 24 hour grace ends; nothing is replayed.",
+      "refusedBy": [
+        "applied through the Supabase MCP before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-17 10:20 PM Chicago: 2 rows of public.commander_cash_transactions carry a [MEMBER:<uuid>] tag; the backfill is idempotent (it skips tagged rows), so a replay would change nothing."
+    },
+    {
+      "version": "20261221122017",
+      "name": "home_game_confirmation_epoch",
+      "file": "supabase/migrations/20261221122017_home_game_confirmation_epoch.sql",
+      "md5": "af92ee615368afc9c58ced13eef4ccf5",
+      "appliedToProductionAt": "2026-12-21T12:20:17Z",
+      "recoveredOn": "2026-12-21",
+      "recoveredFrom": "World Hub protected main, supabase/migrations/20261221122017_home_game_confirmation_epoch.sql, byte for byte; md5 af92ee615368afc9c58ced13eef4ccf5 equals public.fn_ca_migration_text('20261221122017').md5 and md5(array_to_string(supabase_migrations.schema_migrations.statements, chr(10))) read from production 2026-12-22 02:40 UTC",
+      "issue": "Home Games (World Hub): installed through the Supabase management API migration endpoint from World Hub, whose main holds the file. Recorded here so this repository can describe the installed chain of smarter_private.hg_filter_alert: without it the pre-image check reads the 2026-12-17 post-image b7a4ba69 as current and refuses the next Home Games edit (pull request #13942). Nothing is replayed.",
+      "refusedBy": [
+        "a-migration-proves-its-functions-before-commit: smarter_private.hg_filter_alert is redefined without a conforming probe block",
+        "installed through the Supabase management API before any Club Arena pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-22 02:40 UTC (8:40 PM Chicago, Dec 21): production holds this version under this name with this md5. The body it installed for smarter_private.hg_filter_alert(public.notifications) was replaced 15 minutes later by 20261221123546, whose post-image b2af59b5230054171f3d42932785611f is what production returns now; anon and authenticated hold no EXECUTE on it (has_function_privilege false for both). The missing probe protects nothing after the fact: the function is live and its successor file probes it."
+    },
+    {
+      "version": "20261221122022",
+      "name": "home_game_health_window",
+      "file": "supabase/migrations/20261221122022_home_game_health_window.sql",
+      "md5": "607e368f5233a5594bb7e83c3c550ef7",
+      "appliedToProductionAt": "2026-12-21T12:20:22Z",
+      "recoveredOn": "2026-12-21",
+      "recoveredFrom": "World Hub protected main, supabase/migrations/20261221122022_home_game_health_window.sql, byte for byte; md5 607e368f5233a5594bb7e83c3c550ef7 equals public.fn_ca_migration_text('20261221122022').md5 and md5(array_to_string(supabase_migrations.schema_migrations.statements, chr(10))) read from production 2026-12-22 02:40 UTC",
+      "issue": "Home Games (World Hub): installed through the Supabase management API migration endpoint from World Hub, whose main holds the file. Recorded here so this repository can describe the installed chain of smarter_private.hg_filter_alert: without it the pre-image check reads the 2026-12-17 post-image b7a4ba69 as current and refuses the next Home Games edit (pull request #13942). Nothing is replayed.",
+      "refusedBy": [
+        "installed through the Supabase management API before any Club Arena pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-22 02:40 UTC (8:40 PM Chicago, Dec 21): production holds this version under this name with this md5. Recorded with its two neighbours so the three World Hub Home Games files of 2026-12-21 are described together; it does not define smarter_private.hg_filter_alert."
+    },
+    {
+      "version": "20261221123546",
+      "name": "home_game_alert_room_clock",
+      "file": "supabase/migrations/20261221123546_home_game_alert_room_clock.sql",
+      "md5": "ab89775ecd05ddb20d80c9c3d5fd3d70",
+      "appliedToProductionAt": "2026-12-21T12:35:46Z",
+      "recoveredOn": "2026-12-21",
+      "recoveredFrom": "World Hub protected main, supabase/migrations/20261221123546_home_game_alert_room_clock.sql, byte for byte; md5 ab89775ecd05ddb20d80c9c3d5fd3d70 equals public.fn_ca_migration_text('20261221123546').md5 and md5(array_to_string(supabase_migrations.schema_migrations.statements, chr(10))) read from production 2026-12-22 02:40 UTC",
+      "issue": "Home Games (World Hub): installed through the Supabase management API migration endpoint from World Hub, whose main holds the file. Recorded here so this repository can describe the installed chain of smarter_private.hg_filter_alert: without it the pre-image check reads the 2026-12-17 post-image b7a4ba69 as current and refuses the next Home Games edit (pull request #13942). Nothing is replayed.",
+      "refusedBy": [
+        "installed through the Supabase management API before any Club Arena pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-22 02:40 UTC (8:40 PM Chicago, Dec 21): production holds this version under this name with this md5. md5(pg_get_functiondef) is b2af59b5230054171f3d42932785611f for smarter_private.hg_filter_alert(public.notifications), 30bb52dd3a52512d4d5b8ef8b7433758 for smarter_private.hg_match_due() and 19eb0c663b5a165db056784a5a418fa7 for smarter_private.hg_match_eligible(uuid,uuid,text): exactly the three post-images the file declares. anon and authenticated hold no EXECUTE on hg_filter_alert."
+    },
+    {
+      "version": "20261224141724",
+      "name": "terms_revision_dec24_is_accepted",
+      "file": "supabase/migrations/20261224141724_terms_revision_dec24_is_accepted.sql",
+      "md5": "00b98e80a6faf9a93b766f3f40717247",
+      "appliedToProductionAt": "2026-12-24T14:17:24Z",
+      "recoveredOn": "2026-12-24",
+      "recoveredFrom": "supabase_migrations.schema_migrations statements for 20261224141724 joined by newline, md5 00b98e80a6faf9a93b766f3f40717247, equal to the committed file bytes and to public.fn_ca_migration_text('20261224141724').md5",
+      "issue": "Players were locked out at the Club Arena terms: the published client asked for 2026-12-24-8dec828dc0465029 and the database refused it. This was applied directly to production at 8:17 AM Chicago and no repository carried it. The merged file for the same change, 20261224105002, was never sent (files ahead of it were refused); its function body is identical (prosrc md5 e890472ff9fa4b407674fd5f231265e8), so it is retired to supabase/retired-unapplied. Nothing is replayed.",
+      "refusedBy": [
+        "applied directly to production before any pull request; recorded so the applier never replays it"
+      ],
+      "postImages": [
+        {
+          "function": "public.fn_ca_accept_terms_revision(uuid,text)",
+          "md5": "4344d4b2bbec7c64f419faa8b37afeda"
+        }
+      ],
+      "liveVerdict": "Read 2026-12-24 8:26 AM Chicago: public.fn_ca_accept_terms_revision(uuid,text) has definition md5 4344d4b2bbec7c64f419faa8b37afeda, accepts 2026-12-24-8dec828dc0465029 as current and 2026-12-23-18f2aacce0a36ac0 as previous, is owned by postgres, and its ACL is postgres and service_role only. Players have been accepting the December 24 terms since 8:17 AM."
     }
   ]
 }

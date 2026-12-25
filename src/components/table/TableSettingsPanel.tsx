@@ -42,7 +42,14 @@ import {
   fetchRabbitHuntChargePreview,
 } from '../../services/rabbitHuntPricing';
 import { masterBus } from '../../core/MasterBus';
-import { ALL_IN_SQUEEZE_VIP_REQUIRED_MESSAGE } from '../../presentation/cardPresentation/squeezeEligibility';
+import {
+  ALL_IN_SQUEEZE_VIP_REQUIRED_MESSAGE,
+  squeezeSessionOffer,
+} from '../../presentation/cardPresentation/squeezeEligibility';
+import { useAuthUser } from '../../hooks/useAuthUser';
+import { SQUEEZE_FEATURE, useSqueezeSession } from '../../hooks/useSqueezeSession';
+import { isPurchasable, loadFeaturePricing } from '../../services/featurePricingLoader';
+import { useVipIntroEligibility, withVipUpgradePrice } from '../../hooks/useVipIntroEligibility';
 import { SpadeConsole } from '../console/SpadeConsole';
 import './TableSettingsPanel.css';
 
@@ -70,10 +77,14 @@ export function effectiveSettingValue(
  * hamburger inline) say it without needing a Toast provider in scope. The
  * Toast layer applies the house Title Case transform (popupStyle.ts).
  */
-export function announceVipRequired(): void {
+export function announceVipRequired(
+  priceLine: string | null = null,
+  offer: string | null = null
+): void {
   masterBus.emit('SHOW_TOAST', {
     severity: 'info',
-    message: ALL_IN_SQUEEZE_VIP_REQUIRED_MESSAGE,
+    // The first-month price rides along only when the server has answered.
+    message: offer ?? withVipUpgradePrice(ALL_IN_SQUEEZE_VIP_REQUIRED_MESSAGE, priceLine),
     source: 'TableSettingsPanel',
   });
 }
@@ -104,7 +115,11 @@ export function TableSettingsPanel({
   onClose,
 }: TableSettingsPanelProps) {
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
-  const { isVIP, isLoading: vipLoading } = useVIPStatus();
+  const { isVIP, known: vipKnown, refresh: recheckVip } = useVIPStatus();
+  const vipLoading = !vipKnown;
+  const { user } = useAuthUser();
+  const squeezeSession = useSqueezeSession(user?.id, vipKnown && !isVIP);
+  const vipIntro = useVipIntroEligibility(!isVIP && vipKnown);
   /* THE AUTO RUN ALLOWANCE, LIVE (2026-11-02): how many reveals are left, read
      from fn_rabbit_hunt_charge_preview, so Auto Run never spends by surprise. */
   const [rabbitAllowance, setRabbitAllowance] = useState<string | null>(null);
@@ -135,6 +150,19 @@ export function TableSettingsPanel({
     return () => timers.forEach(clearTimeout);
   }, []);
 
+  /* The overlay stands on its own over the table, so it is a modal dialog and
+     Escape closes it. Inline mode is a guest inside somebody else's dialog,
+     which owns its own Escape. */
+  const isOverlay = mode === 'overlay';
+  useEffect(() => {
+    if (!isOverlay || !onClose) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOverlay, onClose]);
+
   const body = (
     <>
       {/* Cached or default settings are already safe to use while the
@@ -154,7 +182,7 @@ export function TableSettingsPanel({
             const isEnabled = effectiveSettingValue(
               !!settings[meta.key],
               meta.vip,
-              isVIP,
+              isVIP || (meta.key === SQUEEZE_FEATURE && squeezeSession),
               vipLoading
             );
             const isVisible = visibleItems.has(idx);
@@ -163,9 +191,29 @@ export function TableSettingsPanel({
                 onToggle(meta.key);
                 return;
               }
-              if (vipLoading) return;
+              if (!vipKnown) {
+                // Nobody could say yet: neither a switch nor a sale. Ask again.
+                recheckVip();
+                return;
+              }
+              if (!isVIP && meta.key === SQUEEZE_FEATURE) {
+                if (squeezeSession) {
+                  onToggle(meta.key);
+                  return;
+                }
+                // The price said is the server's, read before it is said.
+                void loadFeaturePricing().then((prices) =>
+                  announceVipRequired(
+                    vipIntro.priceLine,
+                    isPurchasable(SQUEEZE_FEATURE)
+                      ? squeezeSessionOffer(prices[SQUEEZE_FEATURE].costWithoutVip)
+                      : null
+                  )
+                );
+                return;
+              }
               if (!isVIP) {
-                announceVipRequired();
+                announceVipRequired(vipIntro.priceLine);
                 return;
               }
               onToggle(meta.key);
@@ -231,7 +279,13 @@ export function TableSettingsPanel({
   }
 
   return (
-    <div className="tsp-container tsp-overlay" aria-busy={loading}>
+    <div
+      className="tsp-container tsp-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="table-settings-title"
+      aria-busy={loading}
+    >
       <SpadeConsole
         onClose={onClose}
         as="div"

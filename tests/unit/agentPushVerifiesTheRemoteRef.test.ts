@@ -4,8 +4,10 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  truncateSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -263,6 +265,10 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
       AGENT_PUSH_LOAD_WAIT_SECONDS: '0',
       PATH: `${shimDir}:${process.env.PATH}`,
       TMPDIR: fixture,
+      // On macOS agent-push.sh moves a boot-drive TMPDIR to the SSD scratch root;
+      // naming the fixture as that root keeps its state file here wherever
+      // the suite's own TMPDIR is (and out of the shared root).
+      CA_PUSH_TMP_ROOT: fixture,
     };
   };
 
@@ -289,7 +295,11 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
         `    ps -o lstart= -p $PPID > "${join(fixture, 'helper.start')}"`,
         `    ps -o lstart= -p $w > "${join(fixture, 'worker.start')}"`,
         `    echo $w > "${join(fixture, 'worker.pid')}"`,
-        '    sleep 300',
+        // Only a push that ran to its end is `pushed`. A teardown that kills
+        // the sleep a moment before the shim must not read as a finished push
+        // (pre-push 2026-12-18: the (/bin/bash) setsid case wrote the marker
+        // in that gap under load).
+        '    sleep 300 || exit 1',
         `    echo done > "${join(fixture, 'pushed')}"`,
         '    exit 0',
         '  fi',
@@ -305,6 +315,10 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
       AGENT_PUSH_LOAD_WAIT_SECONDS: '0',
       PATH: `${shimDir}:${process.env.PATH}`,
       TMPDIR: fixture,
+      // On macOS agent-push.sh moves a boot-drive TMPDIR to the SSD scratch root;
+      // naming the fixture as that root keeps its state file here wherever
+      // the suite's own TMPDIR is (and out of the shared root).
+      CA_PUSH_TMP_ROOT: fixture,
     };
   };
 
@@ -395,6 +409,32 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
     run.stderr.on('data', (chunk) => (stderr += chunk));
     expect(await until(() => existsSync(join(fixture, 'worker.pid')), 30_000), stderr).toBe(true);
     const step = recorded();
+    process.kill(run.pid as number, 'SIGKILL');
+    expect(await until(() => step.every((p) => !running(p)), 10_000), stderr).toBe(true);
+    expect(
+      await until(() => /STOPPED: the helper itself was killed/.test(stderr), 5_000),
+      stderr
+    ).toBe(true);
+    expect(existsSync(join(fixture, 'pushed'))).toBe(false);
+    expect(remoteRef('agent/feature')).toBe('');
+  });
+
+  // Main CI run 48987787958 regression guard: SIGKILL can hit the helper while
+  // STATE_FILE is still empty (before owned() writes STEP_PID or between steps)
+  // and before the watcher's 1s loop has written STATE_FILE.tree. When the
+  // helper leads its own process group (SWEEP=1), the watcher must still sweep
+  // the group and stop the step/worker.
+  it('a SIGKILL of the helper alone still stops the step even when STATE_FILE is empty', async () => {
+    const run = spawn('bash', [helper], { cwd: tree, env: hangingPushPath(), detached: true });
+    let stderr = '';
+    run.stderr.on('data', (chunk) => (stderr += chunk));
+    expect(await until(() => existsSync(join(fixture, 'worker.pid')), 30_000), stderr).toBe(true);
+    const step = recorded();
+    const stateFiles = readdirSync(fixture).filter((f) => f.startsWith('agent-push-step.'));
+    expect(stateFiles.length).toBeGreaterThanOrEqual(1);
+    for (const file of stateFiles) {
+      truncateSync(join(fixture, file), 0);
+    }
     process.kill(run.pid as number, 'SIGKILL');
     expect(await until(() => step.every((p) => !running(p)), 10_000), stderr).toBe(true);
     expect(
@@ -544,7 +584,12 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
     it(`launched with SIGTERM ignored, it still finishes and says so (${shell})`, async () => {
       const run = spawn('bash', ['-c', `trap '' TERM; exec ${shell} "${helper}"`], {
         cwd: tree,
-        env: { ...env(), AGENT_PUSH_LOAD_WAIT_SECONDS: '0', TMPDIR: fixture },
+        env: {
+          ...env(),
+          AGENT_PUSH_LOAD_WAIT_SECONDS: '0',
+          TMPDIR: fixture,
+          CA_PUSH_TMP_ROOT: fixture,
+        },
       });
       let stderr = '';
       run.stderr.on('data', (chunk) => (stderr += chunk));

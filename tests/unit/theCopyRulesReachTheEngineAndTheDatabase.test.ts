@@ -185,9 +185,12 @@ describe('the live source still obeys both rules after the widening', () => {
     expect(run('scripts/ci/check-title-case.mjs')).toBe(0);
   }, 120_000);
 
+  // 2026-11-24: inside a pre-push hook on the shared Mac the same checker
+  // took 330 s and passed nothing else wrong; the run is synchronous, so the
+  // bound only decides when a finished pass is called a failure.
   it('check-ui-text still passes', () => {
     expect(run('scripts/ci/check-ui-text.mjs')).toBe(0);
-  }, 120_000);
+  }, 600_000);
 });
 
 describe('the two gaps in how work reaches production', () => {
@@ -228,7 +231,16 @@ describe('the two gaps in how work reaches production', () => {
     expect(jobs.server.needs).toContain('server_shards');
     expect(jobs.server.if).toBe('always()');
     expect(jobs.server.needs).toContain('accounting_postgres');
-    expect(jobs.accounting_postgres.if).toBe(jobs.server_shards.if);
+    // The engine shards run for an engine change, or a server change whose engine
+    // answer is missing; accounting for every server change.
+    const oneLine = (condition: unknown) => String(condition).replace(/\s+/g, ' ');
+    expect(oneLine(jobs.accounting_postgres.if)).toBe(
+      oneLine(jobs.server_shards.if).replace(
+        "needs.changes.outputs.engine == 'true' || " +
+          "(needs.changes.outputs.engine != 'false' && needs.changes.outputs.server == 'true')",
+        "needs.changes.outputs.server == 'true'"
+      )
+    );
     expect(jobs.server_shards.needs).toBe('changes');
     expect(jobs.server.steps).toContainEqual(
       expect.objectContaining({

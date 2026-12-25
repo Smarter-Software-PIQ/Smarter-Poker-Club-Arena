@@ -92,6 +92,21 @@ async function readBundle(
   const names = new Set<string>();
   for (const m of js.matchAll(/assets\/[A-Za-z0-9_.-]+\.css/g)) names.add(m[0]);
   for (const m of html.matchAll(/assets\/[A-Za-z0-9_.-]+\.css/g)) names.add(m[0]);
+  // TablePage lazy-splits secondary overlays/modals (SpinWheel, MysteryBountyChest,
+  // TournamentWinnerOverlay, etc.); their Vite CSS preload maps live inside the
+  // TablePage-*.js route chunk rather than index-*.js. Discover nested route CSS
+  // preloads so shipped-CSS specs still exercise every table overlay keyframe.
+  const nestedRouteChunks = new Set<string>();
+  for (const m of js.matchAll(/assets\/TablePage-[A-Za-z0-9_-]+\.js/g)) {
+    nestedRouteChunks.add(m[0]);
+  }
+  for (const chunk of nestedRouteChunks) {
+    const chunkRes = await page.request.get(`${base}${chunk}`);
+    if (chunkRes.ok()) {
+      const chunkJs = await chunkRes.text();
+      for (const m of chunkJs.matchAll(/assets\/[A-Za-z0-9_.-]+\.css/g)) names.add(m[0]);
+    }
+  }
   if (names.size === 0) {
     return {
       names: [],

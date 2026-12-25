@@ -7,6 +7,7 @@
  */
 
 import { bigBlindAnteTotal } from './AnteMath.js';
+import { seatRing, type PostedBlindSeats } from './HorseSeatRoles.js';
 
 export const TOURNAMENT_CONTEXT_INCOMPLETE = 'TOURNAMENT_CONTEXT_INCOMPLETE' as const;
 /** Maintained heuristic revision; release evidence pins the actual source postimage. */
@@ -469,23 +470,19 @@ export function canonicalJson(value: unknown): string {
 export const TOURNAMENT_PREFLOP_ATLAS_DOMAIN_DIGEST =
   '4a8918a0f015e9e96b31dc63e0a7ab45eca503698c514c82f55627bec7864305' as const;
 
-/** Exact seat label from the dealt-in ring, including the HU button/SB rule. */
+/** Exact seat label from the dealt-in ring, including the HU button/SB rule; `posted` where the small blind is dead
+ *  (HorseSeatRoles.ts: its empty slot keeps its place in the ring). */
 export function tournamentPositionForSeat(
   heroSeat: number,
   dealerSeat: number | undefined,
-  dealtInSeats: number[]
+  dealtInSeats: number[],
+  posted?: PostedBlindSeats
 ): TournamentPosition {
   const seats = [...new Set(dealtInSeats.filter(Number.isFinite))].sort((a, b) => a - b);
   if (dealerSeat === undefined || !seats.includes(heroSeat) || seats.length < 2) return 'MP';
   if (seats.length === 2) return heroSeat === dealerSeat ? 'SB' : 'BB';
 
-  const order: number[] = [];
-  let cursor = dealerSeat;
-  for (let index = 0; index < seats.length; index++) {
-    const next = seats.find((seat) => seat > cursor) ?? seats[0];
-    order.push(next);
-    cursor = next;
-  }
+  const order = seatRing(dealerSeat, seats, posted);
   const positionOrder = tournamentPositionsForTable(order.length);
   return positionOrder[order.indexOf(heroSeat)] ?? 'MP';
 }

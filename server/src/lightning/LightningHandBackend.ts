@@ -34,6 +34,10 @@ import { actorRole, confirmedSeatRole } from '../engine/HorseConfirmedSeatRole.j
  * name and picture a physical seat already shows.
  */
 import { supabase } from '../services/supabase/client.js';
+import {
+  bindCashCriticalDbScopeMethods,
+  runWithCashCriticalDbScope,
+} from '../services/supabase/dataActorContext.js';
 import { isLightningLaneFunction, lightningLaneCall } from '../services/lightningLaneSession.js';
 import { lightningFoldSessionCall } from '../services/lightningFoldSession.js';
 import { SEATED_PROFILE_SELECT } from '../services/supabase/tableAvatar.js';
@@ -44,6 +48,9 @@ import { lightningAnchorTimeBanks } from '../services/supabase/lightningAnchor.j
 import { isUuid } from './LightningRpc.js';
 import { countStoredHandMemoryDomain } from '../services/supabase/handMemoryDomainSignal.js';
 import { opponentHudOnAcceptedHand } from '../services/OpponentHudStore.js';
+import { playerHudOnAcceptedHand } from '../services/playerHud/PlayerHudFormatStore.js';
+import { integrityFeed } from '../integrity/IntegrityFeed.js';
+import type { HandHistoryRow } from '../integrity/HandEventAdapter.js';
 
 /** One formed seat, as the formation barrier wrote it. */
 export interface LightningParticipant {
@@ -209,19 +216,21 @@ async function call(
   fn: string,
   args: Record<string, unknown>
 ): Promise<{ data: unknown; error: unknown } | { thrown: unknown }> {
-  try {
-    // LIGHTNING'S OWN DATABASE LANE (2026-11-10): begin dealing, the hand
-    // number and settlement go on the dedicated login first; null means
-    // nothing reached the database, so the same call goes through PostgREST.
-    if (isLightningLaneFunction(fn)) {
-      const direct = await lightningLaneCall(fn, args);
-      if (direct !== null) return direct;
+  return runWithCashCriticalDbScope(async () => {
+    try {
+      // LIGHTNING'S OWN DATABASE LANE (2026-11-10): begin dealing, the hand
+      // number and settlement go on the dedicated login first; null means
+      // nothing reached the database, so the same call goes through PostgREST.
+      if (isLightningLaneFunction(fn)) {
+        const direct = await lightningLaneCall(fn, args);
+        if (direct !== null) return direct;
+      }
+      const { data, error } = await supabase.rpc(fn, args);
+      return { data, error };
+    } catch (thrown) {
+      return { thrown };
     }
-    const { data, error } = await supabase.rpc(fn, args);
-    return { data, error };
-  } catch (thrown) {
-    return { thrown };
-  }
+  });
 }
 
 /** ok:true answers pass; an error or a throw is a TRANSPORT failure (outcome unknown). */
@@ -282,53 +291,88 @@ export async function loadLightningParticipants(
   expectedPlayerIds?: readonly string[],
   client: LightningReadClient = supabase
 ): Promise<LightningParticipant[]> {
-  const hinted = (expectedPlayerIds ?? []).filter(isUuid);
-  const profilesP = readProfiles(client, hinted);
-  profilesP.catch(() => undefined);
-  const { data: rows, error } = await client
-    .from('lightning_hand_player')
-    .select(LIGHTNING_PARTICIPANT_SELECT)
-    .eq('hand_id', handId);
-  if (error) throw new Error(`lightning_hand_player read failed: ${error.message}`);
-  const players = (rows ?? []) as unknown as Array<Record<string, any>>;
-  if (players.length < 2) throw new Error('lightning hand has fewer than two participants');
-  let profileById: Map<string, Record<string, any>>;
-  try {
-    profileById = await profilesP;
-  } catch {
-    // The early read failed: the participants' own read below decides.
-    profileById = new Map();
-  }
-  const missing = players.map((p) => p.player_id as string).filter((id) => !profileById.has(id));
-  if (missing.length > 0) {
-    for (const [id, row] of await readProfiles(client, missing)) profileById.set(id, row);
-  }
-  return players.map((p) => {
-    const slot = obj(Array.isArray(p.slot) ? p.slot[0] : p.slot);
-    const poolSessionId = slot?.pool_session_id;
-    if (!isUuid(poolSessionId)) throw new Error('participant has no pool session');
-    const profile = profileById.get(p.player_id) ?? null;
-    return {
-      playerId: p.player_id,
-      poolSessionId,
-      seat: Number(p.seat),
-      position: p.position ?? null,
-      blindRole: p.blind_role ?? 'none',
-      stackBefore: Number(p.stack_before),
-      username: arenaPlayerName(profile as ArenaNameProfile | null),
-      avatarUrl: profile?.avatar_url ?? '',
-      equippedFrame: profile?.equipped_frame ?? '',
-      equippedAura: profile?.equipped_aura ?? '',
-      isHorse: profile?.is_horse === true,
-      [confirmedSeatRole]: actorRole(profile?.is_horse),
-      horseProfile: profile?.horse_profile ?? undefined,
-    };
+  return runWithCashCriticalDbScope(async () => {
+    const hinted = (expectedPlayerIds ?? []).filter(isUuid);
+    const profilesP = readProfiles(client, hinted);
+    profilesP.catch(() => undefined);
+    const { data: rows, error } = await client
+      .from('lightning_hand_player')
+      .select(LIGHTNING_PARTICIPANT_SELECT)
+      .eq('hand_id', handId);
+    if (error) throw new Error(`lightning_hand_player read failed: ${error.message}`);
+    const players = (rows ?? []) as unknown as Array<Record<string, any>>;
+    if (players.length < 2) throw new Error('lightning hand has fewer than two participants');
+    let profileById: Map<string, Record<string, any>>;
+    try {
+      profileById = await profilesP;
+    } catch {
+      // The early read failed: the participants' own read below decides.
+      profileById = new Map();
+    }
+    const missing = players.map((p) => p.player_id as string).filter((id) => !profileById.has(id));
+    if (missing.length > 0) {
+      for (const [id, row] of await readProfiles(client, missing)) profileById.set(id, row);
+    }
+    return players.map((p) => {
+      const slot = obj(Array.isArray(p.slot) ? p.slot[0] : p.slot);
+      const poolSessionId = slot?.pool_session_id;
+      if (!isUuid(poolSessionId)) throw new Error('participant has no pool session');
+      const profile = profileById.get(p.player_id) ?? null;
+      return {
+        playerId: p.player_id,
+        poolSessionId,
+        seat: Number(p.seat),
+        position: p.position ?? null,
+        blindRole: p.blind_role ?? 'none',
+        stackBefore: Number(p.stack_before),
+        username: arenaPlayerName(profile as ArenaNameProfile | null),
+        avatarUrl: profile?.avatar_url ?? '',
+        equippedFrame: profile?.equipped_frame ?? '',
+        equippedAura: profile?.equipped_aura ?? '',
+        isHorse: profile?.is_horse === true,
+        [confirmedSeatRole]: actorRole(profile?.is_horse),
+        horseProfile: profile?.horse_profile ?? undefined,
+      };
+    });
   });
+}
+
+/**
+ * Observe-only anti-cheat feed hook for accepted Lightning hands (`INTEGRITY_FEED=on`), matching
+ * `ServerTableEngineSettlement.ts`. Never throws or blocks settlement.
+ */
+export function ingestAcceptedLightningHandForIntegrity(
+  handRow: Record<string, unknown>,
+  handHistoryId: string,
+  hostTableId: string,
+  fallbackClubId: string | null = null,
+  feed: Pick<typeof integrityFeed, 'ingestRow'> = integrityFeed
+): void {
+  if (process.env.INTEGRITY_FEED !== 'on') return;
+  try {
+    const clubId =
+      typeof handRow.club_id === 'string' && handRow.club_id.trim()
+        ? handRow.club_id.trim()
+        : fallbackClubId;
+    const tableId =
+      typeof handRow.table_id === 'string' && handRow.table_id.trim()
+        ? handRow.table_id.trim()
+        : hostTableId;
+    feed.ingestRow({
+      ...(handRow as HandHistoryRow),
+      id: handHistoryId,
+      table_id: tableId,
+      club_id: clubId,
+    });
+  } catch {
+    /* observe-only: never affect settlement */
+  }
 }
 
 /** The production backend. */
 export function createSupabaseLightningHandBackend(): LightningHandBackend {
-  return {
+  const hostClubIds = new Map<string, string | null>();
+  return bindCashCriticalDbScopeMethods({
     async beginDealing(instanceId, dealWindowMs, now) {
       const out = await okCall('fn_lightning_instance_begin_dealing', {
         p_instance_id: instanceId,
@@ -375,6 +419,15 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
       // the club rake defaults refreshRakeConfig reads beside it. Those ride
       // loadTable's own club embed (2026-10-26): one round trip, not two.
       const table = (await loadTable(hostTableId)) as unknown as LightningHostRules;
+      const clubId =
+        typeof table.club_id === 'string' && table.club_id.trim() ? table.club_id.trim() : null;
+      hostClubIds.delete(hostTableId);
+      hostClubIds.set(hostTableId, clubId);
+      while (hostClubIds.size > 1_024) {
+        const oldest = hostClubIds.keys().next().value;
+        if (oldest === undefined) break;
+        hostClubIds.delete(oldest);
+      }
       return { ...table, club_rake_defaults: table.club_id ? table.club_rake_defaults : null };
     },
 
@@ -462,6 +515,28 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
       // row as stored and the id the settlement answered (public fields only; the store never reads a card; a hand
       // delivered twice is refused by its id). Fire and forget; never throws; nothing at all while the option is off.
       opponentHudOnAcceptedHand({ ...a.handRow, id });
+      // THE SMARTER HUD (2026-12-03, lane ENGINE-INTEGRATE): the same accepted Lightning hand feeds the player HUD's
+      // format and versus profiles, for the same reason (public fields only; the row's own ended_at is its time).
+      // Behind the runtime setting playerHud.rollout (0 off, 1 beta list, 2 every entitled seated player; the env
+      // PLAYER_VIP_HUD=off is a hard off): off, the call returns at its first line and the row is not copied, parsed
+      // or read. Not awaited, and nothing it does can reach this settlement answer.
+      try {
+        playerHudOnAcceptedHand(a.handRow, id);
+      } catch {
+        /* never into settlement */
+      }
+      if (process.env.INTEGRITY_FEED === 'on') {
+        try {
+          ingestAcceptedLightningHandForIntegrity(
+            a.handRow,
+            id,
+            a.hostTableId,
+            hostClubIds.get(a.hostTableId) ?? null
+          );
+        } catch {
+          /* observe-only: never into settlement */
+        }
+      }
       return {
         ok: true,
         value: {
@@ -543,5 +618,5 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
     async durableTimeBanks(clusterId, userIds) {
       return lightningAnchorTimeBanks(clusterId, userIds);
     },
-  };
+  });
 }

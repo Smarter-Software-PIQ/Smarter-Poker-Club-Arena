@@ -1,4 +1,3 @@
-import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  CLUB ARENA — Hand History Panel  #ClubArenaConsole
@@ -51,16 +50,28 @@ import { useState, useEffect, memo, useCallback, useMemo, useRef } from 'react';
 import HandDetailView from '../handdetail/HandDetailView';
 import HandNoteEditor from '../handdetail/HandNoteEditor';
 import HandFlagControl from '../handdetail/HandFlagControl';
+import LogThisHandControl from '../handdetail/LogThisHandControl';
 import type { ReplayModel } from '../../utils/handReplay';
 import type { HeroHandFacts } from '../../services/HandHistoryService';
 import { gameTypeLabel, money, stamp } from '../../utils/handFormat';
 import { handNotesService, type HandNote } from '../../services/HandNotesService';
 import { handFlagService, type HandFlag } from '../../services/HandFlagService';
+import {
+  checkSavedHandsBatch,
+  isCanonicalUuid,
+  subscribeSavedHandsUpdates,
+  type SavedHandsBatchMap,
+} from '../../services/SavedHandsService';
 import { filterBySubjects, handSearchSubject } from '../../lib/handSearch';
 import { formatTableChips } from '../../utils/format';
 import { SpadeConsole } from '../console/SpadeConsole';
+import { subscribeMediaQuery } from '../../lib/desktopTableFit';
 import './HandHistoryPanel.css';
 import { downloadBlob } from '../../utils/downloadCsv';
+import { copyText } from '../../lib/share';
+import { toPokerStarsHand } from '../../utils/pokerStarsExport';
+import { reportError } from '../../utils/errorReporter';
+import { useOptionalToast } from '../common/Toast';
 
 export interface HandHistoryAction {
   playerName: string;
@@ -193,6 +204,10 @@ export interface HandHistoryPanelProps {
   onReplay?: (hand: HandRecord) => void;
   /** Open the Hand Detail modal AT the hand passed in. */
   onOpenDetail?: (hand: HandRecord) => void;
+  /** Suppresses widescreen right-wing docking (e.g. inside tiled multi-table grid panes). */
+  disableDesktopDock?: boolean;
+  /** Optional 1-click right-wing switcher back to Table Chat when docked on desktop. */
+  onSwitchToChat?: () => void;
 }
 
 function formatTime(ts: number): string {
@@ -273,7 +288,7 @@ function handToText(hand: HandRecord): string {
         : r.shownCards?.length
           ? ` [${r.shownCards.map((c) => `${c.rank}${String(c.suit).charAt(0)}`).join(' ')}]`
           : '';
-      lines.push(`${r.name}: ${r.label}${amt}${extra}`);
+      lines.push(`${r.name}: ${r.label}${amt}${extra}${r.autoNote ? ` (${r.autoNote})` : ''}`);
     }
     if (s.isFinal)
       lines.push(`Pot: ${m.pots.map((p) => `${p.label}(${money(p.amount)})`).join(' ')}`);
@@ -348,6 +363,7 @@ function HandEntry({
   flag,
   flagKnown,
   onFlagFiled,
+  savedHandId,
 }: {
   hand: HandRecord;
   heroId: string;
@@ -361,12 +377,114 @@ function HandEntry({
   flag?: HandFlag | null;
   flagKnown?: boolean;
   onFlagFiled?: (handId: string, flag: HandFlag | null) => void;
+  savedHandId?: string | null;
 }) {
   const heroNet = hand.replay.players.find((p) => p.userId === heroId)?.net ?? hand.heroResult;
   const tone = heroNet > 0 ? 'up' : heroNet < 0 ? 'down' : 'flat';
   const variant = gameTypeLabel(hand.replay.gameVariant) || hand.gameType;
   const runs = hand.replay.boards.length;
-  const isHero = hand.players.some((p) => p.id === heroId);
+  const isHero =
+    Boolean(heroId && heroId !== 'guest') &&
+    ((Array.isArray(hand?.players) && hand.players.some((p) => p?.id === heroId)) ||
+      (Array.isArray(hand?.replay?.players) &&
+        hand.replay.players.some((p) => p?.userId === heroId)));
+  const heroParticipated = isHero;
+  const toast = useOptionalToast();
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [pt4CopyStatus, setPt4CopyStatus] = useState<'idle' | 'copied' | 'unsupported' | 'failed'>(
+    'idle'
+  );
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pt4CopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+      if (pt4CopyTimerRef.current !== null) {
+        window.clearTimeout(pt4CopyTimerRef.current);
+        pt4CopyTimerRef.current = null;
+      }
+    };
+  }, []);
+  const handleCopyHand = useCallback(async () => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    let ok = false;
+    try {
+      ok = await copyText(handToText(hand), 'HandHistoryPanel.copy_hand');
+    } catch (error) {
+      reportError(error, 'HandHistoryPanel.copy_hand');
+      ok = false;
+    }
+    if (!mountedRef.current) return;
+    if (ok) {
+      setCopyStatus('copied');
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        if (mountedRef.current) setCopyStatus('idle');
+      }, 1800);
+    } else {
+      setCopyStatus('failed');
+      toast?.error?.('Could Not Copy Hand History');
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        if (mountedRef.current) setCopyStatus('idle');
+      }, 2400);
+    }
+  }, [hand, toast]);
+
+  const handleCopyPokerStars = useCallback(async () => {
+    if (pt4CopyTimerRef.current !== null) {
+      window.clearTimeout(pt4CopyTimerRef.current);
+      pt4CopyTimerRef.current = null;
+    }
+    const exported = toPokerStarsHand(hand.replay, {
+      handNumber: hand.handNumber,
+      tableName: hand.tableName,
+      playedAt: hand.timestamp,
+      heroUserId: heroId,
+      maxSeats: hand.tableMaxSeats ?? undefined,
+      isTournament: Boolean(hand.tournamentId),
+    });
+    if (!exported.faithful) {
+      setPt4CopyStatus('unsupported');
+      toast?.info?.('PokerStars Format Unavailable For This Hand Type');
+      pt4CopyTimerRef.current = window.setTimeout(() => {
+        pt4CopyTimerRef.current = null;
+        if (mountedRef.current) setPt4CopyStatus('idle');
+      }, 2400);
+      return;
+    }
+    let ok = false;
+    try {
+      ok = await copyText(exported.text, 'HandHistoryPanel.copy_pt4_ps');
+    } catch (error) {
+      reportError(error, 'HandHistoryPanel.copy_pt4_ps');
+      ok = false;
+    }
+    if (!mountedRef.current) return;
+    if (ok) {
+      setPt4CopyStatus('copied');
+      pt4CopyTimerRef.current = window.setTimeout(() => {
+        pt4CopyTimerRef.current = null;
+        if (mountedRef.current) setPt4CopyStatus('idle');
+      }, 1800);
+    } else {
+      setPt4CopyStatus('failed');
+      toast?.error?.('Could Not Copy Tracker Hand');
+      pt4CopyTimerRef.current = window.setTimeout(() => {
+        pt4CopyTimerRef.current = null;
+        if (mountedRef.current) setPt4CopyStatus('idle');
+      }, 2400);
+    }
+  }, [hand, heroId, toast]);
 
   return (
     <div
@@ -441,24 +559,56 @@ function HandEntry({
             noteKnown={noteKnown}
             onSaved={onNoteSaved}
           />
-          {(onReplay || onOpenDetail) && (
-            <div className="hh-entry__actions-row">
-              {onOpenDetail && (
-                <button type="button" className="hh-entry__btn" onClick={() => onOpenDetail(hand)}>
-                  Open Hand Detail
-                </button>
-              )}
-              {onReplay && (
-                <button
-                  type="button"
-                  className="hh-entry__btn hh-entry__btn--primary"
-                  onClick={() => onReplay(hand)}
-                >
-                  Replay
-                </button>
-              )}
-            </div>
+          {heroParticipated && (
+            <LogThisHandControl
+              handId={hand.id}
+              accountId={heroId}
+              initialSavedHandId={savedHandId}
+              compact
+            />
           )}
+          <div className="hh-entry__actions-row">
+            <button
+              type="button"
+              className="hh-entry__btn"
+              onClick={() => void handleCopyHand()}
+              aria-label="Copy Hand History Text"
+            >
+              {copyStatus === 'copied'
+                ? 'Copied'
+                : copyStatus === 'failed'
+                  ? 'Copy Failed'
+                  : 'Copy Hand'}
+            </button>
+            <button
+              type="button"
+              className="hh-entry__btn"
+              onClick={() => void handleCopyPokerStars()}
+              aria-label="Copy PokerStars And PokerTracker Hand History"
+            >
+              {pt4CopyStatus === 'copied'
+                ? 'PT4 Copied'
+                : pt4CopyStatus === 'unsupported'
+                  ? 'Format Unavailable'
+                  : pt4CopyStatus === 'failed'
+                    ? 'Copy Failed'
+                    : 'Copy PT4 / PS'}
+            </button>
+            {onOpenDetail && (
+              <button type="button" className="hh-entry__btn" onClick={() => onOpenDetail(hand)}>
+                Open Hand Detail
+              </button>
+            )}
+            {onReplay && (
+              <button
+                type="button"
+                className="hh-entry__btn hh-entry__btn--primary"
+                onClick={() => onReplay(hand)}
+              >
+                Replay
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -474,6 +624,8 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
   viewerSeated = true,
   onReplay,
   onOpenDetail,
+  disableDesktopDock = false,
+  onSwitchToChat,
 }: HandHistoryPanelProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   /* Index-keyed, not appended: an out-of-order timer used to mark the wrong
@@ -487,7 +639,7 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
    * word from a note - because a player at a table remembers "the one against
    * KingFish", not its position in a list.
    */
-  const [search, setSearch] = usePlayerPreference('handHistoryPanel.search', '', 'global');
+  const [search, setSearch] = useState('');
   /**
    * THE VIEWER'S OWN NOTES ON THESE HANDS, because the box beside this says it
    * searches tags and it could not: the panel never loaded a note, so
@@ -507,7 +659,23 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
      thinks something went wrong is while they are still sitting there. */
   const [flags, setFlags] = useState<Map<string, HandFlag>>(new Map());
   const [flagsKnown, setFlagsKnown] = useState(false);
+  const [savedByHandId, setSavedByHandId] = useState<SavedHandsBatchMap>({});
+  const checkedSavedIdsRef = useRef<Set<string>>(new Set());
+  const savedBatchUserRef = useRef<string | null>(null);
   const noteIdKey = hands.map((h) => h.id).join('|');
+  const heroHandIdKey = useMemo(() => {
+    if (!heroId || heroId === 'guest') return '';
+    return hands
+      .filter(
+        (h) =>
+          isCanonicalUuid(h.id) &&
+          ((Array.isArray(h?.players) && h.players.some((p) => p?.id === heroId)) ||
+            (Array.isArray(h?.replay?.players) &&
+              h.replay.players.some((p) => p?.userId === heroId)))
+      )
+      .map((h) => h.id)
+      .join('|');
+  }, [hands, heroId]);
   useEffect(() => {
     const ids = noteIdKey ? noteIdKey.split('|') : [];
     if (ids.length === 0) return;
@@ -526,6 +694,91 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
       alive = false;
     };
   }, [noteIdKey]);
+
+  useEffect(() => {
+    if (!heroId || heroId === 'guest') return;
+    return subscribeSavedHandsUpdates((event) => {
+      if (event.type === 'deleted') {
+        if (event.userId && event.userId !== heroId) return;
+        const targetLower = event.handId ? event.handId.toLowerCase() : null;
+        const targetSavedId = event.savedHandId ?? null;
+        setSavedByHandId((prev) => {
+          let changed = false;
+          const next: SavedHandsBatchMap = { ...prev };
+          for (const [key, entry] of Object.entries(prev)) {
+            if (
+              (targetLower !== null && key.toLowerCase() === targetLower) ||
+              (targetSavedId !== null && entry.id === targetSavedId)
+            ) {
+              delete next[key];
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+        return;
+      }
+      if (event.userId !== heroId) return;
+      const lowerKey = event.handId.toLowerCase();
+      setSavedByHandId((prev) => ({
+        ...prev,
+        [lowerKey]: {
+          id: event.entry.savedHandId,
+          savedAt: event.entry.savedAt ?? null,
+          status: event.entry.status,
+          reviewUrl: event.entry.reviewUrl,
+        },
+      }));
+    });
+  }, [heroId]);
+
+  useEffect(() => {
+    if (!heroId || heroId === 'guest') {
+      savedBatchUserRef.current = null;
+      checkedSavedIdsRef.current.clear();
+      setSavedByHandId({});
+      return;
+    }
+    if (savedBatchUserRef.current !== heroId) {
+      savedBatchUserRef.current = heroId;
+      checkedSavedIdsRef.current.clear();
+      setSavedByHandId({});
+    }
+    if (!isOpen) {
+      setSearch('');
+      checkedSavedIdsRef.current.clear();
+      return;
+    }
+    const ids = heroHandIdKey ? heroHandIdKey.split('|') : [];
+    const uncheckedIds = ids.filter((id) => !checkedSavedIdsRef.current.has(id.toLowerCase()));
+    if (uncheckedIds.length === 0) {
+      return;
+    }
+    const controller = new AbortController();
+    let alive = true;
+    void checkSavedHandsBatch(uncheckedIds, {
+      signal: controller.signal,
+      userId: heroId,
+    }).then((map) => {
+      if (!alive) return;
+      for (const id of uncheckedIds) {
+        checkedSavedIdsRef.current.add(id.toLowerCase());
+      }
+      const normalizedEntries = Object.entries(map);
+      if (normalizedEntries.length === 0) return;
+      setSavedByHandId((prev) => {
+        const next: SavedHandsBatchMap = { ...prev };
+        for (const [k, v] of normalizedEntries) {
+          next[k.toLowerCase()] = v;
+        }
+        return next;
+      });
+    });
+    return () => {
+      alive = false;
+      controller.abort();
+    };
+  }, [isOpen, heroId, heroHandIdKey]);
 
   const onNoteSaved = useCallback((handId: string, saved: HandNote | null) => {
     setNotes((prev) => {
@@ -658,8 +911,73 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
      exactly this reason (deep dive 2026-09-06). */
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // Widescreen desktop side-wing docking (>= 1280x600): keep Hand History non-modal
+  // so table hotkeys stay active right beside the docked drawer; phones/tablets
+  // (< 1280px) keep the full modal focus-trap and backdrop dismiss.
+  const [viewportDocked, setViewportDocked] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 1280 && window.innerHeight >= 600
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const settleTimers = new Set<number>();
+    const clearSettleTimers = () => {
+      for (const id of settleTimers) window.clearTimeout(id);
+      settleTimers.clear();
+    };
+    const syncDock = () =>
+      setViewportDocked(window.innerWidth >= 1280 && window.innerHeight >= 600);
+    const syncDockSettled = () => {
+      syncDock();
+      clearSettleTimers();
+      for (const delay of [120, 320]) {
+        const id = window.setTimeout(() => {
+          settleTimers.delete(id);
+          syncDock();
+        }, delay);
+        settleTimers.add(id);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncDockSettled();
+    };
+    window.addEventListener('resize', syncDock);
+    window.addEventListener('pageshow', syncDockSettled);
+    document.addEventListener('fullscreenchange', syncDockSettled);
+    document.addEventListener('webkitfullscreenchange', syncDockSettled);
+    document.addEventListener('visibilitychange', onVisibility);
+    const unsubFsMql = subscribeMediaQuery(
+      window.matchMedia?.('(display-mode: fullscreen)'),
+      syncDockSettled
+    );
+    return () => {
+      clearSettleTimers();
+      window.removeEventListener('resize', syncDock);
+      window.removeEventListener('pageshow', syncDockSettled);
+      document.removeEventListener('fullscreenchange', syncDockSettled);
+      document.removeEventListener('webkitfullscreenchange', syncDockSettled);
+      document.removeEventListener('visibilitychange', onVisibility);
+      unsubFsMql();
+    };
+  }, []);
+  const isDockedDesktop = !disableDesktopDock && viewportDocked;
+  const isDockedDesktopRef = useRef(isDockedDesktop);
+  isDockedDesktopRef.current = isDockedDesktop;
   useEffect(() => {
     if (!isOpen) return;
+    if (isDockedDesktopRef.current) {
+      // Docked desktop wing: never trap Tab focus or steal focus away from the
+      // live table. Pressing Escape while searching blurs back to the table.
+      const onDockedKey = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape' || !panelRef.current) return;
+        const active = document.activeElement as HTMLElement | null;
+        if (active && panelRef.current.contains(active)) {
+          e.stopPropagation();
+          active.blur();
+        }
+      };
+      document.addEventListener('keydown', onDockedKey, true);
+      return () => document.removeEventListener('keydown', onDockedKey, true);
+    }
     restoreFocusTo.current = document.activeElement as HTMLElement | null;
     panelRef.current?.focus();
 
@@ -697,11 +1015,12 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
-      restoreFocusTo.current?.focus?.();
+      if (restoreFocusTo.current?.isConnected) {
+        restoreFocusTo.current?.focus?.();
+      }
     };
-    /* `isOpen` ONLY - see the onCloseRef note above. Adding the handler back
-       here re-arms the focus restore on every parent render. */
-  }, [isOpen]);
+    /* `isOpen` and `isDockedDesktop` ONLY - see the onCloseRef note above. */
+  }, [isOpen, isDockedDesktop]);
 
   if (!isOpen) return null;
 
@@ -709,13 +1028,17 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
 
   return (
     <>
-      <div className="hh-backdrop" onClick={onClose} aria-hidden="true" />
       <div
-        className="hh-panel"
+        className={`hh-backdrop${disableDesktopDock ? ' hh-backdrop--undocked' : ''}`}
+        onClick={isDockedDesktop ? undefined : onClose}
+        aria-hidden="true"
+      />
+      <div
+        className={`hh-panel${disableDesktopDock ? ' hh-panel--undocked' : ''}`}
         ref={panelRef}
         tabIndex={-1}
         role="dialog"
-        aria-modal="true"
+        aria-modal={isDockedDesktop ? undefined : 'true'}
         aria-label="Hand History"
         aria-busy={busy}
       >
@@ -754,6 +1077,25 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
             },
           }}
         >
+          {isDockedDesktop && onSwitchToChat && (
+            <div className="hh-panel__wing-bar" role="group" aria-label="Right Wing Panels">
+              <button
+                type="button"
+                className="hh-panel__wing-tab hh-panel__wing-tab--active"
+                aria-pressed="true"
+              >
+                Hands
+              </button>
+              <button
+                type="button"
+                className="hh-panel__wing-tab"
+                onClick={onSwitchToChat}
+                aria-pressed="false"
+              >
+                Chat
+              </button>
+            </div>
+          )}
           {stats && (
             <div className="hh-panel__stats" aria-label={`Last ${stats.hands} Hands At This Table`}>
               <div className="hh-panel__stats-scope">Last {stats.hands} Hands At This Table</div>
@@ -853,6 +1195,7 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
                     flag={flags.get(hand.id) ?? null}
                     flagKnown={flagsKnown}
                     onFlagFiled={onFlagFiled}
+                    savedHandId={savedByHandId[hand.id.toLowerCase()]?.id ?? null}
                   />
                 </div>
               ))

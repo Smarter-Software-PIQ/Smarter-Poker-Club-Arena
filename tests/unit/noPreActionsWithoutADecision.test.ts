@@ -38,14 +38,14 @@ describe('heroAwaitsADecision', () => {
 });
 
 describe('TablePage wires the rule into the bar and the bottom-bar state', () => {
-  const TABLE_PAGE = readFileSync(
-    path.resolve(__dirname, '../../src/pages/TablePage.tsx'),
-    'utf8'
-  );
+  const TABLE_PAGE = readFileSync(path.resolve(__dirname, '../../src/pages/TablePage.tsx'), 'utf8');
 
   it('the PreActionBar mount is gated on the hero facing a decision', () => {
     const mount = TABLE_PAGE.indexOf('<PreActionBar');
-    const gate = TABLE_PAGE.slice(TABLE_PAGE.lastIndexOf('{handStillTakingAction &&', mount), mount);
+    const gate = TABLE_PAGE.slice(
+      TABLE_PAGE.lastIndexOf('{handStillTakingAction &&', mount),
+      mount
+    );
     expect(gate).toContain('(heroFacesADecision || suppressPanelForPreAction)');
   });
 
@@ -66,4 +66,27 @@ describe('TablePage wires the rule into the bar and the bottom-bar state', () =>
     expect(decl).toContain('tableState.lastActions?.[tableState.heroSeat - 1]');
     expect(decl).toContain('preActionCallDue');
   });
+});
+
+it('requires private cards for this player and hand in the shortcuts, reserve and visible row', () => {
+  const src = readFileSync(path.resolve(__dirname, '../../src/pages/TablePage.tsx'), 'utf8');
+  const start = src.indexOf('const hasCurrentPreActionCards =');
+  expect(start).toBeGreaterThan(0);
+  const guard = src.slice(start, src.indexOf('const canPreActRightNow', start));
+  for (const check of [
+    'heroSeatPlayerNow?.id === userId',
+    'heroCardsHandRef.current === tableState.handNumber',
+    'heroHoleCards.length >= 2',
+    '!dealInFlight',
+    '!isSeatDealing',
+  ])
+    expect(guard).toContain(check);
+  for (const [from, to] of [
+    ['const canPreActRightNow', 'const lightningToCallNow'],
+    ['const heroActionState:', "return 'waiting'"],
+    ['{handStillTakingAction &&', '<PreActionBar'],
+  ]) {
+    const end = src.indexOf(to, start);
+    expect(src.slice(src.lastIndexOf(from, end), end)).toContain('hasCurrentPreActionCards &&');
+  }
 });

@@ -1,15 +1,20 @@
 import { supabase } from './client.js';
+import { runWithEventDbPriority } from './eventDatabaseBulkhead.js';
 
-/** Read the persisted choice on adoption, including after a cold engine start. */
+/** Read the persisted choice on adoption, including after a cold engine start.
+ * Always executes at `'high'` bulkhead priority so live tournament `dealHand`
+ * never queues behind background sweep/rebuy traffic (2026-12-14). */
 export async function readAutoTimeBankPreferences(
   userIds: string[]
 ): Promise<Map<string, boolean>> {
   if (userIds.length === 0) return new Map();
-  const { data, error } = await supabase
-    .from('user_table_settings')
-    .select('user_id, auto_time_bank')
-    .in('user_id', userIds)
-    .abortSignal(AbortSignal.timeout(4_000));
+  const { data, error } = await runWithEventDbPriority('high', () =>
+    supabase
+      .from('user_table_settings')
+      .select('user_id, auto_time_bank')
+      .in('user_id', userIds)
+      .abortSignal(AbortSignal.timeout(4_000))
+  );
   if (error) throw new Error(`Time bank preferences unavailable: ${error.message}`);
   const preferences = new Map(userIds.map((id) => [id, true]));
   for (const row of data ?? []) preferences.set(row.user_id, row.auto_time_bank !== false);

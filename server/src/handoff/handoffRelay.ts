@@ -45,6 +45,8 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import net from 'node:net';
 import type { Duplex } from 'node:stream';
 import { parseUpgradeTarget } from '../transport/upgradeTarget.js';
+import { refuseForeignOrigin } from '../transport/upgradeOrigin.js';
+import { guardUpgradeSocket, type UpgradeSocket } from '../transport/upgradeSocketGuard.js';
 import { parseTableIdFromPath } from '../transport/wsHelpers.js';
 import { MAX_BODY_SIZE, prefetchRequestBody } from '../http/body.js';
 
@@ -363,9 +365,19 @@ export class HandoffRelay {
         local.emit('upgrade', req, socket, head);
         return;
       }
+      // Guard the raw upgrade socket before writing any refusal (Node strips
+      // http.Server's error listener prior to emitting 'upgrade'; a reset peer
+      // during 403 write would otherwise raise an unhandled 'error' event).
+      const releaseGuard = guardUpgradeSocket(socket as unknown as UpgradeSocket);
+      // Reject cross-site browser origins before opening a peer TCP pipe so
+      // foreign pages can never consume relay sockets or bypass the origin gate.
+      if (refuseForeignOrigin(req, socket as unknown as UpgradeSocket)) {
+        return;
+      }
       try {
-        this.pipeUpgrade(req, socket, head, target);
+        this.pipeUpgrade(req, socket, head, target, releaseGuard);
       } catch (error) {
+        releaseGuard();
         this.options.report(error, 'HandoffRelay.upgrade_pipe_failed');
         try {
           socket.destroy();
@@ -394,7 +406,8 @@ export class HandoffRelay {
     req: IncomingMessage,
     client: Duplex,
     head: Buffer,
-    tableId: string | null
+    tableId: string | null,
+    releaseGuard?: () => void
   ): void {
     const key = tableId ?? '*';
     let connected = false;
@@ -432,6 +445,7 @@ export class HandoffRelay {
       finish();
     };
     client.on('error', () => finish());
+    releaseGuard?.();
     client.on('close', () => finish());
     upstream.on('error', (error) => (connected ? finish() : refuse(error)));
     upstream.on('close', () => {

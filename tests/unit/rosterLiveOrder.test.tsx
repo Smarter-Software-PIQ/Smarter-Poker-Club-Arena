@@ -3,7 +3,7 @@
  * re-ranked from the presence door and the club's live seats, seated first,
  * then online, then last active, without a roster re-read.
  */
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const seatRows: { rows: unknown[] } = { rows: [] };
@@ -225,7 +225,14 @@ describe('LiveNowStrip', () => {
         onWatch={onWatch}
       />
     );
-    const chips = screen.getAllByRole('listitem');
+    const strip = screen.getByRole('region', { name: 'Live Now' });
+    const toggle = within(strip).getByRole('button', { name: /^Live Now/ });
+    expect(strip).toHaveAttribute('data-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    const chips = within(screen.getByRole('list'))
+      .getAllByRole('listitem')
+      .map((item) => within(item).getByRole('button'));
     expect(chips.map((c) => c.getAttribute('aria-label'))).toEqual([
       'Watch Amy At Table, Table One',
       'Watch Zed At Table, Table Two',
@@ -238,6 +245,47 @@ describe('LiveNowStrip', () => {
       userId: 'u2',
       name: 'Zed',
     });
+
+    act(() => {
+      fireEvent.click(toggle);
+    });
+    expect(strip).toHaveAttribute('data-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    act(() => {
+      fireEvent.click(toggle);
+    });
+    expect(strip).toHaveAttribute('data-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('re-opens by default when seated players return after everyone left', () => {
+    const oneSeat = {
+      user_id: 'u1',
+      table_id: 't1',
+      tournament_id: null,
+      name: 'Table One',
+      stakes: '1/2',
+      is_tournament: false,
+      alias: 'Amy',
+      username: 'amy',
+      avatar_url: null,
+    };
+    const { rerender } = render(<LiveNowStrip seats={[oneSeat]} onWatch={() => {}} />);
+    const toggle = screen.getByRole('button', { name: /^Live Now/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    rerender(<LiveNowStrip seats={[]} onWatch={() => {}} />);
+    expect(screen.queryByRole('region', { name: 'Live Now' })).toBeNull();
+
+    rerender(<LiveNowStrip seats={[oneSeat]} onWatch={() => {}} />);
+    expect(screen.getByRole('button', { name: /^Live Now/ })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
   });
 
   it('labels the strip My Downline for an agent and stays plain for the club', () => {

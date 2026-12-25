@@ -1,0 +1,14 @@
+scripts/ci/fixtures/commission-agent-wallet/seed.sql
+scripts/ci/fixtures/f06-movement-admission/g8-generation-dependency-catalog-1234.json
+scripts/ci/fixtures/never-dealt-rebuy/anonymous-native-seed.sql
+scripts/ci/fixtures/satellite-audit-index/bootstrap.sql
+scripts/ci/probes/f06-accepted-elimination.spec
+scripts/ci/test-club-operations-overview-postgres.py
+scripts/ci/test-ticket-refund-pnl-postgres.py
+supabase/migrations/20261016001952_agents_are_prepaid_and_carry_no_credit_line.sql
+supabase/migrations/20261102155242_owner_retirement_refuses_superseded_original_refund.sql
+supabase/migrations/20261104195454_aggression_factor_is_postflop_only.sql
+supabase/migrations/20261116195541_club_arena_terms_acceptance_records_the_exact_reviewed_revis.sql
+tests/fixtures/accounting-delivery/diamond-games/trivia-journal-views.sql
+tests/fixtures/cash-source-refusals/regression.sql
+tests/fixtures/tournament-chat-default-db/fixture.sql

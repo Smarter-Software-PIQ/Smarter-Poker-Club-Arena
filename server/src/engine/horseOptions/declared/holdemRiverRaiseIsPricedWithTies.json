@@ -1,0 +1,123 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemRiverRaiseIsPricedWithTies",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-13 PLO lead-20 worker nlh-riverraise (hand f7bd67ae: the board was a five-high straight, the Horse bet the pot with a hand that played the board and called a 144 bb all-in raise it could only tie or lose to). Default off (read === true). NLH cash (table and Lightning), one board, the river, one live opponent; tournaments, bomb pots, all-in-or-fold, short deck, fixed limit and every Omaha game are untouched. Facing a river raise: the call priced by the Horse's exact win, tie and loss shares against his raises by region (a tie returns half the pot) on his own shown river raises once they differ from people's by more than noise, else people's measured river raises (HorseHoldemRiverRaisePeopleTables.json: each player once, a cell under four players or one player over 30% refused), else equilibrium; a fold becomes a call and a call a fold only past the error of the share; a re-raise stands only with the effective nuts. Betting with a hand that can only chop: never a value bet, a bluff only when his measured fold reaches past his tying holdings and pays for the bet and for being raised, otherwise a check. No random draw; no account or name is read.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_river_raise_ties_fold_on_own",
+        "consumer": "HorseLogic.holdemRiverRaiseWithTies (holdemRiverRaiseIsPricedWithTies)",
+        "note": "holdemRiverRaiseIsPricedWithTies turned a call or a non-nut re-raise facing a river raise into a fold: the exact win, tie and loss shares priced on his own shown river raises (they differ from people's by more than noise) put the call below zero by its error",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raise_ties_call_on_own",
+        "consumer": "HorseLogic.holdemRiverRaiseWithTies (holdemRiverRaiseIsPricedWithTies)",
+        "note": "holdemRiverRaiseIsPricedWithTies turned a fold or a non-nut re-raise facing a river raise into a call: the exact win, tie and loss shares priced on his own shown river raises (they differ from people's by more than noise) put the call above zero by its error",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raise_ties_source_own_seen",
+        "consumer": "HorseLogic.holdemRiverRaiseWithTies (holdemRiverRaiseIsPricedWithTies)",
+        "note": "default-off holdemRiverRaiseIsPricedWithTies priced a river raise on his own shown river raises (they differ from people's by more than noise); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raise_ties_fold_on_people",
+        "consumer": "HorseLogic.holdemRiverRaiseWithTies (holdemRiverRaiseIsPricedWithTies)",
+        "note": "holdemRiverRaiseIsPricedWithTies turned a call or a non-nut re-raise facing a river raise into a fold: the exact win, tie and loss shares priced on people's measured river raises (each player once, a dominated cell refused) put the call below zero by its error",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raise_ties_call_on_people",
+        "consumer": "HorseLogic.holdemRiverRaiseWithTies (holdemRiverRaiseIsPricedWithTies)",
+        "note": "holdemRiverRaiseIsPricedWithTies turned a fold or a non-nut re-raise facing a river raise into a call: the exact win, tie and loss shares priced on people's measured river raises (each player once, a dominated cell refused) put the call above zero by its error",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raise_ties_source_people_seen",
+        "consumer": "HorseLogic.holdemRiverRaiseWithTies (holdemRiverRaiseIsPricedWithTies)",
+        "note": "default-off holdemRiverRaiseIsPricedWithTies priced a river raise on people's measured river raises (each player once, a dominated cell refused); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raise_ties_fold_on_equilibrium",
+        "consumer": "HorseLogic.holdemRiverRaiseWithTies (holdemRiverRaiseIsPricedWithTies)",
+        "note": "holdemRiverRaiseIsPricedWithTies turned a call or a non-nut re-raise facing a river raise into a fold: the exact win, tie and loss shares priced on the equilibrium anchor of the price laid (no usable measured cell) put the call below zero by its error",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raise_ties_call_on_equilibrium",
+        "consumer": "HorseLogic.holdemRiverRaiseWithTies (holdemRiverRaiseIsPricedWithTies)",
+        "note": "holdemRiverRaiseIsPricedWithTies turned a fold or a non-nut re-raise facing a river raise into a call: the exact win, tie and loss shares priced on the equilibrium anchor of the price laid (no usable measured cell) put the call above zero by its error",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raise_ties_source_equilibrium_seen",
+        "consumer": "HorseLogic.holdemRiverRaiseWithTies (holdemRiverRaiseIsPricedWithTies)",
+        "note": "default-off holdemRiverRaiseIsPricedWithTies priced a river raise on the equilibrium anchor of the price laid (no usable measured cell); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raise_ties_stands_seen",
+        "consumer": "HorseLogic.holdemRiverRaiseWithTies (holdemRiverRaiseIsPricedWithTies)",
+        "note": "default-off holdemRiverRaiseIsPricedWithTies priced a river raise and kept the decision (the value did not clear its error the way of a change, or the re-raise holds the effective nuts); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_raise_ties_unpriced_seen",
+        "consumer": "HorseLogic.holdemRiverRaiseWithTies (holdemRiverRaiseIsPricedWithTies)",
+        "note": "default-off holdemRiverRaiseIsPricedWithTies could not price the river node (cards do not make a river, no price, or the call is not legal) and kept the decision; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_bet_ties_check",
+        "consumer": "HorseLogic.holdemRiverRaiseWithTies (holdemRiverRaiseIsPricedWithTies)",
+        "note": "holdemRiverRaiseIsPricedWithTies turned a river bet by a hand that can only chop (it beats no holding he can have: a hand that plays the board) into a check: his measured fold does not reach past his tying holdings far enough to pay for the bet and for being raised",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_river_bet_ties_kept_seen",
+        "consumer": "HorseLogic.holdemRiverRaiseWithTies (holdemRiverRaiseIsPricedWithTies)",
+        "note": "default-off holdemRiverRaiseIsPricedWithTies priced a river bet by a hand that can only chop and kept it (his fold past his tying holdings pays for it); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_river_raise_ties_fold_on_own",
+      "holdem_river_raise_ties_call_on_own",
+      "holdem_river_raise_ties_fold_on_people",
+      "holdem_river_raise_ties_call_on_people",
+      "holdem_river_raise_ties_fold_on_equilibrium",
+      "holdem_river_raise_ties_call_on_equilibrium",
+      "holdem_river_bet_ties_check"
+    ]
+  },
+  "costLaw": "engine/aHoldemRiverRaiseIsPricedWithTiesIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_cash", "nlh_lightning"],
+    "streets": ["river"]
+  },
+  "actedReceipts": {
+    "prefixes": ["holdem_river_raise_ties_", "holdem_river_bet_ties_"]
+  },
+  "league": [
+    {
+      "name": "nlh_holdem_river_raise_is_priced_with_ties",
+      "variant": "nlh",
+      "pairs": 6000,
+      "a": {
+        "holdemRiverRaiseIsPricedWithTies": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemRiverRaiseWithTies.ts": "the default-off river raise price with ties (lead-20 nlh-riverraise, 2026-12-13, holdemRiverRaiseIsPricedWithTies): the Horse's exact win, tie and loss shares against a river raise by region on his own shown raises, people's measured raises or equilibrium, and the gain of a river bet by a hand that can only chop; pure arithmetic, no clock, no random draw; off it is never called",
+    "src/engine/HorseHoldemRiverRaisePeopleTables.json": "the fitted table the default-off river raise price reads (server/scripts/holdem-river-raise-people-fit/fit.py, holdemRiverRaiseIsPricedWithTies): people's shown river raises in NLH cash 2026-10-15 to 2026-11-20, each player counted once, a cell under four players or with one player over 30% of its raises refused; shown cards only"
+  }
+}

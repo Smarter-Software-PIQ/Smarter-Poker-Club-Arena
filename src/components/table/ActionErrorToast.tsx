@@ -1,3 +1,4 @@
+import { TopNotice } from '../common/TopNotice';
 import React, { useEffect, useRef } from 'react';
 import './ActionErrorToast.css';
 import { formatPopupText } from '../../utils/popupStyle';
@@ -19,6 +20,7 @@ export interface ActionErrorData {
 }
 
 interface ActionErrorToastProps {
+  active?: boolean;
   errorData: ActionErrorData | null;
   onClear: () => void;
   onApplyHint?: (action: string, amount: number) => void;
@@ -28,6 +30,7 @@ interface ActionErrorToastProps {
 const AUTO_CLEAR_MS = 4000;
 
 export const ActionErrorToast: React.FC<ActionErrorToastProps> = ({
+  active = true,
   errorData,
   onClear,
   onApplyHint,
@@ -58,7 +61,7 @@ export const ActionErrorToast: React.FC<ActionErrorToastProps> = ({
     return () => clearTimeout(timer);
   }, [errorData]);
 
-  if (!errorData) return null;
+  if (!errorData || !active) return null;
 
   const { error, hint } = errorData;
 
@@ -80,37 +83,39 @@ export const ActionErrorToast: React.FC<ActionErrorToastProps> = ({
   const message = formatPopupText(error);
 
   return (
-    <div className="action-error-toast-container">
-      {/* An action was refused. `role="alert"` is what makes a screen reader
+    <TopNotice>
+      <div className="action-error-toast-container">
+        {/* An action was refused. `role="alert"` is what makes a screen reader
           say so; without it the only notification of a rejected bet was
           visual. `assertive` because the player is on a shot clock. */}
-      <div className="action-error-toast glass-metal-frame" role="alert" aria-live="assertive">
-        <div className="toast-icon">
-          <AlertCircle size={20} className="text-status-negative" />
-        </div>
+        <div className="action-error-toast glass-metal-frame" role="alert" aria-live="assertive">
+          <div className="toast-icon">
+            <AlertCircle size={20} className="text-status-negative" />
+          </div>
 
-        <div className="toast-content">
-          <div className="toast-message">{message}</div>
+          <div className="toast-content">
+            <div className="toast-message">{message}</div>
 
-          {hint?.suggestedAction && hint?.suggestedAmount !== undefined && onApplyHint && (
-            <button className="toast-hint-btn" onClick={handleApply}>
-              <span>
-                {/* House rule 5: format numbers with toLocaleString. A suggested
+            {hint?.suggestedAction && hint?.suggestedAmount !== undefined && onApplyHint && (
+              <button className="toast-hint-btn" onClick={handleApply}>
+                <span>
+                  {/* House rule 5: format numbers with toLocaleString. A suggested
                     min-raise of 12500 printed as "12500". */}
-                Snap To {formatPopupText(hint.suggestedAction)}{' '}
-                {hint.suggestedAmount.toLocaleString()}
-              </span>
-              <ChevronsRight size={14} />
-            </button>
-          )}
-        </div>
+                  Snap To {formatPopupText(hint.suggestedAction)}{' '}
+                  {hint.suggestedAmount.toLocaleString()}
+                </span>
+                <ChevronsRight size={14} />
+              </button>
+            )}
+          </div>
 
-        {/* Was an unlabelled button holding a bare × — nothing for a screen
+          {/* Was an unlabelled button holding a bare × — nothing for a screen
             reader, and nothing in the tooltip either. */}
-        <button className="toast-close" onClick={onClear} aria-label="Dismiss" title="Dismiss">
-          <X size={16} />
-        </button>
+          <button className="toast-close" onClick={onClear} aria-label="Dismiss" title="Dismiss">
+            <X size={16} />
+          </button>
+        </div>
       </div>
-    </div>
+    </TopNotice>
   );
 };

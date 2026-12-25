@@ -26,6 +26,7 @@ import { fetchMyLightningSession } from '../../lightning/lightningSession';
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import { useTableScalerSize } from './tableScalerContext';
 import VpipRequirementBadge from './VpipRequirementBadge';
 import './HeroVpipTracker.css';
 
@@ -240,11 +241,17 @@ export default function HeroVpipTracker({
       : null;
   const showGrace = showVpip && graceLeft !== null && Number.isFinite(graceLeft);
 
+  const sharedScalerSize = useTableScalerSize();
+  const hasSharedScalerSize = sharedScalerSize != null;
+  const placeRef = useRef<(() => void) | null>(null);
+
   useLayoutEffect(() => {
     if (lightningLayout) return;
     const node = anchor.current;
     const plane = node?.parentElement;
-    const info = plane?.querySelector<HTMLElement>('.seat-wrapper--hero .seat__info');
+    const info =
+      plane?.querySelector<HTMLElement>('.seat--hero .seat__info') ??
+      plane?.querySelector<HTMLElement>('.seat-wrapper--hero .seat__info');
     const page = plane?.closest('.table-page');
     let observedPanel: HTMLElement | null = null;
     let observer: ResizeObserver | null = null;
@@ -271,9 +278,16 @@ export default function HeroVpipTracker({
       const scaleX = parent.width / plane.offsetWidth;
       const scaleY = parent.height / plane.offsetHeight;
       // The real name/stack plate is the anchor, including its responsive lift.
-      // Center the indicator column beside the plate and keep its clock
-      // above the plate's bottom edge, clear of the action bar.
-      node.style.left = `${(plate.left - parent.left) / scaleX - (window.innerWidth <= 480 ? 6 : 12)}px`;
+      // Anchor left of the plate by default; when Desktop Preferred Seat places
+      // Hero on a left-rail chair, flip right of the plate so the badge never
+      // clips off the left edge of the stage.
+      const gap = window.innerWidth <= 480 ? 6 : 12;
+      const plateLeftLocal = (plate.left - parent.left) / scaleX;
+      const plateRightLocal = (plate.right - parent.left) / scaleX;
+      const trackerW = node.getBoundingClientRect().width / scaleX || 52;
+      const placeOnRight = plateLeftLocal - gap < trackerW + 8;
+      node.style.left = placeOnRight ? `${plateRightLocal + gap}px` : `${plateLeftLocal - gap}px`;
+      node.style.transform = placeOnRight ? 'translate(0, -50%)' : '';
       const center = (plate.top + plate.height / 2 - parent.top) / scaleY;
       const actions = actionPanel?.getBoundingClientRect();
       const bottomEdge =
@@ -282,9 +296,12 @@ export default function HeroVpipTracker({
       const height = node.getBoundingClientRect().height / scaleY;
       node.style.top = `${Math.min(center, bottom - height / 2)}px`;
     };
+    placeRef.current = place;
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(place);
-      observer.observe(plane);
+      // TablePage already observes `.table-scaler` via TableScalerContext;
+      // only observe `plane` when rendered standalone without context.
+      if (!hasSharedScalerSize) observer.observe(plane);
       observer.observe(info);
       observer.observe(node);
       if (info.parentElement) observer.observe(info.parentElement);
@@ -293,10 +310,25 @@ export default function HeroVpipTracker({
     const mounts = typeof MutationObserver !== 'undefined' ? new MutationObserver(place) : null;
     if (page) mounts?.observe(page, { childList: true, subtree: true });
     return () => {
+      placeRef.current = null;
       observer?.disconnect();
       mounts?.disconnect();
     };
-  }, [lightningLayout, tableId, enabled, heroPos?.x, heroPos?.y, showVpip, showGrace]);
+  }, [
+    lightningLayout,
+    tableId,
+    enabled,
+    heroPos?.x,
+    heroPos?.y,
+    showVpip,
+    showGrace,
+    hasSharedScalerSize,
+  ]);
+
+  useLayoutEffect(() => {
+    if (lightningLayout || !hasSharedScalerSize) return;
+    placeRef.current?.();
+  }, [lightningLayout, hasSharedScalerSize, sharedScalerSize?.w, sharedScalerSize?.h]);
 
   if (!enabled || !heroPos || !showVpip) return null;
 

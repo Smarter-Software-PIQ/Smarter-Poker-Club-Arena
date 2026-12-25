@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { selectBoundaryHoldBanner } from '../../src/utils/boundaryHoldBanner';
+import {
+  resolveHandForHandState,
+  selectBoundaryHoldBanner,
+} from '../../src/utils/boundaryHoldBanner';
 
 describe('selectBoundaryHoldBanner', () => {
   it('returns null for cash games or while a hand is actively in progress', () => {
@@ -39,14 +42,14 @@ describe('selectBoundaryHoldBanner', () => {
     ).toMatchObject({ kind: 'hand_for_hand' });
   });
 
-  it('shows table balancing banner for tournament_move holds and closeout for terminal_closeout', () => {
+  it('shows no banner for a tournament_move hold (owner ruling 2026-12-22) and closeout for terminal_closeout', () => {
     expect(
       selectBoundaryHoldBanner({
         isTournament: true,
         isHandInProgress: false,
         pauseOwners: ['tournament_move'],
       })
-    ).toMatchObject({ kind: 'tournament_move', title: 'Balancing Tables' });
+    ).toBeNull();
     expect(
       selectBoundaryHoldBanner({
         isTournament: true,
@@ -54,5 +57,52 @@ describe('selectBoundaryHoldBanner', () => {
         pauseOwners: ['terminal_closeout', 'hand_for_hand'],
       })
     ).toMatchObject({ kind: 'terminal_closeout', title: 'Finalizing Tournament' });
+  });
+
+  it('suppresses false Hand-For-Hand banner during active breaks or maintenance pauses', () => {
+    expect(
+      selectBoundaryHoldBanner({
+        isTournament: true,
+        isHandInProgress: false,
+        handForHand: true,
+        pauseOwners: ['hand_for_hand'],
+        breakActive: true,
+      })
+    ).toBeNull();
+    expect(
+      selectBoundaryHoldBanner({
+        isTournament: true,
+        isHandInProgress: false,
+        pauseOwners: ['hand_for_hand', 'maintenance'],
+      })
+    ).toBeNull();
+  });
+
+  it('shows the final_table_deal banner when parked outside breaks', () => {
+    expect(
+      selectBoundaryHoldBanner({
+        isTournament: true,
+        isHandInProgress: false,
+        pauseOwners: ['final_table_deal'],
+      })
+    ).toMatchObject({ kind: 'final_table_deal', title: 'Final Table Deal' });
+    expect(
+      selectBoundaryHoldBanner({
+        isTournament: true,
+        isHandInProgress: false,
+        pauseOwners: ['final_table_deal'],
+        breakActive: true,
+      })
+    ).toBeNull();
+  });
+
+  it('gives authoritative tri-state handForHand boolean precedence over stale broadcast flag (2026-12-15 Wave 3A)', () => {
+    // Authoritative WS says false -> clears stuck true even after missed bubble_burst.
+    expect(resolveHandForHandState(false, true)).toBe(false);
+    // Authoritative WS says true -> sets true even when legacy broadcast missed hand_for_hand.
+    expect(resolveHandForHandState(true, false)).toBe(true);
+    // Unknown (null/undefined) -> preserves fallback broadcast state.
+    expect(resolveHandForHandState(null, true)).toBe(true);
+    expect(resolveHandForHandState(undefined, false)).toBe(false);
   });
 });

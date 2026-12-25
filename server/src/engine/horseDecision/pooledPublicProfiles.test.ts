@@ -1,6 +1,10 @@
 import type { DurableOpponentProfile } from '../HorseOpponentMemory.js';
 import { SavedProfilePresenceCache, verifiedSavedPresence } from './savedProfilePresence.js';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 import { PooledPublicProfiles } from './pooledPublicProfiles.js';
 import { horseDecisionReceiptRefusal } from './responseValidation.js';
 import { HorseObserverReads } from './observerReads.js';
@@ -97,7 +101,10 @@ function shared() {
   ];
   return done;
 }
-afterEach(() => HorseMind.reset());
+afterEach(() => {
+  HorseMind.reset();
+  vi.restoreAllMocks();
+});
 describe('owner-authorized public herd profiles', () => {
   it('shares only saved public counters with another horse before its cutoff', () => {
     const pool = new PooledPublicProfiles(() => 100);

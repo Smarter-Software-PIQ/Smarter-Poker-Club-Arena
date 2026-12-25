@@ -6,34 +6,59 @@ import {
   readDailyChallengesUnit,
 } from '../helpers/dailyChallengesSources';
 
-const REWARD_PAGES = [
-  'src/pages/TransactionHistoryPage.tsx',
-  'src/pages/VIPPage.tsx',
-  'src/pages/RakebackPage.tsx',
-  'src/pages/PromotionsPage.tsx',
-  'src/pages/DailyBonusPage.tsx',
-  'src/pages/AchievementsPage.tsx',
-  'src/pages/MarketplacePage.tsx',
-];
+const REWARD_PAGES = ['src/pages/AchievementsPage.tsx'];
 
-const PLAY_PAGES = [
-  'src/pages/tournament/TournamentLobbyPage.tsx',
-  'src/pages/tournament/TournamentResultsPage.tsx',
-  'src/pages/HandHistoryPage.tsx',
-  'src/pages/SessionHistoryPage.tsx',
-];
-
-const UNION_PAGES = [
-  'src/pages/CreateUnionPage.tsx',
-  'src/pages/UnionDetailPage.tsx',
-  'src/pages/UnionGamesPage.tsx',
-  'src/pages/UnionStatementsPage.tsx',
-  'src/pages/UnionDashboardPage.tsx',
-];
+const LOBBY_PAGES = [
+  ['Rakeback', 'detail'],
+  ['Marketplace', 'cards'],
+  ['tournament/TournamentLobby', 'cards'],
+  ['SessionHistory', 'cards'],
+  ['UnionGames', 'cards'],
+  ['UnionDashboard', 'cards'],
+  ['UnionStatements', 'compact'],
+  ['DiamondGames', 'detail'],
+] as const;
 
 describe('cinematic retained route families', () => {
   it.each(REWARD_PAGES)('%s uses the live Rewards Circuit visual anchor', (path) => {
     expect(readFileSync(path, 'utf8')).toContain('RewardsSurfaceHeader');
+  });
+
+  it('Promotions wears the arena workspace (#SmarterDesign, Dan 2026-11-27)', () => {
+    // Player Offers is a Club Operations page now: the chrome mast and case,
+    // never the painted Rewards Circuit console.
+    const source = readFileSync('src/pages/PromotionsPage.tsx', 'utf8');
+    expect(source).toContain('arena-workspace');
+    expect(source).toContain('<ArenaWorkspaceHeader');
+    expect(source).not.toContain('RewardsSurfaceHeader');
+  });
+
+  it('Transaction History wears the arena workspace (#SmarterDesign, Dan 2026-11-27)', () => {
+    // "THE SAME #SMARTERDESIGN UPGRADE TO EVERY SINGLE PAGE" (Dan, 2026-11-27)
+    // supersedes the Rewards Circuit anchor for this page: the chrome mast and
+    // the arena case, never the painted console (player pages batch P4).
+    const source = readFileSync('src/pages/TransactionHistoryPage.tsx', 'utf8');
+    expect(source).toContain('className="transaction-history-page arena-workspace"');
+    expect(source).toContain('<ArenaWorkspaceHeader');
+    expect(source).not.toContain('RewardsSurfaceHeader');
+  });
+
+  it('VIP wears the arena workspace (#SmarterDesign, Dan 2026-11-27)', () => {
+    // Player pages batch P6: the chrome mast and arena cases, never the
+    // Rewards Circuit page bar.
+    const source = readFileSync('src/pages/VIPPage.tsx', 'utf8');
+    expect(source).toContain('className="vip-page arena-workspace"');
+    expect(source).toContain('<ArenaWorkspaceHeader');
+    expect(source).not.toContain('RewardsSurfaceHeader');
+  });
+
+  it('Daily Bonus wears the arena workspace (#SmarterDesign, Dan 2026-11-27)', () => {
+    // Player pages batch P6: the chrome mast and one arena case around the
+    // sheet's glass, never the Rewards Circuit header's painted console.
+    const source = readFileSync('src/pages/DailyBonusPage.tsx', 'utf8');
+    expect(source).toContain('className="daily-bonus-page arena-workspace"');
+    expect(source).toContain('<ArenaWorkspaceHeader');
+    expect(source).not.toContain('RewardsSurfaceHeader');
   });
 
   it('opens the wallet on the routed Cashier desk (Dan 2026-10-16)', () => {
@@ -46,10 +71,47 @@ describe('cinematic retained route families', () => {
     expect(source).toContain('data-arena-surface="wallet"');
   });
 
-  it.each(PLAY_PAGES)('%s uses the Play & Review visual anchor', (path) => {
-    const source = readFileSync(path, 'utf8');
-    expect(source).toContain('CasinoSurfaceHeader');
-    expect(source).toContain('data-arena-surface="play"');
+  it('Hand History wears the arena workspace (#SmarterDesign, Dan 2026-11-27)', () => {
+    // Dan's order of 2026-11-27 supersedes the Play & Review anchor for the
+    // Hand Archive: the chrome mast and the arena case (player pages batch P4).
+    // It left the Play Circuit surface, so it no longer carries its marker.
+    const source = readFileSync('src/pages/HandHistoryPage.tsx', 'utf8');
+    expect(source).toContain('className="hand-history-page arena-workspace"');
+    expect(source).toContain('<ArenaWorkspaceHeader');
+    expect(source).not.toContain('CasinoSurfaceHeader');
+    expect(source).not.toContain('data-arena-surface="play"');
+  });
+
+  it.each(LOBBY_PAGES)('%s uses the approved %s view and keeps its help mast', (name, view) => {
+    const source = readFileSync(`src/pages/${name}Page.tsx`, 'utf8');
+    expect(source).toContain('arena-workspace');
+    expect(source).toContain('<ArenaWorkspaceHeader');
+    expect(source).toContain(`data-lobby-view="${view}"`);
+    if (
+      [
+        'Marketplace',
+        'tournament/TournamentLobby',
+        'UnionGames',
+        'UnionStatements',
+        'DiamondGames',
+      ].includes(name)
+    ) {
+      expect(source).toContain('data-arena-surface="lobby-board"');
+    }
+    expect(source).not.toMatch(/(?:Casino|Rewards)SurfaceHeader|<SpadeConsole/);
+  });
+
+  it('keeps lobby mast and row styling opt-in', () => {
+    const sheet = readFileSync('src/components/lobby/LobbyViews.css', 'utf8');
+    expect(sheet).toContain(".arena-workspace[data-lobby-view][data-arena-surface='lobby-board']");
+    const selectors = sheet
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split('}')
+      .map((rule) => rule.split('{')[0].trim())
+      .filter(Boolean);
+    expect(selectors.length).toBeGreaterThan(10);
+    for (const selector of selectors)
+      expect(selector).toMatch(/^\.arena-workspace\[data-lobby-view/);
   });
 
   it('uses a normal leaderboard page after the owner removed its generic frame', () => {
@@ -73,7 +135,8 @@ describe('cinematic retained route families', () => {
     expect(hero).toContain('className={styles.hero}');
     // Dan 2026-10-17: the hero keeps its live meters on the bevel frame; the
     // eyebrows, the scene art and the description moved behind the "?".
-    expect(hero).toContain('<PageBar');
+    expect(hero).toContain('<ArenaWorkspaceHeader');
+    expect(hero).toContain('<DailyRewardsNav current="challenges"');
     expect(hero).not.toContain('MissionHeroArtwork');
     const presentation = readDailyChallengesUnit('missionPresentation.ts');
     expect(presentation).not.toContain('Club Arena / Daily Challenge Vault');
@@ -101,15 +164,6 @@ describe('cinematic retained route families', () => {
     expect(freeze).toMatchObject({ width: 720, height: 720, hasAlpha: true });
   });
 
-  it.each(UNION_PAGES)('%s opens on the shared page bar, not a hero', (path) => {
-    // 2026-10-17, Dan: "PAGES DON'T NEED TITLES LIKE THIS... REMOVE ALL
-    // DESCRIPTIONS". The union pages keep their header component, which now
-    // prints the page bar and the "?"; the union-bank hero art is gone.
-    const source = readFileSync(path, 'utf8');
-    expect(source).toContain('CasinoSurfaceHeader');
-    expect(source).not.toMatch(/<CasinoSurfaceHeader\b[^>]*?\b(?:eyebrow|artPath)=/);
-  });
-
   it('resolves cinematic artwork through the deploy- and CDN-aware media base', () => {
     // The Rewards header prints on the spade console (#ClubArenaConsole,
     // 2026-09-09) and carries no art of its own, so it left this list. On
@@ -119,11 +173,7 @@ describe('cinematic retained route families', () => {
     // The Daily Challenges artwork prints from its dashboard units.
     const missions = readDailyChallengesSurface();
     expect(missions).toContain('mediaUrl(');
-    for (const path of [
-      'src/components/account/AccountSurfaceHeader.tsx',
-      'src/components/community/CommunitySurfaceHeader.tsx',
-      'src/pages/workspaces/ArenaWorkspacePages.tsx',
-    ]) {
+    for (const path of ['src/pages/workspaces/ArenaWorkspacePages.tsx']) {
       const source = readFileSync(path, 'utf8');
       expect(source, path).toMatch(/import PageBar from '[./]+(?:components\/)?help\/PageBar';/);
       expect(source, path).not.toContain('mediaUrl(');
@@ -143,8 +193,34 @@ describe('cinematic retained route families', () => {
 
   it('separates tournament results from the fixed tournament-details shell', () => {
     const results = readFileSync('src/pages/tournament/TournamentResultsPage.tsx', 'utf8');
-    expect(results).toContain('className="tournament-results-page"');
+    expect(results).toContain('className="tournament-results-page arena-workspace"');
     expect(results).not.toContain('className="tournament-details"');
+  });
+
+  it('Tournament Archive wears the arena workspace (#SmarterDesign batch G1, 2026-11-28)', () => {
+    const source = readFileSync('src/pages/tournament/TournamentResultsPage.tsx', 'utf8');
+    expect(source).toContain('className="tournament-results-page arena-workspace"');
+    expect(source).toContain('<ArenaWorkspaceHeader');
+    expect(source).not.toContain('CasinoSurfaceHeader');
+    expect(source).not.toContain('RewardsSurfaceHeader');
+    expect(source).not.toContain('data-arena-surface="play"');
+  });
+
+  it('Union Command wears the arena workspace (#SmarterDesign batch U1, 2026-11-28)', () => {
+    // "THE SAME #SMARTERDESIGN UPGRADE TO EVERY SINGLE PAGE" (Dan, 2026-11-27)
+    // supersedes the shared page bar header for this page: the chrome mast,
+    // the live figures under it and the arena cases.
+    const source = readFileSync('src/pages/UnionDetailPage.tsx', 'utf8');
+    expect(source).toContain('className="union-detail arena-workspace"');
+    expect(source).toContain('<ArenaWorkspaceHeader');
+    expect(source).not.toContain('CasinoSurfaceHeader');
+  });
+
+  it('Forge A Union wears the arena workspace (#SmarterDesign batch U1, 2026-11-28)', () => {
+    const source = readFileSync('src/pages/CreateUnionPage.tsx', 'utf8');
+    expect(source).toContain('className="create-union arena-workspace"');
+    expect(source).toContain('<ArenaWorkspaceHeader');
+    expect(source).not.toContain('CasinoSurfaceHeader');
   });
 
   it('renders a union avatar image instead of exposing its URL as text', () => {

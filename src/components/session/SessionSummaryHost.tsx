@@ -33,6 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { webAppUrl } from '../../lib/appBase';
 import { shareButtonLabel, shareLink } from '../../lib/share';
 import { createPortal } from 'react-dom';
+import { reportError } from '../../utils/errorReporter';
 import { useNavigate } from 'react-router-dom';
 import HouseAdRotator from '../ads/HouseAdRotator';
 import { useUserStore } from '../../stores/useUserStore';
@@ -54,6 +55,9 @@ import { arenaAssetUnitCents } from '../../lib/arenaUnitCents';
 import { CHIP_UNIT_CENTS, normalizeUnitCents } from '../../../server/src/tournament/tournamentUnit';
 import { formatSessionProfit } from '../../utils/formatSessionProfit';
 import { ChipStackReport } from './ChipStackReport';
+import { HudSessionRecap } from './HudSessionRecap';
+import { endHudSessionRecap, peekHudSessionRecap } from '../../services/playerHud/hudSessionRecap';
+import { VIP_MEMBERSHIP_PURCHASE_PATH } from '../../hooks/useVipIntroEligibility';
 import './SessionSummaryHost.css';
 import '../../styles/postPlayResults.css';
 
@@ -307,12 +311,41 @@ export function SessionSummaryHost() {
 
   useEffect(() => subscribeSessionSummary(setPayload), []);
 
+  /* THE SMARTER HUD RECAP (lane 3, 2026-12-05). Read once per card from the in-memory record the
+     table's HUD provider kept; null unless the HUD was on for this viewer at the table he left
+     (HudSessionRecap.tsx). Ended when the card closes. */
+  const recapTableId =
+    publishedPayload?.handStatsTarget?.tableId ??
+    publishedPayload?.closeTableId ??
+    publishedPayload?.pendingCashout?.tableId ??
+    publishedPayload?.diamondRecap?.tableId;
+  const recapCardKey = publishedPayload
+    ? `${currentUserId}:${recapTableId}:${publishedPayload.sessionStart ?? ''}:${publishedPayload.closeOccupancyId ?? ''}`
+    : null;
+  const hudSession = useMemo(
+    () =>
+      recapCardKey && !publishedPayload?.tournament
+        ? peekHudSessionRecap(currentUserId, recapTableId)
+        : null,
+    // The card's identity decides when to read; the record itself is not a render input.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [recapCardKey]
+  );
+  const hudSessionRef = useRef(hudSession);
+  hudSessionRef.current = hudSession;
+
   const close = useCallback(() => {
+    if (hudSessionRef.current) endHudSessionRecap(hudSessionRef.current);
     dismissSessionSummary((tableId, seat) => {
       masterBus.emit('TABLE_LEFT', { tableId, seat });
       masterBus.emit('TABLE_MENU_ACTION', { tableId, action: 'CLOSE_TABLE_TAB' });
     });
   }, []);
+
+  const goVip = useCallback(() => {
+    close();
+    navigate(VIP_MEMBERSHIP_PURCHASE_PATH);
+  }, [close, navigate]);
 
   /* ── Settlement reconciliation (Phase 4, 2026-08-22) ──
      While the card shows a deferred estimate, poll for the ledger row the
@@ -392,7 +425,7 @@ export function SessionSummaryHost() {
           settlePendingSummary(data.stack - totalBuyIn, pc);
           return;
         }
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('wallet_transactions')
           .select('amount, created_at')
           .eq('user_id', pc.userId)
@@ -403,6 +436,10 @@ export function SessionSummaryHost() {
           .limit(1)
           .maybeSingle();
         if (stopped || (target && recapOwnerRef.current !== recapKey)) return;
+        if (error) {
+          reportError(error, 'SessionSummaryHost.cashout_tx_read');
+          return;
+        }
         if (data && data.amount != null) {
           settlePendingSummary(Number(data.amount) - totalBuyIn, pc);
         }
@@ -412,7 +449,18 @@ export function SessionSummaryHost() {
     };
 
     void check();
-    const interval = window.setInterval(() => void check(), 3000);
+    const interval = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void check();
+    }, 3000);
+    const handleVisibilityChange = () => {
+      if (!stopped && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void check();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
     // The followed leave has landed: correct the card now, not at the next tick.
     const offLanded = masterBus.subscribe('SEAT_CASHED_OUT', (event) => {
       const landed = event?.payload;
@@ -426,12 +474,18 @@ export function SessionSummaryHost() {
     const cap = window.setTimeout(() => {
       stopped = true;
       window.clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       offLanded();
     }, 180_000);
     return () => {
       stopped = true;
       window.clearInterval(interval);
       window.clearTimeout(cap);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       offLanded();
     };
   }, [payload]);
@@ -638,6 +692,7 @@ export function SessionSummaryHost() {
   }, [payload, recordedReady, target, recordedRecap, displayedHands]);
 
   if (!payload || payload.tournament) return null;
+  const hudRecap = <HudSessionRecap recap={hudSession} onGoVip={goVip} />;
   if (target && currentUserId !== target.userId) return null;
   if (readsSessionHands && currentUserId !== handStatsTarget?.userId) return null;
   if (typeof document === 'undefined') return null;
@@ -706,6 +761,7 @@ export function SessionSummaryHost() {
               },
             }}
           />
+          {hudRecap}
         </div>
       </div>,
       document.body
@@ -847,6 +903,8 @@ export function SessionSummaryHost() {
             page underneath a Session Complete panel still covering it, with
             the click already logged - so the panel read it as a campaign that
             worked while the player was looking at a dead end. */}
+        {hudRecap}
+
         <HouseAdRotator
           slot="session_summary"
           clubId={currentClubId}

@@ -7,7 +7,7 @@
  * hourly pass with no subject key, and nothing ever closed a row once the
  * audit stopped reporting the satellite.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 const rpc = vi.fn<(...args: unknown[]) => Promise<unknown>>();
 const from = vi.fn<(...args: unknown[]) => unknown>();
@@ -33,8 +33,9 @@ const SAT_A = '7e56f752-e92b-4447-b12e-66d83d1c062a';
 const SAT_B = 'e2ea5f2a-da30-425b-96cb-88a19799e21f';
 const SAT_OLD = '11111111-1111-4111-8111-111111111111';
 
-const recent = new Date(Date.now() - 36 * 3_600_000).toISOString();
-const ancient = new Date(Date.now() - 40 * 24 * 3_600_000).toISOString();
+const PINNED_NOW = Date.UTC(2026, 11, 11, 18, 0, 0);
+const recent = new Date(PINNED_NOW - 36 * 3_600_000).toISOString();
+const ancient = new Date(PINNED_NOW - 40 * 24 * 3_600_000).toISOString();
 
 function chain(result: { data: unknown; error: unknown }, onUpdate?: (patch: unknown) => void) {
   const c: Record<string, unknown> = {};
@@ -80,10 +81,14 @@ function wire(opts: {
 }
 
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(PINNED_NOW);
   rpc.mockReset();
   from.mockReset();
   raiseFinancialAlert.mockReset();
   raiseFinancialAlert.mockResolvedValue({ persisted: true, alertId: 'x' });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('a satellite conservation alert is one row per satellite', () => {

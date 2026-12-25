@@ -176,6 +176,7 @@ export const LIGHTNING_LEAVE_QUEUED_TEXT =
 export interface LightningClusterMeta {
   clusterId: string;
   clubId: string | null;
+  unionId?: string | null;
   name: string;
   variant: string;
   smallBlind: number;
@@ -209,6 +210,7 @@ export function parseLightningClusterMeta(raw: unknown): LightningClusterMeta | 
   return {
     clusterId: id,
     clubId: text(row.club_id),
+    unionId: text(row.union_id),
     name: text(row.name) ?? 'Lightning',
     minBuyIn: minBuyInBb !== null && bigBlind !== null ? minBuyInBb * bigBlind : null,
     maxBuyIn: maxBuyInBb !== null && bigBlind !== null ? maxBuyInBb * bigBlind : null,
@@ -224,7 +226,7 @@ export function parseLightningClusterMeta(raw: unknown): LightningClusterMeta | 
 }
 
 const LIGHTNING_CLUSTER_META_COLUMNS =
-  'id, club_id, name, variant, sb, bb, handedness, template_name, cluster_mode, enabled, ruleset_snapshot';
+  'id, club_id, union_id, name, variant, sb, bb, handedness, template_name, cluster_mode, enabled, ruleset_snapshot';
 
 export async function fetchLightningClusterMeta(
   clusterId: string

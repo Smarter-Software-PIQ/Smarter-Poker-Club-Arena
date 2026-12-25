@@ -142,3 +142,23 @@
     0 0 8px rgba(251, 191, 36, 0.3);
   white-space: nowrap;
 }
+
+/* Desktop proportional flying-chip & bet-amount scale (2026-12-13) */
+@media (min-width: 769px) {
+  .chipContainer {
+    width: clamp(42px, 3.4vw, 56px);
+    height: clamp(42px, 3.4vw, 56px);
+    translate: -50% -50%;
+  }
+
+  .chip {
+    width: clamp(42px, 3.4vw, 56px);
+    height: clamp(42px, 3.4vw, 56px);
+    border-width: 3.5px;
+  }
+
+  .amount {
+    font-size: clamp(1.02rem, 1.15vw, 1.32rem);
+    font-weight: 800;
+  }
+}

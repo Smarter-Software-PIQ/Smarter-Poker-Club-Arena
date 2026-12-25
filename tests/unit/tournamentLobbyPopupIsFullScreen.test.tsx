@@ -40,6 +40,7 @@ afterEach(() => {
 
 const read = (file: string) => readFileSync(join(process.cwd(), file), 'utf8');
 const MODAL_CSS = read('src/components/table/TournamentLobbyModal.css');
+const PAGE_CSS = read('src/pages/tournament/TournamentDetails.css');
 const CHASSIS_CSS = read('src/styles/metallic-popups.css');
 const PAGE = read('src/pages/tournament/TournamentDetails.tsx');
 
@@ -51,15 +52,12 @@ describe('the popup covers the screen', () => {
     expect(rule).toMatch(/border-radius:\s*0/);
   });
 
-  it('does not fall back to the 3/4 sheet on a phone', () => {
-    const phone = MODAL_CSS.slice(MODAL_CSS.lastIndexOf('@media (max-width: 640px)'));
-    expect(phone).toContain('.tlm-panel--full');
-    expect(phone).toMatch(/height:\s*100dvh/);
-    expect(phone).not.toMatch(/75dvh/);
-  });
-
-  it('leaves the 3/4 sheet in place for the must-move lobby that borrows it', () => {
-    expect(sliceCssRule(MODAL_CSS, '.tlm-panel')).toMatch(/width:\s*75vw/);
+  /* The 3/4 sheet lived here only because the must-move lobby borrowed it. That
+     lobby broke the day this file loaded after its own (2026-12-23), so the
+     shape is gone and there is nothing left to fall back to on a phone. */
+  it('has no 3/4 sheet to fall back to at any width', () => {
+    expect(MODAL_CSS).not.toMatch(/75d?v[hw]|@media/);
+    expect(MODAL_CSS).not.toMatch(/\.tlm-(?:grab|header|title|close)\b/);
   });
 
   it('renders the full-screen shape and no console', () => {
@@ -125,6 +123,17 @@ describe('the page inside the popup', () => {
     // loading, failed to load, a shared link's club join (2026-11-22), and not found
     expect(loading.match(/\{closeButton\}/g)?.length).toBe(4);
     expect(PAGE).toContain('aria-label="Close Tournament Lobby"');
+  });
+
+  it('pins the X close button to the top-right corner of the shell, outside the scrollable header', () => {
+    const ready = PAGE.slice(PAGE.indexOf('className="tournament-details console-lobby'));
+    expect(ready).toContain('{closeButton}');
+    expect(ready).not.toContain('close={closeButton}');
+    const cornerRule = sliceCssRule(PAGE_CSS, '.tournament-details > .details-close');
+    expect(cornerRule).toMatch(/position:\s*absolute/);
+    expect(cornerRule).toMatch(/top:/);
+    expect(cornerRule).toMatch(/right:/);
+    expect(cornerRule).toMatch(/z-index:/);
   });
 
   it('offers the way back, not a link to the table the player is already at', () => {

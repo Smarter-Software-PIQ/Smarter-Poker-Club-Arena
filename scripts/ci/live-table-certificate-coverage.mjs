@@ -9,6 +9,8 @@ const required = [
   ),
   'an already-running table stays live and recovers one owner after a network loss',
 ];
+const layout = 'occupied six and nine seat cash layouts preserve mobile displays';
+const phones = [320, 375, 393, 430].map((width) => `${width}px physical phone`);
 const file = 'production-live-table-realtime.spec.ts';
 const project = 'webkit-live-table-realtime';
 
@@ -20,17 +22,20 @@ function coverage(report) {
       throw new Error('unreadable specs');
     if (suite.suites !== undefined && !Array.isArray(suite.suites))
       throw new Error('unreadable suites');
-    specs.push(...(suite.specs ?? []));
+    for (const spec of suite.specs ?? []) specs.push({ spec, suite: suite.title });
     for (const child of suite.suites ?? []) visit(child);
   }
   if (!Array.isArray(report?.suites)) throw new Error('missing suites');
   visit(report);
-  const missing = required.filter((title) => {
+  function missingCase(title, phone) {
     const matches = specs.filter(
-      (spec) => spec?.title === title && [file, `tests/e2e/${file}`].includes(spec.file)
+      ({ spec, suite }) =>
+        spec?.title === title &&
+        (!phone || suite === phone) &&
+        [file, `tests/e2e/${file}`].includes(spec.file)
     );
     if (matches.length !== 1) return true;
-    const spec = matches[0];
+    const { spec } = matches[0];
     const tests = spec.tests;
     if (spec.ok !== true || !Array.isArray(tests) || tests.length !== 1) return true;
     const test = tests[0];
@@ -42,11 +47,15 @@ function coverage(report) {
       test.results.length === 1 &&
       test.results[0]?.status === 'passed'
     );
-  });
+  }
+  const missing = required.filter((title) => missingCase(title));
+  for (const phone of phones) {
+    if (missingCase(layout, phone)) missing.push(`${phone}: ${layout}`);
+  }
   // A recorded non-verdict anywhere in the certificate (a layout or format
   // production lacked) means it could not test that subject. It is never
   // certified around, whichever case carried it (support/nonVerdict.ts).
-  for (const spec of specs) {
+  for (const { spec } of specs) {
     for (const test of Array.isArray(spec?.tests) ? spec.tests : []) {
       const annotations = [
         ...(Array.isArray(test?.annotations) ? test.annotations : []),
@@ -76,7 +85,7 @@ if (process.env.GITHUB_OUTPUT) {
   appendFileSync(process.env.GITHUB_OUTPUT, `complete=${result.complete}\n`);
 }
 const message = result.complete
-  ? 'All four required live-table cases passed in mobile WebKit.'
+  ? 'All four required games and four phone layouts passed in mobile WebKit.'
   : `NON-VERDICT: required live-table coverage is incomplete: ${result.missing.join('; ')}.`;
 console.log(JSON.stringify(result));
 console.log(message);

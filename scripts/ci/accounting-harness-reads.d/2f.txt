@@ -1,0 +1,13 @@
+scripts/ci/fixtures/certification-retirement/archive-preimage.json
+scripts/ci/probes/f06-shared-hand-lane/fixture.sql
+scripts/ci/probes/mtt-dual-creation-preparation-native.sql
+scripts/ci/test-net-guarantee-promo.py
+scripts/qualification/own-agent-v1/original-views.json
+scripts/qualification/spin-mixed-basis-shape.sql
+supabase/components/rake-repair-record-evidence-rollback.sql
+supabase/migrations/20260928211132_a_union_close_proves_its_pnl_evidence_once_and_fast.sql
+supabase/migrations/20261002010726_welcome_allocations_use_the_declared_opening_category.sql
+tests/fixtures/cash-commission-sources/preimage.sql
+tests/fixtures/original-unchanged-stack/cents-preimage.sql
+tests/fixtures/stranded-satellite-money-registry.json
+tests/sql/run-diamond-stats-asset-dimension.py

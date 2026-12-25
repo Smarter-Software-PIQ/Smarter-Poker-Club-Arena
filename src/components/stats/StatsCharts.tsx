@@ -23,7 +23,7 @@
  * screen-reader summaries; the optional polar renderer has its own lazy edge.
  */
 
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 
 import {
   ResponsiveContainer,
@@ -39,8 +39,9 @@ import {
 } from 'recharts';
 import StatsDataTable from './StatsDataTable';
 import { compactChips } from '../../utils/format';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const StatsPositionPiePlot = lazy(() => import('./StatsPositionPiePlot'));
+const StatsPositionPiePlot = lazyWithRetry(() => import('./StatsPositionPiePlot'));
 
 export interface StatsChartsProps {
   dailySeries: Array<{ date: string; profit: number; cumulative: number; hands: number }>;
@@ -94,7 +95,7 @@ export default function StatsCharts({
       </div>
 
       {/* Profit Over Time Chart */}
-      <div className="chart-card">
+      <div className="stats-workbench-surface chart-card">
         <div className="chart-card-header">
           {/* Derived, not hardcoded. `daily` is windowed by the RPC's
             p_days, so with "7 Days" selected this chart plotted a
@@ -165,7 +166,7 @@ export default function StatsCharts({
       </div>
 
       {/* Session Results Bar Chart */}
-      <div className="chart-card">
+      <div className="stats-workbench-surface chart-card">
         <div className="chart-card-header">
           <h3>{`Daily Cash Results (${rangeLabel})`}</h3>
           <p className="sr-only">{dailyChartSummary}</p>
@@ -212,7 +213,7 @@ export default function StatsCharts({
 
       {/* Position Breakdown Pie Chart */}
       {positionPie.length > 0 && (
-        <div className="chart-card">
+        <div className="stats-workbench-surface chart-card">
           <div className="chart-card-header">
             <h3>Hands Won By Position (Count)</h3>
             <p className="sr-only">{positionChartSummary}</p>

@@ -48,7 +48,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: main
           persist-credentials: false
@@ -61,7 +61,7 @@ jobs:
           HETZNER_HOST_KEY: ${{ secrets.HETZNER_HOST_KEY }}
         run: python3 -B scripts/ci/read-scoped-billing-endpoints.py
       - name: Retain only sanitized hostnames, ports and immutable identity
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: billing-endpoint-observation-${{ github.run_id }}
           path: artifacts/billing-endpoint-observation/observation.json
@@ -78,7 +78,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: main
           persist-credentials: false
@@ -95,7 +95,7 @@ jobs:
           HETZNER_HOST_KEY: ${{ secrets.HETZNER_HOST_KEY }}
         run: python3 -B scripts/ci/read-scoped-release-recovery.py
       - name: Retain only typed sanitized release observation fields
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: release-recovery-observation-${{ github.run_id }}
           path: artifacts/release-recovery-observation/observation.json
@@ -112,7 +112,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: main
           persist-credentials: false
@@ -125,7 +125,7 @@ jobs:
           HETZNER_HOST_KEY: ${{ secrets.HETZNER_HOST_KEY }}
         run: python3 scripts/ci/read-scoped-operator-image.py
       - name: Retain qualified image in this private repository briefly
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: operator-hold-image-${{ github.run_id }}
           path: artifacts/operator-hold-image/
@@ -142,7 +142,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: main
           persist-credentials: false
@@ -153,7 +153,7 @@ jobs:
           HETZNER_HOST_KEY: ${{ secrets.HETZNER_HOST_KEY }}
         run: python3 scripts/ci/read-scoped-operator-hold-provenance.py
       - name: Retain only immutable identity and hashes
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: operator-hold-provenance-${{ github.run_id }}
           path: artifacts/operator-hold-provenance/observation.json
@@ -170,7 +170,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: main
           persist-credentials: false
@@ -186,7 +186,7 @@ jobs:
           HETZNER_HOST_KEY: ${{ secrets.HETZNER_HOST_KEY }}
         run: python3 scripts/ci/read-scoped-runtime-errors.py
       - name: Retain only sanitized observation
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: scoped-runtime-errors-${{ github.run_id }}
           path: artifacts/scoped-runtime-errors/observation.json
@@ -204,19 +204,19 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: main
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 20
+          node-version: 22
       - name: Read existing authenticated diagnostic endpoint
         env:
           INTERNAL_API_KEY: ${{ secrets.INTERNAL_API_KEY }}
         run: node scripts/ci/read-scoped-tournament-diagnostic.mjs
       - name: Retain bounded runtime evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: scoped-tournament-diagnostic-${{ github.run_id }}
           path: artifacts/tournament-diagnostic/observation.json
@@ -238,7 +238,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout main with full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: main
           # Full history is required: the script asks `git merge-base
@@ -260,6 +260,45 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bash .github/scripts/audit-publish-provenance.sh
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # EVERY PUBLISHED CLIENT GETS A COMPLETE VERDICT (2026-12-17).
+  #
+  # Post-Deploy E2E keeps one running and one pending client lane, and a newer
+  # run replaces the pending one (runs 50031213162 and 50044557336 on
+  # 2026-12-17). The recorder files that as "the run that replaced it carries
+  # the verdict" and check-main-is-green steps over cancelled runs, so nothing
+  # checked that a later verdict really covered the replaced publish. This job
+  # names, for every publish in the last 30 hours, the complete client verdict
+  # (its own or a newer run's, which tested it or a descendant) that covers it,
+  # and fails when a publish has none after 6 hours. Read-only; exit 3 (could
+  # not read) is a failure here too, never a pass.
+  # scripts/ci/every-publish-gets-a-verdict.mjs;
+  # tests/every-publish-gets-a-verdict.law.test.ts.
+  # ───────────────────────────────────────────────────────────────────────────
+  every_publish_has_a_verdict:
+    if: github.event.client_payload.tournament_log_observation == null && github.event.client_payload.release_recovery_observation == null
+    name: Every published client has a complete verdict
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - name: Name the verdict that covers every publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          node scripts/ci/every-publish-gets-a-verdict.mjs "$GITHUB_REPOSITORY" 30 6 | tee -a "$GITHUB_STEP_SUMMARY"
 
   # ───────────────────────────────────────────────────────────────────────────
   # THE SAME QUESTION, ASKED OF THE ENGINE.
@@ -285,7 +324,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout main with full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: main
           # `git merge-base --is-ancestor` needs real history on both sides: the
@@ -299,11 +338,11 @@ jobs:
           ENGINE_URL: https://engine.smarter.poker
         run: bash .github/scripts/audit-engine-provenance.sh
 
-      # The origin's Caddyfile lives in infra/ca-origin/ but NOTHING deploys
-      # it: writing /etc/caddy and reloading Caddy needs root, and there is
-      # deliberately no root key in CI. So the box and the repo can drift the
-      # moment either is edited, and until 2026-09-03 nothing would have
-      # noticed - the 404-cached-for-a-year bug lived there unseen.
+      # The origin's config lives in infra/ca-origin/. Since 2026-12-10 the
+      # publisher installs it as a compare-and-swap that refuses a host file it
+      # does not recognise, so the box and the repo can still drift, and until
+      # 2026-09-03 nothing would have noticed - the 404-cached-for-a-year bug
+      # lived there unseen. This audit only reads; it never installs.
       #
       # Comparing the file byte-for-byte would need that same root access and
       # would fail on a comment while passing a config that serves the wrong
@@ -374,12 +413,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - name: Setup Node 20
-        uses: actions/setup-node@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Every subscription can actually fire
         id: realtime
@@ -498,12 +537,12 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - name: Setup Node 20
-        uses: actions/setup-node@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Read the deploy attempt ledger
         env:
@@ -527,12 +566,12 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - name: Setup Node 20
-        uses: actions/setup-node@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install the pinned database client
@@ -555,12 +594,12 @@ jobs:
       issues: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - name: Setup Node 20
-        uses: actions/setup-node@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Any workflow red on main past the threshold, with nobody watching
         id: main-green
@@ -726,12 +765,12 @@ jobs:
     timeout-minutes: 6
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - name: Setup Node 20
-        uses: actions/setup-node@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 20
+          node-version: 22
 
       # Exit 2 is "COULD NOT TELL" and must not read as either outcome: a
       # missing key or an unreadable answer is reported, never coerced into
@@ -779,12 +818,12 @@ jobs:
     timeout-minutes: 6
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - name: Setup Node 20
-        uses: actions/setup-node@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 20
+          node-version: 22
 
       # Exit 2 is "COULD NOT TELL" - an unreadable answer or a request budget
       # spent before the window was fully read. Never folded into "nothing is
@@ -848,12 +887,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - name: Setup Node 20
-        uses: actions/setup-node@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Every migration merged in the window exists in production
         id: live
@@ -894,4 +933,196 @@ jobs:
           CODE: ${{ steps.live.outputs.code }}
         run: |
           [[ "$CODE" =~ ^[0-9]+$ ]] || { echo '::error::The merged-migration verdict is missing.'; exit 1; }
+          exit "$CODE"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # AN INSTALLED MIGRATION WITH NO FILE IS NAMED WITHIN THE HOUR (2026-12-17)
+  #
+  # Eighteen Commander and World Hub migrations were applied straight to
+  # production through the management API (created_by on each history row)
+  # under versions no repository held. The pull-request ledger check gives an
+  # installed gap 24 hours of grace, so the first anyone heard of them was every
+  # Club Arena pull request failing, days later, with no applier named.
+  #
+  # This job asks the same question every hour on the audit's existing timer
+  # and keeps ONE `migration-drift` issue naming each gap older than an hour,
+  # who applied it, the lane its name points to and the hours left before it
+  # fails every pull request. It applies, records and repairs nothing; the issue
+  # is its only write. Exit 2 is COULD NOT TELL and is never read as clean.
+  # docs/changelog/2026-12-17-installed-migrations-recorded-and-drift-tracked.md
+  # ───────────────────────────────────────────────────────────────────────────
+  installed_migrations_have_files:
+    if: github.event.client_payload.tournament_log_observation == null && github.event.client_payload.release_recovery_observation == null && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Every installed migration is written down within the hour
+    runs-on: ubuntu-latest
+    # The GitHub App key for the sibling migration index lives only here.
+    environment: github-app-main
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+
+      - name: Mint a read-only estate token for the sibling migration index
+        id: estate-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.AUTOPILOT_APP_ID }}
+          private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
+          owner: Smarter-Poker
+          repositories: Smarter-Poker-World-Hub,smarter-poker-commander
+          permission-contents: read
+
+      - name: Name every installed migration with no file
+        id: drift
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.DATABASE_URL }}
+          GH_TOKEN: ${{ steps.estate-token.outputs.token }}
+        run: |
+          set +e
+          node scripts/ci/check-applied-migrations-are-recorded.mjs --json > /tmp/installed-gaps.json
+          gap_code=$?
+          code=2
+          if [ "$gap_code" = 0 ]; then
+            node scripts/ci/installed-migration-drift-issue.mjs /tmp/installed-gaps.json /tmp/drift-body.md 2>&1 | tee /tmp/drift.log
+            code=${PIPESTATUS[0]}
+          else
+            echo "check-applied-migrations-are-recorded exited ${gap_code}: COULD NOT TELL" | tee /tmp/drift.log
+          fi
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          title=$(sed -n 's/^title=//p' /tmp/drift.log | head -1)
+          echo "title=$title" >> "$GITHUB_OUTPUT"
+          { echo "## Installed migrations with no file"; echo '```'; cat /tmp/drift.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the one migration-drift issue current
+        if: steps.drift.outputs.code == '0' || steps.drift.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.drift.outputs.code }}
+          TITLE: ${{ steps.drift.outputs.title }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label migration-drift --limit 1 --json number --jq '.[0].number // empty')
+          if [ "$CODE" = 1 ]; then
+            printf '\n\nLatest run: %s\n' "$RUN" >> /tmp/drift-body.md
+            if [ -n "$EXISTING" ]; then
+              gh issue edit "$EXISTING" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file /tmp/drift-body.md
+            else
+              gh api "repos/$GITHUB_REPOSITORY/labels" -f name=migration-drift -f color=B60205 >/dev/null 2>&1 || true
+              gh issue create --repo "$GITHUB_REPOSITORY" --label migration-drift --title "$TITLE" --body-file /tmp/drift-body.md
+            fi
+          elif [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --repo "$GITHUB_REPOSITORY" --comment "Every installed migration older than an hour has a file on a main branch. Run: $RUN"
+          fi
+
+      - name: Carry the verdict
+        if: always()
+        env:
+          CODE: ${{ steps.drift.outputs.code }}
+        run: |
+          [[ "$CODE" =~ ^[0-9]+$ ]] || { echo '::error::The installed-migration verdict is missing.'; exit 1; }
+          exit "$CODE"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # IS THE LIVE PRIVATE-RECORD GATEWAY BEHIND MAIN? (2026-12-22, issue #13928)
+  #
+  # The gateway publishes as its own component, and from 2026-11-18 to
+  # 2026-12-22 every activation was refused on the host while gateway fixes
+  # kept merging: the old revision kept serving and nothing told anyone. This
+  # job reads the live health, derives the gateway's source from its own build
+  # (the TypeScript program of server/tsconfig.private-record-gateway.json plus
+  # the artifact's copied manifests) and keeps ONE `private-record-gateway-behind`
+  # issue naming every gateway-source change that has waited on main for more
+  # than 48 hours. Exit 3 is COULD NOT TELL (health unreadable, no revision, or
+  # a revision this checkout does not know) and is never read as current. The
+  # issue is its only write; it never publishes, dispatches or retries.
+  # scripts/ci/private-record-gateway-freshness.mjs;
+  # tests/a-gateway-release-names-its-blocker.law.test.ts.
+  # ───────────────────────────────────────────────────────────────────────────
+  private_record_gateway_is_current:
+    if: github.event.client_payload.tournament_log_observation == null && github.event.client_payload.release_recovery_observation == null && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: The live private-record gateway is not behind main
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout main with full history
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          persist-credentials: false
+          # The live revision is compared with main by git log/diff, which need
+          # real history; blob:none keeps every commit and tree.
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+
+      - name: Install only the gateway build's pinned TypeScript
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./server/package-lock.json').packages['node_modules/typescript'].version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '::error::The gateway build pins no TypeScript version'; exit 1; }
+          npm install --prefix "$RUNNER_TEMP/gateway-ts" --no-save --no-audit --no-fund --ignore-scripts "typescript@$version"
+
+      - name: Compare the live gateway with the gateway source on main
+        id: gateway
+        run: |
+          set +e
+          TYPESCRIPT_MODULE="$RUNNER_TEMP/gateway-ts/node_modules/typescript" \
+            node scripts/ci/private-record-gateway-freshness.mjs /tmp/gateway-behind.md 2>&1 | tee /tmp/gateway-behind.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          title=$(sed -n 's/^title=//p' /tmp/gateway-behind.log | head -1)
+          echo "title=$title" >> "$GITHUB_OUTPUT"
+          { echo "## Private-record gateway against main"; echo '```'; cat /tmp/gateway-behind.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the one private-record-gateway-behind issue current
+        if: steps.gateway.outputs.code == '0' || steps.gateway.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.gateway.outputs.code }}
+          TITLE: ${{ steps.gateway.outputs.title }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label private-record-gateway-behind --limit 1 --json number --jq '.[0].number // empty')
+          if [ "$CODE" = 1 ]; then
+            printf '\n\nLatest run: %s\n' "$RUN" >> /tmp/gateway-behind.md
+            if [ -n "$EXISTING" ]; then
+              gh issue edit "$EXISTING" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file /tmp/gateway-behind.md
+            else
+              gh api "repos/$GITHUB_REPOSITORY/labels" -f name=private-record-gateway-behind -f color=B60205 >/dev/null 2>&1 || true
+              gh issue create --repo "$GITHUB_REPOSITORY" --label private-record-gateway-behind --title "$TITLE" --body-file /tmp/gateway-behind.md
+            fi
+          elif [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --repo "$GITHUB_REPOSITORY" --comment "The live private-record gateway carries every gateway-source change older than 48 hours. Run: $RUN"
+          fi
+
+      - name: Carry the verdict
+        if: always()
+        env:
+          CODE: ${{ steps.gateway.outputs.code }}
+        run: |
+          [[ "$CODE" =~ ^[0-9]+$ ]] || { echo '::error::The private-record gateway verdict is missing.'; exit 1; }
+          [ "$CODE" = 3 ] && echo '::error title=Private-record gateway::COULD NOT TELL whether the live gateway is behind main; no issue was raised or closed.'
           exit "$CODE"

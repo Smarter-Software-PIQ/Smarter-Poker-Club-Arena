@@ -1,5 +1,6 @@
 import { useCallback, useContext, useLayoutEffect, useRef } from 'react';
 import { UNSAFE_NavigationContext } from 'react-router-dom';
+import { holdInAppNavigation, holdUnsavedWork } from '../lib/navigationGuard';
 
 /** Keep a funded bonus mounted until it has an authoritative terminal result.
  * Browser/app termination cannot be forbidden; the existing receipt owns recovery.
@@ -22,6 +23,23 @@ export function useLiveBonusGuard(active: boolean, onBlocked: () => void) {
     url: '',
     state: null,
   });
+  // A funded bonus in play is work a silent reload would lose.
+  useLayoutEffect(() => (held ? holdUnsavedWork() : undefined), [held]);
+  // A leave that does not go through the router (the header's Hub door and the
+  // menu's cross-app doors replace the whole document) asks this first. It is
+  // refused without a prompt, and the page says why, exactly as a router
+  // navigation is. A release answers yes at once, before the next render.
+  useLayoutEffect(
+    () =>
+      held
+        ? holdInAppNavigation(() => {
+            if (!current.current.active) return true;
+            current.current.onBlocked();
+            return false;
+          })
+        : undefined,
+    [held]
+  );
   useLayoutEffect(() => {
     if (held)
       anchor.current = {

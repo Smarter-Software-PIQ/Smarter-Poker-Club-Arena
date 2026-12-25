@@ -254,7 +254,12 @@ describe('ROUND 5 (2026-08-28) — clone hygiene and manual-trigger ordering', (
   it('the scheduler decides BEFORE the manual flag is read', () => {
     // Cost (no extra round trip on hands that are already bombs) AND intent
     // (a host's extra-bomb request is not swallowed by a scheduled one).
-    const schedIdx = DEALING.indexOf('let decision: BombPotDecision = this.bombPotScheduler');
+    const prepareIdx = DEALING.indexOf(
+      'const nextScheduler = this.bombPotScheduler.forPreparation()'
+    );
+    const schedIdx = DEALING.indexOf('let decision: BombPotDecision = nextScheduler.noteHandStart');
+    expect(prepareIdx).toBeGreaterThan(-1);
+    expect(schedIdx).toBeGreaterThan(prepareIdx);
     const manualIdx = DEALING.indexOf('bomb_pot_manual_pending');
     expect(schedIdx).toBeGreaterThan(-1);
     expect(manualIdx).toBeGreaterThan(schedIdx);
@@ -652,7 +657,7 @@ describe('ROUND 7 (2026-08-29) — the audit sweep', () => {
       PAGE.indexOf('MANUAL_NEXT_HAND (spec §2.1/§15.3)')
     );
     expect(ladder).toMatch(
-      /if \(bombPotRules\?\.triggerMode === 'bomb_pot_only'\)\s*return \{ text: `\$\{prefix\}BOMB POT ONLY`, state: 'eta' \};/
+      /if \(bombPotRules\?\.triggerMode === 'bomb_pot_only'\)\s*return \{ text: `\$\{prefix\}Bomb Pot Only`, state: 'eta' \};/
     );
     expect(ladder.indexOf("=== 'bomb_pot_only'")).toBeLessThan(ladder.indexOf("state: 'next'"));
   });
@@ -706,7 +711,7 @@ describe('ROUND 8 (2026-08-29) — the last of the open items', () => {
     const fn = sliceMethod(BASE, 'protected bombPotSnapshotFields()');
     expect(fn).toMatch(/this\.bombPotScheduler\.isPending\(\)/);
     expect(fn).toMatch(/bomb_pot_waiting_for: waitingFor/);
-    expect(PAGE).toMatch(/BOMB POT WAITING FOR \$\{tableState\.bombPotWaitingFor\} PLAYERS/);
+    expect(PAGE).toMatch(/Bomb Pot Waiting For \$\{tableState\.bombPotWaitingFor\} Players/);
     // And it is not URGENT — the pulse means "next hand", and a bomb that is
     // waiting on players is not coming next hand. PIN MOVED 2026-09-05 with
     // the one above: the guard is the ladder's order now, not a conjunct.
@@ -747,7 +752,7 @@ describe('ROUND 8 (2026-08-29) — the last of the open items', () => {
     // next column - it is the COLUMN being read that matters, not the list's end.)
     expect(BASE).toMatch(/bomb_pot_announce_seconds, bomb_pot_manual_pending['|,]/);
     // And the per-hand claim only runs when something is actually armed.
-    expect(DEALING).toMatch(/this\.manualBombPushed &&/);
+    expect(DEALING).toMatch(/\(this\.manualBombPushed \|\| this\.claimedManualBomb\) &&/);
     // Closed with the engine that opened it.
     expect(BASE).toMatch(/this\.unsubscribeManualBomb\(\);/);
   });

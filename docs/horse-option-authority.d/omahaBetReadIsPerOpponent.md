@@ -19,3 +19,7 @@ See archive repairs/EMERG/CR2.md (offline sim and exact journal replay, criteria
 Machine-read (README.md, "The Replay row").
 
 - Replay: NOT RUN (no server/scripts/audited-decision-replay.ts --row run is recorded; the graded exact journal replay is in archive repairs/EMERG/CR2.md and work emerg/cr2/work/re)
+
+## Off Status
+
+- Off status: needs a test. A replay with memory on, on fresh PLO4/PLO5 hands with a person, fold and call priced at shown cards without the most frequent player.

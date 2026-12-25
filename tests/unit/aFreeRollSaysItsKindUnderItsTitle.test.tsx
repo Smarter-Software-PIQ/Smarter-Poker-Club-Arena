@@ -67,11 +67,13 @@ function freeroll(id: string, over: Partial<LobbyTournamentRow> = {}) {
 
 describe('freeBuyKindLabel', () => {
   it('names the bounty family from the recorded flags, most specific first', () => {
+    expect(freeBuyKindLabel(freeroll('midday-free-buy', { is_bounty: true, is_pko: true }))).toBe(
+      'Progressive Knockout'
+    );
     expect(
-      freeBuyKindLabel(freeroll('midday-free-buy', { is_bounty: true, is_pko: true }))
-    ).toBe('Progressive Knockout');
-    expect(
-      freeBuyKindLabel(freeroll('prime-time-free-buy', { is_bounty: true, is_mystery_bounty: true }))
+      freeBuyKindLabel(
+        freeroll('prime-time-free-buy', { is_bounty: true, is_mystery_bounty: true })
+      )
     ).toBe('Mystery Bounty');
     expect(freeBuyKindLabel(freeroll('ko-free-buy', { is_bounty: true }))).toBe('Bounty');
   });
@@ -115,6 +117,7 @@ describe('the lobby heading row renders the second title', () => {
           entries={[
             freeroll('midday-free-buy', {
               name: 'Midday Free Buy (NLH)',
+              label_as_new: true,
               is_bounty: true,
               is_pko: true,
             }),
@@ -134,15 +137,20 @@ describe('the lobby heading row renders the second title', () => {
     );
     for (const selector of ['.lobby-table', '.compact-lobby']) {
       const table = document.querySelector(selector)!;
+      expect(table.querySelectorAll('.lt-flag--new')).toHaveLength(0);
+      expect(table.querySelector('[data-id="midday-free-buy"] .lt-flags')).toBeNull();
       const heading = table.querySelector('[data-tournament-heading="midday-free-buy"]')!;
+      expect(heading.querySelector('.premium-lobby-title-fit')!.textContent).toBe(
+        'Midway Free Buy'
+      );
       const line = heading.querySelector('.lt-tournament-heading__format');
       expect(line).not.toBeNull();
       expect(line!.textContent).toBe('Progressive Knockout');
       // The second title sits inside the name face, after the fitted title.
       expect(line!.parentElement!.classList.contains('lt-tournament-heading__name')).toBe(true);
-      expect(
-        line!.previousElementSibling!.classList.contains('premium-lobby-title-fit')
-      ).toBe(true);
+      expect(line!.previousElementSibling!.classList.contains('premium-lobby-title-fit')).toBe(
+        true
+      );
       const paid = table.querySelector('[data-tournament-heading="paid-nightly"]')!;
       expect(paid.querySelector('.lt-tournament-heading__format')).toBeNull();
     }

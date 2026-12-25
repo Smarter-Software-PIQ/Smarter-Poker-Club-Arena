@@ -1,4 +1,5 @@
 import { readPloLightningDemand } from './PloLightningDemandRead.js';
+import { readPloLightningPostHumanDemandCoalesced } from './ploLightningPostHumanDemandCache.js';
 import { PLO_LIGHTNING_GAME, ploWindDownFor } from './PloLightningDemand.js';
 import { horseCashGameAllowed } from './HorseCashSchedule.js';
 import {
@@ -54,6 +55,10 @@ import {
  */
 
 import { supabase } from './supabase.js';
+import {
+  runInBackgroundDbLane,
+  runOutsideBackgroundDbLane,
+} from './supabase/backgroundDatabaseBulkhead.js';
 import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { reportError } from './errorReporter.js';
 import { IN_LIST_CHUNK, selectInChunks } from './supabase/chunkedIn.js';
@@ -65,6 +70,7 @@ import {
 } from './HorseGameWaitlistYield.js';
 import {
   cashTableFill,
+  horseCashMaximum,
   isNightParkedTable,
   isRetiringTable,
   pruneSeatChangeMemo,
@@ -92,6 +98,8 @@ import {
   topUpAllowance,
 } from './HorseBankroll.js';
 import { bankrollEvent } from './HorseBankrollTelemetry.js';
+import { selectNonFullCashGames, type RunningCashGameForQuota } from './CashGameNonFullQuota.js';
+import { withinHumanDepartureDwellFor } from './HorseUnionCashPlan.js';
 import { LONE_TABLE_MINUTES, loneStandVerdict } from './HorseLoneTable.js';
 import { buildDisabledGameIds, horsesLeaveSwitchedOffGame } from './HorseDisabledGames.js';
 import {
@@ -108,12 +116,17 @@ import {
 } from './HorsePloRoster.js';
 import { horseSitOutPlan } from './HorseSitOutChoice.js';
 import { holdemPersonaFor, ploPersonaFor } from '../engine/HorsePersona.js';
+import { varietyDrainingTables } from './HorseVarietyFirst.js';
+import { LightningPoolHandoff, seatedByRuledGame } from './HorseLightningHandoff.js';
+import { lightningPrimeRuleRead } from './HorseLightningPrimeRead.js';
 
 const CYCLE_MS = 90_000; // examine the floor every 90s
 const GLOBAL_DEPARTURES_PER_CYCLE = 4;
 
 const MIN_SESSION_MINUTES = 20; // nobody hit-and-runs a 5-minute session
 const MEAN_SESSION_MINUTES = 75;
+/** Hard marathon ceiling for a Horse sitting in a Lightning pool (2026-12-21): bypasses holdsFull while still obeying hand-off floor & spacing. */
+export const LIGHTNING_MAX_SESSION_MINUTES = 180;
 // V8: session-behavior knobs
 const TOPUP_MIN_MINUTES = 8; // no instant top-ups after sitting down
 const TOPUP_STACK_FRAC = 0.45; // top up when below 45% of a standard buy-in
@@ -166,6 +179,14 @@ export interface RotatorEngine {
    * full orbit). No horse stands up the hand after winning a big pot.
    */
   bigPotOrbitHandsOwed?(userId: string): number;
+  /**
+   * A DRAINING HORSE IS NEVER FOLDED OUT OF A LIVE HAND (2026-11-25): true while
+   * this seat holds unfolded cards in the hand being played. leaveTable folds a
+   * live seat at once (owner 2026-10-25: a leave means now), which is right for
+   * a player's own choice; a Horse the fleet releases for an owed game did not
+   * choose to give up its hand, so the variety drain asks first.
+   */
+  liveInHand?(userId: string): boolean;
   /** V8: hand-boundary-safe top-up (queued mid-hand; wallet-debited). */
   addChips?(
     userId: string,
@@ -235,6 +256,17 @@ export class HorseSessionRotator {
    * zero; this is the same courtesy here.
    */
   private leaveHeld = new Map<string, number>();
+  /**
+   * A RULED LIGHTNING POOL IS HANDED OFF, NEVER DRAINED (2026-12-18). The last
+   * discretionary Horse exit per ruled game (HorseLightningHandoff), and the
+   * once-a-minute read of fn_lightning_prime_time_targets it is judged by.
+   */
+  private lightningLastExitAt = new Map<string, number>();
+  private lastLightningHolds = { floor: 0, spacing: 0 };
+  /** Discretionary exits held for a ruled Lightning pool last cycle. */
+  get lightningHandoffHolds(): { floor: number; spacing: number } {
+    return { ...this.lastLightningHolds };
+  }
   /** `${tableId}:${horseId}` -> when an off-duty horse first waited for a
    *  person's sake (HorseWorkSchedule.offDutyExitNow's grace). Pruned each
    *  cycle to the seats that still exist. */
@@ -312,6 +344,11 @@ export class HorseSessionRotator {
 
   /** Every leave goes through here after the door answers, so a refusal that
    *  names its own duration is remembered for exactly that long. */
+  private readonly clusterGameFlagsByTableSnapshot = new WeakMap<
+    ReadonlyMap<string, ReadonlyArray<unknown>>,
+    Promise<{ complete: boolean; disabled: Set<string>; lightning: Set<string> }>
+  >();
+
   /**
    * The switched-off games among the ones these seats sit in, read once per
    * pass. Fails OPEN: an error or an unreadable answer returns an empty set,
@@ -320,25 +357,65 @@ export class HorseSessionRotator {
   private async readDisabledGameIds(
     byTable: ReadonlyMap<string, ReadonlyArray<unknown>>
   ): Promise<Set<string>> {
-    const clusterIds = new Set<string>();
-    for (const tableSeats of byTable.values()) {
-      const cid = (tableSeats[0] as { tables?: { cluster_id?: string | null } } | undefined)?.tables
-        ?.cluster_id;
-      if (cid) clusterIds.add(String(cid));
-    }
-    if (clusterIds.size === 0) return new Set();
     try {
-      const read = await selectInChunks<{ id: string }>(
-        [...clusterIds],
-        (batch) => supabase.from('cash_games').select('id').in('id', batch).eq('enabled', false),
-        'HorseSessionRotator.disabledGames'
-      );
+      const read = await this.readClusterCashGameFlags(byTable);
       if (!read.complete) return new Set();
-      return buildDisabledGameIds(read.rows);
+      return new Set(read.disabled);
     } catch (err) {
       reportError(err, 'HorseSessionRotator.disabledGamesRead');
       return new Set();
     }
+  }
+
+  /**
+   * Collapses the per-pass `.eq('enabled', false)` and `.eq('lightning_enabled', true)`
+   * `public.cash_games` reads into a single chunked `select('id, enabled, lightning_enabled')`
+   * memoized per `byTable` snapshot via `WeakMap`.
+   */
+  private readClusterCashGameFlags(
+    byTable: ReadonlyMap<string, ReadonlyArray<unknown>>
+  ): Promise<{ complete: boolean; disabled: Set<string>; lightning: Set<string> }> {
+    const cached = this.clusterGameFlagsByTableSnapshot.get(byTable);
+    if (cached) return cached;
+    const pending = (async () => {
+      const clusterIds = new Set<string>();
+      for (const tableSeats of byTable.values()) {
+        const cid = (tableSeats[0] as { tables?: { cluster_id?: string | null } } | undefined)
+          ?.tables?.cluster_id;
+        if (cid) clusterIds.add(String(cid));
+      }
+      if (clusterIds.size === 0) {
+        return { complete: true, disabled: new Set<string>(), lightning: new Set<string>() };
+      }
+      try {
+        const read = await selectInChunks<{
+          id: string;
+          enabled?: boolean | null;
+          lightning_enabled?: boolean | null;
+        }>(
+          [...clusterIds],
+          (batch) =>
+            supabase.from('cash_games').select('id, enabled, lightning_enabled').in('id', batch),
+          'HorseSessionRotator.clusterCashGameFlags'
+        );
+        if (!read.complete) {
+          return { complete: false, disabled: new Set<string>(), lightning: new Set<string>() };
+        }
+        const disabled = buildDisabledGameIds(read.rows.filter((r) => r?.enabled === false));
+        const lightning = new Set<string>();
+        for (const r of read.rows) {
+          if (r?.lightning_enabled === true && r.id != null) {
+            lightning.add(String(r.id));
+          }
+        }
+        return { complete: true, disabled, lightning };
+      } catch (err) {
+        reportError(err, 'HorseSessionRotator.clusterCashGameFlagsRead');
+        return { complete: false, disabled: new Set<string>(), lightning: new Set<string>() };
+      }
+    })();
+    this.clusterGameFlagsByTableSnapshot.set(byTable, pending);
+    return pending;
   }
 
   /** Lightning-enabled Clusters among these tables. Null = unread; the caller
@@ -347,22 +424,10 @@ export class HorseSessionRotator {
   private async readLightningGameIds(
     byTable: ReadonlyMap<string, ReadonlyArray<unknown>>
   ): Promise<Set<string> | null> {
-    const clusterIds = new Set<string>();
-    for (const tableSeats of byTable.values()) {
-      const cid = (tableSeats[0] as { tables?: { cluster_id?: string | null } } | undefined)?.tables
-        ?.cluster_id;
-      if (cid) clusterIds.add(String(cid));
-    }
-    if (clusterIds.size === 0) return new Set();
     try {
-      const read = await selectInChunks<{ id: string }>(
-        [...clusterIds],
-        (batch) =>
-          supabase.from('cash_games').select('id').in('id', batch).eq('lightning_enabled', true),
-        'HorseSessionRotator.lightningGames'
-      );
+      const read = await this.readClusterCashGameFlags(byTable);
       if (!read.complete) return null;
-      return new Set(read.rows.map((r) => String(r.id)));
+      return new Set(read.lightning);
     } catch (err) {
       reportError(err, 'HorseSessionRotator.lightningGamesRead');
       return null;
@@ -477,7 +542,7 @@ export class HorseSessionRotator {
     if (!this.lifecycleIsCurrent(generation) || this.inFlightRotations.size > 0) return;
 
     let tracked!: Promise<void>;
-    tracked = this.rotate(generation)
+    tracked = runInBackgroundDbLane('HorseSessionRotator', () => this.rotate(generation))
       .catch((err) => reportError(err, 'HorseSessionRotator.cycle'))
       .finally(() => this.inFlightRotations.delete(tracked));
     this.inFlightRotations.add(tracked);
@@ -1044,6 +1109,7 @@ export class HorseSessionRotator {
           id: tableId,
           clusterId: t?.cluster_id ? String(t.cluster_id) : null,
           lifecycle: t?.lifecycle ?? null,
+          role: t?.role ?? null,
           horses: tableSeats.filter((x) => horseIds.has(x.user_id)).length,
         });
       }
@@ -1064,20 +1130,24 @@ export class HorseSessionRotator {
 
     // V8: end any due short breaks FIRST — sitting a horse back in is never
     // rate-limited.
-    for (const [key, info] of [...this.breaks]) {
-      if (!this.lifecycleIsCurrent(generation)) return;
-      if (Date.now() < info.sitBackAt) continue;
-      this.breaks.delete(key);
-      try {
-        const breakEngine = this.getEngine(info.tableId);
-        /* The account's own client sat out during the break: the pause is the
-           player's now, and ending the break must not end it (2026-10-22). */
-        if (HorseSessionRotator.clientSitOutStands(breakEngine, info.userId)) continue;
-        breakEngine?.sitOut?.(info.userId, false);
-      } catch (err) {
-        reportError(err, 'HorseSessionRotator.sitBack');
+    const breakLoopContinued = runOutsideBackgroundDbLane(() => {
+      for (const [key, info] of [...this.breaks]) {
+        if (!this.lifecycleIsCurrent(generation)) return false;
+        if (Date.now() < info.sitBackAt) continue;
+        this.breaks.delete(key);
+        try {
+          const breakEngine = this.getEngine(info.tableId);
+          /* The account's own client sat out during the break: the pause is the
+             player's now, and ending the break must not end it (2026-10-22). */
+          if (HorseSessionRotator.clientSitOutStands(breakEngine, info.userId)) continue;
+          breakEngine?.sitOut?.(info.userId, false);
+        } catch (err) {
+          reportError(err, 'HorseSessionRotator.sitBack');
+        }
       }
-    }
+      return true;
+    });
+    if (!breakLoopContinued) return;
 
     /**
      * A BREAK THE PROCESS FORGOT IS STILL A BREAK (2026-09-09).
@@ -1113,7 +1183,10 @@ export class HorseSessionRotator {
         if (HorseSessionRotator.clientSitOutStands(engine, userId)) continue;
         this.sitBackRestoredKeys.add(key);
         try {
-          const res = engine?.sitOut?.(userId, false);
+          const res = runOutsideBackgroundDbLane(() => {
+            const res = engine?.sitOut?.(userId, false);
+            return res;
+          });
           if (res?.success) sitBackRestored++;
         } catch (err) {
           reportError(err, 'HorseSessionRotator.sitBackRestored');
@@ -1195,7 +1268,9 @@ export class HorseSessionRotator {
       );
       if (!horseSeat) continue;
       try {
-        const result = await engine.leaveTable(horseSeat.user_id);
+        const result = await runOutsideBackgroundDbLane(
+          async () => await engine.leaveTable(horseSeat.user_id)
+        );
         if (!this.lifecycleIsCurrent(generation)) return;
         this.noteLeaveResult(tableId, horseSeat.user_id, result);
         if (result.success) {
@@ -1239,6 +1314,14 @@ export class HorseSessionRotator {
        (fails open, as the fleet's own read does). */
     const disabledGameIds = await this.readDisabledGameIds(byTable);
     const lightningGameIds = await this.readLightningGameIds(byTable);
+    /* Ruled Lightning pools in their window: a shift ends one Horse at a time,
+       and never below the floor (HorseLightningHandoff). Seats only. */
+    const primeRules = await lightningPrimeRuleRead.read();
+    const handoff = new LightningPoolHandoff(
+      primeRules,
+      seatedByRuledGame(byTable as any, primeRules, (x) => HorseSessionRotator.isLeaving(x)),
+      this.lightningLastExitAt
+    );
     if (!this.lifecycleIsCurrent(generation)) return;
     let rosterLeaves = 0;
     /* TWO CASH TABLES, AND A CASH SEAT GIVEN UP FOR A SHORT GUARANTEE (owner
@@ -1276,7 +1359,9 @@ export class HorseSessionRotator {
       lightningGameIds
     );
     const ploDemand = await readPloLightningDemand(() =>
-      supabase.rpc('fn_plo_lightning_post_human_demand')
+      readPloLightningPostHumanDemandCoalesced(supabase, () =>
+        supabase.rpc('fn_plo_lightning_post_human_demand')
+      )
     );
     const occupiedHumanGames = new Set<string>();
     for (const seats of byTable.values()) {
@@ -1429,11 +1514,20 @@ export class HorseSessionRotator {
           recordOffDutyDeferred();
           continue;
         }
+        /* A RULED LIGHTNING POOL IS HANDED OFF (2026-12-18): the end of a shift
+           or a rest day waits for the pool's floor and the one-at-a-time
+           spacing; the daily cap and the overlay / two-table call do not. */
+        const handoffHard = !onlyOffDuty || dutyReason === 'daily_cap' || forEvents;
+        if (!handoff.mayLeave(t?.cluster_id ?? null, handoffHard)) {
+          recordOffDutyDeferred();
+          continue;
+        }
         try {
-          const result = await engine.leaveTable(uid);
+          const result = await runOutsideBackgroundDbLane(async () => await engine.leaveTable(uid));
           if (!this.lifecycleIsCurrent(generation)) return;
           this.noteLeaveResult(tableId, uid, result);
           if (result.success) {
+            handoff.noteLeft(t?.cluster_id ?? null, !handoffHard);
             rosterLeaves++;
             if (dutyReason !== null) {
               offDutyLeaves++;
@@ -1478,6 +1572,119 @@ export class HorseSessionRotator {
        here is "about to leave" for the seat-change pass below, and a player
        halfway out of the door does not ask the floor to reseat them. */
     const departedThisCycle = new Set<string>();
+
+    /* AN EXTRA TABLE YIELDS TO AN OWED MAIN (2026-11-24). The fleet names at
+       most one Horse-only extra table (HorseVarietyFirst.varietyDrainTable)
+       while a game with no table is owed a start the cap cannot fit. It seats
+       nobody there; here its Horses go home through the same
+       ordinary door as the end of a shift: engine.leaveTable (cashed out at
+       the end of the hand), never while a stay clock or owed hands in profit
+       hold the seat, never the hand after a big pot. Never a Horse still holding
+       cards in the hand being played (2026-11-25): the drain takes one that
+       has folded or is between hands, so no hand is given up to free a slot. A person at the table
+       stops it at once: this pass walks nobody out from beside a person. A
+       table the cluster tick is already breaking is not walked out of (owner
+       2026-11-07, HorseUnionCashPlan.horseCashPlanTablesAwaitingBreak): the
+       break moves its Horses, in order, like people.
+
+       EVERY HORSE THAT CAN GO, GOES IN THE SAME CYCLE (2026-11-25). A leave is
+       cashed out by the leave_pending sweep in prepareNextHand, on the path to
+       the next deal, so every departure lengthens the gap before the next hand
+       (production, cash fold hands: p95 6.8 s with a departure, 4.8 s without).
+       One Horse per cycle made a released table pay that five or six times in
+       a row, and the Backup's hand-gap judge refused a build whose five slowest
+       hands were all on the released feeder (Backup 45753629342, 692e3a49).
+       Standing up every Horse not in the hand at once puts their leaves in one
+       sweep; the ones in the hand follow next cycle, the table is then empty
+       and deals no further hand, so a released table costs at most one or two
+       slow gaps and empties in about three minutes instead of nine to fifteen. */
+    for (const drainTableId of varietyDrainingTables(Date.now())) {
+      const drainSeats = byTable.get(drainTableId) ?? [];
+      const engine = this.getEngine(drainTableId);
+      const horsesOnly =
+        drainSeats.length > 0 &&
+        (drainSeats[0] as any)?.tables?.lifecycle !== 'breaking' &&
+        drainSeats.every((x) => horseIds.has(String(x.user_id ?? '')));
+      const goers =
+        horsesOnly && engine
+          ? drainSeats.filter((x) => {
+              const uid = String(x.user_id ?? '');
+              return (
+                !HorseSessionRotator.isLeaving(x) &&
+                !rosterLeft.has(`${drainTableId}:${uid}`) &&
+                !this.isLeaveHeld(drainTableId, uid) &&
+                !this.owesHands(drainTableId, uid, engine) &&
+                !this.owesBigPotOrbit(uid, engine) &&
+                engine.liveInHand?.(uid) !== true
+              );
+            })
+          : [];
+      for (const goer of goers) {
+        if (!engine) break;
+        const uid = String(goer.user_id);
+        try {
+          const result = await runOutsideBackgroundDbLane(async () => await engine.leaveTable(uid));
+          if (!this.lifecycleIsCurrent(generation)) return;
+          this.noteLeaveResult(drainTableId, uid, result);
+          if (result.success) {
+            departedThisCycle.add(`${drainTableId}:${uid}`);
+            this.breaks.delete(HorseSessionRotator.breakKey(drainTableId, uid));
+            console.log(
+              `[SessionRotator] horse=${uid.slice(0, 8)} leaving table=${drainTableId.slice(0, 8)} ` +
+                `- an extra table yields to a game with none (${drainSeats.length} seated)`
+            );
+          }
+        } catch (err) {
+          reportError(err, 'HorseSessionRotator.varietyDrainLeave');
+        }
+      }
+      /* THE LAST HORSE AT A RELEASED TABLE IS ALONE (2026-11-26). Measured on
+         the 4 PM CST seal: the released PLO6 Classic Feeder held its slot for
+         26 minutes with one Horse seated alone. It was ahead and owed eight
+         hands in profit, so the sweep above passed it over, and alone it
+         could never be dealt a hand to play them; only the lone-table rule
+         (ten minutes without a hand) stood it up. A released table takes no
+         new player, so nobody is coming: the last Horse there leaves through
+         the lone-table door now, confirming its count (alone, there is nobody
+         to have hit and run from; the engine still ends the hold only if
+         nobody else is left). Never a Horse holding cards, never one inside a
+         stay clock the door named. */
+      if (horsesOnly && engine && this.lifecycleIsCurrent(generation)) {
+        const staying = drainSeats.filter((x) => {
+          const uid = String(x.user_id ?? '');
+          return (
+            !HorseSessionRotator.isLeaving(x) &&
+            !rosterLeft.has(`${drainTableId}:${uid}`) &&
+            !departedThisCycle.has(`${drainTableId}:${uid}`)
+          );
+        });
+        const last = staying.length === 1 ? String(staying[0].user_id ?? '') : '';
+        if (
+          last &&
+          engine.liveInHand?.(last) !== true &&
+          !this.isLeaveHeld(drainTableId, last, Date.now(), false)
+        ) {
+          try {
+            const result = await runOutsideBackgroundDbLane(
+              async () =>
+                await engine.leaveTable(last, ...this.confirmIfOwed(drainTableId, last, engine))
+            );
+            if (!this.lifecycleIsCurrent(generation)) return;
+            this.noteLeaveResult(drainTableId, last, result);
+            if (result.success) {
+              departedThisCycle.add(`${drainTableId}:${last}`);
+              this.breaks.delete(HorseSessionRotator.breakKey(drainTableId, last));
+              console.log(
+                `[SessionRotator] horse=${last.slice(0, 8)} leaving table=${drainTableId.slice(0, 8)} ` +
+                  `- the last Horse at a released table (alone, its count confirmed)`
+              );
+            }
+          } catch (err) {
+            reportError(err, 'HorseSessionRotator.varietyDrainLastLeave');
+          }
+        }
+      }
+    }
 
     /**
      * ═══════════════════════════════════════════════════════════════════════
@@ -1572,7 +1779,14 @@ export class HorseSessionRotator {
       // whatever the table said: a 0.50 game with a 200 minimum priced its
       // reload, its swing and its session verdict off 50.
       const tableMin = Number(t?.min_buy_in) > 0 ? Number(t.min_buy_in) : bb * 40;
-      const tableMax = Number(t?.max_buy_in) > 0 ? Number(t.max_buy_in) : bb * 200;
+      /* A limit table with no configured maximum tops up to its own buy-in
+         unit, not to a no-limit 200 big blinds (owner 2026-11-29). The unit
+         is that table's configured minimum, so the reference below, which is
+         clamped between the two, is the unit as well. */
+      const tableMax = horseCashMaximum(
+        t,
+        Number(t?.max_buy_in) > 0 ? Number(t.max_buy_in) : bb * 200
+      );
       const buyIn = referenceBuyIn(bb, tableMin, tableMax);
       for (const seat of tableSeats) {
         if (!this.lifecycleIsCurrent(generation)) return;
@@ -1676,7 +1890,9 @@ export class HorseSessionRotator {
           }
           if (amount >= bb) {
             try {
-              await engine.addChips(seat.user_id, amount);
+              await runOutsideBackgroundDbLane(
+                async () => await engine.addChips!(seat.user_id, amount)
+              );
             } catch (err) {
               reportError(err, 'HorseSessionRotator.topUp');
             }
@@ -1702,6 +1918,33 @@ export class HorseSessionRotator {
         (tableSeats[0] as any)?.tables?.cluster_id === PLO_LIGHTNING_GAME &&
         tableSeats.some((seat) => departedThisCycle.has(`${seat.table_id}:${seat.user_id}`))
     );
+    // 20% NON-FULL RUNNING CASH GAMES QUOTA (Dan 2026-12-13): if fewer than 20%
+    // of running non-Lightning cash games currently have an open seat, release
+    // one horse gracefully at the hand boundary from each deficit game.
+    const runningCashByGame = new Map<string, RunningCashGameForQuota['tables'][number][]>();
+    for (const [tid, tSeats] of byTable) {
+      const tRow = (tSeats[0] as any)?.tables;
+      if (!tRow || tRow.tournament_id || tRow.is_spins || isRetiringTable(tRow)) continue;
+      if (LIGHTNING_HORSE_SEEDED.has(String(tRow.cluster_id ?? ''))) continue;
+      const gKey = tRow.cluster_id ? String(tRow.cluster_id) : String(tid);
+      const list = runningCashByGame.get(gKey) ?? [];
+      list.push({
+        tableId: String(tid),
+        maxPlayers: Number(tRow.max_players) || tSeats.length,
+        seated: tSeats.length,
+        humans: tSeats.filter((x) => !horseIds.has(x.user_id)).length,
+        inHumanDwell: withinHumanDepartureDwellFor(tRow, Date.now()),
+      });
+      runningCashByGame.set(gKey, list);
+    }
+    const nonFullQuota = selectNonFullCashGames(
+      [...runningCashByGame.entries()].map(([gameKey, gameTables]) => ({
+        gameKey,
+        tables: gameTables,
+      })),
+      Date.now()
+    );
+    const releasedNonFullGames = new Set<string>();
     let breakTaken = false;
     for (const [tableId, tableSeats] of byTable) {
       if (!this.lifecycleIsCurrent(generation)) return;
@@ -1746,9 +1989,25 @@ export class HorseSessionRotator {
          money decisions, and a horse that plays past its stop-loss is a bug in
          a different law. */
       const tableRow = (tableSeats[0] as any)?.tables;
+      const isLightningTable =
+        !!tableRow?.cluster_id && lightningGameIds?.has(String(tableRow.cluster_id)) === true;
+      const lightningTaperHere =
+        isLightningTable &&
+        handoff.taperOverTarget(tableRow?.cluster_id ?? null) &&
+        !lightningHumanGames?.has(String(tableRow.cluster_id)) &&
+        !occupiedHumanGames.has(String(tableRow.cluster_id));
       const maxPlayers = Number(tableRow?.max_players) || tableSeats.length;
       const openSeats = Math.max(0, maxPlayers - tableSeats.length);
+      const tableGameKey = tableRow?.cluster_id ? String(tableRow.cluster_id) : String(tableId);
+      const nonFullDeficitHere =
+        openSeats === 0 &&
+        maxPlayers >= 3 &&
+        tableSeats.length >= (humanPresent ? 5 : 4) &&
+        !withinHumanDepartureDwellFor(tableRow, Date.now()) &&
+        nonFullQuota.releaseGameKeys.has(tableGameKey) &&
+        !releasedNonFullGames.has(tableGameKey);
       const releaseWanted = Math.max(0, (humansWaiting.get(tableId) ?? 0) - openSeats);
+      if (nonFullDeficitHere) releasedNonFullGames.add(tableGameKey);
       /* A table that just had a shift change is not thinned again this cycle
          by a DISCRETIONARY departure (a table change or a session ending). A
          person waiting for a seat, and the stop-loss money decision, still
@@ -1764,7 +2023,12 @@ export class HorseSessionRotator {
         ploWindDownFor(tableRow?.cluster_id, ploDemand, occupiedHumanGames);
       if (windingDown && ploDepartureThisCycle) continue;
       // The owner's 80% branch keeps ordinary session departures below three.
-      if (!windingDown && releaseWanted === 0 && tableSeats.length < (humanPresent ? 5 : 4))
+      if (
+        !windingDown &&
+        !lightningTaperHere &&
+        releaseWanted === 0 &&
+        tableSeats.length < (humanPresent ? 5 : 4)
+      )
         continue;
 
       const engine = this.getEngine(tableId);
@@ -1772,7 +2036,10 @@ export class HorseSessionRotator {
 
       const bb = Number(tableRow?.big_blind) || 2;
       const tableMin = Number(tableRow?.min_buy_in) > 0 ? Number(tableRow.min_buy_in) : bb * 40;
-      const tableMax = Number(tableRow?.max_buy_in) > 0 ? Number(tableRow.max_buy_in) : bb * 200;
+      const tableMax = horseCashMaximum(
+        tableRow,
+        Number(tableRow?.max_buy_in) > 0 ? Number(tableRow.max_buy_in) : bb * 200
+      );
       const buyIn = referenceBuyIn(bb, tableMin, tableMax);
 
       /* Who may be asked to leave this table at all: a horse, not already on
@@ -1789,22 +2056,37 @@ export class HorseSessionRotator {
           !this.isLeaveHeld(tableId, x.user_id)
       );
       const order =
-        releaseWanted > 0
+        releaseWanted > 0 || nonFullDeficitHere
           ? [...askable].sort((a, b) => {
               const sa = a.is_sitting_out === true ? 0 : 1;
               const sb = b.is_sitting_out === true ? 0 : 1;
               if (sa !== sb) return sa - sb;
               return new Date(b.joined_at).getTime() - new Date(a.joined_at).getTime();
             })
-          : askable;
+          : lightningTaperHere
+            ? [...askable].sort(
+                (a, b) => new Date(a.joined_at).getTime() - new Date(b.joined_at).getTime()
+              )
+            : askable;
 
       // One candidate per table per cycle, chosen by highest leave pressure.
+      // `p = Infinity` is reserved strictly for hard limits (person waiting,
+      // open-chair quota, stop-loss) — NEVER discretionary wantsTableChange
+      // (which uses p = 1: always fires Math.random() < 1 while keeping
+      // certainDeparture = false so Prime Time floor and 3-min hand-off spacing apply).
       let best: { seat: (typeof tableSeats)[number]; p: number } | null = null;
       for (const seat of order) {
         // Somebody is waiting: certain departure, one per cycle, no hazard
         // math. The seat this frees is offered to the head of the queue by
         // fn_offer_open_seat, exactly as it would be for any other departure.
         if (releaseWanted > 0) {
+          best = { seat, p: Number.POSITIVE_INFINITY };
+          break;
+        }
+        // Floor-wide 20% non-full cash games quota (Dan 2026-12-13): gracefully
+        // open one seat at the hand boundary on a deficit game when <20% of
+        // running non-Lightning cash games have an open chair.
+        if (nonFullDeficitHere) {
           best = { seat, p: Number.POSITIVE_INFINITY };
           break;
         }
@@ -1843,11 +2125,13 @@ export class HorseSessionRotator {
           minutes >= MIN_SESSION_MINUTES / 2 &&
           wantsTableChange(seat.user_id, tableId, tableSeats.length, minutes)
         ) {
-          best = { seat, p: Number.POSITIVE_INFINITY };
+          // p = 1 guarantees Math.random() < 1 without marking certainDeparture = true,
+          // so Prime Time floor and 3-min hand-off spacing always apply.
+          best = { seat, p: 1 };
           break;
         }
 
-        if (minutes < MIN_SESSION_MINUTES) continue;
+        if (!lightningTaperHere && minutes < MIN_SESSION_MINUTES) continue;
 
         // Base hazard: exponential session with ~MEAN_SESSION_MINUTES mean,
         // expressed per 90s cycle.
@@ -1905,20 +2189,46 @@ export class HorseSessionRotator {
            home. */
         if (holdsFull || shiftChangedHere) p = 0;
 
+        /* LIGHTNING MARATHON CAP & ACTIVE 1-2 AM TAPER PACING (2026-12-21):
+           Keep certain = false so the ordinary leave door below enforces
+           owesHands, owesBigPotOrbit, AND handoff.mayLeave (floor + 3-minute
+           spacing) through the single reviewed leaveTable() call site. When a
+           taper or marathon candidate still owes hands or a big-pot orbit, skip
+           boosting them so the next eligible horse in `order` can depart cleanly
+           instead of stalling the entire table behind order[0]. */
+        const marathonLightning =
+          isLightningTable && minutes >= LIGHTNING_MAX_SESSION_MINUTES && !shiftChangedHere;
+        if (marathonLightning || (lightningTaperHere && !shiftChangedHere)) {
+          if (
+            !this.owesHands(tableId, seat.user_id, engine) &&
+            !this.owesBigPotOrbit(seat.user_id, engine)
+          ) {
+            p = Math.max(p, 1);
+          }
+        }
+
         if (!best || p > best.p) best = { seat, p };
       }
 
+      /* A RULED LIGHTNING POOL IS HANDED OFF (2026-12-18): an ordinary session
+         end or table change waits for the floor and the spacing; a certain
+         departure (stop-loss, a person waiting, the open-chair quota) does not. */
+      const certainDeparture = best?.p === Number.POSITIVE_INFINITY;
       if (
         best &&
         Math.random() < best.p &&
         !this.owesHands(tableId, best.seat.user_id, engine) &&
-        !this.owesBigPotOrbit(best.seat.user_id, engine)
+        !this.owesBigPotOrbit(best.seat.user_id, engine) &&
+        handoff.mayLeave(tableRow?.cluster_id ?? null, certainDeparture)
       ) {
         try {
-          const result = await engine.leaveTable(best.seat.user_id);
+          const result = await runOutsideBackgroundDbLane(
+            async () => await engine.leaveTable(best.seat.user_id)
+          );
           if (!this.lifecycleIsCurrent(generation)) return;
           this.noteLeaveResult(tableId, best.seat.user_id, result);
           if (result.success) {
+            handoff.noteLeft(tableRow?.cluster_id ?? null, !certainDeparture);
             departures++;
             if (windingDown) ploDepartureThisCycle = true;
             departedThisCycle.add(`${tableId}:${best.seat.user_id}`);
@@ -1960,7 +2270,7 @@ export class HorseSessionRotator {
         });
         if (plan) {
           try {
-            const res = engine.sitOut(seat.user_id, true);
+            const res = runOutsideBackgroundDbLane(() => engine.sitOut!(seat.user_id, true));
             if (res.success) {
               breakTaken = true;
               departedThisCycle.add(`${tableId}:${seat.user_id}`);
@@ -1980,6 +2290,8 @@ export class HorseSessionRotator {
         }
       }
     }
+
+    this.lastLightningHolds = handoff.heldCounts();
 
     // THE SEAT CHANGE, last, because it needs to know who is already leaving.
     await this.considerSeatChanges(
@@ -2109,9 +2421,9 @@ export class HorseSessionRotator {
         // HIT AND RUN: alone at the table there is nobody to have hit and run
         // from; a person here confirms and is released at once, and so is a
         // horse.
-        const result = await engine.leaveTable(
-          userId,
-          ...this.confirmIfOwed(c.tableId, userId, engine)
+        const result = await runOutsideBackgroundDbLane(
+          async () =>
+            await engine.leaveTable(userId, ...this.confirmIfOwed(c.tableId, userId, engine))
         );
         if (!this.lifecycleIsCurrent(generation)) return stood;
         this.noteLeaveResult(c.tableId, userId, result);
@@ -2281,9 +2593,8 @@ export class HorseSessionRotator {
           // HIT AND RUN: a horse with a booked tournament leaves the way a
           // person would - it confirms, and its cash seat is blinded off for
           // the owed hands while it plays the tournament.
-          const result = await engine.leaveTable(
-            uid,
-            ...this.confirmIfOwed(s.tableId, uid, engine)
+          const result = await runOutsideBackgroundDbLane(
+            async () => await engine.leaveTable(uid, ...this.confirmIfOwed(s.tableId, uid, engine))
           );
           if (!this.lifecycleIsCurrent(generation)) return left;
           this.noteLeaveResult(s.tableId, uid, result);

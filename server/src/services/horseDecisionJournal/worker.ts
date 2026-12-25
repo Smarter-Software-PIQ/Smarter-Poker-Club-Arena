@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { HorseDecisionJournalStore, horseJournalCapacityReason } from './store.js';
 import { horseJournalFailureKind } from './failure.js';
@@ -8,6 +9,7 @@ import {
   memoryGovernorThresholds,
   memoryPressureLevel,
 } from '../../observability/memoryGovernor.js';
+import { sampleIsolateMemory } from '../../observability/isolateMemory.js';
 
 if (isMainThread || !parentPort) throw Error('Horse journal requires its private worker');
 const port = parentPort;
@@ -23,6 +25,12 @@ try {
   // Only an enforcing governor (MEMORY_GOVERNOR_MODE=enforce) may bound the
   // ring; observe mode leaves the configured allocation alone.
   const pressureTrimEnabled = journalPressureTrimEnabled(process.env);
+  const archiveBase =
+    typeof workerData?.archive?.directory === 'string'
+      ? basename(workerData.archive.directory)
+      : '';
+  const shardMatch = /^archive-shard-([1-9][0-9]*)$/.exec(archiveBase);
+  const shardIndex = shardMatch ? Number(shardMatch[1]) : 0;
   port.on('message', (message: unknown) => {
     if (message && typeof message === 'object' && 'type' in message && message.type === 'STOP') {
       try {
@@ -44,7 +52,40 @@ try {
       } catch {
         stats = null;
       }
-      port.postMessage({ type: 'STATS', stats });
+      const isolateMemory = sampleIsolateMemory(shardIndex);
+      port.postMessage({ type: 'STATS', stats, isolateMemory });
+      return;
+    }
+    if (
+      message &&
+      typeof message === 'object' &&
+      'type' in message &&
+      message.type === 'MIGRATE_AUTO_VACUUM'
+    ) {
+      const rawMinFreelist = (message as { minFreelistBytes?: unknown }).minFreelistBytes;
+      const minFreelistBytes = typeof rawMinFreelist === 'number' ? rawMinFreelist : undefined;
+      let result: ReturnType<typeof store.migrateLegacyAutoVacuumIfNeeded>;
+      try {
+        result = store.migrateLegacyAutoVacuumIfNeeded(
+          minFreelistBytes !== undefined ? { minFreelistBytes } : undefined
+        );
+      } catch {
+        result = {
+          migrated: false,
+          reason: 'failed',
+          autoVacuumMode: 0,
+          freelistBytesBefore: 0,
+          freelistBytesAfter: 0,
+        };
+      }
+      let stats: ReturnType<typeof store.storageStats> | null = null;
+      try {
+        stats = store.storageStats();
+      } catch {
+        stats = null;
+      }
+      const isolateMemory = sampleIsolateMemory(shardIndex);
+      port.postMessage({ type: 'VACUUM_DONE', ...result, stats, isolateMemory });
       return;
     }
     if (message && typeof message === 'object' && 'type' in message && message.type === 'PROBE') {

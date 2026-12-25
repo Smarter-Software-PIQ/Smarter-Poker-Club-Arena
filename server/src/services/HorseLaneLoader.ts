@@ -14,6 +14,7 @@
  */
 
 import { supabase } from './supabase/client.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 import {
   setHorseLanes,
@@ -46,93 +47,95 @@ const lifecycleIsCurrent = (generation?: number): boolean =>
 
 export async function loadHorseLanes(generation?: number): Promise<number> {
   if (!lifecycleIsCurrent(generation)) return 0;
-  try {
-    const rows: Array<{ id: string; lane: string | null }> = [];
-    // Stake bands ride along on the SAME page scan. They are stored in the same
-    // jsonb column and needed at the same moment, so a second loader would be a
-    // second full pass over every horse for no reason.
-    const bandRows: Array<{ id: string; stakeBand: string | null }> = [];
-    let missing = 0;
-    let missingBand = 0;
-    for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('id, horse_profile')
-        .eq('is_horse', true)
-        .order('id', { ascending: true })
-        .range(offset, offset + 999);
-      if (!lifecycleIsCurrent(generation)) return 0;
-      if (error) throw new Error(error.message);
-      if (!data || data.length === 0) break;
-      for (const row of data as Array<{ id: string; horse_profile: unknown }>) {
-        const hp = row.horse_profile;
-        const obj = hp && typeof hp === 'object' ? (hp as Record<string, unknown>) : null;
-        const lane = obj ? (obj.lane as string) : null;
-        const stakeBand = obj ? (obj.stakeBand as string) : null;
-        if (!lane) missing++;
-        if (!stakeBand) missingBand++;
-        rows.push({ id: row.id, lane: lane ?? null });
-        bandRows.push({ id: row.id, stakeBand: stakeBand ?? null });
+  return runInBackgroundDbLane('HorseLaneLoader', async () => {
+    try {
+      const rows: Array<{ id: string; lane: string | null }> = [];
+      // Stake bands ride along on the SAME page scan. They are stored in the same
+      // jsonb column and needed at the same moment, so a second loader would be a
+      // second full pass over every horse for no reason.
+      const bandRows: Array<{ id: string; stakeBand: string | null }> = [];
+      let missing = 0;
+      let missingBand = 0;
+      for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('id, horse_profile')
+          .eq('is_horse', true)
+          .order('id', { ascending: true })
+          .range(offset, offset + 999);
+        if (!lifecycleIsCurrent(generation)) return 0;
+        if (error) throw new Error(error.message);
+        if (!data || data.length === 0) break;
+        for (const row of data as Array<{ id: string; horse_profile: unknown }>) {
+          const hp = row.horse_profile;
+          const obj = hp && typeof hp === 'object' ? (hp as Record<string, unknown>) : null;
+          const lane = obj ? (obj.lane as string) : null;
+          const stakeBand = obj ? (obj.stakeBand as string) : null;
+          if (!lane) missing++;
+          if (!stakeBand) missingBand++;
+          rows.push({ id: row.id, lane: lane ?? null });
+          bandRows.push({ id: row.id, stakeBand: stakeBand ?? null });
+        }
+        if (data.length < 1000) break;
       }
-      if (data.length < 1000) break;
-    }
 
-    // Same argument as lanes, with more at stake: a band that comes out short
-    // is a stake level with too few horses to fill its tables, so the exact
-    // assignment is re-run rather than left drifting toward the hash's skew.
-    if (missingBand >= REASSIGN_THRESHOLD) {
-      const { error: bandErr } = await supabase.rpc('fn_assign_horse_stake_bands');
-      if (!lifecycleIsCurrent(generation)) return 0;
-      if (bandErr) {
-        reportError(new Error(bandErr.message), 'HorseLaneLoader.reassign_stake_bands');
-      } else {
-        console.log(
-          `[HorseLaneLoader] ${missingBand} horses had no stake band - re-ran the exact assignment`
-        );
-        return loadHorseLanes(generation);
+      // Same argument as lanes, with more at stake: a band that comes out short
+      // is a stake level with too few horses to fill its tables, so the exact
+      // assignment is re-run rather than left drifting toward the hash's skew.
+      if (missingBand >= REASSIGN_THRESHOLD) {
+        const { error: bandErr } = await supabase.rpc('fn_assign_horse_stake_bands');
+        if (!lifecycleIsCurrent(generation)) return 0;
+        if (bandErr) {
+          reportError(new Error(bandErr.message), 'HorseLaneLoader.reassign_stake_bands');
+        } else {
+          console.log(
+            `[HorseLaneLoader] ${missingBand} horses had no stake band - re-ran the exact assignment`
+          );
+          return loadHorseLanes(generation);
+        }
       }
-    }
 
-    // Enough horses without a lane means the fleet grew: re-balance so the
-    // split stays exact instead of drifting toward the fallback hash's skew.
-    if (missing >= REASSIGN_THRESHOLD) {
-      const { error: assignErr } = await supabase.rpc('fn_assign_horse_lanes');
-      if (!lifecycleIsCurrent(generation)) return 0;
-      if (assignErr) {
-        reportError(new Error(assignErr.message), 'HorseLaneLoader.reassign');
-      } else {
-        console.log(
-          `[HorseLaneLoader] ${missing} horses had no lane - re-ran the exact assignment`
-        );
-        return loadHorseLanes(generation);
+      // Enough horses without a lane means the fleet grew: re-balance so the
+      // split stays exact instead of drifting toward the fallback hash's skew.
+      if (missing >= REASSIGN_THRESHOLD) {
+        const { error: assignErr } = await supabase.rpc('fn_assign_horse_lanes');
+        if (!lifecycleIsCurrent(generation)) return 0;
+        if (assignErr) {
+          reportError(new Error(assignErr.message), 'HorseLaneLoader.reassign');
+        } else {
+          console.log(
+            `[HorseLaneLoader] ${missing} horses had no lane - re-ran the exact assignment`
+          );
+          return loadHorseLanes(generation);
+        }
       }
-    }
 
-    const applied = setHorseLanes(rows);
-    const bandsApplied = setHorseStakeBands(bandRows);
-    console.log(
-      `[HorseLaneLoader] ${applied} assigned lanes loaded (${missing} on the hash fallback), ` +
-        `${bandsApplied} assigned stake bands (${missingBand} on the hash fallback)`
-    );
-    return applied;
-  } catch (err) {
-    // A failed load leaves gameLaneFor on its hash fallback: the split skews
-    // but the fleet keeps playing. Say so rather than failing silently.
-    reportError(err, 'HorseLaneLoader.load');
-    console.warn(
-      `[HorseLaneLoader] lane/band load FAILED - running on the hash fallback (${assignedLaneCount()} lanes, ${assignedStakeBandCount()} bands cached)`
-    );
-    // Nothing loaded yet: the band gate is refusing every seat it decides
-    // (HorseBehavior.stakeBandAllows), so ask again soon, not in half an hour.
-    if (assignedStakeBandCount() === 0 && lifecycleIsCurrent(generation) && !retryTimer) {
-      retryTimer = setTimeout(() => {
-        retryTimer = null;
-        launchLoad();
-      }, FIRST_LOAD_RETRY_MS);
-      retryTimer.unref?.();
+      const applied = setHorseLanes(rows);
+      const bandsApplied = setHorseStakeBands(bandRows);
+      console.log(
+        `[HorseLaneLoader] ${applied} assigned lanes loaded (${missing} on the hash fallback), ` +
+          `${bandsApplied} assigned stake bands (${missingBand} on the hash fallback)`
+      );
+      return applied;
+    } catch (err) {
+      // A failed load leaves gameLaneFor on its hash fallback: the split skews
+      // but the fleet keeps playing. Say so rather than failing silently.
+      reportError(err, 'HorseLaneLoader.load');
+      console.warn(
+        `[HorseLaneLoader] lane/band load FAILED - running on the hash fallback (${assignedLaneCount()} lanes, ${assignedStakeBandCount()} bands cached)`
+      );
+      // Nothing loaded yet: the band gate is refusing every seat it decides
+      // (HorseBehavior.stakeBandAllows), so ask again soon, not in half an hour.
+      if (assignedStakeBandCount() === 0 && lifecycleIsCurrent(generation) && !retryTimer) {
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          launchLoad();
+        }, FIRST_LOAD_RETRY_MS);
+        retryTimer.unref?.();
+      }
+      return 0;
     }
-    return 0;
-  }
+  });
 }
 
 function launchLoad(): void {

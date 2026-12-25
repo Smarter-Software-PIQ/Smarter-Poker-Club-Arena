@@ -1,0 +1,15 @@
+scripts/ci/fixtures/played-clock-floor/opening.sql
+scripts/ci/spent-dss-recording.mjs
+scripts/ci/test-account-settings-contract.mjs
+scripts/ci/test-cash-rebuy-minimum-postgres.py
+scripts/dev/fixtures/lightning-release-hold-ddl-guards.sql
+scripts/qualification/fixtures/horse-cash-november/cutover-guarantee-proof.sql
+supabase/migrations/20261012170919_horse_fact_cards_age_out_without_erasing_player_totals.sql
+supabase/migrations/20261015141043_the_autoledger_never_journals_an_account_to_itself.sql
+supabase/migrations/20261027182146_action_cache_distinguishes_all_in_calls_from_raises.sql
+supabase/migrations/20261029205730_hand_commit_detector_requires_exact_original_outcome.sql
+tests/fixtures/agent-accounting-statements/bootstrap.sql
+tests/fixtures/ledger-invariant/ticket-refund-regression-before.sql
+tests/fixtures/union-weekly-basis/captured-coordinator-preimages.json
+tests/fixtures/union-weekly-basis/concurrency.py
+tests/fixtures/union-weekly-basis/tournament-regression.sql

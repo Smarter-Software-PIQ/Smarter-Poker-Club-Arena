@@ -1,0 +1,36 @@
+name: Failed production checks reach the daily digest
+
+# scripts/ci/test-digest-production-check-outcomes-postgres.py installs migration
+# 20261217154650 on the exact production preimage of fn_sp_digest_attention in a
+# throwaway PostgreSQL 17 cluster, never production, and proves the ledger, its
+# writer, its reader and the one added attention line. No timer (CLAUDE.md
+# 10.85): pull_request only, scoped to the paths it proves.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/*_production_check_outcomes_reach_the_daily_digest.sql'
+      - scripts/ci/test-digest-production-check-outcomes-postgres.py
+      - scripts/ci/fixtures/sp-digest-attention-preimage-20261217.sql
+      - .github/workflows/failed-production-checks-reach-the-digest.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: failed-production-checks-reach-the-digest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  failed-production-checks-reach-the-digest:
+    name: Failed production checks reach the daily digest (PostgreSQL 17)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install PostgreSQL 17 from the signed PGDG source only
+        uses: ./.github/actions/install-postgres-17
+      - name: The ledger, its writer, its reader and the one added attention line
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-digest-production-check-outcomes-postgres.py

@@ -1,0 +1,29 @@
+{
+  "_owner": "20261216193129 Restrictive MTT operator permissions and private administrative history.",
+  "functions": [
+    "mtt_operator_policy",
+    "smarter_private.mtt_rights",
+    "smarter_private.mtt_admin_action",
+    "smarter_private.mtt_operator_event",
+    "smarter_private.mtt_operator_schedule",
+    "smarter_private.mtt_schedule_snapshot",
+    "smarter_private.mtt_operator_close_schedule",
+    "smarter_private.mtt_operator_library",
+    "smarter_private.mtt_operator_stage"
+  ],
+  "tables": ["smarter_private.mtt_operator_actions"],
+  "columns": {
+    "smarter_private.mtt_operator_actions": [
+      "id",
+      "scope_id",
+      "union_scope",
+      "actor_id",
+      "changed_at",
+      "target_id",
+      "action",
+      "prior",
+      "updated",
+      "allowed"
+    ]
+  }
+}

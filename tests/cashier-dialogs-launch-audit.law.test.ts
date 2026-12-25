@@ -111,7 +111,7 @@ describe('D-03 / D-04: nothing from the previous club or the previous claim surv
     expect(src).toContain('const [holderNonce, setHolderNonce] = useState(0);');
     expect(src).toContain('setHolderNonce((n) => n + 1);');
     expect(src).toMatch(
-      /\[\s*tab,\s*shownDestination,\s*recipient,\s*clubUuid,\s*isMounted,\s*holderNonce,\s*walletType,\s*personalClaim,?\s*\]/
+      /\[\s*tab,\s*shownDestination,\s*recipient,\s*clubUuid,\s*isMounted,\s*holderNonce,\s*ownerClaim,\s*walletType,\s*personalClaim,?\s*\]/
     );
   });
 });
@@ -143,7 +143,7 @@ describe('D-07 / D-15: every amount is read from its spelling, not from Number()
     expect(src).toContain('const CENT_AMOUNT = /^\\d+(\\.\\d{1,2})?$/;');
     expect(src).toContain('const WHOLE_AMOUNT = /^\\d+$/;');
     expect(src).toMatch(
-      /if \(mode === 'send' && amt > liveBalance\)\s*return `This Wallet Only Holds/
+      /if \(mode === 'send' && spendsOpenWallet && liveBalance !== null && amt > liveBalance\)\s*return `This Wallet Only Holds/
     );
     expect(src).toContain('Boolean(amountRefusal) ||');
     expect(src).toMatch(
@@ -155,7 +155,9 @@ describe('D-07 / D-15: every amount is read from its spelling, not from Number()
 
   it('cashier cents use the strict parser while mint and diamonds stay whole units', () => {
     expect(read(WCM)).toContain('const parsedAmount = parseTradeAmount(amount);');
-    expect(read(WCM)).toContain('const amountIsValid = parsedAmount.ok && amt <= 1e9;');
+    expect(read(WCM)).toContain(
+      'const amountIsValid = parsedAmount.ok && (canQueue || amt <= 1e9);'
+    );
     expect(read(WCM)).toContain('const fmtMovement = exactChipFigure;');
     expect(read(WCM)).not.toContain('Number.isInteger(amt)');
     expect(read(MINT)).toContain('const WHOLE_DIAMONDS = /^\\d+$/;');
@@ -265,7 +267,7 @@ describe('D-12 (kept flat, see below) / D-13 / R-04: the Diamond Wallet', () => 
     // wallet: its X, its Back plate and Escape close the sheet, the desk's
     // Close word closes the wallet, and every one holds shut while it travels.
     expect(src).toContain('onClose={transferBusy ? undefined : closeSendSheet}');
-    expect(src).toContain('onClick={closeIfIdle} role="presentation"');
+    expect(src).toMatch(/onClick=\{closeIfIdle\}\s+role="presentation"/);
     expect(src).toContain('if (!transferBusyRef.current) onCloseRef.current();');
     expect(src).toContain('if (!transferBusyRef.current) setSendSheet(false);');
     expect(src).toMatch(/secondary: \{\s*label: 'Back',[\s\S]*?disabled: transferBusy,/);
@@ -345,15 +347,16 @@ describe('S-04 / S-07: the dialogs trust neither a note nor a table read', () =>
 
   it('the mint pre-flight reads the club through fn_club_money_panel and fails closed', () => {
     const src = read(MINT);
-    expect(src).toContain("await supabase.rpc('fn_club_money_panel', {");
+    expect(src).toContain("supabase.rpc('fn_club_money_panel', {");
     expect(src).not.toContain(".from('clubs')");
     expect(src).not.toContain(".from('union_admins')");
     expect(src).toContain(
       "setTarget({ state: 'denied', label: 'Mint Rights Could Not Be Checked' });"
     );
     expect(src).toContain('if (panel.authorized !== true) {');
-    expect(src).toContain("const mayMint = panel.scope === 'union';");
-    expect(src).toContain("if (panel.scope !== 'club') {");
+    expect(src).toContain("permittedScope === 'union'");
+    expect(src).toContain('unionId === uuidResolved');
+    expect(src).toContain("permittedScope !== 'club'");
     // The RPC is still the authority: nothing here changed what it is told.
     expect(src).toContain("await supabase.rpc('fn_mint_chips_from_diamonds', {");
   });

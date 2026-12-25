@@ -1,0 +1,12 @@
+{
+  "_owner": "20261210133823_the_cost_watch_carries_database_infrastructure_metrics.sql and 20261210133715_runtime_settings_publish_keeps_the_retirement_pace_pinned.sql (PROMISED, pending Apply Merged Migration install). Database infrastructure samples from the Ops Mac heartbeat for the daily digest's Cost Watch, and the pinned horse journal retirement pace.",
+  "tables": ["smarter_private.infra_metric_samples", "smarter_private.infra_metric_days"],
+  "functions": [
+    "smarter_private.infra_fmt",
+    "smarter_private.infra_metrics_compute_day",
+    "smarter_private.record_infra_metrics_sample",
+    "fn_sp_digest_infra_day",
+    "fn_sp_digest_cost_watch",
+    "fn_ca_engine_runtime_settings_publish"
+  ]
+}

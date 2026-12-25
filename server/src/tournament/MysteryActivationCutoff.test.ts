@@ -106,6 +106,7 @@ function fixture(
   const scheduler = {
     register: vi.fn((_entry: { run: (signal: AbortSignal) => Promise<void> }) => vi.fn()),
   };
+  const unitSaid = vi.fn((_tournamentId: string, _unitCents: number | null) => undefined);
   const Subject = new Function(
     'supabase',
     'reportError',
@@ -120,6 +121,9 @@ function fixture(
     'tournamentUnitCents',
     'tournamentEliminationScheduler',
     'nodeCrypto',
+    // 2026-12-24: readTournamentClub says the unit at every write of the club row
+    // (TournamentSettledKnockoutHeads.noteTournamentEventUnit; memory only).
+    'noteTournamentEventUnit',
     compiled
   )(
     { from, rpc },
@@ -134,7 +138,8 @@ function fixture(
     shuffleChests,
     tournamentUnitCents,
     scheduler,
-    { randomUUID: () => 'fixture-scheduler-operation' }
+    { randomUUID: () => 'fixture-scheduler-operation' },
+    unitSaid
   );
   const subject = Object.assign(new Subject(), {
     tournamentId: 'activation-fixture',
@@ -158,7 +163,7 @@ function fixture(
       options.unrecordedKnockouts === undefined ? 0 : options.unrecordedKnockouts
     ),
   });
-  return { subject, rpc, query, from, scheduler, reportError, seedCalls };
+  return { subject, rpc, query, from, scheduler, reportError, seedCalls, unitSaid };
 }
 
 function schedulerSubject(f: ReturnType<typeof fixture>) {
@@ -209,6 +214,8 @@ describe('an existing sweep recovers an unread club without guessing its asset',
     f.from.mockImplementation((relation: string) => (relation === 'clubs' ? clubQuery : f.query));
     await f.subject.readTournamentClub('exact-club', h.token);
     expect(f.subject.tournamentClub).toBeUndefined();
+    // the failed read is said as "not read", never as a unit
+    expect(f.unitSaid.mock.calls).toEqual([['activation-fixture', null]]);
     expect(await f.subject.maybeActivateMysteryBounty(27)).toBe(true);
     expect(f.seedCalls()).toHaveLength(0);
 
@@ -217,6 +224,8 @@ describe('an existing sweep recovers an unread club without guessing its asset',
     expect(clubQuery.eq).toHaveBeenLastCalledWith('id', 'exact-club');
     expect(f.subject.tournamentClub).toEqual(club);
     expect(f.subject.tournamentUnit()).toBe(unit);
+    // and the read that succeeded says the unit the manager itself now answers
+    expect(f.unitSaid.mock.calls.at(-1)).toEqual(['activation-fixture', unit]);
     expect(f.subject.mysteryBountyStage).toBe('active');
     expect(f.seedCalls()).toHaveLength(1);
     for (const chest of (f.seedCalls()[0] as any)[1].p_chests)

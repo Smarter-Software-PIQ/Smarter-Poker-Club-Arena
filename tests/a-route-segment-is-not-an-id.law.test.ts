@@ -140,7 +140,9 @@ describe('a route segment is not an id', () => {
     expect(ticker).toMatch(/if \(isUUID\(tableMatch\[1\]\)\) \{/);
     // The club branch: the RESOLVER'S ANSWER is checked, not merely called.
     // resolveClubUUID returns its input when it cannot resolve one.
-    expect(ticker).toMatch(/const resolved = await resolveClubUUID\(clubMatch\[1\]\);/);
+    expect(ticker).toMatch(
+      /const resolved = await resolveClubUUID\(clubMatch\[1\](?:,\s*signal)?\);/
+    );
     expect(ticker).toMatch(/if \(isUUID\(resolved\)\) \{/);
     // And the shape that shipped the defect is gone: the resolver's answer
     // was assigned straight to the value the query then filtered on.

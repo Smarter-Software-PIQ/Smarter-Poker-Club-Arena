@@ -14,6 +14,7 @@
 
 import { Session, AuthChangeEvent, isAuthSessionMissingError } from '@supabase/supabase-js';
 import { useUserStore } from '../stores/useUserStore';
+import { readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { supabase } from '../lib/supabase';
 import { readLocalSession as readLocalSessionShared, SPA_AUTH_BREADCRUMB } from '../lib/authUtils';
 import { masterBus } from './MasterBus';
@@ -69,6 +70,8 @@ class IdentityDNACore {
   private authListener: { data: { subscription: { unsubscribe: () => void } } } | null = null;
   private initialized: boolean = false;
   private isHydrating: boolean = false; // Guard against concurrent SIGNED_IN events
+  /** The UTC day (the day fn_achievement_record_login counts) this tab last recorded a login for. */
+  private loginRecordedForDay: string | null = null;
 
   /**
    * Initialize Identity DNA
@@ -181,12 +184,67 @@ class IdentityDNACore {
    * Set up Supabase auth state listener
    * This persists throughout the app lifecycle
    */
+  /**
+   * True when this tab already holds `userId` as its signed-in identity: the
+   * status says so and the user store carries the same account.
+   */
+  private isCurrentIdentity(userId: string): boolean {
+    return (
+      this.status?.authenticated === true &&
+      this.status.userId === userId &&
+      useUserStore.getState().user?.id === userId
+    );
+  }
+
+  /**
+   * Record the daily login (login streaks and daily rewards) at most once per
+   * UTC day per tab. The server counts one login per UTC day and ignores the
+   * rest, so this only saves the call. A same-account SIGNED_IN on a tab
+   * return and an hourly TOKEN_REFRESHED are not sign-ins, but a tab kept open
+   * across midnight still owes the new day its login: without this, a
+   * long-lived tab stopped counting the streak (2026-11-29).
+   */
+  private recordDailyLogin(userId: string): void {
+    const today = new Date().toISOString().slice(0, 10);
+    if (this.loginRecordedForDay === today) return;
+    this.loginRecordedForDay = today;
+    achievementTriggerService
+      .onLogin(userId)
+      .catch((err) => console.warn('[Achievements] Login trigger failed:', err));
+  }
+
   private setupAuthListener(): void {
     this.authListener = supabase.auth.onAuthStateChange(
       async (event: AuthChangeEvent, session: Session | null) => {
         switch (event) {
           case 'SIGNED_IN':
             if (session) {
+              /* THE SAME ACCOUNT SIGNING IN AGAIN IS NOT A SIGN-IN (2026-11-29).
+                 auth-js 2.90 announces SIGNED_IN for the stored session on
+                 EVERY hidden-to-visible switch (GoTrueClient._recoverAndRefresh,
+                 its final branch) and relays it to every other open tab. Treated
+                 as a fresh sign-in it re-announced AUTH_STATE_CHANGED, and the
+                 bus answered by resetting the union store, re-reading the
+                 memberships and wallets, rebinding every private broadcast
+                 channel and blanking the operations readings, on every tab
+                 return, in every tab: part of the Player Management "KEEPS
+                 RESETTING" Dan reported. Nothing about the identity changed,
+                 so nothing is announced and no login is recorded. The status
+                 takes the session's new expiry, and the account's sync channel
+                 is made sure of: init() returns at once while it is live, and
+                 starts it when the cold-load SIGNED_IN came before this
+                 listener existed. Pinned by
+                 tests/a-same-account-sign-in-is-not-an-identity-change.law.test.ts. */
+              if (this.isCurrentIdentity(session.user.id)) {
+                this.updateStatus(true, session);
+                this.recordDailyLogin(session.user.id);
+                try {
+                  postgresSyncHooks.init(session.user.id);
+                } catch (syncErr) {
+                  reportError(syncErr, 'IdentityDNA.PostgresSyncHooks_init_failed_on_SIGNED_');
+                }
+                break;
+              }
               // Guard against concurrent SIGNED_IN events (e.g. parent sends two auth tokens)
               if (this.isHydrating) {
                 console.warn('[IdentityDNA] Ignoring concurrent SIGNED_IN - hydration in progress');
@@ -194,6 +252,15 @@ class IdentityDNACore {
               }
               this.isHydrating = true;
               try {
+                // Account switch without an intervening SIGNED_OUT (e.g. multi-tab
+                // session swap): purge the previous account's persisted/in-memory
+                // caches before hydrating the new account so zero prior-account
+                // clubs, wallets, notifications, or hand history can bleed across.
+                const previousUserId =
+                  this.status?.userId || useUserStore.getState().user?.id || null;
+                if (previousUserId && previousUserId !== session.user.id) {
+                  clearUserCaches();
+                }
                 // CRITICAL: hydrateUserFromSession is now SYNCHRONOUS (no await needed).
                 // It only sets basic user info from the JWT. Profile loading from DB
                 // happens in background to avoid the initialization deadlock.
@@ -206,10 +273,11 @@ class IdentityDNACore {
                   isAuthenticated: true,
                 });
 
-                // Trigger login achievement (for login streaks, daily logins, etc.)
-                achievementTriggerService
-                  .onLogin(session.user.id)
-                  .catch((err) => console.warn('[Achievements] Login trigger failed:', err));
+                // Trigger login achievement (for login streaks, daily logins, etc.).
+                // A real sign-in always records; the day is remembered so a
+                // later tab return the same day does not call again.
+                this.loginRecordedForDay = null;
+                this.recordDailyLogin(session.user.id);
 
                 // Push enrolment is NOT wired here. It used to boot the
                 // OneSignal SDK and hand it this user id; OneSignal was retired
@@ -256,16 +324,24 @@ class IdentityDNACore {
 
           case 'TOKEN_REFRESHED':
             if (session) {
+              /* A new token for the account already signed in is not an
+                 identity change, so it is not announced as one (the same rule
+                 as SIGNED_IN above). Realtime picks up the token by itself and
+                 the sync channel is re-made just below. A refresh that arrives
+                 before this tab knows its account still announces it. */
+              const announce = !this.isCurrentIdentity(session.user.id);
+              if (!announce) this.recordDailyLogin(session.user.id);
               // Re-hydrate basic user info (synchronous) and load profile in background
               this.hydrateUserFromSession(session);
               this.loadProfileInBackground(session.user.id);
               this.updateStatus(true, session);
 
-              // Re-emit auth state to ensure all listeners know we're still active
-              masterBus.emit('AUTH_STATE_CHANGED', {
-                userId: session.user.id,
-                isAuthenticated: true,
-              });
+              if (announce) {
+                masterBus.emit('AUTH_STATE_CHANGED', {
+                  userId: session.user.id,
+                  isAuthenticated: true,
+                });
+              }
 
               // CRITICAL: Re-initialize PostgresSyncHooks with the fresh token.
               // The old realtime channel was authenticated with the previous JWT.
@@ -277,16 +353,18 @@ class IdentityDNACore {
               // FIX 5: Wrapped in try/catch with retry. Previously, if init() threw,
               // the old channel was already destroyed and no new channel was created,
               // silently killing ALL realtime updates for the rest of the session.
+              //
+              // reconnect() replaces the channel but keeps what this client last
+              // saw of the account's memberships, so the rejoin compares rather
+              // than announcing every club as changed (PostgresSyncHooks).
               try {
-                postgresSyncHooks.destroy();
-                postgresSyncHooks.init(session.user.id);
+                postgresSyncHooks.reconnect(session.user.id);
               } catch (syncErr) {
                 reportError(syncErr, 'IdentityDNA.PostgresSyncHooks_reinit_failed_retrying');
                 // Retry once after a short delay — transient failures are common during token rotation
                 setTimeout(() => {
                   try {
-                    postgresSyncHooks.destroy(); // Clean up any partial state
-                    postgresSyncHooks.init(session.user.id);
+                    postgresSyncHooks.reconnect(session.user.id); // Cleans up any partial state
                     console.debug('[IdentityDNA] PostgresSyncHooks re-init succeeded on retry');
                   } catch (retryErr) {
                     reportError(retryErr, 'IdentityDNA.PostgresSyncHooks_reinit_FAILED_on_retry');
@@ -332,7 +410,8 @@ class IdentityDNACore {
     const email = session.user.email;
     const metadata = session.user.user_metadata;
 
-    /* Set basic info from session — instant, no SDK calls.
+    /* Set basic info from session — instant, no SDK calls. Omit the social photo
+       so a token refresh cannot replace the saved poker portrait.
 
        THE JWT'S `full_name` IS A REAL NAME AND BELONGS IN `full_name` (Dan
        2026-09-03: "IT SHOULD SAY THE POKER ALIAS (KingFish) NOT DAN BEKAVAC").
@@ -347,7 +426,6 @@ class IdentityDNACore {
       username: email?.split('@')[0] || 'Player',
       display_name: metadata?.display_name || null,
       full_name: metadata?.full_name || null,
-      avatar_url: metadata?.avatar_url || null,
     });
   }
 
@@ -426,24 +504,23 @@ class IdentityDNACore {
      * Ask for the columns this actually returns. Adding one here means
      * checking it is granted first.
      */
-    const { data, error } = await supabase
-      .from('profiles')
-      /* PLAYER_NAME_COLUMNS is the list `playerDisplayName` resolves over, and
-         it is imported rather than retyped so this select and the store's can
-         never drift apart again. All eight are granted to `authenticated` -
-         verified against the live schema, and it matters: per the note above,
-         ONE ungranted column 403s the whole statement and the profile then
-         silently never loads. `status` (granted, checked 2026-09-29) is how a
-         closed account is recognised: 'deleted'. */
-      /* No `updated_at`: the presence heartbeat stamps it with last_seen, so
-         it is its owner's (ruling 25) and naming it 403s this read WHOLE -
-         which the benign-error branch below would swallow, and the profile
-         would silently never load. Nothing here reads it. */
-      .select(
-        `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, tier, created_at, player_number, status`
-      )
-      .eq('id', userId)
-      .maybeSingle();
+    const cachedOwn = await readCachedOrInFlightOwnProfile(
+      userId,
+      `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, tier, created_at, player_number, status`
+    );
+    const { data, error } =
+      cachedOwn ??
+      (await supabase
+        .from('profiles')
+        /* PLAYER_NAME_COLUMNS is the list `playerDisplayName` resolves over, and
+           it is imported rather than retyped so this select and the store's can
+           never drift apart again. `status` (granted, checked 2026-09-29) is how a
+           closed account is recognised: 'deleted'. */
+        .select(
+          `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, tier, created_at, player_number, status`
+        )
+        .eq('id', userId)
+        .maybeSingle());
 
     if (error) {
       // PGRST116 = row not found (new user, profile not yet created)
@@ -472,6 +549,22 @@ class IdentityDNACore {
   private clearUser(): void {
     useUserStore.getState().logout();
     useHeaderDataStore.getState().teardown();
+    const hook = (supabase as unknown as { __markRealtimeSignedOut?: () => void })
+      .__markRealtimeSignedOut;
+    if (typeof hook === 'function') {
+      hook();
+    } else {
+      try {
+        if (typeof supabase.realtime?.setAuth === 'function') {
+          void supabase.realtime.setAuth(null);
+        }
+        if (typeof supabase.removeAllChannels === 'function') {
+          void supabase.removeAllChannels().catch(() => {});
+        }
+      } catch {
+        /* best-effort realtime cleanup */
+      }
+    }
     clearSessionCache();
   }
 
@@ -507,7 +600,9 @@ class IdentityDNACore {
       try {
         const {
           data: { session },
+          error: sessionError,
         } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
         if (session?.user?.id) {
           const { flushPreferencesBeforeLogout } = await import('../lib/tableSettingIntents');
           await flushPreferencesBeforeLogout(session.user.id);
@@ -575,6 +670,7 @@ class IdentityDNACore {
     }
     this.initialized = false;
     this.status = null;
+    this.loginRecordedForDay = null;
   }
 }
 

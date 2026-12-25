@@ -20,13 +20,16 @@ import { setBbjUnionMiniEnabled, setBbjUnionMiniFloor } from '../lib/bbjMiniFeed
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useCashoutScope } from '../hooks/useCashoutScope';
 import { formatWeeklyChips } from '../services/ClubWeeklyAccountingReader';
+import { titleCase } from '../utils/titleCase';
 import './AdminDashboardPage.css';
 import { confirmDialog } from '../components/common/confirmDialog';
 import { useIsMounted } from '../hooks/useIsMounted';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
+import { holdUnsavedWork } from '../lib/navigationGuard';
 import { fmt, formatWalletChips, timeAgo } from '../utils/format';
 import { jackpotChips } from '../utils/jackpotExact';
 import { UNION_DASHBOARD_CLUB_COLUMNS, clubWithMoneyPanel } from '../services/unionDashboardClubs';
+import ChipMintModal from '../components/wallet/ChipMintModal';
 import UnionWalletModal, { type UnionWalletKey } from '../components/union/UnionWalletModal';
 import UnionTreasuryDetailModal, {
   type TreasuryDetailMode,
@@ -36,16 +39,41 @@ import { useSpinsWallet } from '../hooks/useSpinsWallet';
 import TransactionLedgerView from '../components/common/TransactionLedgerView';
 import { getUnionLevel } from '../utils/clubLevels';
 import { reportError } from '../utils/errorReporter';
+import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
 import UnionOpsPanel from '../components/union/UnionOpsPanel';
 import UnionClubGovernance from '../components/union/UnionClubGovernance';
+import UnionMinCashoutPanel from '../components/union/UnionMinCashoutPanel';
+import OperatorPromoHealthCard from '../components/promo/OperatorPromoHealthCard';
+import {
+  fetchUnionMinCashoutSetting,
+  type UnionClubMinCashoutItem,
+  type UnionMinCashoutSetting,
+} from '../lib/clubMinCashout';
 
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { EmptyState, ErrorState } from '../components/common/EmptyState';
-import CasinoSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import { ArenaReadings } from '../components/ops/ArenaOps';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
 import { downloadCsv } from '../utils/downloadCsv';
-import { sumChips } from '../utils/cashierAmount';
+import { exactChipFigure, parseTradeAmount, sumChips } from '../utils/cashierAmount';
+import {
+  acknowledgeDurableUnionWalletOperation,
+  reserveDurableUnionWalletOperation,
+  type UnionWalletIntentScope,
+} from '../services/UnionWalletRecovery';
 // ── Helpers ─────────────────────────────────────────────────
+const MAX_UNION_TRANSFER = 1e9;
+function parseUnionDashboardAmount(
+  raw: string
+): { ok: true; value: number } | { ok: false; error: string } {
+  const parsed = parseTradeAmount(raw);
+  if (!parsed.ok) return parsed;
+  if (parsed.value > MAX_UNION_TRANSFER) {
+    return { ok: false, error: 'Amount Exceeds The Single Transfer Limit' };
+  }
+  return parsed;
+}
 const pct = (n: number | null | undefined) => `${((Number(n) || 0) * 100).toFixed(1)}%`;
 
 type UnionTab =
@@ -94,7 +122,7 @@ interface UnionRow {
   settings?: Record<string, number | string | boolean>;
 }
 interface UnionClubRow {
-  id: string;
+  id?: string;
   club_id: string;
   clubs: Record<string, unknown>;
   club_commission_rate?: number;
@@ -208,8 +236,17 @@ export default function UnionDashboardPage() {
 
   const [tab, setTabState] = useState<UnionTab>(() => requestedUnionTab(searchParams.get('tab')));
   const setTab = useCallback(
-    (next: UnionTab) => {
-      setTabState(next);
+    (next: UnionTab, options?: { preserveClubSearch?: boolean }) => {
+      setTabState((prev) => {
+        if (prev !== next) {
+          if (!options?.preserveClubSearch) setClubSearch('');
+          setAgentSearch('');
+          setRosterSearch('');
+          setAdminSearch('');
+          setAdminResults([]);
+        }
+        return next;
+      });
       setSearchParams(
         (current) => {
           const updated = new URLSearchParams(current);
@@ -230,6 +267,31 @@ export default function UnionDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
+  const processingRef = useRef(false);
+  const [sectionErrors, setSectionErrors] = useState<
+    Partial<Record<'admins' | 'bbj_pool' | 'periods' | 'pnl', string>>
+  >({});
+
+  /**
+   * Synchronous ref-backed exclusivity wrapper for non-money operator actions
+   * (announce, commission, mini controls, applications, leave requests, settings,
+   * admin roster). Prevents double-click / same-frame duplicate requests before
+   * React re-renders the disabled state.
+   */
+  const runExclusive = useCallback(async (action: () => Promise<void>) => {
+    if (processingRef.current) return;
+    processingRef.current = true;
+    setProcessing(true);
+    setError(null);
+    try {
+      await action();
+    } catch (err: any) {
+      setError(safeErrorMessage(err));
+    } finally {
+      processingRef.current = false;
+      setProcessing(false);
+    }
+  }, []);
 
   // Union data
   const [unionId, setUnionId] = useState<string | null>(routeUnionId || null);
@@ -243,10 +305,12 @@ export default function UnionDashboardPage() {
    * Dan 2026-08-22: clicking any union wallet opens it with a send-to-member
    * flow. Before this, the four wallet tiles were static divs.
    */
+  const [openMintFor, setOpenMintFor] = useState<string | null>(null);
   const [walletModal, setWalletModal] = useState<{
     key: UnionWalletKey;
     label: string;
-    balance: number;
+    /** null when unread. A 0 here makes the wallet refuse every send. */
+    balance: number | null;
   } | null>(null);
   /**
    * Dan 2026-08-24: "rake treasury should open up to see all the data for all
@@ -272,11 +336,23 @@ export default function UnionDashboardPage() {
     }[]
   >([]);
   const [rosterLoading, setRosterLoading] = useState(false);
-  const [rosterSearch, setRosterSearch] = usePlayerPreference(
-    'UnionDashboardPage:rosterSearch',
-    ''
-  );
+  const [rosterSearch, setRosterSearch] = useState('');
   const [clubs, setClubs] = useState<EnrichedClub[]>([]);
+  const [clubMinCashoutMap, setClubMinCashoutMap] = useState<
+    Record<string, UnionClubMinCashoutItem>
+  >({});
+
+  const applyUnionMinCashout = useCallback((setting: UnionMinCashoutSetting | null) => {
+    if (!setting) {
+      setClubMinCashoutMap({});
+      return;
+    }
+    const next: Record<string, UnionClubMinCashoutItem> = {};
+    for (const item of setting.clubs) {
+      next[item.clubId] = item;
+    }
+    setClubMinCashoutMap(next);
+  }, []);
 
   /* THE JACKPOT TILE FOLLOWS THE SHARED POLL (BBJ phase 3.2, 2026-09-06).
      `fn_bbj_pool_for_club` is union-aware server-side, so ANY club in this
@@ -366,8 +442,8 @@ export default function UnionDashboardPage() {
   const [clawbackForm, setClawbackForm] = useState({ target: '', amount: '', reason: '' });
 
   // Search / Filter
-  const [clubSearch, setClubSearch] = usePlayerPreference('UnionDashboardPage:clubSearch', '');
-  const [agentSearch, setAgentSearch] = usePlayerPreference('UnionDashboardPage:agentSearch', '');
+  const [clubSearch, setClubSearch] = useState('');
+  const [agentSearch, setAgentSearch] = useState('');
 
   // Settings form
   const [settingsForm, setSettingsForm] = useState<Record<string, string>>({});
@@ -381,7 +457,7 @@ export default function UnionDashboardPage() {
   const [annClub, setAnnClub] = useState('');
 
   // Admin search
-  const [adminSearch, setAdminSearch] = usePlayerPreference('UnionDashboardPage:adminSearch', '');
+  const [adminSearch, setAdminSearch] = useState('');
   const [adminResults, setAdminResults] = useState<
     { id: string; display_name?: string; username?: string }[]
   >([]);
@@ -434,28 +510,32 @@ export default function UnionDashboardPage() {
     setSuccess(null);
     setLoading(Boolean(user?.id && unionRef));
     setClubs([]);
+    setClubMinCashoutMap({});
     setAgents([]);
     setAdmins([]);
     setWallets(null);
     setBbjPool(null);
     setRecentPeriods([]);
     setPnlSettlements([]);
+    setSectionErrors({});
     setRoster([]);
     setApps([]);
     setAppsLoaded(false);
     setLeaveReqs([]);
     setRakebackHistory([]);
     setWalletModal(null);
+    setOpenMintFor(null);
     setTreasuryModal(null);
   }, [routeUnionId, unionRef, user?.id]);
 
   // ── Load Dashboard ─────────────────────────────────────────
   const loadDashboard = useCallback(
-    async (uid?: string | null) => {
+    async (uid?: string | null, options?: { silent?: boolean }) => {
       const requestVersion = ++dashLoadVersion.current;
       const isCurrent = () => mountedRef.current && dashLoadVersion.current === requestVersion;
+      const isSilent = options?.silent === true;
       try {
-        if (isCurrent()) {
+        if (isCurrent() && !isSilent) {
           setLoading(true);
           setError(null);
         }
@@ -487,7 +567,7 @@ export default function UnionDashboardPage() {
             setAuthorizedScope(null);
             setUnion(null);
             setAdminRole(null);
-            setError('You are not a union admin or owner.');
+            setError('You Are Not A Union Admin Or Owner.');
           }
           return;
         }
@@ -498,7 +578,7 @@ export default function UnionDashboardPage() {
         }
         await loadUnionData(id, requestVersion, unionResult.data as UnionRow, authorizedRole);
       } catch (err: any) {
-        if (isCurrent()) {
+        if (isCurrent() && !isSilent) {
           setAuthorizedScope(null);
           setUnion(null);
           setAdminRole(null);
@@ -534,16 +614,18 @@ export default function UnionDashboardPage() {
     // denied for table clubs" and this page loaded no clubs at all.
     const { data: unionClubs, error: unionClubsError } = await supabase
       .from('union_clubs')
-      .select(`*, clubs:club_id(${UNION_DASHBOARD_CLUB_COLUMNS})`)
+      .select(`club_id, club_commission_rate, clubs:club_id(${UNION_DASHBOARD_CLUB_COLUMNS})`)
       .eq('union_id', uid);
     if (unionClubsError) throw unionClubsError;
-    const baseClubs: EnrichedClub[] = (unionClubs || []).map((uc: UnionClubRow) => ({
-      id: uc.club_id,
-      ...uc.clubs,
-      // UNION AUDIT FIX 2026-07-21: live column is club_commission_rate
-      // (commission_rate never existed on union_clubs - reads were undefined).
-      club_commission_rate: uc.club_commission_rate || 0.9,
-    }));
+    const baseClubs: EnrichedClub[] = ((unionClubs || []) as unknown as UnionClubRow[]).map(
+      (uc) => ({
+        id: uc.club_id,
+        ...uc.clubs,
+        // UNION AUDIT FIX 2026-07-21: live column is club_commission_rate
+        // (commission_rate never existed on union_clubs - reads were undefined).
+        club_commission_rate: uc.club_commission_rate || 0.9,
+      })
+    );
     // Club money comes from the SECURITY DEFINER panel, which checks union
     // staff on the server. A refused or failed read leaves the figure
     // undefined (shown as unknown), never a made-up 0.
@@ -557,6 +639,9 @@ export default function UnionDashboardPage() {
     );
     const enrichedClubs = baseClubs.map((c, i) => clubWithMoneyPanel(c, panels[i]));
     if (isCurrent()) setClubs(enrichedClubs);
+    void fetchUnionMinCashoutSetting(uid).then((minSetting) => {
+      if (isCurrent()) applyUnionMinCashout(minSetting);
+    });
 
     // Load agents across clubs
     let loadedAgents: UnionAgent[] = [];
@@ -566,39 +651,53 @@ export default function UnionDashboardPage() {
          (is_bot mirrors profiles.is_horse and must not reach a player), and
          PostgREST expands `*` to every column, withheld ones included - which
          fails the whole read with 42501. This page uses exactly these. */
-      const { data: agentRows } = await supabase
+      const { data: agentRows, error: agentRowsError } = await supabase
         .from('club_members')
         .select('user_id, club_id, role, status, commission_rate')
         .in('club_id', clubIds)
         .in('role', ['agent', 'sub_agent', 'super_agent']);
 
-      // Batch-fetch profiles (no FK between club_members and profiles)
-      if (agentRows && agentRows.length > 0) {
-        const agentUserIds = [...new Set(agentRows.map((a: any) => a.user_id))];
-        const { data: agentProfiles } = await supabase
-          .from('profiles')
-          .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
-          .in('id', agentUserIds);
-        const agentProfileMap: Record<string, any> = {};
-        if (agentProfiles) {
-          for (const p of agentProfiles) agentProfileMap[p.id] = p;
+      if (agentRowsError) {
+        reportError(agentRowsError, 'UnionDashboardPage.load_agents');
+      } else {
+        // Batch-fetch profiles (no FK between club_members and profiles)
+        if (agentRows && agentRows.length > 0) {
+          const agentUserIds = [...new Set(agentRows.map((a: any) => a.user_id))];
+          const { data: agentProfiles, error: agentProfilesError } = await supabase
+            .from('profiles')
+            .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
+            .in('id', agentUserIds);
+          const agentProfileMap: Record<string, any> = {};
+          if (agentProfilesError) {
+            reportError(agentProfilesError, 'UnionDashboardPage.load_agent_profiles');
+          } else if (agentProfiles) {
+            for (const p of agentProfiles) agentProfileMap[p.id] = p;
+          }
+          // Attach profiles to agent rows
+          for (const agent of agentRows) {
+            (agent as any).profiles = agentProfileMap[agent.user_id] || null;
+          }
         }
-        // Attach profiles to agent rows
-        for (const agent of agentRows) {
-          (agent as any).profiles = agentProfileMap[agent.user_id] || null;
-        }
-      }
 
-      loadedAgents = agentRows || [];
-      if (isCurrent()) setAgents(loadedAgents);
+        loadedAgents = agentRows || [];
+        if (isCurrent()) setAgents(loadedAgents);
+      }
     }
 
+    const nextSectionErrors: Partial<Record<'admins' | 'bbj_pool' | 'periods' | 'pnl', string>> =
+      {};
+
     // Load admins
-    const { data: adminRows } = await supabase
+    const { data: adminRows, error: adminRowsError } = await supabase
       .from('union_admins')
       .select(`*, profile:user_id(${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url)`)
       .eq('union_id', uid);
-    if (isCurrent()) setAdmins(adminRows || []);
+    if (adminRowsError) {
+      reportError(adminRowsError, 'UnionDashboardPage.load_admins');
+      nextSectionErrors.admins = 'Admins';
+    } else if (isCurrent()) {
+      setAdmins(adminRows || []);
+    }
 
     // Load wallets
     const { data: walletRow, error: walletError } = await supabase
@@ -619,7 +718,7 @@ export default function UnionDashboardPage() {
     // BBJ UNIFICATION 2026-07-21: the shared jackpot lives in the union's
     // bbj_pools row (engine-fed contributions + manual funding + payouts) —
     // NOT in union_wallets.bbj_wallet. Load it for the BBJ tiles.
-    const { data: poolRow } = await supabase
+    const { data: poolRow, error: poolError } = await supabase
       .from('bbj_pools')
       .select(
         'id, main_balance, backup_balance, promo_balance, total_contributed, total_paid_out, hit_count, last_hit_at, last_hit_amount, mini_enabled, mini_reserve_floor'
@@ -627,7 +726,12 @@ export default function UnionDashboardPage() {
       .eq('union_id', uid)
       .eq('status', 'active')
       .maybeSingle();
-    if (isCurrent()) setBbjPool(poolRow);
+    if (poolError) {
+      reportError(poolError, 'UnionDashboardPage.load_bbj_pool');
+      nextSectionErrors.bbj_pool = 'BBJ Pool';
+    } else if (isCurrent()) {
+      setBbjPool(poolRow);
+    }
 
     // 2026-08-19: the comment here claimed "settlement_periods is a global
     // table (no club_id column)". That is wrong — it has club_id, and both
@@ -645,15 +749,20 @@ export default function UnionDashboardPage() {
     periodQuery = unionClubIds.length
       ? periodQuery.in('club_id', unionClubIds)
       : periodQuery.eq('union_id', uid);
-    const { data: periods } = await periodQuery;
-    if (isCurrent()) setRecentPeriods(periods || []);
+    const { data: periods, error: periodsError } = await periodQuery;
+    if (periodsError) {
+      reportError(periodsError, 'UnionDashboardPage.load_periods');
+      nextSectionErrors.periods = 'Settlement Periods';
+    } else if (isCurrent()) {
+      setRecentPeriods(periods || []);
+    }
 
     // ── Weekly union<->club player P&L settlements (added 2026-08-19) ──
     // Until now the weekly square-up had NO readable surface anywhere in the
     // app: a union admin could not see what was collected, what was paid, or
     // why a period was parked for review. A money process nobody can inspect
     // is a money process nobody trusts.
-    const { data: pnlRows } = await supabase
+    const { data: pnlRows, error: pnlError } = await supabase
       .from('union_pnl_settlements')
       .select(
         'id, period_start, period_end, status, total_collected, total_paid, total_unpaid, club_results, settled_at'
@@ -661,7 +770,16 @@ export default function UnionDashboardPage() {
       .eq('union_id', uid)
       .order('period_start', { ascending: false })
       .limit(12);
-    if (isCurrent()) setPnlSettlements(pnlRows || []);
+    if (pnlError) {
+      reportError(pnlError, 'UnionDashboardPage.load_pnl_settlements');
+      nextSectionErrors.pnl = 'Weekly P&L';
+    } else if (isCurrent()) {
+      setPnlSettlements(pnlRows || []);
+    }
+
+    if (isCurrent()) {
+      setSectionErrors(nextSectionErrors);
+    }
   };
 
   // ── Initial Load ───────────────────────────────────────────
@@ -803,7 +921,7 @@ export default function UnionDashboardPage() {
   }, [authorizedUnionId, rakebackScope]);
 
   useEffect(() => {
-    if (tab === 'treasury' && authorizedUnionId) void loadRakebackHistory();
+    if (tab === 'analytics' && authorizedUnionId) void loadRakebackHistory();
     return () => {
       ++rakebackRead.current;
     };
@@ -812,25 +930,39 @@ export default function UnionDashboardPage() {
   // ── Bus Listeners ──────────────────────────────────────────
   useEffect(() => {
     if (!authorizedUnionId) return;
-    const refresh = () => loadDashboard(authorizedUnionId);
-    const unsubs = [
-      masterBus.subscribeDebounced('CLUB_UPDATED', refresh, 300),
-      masterBus.subscribeDebounced('CHIPS_DISTRIBUTED', refresh, 300),
-      masterBus.subscribeDebounced('AGENT_UPDATED', refresh, 300),
-      masterBus.subscribeDebounced('CASHOUT_APPROVED', refresh, 300),
-      masterBus.subscribeDebounced('CASHOUT_REQUESTED', refresh, 300),
-      masterBus.subscribeDebounced('TABLE_CREATED', refresh, 300),
-      masterBus.subscribeDebounced('BALANCE_UPDATED', refresh, 300),
-      masterBus.subscribeDebounced('CREDIT_UPDATED', refresh, 300),
-      // Level recompute: union level updates when member roles change
-      masterBus.subscribeDebounced('MEMBER_ROLE_CHANGED', refresh, 300),
-      // Union level changes (from PostgresSyncHooks when unions table is updated)
-      masterBus.subscribeDebounced('UNION_UPDATED', refresh, 300),
-    ];
-    return () => unsubs.forEach((u) => u());
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const refresh = (busEvent?: { payload?: unknown }) => {
+      const payload = busEvent?.payload as { unionId?: string; clubId?: string } | undefined;
+      if (payload?.unionId && payload.unionId !== authorizedUnionId) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        void loadDashboard(authorizedUnionId, { silent: true });
+      }, 600);
+    };
+    const events = [
+      'CLUB_UPDATED',
+      'CHIPS_DISTRIBUTED',
+      'AGENT_UPDATED',
+      'CASHOUT_APPROVED',
+      'CASHOUT_REQUESTED',
+      'TABLE_CREATED',
+      'BALANCE_UPDATED',
+      'CREDIT_UPDATED',
+      'MEMBER_ROLE_CHANGED',
+      'UNION_UPDATED',
+    ] as const;
+    const unsubs = events.map((eventName) => masterBus.subscribe(eventName, refresh));
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubs.forEach((u) => u());
+    };
   }, [authorizedUnionId, loadDashboard]);
 
   // ── Supabase Realtime — cross-user WebSocket updates ──
+  // Subscribe only to published public.unions; union_clubs, union_applications,
+  // union_admins, and union_wallets are excluded from supabase_realtime (20260919141903).
   useEffect(() => {
     if (!authorizedUnionId) return;
     const channelKey = `union-dashboard-${authorizedUnionId}`;
@@ -838,48 +970,11 @@ export default function UnionDashboardPage() {
     channel
       .on(
         'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'union_clubs',
-          filter: `union_id=eq.${authorizedUnionId}`,
-        },
-        () => loadDashboard(authorizedUnionId)
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'union_applications',
-          filter: `union_id=eq.${authorizedUnionId}`,
-        },
-        () => loadDashboard(authorizedUnionId)
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'union_admins',
-          filter: `union_id=eq.${authorizedUnionId}`,
-        },
-        () => loadDashboard(authorizedUnionId)
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'union_wallets',
-          filter: `union_id=eq.${authorizedUnionId}`,
-        },
-        () => loadDashboard(authorizedUnionId)
-      )
-      .on(
-        'postgres_changes',
         { event: '*', schema: 'public', table: 'unions', filter: `id=eq.${authorizedUnionId}` },
-        () => loadDashboard(authorizedUnionId)
+        () => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+          void loadDashboard(authorizedUnionId, { silent: true });
+        }
       )
       /* THE LIVE JACKPOT TICK MOVED OFF REALTIME (BBJ phase 3.2, 2026-09-06).
          `bbj_pools` updates on every raked hand at every union club - 40,219
@@ -898,14 +993,34 @@ export default function UnionDashboardPage() {
         }
       });
     return () => {
-      masterBus.removeRegisteredChannel(channelKey);
+      masterBus.removeRegisteredChannel(channelKey, channel);
     };
   }, [authorizedUnionId, authorizedScope?.userId, loadDashboard, routeUnionId, user?.id]);
 
   // ── Visibility Refresh — refresh on tab focus after 30s ──
   useVisibilityRefresh(() => {
-    if (authorizedUnionId) void loadDashboard(authorizedUnionId);
+    if (authorizedUnionId) void loadDashboard(authorizedUnionId, { silent: true });
   });
+
+  // Protect active operator forms/modals from silent auto-reload on new deploy.
+  const hasOperatorDraft = Boolean(
+    Object.keys(settingsForm).length > 0 ||
+    transferForm.amount.trim() ||
+    transferForm.notes.trim() ||
+    depositForm.amount.trim() ||
+    depositForm.notes.trim() ||
+    clawbackForm.amount.trim() ||
+    clawbackForm.reason.trim() ||
+    annMsg.trim() ||
+    bbjFundAmount.trim() ||
+    miniFloorDraft !== null ||
+    spinReserveForm.amount.trim() ||
+    editCommClub ||
+    walletModal ||
+    openMintFor ||
+    processing
+  );
+  useEffect(() => (hasOperatorDraft ? holdUnsavedWork() : undefined), [hasOperatorDraft]);
 
   // ── Computed ───────────────────────────────────────────────
   const isLead = adminRole === 'union_lead';
@@ -1054,22 +1169,41 @@ export default function UnionDashboardPage() {
   const pendingAppsCount = apps.filter((a) => a.status === 'pending').length;
 
   return (
-    <div className="admin-page" data-arena-surface="union-operations">
+    <div
+      className="admin-page arena-workspace lobby-board"
+      data-lobby-view="cards"
+      data-arena-surface="union-operations"
+    >
       <div className="admin-container">
         {error && <div className="admin-error-banner">{error}</div>}
         {success && <div className="admin-success-banner">{success}</div>}
 
-        <CasinoSurfaceHeader
-          title={union?.name || 'Union Operations'}
-          description="Govern Member Clubs, Agents, Treasury, Applications, Analytics, And Network Controls From One Permission-Backed Command Deck."
-          status="UNION OPERATIONS // AUTHORIZED"
-          metrics={[
-            { label: 'Clubs', value: clubs.length, tone: 'live' },
-            { label: 'Agents', value: agents.length },
-            { label: 'Applications', value: pendingAppsCount, tone: 'attention' },
+        <ArenaWorkspaceHeader
+          area="dashboard"
+          title="Union Dashboard"
+          context={union?.name}
+          subtitle={
+            <>
+              <span>Union Overview</span>
+              <span>Union Operations</span>
+            </>
+          }
+          summary="Manage Member Clubs, Agents, Applications And The Union Treasury."
+        />
+        <ArenaReadings
+          className="lobby-totals"
+          label="Union Overview"
+          readings={[
+            { id: 'clubs', label: 'Clubs', value: fmt(clubs.length), tone: 'live' },
+            { id: 'agents', label: 'Agents', value: fmt(agents.length) },
+            {
+              id: 'applications',
+              label: 'Applications',
+              value: fmt(pendingAppsCount),
+              tone: 'attention',
+            },
           ]}
         />
-
         {/* Edit Commission Modal */}
         {editCommClub && (
           <div
@@ -1100,15 +1234,13 @@ export default function UnionDashboardPage() {
                 <button
                   className="admin-btn admin-btn-primary"
                   disabled={processing}
-                  onClick={async () => {
+                  onClick={() => {
                     const rate = parseFloat(editCommRate) / 100;
                     if (isNaN(rate) || rate < 0.01 || rate > 1) {
-                      setError('Rate must be 1-100%');
+                      setError('Rate Must Be 1-100%');
                       return;
                     }
-                    setProcessing(true);
-                    setError(null);
-                    try {
+                    void runExclusive(async () => {
                       // UNION AUDIT FIX 2026-07-21: direct update targeted a
                       // non-existent column AND was RLS-blocked. Route through
                       // manage-union update_club_commission (service-role;
@@ -1118,11 +1250,7 @@ export default function UnionDashboardPage() {
                       setSuccess('Commission updated');
                       setEditCommClub(null);
                       loadDashboard(unionId);
-                    } catch (err: any) {
-                      setError(safeErrorMessage(err));
-                    } finally {
-                      setProcessing(false);
-                    }
+                    });
                   }}
                 >
                   Save
@@ -1138,7 +1266,7 @@ export default function UnionDashboardPage() {
         {/* Header */}
         <div className="admin-page-header">
           <div className="admin-page-title">
-            {union?.name || 'Union Dashboard'}
+            <h2>{union?.name || 'Union Dashboard'}</h2>
             {union?.code && (
               <span className="admin-badge" style={{ marginLeft: '12px' }}>
                 {union.code}
@@ -1176,7 +1304,7 @@ export default function UnionDashboardPage() {
               );
             })()}
           </div>
-          <div className="admin-header-actions">
+          <div className="admin-header-actions arena-switch lobby-tabs">
             <button
               onClick={() => unionId && navigate(`/unions/${unionRef || unionId}/games`)}
               className="admin-btn admin-btn-primary"
@@ -1199,7 +1327,7 @@ export default function UnionDashboardPage() {
 
         {/* Tabs */}
         <div
-          className="admin-tabs"
+          className="admin-tabs arena-switch lobby-tabs"
           role="tablist"
           aria-label="Union Operations"
           onKeyDown={(event) => {
@@ -1268,6 +1396,27 @@ export default function UnionDashboardPage() {
           ))}
         </div>
 
+        {/* Section reload failure banner (never hide stale read failures) */}
+        {Object.keys(sectionErrors).length > 0 && (
+          <div
+            className="admin-banner admin-banner-error"
+            role="alert"
+            data-testid="union-section-stale-banner"
+          >
+            <span>
+              Could Not Refresh {Object.values(sectionErrors).join(', ')} - Showing Last Loaded
+              Data.
+            </span>
+            <button
+              type="button"
+              className="admin-btn admin-btn-ghost admin-btn-sm"
+              onClick={() => void loadDashboard(unionId, { silent: true })}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         <div
           id={`union-panel-${tab}`}
           role="tabpanel"
@@ -1277,6 +1426,30 @@ export default function UnionDashboardPage() {
           {/* ══════ TAB: OVERVIEW ══════ */}
           {tab === 'overview' && (
             <div className="admin-tab-content">
+              {clubs.length > 0 && (
+                <section aria-label="Member Clubs">
+                  <h2 className="arena-section-title">
+                    Member Clubs<small>Members</small>
+                  </h2>
+                  <div className="lobby-rows">
+                    {clubs.slice(0, 3).map((club) => (
+                      <button
+                        className="lobby-row"
+                        type="button"
+                        key={club.id}
+                        onClick={() => {
+                          setClubSearch(club.name || String(club.club_id));
+                          setTab('clubs', { preserveClubSearch: true });
+                        }}
+                      >
+                        <strong>{club.name || 'Member Club'}</strong>
+                        <span>{club.club_id ? `Club ${club.club_id}` : 'Member Club'}</span>
+                        <b>{fmt(club.member_count)}</b>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
               <div className="admin-stats-grid">
                 <div className="admin-stat-card">
                   <div className="admin-stat-value" style={{ color: '#4599FF' }}>
@@ -1299,6 +1472,9 @@ export default function UnionDashboardPage() {
               </div>
 
               {/* Wallet Summary */}
+              {authorizedUnionId && (
+                <OperatorPromoHealthCard scopeType="union" scopeId={authorizedUnionId} />
+              )}
               {wallets && (
                 <div className="admin-stats-grid" style={{ marginTop: '16px' }}>
                   {(
@@ -1320,7 +1496,7 @@ export default function UnionDashboardPage() {
                         key: 'bbj',
                         label: `BBJ Pool${bbjPool ? ` (${bbjPool.hit_count} Hits)` : ''}`,
                         color: '#F7C52A',
-                        value: bbjPool?.main_balance ?? 0,
+                        value: bbjPool?.main_balance ?? null,
                         detail: 'bbj',
                       },
                       {
@@ -1333,7 +1509,7 @@ export default function UnionDashboardPage() {
                       key: UnionWalletKey;
                       label: string;
                       color: string;
-                      value: number;
+                      value: number | null;
                       /**
                        * Tiles WITH a detail mode open the data panel; tiles
                        * without open the send-to-member flow directly. Rake and
@@ -1351,7 +1527,7 @@ export default function UnionDashboardPage() {
                       onClick={() =>
                         w.detail
                           ? setTreasuryModal(w.detail)
-                          : setWalletModal({ key: w.key, label: w.label, balance: w.value || 0 })
+                          : setWalletModal({ key: w.key, label: w.label, balance: w.value ?? null })
                       }
                     >
                       <div className="admin-stat-value" style={{ color: w.color }}>
@@ -1413,7 +1589,7 @@ export default function UnionDashboardPage() {
                       setWalletModal({
                         key: 'spin_reserve',
                         label: 'Spin Reserve',
-                        balance: wallets.spin_reserve_wallet || 0,
+                        balance: wallets.spin_reserve_wallet ?? null,
                       })
                     }
                   >
@@ -1438,15 +1614,15 @@ export default function UnionDashboardPage() {
                       setWalletModal({
                         key: 'spin_reserve',
                         label: 'Spin Reserve',
-                        balance: wallets.spin_reserve_wallet || 0,
+                        balance: wallets.spin_reserve_wallet ?? null,
                       })
                     }
                   >
                     <div className="admin-stat-value" style={{ color: '#39d17a' }}>
-                      {unionSpins.state === null
+                      {unionSpins.state === null || wallets.spin_reserve_wallet == null
                         ? '-'
                         : formatWalletChips(
-                            sumChips([wallets.spin_reserve_wallet || 0, unionSpins.balance])
+                            sumChips([wallets.spin_reserve_wallet, unionSpins.balance])
                           )}
                     </div>
                     <div className="admin-stat-label">Spins Treasury ›</div>
@@ -1486,10 +1662,8 @@ export default function UnionDashboardPage() {
                     <button
                       className="admin-btn admin-btn-primary"
                       disabled={processing || !annMsg.trim()}
-                      onClick={async () => {
-                        setProcessing(true);
-                        setError(null);
-                        try {
+                      onClick={() => {
+                        void runExclusive(async () => {
                           // UNION AUDIT FIX 2026-07-21: union_announcements was a
                           // write-only dead table (nothing reads it). The
                           // manage-union API posts into club_announcements — the
@@ -1503,11 +1677,7 @@ export default function UnionDashboardPage() {
                           setSuccess('Announcement sent');
                           setAnnMsg('');
                           loadDashboard(unionId);
-                        } catch (err: any) {
-                          setError(safeErrorMessage(err));
-                        } finally {
-                          setProcessing(false);
-                        }
+                        });
                       }}
                     >
                       Send
@@ -1522,16 +1692,26 @@ export default function UnionDashboardPage() {
           {tab === 'clubs' && (
             <div className="admin-tab-content">
               <input
+                type="search"
+                autoComplete="off"
+                spellCheck={false}
                 className="admin-input"
                 value={clubSearch}
                 onChange={(e) => setClubSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && clubSearch) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setClubSearch('');
+                  }
+                }}
                 placeholder="Search Clubs..."
                 style={{ marginBottom: '16px', maxWidth: '300px' }}
               />
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))',
                   gap: '12px',
                 }}
               >
@@ -1550,7 +1730,38 @@ export default function UnionDashboardPage() {
                           ID: {club.club_id}
                         </div>
                       </div>
-                      <span className="admin-badge">{pct(club.club_commission_rate)} Comm</span>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span className="admin-badge">{pct(club.club_commission_rate)} Comm</span>
+                        {clubMinCashoutMap[club.id] && (
+                          <span
+                            className="admin-badge"
+                            data-testid={`union-club-min-badge-${club.id}`}
+                            style={{
+                              background:
+                                clubMinCashoutMap[club.id].source === 'club'
+                                  ? 'rgba(245, 158, 11, 0.2)'
+                                  : 'rgba(69, 153, 255, 0.16)',
+                              color:
+                                clubMinCashoutMap[club.id].source === 'club'
+                                  ? '#FBBF24'
+                                  : '#7DD3FC',
+                            }}
+                          >
+                            {clubMinCashoutMap[club.id].effectiveMinCashout > 0
+                              ? `Min ${formatWalletChips(clubMinCashoutMap[club.id].effectiveMinCashout)}`
+                              : 'No Min'}{' '}
+                            ({clubMinCashoutMap[club.id].source === 'club' ? 'Custom' : 'Union Std'}
+                            )
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div
                       style={{
@@ -1633,9 +1844,19 @@ export default function UnionDashboardPage() {
                 style={{ display: 'flex', gap: '8px', marginBottom: '12px', alignItems: 'center' }}
               >
                 <input
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
                   className="admin-input"
                   value={agentSearch}
                   onChange={(e) => setAgentSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && agentSearch) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setAgentSearch('');
+                    }
+                  }}
                   placeholder="Search Agents..."
                   style={{ maxWidth: '300px' }}
                 />
@@ -1700,11 +1921,21 @@ export default function UnionDashboardPage() {
             <div className="admin-tab-content">
               <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
                 <input
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
                   className="admin-input"
                   style={{ flex: 1 }}
                   placeholder="Search Players By Name, Club Or Role…"
                   value={rosterSearch}
                   onChange={(e) => setRosterSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && rosterSearch) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setRosterSearch('');
+                    }
+                  }}
                 />
                 <span style={{ alignSelf: 'center', color: '#888', fontSize: 12 }}>
                   {fmt(filteredRoster.length)} Players
@@ -1813,7 +2044,7 @@ export default function UnionDashboardPage() {
                       style={{ cursor: 'pointer', textAlign: 'center', border: 'none' }}
                       aria-label={`Open ${w.label}`}
                       onClick={() =>
-                        setWalletModal({ key: w.key, label: w.label, balance: w.value || 0 })
+                        setWalletModal({ key: w.key, label: w.label, balance: w.value ?? null })
                       }
                     >
                       <div className="admin-stat-value" style={{ color: w.color }}>
@@ -1855,7 +2086,7 @@ export default function UnionDashboardPage() {
                       setWalletModal({
                         key: 'spin_reserve',
                         label: 'Spin Reserve',
-                        balance: wallets.spin_reserve_wallet || 0,
+                        balance: wallets.spin_reserve_wallet ?? null,
                       })
                     }
                   >
@@ -1884,7 +2115,8 @@ export default function UnionDashboardPage() {
                       className="admin-input"
                       style={{ flex: '0 0 150px' }}
                       type="number"
-                      min="1"
+                      min="0.01"
+                      step="0.01"
                       placeholder="Amount"
                       value={depositForm.amount}
                       onChange={(e) => setDepositForm((f) => ({ ...f, amount: e.target.value }))}
@@ -1901,45 +2133,102 @@ export default function UnionDashboardPage() {
                       style={{ background: '#22c55e' }}
                       disabled={processing}
                       onClick={async () => {
+                        if (processingRef.current) return;
+                        if (!user?.id) {
+                          setError('You Are Signed Out. Sign In Again To Deposit.');
+                          return;
+                        }
+                        if (!unionId) {
+                          setError('Union Context Is Missing.');
+                          return;
+                        }
+                        const parsed = parseUnionDashboardAmount(depositForm.amount);
+                        if (!parsed.ok) {
+                          setError(parsed.error);
+                          return;
+                        }
+                        const amt = parsed.value;
+                        const scope: UnionWalletIntentScope = {
+                          userId: user.id,
+                          unionId,
+                          walletKey: 'chips',
+                          signature: JSON.stringify(['dashboard_deposit', String(amt)]),
+                        };
+                        const rpc = (name: string, args: Record<string, unknown>) =>
+                          supabase.rpc(name, args);
+                        let opId: string | null = null;
+                        const acknowledge = async () => {
+                          if (!opId) return;
+                          try {
+                            await acknowledgeDurableUnionWalletOperation(scope, opId, rpc);
+                          } catch (ackErr) {
+                            reportError(ackErr, 'UnionDashboardPage.intent_acknowledgement_failed');
+                          }
+                        };
+                        processingRef.current = true;
                         setProcessing(true);
                         setError(null);
                         try {
-                          const amt = parseInt(depositForm.amount || '0', 10);
-                          if (isNaN(amt) || amt <= 0) {
-                            setError('Enter a valid amount');
-                            setProcessing(false);
-                            return;
-                          }
-
+                          opId = await reserveDurableUnionWalletOperation(scope, rpc);
                           // UNION AUDIT FIX 2026-07-21: was a two-step client-side
                           // chain (wallet debit succeeded, union credit RLS-blocked)
                           // that could strand the owner's chips. Now one atomic
                           // SECURITY DEFINER RPC — debit + credit + ledger in a
-                          // single transaction, union-lead check inside.
+                          // single transaction, union-lead check inside, keyed by opId.
                           const { data: depRes, error: depErr } = await supabase.rpc(
                             'fn_union_deposit_from_wallet',
                             {
                               p_union_id: unionId,
                               p_amount: amt,
                               p_notes: depositForm.notes || 'Union funding',
+                              p_op_id: opId,
                             }
                           );
-                          if (depErr) throw new Error(depErr.message || 'Deposit failed');
-                          if (depRes && (depRes as any).success === false) {
-                            throw new Error((depRes as any).error || 'Deposit failed');
+                          if (depErr) throw depErr;
+                          const dep = (depRes ?? {}) as {
+                            success?: boolean;
+                            duplicate?: boolean;
+                            error?: string;
+                          };
+                          if (dep.success === false) {
+                            await acknowledge();
+                            if (dep.duplicate) {
+                              if (mountedRef.current) {
+                                setSuccess(
+                                  'This Deposit Was Already Processed. Refreshing Union Balances.'
+                                );
+                                setDepositForm({ amount: '', notes: '' });
+                                loadDashboard(unionId);
+                              }
+                              masterBus.emit('BALANCE_UPDATED', {
+                                source: 'union_deposit',
+                                userId: user.id,
+                              });
+                              return;
+                            }
+                            throw new Error(dep.error || 'Deposit Failed');
                           }
-
-                          setSuccess(`Deposited ${amt.toLocaleString()} chips to Union Bank`);
+                          await acknowledge();
+                          if (mountedRef.current) {
+                            setSuccess(`Deposited ${exactChipFigure(amt)} Chips To Union Bank`);
+                            setDepositForm({ amount: '', notes: '' });
+                          }
                           masterBus.emit('BALANCE_UPDATED', {
                             source: 'union_deposit',
-                            userId: user!.id,
+                            userId: user.id,
                           });
-                          setDepositForm({ amount: '', notes: '' });
-                          loadDashboard(unionId);
+                          if (mountedRef.current) {
+                            loadDashboard(unionId);
+                          }
                         } catch (err: any) {
-                          setError(safeErrorMessage(err, 'Deposit failed'));
+                          if (mountedRef.current) {
+                            setError(safeErrorMessage(err, 'Deposit Failed'));
+                          }
                         } finally {
-                          setProcessing(false);
+                          processingRef.current = false;
+                          if (mountedRef.current) {
+                            setProcessing(false);
+                          }
                         }
                       }}
                     >
@@ -1983,7 +2272,8 @@ export default function UnionDashboardPage() {
                       className="admin-input"
                       style={{ flex: '0 0 150px' }}
                       type="number"
-                      min="1"
+                      min="0.01"
+                      step="0.01"
                       placeholder="Amount"
                       value={spinReserveForm.amount}
                       onChange={(e) =>
@@ -1995,28 +2285,85 @@ export default function UnionDashboardPage() {
                       style={{ background: '#39d17a', color: '#000' }}
                       disabled={processing || !spinReserveForm.amount}
                       onClick={async () => {
+                        if (processingRef.current) return;
+                        if (!user?.id) {
+                          setError('You Are Signed Out. Sign In Again To Fund Spin Reserve.');
+                          return;
+                        }
+                        if (!unionId) {
+                          setError('Union Context Is Missing.');
+                          return;
+                        }
+                        const parsed = parseUnionDashboardAmount(spinReserveForm.amount);
+                        if (!parsed.ok) {
+                          setError(parsed.error);
+                          return;
+                        }
+                        const amt = parsed.value;
+                        const scope: UnionWalletIntentScope = {
+                          userId: user.id,
+                          unionId,
+                          walletKey: 'spin_reserve',
+                          signature: JSON.stringify([
+                            'dashboard_spin_reserve',
+                            spinReserveForm.from,
+                            String(amt),
+                          ]),
+                        };
+                        const rpc = (name: string, args: Record<string, unknown>) =>
+                          supabase.rpc(name, args);
+                        let opId: string | null = null;
+                        const acknowledge = async () => {
+                          if (!opId) return;
+                          try {
+                            await acknowledgeDurableUnionWalletOperation(scope, opId, rpc);
+                          } catch (ackErr) {
+                            reportError(ackErr, 'UnionDashboardPage.intent_acknowledgement_failed');
+                          }
+                        };
+                        processingRef.current = true;
                         setProcessing(true);
                         setError(null);
                         try {
-                          const amt = parseInt(spinReserveForm.amount || '0', 10);
-                          if (isNaN(amt) || amt <= 0) {
-                            setError('Enter a valid amount');
-                            setProcessing(false);
+                          opId = await reserveDurableUnionWalletOperation(scope, rpc);
+                          await unionApi.fundSpinReserve(
+                            unionId,
+                            amt,
+                            spinReserveForm.from as 'promo_wallet' | 'rake_wallet' | 'chip_balance',
+                            undefined,
+                            opId
+                          );
+                          await acknowledge();
+                          if (mountedRef.current) {
+                            setSuccess(`${exactChipFigure(amt)} Chips Moved To The Spin Reserve`);
+                            setSpinReserveForm((f) => ({ ...f, amount: '' }));
+                          }
+                          masterBus.emit('BALANCE_UPDATED', { source: 'spin_reserve_fund' });
+                          if (mountedRef.current) {
+                            loadDashboard(unionId);
+                          }
+                        } catch (err: any) {
+                          if (err?.duplicate === true) {
+                            await acknowledge();
+                            if (mountedRef.current) {
+                              setSuccess(
+                                'This Spin Reserve Funding Was Already Processed. Refreshing Union Balances.'
+                              );
+                              setSpinReserveForm((f) => ({ ...f, amount: '' }));
+                              loadDashboard(unionId);
+                            }
+                            masterBus.emit('BALANCE_UPDATED', { source: 'spin_reserve_fund' });
                             return;
                           }
-                          await unionApi.fundSpinReserve(
-                            unionId!,
-                            amt,
-                            spinReserveForm.from as 'promo_wallet' | 'rake_wallet' | 'chip_balance'
-                          );
-                          setSuccess(`${amt.toLocaleString()} chips moved to the Spin reserve`);
-                          setSpinReserveForm((f) => ({ ...f, amount: '' }));
-                          masterBus.emit('BALANCE_UPDATED', { source: 'spin_reserve_fund' });
-                          loadDashboard(unionId);
-                        } catch (err: any) {
-                          setError(safeErrorMessage(err, 'Spin reserve funding failed'));
+                          if (err?.definitive === true) await acknowledge();
+                          if (mountedRef.current) {
+                            setError(safeErrorMessage(err, 'Spin Reserve Funding Failed'));
+                          }
                         } finally {
-                          setProcessing(false);
+                          processingRef.current = false;
+                          if (mountedRef.current) {
+                            setProcessing(false);
+                          }
                         }
                       }}
                     >
@@ -2047,7 +2394,8 @@ export default function UnionDashboardPage() {
                       className="admin-input"
                       style={{ flex: '0 0 150px' }}
                       type="number"
-                      min="1"
+                      min="0.01"
+                      step="0.01"
                       placeholder="Amount"
                       value={bbjFundAmount}
                       onChange={(e) => setBbjFundAmount(e.target.value)}
@@ -2057,24 +2405,75 @@ export default function UnionDashboardPage() {
                       style={{ background: '#F7C52A', color: '#000' }}
                       disabled={processing || !bbjFundAmount}
                       onClick={async () => {
+                        if (processingRef.current) return;
+                        if (!user?.id) {
+                          setError('You Are Signed Out. Sign In Again To Fund The BBJ Pool.');
+                          return;
+                        }
+                        if (!unionId) {
+                          setError('Union Context Is Missing.');
+                          return;
+                        }
+                        const parsed = parseUnionDashboardAmount(bbjFundAmount);
+                        if (!parsed.ok) {
+                          setError(parsed.error);
+                          return;
+                        }
+                        const amt = parsed.value;
+                        const scope: UnionWalletIntentScope = {
+                          userId: user.id,
+                          unionId,
+                          walletKey: 'bbj',
+                          signature: JSON.stringify(['dashboard_bbj_fund', String(amt)]),
+                        };
+                        const rpc = (name: string, args: Record<string, unknown>) =>
+                          supabase.rpc(name, args);
+                        let opId: string | null = null;
+                        const acknowledge = async () => {
+                          if (!opId) return;
+                          try {
+                            await acknowledgeDurableUnionWalletOperation(scope, opId, rpc);
+                          } catch (ackErr) {
+                            reportError(ackErr, 'UnionDashboardPage.intent_acknowledgement_failed');
+                          }
+                        };
+                        processingRef.current = true;
                         setProcessing(true);
                         setError(null);
                         try {
-                          const amt = parseInt(bbjFundAmount || '0', 10);
-                          if (isNaN(amt) || amt <= 0) {
-                            setError('Enter a valid amount');
-                            setProcessing(false);
+                          opId = await reserveDurableUnionWalletOperation(scope, rpc);
+                          await unionApi.fundBbjPool(unionId, amt, undefined, opId);
+                          await acknowledge();
+                          if (mountedRef.current) {
+                            setSuccess(`${exactChipFigure(amt)} Chips Moved To The BBJ Pool`);
+                            setBbjFundAmount('');
+                          }
+                          masterBus.emit('BALANCE_UPDATED', { source: 'bbj_fund' });
+                          if (mountedRef.current) {
+                            loadDashboard(unionId);
+                          }
+                        } catch (err: any) {
+                          if (err?.duplicate === true) {
+                            await acknowledge();
+                            if (mountedRef.current) {
+                              setSuccess(
+                                'This BBJ Funding Was Already Processed. Refreshing Union Balances.'
+                              );
+                              setBbjFundAmount('');
+                              loadDashboard(unionId);
+                            }
+                            masterBus.emit('BALANCE_UPDATED', { source: 'bbj_fund' });
                             return;
                           }
-                          await unionApi.fundBbjPool(unionId!, amt);
-                          setSuccess(`${amt.toLocaleString()} chips moved to the BBJ pool`);
-                          setBbjFundAmount('');
-                          masterBus.emit('BALANCE_UPDATED', { source: 'bbj_fund' });
-                          loadDashboard(unionId);
-                        } catch (err: any) {
-                          setError(safeErrorMessage(err, 'BBJ funding failed'));
+                          if (err?.definitive === true) await acknowledge();
+                          if (mountedRef.current) {
+                            setError(safeErrorMessage(err, 'BBJ Funding Failed'));
+                          }
                         } finally {
-                          setProcessing(false);
+                          processingRef.current = false;
+                          if (mountedRef.current) {
+                            setProcessing(false);
+                          }
                         }
                       }}
                     >
@@ -2137,10 +2536,8 @@ export default function UnionDashboardPage() {
                           ? 'Turn The Mini Jackpot Off For This Union'
                           : 'Turn The Mini Jackpot On For This Union'
                       }
-                      onClick={async () => {
-                        setProcessing(true);
-                        setError(null);
-                        try {
+                      onClick={() => {
+                        void runExclusive(async () => {
                           /* The button reflects what the DATABASE says after
                              the write, never what was clicked. An optimistic
                              flip the server then refused would leave an
@@ -2153,9 +2550,7 @@ export default function UnionDashboardPage() {
                           }
                           setSuccess(res.enabled ? 'Mini Jackpot Is On' : 'Mini Jackpot Is Off');
                           loadDashboard(unionId);
-                        } finally {
-                          setProcessing(false);
-                        }
+                        });
                       }}
                     >
                       {bbjPool.mini_enabled ? 'ON' : 'OFF'}
@@ -2174,16 +2569,14 @@ export default function UnionDashboardPage() {
                       className="admin-btn admin-btn-primary"
                       style={{ background: '#4599FF', color: '#000' }}
                       disabled={processing || miniFloorDraft === null}
-                      onClick={async () => {
+                      onClick={() => {
                         if (miniFloorDraft === null) return;
                         const next = Number(miniFloorDraft);
                         if (!Number.isFinite(next)) {
                           setError('That Is Not A Number.');
                           return;
                         }
-                        setProcessing(true);
-                        setError(null);
-                        try {
+                        void runExclusive(async () => {
                           const res = await setBbjUnionMiniFloor(unionId!, next);
                           if (!res.ok) {
                             setError(miniRefusalText(res.reason, res.minimum));
@@ -2192,9 +2585,7 @@ export default function UnionDashboardPage() {
                           setMiniFloorDraft(null);
                           setSuccess('Reserve Floor Saved');
                           loadDashboard(unionId);
-                        } finally {
-                          setProcessing(false);
-                        }
+                        });
                       }}
                     >
                       Save Floor
@@ -2218,8 +2609,8 @@ export default function UnionDashboardPage() {
                     Clawback Chips
                   </h3>
                   <p style={{ fontSize: '12px', color: '#888', margin: '0 0 8px' }}>
-                    Recall Chips From Any Club Treasury, Agent Wallet, Or Player Wallet Back To
-                    Union Bank
+                    Recall Chips From Any Club Treasury Back To Union Bank (Use Union Wallet To
+                    Claim From Member Or Agent Wallets).
                   </p>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     <select
@@ -2241,7 +2632,8 @@ export default function UnionDashboardPage() {
                       className="admin-input"
                       style={{ flex: '0 0 120px' }}
                       type="number"
-                      min="1"
+                      min="0.01"
+                      step="0.01"
                       placeholder="Amount"
                       value={clawbackForm.amount}
                       onChange={(e) => setClawbackForm((f) => ({ ...f, amount: e.target.value }))}
@@ -2258,71 +2650,131 @@ export default function UnionDashboardPage() {
                       style={{ background: '#ef4444', color: '#fff' }}
                       disabled={processing}
                       onClick={async () => {
+                        if (processingRef.current) return;
+                        if (!user?.id) {
+                          setError('You Are Signed Out. Sign In Again To Clawback.');
+                          return;
+                        }
+                        if (!unionId) {
+                          setError('Union Context Is Missing.');
+                          return;
+                        }
+                        const target = clawbackForm.target;
+                        const reason = clawbackForm.reason || 'Union clawback';
+
+                        if (!target) {
+                          setError('Select A Target');
+                          return;
+                        }
+                        const [targetType, targetId] = target.split(':');
+                        if (targetType !== 'club' || !targetId) {
+                          setError('Select A Valid Club Treasury Target');
+                          return;
+                        }
+                        const parsed = parseUnionDashboardAmount(clawbackForm.amount);
+                        if (!parsed.ok) {
+                          setError(parsed.error);
+                          return;
+                        }
+                        const amt = parsed.value;
+                        const scope: UnionWalletIntentScope = {
+                          userId: user.id,
+                          unionId,
+                          walletKey: 'chips',
+                          signature: JSON.stringify(['dashboard_clawback', targetId, String(amt)]),
+                        };
+                        const rpc = (name: string, args: Record<string, unknown>) =>
+                          supabase.rpc(name, args);
+                        let opId: string | null = null;
+                        const acknowledge = async () => {
+                          if (!opId) return;
+                          try {
+                            await acknowledgeDurableUnionWalletOperation(scope, opId, rpc);
+                          } catch (ackErr) {
+                            reportError(ackErr, 'UnionDashboardPage.intent_acknowledgement_failed');
+                          }
+                        };
+
+                        processingRef.current = true;
                         setProcessing(true);
                         setError(null);
                         try {
-                          const target = clawbackForm.target;
-                          const amt = parseInt(clawbackForm.amount || '0', 10);
-                          const reason = clawbackForm.reason || 'Union clawback';
-
-                          if (!target) {
-                            setError('Select a target');
-                            setProcessing(false);
-                            return;
+                          opId = await reserveDurableUnionWalletOperation(scope, rpc);
+                          // UNION AUDIT FIX 2026-07-21: was a two-step chain
+                          // (treasury debit + separate union credit) that could
+                          // strand chips if the second call failed. Now one
+                          // atomic SECURITY DEFINER RPC with the union-lead
+                          // check, both ledger rows, and durable opId inside.
+                          const { data: clubName, error: clubNameError } = await supabase
+                            .from('clubs')
+                            .select('name')
+                            .eq('id', targetId)
+                            .maybeSingle();
+                          if (clubNameError) {
+                            reportError(clubNameError, 'UnionDashboardPage.clawback_club_name');
                           }
-                          if (isNaN(amt) || amt <= 0) {
-                            setError('Enter a valid amount');
-                            setProcessing(false);
-                            return;
-                          }
-
-                          const [targetType, targetId] = target.split(':');
-
-                          if (targetType === 'club') {
-                            // UNION AUDIT FIX 2026-07-21: was a two-step chain
-                            // (treasury debit + separate union credit) that could
-                            // strand chips if the second call failed. Now one
-                            // atomic SECURITY DEFINER RPC with the union-lead
-                            // check and both ledger rows inside.
-                            const { data: clubName } = await supabase
-                              .from('clubs')
-                              .select('name')
-                              .eq('id', targetId)
-                              .maybeSingle();
-                            const { data: cbRes, error: cbErr } = await supabase.rpc(
-                              'fn_union_clawback_from_club',
-                              {
-                                p_union_id: unionId,
-                                p_club_id: targetId,
-                                p_amount: amt,
-                                p_notes: reason,
+                          const { data: cbRes, error: cbErr } = await supabase.rpc(
+                            'fn_union_clawback_from_club',
+                            {
+                              p_union_id: unionId,
+                              p_club_id: targetId,
+                              p_amount: amt,
+                              p_notes: reason,
+                              p_op_id: opId,
+                            }
+                          );
+                          if (cbErr) throw cbErr;
+                          const cb = (cbRes ?? {}) as {
+                            success?: boolean;
+                            duplicate?: boolean;
+                            error?: string;
+                          };
+                          if (cb.success === false) {
+                            await acknowledge();
+                            if (cb.duplicate) {
+                              if (mountedRef.current) {
+                                setSuccess(
+                                  'This Clawback Was Already Processed. Refreshing Union Balances.'
+                                );
+                                setClawbackForm({ target: '', amount: '', reason: '' });
+                                loadDashboard(unionId);
                               }
-                            );
-                            if (cbErr) throw new Error(cbErr.message || 'Clawback failed');
-                            if (cbRes && (cbRes as any).success === false) {
-                              const msg = (cbRes as any).error || 'Clawback failed';
-                              setError(
-                                msg.includes('insufficient')
-                                  ? 'Club has insufficient treasury balance'
-                                  : msg
-                              );
-                              setProcessing(false);
+                              masterBus.emit('BALANCE_UPDATED', { source: 'clawback' });
+                              masterBus.emit('CLUB_UPDATED', { clubId: targetId });
                               return;
                             }
-
+                            const msg = cb.error || 'Clawback Failed';
+                            if (mountedRef.current) {
+                              setError(
+                                msg.includes('insufficient')
+                                  ? 'Club Has Insufficient Treasury Balance'
+                                  : safeErrorMessage(msg, 'Clawback Failed')
+                              );
+                            }
+                            return;
+                          }
+                          await acknowledge();
+                          if (mountedRef.current) {
                             setSuccess(
-                              `Clawed back ${amt.toLocaleString()} chips from ${clubName?.name || 'club'}`
+                              `Clawed Back ${exactChipFigure(amt)} Chips From ${clubName?.name || 'Club'}`
                             );
                           }
 
                           masterBus.emit('BALANCE_UPDATED', { source: 'clawback' });
                           masterBus.emit('CLUB_UPDATED', { clubId: targetId });
-                          setClawbackForm({ target: '', amount: '', reason: '' });
-                          loadDashboard(unionId);
+                          if (mountedRef.current) {
+                            setClawbackForm({ target: '', amount: '', reason: '' });
+                            loadDashboard(unionId);
+                          }
                         } catch (err: any) {
-                          setError(safeErrorMessage(err, 'Clawback failed'));
+                          if (mountedRef.current) {
+                            setError(safeErrorMessage(err, 'Clawback Failed'));
+                          }
                         } finally {
-                          setProcessing(false);
+                          processingRef.current = false;
+                          if (mountedRef.current) {
+                            setProcessing(false);
+                          }
                         }
                       }}
                     >
@@ -2353,7 +2805,8 @@ export default function UnionDashboardPage() {
                       className="admin-input"
                       style={{ flex: '0 0 120px' }}
                       type="number"
-                      min="1"
+                      min="0.01"
+                      step="0.01"
                       value={transferForm.amount}
                       onChange={(e) => setTransferForm((f) => ({ ...f, amount: e.target.value }))}
                       placeholder="Amount"
@@ -2369,34 +2822,90 @@ export default function UnionDashboardPage() {
                       className="admin-btn admin-btn-primary"
                       disabled={processing || !transferForm.clubId || !transferForm.amount}
                       onClick={async () => {
+                        if (processingRef.current) return;
+                        if (!user?.id) {
+                          setError('You Are Signed Out. Sign In Again To Send Chips.');
+                          return;
+                        }
+                        if (!unionId) {
+                          setError('Union Context Is Missing.');
+                          return;
+                        }
+                        const parsed = parseUnionDashboardAmount(transferForm.amount);
+                        if (!parsed.ok) {
+                          setError(parsed.error);
+                          return;
+                        }
+                        const chipAmount = parsed.value;
+                        const scope: UnionWalletIntentScope = {
+                          userId: user.id,
+                          unionId,
+                          walletKey: 'chips',
+                          signature: JSON.stringify([
+                            'dashboard_send_to_club',
+                            transferForm.clubId,
+                            String(chipAmount),
+                          ]),
+                        };
+                        const rpc = (name: string, args: Record<string, unknown>) =>
+                          supabase.rpc(name, args);
+                        let opId: string | null = null;
+                        const acknowledge = async () => {
+                          if (!opId) return;
+                          try {
+                            await acknowledgeDurableUnionWalletOperation(scope, opId, rpc);
+                          } catch (ackErr) {
+                            reportError(ackErr, 'UnionDashboardPage.intent_acknowledgement_failed');
+                          }
+                        };
+                        processingRef.current = true;
                         setProcessing(true);
                         setError(null);
                         try {
-                          const chipAmount = parseInt(transferForm.amount, 10);
-                          if (isNaN(chipAmount) || chipAmount <= 0) {
-                            setError('Enter a valid chip amount');
-                            setProcessing(false);
-                            return;
-                          }
+                          opId = await reserveDurableUnionWalletOperation(scope, rpc);
                           // UNION AUDIT FIX 2026-07-21: fn_union_send_chips_to_club
                           // is not SECURITY DEFINER, so calling it as a browser
                           // user was RLS-blocked (silent no-op). Route through the
-                          // hardened union-wallet API (service role, idempotency
-                          // key, debit->credit with rollback).
+                          // hardened union-wallet API (service role, durable opId,
+                          // debit->credit with rollback).
                           await unionApi.sendToClub(
-                            unionId!,
+                            unionId,
                             transferForm.clubId,
                             chipAmount,
-                            transferForm.notes || undefined
+                            transferForm.notes || undefined,
+                            opId
                           );
-                          setSuccess(`Sent ${chipAmount.toLocaleString()} chips to club`);
+                          await acknowledge();
+                          if (mountedRef.current) {
+                            setSuccess(`Sent ${exactChipFigure(chipAmount)} Chips To Club`);
+                            setTransferForm({ clubId: '', amount: '', notes: '' });
+                          }
                           masterBus.emit('BALANCE_UPDATED', { source: 'union_transfer' });
-                          setTransferForm({ clubId: '', amount: '', notes: '' });
-                          loadDashboard(unionId);
+                          if (mountedRef.current) {
+                            loadDashboard(unionId);
+                          }
                         } catch (err: any) {
-                          setError(safeErrorMessage(err));
+                          if (err?.duplicate === true) {
+                            await acknowledge();
+                            if (mountedRef.current) {
+                              setSuccess(
+                                'This Transfer Was Already Processed. Refreshing Union Balances.'
+                              );
+                              setTransferForm({ clubId: '', amount: '', notes: '' });
+                              loadDashboard(unionId);
+                            }
+                            masterBus.emit('BALANCE_UPDATED', { source: 'union_transfer' });
+                            return;
+                          }
+                          if (err?.definitive === true) await acknowledge();
+                          if (mountedRef.current) {
+                            setError(safeErrorMessage(err));
+                          }
                         } finally {
-                          setProcessing(false);
+                          processingRef.current = false;
+                          if (mountedRef.current) {
+                            setProcessing(false);
+                          }
                         }
                       }}
                     >
@@ -2699,7 +3208,9 @@ export default function UnionDashboardPage() {
                             <td style={{ color: '#31A24C' }}>{fmt(p.total_rake_collected)}</td>
                             <td>{fmt(p.total_hands_dealt)}</td>
                             <td>
-                              <span className="admin-badge">{p.status}</span>
+                              <span className="admin-badge">
+                                {titleCase(String(p.status ?? '').replace(/_/g, ' '))}
+                              </span>
                             </td>
                             <td style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                               {timeAgo(p.created_at)}
@@ -2756,7 +3267,7 @@ export default function UnionDashboardPage() {
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))',
                     gap: '12px',
                   }}
                 >
@@ -2770,7 +3281,9 @@ export default function UnionDashboardPage() {
                         }}
                       >
                         <div style={{ fontWeight: 600 }}>{app.club_name}</div>
-                        <span className="admin-badge">{app.status}</span>
+                        <span className="admin-badge">
+                          {titleCase(String(app.status ?? '').replace(/_/g, ' '))}
+                        </span>
                       </div>
                       {app.notes && (
                         <div
@@ -2792,10 +3305,8 @@ export default function UnionDashboardPage() {
                           <button
                             className="admin-btn admin-btn-success admin-btn-sm"
                             disabled={processing}
-                            onClick={async () => {
-                              setProcessing(true);
-                              setError(null);
-                              try {
+                            onClick={() => {
+                              void runExclusive(async () => {
                                 // UNION AUDIT FIX 2026-07-21: the direct upsert
                                 // wrote a non-existent column (commission_rate)
                                 // and was RLS-blocked anyway. The union-application
@@ -2818,11 +3329,7 @@ export default function UnionDashboardPage() {
                                 setAppsLoaded(false);
                                 loadApps();
                                 loadDashboard(unionId);
-                              } catch (err: any) {
-                                setError(safeErrorMessage(err));
-                              } finally {
-                                setProcessing(false);
-                              }
+                              });
                             }}
                           >
                             Approve
@@ -2830,17 +3337,15 @@ export default function UnionDashboardPage() {
                           <button
                             className="admin-btn admin-btn-danger admin-btn-sm"
                             disabled={processing}
-                            onClick={async () => {
-                              if (
-                                !(await confirmDialog({
-                                  message: `Reject ${app.club_name}?`,
-                                  variant: 'danger',
-                                }))
-                              )
-                                return;
-                              setProcessing(true);
-                              setError(null);
-                              try {
+                            onClick={() => {
+                              void runExclusive(async () => {
+                                if (
+                                  !(await confirmDialog({
+                                    message: `Reject ${app.club_name}?`,
+                                    variant: 'danger',
+                                  }))
+                                )
+                                  return;
                                 // UNION AUDIT FIX 2026-07-21: routed through the
                                 // union-application API (RLS blocked the direct
                                 // update for union leads).
@@ -2848,11 +3353,7 @@ export default function UnionDashboardPage() {
                                 setSuccess(`${app.club_name} rejected`);
                                 setAppsLoaded(false);
                                 loadApps();
-                              } catch (err: any) {
-                                setError(safeErrorMessage(err));
-                              } finally {
-                                setProcessing(false);
-                              }
+                              });
                             }}
                           >
                             Reject
@@ -2898,26 +3399,20 @@ export default function UnionDashboardPage() {
                           <button
                             className="admin-btn admin-btn-success admin-btn-sm"
                             disabled={processing}
-                            onClick={async () => {
-                              if (
-                                !(await confirmDialog({
-                                  message: `Approve ${lr.club_name}'s exit from the union?`,
-                                  variant: 'danger',
-                                }))
-                              )
-                                return;
-                              setProcessing(true);
-                              setError(null);
-                              try {
+                            onClick={() => {
+                              void runExclusive(async () => {
+                                if (
+                                  !(await confirmDialog({
+                                    message: `Approve ${lr.club_name}'s exit from the union?`,
+                                    variant: 'danger',
+                                  }))
+                                )
+                                  return;
                                 await unionApi.approveLeave(unionId!, lr.id);
                                 setSuccess(`${lr.club_name} has left the union`);
                                 loadLeaveReqs();
                                 loadDashboard(unionId);
-                              } catch (err: any) {
-                                setError(safeErrorMessage(err));
-                              } finally {
-                                setProcessing(false);
-                              }
+                              });
                             }}
                           >
                             Approve Exit
@@ -2925,18 +3420,12 @@ export default function UnionDashboardPage() {
                           <button
                             className="admin-btn admin-btn-danger admin-btn-sm"
                             disabled={processing}
-                            onClick={async () => {
-                              setProcessing(true);
-                              setError(null);
-                              try {
+                            onClick={() => {
+                              void runExclusive(async () => {
                                 await unionApi.denyLeave(unionId!, lr.id);
                                 setSuccess(`${lr.club_name}'s leave request denied`);
                                 loadLeaveReqs();
-                              } catch (err: any) {
-                                setError(safeErrorMessage(err));
-                              } finally {
-                                setProcessing(false);
-                              }
+                              });
                             }}
                           >
                             Deny
@@ -2990,6 +3479,17 @@ export default function UnionDashboardPage() {
                 </div>
               )}
 
+              {authorizedUnionId && (
+                <UnionMinCashoutPanel
+                  unionId={authorizedUnionId}
+                  onUpdated={applyUnionMinCashout}
+                />
+              )}
+
+              {authorizedUnionId && (
+                <OperatorPromoHealthCard scopeType="union" scopeId={authorizedUnionId} />
+              )}
+
               {isLead ? (
                 <div className="admin-card" style={{ padding: '20px' }}>
                   <h3 className="admin-card-title">Union Settings</h3>
@@ -3019,7 +3519,7 @@ export default function UnionDashboardPage() {
                         step="0.1"
                         value={
                           settingsForm.union_rake_hold ??
-                          (Number(union?.settings?.union_rake_hold) || 0.1) * 100
+                          Number(union?.settings?.union_rake_hold ?? 0.1) * 100
                         }
                         onChange={(e) =>
                           setSettingsForm((f) => ({ ...f, union_rake_hold: e.target.value }))
@@ -3036,7 +3536,7 @@ export default function UnionDashboardPage() {
                         step="0.1"
                         value={
                           settingsForm.default_agent_commission ??
-                          (Number(union?.settings?.default_agent_commission) || 0.5) * 100
+                          Number(union?.settings?.default_agent_commission ?? 0.5) * 100
                         }
                         onChange={(e) =>
                           setSettingsForm((f) => ({
@@ -3080,10 +3580,8 @@ export default function UnionDashboardPage() {
                   <button
                     className="admin-btn admin-btn-primary"
                     disabled={processing}
-                    onClick={async () => {
-                      setProcessing(true);
-                      setError(null);
-                      try {
+                    onClick={() => {
+                      void runExclusive(async () => {
                         const updates: Record<
                           string,
                           string | Record<string, number | string | boolean>
@@ -3095,8 +3593,7 @@ export default function UnionDashboardPage() {
                         if (settingsForm.union_rake_hold) {
                           const v = parseFloat(settingsForm.union_rake_hold) / 100;
                           if (isNaN(v)) {
-                            setError('Invalid rake hold value');
-                            setProcessing(false);
+                            setError('Invalid Rake Hold Value');
                             return;
                           }
                           settings.union_rake_hold = v;
@@ -3104,8 +3601,7 @@ export default function UnionDashboardPage() {
                         if (settingsForm.default_agent_commission) {
                           const v = parseFloat(settingsForm.default_agent_commission) / 100;
                           if (isNaN(v)) {
-                            setError('Invalid agent commission value');
-                            setProcessing(false);
+                            setError('Invalid Agent Commission Value');
                             return;
                           }
                           settings.default_agent_commission = v;
@@ -3113,8 +3609,7 @@ export default function UnionDashboardPage() {
                         if (settingsForm.default_club_commission_rate) {
                           const v = parseFloat(settingsForm.default_club_commission_rate) / 100;
                           if (isNaN(v)) {
-                            setError('Invalid club commission value');
-                            setProcessing(false);
+                            setError('Invalid Club Commission Value');
                             return;
                           }
                           settings.default_club_commission_rate = v;
@@ -3130,14 +3625,10 @@ export default function UnionDashboardPage() {
                           description: updates.description as string | undefined,
                           settings: updates.settings as Record<string, unknown> | undefined,
                         });
-                        masterBus.emit('CLUB_UPDATED', { clubId: unionId || '' });
+                        masterBus.emit('UNION_UPDATED', { unionId: unionId || '' });
                         setSuccess('Settings saved');
-                        loadDashboard(unionId);
-                      } catch (err: any) {
-                        setError(safeErrorMessage(err));
-                      } finally {
-                        setProcessing(false);
-                      }
+                        void loadDashboard(unionId, { silent: true });
+                      });
                     }}
                   >
                     Save Settings
@@ -3175,13 +3666,18 @@ export default function UnionDashboardPage() {
                       {admins.map((admin) => (
                         <tr key={admin.user_id}>
                           <td style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            {admin.profile?.avatar_url && (
-                              <img
-                                src={admin.profile.avatar_url}
-                                alt=""
-                                style={{ width: 28, height: 28, borderRadius: '50%' }}
-                              />
-                            )}
+                            <img
+                              src={getAvatarWithFallback(
+                                admin.profile?.avatar_url,
+                                admin.user_id,
+                                admin.profile ? playerDisplayName(admin.profile) : 'Admin',
+                                28
+                              )}
+                              alt=""
+                              loading="lazy"
+                              style={{ width: 28, height: 28, borderRadius: '50%' }}
+                              onError={handleAvatarImageError}
+                            />
                             {admin.profile
                               ? playerDisplayName(admin.profile)
                               : admin.user_id?.slice(0, 8)}
@@ -3207,30 +3703,24 @@ export default function UnionDashboardPage() {
                                 <button
                                   className="admin-btn admin-btn-danger admin-btn-sm"
                                   disabled={processing}
-                                  onClick={async () => {
-                                    if (
-                                      !(await confirmDialog({
-                                        title: 'Remove Admin',
-                                        message: 'Remove this admin?',
-                                        confirmText: 'Remove',
-                                        variant: 'danger',
-                                      }))
-                                    )
-                                      return;
-                                    setProcessing(true);
-                                    setError(null);
-                                    try {
+                                  onClick={() => {
+                                    void runExclusive(async () => {
+                                      if (
+                                        !(await confirmDialog({
+                                          title: 'Remove Admin',
+                                          message: 'Remove this admin?',
+                                          confirmText: 'Remove',
+                                          variant: 'danger',
+                                        }))
+                                      )
+                                        return;
                                       // UNION AUDIT FIX 2026-07-21: RLS-blocked
                                       // direct delete -> manage-union remove_admin.
                                       await unionApi.removeAdmin(unionId!, admin.user_id);
-                                      masterBus.emit('CLUB_UPDATED', { clubId: unionId || '' });
+                                      masterBus.emit('UNION_UPDATED', { unionId: unionId || '' });
                                       setSuccess('Admin removed');
-                                      loadDashboard(unionId);
-                                    } catch (err: any) {
-                                      setError(safeErrorMessage(err));
-                                    } finally {
-                                      setProcessing(false);
-                                    }
+                                      void loadDashboard(unionId, { silent: true });
+                                    });
                                   }}
                                 >
                                   Remove
@@ -3250,29 +3740,35 @@ export default function UnionDashboardPage() {
                     <label className="admin-label">Add Admin</label>
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <input
+                        type="search"
+                        autoComplete="off"
+                        spellCheck={false}
                         className="admin-input"
                         value={adminSearch}
                         onChange={(e) => setAdminSearch(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape' && adminSearch) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setAdminSearch('');
+                            setAdminResults([]);
+                          }
+                        }}
                         placeholder="Search By Username..."
                       />
                       <button
                         className="admin-btn admin-btn-ghost"
                         disabled={processing || adminSearch.length < 2}
-                        onClick={async () => {
-                          setProcessing(true);
-                          setError(null);
-                          try {
-                            const { data: users } = await supabase
+                        onClick={() => {
+                          void runExclusive(async () => {
+                            const { data: users, error: usersErr } = await supabase
                               .from('profiles')
                               .select(`id, ${PLAYER_NAME_COLUMNS}`)
                               .ilike('username', `%${adminSearch}%`)
                               .limit(5);
+                            if (usersErr) throw usersErr;
                             setAdminResults(users || []);
-                          } catch (err: any) {
-                            setError(safeErrorMessage(err));
-                          } finally {
-                            setProcessing(false);
-                          }
+                          });
                         }}
                       >
                         Search
@@ -3303,23 +3799,17 @@ export default function UnionDashboardPage() {
                             <button
                               className="admin-btn admin-btn-success admin-btn-sm"
                               disabled={processing}
-                              onClick={async () => {
-                                setProcessing(true);
-                                setError(null);
-                                try {
+                              onClick={() => {
+                                void runExclusive(async () => {
                                   // UNION AUDIT FIX 2026-07-21: RLS-blocked direct
                                   // insert -> manage-union add_admin.
                                   await unionApi.addAdmin(unionId!, u.id);
-                                  masterBus.emit('CLUB_UPDATED', { clubId: unionId || '' });
+                                  masterBus.emit('UNION_UPDATED', { unionId: unionId || '' });
                                   setSuccess(`${playerDisplayName(u)} added as admin`);
                                   setAdminResults([]);
                                   setAdminSearch('');
-                                  loadDashboard(unionId);
-                                } catch (err: any) {
-                                  setError(safeErrorMessage(err));
-                                } finally {
-                                  setProcessing(false);
-                                }
+                                  void loadDashboard(unionId, { silent: true });
+                                });
                               }}
                             >
                               Add
@@ -3336,11 +3826,21 @@ export default function UnionDashboardPage() {
         </div>
       </div>
 
-      {walletModal && unionId && (
+      {openMintFor && authorizedUnionId === openMintFor && (
+        <ChipMintModal
+          isOpen
+          scope="union"
+          clubId={authorizedUnionId}
+          onClose={() => setOpenMintFor(null)}
+          onMinted={() => void loadDashboard(authorizedUnionId)}
+        />
+      )}
+      {walletModal && authorizedUnionId && !openMintFor && (
         <UnionWalletModal
           isOpen
           onClose={() => setWalletModal(null)}
-          unionId={unionId}
+          unionId={authorizedUnionId}
+          onMint={walletModal.key === 'chips' ? () => setOpenMintFor(authorizedUnionId) : undefined}
           walletKey={walletModal.key}
           walletLabel={walletModal.label}
           balance={walletModal.balance}
@@ -3370,7 +3870,7 @@ export default function UnionDashboardPage() {
                   setWalletModal({
                     key: isRake ? 'rake' : 'bbj',
                     label: isRake ? 'Rake Treasury' : 'BBJ Pool',
-                    balance: isRake ? wallets?.rake_wallet || 0 : (bbjPool?.main_balance ?? 0),
+                    balance: (isRake ? wallets?.rake_wallet : bbjPool?.main_balance) ?? null,
                   });
                 }
           }

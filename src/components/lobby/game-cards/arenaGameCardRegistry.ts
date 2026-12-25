@@ -193,8 +193,8 @@ const mttV2 = skin(
   'mtt',
   'shark-mtt-v2',
   'Shark MTT V2 - Premium Approved',
-  presentation('mtt', 'desktop', 'mtt/cash-style-v3/chassis.png', '1086 / 1448', 360, 'v2'),
-  presentation('mtt', 'mobile', 'mtt/cash-style-v3/chassis.png', '1086 / 1448', 280, 'v4'),
+  presentation('mtt', 'desktop', 'mtt/cash-style-v3/chassis-opt-v1.webp', '1086 / 1448', 360, 'v2'),
+  presentation('mtt', 'mobile', 'mtt/cash-style-v3/chassis-opt-v1.webp', '1086 / 1448', 280, 'v4'),
   'approved'
 );
 const nlhV1 = skin(
@@ -220,7 +220,7 @@ const nlhPremiumV1 = skin(
   presentation(
     'nlh',
     'mobile',
-    'nlh/spade-nlh-premium-v1/chassis-alpha-v2.png',
+    'nlh/spade-nlh-premium-v1/chassis-alpha-v2-opt-v1.webp',
     '1101 / 1429',
     280,
     'premium-v1'

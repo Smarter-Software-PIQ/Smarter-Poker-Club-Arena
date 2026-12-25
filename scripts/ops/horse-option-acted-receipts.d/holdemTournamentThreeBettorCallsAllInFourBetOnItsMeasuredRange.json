@@ -1,0 +1,15 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange (do not edit by hand)",
+  "option": "holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_three_bettor_all_in_four_bet_call",
+      "holdem_tournament_three_bettor_all_in_four_bet_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

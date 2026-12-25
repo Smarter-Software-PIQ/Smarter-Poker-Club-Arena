@@ -1,4 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 11, 18, 0, 0) });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 const mocks = vi.hoisted(() => ({
   cashout: vi.fn(),
   markLeft: vi.fn(),
@@ -229,5 +237,61 @@ describe('busted seat departure confirmation', () => {
     expect(e.seatedPlayers).toHaveLength(0);
     expect(e.bustedSince.has('player')).toBe(false);
     expect(e.hub.emitEvent).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Wave 7B parallel sit-out eviction', () => {
+  it('dispatches multi-seat evictions concurrently via Promise.allSettled and isolates partial failures', async () => {
+    const e = engine();
+    e.seatedPlayers = [
+      {
+        user_id: 'p1',
+        occupancy_id: '11111111-1111-4111-8111-111111111111',
+        seat_number: 1,
+        stack: 100,
+      },
+      {
+        user_id: 'p2',
+        occupancy_id: '22222222-2222-4222-8222-222222222222',
+        seat_number: 2,
+        stack: 200,
+      },
+      {
+        user_id: 'p3',
+        occupancy_id: '33333333-3333-4333-8333-333333333333',
+        seat_number: 3,
+        stack: 300,
+      },
+    ];
+    e.disconnectEngine.tickSitOutsAndCollectEvictions = () => ['p1', 'p2', 'p3'];
+
+    const resolvers = new Map<
+      string,
+      { resolve: (v: number) => void; reject: (err: Error) => void }
+    >();
+    mocks.cashout.mockImplementation(
+      (userId: string) =>
+        new Promise<number>((resolve, reject) => {
+          resolvers.set(userId, { resolve, reject });
+        })
+    );
+
+    const pending = e.evictExpiredSitOuts({ countOrbit: false });
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+
+    // All three cashouts must be in flight simultaneously before any resolves.
+    expect(mocks.cashout).toHaveBeenCalledTimes(3);
+    expect([...resolvers.keys()].sort()).toEqual(['p1', 'p2', 'p3']);
+
+    // Resolve p3 first, fail p2, resolve p1 last — p1 and p3 must both complete
+    // while p2 stays seated cleanly for retry.
+    resolvers.get('p3')!.resolve(300);
+    resolvers.get('p2')!.reject(new Error('transient_lock'));
+    resolvers.get('p1')!.resolve(100);
+    await pending;
+
+    expect(e.seatedPlayers.map((p: any) => p.user_id)).toEqual(['p2']);
+    expect(e.hub.emitEvent).toHaveBeenCalledTimes(2);
+    expect(e.disconnectEngine.unregisterPlayer).toHaveBeenCalledTimes(2);
   });
 });

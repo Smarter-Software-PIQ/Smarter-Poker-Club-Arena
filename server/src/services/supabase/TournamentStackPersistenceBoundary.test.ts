@@ -20,7 +20,10 @@ vi.mock('./client.js', () => ({
     }),
   },
 }));
-vi.mock('./handProjection.js', () => ({ wakeHandProjection: mock.wakeProjection }));
+vi.mock('./handProjection.js', () => ({
+  wakeHandProjection: mock.wakeProjection,
+  claimLocalPostCommitEnvelope: vi.fn(),
+}));
 vi.mock('../errorReporter.js', () => ({ reportError: mock.reportError }));
 vi.mock('./handFacts.js', () => ({ writeHandFacts: vi.fn() }));
 vi.mock('../HorseHandReview.js', () => ({ recordHorseHandReviews: vi.fn() }));
@@ -126,7 +129,7 @@ describe('the hand owns its exact tournament stack payload until one receipt is 
   it.each(['retention', 'commit'] as const)(
     'replays only the identical atomic request after lost %s responses',
     async (lostPhase) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       let lostResponses = 0;
       mock.rpc.mockImplementation(async (name: string) => {
         expect(['fn_ca_retain_hand_submission', 'fn_ca_commit_hand_submission']).toContain(name);
@@ -211,7 +214,7 @@ describe('the hand owns its exact tournament stack payload until one receipt is 
   });
 
   it('fails the engine boundary after the bounded replay instead of handing money to a timer', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     mock.rpc.mockResolvedValue({ data: null, error: { message: 'schema unavailable' } });
 
     const pending = logHandHistory(request(7_003));

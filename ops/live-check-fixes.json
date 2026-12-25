@@ -1,0 +1,7 @@
+{
+  "$comment": [
+    "FIXES FOR A FAILING LIVE ENTRY CHECK (2026-12-24). While Post-Deploy E2E finds sign-in, registration or the cashier broken for players, the next client publication is held. A pull request that fixes it adds an entry here, and that entry is what lets its publication through: scripts/ci/hold-publish-while-entry-is-failing.mjs admits a target whose list names a fix for the lane that the failing release did not have. How to use it, and the other two ways a hold ends: PUBLISHING.md, 'When a live entry check fails'.",
+    "Add, never edit or remove. lane is sign-in, registration or cashier; id is unique; fixes says in one sentence what was broken and what this changes."
+  ],
+  "fixes": []
+}

@@ -42,6 +42,7 @@ import datetime as dt
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -63,6 +64,18 @@ OWED_WAITS_FILE = '20261122054826_mystery_bounty_and_addon_break_are_owed_waits.
 OWED_WAITS_MIGRATION = ROOT / 'supabase' / 'migrations' / OWED_WAITS_FILE
 PARITY_FILE = '20261122095254_all_in_showdown_sweep_and_award_groups_parity.sql'
 PARITY_MIGRATION = ROOT / 'supabase' / 'migrations' / PARITY_FILE
+WORST_FILE = '20261124171043_the_hand_gap_grade_names_its_worst_hands.sql'
+WORST_MIGRATION = ROOT / 'supabase' / 'migrations' / WORST_FILE
+FELT_FILE = '20261120000047_player_felt_latency_is_recorded_hourly.sql'
+FELT_MIGRATION = ROOT / 'supabase' / 'migrations' / FELT_FILE
+BREAK_PREDICATE_FILE = '20261126031922_hand_gap_tournament_break_predicate_requires_active_break.sql'
+BREAK_PREDICATE_MIGRATION = ROOT / 'supabase' / 'migrations' / BREAK_PREDICATE_FILE
+RULE_HOLD_FILE = '20261223151500_primetime_batch_doors_f06_fusion_triggers_and_rule_holds.sql'
+RULE_HOLD_MIGRATION = ROOT / 'supabase' / 'migrations' / RULE_HOLD_FILE
+PROJ_SKIP_FILE = '20261223151600_primetime_projection_after_post_commit_adjacency_skip.sql'
+PROJ_SKIP_MIGRATION = ROOT / 'supabase' / 'migrations' / PROJ_SKIP_FILE
+PHASE7_FILE = '20261224043100_primetime_phase7_breaks_f06_lane_alert_twins_bounty_hold.sql'
+PHASE7_MIGRATION = ROOT / 'supabase' / 'migrations' / PHASE7_FILE
 SCRIPT_SQL = ROOT / 'scripts' / 'sql' / 'hand-gap-unintended-delay.sql'
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -74,8 +87,8 @@ env = {k: v for k, v in os.environ.items() if not k.startswith('PG')}
 env['LC_ALL'] = 'C'
 as_owner = ['runuser', '-u', 'postgres', '--'] if os.geteuid() == 0 else []
 cluster = pathlib.Path(tempfile.mkdtemp(prefix='hand-gap-'))
-sock = cluster / 'socket'
-sock.mkdir(mode=0o700)
+sock = pathlib.Path(os.environ['PG_UNIX_SOCKET_DIR']) if os.environ.get('PG_UNIX_SOCKET_DIR') else cluster / 'socket'
+sock.mkdir(parents=True, mode=0o700, exist_ok=True)
 if as_owner:
     shutil.chown(cluster, 'postgres')
     shutil.chown(sock, 'postgres')
@@ -114,7 +127,7 @@ CREATE INDEX idx_hand_history_table_created ON hand_history(table_id, created_at
 CREATE TABLE lightning_hand(hand_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), hand_history_id uuid);
 CREATE INDEX idx_lightning_hand_hand_history_id ON lightning_hand(hand_history_id);
 CREATE TABLE engine_maintenance_break_log(break_started_at timestamptz PRIMARY KEY, break_ended_at timestamptz);
-CREATE TABLE tournaments(id uuid PRIMARY KEY, break_started_at timestamptz, break_ends_at timestamptz,
+CREATE TABLE tournaments(id uuid PRIMARY KEY, on_break boolean DEFAULT false, break_started_at timestamptz, break_ends_at timestamptz,
   addon_period_started_at timestamptz, addon_period_ends_at timestamptz,
   addon_break_minutes integer NOT NULL DEFAULT 1,
   is_rebuy boolean DEFAULT false, is_reentry boolean DEFAULT false,
@@ -123,6 +136,9 @@ CREATE TABLE tournament_bounty_awards(id uuid PRIMARY KEY DEFAULT gen_random_uui
   tournament_id uuid NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
   table_id uuid, hand_id text, reserved_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX idx_bounty_awards_tournament ON tournament_bounty_awards(tournament_id, reserved_at);
+CREATE TABLE ca_tournament_break_resumptions(tournament_id uuid PRIMARY KEY,
+  last_break_started_at timestamptz, last_break_ended_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp());
 CREATE SCHEMA smarter_private;
 CREATE TABLE tournament_seat_move_receipts(request_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tournament_id uuid NOT NULL,
   user_id uuid, source_table_id uuid NOT NULL, destination_table_id uuid NOT NULL, moved_at timestamptz NOT NULL DEFAULT now());
@@ -726,9 +742,504 @@ try:
           and g48_chk['unintended_p95_ms'] == 2000 and g48_chk['over_budget'] == 6,
           {'g48_chk': g48_chk})
 
+    # Phase 6 (20261124171043_the_hand_gap_grade_names_its_worst_hands): the grade names its slowest hands, and Backup's
+    # sample judge (server/standby/standby-engine.sh check_soak_hand_gap_delay)
+    # reads them. The judge runs for real here, against this cluster, on hands
+    # written in the last few minutes (it grades the window ending now()).
+    STANDBY = ROOT / 'server' / 'standby' / 'standby-engine.sh'
+    plain_owed = 5750  # 1400 + 1500 + 1100 + 250 + 1500, as phase 5d proves
+
+    def insert_recent_pairs(gaps_ms, start):
+        tid = str(uuid.uuid4())
+        ids, cur = [], start
+        for i in range(len(gaps_ms) + 1):
+            hid = str(uuid.uuid4())
+            ids.append(hid)
+            st, en = cur, cur + dt.timedelta(seconds=10)
+            row_cad = f"'{plain_cadence}'::jsonb" if i > 0 else 'NULL'
+            run(f"""INSERT INTO hand_history(id, table_id, tournament_id, started_at, ended_at, created_at,
+                                             actions, players, pots, showdown, cadence)
+                    VALUES ('{hid}', '{tid}', NULL, '{st.isoformat()}', '{en.isoformat()}', '{en.isoformat()}',
+                            '{call_action}'::jsonb,
+                            '[{{"userId": "u1", "stack": 100}}, {{"userId": "u2", "stack": 100}}]'::jsonb,
+                            '[]'::jsonb, '[{{"user_id": "u1", "seat": 1}}, {{"user_id": "u2", "seat": 2}}]'::jsonb,
+                            {row_cad})""")
+            if i < len(gaps_ms):
+                cur = en + dt.timedelta(milliseconds=gaps_ms[i])
+        return tid, ids
+
+    def judge(since):
+        script = (f'set -Eeuo pipefail; source {shlex.quote(str(STANDBY))}; '
+                  f'psql_db() {{ {shlex.quote(str(pg / "psql"))} -X -v ON_ERROR_STOP=1 -h {shlex.quote(str(sock))} '
+                  f'-p {PORT} -U postgres -d postgres "$@"; }}; '
+                  f'check_soak_hand_gap_delay {since} 15')
+        r = subprocess.run(['bash', '-c', script], text=True, capture_output=True, env=env, timeout=120)
+        return r.returncode, (json.loads(r.stdout) if r.stdout.strip() else None), r.stderr
+
+    now = dt.datetime.now(dt.timezone.utc)
+    since = int((now - dt.timedelta(minutes=14)).timestamp())
+    # 2026-11-24 12:47Z refusal of 19203b9a1f0b: 14 cash showdown_checked_river
+    # pairs, 13 on time and ONE 1,422 ms late.
+    gaps_1247 = [plain_owed + 1] * 13 + [plain_owed + 1422]
+    t1247, ids1247 = insert_recent_pairs(gaps_1247, now - dt.timedelta(minutes=8))
+    rc, verdict, err = judge(since)
+    cell1247 = next((c for c in (verdict or {}).get('cells', [])
+                     if c['kind'] == 'cash' and c['shape'] == 'showdown_checked_river'), None)
+    check('judge on the grader before 20261124171043_the_hand_gap_grade_names_its_worst_hands: the 12:47Z sample (one 1,422 ms hand of 14) passes, ids unavailable',
+          rc == 0 and verdict['status'] == 'pass' and verdict['extremesAvailable'] is False
+          and cell1247 and cell1247['n'] == 14 and cell1247['overBudget'] == 1 and cell1247['maxMs'] is None,
+          {'rc': rc, 'verdict': verdict, 'stderr': err})
+
+    run(WORST_MIGRATION.read_text())
+    worst_proof = WORST_MIGRATION.read_text().split('@live-proof: ', 1)[1].split('\n', 1)[0]
+    check('migration 20261124171043_the_hand_gap_grade_names_its_worst_hands installs as written and its live proof holds',
+          run('SELECT ' + worst_proof) == 't', worst_proof)
+    run(WORST_MIGRATION.read_text())
+    check('migration 20261124171043_the_hand_gap_grade_names_its_worst_hands is idempotent', run('SELECT ' + worst_proof) == 't', worst_proof)
+    check('the grader keeps its security, owner grants and comment after the re-create',
+          run("SELECT prosecdef AND provolatile = 's' AND has_function_privilege('service_role', oid, 'EXECUTE')"
+              " AND NOT has_function_privilege('anon', oid, 'EXECUTE')"
+              " AND NOT has_function_privilege('authenticated', oid, 'EXECUTE')"
+              " FROM pg_proc WHERE oid = 'public.fn_ca_hand_gap_unintended_delay(timestamp with time zone,integer)'::regprocedure") == 't')
+
+    g47_after = grade(47).get(('cash', 'showdown_checked_river'))
+    check('every existing column grades exactly as before; the new ones name the slowest hands',
+          g47_after and all(g47_after[k] == g47_chk[k] for k in g47_chk)
+          and g47_after['unintended_max_ms'] == 900 and len(g47_after['worst_hands']) == 5
+          and all(w['unintended_ms'] == 900 for w in g47_after['worst_hands']),
+          {'before': g47_chk, 'after': g47_after})
+
+    insert_custom_pairs(49, 6, actions_json=call_action, gap_ms=6250, cadence_json=plain_cadence)
+    history_before = int(run('SELECT count(*) FROM ca_hand_gap_watch_history'))
+    watch(49)
+    history_after = int(run('SELECT count(*) FROM ca_hand_gap_watch_history'))
+    check('fn_ca_hand_gap_watch still records its window through the re-created grader',
+          history_after > history_before, {'before': history_before, 'after': history_after})
+
+    rc, verdict, err = judge(since)
+    cell1247 = next((c for c in (verdict or {}).get('cells', [])
+                     if c['kind'] == 'cash' and c['shape'] == 'showdown_checked_river'), None)
+    check('judge after 20261124171043_the_hand_gap_grade_names_its_worst_hands: the 12:47Z sample still passes and now names its slowest hand',
+          rc == 0 and verdict['status'] == 'pass' and verdict['extremesAvailable'] is True
+          and cell1247 and cell1247['maxMs'] == 1422
+          and cell1247['worstHands'][0]['hand_id'] == ids1247[13]
+          and cell1247['worstHands'][0]['unintended_ms'] == 1422,
+          {'rc': rc, 'verdict': verdict, 'stderr': err, 'slow_hand': ids1247[13]})
+
+    tstall, idsstall = insert_recent_pairs([plain_owed + 2, plain_owed + 6100], now - dt.timedelta(minutes=9))
+    rc, verdict, err = judge(since)
+    check('judge after 20261124171043_the_hand_gap_grade_names_its_worst_hands: one 6,100 ms stall fails on the hard ceiling and the verdict names that hand',
+          rc == 1 and verdict['status'] == 'fail'
+          and [b['rule'] for b in verdict['breaches']] == ['hard_ceiling']
+          and 'kind=cash shape=showdown_checked_river n=16 rule=hard_ceiling max_ms=6100 > ceiling_ms=5000' in err
+          and f'{idsstall[1]}:6100ms' in err,
+          {'rc': rc, 'verdict': verdict, 'stderr': err, 'stall_hand': idsstall[1]})
+
+    # Phase 7 (20261126031922, incident 1e532243): TournamentManagerBase.resumeFromBreak()
+    # clears on_break=false and break_ends_at=NULL while leaving break_started_at set.
+    # Prove fail-before and pass-after across fn_ca_hand_gap_unintended_delay,
+    # reliability_runbook_hand_gap_classification, and fn_ca_felt_latency for all
+    # 4 tournament break states.
+    felt_src = FELT_MIGRATION.read_text()
+    felt_start = felt_src.index('CREATE OR REPLACE FUNCTION public.fn_ca_felt_latency(')
+    felt_end = felt_src.index('$function$;', felt_start) + len('$function$;')
+    run(felt_src[felt_start:felt_end])
+
+    w52_start = T0 + dt.timedelta(minutes=5 * 51)
+    w52_end = T0 + dt.timedelta(minutes=5 * 52)
+    tour_resumed = str(uuid.uuid4())
+    tour_active_open = str(uuid.uuid4())
+    tour_countdown = str(uuid.uuid4())
+    tour_short_resumed = str(uuid.uuid4())
+    # 1. Resumed 25 minutes earlier: on_break=false, break_ends_at=NULL, old break_started_at
+    run(f"""INSERT INTO tournaments(id, on_break, break_started_at, break_ends_at)
+            VALUES ('{tour_resumed}', false, '{(w52_start - dt.timedelta(minutes=25)).isoformat()}', NULL)""")
+    # 2. Active pre-countdown break: on_break=true, break_ends_at=NULL, started 2 minutes ago
+    run(f"""INSERT INTO tournaments(id, on_break, break_started_at, break_ends_at)
+            VALUES ('{tour_active_open}', true, '{(w52_start - dt.timedelta(minutes=2)).isoformat()}', NULL)""")
+    # 3. Active countdown break: break_ends_at IS NOT NULL covering window 52
+    run(f"""INSERT INTO tournaments(id, on_break, break_started_at, break_ends_at)
+            VALUES ('{tour_countdown}', true, '{(w52_start - dt.timedelta(minutes=1)).isoformat()}',
+                    '{(w52_end + dt.timedelta(minutes=1)).isoformat()}')""")
+    # 4. Short (<60s) break that already resumed: on_break=false, break_ends_at=NULL,
+    #    break_started_at stamped inside the hand gap
+    short_h1_start = w52_start + dt.timedelta(seconds=10)
+    short_h1_end = short_h1_start + dt.timedelta(seconds=10)
+    short_break_at = short_h1_end + dt.timedelta(seconds=2)
+    short_h2_start = short_h1_end + dt.timedelta(seconds=25)
+    short_h2_end = short_h2_start + dt.timedelta(seconds=10)
+    run(f"""INSERT INTO tournaments(id, on_break, break_started_at, break_ends_at)
+            VALUES ('{tour_short_resumed}', false, '{short_break_at.isoformat()}', NULL)""")
+
+    t_resumed = table('fold', lambda k: 1200, [52], tournament=tour_resumed)
+    t_active_open = table('showdown_checked_river', lambda k: 2200, [52], tournament=tour_active_open)
+    t_countdown = table('showdown_river_chips', lambda k: 2400, [52], tournament=tour_countdown)
+    t_short = str(uuid.uuid4())
+    run(f"""INSERT INTO hand_history(id, table_id, tournament_id, created_at, started_at, ended_at, actions, players, pots, showdown)
+            VALUES
+              ('{uuid.uuid4()}', '{t_short}', '{tour_short_resumed}', '{short_h1_end.isoformat()}', '{short_h1_start.isoformat()}', '{short_h1_end.isoformat()}', '[]'::jsonb, '[{{"userId":"{U1}","stack":100}},{{"userId":"{U2}","stack":100}}]'::jsonb, '[]'::jsonb, '[]'::jsonb),
+              ('{uuid.uuid4()}', '{t_short}', '{tour_short_resumed}', '{short_h2_end.isoformat()}', '{short_h2_start.isoformat()}', '{short_h2_end.isoformat()}', '[]'::jsonb, '[{{"userId":"{U1}","stack":100}},{{"userId":"{U2}","stack":100}}]'::jsonb, '[]'::jsonb, '[]'::jsonb)""")
+
+    # Fail-before proof: BEFORE 20261126031922, all 3 functions treat tour_resumed as on break forever!
+    g52_before = grade(52)
+    felt_before = int(run(
+        f"SELECT count(*) FROM public.fn_ca_felt_latency('{w52_start.isoformat()}', '{w52_end.isoformat()}') "
+        f"WHERE table_id = '{t_resumed}' AND excluded = 'break'"))
+    run("UPDATE financial_alerts SET resolved = true WHERE source = 'fn_ca_hand_gap_watch' AND NOT resolved")
+    fa_resumed = run(
+        "INSERT INTO financial_alerts(severity, source, message, context) VALUES "
+        "('critical', 'fn_ca_hand_gap_watch', 'gap', "
+        f"jsonb_build_object('kind', 'tournament', 'shape', 'fold', 'window_end', '{w52_end.isoformat()}', 'budget_ms', 250)) "
+        "RETURNING id")
+    rb_before = json.loads(run(
+        f"SELECT smarter_private.reliability_runbook_hand_gap_classification('{uuid.uuid4()}', true, '{{}}'::jsonb, now())"))
+    check('before 20261126031922: resumed post-break tournament is falsely excluded/classified as break across all 3 functions',
+          ('tournament', 'fold') not in g52_before
+          and felt_before > 0
+          and rb_before['alerts'][0]['by_class'].get('tournament_break', 0) > 0
+          and rb_before['alerts'][0]['by_class'].get('other') is None,
+          {'g52_before': list(g52_before.values()), 'felt_before': felt_before, 'rb_before': rb_before})
+
+    # Install 20261126031922 and verify @live-proof + idempotency.
+    run(BREAK_PREDICATE_MIGRATION.read_text())
+    break_proof = BREAK_PREDICATE_MIGRATION.read_text().split('@live-proof: ', 1)[1].split('\n', 1)[0]
+    check('migration 20261126031922 installs as written and its live proof holds',
+          run('SELECT ' + break_proof) == 't', break_proof)
+    run(BREAK_PREDICATE_MIGRATION.read_text())
+    check('migration 20261126031922 is idempotent',
+          run('SELECT ' + break_proof) == 't', break_proof)
+
+    # Pass-after proof: resumed tournament is NOW graded and classified 'other' (alert stays open),
+    # while active pre-countdown break, active countdown break, and short resumed break remain excluded.
+    g52_after = grade(52)
+    resumed_pairs_15m = int(run(f"SELECT count(*) - 1 FROM hand_history WHERE table_id = '{t_resumed}'"))
+    felt_resumed_after = json.loads(run(
+        f"SELECT jsonb_build_object("
+        f"'graded', count(*) FILTER (WHERE excluded IS NULL), "
+        f"'break', count(*) FILTER (WHERE excluded = 'break')) "
+        f"FROM public.fn_ca_felt_latency('{w52_start.isoformat()}', '{w52_end.isoformat()}') "
+        f"WHERE table_id = '{t_resumed}'"))
+    felt_active_break = int(run(
+        f"SELECT count(*) FROM public.fn_ca_felt_latency('{w52_start.isoformat()}', '{w52_end.isoformat()}') "
+        f"WHERE table_id IN ('{t_active_open}', '{t_countdown}', '{t_short}') AND excluded IS NULL"))
+    rb_after = json.loads(run(
+        f"SELECT smarter_private.reliability_runbook_hand_gap_classification('{uuid.uuid4()}', false, '{{}}'::jsonb, now())"))
+    al_after = rb_after['alerts'][0]
+    check('after 20261126031922: resumed post-break tournament is graded, classified other (alert stays open), and included in felt latency',
+          ('tournament', 'fold') in g52_after
+          and g52_after[('tournament', 'fold')]['unintended_p95_ms'] == 1200
+          and al_after['by_class'].get('other', 0) == resumed_pairs_15m
+          and al_after['by_class'].get('tournament_break') == 1  # only tour_short_resumed's 1 in-gap break hand
+          and not al_after['all_intended']
+          and run(f"SELECT resolved FROM financial_alerts WHERE id = '{fa_resumed}'") == 'f'
+          and felt_resumed_after['graded'] > 0 and felt_resumed_after['break'] == 0,
+          {'g52_after': list(g52_after.values()), 'al_after': al_after, 'felt_resumed_after': felt_resumed_after})
+    check('after 20261126031922: active open-ended break, countdown break, and short in-gap resumed break remain excluded across grader and felt latency',
+          ('tournament', 'showdown_checked_river') not in g52_after
+          and ('tournament', 'showdown_river_chips') not in g52_after
+          and felt_active_break == 0,
+          {'g52_after': list(g52_after.values()), 'felt_active_break': felt_active_break})
+
     # Re-run diagnostic script against the final upgraded schema.
     run(SCRIPT_SQL.read_text())
-    check('scripts/sql/hand-gap-unintended-delay.sql executes cleanly after 20261122095254', True)
+    check('scripts/sql/hand-gap-unintended-delay.sql executes cleanly after 20261126031922', True)
+
+    # Phase 8 (20261223151500): bounded tournament rule_hold_ms / rule_hold_kind parity across
+    # fn_ca_hand_gap_unintended_delay, reliability_runbook_hand_gap_classification,
+    # fn_ca_felt_latency, and scripts/sql/hand-gap-unintended-delay.sql.
+    run("""
+      CREATE SCHEMA IF NOT EXISTS extensions;
+      CREATE FUNCTION public.fn_caller_is_engine() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
+      CREATE FUNCTION public.fn_platform_frozen() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+      CREATE TABLE IF NOT EXISTS public.profiles(id uuid PRIMARY KEY, is_horse boolean DEFAULT false);
+      CREATE TABLE IF NOT EXISTS public.tables(id uuid PRIMARY KEY, tournament_id uuid, f06_lifecycle bigint DEFAULT 1);
+      CREATE TABLE IF NOT EXISTS public.table_seats(id uuid PRIMARY KEY, table_id uuid, user_id uuid, left_at timestamptz, joined_at timestamptz, stack numeric);
+      CREATE TABLE IF NOT EXISTS public.tournament_launch_receipts(tournament_id uuid PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS public.hand_atomic_commits(hand_id uuid PRIMARY KEY, table_id uuid, hand_number bigint, post_commit_payload jsonb);
+      CREATE TABLE IF NOT EXISTS public.hand_projection_outbox(hand_id uuid PRIMARY KEY, table_id uuid, hand_number bigint);
+      CREATE TABLE IF NOT EXISTS smarter_private.f06_hand_permits(
+        permit_id uuid PRIMARY KEY, tournament_id uuid, table_id uuid, lifecycle bigint,
+        hand_number bigint, custody_id uuid, generation uuid, state text DEFAULT 'reserved', evidence_id uuid
+      );
+      CREATE TABLE IF NOT EXISTS smarter_private.hand_continuations(
+        table_id uuid, hand_number bigint, tournament_id uuid, permit_id uuid,
+        original_generation uuid, writer_generation uuid, sequence bigint,
+        payload text, payload_sha256 text, updated_at timestamptz DEFAULT now(),
+        PRIMARY KEY (table_id, hand_number)
+      );
+      CREATE TABLE IF NOT EXISTS smarter_private.hand_continuation_dispositions(
+        table_id uuid, hand_number bigint, disposition text, PRIMARY KEY (table_id, hand_number)
+      );
+      CREATE TABLE IF NOT EXISTS smarter_private.hand_submission_dispositions(
+        table_id uuid, hand_number bigint, disposition text, PRIMARY KEY (table_id, hand_number)
+      );
+      CREATE TABLE IF NOT EXISTS smarter_private.snapshot_retention_scan(
+        singleton boolean PRIMARY KEY, through_at timestamptz DEFAULT '-infinity',
+        after_id uuid DEFAULT '00000000-0000-0000-0000-000000000000', examined bigint DEFAULT 0,
+        updated_at timestamptz DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS public.hand_state_snapshots(
+        id uuid PRIMARY KEY, created_at timestamptz, table_id uuid, hand_number bigint
+      );
+      CREATE TABLE IF NOT EXISTS smarter_private.horse_adaptive_disposal_certificates(
+        table_id uuid, hand_number bigint
+      );
+      CREATE SEQUENCE IF NOT EXISTS smarter_private.test_f06_seq START WITH 1;
+      CREATE FUNCTION smarter_private.horse_snapshot_disposable(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+      CREATE FUNCTION smarter_private.f06_allocate_number_above(p_floor bigint) RETURNS bigint LANGUAGE plpgsql AS $$
+        DECLARE v_n bigint;
+        BEGIN
+          v_n := nextval('smarter_private.test_f06_seq');
+          IF v_n < p_floor THEN
+            PERFORM setval('smarter_private.test_f06_seq', p_floor, true);
+            v_n := p_floor;
+          END IF;
+          RETURN v_n;
+        END $$;
+      CREATE FUNCTION smarter_private.lock_hand_continuation_maintenance_lane() RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
+      CREATE FUNCTION public.fn_ca_f06_share_table_lane(uuid, uuid, uuid) RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
+      CREATE FUNCTION public.fn_f06_begin_hand(uuid, uuid, uuid, bigint, uuid, bigint, uuid) RETURNS jsonb LANGUAGE sql AS $$
+        SELECT jsonb_build_object('ok', false, 'reason', 'source_excluded') $$;
+      CREATE FUNCTION public.fn_ensure_late_registration_capacity(uuid, integer) RETURNS jsonb LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'MTT_ADMISSION_CONTRACT_MISSING_OR_UNKNOWN' USING ERRCODE = '55000'; END $$;
+      CREATE TABLE IF NOT EXISTS public.audit_trail(id uuid PRIMARY KEY DEFAULT gen_random_uuid());
+      CREATE TABLE IF NOT EXISTS public.unions(id uuid PRIMARY KEY DEFAULT gen_random_uuid());
+      CREATE PUBLICATION supabase_realtime FOR TABLE public.audit_trail, public.unions;
+    """)
+    run(RULE_HOLD_MIGRATION.read_text())
+    rule_hold_proofs = [
+        line.split('@live-proof: ', 1)[1].strip()
+        for line in RULE_HOLD_MIGRATION.read_text().splitlines()
+        if line.startswith('-- @live-proof: ')
+    ]
+    for idx, rp in enumerate(rule_hold_proofs, 1):
+        check(f'migration 20261223151500 installs and @live-proof #{idx} holds',
+              run('SELECT ' + rp) == 't', rp)
+    run(RULE_HOLD_MIGRATION.read_text())
+    check('migration 20261223151500 is idempotent',
+          all(run('SELECT ' + rp) == 't' for rp in rule_hold_proofs))
+
+    run(PROJ_SKIP_MIGRATION.read_text())
+    proj_skip_proofs = [
+        line.split('@live-proof: ', 1)[1].strip()
+        for line in PROJ_SKIP_MIGRATION.read_text().splitlines()
+        if line.startswith('-- @live-proof: ')
+    ]
+    for idx, pp in enumerate(proj_skip_proofs, 1):
+        check(f'migration 20261223151600 installs and @live-proof #{idx} holds',
+              run('SELECT ' + pp) == 't', pp)
+    run(PROJ_SKIP_MIGRATION.read_text())
+    check('migration 20261223151600 is idempotent',
+          all(run('SELECT ' + pp) == 't' for pp in proj_skip_proofs))
+
+    tour_rh = str(uuid.uuid4())
+    run(f"INSERT INTO tournaments(id) VALUES ('{tour_rh}')")
+    w55_start = T0 + dt.timedelta(minutes=5 * 54)
+    w55_end = T0 + dt.timedelta(minutes=5 * 55)
+    # 8a. Allowed < 60s rule holds ('addon_break' 20s and 'hand_for_hand' 15s on tournament fold/showdown)
+    #     grade 0 ms unintended and are excluded from hourly raw felt_latency spikes.
+    addon_hold_cad = {'hold_ms': 1850, 'rest_ms': 1500, 'rebuy_pause_ms': 0,
+                      'rule_hold_kind': 'addon_break', 'rule_hold_ms': 20000}
+    h4h_hold_cad = {'hold_ms': 4750, 'rest_ms': 1500, 'rebuy_pause_ms': 0,
+                    'all_in_showdown': True, 'bets_sweep_owed': False,
+                    'rule_hold_kind': 'hand_for_hand', 'rule_hold_ms': 15000}
+    t_rh_addon = table('fold', on_time, [55], tournament=tour_rh,
+                       base_owed_ms=3350 + 20000, cadence=addon_hold_cad)
+    t_rh_h4h = table('all_in_showdown', on_time, [55], tournament=tour_rh,
+                     base_owed_ms=6250 + 15000, cadence=h4h_hold_cad)
+    g55 = grade(55)
+    r55_fold = g55.get(('tournament', 'fold'))
+    r55_ai = g55.get(('tournament', 'all_in_showdown'))
+    felt55_unexcluded = int(run(
+        f"SELECT count(*) FROM public.fn_ca_felt_latency('{w55_start.isoformat()}', '{w55_end.isoformat()}') "
+        f"WHERE table_id IN ('{t_rh_addon}', '{t_rh_h4h}') AND excluded IS NULL"))
+    check('rule_hold: allowed < 60s addon_break and hand_for_hand rule_hold_ms grade 0 ms unintended and exclude raw felt_latency spikes',
+          r55_fold and r55_fold['graded'] and r55_fold['owed_p50_ms'] == 23350
+          and r55_fold['unintended_p95_ms'] == 0 and r55_fold['over_budget'] == 0
+          and r55_ai and r55_ai['graded'] and r55_ai['owed_p50_ms'] == 21250
+          and r55_ai['unintended_p95_ms'] == 0 and r55_ai['over_budget'] == 0
+          and felt55_unexcluded == 0,
+          {'r55_fold': r55_fold, 'r55_ai': r55_ai, 'felt55_unexcluded': felt55_unexcluded})
+
+    # 8b. Disallowed rule_hold_kind ('balance_park'), cash table claiming rule_hold_ms = 90000,
+    #     and tournament hand whose actual delay exceeds its bounded rule_hold_ms are ALL caught
+    #     as unintended delay over budget; over-cap 90000 ms is clamped to 60000 ms max.
+    disallowed_kind_cad = {'hold_ms': 1850, 'rest_ms': 1500, 'rebuy_pause_ms': 0,
+                           'rule_hold_kind': 'balance_park', 'rule_hold_ms': 12000}
+    overcap_cash_cad = {'hold_ms': 1850, 'rest_ms': 1500, 'rebuy_pause_ms': 0,
+                        'rule_hold_kind': 'addon_break', 'rule_hold_ms': 90000}
+    overcap_tour_cad = {'hold_ms': 1850, 'rest_ms': 1500, 'rebuy_pause_ms': 0,
+                        'rule_hold_kind': 'final_table_redraw', 'rule_hold_ms': 90000}
+    table('fold', on_time, [56], tournament=tour_rh,
+          base_owed_ms=3350 + 12000, cadence=disallowed_kind_cad)
+    table('fold', on_time, [56], tournament=None,
+          base_owed_ms=3350 + 12000, cadence=overcap_cash_cad)
+    table('showdown_checked_river', on_time, [56], tournament=tour_rh,
+          base_owed_ms=5750 + 10000, cadence=overcap_tour_cad)
+    g56 = grade(56)
+    r56_disallowed = g56.get(('tournament', 'fold'))
+    r56_cash = g56.get(('cash', 'fold'))
+    r56_clamped = g56.get(('tournament', 'showdown_checked_river'))
+    check('rule_hold: disallowed rule_hold_kind and cash tables receive 0 rule_hold credit, and 90000 ms is clamped to 60000 ms',
+          r56_disallowed and r56_disallowed['owed_p50_ms'] == 3350
+          and r56_disallowed['unintended_p95_ms'] == 12000 and r56_disallowed['over_budget'] >= 5
+          and r56_cash and r56_cash['owed_p50_ms'] == 3350
+          and r56_cash['unintended_p95_ms'] == 12000 and r56_cash['over_budget'] >= 5
+          and r56_clamped and r56_clamped['owed_p50_ms'] == 5750 + 60000,
+          {'r56_disallowed': r56_disallowed, 'r56_cash': r56_cash, 'r56_clamped': r56_clamped})
+
+    run(SCRIPT_SQL.read_text())
+    check('scripts/sql/hand-gap-unintended-delay.sql executes cleanly after 20261223151500', True)
+
+    # Phase 9 (20261224043100): closed-break timestamp retention (ca_tournament_break_resumptions +
+    # fn_cancelled_tournament_parent_is_immutable break-exit hook), sargable break_log predicates, and
+    # mystery_bounty_hold <= 15,000 ms watch parity across grader, runbook, felt_latency & script.
+    run("""
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'engine_lightning_lane') THEN
+          CREATE ROLE engine_lightning_lane NOLOGIN;
+        END IF;
+      END $$;
+      GRANT USAGE ON SCHEMA smarter_private TO service_role, engine_lightning_lane;
+      CREATE SCHEMA IF NOT EXISTS auth;
+      CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+      CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'service_role'::text $$;
+      CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{"role":"service_role"}'::jsonb $$;
+      CREATE TABLE IF NOT EXISTS public.tournament_cancellation_receipts(
+        tournament_id uuid PRIMARY KEY
+      );
+      CREATE OR REPLACE FUNCTION public.fn_is_platform_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
+      CREATE OR REPLACE FUNCTION public.fn_cancelled_tournament_parent_is_immutable()
+       RETURNS trigger
+       LANGUAGE plpgsql
+       SECURITY DEFINER
+       SET search_path TO 'public'
+      AS $function$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM public.tournament_cancellation_receipts h
+                    WHERE h.tournament_id=OLD.id) THEN
+          RAISE EXCEPTION 'receipted cancellation % is immutable',OLD.id
+            USING ERRCODE='55000';
+        END IF;
+        IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+      END;
+      $function$;
+      DROP TRIGGER IF EXISTS cancelled_tournament_parent_is_immutable ON public.tournaments;
+      CREATE TRIGGER cancelled_tournament_parent_is_immutable
+        BEFORE DELETE OR UPDATE OF on_break, break_started_at, break_ends_at
+        ON public.tournaments
+        FOR EACH ROW EXECUTE FUNCTION public.fn_cancelled_tournament_parent_is_immutable();
+      CREATE OR REPLACE FUNCTION smarter_private.fn_smarter_data_api_pre_request() RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
+      CREATE OR REPLACE FUNCTION smarter_private.reconcile_stale_operational_alert_mirrors(p_batch_limit integer DEFAULT 3000)
+        RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN RETURN jsonb_build_object('total_resolved', 0); END $$;
+      ALTER TABLE public.operational_alert_events
+        ADD COLUMN IF NOT EXISTS delivery_count bigint DEFAULT 1,
+        ADD COLUMN IF NOT EXISTS received_at timestamptz DEFAULT clock_timestamp(),
+        ADD COLUMN IF NOT EXISTS last_received_at timestamptz DEFAULT clock_timestamp(),
+        ADD COLUMN IF NOT EXISTS investigation_status text DEFAULT 'new',
+        ADD COLUMN IF NOT EXISTS investigation jsonb DEFAULT '{}'::jsonb;
+    """)
+    run(PHASE7_MIGRATION.read_text())
+    phase7_proofs = [
+        line.split('@live-proof: ', 1)[1].strip()
+        for line in PHASE7_MIGRATION.read_text().splitlines()
+        if line.startswith('-- @live-proof: ')
+    ]
+    for idx, p7p in enumerate(phase7_proofs, 1):
+        check(f'migration 20261224043100 installs and @live-proof #{idx} holds',
+              run('SELECT ' + p7p) == 't', p7p)
+    run(PHASE7_MIGRATION.read_text())
+    check('migration 20261224043100 is idempotent',
+          all(run('SELECT ' + p7p) == 't' for p7p in phase7_proofs))
+
+    # 9a. mystery_bounty_hold <= 15,000 ms parity:
+    #     12,000 ms hold credits full 12,000 ms (0 ms unintended, excluded from raw felt_latency spikes),
+    #     while 25,000 ms hold is capped at 15,000 ms (+10,000 ms unintended delay caught over 250 ms budget).
+    tour_mb = str(uuid.uuid4())
+    run(f"INSERT INTO tournaments(id) VALUES ('{tour_mb}')")
+    w57_start = T0 + dt.timedelta(minutes=5 * 56)
+    w57_end = T0 + dt.timedelta(minutes=5 * 57)
+    mb_12s_cad = {'hold_ms': 1850, 'rest_ms': 1500, 'rebuy_pause_ms': 0,
+                  'rule_hold_kind': 'mystery_bounty_hold', 'rule_hold_ms': 12000}
+    mb_25s_cad = {'hold_ms': 4750, 'rest_ms': 1500, 'rebuy_pause_ms': 0,
+                  'all_in_showdown': True, 'bets_sweep_owed': False,
+                  'rule_hold_kind': 'mystery_bounty_hold', 'rule_hold_ms': 25000}
+    t_mb_12s = table('fold', on_time, [57], tournament=tour_mb,
+                     base_owed_ms=3350 + 12000, cadence=mb_12s_cad)
+    t_mb_25s = table('all_in_showdown', on_time, [57], tournament=tour_mb,
+                     base_owed_ms=6250 + 25000, cadence=mb_25s_cad)
+    g57 = grade(57)
+    r57_12s = g57.get(('tournament', 'fold'))
+    r57_25s = g57.get(('tournament', 'all_in_showdown'))
+    felt57_12s = int(run(
+        f"SELECT count(*) FROM public.fn_ca_felt_latency('{w57_start.isoformat()}', '{w57_end.isoformat()}') "
+        f"WHERE table_id = '{t_mb_12s}' AND excluded IS NULL"))
+    felt57_25s = int(run(
+        f"SELECT count(*) FROM public.fn_ca_felt_latency('{w57_start.isoformat()}', '{w57_end.isoformat()}') "
+        f"WHERE table_id = '{t_mb_25s}' AND excluded IS NULL"))
+    check('mystery_bounty_hold: 12,000 ms hold grades 0 ms unintended while 25,000 ms hold caps at 15,000 ms (+10,000 ms unintended)',
+          r57_12s and r57_12s['graded'] and r57_12s['owed_p50_ms'] == 3350 + 12000
+          and r57_12s['unintended_p95_ms'] == 0 and r57_12s['over_budget'] == 0
+          and r57_25s and r57_25s['graded'] and r57_25s['owed_p50_ms'] == 6250 + 15000
+          and r57_25s['unintended_p95_ms'] == 10000 and r57_25s['over_budget'] >= 5
+          and felt57_12s == 0 and felt57_25s > 0,
+          {'r57_12s': r57_12s, 'r57_25s': r57_25s, 'felt57_12s': felt57_12s, 'felt57_25s': felt57_25s})
+
+    # 9b. Closed-break timestamp retention via poker_arena_tournament_guard -> ca_tournament_break_resumptions:
+    #     Transitioning on_break=true, break_ends_at=T_break_end -> on_break=false, break_ends_at=NULL
+    #     stamps ca_tournament_break_resumptions.last_break_ended_at = T_break_end.
+    #     A 45s break that resumes on time (next hand +2s after last_break_ended_at) grades <= 0 ms unintended,
+    #     whereas a real +12s post-break stall after last_break_ended_at is caught over budget!
+    w58_start = T0 + dt.timedelta(minutes=5 * 57)
+    w58_end = T0 + dt.timedelta(minutes=5 * 58)
+    tour_br_ok = str(uuid.uuid4())
+    tour_br_stall = str(uuid.uuid4())
+    br_h1_start = w58_start + dt.timedelta(seconds=5)
+    br_h1_end = br_h1_start + dt.timedelta(seconds=10)
+    br_started = br_h1_end + dt.timedelta(seconds=1)
+    br_ended = br_h1_end + dt.timedelta(seconds=45)
+    run(f"""
+      INSERT INTO tournaments(id, on_break, break_started_at, break_ends_at)
+      VALUES
+        ('{tour_br_ok}', true, '{br_started.isoformat()}', '{br_ended.isoformat()}'),
+        ('{tour_br_stall}', true, '{br_started.isoformat()}', '{br_ended.isoformat()}');
+      UPDATE tournaments SET on_break = false, break_ends_at = NULL
+       WHERE id IN ('{tour_br_ok}', '{tour_br_stall}');
+    """)
+    stamped_cnt = int(run(
+        f"SELECT count(*) FROM public.ca_tournament_break_resumptions "
+        f"WHERE tournament_id IN ('{tour_br_ok}', '{tour_br_stall}') "
+        f"  AND last_break_ended_at = '{br_ended.isoformat()}'"))
+    check('break_resumptions: updating tournaments out of on_break stamps ca_tournament_break_resumptions.last_break_ended_at',
+          stamped_cnt == 2, {'stamped_cnt': stamped_cnt})
+
+    t_br_ok = str(uuid.uuid4())
+    t_br_stall = str(uuid.uuid4())
+    ok_h2_start = br_ended + dt.timedelta(milliseconds=3350)
+    ok_h2_end = ok_h2_start + dt.timedelta(seconds=10)
+    stall_h2_start = br_ended + dt.timedelta(milliseconds=5750 + 9000)
+    stall_h2_end = stall_h2_start + dt.timedelta(seconds=10)
+    shown_two = json.dumps([{'user_id': U1}, {'user_id': U2}])
+    two_players = json.dumps([{'userId': U1, 'stack': 100}, {'userId': U2, 'stack': 100}])
+    one_pot = json.dumps([{'awards': [{'userId': U1, 'amount': 10}]}])
+    run(f"""
+      INSERT INTO hand_history(id, table_id, tournament_id, created_at, started_at, ended_at, actions, players, pots, showdown)
+      VALUES
+        ('{uuid.uuid4()}', '{t_br_ok}', '{tour_br_ok}', '{br_h1_end.isoformat()}', '{br_h1_start.isoformat()}', '{br_h1_end.isoformat()}', '[]'::jsonb, '{two_players}'::jsonb, '{one_pot}'::jsonb, '[]'::jsonb),
+        ('{uuid.uuid4()}', '{t_br_ok}', '{tour_br_ok}', '{ok_h2_end.isoformat()}', '{ok_h2_start.isoformat()}', '{ok_h2_end.isoformat()}', '[]'::jsonb, '{two_players}'::jsonb, '{one_pot}'::jsonb, '[]'::jsonb),
+        ('{uuid.uuid4()}', '{t_br_stall}', '{tour_br_stall}', '{br_h1_end.isoformat()}', '{br_h1_start.isoformat()}', '{br_h1_end.isoformat()}', '[]'::jsonb, '{two_players}'::jsonb, '{one_pot}'::jsonb, '{shown_two}'::jsonb),
+        ('{uuid.uuid4()}', '{t_br_stall}', '{tour_br_stall}', '{stall_h2_end.isoformat()}', '{stall_h2_start.isoformat()}', '{stall_h2_end.isoformat()}', '[]'::jsonb, '{two_players}'::jsonb, '{one_pot}'::jsonb, '{shown_two}'::jsonb)
+    """)
+    g58 = grade(58)
+    r58_ok = g58.get(('tournament', 'fold'))
+    r58_stall = g58.get(('tournament', 'showdown_checked_river'))
+    check('break_resumptions: elapsed 45s break is credited to 0 ms unintended when resumption is on time, while +9,000 ms post-break stall is caught over budget',
+          r58_ok and r58_ok['graded'] and r58_ok['unintended_p95_ms'] == 0 and r58_ok['over_budget'] == 0
+          and r58_stall and r58_stall['graded'] and r58_stall['unintended_p95_ms'] == 9000 and r58_stall['over_budget'] == 1,
+          {'r58_ok': r58_ok, 'r58_stall': r58_stall})
+
+    run(SCRIPT_SQL.read_text())
+    check('scripts/sql/hand-gap-unintended-delay.sql executes cleanly after 20261224043100', True)
 
     results['history_rows'] = int(run('SELECT count(*) FROM ca_hand_gap_watch_history'))
     results['passed'] = True

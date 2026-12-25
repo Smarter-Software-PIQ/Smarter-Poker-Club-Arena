@@ -60,7 +60,7 @@ import DiamondArenaRosterService, {
   type DiamondRosterFilter,
   type DiamondRosterPlayer,
 } from '../services/DiamondArenaRosterService';
-import { generateAvatarSvg, sizedStorageUrl } from '../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
 import { reportError } from '../utils/errorReporter';
 import './ClubMembersPage.css';
 import './DiamondPlayersPage.css';
@@ -107,7 +107,7 @@ export default function DiamondPlayersPage() {
     'DiamondPlayersPage:filter',
     'all'
   );
-  const [search, setSearch] = usePlayerPreference('DiamondPlayersPage:search', '');
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -335,7 +335,6 @@ export default function DiamondPlayersPage() {
 }
 
 function PlayerRow({ player }: { player: DiamondRosterPlayer }) {
-  const initial = (player.alias || '?')[0]?.toUpperCase() ?? '?';
   /* The roster's is_online is "seated OR fresh presence"; off a seat it is the
      presence door's answer, re-asked every minute while the row is shown so
      it goes dark when the heartbeat does (presence-has-one-definition law). */
@@ -349,20 +348,12 @@ function PlayerRow({ player }: { player: DiamondRosterPlayer }) {
     >
       <div className="member-row__open diamond-player-row__body">
         <span className="member-avatar">
-          {player.avatar_url ? (
-            <img
-              src={sizedStorageUrl(player.avatar_url, 64)}
-              alt=""
-              loading="lazy"
-              onError={(event) => {
-                const image = event.currentTarget;
-                image.onerror = null;
-                image.src = generateAvatarSvg(player.user_id, player.alias || '?');
-              }}
-            />
-          ) : (
-            <span>{initial}</span>
-          )}
+          <img
+            src={getAvatarWithFallback(player.avatar_url, player.user_id, player.alias || '?', 92)}
+            alt=""
+            loading="lazy"
+            onError={handleAvatarImageError}
+          />
         </span>
         <span className="member-main">
           <span className="member-identity">

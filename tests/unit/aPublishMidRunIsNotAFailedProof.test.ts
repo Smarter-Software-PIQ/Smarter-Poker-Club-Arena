@@ -16,22 +16,23 @@ const spec = readFileSync(resolve(__dirname, '../e2e/production-notifications.sp
 const proofs = spec.split(/\ntest\(/).slice(1);
 
 describe('a release replaced mid-run stands a notification proof down', () => {
-  it('has the two production proofs', () => {
-    expect(proofs).toHaveLength(2);
+  // The third proof (2026-12-22) turns a notification type off end to end.
+  it('has the three production proofs', () => {
+    expect(proofs).toHaveLength(3);
   });
 
   it('never asserts the ending release equals the starting one', () => {
     expect(spec).not.toMatch(/ca_sha\)\.toBe\((selected|clientSha)\)/);
   });
 
-  it.each([0, 1])('proof %i reads the release at both ends and certifies only one', (i) => {
+  it.each([0, 1, 2])('proof %i reads the release at both ends and certifies only one', (i) => {
     const body = proofs[i];
     expect(body).toMatch(/= await servedRelease\(page\);/);
     expect(body).toContain('served = await servedRelease(page);');
     expect(body).toMatch(/if \(served === (selected|clientSha)\)\s+await testInfo\.attach\(/);
   });
 
-  it.each([0, 1])('proof %i stands down only after its cleanup has run', (i) => {
+  it.each([0, 1, 2])('proof %i stands down only after its cleanup has run', (i) => {
     const body = proofs[i];
     const standDown = body.lastIndexOf('await standDownIfReplaced(');
     expect(standDown).toBeGreaterThan(body.lastIndexOf('finally'));

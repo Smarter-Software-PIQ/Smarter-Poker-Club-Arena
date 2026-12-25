@@ -1,0 +1,67 @@
+/**
+ * Dan, 2026-12-24, on the list of made-up Micro Task facts: "FULLY BUILD, FIX
+ * AND ENHANCE ALL OF THESE". Each pin is something the page showed players that
+ * nobody had said: stars hashed from the offer id ("5.0 (11)" with no rating in
+ * the database), "5 Min" for a first DoorDash delivery, a partner's "typical"
+ * credit time, picture files that do not exist, "Unlimited Daily Earnings", and
+ * a paid message waiting on two tables that never broadcast.
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { normalizeEarnOffer } from '../src/lib/earnDiamondsFeed';
+
+const feed = readFileSync('src/lib/earnDiamondsFeed.ts', 'utf8');
+const menu = readFileSync('src/components/lobby/MicroTasksMenu.tsx', 'utf8');
+const card = readFileSync('src/components/lobby/MicroTaskCard.tsx', 'utf8');
+const css = readFileSync('src/components/lobby/ClubPromotions.css', 'utf8');
+
+const offer = (more: Record<string, unknown> = {}) =>
+  normalizeEarnOffer({ id: 'p:1', provider: 'p', title: 'Task', payoutDiamonds: 10, ...more })!;
+
+describe('LAW: Micro Tasks tell the truth', () => {
+  it('has no rating, time or success rate until somebody supplies one', () => {
+    expect(offer()).toMatchObject({
+      rating: null,
+      ratingCount: 0,
+      estimatedMinutes: null,
+      conversion: null,
+    });
+    // A rating the server cannot tie to a player is not a rating.
+    expect(offer({ rating: 5, ratingCount: 11 })).toMatchObject({ rating: null, ratingCount: 0 });
+  });
+
+  it('never fills a count or a clock to look busy', () => {
+    for (const source of [card, menu]) {
+      expect(source).not.toMatch(/Math\.max\(\s*\d+,\s*[^)]*ratingCount/);
+      expect(source).not.toMatch(/Math\.max\(1, Math\.round\([^)]*estimatedMinutes/);
+      expect(source).not.toMatch(/rating:\s*\d/);
+    }
+    expect(feed).not.toMatch(/FALLBACK_MINUTES|LIKELIHOOD_BASELINE|TYPICAL_CREDIT_MINUTES:/);
+  });
+
+  it('names no picture file, and a picture that fails shows the club art', () => {
+    expect(feed).not.toMatch(/['"`/][\w-]+\.(webp|png|jpg)['"`]/);
+    for (const source of [card, menu]) {
+      const images = source.match(/<img\b[\s\S]*?\/>/g) ?? [];
+      expect(images.length).toBeGreaterThan(0);
+      for (const image of images) expect(image).toContain('onError={showFallbackArt}');
+    }
+  });
+
+  it('promises only what the payer does', () => {
+    expect(menu).not.toMatch(/Unlimited|Guarantee:/);
+    expect(menu.replace(/\s+/g, ' ')).toContain(
+      'When The Partner Reports It, You Get Half The Listed Diamonds, Up To 500 A Day.'
+    );
+    expect(menu).toContain("modal.offer.category === 'surveys' &&");
+  });
+
+  it('reads a payment instead of waiting to hear it', () => {
+    expect(menu).not.toContain('postgres_changes');
+    expect(menu).toContain('setInterval(');
+  });
+
+  it('wears no yellow', () => {
+    expect(css).not.toMatch(/#(?:f59e0b|fbbf24|fde68a|fcd34d|ffd700)|rgba\(245, ?158, ?11/i);
+  });
+});

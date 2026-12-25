@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { REALTIME_SAFETY_POLL_MS } from '../../src/lib/realtimeAwarePoll';
 
 const mocks = vi.hoisted(() => ({
   themeResult: Promise.resolve({ data: [], error: null }) as Promise<{
@@ -134,6 +135,16 @@ vi.mock('../../src/components/vip/DiamondTopUpModal', () => ({
     ) : null,
 }));
 
+/** What the server's entitlement answer says when the modal asks for itself. */
+const vip = vi.hoisted(() => ({
+  isVIP: false,
+  isMember: false,
+  known: true,
+  isLoading: false,
+  refresh: vi.fn(),
+}));
+vi.mock('../../src/hooks/useVIP', () => ({ useVIPStatus: () => vip }));
+
 vi.mock('../../src/lib/applyTableAppearance', () => ({
   applyTableAppearance: mocks.applyAppearance,
 }));
@@ -222,6 +233,13 @@ const savedTheme = {
   background_id: 'midnight',
   cards_id: 'classic_red',
 };
+
+/* Only setInterval is faked, and the fake clock still moves with real time,
+   so every other wait in a test behaves as before. The realtime-backed polls
+   (src/lib/realtimeAwarePoll.ts) are the intervals this lets a test step. */
+function fakeIntervals() {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setInterval', 'clearInterval'] });
+}
 
 function renderStudio(checkoutReturnResult: 'success' | 'canceled' | null = null) {
   return render(
@@ -329,6 +347,10 @@ describe('ThemeSettingsModal hardening', () => {
     window.history.replaceState({}, '', '/table/test-table');
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('finishes a slow initial design read while periodic refreshes are requested', async () => {
     const firstRead = deferred<{ data: unknown[]; error: null }>();
     mocks.themeResult = firstRead.promise;
@@ -402,7 +424,7 @@ describe('ThemeSettingsModal hardening', () => {
     expect(screen.getByRole('button', { name: 'Carbon Club' })).toBeDisabled();
     expect(screen.getByTestId('gameplay-preview')).toHaveAttribute(
       'data-table-theme',
-      'classic_green'
+      'classic_black'
     );
     await act(async () => {
       currentAccount.resolve({ data: [{ ...savedTheme, table_id: 'ocean_blue' }], error: null });
@@ -545,6 +567,28 @@ describe('ThemeSettingsModal hardening', () => {
     ).toBeDisabled();
   });
 
+  it('neither lends nor sells a premium design while nobody can say who is VIP', async () => {
+    const studio = () => <ThemeSettingsModal isOpen onClose={vi.fn()} userId="user-1" />;
+    Object.assign(vip, { isVIP: false, known: false, isLoading: false });
+    const view = render(studio());
+    fireEvent.click(screen.getByRole('tab', { name: 'Cards' }));
+    const back = await screen.findByRole('button', {
+      name: 'Golden Sunburst, Ownership Unavailable',
+    });
+    await waitFor(() => expect(back).toBeDisabled());
+    fireEvent.click(await screen.findByRole('button', { name: 'Try Again' }));
+    expect(vip.refresh).toHaveBeenCalled();
+
+    // The same modal once the server has said yes: no prop, no profile read.
+    Object.assign(vip, { isVIP: true, known: true });
+    view.rerender(studio());
+    expect(screen.queryByText('Purchases Could Not Be Verified')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Golden Sunburst' })).toBeEnabled()
+    );
+    Object.assign(vip, { isVIP: false });
+  });
+
   it('shows a retryable catalog failure instead of leaving paid prices silently unavailable', async () => {
     mocks.pricingResult = Promise.resolve({
       data: [],
@@ -629,7 +673,9 @@ describe('ThemeSettingsModal hardening', () => {
         expect.objectContaining({ userId: 'user-1', gameType: 'ALL' })
       )
     );
-    expect(mocks.toast.success).toHaveBeenCalledWith('Neon City Purchased And Applied');
+    expect(mocks.toast.success).toHaveBeenCalledWith('Neon City Purchased And Applied', {
+      vital: true,
+    });
   });
 
   it('reconciles an idempotent purchase receipt without reporting another Diamond spend', async () => {
@@ -647,7 +693,9 @@ describe('ThemeSettingsModal hardening', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Buy For 350/ }));
 
     await waitFor(() =>
-      expect(mocks.toast.success).toHaveBeenCalledWith('Design Restored And Applied')
+      expect(mocks.toast.success).toHaveBeenCalledWith('Design Restored And Applied', {
+        vital: true,
+      })
     );
     expect(vi.mocked(masterBus.emit)).not.toHaveBeenCalledWith('DIAMOND_SPENT', expect.anything());
   });
@@ -739,7 +787,9 @@ describe('ThemeSettingsModal hardening', () => {
       )
     );
     expect(mocks.applyAppearance).toHaveBeenCalledTimes(1);
-    expect(mocks.toast.success).toHaveBeenCalledWith('Neon City Purchased And Applied');
+    expect(mocks.toast.success).toHaveBeenCalledWith('Neon City Purchased And Applied', {
+      vital: true,
+    });
     expect(purchaseCalls()[0]?.[1]).toEqual(
       expect.objectContaining({ p_user_id: 'account-a', p_request_id: expect.any(String) })
     );
@@ -785,7 +835,9 @@ describe('ThemeSettingsModal hardening', () => {
     expect(await screen.findByRole('dialog', { name: 'Unlock Neon City' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Syncing Diamond Balance...' })).toBeDisabled();
     expect(mocks.loadDiamonds).toHaveBeenCalledWith('user-1', { force: true });
-    expect(mocks.toast.success).toHaveBeenCalledWith('Payment Received. Restoring Neon City.');
+    expect(mocks.toast.success).toHaveBeenCalledWith('Payment Received. Restoring Neon City.', {
+      vital: true,
+    });
     expect(window.location.search).toBe('?club=club-1');
 
     act(() => useWalletStore.setState({ diamonds: 500 }));
@@ -821,7 +873,8 @@ describe('ThemeSettingsModal hardening', () => {
 
     expect(await screen.findByRole('dialog', { name: 'Unlock Neon City' })).toBeVisible();
     expect(mocks.toast.info).toHaveBeenCalledWith(
-      'Checkout Canceled. No Charge Was Made; Your Design Is Still Waiting.'
+      'Checkout Canceled. No Charge Was Made; Your Design Is Still Waiting.',
+      { vital: true }
     );
     expect(mocks.loadDiamonds).not.toHaveBeenCalledWith('user-1', { force: true });
   });
@@ -840,7 +893,9 @@ describe('ThemeSettingsModal hardening', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Buy For 350/ }));
 
     expect(await screen.findByRole('dialog', { name: 'Diamond Store' })).toBeVisible();
-    expect(mocks.toast.info).toHaveBeenCalledWith('Add Diamonds To Finish Unlocking This Design.');
+    expect(mocks.toast.info).toHaveBeenCalledWith('Add Diamonds To Finish Unlocking This Design.', {
+      vital: true,
+    });
   });
 
   it('unlocks an already-open catalog when another device delivers an entitlement', async () => {
@@ -894,6 +949,7 @@ describe('ThemeSettingsModal hardening', () => {
   });
 
   it('repairs ownership when a sleeping tab missed the entire realtime burst', async () => {
+    fakeIntervals();
     renderStudio();
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'House Classic' })).toBeEnabled()
@@ -907,6 +963,17 @@ describe('ThemeSettingsModal hardening', () => {
       error: null,
     });
 
+    // The channel is live, so there is no two-second read any more...
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2_100));
+    });
+    expect(
+      screen.getByRole('button', { name: 'Neon Ice, Purchase Or VIP Required' })
+    ).toBeEnabled();
+    // ...but the safety read still repairs the missed burst.
+    act(() => {
+      vi.advanceTimersByTime(REALTIME_SAFETY_POLL_MS);
+    });
     expect(
       await screen.findByRole('button', { name: 'Neon Ice' }, { timeout: 3_000 })
     ).toBeEnabled();
@@ -946,6 +1013,47 @@ describe('ThemeSettingsModal hardening', () => {
     });
   });
 
+  it('re-reads ownership every two seconds while the entitlement channel is not subscribed', async () => {
+    fakeIntervals();
+    mocks.autoEntitlementSubscribe = false;
+    renderStudio();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'House Classic' })).toBeEnabled()
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Tables' }));
+    expect(
+      screen.getByRole('button', { name: 'Neon City, Purchase Or VIP Required' })
+    ).toBeEnabled();
+
+    // Still linking: the read is the only path, so it runs at the fast cadence.
+    mocks.unlockResult = Promise.resolve({
+      data: [{ category: 'table_id', asset_id: 'neon_city' }],
+      error: null,
+    });
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(await screen.findByRole('button', { name: 'Neon City' })).toBeEnabled();
+
+    // Live, then dropped: the fast cadence resumes the moment it drops.
+    act(() => mocks.entitlementStatus?.('SUBSCRIBED'));
+    expect(await screen.findByText('Table Art Live')).toBeVisible();
+    act(() => mocks.entitlementStatus?.('CHANNEL_ERROR'));
+    expect(await screen.findByText('Live Unlock Updates Are Disconnected')).toBeVisible();
+    mocks.unlockResult = Promise.resolve({
+      data: [
+        { category: 'table_id', asset_id: 'neon_city' },
+        { category: 'theme_id', asset_id: 'neon-blue' },
+      ],
+      error: null,
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Looks' }));
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(await screen.findByRole('button', { name: 'Neon Ice' })).toBeEnabled();
+  });
+
   it('reconciles ownership after subscription before declaring Table Art live', async () => {
     mocks.autoEntitlementSubscribe = false;
     renderStudio();
@@ -983,13 +1091,14 @@ describe('ThemeSettingsModal hardening', () => {
     act(() => mocks.entitlementStatus?.('SUBSCRIBED'));
     await waitFor(() => expect(grid).toHaveAttribute('aria-busy', 'true'));
 
-    // Keep the next periodic reconciliation pending. The first valid snapshot
+    // Keep the next (focus) reconciliation pending. The first valid snapshot
     // is no longer the newest request when it returns, but it still proves the
     // same user's monotonic ownership ledger is readable and must clear busy.
     const newerRefresh = deferred<{ data: unknown[]; error: null }>();
     await act(async () => {
       mocks.unlockResult = newerRefresh.promise;
-      await new Promise((resolve) => setTimeout(resolve, 2_100));
+      window.dispatchEvent(new Event('focus'));
+      await new Promise((resolve) => setTimeout(resolve, 100));
     });
     await act(async () => {
       firstRefresh.resolve({ data: [], error: null });
@@ -1014,8 +1123,12 @@ describe('ThemeSettingsModal hardening', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Neon City, Purchase Or VIP Required' }));
     fireEvent.click(await screen.findByRole('button', { name: /Buy For 350/ }));
 
-    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith('Neon City Purchased'));
-    expect(mocks.toast.success).not.toHaveBeenCalledWith('Neon City Purchased And Applied');
+    await waitFor(() =>
+      expect(mocks.toast.success).toHaveBeenCalledWith('Neon City Purchased', { vital: true })
+    );
+    expect(mocks.toast.success).not.toHaveBeenCalledWith('Neon City Purchased And Applied', {
+      vital: true,
+    });
     expect(mocks.toast.error).toHaveBeenCalledWith('Could Not Save Your Theme. Please Try Again.');
   });
 
@@ -1116,6 +1229,7 @@ describe('ThemeSettingsModal hardening', () => {
   });
 
   it('repairs an open studio when the appearance realtime event was entirely missed', async () => {
+    fakeIntervals();
     renderStudio();
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'House Classic' })).toBeEnabled()
@@ -1124,6 +1238,17 @@ describe('ThemeSettingsModal hardening', () => {
       'data-table-theme',
       'classic_green'
     );
+    // Opening reads the row once, and once more when the appearance channel
+    // reports SUBSCRIBED (the catch-up read for anything missed while it
+    // connected). Under a loaded CI runner that second read could start after
+    // the row below was swapped, so it read 'ocean_blue' inside the window that
+    // asserts nothing is read (Client Unit Tests shard 3, PRs #12341 and #12346,
+    // 2026-11-28; measured: 1 read at the swap in the failing run, 2 otherwise).
+    // Swap the row only once both opening reads are done.
+    await waitFor(() => expect(mocks.themeReads).toBe(2));
+    await act(async () => {
+      await mocks.themeResult;
+    });
 
     mocks.themeResult = Promise.resolve({
       data: [
@@ -1140,6 +1265,17 @@ describe('ThemeSettingsModal hardening', () => {
       error: null,
     });
 
+    // Live channel: no two-second snapshot any more, only the safety read.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2_100));
+    });
+    expect(screen.getByTestId('gameplay-preview')).toHaveAttribute(
+      'data-table-theme',
+      'classic_green'
+    );
+    act(() => {
+      vi.advanceTimersByTime(REALTIME_SAFETY_POLL_MS);
+    });
     await waitFor(
       () =>
         expect(screen.getByTestId('gameplay-preview')).toHaveAttribute(
@@ -1156,6 +1292,7 @@ describe('ThemeSettingsModal hardening', () => {
   });
 
   it('keeps the authoritative repair active for an open studio on a hidden second device', async () => {
+    fakeIntervals();
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     try {
       renderStudio();
@@ -1184,6 +1321,9 @@ describe('ThemeSettingsModal hardening', () => {
         error: null,
       });
 
+      act(() => {
+        vi.advanceTimersByTime(REALTIME_SAFETY_POLL_MS);
+      });
       await waitFor(
         () =>
           expect(screen.getByTestId('gameplay-preview')).toHaveAttribute(
@@ -1202,6 +1342,7 @@ describe('ThemeSettingsModal hardening', () => {
   });
 
   it('does not let an in-flight appearance snapshot roll back a newer realtime change', async () => {
+    fakeIntervals();
     renderStudio();
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'House Classic' })).toBeEnabled()
@@ -1210,7 +1351,8 @@ describe('ThemeSettingsModal hardening', () => {
     const staleRefresh = deferred<{ data: unknown[]; error: null }>();
     mocks.themeResult = staleRefresh.promise;
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 2_100));
+      vi.advanceTimersByTime(REALTIME_SAFETY_POLL_MS);
+      await new Promise((resolve) => setTimeout(resolve, 100));
     });
 
     act(() => {

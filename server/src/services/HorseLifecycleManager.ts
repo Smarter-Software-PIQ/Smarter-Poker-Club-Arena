@@ -18,6 +18,7 @@ import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { fetchAllRows } from './supabase/pagination.js';
 import { reportError } from './errorReporter.js';
 import { selectInChunks } from './supabase/chunkedIn.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -27,6 +28,10 @@ const MONITORING_INTERVAL = 60000; // 60 seconds between checks
 const STUCK_HORSE_THRESHOLD_HOURS = 2; // Consider horse stuck after 2 hours
 const STALE_SNG_THRESHOLD_HOURS = 2; // Cancel SNGs older than 2 hours that never started
 const STALE_SEAT_THRESHOLD_HOURS = 4; // Cleanup table_seats older than 4 hours
+/** Run the full-platform stale-seat scan on a bounded 30-minute cadence instead of every 60s. */
+export const STALE_SEATS_INTERVAL_MS = 30 * 60_000;
+/** Repeat identical slow-filling SNG observation logs at most once per hour. */
+const STALE_SNG_LOG_REPEAT_MS = 60 * 60_000;
 // SWEEP #4: a table that has not produced a hand in this many minutes is treated as
 // dead/abandoned; only then may a >4h seat be force-cashed. Guards against reaping
 // active cash players and against converting live tournament chips to wallet chips.
@@ -38,9 +43,24 @@ const FINISHED_TOURNAMENT_WINDOW_MS = 15 * 60 * 1000;
 // HORSE LIFECYCLE MANAGER CLASS
 // ═══════════════════════════════════════════════════════════════════════════════
 
+export interface HorseLifecycleManagerOptions {
+  /**
+   * Returns true when a live `ServerTableEngine` in this process currently owns
+   * `tableId`. Background lifecycle sweeps must never call `atomicCashout`
+   * directly on an active engine-owned table because that races with in-flight
+   * deals and causes `SEAT_NOT_ACTIVE` (`authoritative_hand_semantic_refusal`).
+   */
+  isTableEngineActive?: (tableId: string) => boolean;
+}
+
 export class HorseLifecycleManager {
   private isRunning = false;
   private intervalHandle: ReturnType<typeof setInterval> | null = null;
+  private readonly isTableEngineActive?: (tableId: string) => boolean;
+
+  constructor(options: HorseLifecycleManagerOptions = {}) {
+    this.isTableEngineActive = options.isTableEngineActive;
+  }
   /** Prevents overlapping maintenance cycles when the DB is slow. */
   private cycleRunning: boolean = false;
   /**
@@ -52,6 +72,9 @@ export class HorseLifecycleManager {
   private readonly lifecycleJobs = new Set<Promise<unknown>>();
   private lifecycleGeneration = 0;
   private stopOperation: Promise<void> | null = null;
+  private lastStaleSeatsSweepAtMs = 0;
+  private lastStaleSngSignature: string | null = null;
+  private lastStaleSngLoggedAtMs = 0;
 
   // ─────────────────────────────────────────────────────────────────────────
   // START / STOP
@@ -151,21 +174,28 @@ export class HorseLifecycleManager {
   // ─────────────────────────────────────────────────────────────────────────
 
   private async performMaintenanceCycle(generation = this.lifecycleGeneration): Promise<void> {
-    // A cycle already past its timer admission remains owned until its current
-    // request settles, but may not launch the next page, horse or cashout after
-    // shutdown or the maintenance freeze. Never abort an accepted money write.
-    const canContinue = () => this.lifecycleIsCurrent(generation) && !isMaintenanceFrozen();
-    if (!canContinue()) return;
-    try {
-      await Promise.all([
-        this.cleanupFinishedTournaments(canContinue),
-        this.detectStuckHorses(canContinue),
-        this.cleanupStaleSNGs(canContinue),
-        this.cleanupStaleSeats(canContinue),
-      ]);
-    } catch (err) {
-      reportError(err, 'Lifecycle.Maintenance_cycle_error');
-    }
+    return runInBackgroundDbLane('HorseLifecycleManager', async () => {
+      // A cycle already past its timer admission remains owned until its current
+      // request settles, but may not launch the next page, horse or cashout after
+      // shutdown or the maintenance freeze. Never abort an accepted money write.
+      const canContinue = () => this.lifecycleIsCurrent(generation) && !isMaintenanceFrozen();
+      if (!canContinue()) return;
+      try {
+        const now = Date.now();
+        const shouldSweepStaleSeats =
+          this.lastStaleSeatsSweepAtMs === 0 ||
+          now - this.lastStaleSeatsSweepAtMs >= STALE_SEATS_INTERVAL_MS;
+        if (shouldSweepStaleSeats) this.lastStaleSeatsSweepAtMs = now;
+        await Promise.all([
+          this.cleanupFinishedTournaments(canContinue),
+          this.detectStuckHorses(canContinue),
+          this.cleanupStaleSNGs(canContinue),
+          shouldSweepStaleSeats ? this.cleanupStaleSeats(canContinue) : Promise.resolve(),
+        ]);
+      } catch (err) {
+        reportError(err, 'Lifecycle.Maintenance_cycle_error');
+      }
+    });
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -309,33 +339,65 @@ export class HorseLifecycleManager {
 
       if (stuckHorses.length === 0) return;
 
+      // Batch active-seat and active-tournament checks via chunked `.in('user_id', batch)`
+      // reads instead of 2xN sequential per-horse DB queries (Wave 4B).
+      const stuckIds = stuckHorses.map((h) => h.id);
+      const activeSeatsRead = await selectInChunks<{ user_id: string }>(
+        stuckIds,
+        (batch) =>
+          canContinue()
+            ? supabase
+                .from('table_seats')
+                .select('user_id')
+                .in('user_id', batch)
+                .is('left_at', null)
+            : Promise.resolve({
+                data: null,
+                error: { message: 'Lifecycle scan ownership withdrawn' },
+              }),
+        'HorseLifecycle.stuckHorseSeats'
+      );
+      if (!canContinue()) return;
+      if (!activeSeatsRead.complete) {
+        console.warn(
+          '[HorseLifecycle] stuck-horse active-seat read incomplete - retrying next pass'
+        );
+        return;
+      }
+      const seatedUserIds = new Set(activeSeatsRead.rows.map((r) => r.user_id));
+      const unseatedHorses = stuckHorses.filter((h) => !seatedUserIds.has(h.id));
+      if (unseatedHorses.length === 0) return;
+
+      const activeTourneyRead = await selectInChunks<{ user_id: string }>(
+        unseatedHorses.map((h) => h.id),
+        (batch) =>
+          canContinue()
+            ? supabase
+                .from('tournament_players')
+                .select('user_id')
+                .in('user_id', batch)
+                .in('status', ['registered', 'playing'])
+            : Promise.resolve({
+                data: null,
+                error: { message: 'Lifecycle scan ownership withdrawn' },
+              }),
+        'HorseLifecycle.stuckHorseTournaments'
+      );
+      if (!canContinue()) return;
+      if (!activeTourneyRead.complete) {
+        console.warn(
+          '[HorseLifecycle] stuck-horse active-tournament read incomplete - retrying next pass'
+        );
+        return;
+      }
+      const tournamentUserIds = new Set(activeTourneyRead.rows.map((r) => r.user_id));
+
       let forcedResets = 0;
 
-      for (const horse of stuckHorses) {
+      for (const horse of unseatedHorses) {
         if (!canContinue()) return;
+        if (tournamentUserIds.has(horse.id)) continue; // Still in tournament
         try {
-          // Check if horse has active seat
-          const { data: activeSeats } = await supabase
-            .from('table_seats')
-            .select('table_id')
-            .eq('user_id', horse.id)
-            .is('left_at', null)
-            .limit(1);
-
-          if (!canContinue()) return;
-          if (activeSeats && activeSeats.length > 0) continue; // Still has active seat
-
-          // Check if in active tournament
-          const { data: activeTournaments } = await supabase
-            .from('tournament_players')
-            .select('tournament_id')
-            .eq('user_id', horse.id)
-            .in('status', ['registered', 'playing'])
-            .limit(1);
-
-          if (!canContinue()) return;
-          if (activeTournaments && activeTournaments.length > 0) continue; // Still in tournament
-
           // Calculate how long stuck
           const stuckSinceMs = Date.now() - new Date(horse.updated_at).getTime();
           const stuckSinceHours = stuckSinceMs / (60 * 60 * 1000);
@@ -470,11 +532,15 @@ export class HorseLifecycleManager {
       if (!canContinue()) return false;
       if (activeSeats && activeSeats.length > 0) {
         const tableIds = Array.from(new Set(activeSeats.map((seat) => seat.table_id)));
-        const tableRead = await selectInChunks<{ id: string; tournament_id: string | null }>(
+        const tableRead = await selectInChunks<{
+          id: string;
+          tournament_id: string | null;
+          cluster_id: string | null;
+        }>(
           tableIds,
           (batch) =>
             canContinue()
-              ? supabase.from('tables').select('id, tournament_id').in('id', batch)
+              ? supabase.from('tables').select('id, tournament_id, cluster_id').in('id', batch)
               : Promise.resolve({
                   data: null,
                   error: { message: 'Lifecycle scan ownership withdrawn' },
@@ -485,12 +551,16 @@ export class HorseLifecycleManager {
         if (
           !tableRead.complete ||
           tableRead.rows.length !== tableIds.length ||
-          tableRead.rows.some((table) => table.tournament_id !== null)
+          tableRead.rows.some((table) => table.tournament_id != null || table.cluster_id != null) ||
+          tableIds.some((tableId) => this.isTableEngineActive?.(tableId) === true)
         ) {
           return false;
         }
         for (const seat of activeSeats) {
           if (!canContinue()) return false;
+          // Re-check immediately before each cashout so an engine spinning up
+          // during a multi-seat loop never races with forceResetHorse.
+          if (this.isTableEngineActive?.(seat.table_id) === true) return false;
           await atomicCashout(horseId, seat.table_id, seat.seat_number, {
             occupancyId: seat.occupancy_id,
           });
@@ -544,7 +614,24 @@ export class HorseLifecycleManager {
         .lt('created_at', thresholdTime);
 
       if (!canContinue()) return;
-      if (!staleSNGs || staleSNGs.length === 0) return;
+      if (!staleSNGs || staleSNGs.length === 0) {
+        this.lastStaleSngSignature = null;
+        return;
+      }
+
+      const sngSignature = staleSNGs
+        .map((s: { id: string }) => s.id)
+        .sort()
+        .join(',');
+      const nowMs = Date.now();
+      if (
+        sngSignature === this.lastStaleSngSignature &&
+        nowMs - this.lastStaleSngLoggedAtMs < STALE_SNG_LOG_REPEAT_MS
+      ) {
+        return;
+      }
+      this.lastStaleSngSignature = sngSignature;
+      this.lastStaleSngLoggedAtMs = nowMs;
 
       /**
        * Dan 2026-08-19: TOURNAMENTS RUN. THEY DO NOT CANCEL.
@@ -676,9 +763,15 @@ export class HorseLifecycleManager {
           // and was cashed out mid-session. The game moves its own players
           // and breaks its own tables; nothing here is orphaned.
           if (tableRow?.cluster_id) continue;
+          // A table actively owned by a live ServerTableEngine manages its own
+          // departures through the table seat boundary. Never cash out behind
+          // its back (2026-12-15: prevents SEAT_NOT_ACTIVE semantic refusals).
+          if (this.isTableEngineActive?.(seat.table_id)) continue;
 
           // Skip tables with recent hand activity — those are live sessions, not orphans.
-          const { data: recentHand } = await supabase
+          // Fail closed on read errors: an unreadable hand_history check is never
+          // proof the table is idle.
+          const { data: recentHand, error: recentHandError } = await supabase
             .from('hand_history')
             .select('id')
             .eq('table_id', seat.table_id)
@@ -686,7 +779,10 @@ export class HorseLifecycleManager {
             .limit(1)
             .maybeSingle();
           if (!canContinue()) return;
-          if (recentHand) continue;
+          if (recentHandError || recentHand) continue;
+          // Re-check after awaiting hand_history so a newly started engine cannot
+          // lose a seat behind its back (TOCTOU closure).
+          if (this.isTableEngineActive?.(seat.table_id)) continue;
 
           /* FIX 208: Use direct atomicCashout instead of RPC.
              AND A FAILED CASH-OUT IS REPORTED (2026-09-09). Without

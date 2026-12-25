@@ -1,7 +1,8 @@
 /** Production UI proof using only the assignment job's existing reserved identities. */
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { readFile, mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
 const PRODUCTION_BASE = 'https://smarter.poker/hub/club-arena/';
 const CLUB = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
@@ -24,14 +25,20 @@ export function validateAssignmentBrowserIdentity(account, session, clubId) {
     'Browser requires the complete real GoTrue session'
   );
 }
-async function readBrowserSupport(name) {
-  const { transform } = await import('esbuild');
-  const source = await readFile(
-    new URL(`../../tests/e2e/support/${name}.ts`, import.meta.url),
-    'utf8'
-  );
-  const { code } = await transform(source, { loader: 'ts', format: 'esm', target: 'node20' });
-  return import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+export async function readBrowserSupport(name) {
+  const { build } = await import('esbuild');
+  const entryPoint = fileURLToPath(new URL(`../../tests/e2e/support/${name}.ts`, import.meta.url));
+  // Resolve the maintained helper's runtime imports from its real file path.
+  // The in-memory ESM module then needs no filesystem-relative specifiers.
+  const { outputFiles } = await build({
+    entryPoints: [entryPoint],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node20',
+    write: false,
+  });
+  return import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
 }
 
 /** Reuse the same owned browser as global setup, never a claimed-device marker. */
@@ -47,6 +54,26 @@ export async function assignmentBrowserState(account, session, clubId, baseURL =
     { name: `sp_firstrun_notif_v2_${account.id}`, value: String(Date.now()) }
   );
   return { device, storageState };
+}
+/* THE OPEN ROSTER RE-READS ON ITS FLOOR, NOT AT ONCE (2026-12-04).
+   Dan, 2026-10-25: Player Management re-reads automatically at most once
+   every 180 seconds, and since 2026-12-01 a scope change below the viewer is
+   one of those automatic signals (src/lib/rosterRefreshFloor.ts,
+   liveRosterRefreshPolicy). This proof gave the re-read 45 seconds, so it
+   failed whenever the transfer came less than about two minutes after the
+   page's last read. The wait is the time left on the floor when the scope
+   event arrived, plus the page's signal debounce and settle, plus the same
+   45-second allowance the proof always had. The server answer is still
+   required to drop the transferred player; only the deadline moved.
+   Pinned to the page's numbers by
+   tests/the-agent-transfer-proof-waits-for-the-roster-floor.law.test.ts. */
+export const ROSTER_REFRESH_FLOOR_MS = 180_000;
+export const ROSTER_SIGNAL_SETTLE_MS = 800 + 1_200;
+export const ROSTER_REREAD_ALLOWANCE_MS = 45_000;
+export function rosterRereadBudgetMs(lastReadStartedAt, scopeEventAt) {
+  const sinceRead = Math.max(0, scopeEventAt - lastReadStartedAt);
+  const floorLeft = Math.max(0, ROSTER_REFRESH_FLOOR_MS - sinceRead);
+  return floorLeft + ROSTER_SIGNAL_SETTLE_MS + ROSTER_REREAD_ALLOWANCE_MS;
 }
 function deferred() {
   let resolve, reject;
@@ -143,7 +170,7 @@ export async function startAssignmentBrowserProof({
   assert.ok(evidenceDir);
   const { chromium } = await import('playwright');
   // These are the maintained server-backed first-run gates, not DOM bypasses.
-  // The owning workflow uses Node20. Compile the existing type-only TS gate
+  // The owning workflow uses Node20. Bundle the maintained TS gate
   // modules in memory with the repository's locked esbuild; never copy their logic.
   async function gate(name) {
     return (await readBrowserSupport(name))[name];
@@ -247,7 +274,9 @@ export async function startAssignmentBrowserProof({
     const scopeChanged = deferred(),
       rosterChanged = deferred();
     let scopeSeen = false,
-      armed = false;
+      armed = false,
+      lastRosterReadAt = 0,
+      scopeEventAt = 0;
     const requestsAfterScope = new WeakSet();
     const channelObservation = observeAssignmentPrivateChannel(page, account.id, (message) => {
       const payload = message.payload?.payload;
@@ -259,17 +288,19 @@ export async function startAssignmentBrowserProof({
         payload?.club_id === clubId &&
         payload?.reason === 'member_scope_changed'
       ) {
+        if (!scopeSeen) scopeEventAt = Date.now();
         scopeSeen = true;
         scopeChanged.resolve();
       }
     });
     page.on('request', (request) => {
       if (
-        scopeSeen &&
-        request.method() === 'POST' &&
-        new URL(request.url()).pathname.endsWith('/rpc/ca_club_members_page')
+        request.method() !== 'POST' ||
+        !new URL(request.url()).pathname.endsWith('/rpc/ca_club_members_page')
       )
-        requestsAfterScope.add(request);
+        return;
+      if (scopeSeen) requestsAfterScope.add(request);
+      else lastRosterReadAt = Date.now();
     });
     page.on('response', (response) => {
       if (!requestsAfterScope.has(response.request())) return;
@@ -312,7 +343,8 @@ export async function startAssignmentBrowserProof({
         );
         await bounded(
           rosterChanged.promise,
-          'The open roster did not request a new authorized page after the scope event'
+          'The open roster did not request a new authorized page within its refresh floor after the scope event',
+          rosterRereadBudgetMs(lastRosterReadAt, scopeEventAt)
         );
         await page
           .getByRole('list', { name: 'Club Member Directory' })

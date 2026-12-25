@@ -113,7 +113,11 @@ describe('the published membership stream carries live wallet invalidations', ()
       expect.objectContaining({ userId: 'user-a' })
     );
   });
-  it('refreshes on subscription recovery and forgets pre-disconnect field baselines', () => {
+  // 2026-11-29: a rejoin no longer forgets the baseline; it compares it with
+  // a read of the account's own rows (aRejoinComparesTheMembershipBaseline).
+  // This fixture has no table reader, so the read fails and only the balance
+  // catch-up every rejoin used to send goes out.
+  it('refreshes balances on subscription recovery when the membership read fails', () => {
     member()({ eventType: 'UPDATE', new: row() });
     flush();
     fixture.emit.mockClear();
@@ -143,15 +147,17 @@ describe('the published membership stream carries live wallet invalidations', ()
     flush();
     expect(fixture.emit).not.toHaveBeenCalled();
   });
-  it('keeps the existing five-attempt limit across failed channel replacements', () => {
+  it('continues bounded 30-second recovery across >5 failed channel replacements without dying permanently', () => {
     for (const delay of [2000, 4000, 8000, 16000, 30000]) {
       fixture.channels.at(-1).status('CHANNEL_ERROR');
       vi.advanceTimersByTime(delay);
     }
     expect(fixture.channels).toHaveLength(6);
     fixture.channels.at(-1).status('CHANNEL_ERROR');
-    vi.advanceTimersByTime(60000);
+    vi.advanceTimersByTime(29999);
     expect(fixture.channels).toHaveLength(6);
+    vi.advanceTimersByTime(1);
+    expect(fixture.channels).toHaveLength(7);
   });
   it('cancels a pending replacement when the current channel recovers', () => {
     fixture.channels[0].status('CHANNEL_ERROR');

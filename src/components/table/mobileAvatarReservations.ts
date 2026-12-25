@@ -1,18 +1,15 @@
 import { derivePositions } from '../../utils/pokerPositions';
 import { dealerButtonPositionClearOfSeat } from './DealerButton';
 import { chipRadiusWidthPct, FELT_WINDOW, seatPodPx, type Pos, type Size } from './tableGeometry';
+import {
+  VILLAIN_CARD_ASPECT_W_OVER_H,
+  VILLAIN_CARD_AVATAR_RATIO,
+  VILLAIN_CARD_MIN_HEIGHT_PX,
+  VILLAIN_FAN,
+  villainFanOverlapFactor,
+} from './villainFanSpec';
 
 export type ReservationBox = { left: number; top: number; width: number; height: number };
-
-// Mirrors SeatSlot.tsx VILLAIN_FAN; CSS rotates each back about 50% 120%.
-const FANS = [
-  [0.3, 0],
-  [0.3, 7],
-  [0.18, 10],
-  [0.14, 12],
-  [0.13, 12],
-  [0.12, 12],
-];
 
 /** Reserve labels reachable on this fixed ring, including a dead button. */
 export function mobilePositionLabels(seatCount: number, occupiedCount = seatCount): string[] {
@@ -56,16 +53,17 @@ export function hiddenFanReservations(input: {
 }): ReservationBox[] {
   const { avatarSize: a, wrapOverlap, scale, count } = input;
   if (!Number.isInteger(count) || count < 1 || count > 6 || !(scale > 0)) return [];
-  const [step, degrees] = FANS[count - 1];
+  const { step, rot: degrees } = VILLAIN_FAN[count] ?? VILLAIN_FAN[2];
   const n = count + Number(Boolean(input.discard));
-  const h = Math.max(17, a * 0.346),
-    w = (h * 2) / 3;
+  const h = Math.max(VILLAIN_CARD_MIN_HEIGHT_PX, a * VILLAIN_CARD_AVATAR_RATIO),
+    w = h * VILLAIN_CARD_ASPECT_W_OVER_H;
   const cx = input.seatWidth / 2;
   const outerAngle = ((n - 1) * degrees * Math.PI) / 360;
   const cornerDrop = (w / 2) * Math.sin(outerAngle) + 0.2 * h * (1 - Math.cos(outerAngle));
   const top = a - wrapOverlap - 1 - h - cornerDrop;
   const opensRight = input.inward ? input.side === 'left' : input.side === 'right';
-  const shoulder = input.inward ? a / 2 + 4 : a / 2 - 0.8 * w;
+  const overlapW = villainFanOverlapFactor(n) * w;
+  const shoulder = input.inward ? a / 2 + 4 : a / 2 - overlapW;
   return Array.from({ length: n }, (_, i) => {
     const left = opensRight ? cx + shoulder + i * step * w : cx - shoulder - w - i * step * w;
     const angle = ((i - (n - 1) / 2) * degrees * (opensRight ? 1 : -1) * Math.PI) / 180;
@@ -123,8 +121,9 @@ export function dealerSeatReservations(input: {
   dealerSize: number;
   viewportWidth: number;
   scalerSize: Size;
+  tournament?: boolean;
 }): ReservationBox[] {
-  const { canvas: c, scale, anchors, dealerSize, viewportWidth } = input;
+  const { canvas: c, scale, anchors, dealerSize, viewportWidth, tournament } = input;
   if (
     viewportWidth <= 480 ||
     viewportWidth > 768 ||
@@ -134,13 +133,21 @@ export function dealerSeatReservations(input: {
   )
     return [];
   const size = input.scalerSize;
+  const ring = {
+    seats: anchors.length,
+    canvasHeightPx: size.h,
+    tournament,
+    portraitViewport: size.portraitViewport,
+    landscape: size.landscape,
+  };
   const r = dealerSize / 2 + 2 * scale;
   return anchors.flatMap((pos) => {
     const p = dealerButtonPositionClearOfSeat(
       pos,
       size,
-      seatPodPx(viewportWidth, pos.y >= 100 && pos.x === 50, size.w),
-      anchors
+      seatPodPx(viewportWidth, pos.y >= 100 && pos.x === 50, size.w, ring),
+      anchors,
+      { tournament, stageWidth: viewportWidth }
     );
     const x = c.left + (p.x * c.width) / 100,
       y = c.top + (p.y * c.height) / 100;
@@ -170,10 +177,11 @@ export function dealerReservations(input: {
   dealerSize: number;
   viewportWidth: number;
   scalerSize: Size;
+  tournament?: boolean;
   /** Only the rim band, without the chair spots (dealerSeatReservations). */
   bandOnly?: boolean;
 }): ReservationBox[] {
-  const { canvas: c, scale, anchors, dealerSize, viewportWidth } = input;
+  const { canvas: c, scale, anchors, dealerSize, viewportWidth, tournament } = input;
   if (
     viewportWidth <= 480 ||
     viewportWidth > 768 ||
@@ -185,14 +193,22 @@ export function dealerReservations(input: {
   // DealerButton measures clientWidth/clientHeight, while the hook's marker
   // candidates use the rendered scaler box. Preserve that distinction.
   const size = input.scalerSize;
+  const ring = {
+    seats: anchors.length,
+    canvasHeightPx: size.h,
+    tournament,
+    portraitViewport: size.portraitViewport,
+    landscape: size.landscape,
+  };
   const centers = input.bandOnly
     ? []
     : anchors.map((pos) => {
         const p = dealerButtonPositionClearOfSeat(
           pos,
           size,
-          seatPodPx(viewportWidth, pos.y >= 100 && pos.x === 50, size.w),
-          anchors
+          seatPodPx(viewportWidth, pos.y >= 100 && pos.x === 50, size.w, ring),
+          anchors,
+          { tournament, stageWidth: viewportWidth }
         );
         return { x: c.left + (p.x * c.width) / 100, y: c.top + (p.y * c.height) / 100 };
       });

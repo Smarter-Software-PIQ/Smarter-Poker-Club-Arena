@@ -10,10 +10,15 @@ import { readAppearanceRoots } from './support/appearancePreviewObservation';
 import { rawProfileHeading } from './support/rawProfileHeading';
 import { navigateToRenderedProfile } from './support/renderedProfileNavigation';
 import { readProfileInterfaceMode } from './support/profileInterfaceMode';
+import { expectedHeaderPortraitSrc } from './support/headerPortraitSource';
 import { walletPlayableAmount } from './support/walletPlayableAmount';
 import { expectedWalletChipDisplay } from './support/walletExpectedDisplay';
 
 import { enrollCustomizationBrowser } from './support/customizationBrowserEnrollment';
+import {
+  assertStillSignedIn,
+  seedCustomizationAccountSession,
+} from './support/completeCustomizationSignIn';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { ensurePlayableProfile } from './support/ensurePlayableProfile';
 import { observeAccountRealtime } from './support/accountRealtimeObservation';
@@ -50,7 +55,7 @@ type SavedStudioState = {
 
 const PRESETS: Record<string, Appearance> = {
   'House Classic': {
-    table: 'classic_green',
+    table: 'classic_black',
     background: 'midnight',
     button: 'classic-white',
     cards: 'classic_red',
@@ -160,9 +165,16 @@ function observeAccountSignal(page: Page, userId: string) {
     })
   );
 }
-async function expectHeaderPortrait(page: Page, url: string) {
+// `storedUrl` is the value saved in profiles.arena_avatar_url. The header draws
+// library art from the World Hub origin (see support/headerPortraitSource.ts),
+// so the exact rendered address is derived from the stored value, never loosened
+// to a suffix or pattern: a different avatar or a different origin still fails.
+async function expectHeaderPortrait(page: Page, storedUrl: string) {
   const portrait = page.locator('button[aria-label="My Profile"] span img').first();
-  await expect(portrait).toHaveAttribute('src', url, { timeout: PRODUCTION_RESPONSE_TIMEOUT });
+  const rendered = expectedHeaderPortraitSrc(storedUrl);
+  await expect(portrait).toHaveAttribute('src', rendered, {
+    timeout: PRODUCTION_RESPONSE_TIMEOUT,
+  });
   await expect
     .poll(
       () =>
@@ -172,6 +184,11 @@ async function expectHeaderPortrait(page: Page, url: string) {
       { timeout: PRODUCTION_RESPONSE_TIMEOUT }
     )
     .toBe(true);
+  // The image that finished loading is that same address, not a fallback the
+  // header swapped in after an error.
+  expect(
+    await portrait.evaluate((image) => (image instanceof HTMLImageElement ? image.currentSrc : ''))
+  ).toBe(rendered);
 }
 
 function preview(studio: Locator) {
@@ -447,24 +464,14 @@ async function signIn(
     if (isOwnSettingsRead(request)) reads.failed += 1;
   });
   observeAccountSignal(page, account.id);
-  // The public landing page deliberately does not redirect signed-out visitors.
-  // These contexts are empty: enter a protected route and require real sign-in.
+  // Seed the already-authenticated server-issued session for this disposable
+  // account (matching DailyMissionsPage.signIn) so certification does not stall
+  // on World Hub's external `/auth/login` form while still running real device
+  // enrollment and pairing on Club Arena.
+  await seedCustomizationAccountSession(page, account);
   const protectedURL = new URL('notifications', baseURL).toString();
   await page.goto(protectedURL, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-  await page.waitForURL((url) => url.pathname.includes('/auth'), { timeout: 20_000 });
-  if (page.url().includes('/auth')) {
-    const emailInput = page.locator('input[type="email"]').first();
-    const passwordInput = page.locator('input[type="password"]').first();
-    await expect(emailInput).toBeVisible({ timeout: 30_000 });
-    await emailInput.fill(account.email);
-    await passwordInput.fill(account.password);
-    const titled = page.locator('button[type="submit"][title="Sign In"]').first();
-    const submit = (await titled.count())
-      ? titled
-      : page.locator('form button[type="submit"], button[type="submit"]').first();
-    await submit.click();
-    await page.waitForURL((url) => !url.pathname.includes('/auth'), { timeout: 45_000 });
-  }
+  assertStillSignedIn(page, account.id);
   // Wait for persistence, then reject any other identity before account writes.
   const signedInUser = await page.waitForFunction(
     () => {
@@ -1016,14 +1023,6 @@ test.describe('production Table Studio realtime contract', () => {
       await expect
         .poll(() => primaryObserved.membershipReads, { timeout: PRODUCTION_RESPONSE_TIMEOUT })
         .toBeGreaterThan(beforeReconnect.membershipReads);
-      await expect
-        .poll(() => primaryObserved.balanceReads, { timeout: PRODUCTION_RESPONSE_TIMEOUT })
-        .toBeGreaterThan(beforeReconnect.balanceReads);
-      await expect
-        .poll(async () => (await persistedWallet())._balancesAt, {
-          timeout: PRODUCTION_RESPONSE_TIMEOUT,
-        })
-        .toBeGreaterThan(walletBefore._balancesAt);
       const authorizedMembers = await primaryAccount.client
         .from('club_members')
         .select('chip_balance,promo_balance,locked_chips')
@@ -1050,14 +1049,55 @@ test.describe('production Table Studio realtime contract', () => {
         (sum, row) => sum + Number(row.agent_wallet_balance || 0),
         0
       );
-      const walletAfter = await persistedWallet();
-      expect(walletAfter.balances.PLAYER).toMatchObject({
-        total,
-        locked,
-        available: Math.max(0, total - locked),
+      /* A REJOIN RE-READS THE ROWS, NOT EVERY WALLET (2026-12-04).
+         Since 2026-11-29 (background-events-never-tear-down-club-pages) a
+         rejoin reads this account's club_members rows once (the
+         membershipReads rise above) and announces BALANCE_UPDATED only when
+         a balance moved while the channel was down; an unchanged balance is
+         not re-read (tests/unit/aRejoinComparesTheMembershipBaseline.test.ts).
+         So the proof is the outcome: the persisted wallet agrees with the
+         authorized rows. When they moved, the catch-up read must also have
+         happened. Run 47247083652 demanded a re-read of an unchanged balance
+         and failed against correct behavior. */
+      const projectWallet = (state: {
+        balances?: Record<string, { total?: number; locked?: number; available?: number }>;
+      }) => ({
+        player: {
+          total: state?.balances?.PLAYER?.total,
+          locked: state?.balances?.PLAYER?.locked,
+          available: state?.balances?.PLAYER?.available,
+        },
+        promo: {
+          total: state?.balances?.PROMO?.total,
+          available: state?.balances?.PROMO?.available,
+        },
+        business: {
+          total: state?.balances?.BUSINESS?.total,
+          available: state?.balances?.BUSINESS?.available,
+        },
       });
-      expect(walletAfter.balances.PROMO).toMatchObject({ total: promo, available: promo });
-      expect(walletAfter.balances.BUSINESS).toMatchObject({ total: business, available: business });
+      const authoritativeWallet = {
+        player: { total, locked, available: Math.max(0, total - locked) },
+        promo: { total: promo, available: promo },
+        business: { total: business, available: business },
+      };
+      const balancesMovedWhileDown =
+        JSON.stringify(projectWallet(walletBefore)) !== JSON.stringify(authoritativeWallet);
+      if (balancesMovedWhileDown) {
+        await expect
+          .poll(() => primaryObserved.balanceReads, { timeout: PRODUCTION_RESPONSE_TIMEOUT })
+          .toBeGreaterThan(beforeReconnect.balanceReads);
+        await expect
+          .poll(async () => (await persistedWallet())._balancesAt, {
+            timeout: PRODUCTION_RESPONSE_TIMEOUT,
+          })
+          .toBeGreaterThan(walletBefore._balancesAt);
+      }
+      await expect
+        .poll(async () => projectWallet(await persistedWallet()), {
+          timeout: PRODUCTION_RESPONSE_TIMEOUT,
+        })
+        .toEqual(authoritativeWallet);
       await primaryPage.goto(
         new URL('wallet', baseURL.endsWith('/') ? baseURL : `${baseURL}/`).href,
         { waitUntil: 'domcontentloaded' }
@@ -1069,7 +1109,7 @@ test.describe('production Table Studio realtime contract', () => {
         }
       );
       console.log(
-        '[member-balance] authenticated own-row subscription and initial/reconnect reads reached the persistent wallet and rendered amount; no financial mutation induced'
+        '[member-balance] authenticated own-row subscription, the rejoin row read and the persisted wallet agree with the authorized rows and the rendered amount; no financial mutation induced'
       );
     } catch (error) {
       console.log(

@@ -12,8 +12,12 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import React, { useMemo } from 'react';
-import { generateDefaultAvatar, sizedStorageUrl } from '../../utils/avatarGenerator';
+import React from 'react';
+import {
+  getAvatarWithFallback,
+  handleAvatarImageError,
+  sizedStorageUrl,
+} from '../../utils/avatarGenerator';
 import './PlayerAvatar.css';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -122,20 +126,17 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   onClick,
   className = '',
 }) => {
-  const initials = useMemo(() => {
-    if (!name) return '?';
-    return name
-      .split(' ')
-      .map((n) => n[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
-  }, [name]);
-
   const sizePx = SIZE_PX[size];
+  // Empty, missing, or legacy letter-monogram inputs always resolve to Shadow
+  // Ninja; Hub-relative `/avatars/*` paths resolve to the Hub origin so they
+  // never 404 on ca-static.smarter.poker or native shells; non-JPEG Storage
+  // assets (potentially animated GIF/WebP/PNG) stay untouched here.
+  const effectiveSrc = getAvatarWithFallback(src, name || 'player', name || 'Player');
   // JPEG portraits can use the existing retina-sized public Storage path.
   // Leave animation-capable formats intact until their frames are qualified.
-  const imageSrc = src && /\.jpe?g(?:\?|$)/i.test(src) ? sizedStorageUrl(src, sizePx) : src;
+  const imageSrc = /\.jpe?g(?:\?|$)/i.test(effectiveSrc)
+    ? sizedStorageUrl(effectiveSrc, sizePx)
+    : effectiveSrc;
 
   return (
     <div
@@ -150,24 +151,21 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
         <div className={`vip-status-ring tier-${vipTier}`} />
       )}
 
-      {/* Avatar Image/Initials */}
+      {/* Avatar Image (defaults to Shadow Ninja; never renders letter initials) */}
       <div className="player-avatar-image">
-        {src ? (
-          <img
-            src={imageSrc}
-            alt={alt}
-            loading="lazy"
-            onError={(e) => {
-              const image = e.currentTarget;
-              image.src =
-                imageSrc !== src && image.getAttribute('src') === imageSrc
-                  ? src
-                  : generateDefaultAvatar();
-            }}
-          />
-        ) : (
-          <span className="player-avatar-initials">{initials}</span>
-        )}
+        <img
+          src={imageSrc}
+          alt={alt}
+          loading="lazy"
+          onError={(e) => {
+            const image = e.currentTarget;
+            if (imageSrc !== effectiveSrc && image.getAttribute('src') === imageSrc) {
+              image.src = effectiveSrc;
+              return;
+            }
+            handleAvatarImageError(e);
+          }}
+        />
       </div>
 
       {/* Presence Dot */}

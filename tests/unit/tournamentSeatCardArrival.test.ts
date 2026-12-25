@@ -205,3 +205,22 @@ describe('the actual physical-seat read before the next hand', () => {
     }
   );
 });
+
+it.each([
+  { cards: [null, null] },
+  { cards: [{}, {}] },
+  { cards: ['10h', { rank: 'T', suit: 'hearts' }] },
+  { hand_number: undefined },
+  { hand_number: '19' },
+  { table_id: undefined },
+])('refuses unproven private cards before stamping and accepts the next genuine deal %j', (row) => {
+  const f = setup();
+  f.state.players = [{ id: 'hero', isHero: true, holeCards: [] }];
+  f.receive(row);
+  expect(f.dependencies.heroCardsHandRef.current).toBe(0);
+  expect(f.state.players[0].holeCards).toEqual([]);
+  expect(f.dependencies.heroCardFetchRef.current).toHaveBeenCalled();
+  f.receive();
+  expect(f.dependencies.heroCardsHandRef.current).toBe(20);
+  expect(f.state.players[0].holeCards).toHaveLength(2);
+});

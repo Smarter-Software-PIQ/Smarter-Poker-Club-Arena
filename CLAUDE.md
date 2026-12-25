@@ -2,7 +2,7 @@
 
 **Owner standing order November 20, 2026 15:16 Chicago (supersedes the 04:00-only rule below until he withdraws it):** Dan, verbatim: "WE ARE SCHEDULING CUT OVERS EVER 3 HOURS MOVING FORWARD UNTIL ANY AND ALL CORRECTIONS ARE FINISHED. NOT OCNES AT 4AM. MAKE SURE YOU ARE COORDINATING AND SCHEDULING ENGINE UPDATES AND CUT OVERS EVERY 3 HOURS UNTIL FURTHER NOTICE." Since November 21 02:22 Chicago the scheduled three-hourly route above carries this order; extra cutovers still run as single-use owner windows, each booked with `scripts/release/book-owner-engine-window.py --no-advance-notice` (standing no-announcement order of November 17) and run per [`docs/ENGINE-OWNER-WINDOW-CUTOVER-PLAYBOOK.md`](docs/ENGINE-OWNER-WINDOW-CUTOVER-PLAYBOOK.md); the 04:00 daily route still runs. Exactly ONE release custodian books, dispatches and pauses/resumes installers per window, named in `COORDINATION-INBOX.md`; every other lane merges its engine fixes with green checks and installed migrations before the booking merges, and makes no release-control edits or database windows from booking merge until SEALED. A second Stage dispatch for a window that is already claimed is refused on the host but still fails a receiver and raises a false release alert, so never send one. Every certification, admission, drain, freeze, rollback, seal and thaw safeguard still applies; only the 04:00-only timing is lifted.
 
-**Owner direction November 6, 2026 (chat `01a1b095-8bd5-7d42-afcf-1a0843448274`):** All engine upgrades are staged and certified on isolated Backup during the day. Production replacements require certification for the exact version and may activate ONLY in the 04:00-04:05 America/Chicago maintenance window, after the 03:58 notice and all existing custody, freeze, proof, rollback and thaw safeguards. The temporary Phase1 hourly exception and historical urgent/degraded/owner-window replacement exceptions are revoked. A successful sealed release triggers a fresh Backup copy. Agents work in owned branches and merge through required checks; they never edit the live engine or a shared running Backup directly. A failed or missing certificate leaves the current engine running. Source preparation and non-engine delivery continue throughout the day.
+**Owner direction November 6, 2026:** kept word for word in section 13 below, where its superseded 04:00-04:05-only timing is read with the November 20 and 21 orders above (this duplicate copy moved to [`docs/history/2026-12-17-claude-md-moved-sections.md`](docs/history/2026-12-17-claude-md-moved-sections.md), item A).
 
 Use the [Backup and daily engine launch runbook](PUBLISHING.md#backup-and-daily-engine-launch) for candidate selection, certification, activation and verification, and [`docs/ENGINE-RELEASE-RUNBOOK.md`](docs/ENGINE-RELEASE-RUNBOOK.md) for the step-by-step procedure an agent follows unprompted. Hourly tournament breaks remain independent.
 
@@ -16,6 +16,8 @@ Use the [Backup and daily engine launch runbook](PUBLISHING.md#backup-and-daily-
 
 The hourly `:55` engine break and platform freeze are RETIRED (October 20,
 2026): the engine resets once a day at 04:00 America/Chicago (section 13).
+That daily timing is itself SUPERSEDED: since November 21, 2026 the engine cuts
+over every three hours (the order at the top of this file and section 13).
 If you are picking up the historical engine-restart work, the state, every measured baseline, the open
 defects and the exact next actions are in
 [`docs/HANDOFF_CURRENT_STATE.md`](./docs/HANDOFF_CURRENT_STATE.md) - a 9-phase
@@ -34,32 +36,33 @@ zero means the opposite of success.
 
 ## ↗ RESUMING THE CLUB OPERATIONS UPGRADE? READ `docs/HANDOFF-2026-09-03-club-operations-upgrade.md`
 
-A DIFFERENT programme from the one above, and a different handoff file. If you
-are picking up Dan's 8-phase upgrade of the club operator workspace
-(`/hub/club-arena/clubs/:club/operations` and its 26 sub pages), the current
-state, every live measurement, the defect register and the exact next actions
-are in
-[`docs/HANDOFF-2026-09-03-club-operations-upgrade.md`](./docs/HANDOFF-2026-09-03-club-operations-upgrade.md).
-Phases 1-3 of 8 are merged (squash `c22a3bb00`) and live; phase 4 is the club
-dashboard, and it starts on a fresh branch off `main`. The plan is
-[`docs/club-operations/OPERATIONS-UPGRADE-PLAN.md`](./docs/club-operations/OPERATIONS-UPGRADE-PLAN.md).
+Its September 3 status note (phases 1-3 of 8 merged) moved to [`docs/history/2026-12-17-claude-md-moved-sections.md`](docs/history/2026-12-17-claude-md-moved-sections.md), item B.
 
-## ↗ REDESIGNING A PAGE, POPUP, CARD OR BUTTON? READ `.claude/skills/club-arena-console/SKILL.md`
+## ↗ REDESIGNING A PAGE, SUB PAGE OR WORKSPACE? READ `.claude/skills/smarter-design/SKILL.md`
 
-Every visual surface in Club Arena is rebuilt on Dan's approved master art -
-you do not style it, you print live text into zones measured on a render he
-signed off. The standard is **#ClubArenaConsole**, and it lives in the repo so
-every agent, on every account and in every tool, works from the same one:
+**Owner ruling, November 27, 2026.** Dan, verbatim, on a page rebuilt from the
+painted console plates: "THAT IS NOT THE #SMARTERDESIGN. WTF?!" and, the same
+day, "DO NOT USE THOSE BULKY FRAMES, THATS THE OLD STYLE... USE THE
+#SMARTERDESIGN STYLE". A routed page, sub page or workspace is rebuilt in
+**#SmarterDesign**: the arena workspace look of Player Management, the Cashier,
+Club Data and every Club Operations page (illustrated mast with the chrome "?",
+thin chrome cases, chrome readout tiles, chrome keys that light blue when
+selected, chrome rows). The standard, its kit, the reference pages, the traps
+and a full-page before/after render harness are in
 
-[`.claude/skills/club-arena-console/SKILL.md`](./.claude/skills/club-arena-console/SKILL.md)
+[`.claude/skills/smarter-design/SKILL.md`](./.claude/skills/smarter-design/SKILL.md)
 
-It carries Dan's rulings verbatim, the console kit and its zone constants, the
-art-surgery techniques for deriving new art from a master, the headless render
-harness that produces the before/after he reviews, twelve traps that have each
-cost hours, and the definition of done. Read it in full before touching a
-surface, and pass it to any subagent you spawn. If you find yourself writing
-`border-radius` or a gradient to make something look like a control, you have
-already gone wrong: the control is painted in the art.
+Read it in full before touching a page and pass it to any subagent you spawn.
+Never put the painted plates (`src/components/console/SpadeConsole`, `sc-*`
+plate classes, painted frame art) on a page; the Club Operations pages are
+pinned by `tests/club-operations-pages-stay-smarterdesign.law.test.ts`.
+Show Dan before/after screenshots and get his approval before pushing a design.
+
+The **#ClubArenaConsole** painted-chassis standard,
+[`.claude/skills/club-arena-console/SKILL.md`](./.claude/skills/club-arena-console/SKILL.md),
+governs popups, modals, sheets and dialogs (see the split table in the
+smarter-design skill, section 1) and any surface Dan names #ClubArenaConsole
+or a specific painted master for.
 
 ---
 
@@ -152,7 +155,7 @@ Follow `PUBLISHING.md`. The authorized agent finds or creates its PR, handles re
 
 **Push with `bash scripts/agent-push.sh` from your own worktree (2026-11-05).** Two failures cost agents a session: over SSH the minutes-long `.husky/pre-push` hook leaves the connection idle and git then exits 141 (SIGPIPE) after the hook passes, with no ref pushed and no error text; and pushing to a bare HTTPS URL is refused by the hook with `[push baseline] UNKNOWN: Push destination tracking main is unavailable`. The helper keeps the remote name `origin`, fetches `origin main`, pushes over HTTPS with `gh` credentials and stdin closed, returns git's real exit code, then compares `git ls-remote origin refs/heads/<branch>` with HEAD and exits 3 if the ref did not land. It refuses the shared clone, `main` and a detached HEAD, and never forces or skips hooks.
 
-**Engine and Backup hosts: one fail-closed route (2026-11-08).** On 2026-11-07 about 22:00 Chicago an agent's failed logins to engine-01 made its fail2ban jail (4 tries, 24 h) ban the Ops Mac's address for a day, cutting every agent off production. From the Mac reach engine-01 (`5.161.252.33`, engine.smarter.poker) only as `ssh ca-engine` and the Backup host (`5.161.236.0`) only as `ssh ca-backup`: the `~/.ssh/config` blocks for those names, which also match the raw addresses, pin the one correct key with IdentitiesOnly, BatchMode, PreferredAuthentications=publickey, NumberOfPasswordPrompts=0 and a ConnectTimeout, so a bad login fails once and stops. Never pass another `-i` key, turn BatchMode off, or `-F` another config for these hosts, and never retry a refused connection - one refusal means stop and report; a second attempt can extend a ban. Read-only checks still go through their workflows first. Any repo script, runbook or workflow that calls ssh/scp/rsync to either host must carry BatchMode=yes, IdentitiesOnly=yes with one `-i` key and ConnectTimeout (or use the alias): `tests/an-agent-cannot-lock-the-mac-out-of-production.law.test.ts`.
+**Engine and Backup hosts: one fail-closed route (2026-11-08).** On 2026-11-07 about 22:00 Chicago an agent's failed logins to engine-01 made its fail2ban jail (4 tries, 24 h) ban the Ops Mac's address for a day, cutting every agent off production. From the Mac reach engine-01 (`5.161.252.33`, engine.smarter.poker) only as `ssh ca-engine` and the Backup host (`49.13.232.218`) only as `ssh ca-backup`: the `~/.ssh/config` blocks for those names, which also match the raw addresses, pin the one correct key with IdentitiesOnly, BatchMode, PreferredAuthentications=publickey, NumberOfPasswordPrompts=0 and a ConnectTimeout, so a bad login fails once and stops. Never pass another `-i` key, turn BatchMode off, or `-F` another config for these hosts, and never retry a refused connection - one refusal means stop and report; a second attempt can extend a ban. Read-only checks still go through their workflows first. Any repo script, runbook or workflow that calls ssh/scp/rsync to either host must carry BatchMode=yes, IdentitiesOnly=yes with one `-i` key and ConnectTimeout (or use the alias): `tests/an-agent-cannot-lock-the-mac-out-of-production.law.test.ts`.
 
 **Solver PCs M1/M2 (2026-11-08).** Reach them only with `~/.smarter-poker/ops/solver-host.sh check` (or `m1|m2 <command>`, `scp`). The agent terminal has no macOS Local Network permission, so a plain ping/nc/ssh always reads them as down; a session that believed this stalled R8 for 11 hours and asked Dan to wake PCs that were on. Never report M1/M2 down without a failed `solver-host.sh check`. Only the solver-round single writer in HORSE-LANES-STATUS.md runs work on them.
 
@@ -250,7 +253,8 @@ Rules for every agent working this project:
    error; re-running the whole batch every minute multiplies reloads.
 3. No DDL probes against production (CREATE TEMP TABLE is fine — pg_temp is
    filtered — but CREATE/DROP INDEX cycles, scratch tables, or CREATE OR
-   REPLACE FUNCTION as a "test" are not).
+   REPLACE FUNCTION as a "test" are not). Since 2026-12-17 the database
+   refuses them (rule 12).
 4. Batch related migrations. During US daytime peak, prefer one consolidated
    apply over many small ones.
 5. GRANT/REVOKE do NOT trigger reloads (not in pgrst_ddl_watch's list) — runtime
@@ -277,10 +281,17 @@ TABLE ... REFERENCES public.tournaments(id)` followed by ~10 s of function
    NO foreign key - an orphan row in a scan log is harmless, a lock on
    `tournaments` is not.
    `docs/changelog/2026-09-08-deep-sweep-two-and-the-probe-that-took-the-database-down.md`.
+   **Try a draft migration on a copy (2026-12-03).** From your pushed branch,
+   `bash scripts/dev/rehearse-migration.sh [verify.sql] [--wait]` sends the
+   manual door of `window-migrations-install-before-merge.yml` from main: the
+   branch's added or changed migrations install into a throwaway schema-only
+   copy of production (no rows) through the same rehearsal and DDL-guard jobs
+   a pull request gets, `verify.sql` runs there with its output and timing in
+   the run summary, and `--wait` exits 0 installed, 1 refused, 3 could not tell.
 8. **THE DATABASE REFUSES MIGRATIONS INSIDE THE HOURLY BREAK WINDOW
    (2026-09-10).** This is now a DDL-only guard; it never freezes players and is
-   not an engine reset (the engine resets once daily at 04:00 Chicago,
-   section 13). The window is minute-of-hour :50-:03 UTC. A migration at
+   not an engine reset (the engine cuts over at each scheduled cycle, every
+   three hours since November 21, 2026, section 13). The window is minute-of-hour :50-:03 UTC. A migration at
    23:52:36 UTC on 2026-09-09 landed on the :53 announcement and cancelled
    the 00:00 break (section 13). Event triggers `ca_break_window_refuses_ddl`
    and `ca_break_window_refuses_drops` now abort any non-temporary DDL from a
@@ -315,9 +326,19 @@ supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS`, and each
    lock once with a short `lock_timeout`; if refused, apply again later. The
    database enforces it: `fn_ca_writer_lock_sentinel` (cron every 5 s) cancels
    any direct session older than 15 s that queues or holds a writer-blocking
-   lock on a public table while it is queued or blocking someone, and records
-   it in `ca_writer_lock_sentinel_cancels`. Pinned by
-   `tests/a-migration-never-holds-the-live-tables-hostage.law.test.ts`.
+   lock on a table in any schema this project owns while it is queued or
+   blocking someone (it terminates a holder that is idle in transaction), and
+   records it in `ca_writer_lock_sentinel_cancels`. Until 2026-12-02 it read
+   `public` only: a probe that ran DROP/CREATE TRIGGER on
+   `smarter_private.hand_submission_dispositions` and then a 35 s query in the
+   same transaction (rule 7, again) held every hand save for 38 s, 63 table
+   engines fenced themselves and three events froze for twenty minutes.
+   Pinned by `tests/a-migration-never-holds-the-live-tables-hostage.law.test.ts`
+   and `tests/the-writer-lock-sentinel-guards-every-schema.law.test.ts`;
+   since the same day every relation in `smarter_private` is also refused
+   manual DDL before its lock (`ca_live_schemas`,
+   `tests/a-manual-session-never-locks-smarter-private.law.test.ts`);
+   `docs/changelog/2026-12-02-a-probe-locked-the-hand-save-and-three-events-froze.md`.
 10. **A MIGRATION THAT NEEDS THE LIVE TABLES WAITS FOR THE DAILY BREAK
     (2026-10-22).** clubs, tables and hand_history are held by some
     transaction in effectively every instant of play, so a migration that
@@ -367,33 +388,34 @@ supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS`, and each
     same agent commits the byte-exact recording to main as its next step.
     Full rule: `PUBLISHING.md`. Pinned by
     `tests/unit/migrationsInstallFromMain.test.ts`.
+12. **MANUAL DDL IS REFUSED, NOT ONLY OBSERVED (2026-12-17).** Event triggers
+    `ca_manual_ddl_refused` (ddl_command_end), `ca_manual_ddl_refused_drops`
+    (sql_drop) and `ca_manual_ddl_refused_concurrent` (ddl_command_start)
+    refuse every non-temporary DDL command from a session that logs in as
+    `postgres` or a member of it (the pooler, psql, the CLI, the dashboard, the
+    management API's `execute_sql`), at any hour, unless it is: the protected
+    applier's claimed transaction (Apply Merged Migration and the daily window
+    installer; `fn_ca_migration_applier_claimed()`, never `application_name`
+    alone); the applier's single `CREATE INDEX CONCURRENTLY` preamble; the
+    management API migration endpoint (MCP `apply_migration`, still the install
+    route of the World Hub, Trivia, Home Games and Commander repositories that
+    share this database; Club Arena itself never uses it, rule 11); or the
+    rule 8 override, `SET LOCAL ca.break_window_migration_override = '<why>'`,
+    honoured for one transaction and recorded in
+    `ca_break_window_migration_overrides` as `manual DDL: <why>`. Temporary
+    objects, GRANT/REVOKE, REFRESH MATERIALIZED VIEW, pg_cron, Supabase's own
+    roles, PostgREST, the engine roles and every SELECT are never refused. A
+    refusal rolls the whole transaction back and names the protected route.
+    There is no hand DDL on production: merge a migration file. Pinned by
+    `tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts`;
+    native proof `scripts/ci/test-manual-ddl-is-refused-postgres.py`;
+    `docs/changelog/2026-12-17-manual-ddl-is-refused-outside-the-protected-route.md`.
 
 ---
 
 ## 3. Historical migration programme (task-specific reference)
 
-This programme does not assign new work or override the current owner policy. Resume only the phase already authorized for this task, preserving actual migration prerequisites.
-
-There is a server-authoritative migration in progress. Before ANY code work, read:
-
-1. `MIGRATION-LAW.md` -- 11 laws governing all migration work
-2. `MASTER-MIGRATION-DOCUMENT.md` -- Section 8 for current phase order
-3. `MIGRATION-CHANGELOG.md` -- What's done, where to resume
-
-Phase order (sacred):
-
-```
-STEP 1: RIP OUT client-side engine code
-STEP 2: VERIFY CLEAN (grep confirms zero local authoritative state)
-STEP 3: FIX SERVER BLOCKERS (card security, auto-fold, timer)
-STEP 4: PORT CORE (PreciseActionTimer, ServerActionValidator, StateVerifier)
-STEP 5: PORT SUPPORTING (TimeBankEngine, DisconnectEngine, PreActionEngine)
-STEP 6: PORT ADVANCED (Straddle, RIT, Insurance, MixedGame, Rakeback)
-STEP 7: TOURNAMENT & EXTRAS (ChipRace, TableBalancer, OFC, Telemetry)
-STEP 8: TABLE SETTINGS & THEME CUSTOMIZATION (Bible V8 Chapter 11)
-```
-
-You CANNOT skip ahead. Every change: READ -> DOCUMENT -> CHANGE -> VERIFY -> LOG.
+The server-authoritative migration programme (`MIGRATION-LAW.md`, `MASTER-MIGRATION-DOCUMENT.md`, `MIGRATION-CHANGELOG.md`) does not assign new work; its phase order moved to [`docs/history/2026-12-17-claude-md-moved-sections.md`](docs/history/2026-12-17-claude-md-moved-sections.md), item C.
 
 ---
 
@@ -709,6 +731,14 @@ player counted), the gate waits on that, and `GameServer.drainHands()` parks
 every table at a hand boundary on SIGTERM — so hands are protected on EVERY
 restart path, not just the deploy workflow that remembered to ask.
 
+**3. The monthly lifetime diamond grant: STOPPED FOR HORSES (owner ruling
+December 22, 2026).** Lifetime VIP members receive 2,000 diamonds a month. Dan
+ordered that grant stopped for horses only and kept for every other lifetime
+member. `grant_lifetime_vip_monthly_diamonds` reads `is_horse` for that one
+purpose. Nothing already granted is taken back, a horse keeps its lifetime VIP
+and every other benefit, and the combined activity cap of the same day applies
+to horses and people identically. This exception is not a precedent.
+
 ### Previously open, now closed
 
 Both items above were open questions when this section was first written.
@@ -810,33 +840,36 @@ test the next agent notices first.
 
 ---
 
-## 10.7b THE HEADER PORTRAIT FRAME IS A HAIRLINE; THE RING IS MASKED (added 2026-09-07, binding)
+## 10.7b THE HEADER PORTRAIT HAS ONE 1px CHROME RIM (updated 2026-11-29, binding)
 
-Dan, 2026-09-07, with a screenshot of the artwork's chrome ring showing
-around his photo: "the profile pic is supposed to be a .5 pixel black frame
-that 'appears invisible' instead of this thick broken frame that exists now."
-Fourth time he has said it (08-31, 09-03, 09-05, 09-07).
+Owner-approved November 29, 2026 design (World Hub PRs #3443, #3466, #3467,
+#3472, synced to Club Arena `GlobalHeader.tsx` and `GlobalHeader.module.css`):
+the global header renders the native quilted black diamond-leather and chrome
+single-row CSS Grid frame (`clamp(58px, 10.2vw, 168px)`) with separate immutable
+AVIF/WebP atlases, centered blue wordmark shine, zero icon captions, conditional
+VIP (5-slot) vs standard (4-slot) right actions, and **one 1px matching chrome
+rim (`border: 1px solid #c6cbd0`)** around the live circular profile photo.
 
-Owner update, October 16, 2026: use a very thin 1 pixel invisible black frame.
-This replaces the older half-pixel width below; the chrome ornament stays masked.
+This explicit November 29 approval supersedes the September/October 2026
+whole-header PNG (`global-header-desktop-black-v2.png` /
+`global-header-mobile-v1.png`), opaque `#000` ornament masking disc, and
+`1px solid rgba(0, 0, 0, 0.94)` hairline. `.profileAvatarSlot` declares its
+`1px solid #c6cbd0` border once and stays circular via `aspect-ratio: 1` and
+`height: auto`; `.profileAvatar` declares `width: 100%; height: auto;
+aspect-ratio: 1; object-fit: cover;` so WebKit and mobile resets never distort
+it. Enforced by `tests/the-header-portrait-frame-is-a-hairline.law.test.ts`,
+`tests/unit/thePortraitKeepsItsHairline.test.ts`, `tests/unit/GlobalHeaderNav.test.ts`,
+and rendered pixels in `tests/e2e/header-portrait-frame.spec.ts`.
 
-The approved header artwork bakes a silver ring with a blue glow around the
-profile slot. **That ring is never shown.** `.profileBtn` in
-`GlobalHeader.module.css` paints an opaque black disc over the whole ornament
-at every width, and the photo's only frame is the 1px black hairline on
-`.profileAvatarSlot`, declared once. The ruling and its history are in
-`docs/LAWS.md` (resolved conflicts); the law is
-`tests/the-header-portrait-frame-is-a-hairline.law.test.ts` (geometry, by
-arithmetic) and `tests/e2e/header-portrait-frame.spec.ts` (rendered pixels).
-
-**How it regressed, so you do not do it again:** "the profile image needs to
-be fixed" was read on 2026-09-01 as "show the ring". The disc was removed,
-the photo was seated in the ring's aperture, and tests were written calling
-the disc "a shape drawn over approved artwork". Every later agent obeyed those
-tests and restored only the hairline. If a request about the profile image
-seems to call for showing the ring, it does not - preserve the disc under the current product rule unless the assigned change explicitly changes that requirement. "NO BOXES OVER HEADER ICONS" is about focus rings on icons; the disc is
-its one deliberate exception. The World Hub and Club Commander headers carry
-the identical rule (`GLOBAL_HEADER_PROFILE_FRAME_LAW.md` in that repo).
+**Historical regression lesson:** in September 2026 the retired whole-header
+artwork baked a silver ring and blue glow around the profile slot; removing its
+black masking disc exposed that "thick broken frame", and stale tests then
+blocked later repairs. On 2026-12-02 Club Arena still carried the retired PNGs
+and stale September tests after World Hub moved to the November 29 leather and
+chrome header. Never restore the retired whole-header PNGs, the baked ring, or
+the obsolete masking disc from stale historical notes. World Hub and Club
+Commander carry the identical November 29 rule
+(`GLOBAL_HEADER_PROFILE_FRAME_LAW.md` in World Hub).
 
 ---
 
@@ -946,6 +979,15 @@ pass; preserve other agents' changes and verify publication separately.
 Keep the pending run/revision, continue other authorized work and inspect the
 result afterward. The agent still owns protected merge and live verification.
 Do not use retired autopilot, a timer, watcher or repair loop to complete a release.
+
+**3b. ASK THE SHARED FEED, NOT GITHUB (2026-12-24).** Every agent signs in as
+the same GitHub account, and all of them share its 5,000 requests an hour. On
+December 24 loops reading the same few pull requests used it up, and nobody could
+push, merge or read a log. For "how are my pull requests" and "what is live", run
+`node scripts/gh-status.mjs` (`pr 14269 14270`, `--failing`, `--wait 10`). It
+reads GitHub once every three minutes for everybody and only when somebody asks.
+Never put `gh pr checks`, `gh pr view` or `gh run view` in a loop. Use
+`scripts/ci/pr-status.mjs <PR>` once, for the exact-head answer before a merge.
 
 **4. PRESERVE OWNED WORKTREES.** Commit and push assigned source through the
 normal route and retain necessary evidence. A historical pruning script is not
@@ -1186,6 +1228,14 @@ disappear. It is not a ban on Dan's own tooling.
 
 ---
 
+## 10.90 A HORSE OPTION RUNS ITS PREFLIGHT BEFORE THE FIRST PUSH (2026-12-11, BINDING)
+
+Before the first push of any pull request that adds or changes a Horse option, run
+`scripts/ops/horse-option-preflight.sh <option> --base origin/main` and fix every FAIL it names (read
+`docs/ops/horse-option-preflight.md`); it reads and runs tests only.
+
+---
+
 ## 10.9 YOU DECIDE THE MONEY (Dan, 2026-09-02, BINDING)
 
 **Dan, verbatim: "YOU HAVE FULL CONTROL TO MAKE ANY AND ALL DECISIONS ON WHAT
@@ -1231,6 +1281,8 @@ plainly what you did. You do not open with a question.
    understand the case well enough to settle it.
 
 If any of the five fails, diagnose and resolve the missing evidence or invariant before the financial write. Complete independent assigned work and report any genuinely unavailable input precisely; do not turn it into a renewed approval gate.
+
+**Prove, then re-check at install (2026-11-23).** The install can be hours after the proof. 20261123002808 waited ninety minutes; in that gap the member's agent re-sent him the same 10.00 by hand, and the file, checking only its own keys, would have paid him twice. A migration that calls `fn_ca_adjustment_under_10_9` carries one header line `-- @already-made-whole-guard: <what is checked>` and refuses if `chip_ledger` shows a competing credit after the triggering event (worked example 20261123024924; rule `scripts/ci/migration-made-whole-guard.mjs`). Force deferred checks only in the probe branch, `IF v_probe THEN` / `SET CONSTRAINTS ALL IMMEDIATE;` / `RAISE EXCEPTION ...;` on three lines: on the install path that statement trips the installer's own claim check (`scripts/ci/migration-installer-claim-shape.mjs`).
 
 ### When the evidence disagrees with itself, prefer the witness that was there
 
@@ -1514,9 +1566,13 @@ it kept drifting for another 135 commits.
    worktrees swapped their changes. `.husky/reference-transaction` refuses a
    new stash entry; a push stores the ref before it resets the tree, so the
    refusal leaves your edits exactly where they were (measured on git 2.43
-   and Apple git 2.50.1). Popping or dropping an existing entry still works.
-   Commit on your own branch instead. Pinned by
-   `tests/unit/oneStashListIsNeverShared.test.ts`.
+   and Apple git 2.50.1). The hook also refuses `stash clear` (2026-11-23:
+   the shared list held 141 entries from many agents, and one clear deletes
+   all of them). It cannot refuse `stash pop`, `stash apply` or the drop of
+   one entry among several: git runs no hook before those act, so a pop in
+   your worktree applies whatever entry is on top, usually another agent's.
+   Do not run them. Commit on your own branch or copy the files to your own
+   folder instead. Pinned by `tests/unit/oneStashListIsNeverShared.test.ts`.
 
 6. **The shared clone stays on `main`; never `git checkout`/`git switch` there
    (2026-11-21).** On 2026-11-21 `~/Documents/club-arena` was found on a
@@ -1575,6 +1631,13 @@ rules now live in the claim itself
 A takeover is recorded as a `claim_superseded` event on the incident with the
 previous claim; nothing is silently deleted.
 
+**Branches and features are claimed the same way (2026-12-17).** Before you
+start work on a branch, `node scripts/agents/claim-branch.mjs claim --branch
+<branch> --feature "<feature>"` (holder: `AGENT_CLAIM_HOLDER`). A second live
+claim on the same branch or feature is refused with the holder named; the
+pre-push hook warns when you push a branch another session holds. Rules:
+[`docs/BRANCH-CLAIMS.md`](docs/BRANCH-CLAIMS.md).
+
 **2. One checkout at a time.** Make worktrees with `scripts/agent-workspace.sh`,
 which now holds a machine-wide lock around the checkout. Never run your own
 parallel `git worktree add` or `git reset --hard` of the whole tree on the
@@ -1582,6 +1645,38 @@ Mac: six at once took the load average to 41 and left half-made trees behind.
 A lane that does not need the whole tree sets `AGENT_SPARSE_PATHS`.
 
 ---
+
+## 10.89 A NEW HORSE OPTION DECLARES ITSELF IN ITS OWN FILE (2026-12-10, BINDING)
+
+Adding a Horse option (or a new receipt, league card or decision source to an existing one) never edits a shared
+registry list. Every option pull request used to add lines at the same spot of about ten registries; the repository
+squash-merges only, so option pull requests conflicted with each other and landed one or two per merge window (four
+windows for one day's options on 2026-12-10). Root cause:
+`docs/horse-root-causes.d/option-registries-were-shared-insertion-lines.md`.
+
+**How.** Read `server/src/engine/horseOptions/declared/README.md` and add only the option's own files:
+
+- `server/src/engine/horseOptions/declared/<option>.json` (`horse-option-declaration/v1`): release default, ledger
+  flag note and receipts, per-hand receipts, Omaha game scope, basis, class, cost law, shadow stage, acted receipts,
+  league matchups, reference decision sources, SecondLook census lines. A new receipt of an existing option is
+  `<option>.<slug>.json` with `"kind": "amendment"`.
+- `server/src/engine/horseOptions/declared/<option>.opts.ts`: the `HorseDecideOpts` field (module augmentation).
+- `scripts/ops/horse-option-acted-receipts.d/<option>.json`: generated by
+  `server/scripts/gen-horse-option-acted-receipts.ts` (run with `npx tsx` from `server/`), never hand-written.
+- The register migration, generated as before (`server/scripts/gen-horse-option-switch-sql.ts --register`, which uses
+  `scripts/new-migration.mjs`), the option's code, laws and docs.
+
+**The old lists are frozen.** `HorseOptionSwitch.ts`, `HorseDataLedger.ts`, `HorseHandOptionReceipts.ts`,
+`HorseOmahaOptionGameScope.ts`, `HorseOmahaRuleBasis.ts`, `HorseOmahaRuleSites.ts`, `HorseOptionCostProof.ts`,
+`HorseOptionShadowStage.ts`, `benchmark/HorseLeague.ts`, `HorseReferenceDecisionSources.ts`, the `HorseDecideOpts`
+interface in `HorseLogic.ts`, the counts in `SecondLookIsNotLive.test.ts` and `HorsePhase12/13PolicyDigest.test.ts`
+and `scripts/ops/horse-option-acted-receipts.json` keep their existing entries, which may still be edited or removed;
+`aNewOptionDeclaresItselfInItsOwnFile.law.test.ts` fails when anything is ADDED to them (`legacyRegistryNames.json`,
+pinned by hash). Never regenerate that file to let an entry through. Three things the declaration cannot carry yet
+(a shadow stage `eligible` function, an `OVERRIDES` scope, an off-only hold) stay source edits; ask the lane lead.
+
+**Readers.** Ops scripts that parse a registry as text read the declared files too
+(`scripts/ops/horse-option-declarations.mjs`); a new text reader must do the same.
 
 ## 11. AGENT NETWORK AND PUBLICATION
 
@@ -1748,10 +1843,11 @@ World Hub has its own tracked hooks. Verify the actual configured hooks in the o
 
 ## 13. DAILY ENGINE MAINTENANCE (owner update October 20, 2026; three-hourly since November 21, 2026)
 
-**Owner order November 21, 2026 02:22 Chicago (session `session_01Gw7aDsC1z7GdpSYmDAM2kv`): "I WANT A ENGINE CUT OVER EVERY 3 HOURS."** Read every "04:00" and "03:30" below as "each scheduled cycle" and "its preparation (cycle minus 30 minutes)": the routine certified cutover runs at 01, 04, 07, 10, 13, 16, 19 and 22 America/Chicago, each with the same two-minute last-hand drain, five-minute break, certificate, drain/freeze/proof/rollback/seal/thaw, and no other announcement. Stage reserves a cycle at most 100 minutes early and prepares it once (`daily_preparation_date` is the Chicago date for the 04:00 anchor and `YYYY-MM-DDTHH` for the others); a non-anchor cycle is prepared only while the serving engine's `/health` schedule is three-hourly. Window migrations, the nightly release schema freeze, the Backup freeze baseline, the 03:00 readiness check and the 04:30 missed-cutover page stay at the 04:00 anchor. `tests/the-engine-cuts-over-every-three-hours.law.test.ts` pins the eight hours on every surface and both DST days. Contract for the lanes: [`docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md`](./docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md).
+**Owner order November 21, 2026 02:22 Chicago (session `session_01Gw7aDsC1z7GdpSYmDAM2kv`): "I WANT A ENGINE CUT OVER EVERY 3 HOURS."** Read every "04:00" and "03:30" below as "each scheduled cycle" and "its preparation (cycle minus 30 minutes)": the routine certified cutover runs at 01, 04, 07, 10, 13, 16, 19 and 22 America/Chicago, each with the same two-minute last-hand drain, five-minute break, certificate, drain/freeze/proof/rollback/seal/thaw, and no other announcement. Stage reserves a cycle at most 100 minutes early and prepares it once (`daily_preparation_date` is the Chicago date for the 04:00 anchor and `YYYY-MM-DDTHH` for the others); a non-anchor cycle is prepared only while the serving engine's `/health` schedule is three-hourly. Window migrations, the nightly release schema freeze, the Backup freeze baseline, the 03:00 readiness check and the 04:30 missed-cutover page stay at the 04:00 anchor. `tests/the-engine-cuts-over-every-three-hours.law.test.ts` pins the eight hours on every surface and both DST days. Contract for the lanes: [`docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md`](./docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md). **Before touching the release route or merging anything under `CONTROL_INPUTS`, read its "Custodian Checklist" section (2026-11-26): no release-control merge outside the merge window (enforced by the required status `Migration merge window` since 2026-11-26), readiness checked at S-90, no certification queued that cannot be selected, and a repeated rehearsal refusal is checked against a fresh copy (`backup-engine.yml` `refresh=true`) before anyone's code is blamed.**
 
-**Owner direction November 6, 2026 (chat `01a1b095-8bd5-7d42-afcf-1a0843448274`):** All engine upgrades are staged and certified on isolated Backup during the day. Production replacements require certification for the exact version and may activate ONLY in the 04:00-04:05 America/Chicago maintenance window, after the 03:58 notice and all existing custody, freeze, proof, rollback and thaw safeguards. The temporary Phase1 hourly exception and historical urgent/degraded/owner-window replacement exceptions are revoked. A successful sealed release triggers a fresh Backup copy. Agents work in owned branches and merge through required checks; they never edit the live engine or a shared running Backup directly. A failed or missing certificate leaves the current engine running. Source preparation and non-engine delivery continue throughout the day.
+**Owner direction November 6, 2026 (chat `01a1b095-8bd5-7d42-afcf-1a0843448274`; its 04:00-04:05-only timing is SUPERSEDED by the November 20 and 21 orders at the top of this file, which run the same certified cutover every three hours; the rest still applies):** All engine upgrades are staged and certified on isolated Backup during the day. Production replacements require certification for the exact version and may activate ONLY in the 04:00-04:05 America/Chicago maintenance window, after the 03:58 notice and all existing custody, freeze, proof, rollback and thaw safeguards. The temporary Phase1 hourly exception and historical urgent/degraded/owner-window replacement exceptions are revoked. A successful sealed release triggers a fresh Backup copy. Agents work in owned branches and merge through required checks; they never edit the live engine or a shared running Backup directly. A failed or missing certificate leaves the current engine running. Source preparation and non-engine delivery continue throughout the day.
 
+**SUPERSEDED TIMING (October 20 daily rule; read 04:00 as each three-hourly cycle per the November 21 order at the top of this section; the drain, countdown, transaction and tournament-break rules in this paragraph still apply):**
 Routine server updates activate at **04:00 America/Chicago only**, with a
 03:58 last-hand announcement, a five-minute 04:00-04:05 maintenance countdown,
 and the existing certified drain/freeze/thaw/rollback transaction. Use IANA
@@ -1759,10 +1855,11 @@ Chicago rules across DST. There is no hourly cash-game or platform freeze.
 Tournament synchronized breaks remain hourly at :55 through :00; their pause
 and blind-clock authority stays independent of global engine maintenance.
 
+**HISTORY (October 20, 2026; the preparation now runs once per three-hourly cycle at cycle minus 30 minutes, per the November 21 order above and `docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md`):**
 The owner explicitly requested scheduled daily server updates on October 20.
 This is a narrow exception to the former no-release-timer rule: the existing
 stage-engine-release.yml prepares protected main in the 03:30-03:50 Chicago
-window. The first eligible Stage run (push, schedule, or completion of a successful protected-main push Backup) can reserve the date up to five elapsed hours before 03:30. The original job waits once until 03:30, then prepares once per Chicago date, and a late cron prepares nothing (2026-11-01,
+window. The first eligible Stage run (push, schedule, or completion of a protected-main push Backup, whether it certified, failed or timed out since O32, 2026-11-26) can reserve the date up to five elapsed hours before 03:30. The original job waits once until 03:30, then prepares once per Chicago date, and a late cron prepares nothing (2026-11-01,
 `tests/daily-preparation-does-not-wait-for-a-punctual-cron.law.test.ts`),
 through the existing receiver only. It
 must not add a second publisher, watcher, retry agent or repair loop. Routine
@@ -1770,11 +1867,7 @@ pushes queue for that daily preparation; urgent releases and degraded-engine
 recovery retain explicit, bounded emergency admission. A request deadline or
 a missed daily window is never an emergency reason.
 
-The release transaction refuses routine hourly certificates even while an old
-engine is still serving during transition. Owner approved one final existing :55 window for this initial installation.
-The exact `Engine-Release: daily-maintenance-transition` commit trailer admits
-only an old engine's existing hourly certificate; it cannot request an extra
-break and is refused once the serving engine exposes its daily schedule.
+**From the one-time October 2026 hourly-to-daily transition (completed; its transition-only sentences moved to [`docs/history/2026-12-17-claude-md-moved-sections.md`](docs/history/2026-12-17-claude-md-moved-sections.md), item D):**
 Never mark routine work urgent just to avoid waiting. Builds/checks/merge proceed now.
 The database's conservative :50-:03 UTC DDL-only exclusion remains installed;
 it never freezes players. Its durable entry/release-boundary predicate also

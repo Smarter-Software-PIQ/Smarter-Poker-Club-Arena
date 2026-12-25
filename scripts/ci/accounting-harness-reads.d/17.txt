@@ -1,0 +1,12 @@
+scripts/ci/fixtures/roster-cash-batch/functions-before.json
+scripts/ci/migration-session-identity.mjs
+scripts/dev/qualify-cash-move-funding.py
+scripts/verification-harness/horse-journal-vacuum-trigger.py
+supabase/migrations/20260924034010_kill_pot_table_settings.sql
+supabase/migrations/20260927001026_own_account_changes_send_bounded_private_signals.sql
+supabase/migrations/20261007000711_a_retained_tournament_seat_keeps_its_original_paid_stack.sql
+supabase/migrations/20261012040746_lightning_shadow_calibration_window_control.sql
+supabase/migrations/20261101034459_staged_tournament_creation_seals_its_plan_atomically.sql
+supabase/migrations/20261108155826_welcome_jackpot_returns_name_their_source_bank.sql
+supabase/migrations/20261124141237_horse_option_switch_oop_reraise_range_holds.sql
+tests/fixtures/dual-eco/weekly-reconciliation-bootstrap.sql

@@ -1,3 +1,4 @@
+import { scrollToEleventhPlayer } from './support/rosterScroll';
 import AxeBuilder from '@axe-core/playwright';
 import { redactedConsoleFailure } from './support/redactedConsoleFailure';
 import {
@@ -6,7 +7,14 @@ import {
   observeHistoryJoin,
 } from './support/historyJoinObservation';
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page, type Request, type TestInfo } from '@playwright/test';
+import {
+  expect,
+  test,
+  type Locator,
+  type Page,
+  type Request,
+  type TestInfo,
+} from '@playwright/test';
 
 // Canonical slug since the Kings Club rebrand (2026-10-21); the legacy
 // shark-club path redirects here and is covered by ClubBrandRedirect tests.
@@ -167,6 +175,18 @@ async function completeNextPageRead(
   action: () => Promise<unknown>,
   operation: string
 ) {
+  /* The page's own read may still be under way (a page just opened, such as
+     Roster Export after the menu). Acting during it cancels it on purpose, the
+     obsolete read giving way to the operator's, which the zero-abort rule
+     below would then call a failure (2026-12-01: the export name sort was
+     chosen 0.3 s into the export page's first read). The step starts from a
+     settled page, as an operator would. */
+  await expect
+    .poll(() => probe.pageRpcPending, {
+      message: `${operation} started while a directory RPC was still pending`,
+      timeout: 45_000,
+    })
+    .toBe(0);
   const callsBefore = probe.pageRpcCalls;
   const completionsBefore = probe.pageRpcSuccessfulCompletions;
   await action();
@@ -226,26 +246,50 @@ async function attachMembersProbe(page: Page, probe: MembersProbe, testInfo: Tes
   });
 }
 
+function directoryButton(page: Page) {
+  return page
+    .getByRole('navigation', { name: 'Member Navigation' })
+    .getByRole('button', { name: /Directory$/ });
+}
+
+// A cached list and the destination URL can both appear before either fresh
+// read starts. Leaving at that point (especially browser Forward) unmounts
+// the roster and cancels both requests. Keep the zero-abort assertion and
+// require fresh 2xx completions for this visit before acting on the list.
+async function returnToDirectory(page: Page, probe: MembersProbe, control: Locator) {
+  await completeNextPageRead(
+    probe,
+    async () => {
+      await expect.poll(() => probe.summaryRpcPending, { timeout: 45_000 }).toBe(0);
+      const summariesBefore = probe.summaryRpcSuccessfulCompletions;
+      await control.click();
+      await expect(page).toHaveURL(/\/clubs\/kings-club\/members\/?(?:[?#]|$)/i);
+      await expect(page.getByRole('list', { name: 'Club Member Directory' })).toBeVisible({
+        timeout: 45_000,
+      });
+      await expect
+        .poll(() => probe.summaryRpcSuccessfulCompletions, {
+          message: 'the returning roster did not finish a new 2xx summary RPC',
+          timeout: 45_000,
+        })
+        .toBeGreaterThan(summariesBefore);
+      await expect.poll(() => probe.summaryRpcPending, { timeout: 5_000 }).toBe(0);
+    },
+    'return to the player directory'
+  );
+}
+
 async function openMembers(page: Page, probe: MembersProbe): Promise<number> {
   const startedAt = Date.now();
   await page.goto(MEMBERS_PATH, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await expect(page).not.toHaveURL(/\/auth(?:\/|\?|$)/, { timeout: 30_000 });
-  await expect(page.locator('[data-players-mode]')).toBeVisible({ timeout: 45_000 });
-  // A previous case may legitimately have saved Advanced mode for this actor.
-  // Choose the mode being checked through its real control, preserving preferences.
-  await page.getByRole('button', { name: 'Simple', exact: true }).click();
   await expect(page.locator('[data-players-mode="simple"]')).toBeVisible({ timeout: 45_000 });
-  const viewportWidth = page.viewportSize()?.width;
-  if (viewportWidth !== undefined && viewportWidth <= 430) {
-    await expect(page.getByRole('combobox', { name: 'Sort Players' })).toHaveCSS(
-      'font-size',
-      '16px'
-    );
-  }
-  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
-  // The page hero is gone (Dan 2026-10-17); its title is a hidden h1 and the
-  // Advanced desk adds the live totals to the page bar.
-  await expect(page.locator('[data-players-mode="advanced"]')).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByRole('button', { name: /^(Simple|Advanced)$/ })).toHaveCount(0);
+  await expect(page.locator('.arena-workspace-mast')).not.toContainText('Member Directory');
+  await expect(
+    page.getByRole('button', { name: 'Sort And Roster Tools', exact: true })
+  ).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Sort Players', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Player Management' })).toHaveCount(1);
   await expect(page.getByRole('list', { name: 'Club Member Directory' })).toBeVisible();
   await expect
@@ -500,18 +544,24 @@ test.describe('Production Kings Club Players', () => {
     await expect(page).toHaveURL(/[?&]sort=name(?:&|$)/);
     await expect(directory.getByRole('listitem').first()).toBeVisible({ timeout: 30_000 });
 
-    await expect(page.getByRole('note', { name: 'Export Scope' })).toContainText(
-      'All Matching Players Across Every Page'
-    );
+    // Roster Export and Change History were moved off Player Management into
+    // the Hamburger Menu (Dan 2026-11-28).
+    await expect(page.locator('.roster-records')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Roster Export', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Change History', exact: true })).toHaveCount(0);
     await expect(page.getByRole('status', { name: 'Roster Operations' })).toBeVisible();
-    const history = page.locator('.player-history');
+
     const initialHistory = page.waitForResponse((response) =>
       response.url().includes('/rpc/ca_club_player_history')
     );
     let historyTopic = '';
     try {
       await historyJoin.observation.qualify(async () => {
-        await history.locator('summary').click();
+        await page.locator('button[aria-label="Open Menu"]').first().click();
+        const drawer = page.getByRole('dialog', { name: 'Poker Arena' });
+        await expect(drawer).toBeVisible({ timeout: 10_000 });
+        await drawer.getByRole('button', { name: /^Change History(?:\s|$)/ }).click();
+        await expect(page).toHaveURL(/\/clubs\/kings-club\/change-history(?:[/?#]|$)/);
         const initialHistoryResponse = await initialHistory;
         expect(initialHistoryResponse.ok()).toBe(true);
         const historyScope = await initialHistoryResponse.json();
@@ -527,17 +577,42 @@ test.describe('Production Kings Club Players', () => {
     } finally {
       historyJoin.dispose();
     }
-    const exportResponse = page.waitForResponse((response) =>
+
+    // Roster Export and Change History are separate Hamburger Menu pages
+    // (2026-11-28). Change History stays open, and subscribed, in this tab
+    // while the export runs in a second tab of the same session: the export's
+    // live receipt must reach an open history view.
+    const history = page.locator('.player-history');
+    await expect(history).toBeVisible();
+    const exportPage = await page.context().newPage();
+    const exportProbe = observeMembersPath(exportPage);
+    const exportUrl = new URL(page.url());
+    exportUrl.pathname = exportUrl.pathname.replace(/\/change-history\/?$/, '/roster-export');
+    exportUrl.search = '';
+    exportUrl.hash = '';
+    await exportPage.goto(exportUrl.toString());
+    await expect(exportPage).toHaveURL(/\/clubs\/kings-club\/roster-export(?:[/?#]|$)/);
+    await expect(exportPage.getByRole('note', { name: 'Export Scope' })).toContainText(
+      'All Matching Players Across Every Page',
+      { timeout: 30_000 }
+    );
+    const exportSort = exportPage.getByRole('combobox', { name: 'Sort Players' });
+    await completeNextPageRead(
+      exportProbe,
+      () => exportSort.selectOption('name'),
+      'export name sort'
+    );
+    const exportResponse = exportPage.waitForResponse((response) =>
       response.url().includes('/rpc/ca_club_members_export')
     );
-    const exportDownload = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export CSV', exact: true }).click();
+    const exportDownload = exportPage.waitForEvent('download');
+    await exportPage.getByRole('button', { name: 'Export CSV', exact: true }).click();
     const response = await exportResponse;
     expect(response.ok()).toBe(true);
     const receipt = await response.json();
     expect(receipt.success).toBe(true);
     expect(receipt.row_count).toBeGreaterThan(0);
-    const operation = page.getByRole('status', { name: 'Export Operation' });
+    const operation = exportPage.getByRole('status', { name: 'Export Operation' });
     await expect(operation).toHaveAttribute('data-operation-state', 'success');
     await expect(operation).toContainText(receipt.audit_id);
     await expect(operation).toContainText(receipt.row_count.toLocaleString());
@@ -546,6 +621,15 @@ test.describe('Production Kings Club Players', () => {
     const download = await exportDownload;
     const downloadPath = await download.path();
     expect(downloadPath).toBeTruthy();
+    expect(exportProbe.responseFailures).toEqual([]);
+    expect(exportProbe.requestFailureCount).toBe(0);
+    expect(
+      exportProbe.requestAbortCount,
+      `Export request timeline: ${JSON.stringify(exportProbe.timeline)}`
+    ).toBe(0);
+    expect(exportProbe.pageErrorCount).toBe(0);
+    expect(exportProbe.criticalConsoleErrorCount).toBe(0);
+    await exportPage.close();
     const csv = await readFile(downloadPath!, 'utf8');
     const header = csv
       .replace(/^\uFEFF/, '')
@@ -594,7 +678,8 @@ test.describe('Production Kings Club Players', () => {
       { timeout: 15_000 }
     );
     await expect(history.getByRole('alert')).toHaveCount(0);
-    await history.locator('summary').click();
+    await returnToDirectory(page, probe, page.getByRole('link', { name: /Back To Players/ }));
+    await expect(directory.getByRole('listitem').first()).toBeVisible({ timeout: 30_000 });
 
     await directory
       .getByRole('listitem')
@@ -650,10 +735,7 @@ test.describe('Production Kings Club Players', () => {
     // Production must keep the roster window bounded and update its slice
     // after a real scroll, without replacing the exact DOM return position.
     await expect.poll(() => directory.getByRole('listitem').count()).toBeLessThanOrEqual(16);
-    await viewport.evaluate((node) => {
-      node.scrollTop = 1230;
-      node.dispatchEvent(new Event('scroll'));
-    });
+    await viewport.evaluate(scrollToEleventhPlayer);
     await expect
       .poll(() => directory.getByRole('listitem').first().getAttribute('aria-posinset'))
       .toBe('6');
@@ -671,7 +753,9 @@ test.describe('Production Kings Club Players', () => {
     // Locator clicks can scroll a nested roster before its click handler saves
     // the return position. Activate the actual button from keyboard focus while
     // preserving the position this case is intended to verify.
-    await row.getByRole('button').evaluate((node) => node.focus({ preventScroll: true }));
+    await row
+      .getByRole('button', { name: /^Open / })
+      .evaluate((node) => node.focus({ preventScroll: true }));
     await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(448);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: 'Player Record', exact: true })).toBeVisible();
@@ -682,8 +766,8 @@ test.describe('Production Kings Club Players', () => {
         .map((key) => JSON.parse(sessionStorage.getItem(key)!).viewportTop)
     );
     expect(savedPositions).toEqual([448]);
-    await page.locator('.mm-back').click();
-    await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+    await returnToDirectory(page, probe, directoryButton(page));
+
     await expect(sort).toHaveValue('name');
     await expect
       .poll(() => viewport.evaluate((node) => node.scrollTop), { timeout: 30_000 })
@@ -709,18 +793,28 @@ test.describe('Production Kings Club Players', () => {
       .first()
       .getByRole('button', { name: /^Open / })
       .click();
-    await expect(page.getByRole('heading', { name: 'Player Record', exact: true })).toBeVisible();
+    const recordMast = page.locator('.arena-workspace-mast[data-layout="player-management"]');
+    await expect(
+      recordMast.getByRole('heading', { name: 'Player Record', exact: true })
+    ).toBeVisible();
+    await expect(recordMast).toHaveCSS('background-image', 'none');
+    await expect(recordMast).toHaveCSS('border-image-source', /chrome-row/);
     await expect(page.locator('#mm-player-name')).toContainText(alias);
-    await page.locator('.mm-back').click();
-    await page.getByRole('button', { name: 'Advanced', exact: true }).click();
-    await expect(search).toHaveValue(alias);
+    await returnToDirectory(page, probe, directoryButton(page));
+
+    // Typed search text resets on page leave (2026-12-21), restoring persisted account sort.
+    await expect(search).toHaveValue('');
+    await expect(sort).toHaveValue('name');
+    await expect(sort).toBeEnabled();
+
+    await completeNextPageRead(probe, () => search.fill(alias), 'workspace transient search');
     await expect(sort).toHaveValue('search');
     await expect(sort).toBeDisabled();
     await expect(sort.locator('option:checked')).toHaveText('Player Name Matches');
     await expect(directory.getByRole('listitem').first().locator('.member-alias')).toContainText(
       alias
     );
-    await completeNextPageRead(probe, () => search.fill(''), 'workspace clear saved search');
+    await completeNextPageRead(probe, () => search.fill(''), 'workspace clear transient search');
     await expect(sort).toHaveValue('name');
     await expect(sort).toBeEnabled();
     expect(probe.responseFailures).toEqual([]);
@@ -739,6 +833,21 @@ test.describe('Production Kings Club Players', () => {
       await page.setViewportSize({ width, height: 812 });
       const frame = await page.locator('.club-members-page').boundingBox();
       expect(frame, 'the roster page must have a rendered containing block').not.toBeNull();
+      const mast = page.locator('.arena-workspace-mast[data-layout="player-management"]');
+      const title = mast.getByRole('heading', { name: 'Player Management', level: 1 });
+      await expect(title).toBeVisible();
+      const fitsOnOneLine = await title.evaluate((heading) => {
+        const range = document.createRange();
+        range.selectNodeContents(heading);
+        const lines = range.getClientRects();
+        const bounds = heading.getBoundingClientRect();
+        return (
+          lines.length === 1 &&
+          lines[0].left >= bounds.left - 1 &&
+          lines[0].right <= bounds.right + 1
+        );
+      });
+      expect(fitsOnOneLine, `the full roster title must fit on one line at ${width}px`).toBe(true);
       for (const selector of [
         '.members-page-bar',
         '.members-console',
@@ -767,27 +876,18 @@ test.describe('Production Kings Club Players', () => {
           ).toBeLessThanOrEqual(frame!.x + frame!.width + 0.5);
         }
       }
-      const consoleFrame = await page.locator('.members-console').boundingBox();
-      expect(consoleFrame).not.toBeNull();
-      for (const control of await page
-        .locator('.members-console')
-        .locator(
-          '.members-search input, .members-view-filter select, .members-sort select, .members-columns, .members-export, .members-select-loaded'
-        )
-        .all()) {
-        const box = await control.boundingBox();
-        expect(box).not.toBeNull();
-        expect(box!.x).toBeGreaterThanOrEqual(consoleFrame!.x);
-        expect(box!.x + box!.width).toBeLessThanOrEqual(consoleFrame!.x + consoleFrame!.width);
-        expect(
-          await control.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
-          'a roster control clips its own content'
-        ).toBe(true);
-      }
+      await expectContainedControls(page, '.members-console', '.members-search input');
+      await expectContainedControls(
+        page,
+        '.members-display-controls',
+        '.members-display-controls select, .members-display-controls .members-columns'
+      );
       // Permission-specific controls are checked whenever the actual viewer
       // can see them; the required search and sort checks always execute.
       for (const control of await page
-        .locator('.members-export, .members-select-loaded, .members-columns, .member-row__open')
+        .locator(
+          '.members-export, .roster-records__actions button, .members-columns, .member-row__open'
+        )
         .all()) {
         const box = await control.boundingBox();
         expect(box).not.toBeNull();
@@ -835,7 +935,11 @@ test.describe('Production Kings Club Players', () => {
     }
 
     const chromeText = (
-      await page.locator('.members-page-bar, .members-console').allInnerTexts()
+      await page
+        .locator(
+          '.members-page-bar, .members-console, .members-display-controls, .members-roster-footer'
+        )
+        .allInnerTexts()
     ).join('\n');
     expect(chromeText, 'em dash punctuation is forbidden in player UI copy').not.toContain(
       '\u2014'
@@ -846,6 +950,26 @@ test.describe('Production Kings Club Players', () => {
     const axe = await new AxeBuilder({ page }).include('.club-members-page').analyze();
     expect(
       axe.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact || ''))
+    ).toEqual([]);
+
+    // Roster Export and Change History are no longer on Player Management;
+    // verify the Roster Export page from the Hamburger Menu passes Axe too.
+    await expect(page.locator('.roster-records')).toHaveCount(0);
+    await page.locator('button[aria-label="Open Menu"]').first().click();
+    const drawer = page.getByRole('dialog', { name: 'Poker Arena' });
+    await expect(drawer).toBeVisible({ timeout: 10_000 });
+    await drawer.getByRole('button', { name: /^Roster Export(?:\s|$)/ }).click();
+    await expect(page).toHaveURL(/\/clubs\/kings-club\/roster-export(?:[/?#]|$)/);
+    const rosterRecords = page.locator('.roster-records');
+    await expect(rosterRecords.first()).toBeVisible();
+    const definitions = page.locator('.roster-records__disclosure');
+    if (!(await definitions.evaluate((node) => (node as HTMLDetailsElement).open)))
+      await definitions.locator('summary').click();
+    const rosterRecordsAxe = await new AxeBuilder({ page }).include('.roster-records').analyze();
+    expect(
+      rosterRecordsAxe.violations.filter((violation) =>
+        ['serious', 'critical'].includes(violation.impact || '')
+      )
     ).toEqual([]);
     expect(probe.responseFailures).toEqual([]);
     expect(probe.requestFailureCount).toBe(0);
@@ -860,11 +984,23 @@ test.describe('Production Kings Club Players', () => {
   test('wires the live Player Record and Statistics subpages without unsafe writes', async ({
     page,
   }) => {
+    const obsoleteArtRequests: string[] = [];
+    page.on('request', (request) => {
+      if (
+        new URL(request.url()).pathname.endsWith('/images/club-members/member-credential-v1.webp')
+      ) {
+        obsoleteArtRequests.push(request.url());
+      }
+    });
     const probe = observeMembersPath(page);
     await openMembers(page, probe);
 
+    await page.locator('button[aria-label="Open Menu"]').first().click();
+    const historyDrawer = page.getByRole('dialog', { name: 'Poker Arena' });
+    await expect(historyDrawer).toBeVisible({ timeout: 10_000 });
+    await historyDrawer.getByRole('button', { name: /^Change History(?:\s|$)/ }).click();
+    await expect(page).toHaveURL(/\/clubs\/kings-club\/change-history(?:[/?#]|$)/);
     const clubHistory = page.locator('.player-history');
-    await clubHistory.locator('summary').click();
     await expect(
       clubHistory
         .getByRole('status')
@@ -878,14 +1014,15 @@ test.describe('Production Kings Club Players', () => {
         .filter({ hasText: /Recorded Changes Loaded|No Recorded Changes Match/ })
     ).toBeVisible({ timeout: 15_000 });
     await expect(clubHistory.getByRole('alert')).toHaveCount(0);
-    await clubHistory.locator('summary').click();
+    await returnToDirectory(page, probe, page.getByRole('link', { name: /Back To Players/ }));
 
     const directory = page.getByRole('list', { name: 'Club Member Directory' });
-    await directory
-      .getByRole('listitem')
-      .first()
-      .getByRole('button', { name: /^Open / })
-      .click();
+    const firstMember = directory.getByRole('listitem').first();
+    const alias = (await firstMember.locator('.member-alias').innerText()).trim();
+    const selectedMember = directory.getByRole('listitem').filter({
+      has: page.locator('.member-alias').and(page.getByText(alias, { exact: true })),
+    });
+    await selectedMember.getByRole('button', { name: /^Open / }).click();
     await expect(page).toHaveURL(/\/clubs\/kings-club\/members\/[0-9a-f-]{36}(?:[/?#]|$)/i);
     await expect(page.getByRole('heading', { name: 'Player Record', exact: true })).toBeVisible({
       timeout: 45_000,
@@ -914,7 +1051,7 @@ test.describe('Production Kings Club Players', () => {
       'Showing 2026-01-01 To 2026-01-31 Chicago Time'
     );
     // Leave via the real router, then return without reloading the application.
-    await page.locator('.mm-back').click();
+    await returnToDirectory(page, probe, directoryButton(page));
     await expect(page).not.toHaveURL(memberRecordUrl);
     await page.goForward();
     await expect(page).toHaveURL(memberRecordUrl);
@@ -946,26 +1083,36 @@ test.describe('Production Kings Club Players', () => {
     await activityGuide.locator('summary').click();
     await expect(activityGuide).toContainText('MTT Winnings Is Tournament Money');
 
-    const credentialArt = page.locator('.mm-credential__art');
-    await expect(credentialArt).toBeVisible();
+    const identity = page.getByRole('region', { name: alias, exact: true });
+    await expect(identity.getByRole('heading', { name: alias, exact: true })).toBeVisible();
+    await expect(identity.locator('.mm-player-id')).toBeVisible();
+    const avatar = identity.locator('.mm-avatar');
+    await avatar.scrollIntoViewIfNeeded();
+    await expect(avatar).toBeVisible();
     await expect
       .poll(() =>
-        credentialArt.evaluate(
-          (image: HTMLImageElement) => image.complete && image.naturalWidth > 0
-        )
+        avatar.evaluate((element, memberAlias) => {
+          const image = element.querySelector('img');
+          return image
+            ? image.complete && image.naturalWidth > 0
+            : element.textContent?.trim() === memberAlias[0]?.toUpperCase();
+        }, alias)
       )
       .toBe(true);
+    await expect(page.locator('.mm-credential__art, .mm-credential__shade')).toHaveCount(0);
+    expect(obsoleteArtRequests).toEqual([]);
 
     // The identity must remain readable beside a long role at phone widths.
     // These are real rendered boxes on the published page, not CSS string pins.
     const originalViewport = page.viewportSize();
     for (const width of [375, 393]) {
       await page.setViewportSize({ width, height: 812 });
-      const boxes = await Promise.all(
-        ['.mm-avatar', '.role-badge', '.mm-presence', '.mm-player-id', '#mm-player-name'].map(
-          (selector) => page.locator(`.mm-credential ${selector}`).boundingBox()
-        )
+      const fields = identity.locator(
+        '.mm-avatar, .role-badge, .mm-presence, .mm-player-id, #mm-player-name'
       );
+      await expect(identity.locator('.role-badge')).toBeVisible();
+      await expect(identity.locator('.mm-presence').first()).toBeVisible();
+      const boxes = await Promise.all((await fields.all()).map((field) => field.boundingBox()));
       for (let i = 0; i < boxes.length; i++) {
         expect(boxes[i], `identity field ${i} has no rendered box at ${width}px`).not.toBeNull();
         expect(boxes[i]!.x).toBeGreaterThanOrEqual(0);
@@ -1092,6 +1239,111 @@ test.describe('Production Kings Club Players', () => {
     ).toBe(0);
     expect(probe.pageErrorCount).toBe(0);
     expect(probe.criticalConsoleErrorCount).toBe(0);
+
+    // A bookmarked record has no prior directory history entry.
+    await page.goto(memberRecordUrl, { waitUntil: 'domcontentloaded' });
+    await returnToDirectory(page, probe, directoryButton(page));
+    await expect(page).toHaveURL(/\/clubs\/kings-club\/members(?:[?#]|$)/i);
+    await expect(page.getByRole('searchbox', { name: 'Search Club Members' })).toBeVisible();
+  });
+
+  /* THE READ BUDGET (2026-12-01). Every Player Management reset so far was
+     found by the owner noticing it: the roster rebuilt on every tab return
+     and on every membership change below him, the player record re-read 23
+     times in 20 seconds. This leaves the roster and a player record open side
+     by side, settled and untouched, for 190 seconds, and fails the release if
+     either page is rebuilt or reads more than Dan's 180-second rule allows
+     ("ONCE EVERY 180 SECONDS IS FINE, NOTHING SOONER"). The budgets leave room
+     for real signals (other certification accounts may change membership
+     meanwhile) and sit far below a storm. */
+  test('an idle roster and player record stay put and keep to the 180-second rule', async ({
+    page,
+  }) => {
+    test.setTimeout(330_000);
+    const probe = observeMembersPath(page);
+    await openMembers(page, probe);
+    const record = await page.context().newPage();
+    const recordProbe = observeMembersPath(record);
+    await record.goto(MEMBERS_PATH, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    const directory = record.getByRole('list', { name: 'Club Member Directory' });
+    await expect(directory.getByRole('listitem').first()).toBeVisible({ timeout: 45_000 });
+    await directory
+      .getByRole('listitem')
+      .first()
+      .getByRole('button', { name: /^Open / })
+      .click();
+    await expect(record).toHaveURL(/\/clubs\/kings-club\/members\/[0-9a-f-]{36}(?:[/?#]|$)/i);
+    await expect(record.getByRole('heading', { name: 'Player Record', exact: true })).toBeVisible({
+      timeout: 45_000,
+    });
+    // The shell heading also appears while the detail read is pending.
+    await expect(record.locator('#mm-player-name')).toBeVisible({ timeout: 45_000 });
+    // Both settled: no read of either page still under way.
+    await page.waitForLoadState('networkidle', { timeout: 45_000 }).catch(() => undefined);
+    await record.waitForLoadState('networkidle', { timeout: 45_000 }).catch(() => undefined);
+
+    const count = (target: Page) => {
+      const reads = new Map<string, number>();
+      target.on('request', (request) => {
+        const name = new URL(request.url()).pathname.match(/\/rest\/v1\/(?:rpc\/)?([a-z_0-9]+)$/);
+        if (name) reads.set(name[1], (reads.get(name[1]) ?? 0) + 1);
+      });
+      return (rpc: string) => reads.get(rpc) ?? 0;
+    };
+    const rosterReads = count(page);
+    const recordReads = count(record);
+    // A rebuilt page loses this mark.
+    const mark = (node: HTMLElement | SVGElement) => {
+      node.dataset.idleMark = 'kept';
+    };
+    await page.locator('.club-members-page').evaluate(mark);
+    await record.locator('#mm-player-name').evaluate(mark);
+
+    await page.waitForTimeout(190_000);
+
+    await expect(page.locator('.club-members-page[data-idle-mark="kept"]')).toHaveCount(1);
+    await expect(record.locator('#mm-player-name[data-idle-mark="kept"]')).toHaveCount(1);
+    const roster = {
+      page: rosterReads('ca_club_members_page'),
+      summary: rosterReads('ca_club_members_summary'),
+      winLoss: rosterReads('ca_club_members_period_summary'),
+      preferences: rosterReads('user_page_preferences'),
+    };
+    const recordDetail = recordReads('ca_club_member_detail');
+    const evidence = JSON.stringify({
+      roster,
+      recordDetail,
+      rosterErrors: {
+        responseFailures: probe.responseFailures,
+        requestFailureCount: probe.requestFailureCount,
+        requestAbortCount: probe.requestAbortCount,
+        pageErrorCount: probe.pageErrorCount,
+        criticalConsoleFailures: probe.criticalConsoleFailures,
+      },
+      recordErrors: {
+        responseFailures: recordProbe.responseFailures,
+        requestFailureCount: recordProbe.requestFailureCount,
+        requestAbortCount: recordProbe.requestAbortCount,
+        pageErrorCount: recordProbe.pageErrorCount,
+        criticalConsoleFailures: recordProbe.criticalConsoleFailures,
+      },
+    });
+    expect(roster.page, evidence).toBeLessThanOrEqual(2);
+    expect(roster.summary, evidence).toBeLessThanOrEqual(2);
+    expect(roster.winLoss, evidence).toBeLessThanOrEqual(6);
+    expect(roster.preferences, evidence).toBe(0);
+    expect(recordDetail, evidence).toBeLessThanOrEqual(4);
+    expect(probe.responseFailures, evidence).toEqual([]);
+    expect(probe.requestFailureCount, evidence).toBe(0);
+    expect(probe.requestAbortCount, evidence).toBe(0);
+    expect(probe.pageErrorCount, evidence).toBe(0);
+    expect(probe.criticalConsoleErrorCount, evidence).toBe(0);
+    expect(recordProbe.responseFailures, evidence).toEqual([]);
+    expect(recordProbe.requestFailureCount, evidence).toBe(0);
+    expect(recordProbe.requestAbortCount, evidence).toBe(0);
+    expect(recordProbe.pageErrorCount, evidence).toBe(0);
+    expect(recordProbe.criticalConsoleErrorCount, evidence).toBe(0);
+    await record.close();
   });
 
   test('keeps linked Vault Help and section tabs keyboard accessible on phones', async ({
@@ -1103,7 +1355,7 @@ test.describe('Production Kings Club Players', () => {
       .getByRole('list', { name: 'Club Member Directory' })
       .getByRole('listitem')
       .first()
-      .getByRole('button')
+      .getByRole('button', { name: /^Open / })
       .click();
     await expect(page.getByRole('heading', { name: 'Player Record', exact: true })).toBeVisible();
     await page.getByRole('button', { name: /Promo Vault Review/ }).click();
@@ -1277,11 +1529,7 @@ test('account roster preferences survive logout and a cache-empty second device'
     await acknowledgePreferenceWelcome(writer.page);
     const route = `clubs/${clubId}/members`;
     await writer.page.goto(route, { waitUntil: 'domcontentloaded' });
-    await expect(
-      writer.page.getByRole('combobox', { name: 'Sort Players', exact: true })
-    ).toBeVisible({ timeout: 45_000 });
-    const advanced = writer.page.getByRole('button', { name: 'Advanced', exact: true });
-    if ((await advanced.getAttribute('aria-pressed')) !== 'true') await advanced.click();
+
     await writer.page
       .getByRole('combobox', { name: 'Sort Players', exact: true })
       .selectOption('name');
@@ -1303,10 +1551,11 @@ test('account roster preferences survive logout and a cache-empty second device'
         if (row.error) throw row.error;
         return row.data?.value;
       })
-      .toMatchObject({ search: 'Preference Proof', filter: 'online', sort: 'name' });
+      .toMatchObject({ search: '', filter: 'online', sort: 'name' });
     reader = await logoutAndOpenFreshPreferenceDevice(writer.page, baseURL, account);
     await reader.page.goto(route, { waitUntil: 'domcontentloaded' });
     await acknowledgePreferenceWelcome(reader.page);
+
     await expect(
       reader.page.getByRole('combobox', { name: 'Filter Players', exact: true })
     ).toHaveValue('online', { timeout: 45_000 });
@@ -1315,10 +1564,11 @@ test('account roster preferences survive logout and a cache-empty second device'
       exact: true,
     });
     const restoredSort = reader.page.getByRole('combobox', { name: 'Sort Players', exact: true });
-    await expect(restoredSearch).toHaveValue('Preference Proof');
-    // A name search deliberately presents relevance; the account keeps its chosen sort.
-    await expect(restoredSort).toHaveValue('search');
-    await expect(restoredSort).toBeDisabled();
+    // Typed search text is transient per visit and never persisted across logout/devices;
+    // filter, sort, and columns persist.
+    await expect(restoredSearch).toHaveValue('');
+    await expect(restoredSort).toHaveValue('name');
+    await expect(restoredSort).toBeEnabled();
     const saved = await reader.client
       .from('user_page_preferences')
       .select('value')
@@ -1327,16 +1577,16 @@ test('account roster preferences survive logout and a cache-empty second device'
       .maybeSingle();
     expect(saved.error).toBeNull();
     expect(saved.data?.value).toMatchObject({
-      search: 'Preference Proof',
+      search: '',
       filter: 'online',
       sort: 'name',
     });
-    await restoredSearch.fill('');
-    await expect(restoredSort).toBeEnabled();
-    await expect(restoredSort).toHaveValue('name');
     await restoredSearch.fill('Preference Proof');
     await expect(restoredSort).toHaveValue('search');
     await expect(restoredSort).toBeDisabled();
+    await restoredSearch.fill('');
+    await expect(restoredSort).toBeEnabled();
+    await expect(restoredSort).toHaveValue('name');
     const restoredReader = reader;
     await expect
       .poll(async () => {
@@ -1349,7 +1599,7 @@ test('account roster preferences survive logout and a cache-empty second device'
         if (row.error) throw row.error;
         return row.data?.value;
       })
-      .toMatchObject({ search: 'Preference Proof', filter: 'online', sort: 'name' });
+      .toMatchObject({ search: '', filter: 'online', sort: 'name' });
     await testInfo.attach('roster-account-fresh-device-proof.json', {
       body: Buffer.from(
         JSON.stringify({
@@ -1358,7 +1608,7 @@ test('account roster preferences survive logout and a cache-empty second device'
           workspace: saved.data?.value,
           activeSearchSortOverride: { displayedSort: 'search', disabled: true },
           retainedSortAfterClearingSearch: 'name',
-          restoredSearchAfterProof: 'Preference Proof',
+          restoredSearchAfterProof: '',
           authOnlyContext: true,
           logout: 'real-ui',
         })

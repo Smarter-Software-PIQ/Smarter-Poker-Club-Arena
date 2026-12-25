@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { ServerTableEngine } from './ServerTableEngine.js';
 import {
   CashDealGapRecorder,
   CASH_NEXT_HAND_LIMIT_MS,
@@ -29,7 +30,7 @@ describe('the cash next-hand start is measured to the actual start (Dan 2026-11-
     expect(s.p50Ms).toBeLessThan(s.p95Ms!);
   });
 
-  it('starts at the completion stamp, stops right before the controller starts, cash only', () => {
+  it('starts at the completion stamp, stops on the dispatched start, cash only', () => {
     const src = readFileSync(new URL('./ServerTableEngineDealing.ts', import.meta.url), 'utf8');
     const anchor = src.indexOf('this.cashDealGapAnchorMs =');
     expect(anchor).toBeGreaterThan(-1);
@@ -39,10 +40,15 @@ describe('the cash next-hand start is measured to the actual start (Dan 2026-11-
     expect(statement).toContain('!this.gapSawIdle');
     expect(statement).toContain('!this.gapHadRebuyPause');
     const rec = src.indexOf('cashDealGap.record(');
-    const start = src.indexOf('await this.runOriginalController(');
+    const start = src.indexOf('} catch {', rec);
     expect(rec).toBeGreaterThan(-1);
     expect(start).toBeGreaterThan(rec);
     expect(src.slice(rec, start)).not.toMatch(/await /);
+    const dispatch = src.indexOf('const dispatchOriginalEvent =');
+    expect(dispatch).toBeGreaterThan(start);
+    expect(src.slice(dispatch, src.indexOf('this.handleHandEvent(', dispatch))).toMatch(
+      /event\.type === 'HAND_START' &&\s+!recovered &&\s+this\.handController === controllerForHand\s*\)\s*this\.recordDispatchedHandStart\(handNumber\);/
+    );
     // Every sample over the limit also leaves its durable breach line, there.
     const report = src.indexOf('reportCashNextHandBreach({', rec);
     expect(report).toBeGreaterThan(rec);
@@ -220,14 +226,15 @@ describe('the breach line is monotonic, complete, partitioned, never silent, and
       src.indexOf('static readonly BLIND_READ_LEAD_MS')
     );
     expect(arm).toContain('const monotonicMs = performance.now();');
-    expect(arm).toContain(
-      'new CashNextHandSpan(this.tableId, this.handCount, this.loopPhase, monotonicMs)'
+    // Cash and tournament tables both (2026-12-17); span.mode says which.
+    expect(arm).toMatch(
+      /new CashNextHandSpan\(\s*this\.tableId,\s*this\.handCount,\s*this\.loopPhase,\s*monotonicMs,\s*this\.isTournamentTable\(\) \? 'tournament' : 'cash',\s*\{ restMs, holdOvershootMs \}\s*\)/
     );
     expect(arm).toContain('this.lastCompletionAtMs = now;');
-    // End: the span closes beside the metric's own stamp, before the controller.
+    // End: the span closes beside the metric's own stamp, at event delivery.
     const rec = src.indexOf('cashDealGap.record(');
     const close = src.indexOf('const breachEnd = breachSpan?.close();');
-    const start = src.indexOf('await this.runOriginalController(');
+    const start = src.indexOf('} catch {', rec);
     expect(close).toBeGreaterThan(-1);
     expect(rec).toBeGreaterThan(close);
     expect(src.slice(close, rec)).not.toMatch(/await /);
@@ -236,6 +243,10 @@ describe('the breach line is monotonic, complete, partitioned, never silent, and
     // The metric keeps its Date.now() definition; the breach line never uses it.
     expect(src.slice(close, start)).toContain('gapMs: startAtMs - cashDealGapAnchor');
     const report = src.slice(src.indexOf('reportCashNextHandBreach({', close), start);
+    expect(report).toContain('cadence: breachSpan.cadence');
+    expect(src.slice(close, start)).toContain(
+      'overNextHandCadence(breachEnd.gapMs, breachSpan.cadence)'
+    );
     expect(report).not.toMatch(/startAtMs -|Date\.now\(\) -/);
     // Never silent: loop exit, stop, kill, and a pass that came round undealt.
     expect(src).toMatch(/finally \{[\s\S]{0,300}this\.settleCashBreachSpan\(\s*'aborted'/);
@@ -277,4 +288,136 @@ describe('the breach line is monotonic, complete, partitioned, never silent, and
     expect(after[1]).toBe('x');
     expect(budget.admit(line, t + 60_001)).toEqual(['x']);
   });
+
+  it('preserves per-branch prepareNextHand timings in prepareSpansMs without disturbing stages sum', () => {
+    const lines: string[] = [];
+    const span = new CashNextHandSpan('tbl-2', 88, 'post_hand_hold', 0);
+    span.enter('load_next_hand_inputs', null, 50);
+    span.recordSubSpan('load_seats', 180.4);
+    span.recordSubSpan('refresh_rake', 1620.6);
+    span.recordSubSpan('refresh_dealing_halt', 42.2);
+    span.recordSubSpan('leave_pending', 95.1);
+    span.enter('next_hand_rest', null, 1700);
+    span.restEnded = true;
+    span.enter('deal', null, 2100);
+    const { gapMs, stages } = span.close(2250);
+    expect(sum(stages)).toBe(gapMs);
+    expect(span.subSpansMs()).toEqual({
+      load_seats: 180,
+      refresh_rake: 1621,
+      refresh_dealing_halt: 42,
+      leave_pending: 95,
+    });
+    reportCashNextHandBreach(
+      {
+        tableId: 'tbl-2',
+        handNumber: 88,
+        nextHandNumber: 89,
+        gapMs,
+        at: 1_700_000_000_000,
+        stages,
+        prepareSpansMs: {
+          ...span.subSpansMs()!,
+          'holeCards:As Kd': 5,
+        },
+      },
+      (l) => lines.push(l),
+      new CashBreachLineBudget()
+    );
+    expect(lines).toHaveLength(1);
+    const rec = parse(lines[0]);
+    expect(sum(rec.stages)).toBe(rec.gapMs);
+    expect(rec.prepareSpansMs).toEqual({
+      load_seats: 180,
+      refresh_rake: 1621,
+      refresh_dealing_halt: 42,
+      leave_pending: 95,
+    });
+    expect(rec.stages).not.toHaveProperty('refresh_rake');
+    expect(lines[0]).not.toContain('holeCards');
+  });
+
+  it('preserves cashDealGapAnchorMs across a second dealing pass after seatBoundaryChangedUnderRest and clears on idle/rebuy/stop', async () => {
+    const engine = new ServerTableEngine('11111111-1111-1111-1111-111111111111') as any;
+    const anchor = Date.UTC(2026, 11, 11, 18, 0, 0) - 1600;
+    engine.isTournamentTable = () => false;
+    engine.lastCompletionAtMs = anchor;
+    engine.nextHandNotBeforeMs = null;
+    engine.gapSawIdle = false;
+    engine.gapHadRebuyPause = false;
+
+    // Pass 1 consumes lastCompletionAtMs and arms cashDealGapAnchorMs.
+    await engine.awaitNextHandRest();
+    expect(engine.lastCompletionAtMs).toBeNull();
+    expect(engine.cashDealGapAnchorMs).toBe(anchor);
+
+    // Pass 2 (after seatBoundaryChangedUnderRest() -> continue) must NOT wipe the
+    // anchor back to null, so /health cashDealGap still records the real total gap.
+    await engine.awaitNextHandRest();
+    expect(engine.cashDealGapAnchorMs).toBe(anchor);
+
+    // A genuine idle or rebuy pause on pass 2 MUST clear the anchor.
+    engine.gapSawIdle = true;
+    await engine.awaitNextHandRest();
+    expect(engine.cashDealGapAnchorMs).toBeNull();
+
+    engine.lastCompletionAtMs = anchor;
+    engine.gapSawIdle = false;
+    await engine.awaitNextHandRest();
+    expect(engine.cashDealGapAnchorMs).toBe(anchor);
+
+    engine.gapHadRebuyPause = true;
+    await engine.awaitNextHandRest();
+    expect(engine.cashDealGapAnchorMs).toBeNull();
+
+    // Settling an aborted breach span (stop / kill / finally) clears any open anchor.
+    engine.lastCompletionAtMs = anchor;
+    engine.gapHadRebuyPause = false;
+    await engine.awaitNextHandRest();
+    expect(engine.cashDealGapAnchorMs).toBe(anchor);
+    engine.settleCashBreachSpan('aborted', 'table_stopped');
+    expect(engine.cashDealGapAnchorMs).toBeNull();
+  });
 });
+
+it.each(['cash', 'tournament'] as const)(
+  'retains %s stage evidence between the cadence and two-second limits',
+  (mode) => {
+    const lines: string[] = [];
+    const base = {
+      mode,
+      tableId: 'table',
+      handNumber: 41,
+      nextHandNumber: 42,
+      outcome: 'dealt' as const,
+      at: 1000,
+      stages: { load_seats: 1772 },
+      cadence: { restMs: 1500, holdOvershootMs: 0 },
+    };
+    const log = (line: string) => lines.push(line);
+    reportCashNextHandBreach({ ...base, gapMs: 1750 }, log);
+    reportCashNextHandBreach({ ...base, gapMs: 1772, excluded: 'tournament_break' }, log);
+    reportCashNextHandBreach({ ...base, gapMs: 1772, outcome: 'aborted' }, log);
+    expect(lines).toHaveLength(0);
+    reportCashNextHandBreach({ ...base, gapMs: 1772 }, log);
+    reportCashNextHandBreach(
+      { ...base, gapMs: 1500, cadence: { restMs: 1500, holdOvershootMs: 272 } },
+      log
+    );
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.startsWith('[NextHandStart.cadence] ')).toBe(true);
+      expect(JSON.parse(line.slice(line.indexOf('{')))).toMatchObject({
+        mode,
+        handNumber: 41,
+        nextHandNumber: 42,
+        excessMs: 272,
+        limitMs: 250,
+        stages: base.stages,
+      });
+    }
+    reportCashNextHandBreach({ ...base, gapMs: 2001 }, log);
+    expect(lines).toHaveLength(3);
+    expect(lines[2]).toContain('NextHandStart.breach]');
+  }
+);

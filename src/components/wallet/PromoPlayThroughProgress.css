@@ -42,7 +42,19 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+/* The app's bare p rule is dark; this copy sits on black. */
+.promo-progress__copy p {
+  margin: 0 0 6px;
+  color: #e4e7ec;
+  opacity: 1;
+}
 .promo-progress__retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  vertical-align: middle;
   background: transparent;
   border: 0;
   padding: 0;
@@ -62,4 +74,128 @@
   align-items: center;
   gap: 6px;
   font-size: 0.68rem;
+}
+
+.promo-progress__freshness {
+  color: #9aa5b3;
+}
+
+.promo-progress__rules-link {
+  color: #45adff;
+  text-decoration: underline;
+  font-weight: 600;
+}
+
+.promo-progress__refresh-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.promo-progress__updated {
+  color: #9aa5b3;
+}
+
+.promo-progress__next {
+  color: #cfe9ff;
+}
+.promo-progress__next-line,
+.promo-progress__give-up p {
+  margin: 0 0 12px;
+  color: #e4e7ec;
+  font-family: Inter, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  opacity: 1;
+}
+.promo-progress__next-line strong {
+  color: #75caff;
+}
+.promo-progress__give-up {
+  padding-top: 12px;
+  border-top: 1px solid rgba(117, 202, 255, 0.24);
+}
+.promo-progress__keys {
+  margin: 0 0 12px;
+}
+.promo-progress__key {
+  min-height: 44px;
+  cursor: pointer;
+}
+.promo-progress__key--danger {
+  color: #ff8a8f !important;
+}
+
+/* ── The cashout page's two rules, one bar each ───────────────────────── */
+
+.promo-bars {
+  display: grid;
+  gap: 14px;
+  padding: 6px 0 4px;
+}
+
+.promo-bar {
+  display: grid;
+  gap: 6px;
+}
+
+.promo-bar__head,
+.promo-bar__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.promo-bar__head {
+  color: #f1f5fc;
+  font:
+    800 17px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+
+.promo-bar__head span {
+  color: #74dfff;
+  font-variant-numeric: tabular-nums;
+}
+
+.promo-bar__facts {
+  color: #dce5ef;
+  font:
+    14px/1.35 Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A machined slot with a lit fill, in the workspace's own chrome. */
+.promo-bar__track {
+  box-sizing: border-box;
+  height: 24px;
+  overflow: hidden;
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  background: #040d17;
+  box-shadow: inset 0 2px 5px rgb(0 0 0 / 85%);
+}
+
+.promo-bar__fill {
+  display: block;
+  height: 100%;
+  background: #1678ec;
+  box-shadow:
+    inset 0 4px 4px rgb(170 215 255 / 45%),
+    inset 0 -4px 5px rgb(0 20 60 / 60%),
+    0 0 10px rgb(69 173 255 / 55%);
+}
+
+.promo-bar__next {
+  color: #74dfff;
+  font:
+    700 15px/1.3 'Arial Narrow',
+    Arial,
+    sans-serif;
 }

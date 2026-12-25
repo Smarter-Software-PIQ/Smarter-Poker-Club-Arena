@@ -51,7 +51,7 @@ describe('sit-out clock', () => {
 
   beforeEach(() => {
     eng = new DisconnectEngine(new PreciseActionTimer());
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   });
 
   afterEach(() => {
@@ -278,11 +278,11 @@ describe('a busted cash seat is released', () => {
   it('only pauses for a rebuy the player can actually afford', () => {
     /* Dan: "CHECK IF THEY HAVE ENOUGH CHIPS TO REBUY, (40 BB MINIMUM). IF THEY
        DO, YOU GIVE THEM THE 5 SECOND PERIOD TO REBUY OR DECLINE." */
-    expect(dealing).toMatch(/protected async anyBustedPlayerCanAffordARebuy\(/);
+    expect(dealing).toMatch(/protected async bustedPlayersOwedRebuyPause\(/);
     // 2026-11-11: the pause is decided from the wallet read the bust offer
     // already made (offerCashBustWindows), passed in rather than read twice.
     expect(dealing).toMatch(
-      /await this\.anyBustedPlayerCanAffordARebuy\(\s*justBustedPlayers,\s*bustWallets\s*\)/
+      /await this\.bustedPlayersOwedRebuyPause\(\s*justBustedPlayers,\s*bustWallets\s*\)/
     );
     // The old unconditional pause is gone.
     expect(dealing).not.toMatch(/needsRebuyPause = true; \/\/ Cash games always have rebuy/);

@@ -28,7 +28,9 @@ export function useAuthUser() {
       try {
         const {
           data: { session },
+          error: sessionError,
         } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
         if (cancelled) return;
 
         if (session) {
@@ -47,7 +49,6 @@ export function useAuthUser() {
             username: email?.split('@')[0] || 'Player',
             display_name: metadata?.display_name || null,
             full_name: metadata?.full_name || null,
-            avatar_url: metadata?.avatar_url || null,
           });
 
           // Try loading full profile (non-blocking)

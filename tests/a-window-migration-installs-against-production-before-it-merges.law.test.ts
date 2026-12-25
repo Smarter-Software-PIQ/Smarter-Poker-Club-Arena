@@ -12,10 +12,13 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from 'yaml';
+import { NOT_REHEARSED } from '../scripts/ci/migration-guards-before-merge.mjs';
 import {
+  disarmSessionGuardsSQL,
   pendingFloor,
   planRehearsal,
   rehearsalSQL,
+  rehearsalSchemaOnlyExemptReason,
 } from '../scripts/ci/window-queue-rehearsal.mjs';
 
 const ROOT = resolve(__dirname, '..');
@@ -112,7 +115,7 @@ describe('the window queue is rehearsed in the installer order before merge', ()
     const wf = parse(
       read('.github/workflows/window-migrations-install-before-merge.yml')
     ) as Record<string, any>;
-    expect(Object.keys(wf.on)).toEqual(['pull_request_target']);
+    expect(Object.keys(wf.on)).toEqual(['pull_request_target', 'workflow_dispatch']);
     expect(wf.on.schedule).toBeUndefined();
     const { scope, capture, rehearse } = wf.jobs;
     expect(scope.if).toContain(
@@ -142,5 +145,42 @@ describe('the window queue is rehearsed in the installer order before merge', ()
     expect(native).toContain(
       'a pull request adding a window file that calls a function production lacks fails'
     );
+    expect(native).toContain('20991231100005_ordinary_rehearsal_broken_probe.sql');
+    expect(native).toContain('a pull request adding a broken ordinary migration fails');
+  });
+
+  it('refuses a broken ordinary migration added or modified by the pull request unless explicitly schema-only exempt (incident 37a45c05 / PR #12325)', () => {
+    const sh = read('scripts/ci/rehearse-window-queue.sh');
+    expect(sh).toContain('REFUSED** ordinary');
+    expect(sh).toContain('schema-only-exempt');
+    expect(
+      rehearsalSchemaOnlyExemptReason(
+        '-- @rehearsal-schema-only-exempt: requires live production rows absent from empty schema dump\nBEGIN; SELECT 1; COMMIT;'
+      )
+    ).toBe('requires live production rows absent from empty schema dump');
+    expect(
+      rehearsalSchemaOnlyExemptReason('-- @rehearsal-schema-only-exempt: too short\nBEGIN; COMMIT;')
+    ).toBeNull();
+    expect(rehearsalSchemaOnlyExemptReason('BEGIN; SELECT 1; COMMIT;')).toBeNull();
+  });
+
+  it('disarms every session and wall-clock guard a file arms on the copy, after each install, from the one NOT_REHEARSED list (PR #13607)', () => {
+    const sql = disarmSessionGuardsSQL();
+    for (const name of Object.keys(NOT_REHEARSED)) expect(sql).toContain(`'${name}'`);
+    expect(sql).toContain('ALTER EVENT TRIGGER %I DISABLE');
+    expect(sql).toContain("evtenabled <> 'D'");
+    expect(Object.keys(NOT_REHEARSED)).toEqual(
+      expect.arrayContaining([
+        'ca_manual_ddl_refused',
+        'ca_manual_ddl_refused_drops',
+        'ca_manual_ddl_refused_concurrent',
+      ])
+    );
+    expect(() => disarmSessionGuardsSQL(['bad; DROP'])).toThrow();
+    const sh = read('scripts/ci/rehearse-window-queue.sh');
+    const installs = sh.match(/NEEDS_RESEED=1\n\s+disarm_session_guards/g) ?? [];
+    expect(installs.length).toBe(2);
+    expect(sh).toContain('"${ADMIN_PSQL[@]}"');
+    expect(sh).toContain('disarm-session-guards');
   });
 });

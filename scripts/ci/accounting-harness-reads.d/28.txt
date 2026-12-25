@@ -1,0 +1,7 @@
+scripts/ci/fixtures/tournament-abort/owner-terminal-current-catalog.json
+scripts/ci/mtt_format_qualification.py
+scripts/ci/test-agent-approval-and-club-growth.py
+scripts/dev/fixtures/lightning-canonical-admission-assert.sql
+supabase/migrations/20260902090000_the_platform_freezes_at_the_tables_not_the_functions.sql
+supabase/migrations/20261002111120_welcome_certification_accepts_exact_prelaunch_origins.sql
+supabase/migrations/20261222164106_a_referral_reward_waits_for_the_friend_to_join_the_club.sql

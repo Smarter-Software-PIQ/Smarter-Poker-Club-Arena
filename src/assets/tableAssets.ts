@@ -22,6 +22,7 @@
  * so the picker shows each design exactly once.
  */
 
+import skinClassicBlack from '../assets/tables/skin_classic_black.png';
 import skinClassicGreen from '../assets/tables/skin_classic_green.png';
 import skinOceanBlue from '../assets/tables/skin_ocean_blue.png';
 import skinCrimson from '../assets/tables/skin_crimson.png';
@@ -90,7 +91,17 @@ function thumbnail(modules: Record<string, string>, directory: string, file: str
   return modules[`./customization-thumbs/${directory}/${file}.webp`] || '';
 }
 
+/**
+ * The house table. Owner ruling: "The poker table felt is BLACK by default, not
+ * green. The player can change it." Every fallback reads this one name, so the
+ * default cannot be black in one place and green in another. It must equal the
+ * table_id default of public.user_theme_settings
+ * (tests/the-house-table-is-black.law.test.ts).
+ */
+export const DEFAULT_TABLE_SKIN_ID = 'classic_black';
+
 export const TABLE_SKINS: Record<string, string> = {
+  classic_black: skinClassicBlack,
   classic_green: skinClassicGreen,
   'classic-green': skinClassicGreen,
   ocean_blue: skinOceanBlue,
@@ -166,6 +177,7 @@ export const TABLE_BACKGROUNDS: Record<string, string> = {
 
 /** Canonical ids, in display order, with legacy aliases removed. */
 export const TABLE_SKIN_IDS: string[] = [
+  'classic_black',
   'classic_green',
   'ocean_blue',
   'crimson',

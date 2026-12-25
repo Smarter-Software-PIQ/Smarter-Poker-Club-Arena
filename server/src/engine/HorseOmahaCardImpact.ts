@@ -39,7 +39,8 @@
  * that call or raise and win; turn: at least half the equity against the
  * hands that continue) and, on the turn, a bet no larger than the one chosen.
  * A river bet that is not a value bet is replaced whatever its modelled fold
- * equity. A larger bet that is not a value bet is a bluff or semi-bluff and
+ * equity (option omahaCardImpactRiverBetIsPriced, default OFF: it is priced
+ * instead, see omahaCardImpactDecision). A larger bet that is not a value bet is a bluff or semi-bluff and
  * stays with the bluff and barrel paths, which keep their own decision. No
  * spot is always a check or always a bet: every candidate is priced.
  *
@@ -65,6 +66,7 @@ import { RANKS, RANK_VALUES, SUITS } from './PokerEngine.js';
 import {
   omahaCashOnlyExcludes,
   omahaIcmPremiumOf,
+  omahaIsTournamentMode,
   omahaTournamentIcmRisk,
 } from './HorseOmahaTournamentScope.js';
 import {
@@ -119,6 +121,19 @@ export interface OmahaCardImpactRead {
   riverCallRate: number | null;
   betCheckedTo: number;
   bluffShare: number;
+  /**
+   * omahaRiverBetCheckIsHisRecord (PLO-OWNER lead-7 2026-11-26; default absent): HIS share of bets on unopened action,
+   * used in place of betCheckedTo for what a check of his says (the top share of his range he would have bet) and for
+   * how often he bets after the Horse checks. His bets are still read with betCheckedTo. Absent: exactly as before
+   * (HorseOmahaRiverBetFoldRecord.omahaRiverBetCheckRead).
+   */
+  checkBetShare?: number;
+}
+
+/** The share his checks are read with: checkBetShare when given, else betCheckedTo. */
+function checkBetShareOf(read: OmahaCardImpactRead): number {
+  const v = read.checkBetShare;
+  return typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : read.betCheckedTo;
 }
 
 export function omahaCardImpactRead(read: OmahaReadConditional | null): OmahaCardImpactRead {
@@ -776,7 +791,7 @@ export function omahaCardImpact(input: OmahaCardImpactInput): OmahaCardImpact | 
       const m = topMask(c, read.betCheckedTo);
       for (let k = 0; k < K; k++) w[k] *= m[k] ? 1 : 0.25;
     } else {
-      const m = topMask(c, read.betCheckedTo * 0.7);
+      const m = topMask(c, checkBetShareOf(read) * 0.7);
       for (let k = 0; k < K; k++) w[k] *= m[k] ? 0.35 : 1;
     }
   }
@@ -889,7 +904,7 @@ export function omahaCardImpact(input: OmahaCardImpactInput): OmahaCardImpact | 
   let evCheck: number;
   if (heroCloses) evCheck = pot * showdown;
   else {
-    const beta = clamp(read.betCheckedTo, 0, 1);
+    const beta = clamp(checkBetShareOf(read), 0, 1);
     const value = beta * (1 - read.bluffShare);
     const bluff = beta * read.bluffShare;
     const stabSize =
@@ -981,6 +996,12 @@ export interface OmahaCardImpactDecision {
   /** the engine's own choice, priced by the same model */
   legacy: OmahaCardImpactOption;
   chosen: OmahaCardImpactOption;
+  /**
+   * omahaCardImpactRiverBetIsPriced (default OFF): true only where the option kept a river bet that is not a value
+   * bet because its own price is at least that of every candidate, and the option off would have replaced it (the
+   * categorical branch). Absent otherwise.
+   */
+  riverBetPricedKept?: true;
 }
 
 /** The bet amounts priced at this node: the pot fractions, legal, deduplicated. */
@@ -1026,7 +1047,13 @@ export function omahaCardImpactDecision(
   gs: HorseGameStateV2,
   read: OmahaReadConditional | null,
   /** omahaBetSizeByPublicState: the only sizes to price beside the decision's own (the public size). */
-  sizes?: readonly number[]
+  sizes?: readonly number[],
+  /**
+   * omahaCardImpactRiverBetIsPriced (default OFF, the caller passes `opts.omahaCardImpactRiverBetIsPriced === true`):
+   * a cash river bet that is not a value bet is priced, not replaced whatever its price (see below). False or absent:
+   * exactly as before.
+   */
+  riverBetIsPriced?: boolean
 ): OmahaCardImpactDecision | null {
   const scope = omahaCardImpactScope(hero, gs);
   if (!scope) return null;
@@ -1087,18 +1114,25 @@ export function omahaCardImpactDecision(
           (gs.pot + 2 * o.amount) *
           Math.max(0, Math.min(1, o.call + o.raise))
       : o.ev;
+  const riverNotValue = river && legacy.action !== 'check' && !legacy.value;
+  // omahaCardImpactRiverBetIsPriced (default OFF; PLO / Horse strategy lane lead-20 worker cardimpact20,
+  // 2026-12-13): in cash, the river bet that is not a value bet is itself a candidate, priced by the same model as
+  // every other (its fold equity, the chips won when called, and the cost of being raised all in its EV). It stands
+  // when its own EV is at least that of the check and of every value bet; any candidate worth more replaces it (no
+  // margin, as the branch it replaces). Off, or in a tournament: the categorical branch below, unchanged.
+  const pricedRiverBet = riverBetIsPriced === true && riverNotValue && !omahaIsTournamentMode(gs);
   const admissible = (o: OmahaCardImpactOption): boolean =>
     o.action === 'check' ||
     o.value ||
-    (!river && legacy.action !== 'check' && o.amount <= legacy.amount + 0.005);
+    (!river && legacy.action !== 'check' && o.amount <= legacy.amount + 0.005) ||
+    (pricedRiverBet && o === legacy);
   let chosen: OmahaCardImpactOption = admissible(legacy) ? legacy : impact.options[0];
   for (const o of impact.options) if (admissible(o) && worth(o) > worth(chosen)) chosen = o;
   const same: OmahaCardImpactDecision = { decision, changed: null, impact, legacy, chosen: legacy };
   // A river bet that better hands call more than worse ones is replaced
   // whatever its modelled fold equity; every other replacement must be worth
   // more than the margin.
-  const riverNotValue = river && legacy.action !== 'check' && !legacy.value;
-  if (chosen === legacy) return same;
+  if (chosen === legacy) return pricedRiverBet ? { ...same, riverBetPricedKept: true } : same;
   if (
     !riverNotValue &&
     !(worth(chosen) - worth(legacy) > omahaStrategyConstant('cardImpactMargin', gs) * gs.pot)

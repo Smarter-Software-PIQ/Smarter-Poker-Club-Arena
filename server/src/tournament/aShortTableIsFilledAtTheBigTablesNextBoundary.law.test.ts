@@ -309,6 +309,7 @@ describe("a short table is filled at the big table's next hand boundary", () => 
       postHandTasksPromise: null,
       pausedSinceMs: 0,
       notifyBoundaryPauseWaiters: vi.fn(),
+      notifyPauseOwnersSnapshot: vi.fn(),
       isBetweenHands: () => true,
     });
     engine.awaitsTournamentMoveClaim = () =>

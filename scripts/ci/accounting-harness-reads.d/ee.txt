@@ -1,0 +1,12 @@
+scripts/ci/fixtures/late-registration-clock/process_tournament_rebuy-preimage.sql
+scripts/ci/fixtures/original-paid-custody/cases.sql
+scripts/ci/fixtures/signup-notification/money-ddl.sql
+scripts/ci/probes/f06-shared-hand-lane/abandoned-addon/qualify.py
+scripts/dev/fixtures/lightning-five-ready-preimages.sql
+scripts/qualify-lightning-blind-off.mjs
+supabase/migrations/20260910054638_tables_policy_hashed_auth_admin_trusted_and_unfilled_spins_e.sql
+supabase/migrations/20260927152804_restore_final_player_search_fuzzy_affiliations_contract.sql
+supabase/migrations/20261005111523_short_formats_never_reach_final_table.sql
+supabase/migrations/20261019151632_the_inventory_seal_proves_its_build_bucket_by_bucket.sql
+supabase/migrations/20261019174213_lightning_pairing_expectation_reads_dealt_presence.sql
+tests/fixtures/credit-request-authority/captured-preimages.sql

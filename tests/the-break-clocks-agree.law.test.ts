@@ -22,6 +22,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
 import { resolve } from 'path';
 import { spawnSync } from 'node:child_process';
+import { GIT_HISTORY_FETCH_TIMEOUT_MS, requireGitHistory } from './helpers/requiredGitHistory';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8');
 
@@ -547,7 +548,8 @@ describe('the break scorecard grades only what the break controls', () => {
     const selection = nativeMigrationSelection(
       'CREATE OR REPLACE FUNCTION public.fn_ca_break_scorecard_push',
       MIGRATIONS_DIR,
-      { fixed: true, timeout: 25_000 }
+      // 25 s killed this corpus scan inside the pre-push hook on 2026-11-24.
+      { fixed: true, timeout: 90_000 }
     );
     expect(selection.error).toBeUndefined();
     expect(selection.status).toBe(0);
@@ -559,7 +561,7 @@ describe('the break scorecard grades only what the break controls', () => {
       "the push renders a missing measurement as '?', which reads as a bug rather than as " +
         'an absent number.'
     ).toBe(false);
-  });
+  }, 120_000);
 });
 
 // Four actual shell children each retain their own 5s deadline inside the
@@ -575,6 +577,13 @@ it(
   'qualifies the global Phase1 cycle in isolated canonical state and actual shell admission',
   () => {
     const repo = resolve(__dirname, '..');
+    // engine-hourly-maintenance.py reads the serving release's sources by commit.
+    requireGitHistory(repo, [
+      {
+        commit: 'eed06fe51dea622069c661a6213d5b031ff3a9e3',
+        why: 'the eed06fe5 release sources read by tests/operations/engine-hourly-maintenance.py',
+      },
+    ]);
     const gitDir = spawnSync('git', ['-C', repo, 'rev-parse', '--absolute-git-dir'], {
       encoding: 'utf8',
       timeout: hourlyCycleGitContextTimeoutMs,
@@ -594,5 +603,8 @@ it(
     expect(result.status, result.stdout + result.stderr).toBe(0);
     expect(result.stderr).toContain('Ran 32 tests');
   },
-  hourlyCycleGitContextTimeoutMs + hourlyCycleQualificationTimeoutMs + 5_000
+  GIT_HISTORY_FETCH_TIMEOUT_MS +
+    hourlyCycleGitContextTimeoutMs +
+    hourlyCycleQualificationTimeoutMs +
+    5_000
 );

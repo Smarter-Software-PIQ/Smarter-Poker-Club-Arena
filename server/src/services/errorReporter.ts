@@ -17,6 +17,50 @@ export function describeError(error: unknown): string {
   return String(error);
 }
 
+/**
+ * THE CAUSES OF AN AGGREGATE FAILURE ARE KEPT, NOT ONLY ITS SUMMARY (2026-12-17).
+ *
+ * At 09:01:43 UTC on 2026-12-17 a Backup certification of 6c3087643f0d
+ * failed on one fatal lifecycle row: "GameServer shutdown retained 2 process
+ * owner(s); distributed leases were not released". Which two owners did not
+ * certify their stop was printed only to the container's stderr, and that
+ * container was replaced seconds later, so the cause was lost. Production had
+ * the same row on 2026-11-23 and 2026-12-13, with the same gap.
+ *
+ * This walks an AggregateError (and `cause` chains) down to its leaf
+ * failures and returns one bounded line per leaf, so a lifecycle row can carry
+ * them. Order is preserved; at most `limit` lines of at most 240 characters.
+ */
+export function describeErrorCauses(error: unknown, limit = 8): string[] {
+  const out: string[] = [];
+  const seen = new Set<unknown>();
+  const join = (prefix: string, text: string): string => (prefix ? `${prefix} > ${text}` : text);
+  const visit = (value: unknown, prefix: string): void => {
+    if (out.length >= limit || value === null || value === undefined || seen.has(value)) return;
+    if (typeof value === 'object') seen.add(value);
+    if (value instanceof AggregateError && Array.isArray(value.errors) && value.errors.length > 0) {
+      const next = join(prefix, value.message);
+      for (const child of value.errors) visit(child, next);
+      return;
+    }
+    const cause = value instanceof Error ? (value as Error & { cause?: unknown }).cause : undefined;
+    if (cause !== undefined && cause !== null) {
+      visit(cause, join(prefix, describeError(value)));
+      return;
+    }
+    const line = join(prefix, describeError(value));
+    out.push(line.length > 240 ? `${line.slice(0, 237)}...` : line);
+  };
+  if (error instanceof AggregateError) {
+    seen.add(error);
+    for (const child of error.errors ?? []) visit(child, '');
+  } else if (error instanceof Error) {
+    const cause = (error as Error & { cause?: unknown }).cause;
+    if (cause !== undefined && cause !== null) visit(cause, '');
+  }
+  return out;
+}
+
 export function reportError(error: unknown, context: string, extra?: Record<string, any>): void {
   try {
     if (extra === undefined) console.error(`[${context}]`, error);

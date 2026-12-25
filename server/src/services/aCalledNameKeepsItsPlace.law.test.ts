@@ -220,7 +220,11 @@ describe("LAW: a full table the cap is closing still asks for its game's line", 
 
   it("is wired as the walk's hourly gate, asked with the same full-table test as the queue path", () => {
     const gate = FLEET.indexOf('const hourly = hourlyAdmissionForWalk(');
-    const skip = FLEET.indexOf('if (!hourly || (hourly.startsGame && hourlyAutonomousStarted)) {');
+    /* `&& !horseStarted`: a game Horses start is not held by the floor's one
+       start a cycle (Dan 2026-12-18; aHorseStartedGameFillsWithoutEnginePacing). */
+    const skip = FLEET.indexOf(
+      'if (!hourly || (hourly.startsGame && hourlyAutonomousStarted && !horseStarted)) {'
+    );
     expect(gate).toBeGreaterThan(-1);
     expect(skip).toBeGreaterThan(gate);
     const call = sliceCall(FLEET, 'hourlyAdmissionForWalk(\n');

@@ -44,6 +44,9 @@ STAGE_B = ROOT / 'supabase/migrations/20261110000020_reliability_controller_stag
 MIGRATION = ROOT / 'supabase/migrations/20261119234324_the_controller_runs_recovery_runbooks.sql'
 # Installed after it: a cron proof's fix evidence is a migration that redefines the function,
 # and CutoverReadinessAtRisk is classified as release and diagnosed by cutover_diagnosis.
+JOB_ROUTES = ROOT / 'supabase/migrations/20261202180430_reliability_route_login_bridge_probe.sql'
+HAND_DELAY = ROOT / 'supabase/migrations/20261212215714_hand_delays_are_table_liveness_incidents.sql'
+MONEY_POLICY = ROOT / 'supabase/migrations/20261210073140_the_owner_hears_only_money.sql'
 FOLLOW_UPS = [
     ROOT / 'supabase/migrations/20261120011743_a_cron_proof_needs_a_migration_that_redefines_the_function.sql',
     ROOT / 'supabase/migrations/20261122145848_cutover_readiness_classification_resolution_and_cron_recover.sql',
@@ -52,7 +55,7 @@ FOLLOW_UPS = [
 PLATFORM = r"""
 ALTER TABLE public.profiles ADD COLUMN is_horse boolean, ADD COLUMN horse_status text;
 CREATE TABLE public.tournaments (id uuid PRIMARY KEY, tournament_type text, status text, prize_pool_finalized boolean,
-  max_players integer, club_id uuid, union_id uuid, break_started_at timestamptz, break_ends_at timestamptz,
+  max_players integer, club_id uuid, union_id uuid, on_break boolean DEFAULT false, break_started_at timestamptz, break_ends_at timestamptz,
   is_rebuy boolean DEFAULT false, is_reentry boolean DEFAULT false);
 CREATE TABLE public.tables (id uuid PRIMARY KEY, tournament_id uuid);
 CREATE FUNCTION public.fn_tournament_primary_table(p uuid) RETURNS uuid LANGUAGE sql STABLE AS
@@ -426,6 +429,43 @@ def main():
         assert a[-1]['detail']['cause'] == 'owed_build_carries_uninstalled_migrations' and a[-1]['detail']['uninstalled_migrations'] == ['20261119181143'], a
         ok('the cutover runbook attaches the precise cause, reads only GitHub GETs and requests nothing')
 
+        # 20261123151024: window_install and superseded_by migrations tracked in
+        # ca_merged_migration_watch are exempt from cutover_diagnosis uninstalled_migrations.
+        sql("""CREATE TABLE IF NOT EXISTS smarter_private.ca_merged_migration_watch (
+  version text PRIMARY KEY, file text NOT NULL, merge_sha text NOT NULL,
+  merged_at timestamptz NOT NULL, window_install boolean NOT NULL DEFAULT false,
+  first_seen_at timestamptz NOT NULL DEFAULT now(), retired_at timestamptz,
+  retired_by text, installed_seen_at timestamptz, alert_id bigint, superseded_by text
+);
+CREATE FUNCTION public.fn_ca_closed_arena_finding_is_intended()
+  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN RETURN NEW; END $$;
+CREATE FUNCTION public.fn_ca_merged_migration_install_watch(p_at timestamptz DEFAULT clock_timestamp())
+  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER AS $stub$
+DECLARE v_f jsonb; v_name text; c_file text := ''; c_superseded text := ''; v_text text; v_by text; c_window text := ''; v_read boolean; v_row record;
+BEGIN
+        IF v_f->>'status' = 'modified' AND v_name ~ c_file
+           AND EXISTS (SELECT 1 FROM smarter_private.ca_merged_migration_watch w
+                        WHERE w.version = substring(v_name FROM c_file) AND w.file = v_name
+                          AND w.installed_seen_at IS NULL AND w.retired_at IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations sm
+                            WHERE sm.version = substring(v_name FROM c_file)) THEN
+          NULL;
+        END IF;
+  -- 2. Installed, retired or superseded: close the page.
+  RETURN '{}'::jsonb;
+END $stub$;""")
+        sup_mig = ROOT / 'supabase/migrations/20261123151024_superseded_watch_cutover_diagnosis_and_closed_arena_revoke.sql'
+        r = psql(['-f', str(sup_mig)])
+        assert r.returncode == 0, f'{sup_mig}\n{r.stderr}'
+        sql("INSERT INTO smarter_private.ca_merged_migration_watch (version, file, merge_sha, merged_at, window_install, superseded_by) "
+            f"VALUES ('20261119181143', 'supabase/migrations/20261119181143_x.sql', '{OWED}', '2026-11-19T00:00:00Z', false, '20261119181200')")
+        d_sup = json.loads(sql(f"SELECT smarter_private.reliability_runbook_cutover_diagnosis('{rel}'::uuid, true, '{{}}'::jsonb, '{T0}'::timestamptz)"))
+        assert d_sup['cause'] == 'freeze_baseline_uncertified' and d_sup['uninstalled_migrations'] == [], d_sup
+        sql("UPDATE smarter_private.ca_merged_migration_watch SET superseded_by = NULL, window_install = true WHERE version = '20261119181143'")
+        d_win = json.loads(sql(f"SELECT smarter_private.reliability_runbook_cutover_diagnosis('{rel}'::uuid, true, '{{}}'::jsonb, '{T0}'::timestamptz)"))
+        assert d_win['cause'] == 'freeze_baseline_uncertified' and d_win['uninstalled_migrations'] == [], d_win
+        ok('cutover_diagnosis exempts superseded and daily-maintenance window migrations from uninstalled_migrations')
+
         # CutoverReadinessAtRisk classifies as release, rakeback_settler_read_horizon_held as money_integrity,
         # and cutover_diagnosis diagnoses CutoverReadinessAtRisk from ca_cutover_readiness_runs with zero dispatches.
         assert sql("SELECT (smarter_private.reliability_classify('cutover-readiness-watch', 'CutoverReadinessAtRisk', 'critical', false)).incident_class") == 'release'
@@ -459,7 +499,69 @@ def main():
                  "'{\"kind\": \"tournament\", \"shape\": \"fold\", \"window_end\": \"2026-11-19T22:25:00Z\", \"budget_ms\": 250}') RETURNING id")
         foreign = sql("INSERT INTO public.financial_alerts (severity, source, message, context) VALUES ('critical', 'fn_other_watch', 'x', "
                       "'{\"kind\": \"tournament\", \"shape\": \"fold\", \"window_end\": \"2026-11-19T22:25:00Z\"}') RETURNING id")
-        gap = incident('money_integrity', 'fn_ca_hand_gap_watch')
+        # Incident f7bb1e7e. Replay the old fallback and the actual owner predicate
+        # on this isolated controller. No delivery function or message is needed.
+        # Replay the maintained catalog and both classifier functions. The rest
+        # of this migration rewrites unrelated escalation and handoff routines.
+        routes, section, _ = JOB_ROUTES.read_text().partition('-- 4. Escalation runbook/')
+        assert section and routes.count('CREATE OR REPLACE FUNCTION smarter_private.reliability_classify(') == 2
+        sql(routes + '\nCOMMIT;')
+
+        def classify(source, name, resolved=False):
+            severity = 'info' if resolved else 'critical'
+            args = (f"'{source}', smarter_private.reliability_normalize_alertname('{name}'), "
+                    f"'{severity}', {str(resolved).lower()}")
+            # Production intake uses the job-aware overload. Test missing and
+            # supplied jobs as well as legacy clients, in a single database read.
+            rows = sql("SELECT " + " || ',' || ".join(
+                f"(smarter_private.reliability_classify({args}{job})).incident_class"
+                for job in ('', ', NULL::text', ", 'fn_ca_hand_gap_watch'")))
+            classes = rows.split(',')
+            assert len(classes) == 3 and len(set(classes)) == 1, (source, name, rows)
+            return classes[0]
+
+        name = 'fn_ca_hand_gap_watch'
+        assert classify('financial-alerts-backfill', name) == 'money_integrity'
+        policy = MONEY_POLICY.read_text().split('CREATE OR REPLACE FUNCTION smarter_private.reliability_owner_hears(', 1)[1]
+        sql('CREATE OR REPLACE FUNCTION smarter_private.reliability_owner_hears(' + policy.split('$function$;', 1)[0] + '$function$;')
+        # A pre-existing narrower job match cannot prevent the global rule.
+        sql(r"INSERT INTO smarter_private.reliability_alert_classes "
+            "(priority, source_pattern, alertname_pattern, severity_pattern, job_pattern, "
+            "incident_class, default_severity, escalate_immediately, is_incident, note) "
+            r"VALUES (350, '%', 'fn\_ca\_hand\_gap\_watch', '%', 'unrelated_job', "
+            "'money_integrity', 'critical', false, true, 'scoped fixture')")
+        # Schema-only restores do not contain these rows. A live install must
+        # fail closed if the selector disappeared or the owner changed it.
+        target = " WHERE key='hand_gap_classification' AND version=1"
+        original = sql("SELECT eligibility::text FROM smarter_private.reliability_runbooks" + target)
+        for change in ("DELETE FROM smarter_private.reliability_runbooks",
+                       "UPDATE smarter_private.reliability_runbooks SET eligibility = '{}'::jsonb"):
+            # Mutate only the disposable fixture in this transaction. Send the
+            # unmodified migration statements so either failure rolls back both.
+            script = HAND_DELAY.read_text().replace('BEGIN;', 'BEGIN;\n' + change + target + ';', 1)
+            r = psql([], script)
+            assert r.returncode != 0 and 'Unexpected hand gap runbook selector' in r.stderr, r.stderr
+            assert sql("SELECT eligibility::text FROM smarter_private.reliability_runbooks" + target) == original
+            assert classify('financial-alerts-backfill', name) == 'money_integrity'
+        ok('missing or changed hand gap selector rolls back the entire migration')
+        for _ in range(2):
+            r = psql(['-f', str(HAND_DELAY)])
+            assert r.returncode == 0, r.stderr
+        for feed in ('financial-alerts', 'drift-incidents'):
+            for suffix in ('backfill', 'updates'):
+                for wrapper in ('', 'financial_alerts:', 'drift_incident:financial_alerts:'):
+                    for resolved in (False, True):
+                        assert classify(f'{feed}-{suffix}', wrapper + name, resolved) == 'table_liveness'
+        proof = re.search(r'^-- @live-proof: (.+)$', HAND_DELAY.read_text(), re.M).group(1)
+        assert sql(f'SELECT {proof}') == 't'
+        for control in ('fn_ca_ledger_replay', 'fn_ca_post_commit_lag_watch', 'fnXcaXhandXgapXwatch'):
+            assert classify('financial-alerts-backfill', control) == 'money_integrity'
+        money = incident('money_integrity', 'fn_ca_ledger_replay')
+        assert sql(f"SELECT smarter_private.reliability_owner_hears('{money}')") == 't'
+        gap = incident(classify('financial-alerts-backfill', name), name)
+        assert sql(f"SELECT smarter_private.reliability_owner_hears('{gap}')") == 'f'
+        assert sql(f"SELECT (smarter_private.reliability_runbook_select('{gap}')).key") == 'hand_gap_classification'
+        ok('hand delays keep their runbook across mirrored feeds while real money alerts still reach the owner')
         run('2026-11-19 22:26:00+00', incident=gap)
         a = attempts(gap)
         assert a[-1]['outcome'] == 'diagnosed', a

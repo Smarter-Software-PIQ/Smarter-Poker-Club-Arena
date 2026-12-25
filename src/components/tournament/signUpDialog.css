@@ -83,7 +83,7 @@
 .signup-modal {
   position: relative;
   width: 100%;
-  max-width: 400px;
+  max-width: 456px;
   /* Never taller than the viewport it is centred in, and scrollable when the
      content wants more. `dvh` rather than `vh` so a mobile URL bar collapsing
      or expanding does not clip the plates. 40px is the overlay's 20px padding
@@ -115,6 +115,45 @@
   }
 }
 
+/* ── CONFIRM IS NEVER SCROLLED AWAY (2026-12-24) ──────────────────────────
+   A player opened Late Register and "gave popup w no option to enter"; the
+   second try had the button. The whole card scrolled inside this box. Focus
+   scrolled Confirm into view on open, then the artwork arrived late and pushed
+   the buttons below the box: in the live #SmarterDesign dress 0% of Confirm was
+   visible at 1366x625, 1536x730 and 375x553. The second open had the artwork
+   cached, so nothing moved.
+
+   The head and the foot now hold still and only the rows between them scroll,
+   so no late content can move the buttons out of reach. */
+.signup-modal:has(> .signup-console) {
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+}
+
+.signup-modal > .signup-console {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.signup-console > .sc__head,
+.signup-console > .sc__foot {
+  flex: none;
+}
+
+.signup-console > .sc__body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #45adff #07111c;
+}
+
+.signup-console > .sc__body > * {
+  flex-shrink: 0;
+}
+
 /* ── The money, as rows on the glass ─────────────────────────────────────── */
 
 /* THE ROW. `gap` is what puts the space after every colon - see the header.
@@ -140,13 +179,17 @@
 }
 
 .signup-label {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 41%;
+  font-size: max(12px, 3.3cqw);
+  color: #d4e0ef;
 }
 
 .signup-value {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 3.8cqw;
+  font-size: max(14px, 3.8cqw);
+  font-variant-numeric: tabular-nums;
   font-weight: 800;
   letter-spacing: 0.02em;
   text-align: right;
@@ -156,17 +199,31 @@
 /* The total is the number the player is deciding on, so it is the loudest
    figure on the glass. Type, not a tile. */
 .signup-row.total .signup-value {
-  font-size: 5.2cqw;
+  font-size: max(16px, 4.6cqw);
+}
+
+.signup-unit {
+  font-size: 0.8em;
 }
 
 .signup-note {
   margin: 2.4cqw 0 0;
   color: #8fa0b1;
   font:
-    500 3cqw/1.5 Inter,
+    500 max(12px, 3cqw)/1.5 Inter,
     system-ui,
     sans-serif;
   text-align: center;
+}
+
+.signup-note--promo {
+  color: #d4e0ef;
+}
+
+.signup-promo-link {
+  color: #45adff;
+  text-decoration: underline;
+  font-weight: 600;
 }
 
 /* ── Value inks ──────────────────────────────────────────────────────────── */
@@ -177,8 +234,8 @@
 }
 
 .signup-value--ok {
-  color: #c8ffd2;
-  -webkit-text-fill-color: #c8ffd2;
+  color: #72fadb;
+  -webkit-text-fill-color: #72fadb;
 }
 
 .signup-value--short,

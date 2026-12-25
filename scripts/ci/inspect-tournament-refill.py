@@ -1567,7 +1567,9 @@ def tournament_diagnostic(value):
 ADDON_POLICY_JS = r"""
 import {createHash} from 'node:crypto';
 export function inspectMttAddonPolicy(api) {
-  if (api.HORSE_ADDON_PARTICIPATION_RATE !== 0.74 || typeof api.horseTakesAddOn !== 'function')
+  // Owner October 25, 2026: every seated, funded horse adds on outside a
+  // Midway Free Buy, so the default selector accepts all 1000 buckets.
+  if (api.HORSE_ADDON_PARTICIPATION_RATE !== 1 || typeof api.horseTakesAddOn !== 'function')
     throw new Error('mtt_addon_policy_mismatch');
   const eventA='00000000-0000-4000-8000-000000000001';
   const eventB='00000000-0000-4000-8000-000000000002';
@@ -1579,19 +1581,16 @@ export function inspectMttAddonPolicy(api) {
     if (!horses.has(b)) horses.set(b,horse);
   }
   if (horses.size!==1000) throw new Error('mtt_addon_bucket_coverage_refused');
-  let selected=0,varied=0;
-  for (const [b,horse] of horses) {
-    const expected=b<740;
+  let selected=0;
+  for (const [,horse] of horses) {
     for (let repeat=0;repeat<8;repeat++) {
-      if (api.horseTakesAddOn(horse,eventA)!==expected) throw new Error('mtt_addon_policy_mismatch');
+      if (api.horseTakesAddOn(horse,eventA)!==true) throw new Error('mtt_addon_policy_mismatch');
     }
-    const other=api.horseTakesAddOn(horse,eventB);
-    if (other!==(bucket(horse,eventB)<740)) throw new Error('mtt_addon_event_policy_mismatch');
-    selected+=Number(expected); varied+=Number(other!==expected);
+    if (api.horseTakesAddOn(horse,eventB)!==true) throw new Error('mtt_addon_event_policy_mismatch');
+    selected+=1;
   }
-  if (varied===0) throw new Error('mtt_addon_event_variation_refused');
   return {rate:api.HORSE_ADDON_PARTICIPATION_RATE,buckets:1000,selected,declined:1000-selected,
-    repeatsPerPair:8,stableOnRepeat:true,variedAcrossEvents:true,verified:true};
+    repeatsPerPair:8,stableOnRepeat:true,everyEvent:true,verified:true};
 }
 if (process.argv.includes('--inspect-mtt-addon-policy')) {
   const {readFile}=await import('node:fs/promises');
@@ -1604,8 +1603,8 @@ if (process.argv.includes('--inspect-mtt-addon-policy')) {
 
 
 def addon_policy_result(value):
-    expected = {'rate': 0.74, 'buckets': 1000, 'selected': 740, 'declined': 260,
-                'repeatsPerPair': 8, 'stableOnRepeat': True, 'variedAcrossEvents': True, 'verified': True}
+    expected = {'rate': 1, 'buckets': 1000, 'selected': 1000, 'declined': 0,
+                'repeatsPerPair': 8, 'stableOnRepeat': True, 'everyEvent': True, 'verified': True}
     if (not isinstance(value, dict) or set(value) != set(expected) | {'moduleSha256'}
             or any(type(value.get(key)) is not type(wanted) or value[key] != wanted for key, wanted in expected.items())
             or not isinstance(value['moduleSha256'], str)

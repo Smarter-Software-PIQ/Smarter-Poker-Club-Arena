@@ -10,12 +10,13 @@
  * - Promo efficiency (net chips out vs promo spent)
  */
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import './AgentAnalyticsDashboard.css';
+import './AgentAnalyticsArena.css';
 import { reportError } from '../../utils/errorReporter';
 
 interface AgentAnalyticsDashboardProps {
@@ -51,17 +52,27 @@ export default function AgentAnalyticsDashboard({ userId, clubId }: AgentAnalyti
      clawback history is wanted it comes back as a rendered panel over a table
      that exists. */
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const isMounted = useIsMounted();
+  const reqSeqRef = useRef(0);
 
   const loadData = useCallback(async () => {
-    if (!userId || !clubId) return;
+    if (!userId || !clubId) {
+      setData([]);
+      setLoadError(null);
+      setLoading(false);
+      return;
+    }
+    const seq = ++reqSeqRef.current;
+    const isCurrent = () => isMounted.current && seq === reqSeqRef.current;
     setLoading(true);
 
     try {
       const resolvedClub = await resolveClubUUID(clubId);
+      if (!isCurrent()) return;
 
       // Fetch all distributions
-      const { data: txns } = await supabase
+      const { data: txns, error: txnsError } = await supabase
         .from('chip_transactions')
         .select('amount, created_at, transaction_type, clawed_back, to_user_id')
         .eq('from_user_id', userId)
@@ -70,18 +81,30 @@ export default function AgentAnalyticsDashboard({ userId, clubId }: AgentAnalyti
         .order('created_at', { ascending: false })
         .limit(500);
 
-      if (isMounted.current) {
-        setData(txns || []);
-      }
+      if (!isCurrent()) return;
+      if (txnsError) throw txnsError;
+
+      setData(txns || []);
+      setLoadError(null);
     } catch (err) {
       reportError(err, 'AgentAnalyticsDashboard.Error');
+      if (isCurrent()) {
+        setLoadError('Could Not Refresh Agent Analytics');
+      }
     } finally {
-      if (isMounted.current) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [userId, clubId]);
+  }, [userId, clubId, isMounted]);
 
   useEffect(() => {
-    loadData();
+    // Clear previous club/user metrics before loading the new scope.
+    reqSeqRef.current += 1;
+    setData([]);
+    setLoadError(null);
+    void loadData();
+    return () => {
+      reqSeqRef.current += 1;
+    };
   }, [loadData]);
 
   useEffect(() => {
@@ -164,11 +187,11 @@ export default function AgentAnalyticsDashboard({ userId, clubId }: AgentAnalyti
 
   if (loading) {
     return (
-      <div className="aad-container">
-        <h3 className="aad-title">Agent Analytics</h3>
+      <div className="aad-container arena-case arena-ops-case">
+        <h3 className="aad-title arena-section-title">Agent Analytics</h3>
         <div className="aad-loading">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="aad-skeleton" />
+            <div key={i} className="aad-skeleton arena-ledger-row" />
           ))}
         </div>
       </div>
@@ -176,26 +199,31 @@ export default function AgentAnalyticsDashboard({ userId, clubId }: AgentAnalyti
   }
 
   return (
-    <div className="aad-container">
-      <h3 className="aad-title">Agent Analytics</h3>
+    <div className="aad-container arena-case arena-ops-case">
+      <h3 className="aad-title arena-section-title">Agent Analytics</h3>
+      {loadError && (
+        <div className="aad-error" role="alert">
+          {loadError}
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="aad-kpis">
-        <div className="aad-kpi">
+        <div className="aad-kpi arena-meter">
           <span className="aad-kpi-value">{metrics.totalDistributed.toLocaleString()}</span>
           <span className="aad-kpi-label">Total Distributed</span>
         </div>
-        <div className="aad-kpi">
+        <div className="aad-kpi arena-meter">
           <span className="aad-kpi-value aad-green">{metrics.netOut.toLocaleString()}</span>
           <span className="aad-kpi-label">Net Out</span>
         </div>
-        <div className="aad-kpi">
+        <div className="aad-kpi arena-meter">
           <span className={`aad-kpi-value ${metrics.clawbackRate > 15 ? 'aad-red' : 'aad-amber'}`}>
             {metrics.clawbackRate.toFixed(1)}%
           </span>
           <span className="aad-kpi-label">Clawback Rate</span>
         </div>
-        <div className="aad-kpi">
+        <div className="aad-kpi arena-meter">
           <span className="aad-kpi-value">
             {Math.round(metrics.avgDistribution).toLocaleString()}
           </span>
@@ -205,19 +233,19 @@ export default function AgentAnalyticsDashboard({ userId, clubId }: AgentAnalyti
 
       {/* Secondary stats */}
       <div className="aad-secondary">
-        <div className="aad-sec-item">
+        <div className="aad-sec-item arena-ledger-row">
           <span className="aad-sec-label">Distributions/Day (30D)</span>
           <span className="aad-sec-value">{metrics.perDay.toFixed(1)}</span>
         </div>
-        <div className="aad-sec-item">
+        <div className="aad-sec-item arena-ledger-row">
           <span className="aad-sec-label">Promo Distributions</span>
           <span className="aad-sec-value">{metrics.promoCount}</span>
         </div>
-        <div className="aad-sec-item">
+        <div className="aad-sec-item arena-ledger-row">
           <span className="aad-sec-label">Regular Distributions</span>
           <span className="aad-sec-value">{metrics.regularCount}</span>
         </div>
-        <div className="aad-sec-item">
+        <div className="aad-sec-item arena-ledger-row">
           <span className="aad-sec-label">Total Transactions</span>
           <span className="aad-sec-value">{metrics.totalCount}</span>
         </div>
@@ -247,7 +275,7 @@ export default function AgentAnalyticsDashboard({ userId, clubId }: AgentAnalyti
         <div className="aad-top-section">
           <h4 className="aad-chart-title">Top Recipients</h4>
           {topRecipients.map((r, i) => (
-            <div key={r.id} className="aad-top-row">
+            <div key={r.id} className="aad-top-row arena-ledger-row">
               <span className="aad-top-rank">#{i + 1}</span>
               <span className="aad-top-id">{r.id.slice(0, 8)}…</span>
               <span className="aad-top-amount">{r.total.toLocaleString()}</span>

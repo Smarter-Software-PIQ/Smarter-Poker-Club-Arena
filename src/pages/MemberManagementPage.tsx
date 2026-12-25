@@ -1,5 +1,8 @@
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import ClubDataReturnLink from '../components/club/ClubDataReturnLink';
-import { lastDaysRange } from '../lib/clubDataDay';
+import { lastDaysRange, nextChicagoDay } from '../lib/clubDataDay';
+import { useFlooredRefresh } from '../lib/flooredRefresh';
+import { holdUnsavedWork } from '../lib/navigationGuard';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  MEMBER MANAGEMENT - one member, everything about them
@@ -40,9 +43,9 @@ import { lastDaysRange } from '../lib/clubDataDay';
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
+import { useParams, useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { sizedStorageUrl, generateAvatarSvg } from '../utils/avatarGenerator';
+import { getAvatarWithFallback, handleAvatarImageError } from '../utils/avatarGenerator';
 import { masterBus } from '../core/MasterBus';
 import { useRosterWalletUpdates } from '../hooks/useRosterWalletUpdates';
 import { useMasterBusSubscriptions } from '../hooks/useMasterBusSubscription';
@@ -57,14 +60,17 @@ import MemberCreditEditor from '../components/club/MemberCreditEditor';
 import RoleBadge, { roleColor } from '../components/club/RoleBadge';
 import MemberTransactionHistory from '../components/club/MemberTransactionHistory';
 import PlayerChangeHistory from '../components/club/PlayerChangeHistory';
+import { ChangeHistoryCase } from '../components/club/RosterRecords';
 import ChipTransferModal from '../components/agent/ChipTransferModal';
 import MemberWatchAtTable from '../components/club/MemberWatchAtTable';
 import MemberWinLossCard from '../components/club/MemberWinLossCard';
+import MemberTimeoutReport from '../components/club/MemberTimeoutReport';
 import MemberUplineCard from '../components/club/MemberUplineCard';
 import AgentCashoutPanel from '../components/agent/AgentCashoutPanel';
 import { useClubPendingCashoutsRead } from '../hooks/useClubPendingCashouts';
 import { useIsMounted } from '../hooks/useIsMounted';
 import { reportError } from '../utils/errorReporter';
+import { reportSlowLoadIfNeeded } from '../utils/slowLoadMonitor';
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { runRosterReadWithRetry } from '../utils/rosterReadReliability';
@@ -94,8 +100,6 @@ import './MemberManagementPage.css';
 import MemberCreditWalletRows from '../components/club/MemberCreditWalletRows';
 import { MemberPromoPlayThrough } from '../components/club/MemberPromoPlayThrough';
 
-const MEMBER_CREDENTIAL_ART = `${import.meta.env.BASE_URL}images/club-members/member-credential-v1.webp`;
-
 type WalletKey = 'chip_balance' | 'player_wallet' | 'agent_wallet' | 'promo_wallet';
 
 /**
@@ -122,6 +126,11 @@ function keptTwin(
 
 /* Player Record monetary stats retain full cents (owner, 2026-10-28).
    Counts retain countFigure; wallet balances retain formatWalletChips. */
+
+/** Member ids compare without case: a pasted URL may carry upper-case hex. */
+function sameMember(a: string | null | undefined, b: string | null | undefined): boolean {
+  return !!a && !!b && a.toLowerCase() === b.toLowerCase();
+}
 
 function formatTimestamp(iso: string | null): string {
   if (!iso) return 'Never';
@@ -184,6 +193,75 @@ const DOWNLINE_RENDER_CAP = 50;
    PAGE
    ═══════════════════════════════════════════════════════════════════════════════ */
 
+/* Pure: one member record as the wallet lane's row, and back. Module scope so
+   every callback that uses them depends on nothing (2026-12-01). */
+type WalletRow = {
+  user_id: string;
+  can_view_financials: boolean;
+  chip_balance: number | null;
+  player_wallet: number | null;
+  agent_wallet: number | null;
+  promo_wallet: number | null;
+};
+
+function toWalletRow(value: MemberDetail): WalletRow[] {
+  return value.identity?.user_id
+    ? [
+        {
+          user_id: value.identity.user_id,
+          can_view_financials: value.capabilities.can_view_financials,
+          chip_balance: value.wallets?.chip_balance ?? null,
+          player_wallet: value.wallets?.player_wallet ?? null,
+          agent_wallet: value.wallets?.agent_wallet ?? null,
+          promo_wallet: value.wallets?.promo_wallet ?? null,
+        },
+      ]
+    : [];
+}
+
+function applyWalletRow(value: MemberDetail, row?: WalletRow): MemberDetail {
+  if (!row || value.identity?.user_id !== row.user_id) return value;
+  return {
+    ...value,
+    capabilities: { ...value.capabilities, can_view_financials: row.can_view_financials },
+    // A financial denial withdraws the entire financial record, not only its wallet totals.
+    ...(!row.can_view_financials
+      ? {
+          stats: null,
+          activity_breakdown: undefined,
+          downline: null,
+          identity: value.identity
+            ? {
+                ...value.identity,
+                last_login: null,
+                upline_user_id: null,
+                upline_name: null,
+                upline_player_number: null,
+              }
+            : value.identity,
+        }
+      : {}),
+    wallets:
+      row.can_view_financials &&
+      row.chip_balance !== null &&
+      row.player_wallet !== null &&
+      row.agent_wallet !== null &&
+      row.promo_wallet !== null
+        ? {
+            chip_balance: row.chip_balance,
+            player_wallet: row.player_wallet,
+            agent_wallet: row.agent_wallet,
+            promo_wallet: row.promo_wallet,
+            // A live update keeps an exact twin only while its number is unchanged.
+            ...keptTwin(value, row, 'chip_balance'),
+            ...keptTwin(value, row, 'player_wallet'),
+            ...keptTwin(value, row, 'agent_wallet'),
+            ...keptTwin(value, row, 'promo_wallet'),
+          }
+        : null,
+  };
+}
+
 export default function MemberManagementPage() {
   const { clubId: routeClubId, userId: routeUserId } = useParams();
   const [searchParams] = useSearchParams();
@@ -191,13 +269,37 @@ export default function MemberManagementPage() {
   const userId = routeUserId || undefined;
 
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnToDirectory = () => {
+    if (!clubId || location.state?.rosterClub === clubId) {
+      navigate(-1);
+    } else {
+      navigate(`/clubs/${encodeURIComponent(clubId)}/members`, { replace: true });
+    }
+  };
   const toast = useToast();
   const { user } = useAuthUser();
   const isMountedRef = useIsMounted();
 
   const [resolvedClubId, setResolvedClubId] = useState<string | null>(null);
+  // A silent re-read of the whole record for the current range: Retry, a
+  // processed cash out, and the floored automatic refresh all use it.
   const recordRefreshRef = useRef<() => void>(() => {});
-  const authorityRefreshRef = useRef<(refreshMetrics?: boolean) => void>(() => {});
+  // The prompt, cheap check that can take access away (see the two lanes below).
+  const authorityRefreshRef = useRef<() => void>(() => {});
+  // Every detail read takes the next number when it is sent. Identity and
+  // presence on screen come from the newest read that answered, never from
+  // an older one that happened to land later.
+  const detailIssueRef = useRef(0);
+  const identityIssueRef = useRef(0);
+  // Access-change signals received, and how many a settled authority check
+  // has answered. A first read that lands while one is unanswered waits for
+  // that answer instead of being thrown away and started again.
+  const accessHintRef = useRef(0);
+  const accessAnsweredRef = useRef(0);
+  const heldFirstReadRef = useRef<((unverified?: boolean) => void) | null>(null);
+  const detailInFlightRef = useRef(false);
+  const automaticAfterReadRef = useRef(false);
   const [recordRevision, setRecordRevision] = useState(0);
   const [detail, setDetail] = useState<MemberDetail | null>(null);
   const [downline, setDownline] = useState<DownlineMember[]>([]);
@@ -219,7 +321,6 @@ export default function MemberManagementPage() {
   const [myRole, setMyRole] = useState<ClubRole>('player');
   const [myRoleLoaded, setMyRoleLoaded] = useState(false);
   const detailAbortRef = useRef<AbortController | null>(null);
-  const detailReadRevisionRef = useRef(0);
   const [downlineShown, setDownlineShown] = useState(DOWNLINE_RENDER_CAP);
 
   // A ledger window belongs to this visit, never to saved account preferences.
@@ -230,74 +331,11 @@ export default function MemberManagementPage() {
   const [customTo, setCustomTo] = useState(initialRange.to);
   const [range, setRange] = useState<MemberRange>(initialRange);
 
-  type WalletRow = {
-    user_id: string;
-    can_view_financials: boolean;
-    chip_balance: number | null;
-    player_wallet: number | null;
-    agent_wallet: number | null;
-    promo_wallet: number | null;
-  };
   const walletScopeKey = `${clubId ?? ''}:${userId ?? ''}:${user?.id ?? ''}`;
   const detailOwnerRef = useRef<string | null>(null);
   const walletRowsRef = useRef<WalletRow[]>([]);
-  const toWalletRow = (value: MemberDetail): WalletRow[] =>
-    value.identity?.user_id
-      ? [
-          {
-            user_id: value.identity.user_id,
-            can_view_financials: value.capabilities.can_view_financials,
-            chip_balance: value.wallets?.chip_balance ?? null,
-            player_wallet: value.wallets?.player_wallet ?? null,
-            agent_wallet: value.wallets?.agent_wallet ?? null,
-            promo_wallet: value.wallets?.promo_wallet ?? null,
-          },
-        ]
-      : [];
   walletRowsRef.current =
     detail && detailOwnerRef.current === walletScopeKey ? toWalletRow(detail) : [];
-  const applyWalletRow = (value: MemberDetail, row?: WalletRow): MemberDetail => {
-    if (!row || value.identity?.user_id !== row.user_id) return value;
-    return {
-      ...value,
-      capabilities: { ...value.capabilities, can_view_financials: row.can_view_financials },
-      // A financial denial withdraws the entire financial record, not only its wallet totals.
-      ...(!row.can_view_financials
-        ? {
-            stats: null,
-            activity_breakdown: undefined,
-            downline: null,
-            identity: value.identity
-              ? {
-                  ...value.identity,
-                  last_login: null,
-                  upline_user_id: null,
-                  upline_name: null,
-                  upline_player_number: null,
-                }
-              : value.identity,
-          }
-        : {}),
-      wallets:
-        row.can_view_financials &&
-        row.chip_balance !== null &&
-        row.player_wallet !== null &&
-        row.agent_wallet !== null &&
-        row.promo_wallet !== null
-          ? {
-              chip_balance: row.chip_balance,
-              player_wallet: row.player_wallet,
-              agent_wallet: row.agent_wallet,
-              promo_wallet: row.promo_wallet,
-              // A live update keeps an exact twin only while its number is unchanged.
-              ...keptTwin(value, row, 'chip_balance'),
-              ...keptTwin(value, row, 'player_wallet'),
-              ...keptTwin(value, row, 'agent_wallet'),
-              ...keptTwin(value, row, 'promo_wallet'),
-            }
-          : null,
-    };
-  };
   const accessDenialRef = useRef<{ key: string; revision: number; detail: MemberDetail | null }>({
     key: walletScopeKey,
     revision: 0,
@@ -322,30 +360,47 @@ export default function MemberManagementPage() {
       ? {
           ...value.identity,
           ...(!denied.capabilities.can_view_notes ? { nickname: null, remark: null } : {}),
+          // A financial denial withdraws the whole financial record, as the wallet lane does.
+          ...(!denied.capabilities.can_view_financials
+            ? {
+                last_login: null,
+                upline_user_id: null,
+                upline_name: null,
+                upline_player_number: null,
+              }
+            : {}),
         }
       : value.identity,
   });
-  const withdrawRecordAccess = (denied: MemberDetail | null) => {
-    if (!isMountedRef.current || accessDenialRef.current.key !== walletScopeKey) return;
-    accessDenialRef.current = {
-      key: walletScopeKey,
-      revision: accessDenialRef.current.revision + 1,
-      detail: denied,
-    };
-    if (!denied || !denied.identity?.user_id) {
-      // An authoritative access withdrawal cancels the obsolete read owner.
-      detailAbortRef.current?.abort();
-      detailOwnerRef.current = null;
-      walletRowsRef.current = [];
-      setDetail(null);
-      setDownline([]);
-      setNotFound(true);
-      setLoadError(false);
-      setLoading(false);
-    } else {
-      setDetail((current) => (current ? applyAccessDenial(current, denied) : current));
-    }
-  };
+  // Keyed on the wallet scope: its callers re-run exactly when that changes.
+  const withdrawRecordAccess = useCallback(
+    (denied: MemberDetail | null) => {
+      if (!isMountedRef.current || accessDenialRef.current.key !== walletScopeKey) return;
+      accessDenialRef.current = {
+        key: walletScopeKey,
+        revision: accessDenialRef.current.revision + 1,
+        detail: denied,
+      };
+      if (!denied || !denied.identity?.user_id) {
+        // An authoritative access withdrawal cancels the obsolete read owner.
+        detailAbortRef.current?.abort();
+        detailOwnerRef.current = null;
+        walletRowsRef.current = [];
+        setDetail(null);
+        setDownline([]);
+        setNotFound(true);
+        setLoadError(false);
+        setLoading(false);
+      } else {
+        setDetail((current) => (current ? applyAccessDenial(current, denied) : current));
+      }
+    },
+    [isMountedRef, walletScopeKey]
+  );
+  // The record's read and authority lanes call the current one through this
+  // ref, so their own dependencies stay exactly what they were (2026-12-01).
+  const withdrawRecordAccessRef = useRef(withdrawRecordAccess);
+  withdrawRecordAccessRef.current = withdrawRecordAccess;
   const walletUpdates = useRosterWalletUpdates(
     walletScopeKey,
     resolvedClubId,
@@ -360,6 +415,20 @@ export default function MemberManagementPage() {
   );
   const walletUpdatesRef = useRef(walletUpdates);
   walletUpdatesRef.current = walletUpdates;
+  /* TWO LANES (2026-11-29). The record hears `record_changed` for every hand
+     of this member and of everyone below them; for the owner at the top of a
+     club that is every hand in the club (measured: 23 full reloads in 20
+     seconds in a hidden tab). Every AUTOMATIC re-read (a live signal, a
+     channel rejoin, an access recheck) goes through Dan's 180-second floor
+     and waits while the tab is hidden. Only a signal that can take access
+     away (the viewer's own membership row, a role or agent change, a real
+     access change) runs the cheap authority check at once. */
+  const automaticRefresh = useFlooredRefresh(() => {
+    // Never abort a read that is still in flight: its answer is applied, and
+    // the signal that came during it gets one follow-up, on the floor.
+    if (detailInFlightRef.current) automaticAfterReadRef.current = true;
+    else recordRefreshRef.current();
+  });
   useMasterBusChannel({
     channelName: resolvedClubId
       ? `member-record-wallet-${resolvedClubId}-${userId}-${user?.id}`
@@ -370,28 +439,35 @@ export default function MemberManagementPage() {
     enabled: !!resolvedClubId && !!user?.id,
     onPayload: (value) => {
       if (value?.new) walletUpdates.membership(value.new);
-      if (value?.eventType !== 'UPDATE' || value?.new?.user_id === user?.id)
+      const rowUserId =
+        (value?.new?.user_id as string | undefined) ?? (value?.old?.user_id as string | undefined);
+      const affectsThisPair =
+        !rowUserId || sameMember(rowUserId, userId) || sameMember(rowUserId, user?.id);
+      if (
+        (value?.eventType !== 'UPDATE' && affectsThisPair) ||
+        sameMember(value?.new?.user_id as string | undefined, user?.id)
+      ) {
         authorityRefreshRef.current();
+      }
     },
     onSubscriptionStatus: (status) => {
-      if (status === 'SUBSCRIBED') authorityRefreshRef.current(true);
+      if (status === 'SUBSCRIBED') automaticRefresh.request();
     },
-    degradedToast: 'The Live Wallet Connection Could Not Be Established.',
   });
   useMasterBusBroadcastChannel({
-    channelName: resolvedClubId ? `club-roster-wallet:${resolvedClubId}` : null,
+    channelName: resolvedClubId ? `club-roster-wallet:${resolvedClubId.toLowerCase()}` : null,
     event: 'wallet_changed',
     enabled: !!resolvedClubId && !!user?.id,
     onPayload: (value) => {
       const payload = (value as { payload?: { club_id?: string; user_id?: string } } | null)
         ?.payload;
-      if (payload?.club_id === resolvedClubId && payload.user_id === userId)
+      if (sameMember(payload?.club_id, resolvedClubId) && sameMember(payload?.user_id, userId)) {
         walletUpdates.refresh(userId);
+      }
     },
     onSubscriptionStatus: (status) => {
-      if (status === 'SUBSCRIBED') authorityRefreshRef.current(true);
+      if (status === 'SUBSCRIBED') automaticRefresh.request();
     },
-    degradedToast: 'The Live Wallet Connection Could Not Be Established.',
   });
 
   useMasterBusBroadcastChannel({
@@ -403,11 +479,10 @@ export default function MemberManagementPage() {
         : null,
     event: 'record_changed',
     enabled: !!resolvedClubId && !!user?.id,
-    onPayload: () => authorityRefreshRef.current(true),
+    onPayload: () => automaticRefresh.request(),
     onSubscriptionStatus: (status) => {
-      if (status === 'SUBSCRIBED') authorityRefreshRef.current(true);
+      if (status === 'SUBSCRIBED') automaticRefresh.request();
     },
-    degradedToast: 'The Live Member Connection Could Not Be Established.',
   });
   useMasterBusSubscriptions(['CLUB_UPDATED', 'MEMBER_ROLE_CHANGED', 'AGENT_UPDATED'], (payload) => {
     const change = payload as { clubId?: string; userId?: string } | null;
@@ -423,13 +498,20 @@ export default function MemberManagementPage() {
       userId?: string;
       scope?: string;
       scopeId?: string;
+      recheck?: true;
+      members?: true;
     } | null;
     // This carrier addresses the viewer whose authority changed, not the
     // player being inspected. All-club reconnect signals omit clubId.
     if (change?.userId && change.userId !== user?.id) return;
     if (change?.clubId && change.clubId !== resolvedClubId) return;
     if (change?.scope === 'club' && change.scopeId && change.scopeId !== resolvedClubId) return;
-    authorityRefreshRef.current();
+    // A recheck (tab return, network return, account rejoin) knows of no
+    // change: it waits for the floor like every other automatic re-read.
+    // A change among the players below the viewer may be THIS player moving
+    // out of reach, so it runs the cheap authority check at once.
+    if (change?.recheck && !change.members) automaticRefresh.request();
+    else authorityRefreshRef.current();
   });
 
   /* ── Load ───────────────────────────────────────────────────────────────── */
@@ -443,15 +525,24 @@ export default function MemberManagementPage() {
     setNotFound(false);
     setRefreshFailed(false);
     setDownlineFailed(false);
-  }, [clubId, userId, user?.id]);
+    identityIssueRef.current = 0;
+    accessAnsweredRef.current = accessHintRef.current;
+    heldFirstReadRef.current = null;
+    automaticRefresh.cancel();
+  }, [clubId, userId, user?.id, automaticRefresh]);
 
   const loadDetail = useCallback(
     async (activeRange: MemberRange, getIsMounted?: () => boolean, background = false) => {
-      detailReadRevisionRef.current += 1;
+      // Any read, explicit or automatic, restarts the 180-second floor and
+      // answers every automatic signal that arrived before it.
+      automaticRefresh.markRead();
+      automaticAfterReadRef.current = false;
       detailAbortRef.current?.abort();
       const controller = new AbortController();
       detailAbortRef.current = controller;
+      detailInFlightRef.current = true;
       if (!clubId || !userId) {
+        detailInFlightRef.current = false;
         if (!getIsMounted || getIsMounted()) {
           setNotFound(true);
           setDetail(null);
@@ -463,6 +554,7 @@ export default function MemberManagementPage() {
         !controller.signal.aborted &&
         (getIsMounted ? getIsMounted() : true) &&
         isMountedRef.current;
+      const loadStartedAtMs = Date.now();
 
       // A background read leaves the error screen (or the record) in place
       // until it has an answer, so a failed refresh cannot flicker the page.
@@ -474,6 +566,7 @@ export default function MemberManagementPage() {
         setDownline([]);
         setDownlineFailed(false);
       }
+      let held = false;
       try {
         // resolveClubUUID never returns falsy: it hands back the raw slug when
         // it cannot resolve, so a `!resolved` guard here was dead and the slug
@@ -487,7 +580,7 @@ export default function MemberManagementPage() {
         }
         let resolved: string;
         try {
-          resolved = await resolveClubUUIDStrict(clubId);
+          resolved = await resolveClubUUIDStrict(clubId, controller.signal);
         } catch (e) {
           if (e instanceof ClubNotFoundError) {
             if (live()) {
@@ -515,6 +608,8 @@ export default function MemberManagementPage() {
           (rows) => ({ ok: true as const, rows }),
           (error: unknown) => ({ ok: false as const, error })
         );
+        const hintsWhenSent = accessHintRef.current;
+        const issued = ++detailIssueRef.current;
         const memberDetail = await ClubRosterService.getMemberDetail(
           resolved,
           userId,
@@ -522,44 +617,77 @@ export default function MemberManagementPage() {
           controller.signal
         );
         if (!live()) return;
-        detailOwnerRef.current = `${clubId ?? ''}:${userId ?? ''}:${user?.id ?? ''}`;
-        const reconciledWallets = walletUpdatesRef.current.reconcile(
-          toWalletRow(memberDetail),
-          walletSnapshot
-        );
-        let currentDetail = applyWalletRow(memberDetail, reconciledWallets[0]);
-        const newerDenial = accessDenialRef.current;
-        if (
-          newerDenial.key === `${clubId ?? ''}:${userId ?? ''}:${user?.id ?? ''}` &&
-          newerDenial.revision > accessRevision
-        ) {
-          if (!newerDenial.detail) return;
-          currentDetail = applyAccessDenial(currentDetail, newerDenial.detail);
-        }
-        setDetail(currentDetail);
-        setLoadError(false);
-        setRefreshFailed(false);
-        // Publish the verified record without waiting for its independent section.
-        setLoading(false);
-        void downlineRead.then((downlineResult) => {
+        // An answer about anybody else is not this record.
+        if (!sameMember(memberDetail.identity?.user_id, userId))
+          throw new Error('The Member Response Was Incomplete');
+        const scopeKey = `${clubId ?? ''}:${userId ?? ''}:${user?.id ?? ''}`;
+        const publish = (unverified = false) => {
           if (!live()) return;
-          if (
-            (accessDenialRef.current.revision > accessRevision &&
-              !accessDenialRef.current.detail?.capabilities.can_view_financials) ||
-            !currentDetail.capabilities.can_view_financials
-          ) {
-            setDownline([]);
-            setDownlineFailed(false);
-          } else if (downlineResult.ok) {
-            setDownline(downlineResult.rows);
-            setDownlineFailed(false);
-            if (!background) setDownlineShown(DOWNLINE_RENDER_CAP);
-          } else {
-            reportError(downlineResult.error, 'MemberManagementPage.loadDownline');
-            setDownlineFailed(true);
+          detailOwnerRef.current = scopeKey;
+          const reconciledWallets = walletUpdatesRef.current.reconcile(
+            toWalletRow(memberDetail),
+            walletSnapshot
+          );
+          let currentDetail = applyWalletRow(memberDetail, reconciledWallets[0]);
+          const newerDenial = accessDenialRef.current;
+          if (newerDenial.key === scopeKey && newerDenial.revision > accessRevision) {
+            if (!newerDenial.detail) return;
+            currentDetail = applyAccessDenial(currentDetail, newerDenial.detail);
           }
-        });
-        setRecordRevision((revision) => revision + 1);
+          // The verified record replaces identity, role and presence too (the
+          // note editor keeps its own unsaved drafts). Only a newer read's
+          // identity, already on screen, is kept.
+          const newerIdentity = issued < identityIssueRef.current;
+          if (!newerIdentity) identityIssueRef.current = issued;
+          setDetail((previous) =>
+            newerIdentity &&
+            previous?.identity?.user_id &&
+            previous.identity.user_id === currentDetail.identity?.user_id
+              ? { ...currentDetail, identity: previous.identity, presence: previous.presence }
+              : currentDetail
+          );
+          setLoadError(false);
+          setRefreshFailed(unverified);
+          // Publish the verified record without waiting for its independent section.
+          setLoading(false);
+          reportSlowLoadIfNeeded('MemberManagementPage.loadDetail', loadStartedAtMs, undefined, {
+            clubId: resolved,
+            range: activeRange,
+            background,
+          });
+          void downlineRead.then((downlineResult) => {
+            if (!live()) return;
+            if (
+              (accessDenialRef.current.revision > accessRevision &&
+                !accessDenialRef.current.detail?.capabilities.can_view_financials) ||
+              !currentDetail.capabilities.can_view_financials
+            ) {
+              setDownline([]);
+              setDownlineFailed(false);
+            } else if (downlineResult.ok) {
+              setDownline(downlineResult.rows);
+              setDownlineFailed(false);
+              if (!background) setDownlineShown(DOWNLINE_RENDER_CAP);
+            } else {
+              reportError(downlineResult.error, 'MemberManagementPage.loadDownline');
+              setDownlineFailed(true);
+            }
+          });
+          setRecordRevision((revision) => revision + 1);
+        };
+        if (
+          !recordShownRef.current &&
+          accessHintRef.current > hintsWhenSent &&
+          accessAnsweredRef.current < accessHintRef.current
+        ) {
+          // An access change arrived while this first read was in flight. Its
+          // answer waits, unseen, for that check instead of being thrown away
+          // and started again; the check publishes it, narrowed, or withdraws it.
+          held = true;
+          heldFirstReadRef.current = publish;
+        } else {
+          publish();
+        }
 
         // Whoever is reading decides what this page lets them do. One row, and
         // only for the viewer, so it costs a single indexed lookup.
@@ -584,17 +712,16 @@ export default function MemberManagementPage() {
               setMyRoleLoaded(true);
             }
           } catch (error) {
-            if (live()) {
-              setMyRole('player');
-              setMyRoleLoaded(false);
-              reportError(error, 'MemberManagementPage.LoadViewerRole');
-            }
+            // A failed role read is unknown, not a demotion: the last verified
+            // role (and the sections and drafts it carries) stays. A viewer
+            // whose role was never verified still sees no role controls.
+            if (live()) reportError(error, 'MemberManagementPage.LoadViewerRole');
           }
         }
       } catch (error) {
         if (live()) {
           if (error instanceof MemberAccessDeniedError) {
-            withdrawRecordAccess(null);
+            withdrawRecordAccessRef.current(null);
             return;
           }
           reportError(error, 'MemberManagementPage.loadDetail');
@@ -609,10 +736,18 @@ export default function MemberManagementPage() {
           }
         }
       } finally {
-        if (live()) setLoading(false);
+        // A held first answer keeps the first-load skeleton until it is verified.
+        if (live() && !held) setLoading(false);
+        if (detailAbortRef.current === controller) {
+          detailInFlightRef.current = false;
+          if (automaticAfterReadRef.current && live()) {
+            automaticAfterReadRef.current = false;
+            automaticRefresh.request();
+          }
+        }
       }
     },
-    [clubId, userId, user?.id, isMountedRef, toast]
+    [clubId, userId, user?.id, isMountedRef, toast, automaticRefresh]
   );
 
   useEffect(() => {
@@ -628,129 +763,95 @@ export default function MemberManagementPage() {
     void loadDetail(range);
   }, [loadDetail, range]);
 
-  // Record events refresh measured values in place. Authority-only signals
-  // can withdraw access without replacing the operator's workspace.
+  // The silent whole-record re-read for the current range: Retry, a
+  // processed cash out, and the floored automatic refresh.
+  useEffect(() => {
+    let mounted = true;
+    recordRefreshRef.current = () => void loadDetail(range, () => mounted, true);
+    return () => {
+      mounted = false;
+      recordRefreshRef.current = () => {};
+    };
+  }, [loadDetail, range]);
+
+  /* THE AUTHORITY LANE. A signal that can take access away runs one cheap
+     check at once: one Chicago day of the record (its capabilities, identity,
+     role and presence, never the all-history totals) and the viewer's own
+     role. One check in flight and at most one queued behind it, and a
+     finished check is always applied, however many signals arrived while it
+     ran. It narrows what is shown in place and never re-reads the metrics:
+     those wait for the floor. */
   useEffect(() => {
     const controller = new AbortController();
-    const owner = { active: false, queued: false, metrics: false };
+    const owner = { active: false, queued: false, deferredWhileHidden: false };
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
     const live = () => !controller.signal.aborted && isMountedRef.current;
-    recordRefreshRef.current = () => void loadDetail(range, live, true);
-    const checkAuthority = (refreshMetrics = false) => {
-      owner.metrics ||= refreshMetrics;
-      // Permission signals also own the pending first read. A denial must
-      // retire that read before its older allowed answer can mount privately.
+    const answer = (covers: number, unverified: boolean) => {
+      accessAnsweredRef.current = Math.max(accessAnsweredRef.current, covers);
+      if (accessAnsweredRef.current < accessHintRef.current) return;
+      const held = heldFirstReadRef.current;
+      heldFirstReadRef.current = null;
+      held?.(unverified);
+    };
+    const run = () => {
       if (!resolvedClubId || !userId || !user?.id) return;
-      const initializing = !recordShownRef.current;
-      if (initializing) {
-        // Fence the old initial answer synchronously, before validation awaits
-        // the server. It cannot become verified while a newer hint is pending.
-        detailAbortRef.current?.abort();
-        setDetail(null);
-        setDownline([]);
-        setLoading(true);
-      }
       if (owner.active) {
         owner.queued = true;
         return;
       }
       owner.active = true;
-      const readMetrics = owner.metrics;
-      owner.metrics = false;
-      const detailReadRevision = detailReadRevisionRef.current;
+      owner.queued = false;
+      const covers = accessHintRef.current;
       void (async () => {
+        let unverified = false;
         try {
           const accessRevision = accessDenialRef.current.revision;
-          const walletSnapshot = walletUpdatesRef.current.snapshot();
+          const issued = ++detailIssueRef.current;
           const authority = await ClubRosterService.getMemberDetail(
             resolvedClubId,
             userId,
-            readMetrics ? range : undefined,
+            lastDaysRange(1),
             controller.signal
           );
-          if (!live() || owner.queued) return;
-          if (accessDenialRef.current.revision > accessRevision) return;
-          // Record the denial epoch so an older explicit range read cannot
-          // restore permission. Editable identity and editor inputs remain locally owned.
-          const prior = accessDenialRef.current.detail;
-          const current = currentDetailRef.current ?? prior ?? authority;
-          const restricted = {
-            ...authority,
-            capabilities: {
-              ...authority.capabilities,
-              can_view_financials:
-                current.capabilities.can_view_financials &&
-                authority.capabilities.can_view_financials,
-              can_view_notes:
-                current.capabilities.can_view_notes && authority.capabilities.can_view_notes,
-              can_edit_notes:
-                current.capabilities.can_edit_notes && authority.capabilities.can_edit_notes,
-              can_manage_role:
-                current.capabilities.can_manage_role && authority.capabilities.can_manage_role,
-            },
-          };
-          withdrawRecordAccess(restricted);
-          if (
-            readMetrics &&
-            !initializing &&
-            detailReadRevisionRef.current === detailReadRevision &&
-            detailOwnerRef.current === walletScopeKey &&
-            authority.identity?.user_id === userId &&
-            authority.range.from === range.from &&
-            authority.range.to === range.to
-          ) {
-            const avatarUrl = authority.identity.avatar_url;
-            setDetail((previous) => {
-              if (!previous) return previous;
-              // Lifecycle catchups share this read owner instead of opening
-              // an independent overall wallet read. Preserve absolute balances
-              // received after this snapshot and the authoritative denial fence.
-              const wallets = walletUpdatesRef.current.reconcile(
-                toWalletRow(authority),
-                walletSnapshot
-              );
-              const refreshed = applyAccessDenial(applyWalletRow(previous, wallets[0]), restricted);
-              return {
-                ...refreshed,
-                // The read-only portrait follows the verified record; notes retain their owner.
-                identity: refreshed.identity
-                  ? { ...refreshed.identity, avatar_url: avatarUrl }
-                  : refreshed.identity,
-                stats: restricted.capabilities.can_view_financials ? authority.stats : null,
-                activity_breakdown: restricted.capabilities.can_view_financials
-                  ? authority.activity_breakdown
-                  : undefined,
-                downline: restricted.capabilities.can_view_financials ? authority.downline : null,
-                range: authority.range,
-              };
+          if (!live()) return;
+          // A denial that landed while this check ran is newer than it.
+          if (accessDenialRef.current.revision === accessRevision) {
+            // Record the denial epoch so an older explicit range read cannot
+            // restore permission. A check only ever narrows what is shown.
+            const current = currentDetailRef.current ?? accessDenialRef.current.detail ?? authority;
+            withdrawRecordAccessRef.current({
+              ...authority,
+              capabilities: {
+                ...authority.capabilities,
+                can_view_financials:
+                  current.capabilities.can_view_financials &&
+                  authority.capabilities.can_view_financials,
+                can_view_notes:
+                  current.capabilities.can_view_notes && authority.capabilities.can_view_notes,
+                can_edit_notes:
+                  current.capabilities.can_edit_notes && authority.capabilities.can_edit_notes,
+                can_manage_role:
+                  current.capabilities.can_manage_role && authority.capabilities.can_manage_role,
+              },
             });
-            setRefreshFailed(false);
-            setRecordRevision((revision) => revision + 1);
-            // Counts and fee rows are independent reads. The verified record
-            // event must advance both, without replacing the editable workspace.
-            const downlineAccessRevision = accessDenialRef.current.revision;
-            try {
-              const rows = await ClubRosterService.getDownline(
-                resolvedClubId,
-                userId,
-                controller.signal,
-                range
-              );
-              if (
-                live() &&
-                !owner.queued &&
-                detailReadRevisionRef.current === detailReadRevision &&
-                accessDenialRef.current.revision === downlineAccessRevision &&
-                restricted.capabilities.can_view_financials
-              ) {
-                setDownline(rows);
-                setDownlineFailed(false);
-              }
-            } catch (error) {
-              if (live() && !owner.queued && detailReadRevisionRef.current === detailReadRevision) {
-                reportError(error, 'MemberManagementPage.RefreshDownline');
-                setDownlineFailed(true);
-              }
-            }
+          }
+          // Identity (role, upline, portrait) and presence follow the verified
+          // record. The note editor keeps the operator's unsaved drafts itself.
+          if (
+            sameMember(authority.identity?.user_id, userId) &&
+            issued > identityIssueRef.current
+          ) {
+            identityIssueRef.current = issued;
+            const fence = accessDenialRef.current.detail;
+            setDetail((previous) => {
+              if (!previous || !sameMember(previous.identity?.user_id, userId)) return previous;
+              const merged = {
+                ...previous,
+                identity: authority.identity,
+                presence: authority.presence,
+              };
+              return fence ? applyAccessDenial(merged, fence) : merged;
+            });
           }
           const mine = await supabase
             .from('club_members')
@@ -760,39 +861,55 @@ export default function MemberManagementPage() {
             .abortSignal(controller.signal)
             .maybeSingle();
           if (mine.error) throw mine.error;
-          if (live() && !owner.queued) {
+          if (live()) {
             setMyRole(normaliseRole(mine.data?.role));
             setMyRoleLoaded(true);
-            // An interrupted initial read starts once from the validated
-            // scope. Already displayed records never re-enter this full lane.
-            if (initializing) void loadDetail(range, live);
           }
         } catch (error) {
           if (!live()) return;
-          if (error instanceof MemberAccessDeniedError) withdrawRecordAccess(null);
+          if (error instanceof MemberAccessDeniedError) withdrawRecordAccessRef.current(null);
           else {
+            // Unknown is not a denial: the verified record and role stay,
+            // marked as the previous successful read.
+            unverified = true;
             reportError(error, 'MemberManagementPage.CheckAuthority');
-            if (initializing) {
-              setLoadError(true);
-              setLoading(false);
-            } else setRefreshFailed(true);
+            if (recordShownRef.current) setRefreshFailed(true);
           }
         } finally {
           owner.active = false;
-          if (owner.queued && live()) {
-            owner.queued = false;
-            checkAuthority(readMetrics || owner.metrics);
+          if (live()) {
+            answer(covers, unverified);
+            if (owner.queued) run();
           }
         }
       })();
     };
-    authorityRefreshRef.current = checkAuthority;
+    authorityRefreshRef.current = () => {
+      if (!resolvedClubId || !userId || !user?.id) return;
+      accessHintRef.current += 1;
+      if (isHidden()) {
+        owner.deferredWhileHidden = true;
+        return;
+      }
+      owner.deferredWhileHidden = false;
+      run();
+    };
+    const onVisibility = () => {
+      if (!isHidden() && owner.deferredWhileHidden) {
+        owner.deferredWhileHidden = false;
+        run();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       controller.abort();
-      recordRefreshRef.current = () => {};
+      document.removeEventListener('visibilitychange', onVisibility);
       authorityRefreshRef.current = () => {};
+      // A check this effect can no longer finish answers nothing. Release a
+      // held first answer as unverified rather than leave the skeleton up.
+      if (owner.active) answer(accessHintRef.current, true);
     };
-  }, [loadDetail, range, resolvedClubId, userId, user?.id]);
+  }, [resolvedClubId, userId, user?.id, isMountedRef]);
 
   /* ── Range ──────────────────────────────────────────────────────────────── */
 
@@ -826,6 +943,35 @@ export default function MemberManagementPage() {
     setRange({ from: customFrom, to: customTo });
   }, [customFrom, customTo, toast, setRange]);
 
+  /* "Today" is today in Chicago, not the day the page was opened. At 12 AM
+     America/Chicago the window moves to the new day (a hidden tab moves at
+     its next visible moment), and untouched date fields move with it. A
+     chosen 7 Days, Overall or custom span stays as chosen. */
+  useEffect(() => {
+    if (rangeMode !== 'day') return;
+    let waiting = false;
+    const roll = () => {
+      if (document.visibilityState === 'hidden') {
+        if (!waiting) document.addEventListener('visibilitychange', roll);
+        waiting = true;
+        return;
+      }
+      document.removeEventListener('visibilitychange', roll);
+      waiting = false;
+      const today = lastDaysRange(1);
+      if (today.from === range.from && today.to === range.to) return;
+      setCustomFrom((from) => (from === range.from ? today.from : from));
+      setCustomTo((to) => (to === range.to ? today.to : to));
+      setRange(today);
+    };
+    const now = new Date();
+    const timer = window.setTimeout(roll, nextChicagoDay(now) - now.getTime() + 25);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', roll);
+    };
+  }, [rangeMode, range.from, range.to]);
+
   /* ── Derived ────────────────────────────────────────────────────────────── */
 
   const identity = detail?.identity;
@@ -856,8 +1002,8 @@ export default function MemberManagementPage() {
 
   if (loading && !detail) {
     return (
-      <div className="member-mgmt-page">
-        <PageHeader onBack={() => navigate(-1)} />
+      <div className="member-mgmt-page arena-workspace" data-lobby-view="detail">
+        <PageHeader club={routeClubId} onBack={returnToDirectory} />
         <PageSkeleton variant="settings" />
       </div>
     );
@@ -865,8 +1011,8 @@ export default function MemberManagementPage() {
 
   if (loadError) {
     return (
-      <div className="member-mgmt-page">
-        <PageHeader onBack={() => navigate(-1)} />
+      <div className="member-mgmt-page arena-workspace" data-lobby-view="detail">
+        <PageHeader club={routeClubId} onBack={returnToDirectory} />
         <div className="mm-empty" role="alert">
           <span className="mm-empty__mark" aria-hidden="true">
             ↻
@@ -900,8 +1046,8 @@ export default function MemberManagementPage() {
 
   if (!found) {
     return (
-      <div className="member-mgmt-page">
-        <PageHeader onBack={() => navigate(-1)} />
+      <div className="member-mgmt-page arena-workspace" data-lobby-view="detail">
+        <PageHeader club={routeClubId} onBack={returnToDirectory} />
         <div className="mm-empty">
           <span className="mm-empty__mark" aria-hidden="true">
             ○
@@ -919,11 +1065,17 @@ export default function MemberManagementPage() {
   const wallets = detail!.capabilities.can_view_financials ? detail!.wallets : null;
   const counts = detail!.capabilities.can_view_financials ? detail!.downline : null;
   const alias = identity!.alias || 'Unknown';
-  const initial = alias[0]?.toUpperCase() ?? '?';
+  const showHistory = detail!.capabilities.can_view_financials && myRoleLoaded;
+  const activityWindow = !stats
+    ? null
+    : detail!.range.is_overall
+      ? 'All Recorded Activity'
+      : `${detail!.range.from ?? '?'} To ${detail!.range.to ?? '?'} Chicago Time`;
+  const jumpTo = (section: string) => document.getElementById(section)?.focus();
 
   return (
-    <div className="member-mgmt-page">
-      <PageHeader onBack={() => navigate(-1)} />
+    <div className="member-mgmt-page arena-workspace" data-lobby-view="detail">
+      <PageHeader club={routeClubId} />
       <ClubDataReturnLink />
 
       {refreshFailed && (
@@ -946,39 +1098,32 @@ export default function MemberManagementPage() {
 
       {/* ── Identity ─────────────────────────────────────────────────────── */}
 
-      <section className="mm-credential" aria-labelledby="mm-player-name">
-        <img
-          className="mm-credential__art"
-          src={MEMBER_CREDENTIAL_ART}
-          alt=""
-          aria-hidden="true"
-          width="1672"
-          height="941"
-          loading="eager"
-          decoding="async"
-          fetchPriority="high"
-        />
-        <div className="mm-credential__shade" aria-hidden="true" />
+      <section
+        className="mm-credential arena-case"
+        id="mm-overview"
+        tabIndex={-1}
+        aria-labelledby="mm-player-name"
+      >
         <div className="mm-credential__content">
-          <span className="mm-eyebrow">Audited Player Credential</span>
+          <div className="arena-section-title">
+            <h2 id="mm-player-name" className="mm-alias">
+              {alias}
+            </h2>
+            <small>Member Profile</small>
+          </div>
           <div className="mm-identity">
             <div className={`mm-avatar${avatarLit ? ' mm-avatar--online' : ''}`}>
-              {identity!.avatar_url ? (
-                <img
-                  src={sizedStorageUrl(identity!.avatar_url!, 96)}
-                  alt=""
-                  loading="lazy"
-                  onError={(e) => {
-                    e.currentTarget.onerror = null;
-                    e.currentTarget.src = generateAvatarSvg(
-                      userId || 'member',
-                      identity!.alias || '?'
-                    );
-                  }}
-                />
-              ) : (
-                <span>{initial}</span>
-              )}
+              <img
+                src={getAvatarWithFallback(
+                  identity!.avatar_url,
+                  userId || 'member',
+                  identity!.alias || '?',
+                  96
+                )}
+                alt=""
+                loading="lazy"
+                onError={handleAvatarImageError}
+              />
             </div>
 
             <div className="mm-identity__main">
@@ -999,9 +1144,11 @@ export default function MemberManagementPage() {
                   <span className="mm-presence mm-presence--cashout">Cash Out Requested</span>
                 )}
               </div>
-              <h2 id="mm-player-name" className="mm-alias">
-                {alias}
-              </h2>
+              {stats && !loading && (
+                <strong className="mm-sample-count">
+                  {count(stats.hands + stats.mtt_hands)} Hands
+                </strong>
+              )}
               {identity!.username && <span className="mm-username">{identity!.username}</span>}
             </div>
 
@@ -1018,16 +1165,91 @@ export default function MemberManagementPage() {
             seated={detail!.presence.is_seated}
             refreshKey={recordRevision}
             fallback={
-              <p className="mm-credential__note">
-                Club Identity, Live Presence, Wallet Access, Activity, And Role Authority In One
-                Record.
-              </p>
+              stats ? (
+                <p className="mm-credential__note">
+                  {loading ? 'Loading The Selected Range...' : activityWindow}
+                </p>
+              ) : null
             }
           />
         </div>
       </section>
 
+      {stats && (
+        <>
+          <nav className="arena-switch" aria-label="Record Sections">
+            <button type="button" onClick={() => jumpTo('mm-overview')}>
+              Overview
+            </button>
+            {showHistory && resolvedClubId && memberUuid && user?.id && (
+              <button type="button" onClick={() => jumpTo('mm-history')}>
+                History
+              </button>
+            )}
+            <button type="button" onClick={() => jumpTo('mm-stats')}>
+              Stats
+            </button>
+          </nav>
+          {!loading && (
+            <section className="mm-sample arena-case">
+              <h2 className="arena-section-title">
+                Recent Activity<small>Player Only</small>
+              </h2>
+              <div className="lobby-rows">
+                <button type="button" className="lobby-row" onClick={() => jumpTo('mm-stats')}>
+                  <strong>Cash Games</strong>
+                  <span>{count(stats.hands)} Hands · Net Result</span>
+                  <b
+                    className={
+                      stats.total_winnings !== null && stats.total_winnings < 0
+                        ? 'mm-negative'
+                        : undefined
+                    }
+                  >
+                    {stats.total_winnings === null
+                      ? 'Unavailable'
+                      : `${playerRecordMoney(stats.total_winnings_text ?? stats.total_winnings, true)} Chips`}
+                  </b>
+                </button>
+                <button type="button" className="lobby-row" onClick={() => jumpTo('mm-stats')}>
+                  <strong>Tournaments</strong>
+                  <span>{count(stats.mtt_hands)} Hands · Winnings</span>
+                  <b className={stats.mtt_winnings < 0 ? 'mm-negative' : undefined}>
+                    {playerRecordMoney(stats.mtt_winnings_text ?? stats.mtt_winnings, true)} Chips
+                  </b>
+                </button>
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      <nav className="arena-switch" aria-label="Member Navigation">
+        <button type="button" onClick={returnToDirectory}>
+          ‹ Directory
+        </button>
+      </nav>
       <div className="mm-ledger-grid" key={`ledger:${clubId}:${userId}:${user?.id}`}>
+        {resolvedClubId &&
+          memberUuid &&
+          user?.id &&
+          !sameMember(memberUuid, user.id) &&
+          sameMember(memberUuid, userId) &&
+          detailOwnerRef.current === walletScopeKey &&
+          !refreshFailed &&
+          myRoleLoaded &&
+          detail!.capabilities.can_view_financials &&
+          ((detail!.capabilities.access === 'staff' && isClubStaff(myRole)) ||
+            (detail!.capabilities.access === 'downline' && isAgentRole(myRole))) && (
+            <MemberCashierActions
+              key={`${walletScopeKey}:${myRole}`}
+              clubId={resolvedClubId}
+              memberId={memberUuid}
+              onCashier={() => navigate(`/clubs/${clubId}/cashier`)}
+              onRefresh={() => recordRefreshRef.current()}
+            />
+          )}
+
         {/* ── Cash out requested (Dan 2026-10-23): the request, and the pull ── */}
 
         {cashoutRequested && resolvedClubId && memberUuid && (
@@ -1037,6 +1259,7 @@ export default function MemberManagementPage() {
               clubId={resolvedClubId}
               playerId={memberUuid}
               eyebrow="Cash Out Requested"
+              arena
               onCashoutProcessed={() => {
                 pendingCashouts.reload();
                 recordRefreshRef.current();
@@ -1061,6 +1284,17 @@ export default function MemberManagementPage() {
         {detail!.capabilities.can_view_financials && resolvedClubId && identity!.user_id && (
           <MemberWinLossCard
             key={`winloss:${resolvedClubId}:${identity!.user_id}`}
+            clubId={resolvedClubId}
+            userId={identity!.user_id}
+            refreshKey={recordRevision}
+          />
+        )}
+
+        {/* ── Timeout report (Dan 2026-12-06) ──────────────────────────────── */}
+
+        {resolvedClubId && identity!.user_id && (
+          <MemberTimeoutReport
+            key={`timeouts:${resolvedClubId}:${identity!.user_id}`}
             clubId={resolvedClubId}
             userId={identity!.user_id}
             refreshKey={recordRevision}
@@ -1112,7 +1346,12 @@ export default function MemberManagementPage() {
         {/* ── Range control (requirement 5) ────────────────────────────────── */}
 
         {stats && (
-          <section className="mm-range" aria-labelledby="mm-range-title">
+          <section
+            className="mm-range"
+            id="mm-stats"
+            tabIndex={-1}
+            aria-labelledby="mm-range-title"
+          >
             <div className="mm-section-heading">
               <h2 id="mm-range-title">Ledger Window</h2>
               <span>Verified Activity Range</span>
@@ -1271,16 +1510,17 @@ export default function MemberManagementPage() {
               label="Promo Wallet"
               value={formatWalletChips(wallets.promo_wallet_text ?? wallets.promo_wallet)}
             />
+            {resolvedClubId && userId && (
+              <MemberPromoPlayThrough
+                key={`promo:${resolvedClubId}:${userId}`}
+                canOverride={myRoleLoaded && ['owner', 'co_owner', 'admin'].includes(myRole)}
+                showCashoutRecap={myRoleLoaded && myRole === 'owner'}
+                clubId={resolvedClubId}
+                userId={userId}
+                revision={recordRevision}
+              />
+            )}
           </section>
-        )}
-        {wallets && resolvedClubId && userId && (
-          <MemberPromoPlayThrough
-            key={`promo:${resolvedClubId}:${userId}`}
-            canOverride={myRoleLoaded && ['owner', 'co_owner', 'admin'].includes(myRole)}
-            clubId={resolvedClubId}
-            userId={userId}
-            revision={recordRevision}
-          />
         )}
         {wallets && resolvedClubId && userId && isAgentRole(identity!.role) && (
           <MemberCreditWalletRows
@@ -1369,11 +1609,8 @@ export default function MemberManagementPage() {
           </section>
         )}
 
-        {detail!.capabilities.can_view_financials &&
-          resolvedClubId &&
-          memberUuid &&
-          user?.id &&
-          myRoleLoaded && (
+        {showHistory && resolvedClubId && memberUuid && user?.id && (
+          <div id="mm-history" tabIndex={-1}>
             <MemberTransactionHistory
               key={`${resolvedClubId}:${memberUuid}:${user.id}:${myRole}`}
               clubId={resolvedClubId}
@@ -1381,7 +1618,8 @@ export default function MemberManagementPage() {
               revision={recordRevision}
               scope={memberUuid === user.id ? 'mine' : isClubStaff(myRole) ? 'club' : 'downline'}
             />
-          )}
+          </div>
+        )}
 
         {/* ── Role ─────────────────────────────────────────────────────────── */}
 
@@ -1401,7 +1639,7 @@ export default function MemberManagementPage() {
           )}
 
         {resolvedClubId && user?.id && detail!.capabilities.access === 'staff' && (
-          <section className="mm-card">
+          <ChangeHistoryCase>
             <PlayerChangeHistory
               key={`history:${resolvedClubId}:${identity!.user_id}:${user.id}`}
               clubId={resolvedClubId}
@@ -1409,7 +1647,7 @@ export default function MemberManagementPage() {
               viewerId={user.id}
               enabled={true}
             />
-          </section>
+          </ChangeHistoryCase>
         )}
 
         {/* ── Navigation rows ──────────────────────────────────────────────── */}
@@ -1459,17 +1697,64 @@ export default function MemberManagementPage() {
    HEADER
    ═══════════════════════════════════════════════════════════════════════════════ */
 
-function PageHeader({ onBack }: { onBack: () => void }) {
+// Use the same recipient-pinned transfer and receipt checks as role funding.
+// Opening a player record never creates a transaction or supplies an amount.
+export function MemberCashierActions({
+  clubId,
+  memberId,
+  onCashier,
+  onRefresh,
+}: {
+  clubId: string;
+  memberId: string;
+  onCashier: () => void;
+  onRefresh: () => void;
+}) {
+  const [target, setTarget] = useState<string | null>(null);
+  const scope = `${clubId}:${memberId}`;
   return (
-    <header className="mm-header">
-      <button type="button" className="mm-back" onClick={onBack} aria-label="Go Back">
-        ‹
-      </button>
-      <h1 className="mm-title">Player Record</h1>
-      {/* A spacer so the title is optically centred without absolute positioning,
-          which would overlap the back button on a 320px screen. */}
-      <span className="mm-header__spacer" aria-hidden="true" />
-    </header>
+    <>
+      <div className="mm-cashier-actions" role="group" aria-label="Player Transactions">
+        <button type="button" onClick={onCashier}>
+          Cashier
+        </button>
+        <button type="button" onClick={() => setTarget(scope)}>
+          Send Chips
+        </button>
+      </div>
+      {target === scope && (
+        <ChipTransferModal
+          isOpen
+          clubId={clubId}
+          recipientId={memberId}
+          onClose={() => setTarget(null)}
+          onTransferComplete={onRefresh}
+        />
+      )}
+    </>
+  );
+}
+
+function PageHeader({ onBack, club }: { onBack?: () => void; club?: string }) {
+  return (
+    <>
+      <ArenaWorkspaceHeader
+        area="record"
+        layout="player-management"
+        title="Player Record"
+        context={
+          club && !/^[0-9a-f]{8}-/i.test(club) ? toTitleCase(club.replace(/[-_]/g, ' ')) : undefined
+        }
+        subtitle="Player Management"
+      />
+      {onBack && (
+        <nav className="arena-switch" aria-label="Member Navigation">
+          <button type="button" onClick={onBack}>
+            ‹ Directory
+          </button>
+        </nav>
+      )}
+    </>
   );
 }
 
@@ -1511,6 +1796,8 @@ function NotesEditor({
   const [remarkUnsaved, setRemarkUnsaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveUnconfirmed, setSaveUnconfirmed] = useState(false);
+  const hasDirtyNote = nicknameUnsaved || remarkUnsaved || saving || saveUnconfirmed;
+  useEffect(() => (hasDirtyNote ? holdUnsavedWork() : undefined), [hasDirtyNote]);
 
   // The saved values, so a blur that changed nothing does not write anything.
   const savedRef = useRef({
@@ -1752,6 +2039,8 @@ export function RoleSection({
   const [editingRakeback, setEditingRakeback] = useState(false);
   const [editingCredit, setEditingCredit] = useState(false);
   const [confirmRole, setConfirmRole] = useState<ClubRole | null>(null);
+  const hasActiveRoleChange = confirmRole !== null || promoting;
+  useEffect(() => (hasActiveRoleChange ? holdUnsavedWork() : undefined), [hasActiveRoleChange]);
   const roleConfirmationRef = useRef<HTMLDivElement>(null);
   const roleButtonsRef = useRef(new Map<ClubRole, HTMLButtonElement>());
   const cancelledRoleRef = useRef<ClubRole | null>(null);

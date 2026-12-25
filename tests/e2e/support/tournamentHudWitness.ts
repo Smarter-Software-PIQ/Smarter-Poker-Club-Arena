@@ -1,3 +1,4 @@
+import { msOfNormalPlayLeft } from '../../../scripts/ci/await-engine-gameplay.mjs';
 import { playableLevelSeconds } from '../../../src/utils/tournamentPlayableClock';
 import { createClient } from '@supabase/supabase-js';
 import type { Page } from '@playwright/test';
@@ -518,6 +519,10 @@ export function hudEventObservationMs(clock: HudClock, deadline: number, now = D
 }
 
 /** A separate LOCAL session of the existing reserved fixture, never a service/owner read. */
+// Share the existing exclusive 22-minute natural observation allowance.
+// The least frequent format goes first, then Spin can use the longer window.
+export const NATURAL_START_LIMIT_MS = { sng: 6 * 60_000, spin: 16 * 60_000 } as const;
+
 export async function createHudClockReader() {
   const email = process.env.SP_EMAIL || '';
   if (!email.startsWith('ca-customization-cert-postdeploy-') || !email.endsWith('@example.invalid'))
@@ -548,15 +553,65 @@ export async function createHudClockReader() {
   const qualifications: HudTableQualification[] = [];
   const qualificationBatches: HudQualificationBatchEvidence[] = [];
   const discoveries: HudDiscoveryEvidence[] = [];
+  /* A TABLE THE CLOCK RULES REFUSED WAS CONSIDERED (2026-12-10). Discovery and
+     the exact clock reads look at every running MTT table in fixture scope and
+     refuse a whole tournament for its clock (synchronized :55 break, add-on
+     period, lookahead). Only counts used to leave the reader, so the absence
+     proof saw just the engine-scoped health rows and reported the other tables
+     as "never considered": run 48661334986 at 22:51Z called 46 tables, every
+     one refused for the synchronized break, a SELECTOR_MISSED_FIXTURE. These
+     are the ids read with a readable tournament and refused by a clock rule;
+     an unreadable table or tournament is never added, so a table the reader
+     could not see still stays red. */
+  const refusedTableIds = new Set<string>();
   const tournamentClockColumns =
     'id,format_contract,status,current_players,current_level,buy_in_amount,blind_structure,started_at,level_started_at,on_break,synchronized_breaks,accelerated_mtt,addon_period_started_at,addon_period_ends_at,add_on_available,addon_period_triggered,prize_pool_finalized,late_reg_levels,rebuy_levels';
   return {
     qualifications,
     qualificationBatches,
     discoveries,
+    async nextStartLeadMs(
+      format: 'sng' | 'spin',
+      fixtureClubIds: string[],
+      schedule: unknown,
+      readinessBudgetMs: number
+    ): Promise<number> {
+      const seats = format === 'sng' ? 2 : 3;
+      const now = Date.now();
+      const limit = NATURAL_START_LIMIT_MS[format];
+      const { data: rows, error: readError } = await client
+        .from('tournaments')
+        .select('start_time')
+        .in('club_id', fixtureClubIds)
+        .eq('tournament_type', format.toUpperCase())
+        .eq('status', 'REGISTERING')
+        .eq('max_players', seats)
+        .eq('current_players', seats - 1)
+        .gt('start_time', new Date(now).toISOString())
+        .lte('start_time', new Date(now + limit).toISOString())
+        .order('start_time')
+        .limit(1);
+      if (readError || !Array.isArray(rows))
+        throw new Error('Cannot read natural tournament starts', { cause: readError });
+      if (!rows.length) return 0;
+      const starts = Date.parse(rows[0].start_time);
+      if (!Number.isFinite(starts) || starts <= now || starts > now + limit)
+        throw new Error('Invalid natural tournament start');
+      // The workflow's initial maintenance check predates every earlier case.
+      // Keep the entire readiness interval before last_hand, even if the
+      // listing read itself crossed the announcement. Ordinary selection and
+      // its independent proof of absence still run without an extension.
+      if (!schedule || typeof schedule !== 'object' || Array.isArray(schedule))
+        throw new Error('Missing natural start maintenance schedule');
+      if (!Number.isFinite(readinessBudgetMs) || readinessBudgetMs <= 0)
+        throw new Error('Invalid natural start readiness budget');
+      if (starts - now + readinessBudgetMs >= msOfNormalPlayLeft(now, schedule)) return 0;
+      return Math.max(0, Math.min(limit, starts - Date.now()));
+    },
     refusalEvidence() {
       return {
         latestDiscovery: discoveries.at(-1) ?? null,
+        refusedTableIds: [...refusedTableIds].sort(),
         recentExactReads: qualificationBatches.slice(-8),
         latestQualifications: qualifications.slice(-32).map((qualification) => ({
           tableId: qualification.tableId,
@@ -672,6 +727,18 @@ export async function createHudClockReader() {
             a.clock.requiredObservationMs - b.clock.requiredObservationMs ||
             a.tournamentId.localeCompare(b.tournamentId)
         );
+      const refusedTournamentIds = new Set(
+        tournamentQualifications
+          .filter((qualification) => qualification.tournamentId && !qualification.clock)
+          .map((qualification) => qualification.tournamentId as string)
+      );
+      for (const table of tableRows)
+        if (
+          typeof table.id === 'string' &&
+          typeof table.tournament_id === 'string' &&
+          refusedTournamentIds.has(table.tournament_id)
+        )
+          refusedTableIds.add(table.id);
       const selected = selectHudTableCandidatesRoundRobin(eligible, tableRows, limit);
       if (tableScanTruncated) addCategory(rejectionCategories, 'table_scan_truncated');
       discoveries.push({
@@ -737,6 +804,7 @@ export async function createHudClockReader() {
           : 'unreadable_tournament';
         batchQualifications.push({ tableId, clock, row: row || null, levelCapMs, category });
         if (clock) clocks.set(tableId, clock);
+        else if (row) refusedTableIds.add(tableId);
       }
       qualifications.push(...batchQualifications);
       const rejectionCategories: Partial<Record<HudClockRejectionCategory, number>> = {};

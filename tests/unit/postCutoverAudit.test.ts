@@ -9,7 +9,9 @@ import {
   buildResetTrapsSql,
   buildServingRegistrySql,
   evaluateCommitAncestry,
+  evaluateExploitReport,
   evaluateConfigAlarms,
+  validateAlarmsSince,
   evaluateLiveHealth,
   evaluateResetTraps,
   evaluateServingRegistry,
@@ -21,6 +23,8 @@ import {
   summarizeLatencyRows,
   validateCompareHours,
   validateHexSha,
+  evaluateSwitchRecords,
+  buildPsqlJsonSql,
 } from '../../scripts/ops/post-cutover-audit-lib.mjs';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -363,6 +367,26 @@ describe('post-cutover-audit-lib', () => {
       expect(fired.details.alarmCount).toBe(1);
     });
 
+    it('Check 4 reports an alarm once: only fires after the previous receipt (2026-12-13)', () => {
+      // 16 fires at 04:29 Chicago (a database restart) failed the 07:00, 10:00 and 13:00 receipts alike.
+      const sql = buildConfigAlarmsSql(1, '2026-12-13T13:30:01Z');
+      expect(sql).toContain("updated_at > '2026-12-13T13:30:01.000Z'::timestamptz");
+      expect(sql).not.toContain('OR day >=');
+      expect(buildConfigAlarmsSql(1)).toContain('OR day >=');
+      expect(buildConfigAlarmsSql(1, null)).toContain('OR day >=');
+      const r = evaluateConfigAlarms(
+        [{ day: '2026-12-13', feature: 'option_switch_config_unreadable_seen', fires: 16 }],
+        1,
+        '2026-12-13T10:25:34Z'
+      );
+      expect(r.status).toBe('fail');
+      expect(r.failures[0]).toContain('after the previous receipt');
+      expect(r.details.alarmsSince).toBe('2026-12-13T10:25:34.000Z');
+      for (const bad of ["2026-12-13'; drop table x; --", '2026-12-13', 'yesterday'])
+        expect(() => validateAlarmsSince(bad), bad).toThrow(/ISO UTC instant/);
+      expect(validateAlarmsSince(null)).toBeNull();
+    });
+
     it('Check 5: commit_ancestry proves ancestry for all --expect-sha arguments', () => {
       expect(
         evaluateCommitAncestry([], HEALTHY_BODY.releaseSha, () => ({ ok: false })).status
@@ -513,5 +537,367 @@ describe('post-cutover-audit-lib', () => {
       expect(trapCheck?.status).toBe('fail');
       expect(trapCheck?.details?.offendingRows).toHaveLength(1);
     });
+  });
+  describe('optional Horse exploit report step (--exploit-split-at)', () => {
+    const cleanDb = vi.fn(async (sql: string) => {
+      if (sql.includes('ca_horse_option_registry_serving')) {
+        return [
+          { release_sha: HEALTHY_BODY.releaseSha, age_sec: 8, seen_at: '2026-11-24T06:59:00Z' },
+        ];
+      }
+      if (sql.includes('horse_brain_flush_receipts')) {
+        return [{ scope: 'nlh', samples: 500, avg_ms: 12, max_ms: 85, over100: 0 }];
+      }
+      return [];
+    });
+    const baseDeps = {
+      now: () => Date.parse('2026-11-24T07:00:00Z'),
+      fetchHealth: async () => ({ status: 200, body: HEALTHY_BODY }),
+      querySupabase: cleanDb,
+      isGitAncestor: () => ({ ok: true, reason: null }),
+    };
+
+    it('parses --exploit-split-at and --strict-exploit and refuses an instant without a zone', () => {
+      const o = parseCliArgs(['--exploit-split-at', '2026-11-24T04:00:00Z', '--strict-exploit']);
+      expect(o.exploitSplitAt).toBe('2026-11-24T04:00:00Z');
+      expect(o.strictExploit).toBe(true);
+      expect(parseCliArgs([]).exploitSplitAt).toBeNull();
+      expect(() => parseCliArgs(['--exploit-split-at', '2026-11-24T04:00:00'])).toThrow(/zone/);
+    });
+
+    it('is not run, and adds no check, without --exploit-split-at', async () => {
+      const runExploitReport = vi.fn();
+      const report = await runPostCutoverAudit(
+        { compareHours: 1 },
+        { ...baseDeps, runExploitReport }
+      );
+      expect(runExploitReport).not.toHaveBeenCalled();
+      expect(report.checks.map((c) => c.name)).not.toContain('horse_exploit_report');
+    });
+
+    it('runs the report from 24 h before the split to now; a finding warns and does not fail the audit', async () => {
+      const runExploitReport = vi.fn(async () => ({
+        exitCode: 1,
+        gateLine: 'GATE 1: 1 cell(s) became or grew EXPLOITABLE after a split (...)',
+        findings: ['NLH cash, heads-up, river, facing a bet: Horses fold 84.4%'],
+      }));
+      const report = await runPostCutoverAudit(
+        { compareHours: 1, exploitSplitAt: '2026-11-24T04:00:00Z' },
+        { ...baseDeps, runExploitReport }
+      );
+      expect(runExploitReport).toHaveBeenCalledWith({
+        splitAt: '2026-11-24T04:00:00.000Z',
+        since: '2026-11-23T04:00:00.000Z',
+        until: '2026-11-24T07:00:00.000Z',
+      });
+      const check = report.checks.find((c) => c.name === 'horse_exploit_report');
+      expect(check?.status).toBe('warn');
+      expect(report.overallStatus).toBe('PASS');
+      const text = formatAuditReportText(report);
+      expect(text).toContain('[WARN   ] horse_exploit_report');
+      expect(text).toContain('rollback trigger');
+    });
+
+    it('with --strict-exploit a finding or a failed read fails the audit; too few hands never does', async () => {
+      const finding = await runPostCutoverAudit(
+        { compareHours: 1, exploitSplitAt: '2026-11-24T04:00:00Z', strictExploit: true },
+        { ...baseDeps, runExploitReport: async () => ({ exitCode: 1, gateLine: 'GATE 1' }) }
+      );
+      expect(finding.overallStatus).toBe('FAIL');
+      expect(evaluateExploitReport({ exitCode: 70 }, { strict: true }).status).toBe('fail');
+      expect(evaluateExploitReport({ exitCode: 70 }, { strict: false }).status).toBe('unknown');
+      expect(evaluateExploitReport({ exitCode: 2 }, { strict: true }).status).toBe('unknown');
+      expect(evaluateExploitReport({ exitCode: 0 }, { strict: true }).status).toBe('pass');
+      const future = await runPostCutoverAudit(
+        { compareHours: 1, exploitSplitAt: '2026-11-24T08:00:00Z', strictExploit: true },
+        { ...baseDeps, runExploitReport: vi.fn() }
+      );
+      expect(future.checks.find((c) => c.name === 'horse_exploit_report')?.status).toBe('fail');
+    });
+  });
+
+  describe('live /health nextHandGap and eventDbBulkhead SLO checks', () => {
+    it('passes cleanly and formats summary lines when nextHandGap and eventDbBulkhead are healthy', () => {
+      const check = evaluateLiveHealth(
+        {
+          ...HEALTHY_BODY,
+          nextHandGap: {
+            samples: 1000,
+            restMs: 1500,
+            slackMs: 500,
+            p50Ms: 1500,
+            p90Ms: 1508,
+            maxMs: 1950,
+            over: 2,
+          },
+          eventDbBulkhead: {
+            open: false,
+            totalInFlight: 8,
+            parkedTotal: 12,
+            parkTimeoutsTotal: 0,
+            refusedFullTotal: 0,
+            events: [{ key: 'ev-1', inFlight: 5, cooling: 0, limit: 24, parked: 0 }],
+          },
+        },
+        200,
+        { strictLatency: true }
+      );
+      expect(check.status).toBe('pass');
+      expect(check.warnings).toEqual([]);
+      expect(check.failures).toEqual([]);
+      expect(check.details?.nextHandGap).toMatchObject({
+        samples: 1000,
+        p90Ms: 1508,
+        budgetMs: 2000,
+        over: 2,
+        overPct: 0.2,
+      });
+      expect(check.details?.eventDbBulkhead).toMatchObject({
+        parkTimeoutsTotal: 0,
+        refusedFullTotal: 0,
+        throttledEvents: 0,
+        idleThrottledEvents: 0,
+      });
+      const text = formatAuditReportText({
+        auditedAt: '2026-11-27T19:00:00Z',
+        healthUrl: 'https://engine.smarter.poker/health',
+        releaseSha: HEALTHY_BODY.releaseSha,
+        overallStatus: 'PASS',
+        checks: [check],
+      });
+      expect(text).toContain('live /health nextHandGap: samples=1000 p50=1500ms p90=1508ms');
+      expect(text).toContain('live /health eventDbBulkhead: inFlight=8 parkedTotal=12');
+    });
+
+    it('reads throttling against the engine-reported full bound, not a fixed 24 (2026-12-13)', () => {
+      const bulkhead = (maxPerEvent?: number) =>
+        evaluateLiveHealth(
+          {
+            ...HEALTHY_BODY,
+            eventDbBulkhead: {
+              open: false,
+              totalInFlight: 5,
+              parkedTotal: 0,
+              parkTimeoutsTotal: 0,
+              refusedFullTotal: 0,
+              ...(maxPerEvent === undefined ? {} : { maxPerEvent, maxAllEvents: 24 }),
+              events: [
+                { key: 'full', inFlight: 5, cooling: 0, limit: 16, parked: 0 },
+                { key: 'halved', inFlight: 2, cooling: 0, limit: 8, parked: 0 },
+              ],
+            },
+          },
+          200,
+          { strictLatency: false }
+        ).details?.eventDbBulkhead;
+      expect(bulkhead(16)).toMatchObject({ throttledEvents: 1 });
+      // An engine that does not report its bound is read against the old fixed 24.
+      expect(bulkhead()).toMatchObject({ throttledEvents: 2 });
+    });
+
+    it('warns by default and fails under --strict-latency when nextHandGap or eventDbBulkhead breaches SLO', () => {
+      const degraded = {
+        ...HEALTHY_BODY,
+        nextHandGap: {
+          samples: 200,
+          restMs: 1500,
+          slackMs: 500,
+          p50Ms: 1524,
+          p90Ms: 2342,
+          maxMs: 5727,
+          over: 36,
+        },
+        eventDbBulkhead: {
+          open: false,
+          totalInFlight: 10,
+          parkedTotal: 4639,
+          parkTimeoutsTotal: 2,
+          refusedFullTotal: 1,
+          events: [
+            { key: 'stuck-idle', inFlight: 0, cooling: 0, limit: 12, parked: 0 },
+            { key: 'active-ok', inFlight: 5, cooling: 0, limit: 24, parked: 0 },
+          ],
+        },
+      };
+
+      const soft = evaluateLiveHealth(degraded, 200, { strictLatency: false });
+      expect(soft.status).toBe('pass');
+      expect(soft.warnings).toHaveLength(5);
+      expect(soft.warnings.join('\n')).toContain('nextHandGap p90=2342ms exceeds budget 2000ms');
+      expect(soft.warnings.join('\n')).toContain('nextHandGap over-budget rate 18% exceeds 5%');
+      expect(soft.warnings.join('\n')).toContain('parkTimeoutsTotal=2');
+      expect(soft.warnings.join('\n')).toContain('refusedFullTotal=1');
+      expect(soft.warnings.join('\n')).toContain('1 idle throttled event(s)');
+
+      const strict = evaluateLiveHealth(degraded, 200, { strictLatency: true });
+      expect(strict.status).toBe('fail');
+      expect(strict.failures).toHaveLength(5);
+    });
+  });
+});
+
+// 2026-11-26: a switch written through a private wrapper opens no records PR, so the committed snapshot went
+// stale three times in two days and was only noticed by a hand-run dry run. The audit that already reads the
+// switch table after every cutover now says so.
+describe('switch_records: the committed snapshot against the live switch rows', () => {
+  const LIVE = [
+    {
+      option: 'v87HoldemOverhaul',
+      state: 'on',
+      updated_at: '2026-11-20T06:01:05Z',
+      audit_id: 155,
+      audit_max: 200,
+    },
+    {
+      option: 'omahaOopReraiseRangeHoldsVsReraise',
+      state: 'off',
+      updated_at: '2026-11-26T03:06:44Z',
+      audit_id: 200,
+      audit_max: 200,
+    },
+  ];
+  const committed = (rows: typeof LIVE, auditMax = 200) =>
+    JSON.stringify({
+      schema: 'horse-option-switch-state/v1',
+      asOfUtc: '2026-11-26T08:05:41.000Z',
+      auditMax,
+      rows: Object.fromEntries(
+        rows.map((r) => [
+          r.option,
+          { state: r.state, auditId: r.audit_id, changedAt: new Date(r.updated_at).toISOString() },
+        ])
+      ),
+    });
+
+  it('passes when the rows and the audit max agree, whatever time each was read', () => {
+    const check = evaluateSwitchRecords({ committedText: committed(LIVE), liveRows: LIVE });
+    expect(check.status).toBe('pass');
+    expect(check.details.differing).toEqual([]);
+  });
+
+  it('warns, names each differing row and the command, and fails only when strict', () => {
+    const live = [
+      LIVE[0],
+      { ...LIVE[1], state: 'shadow', audit_id: 201, audit_max: 201 },
+      {
+        option: 'cashDefenceTrimColdCalls',
+        state: 'on',
+        updated_at: '2026-11-26T17:10:00Z',
+        audit_id: 199,
+        audit_max: 201,
+      },
+    ];
+    const check = evaluateSwitchRecords({ committedText: committed(LIVE), liveRows: live });
+    expect(check.status).toBe('warn');
+    expect(check.failures).toEqual([]);
+    expect(check.details.differing).toEqual([
+      { option: 'cashDefenceTrimColdCalls', committed: 'default', live: 'on' },
+      { option: 'omahaOopReraiseRangeHoldsVsReraise', committed: 'off', live: 'shadow' },
+    ]);
+    expect(check.warnings[0]).toContain('audit max 200, production 201');
+    expect(check.warnings[0]).toContain('omahaOopReraiseRangeHoldsVsReraise in shadow');
+    expect(check.warnings[0]).toContain('horse-option-switch.mjs records');
+    const strict = evaluateSwitchRecords({
+      committedText: committed(LIVE),
+      liveRows: live,
+      strict: true,
+    });
+    expect(strict.status).toBe('fail');
+    expect(strict.failures).toHaveLength(1);
+  });
+
+  it('a cleared row and an unreadable file are reported, never guessed', () => {
+    const cleared = evaluateSwitchRecords({
+      committedText: committed(LIVE),
+      liveRows: [{ ...LIVE[0], audit_max: 201 }],
+    });
+    expect(cleared.details.differing).toEqual([
+      { option: 'omahaOopReraiseRangeHoldsVsReraise', committed: 'off', live: 'default' },
+    ]);
+    for (const text of ['', '{', '{"schema":"x"}']) {
+      expect(evaluateSwitchRecords({ committedText: text, liveRows: LIVE }).status).toBe('unknown');
+    }
+  });
+
+  it('runs inside the audit only when the caller can read the committed file, and never fails it by default', async () => {
+    const deps = {
+      now: () => Date.parse('2026-11-26T17:00:00Z'),
+      fetchHealth: async () => ({ status: 200, body: HEALTHY_BODY }),
+      isGitAncestor: () => ({ ok: true, reason: null }),
+      querySupabase: vi.fn(async (sql: string) => {
+        if (sql.includes('ca_horse_option_registry_serving'))
+          return [
+            { release_sha: HEALTHY_BODY.releaseSha, age_sec: 8.2, seen_at: '2026-11-26T16:59:50Z' },
+          ];
+        if (sql.includes('audit_max')) return [{ ...LIVE[0], audit_max: 201 }];
+        if (sql.includes('ca_horse_style_switch'))
+          return [{ option: 'v87HoldemOverhaul', state: 'on', refusal: null }];
+        return [];
+      }),
+    };
+    const without = await runPostCutoverAudit({ compareHours: 1 }, deps);
+    expect(without.checks.map((c: { name: string }) => c.name)).not.toContain('switch_records');
+
+    const withRecords = await runPostCutoverAudit(
+      { compareHours: 1 },
+      { ...deps, readCommittedSwitchState: () => committed(LIVE) }
+    );
+    const rec = withRecords.checks.find((c: { name: string }) => c.name === 'switch_records');
+    expect(rec.status).toBe('warn');
+    expect(withRecords.passed).toBe(true);
+    expect(formatAuditReportText(withRecords)).toContain('switch_records');
+
+    const strict = await runPostCutoverAudit(
+      { compareHours: 1, strictRecords: true },
+      { ...deps, readCommittedSwitchState: () => committed(LIVE) }
+    );
+    expect(strict.passed).toBe(false);
+
+    const unreadable = await runPostCutoverAudit(
+      { compareHours: 1 },
+      {
+        ...deps,
+        readCommittedSwitchState: () => {
+          throw new Error('ENOENT');
+        },
+      }
+    );
+    expect(
+      unreadable.checks.find((c: { name: string }) => c.name === 'switch_records').status
+    ).toBe('unknown');
+    expect(unreadable.passed).toBe(true);
+  });
+});
+
+// 2026-11-26: the audit read the database only through the Mac's linked Supabase CLI, so it could not run where
+// the cutover runs (a CI runner with a database URL). --db-url-env reads through psql in a read-only transaction.
+describe('the audit reads a database URL through psql, read-only', () => {
+  it('wraps a checked read in one JSON array and refuses what the guard refuses', () => {
+    expect(buildPsqlJsonSql('SELECT x FROM t ORDER BY x')).toBe(
+      "SELECT coalesce(json_agg(q), '[]'::json) FROM (SELECT x FROM t ORDER BY x) q"
+    );
+    expect(() => buildPsqlJsonSql('DELETE FROM t')).toThrow();
+    expect(() => buildPsqlJsonSql('SELECT 1; DROP TABLE t')).toThrow();
+    expect(() =>
+      buildPsqlJsonSql('WITH d AS (DELETE FROM t RETURNING x) SELECT x FROM d')
+    ).toThrow();
+  });
+
+  it('takes the NAME of the variable, never the URL itself, on the command line', () => {
+    expect(parseCliArgs(['--db-url-env', 'AUDIT_DATABASE_URL']).dbUrlEnv).toBe(
+      'AUDIT_DATABASE_URL'
+    );
+    expect(() => parseCliArgs(['--db-url-env', 'postgres://u:p@h/db'])).toThrow(/NAME/);
+    expect(() => parseCliArgs(['--db-url-env'])).toThrow(/NAME/);
+    expect(parseCliArgs([]).dbUrlEnv).toBeNull();
+  });
+
+  it('runs psql with the read-only transaction option', () => {
+    const src = readFileSync(
+      path.resolve(__dirname, '../../scripts/ops/post-cutover-audit.mjs'),
+      'utf8'
+    );
+    expect(src).toContain("PGOPTIONS: '-c default_transaction_read_only=on'");
+    expect(src).toContain('buildPsqlJsonSql(safeSql)');
   });
 });

@@ -1,0 +1,9 @@
+{
+  "id": "mystery-bounty-prizes-are-shown-at-entry-close",
+  "rule": "Mystery bounty prizes are shown at entry close",
+  "words": "ONCE THE PRIZE POOL IS 'FINALIZED' (AFTER THE ADD ON PERIOD) ALL MYSTERY BOUNTY PRIZES SHOULD BE SHOWN... DO NOT WAIT UNTIL PLAYERS ARE ITM TO REVEAL MYSTERY BOUNTY PRIZES.",
+  "wordsKind": "verbatim",
+  "date": "2026-11-13",
+  "dateSource": "stated in the law",
+  "law": "tests/mystery-bounty-prizes-are-shown-at-entry-close.law.test.ts"
+}

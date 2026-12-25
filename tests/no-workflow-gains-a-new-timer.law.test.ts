@@ -91,6 +91,36 @@ const TIMERS: ReadonlyArray<readonly [string, string]> = [
   // (tests/the-evening-plan-only-reads.law.test.ts).
   ['evening-release-plan.yml', '7 1 * * *'],
   ['evening-release-plan.yml', '7 2 * * *'],
+  // Owner order 2026-11-26 11:33 Chicago (build the install-window merge guard):
+  // the required status 'Migration merge window' flips with the clock, so a
+  // keeper at :10 holds each 10-30-minute window open and closes it, and a
+  // sweep at :40 closes anything a delayed keeper left open. Statuses only:
+  // it never initiates, advances, retries or certifies a release.
+  ['migration-merge-window.yml', '10 * * * *'],
+  ['migration-merge-window.yml', '40 * * * *'],
+  // Supabase cost programme round 2, 2026-12-05 (owner order "FULLY BUILD,
+  // FIX AND ENHANCE ALL OF THESE"; lane cold-storage, migration
+  // 20261205185658): horse journal rows age past every reader's 30-day
+  // horizon at ~0.6-1.4 M rows a day (measured 2026-12-05: 631,630 recorded
+  // in the last 24 h, 1,372,506 in the day now turning 32 days old). One
+  // daily pass at 10:35 UTC (04:35 CST / 05:35 CDT, strictly after the
+  // 04:00-04:27 maintenance & migration window and before the 06:30 stage prep)
+  // moves them to Storage in verified pages. Retention whose schedule is the
+  // product (CLAUDE.md 10.12); never a release timer.
+  ['horse-cold-archive.yml', '35 10 * * *'],
+  // Owner order 2026-12-18 18:21 Chicago (Lightning prime time, "FULLY BUILD,
+  // FIX AND ENHANCE ... FULLY WIRED IN AND TESTED"): the prime-time evening is
+  // played on tonight's build at 3:17 PM Chicago, an hour and three quarters
+  // before the 5:00 PM window, because on 2026-12-18 nothing tested it before
+  // the evening. One rehearsal per Chicago day: the slot reader keeps the DST
+  // twin that is 3 PM there (21:17 UTC in CST, 20:17 UTC in CDT) and the :47
+  // tick is the backstop that stands down once that hour's rehearsal passed
+  // (GitHub delivers schedules late or not at all, as above). Read-only on
+  // production: a schema capture and one alert call; never a release timer.
+  ['lightning-afternoon-rehearsal.yml', '17 21 * * *'],
+  ['lightning-afternoon-rehearsal.yml', '47 21 * * *'],
+  ['lightning-afternoon-rehearsal.yml', '17 20 * * *'],
+  ['lightning-afternoon-rehearsal.yml', '47 20 * * *'],
 ];
 
 /** Blank YAML `#` comments, quote-aware so a trailing note keeps its value. */
@@ -163,8 +193,8 @@ describe('no workflow gains a new timer', () => {
 
   it('the surface is the size it was measured at', () => {
     expect(found).toHaveLength(TIMERS.length);
-    expect(TIMERS).toHaveLength(19);
-    expect(new Set(TIMERS.map(([f]) => f)).size).toBe(14);
+    expect(TIMERS).toHaveLength(26);
+    expect(new Set(TIMERS.map(([f]) => f)).size).toBe(17);
   });
 
   it('schema-manifest-refresh keeps the two that three other laws bound it to', () => {

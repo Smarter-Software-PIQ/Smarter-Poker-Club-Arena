@@ -1,5 +1,6 @@
 /**
- * DailyBonusEntry - opens the Daily Club Arena Bonus sheet on entry.
+ * DailyBonusEntry - opens the legacy Daily Club Arena Bonus sheet on entry.
+ * Members on the new reward program open their rewards from /bonuses.
  *
  * "Given to all players for entering the Club Arena every single day" (Dan,
  * 2026-09-07). Mounted by the two hosts a signed-in player can land on, the
@@ -45,6 +46,7 @@ import { usePromptTurn } from '../../lib/promptLane';
 import { dailyBonusService } from '../../services/DailyBonusService';
 import { reportDailyBonusStatusError } from '../../services/dailyBonusStatusError';
 import DailyBonusSheet from './DailyBonusSheet';
+import { rewardsRpc } from '../member-rewards/memberRewards';
 import {
   MAX_RETRIES,
   MAX_TIMER_MS,
@@ -123,6 +125,37 @@ export default function DailyBonusEntry({ suspended = false }: { suspended?: boo
     const request = Symbol('daily-bonus-entry-read');
     pending.current = request;
     try {
+      const program = await rewardsRpc(userId, 'arena');
+      if (
+        !active.current ||
+        pending.current !== request ||
+        userRef.current !== userId ||
+        suspendedRef.current ||
+        isQuietPath(pathRef.current)
+      )
+        return;
+      if (program.program === 'daily_v1') {
+        // A successful answer ends the failure ladder, exactly as the
+        // legacy branch below does; otherwise later failures inherit spent
+        // retries and give up early.
+        retries.current = 0;
+        if (program.eligible) {
+          // Both entry hosts stay quiet. Only remember a reward as seen if
+          // the server already recorded it as shown or claimed.
+          if (program.claimed || program.shownToday) markSeenToday(userId, program.date);
+          markQuiet(userId, program.resetAt);
+        }
+        const expires = Date.parse(program.resetAt);
+        if (Number.isFinite(expires)) {
+          asked.current = { userId, validUntil: expires };
+          if (rolloverTimer.current) clearTimeout(rolloverTimer.current);
+          rolloverTimer.current = setTimeout(
+            () => void ask(),
+            Math.min(MAX_TIMER_MS, Math.max(1000, expires - Date.now() + 1000))
+          );
+        }
+        return;
+      }
       const status = await dailyBonusService.getStatus();
       // The request belongs to this host and account. A retired host must
       // not spend the day's popup or release a newer account's pending read.

@@ -1,0 +1,45 @@
+# A Lightning evening is measured by its people (2026-12-18)
+
+Dan, 2026-12-17 20:49 Central: Lightning NLH and PLO "RUNNING WITH 15+ PLAYERS FROM 5PM CST UNTIL 11PM CST EVERY SINGLE DAY". 2026-12-18 6:21 PM Central: "YOU OWN THIS CODE BASE ... FULLY BUILD, FIX AND ENHANCE ... FULLY WIRED IN AND TESTED ... figure out why it broke and how. then harden".
+
+## What was wrong, and why
+
+| Gap                                                | How it broke                                                                                                                                                                                                             | Why it could happen                                                                                                                               |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prime time was measured in chairs                  | `fn_lightning_prime_time_check` counts seats; `lightning_latency_window` pools every player. 5:27-6:27 PM: 1,552 Lightning hands in the two ruled games; one person played Lightning all day (16 hands, 12:13-12:21 AM). | Nothing stored what a _person_ met: join to first hand, waits, leaving early. With Horses in every number, the person experience could not alert. |
+| No evening total                                   | The 11:15 PM report rebuilt the evening from six tables by hand.                                                                                                                                                         | No entry point; hands and wagered were never summed per game.                                                                                     |
+| The 7:00 PM engine cycle was lost                  | Backup certification refused the candidate at 4:58 PM (`check_lightning_eviction_invariants`); the refusal was only a commit status `backup-engine/certified = failure`.                                                 | No reader of that status reached an alert.                                                                                                        |
+| Tonight's build was never rehearsed before tonight | The prime-time evening (PRs #13689/#13699) ran only on pull requests.                                                                                                                                                    | No schedule; a failing evening on main was "not this pull request's" and only a warning.                                                          |
+| Alerts without a runbook                           | Lightning alerts named no procedure.                                                                                                                                                                                     | No runbook existed for prime time.                                                                                                                |
+| The ruleset file had drifted                       | Live ruleset 21163380 required 13 checks; `scripts/ci/apply-main-ruleset.mjs` listed 10.                                                                                                                                 | Three checks were added live by hand; the script PUTs its list blindly, so one re-apply would have dropped them.                                  |
+| A shared stash was popped twice                    | `stash@{0}` (the PLO lane's 2026-11-21 work) was popped into two other agents' trees.                                                                                                                                    | `.husky/reference-transaction` cannot refuse pop, apply or a drop among several.                                                                  |
+
+## What changed
+
+- **Migration `20261219003904`** (new tables and functions only; `fn_lightning_alert_raise` patched in place from its md5-pinned production body):
+  - `cash_lightning_game_minute` (per ruled game per minute: hands, seats dealt, person hands, wagered from `hand_history.pot_size`, rake), `cash_lightning_person_hand` (each hand a person was dealt, with `waited_ms`), `cash_lightning_person_session` (joined, first hand, left), `cash_lightning_experience_state` (how far each game was read). Sixty days. Persons are `profiles.is_horse IS DISTINCT FROM true`, the census's own test.
+  - `fn_cash_lightning_experience_rollup(p_minutes)`, cron `lightning-experience-rollup-5m` (3-58/5): idempotent, bounded by index, reaches back to the previous run's end (at most six hours). Inside the window: one **warning** per game, check `person_experience`, when a person waited over 60 s for a first hand, persons' p95 wait is over 10 s (10+ hands), or 2+ persons left within 5 minutes in the last hour; closed when healthy or when the window ends. Named outside `fn_lightning_` because it reads the Horse flag (readiness law_10_5).
+  - `fn_lightning_prime_time_evening_report(date)`: the nightly report's single call. Per game: minutes at/below the floor, min/avg/max players and tables, persons (join to first hand p50/p95/max, waits p50/p95/max, early leaves, never dealt), hands, hands per hour, wagered, rake, an hourly breakdown, alerts raised/closed/open by check; plus the day's operations notices. Service role only.
+  - `fn_lightning_ops_notice(kind, ref, state, detail)`: CI's door into the lightning alerts, `evening_rehearsal` (date) and `backup_certification` (40-hex), failed raises critical, passed closes.
+  - `fn_lightning_alert_raise` attaches `context.runbook = docs/runbooks/lightning-prime-time.md#<check>` for the nine checks the runbook covers.
+- **`.github/workflows/backup-certification-refusal-reaches-the-alerts.yml`** + `scripts/ci/backup-refusal-notice.mjs`: after every Backup Engine run (and every 15 minutes) each refusal newer than the newest certified candidate becomes one critical alert naming the status description and run; a later certification closes them.
+- **`.github/workflows/lightning-afternoon-rehearsal.yml`**: at 3:17 PM Central (cron 21:17 UTC in CST, 20:17 in CDT, `scripts/ci/afternoon-rehearsal-slot.mjs` keeps the right one; 3:47 PM backstop) it restores production's schema, installs main's queued ordinary migrations (main's head is tonight's database) and plays the prime-time evening, charged to the run (`EVENING_ALWAYS_GATED`); its `notice` job tells the lightning alerts. Its own file, copying the pull-request workflow's capture and ordinary jobs, so that workflow's pinned trust shape is untouched. :17 rather than :00 because GitHub delays top-of-hour schedules.
+- **`docs/runbooks/lightning-prime-time.md`**: every alert (prime_time_config, prime_time_ramp, prime_time_floor, bomb_pot, latency_regression, stranded_anchor_seat, person_experience, evening_rehearsal, backup_certification with the eviction-invariants refusal, Hetzner block): meaning, queries, owner lane, fix path.
+- **`scripts/ci/apply-main-ruleset.mjs`** lists all 13 live checks and refuses an update that would drop a live check it does not list (`--allow-drop="<context>"` to mean it).
+- **`scripts/agent-hooks/refuse-git-stash.sh`**, a Claude Code PreToolUse hook on Bash, refuses every `git stash` but `list`/`show`. The PLO lane was asked in the coordination inbox to claim or drop `stash@{0}`; it was not touched.
+
+## How each is held
+
+- `tests/a-lightning-evening-is-measured-by-its-people.law.test.ts`: persons only (the probe also refuses a Horse row), no Horse flag in an `fn_lightning_` function, bounded reads, catch-up, retention, the warning's thresholds and window, service-role grants, report shape, the runbook map equals the runbook's sections and every section has queries, owner and fix path, cron + roster + schema manifest agree.
+- `tests/a-backup-refusal-and-the-afternoon-rehearsal-reach-the-alerts.law.test.ts`: the refusal decision (raise newer, close on certification, never revisit), the workflow's trigger names the Backup Engine workflow by its real name, the 3 PM slot in both seasons, the evening gated on schedule, the notice job's trust shape.
+- `tests/the-main-ruleset-file-never-drops-a-live-check.law.test.ts`: the file equals the 13 live checks and refuses a silent drop.
+- `tests/an-agent-cannot-pop-the-shared-stash.law.test.ts`: the hook refuses pop/apply/drop/push and allows list/show, and is wired.
+
+## Check it live
+
+```sql
+SELECT jsonb_pretty(public.fn_lightning_prime_time_evening_report(NULL));
+SELECT * FROM cron.job WHERE jobname = 'lightning-experience-rollup-5m';
+SELECT context ->> 'check', context ->> 'runbook', message FROM public.financial_alerts
+ WHERE source = 'lightning_alerts' AND NOT resolved ORDER BY created_at DESC LIMIT 20;
+```

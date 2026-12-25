@@ -96,7 +96,14 @@ export default function BusDevToolsPage() {
       .limit(1)
       .maybeSingle()
       .then(
-        ({ data }) => setIsAdmin(!!data),
+        ({ data, error }) => {
+          if (error) {
+            console.warn('[BusDevToolsPage] admin check failed:', error);
+            setIsAdmin(false);
+            return;
+          }
+          setIsAdmin(!!data);
+        },
         () => setIsAdmin(false)
       );
   }, [user?.id]);

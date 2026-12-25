@@ -1,0 +1,12 @@
+scripts/ci/fixtures/guarantee-funding-watch/preimages.json
+scripts/ci/fixtures/hand-submission/current-hand-insert-20260918.json
+scripts/ci/fixtures/nov30-incident-recovery/lifecycle-metadata.json
+scripts/dev/fixtures/tournament-create-payout-depth/baseline.json
+supabase/migrations/20260924045900_member_status_is_changed_only_by_the_server.sql
+supabase/migrations/20260930131500_every_diamond_staff_door_needs_a_live_session.sql
+supabase/migrations/20261002102542_welcome_certification_retires_stale_board_tournament_leases.sql
+supabase/migrations/20261101210908_tournament_buyins_over_25_use_seven_to_ten_minute_levels.sql
+supabase/migrations/20261103115836_terminal_original_request_is_durable_before_settlement.sql
+tests/fixtures/club-data-report-db/precision-scenario.sql
+tests/fixtures/ledger-invariant/refusal-bootstrap.sql
+tests/fixtures/local-runtime-digest-preimages.json

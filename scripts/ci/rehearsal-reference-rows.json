@@ -1,0 +1,9 @@
+{
+  "_doc": "Tables whose ROWS a schema-only rehearsal copy also needs, because a migration's own guard reads them. Only code-pinning metadata may be listed: function signatures, md5s and the like, never player, money or session data. The capture refuses a table with more rows than max_rows, and tests/a-schema-only-rehearsal-carries-the-rows-its-guards-read.law.test.ts refuses an entry without a reason or with a column that could hold player data.",
+  "tables": {
+    "public.ca_heads_up_rematch_sources": {
+      "max_rows": 16,
+      "reason": "The eight buy-in layers the heads-up rematch copies (signature, derived copy, md5). smarter_private.heads_up_rematch_rederive() refuses unless it reads all eight, and every migration that replaces one of those layers must call it (tests/heads-up-rematch-copies-follow-their-sources.law.test.ts)."
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "_owner": "20261222191837_promo_engine_and_first_deposit_bonus.sql",
+  "functions": [
+    "fn_club_promo_claim",
+    "fn_club_promo_engine"
+  ]
+}

@@ -311,7 +311,7 @@ describe('a held worker forms nothing and calls nothing', () => {
   });
 
   it('admission and wake hints never run a pass under any hold', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     for (const hold of LIGHTNING_WORKER_HOLDS) {
       const { w, rpc } = worker();
       w.setHold(hold);

@@ -64,12 +64,8 @@ export interface UserClub {
   [key: string]: unknown;
 }
 
-export interface KingsClubDisplayTotals {
-  member_total: number | null;
-  active_total: number | null;
-  member_addition: number;
-  active_addition: number;
-}
+export type { KingsClubDisplayTotals } from '../../services/KingsClubDisplayService';
+import type { KingsClubDisplayTotals } from '../../services/KingsClubDisplayService';
 
 export interface ClubStats {
   kingsDisplayTotals?: KingsClubDisplayTotals;
@@ -86,6 +82,9 @@ export interface ClubStats {
   /** For a union member club: the union whose floor the cash/events split counts. */
   splitFloorLabel?: string | null;
   floorPlaying?: number | null;
+  /** 'union' when ACTIVE is the union floor (the default for a member club),
+   *  'club' when the club chose its own live data in Club Settings. */
+  activeSource?: 'union' | 'club';
 }
 
 export interface CarouselSectionProps {
@@ -322,6 +321,7 @@ export default function CarouselSection({
                 entityType={club.entity_type || 'club'}
                 splitFloorLabel={stats?.splitFloorLabel ?? null}
                 floorPlaying={stats?.floorPlaying ?? null}
+                activeSource={stats?.activeSource}
               />
             )}
           </PageErrorBoundary>

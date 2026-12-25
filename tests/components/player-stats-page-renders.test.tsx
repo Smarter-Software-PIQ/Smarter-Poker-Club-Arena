@@ -86,6 +86,7 @@ vi.mock('../../src/hooks/useStatsPulse', () => ({
     livePulse.onChange = options.onChange;
   },
 }));
+const openStatsRoute = vi.hoisted(() => vi.fn());
 const statsRouteState = vi.hoisted(() => ({ search: '' }));
 const toastApi = vi.hoisted(() => ({
   show: vi.fn(),
@@ -123,7 +124,9 @@ vi.mock('../../src/lib/supabase', () => ({
     channel: () => ({ on: () => ({ subscribe: () => ({}) }), subscribe: () => ({}) }),
     removeChannel: () => {},
   },
-  getAuthUser: async () => null,
+  // The page renders for a signed-in owner (useAuthUser below), so the session
+  // read agrees: owner-only workspace reads require a live session.
+  getAuthUser: async () => ({ data: { user: { id: authUserId } }, error: null }),
 }));
 
 vi.mock('../../src/hooks/useAuthUser', () => ({
@@ -143,7 +146,7 @@ vi.mock('../../src/hooks/useAuthUser', () => ({
  */
 vi.mock('react-router-dom', () => ({
   useParams: () => (routeUserId ? { userId: routeUserId } : {}),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => openStatsRoute,
   useSearchParams: () => [new URLSearchParams(statsRouteState.search), vi.fn()],
   useLocation: () => ({
     pathname: '/stats',
@@ -155,7 +158,9 @@ vi.mock('react-router-dom', () => ({
   // JSX (automatic runtime) rather than React.createElement: a vi.mock factory
   // is hoisted above the imports, so referencing an imported React binding
   // inside it would blow up before initialisation.
-  Link: ({ to, children }: { to: string; children?: unknown }) => <a href={to}>{children}</a>,
+  Link: ({ to, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) => (
+    <a href={to} {...props} />
+  ),
 }));
 
 vi.mock('../../src/services/ClubsService', () => ({
@@ -164,8 +169,13 @@ vi.mock('../../src/services/ClubsService', () => ({
 
 // Read status since 2026-09-20 (Stats contract truth): { roles, error? }, so
 // a failed roles read is never mistaken for a player who holds no roles.
-vi.mock('../../src/services/AgentRakeService', () => ({
-  AgentRakeService: { getMyAgentRoles: vi.fn().mockResolvedValue({ roles: [] }) },
+vi.mock('../../src/services/AgentRakeService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/services/AgentRakeService')>()),
+  AgentRakeService: {
+    getMyAgentRoles: vi.fn().mockResolvedValue({ roles: [] }),
+    getDownlineRake: vi.fn().mockResolvedValue([]),
+    getDownlineRakeSummary: vi.fn().mockResolvedValue(null),
+  },
 }));
 
 vi.mock('../../src/services/StatsFactsService', () => {
@@ -232,6 +242,7 @@ import { StatsFactsService } from '../../src/services/StatsFactsService';
 import { getUserMemberships } from '../../src/services/ClubsService';
 import { AgentRakeService } from '../../src/services/AgentRakeService';
 import PlayerStatsPage from '../../src/pages/PlayerStatsPage';
+import { masterBus } from '../../src/core/MasterBus';
 import { clearStatsRangeMemo } from '../../src/lib/statsCache';
 import { isFullStatsPayload } from '../../src/pages/stats/playerStatsPageModel';
 import { normalizeHands } from '../../src/pages/stats/notableHandsContract';
@@ -323,10 +334,25 @@ describe('PlayerStatsPage mounts', () => {
       lifetime: { hands: 800, first_hand_at: null, last_hand_at: null, indexed_complete: false },
     };
     render(<PlayerStatsPage />);
-    expect(await screen.findByRole('tab', { name: 'Tournaments', exact: true })).toBeVisible();
     expect(
-      await screen.findByRole('heading', { name: 'Tournament Playing Statistics' })
+      await screen.findByRole('heading', { name: 'Playing Statistics' }, { timeout: 6000 })
     ).toBeVisible();
+    // One section: no single-pill "Tournaments" bar repeats the mode switch
+    // (Dan, 2026-11-27), and the panel still has an accessible name.
+    expect(screen.queryByRole('tablist', { name: 'Statistics Sections' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: 'Tournaments' })).toBeVisible();
+    expect(
+      screen.queryByText(
+        'Tournament Hands And Results Only. Tournament Stacks Are Not Cash Profit.'
+      )
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Page Help' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start Tutorial' }));
+    expect(screen.getByText(/Tournament Stacks Are Not Cash Profit/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByRole('heading', { name: 'Tournament Window' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Close Help' }));
     expect(screen.queryByRole('tab', { name: 'Analysis', exact: true })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Overview', exact: true })).not.toBeInTheDocument();
     expect(rpcMock).toHaveBeenCalledWith(
@@ -341,9 +367,7 @@ describe('PlayerStatsPage mounts', () => {
     try {
       render(<PlayerStatsPage />);
       expect(await screen.findByText("Couldn't Load Your Stats")).toBeVisible();
-      expect(
-        screen.queryByRole('heading', { name: 'Tournament Playing Statistics' })
-      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Playing Statistics' })).not.toBeInTheDocument();
     } finally {
       errors.mockRestore();
     }
@@ -382,16 +406,14 @@ describe('PlayerStatsPage mounts', () => {
     await act(async () => {
       resolveTournament({ data: tournament, error: null });
     });
-    expect(
-      await screen.findByRole('heading', { name: 'Tournament Playing Statistics' })
-    ).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Playing Statistics' })).toBeVisible();
     expect(screen.queryByText('111')).not.toBeInTheDocument();
   });
 
   it('keeps independent agent-book records live while a different personal club is selected', async () => {
     const personalClub = '60000000-0000-0000-0000-000000000001';
     const agentClub = '60000000-0000-0000-0000-000000000002';
-    statsRouteState.search = `?statsClub=${personalClub}`;
+    statsRouteState.search = `?statsClub=${personalClub}&tab=rake`;
     vi.mocked(getUserMemberships).mockResolvedValue([
       { club: { id: personalClub, name: 'Personal Club' } },
     ] as Awaited<ReturnType<typeof getUserMemberships>>);
@@ -418,10 +440,107 @@ describe('PlayerStatsPage mounts', () => {
     await waitFor(() => expect(liveRecords.enabled).toBe(true));
     expect(liveRecords.clubIds).toEqual([personalClub, agentClub]);
     const before = vi.mocked(StatsFactsService.getRakeStats).mock.calls.length;
+    const personalReads = rpcMock.mock.calls.filter(([fn]) =>
+      fn.startsWith('ca_player_stats_overview_separated')
+    ).length;
+    const opportunityReads = vi.mocked(StatsFactsService.getCashOpportunityStats).mock.calls.length;
     act(() => liveRecords.onChange());
     await waitFor(() => expect(StatsFactsService.getRakeStats).toHaveBeenCalledTimes(before + 1), {
       timeout: 4000,
     });
+    expect(
+      rpcMock.mock.calls.filter(([fn]) => fn.startsWith('ca_player_stats_overview_separated'))
+    ).toHaveLength(personalReads);
+    expect(StatsFactsService.getCashOpportunityStats).toHaveBeenCalledTimes(opportunityReads);
+  });
+
+  it.each(['cash', 'tournament'] as const)(
+    'refreshes only committed personal inputs on the %s dashboard and catches up once after returning',
+    async (mode) => {
+      statsRouteState.search = '?gameMode=' + mode;
+      rpcPayload.scope = { ...(rpcPayload.scope as object), game_mode: mode };
+      const overviewReads = () =>
+        rpcMock.mock.calls.filter(([fn]) => fn.startsWith('ca_player_stats_overview_separated'))
+          .length;
+      vi.mocked(masterBus.subscribe).mockClear();
+      const view = render(<PlayerStatsPage />);
+      await waitFor(() => expect(overviewReads()).toBe(1));
+      const balanceEvent = vi
+        .mocked(masterBus.subscribe)
+        .mock.calls.findLast(([name]) => name === 'BALANCE_UPDATED')![1];
+      vi.useFakeTimers();
+      const tick = async (ms: number) => {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      };
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      try {
+        for (let i = 0; i < 4; i++) {
+          view.rerender(<PlayerStatsPage />);
+          act(() =>
+            balanceEvent({
+              type: 'BALANCE_UPDATED',
+              payload: { source: 'tournament_rebuy', userId: 'another-player' },
+            } as never)
+          );
+          await tick(2100);
+        }
+        expect(overviewReads()).toBe(1);
+        visibility.mockReturnValue('hidden');
+        act(() => {
+          document.dispatchEvent(new Event('visibilitychange'));
+          livePulse.onChange();
+        });
+        await tick(6000);
+        expect(overviewReads()).toBe(1);
+        visibility.mockReturnValue('visible');
+        act(() => {
+          document.dispatchEvent(new Event('visibilitychange'));
+          livePulse.onChange();
+        });
+        await tick(2100);
+        expect(overviewReads()).toBe(2);
+        act(() =>
+          balanceEvent({
+            type: 'BALANCE_UPDATED',
+            payload: { source: 'tournament_rebuy', userId: authUserId },
+          } as never)
+        );
+        await tick(2100);
+        expect(overviewReads()).toBe(mode === 'tournament' ? 3 : 2);
+      } finally {
+        visibility.mockRestore();
+      }
+    }
+  );
+
+  it('keeps confirmed statistics visible while a personal change is being read', async () => {
+    rpcPayload.quality = { ...(rpcPayload.quality as object), live_tail_included: true };
+    const read = () =>
+      rpcMock.mock.calls.filter(([name]) => name === 'ca_player_stats_overview_separated').length;
+    render(<PlayerStatsPage />);
+    const live = await screen.findByText('Live', { selector: '.stats-range-status' });
+    expect(read()).toBe(1);
+    let finish!: (value: { data: Record<string, unknown>; error: null }) => void;
+    rpcMock.mockImplementation((name: string) =>
+      name === 'ca_player_stats_overview_separated'
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : Promise.resolve({ data: null, error: null })
+    );
+    vi.useFakeTimers();
+    act(() => livePulse.onChange());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2050);
+    });
+    expect(read()).toBe(2);
+    expect(live).toHaveTextContent('Live');
+    await act(async () => {
+      finish({ data: rpcPayload, error: null });
+    });
+    expect(live).toHaveTextContent('Live');
   });
 
   it('refreshes rake when live stats change without changing the range', async () => {
@@ -464,6 +583,63 @@ describe('PlayerStatsPage mounts', () => {
       p_target_user: 'user-2',
       p_asset: 'chips',
     });
+    expect(rpcMock).not.toHaveBeenCalledWith(
+      'ca_player_stats_overview_separated',
+      expect.anything()
+    );
+  });
+
+  it('labels the shared profile mast with the authorized club that is actually displayed', async () => {
+    routeUserId = 'user-2';
+    const clubs = [
+      { id: 'club-a', name: 'Alpha Club' },
+      { id: 'club-b', name: 'Bravo Club' },
+    ];
+    statsRouteState.search = '?statsClub=club-b';
+    const scope = { target_user_id: routeUserId, visibility: 'shared_club', asset: 'chips' };
+    rpcMock.mockImplementation(async (fn: string, args) => {
+      if (fn === 'ca_player_stats_shared_clubs') {
+        return { data: { contract_version: 2, scope, clubs }, error: null };
+      }
+      if (fn !== 'ca_player_stats_shared_separated') return { data: null, error: null };
+      const hands = args.p_club_id === 'club-b' ? 75 : 40;
+      return {
+        data: {
+          contract_version: 2,
+          scope: {
+            ...scope,
+            club_id: args.p_club_id,
+            game_mode: 'cash',
+            range_days: args.p_days,
+            range_tz: args.p_tz,
+          },
+          overview: {
+            hands,
+            cash_hands: hands,
+            tournament_hands: 0,
+            hands_won: 8,
+            vpip: 0.25,
+            pfr: 0.15,
+            bb_per_100: 1.2,
+            last_played_at: null,
+          },
+          tournaments: { entries: 0, cashes: 0, wins: 0 },
+          generated_at: '2026-11-25T06:00:00Z',
+        },
+        error: null,
+      };
+    });
+    const view = render(<PlayerStatsPage />);
+    expect(await screen.findByRole('heading', { name: 'Bravo Club' })).toBeVisible();
+    const mast = screen.getByRole('heading', { name: 'Player Stats' }).closest('header');
+    expect(mast).toHaveTextContent('Bravo Club');
+    expect(await screen.findByRole('cell', { name: '75' })).toBeVisible();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    statsRouteState.search = '?statsClub=club-a';
+    view.rerender(<PlayerStatsPage />);
+    expect(await screen.findByRole('heading', { name: 'Alpha Club' })).toBeVisible();
+    expect(mast).toHaveTextContent('Alpha Club');
+    expect(await screen.findByRole('cell', { name: '40' })).toBeVisible();
     expect(rpcMock).not.toHaveBeenCalledWith(
       'ca_player_stats_overview_separated',
       expect.anything()
@@ -561,7 +737,7 @@ describe('PlayerStatsPage mounts', () => {
     expect(() => render(<PlayerStatsPage />)).not.toThrow();
     await waitFor(() => {
       expect(screen.getByText(/Overview/i)).toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: /Player Intelligence/i })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /Player Stats/i })).toBeInTheDocument();
       expect(screen.getByRole('group', { name: /Analysis Range/i })).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: /Evidence At A Glance/i })).toBeInTheDocument();
       expect(screen.getByText('Established')).toBeInTheDocument();
@@ -630,7 +806,10 @@ describe('PlayerStatsPage mounts', () => {
 
     expect(await screen.findByText('Mystery Sunday')).toBeVisible();
     expect(screen.getByText(/Mystery Bounty/)).toBeVisible();
-    expect(screen.getByText(/Prize 40.*1 KO 20.*Total 60/)).toBeVisible();
+    const breakdown = screen.getByLabelText('Prize Breakdown');
+    expect(breakdown).toHaveTextContent('Prize40');
+    expect(breakdown).toHaveTextContent('1 Knockout20');
+    expect(breakdown).toHaveTextContent('Total Won60');
     expect(document.querySelector('.tournament-item-net')).toHaveTextContent('+35');
   });
 
@@ -1047,6 +1226,12 @@ describe('PlayerStatsPage mounts', () => {
       expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'stats-panel-analysis');
       expect(scrollIntoView).toHaveBeenCalled();
     });
+    expect(screen.getByRole('heading', { name: 'Analysis', level: 1 })).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sessions' }, { timeout: 6000 }));
+    expect(
+      screen.getByRole('heading', { name: 'Cash Sessions' }).closest('[data-review]')
+    ).toHaveFocus();
+    expect(analysisTab).toHaveAttribute('aria-selected', 'true');
   });
 
   it('lazy-loads the Analysis tab chunk and the coach reads the page payload through the seam (phase 2)', async () => {
@@ -1078,6 +1263,7 @@ describe('PlayerStatsPage mounts', () => {
     render(<PlayerStatsPage />);
     // The tab strip mounts with the payload, not with the heading; on a loaded
     // runner the two are visibly apart (the awaited-element law, 2026-09-04).
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
     const analysisTab = await screen.findByRole('tab', { name: 'Analysis' }, { timeout: 6_000 });
     // The payload has painted once the hand count is on the page. Two places
     // print it, the headline deck and (once its chunk resolves) an Overview
@@ -1148,6 +1334,100 @@ describe('PlayerStatsPage mounts', () => {
     expect(normalizeHands({ ...envelope, hands: [] }, request)).toEqual([]);
   });
 
+  it('updates the open notable-hand list after personal activity without reselecting its mode', async () => {
+    rpcPayload.overall = { ...EMPTY_OVERALL, total_hands: 1, cash_hands: 1, hands_lost: 1 };
+    rpcPayload.lifetime = {
+      hands: 1,
+      first_hand_at: null,
+      last_hand_at: null,
+      indexed_complete: true,
+    };
+    rpcPayload.quality = { ...(rpcPayload.quality as object), exact_cash_hands: 1 };
+    // Use the real lazy panels. Their first-time Vite transformations are independent
+    // of the event debounce and must resolve before this interaction is timed.
+    await Promise.all([
+      import('../../src/pages/stats/AnalysisTab'),
+      import('../../src/pages/stats/HandsTab'),
+      import('../../src/components/stats/HoleCardHeatmap'),
+    ]);
+    const { container } = render(<PlayerStatsPage />);
+    const analysisTab = await screen.findByText(
+      'Analysis',
+      { selector: '[role="tab"]' },
+      { timeout: 6000 }
+    );
+    fireEvent.click(analysisTab);
+    const reads = () =>
+      rpcMock.mock.calls.filter(([name]) => name === 'ca_player_hands_separated').length;
+    // The RPC fires before the lazy Analysis panel and its hand contract have painted.
+    await screen.findByText(
+      'No Cash Hands Recorded Yet. Tournament Chips Are Not Ranked Here.',
+      undefined,
+      { timeout: 6000 }
+    );
+    expect(reads()).toBe(1);
+    const linkSelector = '#stats-panel-analysis a[aria-label^="Open Hand From"]';
+    expect(container.querySelector(linkSelector)).toBeNull();
+    notableHandsPayload.hands = [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        played_at: '2026-08-31T11:30:00Z',
+        variant: 'NLH',
+        big_blind: 2,
+        is_tournament: false,
+        position: 'BTN',
+        pot_size: 120.5,
+        won: 120.5,
+        profit: 80.5,
+        is_winner: true,
+        players: 6,
+        board: ['As', 'Kh', '2d'],
+        hole_cards: ['Ah', 'Ad'],
+      },
+    ];
+    // Advance only the coalescing window. Await the real destination and its selected mode.
+    const sendActivity = async (count: number) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        await act(async () => {
+          for (let i = 0; i < count; i++) livePulse.onChange();
+          await vi.advanceTimersByTimeAsync(2000);
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+    await sendActivity(1);
+    expect(reads()).toBe(2);
+    await waitFor(() =>
+      expect(container.querySelector(linkSelector)).toHaveAttribute(
+        'href',
+        expect.stringContaining('11111111-1111-4111-8111-111111111111')
+      )
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByText('Hands', { selector: '[role="tab"]' }));
+    const grid = vi.mocked(StatsFactsService.getHandGrid);
+    await waitFor(() => expect(grid.mock.calls.length).toBeGreaterThan(0), { timeout: 6000 });
+    const handsPanel = container.querySelector('[role="tabpanel"]');
+    expect(handsPanel).toHaveAttribute('id', 'stats-panel-hands');
+    await waitFor(
+      () => expect(handsPanel).toHaveTextContent(/No Hold.em Hands Recorded Yet For This Filter/i),
+      { timeout: 6000 }
+    );
+
+    expect(screen.getByRole('heading', { name: 'Hands', level: 1 })).toBeVisible();
+    openStatsRoute.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Review Hands' }));
+    expect(openStatsRoute).toHaveBeenCalledWith(
+      expect.stringMatching(/^\/hand-history\?source=stats&gameMode=cash&statsAsset=chips/)
+    );
+    const before = grid.mock.calls.length;
+    await sendActivity(2);
+    expect(grid).toHaveBeenCalledTimes(before + 1);
+    expect(reads()).toBe(2);
+  });
+
   it('shows unavailable and no evidence link for a wrong-scope notable-hands success', async () => {
     rpcPayload = {
       ...rpcPayload,
@@ -1188,6 +1468,7 @@ describe('PlayerStatsPage mounts', () => {
 
     try {
       render(<PlayerStatsPage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'More' }));
       fireEvent.click(await screen.findByRole('tab', { name: 'Analysis' }, { timeout: 6_000 }));
       await waitFor(() =>
         expect(rpcMock).toHaveBeenCalledWith(

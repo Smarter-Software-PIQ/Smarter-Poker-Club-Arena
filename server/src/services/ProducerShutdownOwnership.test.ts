@@ -155,7 +155,7 @@ describe('shared-state producer launch ownership', () => {
   });
 
   it('owns a fired Rakeback catch-up settlement', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const gate = deferred<void>();
       const settler = new RakebackSettlerService() as unknown as {
@@ -484,7 +484,7 @@ describe('producer shutdown source contract', () => {
       /const passIsCurrent = \(\) =>\s*this\.tickSerial === mySerial &&\s*\(generation === null \|\| this\.lifecycleIsCurrent\(generation\)\);/
     );
     expect(controller).toMatch(
-      /await uncappedTick\(rpc, 'fn_cash_clusters_tick_all', \{\s*p_eligible: eligible,\s*\}\);\s*if \(!passIsCurrent\(\)\) return summary;/
+      /await rpc\(uncappedTickAllRpcName, \{\s*p_eligible: eligible,\s*\}\);\s*if \(!passIsCurrent\(\)\) return summary;/
     );
     expect(controller).toMatch(
       /await this\.afterGameTick\(\s*row,\s*\(entry\.result \?\? \{\}\) as ClusterTickResult,\s*summary,\s*'pass',\s*generation,\s*passIsCurrent\s*\);\s*if \(!passIsCurrent\(\)\) return summary;/

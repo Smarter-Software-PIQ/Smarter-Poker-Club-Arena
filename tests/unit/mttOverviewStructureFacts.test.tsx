@@ -1,3 +1,5 @@
+import { supabase } from '../../src/lib/supabase';
+import { tournamentService } from '../../src/services/TournamentService';
 import React from 'react';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -140,6 +142,96 @@ describe('live tournament tabs share the committed blind amounts', () => {
     };
   }
 
+  it('keeps a database default flight number off ordinary events and shows recorded linked flights', () => {
+    const input = running(undefined, 0);
+    const base = {
+      ...input.tournament,
+      day_number: 1,
+      total_days: 1,
+      flight_number: 1,
+      is_multi_day: false,
+    };
+    const view = render(<DetailOverviewTab {...input} tournament={base} />);
+    const timeline = screen.getByText('Event Timeline').closest('details')!;
+    expect(timeline).not.toHaveTextContent('Flight 1');
+    view.rerender(
+      <DetailOverviewTab
+        {...input}
+        tournament={{ ...base, parent_tournament_id: '00000000-0000-0000-0000-000000000003' }}
+      />
+    );
+    expect(timeline).toHaveTextContent('Day 1A');
+  });
+
+  it('distinguishes scheduled and observed milestones, exposes personal state and routes only by explicit click', () => {
+    const event = running({ index: 0, small_blind: 100, big_blind: 200, ante: 0 }, 0);
+    const onOpenTab = vi.fn();
+    const onOpenEvent = vi.fn();
+    const parent = '00000000-0000-0000-0000-000000000002';
+    const tournament = { ...event.tournament, parent_tournament_id: parent, flight_number: 2 };
+    const { rerender } = render(
+      <DetailOverviewTab
+        {...event}
+        tournament={tournament}
+        onOpenTab={onOpenTab}
+        onOpenEvent={onOpenEvent}
+      />
+    );
+    const panel = screen.getByText('Event Timeline').closest('details')!;
+    act(() => panel.querySelector('summary')!.click());
+    expect(panel.textContent).toContain('Actual Start');
+    expect(panel.textContent).toContain('Your Stack');
+    expect(panel.textContent).toContain('Flight 2');
+    expect(onOpenEvent).not.toHaveBeenCalled();
+    act(() => within(panel).getByRole('button', { name: 'Parent Tournament' }).click());
+    expect(onOpenEvent).toHaveBeenCalledWith(parent);
+    act(() => within(panel).getByRole('button', { name: 'Your Ranking' }).click());
+    expect(onOpenTab).toHaveBeenCalledWith('ranking');
+    rerender(
+      <DetailOverviewTab
+        {...event}
+        tournament={{ ...tournament, status: 'CANCELLED', parent_tournament_id: '../bad' }}
+        onOpenEvent={onOpenEvent}
+      />
+    );
+    expect(panel.textContent).not.toContain('Parent Tournament');
+    expect(panel.textContent).not.toContain('Your Stack');
+    expect(panel.textContent).toContain('Cancelled');
+  });
+
+  it('shows a settled winner, separate bounty and results controls without projecting a payout', () => {
+    const event = running(null, 0);
+    render(
+      <DetailOverviewTab
+        {...event}
+        onOpenTab={vi.fn()}
+        tournament={{
+          ...event.tournament,
+          status: 'COMPLETED',
+          ended_at: new Date(epoch).toISOString(),
+        }}
+        entries={[
+          { ...event.entries[0], status: 'winner', position: 1, prize: 45, bounty_winnings: 8 },
+        ]}
+      />
+    );
+    expect(screen.getByText('Final Standings')).toBeInTheDocument();
+    expect(document.querySelector('.dov-podium__card--p1 img')).not.toBeNull();
+    expect(document.querySelector('.dov-podium__card--p1')?.textContent).toContain('Bounties: 8');
+    expect(screen.getByText('Event Timeline').closest('details')?.textContent).toContain(
+      'Finish Time'
+    );
+  });
+
+  it('reports current level progress to assistive technology', () => {
+    render(
+      <DetailOverviewTab {...running({ index: 0, small_blind: 100, big_blind: 200, ante: 0 }, 0)} />
+    );
+    const meter = screen.getByRole('progressbar', { name: 'Level Progress' });
+    expect(meter).toHaveAttribute('aria-valuenow', '13');
+    expect(meter).toHaveAttribute('aria-valuetext', '7:00 Remaining');
+  });
+
   it('shows elapsed running time from actual start and ticks during breaks', async () => {
     const input = running({ index: 0, small_blind: 100, big_blind: 200, ante: 0 }, 0);
     render(
@@ -178,6 +270,52 @@ describe('live tournament tabs share the committed blind amounts', () => {
       <DetailOverviewTab {...input} tournament={{ ...input.tournament, started_at: null }} />
     );
     expect(screen.getByText('Running Time').nextElementSibling).toHaveTextContent('Unavailable');
+  });
+
+  /* Dan 2026-12-22, on a running add-on event reading "--:--": "the late reg
+     ends clock doesn't count down or work". Its closing time is stamped only
+     when the add-on window opens, after late registration. */
+  it('counts an add-on event down to its close, then says what it is waiting for', async () => {
+    const input = running({ index: 0, small_blind: 100, big_blind: 200, ante: 0 }, 0);
+    const tournament = {
+      ...input.tournament,
+      // The column is text; the page hands it through unparsed.
+      blind_structure: JSON.stringify(input.tournament!.blind_structure),
+      add_on_available: true,
+      addon_period_ends_at: null,
+      late_reg_levels: 1,
+      late_reg_mins: 0,
+      started_at: new Date(epoch - 60_000).toISOString(),
+    } as unknown as typeof input.tournament;
+    const time = () => document.querySelector('.dov-hero__time')?.textContent;
+    const view = render(<DetailOverviewTab {...input} tournament={tournament} />);
+    // Seven minutes left in the last entry level, plus the add-on minute.
+    expect(screen.getByText('Late Reg Ends In')).toBeInTheDocument();
+    expect(time()).toBe('8:00');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(time()).toBe('7:59');
+
+    const stamped = {
+      ...tournament,
+      current_level: 1,
+      addon_period_started_at: new Date(epoch).toISOString(),
+      addon_period_ends_at: new Date(epoch + 43_000).toISOString(),
+    };
+    view.rerender(<DetailOverviewTab {...input} tournament={stamped} />);
+    expect(screen.getByText('Add-On Ends In')).toBeInTheDocument();
+    expect(time()).toBe('0:42');
+
+    // Hands still finishing past the estimate: open, with nothing to count.
+    const draining = {
+      ...tournament,
+      current_level: 1,
+      level_started_at: new Date(epoch - 300_000).toISOString(),
+    };
+    view.rerender(<DetailOverviewTab {...input} tournament={draining} />);
+    expect(time()).toBe('Starting');
+    expect(document.body.textContent).not.toContain('--:--');
   });
 
   it('counts down late registration rather than the current blind level', async () => {
@@ -815,4 +953,197 @@ describe('Details exposes registration and add-on terms', () => {
     expect(screen.queryByText('Add-On Cost')).toBeNull();
     expect(screen.queryByText('Add-On When')).toBeNull();
   });
+});
+
+describe('scheduled MTT showcase', () => {
+  afterEach(cleanup);
+  it('shows the actual next break and one copy of the clock stats while registering', () => {
+    const input = props(15000, [level(10), level(5, 0, true)]);
+    const { container } = render(
+      <MemoryRouter>
+        <DetailOverviewTab
+          {...input}
+          tournament={{
+            ...input.tournament,
+            status: 'REGISTERING',
+            start_time: new Date(Date.now() + 3600000).toISOString(),
+          }}
+        />
+      </MemoryRouter>
+    );
+    const countdown = screen.getByRole('region', { name: 'Tournament Starts In' });
+    expect(within(countdown).getByText('Next').querySelector('strong')).toHaveTextContent('Break');
+    expect(within(countdown).getByText('Starting Stack').nextElementSibling).toHaveTextContent(
+      '15,000'
+    );
+    for (const label of ['Tables', 'Level', 'Late Reg']) {
+      expect(within(countdown).getAllByText(label)).toHaveLength(1);
+      expect(
+        within(container.querySelector<HTMLElement>('.dov-stats')!).queryByText(label)
+      ).toBeNull();
+    }
+  });
+});
+
+describe('event timeline and recorded MTT results', () => {
+  const event = () => {
+    const input = props(1500, [level(8), level(9, 0, true)]);
+    return {
+      ...input,
+      currentUserId: 'winner',
+      tournament: {
+        ...input.tournament,
+        format_contract: 'mtt-v2',
+        tournament_type: 'MTT',
+        status: 'COMPLETED',
+        prize_pool: 245.5,
+        prize_pool_finalized: true,
+        started_at: '2026-12-16T18:00:00Z',
+        ended_at: '2026-12-16T19:43:12Z',
+        payout_structure: [{ place: 1, percentage: 100 }],
+      },
+      entries: [
+        {
+          id: 'x',
+          user_id: 'winner',
+          username: 'Winning Player',
+          avatar_url: null,
+          status: 'winner',
+          position: 1,
+          bounty_winnings: 4.25,
+        },
+        {
+          id: 'y',
+          user_id: 'other',
+          username: 'Runner Up',
+          avatar_url: null,
+          status: 'eliminated',
+          position: 2,
+          prize: 11.75,
+          eliminated_at: '2026-12-16T19:41:00Z',
+        },
+        {
+          id: 'z',
+          user_id: 'prior',
+          username: 'Before Merge',
+          avatar_url: null,
+          status: 'eliminated',
+          position: 3,
+          eliminated_at: '2026-12-16T18:03:00Z',
+        },
+      ],
+    } as TournamentTabProps;
+  };
+  it('does not substitute an unpaid ladder estimate for a missing winner payout', () => {
+    const input = event();
+    const view = render(<DetailOverviewTab {...input} />);
+    const winner = view.container.querySelector('.dov-podium__card--p1')!;
+    expect(winner).toHaveTextContent('Champion');
+    expect(winner.querySelector('.dov-podium__prize')).toHaveTextContent('Unconfirmed');
+    expect(winner).toHaveTextContent('4.25 Chips');
+    expect(screen.getByText('Event Timeline').closest('details')).toHaveTextContent('1h 43m 12s');
+    expect(screen.queryByText('Final Table Results')).toBeNull();
+  });
+  it('shows the real hourly break rule instead of structure rows and does not infer a final table by count', () => {
+    const input = event();
+    const tournament = {
+      ...input.tournament,
+      status: 'REGISTERING',
+      started_at: undefined,
+      ended_at: undefined,
+      prize_pool_finalized: false,
+      late_reg_levels: 3,
+      start_time: '2034-12-16T18:00:00Z',
+    };
+    const view = render(<DetailOverviewTab {...input} tournament={tournament} entries={[]} />);
+    const panel = screen.getByText('Event Timeline').closest('details')!;
+    expect(panel).toHaveTextContent('Registration Opens');
+    expect(panel).toHaveTextContent('Hourly At :55');
+    expect(panel).not.toHaveTextContent('Next Planned Break');
+    expect(panel).toHaveTextContent('End Of Level 3');
+    view.rerender(
+      <DetailOverviewTab
+        {...input}
+        isRegistered
+        entries={[{ ...input.entries[0], status: 'eliminated' }]}
+        tournament={{ ...tournament, status: 'RUNNING', synchronized_breaks: false }}
+      />
+    );
+    expect(screen.queryByText('You Are In')).toBeNull();
+    expect(panel).not.toHaveTextContent('Hourly At :55');
+    expect(panel).not.toHaveTextContent('Final Table Reached');
+  });
+  it('shows recorded finished awards in ranking without obsolete live stack comparisons', () => {
+    const input = event();
+    input.entries[0].prize = 23.75;
+    const { container } = render(
+      <MemoryRouter>
+        <RankingTab {...input} />
+      </MemoryRouter>
+    );
+    const hero = container.querySelector('.rk-hero')!;
+    expect(hero).toHaveTextContent('Your Result');
+    expect(hero).toHaveTextContent('23.75 Chips');
+    expect(hero).toHaveTextContent('4.25 Chips');
+    expect(hero).not.toHaveTextContent('Big Blinds');
+    expect(container.querySelector('.rk-row.tl-row--hero')).toHaveTextContent('23.75');
+  });
+
+  it('projects the durable final-table flag for the requested event', async () => {
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({
+        data: { id: 'structure-event', final_table_triggered: true },
+        error: null,
+      }),
+    };
+    const read = vi.spyOn(supabase, 'from').mockReturnValue(query as never);
+    try {
+      await expect(tournamentService.getTournament('structure-event')).resolves.toMatchObject({
+        final_table_triggered: true,
+      });
+      expect(query.select).toHaveBeenCalledWith(expect.stringContaining('final_table_triggered'));
+      expect(query.eq).toHaveBeenCalledWith('id', 'structure-event');
+    } finally {
+      read.mockRestore();
+    }
+  });
+  it.each([
+    ['structure-event', '2026-12-16T19:30:00Z', true],
+    ['structure-event', '2026-12-17T00:00:00Z', false],
+    ['other-event', '2026-12-16T19:30:00Z', false],
+  ])(
+    'reads only the scoped final-table transition after opening results (%s %s)',
+    async (id, stamp, valid) => {
+      const input = event();
+      input.tournament.final_table_triggered = true;
+      const query = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        abortSignal: vi.fn().mockReturnThis(),
+        maybeSingle: vi
+          .fn()
+          .mockResolvedValue({ data: { tournament_id: id, reached_at: stamp }, error: null }),
+      };
+      const read = vi.spyOn(supabase, 'from').mockReturnValue(query as never);
+      try {
+        render(<DetailOverviewTab {...input} />);
+        expect(read).not.toHaveBeenCalledWith('tournament_final_table_events');
+        const summary = screen.getByText('Final Table Results');
+        act(() => summary.click());
+        const list = summary.closest('details')!;
+        await within(list).findByText(valid ? 'Runner Up' : /Final Table Time Unavailable/);
+        expect(query.eq).toHaveBeenCalledWith('tournament_id', input.tournament.id);
+        expect(list.textContent).not.toContain('Before Merge');
+        expect(list.textContent).not.toContain('user_id');
+        if (valid) {
+          expect(list.textContent).toContain('Winning Player');
+          expect(list.textContent).toContain('11.75 Chips');
+        } else expect(list.textContent).not.toContain('Winning Player');
+      } finally {
+        read.mockRestore();
+      }
+    }
+  );
 });

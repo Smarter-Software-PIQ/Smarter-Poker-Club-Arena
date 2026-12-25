@@ -219,7 +219,7 @@ describe('A1.4 - handedness follows the family (R1)', () => {
     mount();
     fireEvent.click(screen.getByRole('button', { name: /^Classic/ }));
     fireEvent.click(screen.getByRole('button', { name: 'NLH' }));
-    fireEvent.click(screen.getByRole('button', { name: /Automated Must Move|Lightning Pool/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Automated Must Move|Lightning Tables/ }));
     await waitFor(() => expect(seatButtons()).toEqual([9, 6]));
     expect(screen.queryByText('6-Max Is Locked For Omaha Games')).toBeNull();
   });
@@ -228,7 +228,7 @@ describe('A1.4 - handedness follows the family (R1)', () => {
     mount();
     fireEvent.click(screen.getByRole('button', { name: /^Classic/ }));
     fireEvent.click(screen.getByRole('button', { name: 'PLO4' }));
-    fireEvent.click(screen.getByRole('button', { name: /Automated Must Move|Lightning Pool/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Automated Must Move|Lightning Tables/ }));
     await waitFor(() => expect(seatButtons()).toEqual([6]));
     expect(screen.getByText('6-Max Is Locked For Omaha Games')).toBeTruthy();
     const only = document.querySelector('[data-step="handedness"] button[aria-pressed]');
@@ -311,7 +311,7 @@ describe('the flow shows the card the lobby will paint', () => {
     mount();
     fireEvent.click(screen.getByRole('button', { name: /^Lightning Games/ }));
     fireEvent.click(screen.getByRole('button', { name: 'PLO6' }));
-    fireEvent.click(screen.getByRole('button', { name: /Automated Must Move|Lightning Pool/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Automated Must Move|Lightning Tables/ }));
     await waitFor(() => expect(seatButtons()).toEqual([6]));
     fireEvent.click(screen.getByRole('button', { name: 'Use The Usual Stakes' }));
     await waitFor(() =>
@@ -363,7 +363,7 @@ describe('the six steps render in the OPORD order and wait on each other', () =>
     for (const b of document.querySelectorAll('[data-step="stakes"] button')) {
       expect((b as HTMLButtonElement).disabled).toBe(true);
     }
-    fireEvent.click(screen.getByRole('button', { name: /Automated Must Move|Lightning Pool/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Automated Must Move|Lightning Tables/ }));
     await waitFor(() => expect(seatButtons().length).toBeGreaterThan(0));
     expect(save().disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Use The Usual Stakes' }));
@@ -423,7 +423,7 @@ const createArgs = () => {
 
 describe("I1 - the template's promise is printed, never offered (2026-09-09)", () => {
   it('the rules step has no ante radio, no bomb-pot switch, no bomb trigger, ante or boards control', async () => {
-    await walkToRules(/^Lightning Games/, 'NLH', /Automated Must Move|Lightning Pool/);
+    await walkToRules(/^Lightning Games/, 'NLH', /Automated Must Move|Lightning Tables/);
     const rules = document.querySelector('[data-step="overrides"]') as HTMLElement;
     expect(rules.querySelector('input[name="regular_ante"]')).toBeNull();
     expect(rules.querySelector('input[name="bomb_trigger"]')).toBeNull();
@@ -442,7 +442,7 @@ describe("I1 - the template's promise is printed, never offered (2026-09-09)", (
   });
 
   it('a Lightning game prints its promise in Title Case, each line saying the template set it', async () => {
-    await walkToRules(/^Lightning Games/, 'NLH', /Automated Must Move|Lightning Pool/);
+    await walkToRules(/^Lightning Games/, 'NLH', /Automated Must Move|Lightning Tables/);
     const promise = screen.getByTestId('cash-create-promise');
     expect(promise.getAttribute('role')).toBe('group');
     const rows = [...promise.querySelectorAll('[data-rule]')].map((r) => ({
@@ -472,7 +472,7 @@ describe("I1 - the template's promise is printed, never offered (2026-09-09)", (
   });
 
   it('p_overrides never carries a template-locked key, and the preview card reads the snapshot', async () => {
-    await walkToRules(/^Lightning Games/, 'NLH', /Automated Must Move|Lightning Pool/);
+    await walkToRules(/^Lightning Games/, 'NLH', /Automated Must Move|Lightning Tables/);
     // The card the lobby will paint says the template's rules, not a host edit.
     expect(document.querySelector('.cash-create__preview-card')?.textContent).toContain(
       'Big Blind Ante'
@@ -617,7 +617,7 @@ describe('I5 - a rung the club already holds is greyed with the reason', () => {
     mount();
     fireEvent.click(screen.getByRole('button', { name: /^Classic/ }));
     fireEvent.click(screen.getByRole('button', { name: 'NLH' }));
-    fireEvent.click(screen.getByRole('button', { name: /Automated Must Move|Lightning Pool/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Automated Must Move|Lightning Tables/ }));
     await waitFor(() =>
       expect((screen.getByRole('button', { name: '1/2' }) as HTMLButtonElement).disabled).toBe(true)
     );

@@ -762,11 +762,8 @@ describe('EngineWebSocketServer subscription phase evidence', () => {
     clock = 1600;
     finishOld(allowed);
     await flush();
-    expect(records().map((r) => [r.attempt, r.outcome])).toEqual([
-      [2, 'subscribed'],
-      [1, 'interrupted'],
-    ]);
-    expect(records()[1]).toMatchObject({
+    expect(records().map((r) => [r.attempt, r.outcome])).toEqual([[1, 'interrupted']]);
+    expect(records()[0]).toMatchObject({
       authorityReturnedAtMs: 1500,
       tableReadyAtMs: null,
       ackQueuedAtMs: null,
@@ -807,8 +804,29 @@ describe('EngineWebSocketServer subscription phase evidence', () => {
     expect(socket.sent.map((s) => JSON.parse(s).code)).toEqual(['SUB_FAILED']);
   });
 
+  it('skips synchronous console.info for fast healthy subscriptions', async () => {
+    const { server, hub } = makeServer({
+      authorizeConnection: async () => {
+        clock += 25;
+        return allowed;
+      },
+    });
+    const socket = makeFakeWs();
+    (server as unknown as { onUpgradedMux: Handler }).onUpgradedMux(socket, 'user-1', null);
+    socket.emitMessage({ type: 'SUBSCRIBE', tableId: T1 });
+    await flush();
+    expect(records()).toEqual([]);
+    expect(socket.sent.map((s) => JSON.parse(s).type)).toEqual(['SUBSCRIBED']);
+    expect(hub.subscribe).toHaveBeenCalledOnce();
+  });
+
   it('neither invents an initial frame nor lets a logger failure change a live subscription', async () => {
-    const { server, hub } = makeServer();
+    const { server, hub } = makeServer({
+      authorizeConnection: async () => {
+        clock += 600;
+        return allowed;
+      },
+    });
     const socket = makeFakeWs();
     (server as unknown as { onUpgradedMux: Handler }).onUpgradedMux(socket, 'user-1', null);
     log.mockImplementation(() => {
@@ -820,8 +838,9 @@ describe('EngineWebSocketServer subscription phase evidence', () => {
       outcome: 'subscribed',
       ensureStartedAtMs: null,
       firstHubFrameQueuedAtMs: null,
-      ackQueuedAtMs: 0,
-      hubSubscribedAtMs: 0,
+      ackQueuedAtMs: 600,
+      hubSubscribedAtMs: 600,
+      totalMs: 600,
     });
     expect(socket.sent.map((s) => JSON.parse(s).type)).toEqual(['SUBSCRIBED']);
     expect(hub.subscribe).toHaveBeenCalledOnce();
@@ -922,7 +941,10 @@ describe('engine resync failure isolation', () => {
     ws.emitMessage({ type: 'SUBSCRIBE', tableId: T1 });
     await flush();
     expect(hub.subscribe).toHaveBeenCalledOnce();
-    expect(onConnect).toHaveBeenCalledWith(T1, 'user-1');
+    expect(onConnect).toHaveBeenCalledWith(T1, 'user-1', null, {
+      clientIp: '1.2.3.4',
+      deviceFingerprint: null,
+    });
     ws.emitClose();
   });
 

@@ -28,6 +28,8 @@
  */
 
 import { supabase } from './supabase/client.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
+import { bindToProcessRoot } from './supabase/dataActorContext.js';
 import { channelHub } from '../hub/ChannelHub.js';
 import { reportError } from './errorReporter.js';
 
@@ -98,8 +100,13 @@ export async function pushFinancialUpdateNow(
 }
 
 /** The call sites use this: never awaited, never throws into the money path. */
+const pushFinancialUpdateBackground = bindToProcessRoot(
+  (userId: string, opts: FinancialPushOptions): Promise<boolean> =>
+    runInBackgroundDbLane('financial_push', () => pushFinancialUpdateNow(userId, opts))
+);
+
 export function pushFinancialUpdate(userId: string, opts: FinancialPushOptions = {}): void {
-  void pushFinancialUpdateNow(userId, opts).catch((err) =>
+  void pushFinancialUpdateBackground(userId, opts).catch((err) =>
     reportError(err, 'financialPush.push_failed', { userId, tableId: opts.tableId ?? null })
   );
 }

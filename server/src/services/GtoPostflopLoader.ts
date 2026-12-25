@@ -34,6 +34,8 @@ const REFRESH_MS = 6 * 60 * 60_000;
 const RETRY_MS = 30_000;
 const MAX_RETRY_MS = 5 * 60_000;
 const PAGE = 500;
+/** Bounded page-fetch concurrency once exact row count is known at snapshotBoundary(). */
+export const GTO_POSTFLOP_FETCH_CONCURRENCY = 4;
 
 export interface GtoPostflopSnapshotBoundary {
   count: number | null;
@@ -85,6 +87,33 @@ export interface GtoPostflopSnapshot {
   boundary: GtoPostflopSnapshotBoundary;
 }
 
+async function fetchGtoPostflopPage(
+  offset: number,
+  signal?: AbortSignal
+): Promise<GtoPostflopRow[]> {
+  const query = supabase
+    .from('gto_postflop_compact')
+    .select('street, game_family, position, depth_bucket, texture_class, facing, hand_matrix')
+    // the full unique key, so paging stays stable while the V30 driver
+    // inserts rows into the same table
+    .order('street', { ascending: true })
+    .order('game_family', { ascending: true })
+    .order('position', { ascending: true })
+    .order('depth_bucket', { ascending: true })
+    .order('texture_class', { ascending: true })
+    .order('facing', { ascending: true })
+    .range(offset, offset + PAGE - 1);
+  const abortable = query as typeof query & {
+    abortSignal?: (s: AbortSignal) => typeof query;
+  };
+  const { data, error } =
+    signal && typeof abortable.abortSignal === 'function'
+      ? await abortable.abortSignal(signal)
+      : await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []) as GtoPostflopRow[];
+}
+
 /**
  * The one read of the open-node source: a complete, boundary-checked snapshot.
  * The live load and the offline Phase 6C store snapshot
@@ -92,25 +121,52 @@ export interface GtoPostflopSnapshot {
  */
 export async function fetchGtoPostflopSnapshot(): Promise<GtoPostflopSnapshot> {
   const before = await snapshotBoundary();
+  if (before.count === null) {
+    throw new Error('gto_postflop_exact_count_unavailable');
+  }
 
   const rows: GtoPostflopRow[] = [];
-  for (let offset = 0; ; offset += PAGE) {
-    const { data, error } = await supabase
-      .from('gto_postflop_compact')
-      .select('street, game_family, position, depth_bucket, texture_class, facing, hand_matrix')
-      // the full unique key, so paging stays stable while the V30 driver
-      // inserts rows into the same table
-      .order('street', { ascending: true })
-      .order('game_family', { ascending: true })
-      .order('position', { ascending: true })
-      .order('depth_bucket', { ascending: true })
-      .order('texture_class', { ascending: true })
-      .order('facing', { ascending: true })
-      .range(offset, offset + PAGE - 1);
-    if (error) throw new Error(error.message);
-    if (!data || data.length === 0) break;
-    rows.push(...(data as GtoPostflopRow[]));
-    if (data.length < PAGE) break;
+  const totalPages = Math.ceil(before.count / PAGE);
+  if (totalPages > 0) {
+    const pages: Array<GtoPostflopRow[]> = new Array(totalPages);
+    let nextPage = 0;
+    let aborted = false;
+    let firstError: unknown = null;
+    const abortController = new AbortController();
+    const concurrency = Math.min(GTO_POSTFLOP_FETCH_CONCURRENCY, totalPages);
+    const workers = Array.from({ length: concurrency }, async () => {
+      for (;;) {
+        if (aborted || abortController.signal.aborted) return;
+        const pageIndex = nextPage++;
+        if (pageIndex >= totalPages) return;
+        try {
+          const page = await fetchGtoPostflopPage(pageIndex * PAGE, abortController.signal);
+          if (aborted || abortController.signal.aborted) return;
+          pages[pageIndex] = page;
+        } catch (err) {
+          if (!aborted) {
+            aborted = true;
+            firstError = err;
+            abortController.abort();
+          }
+          return;
+        }
+      }
+    });
+    const settled = await Promise.allSettled(workers);
+    if (aborted) {
+      throw firstError;
+    }
+    const rejected = settled.find(
+      (result): result is PromiseRejectedResult => result.status === 'rejected'
+    );
+    if (rejected) {
+      throw rejected.reason;
+    }
+    for (let i = 0; i < totalPages; i++) {
+      const page = pages[i];
+      if (page && page.length > 0) rows.push(...page);
+    }
   }
   const after = await snapshotBoundary();
   assertCompleteGtoPostflopSnapshot(before, rows.length, after);

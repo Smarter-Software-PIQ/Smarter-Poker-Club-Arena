@@ -24,8 +24,19 @@ import { publicMemoryDomainFromRules } from '../engine/HorsePublicMemoryDomain.j
  * The think time is mapped exactly as the physical engine maps it, including
  * the time-bank burn for a "tank" decision when the horse's bank is usable.
  */
-import { opponentHudSnapshotField } from '../services/OpponentHudStore.js';
+import {
+  opponentHudReadInstantsBySeat,
+  opponentKnowledgeHeldBySeat,
+  opponentHudSnapshotField,
+  opponentRecordSnapshotField,
+} from '../services/OpponentHudStore.js';
+import { horseOptionsOn, recordHorseError } from '../services/HorseErrorLog.js';
 import { HorseLogic, type HorseGameStateV2 } from '../engine/HorseLogic.js';
+import {
+  horseDecisionEarlyLookActionsOf,
+  horseDecisionOwnVpipOf,
+  type HorseDecisionRecordOwnVpip,
+} from '../engine/HorseDecisionRecord.js';
 import { riverNutsRaise } from '../engine/HorseRiverNuts.js';
 import { omahaValueSizeBandHolds } from '../engine/HorseOmahaValueSizeBand.js';
 import { omahaFallbackPricedCall } from '../engine/HorseOmahaFacingBetEquity.js';
@@ -109,6 +120,9 @@ export interface LightningHorseTurn {
    * this sitting (LightningHorseVpipLedger). Null or absent: no floor.
    */
   vpipFloor?: LightningHorseVpipFloorInput | null;
+  /** vpipFloorLimpFoldsToARaise (default OFF): this Horse's accepted limp of this hand was the pool floor's one
+   *  action (remembered by the hand host from the decision's own mark). Absent or false: no field in the snapshot. */
+  vpipFloorLimped?: boolean;
   /**
    * ENGINE RUNTIME SETTINGS (2026-11-19): the Horse parameters the hand pinned that differ from the compiled defaults
    * (horseDecideOptsFromRuntimeSettings). Absent at the defaults: the snapshot carries no options, as before.
@@ -131,6 +145,20 @@ export interface LightningHorseDecision {
   /** COREGUARD: the omahaMathCore receipt of a worker-failure answer the core's minimal computation priced
    *  (omahaMathCoreRecover); absent otherwise (the lane's own decision carries its receipt in `fast`). */
   omahaMathCore?: HorseDecision['omahaMathCore'];
+  /** RECORD ONLY (2026-12-18): the read instants of the opponent HUD profiles behind the asked snapshot's packet, by
+   *  seat (OpponentHudStore opponentHudReadInstantsBySeat). Kept beside the snapshot for the decision's record;
+   *  never in the snapshot, the worker request or the decision key. */
+  hudReadInstants?: Array<[number, number]>;
+  /** RECORD ONLY (2026-12-21): the pool floor read the asked snapshot carried (HorseDecisionRecord `ov`); never a
+   *  decision input. */
+  ownVpip?: HorseDecisionRecordOwnVpip;
+  /** RECORD ONLY (2026-12-22): what the platform held on each live opponent (HorseDecisionRecord `kh`); never a
+   *  decision input. */
+  knowledgeHeld?: Array<[number, number]>;
+  /** RECORD ONLY (replay33, 2026-12-25): on an EARLY LOOK only, how many actions the hand's action list held in the
+   *  snapshot this decision was asked on (HorseDecisionRecord `el`). An early look decides before the seat's turn; its
+   *  fold lands at the turn, after the seats in between have acted. Never a decision input. */
+  earlyLookActions?: number;
 }
 
 /** The physical engine's snapshot of this turn, for this horse. */
@@ -226,6 +254,7 @@ export function buildLightningHorseSnapshot(turn: LightningHorseTurn): LiveHorse
           },
         }
       : {}),
+    ...(turn.vpipFloorLimped === true ? { ownVpipFloorLimpThisHand: true } : {}),
     ...(turn.sevenDeuceEnabled === true
       ? {
           sevenDeuceEnabled: true,
@@ -253,6 +282,7 @@ export function buildLightningHorseSnapshot(turn: LightningHorseTurn): LiveHorse
     ...(turn.horseOpts ? { opts: { ...turn.horseOpts } } : {}),
     // OPPONENT HUD (2026-11-20, lane OPPONENT-HUD): the opponents' lifetime public profiles while armed; {} otherwise.
     ...opponentHudSnapshotField(gameState, decisionPlayer.user_id, turn.now),
+    ...opponentRecordSnapshotField(gameState, decisionPlayer.user_id),
   };
   snapshot.decisionKey = buildHorseDecisionKey(snapshot);
   return snapshot;
@@ -279,6 +309,16 @@ export async function decideLightningHorse(
     }
     const snapshot = buildLightningHorseSnapshot(turn);
     asked = snapshot;
+    // RECORD ONLY: read beside the finished snapshot (its key is already built), handed to the record on accept.
+    const hudReadInstants = opponentHudReadInstantsBySeat(
+      snapshot.gameState,
+      snapshot.player.user_id,
+      (snapshot as { opponentHud?: unknown }).opponentHud !== undefined
+    );
+    // RECORD ONLY (2026-12-21, inputs24): the pool floor read this decision received (`ov`); never a decision input.
+    const ownVpip = horseDecisionOwnVpipOf(snapshot.gameState);
+    // RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`); never a decision input.
+    const knowledgeHeld = opponentKnowledgeHeldBySeat(snapshot.gameState, snapshot.player.user_id);
     const fast = await lane().decideFast(snapshot, signal, {
       deadlineMs: horseDecisionDeadlineMs({
         actionTimeSeconds: turn.actionTimeSeconds,
@@ -292,6 +332,12 @@ export async function decideLightningHorse(
       workerFallback: false,
       fast,
       ...(fast.decision.valueSize !== undefined ? { valueSize: fast.decision.valueSize } : {}),
+      ...(hudReadInstants ? { hudReadInstants } : {}),
+      ...(ownVpip ? { ownVpip } : {}),
+      ...(knowledgeHeld ? { knowledgeHeld } : {}),
+      ...(turn.earlyLook === true
+        ? { earlyLookActions: horseDecisionEarlyLookActionsOf(snapshot.gameState) }
+        : {}),
     });
   } catch (err) {
     if (signal.aborted) throw err;
@@ -313,6 +359,28 @@ export async function decideLightningHorse(
       noteLightningHorseFallback(turn, fallbackReason);
     } catch {
       /* metrics must never affect gameplay */
+    }
+    // THE HORSE ERROR LOG (2026-11-24): a turn decision that fell back is a durable public-context row
+    // (services/HorseErrorLog.ts). An early look acts for no seat and is only counted above.
+    if (!turn.earlyLook) {
+      let street: string | null = null;
+      try {
+        street = String(turn.hc.getState().stage);
+      } catch {
+        street = null;
+      }
+      recordHorseError({
+        type: 'lightning_fallback',
+        reason: fallbackReason,
+        error: err,
+        horseId: turn.userId,
+        tableId: turn.handJournalCoordinate?.tableId ?? null,
+        handNumber: turn.handJournalCoordinate?.handNumber ?? null,
+        variant: turn.variant,
+        mode: 'cash',
+        street,
+        optionsOn: horseOptionsOn((asked as { opts?: unknown } | null)?.opts),
+      });
     }
     onWorkerFailure?.(err);
     // COREGUARD (owner 2026-11-19 8:48 PM): a PLO4/PLO5 decision the core owns
@@ -454,6 +522,32 @@ export function lightningHorseThinkTimeMs(input: {
   const u = Math.max(1e-6, 1 - random());
   const backoff = Math.min(-Math.log(u) * 900, Math.max(0, cap - 2500));
   return Math.round(Math.max(250, cap - backoff));
+}
+
+/**
+ * Empty-pool think-time throttle (2026-12-21): when a Lightning hand has zero
+ * human participants AND zero human spectators (neither in a player room nor on
+ * any public anchor table), scale ordinary Horse turn think time gently to cut
+ * background CPU/DB hand churn while remaining strictly below the turn clock.
+ * Fast-fold reaction times are untouched; any hand with a human player or human
+ * spectator is byte-identical.
+ */
+export const LIGHTNING_EMPTY_POOL_THINK_SCALE = 1.65;
+export const LIGHTNING_EMPTY_POOL_CLOCK_MARGIN_MS = 3_000;
+
+export function lightningEmptyPoolThinkTimeMs(input: {
+  baseThinkMs: number;
+  actionTimeMs: number;
+  workerFallback: boolean;
+  emptyPool: boolean;
+}): number {
+  if (!input.emptyPool || input.workerFallback) return input.baseThinkMs;
+  const scaled = Math.round(input.baseThinkMs * LIGHTNING_EMPTY_POOL_THINK_SCALE);
+  const safeCeiling = Math.max(
+    input.baseThinkMs,
+    input.actionTimeMs - LIGHTNING_EMPTY_POOL_CLOCK_MARGIN_MS
+  );
+  return Math.min(scaled, safeCeiling);
 }
 
 /**

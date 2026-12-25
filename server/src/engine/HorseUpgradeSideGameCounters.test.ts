@@ -31,7 +31,7 @@ const upgradeFires = (): Record<string, number> =>
 beforeEach(() => {
   enableBrainTelemetry();
   drainFires();
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
 });
 
 afterEach(() => {

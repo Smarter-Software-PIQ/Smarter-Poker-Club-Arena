@@ -33,6 +33,30 @@ import {
   seatCardSide,
 } from '../../src/lib/tableSeatGeometry';
 
+import { fitSeatToViewport, seatPodPx } from '../../src/components/table/tableGeometry';
+
+describe('upright desktop rail', () => {
+  it.each([7, 8, 9, 10])('keeps %i seats attached through desktop stage changes', (seats) => {
+    for (const w of [400, 428, 605]) {
+      const canvas = { w, h: w / 0.605, desktopRail: true, portraitViewport: false };
+      const ring = seatLayoutFor(seats);
+      for (const tournament of [true, false]) {
+        const pod = seatPodPx(1280, false, w, { seats, tournament, canvasHeightPx: canvas.h });
+        const fitted = ring.map((p) => fitSeatToViewport(p, canvas, 1280, pod, undefined, seats));
+        expect(fitted[0]).toEqual(ring[0]);
+        for (const p of fitted.slice(1)) {
+          if (p.y < 20) expect((p.y * canvas.h) / 100 + pod.h / 2).toBeLessThan(canvas.h * 0.14);
+          else expect((Math.min(p.x, 100 - p.x) * w) / 100 + pod.w / 2).toBeLessThan(w * 0.14);
+        }
+        for (const p of ring)
+          expect(
+            fitSeatToViewport(p, { ...canvas, landscape: true }, 1280, pod, undefined, seats)
+          ).toEqual(p);
+      }
+    }
+  });
+});
+
 const SIZES = [2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 describe('every table size has a complete ring', () => {

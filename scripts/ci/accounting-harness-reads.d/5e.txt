@@ -1,0 +1,9 @@
+scripts/ci/fixtures/hand-submission/current-stack-authority-20260918.json
+scripts/ci/test-player-command-history.py
+scripts/dev/fixtures/lightning-release-hold-ground.sql
+supabase/migrations/20261028163610_two_seat_fixed_field_sng_satellites.sql
+supabase/migrations/20261117225349_finished_tournament_table_resolves_its_stall.sql
+supabase/migrations/20261210202312_messenger_send_commits_notification_intent.sql
+tests/fixtures/ledger-invariant/cashout-bootstrap.sql
+tests/fixtures/union-pnl-blocked-resolution/schema.sql
+tests/sql/finalized-pool-freeze-arming-fixture.sql

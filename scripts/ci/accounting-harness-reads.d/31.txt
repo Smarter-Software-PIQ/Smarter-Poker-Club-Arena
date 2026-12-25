@@ -1,0 +1,11 @@
+scripts/ci/fixtures/backed-payout-scan/reviewed-return-index-native.py
+scripts/ci/fixtures/commission-club-history-preimages.json
+scripts/ci/fixtures/player-command-hand-totals/detail-preimage.sql
+scripts/ci/fixtures/satellite-ledger-audit-index/ledger.sql
+scripts/ci/probes/spin-expiry/inputs/entry-sequence-authority.sql
+scripts/dev/fixtures/departure-admin-function.sql
+scripts/qualification/fixtures/spin-history-retention/history-writer-authority.json
+supabase/migrations/20261007000420_a_real_alert_reaches_the_owner.sql
+supabase/migrations/20261010003544_a_chip_request_approval_key_belongs_to_its_approver.sql
+supabase/migrations/20261106055718_all_earned_rake_includes_tournament_shares.sql
+supabase/migrations/20261114171135_cashier_history_club_book_reads_by_index_per_type_group.sql

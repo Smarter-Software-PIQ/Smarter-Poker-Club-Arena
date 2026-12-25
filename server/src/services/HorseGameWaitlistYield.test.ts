@@ -108,6 +108,37 @@ describe('the attribution: one game-list person, one table, once', () => {
     ).toBeNull();
   });
 
+  it('prefers a live feeder with horses over a higher-horse Main, falling back when no live feeder has horses', () => {
+    // Live feeder with fewer horses still beats Main 1 & Main 2 so fn_offer_open_seat
+    // offers the freed Feeder chair immediately instead of waiting for a must-move cascade.
+    expect(
+      yieldTableForGame(MUSTMOVE, [
+        { id: T_A, clusterId: MUSTMOVE, lifecycle: 'live', role: 'main', horses: 9 },
+        { id: T_B, clusterId: MUSTMOVE, lifecycle: 'live', role: 'main', horses: 8 },
+        { id: T_C, clusterId: MUSTMOVE, lifecycle: 'live', role: 'feeder', horses: 2 },
+      ])
+    ).toBe(T_C);
+
+    // Among multiple live feeders, picks the one with most horses, ties by id.
+    expect(
+      yieldTableForGame(MUSTMOVE, [
+        { id: T_A, clusterId: MUSTMOVE, lifecycle: 'live', role: 'main', horses: 9 },
+        { id: T_C, clusterId: MUSTMOVE, lifecycle: 'live', role: 'feeder', horses: 4 },
+        { id: T_B, clusterId: MUSTMOVE, lifecycle: 'live', role: 'feeder', horses: 4 },
+      ])
+    ).toBe(T_B);
+
+    // Breaking feeder, opening feeder, or 0-horse live feeder falls back to highest-horse live Main.
+    expect(
+      yieldTableForGame(MUSTMOVE, [
+        { id: T_A, clusterId: MUSTMOVE, lifecycle: 'live', role: 'main', horses: 6 },
+        { id: T_B, clusterId: MUSTMOVE, lifecycle: 'breaking', role: 'feeder', horses: 5 },
+        { id: T_C, clusterId: MUSTMOVE, lifecycle: 'opening', role: 'feeder', horses: 2 },
+        { id: T_M, clusterId: MUSTMOVE, lifecycle: 'live', role: 'feeder', horses: 0 },
+      ])
+    ).toBe(T_A);
+  });
+
   it('a horse on the game list is ignored', () => {
     expect(attribute([row({ user_id: HORSE_WAITER })]).size).toBe(0);
   });
@@ -329,12 +360,12 @@ describe('the rotator stands exactly one horse up for a game-list person', () =>
     }
   );
 
-  it('Lightning game, all 18 seats horses, one person on the game list: one horse, one table', async () => {
+  it('Lightning game, all 18 seats horses, one person on the game list: one horse, one table (prefers live feeder)', async () => {
     const { leaves } = await run(lightningFloor({ gameWaitlist: [gameRow()] }));
     expect(leaves).toHaveLength(1);
-    expect(leaves[0].tableId).toBe(T_A);
-    // The newest arrival is the one asked, as for any table-list person.
-    expect(leaves[0].userId).toBe(HORSES[0]);
+    expect(leaves[0].tableId).toBe(T_B);
+    // The newest arrival at the feeder (T_B) is the one asked, as for any table-list person.
+    expect(leaves[0].userId).toBe(HORSES[6]);
   });
 
   it('a horse on the game list stands nobody up', async () => {
@@ -456,6 +487,58 @@ describe('the fleet subtracts the game-list person from exactly one table', () =
     expect([...out.entries()]).toEqual([[T_C, 1]]);
     expect(calls).not.toContain('cash_game_waitlist');
   });
+
+  it('tracks humansNotifiedByTable strictly for status === notified so waiting rows never suppress Table-2 anti-stall bridge', async () => {
+    fakeDb(
+      lightningFloor({
+        gameWaitlist: [gameRow()],
+        tableWaitlist: [
+          { id: 'tw-wait', table_id: T_B, user_id: PERSON2, status: 'waiting' },
+          { id: 'tw-notif', table_id: T_C, user_id: PERSON2, status: 'notified' },
+          { id: 'tw-horse-notif', table_id: T_B, user_id: HORSE_WAITER, status: 'notified' },
+        ],
+      })
+    );
+    const f = fleet();
+    const waiting: Map<string, number> = await f.humansWaitingByTable(
+      new Set([...HORSES, HORSE_WAITER]),
+      () => true,
+      gameTables,
+      []
+    );
+    const notified: Map<string, number> = f.humansNotifiedByTable;
+    // humansWaitingByTable counts game waitlist (T_A), table waiting (T_B), and table notified (T_C)
+    expect(waiting.get(T_A)).toBe(1);
+    expect(waiting.get(T_B)).toBe(1);
+    expect(waiting.get(T_C)).toBe(1);
+    // humansNotifiedByTable ONLY counts human table_waitlist rows with status === 'notified'
+    expect(notified.get(T_A) ?? 0).toBe(0);
+    expect(notified.get(T_B) ?? 0).toBe(0);
+    expect(notified.get(T_C)).toBe(1);
+
+    // Waiting rows (T_B) and game-waitlist rows (T_A) do NOT suppress needsTable2AntiStallBridge;
+    // an actual notified offer (T_C) DOES suppress it.
+    const { needsTable2AntiStallBridge } = await import('./HorseGameQueue.js');
+    const baseBridge = {
+      clusterId: 'g1',
+      clusterTableCount: 2,
+      isPrimaryMain: false,
+      createdAt: new Date(NOW - 60_000).toISOString(),
+      nowMs: NOW,
+      seatedHumans: 2,
+      seatedHorses: 0,
+      maxPlayers: 9,
+    };
+    expect(
+      needsTable2AntiStallBridge({ ...baseBridge, pendingOffers: notified.get(T_A) ?? 0 })
+    ).toBe(true);
+    expect(
+      needsTable2AntiStallBridge({ ...baseBridge, pendingOffers: notified.get(T_B) ?? 0 })
+    ).toBe(true);
+    expect(
+      needsTable2AntiStallBridge({ ...baseBridge, pendingOffers: notified.get(T_C) ?? 0 })
+    ).toBe(false);
+  });
 });
 
 describe("Stable Hand's human_yield applies yieldCount once, on one table", () => {
@@ -492,14 +575,14 @@ describe("Stable Hand's human_yield applies yieldCount once, on one table", () =
     );
   };
 
-  it('one person on a Lightning list: human_yield orders on exactly one table, yieldCount(1) of them', async () => {
+  it('one person on a Lightning list: human_yield orders on exactly one table (prefers live feeder), yieldCount(1) of them', async () => {
     hostFloor([gameRow()]);
     const snap = await buildFloorSnapshot();
     expect(snap.unreadableHosts).toEqual([]);
     const yields = planFloor(snap).stand.filter((o) => o.reason === 'human_yield');
-    expect(new Set(yields.map((o) => o.tableId))).toEqual(new Set([T_A]));
+    expect(new Set(yields.map((o) => o.tableId))).toEqual(new Set([T_B]));
     expect(yields).toHaveLength(2); // yieldCount(1) = humans_waiting + 1
-    const t = snap.hosts[0].tables.find((x) => x.tableId === T_A)!;
+    const t = snap.hosts[0].tables.find((x) => x.tableId === T_B)!;
     expect(t.waitlistOldestJoinedAtMs).toBe(NOW - 60_000);
   });
 

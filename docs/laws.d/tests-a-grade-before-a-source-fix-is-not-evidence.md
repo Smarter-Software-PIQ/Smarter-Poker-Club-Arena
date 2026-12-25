@@ -1,0 +1,3 @@
+# tests/a-grade-before-a-source-fix-is-not-evidence.law.test.ts
+
+`docs/horse-source-fixes.json` records merged source fixes to shared decision code and the options whose earlier grades they invalidate (first entry: #13811, the Omaha field draws, seven options). The record is well formed, its files and options exist, the field-draw fix names exactly the streams and every file that draws from them; no named option's authority doc claims Evidence MET without a Graded-Code line graded after the merge day; and the switch's preflight (`horse-option-switch.mjs`, check 11b `GRADE_PREDATES_SOURCE_FIX`) refuses `on` and `on_shadow` for each named option, warns on `shadow`, exempts a rollback, and admits it after a later grade.

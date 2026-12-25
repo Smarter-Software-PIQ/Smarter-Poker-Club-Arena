@@ -24,6 +24,8 @@ on:
       - supabase/migrations/20261119192551_the_exact_opponent_profile_keeps_what_a_flop_bet_showed.sql
       - supabase/migrations/20261119213206_the_flop_shown_learner_reads_omaha_only_shown_only_when_unmu.sql
       - scripts/ci/fixtures/horse-flop-shown-vectors.json
+      - supabase/migrations/20261124195144_exact_profile_keeps_how_an_opener_answers_a_3_bet.sql
+      - scripts/ci/fixtures/horse-opener-response-vectors.json
 concurrency:
   group: horse-public-memory-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -34,7 +36,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
       - name: Install PostgreSQL 17 on the disposable runner

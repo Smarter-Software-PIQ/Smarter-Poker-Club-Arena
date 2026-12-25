@@ -69,11 +69,15 @@ describe('a Horse action time is public information only', () => {
       "graph.run('timing'",
       'decision.policyOwnership = horsePolicyOwnership('
     );
-    const on = body(
-      step,
-      'if (opts.horseActionTimeIsPublicOnly === true) {',
-      'return { decision };'
+    // The step hands the decision to the one producer, HorseLogic.timingStep (its body moved out of the step
+    // unchanged, nlh-sat2 2026-12-10, so the satellite seat frame can time the decision it makes itself). Its only
+    // callers: this step and that frame.
+    expect(step).toMatch(
+      /HorseLogic\.timingStep\(decision, player, gs, params, vi, opts, toCall\)/
     );
+    expect((LOGIC.match(/HorseLogic\.timingStep\(/g) ?? []).length).toBe(2);
+    const producer = body(LOGIC, 'private static timingStep(', 'private static computeThinkTime(');
+    const on = body(producer, 'if (opts.horseActionTimeIsPublicOnly === true) {', 'return;');
     expect(on).toMatch(
       /decision\.thinkTime = horsePublicActionTimeMs\(\s*HorseLogic\.publicTimingSpot\(/
     );

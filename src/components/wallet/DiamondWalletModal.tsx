@@ -18,11 +18,12 @@ import { supabase } from '../../lib/supabase';
 import DiamondCustodyBalance from '../arena/DiamondCustodyBalance';
 import DiamondWalletTransfer from './DiamondWalletTransfer';
 import { useAuthUser } from '../../hooks/useAuthUser';
-import { SpadeConsole } from '../console/SpadeConsole';
+import { CashierDialogFrame } from './CashierDialogFrame';
 import { WalletDesk, WalletDeskHeading, WalletDeskRow } from './WalletDesk';
 import './WalletDesk.css';
 import './DiamondWalletModal.css';
 import { reportError } from '../../utils/errorReporter';
+import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
 import { formatPopupText } from '../../utils/popupStyle';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -33,6 +34,7 @@ interface DiamondWalletModalProps {
   isOpen: boolean;
   onClose: () => void;
   onBuyClick?: () => void;
+  cashierDialog?: boolean;
 }
 
 interface DiamondTransaction {
@@ -80,6 +82,7 @@ const TX_TYPES: Record<string, { label: string }> = {
   bonus: { label: 'Bonus' },
   signup_bonus: { label: 'Welcome Bonus' },
   daily_bonus: { label: 'Daily Bonus' },
+  daily_bonus_boost: { label: 'Daily Bonus Boost' },
   daily_login: { label: 'Daily Login' },
   daily_trivia: { label: 'Daily Trivia' },
   streak_reward: { label: 'Streak Reward' },
@@ -215,6 +218,7 @@ export default function DiamondWalletModal({
   isOpen,
   onClose,
   onBuyClick,
+  cashierDialog = false,
 }: DiamondWalletModalProps) {
   const { user } = useAuthUser();
   const [transactions, setTransactions] = useState<DiamondTransaction[]>([]);
@@ -316,9 +320,16 @@ export default function DiamondWalletModal({
         // A stable tuple cursor survives newer receipts arriving between pages.
         // The user_id predicate remains outside this OR and scopes every page.
         if (append && cursor) {
-          query = query.or(
-            `created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id})`
-          );
+          const rawCursor = cursor;
+          {
+            const cursor = {
+              createdAt: sanitizePostgrestFilterValue(rawCursor.createdAt),
+              id: sanitizePostgrestFilterValue(rawCursor.id),
+            };
+            query = query.or(
+              `created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id})`
+            );
+          }
         }
         const { data: dtData, error: dtError } = await query.limit(TX_LIMIT);
 
@@ -459,7 +470,6 @@ export default function DiamondWalletModal({
   useEffect(() => {
     if (!isOpen) return undefined;
     if (sendSheet) {
-      sheetReturnRef.current = document.activeElement as HTMLElement | null;
       const frame = window.requestAnimationFrame(() => {
         const sheet = dialogRef.current?.querySelector<HTMLElement>('.dwc-sheet');
         const controls = Array.from(sheet?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
@@ -500,8 +510,8 @@ export default function DiamondWalletModal({
      frames." The wallet opens as the Cashier does: the identity row (the
      diamond art, the wallet's name, a white Close), the two custody figures,
      the filter words, the history as hairline rows, and the painted action
-     dock with Send Diamonds | Buy Diamonds. A transfer is asked for on the
-     flat-crested console (the Marketplace dress, #4805) over the desk, and
+     dock with Send Diamonds | Buy Diamonds. A transfer is asked for in the
+     Cashier's own dialog over the desk, and
      every close path still holds shut while it travels (launch audit D-13). */
   const dockLine = transferBusy
     ? 'Sending'
@@ -510,7 +520,15 @@ export default function DiamondWalletModal({
   /* Portaled to <body> (2026-10-17), as the union desk is, so no host page's
      stacking context can put its nav or header over the desk. */
   return createPortal(
-    <div className="diamond-wallet-backdrop" onClick={closeIfIdle} role="presentation">
+    <div
+      className={
+        cashierDialog
+          ? 'diamond-wallet-backdrop cbc-overlay wcm-overlay'
+          : 'diamond-wallet-backdrop'
+      }
+      onClick={closeIfIdle}
+      role="presentation"
+    >
       <div
         ref={dialogRef}
         className="wdesk__trap"
@@ -519,6 +537,7 @@ export default function DiamondWalletModal({
       >
         <WalletDesk
           deskRef={deskRef}
+          cashierDialog={cashierDialog}
           ariaLabel="Diamond Wallet"
           art={`${import.meta.env.BASE_URL}images/diamond-icon.png`}
           name="Diamond Wallet"
@@ -530,7 +549,10 @@ export default function DiamondWalletModal({
             {
               label: 'Send Diamonds',
               lit: true,
-              onClick: () => setSendSheet(true),
+              onClick: (event) => {
+                sheetReturnRef.current = event.currentTarget;
+                setSendSheet(true);
+              },
               disabled: transferBusy || !user?.id,
               'aria-label': 'Send Diamonds',
             },
@@ -548,24 +570,24 @@ export default function DiamondWalletModal({
             sendSheet && user?.id ? (
               <div className="dwc-sheet" onClick={closeSendSheet}>
                 <div
-                  className="dwc"
+                  className="dwc sc-held"
+                  data-popup-chassis="none"
+                  role={cashierDialog ? 'dialog' : undefined}
+                  aria-modal={cashierDialog || undefined}
                   aria-labelledby="dwc-title"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <SpadeConsole
+                  <CashierDialogFrame
+                    help="Send Diamonds To An Accepted Friend. Check The Player And Amount Before You Confirm."
                     /* The X is not rendered while a transfer travels (launch
                        audit D-13), as the cashout sheet and the mint already
-                       do. The flat crest stays: it is the deliberate
-                       Marketplace dress (#4805), pinned by
-                       tests/marketplace-console-visual-contract.test.ts, and
-                       the Cashier console law carries the allowance for it. */
+                       do. */
                     onClose={transferBusy ? undefined : closeSendSheet}
-                    crest="flat"
                     eyebrow="Diamond Wallet"
                     title="Send Diamonds"
                     titleId="dwc-title"
                     pill={transferBusy ? 'Sending' : 'Friends'}
-                    pillInk={transferBusy ? 'gold' : 'blue'}
+                    pillInk="blue"
                     plates={{
                       secondary: {
                         label: 'Back',
@@ -597,7 +619,7 @@ export default function DiamondWalletModal({
                         void fetchTransactions();
                       }}
                     />
-                  </SpadeConsole>
+                  </CashierDialogFrame>
                 </div>
               </div>
             ) : null

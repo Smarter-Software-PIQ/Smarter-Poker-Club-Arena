@@ -97,6 +97,7 @@ describe('1. a finalized prize pool is not filled', () => {
   let warn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
     rpcMock.mockReset();
     reportErrorMock.mockReset();
     rpcMock.mockImplementation(async (name: string) => {
@@ -104,6 +105,8 @@ describe('1. a finalized prize pool is not filled', () => {
       return { data: { ok: true, seat_number: 3 }, error: null };
     });
     svc = new TournamentRecurringService();
+    // No game in this file holds a seat for an invited friend (privateGameHolds.ts).
+    vi.spyOn(svc.privateGameHolds, 'snapshot').mockResolvedValue(new Map());
     pick = vi
       .spyOn(svc as unknown as { pickFreeHorses: () => Promise<string[]> }, 'pickFreeHorses')
       .mockResolvedValue(['free-1', 'free-2', 'free-3']);
@@ -305,12 +308,15 @@ describe('2. the held-empty hold is the human window', () => {
   let pick: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
     rpcMock.mockReset();
     rpcMock.mockImplementation(async (name: string) => {
       if (name === 'fn_tournament_primary_table') return { data: TABLE, error: null };
       return { data: { ok: true, seat_number: 1 }, error: null };
     });
     svc = new TournamentRecurringService();
+    // No game in this file holds a seat for an invited friend (privateGameHolds.ts).
+    vi.spyOn(svc.privateGameHolds, 'snapshot').mockResolvedValue(new Map());
     pick = vi
       .spyOn(svc as unknown as { pickFreeHorses: () => Promise<string[]> }, 'pickFreeHorses')
       .mockResolvedValue(['h1', 'h2', 'h3']);

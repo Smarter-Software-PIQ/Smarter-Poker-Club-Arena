@@ -24,6 +24,7 @@ import { Tracer, InMemorySpanExporter } from './Tracing.js';
 import { MetricsRegistry as AlwaysOnRegistryCtor } from './Metrics.js';
 import { sampleProcessMemory } from './processMemory.js';
 import { HORSE_DECISION_FALLBACK_REASONS } from '../engine/horseDecision/fallbackReason.js';
+import { isClusterHaltedSample } from '../engine/NextHandGap.js';
 
 /**
  * ALWAYS-ON registry: exposed by /metrics unconditionally, and therefore the
@@ -45,7 +46,14 @@ export const metricsRegistry = defaults.registry;
 export const handsTotal: Counter = defaults.handsTotal;
 export const actToBroadcastLatency: Histogram = defaults.actToBroadcastLatency;
 export const handDuration: Histogram = defaults.handDuration;
-export const rpcTotal: Counter = defaults.rpcTotal;
+/* `poker_rpc_total` and `poker_rpc_errors_total` live on `alwaysOnRegistry`
+   with bounded `method` / `rpc_group` labels so `/metrics` always reports true
+   DB RPC volume alongside error counts. `handleMetrics` renders the always-on
+   text first and drops any duplicate family from the gated `metricsRegistry`. */
+export const rpcTotal: Counter = alwaysOnRegistry.counter(
+  'poker_rpc_total',
+  'Total Supabase/PostgREST HTTP/RPC requests dispatched (label: method)'
+);
 /* `poker_rpc_errors_total` IS READ BY AN ALERT (`DatabaseRpcErrorsElevated`,
    and the `sp:db_error:rate10m` SLO), so it cannot live on the flag-gated
    registry - see the note above the always-on BBJ counters. `method` is a
@@ -58,6 +66,228 @@ export const rpcErrorsTotal: Counter = alwaysOnRegistry.counter(
   'Engine RPC calls that failed (label: method)'
 );
 const rpcErrorsTotalAlwaysOn = rpcErrorsTotal;
+
+/** Closed, bounded-cardinality RPC groups for `poker_db_rpc_duration_ms` and `poker_rpc_total`. */
+export const DB_RPC_GROUPS = [
+  'f06_continuation',
+  'f06_lifecycle',
+  'hand_commit',
+  'tournament_move',
+  'tournament_rebuy',
+  'wallet_seat',
+  'rpc_other',
+  'rest_table',
+  'auth',
+  'other',
+] as const;
+export type DbRpcGroup = (typeof DB_RPC_GROUPS)[number];
+
+const F06_CONTINUATION_RPCS = new Set([
+  'fn_f06_retain_hand_continuation',
+  'fn_f06_claim_hand_continuation',
+  'fn_f06_claim_legacy_river_continuation',
+]);
+const F06_LIFECYCLE_RPCS = new Set([
+  'fn_f06_allocate_hand_number',
+  'fn_f06_hand_number_state',
+  'fn_f06_allocate_original_intent',
+  'fn_f06_begin_hand',
+  'fn_f06_begin_hand_with_intent',
+  'fn_f06_finish_hand',
+  'fn_f06_finish_original_no_start',
+  'fn_f06_cancel_prepared_hand',
+  'fn_f06_cancel_retained_prepared_hand',
+  'fn_next_hand_number',
+]);
+const HAND_COMMIT_RPCS = new Set([
+  'fn_ca_process_hand_post_commit_obligations',
+  'fn_ca_hand_post_commit_with_f06_receipt',
+  'record_hand_history',
+  'insert_hole_cards',
+  'save_hand_state_snapshot',
+  'complete_hand_snapshot',
+]);
+const TOURNAMENT_MOVE_RPCS = new Set(['fn_move_tournament_player', 'fn_cash_seat_moves_pending']);
+const TOURNAMENT_REBUY_RPCS = new Set([
+  'process_tournament_rebuy',
+  'fn_decline_tournament_rebuy',
+  'fn_ca_resolve_unbound_pending_addons',
+  'atomic_table_addon',
+]);
+const WALLET_SEAT_RPCS = new Set([
+  'atomic_table_buyin',
+  'fn_horse_fund_from_treasury',
+  'fn_time_bank_allowance_v2',
+  'fn_time_bank_allowance',
+  'fn_consume_time_bank',
+  'fn_nit_status',
+  'fn_nit_enforce',
+  'fn_ca_operator_floor_state',
+  'fn_cash_hourly_table_close',
+  'fn_cash_hourly_table_drain_candidate',
+]);
+
+function requestPathname(input: string | URL | Request): string {
+  const raw =
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+        ? input.href
+        : typeof Request !== 'undefined' && input instanceof Request
+          ? input.url
+          : String(input);
+  try {
+    return new URL(raw).pathname;
+  } catch {
+    return raw.split('?')[0] ?? raw;
+  }
+}
+
+function rpcNameOfPath(pathname: string): string | null {
+  const rpcIdx = pathname.indexOf('/rest/v1/rpc/');
+  if (rpcIdx < 0) return null;
+  return pathname
+    .slice(rpcIdx + '/rest/v1/rpc/'.length)
+    .split('/')[0]
+    .toLowerCase();
+}
+
+/** Classify a Supabase/PostgREST fetch target into a bounded `rpc_group` label. */
+export function classifyDbRpcGroup(input: string | URL | Request): DbRpcGroup {
+  const pathname = requestPathname(input);
+  const rpcName = rpcNameOfPath(pathname);
+  if (rpcName !== null) {
+    if (
+      F06_CONTINUATION_RPCS.has(rpcName) ||
+      rpcName.startsWith('fn_ca_retain_hand_') ||
+      rpcName.startsWith('fn_ca_resume_hand_')
+    ) {
+      return 'f06_continuation';
+    }
+    if (F06_LIFECYCLE_RPCS.has(rpcName)) return 'f06_lifecycle';
+    if (
+      HAND_COMMIT_RPCS.has(rpcName) ||
+      rpcName.startsWith('fn_ca_commit_hand_') ||
+      rpcName.startsWith('fn_ca_insert_hand_') ||
+      rpcName.startsWith('fn_ca_settle_hand_') ||
+      rpcName.startsWith('fn_lightning_')
+    ) {
+      return 'hand_commit';
+    }
+    if (TOURNAMENT_MOVE_RPCS.has(rpcName) || rpcName.startsWith('fn_execute_cash_seat_move')) {
+      return 'tournament_move';
+    }
+    if (TOURNAMENT_REBUY_RPCS.has(rpcName)) return 'tournament_rebuy';
+    if (WALLET_SEAT_RPCS.has(rpcName)) return 'wallet_seat';
+    return 'rpc_other';
+  }
+  if (pathname.includes('/rest/v1/')) return 'rest_table';
+  if (pathname.includes('/auth/v1/')) return 'auth';
+  return 'other';
+}
+
+export const dbRpcDurationMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_db_rpc_duration_ms',
+  'Supabase/PostgREST HTTP/RPC attempt duration (ms), bounded by rpc_group',
+  [5, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000]
+);
+
+/**
+ * SEAT OPERATIONS ARE TIMED, ONE BY ONE (2026-12-17).
+ *
+ * From 2026-12-13 a buy-in took 2.2 s on average and some took almost 30 s
+ * (pg_stat_statements, atomic_table_buyin: 1,954 calls, mean 2,251 ms, max
+ * 29,908 ms; fn_cashout_seat_occupancy: 1,388 calls, mean 1,688 ms, max
+ * 29,785 ms) and nothing alerted. The only histogram that saw these calls,
+ * `poker_db_rpc_duration_ms`, folds them into `wallet_seat` / `rpc_other`
+ * with ten other functions and stops at 5,000 ms, so neither its p95 nor its
+ * tail could say "a buy-in is slow". This one names the operation, and its
+ * buckets have edges at the alert bounds (SEAT_OPERATION_P95_BOUND_MS and
+ * SEAT_OPERATION_NEAR_TIMEOUT_MS), so the SeatOperationSlowP95 and
+ * SeatOperationNearTimeout rules in infra/monitoring/alert-rules.yml compare
+ * against an exact bucket edge, not an interpolation.
+ *
+ * Humans and horses buy in through the same database function
+ * (atomic_table_buyin); a human's call is made by the browser, a horse's by
+ * this engine. The engine's calls (hundreds to thousands a day) therefore
+ * measure the function every player waits on; browser buy-ins (5 to 31 a day
+ * on Dec 10-12) are too few for a 5-minute p95 on their own.
+ *
+ * One attempt is one observation: the time from sending the request to the
+ * answer (database plus the Ashburn-Oregon transit), the same interval
+ * `poker_db_rpc_duration_ms` measures. Pinned in
+ * aSlowSeatOperationRaisesAnAlertWithItsCause.law.test.ts.
+ */
+export const SEAT_OPERATIONS = ['buy_in', 'horse_funding', 'cash_out'] as const;
+export type SeatOperation = (typeof SEAT_OPERATIONS)[number];
+
+export const SEAT_OPERATION_RPCS: Readonly<Record<string, SeatOperation>> = Object.freeze({
+  atomic_table_buyin: 'buy_in',
+  fn_horse_fund_from_treasury: 'horse_funding',
+  fn_cashout_seat_occupancy: 'cash_out',
+  fn_cashout_unfunded_seat_occupancy: 'cash_out',
+  atomic_table_cashout: 'cash_out',
+});
+
+/**
+ * Measured healthy, read-only, from the Supabase edge logs (response
+ * origin time of the engine's calls; the engine adds about 100 to 130 ms of
+ * transit). Dec 12 (last full day before the 2XL disk): 5-minute p95 of
+ * atomic_table_buyin median 577 ms, 99th percentile 2,165 ms, max 2,873 ms
+ * (258 windows, 4,102 calls); fn_cashout_seat_occupancy median 312 ms, 99th
+ * percentile 2,524 ms, max 2,955 ms (139 windows, 1,533 calls);
+ * fn_horse_fund_from_treasury daily p95 308 ms, max 2,730 ms. No healthy call
+ * on Dec 10-12 took 5 s. Dec 16 (2XL): atomic_table_buyin daily p95
+ * 3,691 ms, fn_cashout_seat_occupancy daily p95 10,096 ms, 9 cash-out windows
+ * with p95 over 4 s.
+ */
+export const SEAT_OPERATION_P95_BOUND_MS = 3000;
+export const SEAT_OPERATION_NEAR_TIMEOUT_MS = 10000;
+/** The between-hands calls are "slow everywhere" above this p95 (healthy Dec 12 max 340 ms, Dec 16 max 697 ms). */
+export const HAND_PATH_SLOW_P95_MS = 1000;
+
+export const SEAT_OPERATION_BUCKETS_MS = [
+  100,
+  250,
+  500,
+  1000,
+  2000,
+  SEAT_OPERATION_P95_BOUND_MS,
+  5000,
+  SEAT_OPERATION_NEAR_TIMEOUT_MS,
+  20000,
+  30000,
+];
+
+/** The seat operation a Supabase fetch target performs, or null. */
+export function classifySeatOperation(input: string | URL | Request): SeatOperation | null {
+  const rpcName = rpcNameOfPath(requestPathname(input));
+  if (rpcName === null) return null;
+  return Object.prototype.hasOwnProperty.call(SEAT_OPERATION_RPCS, rpcName)
+    ? SEAT_OPERATION_RPCS[rpcName]
+    : null;
+}
+
+export const seatOperationDurationMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_seat_operation_duration_ms',
+  'Seat operation attempt duration (ms): buy_in (atomic_table_buyin), horse_funding (fn_horse_fund_from_treasury), cash_out (fn_cashout_*_seat_occupancy, atomic_table_cashout)',
+  SEAT_OPERATION_BUCKETS_MS
+);
+
+/** Record one Supabase HTTP/RPC attempt into `poker_db_rpc_duration_ms` and `poker_rpc_total`. Never throws. */
+export function recordDbRpcAttempt(input: string | URL | Request, durationMs: number): void {
+  try {
+    const rpcGroup = classifyDbRpcGroup(input);
+    rpcTotal.inc(1, { method: rpcGroup });
+    if (Number.isFinite(durationMs) && durationMs >= 0) {
+      dbRpcDurationMs.observe(durationMs, { rpc_group: rpcGroup });
+      const operation = classifySeatOperation(input);
+      if (operation !== null) seatOperationDurationMs.observe(durationMs, { operation });
+    }
+  } catch {
+    /* metrics must never affect DB requests */
+  }
+}
 export const wsReconnectsTotal: Counter = defaults.wsReconnectsTotal;
 export const eventLoopLag: Histogram = defaults.eventLoopLag;
 
@@ -298,6 +528,13 @@ export const actToBroadcastFleet: Histogram = alwaysOnRegistry.histogram(
   'Latency from a player action being accepted to the new state reaching every seat (ms). audience=human when a human is seated at the table, else horse; format=cash|spin|hu_sng|sng|mtt'
 );
 
+/** F06 tournament hand-continuation persistence latency (ms), separated from WS broadcast latency. */
+export const handContinuationPersistMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_hand_continuation_persist_ms',
+  'F06 tournament hand-continuation DB persistence duration (ms), separated from WS broadcast latency (label: format)',
+  [10, 25, 50, 100, 200, 350, 500, 1000, 2000, 5000]
+);
+
 /**
  * THE TWO CORES, AS NUMBERS (2026-09-08).
  *
@@ -318,6 +555,21 @@ export const eventLoopDelayP99: Gauge = alwaysOnRegistry.gauge(
   'poker_event_loop_delay_p99_ms',
   'Event-loop delay p99 over the last second (ms).'
 );
+export const eventLoopDelayRecentP95: Gauge = alwaysOnRegistry.gauge(
+  'poker_event_loop_delay_recent_p95_ms',
+  'Main realtime event-loop delay p95 over the rolling 60-second recent window (ms).'
+);
+export const eventLoopDelayRecentP99: Gauge = alwaysOnRegistry.gauge(
+  'poker_event_loop_delay_recent_p99_ms',
+  'Main realtime event-loop delay p99 over the rolling 60-second recent window (ms).'
+);
+export const eventLoopDelayRecentMax: Gauge = alwaysOnRegistry.gauge(
+  'poker_event_loop_delay_recent_max_ms',
+  'Main realtime event-loop delay max over the rolling 60-second recent window (ms).'
+);
+eventLoopDelayRecentP95.set(0);
+eventLoopDelayRecentP99.set(0);
+eventLoopDelayRecentMax.set(0);
 export const equityGovernorScale: Gauge = alwaysOnRegistry.gauge(
   'poker_equity_governor_scale',
   'Horse Monte Carlo iteration scale the live decision worker governor is applying (1 = full precision). Below 1 means the worker core is shedding load.'
@@ -339,6 +591,15 @@ export const equityGovernorSamplerLateMs: Gauge = alwaysOnRegistry.gauge(
 export const horseDecisionWorkerReady: Gauge = alwaysOnRegistry.gauge(
   'poker_horse_decision_worker_ready',
   '1 only while the sole live HorseLogic worker is READY; 0 while starting, stopping, stopped, or failed.'
+);
+/**
+ * Horse decision journal writers (one per shard) that are not capturing now. From the 2026-12-24
+ * 22:00Z release all four were paused or failed and nothing said so: the state was only in
+ * /health, which nothing scrapes. Read by HorseBrainJournalStopped in alert-rules.yml.
+ */
+export const horseJournalWritersStopped: Gauge = alwaysOnRegistry.gauge(
+  'poker_horse_journal_writers_stopped',
+  'Horse decision journal writers that are not capturing (paused, failed or starting); 0 when every shard captures or no journal is configured.'
 );
 export const horseDecisionWorkerQueueDepth: Gauge = alwaysOnRegistry.gauge(
   'poker_horse_decision_worker_queue_depth',
@@ -748,6 +1009,20 @@ export const horseDecisionFallbacksTotal: Counter = alwaysOnRegistry.counter(
   'poker_horse_decision_fallbacks_total',
   'Horse turns that took the legal check/fold because the decision was rejected (label: reason, the closed set in engine/horseDecision/fallbackReason.ts)'
 );
+/**
+ * A HAND'S DECISION RECORD THAT WAS NOT WRITTEN (2026-12-17, harden21; services/HorseDecisionRecords.ts). The record
+ * writer sheds past its per-minute and open-write ceilings, sheds while it rests after a failed write, and loses the
+ * row of a write that failed. Until now each was a field of the /health tally that nothing scraped, so on December
+ * 16 the 100-a-minute ceiling silently shed about 4,470 hands between 8 and 10 PM (65% and 77% kept) and it was
+ * found two days later by hand. Since 2026-12-18 a ceiling or a rest HOLDS the hand (written late), so the label is
+ * cause = write_failed (the database refused the row) | overflow (memory hold and disk spill both full) |
+ * spill_failed (a paged-out segment could not be read back). Read by the alerts HorseBrainDecisionRecordsLost and
+ * HorseBrainDecisionRecordsDropped in infra/monitoring/alert-rules.yml (group horse-brain-phase15).
+ */
+export const horseDecisionRecordsLostTotal: Counter = alwaysOnRegistry.counter(
+  'poker_horse_decision_records_lost_total',
+  'Hands whose Horse decision record was lost (label: cause=write_failed|overflow|spill_failed)'
+);
 export const horseSeatUnactableTotal: Counter = alwaysOnRegistry.counter(
   'poker_horse_seat_unactable_total',
   'Horse turns where every commit attempt (intended, check, fold) was rejected'
@@ -1054,6 +1329,19 @@ for (const reason of FINISH_REFUSAL_REASONS) {
 }
 
 /**
+ * Horses still waiting for the add-on when the add-on break closed (owner rule
+ * October 25, 2026: every seated, funded Horse adds on). Counted, by how many,
+ * at the moment the persisted deadline ends the held-field pass; the alert
+ * AddOnBreakLeftHorsesUnserved fires on any increase. Seeded at 0 so the series
+ * exists before the first miss (anAlertCannotWaitForAFailureToExist).
+ */
+export const tournamentAddOnBreakUnservedTotal: Counter = alwaysOnRegistry.counter(
+  'poker_tournament_addon_break_unserved_total',
+  'Horses selected for the add-on that the add-on break closed on before their purchase was made'
+);
+tournamentAddOnBreakUnservedTotal.inc(0);
+
+/**
  * Duplicate suppression on `POST /action` (Phase 3 - 2026-09-05). Three
  * series, no table and no user: `stored` is one intent reaching the engine,
  * `replay` is a retry answered from memory instead of moving chips twice, and
@@ -1346,5 +1634,326 @@ for (const mode of HAND_MEMORY_DOMAIN_MODES) {
       handMemoryDomainLoggedTotal.inc(0, { mode, reached_showdown, learner_scope });
     for (const reason of HAND_MEMORY_DOMAIN_MISSING_REASONS)
       handMemoryDomainMissingTotal.inc(0, { mode, reached_showdown, reason });
+  }
+}
+
+/**
+ * NEXT-HAND GAP OBSERVABILITY BY MODE (2026-12-15, Wave 2B).
+ *
+ * Splits live between-hand gap latency across `mode="cash"|"tournament"` so
+ * tournament delays can never be masked by cash volume on `/metrics` or alert
+ * rules. Bounded cardinality: `mode` has 2 values; `phase` is clipped to the
+ * small finite set of known loop phases. Gauges are seeded at boot so alert
+ * rules never see an absent series (`anAlertCannotWaitForAFailureToExist`).
+ */
+export const NEXT_HAND_GAP_MODES = ['cash', 'tournament'] as const;
+export type NextHandGapMetricMode = (typeof NEXT_HAND_GAP_MODES)[number];
+
+export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
+  'await_post_hand_tasks',
+  'settlement_post_commit_obligations',
+  'allocate_hand_number',
+  'next_hand_rest',
+  'load_next_hand_inputs',
+  'refresh_blinds',
+  'operator_floor_boundary',
+  'announce_seat_moves',
+  'seat_move_defer_backoff',
+  'sit_out_eviction',
+  'nit_boundary',
+  'dealing',
+  'deal_allocate',
+  'deal_retain_original',
+  'deal_retain_start',
+  'deal_time_bank_reads',
+  'deal_manifest',
+  'waiting_for_players',
+  'parked_for_pause',
+  'tournament_move_pause',
+  'terminal_closeout_pause',
+  'apply_arrival_sitout_intents',
+  'rebuy_pause',
+  'mystery_bounty_hold',
+  'spin_reveal_hold',
+  'recover_busted_horses',
+  'post_hand_hold',
+  'idle_not_enough_players',
+  'seat_move_planned_under_rest',
+]);
+
+export const nextHandGapMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_next_hand_gap_ms',
+  'Live between-hand wall-clock gap from completion hold end to next deal (ms), labelled by mode=cash|tournament',
+  [500, 1000, 1500, 2000, 2500, 3000, 4000, 6000, 10000, 20000]
+);
+export const nextHandGapPhaseMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_next_hand_gap_phase_ms',
+  'Per-phase wall-clock share of live between-hand gaps (ms), labelled by mode=cash|tournament and bounded phase',
+  [25, 50, 100, 250, 500, 1000, 2000, 5000, 10000]
+);
+export const nextHandGapP50Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_next_hand_gap_p50_ms',
+  'Rolling 10-minute p50 live between-hand gap (ms) by mode=cash|tournament; -1 until sampled'
+);
+export const nextHandGapP95Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_next_hand_gap_p95_ms',
+  'Rolling 10-minute p95 live between-hand gap (ms) by mode=cash|tournament; -1 until sampled'
+);
+export const nextHandGapOverCount: Gauge = alwaysOnRegistry.gauge(
+  'poker_next_hand_gap_over_count',
+  'Rolling 10-minute count of live between-hand gaps exceeding rest+slack by mode=cash|tournament'
+);
+for (const mode of NEXT_HAND_GAP_MODES) {
+  nextHandGapP50Ms.set(-1, { mode });
+  nextHandGapP95Ms.set(-1, { mode });
+  nextHandGapOverCount.set(0, { mode });
+}
+
+export function observeNextHandGapMetrics(sample: {
+  mode: NextHandGapMetricMode;
+  gapMs: number;
+  phases: Readonly<Record<string, number>>;
+  rebuyPaused: boolean;
+  clusterHalted?: boolean;
+}): void {
+  if (sample.rebuyPaused || isClusterHaltedSample(sample)) return;
+  if (!Number.isFinite(sample.gapMs) || sample.gapMs < 0) return;
+  const mode = sample.mode;
+  nextHandGapMs.observe(sample.gapMs, { mode });
+  for (const [phase, ms] of Object.entries(sample.phases)) {
+    if (!Number.isFinite(ms) || ms < 0) continue;
+    const boundedPhase = NEXT_HAND_GAP_TRACKED_PHASES.has(phase) ? phase : 'other';
+    nextHandGapPhaseMs.observe(ms, { mode, phase: boundedPhase });
+  }
+}
+
+export function refreshNextHandGapGauges(snapshot: {
+  byMode: Record<
+    NextHandGapMetricMode,
+    { p50Ms: number | null; p95Ms: number | null; over: number }
+  >;
+}): void {
+  for (const mode of NEXT_HAND_GAP_MODES) {
+    const s = snapshot.byMode[mode];
+    nextHandGapP50Ms.set(s?.p50Ms ?? -1, { mode });
+    nextHandGapP95Ms.set(s?.p95Ms ?? -1, { mode });
+    nextHandGapOverCount.set(s?.over ?? 0, { mode });
+  }
+}
+
+/**
+ * PER-STAGE NEXT-HAND CADENCE HISTOGRAM (2026-12-21).
+ *
+ * Exports bounded per-stage durations and an over-budget counter whenever a
+ * non-excluded dealt hand triggers a `[NextHandStart.cadence]` or 2s breach
+ * line, so Grafana surfaces exact stage regressions within minutes of cutover.
+ */
+export const NEXT_HAND_CADENCE_TRACKED_STAGES: ReadonlySet<string> = new Set([
+  'load_next_hand_inputs',
+  'deal_allocate',
+  'deal_manifest',
+  'deal_retain_original',
+  'deal_retain_start',
+  'deal_time_bank_reads',
+  'tournament_move_pause',
+  'recover_busted_horses',
+  'stand_up_busted_players',
+  'pending_addons',
+  'leave_pending',
+  'operator_floor_boundary',
+  'announce_seat_moves',
+  'await_post_hand_tasks',
+  'sit_out_eviction',
+  'allocate_hand_number',
+  'refresh_blinds',
+]);
+
+export const nextHandCadenceOverBudgetTotal: Counter = alwaysOnRegistry.counter(
+  'poker_next_hand_cadence_over_budget_total',
+  'Count of non-excluded dealt hands exceeding the 250 ms next-hand cadence budget, by mode=cash|tournament'
+);
+export const nextHandCadenceStageMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_next_hand_cadence_stage_ms',
+  'Per-stage duration (ms) for over-budget dealt hands, bounded by mode=cash|tournament and stage',
+  [25, 50, 100, 150, 250, 500, 1000, 2000, 5000]
+);
+
+export function observeNextHandCadenceBreach(sample: {
+  mode: NextHandGapMetricMode;
+  stages: Readonly<Record<string, number>>;
+}): void {
+  const mode = sample.mode;
+  nextHandCadenceOverBudgetTotal.inc(1, { mode });
+  for (const [stage, ms] of Object.entries(sample.stages)) {
+    if (!Number.isFinite(ms) || ms <= 0) continue;
+    const boundedStage = NEXT_HAND_CADENCE_TRACKED_STAGES.has(stage) ? stage : 'other';
+    nextHandCadenceStageMs.observe(ms, { mode, stage: boundedStage });
+  }
+}
+
+/**
+ * PER-STEP SETTLEMENT HISTOGRAM (Wave 7B, 2026-12-16).
+ *
+ * Bounded `(mode, step)` histogram complementing the cumulative counters above
+ * so Prometheus can compute per-step p95 latency across cash and tournament
+ * settlements without table/user cardinality.
+ */
+export const SETTLEMENT_STEP_HISTOGRAM_STEPS = [
+  'hand_history',
+  'post_commit_obligations',
+  'horse_rebuys',
+  'horse_top_ups',
+  'chip_continuity',
+  'leave_pending',
+  'pending_addons',
+  'table_unlock',
+  'tournament_eliminations',
+  'other',
+] as const;
+export type SettlementStepHistogramStep = (typeof SETTLEMENT_STEP_HISTOGRAM_STEPS)[number];
+const SETTLEMENT_STEP_HISTOGRAM_STEP_SET: ReadonlySet<string> = new Set(
+  SETTLEMENT_STEP_HISTOGRAM_STEPS
+);
+
+export const settlementStepDurationMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_settlement_step_duration_ms',
+  'Settlement step duration distribution (ms), bounded by mode=cash|tournament and step',
+  [25, 50, 100, 250, 500, 1000, 2000, 4000, 8000, 15000]
+);
+
+export function observeSettlementStepDuration(
+  mode: NextHandGapMetricMode,
+  step: string,
+  durationMs: number
+): void {
+  if (!Number.isFinite(durationMs) || durationMs < 0) return;
+  const boundedStep: SettlementStepHistogramStep = SETTLEMENT_STEP_HISTOGRAM_STEP_SET.has(step)
+    ? (step as SettlementStepHistogramStep)
+    : 'other';
+  settlementStepDurationMs.observe(durationMs, { mode, step: boundedStep });
+}
+
+/**
+ * PRIVACY-SAFE CLIENT BETWEEN-HAND GAP RUM TELEMETRY (Wave 7B, 2026-12-16).
+ *
+ * Optional `rum` payload on `POST /heartbeat`: `{ v: 1, b: { cm?, cd?, tm?, td? } }`
+ * where each bucket (`cash mobile`, `cash desktop`, `tournament mobile`,
+ * `tournament desktop`) carries bounded integer percentiles `{ n, p50, p95, p99 }`
+ * in `0..30000` ms. Never stores table IDs, user IDs, or raw timings.
+ * Seeded at boot (`-1` gauges, `0` counters) so scrape consumers never see absent series.
+ */
+export const CLIENT_HAND_GAP_BUCKETS = ['cm', 'cd', 'tm', 'td'] as const;
+export type ClientHandGapBucket = (typeof CLIENT_HAND_GAP_BUCKETS)[number];
+
+export const clientHandGapP50Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_client_hand_gap_p50_ms',
+  'Client-reported between-hand gap p50 (ms) by bucket=cm|cd|tm|td; -1 until sampled'
+);
+export const clientHandGapP95Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_client_hand_gap_p95_ms',
+  'Client-reported between-hand gap p95 (ms) by bucket=cm|cd|tm|td; -1 until sampled'
+);
+export const clientHandGapP99Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_client_hand_gap_p99_ms',
+  'Client-reported between-hand gap p99 (ms) by bucket=cm|cd|tm|td; -1 until sampled'
+);
+export const clientHandGapReportsTotal: Counter = alwaysOnRegistry.counter(
+  'poker_client_hand_gap_reports_total',
+  'Accepted client between-hand gap RUM reports by bucket=cm|cd|tm|td'
+);
+
+interface ClientRumWindowEntry {
+  atMs: number;
+  p50: number;
+  p95: number;
+  p99: number;
+}
+const CLIENT_RUM_WINDOW_MS = 10 * 60_000;
+const CLIENT_RUM_MAX_ENTRIES_PER_BUCKET = 200;
+const CLIENT_RUM_MAX_GAP_MS = 30_000;
+const CLIENT_RUM_MAX_SAMPLE_N = 10_000;
+const clientRumWindows = new Map<ClientHandGapBucket, ClientRumWindowEntry[]>();
+
+function seedClientHandGapRumSeries(): void {
+  for (const bucket of CLIENT_HAND_GAP_BUCKETS) {
+    clientHandGapP50Ms.set(-1, { bucket });
+    clientHandGapP95Ms.set(-1, { bucket });
+    clientHandGapP99Ms.set(-1, { bucket });
+    clientHandGapReportsTotal.inc(0, { bucket });
+    clientRumWindows.set(bucket, []);
+  }
+}
+seedClientHandGapRumSeries();
+
+function medianInt(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+function isValidClientRumGapMs(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= CLIENT_RUM_MAX_GAP_MS
+  );
+}
+
+/** Ingest an optional `{ v: 1, b: { cm?, cd?, tm?, td? } }` client RUM payload. Never throws. */
+export function ingestClientHandGapRum(rum: unknown, nowMs = Date.now()): number {
+  try {
+    if (!rum || typeof rum !== 'object' || Array.isArray(rum)) return 0;
+    const obj = rum as { v?: unknown; b?: unknown };
+    if (obj.v !== 1 || !obj.b || typeof obj.b !== 'object' || Array.isArray(obj.b)) return 0;
+    const buckets = obj.b as Record<string, unknown>;
+    let accepted = 0;
+    for (const bucket of CLIENT_HAND_GAP_BUCKETS) {
+      const raw = buckets[bucket];
+      if (raw === undefined || raw === null) continue;
+      if (typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const entry = raw as { n?: unknown; p50?: unknown; p95?: unknown; p99?: unknown };
+      if (
+        typeof entry.n !== 'number' ||
+        !Number.isInteger(entry.n) ||
+        entry.n < 1 ||
+        entry.n > CLIENT_RUM_MAX_SAMPLE_N
+      ) {
+        continue;
+      }
+      if (
+        !isValidClientRumGapMs(entry.p50) ||
+        !isValidClientRumGapMs(entry.p95) ||
+        !isValidClientRumGapMs(entry.p99)
+      ) {
+        continue;
+      }
+      if (entry.p50 > entry.p95 || entry.p95 > entry.p99) continue;
+
+      const win = clientRumWindows.get(bucket) ?? [];
+      const cutoff = nowMs - CLIENT_RUM_WINDOW_MS;
+      while (win.length > 0 && win[0].atMs < cutoff) win.shift();
+      win.push({ atMs: nowMs, p50: entry.p50, p95: entry.p95, p99: entry.p99 });
+      while (win.length > CLIENT_RUM_MAX_ENTRIES_PER_BUCKET) win.shift();
+      clientRumWindows.set(bucket, win);
+
+      clientHandGapP50Ms.set(medianInt(win.map((w) => w.p50)), { bucket });
+      clientHandGapP95Ms.set(medianInt(win.map((w) => w.p95)), { bucket });
+      clientHandGapP99Ms.set(medianInt(win.map((w) => w.p99)), { bucket });
+      clientHandGapReportsTotal.inc(1, { bucket });
+      accepted += 1;
+    }
+    return accepted;
+  } catch {
+    return 0;
+  }
+}
+
+/** Reset rolling RUM windows and gauge values to boot defaults (tests). */
+export function resetClientHandGapRumForTest(): void {
+  for (const bucket of CLIENT_HAND_GAP_BUCKETS) {
+    clientHandGapP50Ms.set(-1, { bucket });
+    clientHandGapP95Ms.set(-1, { bucket });
+    clientHandGapP99Ms.set(-1, { bucket });
+    clientRumWindows.set(bucket, []);
   }
 }

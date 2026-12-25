@@ -1,0 +1,9 @@
+{
+  "id": "every-referral-is-paid",
+  "rule": "Every referral is paid",
+  "words": "YES PAY OUT DIAMONDS FOR ALL REFERRALS",
+  "wordsKind": "verbatim",
+  "date": "2026-10-17",
+  "dateSource": "earliest commit of the law (c04231670); the law does not state the date of the order",
+  "law": "tests/every-referral-is-paid.law.test.ts"
+}

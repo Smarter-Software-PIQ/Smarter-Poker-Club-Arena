@@ -13,6 +13,7 @@
  * updated_at goes stale), which is the loud failure this estate wants.
  */
 import { supabase } from './supabase/client.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 import { ledgerRows } from '../engine/HorseDataLedger.js';
 
@@ -34,37 +35,39 @@ export function horseDataLedgerSyncStatus(): typeof lastSync {
 export async function syncHorseDataLedger(
   generation?: number
 ): Promise<{ rows: number; deleted: number }> {
-  if (!lifecycleIsCurrent(generation)) return { rows: 0, deleted: 0 };
-  const rows = ledgerRows();
-  const now = new Date().toISOString();
-  const payload = rows.map((r) => ({ ...r, updated_at: now }));
-  // Upsert in pages: the ledger is a few hundred rows, one page today, but
-  // the contract grows every phase.
-  for (let i = 0; i < payload.length; i += 200) {
-    const { error } = await supabase
+  return runInBackgroundDbLane('HorseDataLedgerSync', async () => {
+    if (!lifecycleIsCurrent(generation)) return { rows: 0, deleted: 0 };
+    const rows = ledgerRows();
+    const now = new Date().toISOString();
+    const payload = rows.map((r) => ({ ...r, updated_at: now }));
+    // Upsert in pages: the ledger is a few hundred rows, one page today, but
+    // the contract grows every phase.
+    for (let i = 0; i < payload.length; i += 200) {
+      const { error } = await supabase
+        .from('horse_data_ledger')
+        .upsert(payload.slice(i, i + 200), { onConflict: 'key' });
+      if (!lifecycleIsCurrent(generation)) return { rows: 0, deleted: 0 };
+      if (error) throw new Error(`horse_data_ledger upsert: ${error.message}`);
+    }
+    // Rows the shipped ledger no longer carries are not a contract any more.
+    const keys = rows.map((r) => r.key);
+    const { data: stale, error: readErr } = await supabase
       .from('horse_data_ledger')
-      .upsert(payload.slice(i, i + 200), { onConflict: 'key' });
+      .select('key')
+      .lt('updated_at', now);
     if (!lifecycleIsCurrent(generation)) return { rows: 0, deleted: 0 };
-    if (error) throw new Error(`horse_data_ledger upsert: ${error.message}`);
-  }
-  // Rows the shipped ledger no longer carries are not a contract any more.
-  const keys = rows.map((r) => r.key);
-  const { data: stale, error: readErr } = await supabase
-    .from('horse_data_ledger')
-    .select('key')
-    .lt('updated_at', now);
-  if (!lifecycleIsCurrent(generation)) return { rows: 0, deleted: 0 };
-  if (readErr) throw new Error(`horse_data_ledger read: ${readErr.message}`);
-  const gone = (stale ?? [])
-    .map((s) => (s as { key: string }).key)
-    .filter((k) => !keys.includes(k));
-  if (gone.length > 0) {
-    const { error: delErr } = await supabase.from('horse_data_ledger').delete().in('key', gone);
-    if (!lifecycleIsCurrent(generation)) return { rows: 0, deleted: 0 };
-    if (delErr) throw new Error(`horse_data_ledger delete: ${delErr.message}`);
-  }
-  lastSync = { at: now, rows: rows.length, deleted: gone.length };
-  return { rows: rows.length, deleted: gone.length };
+    if (readErr) throw new Error(`horse_data_ledger read: ${readErr.message}`);
+    const gone = (stale ?? [])
+      .map((s) => (s as { key: string }).key)
+      .filter((k) => !keys.includes(k));
+    if (gone.length > 0) {
+      const { error: delErr } = await supabase.from('horse_data_ledger').delete().in('key', gone);
+      if (!lifecycleIsCurrent(generation)) return { rows: 0, deleted: 0 };
+      if (delErr) throw new Error(`horse_data_ledger delete: ${delErr.message}`);
+    }
+    lastSync = { at: now, rows: rows.length, deleted: gone.length };
+    return { rows: rows.length, deleted: gone.length };
+  });
 }
 
 function launchSync(): void {

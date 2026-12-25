@@ -1,3 +1,5 @@
+import { KINGS_CLUB_UUID, SHARK_CLUB_ID } from '../lib/constants';
+import { readKingsClubDisplayTotals } from '../services/KingsClubDisplayService';
 /**
  * 📨 INVITE PAGE — Club Invitation
  */
@@ -60,7 +62,8 @@ interface ClubInfo {
   slug?: string;
   name: string;
   description?: string;
-  member_count: number;
+  member_count: number | null;
+  member_display_addition?: number;
   avatar_url?: string;
   logo_url?: string;
   is_public: boolean;
@@ -88,6 +91,7 @@ export default function InvitePage() {
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [membershipCheckError, setMembershipCheckError] = useState<string | null>(null);
   const [pendingApproval, setPendingApproval] = useState(false);
   const toast = useToast();
 
@@ -123,6 +127,7 @@ export default function InvitePage() {
       if (!getIsMounted || getIsMounted()) {
         setLoading(true);
         setError(null);
+        setMembershipCheckError(null);
       }
       try {
         let clubQuery = supabase
@@ -142,7 +147,7 @@ export default function InvitePage() {
           clubQuery = clubQuery.eq(column, value);
         } else {
           if (!getIsMounted || getIsMounted()) {
-            setError('Invalid invitation link');
+            setError('Invalid Invitation Link');
             setLoading(false);
           }
           return;
@@ -152,7 +157,7 @@ export default function InvitePage() {
 
         if (getIsMounted && !getIsMounted()) return;
         if (clubError || !clubData) {
-          setError('Club not found or invitation expired');
+          setError('Club Not Found Or Invitation Expired');
           setLoading(false);
           return;
         }
@@ -163,6 +168,10 @@ export default function InvitePage() {
           return;
         }
 
+        const isKingsClub = Number(clubData.club_id) === SHARK_CLUB_ID;
+        const kingsTotals = isKingsClub && user?.id ? await readKingsClubDisplayTotals() : null;
+        if (getIsMounted && !getIsMounted()) return;
+
         setClub({
           id: clubData.id,
           club_id: clubData.club_id,
@@ -172,7 +181,10 @@ export default function InvitePage() {
           slug: clubData.slug,
           name: clubData.name,
           description: clubData.description,
-          member_count: clubData.member_count || 0,
+          member_count: isKingsClub
+            ? (kingsTotals?.member_total ?? null)
+            : clubData.member_count || 0,
+          member_display_addition: kingsTotals?.member_addition,
           avatar_url: clubData.avatar_url,
           logo_url: clubData.logo_url,
           is_public: clubData.is_public,
@@ -212,7 +224,7 @@ export default function InvitePage() {
             }
           }
 
-          const { data: membership } = await supabase
+          const { data: membership, error: membershipError } = await supabase
             .from('club_members')
             .select('user_id, status')
             .eq('club_id', clubData.id)
@@ -220,9 +232,16 @@ export default function InvitePage() {
             .maybeSingle();
 
           if (getIsMounted && !getIsMounted()) return;
-          // A 'pending' row is a queued approval request, NOT full membership —
-          // show the "awaiting approval" state instead of "you're a member".
-          if (membership?.status === 'pending') {
+          if (membershipError) {
+            // A transient membership read error must NOT mislabel a valid club
+            // invite as "This Invite Did Not Work". Keep the club card visible
+            // with Join and Retry affordances on the same invite URL.
+            reportError(membershipError, 'InvitePage.membership_check_failed');
+            setMembershipCheckError(
+              'Could Not Check Your Membership Status. You Can Still Join Or Try Again.'
+            );
+            setPendingApproval(false);
+          } else if (membership?.status === 'pending') {
             // ...unless they arrived on an invite link, which is what admits
             // them. This page used to be a dead end for exactly the people it
             // exists for: a player who joined an approval-gated club (all of
@@ -276,7 +295,7 @@ export default function InvitePage() {
         reportError(err, 'InvitePage.Failed_to_load_club');
         if (!getIsMounted || getIsMounted()) {
           toast.error('Failed to load club information');
-          setError('Failed to load club information');
+          setError('Failed To Load Club Information');
         }
       }
       if (!getIsMounted || getIsMounted()) setLoading(false);
@@ -419,7 +438,15 @@ export default function InvitePage() {
             </h2>
             <p>{error || 'That Invitation Link Is Invalid Or Has Expired.'}</p>
             <button
+              type="button"
               className="invite-btn invite-btn--primary"
+              onClick={() => void loadClubInfo()}
+            >
+              Try Again
+            </button>
+            <button
+              type="button"
+              className="invite-btn invite-btn--secondary"
               onClick={() => navigate('/clubs-list')}
             >
               Browse Clubs
@@ -431,7 +458,7 @@ export default function InvitePage() {
   }
 
   const logo = club.logo_url || club.avatar_url;
-  const memberCount = club.member_count.toLocaleString('en-US');
+  const memberCount = club.member_count?.toLocaleString('en-US') ?? '…';
 
   return (
     <div className="invite-page">
@@ -444,7 +471,7 @@ export default function InvitePage() {
           <div className="club-avatar">
             {logo ? (
               <img src={sizedStorageUrl(logo, 208)} alt="" loading="lazy" />
-            ) : club.id === 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4' ? (
+            ) : club.id === KINGS_CLUB_UUID ? (
               <img src={`${MEDIA_BASE}images/kings-club-logo.png`} alt="" loading="lazy" />
             ) : (
               <span aria-hidden="true">{club.name[0]?.toUpperCase()}</span>
@@ -458,11 +485,13 @@ export default function InvitePage() {
           {/* A blue-bordered chip, as in Dan's reference. Singular/plural
               because "1 members" on a new club is the kind of detail that makes
               a product look unfinished. */}
-          <p className="club-stats">
-            <MembersIcon />
-            <span className="stat-value">{memberCount}</span>
-            <span>{club.member_count === 1 ? 'Member' : 'Members'}</span>
-          </p>
+          {club.member_count != null && (
+            <p className="club-stats">
+              <MembersIcon />
+              <span className="stat-value">{memberCount}</span>
+              <span>{club.member_count === 1 ? 'Member' : 'Members'}</span>
+            </p>
+          )}
 
           <hr className="invite-divider" />
 
@@ -505,13 +534,27 @@ export default function InvitePage() {
               </button>
             </>
           ) : (
-            <button
-              className="invite-btn invite-btn--primary"
-              onClick={handleJoin}
-              disabled={joining}
-            >
-              {joining ? 'Joining…' : 'Join Club'}
-            </button>
+            <>
+              {membershipCheckError && (
+                <div className="invite-pending" role="alert">
+                  <p>{membershipCheckError}</p>
+                  <button
+                    type="button"
+                    className="invite-btn invite-btn--secondary"
+                    onClick={() => void loadClubInfo()}
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+              <button
+                className="invite-btn invite-btn--primary"
+                onClick={handleJoin}
+                disabled={joining}
+              >
+                {joining ? 'Joining…' : 'Join Club'}
+              </button>
+            </>
           )}
         </div>
       </div>

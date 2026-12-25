@@ -225,7 +225,8 @@ describe('a table nobody can see does not animate (spec 47)', () => {
       path.resolve(__dirname, '../../src/pages/TablePage.tsx'),
       'utf8'
     );
-    expect((tablePage.match(/isVisible=\{isVisible\}/g) || []).length).toBe(4);
+    // 4 board/seat presentation surfaces + DealAnimation (Wave 7A off-screen gating) = 5.
+    expect((tablePage.match(/isVisible=\{isVisible\}/g) || []).length).toBe(5);
     expect(tablePage).not.toContain('isVisible={isActive}');
   });
 });

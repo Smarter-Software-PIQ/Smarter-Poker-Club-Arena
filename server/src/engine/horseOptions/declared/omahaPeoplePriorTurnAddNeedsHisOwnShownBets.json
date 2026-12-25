@@ -1,0 +1,62 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaPeoplePriorTurnAddNeedsHisOwnShownBets",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO/NLH Strategy lane lead-25 worker plo28 2026-12-24 (lead order Dec 24 after the known-card control). PLO4/PLO5 cash (tables and Lightning, one board, high only, no bomb pot), heads-up, the TURN, a call that leaves chips behind; default off (read === true); acts only with omahaFacingBetPriorIsPeopleMeasured on. The people-measured share turns the fold of the earlier reads into a call only when the bettor's OWN record carries it: his shown turn bets of this size and line in the engine's bet-read record number at least OMAHA_PEOPLE_PRIOR_RECORD_BETS (8, the weight the share gives the pooled cell against his record). Under that count the pooled cell alone adds no turn call and the fold before the share stands (floor case: no record, no turn add, which on the turn is the river-only treatment). It answers before omahaPeoplePriorTurnCallIsPricedOverTwoStreets on the same decision (one owner). Fold-to-call adds only; the river, final calls, call-to-fold changes, raises and multiway pots are untouched; a count of public shown bets, the same for every bettor, no identity. Measured on the Horse-only known-card control Dec 16-22 2026 (5,370 hands): the share's 105 added turn calls held equity .294 against a price of .311, call minus fold -5.8 +/- 2.0 bb at plain equity and realised -23.4 +/- 8.0, while its 182 added river calls earned +8.2 +/- 6.9 at plain equity (corrected 2026-12-24: the first figures came from a lane-side builder that read an all-in opponent as folded); live with a person the 34 added turn calls realised -29.5 +/- 10.6. Not graded; ships OFF; bars hashed before the code (lane plo-lead16-01BNteGa/plo28/item5/BARS.md, sha256 a7f39405772a...).",
+    "since": "2026-12-24",
+    "receipts": [
+      {
+        "key": "omaha_people_prior_turn_add_own_record_kept",
+        "consumer": "HorseLogic omahaFacingBetEvCount (omahaPeoplePriorTurnAddNeedsHisOwnShownBets)",
+        "note": "a heads-up turn call the people-measured share added is carried by the bettor's own shown turn bets (the count is met): the call went on (omahaPeoplePriorTurnAddNeedsHisOwnShownBets)",
+        "since": "2026-12-24"
+      },
+      {
+        "key": "omaha_people_prior_turn_add_own_record_refused",
+        "consumer": "HorseLogic omahaFacingBetEvCount (omahaPeoplePriorTurnAddNeedsHisOwnShownBets)",
+        "note": "a heads-up turn call the people-measured share added rests on the pooled cell alone (his own shown turn bets are under the count): the fold of the reads before the share stood; per hand, before and after (omahaPeoplePriorTurnAddNeedsHisOwnShownBets)",
+        "since": "2026-12-24"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_people_prior_turn_add_own_record_refused"]
+  },
+  "omahaGameScope": true,
+  "omahaBasis": "FACING_BET_EV",
+  "omahaReferenceRuleBasis": {
+    "omaha_people_prior_turn_add_own_record_kept": "FACING_BET_EV",
+    "omaha_people_prior_turn_add_own_record_refused": "FACING_BET_EV"
+  },
+  "omahaClass": {
+    "cls": "priced",
+    "note": "inside omahaFacingBetEv on the PLO4/PLO5 cash heads-up turn: a call the people-measured share adds needs the bettor's own shown turn bets to outweigh the pooled cell before it replaces the fold (default OFF)"
+  },
+  "costLaw": "engine/aPeoplePriorTurnAddOwnRecordGateIsFast.law.test.ts",
+  "shadowStage": {
+    "games": [4, 5],
+    "streets": ["turn"],
+    "companions": ["omahaFacingBetEv", "omahaFacingBetPriorIsPeopleMeasured"]
+  },
+  "actedReceipts": {
+    "prefixes": ["omaha_people_prior_turn_add_own_record_refused"]
+  },
+  "league": [
+    {
+      "name": "{variant}_omaha_people_prior_turn_add_needs_his_own_shown_bets",
+      "variants": ["plo4", "plo5"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "omahaFacingBetEv": true,
+        "omahaFacingBetPriorIsPeopleMeasured": true,
+        "omahaPeoplePriorTurnAddNeedsHisOwnShownBets": true
+      },
+      "b": {
+        "omahaFacingBetEv": true,
+        "omahaFacingBetPriorIsPeopleMeasured": true
+      }
+    }
+  ]
+}

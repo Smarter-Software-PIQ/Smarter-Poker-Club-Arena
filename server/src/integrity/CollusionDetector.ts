@@ -19,7 +19,12 @@
  * Heuristic scores feed human review via the AntiCheat seam (types.ts).
  */
 
-import { type IntegrityFlag, type NormalizedHand, severityFromScore } from './types.js';
+import {
+  type FlagReason,
+  type IntegrityFlag,
+  type NormalizedHand,
+  severityFromScore,
+} from './types.js';
 
 export interface CollusionDetectorOptions {
   /** Minimum hands a pair must share before it is scored. */
@@ -30,9 +35,26 @@ export interface CollusionDetectorOptions {
   foldBaseline?: number;
   /** Weighting of the three sub-signals (normalized internally). */
   weights?: { chipTransfer: number; foldTo: number; softPlay: number };
+  /**
+   * 2026-12-03, lane INTEGRITY-WIRE: reasons found for a pair OUTSIDE this detector (the public-count review of
+   * PublicCountReview.ts), by pairKey(a, b). A pair named here is flagged for review with those reasons appended,
+   * whether or not this detector's own score reaches the threshold and whatever its shared-hand count in the window
+   * (the review has its own sample floors). Absent or empty, this function behaves exactly as before. Every pair is
+   * treated alike: nothing here reads what an account is.
+   */
+  pairReviews?: ReadonlyMap<string, ExternalPairReview>;
 }
 
-const DEFAULTS: Required<CollusionDetectorOptions> = {
+/** Reasons for one pair found outside this detector, in the flag's own reason shape. */
+export interface ExternalPairReview {
+  /** 0..1 */
+  score: number;
+  reasons: FlagReason[];
+  /** structured evidence, placed on the pair's edge as `publicCounts` */
+  evidence?: unknown;
+}
+
+const DEFAULTS: Required<Omit<CollusionDetectorOptions, 'pairReviews'>> = {
   minSharedHands: 20,
   pairThreshold: 0.55,
   foldBaseline: 0.45,
@@ -41,7 +63,7 @@ const DEFAULTS: Required<CollusionDetectorOptions> = {
 
 const CHIP_IN_ACTIONS = new Set(['call', 'bet', 'raise', 'all_in', 'post_blind', 'post_ante']);
 
-function pairKey(a: string, b: string): string {
+export function pairKey(a: string, b: string): string {
   return a < b ? `${a} ${b}` : `${b} ${a}`;
 }
 
@@ -57,7 +79,7 @@ export function computeContributions(hand: NormalizedHand): Map<string, number> 
   return out;
 }
 
-interface PairAccum {
+export interface PairAccum {
   a: string; // lexicographically-smaller user
   b: string;
   handsTogether: number;
@@ -94,89 +116,92 @@ function ensurePair(map: Map<string, PairAccum>, x: string, y: string): PairAccu
   return p;
 }
 
-/** Build the pairwise accumulator table across all hands. */
-export function buildPairTable(hands: NormalizedHand[]): Map<string, PairAccum> {
-  const pairs = new Map<string, PairAccum>();
+/** Accumulate pairwise signals from a single hand into `pairs`. */
+export function accumulatePairsFromHand(pairs: Map<string, PairAccum>, hand: NormalizedHand): void {
+  const participants = hand.players.map((p) => p.userId).filter(Boolean);
+  if (participants.length < 2) return;
 
-  for (const hand of hands) {
-    const participants = hand.players.map((p) => p.userId).filter(Boolean);
-    if (participants.length < 2) continue;
-
-    for (let i = 0; i < participants.length; i++) {
-      for (let j = i + 1; j < participants.length; j++) {
-        ensurePair(pairs, participants[i], participants[j]).handsTogether++;
-      }
+  for (let i = 0; i < participants.length; i++) {
+    for (let j = i + 1; j < participants.length; j++) {
+      ensurePair(pairs, participants[i], participants[j]).handsTogether++;
     }
+  }
 
-    // ── chip transfer: losers' contributions attributed to winners ──
-    const contrib = computeContributions(hand);
-    const totalWon = hand.winners.reduce((s, w) => s + Math.max(0, w.amount), 0);
-    const winnerSet = new Set(hand.winners.map((w) => w.userId));
-    if (totalWon > 0) {
-      for (const [loser, amt] of contrib) {
-        if (winnerSet.has(loser) || amt <= 0) continue;
-        for (const w of hand.winners) {
-          if (w.amount <= 0 || w.userId === loser) continue;
-          const share = amt * (w.amount / totalWon);
-          const p = ensurePair(pairs, loser, w.userId);
-          if (loser === p.a) p.flowAtoB += share;
-          else p.flowBtoA += share;
-        }
-      }
-    }
-
-    // ── per-street fold-to-aggression + soft-play (heads-up post-flop) ──
-    const byStreet = new Map<string, typeof hand.actions>();
-    for (const a of hand.actions) {
-      const arr = byStreet.get(a.street) ?? [];
-      arr.push(a);
-      byStreet.set(a.street, arr);
-    }
-
-    for (const [street, actions] of byStreet) {
-      let lastAggressor: string | null = null;
-      for (const a of actions) {
-        if (!a.userId) continue;
-        if (a.action === 'fold' && lastAggressor && lastAggressor !== a.userId) {
-          const p = ensurePair(pairs, a.userId, lastAggressor);
-          if (a.userId === p.a) {
-            p.foldToAB++;
-            p.facedAB++;
-          } else {
-            p.foldToBA++;
-            p.facedBA++;
-          }
-        } else if (
-          (a.action === 'call' || a.action === 'check') &&
-          lastAggressor &&
-          lastAggressor !== a.userId
-        ) {
-          const p = ensurePair(pairs, a.userId, lastAggressor);
-          if (a.userId === p.a) p.facedAB++;
-          else p.facedBA++;
-        }
-        if ((a.action === 'bet' || a.action === 'raise' || a.action === 'all_in') && a.amount > 0) {
-          lastAggressor = a.userId;
-        }
-      }
-      // soft play: post-flop street contested by EXACTLY two players, no aggression
-      if (street !== 'preflop') {
-        const actors = new Set(actions.filter((a) => a.userId).map((a) => a.userId));
-        if (actors.size === 2) {
-          const [x, y] = [...actors];
-          const anyAggression = actions.some(
-            (a) =>
-              (a.action === 'bet' || a.action === 'raise' || a.action === 'all_in') && a.amount > 0
-          );
-          const anyFold = actions.some((a) => a.action === 'fold');
-          const p = ensurePair(pairs, x, y);
-          p.headsUpPostflop++;
-          if (!anyAggression && !anyFold) p.softPlayHands++;
-        }
+  // ── chip transfer: losers' contributions attributed to winners ──
+  const contrib = computeContributions(hand);
+  const totalWon = hand.winners.reduce((s, w) => s + Math.max(0, w.amount), 0);
+  const winnerSet = new Set(hand.winners.map((w) => w.userId));
+  if (totalWon > 0) {
+    for (const [loser, amt] of contrib) {
+      if (winnerSet.has(loser) || amt <= 0) continue;
+      for (const w of hand.winners) {
+        if (w.amount <= 0 || w.userId === loser) continue;
+        const share = amt * (w.amount / totalWon);
+        const p = ensurePair(pairs, loser, w.userId);
+        if (loser === p.a) p.flowAtoB += share;
+        else p.flowBtoA += share;
       }
     }
   }
 
+  // ── per-street fold-to-aggression + soft-play (heads-up post-flop) ──
+  const byStreet = new Map<string, typeof hand.actions>();
+  for (const a of hand.actions) {
+    const arr = byStreet.get(a.street) ?? [];
+    arr.push(a);
+    byStreet.set(a.street, arr);
+  }
+
+  for (const [street, actions] of byStreet) {
+    let lastAggressor: string | null = null;
+    for (const a of actions) {
+      if (!a.userId) continue;
+      if (a.action === 'fold' && lastAggressor && lastAggressor !== a.userId) {
+        const p = ensurePair(pairs, a.userId, lastAggressor);
+        if (a.userId === p.a) {
+          p.foldToAB++;
+          p.facedAB++;
+        } else {
+          p.foldToBA++;
+          p.facedBA++;
+        }
+      } else if (
+        (a.action === 'call' || a.action === 'check') &&
+        lastAggressor &&
+        lastAggressor !== a.userId
+      ) {
+        const p = ensurePair(pairs, a.userId, lastAggressor);
+        if (a.userId === p.a) p.facedAB++;
+        else p.facedBA++;
+      }
+      if ((a.action === 'bet' || a.action === 'raise' || a.action === 'all_in') && a.amount > 0) {
+        lastAggressor = a.userId;
+      }
+    }
+    // soft play: post-flop street contested by EXACTLY two players, no aggression
+    if (street !== 'preflop') {
+      const actors = new Set(actions.filter((a) => a.userId).map((a) => a.userId));
+      if (actors.size === 2) {
+        const [x, y] = [...actors];
+        const anyAggression = actions.some(
+          (a) =>
+            (a.action === 'bet' || a.action === 'raise' || a.action === 'all_in') && a.amount > 0
+        );
+        const anyFold = actions.some((a) => a.action === 'fold');
+        const p = ensurePair(pairs, x, y);
+        p.headsUpPostflop++;
+        if (!anyAggression && !anyFold) p.softPlayHands++;
+      }
+    }
+  }
+}
+
+/** Build the pairwise accumulator table across all hands. */
+export function buildPairTable(hands: NormalizedHand[]): Map<string, PairAccum> {
+  const pairs = new Map<string, PairAccum>();
+  for (const hand of hands) {
+    accumulatePairsFromHand(pairs, hand);
+  }
   return pairs;
 }
 
@@ -246,19 +271,23 @@ class UnionFind {
   }
 }
 
-/** Main entry: score all pairs, cluster suspicious edges, emit one flag per cluster. */
-export function detectCollusion(
-  hands: NormalizedHand[],
+/** Score an already-accumulated pair table, cluster suspicious edges, and emit flags. */
+export function scoreCollusionPairs(
+  pairs: Map<string, PairAccum>,
   opts: CollusionDetectorOptions = {}
 ): IntegrityFlag[] {
   const o = { ...DEFAULTS, ...opts };
-  const pairs = buildPairTable(hands);
 
-  const flaggedEdges: PairScore[] = [];
+  // `own`: this detector's score reached its threshold on enough shared hands. `review`: reasons from outside.
+  const reviews = opts.pairReviews && opts.pairReviews.size > 0 ? opts.pairReviews : null;
+  type FlaggedEdge = PairScore & { own: boolean; review?: ExternalPairReview };
+  const flaggedEdges: FlaggedEdge[] = [];
   for (const p of pairs.values()) {
-    if (p.handsTogether < o.minSharedHands) continue;
+    const review = reviews?.get(pairKey(p.a, p.b));
+    if (p.handsTogether < o.minSharedHands && !review) continue;
     const s = scorePair(p, o);
-    if (s.score >= o.pairThreshold) flaggedEdges.push(s);
+    const own = p.handsTogether >= o.minSharedHands && s.score >= o.pairThreshold;
+    if (own || review) flaggedEdges.push(review ? { ...s, own, review } : { ...s, own });
   }
 
   if (flaggedEdges.length === 0) return [];
@@ -266,7 +295,7 @@ export function detectCollusion(
   const uf = new UnionFind();
   for (const e of flaggedEdges) uf.union(e.a, e.b);
 
-  const clusters = new Map<string, { users: Set<string>; edges: PairScore[] }>();
+  const clusters = new Map<string, { users: Set<string>; edges: FlaggedEdge[] }>();
   for (const e of flaggedEdges) {
     const root = uf.find(e.a);
     const c = clusters.get(root) ?? { users: new Set<string>(), edges: [] };
@@ -278,12 +307,16 @@ export function detectCollusion(
 
   const flags: IntegrityFlag[] = [];
   for (const c of clusters.values()) {
-    const maxScore = Math.max(...c.edges.map((e) => e.score));
+    // an edge flagged only by outside reasons contributes none of this detector's own scores or reasons: its
+    // sub-scores may rest on fewer shared hands than this detector asks for
+    const maxScore = Math.max(
+      ...c.edges.map((e) => Math.max(e.own ? e.score : 0, e.review ? e.review.score : 0))
+    );
     const handsAnalyzed = Math.max(...c.edges.map((e) => e.handsTogether));
-    const maxChip = Math.max(...c.edges.map((e) => e.chipTransferScore));
-    const maxFold = Math.max(...c.edges.map((e) => e.foldToScore));
-    const maxSoft = Math.max(...c.edges.map((e) => e.softPlayScore));
-    const reasons = [];
+    const maxChip = Math.max(0, ...c.edges.map((e) => (e.own ? e.chipTransferScore : 0)));
+    const maxFold = Math.max(0, ...c.edges.map((e) => (e.own ? e.foldToScore : 0)));
+    const maxSoft = Math.max(0, ...c.edges.map((e) => (e.own ? e.softPlayScore : 0)));
+    const reasons: FlagReason[] = [];
     if (maxChip > 0.1)
       reasons.push({
         code: 'chip_transfer',
@@ -302,6 +335,7 @@ export function detectCollusion(
         detail: `heads-up pots checked down (score ${maxSoft.toFixed(2)})`,
         weight: maxSoft * o.weights.softPlay,
       });
+    for (const e of c.edges) if (e.review) reasons.push(...e.review.reasons);
 
     flags.push({
       type: 'collusion',
@@ -319,9 +353,20 @@ export function detectCollusion(
           foldToScore: Number(e.foldToScore.toFixed(3)),
           softPlayScore: Number(e.softPlayScore.toFixed(3)),
           netFlow: Math.round(e.netFlow),
+          ...(e.review
+            ? { flaggedByThisDetector: e.own, publicCounts: e.review.evidence ?? null }
+            : {}),
         })),
       },
     });
   }
   return flags.sort((a, b) => b.score - a.score);
+}
+
+/** Main entry: score all pairs, cluster suspicious edges, emit one flag per cluster. */
+export function detectCollusion(
+  hands: NormalizedHand[],
+  opts: CollusionDetectorOptions = {}
+): IntegrityFlag[] {
+  return scoreCollusionPairs(buildPairTable(hands), opts);
 }

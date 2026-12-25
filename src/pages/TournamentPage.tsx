@@ -1,3 +1,7 @@
+import { MttBrandingStudio } from '../components/tournament/MttBrandingStudio';
+import { mttTitle } from '../utils/mttTitle';
+import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
+import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
 import { isRetiredTournament } from '../lib/retiredTournamentVisibility';
 import { payoutSharePercent } from '../utils/tournamentPrizeFunding';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
@@ -11,6 +15,7 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { isClubStaff } from '../types/clubRoles';
 import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useReturnToPlace } from '../hooks/useReturnToPlace';
 import {
   tournamentService,
   tournamentUnregisterSuccessText,
@@ -18,6 +23,7 @@ import {
 } from '../services/TournamentService';
 import {
   tournamentEntryWindowOpen,
+  tournamentInPlay,
   type TournamentEntryWindowRow,
 } from '../utils/tournamentEntryWindow';
 import {
@@ -29,8 +35,14 @@ import {
 import { formatPrizeAtUnit, moneySuffixAtUnit, moneyWordAtUnit } from '../utils/format';
 import { CHIP_UNIT_CENTS, normalizeUnitCents } from '../../server/src/tournament/tournamentUnit';
 import type { Tournament } from '../types/database.types';
+import {
+  ClubScheduleArtwork,
+  MttArtworkEditButton,
+} from '../components/tournament/MttArtworkEditor';
 import CreateTournamentModal from '../components/club/CreateTournamentModal';
 import './TournamentPage.css';
+import '../components/ops/ArenaOps.css';
+import './TournamentPageArena.css';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
@@ -56,6 +68,13 @@ import { TournamentClock } from '../components/tournament/TournamentClock';
    marker, the distance to the money, the click-through to a player's table -
    come with it. */
 import RankingTab from '../components/tournament/details/RankingTab';
+import {
+  satelliteLeftOverLine,
+  satelliteNextSeatLine,
+  satellitePlanMoney,
+  satelliteSeatsLine,
+  useSatellitePlanFor,
+} from '../components/tournament/details/useSatelliteAwardPlan';
 import {
   effectivePlaceLadderPool,
   placePrize,
@@ -84,10 +103,12 @@ import {
 // through compactChips, which is the lobby rule Dan set on 2026-09-08.
 import { formatBuyIn, money, moneyExact, totalBuyIn } from '../utils/buyIn';
 import { compactChips, ordinal } from '../utils/format';
-import { SpadeConsole, type ConsoleInk } from '../components/console/SpadeConsole';
-import PageBar from '../components/help/PageBar';
+import { type ConsoleInk } from '../components/console/SpadeConsole';
+import { ClubPageSection } from '../components/club/ClubPageSection';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { relayTournamentEvent } from '../services/tournamentEventBridge';
 import { useTournamentRegistration } from '../hooks/useTournamentRegistration';
+import { useEntryFreeze } from '../hooks/useEntryFreeze';
 import { gameInviteText, shareLink, tournamentShareUrl } from '../lib/share';
 import { useTournamentSenderInviteCode } from '../hooks/useSenderInviteCode';
 import { ShareLinkFallback } from '../components/common/ShareLinkFallback';
@@ -121,8 +142,20 @@ const GUEST_USER = { id: 'guest', username: 'Guest' };
 /** How often a visible club tournament list re-reads itself. */
 const CLUB_TOURNAMENT_LIST_REFRESH_MS = 30_000;
 
+/**
+ * process_tournament_rebuy sells one add-on, to a live entry that still has
+ * chips. Anyone else would only be refused.
+ */
+function mayBuyAddOn(
+  mine: { status?: unknown; chips?: unknown; add_on?: unknown } | null | undefined
+): boolean {
+  return mine?.status === 'playing' && Number(mine.chips) > 0 && mine.add_on !== true;
+}
+
 export default function TournamentPage() {
+  useReturnToPlace();
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration();
+  const { label: entryHeld } = useEntryFreeze();
 
   useEffect(() => {
     document.title = 'Tournaments | Smarter Poker';
@@ -227,8 +260,8 @@ export default function TournamentPage() {
     setInviteFallbackUrl('');
     const outcome = await shareLink({
       source: 'TournamentPage.inviteToGame',
-      title: selectedTournament.name || 'Tournament',
-      text: gameInviteText(selectedTournament.name),
+      title: mttTitle(selectedTournament, selectedTournament.name || 'Tournament'),
+      text: gameInviteText(mttTitle(selectedTournament, selectedTournament.name)),
       url,
     });
     if (outcome === 'copied') toast.success('Game Invite Link Copied');
@@ -242,10 +275,28 @@ export default function TournamentPage() {
   const [canAddOnNow, setCanAddOnNow] = useState(false);
   const addOnEligibilityRevision = useRef(0);
   const [processingOwner, setProcessingOwner] = useState<object | null>(null);
-  const processingRef = useRef<{ owner: typeof selectionOwner; token: object } | null>(null);
+  const [processingKind, setProcessingKind] = useState<'rebuy' | 'addon' | null>(null);
+  const processingRef = useRef<{
+    owner: typeof selectionOwner;
+    token: object;
+    kind: 'rebuy' | 'addon';
+  } | null>(null);
   const isProcessingRebuy =
     processingRef.current?.owner === selectionOwner &&
     processingOwner === processingRef.current.token;
+  const [unregisteringOwner, setUnregisteringOwner] = useState<object | null>(null);
+  const unregisteringRef = useRef<{ owner: typeof selectionOwner; token: object } | null>(null);
+  const isUnregistering =
+    unregisteringRef.current?.owner === selectionOwner &&
+    unregisteringOwner === unregisteringRef.current.token;
+  const [startingOwner, setStartingOwner] = useState<object | null>(null);
+  const startingRef = useRef<{ owner: typeof selectionOwner; token: object } | null>(null);
+  const isStarting =
+    startingRef.current?.owner === selectionOwner && startingOwner === startingRef.current.token;
+  const [joiningOwner, setJoiningOwner] = useState<object | null>(null);
+  const joiningRef = useRef<{ owner: typeof selectionOwner; token: object } | null>(null);
+  const isJoiningTable =
+    joiningRef.current?.owner === selectionOwner && joiningOwner === joiningRef.current.token;
   /** One immutable token for one visible rebuy offer. A failed request keeps
    * this token so a retry can only replay the same purchase. */
   const rebuyPromptTokenRef = useRef<{ owner: typeof selectionOwner; token: string } | null>(null);
@@ -308,6 +359,9 @@ export default function TournamentPage() {
           t.variant,
           t.tournament_type,
           t.spin_multiplier,
+          t.name,
+          t.guaranteed_prize,
+          JSON.stringify(t.mtt_artwork),
           JSON.stringify(t.payout_structure),
         ].join(':')
       )
@@ -345,6 +399,11 @@ export default function TournamentPage() {
           .eq('user_id', currentUser.id)
           .maybeSingle();
 
+        if (error) {
+          reportError(error, 'TournamentPage.checkOwnership');
+          if (isMounted) setIsOwner(false);
+          return;
+        }
         if (!isMounted) return;
         setIsOwner(isClubStaff(data?.role));
       } catch (e) {
@@ -397,6 +456,12 @@ export default function TournamentPage() {
     setCanAddOnNow(false);
     processingRef.current = null;
     setProcessingOwner(null);
+    unregisteringRef.current = null;
+    setUnregisteringOwner(null);
+    startingRef.current = null;
+    setStartingOwner(null);
+    joiningRef.current = null;
+    setJoiningOwner(null);
     setVisibleTournaments(new Set());
     loadingRef.current = false;
   }, [clubId]);
@@ -636,12 +701,13 @@ export default function TournamentPage() {
     let isMounted = true;
     (async () => {
       try {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('tournament_players')
           .select('id')
           .eq('tournament_id', selectedTournament.id)
           .eq('user_id', currentUser.id)
           .maybeSingle();
+        if (error) throw error;
         if (isMounted && revision === membershipRevision.current) setIsRegistered(!!data);
       } catch (e) {
         reportError(e, 'TournamentPage.Registration_sync_error');
@@ -662,9 +728,13 @@ export default function TournamentPage() {
     registerMtt(
       {
         id: selectedTournament.id,
+        artworkTournament: selectedTournament,
+        union_id: selectedTournament.union_id ?? null,
         name: selectedTournament.name,
         buy_in_amount: selectedTournament.buy_in_amount,
         buy_in_fee: selectedTournament.buy_in_fee,
+        free_buy: (selectedTournament as any).free_buy ?? null,
+        tournament_type: (selectedTournament as any).tournament_type ?? null,
         /* 2026-08-25 audit: same card everywhere means the same ROWS
            everywhere. Without these the Bounty and Start Time rows silently
            vanished on this surface only. */
@@ -688,18 +758,30 @@ export default function TournamentPage() {
   };
 
   const handleStart = async () => {
-    if (!selectedTournament || !clubId) return;
+    if (!selectedTournament || !clubId || startingRef.current?.owner === selectionOwner) return;
+    const operation = { owner: selectionOwner, token: {} };
+    startingRef.current = operation;
+    setStartingOwner(operation.token);
     try {
       await tournamentService.startTournament(selectedTournament.id);
       await refreshSelectedTournament(selectionOwner, selectedTournament.id);
     } catch (error) {
       if (ownsSelection(selectionOwner))
         toast.error('Failed to start: ' + (error as Error).message);
+    } finally {
+      if (startingRef.current === operation) {
+        startingRef.current = null;
+        if (ownsSelection(selectionOwner)) setStartingOwner(null);
+      }
     }
   };
 
   const handleJoinTable = async () => {
-    if (!selectedTournament || !currentUser.id) return;
+    if (!selectedTournament || !currentUser.id || joiningRef.current?.owner === selectionOwner)
+      return;
+    const operation = { owner: selectionOwner, token: {} };
+    joiningRef.current = operation;
+    setJoiningOwner(operation.token);
     try {
       const { data: tables, error: tablesErr } = await supabase
         .from('tables')
@@ -718,6 +800,7 @@ export default function TournamentPage() {
            what is deleted" is the actual intent, and it is the phrasing that
            stays correct if a future insert ever omits the column. */
         .not('is_deleted', 'is', true);
+      if (!ownsSelection(selectionOwner)) return;
       if (tablesErr) {
         toast.error('Failed to load tables');
         return;
@@ -735,6 +818,7 @@ export default function TournamentPage() {
         .in('table_id', tableIds)
         .is('left_at', null)
         .maybeSingle();
+      if (!ownsSelection(selectionOwner)) return;
       if (seatErr) {
         toast.error('Failed to check seat status');
         return;
@@ -766,17 +850,25 @@ export default function TournamentPage() {
       );
     } catch (e) {
       reportError(e, 'TournamentPage.error');
-      toast.error('Failed to join tournament table');
+      if (ownsSelection(selectionOwner)) toast.error('Failed to join tournament table');
+    } finally {
+      if (joiningRef.current === operation) {
+        joiningRef.current = null;
+        if (ownsSelection(selectionOwner)) setJoiningOwner(null);
+      }
     }
   };
 
   // Unregister
   const handleUnregister = async () => {
-    if (!selectedTournament) return;
+    if (!selectedTournament || unregisteringRef.current?.owner === selectionOwner) return;
     if (currentUser.id === 'guest') {
       toast.error('You must be logged in to unregister');
       return;
     }
+    const operation = { owner: selectionOwner, token: {} };
+    unregisteringRef.current = operation;
+    setUnregisteringOwner(operation.token);
     try {
       const result = await tournamentService.unregisterPlayer(
         selectedTournament.id,
@@ -787,15 +879,26 @@ export default function TournamentPage() {
       membershipRevision.current += 1;
       setIsRegistered(false);
       // The database owns the exact pool, bounty, fee and wallet/ticket split.
-      // Realtime refreshes the tournament row; this page must not reconstruct
+      // Refresh the authoritative tournament row instead of reconstructing
       // financial state from a mutable buy-in display value.
       toast.success(tournamentUnregisterSuccessText(result));
+      await refreshSelectedTournament(selectionOwner, selectedTournament.id);
     } catch (error) {
       if (ownsSelection(selectionOwner))
         toast.error('Unregister failed: ' + (error as Error).message);
+    } finally {
+      if (unregisteringRef.current === operation) {
+        unregisteringRef.current = null;
+        if (ownsSelection(selectionOwner)) setUnregisteringOwner(null);
+      }
     }
   };
 
+  const addOnRow = selectedTournament as {
+    addon_period_started_at?: string | null;
+    addon_period_ends_at?: string | null;
+  } | null;
+  const addOnWindow = `${addOnRow?.addon_period_started_at ?? ''}|${addOnRow?.addon_period_ends_at ?? ''}`;
   // Check rebuy/add-on eligibility when tournament changes
   useEffect(() => {
     let isMounted = true;
@@ -818,7 +921,7 @@ export default function TournamentPage() {
           tournamentService.canAddOn(selectedTournament.id),
           supabase
             .from('tournament_players')
-            .select('status')
+            .select('status, chips, add_on')
             .eq('tournament_id', selectedTournament.id)
             .eq('user_id', currentUser.id)
             .maybeSingle(),
@@ -826,9 +929,7 @@ export default function TournamentPage() {
         if (!isMounted) return;
         setCanRebuyNow(rebuyCheck.allowed);
         if (revision !== addOnEligibilityRevision.current) return;
-        setCanAddOnNow(
-          addOnCheck.allowed && !mine.error && String(mine.data?.status ?? '') === 'playing'
-        );
+        setCanAddOnNow(addOnCheck.allowed && !mine.error && mayBuyAddOn(mine.data));
       } else {
         if (isMounted) {
           setCanRebuyNow(false);
@@ -845,7 +946,15 @@ export default function TournamentPage() {
     // more round trips, which then re-rendered, on a page that refetches on
     // every realtime row change. Keyed on the identity that actually matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedTournament?.id, selectedTournament?.status, currentUser.id]);
+  }, [
+    selectedTournament?.id,
+    selectedTournament?.status,
+    // The rebuy window closes on a level, and the add-on window on its clock.
+    selectedTournament?.current_level,
+    selectedTournament?.prize_pool_finalized,
+    addOnWindow,
+    currentUser.id,
+  ]);
 
   /**
    * Keep the OPEN detail pane honest, on its own.
@@ -866,19 +975,32 @@ export default function TournamentPage() {
     const id = selectedTournament?.id;
     if (!id) return;
     let alive = true;
+    let pulling = false;
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
     const pull = async () => {
-      const { data, error } = await supabase
-        .from('tournaments')
-        .select(
-          'id, name, status, current_players, max_players, prize_pool, buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
-        )
-        .eq('id', id)
-        .maybeSingle();
-      if (!alive || error || !data) return;
-      setSelectedTournament((prev) =>
-        prev && prev.id === id ? ({ ...prev, ...data } as Tournament) : prev
-      );
+      if (!alive || pulling) return;
+      pulling = true;
+      try {
+        const { data, error } = await readMttArtworkProjection<Partial<Tournament> | null>(
+          (extra) =>
+            supabase
+              .from('tournaments')
+              .select(
+                'id, name, status, current_players, max_players, prize_pool, guaranteed_prize' +
+                  extra +
+                  ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
+              )
+              .eq('id', id)
+              .maybeSingle()
+        );
+        if (!alive || error || !data || typeof data !== 'object') return;
+        setSelectedTournament((prev) =>
+          prev && prev.id === id ? ({ ...prev, ...data } as Tournament) : prev
+        );
+      } finally {
+        pulling = false;
+      }
     };
 
     const channelKey = `tournament-detail-${id}`;
@@ -893,14 +1015,24 @@ export default function TournamentPage() {
       )
       .subscribe();
 
-    // Backstop for the case realtime is degraded — the pane is open and being
-    // read, so a slow poll here is worth it.
-    const iv = setInterval(() => void pull(), 15_000);
-    void pull();
+    // Backstop for the case realtime is degraded — pause while hidden and catch up on return.
+    const iv = setInterval(() => {
+      if (!isHidden()) void pull();
+    }, 15_000);
+    const onVisibilityChange = () => {
+      if (!isHidden()) void pull();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (!isHidden()) void pull();
 
     return () => {
       alive = false;
       clearInterval(iv);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
       masterBus.removeRegisteredChannel(channelKey, channel);
     };
   }, [selectedTournament?.id]);
@@ -1023,13 +1155,13 @@ export default function TournamentPage() {
                   tournamentService.canAddOn(selectedTournament.id),
                   supabase
                     .from('tournament_players')
-                    .select('status')
+                    .select('status, chips, add_on')
                     .eq('tournament_id', selectedTournament.id)
                     .eq('user_id', currentUser.id)
                     .abortSignal(signal)
                     .maybeSingle(),
                 ]);
-                return addOnCheck.allowed && !mine.error && mine.data?.status === 'playing';
+                return addOnCheck.allowed && !mine.error && mayBuyAddOn(mine.data);
               },
               { signal: selectionOwner.controller.signal }
             )
@@ -1095,8 +1227,9 @@ export default function TournamentPage() {
   // Handle Rebuy
   const handleRebuy = async () => {
     if (!selectedTournament || processingRef.current?.owner === selectionOwner) return;
-    const operation = { owner: selectionOwner, token: {} };
+    const operation = { owner: selectionOwner, token: {}, kind: 'rebuy' as const };
     processingRef.current = operation;
+    setProcessingKind('rebuy');
     setProcessingOwner(operation.token);
     try {
       const clientToken = beginRebuyPrompt();
@@ -1122,7 +1255,10 @@ export default function TournamentPage() {
     } finally {
       if (processingRef.current === operation) {
         processingRef.current = null;
-        if (ownsSelection(selectionOwner)) setProcessingOwner(null);
+        if (ownsSelection(selectionOwner)) {
+          setProcessingOwner(null);
+          setProcessingKind(null);
+        }
       }
     }
   };
@@ -1130,8 +1266,9 @@ export default function TournamentPage() {
   // Handle Add-On
   const handleAddOn = async () => {
     if (!selectedTournament || processingRef.current?.owner === selectionOwner) return;
-    const operation = { owner: selectionOwner, token: {} };
+    const operation = { owner: selectionOwner, token: {}, kind: 'addon' as const };
     processingRef.current = operation;
+    setProcessingKind('addon');
     setProcessingOwner(operation.token);
     try {
       const result = await tournamentService.processAddOn(selectedTournament.id, currentUser.id);
@@ -1151,7 +1288,10 @@ export default function TournamentPage() {
     } finally {
       if (processingRef.current === operation) {
         processingRef.current = null;
-        if (ownsSelection(selectionOwner)) setProcessingOwner(null);
+        if (ownsSelection(selectionOwner)) {
+          setProcessingOwner(null);
+          setProcessingKind(null);
+        }
       }
     }
   };
@@ -1267,11 +1407,23 @@ export default function TournamentPage() {
         busy = false;
       }
     };
-    void load();
-    const iv = setInterval(load, 20_000);
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (!isHidden()) void load();
+    const iv = setInterval(() => {
+      if (!isHidden()) void load();
+    }, 20_000);
+    const onVisibilityChange = () => {
+      if (!isHidden()) void load();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
     return () => {
       controller.abort();
       clearInterval(iv);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, [selectionOwner, selectedTournament?.status]);
 
@@ -1323,10 +1475,7 @@ export default function TournamentPage() {
     () => resolvePayoutStructure(selectedTournament) ?? [],
     [selectedTournament]
   );
-  const selectedIsSatellite =
-    String(selectedTournament?.variant ?? '').toLowerCase() === 'satellite' ||
-    String(selectedTournament?.tournament_type ?? '').toUpperCase() === 'SATELLITE' ||
-    Boolean(selectedTournament?.satellite_target_id || selectedTournament?.satellite_target);
+  const selectedIsSatellite = isSatelliteEvent(selectedTournament);
   const selectedBubbleNeedsDurableField =
     !selectedIsSatellite &&
     selectedTournament?.bubble_protection === true &&
@@ -1353,6 +1502,13 @@ export default function TournamentPage() {
     selectedPayouts,
     selectedTournament,
   ]);
+
+  /* A satellite pays seats, not the stored ladder: the arena page prints the
+     plan Rewards prints, frozen or provisional (2026-12-09). */
+  const selectedSatellitePlan = useSatellitePlanFor(
+    selectedIsSatellite ? selectedTournament : null
+  ).plan;
+  const selectedPlanMoney = satellitePlanMoney(selectedUnitCents);
 
   const rankingTables = useMemo<TournamentTable[]>(
     () =>
@@ -1455,7 +1611,7 @@ export default function TournamentPage() {
   /** The state, as one short word for the well's painted pill slot. */
   const statePill = (t: Tournament): { label: string; ink: ConsoleInk } => {
     if (t.status === 'REGISTERING') return { label: 'Open Registration', ink: 'green' };
-    if (t.status === 'RUNNING')
+    if (tournamentInPlay(t.status))
       return isLateRegOpen(t)
         ? { label: 'Late Reg Open', ink: 'gold' }
         : { label: 'Running', ink: 'blue' };
@@ -1482,14 +1638,19 @@ export default function TournamentPage() {
 
   if (isLoading) {
     return (
-      <div className="tournament-page">
-        <SpadeConsole as="div" className="tournament-console" title="Tournaments" foot="foot">
+      <div className="tournament-page arena-workspace">
+        <ArenaWorkspaceHeader
+          area="dashboard"
+          title="Tournaments"
+          summary="Upcoming And Live Tournaments For This Club. Tap A Tournament To View Details And Register."
+        />
+        <ClubPageSection as="div" arena className="tournament-console" title="Tournaments">
           <div className="tourn-skeleton" aria-hidden="true">
             {['60%', '40%', '75%', '55%'].map((w) => (
               <div key={w} className="skel-line" style={{ width: w }} />
             ))}
           </div>
-        </SpadeConsole>
+        </ClubPageSection>
       </div>
     );
   }
@@ -1506,17 +1667,44 @@ export default function TournamentPage() {
       return {
         secondary: back,
         primary: isRegistered
-          ? { label: 'Unregister', ink: 'red' as const, onClick: handleUnregister }
+          ? {
+              label: isUnregistering ? 'Unregistering...' : 'Unregister',
+              ink: 'red' as const,
+              disabled: isUnregistering,
+              onClick: handleUnregister,
+            }
           : isTournamentEntryUnavailable(t, t.current_players)
             ? { label: 'Entry Unavailable', ink: 'muted' as const, disabled: true }
             : {
-                label: `Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`,
-                ink: 'white' as const,
+                label: isRegisteringMtt
+                  ? `Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))}) - ${'Registering...'}`
+                  : (entryHeld ??
+                    `Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`),
+                ink: entryHeld ? ('muted' as const) : ('white' as const),
+                disabled: isRegisteringMtt || entryHeld !== undefined,
                 onClick: handleRegister,
               },
       };
     }
-    if (t.status === 'RUNNING') {
+    if (tournamentInPlay(t.status)) {
+      if (
+        !isRegistered &&
+        isLateRegOpen(t) &&
+        !isTournamentEntryUnavailable(t, t.current_players)
+      ) {
+        return {
+          secondary: back,
+          primary: {
+            label: isRegisteringMtt
+              ? `Late Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))}) - ${'Registering...'}`
+              : (entryHeld ??
+                `Late Register (${moneyExact(totalBuyIn(t.buy_in_amount, t.buy_in_fee, t))})`),
+            ink: entryHeld ? ('muted' as const) : ('white' as const),
+            disabled: isRegisteringMtt || entryHeld !== undefined,
+            onClick: handleRegister,
+          },
+        };
+      }
       /* Dan 2026-08-25 (binding): a running tournament must be watchable.
          This was `disabled` with the label "Tournament in Progress" - a
          literal greyed-out dead end, on the one screen a player lands on when
@@ -1526,8 +1714,9 @@ export default function TournamentPage() {
       return {
         secondary: back,
         primary: {
-          label: isRegistered ? 'Go To Table' : 'Watch',
+          label: isJoiningTable ? 'Opening...' : isRegistered ? 'Go To Table' : 'Watch',
           ink: 'white' as const,
+          disabled: isJoiningTable,
           onClick: handleJoinTable,
         },
       };
@@ -1539,13 +1728,10 @@ export default function TournamentPage() {
   })();
 
   return (
-    <div className="tournament-page">
-      {/* Dan, 2026-10-17: "PAGES DON'T NEED TITLES LIKE THIS". The eyebrow and
-          the descriptive subtitle moved behind the painted "?"; the head keeps
-          its title and its live pill. */}
-      <PageBar
+    <div className="tournament-page arena-workspace">
+      <ArenaWorkspaceHeader
+        area="dashboard"
         title="Tournaments"
-        titleAs={false}
         summary="Upcoming And Live Tournaments For This Club. Tap A Tournament To View Details And Register."
         steps={[
           {
@@ -1556,15 +1742,15 @@ export default function TournamentPage() {
         ]}
       />
       {/* ── The lobby head: the filters, and the owner's one control ────── */}
-      <SpadeConsole
+      <ClubPageSection
         as="section"
+        arena
         className="tournament-console tourn-head"
         title="Tournaments"
         pill={`${filteredTournaments.length}`}
         pillInk="blue"
-        foot="foot"
       >
-        <nav className="tourn-filters" aria-label="Stake Filters">
+        <nav className="arena-switch arena-ops-keys tourn-filters" aria-label="Stake Filters">
           {[
             { value: 'all', label: 'All Stakes' },
             { value: 'freeroll', label: 'Freerolls' },
@@ -1583,39 +1769,53 @@ export default function TournamentPage() {
           ))}
         </nav>
 
-        {/* ONE ACTION, SO NO PLATES: the foot paints both plates or neither,
-            and a painted plate with nothing on it reads as broken. */}
+        {isOwner && !isInUnion && clubId && (
+          <MttBrandingStudio
+            key={'studio' + clubId}
+            clubId={clubId}
+            onSaved={(items) => {
+              const art = new Map(
+                items.filter((i) => i.kind === 'event').map((i) => [i.id, i.art])
+              );
+              setTournaments((rows) =>
+                rows.map((row) =>
+                  art.has(row.id) ? { ...row, mtt_artwork: art.get(row.id) } : row
+                )
+              );
+              setSelectedTournament((row) =>
+                row && art.has(row.id) ? { ...row, mtt_artwork: art.get(row.id) } : row
+              );
+            }}
+          />
+        )}
+        {isOwner && !isInUnion && clubId && <ClubScheduleArtwork key={clubId} clubId={clubId} />}
         {isOwner && !isInUnion && (
-          <p className="tourn-words">
-            <button
-              type="button"
-              className="tourn-word sc-ink--blue"
-              onClick={() => setShowCreateModal(true)}
-            >
+          <div className="arena-switch arena-ops-keys arena-ops-primary tourn-words">
+            <button type="button" className="tourn-word" onClick={() => setShowCreateModal(true)}>
               Create Tournament
             </button>
-          </p>
+          </div>
         )}
-      </SpadeConsole>
+      </ClubPageSection>
 
       {/* ── The tournaments ──────────────────────────────────────────────── */}
       {filteredTournaments.length === 0 ? (
-        <SpadeConsole as="div" className="tournament-console" title="No Tournaments" foot="foot">
-          <p className="sc-copy sc-copy--center">No Tournaments Match Your Filters</p>
-        </SpadeConsole>
+        <ClubPageSection as="div" arena className="tournament-console" title="No Tournaments">
+          <p className="tourn-copy">No Tournaments Match Your Filters</p>
+        </ClubPageSection>
       ) : (
         sortedTournaments.map((tourn) => {
           const pill = statePill(tourn);
           return (
-            <SpadeConsole
+            <ClubPageSection
               key={tourn.id}
               as="div"
+              arena
               className={`tournament-console tournament-card ${selectedTournament?.id === tourn.id ? 'selected' : ''} ${visibleTournaments.has(tourn.id) ? 'fadeInUp' : 'hidden'}`}
               eyebrow={gameLabel(tourn)}
-              title={tourn.name}
+              title={mttTitle(tourn, tourn.name)}
               pill={pill.label}
               pillInk={pill.ink}
-              foot="foot"
               style={
                 visibleTournaments.has(tourn.id)
                   ? { cursor: 'pointer' }
@@ -1630,35 +1830,37 @@ export default function TournamentPage() {
               }}
             >
               <div className="tourn-rows">
-                <div className="tourn-row">
-                  <span className="sc-label sc-ink--blue">Buy-In</span>
+                <div className="tourn-row arena-ledger-row">
+                  <span className="sc-label">Buy-In</span>
                   {/* Whole chips, and EXACT: this is what the server charges. */}
-                  <span className="tourn-value sc-ink--silver">
+                  <span className="tourn-value">
                     {formatBuyIn(tourn.buy_in_amount, tourn.buy_in_fee, tourn)}
                   </span>
                 </div>
-                <div className="tourn-row">
-                  <span className="sc-label sc-ink--blue">Entries</span>
-                  <span className="tourn-value sc-ink--silver">
+                <div className="tourn-row arena-ledger-row">
+                  <span className="sc-label">Entries</span>
+                  <span className="tourn-value">
                     {tourn.current_players}
                     {getTournamentEntryCapacity(tourn) !== null ? `/${tourn.max_players}` : ''}
                   </span>
                 </div>
-                <div className="tourn-row">
-                  <span className="sc-label sc-ink--blue">Prize Pool</span>
-                  <span className="tourn-value sc-ink--gold">{compactChips(tourn.prize_pool)}</span>
+                <div className="tourn-row arena-ledger-row">
+                  <span className="sc-label">Prize Pool</span>
+                  <span className="tourn-value tourn-value--gold">
+                    {compactChips(tourn.prize_pool)}
+                  </span>
                 </div>
                 {tourn.status === 'REGISTERING' && tournamentStartsWhenFull(tourn) ? (
-                  <div className="tourn-row">
-                    <span className="sc-label sc-ink--blue">Starts</span>
-                    <span className="tourn-value sc-ink--silver">When Full</span>
+                  <div className="tourn-row arena-ledger-row">
+                    <span className="sc-label">Starts</span>
+                    <span className="tourn-value">When Full</span>
                   </div>
                 ) : (
                   countdownStr[tourn.id] && (
-                    <div className="tourn-row">
-                      <span className="sc-label sc-ink--blue">Starts In</span>
+                    <div className="tourn-row arena-ledger-row">
+                      <span className="sc-label">Starts In</span>
                       <span
-                        className={`tourn-value ${countdownStr[tourn.id] === 'Starting...' ? 'sc-ink--red' : 'sc-ink--silver'}`}
+                        className={`tourn-value ${countdownStr[tourn.id] === 'Starting...' ? 'tourn-value--danger' : ''}`}
                       >
                         {countdownStr[tourn.id]}
                       </span>
@@ -1667,24 +1869,25 @@ export default function TournamentPage() {
                 )}
                 {/* SWEEP #6: live blind level + countdown for RUNNING tournaments */}
                 {tourn.status === 'RUNNING' && levelChip[tourn.id] && (
-                  <div className="tourn-row">
-                    <span className="sc-label sc-ink--blue">Level</span>
-                    <span className="tourn-value sc-ink--blue">{levelChip[tourn.id]}</span>
+                  <div className="tourn-row arena-ledger-row">
+                    <span className="sc-label">Level</span>
+                    <span className="tourn-value tourn-value--live">{levelChip[tourn.id]}</span>
                   </div>
                 )}
               </div>
-            </SpadeConsole>
+            </ClubPageSection>
           );
         })
       )}
 
       {/* ── The selected tournament ──────────────────────────────────────── */}
       {selectedTournament ? (
-        <SpadeConsole
+        <ClubPageSection
           as="section"
+          arena
           className="tournament-console tourn-detail"
           eyebrow={gameLabel(selectedTournament)}
-          title={selectedTournament.name}
+          title={mttTitle(selectedTournament, selectedTournament.name)}
           /* Dan 2026-08-21 (item 3): a RUNNING tournament that is still taking
              entries said "REGISTERING" - next to a live clock and real chip
              counts. That is what "it hasn't started yet" was reading off. Late
@@ -1695,9 +1898,9 @@ export default function TournamentPage() {
           plates={detailPlates}
         >
           <div className="tourn-rows">
-            <div className="tourn-row">
-              <span className="sc-label sc-ink--blue">Buy-In</span>
-              <span className="tourn-value sc-ink--silver">
+            <div className="tourn-row arena-ledger-row">
+              <span className="sc-label">Buy-In</span>
+              <span className="tourn-value">
                 {formatBuyIn(
                   selectedTournament.buy_in_amount,
                   selectedTournament.buy_in_fee,
@@ -1705,26 +1908,26 @@ export default function TournamentPage() {
                 )}
               </span>
             </div>
-            <div className="tourn-row">
-              <span className="sc-label sc-ink--blue">Starting Stack</span>
-              <span className="tourn-value sc-ink--silver">
+            <div className="tourn-row arena-ledger-row">
+              <span className="sc-label">Starting Stack</span>
+              <span className="tourn-value">
                 {selectedTournament.starting_chips
                   ? compactChips(selectedTournament.starting_chips)
                   : '-'}
               </span>
             </div>
-            <div className="tourn-row">
-              <span className="sc-label sc-ink--blue">Entries</span>
-              <span className="tourn-value sc-ink--silver">
+            <div className="tourn-row arena-ledger-row">
+              <span className="sc-label">Entries</span>
+              <span className="tourn-value">
                 {selectedTournament.current_players}
                 {getTournamentEntryCapacity(selectedTournament) !== null
                   ? `/${selectedTournament.max_players}`
                   : ''}
               </span>
             </div>
-            <div className="tourn-row">
-              <span className="sc-label sc-ink--blue">Prize Pool</span>
-              <span className="tourn-value sc-ink--gold">
+            <div className="tourn-row arena-ledger-row">
+              <span className="sc-label">Prize Pool</span>
+              <span className="tourn-value tourn-value--gold">
                 {compactChips(selectedTournament.prize_pool)}
               </span>
             </div>
@@ -1733,9 +1936,9 @@ export default function TournamentPage() {
             {selectedTournament.is_bounty &&
               !selectedTournament.is_pko &&
               !selectedTournament.is_mystery_bounty && (
-                <div className="tourn-row">
-                  <span className="sc-label sc-ink--blue">Bounty</span>
-                  <span className="tourn-value sc-ink--silver">
+                <div className="tourn-row arena-ledger-row">
+                  <span className="sc-label">Bounty</span>
+                  <span className="tourn-value">
                     {selectedHeadFigure} {moneyWordAtUnit(selectedUnitCents)}
                   </span>
                 </div>
@@ -1743,17 +1946,17 @@ export default function TournamentPage() {
 
             {/* PKO Info */}
             {selectedTournament.is_pko && (
-              <div className="tourn-row">
-                <span className="sc-label sc-ink--blue">PKO</span>
-                <span className="tourn-value sc-ink--silver">
+              <div className="tourn-row arena-ledger-row">
+                <span className="sc-label">PKO</span>
+                <span className="tourn-value">
                   {selectedHeadFigure} {moneyWordAtUnit(selectedUnitCents)} Starting Bounty
                 </span>
               </div>
             )}
             {selectedTournament.is_pko && (
-              <div className="tourn-row">
-                <span className="sc-label sc-ink--blue">PKO Payout</span>
-                <span className="tourn-value sc-ink--muted">
+              <div className="tourn-row arena-ledger-row">
+                <span className="sc-label">PKO Payout</span>
+                <span className="tourn-value tourn-value--muted">
                   50% To Knocker / 50% Added To Your Bounty
                 </span>
               </div>
@@ -1768,17 +1971,17 @@ export default function TournamentPage() {
                 exists, from fn_mystery_bounty_inventory. */}
             {selectedIsMystery && (
               <>
-                <div className="tourn-row">
-                  <span className="sc-label sc-ink--blue">Top Mystery Bounty</span>
-                  <span className="tourn-value sc-ink--gold">
+                <div className="tourn-row arena-ledger-row">
+                  <span className="sc-label">Top Mystery Bounty</span>
+                  <span className="tourn-value tourn-value--gold">
                     {topBountyCents(mysteryBounty.inventory) > 0
                       ? `${formatCents(topBountyCents(mysteryBounty.inventory), selectedUnitCents)}${moneySuffixAtUnit(selectedUnitCents)}`
                       : 'Shown When The Prize Pool Is Finalized'}
                   </span>
                 </div>
-                <div className="tourn-row">
-                  <span className="sc-label sc-ink--blue">Mystery Status</span>
-                  <span className="tourn-value sc-ink--silver">
+                <div className="tourn-row arena-ledger-row">
+                  <span className="sc-label">Mystery Status</span>
+                  <span className="tourn-value">
                     {activationStatusLine(mysteryBounty.inventory)}
                   </span>
                 </div>
@@ -1787,9 +1990,9 @@ export default function TournamentPage() {
 
             {/* Spin Info */}
             {getTournamentFormatKind(selectedTournament) === 'spin' && (
-              <div className="tourn-row">
-                <span className="sc-label sc-ink--blue">Multiplier</span>
-                <span className="tourn-value sc-ink--gold">
+              <div className="tourn-row arena-ledger-row">
+                <span className="sc-label">Multiplier</span>
+                <span className="tourn-value tourn-value--gold">
                   {spinMultiplierLabel(selectedTournament as any) ?? 'TBD'}
                 </span>
               </div>
@@ -1800,37 +2003,60 @@ export default function TournamentPage() {
             String(selectedTournament.status || '').toUpperCase()
           ) && (
             <div className="tourn-invite-bar">
-              <button
-                type="button"
-                className="tourn-invite-btn"
-                data-testid="club-tournaments-invite-btn"
-                onClick={() => void handleInviteSelectedTournament()}
-              >
-                <InviteLinkIcon />
-                <span>Invite To Game</span>
-              </button>
+              <div className="arena-switch arena-ops-keys tourn-invite-switch">
+                <button
+                  type="button"
+                  className="tourn-invite-btn"
+                  data-testid="club-tournaments-invite-btn"
+                  onClick={() => void handleInviteSelectedTournament()}
+                >
+                  <InviteLinkIcon />
+                  <span>Invite To Game</span>
+                </button>
+              </div>
               {inviteFallbackUrl && (
                 <ShareLinkFallback url={inviteFallbackUrl} label="Game Invite Link" />
               )}
             </div>
           )}
 
-          {/* The money actions that are not the main one. The foot paints
-              exactly two plates, so these are lit words on the glass. */}
+          {isOwner &&
+            !isInUnion &&
+            !selectedTournament.union_id &&
+            ['MTT', 'XMTT'].includes(String(selectedTournament.tournament_type)) &&
+            ['REGISTERING', 'ANNOUNCED', 'SCHEDULED', 'UPCOMING'].includes(
+              String(selectedTournament.status)
+            ) && (
+              <MttArtworkEditButton
+                key={selectedTournament.id}
+                tournament={selectedTournament}
+                onSaved={(mtt_artwork) => {
+                  setSelectedTournament((prev) =>
+                    prev?.id === selectedTournament.id ? { ...prev, mtt_artwork } : prev
+                  );
+                  setTournaments((rows) =>
+                    rows.map((row) =>
+                      row.id === selectedTournament.id ? { ...row, mtt_artwork } : row
+                    )
+                  );
+                }}
+              />
+            )}
           {(canRebuyNow ||
             canAddOnNow ||
             (isOwner &&
               (selectedTournament.status === 'REGISTERING' ||
                 selectedTournament.status === 'ANNOUNCED'))) && (
-            <p className="tourn-words">
+            <div className="arena-switch arena-ops-keys tourn-words">
               {canRebuyNow && (
                 <button
                   type="button"
-                  className="tourn-word sc-ink--gold"
+                  className="tourn-word tourn-word--gold"
                   onClick={handleRebuy}
                   disabled={isProcessingRebuy}
+                  aria-busy={(isProcessingRebuy && processingKind === 'rebuy') || undefined}
                 >
-                  {isProcessingRebuy
+                  {isProcessingRebuy && processingKind !== 'addon'
                     ? 'Processing...'
                     : /* Quote the price actually charged (base + fee),
                          as whole chips, not the raw buy-in column. */
@@ -1846,11 +2072,12 @@ export default function TournamentPage() {
               {canAddOnNow && (
                 <button
                   type="button"
-                  className="tourn-word sc-ink--green"
+                  className="tourn-word tourn-word--green"
                   onClick={handleAddOn}
                   disabled={isProcessingRebuy}
+                  aria-busy={(isProcessingRebuy && processingKind === 'addon') || undefined}
                 >
-                  {isProcessingRebuy
+                  {isProcessingRebuy && processingKind !== 'rebuy'
                     ? 'Processing...'
                     : /* Add-ons are not raked (Dan 2026-08-20), so the
                          quote is the face value, in whole chips. */
@@ -1864,18 +2091,19 @@ export default function TournamentPage() {
                   selectedTournament.status === 'ANNOUNCED') && (
                   <button
                     type="button"
-                    className="tourn-word sc-ink--red"
+                    className="tourn-word tourn-word--danger"
                     onClick={handleStart}
                     /* TOURNEY-AUDIT 2026-07-24: minimum is 3 — the service
                        AUTO-CANCELS at start with < 3 registered, so enabling
                        this control at 2 players cancelled the tournament the
                        moment the owner clicked Start. */
-                    disabled={selectedTournament.current_players < 3}
+                    disabled={isStarting || selectedTournament.current_players < 3}
+                    aria-busy={isStarting || undefined}
                   >
-                    Start Tournament
+                    {isStarting ? 'Starting...' : 'Start Tournament'}
                   </button>
                 )}
-            </p>
+            </div>
           )}
 
           {/* Live pane, RUNNING only. Until now, opening a tournament
@@ -1888,22 +2116,22 @@ export default function TournamentPage() {
               <TournamentClock tournamentId={selectedTournament.id} compact />
 
               <div className="tourney-live-section">
-                <h3 className="tourn-heading sc-ink--silver">Ranking</h3>
+                <h3 className="tourn-heading">Ranking</h3>
                 {/* THREE STATES, NOT TWO. `RankingTab` prints "No Players
                     Yet" for an empty list, which is a claim about the
                     tournament - so an unanswered query must never reach it
                     as an empty array. It is held back until the first read
                     settles, and a read that failed says so instead. */}
                 {entriesLoading && liveEntries.length === 0 ? (
-                  <p className="tourney-live-empty sc-copy sc-copy--center">Loading The Ranking.</p>
+                  <p className="tourney-live-empty tourn-copy">Loading The Ranking.</p>
                 ) : entriesFailed && liveEntries.length === 0 ? (
-                  <p className="tourney-live-empty sc-copy sc-copy--center" role="status">
+                  <p className="tourney-live-empty tourn-copy" role="status">
                     The Ranking Is Unavailable Right Now. Retrying.
                   </p>
                 ) : (
                   <>
                     {entriesFailed && (
-                      <p className="tourney-live-empty sc-copy sc-copy--center" role="status">
+                      <p className="tourney-live-empty tourn-copy" role="status">
                         The Ranking Has Stopped Updating. Retrying.
                       </p>
                     )}
@@ -1921,14 +2149,12 @@ export default function TournamentPage() {
               </div>
 
               <div className="tourney-live-section">
-                <h3 className="tourn-heading sc-ink--silver">Tables ({tourneyTables.length})</h3>
+                <h3 className="tourn-heading">Tables ({tourneyTables.length})</h3>
                 {tablesState === 'unknown' && (
-                  <p className="tourney-live-empty sc-copy sc-copy--center">
-                    Tables Could Not Be Refreshed.
-                  </p>
+                  <p className="tourney-live-empty tourn-copy">Tables Could Not Be Refreshed.</p>
                 )}
                 {tourneyTables.length === 0 ? (
-                  <p className="tourney-live-empty sc-copy sc-copy--center">
+                  <p className="tourney-live-empty tourn-copy">
                     {tablesState === 'loading'
                       ? 'Loading The Tables.'
                       : tablesState === 'unknown'
@@ -1938,14 +2164,12 @@ export default function TournamentPage() {
                 ) : (
                   <div className="tourn-rows">
                     {tourneyTables.map((tb) => (
-                      <div key={tb.id} className="tourn-row tourn-row--triple">
-                        <span className="tourn-table-name sc-ink--silver">
-                          {tb.name || 'Table'}
-                        </span>
-                        <span className="tourn-value sc-ink--blue">
+                      <div key={tb.id} className="tourn-row tourn-row--triple arena-ledger-row">
+                        <span className="tourn-table-name">{tb.name || 'Table'}</span>
+                        <span className="tourn-value tourn-value--live">
                           {tb.small_blind ?? 0}/{tb.big_blind ?? 0}
                         </span>
-                        <span className="tourn-value sc-ink--muted">
+                        <span className="tourn-value tourn-value--muted">
                           {tb.current_players ?? 0}/{tb.max_players ?? 9}
                         </span>
                       </div>
@@ -1957,29 +2181,29 @@ export default function TournamentPage() {
           )}
 
           {/* Blind Structure */}
-          <h3 className="tourn-heading sc-ink--silver">Blind Structure</h3>
+          <h3 className="tourn-heading">Blind Structure</h3>
           <div className="tourn-rows">
             {(() => {
               const blinds = asRows(selectedTournament.blind_structure);
               if (blinds.length === 0) {
-                return <p className="sc-copy sc-copy--center">No Blind Structure Recorded.</p>;
+                return <p className="tourn-copy">No Blind Structure Recorded.</p>;
               }
               return (
                 <>
                   {blinds.slice(0, 5).map((level: any, i: number) => (
-                    <div key={i} className="tourn-row tourn-row--triple">
-                      <span className="sc-label sc-ink--blue">Level {level.level}</span>
-                      <span className="tourn-value sc-ink--silver">
+                    <div key={i} className="tourn-row tourn-row--triple arena-ledger-row">
+                      <span className="sc-label">Level {level.level}</span>
+                      <span className="tourn-value">
                         {level.smallBlind || level.small_blind}/{level.bigBlind || level.big_blind}
                       </span>
-                      <span className="tourn-value sc-ink--muted">
+                      <span className="tourn-value tourn-value--muted">
                         {level.ante || '-'} /{' '}
                         {level.durationMinutes || level.duration_minutes || 15} Min
                       </span>
                     </div>
                   ))}
                   {blinds.length > 5 && (
-                    <p className="sc-copy sc-copy--center">+ {blinds.length - 5} More Levels</p>
+                    <p className="tourn-copy">+ {blinds.length - 5} More Levels</p>
                   )}
                 </>
               );
@@ -1987,9 +2211,28 @@ export default function TournamentPage() {
           </div>
 
           {/* Payout Structure */}
-          <h3 className="tourn-heading sc-ink--silver">Payouts</h3>
+          <h3 className="tourn-heading">Payouts</h3>
           <div className="tourn-rows">
-            {selectedPayouts.slice(0, 5).map((payout, i) => {
+            {selectedIsSatellite && (
+              <div className="tourn-row arena-ledger-row" data-testid="arena-satellite-plan">
+                <span className="sc-label">Seats</span>
+                <span className="tourn-value">
+                  {selectedSatellitePlan
+                    ? [
+                        satelliteSeatsLine(selectedSatellitePlan),
+                        satelliteLeftOverLine(selectedSatellitePlan, selectedPlanMoney),
+                        satelliteNextSeatLine(selectedSatellitePlan, selectedPlanMoney),
+                        selectedSatellitePlan.provisional ? 'Provisional' : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : Number(selectedTournament?.satellite_seats) > 0
+                      ? `${Math.floor(Number(selectedTournament?.satellite_seats))} Guaranteed. More As The Prize Pool Funds Them`
+                      : 'Awarded As The Prize Pool Funds Them'}
+                </span>
+              </div>
+            )}
+            {(selectedIsSatellite ? [] : selectedPayouts.slice(0, 5)).map((payout, i) => {
               const pos = payout.place;
               /* The shared place calculation (residual rule, bubble reserve,
                  satellite carve-out): a player is never shown one number and
@@ -1999,16 +2242,16 @@ export default function TournamentPage() {
                   ? null
                   : placePrize(selectedPlaceLadderPool, selectedPayouts, pos, selectedUnitCents);
               return (
-                <div key={i} className="tourn-row tourn-row--triple">
+                <div key={i} className="tourn-row tourn-row--triple arena-ledger-row">
                   {/* The top three used to print NOTHING: an emoji had been
                       stripped from each branch and the empty strings stayed. */}
-                  <span className="sc-label sc-ink--blue">{ordinal(pos)}</span>
-                  <span className="tourn-value sc-ink--muted">
+                  <span className="sc-label">{ordinal(pos)}</span>
+                  <span className="tourn-value tourn-value--muted">
                     {payoutSharePercent(payout.percentage, selectedPayouts)}%
                   </span>
                   {/* Whole chips. This printed `Math.trunc(x * 100) / 100`,
                       a decimal, on a forward-facing page. */}
-                  <span className="tourn-value sc-ink--silver">
+                  <span className="tourn-value">
                     {amount === null ? '-' : compactChips(amount)}
                   </span>
                 </div>
@@ -2027,13 +2270,14 @@ export default function TournamentPage() {
               currentUserId={currentUser.id === 'guest' ? null : currentUser.id}
               isCompleted={selectedTournament.status === 'COMPLETED'}
               unitCents={selectedUnitCents}
+              arena
             />
           )}
 
           {/* Final standings (Initiative 13) */}
           {selectedTournament.status === 'COMPLETED' && (
             <>
-              <h3 className="tourn-heading sc-ink--silver">Final Standings</h3>
+              <h3 className="tourn-heading">Final Standings</h3>
               <div className="tourn-rows">
                 {selectedPayouts.slice(0, 3).map((p, i) => {
                   /* The prize the engine actually recorded for that place wins;
@@ -2051,9 +2295,9 @@ export default function TournamentPage() {
                             selectedUnitCents
                           );
                   return (
-                    <div key={i} className="tourn-row">
-                      <span className="sc-label sc-ink--blue">{ordinal(p.place)}</span>
-                      <span className="tourn-value sc-ink--gold">
+                    <div key={i} className="tourn-row arena-ledger-row">
+                      <span className="sc-label">{ordinal(p.place)}</span>
+                      <span className="tourn-value tourn-value--gold">
                         {amount === null ? '-' : compactChips(amount)}
                       </span>
                     </div>
@@ -2062,16 +2306,11 @@ export default function TournamentPage() {
               </div>
             </>
           )}
-        </SpadeConsole>
+        </ClubPageSection>
       ) : (
-        <SpadeConsole
-          as="div"
-          className="tournament-console"
-          title="Select A Tournament"
-          foot="foot"
-        >
-          <p className="sc-copy sc-copy--center">Tap A Tournament To View Details And Register.</p>
-        </SpadeConsole>
+        <ClubPageSection as="div" arena className="tournament-console" title="Select A Tournament">
+          <p className="tourn-copy">Tap A Tournament To View Details And Register.</p>
+        </ClubPageSection>
       )}
 
       {/* Create Modal */}

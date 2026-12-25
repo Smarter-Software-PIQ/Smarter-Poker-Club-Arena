@@ -1,5 +1,7 @@
 import { createV31WorkerControl } from './v31ReloadControl.js';
 import { createStyleSwitchWorkerInbox } from './styleSwitchDelivery.js';
+import { createOptionTrialWorkerInbox } from './optionTrialDelivery.js';
+import { OptionTrialHolder } from '../HorseOptionTrial.js';
 import { StyleSwitchHolder } from '../HorseStyleSwitch.js';
 import { OptionSwitchHolder } from '../HorseOptionSwitch.js';
 import {
@@ -16,11 +18,19 @@ import type { HorseDecisionWorkerRequest } from './protocol.js';
 import {
   HorseDecisionWorkerRuntime,
   defaultHorseDecisionWorkerDependencies,
+  liveStyleEvidenceArming,
+  liveEntryReadFloorArming,
+  liveOneOpponentMemoryArming,
+  liveEveryHandMemoryArming,
+  entryReadFloorArmedBy,
   startOwnedServices,
 } from './workerRuntime.js';
 import { lowerDecisionWorkerPriority } from './workerPriority.js';
 import { horseDecisionShard } from './shard.js';
-import { prespawnHorseDecisionJournalWriter } from '../../services/HorseDecisionJournal.js';
+import {
+  prespawnHorseDecisionJournalWriter,
+  runHorseDecisionJournalAutoVacuumMigration,
+} from '../../services/HorseDecisionJournal.js';
 
 /** This worker's position among its decision-lane peers, from the
  * `workerData` client.ts's defaultWorkerFactory posts at creation; absent
@@ -84,16 +94,50 @@ if (!isMainThread && parentPort) {
     : defaultHorseDecisionWorkerDependencies;
   const port = parentPort;
   // 2026-11-13 STYLE READ LIVE SWITCH: the main thread delivers the database configuration as STYLE_SWITCH_STATE
-  // messages (styleSwitchDelivery.ts). Nothing delivered, unreadable, invalid or stale all read as off.
+  // messages (styleSwitchDelivery.ts). Nothing delivered or invalid reads as off; unreadable or stale holds the last
+  // good read for at most 30 minutes, alarming at every check (2026-12-13, HorseStyleSwitch.ts).
   const styleSwitchInbox = createStyleSwitchWorkerInbox();
+  // 2026-12-03 THE TRIAL'S OWN DELIVERY (HorseOptionTrial.ts): nothing delivered, unreadable, invalid or stale = no trial.
+  const optionTrialInbox = createOptionTrialWorkerInbox();
+  // styleEvidenceIsTheSameOnEveryWorker (styleEvidenceFloorArming.ts): the boot peeks the live
+  // switch through its own holder over the same inbox (no database read, no receipt), so a worker booted with the
+  // option on seeds its floor before READY and a worker booted with it off does exactly what main does.
+  const styleEvidenceSwitchPeek = new OptionSwitchHolder(
+    styleSwitchInbox.optionSource,
+    () => undefined,
+    0
+  );
+  // observerEntryReadsTheFloorRecordWindowed (entryReadFloor.ts): the same peek for the entry-read floor's boot seed,
+  // armed by it or by preflopRaiseReadsTheFloorRecordWindowed (the same floor's pfr window; BARS-B2 R1).
+  liveEntryReadFloorArming.useSwitchProbe(() =>
+    entryReadFloorArmedBy(styleEvidenceSwitchPeek.refresh(performance.now()))
+  );
+  // horseHoldsOneMemoryOfAnOpponent (oneOpponentMemory.ts): the same peek for the one-memory store's boot seed.
+  liveOneOpponentMemoryArming.useSwitchProbe(
+    () =>
+      styleEvidenceSwitchPeek.refresh(performance.now()).horseHoldsOneMemoryOfAnOpponent === 'on'
+  );
+  liveStyleEvidenceArming.useSwitchProbe(
+    () =>
+      styleEvidenceSwitchPeek.refresh(performance.now()).styleEvidenceIsTheSameOnEveryWorker ===
+      'on'
+  );
+  // opponentMemoryCountsEveryHand (everyHandMemoryArming.ts): the same peek.
+  liveEveryHandMemoryArming.useSwitchProbe(
+    () => styleEvidenceSwitchPeek.refresh(performance.now()).opponentMemoryCountsEveryHand === 'on'
+  );
   const runtime = new HorseDecisionWorkerRuntime((message) => port.postMessage(message), {
     ...deps,
     styleSwitch: new StyleSwitchHolder(styleSwitchInbox.source, (feature) =>
       deps.noteFeature(feature)
     ),
     // 2026-11-14 EVERY DECISION UPGRADE HAS A LIVE SWITCH: the same inbox serves the registered non-style options.
-    // Nothing delivered, unreadable, invalid or stale all leave every one of them at its release default.
+    // Nothing delivered or invalid leaves every one of them at its release default; unreadable or stale holds the
+    // last good read the same way as the style options.
     optionSwitch: new OptionSwitchHolder(styleSwitchInbox.optionSource, (feature) =>
+      deps.noteFeature(feature)
+    ),
+    optionTrial: new OptionTrialHolder(optionTrialInbox.source, (feature) =>
       deps.noteFeature(feature)
     ),
     isolateMemory: () => sampleIsolateMemory(shard?.index ?? 0),
@@ -111,6 +155,40 @@ if (!isMainThread && parentPort) {
   });
   port.on('message', (message: HorseDecisionWorkerRequest) => {
     if (styleSwitchInbox.receive(message)) return;
+    if (optionTrialInbox.receive(message)) return;
+    if (
+      message &&
+      typeof message === 'object' &&
+      (message as { type?: unknown }).type === 'JOURNAL_MIGRATE_AUTO_VACUUM'
+    ) {
+      const req = message as unknown as { requestId?: string; minFreelistBytes?: number };
+      void runHorseDecisionJournalAutoVacuumMigration(
+        typeof req.minFreelistBytes === 'number'
+          ? { minFreelistBytes: req.minFreelistBytes }
+          : undefined
+      )
+        .then((result) => {
+          port.postMessage({
+            type: 'JOURNAL_MIGRATE_AUTO_VACUUM_ACK',
+            requestId: req.requestId ?? '',
+            result,
+          });
+        })
+        .catch(() => {
+          port.postMessage({
+            type: 'JOURNAL_MIGRATE_AUTO_VACUUM_ACK',
+            requestId: req.requestId ?? '',
+            result: {
+              migrated: false,
+              reason: 'failed',
+              autoVacuumMode: 0,
+              freelistBytesBefore: 0,
+              freelistBytesAfter: 0,
+            },
+          });
+        });
+      return;
+    }
     if (!control(message)) runtime.receive(message);
   });
   void runtime.start();

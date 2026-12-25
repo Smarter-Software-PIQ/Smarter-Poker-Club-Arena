@@ -22,7 +22,6 @@ import { useVisibleRead } from '../hooks/useVisibleRead';
 import { useUserStore } from '../stores/useUserStore';
 import { useToast } from '../components/common/Toast';
 import { resolveClubUUID } from '../utils/clubIdResolver';
-import './TableConfigPage.css';
 import { reportError } from '../utils/errorReporter';
 import { RAKE_INHERIT } from '../config/RakeConfig';
 import {
@@ -32,6 +31,12 @@ import {
 } from '../lib/tableTemplateRestore';
 import { maxSeatsForVariant, maxSeatsTheDeckAllows } from '../config/tableSeating';
 
+import { MttCreatorReview } from '../components/tournament/MttCreatorReview';
+import { inspectSchedule, reviewSchedule } from '../utils/mttScheduleReview';
+import { localStartProblem, registrationDeadlineProblem } from '../lib/mttCreatorVersions';
+import { MttArtworkEditor } from '../components/tournament/MttArtworkEditor';
+import { artworkPreview, type MttArtworkDraft } from '../lib/mttArtworkDraft';
+import { TOURNAMENT_GAME_VARIANTS } from '../config/tournamentVariants';
 import { tournamentService } from '../services/TournamentService';
 import {
   buildTournamentConfig,
@@ -61,7 +66,7 @@ import {
   type RecurrenceCadence,
   type RepeatChoice,
 } from '../lib/tableConfigRecurrence';
-import { TOURNAMENT_CREATE_ERRORS } from '../lib/tournamentCreationRules';
+import { startTimeIsPast, TOURNAMENT_CREATE_ERRORS } from '../lib/tournamentCreationRules';
 import {
   canRunAsTournament as gameTypeCanRunAsTournament,
   canRunAsSpin as gameTypeCanRunAsSpin,
@@ -69,6 +74,11 @@ import {
 import { gameCreationDeniedMessage, type GameCreationAccess } from '../lib/gameCreationAccess';
 import { fetchGameCreationAccess } from '../services/GameAccessService';
 import { tournamentScheduleService } from '../services/TournamentScheduleService';
+import {
+  PLAYER_HUD_TOURNAMENT_SWITCH_LABEL,
+  PLAYER_HUD_OWNER_NOTICE,
+  setPlayerHudTableSwitch,
+} from '../services/PlayerHudTableSwitchService';
 import WeeklyScheduleEditor, {
   validateWeeklySchedule,
 } from '../components/tournament/WeeklyScheduleEditor';
@@ -96,8 +106,9 @@ import {
   type CreatedTournamentStageIntent,
 } from '../utils/createdTournamentStageIntent';
 import CashGameCreateFlow from '../components/cash/CashGameCreateFlow';
-import { SpadeConsole } from '../components/console/SpadeConsole';
-import PageBar from '../components/help/PageBar';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import '../components/ops/ArenaOps.css';
+import './TableConfigPage.css';
 import { MttCreationStructurePreview } from '../components/tournament/MttCreationStructurePreview';
 import { MttPayoutDepthOptions } from '../components/tournament/MttPayoutDepthOptions';
 import { MttCreationProfileSelect } from '../components/tournament/MttCreationProfileSelect';
@@ -245,6 +256,7 @@ interface TableConfig {
   nextStepSatellite: boolean;
 
   // MTT Specific
+  mttArtwork?: MttArtworkDraft;
   shortDescription: string;
   acceleratedMtt: boolean;
   allInOrFold: boolean;
@@ -556,6 +568,7 @@ export default function TableConfigPage({
   /* What WE last auto-generated for the name. Anything else in the field was
      typed by the owner and is never overwritten. */
   const autoNameRef = useRef<string>('');
+  const [uploadingArt, setUploadingArt] = useState(false);
   const [saving, setSaving] = useState(false);
   const [starting, setStarting] = useState(false);
   // A failed one-off does not undo the schedule already accepted for this form.
@@ -584,6 +597,7 @@ export default function TableConfigPage({
   const [templates, setTemplates] = useState<TableTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [savingTemplate, setSavingTemplate] = useState(false);
+  const [hudAllowed, setHudAllowed] = useState(true);
   /* Preserve an old template selection visibly until its creator chooses
      the current fifteen-percent MTT rule (owner October 29). */
   const [savedPayoutChoice, setSavedPayoutChoice] = useState<string | undefined>(undefined);
@@ -608,6 +622,8 @@ export default function TableConfigPage({
     setStarting(false);
     setSelectedTemplateId('');
     setSavingTemplate(false);
+    setConfig((current) => (current.mttArtwork ? { ...current, mttArtwork: undefined } : current));
+    setHudAllowed(true);
     setAccess(accessPrevalidated ? PREVALIDATED_STANDALONE_ACCESS : null);
   }, [clubId, accessPrevalidated]);
 
@@ -728,7 +744,7 @@ export default function TableConfigPage({
     (async () => {
       try {
         const resolved = await resolveClubUUID(clubId);
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('tournaments')
           .select('id, name, tournament_type, status, start_time')
           .eq('club_id', resolved)
@@ -736,6 +752,7 @@ export default function TableConfigPage({
           .in('status', ['REGISTERING', 'ANNOUNCED'])
           .order('start_time', { ascending: true })
           .limit(50);
+        if (error) throw error;
         if (alive) {
           setSatelliteTargets(
             ((data as Array<{ id: string; name: string }> | null) || []).map((t) => ({
@@ -1012,10 +1029,11 @@ export default function TableConfigPage({
    * lands the schedule. Returns false when validation refused (already
    * toasted); throws on RPC failure so callers surface the server's reason.
    */
-  const saveTournamentSchedule = async (): Promise<boolean> => {
-    // Daily and Monthly are saved as set times on all seven days, with the
-    // cadence keys the spawner reads. See lib/tableConfigRecurrence.
-    const recurrence = recurrenceForSave({
+
+  // Daily and Monthly are saved as set times on all seven days, with the
+  // cadence keys the spawner reads. See lib/tableConfigRecurrence.
+  const scheduleForSave = () =>
+    recurrenceForSave({
       cadence: config.scheduleCadence,
       dayOfMonth: config.scheduleDayOfMonth,
       schedule: {
@@ -1025,6 +1043,15 @@ export default function TableConfigPage({
         intervalMinutes: config.scheduleIntervalMinutes,
       },
     });
+
+  const scheduleForReview = () =>
+    reviewSchedule(
+      scheduleForSave(),
+      scheduleWriteTimeZone(),
+      savedSchedule.current?.scope === scheduleScope ? savedSchedule.current.id : undefined
+    );
+  const saveTournamentSchedule = async (): Promise<boolean> => {
+    const recurrence = scheduleForSave();
     const scheduleValue = recurrence.schedule;
     const problem = validateWeeklySchedule(scheduleValue);
     if (problem) {
@@ -1049,6 +1076,13 @@ export default function TableConfigPage({
       config: rpcConfig,
     });
     savedSchedule.current = { scope: scheduleScope, id: scheduleId };
+    if (!hudAllowed && scheduleId) {
+      const hud = await setPlayerHudTableSwitch(scheduleId, true);
+      if (!hud.ok) {
+        reportError(new Error(hud.message), 'TableConfigPage.schedule_hud_switch_failed');
+        toast.error(`Schedule Saved With The HUD Allowed: ${hud.message}`);
+      }
+    }
     toast.success('Recurring schedule saved.');
     return true;
   };
@@ -1157,7 +1191,11 @@ export default function TableConfigPage({
       // A Rebuy or Re-Entry event needs late registration to close: a 0 level
       // is read as no cap at all, so rebuys would never close. Same refusal
       // as the club tournament modal. Shown beside the slider as well.
-      const entryWindowProblem = mttEntryWindowProblem(config);
+      const entryWindowProblem =
+        mttEntryWindowProblem(config) ||
+        (config.gameMode === 'mtt'
+          ? registrationDeadlineProblem(config.lateRegistrationLevel)
+          : null);
       if (entryWindowProblem) {
         toast.error(entryWindowProblem);
         return;
@@ -1185,12 +1223,22 @@ export default function TableConfigPage({
         return;
       }
 
+      if (config.gameMode === 'mtt' && config.startTime) {
+        const problem = localStartProblem(config.startTime);
+        if (problem) {
+          toast.error(problem);
+          return;
+        }
+      }
       const tournamentConfig = buildTournamentConfig(config, gameType);
 
       /* The Day Schedule is checked before anything is created, so a plan the
          database would refuse never leaves a one-day event behind it. */
-      const multiDay =
-        config.gameMode === 'mtt' && config.multiDayMtt && multiDayGate === 'available';
+      const multiDay = config.gameMode === 'mtt' && config.multiDayMtt;
+      if (multiDay && multiDayGate !== 'available') {
+        toast.error('Multi-Day Play Is Unavailable. Turn It Off To Continue.');
+        return;
+      }
       let sealedPlan: ReturnType<typeof buildStagePlan> | null = null;
       if (multiDay) {
         if (!intentKey) {
@@ -1231,6 +1279,19 @@ export default function TableConfigPage({
       // tournament would send (minus startTime — the spawner owns that). A
       // one-off is ALSO created only when the owner picked a start time. ──
       const scheduleOn = config.gameMode === 'mtt' && config.tournamentSchedule;
+      if (config.gameMode === 'mtt') {
+        const note = await inspectSchedule(clubId || '', undefined, {
+          name: tournamentConfig.name,
+          start: config.startTime,
+          schedule: scheduleOn ? scheduleForReview() : undefined,
+        });
+        if (!isCurrent()) return;
+        if (note) toast.warning?.(note);
+        if (startTimeIsPast(tournamentConfig.startTime)) {
+          toast.error(TOURNAMENT_CREATE_ERRORS.start_time_in_past);
+          return;
+        }
+      }
       if (scheduleOn) {
         const ok = await saveTournamentSchedule();
         if (!ok) return;
@@ -1265,6 +1326,13 @@ export default function TableConfigPage({
           throw new Error(
             'Tournament Creation Was Not Verified. Check The Tournament List Before Creating Another.'
           );
+        }
+        if (!hudAllowed && createdId) {
+          const hud = await setPlayerHudTableSwitch(createdId, true);
+          if (!hud.ok) {
+            reportError(new Error(hud.message), 'TableConfigPage.tournament_hud_switch_failed');
+            toast.error(`Tournament Created With The HUD Allowed: ${hud.message}`);
+          }
         }
         if (createdId && created.creationStagePlan && intentKey) {
           const intent: CreatedTournamentStageIntent = {
@@ -1377,6 +1445,104 @@ export default function TableConfigPage({
      moment the lock lifts. */
   const prizeStyleLocked = isFreeBuy || config.nextStepSatellite;
   const lateRegProblem = mttEntryWindowProblem(config);
+  const previewEvent = artworkPreview(
+    {
+      name: config.name,
+      gameVariant: TOURNAMENT_GAME_VARIANTS[String(gameType).toLowerCase()],
+      type: prizeStyleLocked || config.prizeStyle === 'regular' ? 'mtt' : config.prizeStyle,
+      buyIn: config.buyIn,
+      startTime: config.startTime,
+      guaranteedPrize: config.gtdPrizePool ? config.gtdPrizeAmount : 0,
+    },
+    clubId || ''
+  );
+  const versionDraft = {
+    name: config.name,
+    gameMode: config.gameMode,
+    isPrivate: config.isPrivate,
+    isVipOnly: config.isVipOnly,
+    banChat: config.banChat,
+    labelAsNew: config.labelAsNew,
+    isFeatured: config.isFeatured,
+    hideClubName: config.hideClubName,
+    actionTimeSeconds: config.actionTimeSeconds,
+    buyIn: config.buyIn,
+    customBuyIn: config.customBuyIn,
+    blindStructure: config.blindStructure,
+    payoutStructure: config.payoutStructure,
+    startingChips: config.startingChips,
+    blindsUpMinutes: config.blindsUpMinutes,
+    nextStepSatellite: config.nextStepSatellite,
+    shortDescription: config.shortDescription,
+    acceleratedMtt: config.acceleratedMtt,
+    allInOrFold: config.allInOrFold,
+    customRebuyReentryCost: config.customRebuyReentryCost,
+    numberOfRebuysReentries: config.numberOfRebuysReentries,
+    addOnMultiplier: config.addOnMultiplier,
+    customAddOn: config.customAddOn,
+    addOnBreakLengthMinutes: config.addOnBreakLengthMinutes,
+    koBounty: config.koBounty,
+    entryRules: config.entryRules,
+    prizeStyle: config.prizeStyle,
+    gtdPrizePool: config.gtdPrizePool,
+    finalTableDeal: config.finalTableDeal,
+    bigBlindAnte: config.bigBlindAnte,
+    authorizedToRegister: config.authorizedToRegister,
+    lateRegistrationLevel: config.lateRegistrationLevel,
+    earlyBirdRegistration: config.earlyBirdRegistration,
+    bubbleProtection: config.bubbleProtection,
+    featuredTournament: config.featuredTournament,
+    minPlayers: config.minPlayers,
+    multiDayMtt: config.multiDayMtt,
+    saveStartTime: config.saveStartTime,
+    startTime: config.startTime,
+    restartTournamentEvery: config.restartTournamentEvery,
+    tournamentSchedule: config.tournamentSchedule,
+    synchronizedBreaks: config.synchronizedBreaks,
+    tableSize: config.tableSize,
+    rebuyReentryCost: config.rebuyReentryCost,
+    customAddOnCost: config.customAddOnCost,
+    gtdPrizeAmount: config.gtdPrizeAmount,
+    earlyBirdChips: config.earlyBirdChips,
+    totalDays: config.totalDays,
+    restartEveryMinutes: config.restartEveryMinutes,
+    satelliteTargetId: config.satelliteTargetId,
+    satelliteSeats: config.satelliteSeats,
+    scheduleDays: config.scheduleDays,
+    scheduleTimes: config.scheduleTimes,
+    scheduleMode: config.scheduleMode,
+    scheduleIntervalMinutes: config.scheduleIntervalMinutes,
+    scheduleCadence: config.scheduleCadence,
+    scheduleDayOfMonth: config.scheduleDayOfMonth,
+    mttArtwork: config.mttArtwork || {},
+    hudAllowed,
+    stagePlan,
+  };
+  const restoreVersion = (draft: typeof versionDraft) => {
+    if (savedSchedule.current || createdStageIntent.current || stageCreateInFlight.current.size)
+      throw new Error('Finish The Current Request Before Restoring A Copy.');
+    if (draft.multiDayMtt && multiDayGate !== 'available')
+      throw new Error('Multi-Day Play Is Unavailable. This Copy Cannot Be Restored Yet.');
+    const { hudAllowed: allowHud, stagePlan: plan, ...fields } = draft;
+    if (fields.tableSize > sngSeatCap)
+      throw new Error('Table Size Exceeds This Game’s Seat Limit.');
+    const next = { ...config, ...fields };
+    buildTournamentConfig(next, gameType);
+    setStagePlan(plan);
+    setHudAllowed(allowHud);
+    setSelectedTemplateId('');
+    setSavedPayoutChoice(next.payoutStructure);
+    autoNameRef.current = '';
+    setConfig(next);
+  };
+  const mappedPreview = useMemo(() => {
+    if (config.gameMode !== 'mtt') return null;
+    try {
+      return buildTournamentConfig(config, gameType);
+    } catch {
+      return null;
+    }
+  }, [config, gameType]);
 
   const content = (
     <div className="table-config-page">
@@ -1388,7 +1554,7 @@ export default function TableConfigPage({
           can actually deal. HandController maps an unknown variant to 2 cards
           and a full deck, so offering a Limit Hold'em or Mixed tournament would
           silently run No Limit Hold'em instead. */}
-      <div className="mode-tabs" role="group" aria-label="Game Format">
+      <div className="mode-tabs arena-switch" role="group" aria-label="Game Format">
         <button
           type="button"
           aria-pressed={config.gameMode === 'regular'}
@@ -1551,6 +1717,38 @@ export default function TableConfigPage({
                 onChange={(e) => updateConfig('shortDescription', e.target.value)}
               />
             </div>
+            {config.gameMode === 'mtt' && !config.nextStepSatellite && clubId && (
+              <MttArtworkEditor
+                libraryUnion={null}
+                key={templateScope}
+                tournament={previewEvent}
+                value={config.mttArtwork || {}}
+                onChange={(next) => updateConfig('mttArtwork', next)}
+                onBusy={setUploadingArt}
+                disabled={saving || starting || savingTemplate}
+                series={config.tournamentSchedule}
+              />
+            )}
+            {config.gameMode === 'mtt' && clubId && (
+              <MttCreatorReview
+                draft={versionDraft}
+                club={clubId}
+                surface={'table-' + gameType}
+                start={config.startTime}
+                busy={saving || starting || savingTemplate || uploadingArt}
+                preview={previewEvent}
+                restore={restoreVersion}
+                recurring={config.tournamentSchedule}
+                schedule={config.tournamentSchedule ? scheduleForReview() : undefined}
+                levels={mappedPreview?.blindStructure?.length ?? 0}
+                entryWindow={config.lateRegistrationLevel}
+                fee={mappedPreview?.rake ?? 0}
+                issue={
+                  lateRegProblem ||
+                  (!mappedPreview ? 'Check Tournament Settings Before Publishing.' : null)
+                }
+              />
+            )}
             {/* MTT CHAT IS BANNED BY DEFAULT (owner requirement, 2026-09-20).
                 On the MTT tab the rule is shown locked On, the way the club
                 tournament modal shows it, and buildTournamentConfig sends
@@ -1798,6 +1996,19 @@ export default function TableConfigPage({
               onChange={(v) => updateConfig('synchronizedBreaks', v)}
               tooltip="Eligible Tournaments Break Together At :55 Each Hour. Turning This Off Does Not Disable Platform Maintenance Or Add-On Pauses."
             />
+            <Toggle
+              label={PLAYER_HUD_TOURNAMENT_SWITCH_LABEL}
+              value={hudAllowed}
+              onChange={setHudAllowed}
+              tooltip="VIP Members Seated Here May See The Smarter HUD. Turn It Off And No One Sees HUD Stats At Any Table Of This Tournament."
+            />
+            <p
+              className="config-free-buy__text"
+              role="note"
+              style={{ padding: '0.35rem 0.5rem 0.6rem' }}
+            >
+              {PLAYER_HUD_OWNER_NOTICE}
+            </p>
           </>
         )}
 
@@ -1920,11 +2131,16 @@ export default function TableConfigPage({
                     are always the starting stack. */}
                 <Toggle
                   label="Add-On"
-                  value={config.addOnMultiplier > 0}
+                  value={config.entryRules === 'rebuy' || config.addOnMultiplier > 0}
                   onChange={(v) => updateConfig('addOnMultiplier', v ? 1 : 0)}
-                  tooltip="An Add-On Always Pays Exactly The Starting Stack."
+                  disabled={config.entryRules === 'rebuy'}
+                  tooltip={
+                    config.entryRules === 'rebuy'
+                      ? 'Included Automatically On All Rebuy Tournaments. Always Pays The Starting Stack.'
+                      : 'An Add-On Always Pays Exactly The Starting Stack.'
+                  }
                 />
-                {config.addOnMultiplier > 0 && (
+                {(config.entryRules === 'rebuy' || config.addOnMultiplier > 0) && (
                   <>
                     <Toggle
                       label="Custom Add-On"
@@ -1942,7 +2158,7 @@ export default function TableConfigPage({
                       />
                     )}
                     {/* No Add-On Break Length here (2026-09-20). A paid event's
-                        add-on window is always 60 seconds in the engine, so a
+                        add-on break is 60 or 90 seconds, set by the engine, so a
                         1 to 10 minute slider promised something that never
                         happened. buildTournamentConfig sends 1. */}
                   </>
@@ -2127,6 +2343,14 @@ export default function TableConfigPage({
                   </HelpPopover>
                 </span>
                 <span className="toggle-status off">NOT AVAILABLE YET</span>
+                {config.multiDayMtt && (
+                  <button
+                    type="button"
+                    onClick={() => setConfig((prev) => ({ ...prev, multiDayMtt: false }))}
+                  >
+                    Remove Multi-Day Plan
+                  </button>
+                )}
               </div>
             )}
             <NumberField
@@ -2317,14 +2541,22 @@ export default function TableConfigPage({
 
       {/* Footer Buttons (tournaments; the cash flow carries its own) */}
       {config.gameMode !== 'regular' && (
-        <footer className="config-footer">
-          <button className="btn-template" onClick={handleSaveAsTemplate} disabled={savingTemplate}>
+        <footer className="config-footer arena-switch arena-ops-keys">
+          <button
+            className="btn-template"
+            onClick={handleSaveAsTemplate}
+            disabled={savingTemplate || uploadingArt}
+          >
             {savingTemplate ? 'Saving...' : 'Save As Template'}
           </button>
-          <button className="btn-save" onClick={handleSave} disabled={saving}>
+          <button className="btn-save" onClick={handleSave} disabled={saving || uploadingArt}>
             {saving ? 'Saving...' : 'Save'}
           </button>
-          <button className="btn-start" onClick={handleStart} disabled={starting}>
+          <button
+            className="btn-start active"
+            onClick={handleStart}
+            disabled={starting || uploadingArt}
+          >
             {starting ? 'Starting...' : 'Start'}
           </button>
         </footer>
@@ -2332,35 +2564,30 @@ export default function TableConfigPage({
     </div>
   );
 
-  /* ITS OWN FRAME (Dan 2026-09-20: "DO NOT ATTACH EVERYTHING TOGETHER WITH
-     THE SAME DISPLAY WINDOWS"). The form never prints inside another surface's
-     console: embedded in Table Management, where it replaces the Game Board,
-     or on its own route, it draws its own spade-family frame with the flat
-     head. It carries no plates - the form's own footer holds Save and Start -
-     so the frame closes on the flat cap. */
+  /* ITS OWN CHROME CASE (#SmarterDesign, Dan 2026-11-27). Embedded in Table
+     Management, where it replaces the Game Board, or on its own route, the
+     form prints inside one arena workspace chrome case without duplicating
+     Table Management's mast. */
   const frame = (
-    <SpadeConsole
-      title={`${gameInfo.name} Setup`}
-      titleId="table-config-title"
-      pill="Creator"
-      crest="flat"
-      foot="foot"
+    <section
+      className="arena-case arena-ops-case table-config-page__case"
       aria-labelledby="table-config-title"
     >
+      <h2 id="table-config-title" className="arena-section-title">
+        {`${gameInfo.name} Setup`}
+        <small>Creator</small>
+      </h2>
       {content}
-    </SpadeConsole>
+    </section>
   );
 
   if (embedded) return frame;
 
-  /* Dan, 2026-10-17: the eyebrow and the subtitle moved behind the painted
-     "?". Embedded in Table Management the form is a panel of that page, whose
-     own bar carries the "?", so only the standalone route prints one. */
   return (
-    <main className="table-config-page__standalone">
-      <PageBar
+    <main className="arena-workspace table-config-page__standalone">
+      <ArenaWorkspaceHeader
+        area="dashboard"
         title={`${gameInfo.name} Setup`}
-        titleAs={false}
         summary="Configure, Validate, Then Publish. Set The Game, The Stakes And The Seats, Then Save The Table Or Start It."
       />
       {frame}

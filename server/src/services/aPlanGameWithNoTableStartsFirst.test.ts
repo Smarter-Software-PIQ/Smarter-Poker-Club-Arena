@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   __resetVarietyHolds,
   clearVarietyHolds,
@@ -13,6 +13,7 @@ import {
   VARIETY_START_REST_MS,
   varietyFirstPlan,
   varietyHoldsThisCycle,
+  varietyOwedGamesThisCycle,
   VarietyStartMemory,
   type VarietyTable,
 } from './HorseVarietyFirst.js';
@@ -136,7 +137,13 @@ const nextStart = (floor: T[], cap: number, varietyFirst: boolean): T | null => 
 };
 
 describe("a plan game with no table starts before another game's extra table", () => {
-  beforeEach(() => __resetVarietyHolds());
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+    __resetVarietyHolds();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   it('reproduces 2026-11-18: 17 counted tables against a cap of 16, Madness empty', () => {
     const floor = todaysFloor();
@@ -235,7 +242,8 @@ describe("a plan game with no table starts before another game's extra table", (
   it('rests a game the walk could not start, so depth is not held for ever', () => {
     const memory = new VarietyStartMemory();
     const t0 = Date.parse('2026-11-18T17:00:00Z');
-    for (const g of [MADNESS_PLO5, PLO5_HALF, L_NLH_HALF]) memory.noteCouldNotStart(g, t0);
+    for (const g of [MADNESS_PLO5, PLO5_HALF, L_NLH_HALF])
+      memory.noteCouldNotStart(g, t0, 'own_reason');
     const resting = planFor(todaysFloor(), memory.resting(t0 + 1_000));
     expect(resting.owedStarts.size).toBe(0);
     expect(resting.heldStarts.size).toBe(0);
@@ -269,44 +277,51 @@ describe('nothing is held in a cycle that cannot make the owed start', () => {
   /* Review of 02de6de4e2f, finding 1: a paused or behind fleet republished its
      holds every cycle, so a full game's feeder-start move (which adds no Horse)
      waited for as long as the pause lasted, behind a start nobody was making. */
-  beforeEach(() => __resetVarietyHolds());
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+    __resetVarietyHolds();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   const bump = {
     reason: 'balance',
     swap_move_id: null,
     to_table_id: 'nlh-f-opening',
     player_id: 'h1',
   };
-  const cycle = (withheld: boolean, admittedIds: string[]) => {
-    const plan = planFor(todaysFloor());
-    const held = varietyHoldsThisCycle(plan, {
-      withheld,
-      admitted: (id) => admittedIds.includes(id),
-    });
+  const cycle = (withheld: boolean, floor: T[] = todaysFloor()) => {
+    const plan = planFor(floor);
+    const held = varietyHoldsThisCycle(plan, { withheld });
     publishVarietyHolds(held, new Set(['h1']), Date.now());
     return held;
   };
 
   it('a withheld cycle (paused, disabled, brain behind, outside the schedule) holds nothing', () => {
-    expect(cycle(true, ['madness-m1', 'nlh-f-opening']).size).toBe(0);
+    expect(cycle(true).size).toBe(0);
     expect(feederStartWaitsForVariety(bump)).toBe(false);
+    expect(varietyOwedGamesThisCycle(planFor(todaysFloor()), { withheld: true })).toEqual([]);
   });
 
-  it('a cycle whose hourly cap admits no owed table holds nothing', () => {
-    expect(cycle(false, []).size).toBe(0);
-    expect(cycle(false, ['nlh-f-opening', 'flh-f-opening']).size).toBe(0);
+  it('a cycle with no owed start holds nothing', () => {
+    const everyGameHasATable = todaysFloor().map((t) =>
+      t.role === 'main' && t.main_index === 1 && t.seated === 0 ? { ...t, seated: 3 } : t
+    );
+    expect(cycle(false, everyGameHasATable).size).toBe(0);
     expect(feederStartWaitsForVariety(bump)).toBe(false);
+    expect(varietyOwedGamesThisCycle(planFor(everyGameHasATable), { withheld: false })).toEqual([]);
   });
 
-  it('a cycle that can make an owed start holds the extra tables', () => {
-    expect([...cycle(false, ['madness-m1'])].sort()).toEqual(['flh-f-opening', 'nlh-f-opening']);
+  it('a seating cycle with an owed start holds the extra tables', () => {
+    expect([...cycle(false)].sort()).toEqual(['flh-f-opening', 'nlh-f-opening']);
     expect(feederStartWaitsForVariety(bump)).toBe(true);
     /* ...and the next cycle, withheld, lets the same move go at once. */
-    cycle(true, ['madness-m1']);
+    cycle(true);
     expect(feederStartWaitsForVariety(bump)).toBe(false);
   });
 
   it('a hold is dropped the moment a cycle begins its hourly read', () => {
-    cycle(false, ['madness-m1']);
+    cycle(false);
     clearVarietyHolds();
     expect(feederStartWaitsForVariety(bump)).toBe(false);
   });
@@ -315,18 +330,27 @@ describe('nothing is held in a cycle that cannot make the owed start', () => {
     const fleet = source('./HorseFleetManager.ts');
     const clear = fleet.indexOf('clearVarietyHolds();');
     const read = fleet.indexOf('const hourlyAdmissions = await readHourlyCashAdmissions();');
-    const decide = fleet.indexOf('const varietyHeld = varietyHoldsThisCycle(variety, {');
+    const admitted = fleet.indexOf(
+      'const admittedVariety = varietyPlanAdmittedOnly(variety, (tableId) =>'
+    );
+    const decide = fleet.indexOf('const varietyHeld = varietyHoldsThisCycle(admittedVariety, {');
     const publish = fleet.indexOf('publishVarietyHolds(varietyHeld, horseIdSet, Date.now());');
     const claim = fleet.indexOf(': await this.claimOfferedSeats(');
     expect(clear).toBeGreaterThan(-1);
     expect(read).toBeGreaterThan(clear);
-    expect(decide).toBeGreaterThan(read);
+    expect(admitted).toBeGreaterThan(read);
+    expect(decide).toBeGreaterThan(admitted);
     expect(publish).toBeGreaterThan(decide);
     expect(claim).toBeGreaterThan(publish);
     expect(fleet.slice(decide, publish)).toContain('withheld: !!cycleWithheld,');
-    expect(fleet.slice(decide, publish)).toContain(
-      'admitted: (tableId) => hourlyAdmissions.has(tableId),'
-    );
+    /* AN OWED START IS A START THE CAP ADMITS (Dan 2026-11-29 16:12, "GAMES
+       SHOULD BE CONSOLIDATED INTO SMALLER GAMES WITH MORE PLAYER IN EACH GAME,
+       RATHER THEN MORE GAME TYPES"; migration 20261129225316). This replaces
+       the 2026-11-24 pin that the hold must not ask the admission: the
+       database now admits a more played game's start at a full cap by rank,
+       so the hold asks exactly that, once, from the cycle's own read. */
+    expect(fleet.slice(admitted, decide)).toContain('hourlyAdmissions.has(tableId)');
+    expect(fleet.slice(decide, publish)).not.toContain('hourlyAdmissions');
     /* No publication anywhere else, and none of the raw plan. */
     expect(fleet.split('publishVarietyHolds(').length - 1).toBe(1);
     expect(fleet).not.toContain('variety.heldStarts');
@@ -506,7 +530,13 @@ describe('the three doors a start is taken through all ask the one rule', () => 
 
   it('the hourly cap is still asked for every table and still admits one start a cycle', () => {
     expect(fleet).toContain('const hourlyAdmissions = await readHourlyCashAdmissions();');
-    expect(fleet).toContain('if (!hourly || (hourly.startsGame && hourlyAutonomousStarted)) {');
+    /* One start a cycle for a game a person is at; a game Horses start is
+       neither held by nor counted toward it (Dan 2026-12-18 11:01 Chicago,
+       aHorseStartedGameFillsWithoutEnginePacing.law.test.ts). */
+    expect(fleet).toContain(
+      'if (!hourly || (hourly.startsGame && hourlyAutonomousStarted && !horseStarted)) {'
+    );
+    expect(fleet).toContain('if (!horseStarted) hourlyAutonomousStarted = true;');
     expect(fleet).toContain('cleared.splice(hourly.maxHorses)');
   });
 });

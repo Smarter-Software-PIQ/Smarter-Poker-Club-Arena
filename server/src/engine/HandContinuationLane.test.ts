@@ -8,6 +8,12 @@ import { HandController } from './HandController.js';
 import { ServerTableEngine } from './ServerTableEngine.js';
 import { privateHorseTurnClocks, retainHorseTurnClock } from './HorseTurnClockReceipt.js';
 import type { HandEvent, SeatPlayer } from '../types.js';
+import { detachPlain } from '../lib/detachPlain.js';
+
+vi.mock('../lib/detachPlain.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/detachPlain.js')>();
+  return { ...actual, detachPlain: vi.fn(actual.detachPlain) };
+});
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -431,4 +437,200 @@ it('holds a failed original replay and never persists its queued successor batch
   expect(dispatch).not.toHaveBeenCalled();
   expect(report).toHaveBeenCalledOnce();
   expect(report).toHaveBeenCalledWith(error);
+});
+
+it('uses captureAccounting and skips redundant copies when engineCaptureDetached is enabled (1e532243)', async () => {
+  let version = 1;
+  const writes: Readonly<HandContinuationBatch>[] = [];
+  const captureEngine = vi.fn(() => ({
+    fields: { currentHandPot: version },
+    timeBankMeta: new Map([['p1', { version }]]),
+    timeBankDebits: new Map([['d1', { version }]]),
+    capturedAt: version * 100,
+    disconnectStates: { p1: 'connected' },
+  }));
+  const captureAccounting = vi.fn(() => ({
+    fields: { currentHandPot: version },
+    timeBankMeta: new Map([['p1', { version }]]),
+    timeBankDebits: new Map([['d1', { version }]]),
+  }));
+  const cloneSpy = vi.mocked(detachPlain);
+  cloneSpy.mockClear();
+  {
+    const lane = new HandContinuationLane(
+      0,
+      () => 'controller-state',
+      captureEngine,
+      async (batch) => {
+        writes.push(batch);
+      },
+      async () => {
+        version = 2;
+      },
+      () => true,
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      { captureAccounting, engineCaptureDetached: true }
+    );
+    // Queue two batches: batch 1 runs captureEngine once + captureAccounting once;
+    // batch 2 sees version=2 in accounting after batch 1 dispatches.
+    lane.enqueue(action);
+    await lane.join();
+    lane.enqueue(action);
+    await lane.join();
+
+    expect(captureEngine).toHaveBeenCalledTimes(2);
+    expect(captureAccounting).toHaveBeenCalledTimes(2);
+    expect(writes).toHaveLength(2);
+    expect(writes[0].engine).toEqual({
+      fields: { currentHandPot: 1 },
+      timeBankMeta: new Map([['p1', { version: 1 }]]),
+      timeBankDebits: new Map([['d1', { version: 1 }]]),
+      capturedAt: 100,
+      disconnectStates: { p1: 'connected' },
+    });
+    expect(writes[1].engine).toEqual({
+      fields: { currentHandPot: 2 },
+      timeBankMeta: new Map([['p1', { version: 2 }]]),
+      timeBankDebits: new Map([['d1', { version: 2 }]]),
+      capturedAt: 200,
+      disconnectStates: { p1: 'connected' },
+    });
+    // Only event cloning (enqueue + dispatch = 2 per event * 2 events = 4) copies;
+    // zero redundant clones of control, fields, timeBankMeta, or timeBankDebits.
+    expect(cloneSpy).toHaveBeenCalledTimes(4);
+  }
+});
+
+it('forwards pre-captured controller metadata alongside batch without mutating durable batch keys and skips JSON.parse in retainOriginalBatch (1e532243 Phase 5)', async () => {
+  const controller = new HandController(
+    {
+      tableId: 't1',
+      handNumber: 77,
+      gameVariant: 'nlh',
+      smallBlind: 10,
+      bigBlind: 20,
+      ante: 0,
+      rakeConfig: { percent: 0, cap: 0, noFlopNoDrop: true },
+    },
+    [
+      {
+        seat: 1,
+        user_id: 'u1',
+        username: 'A',
+        stack: 1000,
+        bet: 0,
+        totalInvested: 0,
+        cards: [],
+        is_folded: false,
+        is_all_in: false,
+        is_sitting_out: false,
+      },
+      {
+        seat: 2,
+        user_id: 'u2',
+        username: 'B',
+        stack: 1000,
+        bet: 0,
+        totalInvested: 0,
+        cards: [],
+        is_folded: false,
+        is_all_in: false,
+        is_sitting_out: false,
+      },
+    ],
+    1
+  );
+
+  // Pre-start metadata matches JSON.parse(serializeRecoveryState()) with deck: [] and stays detached.
+  const preStartJson = controller.serializeRecoveryState();
+  const preStartParsed = JSON.parse(preStartJson);
+  const preStartMeta = (controller as any).capturePublicContinuationMetadata();
+  expect(preStartMeta.handStarted).toBe(false);
+  expect(preStartMeta.publicState).toEqual({ ...preStartParsed.state, deck: [] });
+
+  // Mutating controller (starting the hand) MUST NOT mutate the pre-captured metadata snapshot.
+  const observedBatches: HandContinuationBatch[] = [];
+  const observedMeta: unknown[] = [];
+  const lane = new HandContinuationLane(
+    0,
+    () => controller.serializeRecoveryState(),
+    () => ({ fields: {}, timeBankMeta: new Map(), timeBankDebits: new Map() }),
+    async (batch, meta?: unknown) => {
+      observedBatches.push(batch);
+      observedMeta.push(meta);
+    },
+    async () => {},
+    () => true,
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    {
+      captureControllerMetadata: () => (controller as any).capturePublicContinuationMetadata(),
+    } as any
+  );
+  controller.onEvent((event) => lane.enqueue(event));
+  controller.start();
+  await lane.join();
+
+  expect(preStartMeta.publicState.stage).toBe(preStartParsed.state.stage);
+  expect(observedBatches).toHaveLength(1);
+  // Durable batch shape is strictly unchanged — no extra metadata key leaks onto the persisted batch.
+  expect(Object.keys(observedBatches[0]).sort()).toEqual([
+    'controller',
+    'engine',
+    'events',
+    'sequence',
+    'version',
+  ]);
+  const liveParsed = JSON.parse(observedBatches[0].controller);
+  expect(observedMeta[0]).toEqual({
+    handStarted: true,
+    publicState: { ...liveParsed.state, deck: [] },
+  });
+});
+
+it('wrapBatchDispatch scopes all batch events and runs cleanup on fence or error (5dce66d5)', async () => {
+  const trace: string[] = [];
+  let current = true;
+  const lane = new HandContinuationLane(
+    0,
+    () => 'ctrl',
+    () => ({}),
+    async () => {},
+    async (event) => {
+      trace.push(`dispatch:${event.type}`);
+      if (event.type === 'TURN_CHANGE') current = false;
+    },
+    () => current,
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    {
+      wrapBatchDispatch: async (run) => {
+        trace.push('enter');
+        try {
+          await run();
+        } finally {
+          trace.push('exit');
+        }
+      },
+    }
+  );
+  lane.enqueue({ type: 'CARDS_DEALT', seat: 1, cards: [] });
+  lane.enqueue({ type: 'CARDS_DEALT', seat: 2, cards: [] });
+  lane.enqueue(action);
+  lane.enqueue({ type: 'CARDS_DEALT', seat: 3, cards: [] });
+  await expect(lane.join()).rejects.toThrow('Hand Continuation Is Fenced');
+  expect(trace).toEqual([
+    'enter',
+    'dispatch:CARDS_DEALT',
+    'dispatch:CARDS_DEALT',
+    'dispatch:TURN_CHANGE',
+    'exit',
+  ]);
 });

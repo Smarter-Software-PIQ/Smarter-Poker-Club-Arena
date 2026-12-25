@@ -80,7 +80,7 @@ describe('VIP is VIP or Lifetime VIP, nothing else', () => {
        2026-09-05: there is no Gold, and the three entries with nothing behind
        them (leaderboardBoost, themes, clubCreation) went with the ladder. */
     expect(PROFILE).toContain('VIP_MONTHLY_ALLOWANCES.rabbitHunts');
-    expect(PROFILE).toContain('VIP_MONTHLY_ALLOWANCES.timeBankSeconds');
+    expect(PROFILE).toContain('VIP_MONTHLY_ALLOWANCES.timeBanks');
     expect(PROFILE).toContain("user.vipStatus === 'lifetime'");
     expect(PROFILE).toContain("? 'Lifetime VIP Digital Benefits'");
     expect(PROFILE).toContain("? 'Digital Emoji Packs' : 'Emojis / Mo'");
@@ -146,7 +146,7 @@ describe('the public credential is the felt view of a player', () => {
 describe('settings round-trip and the account door', () => {
   it('reads the server copy back before it can overwrite it', () => {
     expect(SETTINGS).toContain('const ownerId = authUser.id');
-    expect(SETTINGS).toContain(".select('settings').eq('id', ownerId)");
+    expect(SETTINGS).toContain("ownProfile(ownerId).select('settings')");
     expect(SETTINGS).toContain(".select('tournament_reminders, friend_activity, club_updates')");
   });
 
@@ -212,7 +212,9 @@ describe('no identity surface prints a page hero', () => {
       expect(src).toContain('titleAs={false}');
     }
     expect(PROFILE).toContain('<h1 id="profile-heading" className={styles.displayName}>');
-    expect(PUBLIC).toContain('<h1 className={styles.profileUsername}>{arenaName}</h1>');
+    // The name still opens the heading; the viewer's own note post-it may
+    // follow it inside the same heading (2026-12-02).
+    expect(PUBLIC).toMatch(/<h1 className=\{styles\.profileUsername\}>\s*\{arenaName\}/);
     expect(PUBLIC).toContain('{profile.bio && <p className={styles.profileBio}>{profile.bio}</p>}');
     // Settings and Notifications pass no artwork: the shared header has none.
     expect(SETTINGS).not.toContain('artwork=');
@@ -220,24 +222,32 @@ describe('no identity surface prints a page hero', () => {
   });
 
   it('keeps the account palette tokenised for the brushed-silver light mode', () => {
-    for (const css of ['src/pages/ProfilePage.module.css', 'src/pages/SettingsPage.module.css']) {
-      expect(read(css)).toContain(":global([data-theme='light'])");
-    }
+    /* 2026-11-28: Profile and Settings wear the arena workspace
+       (#SmarterDesign, Dan 2026-11-27), which reads dark in either theme like
+       every other arena page. Settings keeps the light mode on its account
+       dialogs, which are not part of the page dress. */
+    expect(PROFILE).toContain('className={`${styles.page} arena-workspace`}');
+    expect(SETTINGS).toContain('className={`${styles.page} arena-workspace`}');
+    expect(read('src/pages/ProfilePage.module.css')).not.toContain("[data-theme='light']");
+    expect(read('src/pages/SettingsPage.module.css')).toContain(
+      ":global([data-theme='light']) .modal"
+    );
     // The shared account header lost its hero, and its stylesheet with it.
     expect(
       existsSync(resolve(ROOT, 'src/components/account/AccountSurfaceHeader.module.css'))
     ).toBe(false);
-    /* 2026-09-05: this page became a CSS Module (PR #3077). `.action-btn`,
-       `.share-btn`, `.vip-badge`, `.level-badge` and six more of its class
-       names were bare globals that seven other stylesheets also define, and
-       with those chunks loaded the Share button left the grid entirely
-       (`.share-btn { position: absolute }` in the hand replayer). Hashed
-       names make that impossible. The light-mode contract is unchanged, so
-       the assertion follows the file. */
-    expect(read('src/pages/PublicProfilePage.module.css')).toContain(
-      ":global([data-theme='light']) .publicProfilePage"
+    /* 2026-11-28: Public Profile wears the arena workspace (#SmarterDesign,
+       Dan 2026-11-27), which reads dark in either theme like every other
+       arena page; its brushed-silver mode went with the old obsidian plate. */
+    expect(PUBLIC).toContain('className={`${styles.publicProfilePage} arena-workspace`}');
+    expect(read('src/pages/PublicProfilePage.module.css')).not.toContain("[data-theme='light']");
+    /* 2026-11-28: Notifications wears the arena workspace (#SmarterDesign,
+       Dan 2026-11-27), which reads dark in either theme like every other
+       arena page; its brushed-silver mode went with the Signal Desk dress. */
+    expect(read('src/pages/NotificationsPage.tsx')).toContain(
+      'className="ca-notif arena-workspace"'
     );
-    expect(read('src/pages/NotificationsPage.css')).toContain("[data-theme='light'] .ca-notif");
+    expect(read('src/pages/NotificationsPage.css')).not.toContain("[data-theme='light']");
     // The dead sibling stylesheets are gone, not lingering as a second owner.
     expect(existsSync(resolve(ROOT, 'src/pages/ProfilePage.css'))).toBe(false);
     expect(existsSync(resolve(ROOT, 'src/pages/SettingsPage.css'))).toBe(false);

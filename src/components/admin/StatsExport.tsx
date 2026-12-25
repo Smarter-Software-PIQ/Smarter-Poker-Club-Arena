@@ -29,6 +29,11 @@ import { clubGamesOrFilter } from '../../utils/unionScope';
 import { fetchAllRows } from '../../utils/fetchAllRows';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDisplayName';
 import { downloadBlob } from '../../utils/downloadCsv';
+import {
+  anonymiseHandRow,
+  anonymousTableIdsFrom,
+  handRowIsStampedAnonymous,
+} from '../../lib/anonymousHand';
 
 interface StatsExportProps {
   clubId?: string;
@@ -37,6 +42,9 @@ interface StatsExportProps {
 }
 
 type Dataset = 'members' | 'hands';
+
+/** Table ids per anonymity read: every id rides in the request's query string. */
+const ANONYMITY_READ_CHUNK = 100;
 
 /**
  * How many of a club's tables the hand export can scope through in one go.
@@ -123,10 +131,14 @@ export function StatsExport({ clubId, isOpen, onClose }: StatsExportProps) {
     const ids = [...new Set((members || []).map((m: any) => m.user_id).filter(Boolean))];
     const nameMap: Record<string, string> = {};
     if (ids.length > 0) {
-      const { data: profiles } = await supabase
+      const { data: profiles, error: profilesError } = await supabase
         .from('profiles')
         .select(`id, ${PLAYER_NAME_COLUMNS}`)
         .in('id', ids);
+      if (profilesError) {
+        reportError(profilesError, 'StatsExport.member_profiles_fetch_error');
+        throw profilesError;
+      }
       (profiles || []).forEach((p: any) => {
         nameMap[p.id] = playerDisplayName(p);
       });
@@ -153,7 +165,7 @@ export function StatsExport({ clubId, isOpen, onClose }: StatsExportProps) {
   const fetchOwnHands = async (): Promise<any[]> => {
     if (!user?.id) throw new Error('not signed in');
     let query = supabase
-      .from('hand_history')
+      .from('hand_history_for_viewer')
       .select('*')
       .contains('players', JSON.stringify([{ userId: user.id }]));
 
@@ -194,7 +206,36 @@ export function StatsExport({ clubId, isOpen, onClose }: StatsExportProps) {
 
     const { data, error } = await query.order('created_at', { ascending: false }).limit(5000);
     if (error) throw error;
-    return data || [];
+    return scrubAnonymousTableHands(data || []);
+  };
+
+  /**
+   * A HAND FROM AN ANONYMOUS TABLE STAYS ANONYMOUS IN THE FILE (2026-12-02).
+   * These are the caller's hands as a PLAYER, raw rows and all, and the row
+   * stores every opponent's real username. A table that showed `Player 4`
+   * on the felt exports `Player 4`. One small read per hundred tables; a
+   * read that fails scrubs its tables rather than guessing they were open.
+   */
+  const scrubAnonymousTableHands = async (rows: any[]): Promise<any[]> => {
+    const tableIds = [...new Set(rows.map((r) => r?.table_id).filter(Boolean))] as string[];
+    if (tableIds.length === 0) return rows;
+    const anonymous = new Set<string>();
+    for (let i = 0; i < tableIds.length; i += ANONYMITY_READ_CHUNK) {
+      const chunk = tableIds.slice(i, i + ANONYMITY_READ_CHUNK);
+      const { data: tables, error: tablesErr } = await supabase
+        .from('tables')
+        .select('id, is_anonymous')
+        .in('id', chunk);
+      if (tablesErr) {
+        reportError(tablesErr, 'StatsExport.tableAnonymity');
+        chunk.forEach((id) => anonymous.add(id));
+        continue;
+      }
+      anonymousTableIdsFrom(tables).forEach((id) => anonymous.add(id));
+    }
+    return rows.map((r) =>
+      anonymous.has(String(r?.table_id)) || handRowIsStampedAnonymous(r) ? anonymiseHandRow(r) : r
+    );
   };
 
   const exportStats = async () => {

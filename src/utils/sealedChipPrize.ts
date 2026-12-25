@@ -1,5 +1,5 @@
 import { hmacSha256Hex } from './wheelFairness';
-import { roundedMinePrize } from './diamondChoiceMath';
+import { roundedCents } from './diamondChoiceMath';
 
 /** Uses the same independent cent draw as server settlement. */
 export async function sealedChipPrize(input: {
@@ -26,7 +26,7 @@ export async function sealedChipPrize(input: {
   );
   return (
     Number(
-      roundedMinePrize(
+      roundedCents(
         BigInt(Math.round(input.betChips * 100)) * BigInt(input.multiplierCents),
         100n,
         BigInt(`0x${hash.slice(0, 12)}`)

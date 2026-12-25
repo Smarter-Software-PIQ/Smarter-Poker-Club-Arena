@@ -56,7 +56,10 @@ describe('LAW: the stack rises with each board, not once at the end', () => {
     // A release timer from the previous hand firing into this one credits a
     // stack that is no longer holding anything.
     expect(TABLE_PAGE).toMatch(/stackReleaseTimersRef/);
-    expect(TABLE_PAGE).toMatch(/setStackReleasedByPlayer\(\{\}\)/);
+    expect(TABLE_PAGE).toMatch(/const EMPTY_STACK_RELEASED[^=]*=\s*Object\.freeze\(\{\}\)/);
+    expect(TABLE_PAGE).toMatch(
+      /setStackReleasedByPlayer\(\s*(?:\{\}|\(prev\)\s*=>\s*Object\.keys\(prev\)\.length === 0 \? prev : EMPTY_STACK_RELEASED)\s*\)/
+    );
   });
 
   it('the global release still wins outright as the backstop', () => {

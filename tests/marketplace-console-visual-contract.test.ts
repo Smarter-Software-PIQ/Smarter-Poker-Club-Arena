@@ -91,7 +91,7 @@ describe('Marketplace Console Visual Contract', () => {
     const source = text('src/pages/marketplace/ItemArt.tsx');
 
     expect(digest).toBe('2abc1609b1e6b68118e0d8a6df255867d6866fce4a7efe48a4416a144722edc8');
-    expect(source).toContain('images/marketplace/throwables/all-throwables-access-v1.png');
+    expect(source).toContain('images/marketplace/throwables/all-throwables-access-v1-opt-v1.webp');
     expect(source).toContain('isThrowableIdentity(identity)');
     expect(source).toContain("normalizedArtKey(value).includes('throw')");
   });
@@ -112,7 +112,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(grid).not.toMatch(/[◆◷▦◈]/u);
     expect(grid).not.toContain('currentTier');
     expect(perkData).not.toMatch(/icon:\s*['"]\\u25/i);
-    expect(page).toContain('images/marketplace/throwables/all-throwables-access-v1.png');
+    expect(page).toContain('images/marketplace/throwables/all-throwables-access-v1-opt-v1.webp');
     expect(page).toContain('artworkSrc: ALL_THROWABLES_ART');
     expect(page).toContain('<VIPPerksGrid perks={membershipPerks} />');
     expect(gridCss).toContain('wallet-row-shell.png');
@@ -231,10 +231,11 @@ describe('Marketplace Console Visual Contract', () => {
     expect(page).toContain('refreshCatalogForPurchase={refreshCatalogForPurchase}');
     expect(diamonds).toContain('await refreshCatalogForPurchase()');
     expect(diamonds).toContain('currentPackage.priceUsd !== pkg.priceUsd');
-    expect(membership.match(/await refreshCatalogForPurchase\(\)/g)).toHaveLength(2);
+    // One purchase path since 2026-12-22: Card. VIP is never bought with Diamonds.
+    expect(membership.match(/await refreshCatalogForPurchase\(\)/g)).toHaveLength(1);
     expect(membership).toContain('currentPlan.priceDiamonds !== plan.priceDiamonds');
-    expect(membership).toContain('verifiedVipDiamondPurchaseReceipt(');
-    expect(membership).toContain('isVerifiedVipPurchasePrecommitRefusal(err, {');
+    expect(membership).not.toContain('verifiedVipDiamondPurchaseReceipt(');
+    expect(membership).not.toContain('purchase-vip-with-diamonds');
     expect(diamonds).toContain('readOrCreateMarketplacePurchaseIntent(');
     expect(store).toContain('item.card_checkout_available !== true');
     expect(page).toContain('purchaseHandledRef.current = returnIdentity');
@@ -357,7 +358,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(pageCss).not.toContain('border-left:');
     expect(pageCss).not.toContain(':hover');
     expect(pageCss).not.toMatch(/\.current-status|\.tier-badge|\.progress-bar/);
-    expect(page).toContain('{pricing.cost} Diamonds');
+    expect(page).toContain('{pricing.costWithoutVip} Diamonds');
     expect(page).toContain("purchasing === feature ? 'Processing' : 'Buy'");
 
     expect(topUp).toContain('images/marketplace/diamond-packages/diamond-package-atlas-v1.webp');
@@ -385,7 +386,9 @@ describe('Marketplace Console Visual Contract', () => {
     expect(topUpCss).not.toMatch(/(?:linear|radial)-gradient/i);
     expect(topUpCss).not.toContain(':hover');
 
-    expect(wallet).toContain('crest="flat"');
+    // The transfer sheet wears the Cashier dialog since 2026-12-24.
+    expect(wallet).toContain('<CashierDialogFrame');
+    expect(wallet).not.toContain('SpadeConsole');
     expect(wallet).toContain('Balance {tx.balance_after.toLocaleString()}');
     expect(wallet).not.toContain('ICON_GLYPHS');
     expect(wallet).not.toContain('iconGlyph');

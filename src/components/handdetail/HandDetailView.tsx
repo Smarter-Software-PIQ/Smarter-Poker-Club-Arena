@@ -38,6 +38,7 @@ import { boardCardCounts, gateEquityDisplay } from '../../lib/equityDisplayGate'
 
 import { useMemo } from 'react';
 import RecordedPotAwards from './RecordedPotAwards';
+import LockedHandResults from './LockedHandResults';
 import CardImage, { CardBack } from '../table/CardImage';
 import { sortCardsByRank } from '../../lib/tableCardDisplay';
 import { cardKey } from '../../utils/handEvaluator';
@@ -45,10 +46,20 @@ import type { ReplayModel, ReplayRow, ReplayShowdownRow } from '../../utils/hand
 import type { HeroHandFacts } from '../../services/HandHistoryService';
 import { computeEquity, type EquityResult } from '../../utils/equity';
 import './HandDetailView.css';
+import { PlayerNoteMarker } from '../common/PlayerNoteMarker';
+import { useNoteMarkerLookup } from '../../hooks/useNoteMarkerLookup';
+import { HandNotePlayers } from './HandNotePlayers';
 import { blindLabel, money, moneyForHand, potShareLabels, stamp } from '../../utils/handFormat';
 
 export interface HandDetailViewProps {
   model: ReplayModel;
+  /**
+   * The hand was dealt at an anonymous table. The viewer's note post-its are
+   * withheld, because a marker beside a seat would say who the seat is.
+   * A model that says so itself (`model.anonymousTable`, set by
+   * HandHistoryService) needs no prop: either one keeps the markers off.
+   */
+  anonymousTable?: boolean;
   /** Highlights the viewer's own rows. */
   currentUserId?: string | null;
   currentUserName?: string | null;
@@ -74,6 +85,8 @@ export interface HandDetailViewProps {
    * block when the hand had one; nothing otherwise.
    */
   viewerFacts?: HeroHandFacts | null;
+  /** Active or recorded card-back style so mucked cards match the table's deck. */
+  cardBack?: string;
 }
 
 const STREET_WORD: Record<string, string> = {
@@ -228,20 +241,33 @@ function ActionRow({
   muckCount,
   arenaAsset,
   privateOwnerTag = 'Yours',
+  noteColor = null,
+  cardBack,
 }: {
+  /** The viewer's note colour on this player; null when there is no note. */
+  noteColor?: string | null;
   privateOwnerTag?: string;
   arenaAsset?: ReplayModel['arenaAsset'];
   row: ReplayRow;
   isYou: boolean;
   showStack: boolean;
   muckCount: number;
+  cardBack?: string;
 }) {
   const money = moneyForHand({ arenaAsset });
   return (
     <div className="hdv__row">
       <span className="hdv__pos">{row.position}</span>
-      <span className={`hdv__name${isYou ? ' is-you' : ''}`}>{row.name}</span>
-      <span className={`hdv__act hdv__act--${row.verb}`}>{row.label}</span>
+      <span className={`hdv__name${isYou ? ' is-you' : ''}`}>
+        {noteColor !== null && <PlayerNoteMarker color={noteColor} size={12} />}
+        {row.name}
+      </span>
+      <span className={`hdv__act hdv__act--${row.verb}`}>
+        {row.label}
+        {/* Why the table acted for this seat (2026-12-06), so a fold the
+            engine made never reads as a fold the player chose. */}
+        {row.autoNote && <span className="hdv__auto-note">{row.autoNote}</span>}
+      </span>
 
       <span className="hdv__cards">
         {/* YOUR OWN FOLD SHOWS YOUR OWN CARDS (2026-09-04). The record's
@@ -260,7 +286,7 @@ function ActionRow({
         ) : (
           row.showsMuck &&
           Array.from({ length: muckCount }).map((_, i) => (
-            <CardBack key={`m-${row.key}-${i}`} size="xs" />
+            <CardBack key={`m-${row.key}-${i}`} size="xs" style={cardBack} />
           ))
         )}
         {sortCardsByRank(row.shownCards ?? []).map((c, i) => (
@@ -291,6 +317,8 @@ function ShowdownRow({
   isBadBeat,
   arenaAsset,
   privateOwnerTag = 'Yours',
+  noteColor = null,
+  cardBack,
 }: {
   privateOwnerTag?: string;
   arenaAsset?: ReplayModel['arenaAsset'];
@@ -299,6 +327,9 @@ function ShowdownRow({
   muckCount: number;
   /** The hand the jackpot was paid for. It is the story; mark it. */
   isBadBeat: boolean;
+  /** The viewer's note colour on this player; null when there is no note. */
+  noteColor?: string | null;
+  cardBack?: string;
 }) {
   const money = moneyForHand({ arenaAsset });
   const net = row.net;
@@ -310,8 +341,9 @@ function ShowdownRow({
     >
       <div className="hdv__sd-who">
         <span className={`hdv__name${isYou ? ' is-you' : ''}`}>
+          {noteColor !== null && <PlayerNoteMarker color={noteColor} size={12} />}
           {row.name}
-          {isBadBeat && <span className="hdv__sd-tag">BAD BEAT</span>}
+          {isBadBeat && <span className="hdv__sd-tag">Bad Beat</span>}
           {/* HI-LO: the half this row is for. A PLO8 scoop is two rows. */}
           {row.low && <span className="hdv__sd-tag hdv__sd-tag--low">LOW</span>}
           {/* Your own mucked cards, drawn face-up for you alone. */}
@@ -340,7 +372,7 @@ function ShowdownRow({
                   />
                 ))
               : Array.from({ length: muckCount }).map((_, i) => (
-                  <CardBack key={`hb-${row.key}-${i}`} size="xs" />
+                  <CardBack key={`hb-${row.key}-${i}`} size="xs" style={cardBack} />
                 ))}
           </span>
         </span>
@@ -450,7 +482,14 @@ export function HandDetailView({
   badBeatUserId,
   viewerFacts,
   privateOwnerTag = 'Yours',
+  anonymousTable = false,
+  cardBack,
 }: HandDetailViewProps) {
+  /* The viewer is the signed-in player, read from the store: `currentUserId`
+     is whose rows to light, which on a shared replay is the sender. */
+  const noteColorFor = useNoteMarkerLookup({
+    anonymous: anonymousTable || model.anonymousTable === true,
+  });
   const money = moneyForHand(model);
   const equities = useStreetEquities(model);
   const nameOf = (uid: string) => model.players.find((p) => p.userId === uid)?.username || 'Player';
@@ -481,18 +520,23 @@ export function HandDetailView({
 
       <KillPotFacts model={model} />
 
+      {/* The server withheld this old hand's action log: every result, no streets. */}
+      {model.logLocked && <LockedHandResults model={model} isYou={isYou} />}
+
       {/* Six cells over a six-track grid, so each word sits above the column it
           names. It used to be three cells over a six-track row. */}
-      <div className="hdv__colkey">
-        <span />
-        <span>Player</span>
-        <span>Action</span>
-        <span />
-        <span>Amount</span>
-        <span>{showStack ? 'Stack' : ''}</span>
-      </div>
+      {!model.logLocked && (
+        <div className="hdv__colkey">
+          <span />
+          <span>Player</span>
+          <span>Action</span>
+          <span />
+          <span>Amount</span>
+          <span>{showStack ? 'Stack' : ''}</span>
+        </div>
+      )}
 
-      {model.streets.map((street) => (
+      {(model.logLocked ? [] : model.streets).map((street) => (
         <section className="hdv__street" key={street.key}>
           <header className="hdv__street-head">
             <span className="hdv__street-name">{street.label}</span>
@@ -570,9 +614,11 @@ export function HandDetailView({
               key={row.key}
               row={row}
               isYou={isYou(row.userId, row.name)}
+              noteColor={noteColorFor(row.userId)}
               showStack={showStack}
               muckCount={muckCount}
               privateOwnerTag={privateOwnerTag}
+              cardBack={cardBack}
             />
           ))}
 
@@ -614,13 +660,23 @@ export function HandDetailView({
               key={row.key}
               row={row}
               isYou={isYou(row.userId, row.name)}
+              noteColor={noteColorFor(row.userId)}
               muckCount={muckCount}
               isBadBeat={!!badBeatUserId && row.userId === badBeatUserId}
               privateOwnerTag={privateOwnerTag}
+              cardBack={cardBack}
             />
           ))}
         </section>
       )}
+
+      {/* Note This Player (2026-12-03): one row per opponent. It withholds
+          itself on an anonymous hand, for a signed-out reader and for the
+          viewer's own seat (see HandNotePlayers). */}
+      <HandNotePlayers
+        model={model}
+        anonymousTable={anonymousTable || model.anonymousTable === true}
+      />
 
       {footer}
     </div>

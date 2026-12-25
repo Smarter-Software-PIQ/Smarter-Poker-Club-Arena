@@ -1,0 +1,14 @@
+{
+  "schema": "horse-option-activity-receipts/v1",
+  "about": "Receipts the dormant-option report (scripts/ops/horse-option-dormant.mjs) also reads as 'this ON option acted', for options whose acted receipts (scripts/ops/horse-option-acted-receipts.json, generated from HorseDataLedger.ts) cannot show them acting. Each key must be a receipt the engine fires (tests/unit/horseOptionDormant.test.ts). dead24, 2026-12-21. records24, 2026-12-21: the receipts of styleFoldRatePreRepair (style_pre_repair_fold_rate_discounted_seen) and styleRaiseRespect (style_raise_respect_seen) now come from the generated table (their ledger entries name the option); the two left here belong to options the switch refuses to shadow (OPTION_SWITCH_SHADOW_REFUSED), and the generated table lists only options that take shadow, so this file is where their activity is declared. Their ledger entries name them too.",
+  "options": {
+    "styleLongShownMemory": {
+      "keys": ["style_long_shown_memory_seen", "style_long_shown_memory_older_seen"],
+      "why": "the switch refuses shadow for it (its evidence reaches the decision only when it is on), so the generated acted table, which lists options that take shadow, has no row for it; the read fires these when it uses the long shown memory (1.81M in Dec 7-20)"
+    },
+    "holdemProfileCompletenessCap": {
+      "keys": ["holdem_profile_completeness_cap_seen"],
+      "why": "the switch refuses shadow for it (its evidence reaches the decision only when it is on), so the generated acted table has no row for it; HorseMind fires this when a pooled incomplete profile caps the read (none Nov 10 - Dec 21)"
+    }
+  }
+}

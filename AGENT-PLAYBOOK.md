@@ -26,6 +26,8 @@ The host terminal a cloud session uses for this is the `counselors` local MCP se
 
 ## Read the actual check result
 
+To follow pull requests, run `node scripts/gh-status.mjs pr <number> ...` (`--failing` names the red checks, `--wait <minutes>` waits for them to settle). One read every three minutes serves every agent, because all of them share one GitHub account's hourly allowance. Do not loop over `gh`. The commands below are for the one exact answer you need before a merge or a diagnosis.
+
 Use `node scripts/ci/pr-status.mjs <PR-number>` or the authenticated Actions API for the exact head revision. `GET /commits/:sha/status` reports legacy commit statuses and can say pending with zero results even when Actions has failed. A denied `/commits/:sha/check-runs` read is UNKNOWN, never proof that no check failed. Read `/actions/runs?head_sha=<sha>` and its jobs to identify the actual result. On this Mac `/opt/homebrew/bin` must be on PATH for the configured `gh` executable; check the current environment before declaring it unavailable. A green check still requires the authorized agent to complete protected merge and publication under PUBLISHING.md.
 
 To read why a job failed, read its log: `gh api repos/<owner>/<repo>/actions/jobs/<job-id>/logs`, or `gh run view <run-id> --log-failed`. The API answers with a redirect to Actions log storage (`*.blob.core.windows.net`), and a cloud session's egress allowlist or the desktop Linux sandbox may refuse that host (403 at CONNECT, checked 2026-10-21), while check-run annotations carry only the exit code. When the session is linked to this Mac, run the same `gh` command in the host terminal, which reaches log storage directly. A log you could not read is UNKNOWN, never a pass.
@@ -39,6 +41,16 @@ Do not stop at a push when authorized delivery is unfinished. Find or create the
 Failed delivery enters immediate blocker recovery under the operating law. Compare the last successful equivalent, fix the cause, validate affected inputs and promptly continue through the existing route when eligible. Unknown remote outcome requires readback before retry. Keep pending work and remaining verification in the existing checkpoint. Never bypass a failing gate or add a release timer, watcher or recurring agent.
 
 Evidence must match the actual inputs and component. A merge badge, successful command, open PR, frontend version or filled form is not proof of every downstream result. For a write, read back the persisted row and affected consumer safely. Prove inclusion when a newer protected version contains concurrent work; do not overwrite it to force an older SHA.
+
+## Close out a set of fixes
+
+Owner direction, November 24, 2026: when a set of fixes is finished, close it out before reporting it done.
+
+1. Sweep for what the fixes touched: bugs, gaps, stubs, errors, regressions and wiring (every caller, every writer, every test and law that reads the changed code or doc). Read the required checks on the final head, and treat a red check on main that a fix exposes as part of the work.
+2. Confirm each fix is a source fix: the change sits in the function, schema, workflow or engine code that owns the behaviour, not in a wrapper, a data patch, a cron, a watcher or a repair loop. Where it is safely reproducible, show the regression test fails on the parent and passes on the fix.
+3. For each fix, write down why it broke and how: the mechanism, the missing guard that let it through, and every other place the same mechanism can occur.
+4. Harden each one so it cannot come back: a constraint, a gate in the tool that performs the action, or a test or law that fails the build. A guard that only some writers pass through is recorded with the writers it does not cover.
+5. Record the close-out (per fix: owning source, fails before / passes after, why and how it broke, the hardening) in the lane checkpoint or `docs/checkpoints/`, and repeat this method in every handoff prompt so the next agent applies it too. `docs/checkpoints/2026-11-24-incident-fix-audit-and-hardening.md` is a worked example.
 
 ## Preserve product rules
 

@@ -19,13 +19,14 @@ import {
   useRef,
   useMemo,
   useCallback,
-  lazy,
   Suspense,
 } from 'react';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+import { StatsPersonalRevision } from '../hooks/useStatsFactRead';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { tabTransition, instant } from '../components/stats/statsMotion';
 import { statsGameMode, type StatsGameMode } from '../services/statsGameMode';
-import StatsGameModeControl from './stats/StatsGameModeControl';
+import StatsWorkspaceHeader from './stats/StatsWorkspaceHeader';
 import { useLocation, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { findClubByParam, readClubContextParam } from '../utils/clubScopedPath';
 import { supabase } from '../lib/supabase';
@@ -41,39 +42,47 @@ import {
   type StatsCacheIdentity,
 } from '../lib/statsCache';
 import { masterBus } from '../core/MasterBus';
+import { WEB_ORIGIN } from '../lib/appBase';
+import { openInBrowser } from '../lib/openExternal';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { retryFetch } from '../utils/retryFetch';
 import { useIsMounted } from '../hooks/useIsMounted';
-/**
- * ONE LAZY CHUNK PER TAB (Stats Page Programme phase 2, 2026-09-04).
- *
- * recharts (120 KB gzipped) and every panel used to be lazy one by one while
- * the markup of all eight tabs sat inline in this file. The tabs are their
- * own modules now, so the default Overview visit downloads the page plus one
- * tab, and a panel is only ever requested by the tab that draws it. The
- * per-panel lazies inside each tab keep the chart split from 2026-08-25.
- */
-const RakeTab = lazy(() => import('./stats/RakeTab'));
-const OverviewTab = lazy(() => import('./stats/OverviewTab'));
-const PerformanceTab = lazy(() => import('./stats/PerformanceTab'));
-const PositionsTab = lazy(() => import('./stats/PositionsTab'));
-const HandsTab = lazy(() => import('./stats/HandsTab'));
-const TrophiesTab = lazy(() => import('./stats/TrophiesTab'));
-const TournamentsTab = lazy(() => import('./stats/TournamentsTab'));
-const TournamentPlayingStats = lazy(() => import('./stats/TournamentPlayingStats'));
-const AnalysisTab = lazy(() => import('./stats/AnalysisTab'));
-const FinancialReportingPanel = lazy(() => import('../components/stats/FinancialReportingPanel'));
-const ExactCashSessionsPanel = lazy(() => import('../components/stats/ExactCashSessionsPanel'));
-const WorkspaceTab = lazy(() => import('./stats/WorkspaceTab'));
+/** ONE LAZY CHUNK PER TAB (Stats Page Programme phase 2): tabs load via lazyWithRetry. */
+const RakeTab = lazyWithRetry(() => import('./stats/RakeTab'));
+const OverviewTab = lazyWithRetry(() => import('./stats/OverviewTab'));
+const PerformanceTab = lazyWithRetry(() => import('./stats/PerformanceTab'));
+const PositionsTab = lazyWithRetry(() => import('./stats/PositionsTab'));
+const HandsTab = lazyWithRetry(() => import('./stats/HandsTab'));
+const TrophiesTab = lazyWithRetry(() => import('./stats/TrophiesTab'));
+const TournamentsTab = lazyWithRetry(() => import('./stats/TournamentsTab'));
+const TournamentPlayingStats = lazyWithRetry(() => import('./stats/TournamentPlayingStats'));
+const AnalysisTab = lazyWithRetry(() => import('./stats/AnalysisTab'));
+const FinancialReportingPanel = lazyWithRetry(
+  () => import('../components/stats/FinancialReportingPanel')
+);
+const ExactCashSessionsPanel = lazyWithRetry(
+  () => import('../components/stats/ExactCashSessionsPanel')
+);
+const WorkspaceTab = lazyWithRetry(() => import('./stats/WorkspaceTab'));
+/* Smarter HUD study section (own profile only when enabled). */
+const LeaksSection = lazyWithRetry(() => import('../components/stats/leaks/LeaksSection'));
+// My Notes (Smarter HUD wave 3): the player's own notes and tags, searchable; own profile only.
+const MyNotesCard = lazyWithRetry(() => import('../components/stats/MyNotesCard'));
 import { ratioOrUnmeasured } from './stats/format';
 import { RANGES, num, str, type FullStats, type HandMode, type HandRow } from './stats/types';
 import PageSkeleton from '../components/common/PageSkeleton';
+import { useStatsRefreshInputs } from './stats/useStatsRefreshInputs';
 import { useStatsPulse } from '../hooks/useStatsPulse';
 import StatsLiveRecords from './stats/StatsLiveRecords';
 import { resolvedTimeZone } from '../lib/localTime';
+import { statsEvidenceWindow } from '../lib/handHistoryDrilldown';
 import { useSwipeTabs } from '../hooks/useSwipeTabs';
 import './PlayerStatsPage.css';
+import './stats/StatsWorkbench.css';
+import './stats/PlayerStatsLobby.css';
+import './stats/StatsSections.css';
+import { playerDisplayName } from '../utils/playerDisplayName';
 import { reportError } from '../utils/errorReporter';
 import { AgentRakeService, type AgentRoleRow } from '../services/AgentRakeService';
 import type { CashOpportunityStats, PlayerRakeStats } from '../services/StatsFactsService';
@@ -86,7 +95,6 @@ import {
   type StatsClubId,
 } from '../services/statsScope';
 import PageBar from '../components/help/PageBar';
-import type { TutorialStep } from '../components/help/PageHelp';
 import { getUserMemberships } from '../services/ClubsService';
 import { useArenaStatsScope } from './stats/arenaStatsScope';
 import {
@@ -97,11 +105,13 @@ import { buildStatsIntelligenceBrief } from '../components/stats/statsIntelligen
 import { capture } from '../lib/analytics';
 import {
   buildStatsCashEvidencePath,
+  rememberStatsEvidenceOrigin,
   restoreStatsEvidenceScroll,
 } from '../lib/statsEvidenceNavigation';
 // The shared-profile branch is not part of the owner's overview route.
-const SharedClubStatsView = lazy(() => import('./stats/SharedClubStatsView'));
+const SharedClubStatsView = lazyWithRetry(() => import('./stats/SharedClubStatsView'));
 import ClubScopeConsole from './stats/ClubScopeConsole';
+import StatsSectionTabs from './stats/StatsSectionTabs';
 import StatsHeadlineDeck from './stats/StatsHeadlineDeck';
 import {
   BASE_TABS,
@@ -126,44 +136,11 @@ import { usePageTitle } from '../hooks/usePageTitle';
 /** ?statsClub=all: the player chose All Clubs while ?club= names a club. */
 const ALL_CLUBS_PARAM = 'all';
 
-/* The hero's paragraph and the section descriptions live behind the "?" now
-   (Dan, 2026-10-17). Each step lights the control it names; a step whose
-   target is not on screen (the club console in the Diamond Arena) shows its
-   words without lighting anything. */
-const STATS_TOUR: TutorialStep[] = [
-  {
-    title: 'Club Scope',
-    body: 'Pick All Clubs Or One Club. Every Readout Below Is Restricted To The Club You Choose.',
-    target: '.stats-club-command',
-  },
-  {
-    title: 'Analysis Window',
-    body: 'Choose The Range Every Figure On This Page Is Measured Over, And See When It Last Updated.',
-    target: '.stats-range-control',
-  },
-  {
-    title: 'Headline Performance',
-    body: 'Hands Won, Total Hands, Cash Result And BB/100 For The Window You Picked.',
-    target: '.stats-hero',
-  },
-  {
-    title: 'Evidence At A Glance',
-    body: 'Sample-Aware Facts From This Window. Coaching Requires A Persisted Assistant Report.',
-    target: '#stats-brief-title',
-  },
-  {
-    title: 'Deep Analysis',
-    body: 'Switch Between Overview, Performance, Positions, Hands And The Rest Of Your Dossier.',
-    target: '.stats-pill-tabs',
-  },
-];
-
 export default function PlayerStatsPage() {
   const [params] = useSearchParams();
   const mode = statsGameMode(params.get('gameMode'));
   return (
     <>
-      <StatsGameModeControl />
       <SeparatedPlayerStatsPage key={mode} gameMode={mode} />
     </>
   );
@@ -355,43 +332,31 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       document.removeEventListener('visibilitychange', release);
     };
   }, [printing]);
+  const toast = useToast();
+  const isMounted = useIsMounted();
   const printTimerRef = useRef<number | null>(null);
   const printDossier = useCallback(async () => {
     setPrinting(true);
     // Preload idempotent lazy chunks before the 1200ms chart-layout window so
     // a cold-cache PDF never captures Suspense text. Do not clear printing on
     // a timer: mobile print() returns before its preview closes.
-    await Promise.all([
-      import('./stats/RakeTab'),
-      import('./stats/OverviewTab'),
-      import('./stats/PerformanceTab'),
-      import('./stats/PositionsTab'),
-      import('./stats/HandsTab'),
-      import('./stats/TrophiesTab'),
-      import('./stats/TournamentsTab'),
-      import('./stats/TournamentPlayingStats'),
-      import('./stats/AnalysisTab'),
-      import('../components/stats/StatsCharts'),
-      import('../components/stats/StatsPositionPiePlot'),
-      import('../components/stats/EVLuckChart'),
-      import('../components/stats/BankrollTracker'),
-      import('../components/stats/PositionWinRates'),
-      import('../components/stats/PositionalRadar'),
-      import('../components/stats/HoleCardHeatmap'),
-      import('../components/stats/NemesisPanel'),
-      import('../components/stats/BenchmarkPanel'),
-      import('../components/stats/TrophyRoom'),
-      import('../components/stats/StatsShareCard'),
-      import('../components/stats/SessionHistory'),
-      import('../components/stats/AdvancedStatsSummary'),
-      import('../components/agent/DownlineRakePanel'),
-    ]).catch(() => undefined);
+    try {
+      const { prepareStatsDossier } = await import('./statsDossierPrint');
+      await prepareStatsDossier();
+    } catch {
+      if (isMounted.current) {
+        setPrinting(false);
+        toast.error('Could Not Load The Complete Dossier. Please Try Again.');
+      }
+      return;
+    }
+    if (!isMounted.current) return;
     if (printTimerRef.current !== null) window.clearTimeout(printTimerRef.current);
     printTimerRef.current = window.setTimeout(() => {
       printTimerRef.current = null;
       window.print();
     }, 1200);
-  }, []);
+  }, [isMounted, toast]);
   useEffect(
     () => () => {
       if (printTimerRef.current !== null) window.clearTimeout(printTimerRef.current);
@@ -551,7 +516,10 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   // was never read here, so a fault rendered as "Rake Ledger Empty".
   const [rakeError, setRakeError] = useState(false);
   const [rakeReload, setRakeReload] = useState(0);
-  const [liveRevision, setLiveRevision] = useState(0);
+  const { liveRevision, rakeRevision, loadRef, scheduleRefresh, scheduleRakeRefresh } =
+    useStatsRefreshInputs({ loadScopeKey, targetUserId, isOwnProfile, gameMode, selectedClubId });
+  const loadedRakeScope = useRef<string | null>(null);
+  const loadedOpportunityScope = useRef<string | null>(null);
   useEffect(() => {
     setRakeError(false);
     if (gameMode !== 'cash' || !isOwnProfile || !user?.id) {
@@ -560,8 +528,11 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       return;
     }
     let cancelled = false;
-    setRakeLoading(true);
-    setRakeStats(null);
+    if (loadedRakeScope.current !== loadScopeKey) {
+      loadedRakeScope.current = null;
+      setRakeLoading(true);
+      setRakeStats(null);
+    }
     const fail = (err: unknown) => {
       if (cancelled) return;
       reportError(err, 'PlayerStatsPage.rpc_ca_player_rake_stats', { days: windowDays });
@@ -579,7 +550,10 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       .then((r) => {
         // `error` is set only when the read FAILED; an empty ledger has none.
         if (r?.error) fail(r.error);
-        else if (!cancelled) setRakeStats(r);
+        else if (!cancelled && r) {
+          loadedRakeScope.current = loadScopeKey;
+          setRakeStats(r);
+        }
       })
       .catch(fail)
       .finally(() => {
@@ -588,7 +562,16 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
     return () => {
       cancelled = true;
     };
-  }, [isOwnProfile, user?.id, windowDays, rakeReload, statsScope, selectedClubId, liveRevision]);
+  }, [
+    isOwnProfile,
+    user?.id,
+    windowDays,
+    rakeReload,
+    statsScope,
+    selectedClubId,
+    loadScopeKey,
+    rakeRevision,
+  ]);
   const [cashOpportunityStats, setCashOpportunityStats] = useState<CashOpportunityStats | null>(
     null
   );
@@ -603,8 +586,11 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       return;
     }
     let cancelled = false;
-    setCashOpportunityLoading(true);
-    setCashOpportunityStats(null);
+    if (loadedOpportunityScope.current !== loadScopeKey) {
+      loadedOpportunityScope.current = null;
+      setCashOpportunityLoading(true);
+      setCashOpportunityStats(null);
+    }
     setCashOpportunityError(null);
     void import('../services/StatsFactsService')
       .then(({ StatsFactsService }) => {
@@ -623,6 +609,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
           setCashOpportunityError(result.error);
           return;
         }
+        loadedOpportunityScope.current = loadScopeKey;
         setCashOpportunityStats(result as CashOpportunityStats);
       })
       .catch((error) => {
@@ -644,30 +631,37 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
     selectedClubId,
     statsTimezone,
     cashOpportunityReload,
+    loadScopeKey,
     liveRevision,
   ]);
   const openCashEvidence = useCallback(
     (metric: CashEvidenceMetric) => {
-      let from: string | null = null;
-      let to: string | null = null;
-      if (windowDays) {
-        const end = new Date();
-        const start = new Date(end);
-        start.setDate(start.getDate() - windowDays + 1);
-        from = start.toISOString().slice(0, 10);
-        to = end.toISOString().slice(0, 10);
-      }
+      rememberStatsEvidenceOrigin(location, window.scrollY);
       navigate(
         buildStatsCashEvidencePath(metric, {
           clubId: selectedClubId,
           asset: statsScope,
-          from,
-          to,
+          ...statsEvidenceWindow(
+            windowDays,
+            statsTimezone,
+            full?.contract.generated_at,
+            cashOpportunityStats?.coverage.from
+          ),
         })
       );
     },
-    [navigate, selectedClubId, statsScope, windowDays]
+    [
+      location,
+      navigate,
+      selectedClubId,
+      statsScope,
+      windowDays,
+      statsTimezone,
+      full?.contract.generated_at,
+      cashOpportunityStats?.coverage.from,
+    ]
   );
+  const [moreOpen, setMoreOpen] = useState(false);
   const canSeeRake = (agentRoles?.length ?? 0) > 0;
   const TABS = useMemo<StatCategory[]>(() => {
     if (gameMode === 'tournament') return ['tournaments'];
@@ -725,8 +719,6 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
     },
     [changeCategory]
   );
-  const toast = useToast();
-  const isMounted = useIsMounted();
   const hasStatsRef = useRef(false);
   const statsLoadingRef = useRef(false);
   // A refresh arriving while one is in flight is remembered and replayed once
@@ -803,11 +795,6 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
     },
     [updateStatsUrl, location.search]
   );
-  /**
-   * The CURRENT loader. Both the shared debouncer and the in-flight replay
-   * below read it, so neither can fire a copy captured under an older range.
-   */
-  const loadRef = useRef<((opts?: { fresh?: boolean }) => Promise<void>) | null>(null);
   const openHandEvidence = useCallback(
     (filters: { variant?: string; position?: string; bigBlind?: number } = {}) => {
       const params = new URLSearchParams({ source: 'stats', gameMode, statsAsset: statsScope });
@@ -815,22 +802,51 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       if (filters.position) params.set('position', filters.position);
       if (filters.bigBlind) params.set('bigBlind', String(filters.bigBlind));
       if (selectedClubId) params.set('statsClub', selectedClubId);
-      if (windowDays) {
-        const to = new Date();
-        const from = new Date(to);
-        from.setDate(from.getDate() - windowDays + 1);
-        params.set('from', from.toISOString().slice(0, 10));
-        params.set('to', to.toISOString().slice(0, 10));
-      }
+      const bounds = statsEvidenceWindow(windowDays, statsTimezone, full?.contract.generated_at);
+      if (bounds.from) params.set('from', bounds.from);
+      if (bounds.to) params.set('to', bounds.to);
+      rememberStatsEvidenceOrigin(location, window.scrollY);
       navigate(`/hand-history?${params.toString()}`);
     },
-    [navigate, windowDays, selectedClubId, gameMode, statsScope]
+    [
+      location,
+      navigate,
+      windowDays,
+      selectedClubId,
+      gameMode,
+      statsScope,
+      statsTimezone,
+      full?.contract.generated_at,
+    ]
   );
+  const openLeakFinder = useCallback(() => {
+    try {
+      const formatQuery =
+        gameMode === 'cash' || gameMode === 'tournament' ? `&format=${gameMode}` : '';
+      const path = `/hub/personal-assistant/leaks?source=club-arena-stats${formatQuery}`;
+      if (Number(document.body?.dataset.caLiveTables ?? '0') > 0) {
+        masterBus.emit('OPEN_HUB_TAB', { path, requestedBy: user?.id ?? targetUserId });
+        toast.info('Opening Leak Finder (Live Detection Locked While Seated)');
+      } else {
+        const url = `${WEB_ORIGIN}${path}`;
+        const opened = openInBrowser(url, 'noopener,noreferrer') as unknown;
+        if (opened === null) {
+          window.location.assign(url);
+          toast.info('Opening Personal Assistant Leak Finder (Opened In Current Tab)');
+        } else {
+          toast.info('Opening Personal Assistant Leak Finder');
+        }
+      }
+    } catch (error) {
+      reportError(error, 'PlayerStatsPage.open_leak_finder_failed');
+      toast.error('Could Not Open Personal Assistant Leak Finder');
+    }
+  }, [user?.id, targetUserId, gameMode, toast]);
   // The index refresh is a WRITE. Un-throttled it fired on every bus refresh and
   // every tab-visibility change, i.e. repeatedly during active play.
   // ── Single RPC pulls everything from hand_history server-side ──
   const loadAllData = useCallback(
-    async (opts?: { fresh?: boolean }): Promise<void> => {
+    async (opts?: { fresh?: boolean; background?: boolean }): Promise<void> => {
       if (!targetUserId || !isOwnProfile) return;
       const loadStartedAt = performance.now();
       if (statsLoadingRef.current) {
@@ -862,7 +878,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       statsLoadingRef.current = true;
       if (!hasStatsRef.current) {
         setLoading(true);
-      } else {
+      } else if (!opts?.background) {
         setRefreshing(true);
       }
       try {
@@ -1005,7 +1021,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
           // loadRef, not the closed-over loadAllData: if the user changed the
           // range while a load was in flight, replaying the old closure refetched
           // the PREVIOUS window and overwrote the newer data with it.
-          void loadRef.current?.({ fresh: true });
+          void loadRef.current?.({ fresh: true, background: true });
         } else if (isMounted.current) {
           setRefreshing(false);
         }
@@ -1026,13 +1042,16 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       statsTimezone,
     ]
   );
+  const loadedHandsQuery = useRef<string | null>(null);
   // Notable hands. Loaded only when the Analysis tab is actually open — the
   // 'biggest' modes score the whole analysis window, so this is not free.
   useEffect(() => {
     if (gameMode !== 'cash' || !targetUserId || !isOwnProfile || category !== 'analysis') return;
     let alive = true;
-    setHandsLoading(true);
-    setHandsError(false);
+    const query = JSON.stringify([targetUserId, selectedClubId, statsScope, handMode]);
+    const hasVerifiedForQuery = loadedHandsQuery.current === query;
+    setHandsLoading(!hasVerifiedForQuery);
+    if (!hasVerifiedForQuery) setHandsError(false);
     Promise.all([
       supabase
         .rpc(statsRpcName('ca_player_hands_separated', selectedClubId), {
@@ -1051,10 +1070,13 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
           // An empty list and a failed read are different statements. This
           // used to render both as "No Hands In This Range Yet." - the same
           // lie about a player's history that this page was rebuilt to stop
-          // telling, reintroduced one section further down.
+          // telling, reintroduced one section further down. On a background
+          // refresh of already-verified hands, preserve them instead of blanking.
           reportError(error, 'PlayerStatsPage.rpc_ca_player_hands_v2');
-          setHandsError(true);
-          setHands([]);
+          if (!hasVerifiedForQuery) {
+            setHandsError(true);
+            setHands([]);
+          }
         } else {
           const verifiedHands = normalizeHands(data, {
             targetUserId,
@@ -1068,9 +1090,13 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
               new Error('notable hands payload did not match its v2 request contract'),
               'PlayerStatsPage.rpc_ca_player_hands_v2_shape'
             );
-            setHandsError(true);
-            setHands([]);
+            if (!hasVerifiedForQuery) {
+              setHandsError(true);
+              setHands([]);
+            }
           } else {
+            loadedHandsQuery.current = query;
+            setHandsError(false);
             setHands(verifiedHands);
           }
         }
@@ -1079,8 +1105,10 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       (err: unknown) => {
         if (!alive || !isMounted.current) return;
         reportError(err, 'PlayerStatsPage.rpc_ca_player_hands_v2');
-        setHandsError(true);
-        setHands([]);
+        if (!hasVerifiedForQuery) {
+          setHandsError(true);
+          setHands([]);
+        }
         setHandsLoading(false);
       }
     );
@@ -1092,7 +1120,17 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
     // range change fired an identical, expensive query whose result could not
     // differ. The list is all-time and the empty state now says so.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetUserId, isOwnProfile, category, handMode, handsReload, statsScope, selectedClubId]);
+  }, [
+    targetUserId,
+    isOwnProfile,
+    gameMode,
+    category,
+    handMode,
+    handsReload,
+    statsScope,
+    selectedClubId,
+    liveRevision,
+  ]);
   /**
    * Keep the selected pill visible. The strip scrolls now (see the CSS), and
    * both the swipe gesture and the Arrow keys can move `category` to a tab that
@@ -1121,28 +1159,6 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   useLayoutEffect(() => {
     activeClubIdRef.current = selectedClubId;
   }, [selectedClubId]);
-  /** One debounce window collapses the several events emitted by one hand and
-   * the pulse fallback into one read. The committed loadRef prevents an old
-   * range closure from overwriting the current window. */
-  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scheduleRefresh = useCallback(() => {
-    // Keep the first deadline: a busy table must not postpone the read forever.
-    if (refreshTimerRef.current) return;
-    refreshTimerRef.current = setTimeout(() => {
-      refreshTimerRef.current = null;
-      // Rake and opportunities are separate reads, so an overview refresh alone
-      // cannot update them. Invalidate them even when the overview read fails.
-      clearStatsRangeMemo();
-      setLiveRevision((revision) => revision + 1);
-      void loadRef.current?.({ fresh: true });
-    }, 2000);
-  }, []);
-  useEffect(
-    () => () => {
-      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
-    },
-    []
-  );
   /**
    * LIVE FROM ANY TAB, AND THE TAB RETURN (phase 3, 2026-09-04). masterBus
    * only carries events for the tables THIS tab is watching, so a player
@@ -1196,24 +1212,6 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   useEffect(() => {
     if (targetUserId && isOwnProfile && !clubsLoading) void loadAllData();
   }, [targetUserId, isOwnProfile, clubsLoading, loadAllData]);
-  /**
-   * ── Bus listeners for same-tab hands, into the shared debounce window ───
-   * The five events one completed hand emits all land in scheduleRefresh, so
-   * they cost one refetch between them (see the debouncer above).
-   */
-  useEffect(() => {
-    const REFRESH_EVENTS = [
-      'HAND_COMPLETED',
-      'BALANCE_UPDATED',
-      'CHIPS_DISTRIBUTED',
-      'CASHOUT_APPROVED',
-      'CREDIT_UPDATED',
-    ] as const;
-    const unsubs = REFRESH_EVENTS.map((e) => masterBus.subscribe(e as never, scheduleRefresh));
-    return () => {
-      unsubs.forEach((u) => u());
-    };
-  }, [scheduleRefresh]);
   /**
    * ALL-TIME PAYLOAD FOR LIFETIME READOUTS (2026-09-03).
    *
@@ -1467,23 +1465,9 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   // AdvancedStatsSummary expects a player_stats-like object (fractions)
   const advancedInitialData = useMemo(
     () => ({
-      total_hands: overall.total_hands,
-      cash_hands: overall.cash_hands,
-      metric_availability: statsContract.quality.metric_availability,
-      total_profit: overall.total_profit,
-      hours_played: overall.hours_played,
-      cash_hours_played: overall.cash_hours_played,
-      showdowns_won: overall.showdowns_won,
-      showdowns_total: overall.showdowns_total,
-      aggression_factor: overall.aggression_factor,
+      ...overall,
       aggression_factor_basis: overall.aggression_factor_basis,
-      three_bet_percent: overall.three_bet_percent,
-      fold_to_three_bet: overall.fold_to_three_bet,
-      cbet_flop: overall.cbet_flop,
-      vpip: overall.vpip,
-      pfr: overall.pfr,
-      bb_per_100: overall.bb_per_100,
-      total_winnings: overall.total_winnings,
+      metric_availability: statsContract.quality.metric_availability,
     }),
     [overall, statsContract.quality.metric_availability]
   );
@@ -1525,27 +1509,44 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
         />
       </Suspense>
     ) : null;
+  const alias =
+    privacyPresentationMode || preferencesState !== 'ready' ? '' : playerDisplayName(user);
+  const section =
+    gameMode === 'cash' && category !== 'overview' && category !== 'tournaments' && !printing
+      ? TAB_LABELS[category]
+      : undefined;
+  const mast = <StatsWorkspaceHeader context={clubLabel} {...{ rangeLabel, alias, section }} />;
   if (!isOwnProfile) {
     return (
-      <Suspense fallback={<PageSkeleton variant="stats" />}>
-        <SharedClubStatsView
-          targetUserId={targetUserId!}
-          asset={statsScope}
-          gameMode={gameMode}
-          timezone={statsTimezone}
-          rangeKey={rangeKey}
-          windowDays={windowDays}
-          initialClubId={searchParams.get('statsClub')}
-          onClubChange={(clubId, replace) => updateStatsUrl({ statsClub: clubId }, replace)}
-          onRangeChange={changeRange}
-        />
-      </Suspense>
+      <div className="stats-page arena-workspace">
+        <Suspense
+          fallback={
+            <>
+              <StatsWorkspaceHeader context="Shared Club" shared />
+              <PageSkeleton variant="stats" />
+            </>
+          }
+        >
+          <SharedClubStatsView
+            renderMast={(context) => <StatsWorkspaceHeader context={context} shared />}
+            targetUserId={targetUserId!}
+            asset={statsScope}
+            gameMode={gameMode}
+            timezone={statsTimezone}
+            rangeKey={rangeKey}
+            windowDays={windowDays}
+            initialClubId={searchParams.get('statsClub')}
+            onClubChange={(clubId, replace) => updateStatsUrl({ statsClub: clubId }, replace)}
+            onRangeChange={changeRange}
+          />
+        </Suspense>
+      </div>
     );
   }
   if (loading) {
     return (
-      <div className="stats-page stats-page-loading" aria-busy="true">
-        <h1 className="sr-only">Player Intelligence</h1>
+      <div className="stats-page arena-workspace stats-page-loading" aria-busy="true">
+        {mast}
         <p className="stats-state-line" role="status">
           Opening Your Performance Dossier...
         </p>
@@ -1560,8 +1561,9 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   // that they had never played.
   if (loadError && !full) {
     return (
-      <div className="stats-page">
-        <div className="stats-empty-state">
+      <div className="stats-page arena-workspace">
+        {mast}
+        <div className="stats-empty-state stats-workbench-surface">
           <span className="empty-status">Readout Unavailable</span>
           <span className="empty-title">Couldn't Load Your Stats</span>
           <span className="empty-description">
@@ -1584,9 +1586,12 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   if (isOwnProfile && preferencesState !== 'ready') {
     const failed = preferencesState === 'error';
     return (
-      <div className="stats-page" aria-busy={failed ? undefined : true}>
-        <h1 className="sr-only">Player Intelligence</h1>
-        <div className="stats-empty-state" role={failed ? 'alert' : 'status'}>
+      <div className="stats-page arena-workspace" aria-busy={failed ? undefined : true}>
+        {mast}
+        <div
+          className="stats-empty-state stats-workbench-surface"
+          role={failed ? 'alert' : 'status'}
+        >
           <span className="empty-description">
             {failed
               ? 'Your Privacy Preference Could Not Be Verified. Private Detail Remains Hidden.'
@@ -1606,7 +1611,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   }
   const hasData = overall.total_hands > 0 || (gameMode === 'tournament' && tourn.entries > 0);
   const emptyState = (
-    <div className="stats-empty-state">
+    <div className="stats-empty-state stats-workbench-surface">
       <span className="empty-status">Awaiting Hand Ledger</span>
       <span className="empty-title">No Stats Yet</span>
       <span className="empty-description">
@@ -1617,51 +1622,34 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       </button>
     </div>
   );
-  return (
-    <div className={`stats-page${privacyPresentationMode ? ' stats-page--presentation' : ''}`}>
+  const dashboard = (
+    <div
+      data-stats-section={section}
+      className={`stats-page arena-workspace stats-lobby${privacyPresentationMode ? ' stats-page--presentation' : ''}`}
+    >
       <StatsLiveRecords
         userId={targetUserId}
         clubIds={[
           ...(selectedClubId ? [selectedClubId] : clubs.map((club) => club.id)),
           ...(agentRoles ?? []).map((role) => role.club_id),
         ]}
-        enabled={isOwnProfile && !clubsLoading}
-        onChange={scheduleRefresh}
+        enabled={isOwnProfile && !clubsLoading && gameMode === 'cash' && showTab('rake')}
+        onChange={scheduleRakeRefresh}
       />
+      {mast}
+
       <PageBar
+        titleAs={false}
         title="Player Intelligence"
-        titleId="stats-page-title"
-        summary="Your Recorded Analysis Sample, Distilled Into Patterns You Can Use At The Next Table."
+        showHelp={false}
         status={statsScope === DIAMOND_STATS ? 'Figures In Diamonds' : undefined}
-        steps={STATS_TOUR}
       />
-      <div className="stats-notice" role="status">
-        {gameMode === 'cash'
-          ? 'Cash Games Only. Tournament Hands And Stacks Are Excluded.'
-          : 'Tournament Hands And Results Only. Tournament Stacks Are Not Cash Profit.'}
-      </div>
-      <ClubScopeConsole
-        gameMode={gameMode}
-        statsScope={statsScope}
-        clubLabel={clubLabel}
-        selectedClub={selectedClub}
-        selectedClubId={selectedClubId}
-        changeClub={changeClub}
-        clubs={clubs}
-        clubsLoading={clubsLoading}
-        clubsError={clubsError}
-        onRetryClubs={() => setClubsReload((value) => value + 1)}
-        comparisonOpen={comparisonOpen}
-        setComparisonOpen={setComparisonOpen}
-        onRetryComparison={() => void loadClubComparison()}
-        comparisonSort={effectiveComparisonSort}
-        changeComparisonSort={changeComparisonSort}
-        comparisonLoading={comparisonLoading}
-        comparisonError={comparisonError}
-        sortedComparisonRows={sortedComparisonRows}
-      />
+      {/* The mode notice ("Cash Games Only...") moved behind the header's "?"
+          (Dan, 2026-11-27): the Cash Games / Tournaments switch already says
+          which hands every figure below counts. */}
       {gameMode === 'cash' && (
         <StatsHeadlineDeck
+          moreOpen={moreOpen}
           refreshing={refreshing}
           statsContract={statsContract}
           rangeKey={rangeKey}
@@ -1674,39 +1662,8 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
           privacyPresentationMode={privacyPresentationMode}
           category={category}
           hasData={hasData}
-          selectedClubId={selectedClubId}
           servingCache={servingCache}
         />
-      )}
-      {hasData && gameMode === 'cash' && (
-        <section className="stats-intelligence-brief" aria-labelledby="stats-brief-title">
-          <div className="stats-brief-head">
-            <div>
-              <h2 id="stats-brief-title">Evidence At A Glance</h2>
-            </div>
-          </div>
-          <div className="stats-brief-grid">
-            {intelligenceBrief.map((item, index) => (
-              <article className={`stats-brief-item tone-${item.tone}`} key={item.id}>
-                <span className="stats-brief-index">{String(index + 1).padStart(2, '0')}</span>
-                <span className="stats-brief-label">{item.label}</span>
-                <strong>{item.value}</strong>
-                <p>{item.detail}</p>
-              </article>
-            ))}
-          </div>
-          <div className="stats-brief-actions" aria-label="Dossier Shortcuts">
-            <button type="button" onClick={() => selectSection('analysis', true)}>
-              Open Deep Analysis
-            </button>
-            <button
-              type="button"
-              onClick={() => selectSection(isOwnProfile ? 'hands' : 'positions', true)}
-            >
-              {isOwnProfile ? 'Review Hand Patterns' : 'Inspect Positions'}
-            </button>
-          </div>
-        </section>
       )}
       {gameMode === 'tournament' && (
         <div className="stats-range-row" role="group" aria-label="Tournament Analysis Range">
@@ -1723,72 +1680,30 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
           ))}
         </div>
       )}
-      {/* ── PILL TABS ── */}
-      {/* A real tablist. This was eight buttons whose active state lived only in
-          a CSS class, so a screen reader could not tell which view was open,
-          and the swipe gesture had no keyboard equivalent - Arrow keys now do
-          what the swipe does. Roving tabindex per the WAI-ARIA tab pattern. */}
-      <div
-        className="stats-pill-tabs"
-        role="tablist"
-        aria-label="Statistics Sections"
-        onKeyDown={(e) => {
-          /* A ROVING TABINDEX MUST ACTUALLY MOVE FOCUS.
-             Each tab is `tabIndex={category === cat ? 0 : -1}`, so selecting a
-             new one drops the OLD button to -1. Without the focus() below, focus
-             stayed on that old button - now removed from the tab order - so a
-             keyboard user got no announcement of the new tab, and their next Tab
-             press jumped somewhere unrelated. The ARIA tablist pattern requires
-             focus to follow selection; selection alone is only half of it.
-             focus() is safe to call before React re-renders: programmatic focus
-             works on a tabIndex={-1} element, and the attribute updates to 0 in
-             the same commit. */
-          const KEYS = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
-          if (!KEYS.includes(e.key)) return;
-          e.preventDefault();
-          const i = TABS.indexOf(category);
-          const next =
-            e.key === 'Home'
-              ? TABS[0]
-              : e.key === 'End'
-                ? TABS[TABS.length - 1]
-                : e.key === 'ArrowRight'
-                  ? TABS[(i + 1) % TABS.length]
-                  : TABS[(i - 1 + TABS.length) % TABS.length];
-          changeCategory(next);
-          document.getElementById(`stats-tab-${next}`)?.focus();
-        }}
-      >
-        {TABS.map((cat) => (
-          <button
-            key={cat}
-            role="tab"
-            id={`stats-tab-${cat}`}
-            aria-selected={category === cat}
-            aria-controls={`stats-panel-${cat}`}
-            tabIndex={category === cat ? 0 : -1}
-            className={category === cat ? 'active' : ''}
-            onClick={() => changeCategory(cat)}
-          >
-            {TAB_LABELS[cat]}
-          </button>
-        ))}
-      </div>
-      {/* ── STATS CONTENT ──
-          AnimatePresence keyed on `category` cross-fades the tab bodies.
-          mode="wait" so the outgoing tab finishes before the incoming one
-          starts and the page height never lurches mid-swap.
-          The swipe handlers stay spread on THIS element rather than moving to
-          a new outer wrapper: useSwipeTabs attaches touch listeners here, and
-          nesting them under a wrapper would leave the gesture reading a node
-          that no longer moves with the content. */}
+      {/* ONE SECTION, NO BAR (Dan, 2026-11-27). Tournament mode has a single
+          section, and a full-width "Tournaments" pill under the Tournaments
+          switch said the same word twice. The bar renders only when there is
+          more than one section to choose. */}
+      {TABS.length > 1 && (
+        <StatsSectionTabs
+          tabs={TABS}
+          category={category}
+          changeCategory={changeCategory}
+          expanded={moreOpen}
+          setMoreOpen={setMoreOpen}
+          reveal={(tab) => {
+            shortcutDestinationRef.current = tab;
+          }}
+        />
+      )}
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={category}
           role="tabpanel"
           id={`stats-panel-${category}`}
-          aria-labelledby={`stats-tab-${category}`}
-          className="stats-content"
+          aria-labelledby={TABS.length > 1 ? `stats-tab-${category}` : undefined}
+          aria-label={TABS.length > 1 ? undefined : TAB_LABELS[category]}
+          className="stats-content stats-workbench"
           variants={reduceMotion ? undefined : tabTransition}
           initial="initial"
           animate="animate"
@@ -1808,7 +1723,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
               <>
                 {showTab('rake') && (
                   <RakeTab
-                    liveRevision={liveRevision}
+                    liveRevision={rakeRevision}
                     viewerId={user?.id}
                     rakeLoading={rakeLoading}
                     rakeStats={rakeStats}
@@ -1840,6 +1755,16 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                     user={user}
                     printing={printing}
                     printDossier={printDossier}
+                    sessionPanel={exactSessionPanel}
+                    onAnalysis={() => selectSection('analysis', true)}
+                    onMoreFigures={() => {
+                      setMoreOpen(true);
+                      const figures = document.querySelector<HTMLDetailsElement>('#stats-figures');
+                      if (figures) {
+                        figures.open = true;
+                        requestAnimationFrame(() => figures.querySelector('summary')?.focus());
+                      }
+                    }}
                     openHandEvidence={openHandEvidence}
                     privacyPresentationMode={privacyPresentationMode}
                   />
@@ -1865,6 +1790,13 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                 )}
                 {showTab('positions') && hasData && (
                   <PositionsTab
+                    moreStats={TABS.filter((t) =>
+                      ['hands', 'analysis', 'trophies', 'rake'].includes(t)
+                    ).map((t) => (
+                      <button key={t} type="button" onClick={() => selectSection(t, true)}>
+                        {TAB_LABELS[t]}
+                      </button>
+                    ))}
                     full={full}
                     panelResetKey={panelResetKey}
                     targetUserId={targetUserId}
@@ -1876,6 +1808,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                 {showTab('hands') && isOwnProfile && hasData && (
                   <HandsTab
                     scope={statsScope}
+                    onReviewHands={openHandEvidence}
                     clubId={selectedClubId}
                     panelResetKey={panelResetKey}
                     targetUserId={targetUserId}
@@ -1899,6 +1832,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                       overall={overall}
                       full={full}
                       onOpenHands={() => openHandEvidence()}
+                      onOpenLeakFinder={isOwnProfile ? openLeakFinder : undefined}
                     />
                     <TournamentsTab
                       tourn={tourn}
@@ -1936,6 +1870,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                     handsError={handsError}
                     setHandsReload={setHandsReload}
                     openHandEvidence={openHandEvidence}
+                    onOpenLeakFinder={isOwnProfile ? openLeakFinder : undefined}
                     clubId={selectedClubId}
                     exactSessionPanel={exactSessionPanel}
                   />
@@ -1945,6 +1880,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
                     isOwnProfile
                     onPresentationModeChange={setPrivacyPresentationMode}
                     onDashboardLayoutChange={setDashboardLayout}
+                    onOpenLeakFinder={openLeakFinder}
                     ruleReport={{
                       title: `${clubLabel} ${rangeLabel === 'All' ? 'All Time' : rangeLabel} Review`,
                       sourceVersion: 'stats-intelligence-brief-v1',
@@ -1967,6 +1903,70 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
           </Suspense>
         </motion.div>
       </AnimatePresence>
+      <ClubScopeConsole
+        gameMode={gameMode}
+        statsScope={statsScope}
+        clubLabel={clubLabel}
+        selectedClub={selectedClub}
+        selectedClubId={selectedClubId}
+        changeClub={changeClub}
+        clubs={clubs}
+        clubsLoading={clubsLoading}
+        clubsError={clubsError}
+        onRetryClubs={() => setClubsReload((value) => value + 1)}
+        comparisonOpen={comparisonOpen}
+        setComparisonOpen={setComparisonOpen}
+        onRetryComparison={() => void loadClubComparison()}
+        comparisonSort={effectiveComparisonSort}
+        changeComparisonSort={changeComparisonSort}
+        comparisonLoading={comparisonLoading}
+        comparisonError={comparisonError}
+        sortedComparisonRows={sortedComparisonRows}
+      />
+      {isOwnProfile && !privacyPresentationMode && (
+        <Suspense fallback={null}>
+          <LeaksSection format={gameMode === 'tournament' ? 'tournament' : 'cash'} />
+        </Suspense>
+      )}
+      {isOwnProfile && !privacyPresentationMode && user?.id && (
+        <Suspense fallback={null}>
+          <MyNotesCard viewerId={user.id} />
+        </Suspense>
+      )}
+      {hasData && gameMode === 'cash' && (
+        <section className="stats-intelligence-brief" aria-labelledby="stats-brief-title">
+          <div className="stats-brief-head">
+            <div>
+              <h2 id="stats-brief-title">Evidence At A Glance</h2>
+            </div>
+          </div>
+          <div className="stats-brief-grid">
+            {intelligenceBrief.map((item) => (
+              <article className={`stats-brief-item tone-${item.tone}`} key={item.id}>
+                <span className="stats-brief-label">{item.label}</span>
+                <strong>{item.value}</strong>
+                <p>{item.detail}</p>
+              </article>
+            ))}
+          </div>
+          <div className="stats-brief-actions" aria-label="Dossier Shortcuts">
+            <button type="button" onClick={() => selectSection('analysis', true)}>
+              Open Deep Analysis
+            </button>
+            <button
+              type="button"
+              onClick={() => selectSection(isOwnProfile ? 'hands' : 'positions', true)}
+            >
+              {isOwnProfile ? 'Review Hand Patterns' : 'Inspect Positions'}
+            </button>
+          </div>
+        </section>
+      )}
     </div>
+  );
+  return (
+    <StatsPersonalRevision.Provider value={liveRevision}>
+      {dashboard}
+    </StatsPersonalRevision.Provider>
   );
 }

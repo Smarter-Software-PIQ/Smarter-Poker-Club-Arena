@@ -226,6 +226,18 @@ function transport(events: Event[], t0: number) {
         const b = e.byUser.get(String(userId))!;
         return { data: { status: b.place === undefined ? 'playing' : 'eliminated' } };
       }
+      if (r.columns === 'user_id, status') {
+        const ids = (filterValue(r, 'user_id', 'in') as string[]) ?? [];
+        return {
+          data: ids
+            .map((id) => e.byUser.get(id))
+            .filter((b): b is Bust => !!b)
+            .map((b) => ({
+              user_id: b.userId,
+              status: b.place === undefined ? 'playing' : 'eliminated',
+            })),
+        };
+      }
       if (r.columns === 'user_id, username')
         return { data: [{ user_id: String(userId ?? ''), username: 'p' }] };
       if (r.columns === 'username, position, prize') {
@@ -277,7 +289,11 @@ function transport(events: Event[], t0: number) {
       return Promise.reject(error);
     }
     const ms =
-      kind === 'read' ? tripLatency('read') : EMPIRICAL ? tripLatency(kind) : tripLatency('read') + extraMs;
+      kind === 'read'
+        ? tripLatency('read')
+        : EMPIRICAL
+          ? tripLatency(kind)
+          : tripLatency('read') + extraMs;
     return new Promise((resolve) => setTimeout(() => resolve(response), ms));
   };
   fixture.from.mockImplementation((table: string) => {
@@ -331,7 +347,10 @@ function transport(events: Event[], t0: number) {
 
 const trip = (n = 1) =>
   new Promise<void>((resolve) =>
-    setTimeout(resolve, Array.from({ length: n }, () => tripLatency('read')).reduce((a, b) => a + b, 0))
+    setTimeout(
+      resolve,
+      Array.from({ length: n }, () => tripLatency('read')).reduce((a, b) => a + b, 0)
+    )
   );
 
 function manager(event: Event, scheduler: any, mode: Mode) {
@@ -412,6 +431,7 @@ function manager(event: Event, scheduler: any, mode: Mode) {
   if (mode === 'previous') {
     // The previous code: no prefetch and every broadcast in front of the next door.
     m.prefetchBustEvidence = () => undefined;
+    m.prefetchBustBatch = async () => undefined;
     m.openBustPresentation = () => undefined;
   }
   m.eliminationSweepCursor.advanceTo(1);
@@ -442,7 +462,10 @@ async function simulate(
   try {
     for (const event of events) {
       const m = manager(event, scheduler, mode);
-      scheduler.register({ tournamentId: event.id, run: (signal: AbortSignal) => m.runEliminationSweep(signal) });
+      scheduler.register({
+        tournamentId: event.id,
+        run: (signal: AbortSignal) => m.runEliminationSweep(signal),
+      });
       // A committed bust wakes its manager, as the hand commit does.
       for (const bust of event.busts) setTimeout(() => scheduler.wake(event.id), bust.at);
     }
@@ -488,7 +511,7 @@ describe('a PKO bust waits only on its money', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fixture.frozen = false;
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
   });
   afterEach(() => {

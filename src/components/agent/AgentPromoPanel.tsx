@@ -1,3 +1,4 @@
+import { SEND_IS_FREE_CHIPS } from '../wallet/sendKind';
 import { PROMO_PLAY_THROUGH_SENDER_TERMS } from '../legal/promoPlayThroughTerms';
 import { formatWalletChips } from '../../utils/format';
 /**
@@ -18,6 +19,7 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { masterBus } from '../../core/MasterBus';
 import { triggerHaptic } from '../../services/HapticService';
 import { resolveAvatarDisplay } from '../../utils/avatarUtils';
+import { handleAvatarImageError } from '../../utils/avatarGenerator';
 import { checkSettlementLock } from '../../utils/settlementLock';
 import { reportError } from '../../utils/errorReporter';
 import { platformFrozenMessage } from '../../utils/platformFrozen';
@@ -248,9 +250,11 @@ export default function AgentPromoPanel({
   useEffect(() => {
     if (manualOnly || !clubId || !userId || !isAgent) return;
     let active = true;
+    let hasSubscribedOnce = false;
+    let sawDisconnect = false;
     const scope = readScope;
     const channelKey = `agent-promo-${clubId}-${userId}`;
-    masterBus
+    const channel = masterBus
       .getOrCreateChannel(channelKey)
       .on(
         'postgres_changes',
@@ -306,12 +310,22 @@ export default function AgentPromoPanel({
       )
       .subscribe((status: string, error?: Error) => {
         if (!active || scopeRef.current !== scope) return;
-        if (status === 'SUBSCRIBED') refreshDownline();
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          sawDisconnect = true;
+        }
+        if (status === 'SUBSCRIBED') {
+          const isInitialCleanSubscribe = !hasSubscribedOnce && !sawDisconnect;
+          hasSubscribedOnce = true;
+          if (!isInitialCleanSubscribe) {
+            sawDisconnect = false;
+            refreshDownline();
+          }
+        }
         if (status === 'CHANNEL_ERROR' && error) reportError(error, 'AgentPromoPanel.Channel');
       });
     return () => {
       active = false;
-      masterBus.removeRegisteredChannel(channelKey);
+      masterBus.removeRegisteredChannel(channelKey, channel);
     };
   }, [clubId, userId, isAgent, readScope, refreshDownline, manualOnly]);
 
@@ -644,6 +658,9 @@ export default function AgentPromoPanel({
                     boxSizing: 'border-box',
                   }}
                 />
+                <div data-testid="send-kind" style={{ fontSize: 12, color: FB.dim, marginTop: 6 }}>
+                  {SEND_IS_FREE_CHIPS}
+                </div>
               </div>
               <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
                 {PRESETS.filter((p) => p <= promoBalance).map((p) => (
@@ -729,6 +746,7 @@ export default function AgentPromoPanel({
                       alt=""
                       loading="lazy"
                       style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover' }}
+                      onError={handleAvatarImageError}
                     />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div

@@ -82,9 +82,13 @@ function appliedRow(over: Record<string, unknown> = {}) {
   };
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   setBBJPayoutQueue(null);
   /* The freeze flag is module state in maintenance/freezeState and nothing
      else in this file resets it. A stale `true` leaking out of the deferral
@@ -286,6 +290,32 @@ describe('when every attempt fails, the hit is queued and alarmed, never dropped
     expect(claim).toHaveBeenCalledTimes(1);
     expect(settle).toHaveBeenCalledTimes(1);
     expect(String(settle.mock.calls[0][1])).toContain('nothing to pay');
+  });
+
+  it('mini_disabled_for_club is a final mini refusal: nothing to pay, no retry, claim closed, no CRITICAL alert', async () => {
+    const claim = vi.fn().mockResolvedValue(true);
+    const settle = vi.fn().mockResolvedValue(true);
+    setBBJPayoutQueue({ claim, settle } as never);
+    rpc.mockResolvedValue({
+      data: [{ applied: false, already_paid: false, refused: 'mini_disabled_for_club' }],
+      error: null,
+    });
+
+    const outcome = await run(
+      processBBJPayout({
+        ...PARAMS,
+        kind: 'mini',
+        tierId: 'micro',
+        payoutTotalPercent: 0,
+      })
+    );
+
+    expect(outcome).toEqual({ status: 'nothing_to_pay', reason: 'mini_disabled_for_club' });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(String(settle.mock.calls[0][1])).toContain('mini_disabled_for_club');
+    expect(raiseFinancialAlert).not.toHaveBeenCalled();
   });
 
   it('an empty pool is final: nothing to pay, and the claim is closed', async () => {

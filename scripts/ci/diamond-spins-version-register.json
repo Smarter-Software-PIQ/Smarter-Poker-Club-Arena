@@ -1,0 +1,424 @@
+{
+  "$comment": [
+    "DIAMOND SPINS VERSION REGISTER. Read by tests/a-new-diamond-spins-contract-version-clears-the-dead-ones.law.test.ts and tests/the-diamond-spins-dead-versions-are-dropped.law.test.ts.",
+    "Owner ruling 2026-12-22: clean up every single old dead version after every update. A stored round is verified and replayed under the version it was sealed with, so a versioned object is one of three things: live (something calls it), history (nothing calls it but rounds sealed under its version are stored) or dropped. An object with no caller and no stored round is dead: the law refuses it until a migration drops it.",
+    "When you add a contract version: run scripts/ops/diamond-spins-version-evidence.sql read-only against production, update stored_versions and evidence_read_at, raise reviewed_through, register the new objects, and drop every prior object the evidence shows has no caller and no stored round in the same pull request.",
+    "called_by names the public functions whose live body names the object, as production answered (section 2 of the evidence script); client names source files that do. evidence_read_at is the UTC day of that reading and must not be older than the newest migration that names a versioned object. Versions \"release\" are objects named for a release rather than sealed into a round."
+  ],
+  "evidence_read_at": "2026-12-24",
+  "evidence_source": "scripts/ops/diamond-spins-version-evidence.sql, read-only against production project kuklfnapbkmacvwxktbh",
+  "games": {
+    "wheel": {
+      "version_column": "wheel_spins.receipt_v2->>'contract_version', else wheel_spins.segment_version",
+      "family": "fn_wheel(?:_spin|_state)?_v(\\d+)",
+      "reviewed_through": 7,
+      "replay_door": "fn_wheel_spin_result",
+      "replay_needs": [],
+      "replay_tables": ["wheel_spins", "wheel_segments"],
+      "stored_versions": {
+        "1": 9,
+        "3": 66,
+        "4": 3380,
+        "5": 1052,
+        "6": 1263
+      }
+    },
+    "crash": {
+      "version_column": "crash_rounds.payout_version (NULL before contract 4)",
+      "family": "fn_crash_[a-z_]*v(\\d+)",
+      "reviewed_through": 7,
+      "replay_door": "fn_crash_round_result",
+      "replay_needs": ["fn_crash_return_ppm_v5", "fn_crash_v7_terms"],
+      "replay_tables": ["crash_rounds"],
+      "stored_versions": {
+        "unversioned": 16,
+        "4": 3,
+        "5": 389,
+        "6": 67,
+        "7": 103
+      }
+    },
+    "choice": {
+      "version_column": "diamond_choice_rounds.payout_version (NULL before contract 4)",
+      "family": "fn_choice_[a-z_]*v(\\d+)",
+      "reviewed_through": 9,
+      "replay_door": "fn_choice_result",
+      "replay_needs": ["fn_choice_road_coins_vn", "fn_choice_road_end_v6"],
+      "replay_tables": ["diamond_choice_rounds"],
+      "stored_versions": {
+        "unversioned": 29,
+        "4": 2,
+        "5": 406,
+        "6": 3,
+        "7": 347,
+        "8": 185,
+        "9": 171
+      }
+    },
+    "plinko": {
+      "version_column": "plinko_drops.table_version",
+      "family": null,
+      "reviewed_through": null,
+      "replay_door": "fn_plinko_drop_result",
+      "replay_needs": [],
+      "replay_tables": ["plinko_drops"],
+      "stored_versions": {
+        "2": 13
+      }
+    }
+  },
+  "dropped_tables": {
+    "user_lucky_wheel_spins": "20261223022036_the_lucky_wheel_spin_counter_table_is_dropped.sql"
+  },
+  "dropped_unversioned_functions": {
+    "claim_lucky_wheel_spin": "20261223021748_diamond_spins_dead_versions_are_dropped.sql"
+  },
+  "derived_from": {
+    "$comment": "Bodies built from another function by pg_get_functiondef + replace() + EXECUTE. They inherit the calls of the body they were built from, so no migration names them next to what they call.",
+    "fn_wheel_spin_v5_core": "fn_wheel_spin_v2",
+    "fn_wheel_spin_v6_core": "fn_wheel_spin_v5_core",
+    "fn_wheel_spin_v7_core": "fn_wheel_spin_v6_core"
+  },
+  "objects": {
+    "fn_wheel_v2_model": {
+      "game": "wheel",
+      "version": "2",
+      "status": "dropped",
+      "called_by": [],
+      "client": [],
+      "note": "prize table of contract 2: 0 stored rounds, 0 callers",
+      "dropped_by": "20261223021748_diamond_spins_dead_versions_are_dropped.sql"
+    },
+    "fn_wheel_v2_segments": {
+      "game": "wheel",
+      "version": "2",
+      "status": "dropped",
+      "called_by": [],
+      "client": [],
+      "note": "prize table of contract 2: 0 stored rounds, 0 callers",
+      "dropped_by": "20261223021748_diamond_spins_dead_versions_are_dropped.sql"
+    },
+    "fn_wheel_v2_enabled": {
+      "game": "wheel",
+      "version": "release",
+      "status": "live",
+      "called_by": ["fn_wheel_state_v2", "fn_wheel_spin_v6_core", "fn_wheel_spin_v7_core"],
+      "client": [],
+      "note": "the release switch, named for the second wheel release; not a contract-2 object"
+    },
+    "fn_wheel_v2_welcome_spent": {
+      "game": "wheel",
+      "version": "release",
+      "status": "live",
+      "called_by": ["fn_wheel_state_v2", "fn_wheel_spin_v6_core"],
+      "client": [],
+      "note": "welcome spin used; not a contract-2 object"
+    },
+    "fn_wheel_state_v2": {
+      "game": "wheel",
+      "version": "release",
+      "status": "live",
+      "called_by": [],
+      "client": ["src/services/DiamondWheelService.ts"],
+      "note": "the state door of every contract from 3 on"
+    },
+    "fn_wheel_spin_v2": {
+      "game": "wheel",
+      "version": "release",
+      "status": "live",
+      "called_by": [],
+      "client": ["src/services/DiamondWheelService.ts"],
+      "note": "the replay of a saved pre-5 or free spin; deals nothing new since contract 7 went live, and is the free-spin door again if the release is returned to 6"
+    },
+    "fn_wheel_spin_v5": {
+      "game": "wheel",
+      "version": "5",
+      "status": "history",
+      "called_by": [],
+      "client": ["src/services/DiamondWheelService.ts"],
+      "note": "replays a saved contract-5 paid spin by its commit; refuses a new one"
+    },
+    "fn_wheel_spin_v5_core": {
+      "game": "wheel",
+      "version": "5",
+      "status": "live",
+      "called_by": ["fn_wheel_spin_v2", "fn_wheel_spin_v5"],
+      "client": [],
+      "note": "replays through fn_wheel_spin_v2 and fn_wheel_spin_v5; draws free spins only if the release is returned to 6"
+    },
+    "fn_wheel_spin_v6": {
+      "game": "wheel",
+      "version": "6",
+      "status": "live",
+      "called_by": [],
+      "client": ["src/services/DiamondWheelService.ts"]
+    },
+    "fn_wheel_spin_v6_core": {
+      "game": "wheel",
+      "version": "6",
+      "status": "live",
+      "called_by": ["fn_wheel_spin_v6"],
+      "client": []
+    },
+    "fn_wheel_spin_v7": {
+      "game": "wheel",
+      "version": "7",
+      "status": "live",
+      "called_by": ["fn_horse_diamond_spins"],
+      "client": ["src/services/DiamondWheelService.ts"],
+      "note": "every new spin, paid, free or a horse's, since 20261224034350_diamond_spins_contract_seven_goes_live.sql"
+    },
+    "fn_wheel_spin_v7_core": {
+      "game": "wheel",
+      "version": "7",
+      "status": "live",
+      "called_by": ["fn_wheel_spin_v7"],
+      "client": []
+    },
+    "fn_wheel_v3_model": {
+      "game": "wheel",
+      "version": "3",
+      "status": "history",
+      "called_by": ["fn_wheel_v3_segments"],
+      "client": [],
+      "note": "the table 66 stored contract-3 spins were drawn from"
+    },
+    "fn_wheel_v3_segments": {
+      "game": "wheel",
+      "version": "3",
+      "status": "history",
+      "called_by": [],
+      "client": [],
+      "note": "the table 66 stored contract-3 spins were drawn from"
+    },
+    "fn_wheel_v3_upgrade_model": {
+      "game": "wheel",
+      "version": "3",
+      "status": "live",
+      "called_by": ["fn_wheel_v4_segments", "fn_wheel_spin_v6_core", "fn_wheel_spin_v7_core"],
+      "client": []
+    },
+    "fn_wheel_v4_follow_model": {
+      "game": "wheel",
+      "version": "4",
+      "status": "live",
+      "called_by": ["fn_wheel_v4_weights"],
+      "client": []
+    },
+    "fn_wheel_v4_model": {
+      "game": "wheel",
+      "version": "4",
+      "status": "live",
+      "called_by": ["fn_wheel_v4_segments", "fn_wheel_spin_v6_core"],
+      "client": []
+    },
+    "fn_wheel_v4_segments": {
+      "game": "wheel",
+      "version": "4",
+      "status": "live",
+      "called_by": ["fn_wheel_v6_segments", "fn_wheel_spin_v6_core"],
+      "client": []
+    },
+    "fn_wheel_v4_upgrade_weights": {
+      "game": "wheel",
+      "version": "4",
+      "status": "live",
+      "called_by": ["fn_wheel_spin_v6_core", "fn_wheel_spin_v7_core"],
+      "client": []
+    },
+    "fn_wheel_v4_weights": {
+      "game": "wheel",
+      "version": "4",
+      "status": "live",
+      "called_by": ["fn_wheel_spin_v6_core"],
+      "client": []
+    },
+    "fn_wheel_v5_segments": {
+      "game": "wheel",
+      "version": "5",
+      "status": "live",
+      "called_by": ["fn_wheel_spin_v5_core"],
+      "client": []
+    },
+    "fn_wheel_v5_weights": {
+      "game": "wheel",
+      "version": "5",
+      "status": "live",
+      "called_by": ["fn_wheel_spin_v5_core", "fn_wheel_v5_segments"],
+      "client": []
+    },
+    "fn_wheel_v6_segments": {
+      "game": "wheel",
+      "version": "6",
+      "status": "live",
+      "called_by": ["fn_wheel_spin_v6_core", "fn_wheel_state_v2", "fn_wheel_spin_v7_core"],
+      "client": []
+    },
+    "fn_wheel_v6_weights": {
+      "game": "wheel",
+      "version": "6",
+      "status": "live",
+      "called_by": ["fn_wheel_spin_v6_core", "fn_wheel_v6_segments", "fn_wheel_spin_v7_core"],
+      "client": []
+    },
+    "fn_crash_point_cents_v5": {
+      "game": "crash",
+      "version": "5",
+      "status": "history",
+      "called_by": [],
+      "client": [],
+      "note": "the crash point of 389 stored contract-5 rounds"
+    },
+    "fn_crash_point_cents_v6": {
+      "game": "crash",
+      "version": "6",
+      "status": "history",
+      "called_by": [],
+      "client": [],
+      "note": "the crash point of 67 stored contract-6 rounds"
+    },
+    "fn_crash_point_cents_v7": {
+      "game": "crash",
+      "version": "7",
+      "status": "live",
+      "called_by": ["fn_crash_start"],
+      "client": []
+    },
+    "fn_crash_return_ppm_v5": {
+      "game": "crash",
+      "version": "5",
+      "status": "live",
+      "called_by": ["fn_crash_round_result"],
+      "client": [],
+      "note": "the replay door calls it for every contract-5 round"
+    },
+    "fn_crash_v7_terms": {
+      "game": "crash",
+      "version": "7",
+      "status": "live",
+      "called_by": ["fn_crash_point_cents_v7", "fn_crash_round_result"],
+      "client": []
+    },
+    "fn_choice_board_v4": {
+      "game": "choice",
+      "version": "4",
+      "status": "live",
+      "called_by": ["fn_choice_act"],
+      "client": []
+    },
+    "fn_choice_ladder_v4": {
+      "game": "choice",
+      "version": "4",
+      "status": "live",
+      "called_by": ["fn_choice_prizes_v4"],
+      "client": []
+    },
+    "fn_choice_loss_floor_v5": {
+      "game": "choice",
+      "version": "5",
+      "status": "live",
+      "called_by": ["fn_choice_prizes_v9", "fn_choice_prizes_v5"],
+      "client": []
+    },
+    "fn_choice_prizes_v4": {
+      "game": "choice",
+      "version": "4",
+      "status": "live",
+      "called_by": ["fn_choice_prizes_v5"],
+      "client": []
+    },
+    "fn_choice_prizes_v5": {
+      "game": "choice",
+      "version": "5",
+      "status": "live",
+      "called_by": ["fn_choice_prizes_v7", "fn_choice_prizes_v6"],
+      "client": []
+    },
+    "fn_choice_prizes_v6": {
+      "game": "choice",
+      "version": "6",
+      "status": "history",
+      "called_by": [],
+      "client": [],
+      "note": "the ladder of 3 stored contract-6 rounds"
+    },
+    "fn_choice_prizes_v7": {
+      "game": "choice",
+      "version": "7",
+      "status": "live",
+      "called_by": ["fn_choice_prizes_v8"],
+      "client": []
+    },
+    "fn_choice_prizes_v8": {
+      "game": "choice",
+      "version": "8",
+      "status": "live",
+      "called_by": ["fn_choice_prizes_v9", "fn_choice_state"],
+      "client": []
+    },
+    "fn_choice_prizes_v9": {
+      "game": "choice",
+      "version": "9",
+      "status": "live",
+      "called_by": ["fn_choice_start"],
+      "client": []
+    },
+    "fn_choice_road_coin_v6": {
+      "game": "choice",
+      "version": "6",
+      "status": "live",
+      "called_by": ["fn_choice_road_coins_vn", "fn_choice_road_coin_v7"],
+      "client": []
+    },
+    "fn_choice_road_coin_v7": {
+      "game": "choice",
+      "version": "7",
+      "status": "live",
+      "called_by": ["fn_choice_road_coins_vn"],
+      "client": []
+    },
+    "fn_choice_road_coin_v8": {
+      "game": "choice",
+      "version": "8",
+      "status": "live",
+      "called_by": ["fn_choice_road_coins_vn"],
+      "client": []
+    },
+    "fn_choice_road_coins_v6": {
+      "game": "choice",
+      "version": "6",
+      "status": "history",
+      "called_by": [],
+      "client": [],
+      "note": "the coins of 3 stored contract-6 rounds; the door now reads fn_choice_road_coins_vn"
+    },
+    "fn_choice_road_end_v6": {
+      "game": "choice",
+      "version": "6",
+      "status": "live",
+      "called_by": ["fn_choice_result"],
+      "client": []
+    },
+    "fn_choice_road_prizes_v6": {
+      "game": "choice",
+      "version": "6",
+      "status": "live",
+      "called_by": ["fn_choice_road_prizes_v7", "fn_choice_prizes_v6"],
+      "client": []
+    },
+    "fn_choice_road_prizes_v7": {
+      "game": "choice",
+      "version": "7",
+      "status": "live",
+      "called_by": ["fn_choice_prizes_v7"],
+      "client": []
+    },
+    "fn_choice_road_probability_v5": {
+      "game": "choice",
+      "version": "5",
+      "status": "live",
+      "called_by": ["fn_choice_act"],
+      "client": []
+    }
+  }
+}

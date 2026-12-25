@@ -65,6 +65,13 @@ import {
   dedupedFetch,
 } from '../../lib/walletCache';
 import { useVisibleRead } from '../../hooks/useVisibleRead';
+import {
+  WALLET_EVENT_COALESCE_MS,
+  getWalletMutationEpoch,
+  isWalletReadCurrent,
+  subscribeDirectWalletSnapshots,
+  subscribeWalletCacheUpdates,
+} from '../../lib/walletLiveSync';
 import { normaliseRole, type ClubRole } from '../../types/clubRoles';
 import {
   canSeeClubBank,
@@ -76,6 +83,7 @@ import {
 import { useSpinsWallet } from '../../hooks/useSpinsWallet';
 import { useArenaHasChipWallet } from '../arena/arenaAccess';
 import './DynamicWallet.css';
+import CashierBalanceLedger from './CashierBalanceLedger';
 import { reportError } from '../../utils/errorReporter';
 import { formatWalletChips } from '../../utils/format';
 import { ClubBBJShell, ClubWalletShell, type ClubWalletArtworkKind } from './ClubWalletArtwork';
@@ -156,6 +164,10 @@ interface DynamicWalletProps {
    * file cited.
    */
   showBBJ?: boolean;
+  /** Painted wallet faces and jackpot plaque. Cashier supplies its own frames. */
+  showArtwork?: boolean;
+  /** Render the approved Cashier ledger using this same role-safe wallet read. */
+  cashierLedger?: boolean;
   /**
    * Compact Club Arena header treatment. It keeps the same live data and
    * click handlers, but limits the visible tiles to the role-specific lobby
@@ -179,11 +191,12 @@ interface DynamicWalletProps {
   onOpenAgentWallet?: () => void;
   onOpenPlayerWallet?: () => void;
   onOpenBBJ?: () => void;
-  onOpenUnionRake?: (balance: number) => void;
-  onOpenUnionBackupBBJ?: (balance: number) => void;
-  onOpenUnionBank?: (balance: number) => void;
-  onOpenUnionPromo?: (balance: number) => void;
-  onOpenUnionSpins?: (balance: number) => void;
+  /** Union figures are null when this panel could not read them. */
+  onOpenUnionRake?: (balance: number | null) => void;
+  onOpenUnionBackupBBJ?: (balance: number | null) => void;
+  onOpenUnionBank?: (balance: number | null) => void;
+  onOpenUnionPromo?: (balance: number | null) => void;
+  onOpenUnionSpins?: (balance: number | null) => void;
   onOpenClubRake?: (balance: number) => void;
   onOpenClubSpins?: (balance: number) => void;
 }
@@ -479,6 +492,8 @@ export default function DynamicWallet({
   role = 'player',
   roleReady = true,
   showBBJ = true,
+  showArtwork = true,
+  cashierLedger = false,
   compactLobby = false,
   showAllLobbyWallets = false,
   onVisibleWalletCountChange,
@@ -812,44 +827,58 @@ export default function DynamicWallet({
          that cannot exist. An empty answer resolves to the same zeros the row
          filter already hides, so the only thing they bought was load. */
       const chipEmpty = { data: null, error: null } as never;
-      return dedupedFetch(
-        `dw_fetch_${userId}_${resolvedId}_${hasChipWallet ? 'chips' : 'arena'}`,
-        () => {
-          // One shared, bounded read for concurrent panels. Its deadline belongs
-          // to the shared request; closing one panel must not abort another's.
-          const request = new AbortController();
-          const deadline = setTimeout(() => request.abort(), 15_000);
-          return Promise.all([
-            // The player's own balance, through the owner door (ruling 25).
-            ownProfile(userId).select('diamonds').abortSignal(request.signal).maybeSingle(),
-            hasChipWallet
-              ? supabase
-                  .from('club_members')
-                  .select('chip_balance')
-                  .eq('club_id', resolvedId)
-                  .eq('user_id', userId)
-                  .abortSignal(request.signal)
-                  .maybeSingle()
-              : Promise.resolve(chipEmpty),
-            hasChipWallet
-              ? supabase
-                  .from('agents')
-                  .select('agent_wallet_balance, promo_wallet_balance')
-                  .eq('club_id', resolvedId)
-                  .eq('user_id', userId)
-                  .abortSignal(request.signal)
-                  .maybeSingle()
-              : Promise.resolve(chipEmpty),
-            hasChipWallet
-              ? supabase
-                  .rpc('fn_club_money_panel', { p_club_id: resolvedId })
-                  .abortSignal(request.signal)
-              : Promise.resolve(chipEmpty),
-          ]).finally(() => clearTimeout(deadline));
-        }
-      );
+      const startedEpoch = getWalletMutationEpoch(userId);
+      const runSharedWalletFetch = () => {
+        return dedupedFetch(
+          `dw_fetch_${userId}_${resolvedId}_${hasChipWallet ? 'chips' : 'arena'}`,
+          () => {
+            // One shared, bounded read for concurrent panels. Its deadline belongs
+            // to the shared request; closing one panel must not abort another's.
+            const request = new AbortController();
+            const deadline = setTimeout(() => request.abort(), 15_000);
+            return Promise.all([
+              // The player's own balance, through the owner door (ruling 25).
+              ownProfile(userId).select('diamonds').abortSignal(request.signal).maybeSingle(),
+              hasChipWallet
+                ? supabase
+                    .from('club_members')
+                    .select('chip_balance')
+                    .eq('club_id', resolvedId)
+                    .eq('user_id', userId)
+                    .abortSignal(request.signal)
+                    .maybeSingle()
+                : Promise.resolve(chipEmpty),
+              hasChipWallet
+                ? supabase
+                    .from('agents')
+                    .select('agent_wallet_balance, promo_wallet_balance')
+                    .eq('club_id', resolvedId)
+                    .eq('user_id', userId)
+                    .abortSignal(request.signal)
+                    .maybeSingle()
+                : Promise.resolve(chipEmpty),
+              hasChipWallet
+                ? supabase
+                    .rpc('fn_club_money_panel', { p_club_id: resolvedId })
+                    .abortSignal(request.signal)
+                : Promise.resolve(chipEmpty),
+            ]).finally(() => clearTimeout(deadline));
+          }
+        );
+      };
+      const responses = await runSharedWalletFetch();
+      return { responses, startedEpoch };
     },
-    onData: ([profileRes, memberRes, agentRes, panelRes]) => {
+    onData: ({ responses: [profileRes, memberRes, agentRes, panelRes], startedEpoch }) => {
+      // Read-your-own-writes guard: if a wallet mutation or direct committed
+      // snapshot landed while this older read was in flight, discard the stale
+      // pre-mutation payload and immediately launch one fresh read.
+      if (!isWalletReadCurrent(startedEpoch, userId)) {
+        queueMicrotask(() => {
+          if (isMounted.current) fetchData();
+        });
+        return;
+      }
       // A REJECTED READ IS NOT A BALANCE OF ZERO.
       //
       // supabase-js does not throw on a query or RPC error - it RESOLVES with
@@ -1027,14 +1056,60 @@ export default function DynamicWallet({
     viewerRole,
   ]);
 
-  // ── MasterBus: Refresh on ALL balance-related events (debounced 500ms) ─────
+  // ── MasterBus: Coalesce multi-event bursts in 50ms single-flight window ────
   useMasterBusSubscriptions(
     [...WALLET_BUS_EVENTS],
-    () => {
-      if (!manualOnly) fetchData();
+    (payload) => {
+      if (manualOnly) return;
+      // Direct committed snapshots from `profile-account:<uid>` already patched
+      // personal wallet figures below in 0 roundtrips; skip redundant re-fetch
+      // when viewer only displays personal rows (player role).
+      const src = (payload as { source?: string } | null)?.source;
+      if (src === 'profile-account-direct' && variant === 'club' && viewerRole === 'player') {
+        return;
+      }
+      fetchData();
     },
-    { debounce: 500 }
+    { debounce: WALLET_EVENT_COALESCE_MS }
   );
+
+  // ── Cross-tab cache coherence & zero-roundtrip direct wallet snapshots ─────
+  useEffect(() => {
+    if (manualOnly || !cacheKey) return;
+    const stopCache = subscribeWalletCacheUpdates((event) => {
+      if (!isMounted.current || event.type !== 'UPSERT' || event.key !== cacheKey) return;
+      const incoming = event.envelope.data as CachedPanel | null;
+      if (!incoming || !incoming.data) return;
+      paintedKeyRef.current = cacheKey;
+      setData(incoming.data);
+      setIsClubInUnion(Boolean(incoming.isClubInUnion));
+      setCurrentUnionId(incoming.unionId ?? null);
+      setFetchError(false);
+      setEverRead(true);
+      setLoading(false);
+    });
+    const stopDirect = subscribeDirectWalletSnapshots((snap) => {
+      if (!isMounted.current || variant !== 'club') return;
+      if (snap.userId !== userId || !resolvedId || snap.clubId !== resolvedId.toLowerCase()) return;
+      setData((prev) => ({
+        ...prev,
+        ...(snap.figures.chipBalance !== undefined
+          ? { chipBalance: snap.figures.chipBalance }
+          : {}),
+        ...(snap.figures.agentBalance !== undefined
+          ? { agentBalance: snap.figures.agentBalance }
+          : {}),
+        ...(snap.figures.agentPromoBalance !== undefined
+          ? { promoBalance: snap.figures.agentPromoBalance }
+          : {}),
+        ...(snap.figures.diamonds !== undefined ? { diamonds: snap.figures.diamonds } : {}),
+      }));
+    });
+    return () => {
+      stopCache();
+      stopDirect();
+    };
+  }, [cacheKey, manualOnly, resolvedId, userId, variant]);
 
   const lastRefreshKey = useRef(refreshKey);
   useEffect(() => {
@@ -1054,6 +1129,9 @@ export default function DynamicWallet({
   // owners/admins. If we are not allowed to read them we must say so rather
   // than print 0.00 — a wrong number on a money surface is worse than none.
   const unionFiguresKnown = data.scope === 'union';
+  /** What a union desk is opened with: the figure read, or null. A 0 nobody read
+      makes the desk refuse every send against it. */
+  const unionFigure = (value: number): number | null => (unionFiguresKnown ? value : null);
   const closeDay = data.nextCloseAt
     ? new Date(data.nextCloseAt).toLocaleDateString('en-US', {
         weekday: 'short',
@@ -1069,7 +1147,8 @@ export default function DynamicWallet({
     value: number;
     hint?: string;
     known?: boolean;
-    /** Makes the row a button. Only the Club Bank has one. */
+    /** Makes the row a button. Absent when this page passes no handler, so a
+        row that opens nothing is a plain readout and never a dead control. */
     onOpen?: () => void;
   };
 
@@ -1122,7 +1201,7 @@ export default function DynamicWallet({
       icon: 'treasury',
       value: animSpins,
       known: spins.state !== null,
-      onOpen: () => onOpenClubSpins?.(spins.balance || 0),
+      onOpen: onOpenClubSpins && (() => onOpenClubSpins(spins.balance || 0)),
     },
     rake_treasury: {
       key: 'rake_treasury',
@@ -1132,14 +1211,17 @@ export default function DynamicWallet({
       // A standalone club keeps its own rake. `null` from the panel means the
       // account is not applicable or not readable — "-" beats a made-up zero.
       known: data.clubRakeTreasury !== null,
-      onOpen: () => onOpenClubRake?.(data.clubRakeTreasury || 0),
+      onOpen: onOpenClubRake && (() => onOpenClubRake(data.clubRakeTreasury || 0)),
     },
     backup_bbj: {
       key: 'backup_bbj',
       label: 'BBJ Backup Wallet',
       icon: 'reserve',
       value: animBackupBBJ,
-      onOpen: () => onOpenUnionBackupBBJ?.(data.backupBBJ || 0),
+      /* THE CLUB'S OWN JACKPOT (2026-12-22). This row belongs to a standalone
+         club, and it opened the union treasury panel with the club's id: a
+         panel whose pool lookup is by union_id and can never find it. */
+      onOpen: onOpenBBJ,
     },
   };
 
@@ -1152,7 +1234,7 @@ export default function DynamicWallet({
       value: animUnionBank,
       known: unionFiguresKnown,
       hint: unionFiguresKnown ? undefined : 'Union Admins Only',
-      onOpen: () => onOpenUnionBank?.(data.unionBank || 0),
+      onOpen: onOpenUnionBank && (() => onOpenUnionBank(unionFigure(data.unionBank))),
     },
     {
       key: 'union_rake',
@@ -1163,7 +1245,7 @@ export default function DynamicWallet({
       hint: unionFiguresKnown
         ? `Held In Trust · ${formatBalance(data.projectedClubsShare)} To Clubs ${closeDay}`
         : 'Union Admins Only',
-      onOpen: () => onOpenUnionRake?.(data.unionRake || 0),
+      onOpen: onOpenUnionRake && (() => onOpenUnionRake(unionFigure(data.unionRake))),
     },
     {
       key: 'union_backup_bbj',
@@ -1171,7 +1253,7 @@ export default function DynamicWallet({
       icon: 'reserve',
       value: animBackupBBJ,
       known: unionFiguresKnown,
-      onOpen: () => onOpenUnionBackupBBJ?.(data.backupBBJ || 0),
+      onOpen: onOpenUnionBackupBBJ && (() => onOpenUnionBackupBBJ(unionFigure(data.backupBBJ))),
     },
     {
       key: 'union_promo',
@@ -1179,7 +1261,7 @@ export default function DynamicWallet({
       icon: 'promo',
       value: animPromo,
       known: unionFiguresKnown,
-      onOpen: () => onOpenUnionPromo?.(data.unionPromo || 0),
+      onOpen: onOpenUnionPromo && (() => onOpenUnionPromo(unionFigure(data.unionPromo))),
     },
     {
       key: 'union_spins',
@@ -1194,7 +1276,7 @@ export default function DynamicWallet({
       hint: unionFiguresKnown
         ? `${formatBalance(data.unionSpinDeployed)} Deployed · ${formatBalance(data.unionSpinIdle)} Idle`
         : undefined,
-      onOpen: () => onOpenUnionSpins?.(data.unionSpinIdle || 0),
+      onOpen: onOpenUnionSpins && (() => onOpenUnionSpins(unionFigure(data.unionSpinIdle))),
     },
   ];
 
@@ -1339,7 +1421,7 @@ export default function DynamicWallet({
   if (loading || (effectiveVariant === 'club' && !roleReady && cachedRole === null)) {
     return (
       <div
-        className={`dw dw--loading${compactLobby ? ' dw--lobby-board' : ''}`}
+        className={`dw dw--loading${compactLobby && !cashierLedger ? ' dw--lobby-board' : ''}`}
         role="region"
         aria-busy="true"
         aria-label="Loading Wallet"
@@ -1356,7 +1438,7 @@ export default function DynamicWallet({
 
   return (
     <div
-      className={`dw dw--${effectiveVariant}${compactLobby ? ' dw--lobby-board' : ''}`}
+      className={`dw dw--${effectiveVariant}${compactLobby && !cashierLedger ? ' dw--lobby-board' : ''}`}
       role="region"
       aria-label="Wallet Balances"
     >
@@ -1394,7 +1476,7 @@ export default function DynamicWallet({
              the label announced something that was never true. */
           aria-label={`Bad Beat Jackpot: ${data.bbjPool === 0 ? 'No Pool' : formatBalance(data.bbjPool)}`}
         >
-          <ClubBBJShell />
+          {showArtwork && <ClubBBJShell />}
           <span className="dw__bbj-label">BAD BEAT JACKPOT</span>
           <span className="dw__bbj-amount">
             {data.bbjPool === 0 ? '-' : formatBalance(animBBJ)}
@@ -1411,103 +1493,133 @@ export default function DynamicWallet({
       <span className="dw__sr-live" aria-live="polite" aria-atomic="true">
         {`Diamond Wallet ${figuresUnknown ? 'Unavailable' : formatDiamonds(data.diamonds)}. ${rows
           .map((row) => {
-            const settled = settledRowValue(row.key);
+            const settled = row.known === false ? null : settledRowValue(row.key);
             return `${compactLabel(row)} ${settled === null ? 'Unavailable' : formatBalance(settled)}`;
           })
           .join('. ')}.`}
       </span>
 
-      <div className={`dw__rows dw__rows--count-${rows.length + 1}`}>
-        {/* Diamond Balance */}
-        <div
-          data-wallet-key="diamonds"
-          className={`dw__row dw__row--diamond dw__row--wallet-art${compactLobby && onBuyDiamonds ? ' dw__row--actionable' : ''}`}
-          onClick={compactLobby ? onBuyDiamonds : undefined}
-          onKeyDown={
-            compactLobby && onBuyDiamonds
-              ? (e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onBuyDiamonds();
-                  }
-                }
-              : undefined
-          }
-          role={compactLobby && onBuyDiamonds ? 'button' : undefined}
-          tabIndex={compactLobby && onBuyDiamonds ? 0 : undefined}
-          aria-label={compactLobby && onBuyDiamonds ? 'Open Diamond Wallet' : undefined}
-        >
-          <ClubWalletShell kind="diamonds" />
-          <span className="dw__row-icon" aria-hidden="true">
-            <WalletIcon name="diamond" />
-          </span>
-          <span className="dw__row-label">{compactLobby ? 'Diamond Wallet' : 'Diamonds'}</span>
-          <span className="dw__row-value">
-            {figuresUnknown ? '-' : formatDiamonds(animDiamonds)}
-          </span>
-          {onBuyDiamonds && !compactLobby && (
-            <button
-              className="dw__plus"
-              onClick={(e) => {
-                e.stopPropagation();
-                onBuyDiamonds();
-              }}
-              aria-label="Buy Diamonds"
-            >
-              +
-            </button>
-          )}
-        </div>
-
-        {/* Role-specific wallet rows.
-            The Club Bank row is a button: "if they click on Club Bank, that
-            should open the Club Bank Cashier" (Dan 2026-08-23). The Player
-            Wallet row is a button too: it opens the member's own statement
-            (Dan 2026-08-24). The rest are balances, not controls. */}
-        {rows.map((row, idx) => (
+      {cashierLedger ? (
+        <CashierBalanceLedger
+          balances={[
+            ...rows.map((row) => {
+              const value = row.known === false ? null : settledRowValue(row.key);
+              return {
+                key: row.key,
+                label: row.key === 'club_bank' ? 'Club Balance' : row.label,
+                amount: value === null ? '-' : formatBalance(value),
+                onOpen: row.onOpen,
+              };
+            }),
+            ...(rendersSeparateBackup
+              ? [
+                  {
+                    key: 'backup_bbj',
+                    label: 'Backup BBJ',
+                    amount: figuresUnknown ? '-' : formatBalance(data.backupBBJ),
+                  },
+                ]
+              : []),
+            {
+              key: 'diamonds',
+              label: 'Diamond Wallet',
+              amount: figuresUnknown ? '-' : formatDiamonds(data.diamonds),
+              onOpen: onBuyDiamonds,
+            },
+          ]}
+        />
+      ) : (
+        <div className={`dw__rows dw__rows--count-${rows.length + 1}`}>
+          {/* Diamond Balance */}
           <div
-            key={row.key}
-            data-wallet-key={row.key}
-            className={
-              `dw__row dw__row--wallet dw__row--wallet-art` +
-              (idx === 0 ? ' dw__row--primary' : '') +
-              (row.onOpen ? ' dw__row--actionable' : '')
-            }
-            onClick={row.onOpen}
+            data-wallet-key="diamonds"
+            className={`dw__row dw__row--diamond dw__row--wallet-art${compactLobby && onBuyDiamonds ? ' dw__row--actionable' : ''}`}
+            onClick={compactLobby ? onBuyDiamonds : undefined}
             onKeyDown={
-              row.onOpen
+              compactLobby && onBuyDiamonds
                 ? (e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      row.onOpen!();
+                      onBuyDiamonds();
                     }
                   }
                 : undefined
             }
-            role={row.onOpen ? 'button' : undefined}
-            tabIndex={row.onOpen ? 0 : undefined}
-            aria-label={row.onOpen ? `Open ${row.label}` : undefined}
+            role={compactLobby && onBuyDiamonds ? 'button' : undefined}
+            tabIndex={compactLobby && onBuyDiamonds ? 0 : undefined}
+            aria-label={compactLobby && onBuyDiamonds ? 'Open Diamond Wallet' : undefined}
           >
-            <ClubWalletShell kind={row.key as ClubWalletArtworkKind} />
+            {showArtwork && <ClubWalletShell kind="diamonds" />}
             <span className="dw__row-icon" aria-hidden="true">
-              <WalletIcon name={row.icon} />
+              <WalletIcon name="diamond" />
             </span>
-            <span className="dw__row-label">
-              {compactLabel(row)}
-              {row.hint && <span className="dw__row-hint">{row.hint}</span>}
-            </span>
+            <span className="dw__row-label">{compactLobby ? 'Diamond Wallet' : 'Diamonds'}</span>
             <span className="dw__row-value">
-              {row.known === false || figuresUnknown ? '-' : formatBalance(row.value)}
+              {figuresUnknown ? '-' : formatDiamonds(animDiamonds)}
             </span>
-            {row.onOpen && (
-              <span className="dw__row-chevron" aria-hidden="true">
-                &rsaquo;
-              </span>
+            {onBuyDiamonds && !compactLobby && (
+              <button
+                className="dw__plus"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onBuyDiamonds();
+                }}
+                aria-label="Buy Diamonds"
+              >
+                +
+              </button>
             )}
           </div>
-        ))}
 
-        {/* Backup BBJ.
+          {/* Role-specific wallet rows.
+            The Club Bank row is a button: "if they click on Club Bank, that
+            should open the Club Bank Cashier" (Dan 2026-08-23). The Player
+            Wallet row is a button too: it opens the member's own statement
+            (Dan 2026-08-24). The rest are balances, not controls. */}
+          {rows.map((row, idx) => (
+            <div
+              key={row.key}
+              data-wallet-key={row.key}
+              className={
+                `dw__row dw__row--wallet dw__row--wallet-art` +
+                (idx === 0 ? ' dw__row--primary' : '') +
+                (row.onOpen ? ' dw__row--actionable' : '')
+              }
+              onClick={row.onOpen}
+              onKeyDown={
+                row.onOpen
+                  ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        row.onOpen!();
+                      }
+                    }
+                  : undefined
+              }
+              role={row.onOpen ? 'button' : undefined}
+              tabIndex={row.onOpen ? 0 : undefined}
+              aria-label={row.onOpen ? `Open ${row.label}` : undefined}
+            >
+              {showArtwork && <ClubWalletShell kind={row.key as ClubWalletArtworkKind} />}
+              <span className="dw__row-icon" aria-hidden="true">
+                <WalletIcon name={row.icon} />
+              </span>
+              <span className="dw__row-label">
+                {compactLabel(row)}
+                {row.hint && <span className="dw__row-hint">{row.hint}</span>}
+              </span>
+              <span className="dw__row-value">
+                {row.known === false || figuresUnknown ? '-' : formatBalance(row.value)}
+              </span>
+              {row.onOpen && (
+                <span className="dw__row-chevron" aria-hidden="true">
+                  &rsaquo;
+                </span>
+              )}
+            </div>
+          ))}
+
+          {/* Backup BBJ.
             CLUB PANEL ONLY, and only for a STANDALONE club, where the reserve
             genuinely belongs to that club. A club inside a union is served the
             UNION's backup figure by fn_club_money_panel, so rendering it here
@@ -1524,22 +1636,23 @@ export default function DynamicWallet({
             figure, twice. Two live copies of one number on a money surface is
             the duplication the BBJ banner's own showBBJ opt-out exists to
             prevent. The union panel keeps its row; this one is the club's. */}
-        {rendersSeparateBackup && (
-          <div
-            className="dw__row dw__row--backup-bbj dw__row--wallet-art"
-            data-wallet-key="backup_bbj"
-          >
-            <ClubWalletShell kind="backup_bbj" />
-            <span className="dw__row-icon" aria-hidden="true">
-              <WalletIcon name="reserve" />
-            </span>
-            <span className="dw__row-label">Backup BBJ</span>
-            <span className="dw__row-value">
-              {data.backupBBJ === 0 || figuresUnknown ? '-' : formatBalance(animBackupBBJ)}
-            </span>
-          </div>
-        )}
-      </div>
+          {rendersSeparateBackup && (
+            <div
+              className="dw__row dw__row--backup-bbj dw__row--wallet-art"
+              data-wallet-key="backup_bbj"
+            >
+              {showArtwork && <ClubWalletShell kind="backup_bbj" />}
+              <span className="dw__row-icon" aria-hidden="true">
+                <WalletIcon name="reserve" />
+              </span>
+              <span className="dw__row-label">Backup BBJ</span>
+              <span className="dw__row-value">
+                {data.backupBBJ === 0 || figuresUnknown ? '-' : formatBalance(animBackupBBJ)}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

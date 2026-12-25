@@ -66,3 +66,10 @@ export function openInBrowser(url: string, features = 'noopener,noreferrer'): vo
   }
   window.open(url, '_blank', features);
 }
+
+/** Named desktop pop-out window on the web; returns null inside native shells. */
+export function openNamedWindow(url: string, target: string, features: string): Window | null {
+  if (IS_NATIVE_BUILD && isNativePlatform()) return null;
+  if (typeof window === 'undefined') return null;
+  return window.open(url, target, features);
+}

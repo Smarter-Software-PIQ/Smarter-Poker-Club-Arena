@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
   rebuy: false,
   addon: false,
   playing: false,
+  chips: 10000,
+  addOn: false,
   readMembership: null as null | (() => any),
   tableReads: [] as Array<{ id: string; signal?: AbortSignal }>,
   readTables: (_id: string, _signal?: AbortSignal): any => ({ data: [], error: null }),
@@ -42,7 +44,9 @@ vi.mock('../../src/lib/supabase', () => ({
                 if (relation === 'club_members' && projection === 'role')
                   result.data = state.owner ? { role: 'owner' } : null;
                 if (relation === 'tournament_players') {
-                  result.data = state.playing ? { status: 'playing' } : null;
+                  result.data = state.playing
+                    ? { status: 'playing', chips: state.chips, add_on: state.addOn }
+                    : null;
                   if (projection === 'id' && state.readMembership) result = state.readMembership();
                 }
                 if (relation === 'tables') {
@@ -154,6 +158,8 @@ beforeEach(() => {
   state.rebuy = false;
   state.addon = false;
   state.playing = false;
+  state.chips = 10000;
+  state.addOn = false;
   state.readMembership = null;
   state.tableReads = [];
   state.readTables = () => ({ data: [], error: null });
@@ -672,3 +678,38 @@ it.each(['register', 'unregister'])(
     ).toBeInTheDocument();
   }
 );
+
+it.each([
+  ['an entry that already bought it', 10000, true],
+  ['an entry with no chips left', 0, false],
+])('does not offer %s an add-on the server would refuse', async (_who, chips, addOn) => {
+  state.playing = true;
+  state.addon = true;
+  state.rebuy = true;
+  state.chips = chips;
+  state.addOn = addOn;
+  mountActions('RUNNING');
+  // Both answers land together, so Rebuy on screen means Add-On was decided.
+  await screen.findByRole('button', { name: /^Rebuy/ });
+  expect(screen.queryByRole('button', { name: /^Add-On/ })).toBeNull();
+  await act(async () =>
+    state.broadcasts.get('t-break-t-1')!({ payload: { type: 'ADDON_PERIOD_START', payload: {} } })
+  );
+  expect(screen.queryByRole('button', { name: /^Add-On/ })).toBeNull();
+});
+
+it('asks again when the level moves, because the rebuy window closes on a level', async () => {
+  state.playing = true;
+  state.rebuy = true;
+  const { first } = mountActions('RUNNING');
+  await screen.findByRole('button', { name: /^Rebuy/ });
+  state.rebuy = false;
+  vi.mocked(tournamentService.getTournament).mockResolvedValue({
+    ...first,
+    current_level: 9,
+  } as any);
+  await act(async () =>
+    state.broadcasts.get('t-break-t-1')!({ payload: { type: 'level_up', payload: {} } })
+  );
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Rebuy/ })).toBeNull());
+});

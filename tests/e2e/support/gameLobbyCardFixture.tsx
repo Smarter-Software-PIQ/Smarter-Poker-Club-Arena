@@ -12,7 +12,7 @@ const entry =
   kind === 'cash' || kind === 'cash-full' || kind === 'cash-nlh'
     ? cashEntry({
         id: kind === 'cash-full' ? 'fixture-cash-full' : 'fixture-cash',
-        name: 'Classic',
+        name: kind === 'cash-nlh' ? 'NLH 1/2 Classic' : 'Classic',
         game_variant: kind === 'cash-nlh' ? 'nlh' : 'plo6',
         small_blind: 1,
         big_blind: 2,
@@ -21,6 +21,21 @@ const entry =
         current_players: kind === 'cash-full' ? 6 : 4,
         max_players: 6,
         status: 'active',
+        run_it_twice_enabled: kind === 'cash-nlh',
+        time_bank_enabled: kind === 'cash-nlh',
+        ...(kind === 'cash-nlh' && {
+          cluster_id: 'fixture-classic',
+          cluster_template: 'classic',
+          cluster_must_move: true,
+          cluster_players: 9,
+          cluster_tables: 1,
+          current_players: 9,
+          max_players: 9,
+          min_buy_in: 100,
+          nit_game: true,
+          maintain_percent_min: 20,
+          maintain_hands: 30,
+        }),
       })
     : tournamentEntry(
         {
@@ -38,7 +53,7 @@ const entry =
           variant: kind,
           format_contract: kind === 'spin' ? 'spin-v1' : kind === 'sng' ? 'sng-v1' : 'mtt-v1',
         } as any,
-        kind as any
+        kind === 'satellite' ? 'mtt' : (kind as any)
       );
 const noop = () => undefined;
 function Fixture() {
@@ -90,6 +105,7 @@ function Fixture() {
       {open && (
         <GameLobbyPanel
           entry={entry}
+          staff={kind === 'cash-nlh'}
           clubId="fixture"
           currentUserId={kind === 'cash-full' ? 'fixture-user' : null}
           waitlisted={waitlisted}

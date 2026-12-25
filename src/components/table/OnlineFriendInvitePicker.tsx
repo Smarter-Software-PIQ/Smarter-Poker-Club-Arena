@@ -13,12 +13,14 @@
  * "Invited" state without ever faking success on DB failure.
  */
 
+import { NotedPlayerMark } from '../common/PlayerNoteMarker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { useProfilePresence } from '../../hooks/useProfilePresence';
 import { playerDisplayName } from '../../utils/playerDisplayName';
 import { PlayerAvatar } from '../avatars/PlayerAvatar';
+import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
 import {
   buildTableInviteTargetKey,
@@ -118,6 +120,7 @@ export function OnlineFriendInvitePicker({
   // Sync native <dialog> visibility in modal mode.
   useEffect(() => {
     if (mode !== 'modal') return;
+    if (!isOpen) setSearchQuery('');
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (isOpen) {
@@ -434,7 +437,12 @@ export function OnlineFriendInvitePicker({
               >
                 <div className="friend-invite-picker__avatar-wrap">
                   <PlayerAvatar
-                    src={contact.avatarUrl}
+                    src={getAvatarWithFallback(
+                      contact.avatarUrl,
+                      contact.userId,
+                      contact.displayName,
+                      36
+                    )}
                     name={contact.displayName}
                     size="sm"
                     vipTier={contact.vipTier}
@@ -447,7 +455,10 @@ export function OnlineFriendInvitePicker({
                 </div>
 
                 <div className="friend-invite-picker__meta">
-                  <span className="friend-invite-picker__name">{contact.displayName}</span>
+                  <span className="friend-invite-picker__name">
+                    <NotedPlayerMark playerId={contact.userId} />
+                    {contact.displayName}
+                  </span>
                   <span className="friend-invite-picker__sub">
                     <span
                       className={`friend-invite-picker__dot ${

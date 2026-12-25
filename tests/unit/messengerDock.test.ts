@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 // Portable implementation is byte-identical to the Hub's source, recorded in
 // the delivery checkpoint. These tests exercise the native Arena consumer.
 import {
+  dockAccount,
+  dockProfilePath,
   dockCapacity,
   dockLayout,
   updateDock,
@@ -14,6 +16,45 @@ import {
 } from '../../src/components/messenger/dock/messengerDock.mjs';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 describe('native Messenger dock', () => {
+  it('links the account username even when the name already shows the alias', () => {
+    const dm = { pokerAlias: 'Ace + 5', otherUser: { username: 'Ace + 5' } };
+    expect(dockAccount(dm).alias).toBeNull();
+    expect(dockProfilePath(dm)).toBe('/hub/user/Ace%20%2B%205');
+    for (const overrides of [
+      { is_group: true },
+      { isAccounting: true },
+      { otherUser: { ...dm.otherUser, is_club_identity: true } },
+      { otherUser: {} },
+      { pokerAlias: 'Stale' },
+      { pokerAlias: '..', otherUser: { username: '..' } },
+      { pokerAlias: 'a/b', otherUser: { username: 'a/b' } },
+    ]) {
+      expect(dockProfilePath({ ...dm, ...overrides })).toBeNull();
+    }
+  });
+
+  it('shows the account in an open DM without copying it to saved chat state', () => {
+    const conversation = {
+      id: id(1),
+      otherUser: { display_name: 'Cody' },
+      staffName: { viewerId: id(2), realName: 'Cody Example' },
+      pokerAlias: 'RiverAce',
+    };
+    expect(dockAccount(conversation, id(2))).toEqual({ name: 'Cody Example', alias: '@RiverAce' });
+    expect(dockAccount(conversation, id(3))).toEqual({ name: 'Cody', alias: '@RiverAce' });
+    expect(dockAccount({ ...conversation, pokerAlias: 'cody' }, id(3)).alias).toBeNull();
+    expect(dockAccount({ ...conversation, is_group: true, title: 'Players' })).toEqual({
+      name: 'Players',
+      alias: null,
+    });
+    expect(dockAccount({ id: id(2), otherUser: { display_name: 'Sky' } })).toEqual({
+      name: 'Sky',
+      alias: null,
+    });
+    expect(restoreDock(JSON.stringify([{ id: id(1), conversation }]))).toEqual([
+      { id: id(1), minimized: false },
+    ]);
+  });
   it('renders nothing idle and requires an explicit notice click to open a chat', () => {
     const chats = [];
     let notices = [];
@@ -89,4 +130,61 @@ describe('native Messenger dock', () => {
     expect(read('src/App.tsx')).toContain('<MessengerDockHost />');
     expect(read('src/components/messenger/MessengerDockHost.tsx')).toContain('OPEN_HUB_TAB');
   });
+  it('renders uploaded images and videos uncropped with a 1px thin frame and zero thick bubble padding', () => {
+    const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+    const panel = read('src/components/messenger/dock/MessengerChat.jsx');
+    const viewer = read('src/components/messenger/dock/DockMediaViewer.jsx');
+    const css = read('src/components/messenger/dock/MessengerDock.css');
+    expect(panel).toContain('dock-media-bubble');
+    expect(panel).toContain('dock-media-fallback');
+    expect(panel).toContain('dock-reply-quote');
+    expect(panel).toContain('formatReplyQuote');
+    expect(panel).toContain('resolveUploadMedia');
+    expect(panel).toContain('videoPreviewUrl');
+    expect(panel).toContain('mediaThumbnailUrl');
+    expect(panel).toContain('width = 800');
+    expect(panel).toContain('encodeMessageMedia');
+    expect(panel).toContain('extractMediaDimensions');
+    expect(panel).toContain('DockMediaViewer');
+    expect(panel).toContain('persistReadWithRetry');
+    expect(panel).toContain('dockFailureText(failure)');
+    expect(panel).not.toContain('setError(failure.message)');
+    expect(panel).toContain('dock-media-preview');
+    expect(panel).toContain('dock-upload-progress');
+    expect(panel).toContain('onPaste={handlePaste}');
+    expect(panel).toContain('readDockVideoDimensions');
+    expect(panel).toContain('!event.currentTarget.contains(event.relatedTarget)');
+    const sendSection = panel.slice(
+      panel.indexOf('const sendPendingMedia'),
+      panel.indexOf('const upload =')
+    );
+    expect(sendSection.indexOf('await uploadDockFileWithProgress(')).toBeLessThan(
+      sendSection.indexOf('clearPendingMedia()')
+    );
+    expect(viewer).toContain('closedby');
+    expect(viewer).toContain('showModal');
+    expect(viewer).toContain('Unable To Load Photo');
+    expect(css).toMatch(
+      /\.dock-message-bubble\.dock-media-bubble[\s\S]*padding:\s*0;[\s\S]*border:\s*1px solid/
+    );
+    expect(css).toMatch(
+      /\.dock-media-bubble img,[\s\S]*margin:\s*0 auto;[\s\S]*object-fit:\s*contain;/
+    );
+    expect(css).toContain('dialog.dock-media-viewer::backdrop');
+  });
+});
+
+it('routes a managed alias only for the verified viewer and matching account', () => {
+  const dm = {
+    pokerAlias: 'Ace',
+    otherUser: { id: id(4), username: 'Ace' },
+    kingsManager: { viewerId: id(1), playerId: id(4) },
+  };
+  expect(dockAccount(dm, id(1))).toHaveProperty(
+    'adminPath',
+    '/hub/club-arena/clubs/kings-club/members/' + id(4)
+  );
+  expect(dockAccount(dm, id(2))).not.toHaveProperty('adminPath');
+  expect(dockAccount({ ...dm, is_group: true }, id(1))).not.toHaveProperty('adminPath');
+  expect(dockAccount({ ...dm, otherUser: { id: id(5) } }, id(1))).not.toHaveProperty('adminPath');
 });

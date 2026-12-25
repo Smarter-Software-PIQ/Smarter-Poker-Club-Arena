@@ -6,11 +6,11 @@
 
 .nav-progress {
   position: fixed;
-  top: 0;
+  top: var(--ca-global-header-height, var(--ca-header-fallback, 0px));
   left: 0;
   right: 0;
   height: 3px;
-  z-index: 99999;
+  z-index: var(--ca-z-system-bar, 99999);
   pointer-events: none;
   background: transparent;
 }
@@ -38,6 +38,10 @@
 }
 
 @keyframes nav-shimmer {
-  0% { transform: translateX(-80px); }
-  100% { transform: translateX(80px); }
+  0% {
+    transform: translateX(-80px);
+  }
+  100% {
+    transform: translateX(80px);
+  }
 }

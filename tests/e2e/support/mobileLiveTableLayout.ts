@@ -1,6 +1,9 @@
+import { TOO_FEW_SEATED } from './cashTableThinned';
+import { livePortraitSources, type PortraitSource } from './livePortraitSources';
 import { TABLE_ART_MAX_COVER_MS } from '../../../src/hooks/useTableArt';
 import { AVATAR_CROWN_TOP } from '../../../src/components/table/avatarCrownBounds';
 import {
+  NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX,
   NINE_SEAT_PHONE_RAIL_BUST,
   PHONE_AVATAR_MIN_HEIGHT_PX,
   SPECTATOR_PHONE_MIN_LAYOUT_HEIGHT_PX,
@@ -46,6 +49,11 @@ export async function waitForMobileAvatarGrowth(page: Page) {
               // height-bound phone keeps the six-seat floor, never lower.
               const tallEnough = innerHeight / ratio >= floors.spectatorMinLayoutHeight;
               const watching = page.dataset.hero === 'false' && tallEnough;
+              // A full-ring portrait is a fixed share of the felt, and the felt is
+              // narrower on a page too short to give it its full width
+              // (mobileAvatarSize.ts NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX). That
+              // page keeps its own measured floor: absolute, and only there.
+              const nineHeightBound = innerHeight / ratio < floors.nineSeatMinLayoutHeight;
               const painted = Array.from(
                 page.querySelectorAll<HTMLElement>('.seat:not(.seat--empty) .seat__avatar--bust')
               ).filter((avatar) => avatar.style.getPropertyValue('--sp-mobile-art-scale'));
@@ -58,7 +66,9 @@ export async function waitForMobileAvatarGrowth(page: Page) {
                 const floor = nine
                   ? hero
                     ? floors.nineSeatHero
-                    : floors.nineSeatOpponent
+                    : nineHeightBound
+                      ? floors.nineSeatOpponentHeightBound
+                      : floors.nineSeatOpponent
                   : watching
                     ? floors.sixSeatSpectator
                     : floors.sixSeat;
@@ -82,6 +92,7 @@ export async function waitForMobileAvatarGrowth(page: Page) {
             {
               ...PHONE_AVATAR_MIN_HEIGHT_PX,
               nineSeatRailBust: NINE_SEAT_PHONE_RAIL_BUST,
+              nineSeatMinLayoutHeight: NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX,
               spectatorMinLayoutHeight: SPECTATOR_PHONE_MIN_LAYOUT_HEIGHT_PX,
             }
           ),
@@ -156,7 +167,7 @@ export async function certifyMobileLiveTableLayout(
         );
       });
       if (options.requireAvatarGrowth) await waitForMobileAvatarGrowth(page);
-      const read = () => page.evaluate(readMobileTableLayout, AVATAR_CROWN_TOP);
+      const read = () => readLiveMobileTableLayout(page);
       await expect
         .poll(async () => (await read()).violations, {
           timeout: 10_000,
@@ -175,10 +186,7 @@ export async function certifyMobileLiveTableLayout(
           throw error;
         });
       const measured = await read();
-      expect(
-        measured.occupied,
-        'Mobile proof requires actual occupied seats'
-      ).toBeGreaterThanOrEqual(2);
+      expect(measured.occupied, TOO_FEW_SEATED).toBeGreaterThanOrEqual(2);
       console.log(`MOBILE_LIVE_TABLE_LAYOUT ${JSON.stringify(measured)}`);
       await attachMobileProof(
         testInfo,
@@ -424,8 +432,22 @@ export async function certifyMobileAwardJournal(page: Page, testInfo: TestInfo) 
   );
 }
 
+type Crowns = Readonly<Record<string, number>>;
+
+export async function readLiveMobileTableLayout(page: Page) {
+  const portraits = await livePortraitSources(page);
+  return page
+    .evaluate(readMobileTableLayout, [AVATAR_CROWN_TOP, portraits] satisfies [
+      Crowns,
+      typeof portraits,
+    ])
+    .finally(() => portraits.dispose());
+}
+
 /** Shared by production proof and the real-asset geometry regression. */
-export function readMobileTableLayout(crowns: Readonly<Record<string, number>>) {
+export function readMobileTableLayout(input: Crowns | [Crowns, PortraitSource]) {
+  const crowns = Array.isArray(input) ? input[0] : input;
+  const portraitSource = Array.isArray(input) ? input[1] : undefined;
   const table = Array.from(document.querySelectorAll<HTMLElement>('.table-page')).find(
     (element) => element.getBoundingClientRect().width > 0
   );
@@ -606,19 +628,29 @@ export function readMobileTableLayout(crowns: Readonly<Record<string, number>>) 
         violations.push(`Chair ${seat.dataset.seatNum} Left Its Nine-Max Rail Anchor`);
     }
   }
-  // THE SIX-MAX TOP SEAT STANDS ON THE RAIL (Dan 2026-11-22: "THEY MUST 100% OF
-  // THE TIME BE ON THE RAIL AND NEVER ON TOP OF THE TABLE OR OVERLAPPING THE
-  // FELT ... THE ACTION BAR BEING LAYER 1 AND THE AVATAR LAYER 2"). The plate
-  // rests on the chair's own rail station, neither it nor the portrait reaches
-  // the felt window, and the tab bar paints above the portrait. Seated and
-  // watched tables alike; src/components/table/sixSeatTopRail.ts.
-  if (
-    table.dataset.seats === '6' &&
-    matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches
-  ) {
+  // EVERY TOP CHAIR STANDS ON THE RAIL (Dan 2026-11-22: "THEY MUST 100% OF THE
+  // TIME BE ON THE RAIL AND NEVER ON TOP OF THE TABLE OR OVERLAPPING THE FELT
+  // ... THE ACTION BAR BEING LAYER 1 AND THE AVATAR LAYER 2"). On the phone
+  // layout (481-640px wide, portrait), every ring and every top chair, cash
+  // or tournament, seated or watched: the plate rests on the chair's own rail
+  // station (the nine-seat phone ring keeps its plates centred on it, never
+  // past the felt), neither the plate nor the portrait reaches the felt window,
+  // the tab bar and the jackpot plaque paint above the portrait, and nothing
+  // covers the jackpot plaque. src/components/table/topChairRail.ts.
+  // 481-640px portrait: the phone layout every phone uses (topChairRailViewport).
+  const railViewport = innerWidth > 480 && innerWidth <= 640 && innerHeight > innerWidth;
+  if (railViewport) {
     const chassisNode = table.querySelector('.table-scaler');
     const feltNode = table.querySelector('.table-surface');
     const header = document.querySelector('.multi-table-page__tab-bar-wrapper');
+    const jackpots = Array.from(table.querySelectorAll('.bbj-widget, .bbj-mini-plate')).filter(
+      visible
+    );
+    const centred =
+      table.dataset.seats === '9' &&
+      innerWidth > 480 &&
+      innerWidth <= 640 &&
+      innerHeight > innerWidth;
     for (const wrapper of table.querySelectorAll<HTMLElement>(
       '.seat-wrapper--cap:not(.seat-wrapper--hero),.seat-wrapper--top:not(.seat-wrapper--hero)'
     )) {
@@ -626,20 +658,35 @@ export function readMobileTableLayout(crowns: Readonly<Record<string, number>>) 
       const plate = seat?.querySelector(':scope > .seat__info');
       if (!seat || !plate || !visible(plate) || !chassisNode || !feltNode || !visible(feltNode))
         continue;
+      const name = `Top Seat ${seat.dataset.seatNum ?? '?'}`;
       const chassis = box(chassisNode),
         felt = box(feltNode),
         label = box(plate);
       const station = chassis.top + (chassis.height * parseFloat(wrapper.style.top)) / 100;
-      if (!(station < felt.top)) violations.push('Six-Max Top Seat Station Is Not On The Rail');
-      if (Math.abs(label.bottom - station) > 1.5)
+      if (!(station < felt.top)) violations.push(`${name} Station Is Not On The Rail`);
+      const rest = centred ? Math.min(station + label.height / 2, felt.top) : station;
+      if (Math.abs(label.bottom - rest) > 1.5)
         violations.push(
-          `Six-Max Top Seat Plate Left Its Rail Station By ${(label.bottom - station).toFixed(1)}px`
+          `${name} Plate Left Its Rail Station By ${(label.bottom - rest).toFixed(1)}px`
         );
-      if (label.bottom > felt.top + 0.5) violations.push('Six-Max Top Seat Plate Over The Felt');
+      if (label.bottom > felt.top + 0.5) violations.push(`${name} Plate Over The Felt`);
+      for (const jackpot of jackpots)
+        if (intersects(label, box(jackpot))) violations.push(`${name} Plate Covers The Jackpot`);
       const portrait = seat.querySelector('.seat__avatar-img');
       if (portrait && visible(portrait)) {
-        if (box(portrait).bottom > felt.top + 0.5)
-          violations.push('Six-Max Top Seat Portrait Over The Felt');
+        const art = box(portrait);
+        if (art.bottom > felt.top + 0.5) violations.push(`${name} Portrait Over The Felt`);
+        // Where the portrait reaches up behind the jackpot plaque, the plaque
+        // is what is drawn there: the portrait never covers the jackpot.
+        for (const jackpot of jackpots) {
+          const j = box(jackpot);
+          if (!intersects(art, j)) continue;
+          const x = (Math.max(art.left, j.left) + Math.min(art.right, j.right)) / 2;
+          const y = (Math.max(art.top, j.top) + Math.min(art.bottom, j.bottom)) / 2;
+          const hit = document.elementFromPoint(x, y);
+          if (!hit || !jackpot.contains(hit))
+            violations.push(`${name} Portrait Covers The Jackpot`);
+        }
         if (header && visible(header) && header.parentElement) {
           // Paint order where the two meet: the bar and the branch holding the
           // portrait are siblings under the bar's parent.
@@ -648,7 +695,7 @@ export function readMobileTableLayout(crowns: Readonly<Record<string, number>>) 
             branch = branch.parentElement;
           const layer = (element: Element) => parseInt(getComputedStyle(element).zIndex, 10) || 0;
           if (!branch || layer(header) <= layer(branch))
-            violations.push('Six-Max Top Seat Portrait Is Not Under The Tab Bar');
+            violations.push(`${name} Portrait Is Not Under The Tab Bar`);
           const bar = getComputedStyle(header)
             .backgroundColor.match(/[\d.]+/g)
             ?.map(Number);
@@ -977,7 +1024,7 @@ export function readMobileTableLayout(crowns: Readonly<Record<string, number>>) 
       canvas.height = nh;
       const context = canvas.getContext('2d', { willReadFrequently: true });
       if (!context) return true;
-      context.drawImage(image, 0, 0);
+      context.drawImage(portraitSource ? portraitSource(image) : image, 0, 0);
       const pixels = context.getImageData(0, 0, nw, nh).data;
       let decodedTop = Infinity;
       for (let row = 0; row < nh; row++) {
@@ -1121,7 +1168,18 @@ export function readMobileTableLayout(crowns: Readonly<Record<string, number>>) 
     largeHand && capPlate && head
       ? Math.max(12, (cardWidth * 92) / 64 + 10 - (box(capPlate).top - headTop!))
       : 12;
-  if (table.getAttribute('data-seats') === '6' && box(table).width > 480 && head && visible(head)) {
+  // Outside the rail viewport (landscape, desktop, a tiled table) the top chair
+  // keeps its earlier placement: crown to the bar on six-max, close under the
+  // Mini BBJ elsewhere. On the portrait phone layout the rail checks above
+  // replace both (Dan 2026-11-22: the head may run under the bar).
+  if (railViewport) {
+    // The rail block above owns the top chair here.
+  } else if (
+    table.getAttribute('data-seats') === '6' &&
+    box(table).width > 480 &&
+    head &&
+    visible(head)
+  ) {
     const scaler = table.querySelector<HTMLElement>('.table-scaler')!;
     const scale = box(scaler).width / scaler.offsetWidth || 1;
     const source = (head as HTMLImageElement).currentSrc || (head as HTMLImageElement).src;

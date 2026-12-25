@@ -10,7 +10,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { openTradeRecord } from '../support/cashierRecords';
+import { emptyTradeRecordMessage, openTradeRecord } from '../support/cashierRecords';
 
 const CLUB_ID = process.env.E2E_CLUB_ID || 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 const HAS_AUTH = Boolean(process.env.SP_EMAIL && process.env.SP_PASS);
@@ -20,7 +20,8 @@ async function openTradeCashier(page: Page) {
   await expect(page).not.toHaveURL(/\/auth(?:\/|\?|$)/, { timeout: 30_000 });
   await expect(page.locator('[data-cashier-surface="trade"]')).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('[data-cashier-mode="simple"]')).toBeVisible();
-  await page.getByRole('button', { name: /^Advanced(?: \([\d,]+\))?$/ }).click();
+  await expect(page.getByRole('button', { name: /^(Simple|Advanced)$/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Requests, Tickets And Tools(?: \([\d,]+\))?$/ }).click();
   const tablist = page.getByRole('tablist', { name: 'Cashier Actions' });
   await expect(tablist).toBeVisible();
   await expect(tablist).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
@@ -35,6 +36,17 @@ test.describe('Cashier Trade — deep authenticated UX', () => {
     page,
   }) => {
     const tablist = await openTradeCashier(page);
+    const tradePanel = page.getByRole('tabpanel', { name: 'Trade', exact: true });
+    await expect(
+      tradePanel.getByRole('combobox', { name: 'Filter Roster By Role', exact: true })
+    ).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Reconciliation Console' })).toBeVisible();
+    const mast = await page.locator('.arena-workspace-mast').boundingBox();
+    const wallets = await page.getByRole('region', { name: 'My Wallets' }).boundingBox();
+    expect(mast).not.toBeNull();
+    expect(wallets).not.toBeNull();
+    expect(Math.abs(wallets!.x - mast!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(wallets!.width - mast!.width)).toBeLessThanOrEqual(1);
     const tabs = tablist.getByRole('tab');
     expect(await tabs.count()).toBeGreaterThanOrEqual(3);
     await expect(tabs.first()).toHaveText('Trade');
@@ -59,12 +71,14 @@ test.describe('Cashier Trade — deep authenticated UX', () => {
     page,
   }) => {
     const tablist = await openTradeCashier(page);
-    await openTradeRecord(page, tablist);
+    const feed = await openTradeRecord(page, tablist);
     const panel = page.getByRole('tabpanel', { name: 'Transaction History' });
     await expect(panel).toBeVisible();
 
     const rows = panel.getByRole('button', { name: /^Open Receipt For/ });
-    const empty = panel.getByText('No Transactions Recorded Yet.', { exact: true });
+    const empty = panel.getByText(emptyTradeRecordMessage(feed.request().postDataJSON()), {
+      exact: true,
+    });
     const retry = panel.getByRole('button', { name: 'Retry', exact: true });
     await expect
       .poll(async () => (await rows.count()) + (await empty.count()) + (await retry.count()), {
@@ -83,9 +97,14 @@ test.describe('Cashier Trade — deep authenticated UX', () => {
       await expect(receipt).toBeHidden();
     } else if ((await retry.count()) > 0) {
       await expect(panel.getByRole('alert')).toContainText(
-        'Could not load your transaction history.'
+        'Could Not Load Your Transaction History.'
       );
     } else {
+      expect(feed.status()).toBe(200);
+      const entries: unknown = await feed.json();
+      expect(Array.isArray(entries) && entries.length === 0, 'Expected an empty history feed').toBe(
+        true
+      );
       await expect(empty).toBeVisible();
     }
   });
@@ -99,7 +118,7 @@ test.describe('Cashier Trade — deep authenticated UX', () => {
     });
     await openTradeCashier(page);
     const reconciliation = page.locator('[data-cashier-recovery="true"]');
-    const cashierStatus = page.getByRole('region', { name: 'Wallet Command' }).getByRole('status');
+    const cashierStatus = page.getByRole('region', { name: 'Club Cashier' }).getByRole('status');
     await expect(cashierStatus).toHaveText(
       /^(Balances Synchronized|Cashier Ready; Loading The Rest Of The Roster After [\d,]+ Members)$/,
       { timeout: 30_000 }

@@ -63,6 +63,8 @@ interface HandTiming {
 // Bible V8 §9.1 Performance Thresholds
 const ACTION_PROCESSING_THRESHOLD_MS = 50; // §9.1.1: < 50ms server-side
 const BROADCAST_LATENCY_THRESHOLD_MS = 100; // §9.1.2: < 100ms to all clients
+/** Per-table cooldown for §9.1 PERF WARNING console logs (prevents log floods). */
+export const PERF_WARNING_COOLDOWN_MS = 60_000;
 
 /* ── A P95 IS A RECENT P95 (2026-11-13, SLOActionLatencyDegraded 377399) ──────
  *
@@ -80,6 +82,7 @@ const BROADCAST_LATENCY_THRESHOLD_MS = 100; // §9.1.2: < 100ms to all clients
 export const ACTION_TIMING_WINDOW_MS = 5 * 60_000;
 
 interface ActionTiming {
+  seq: number;
   tableId: string;
   userId: string;
   action: string;
@@ -109,10 +112,19 @@ export class EngineTelemetry {
   // Global cache stats
   private cacheHits: number = 0;
   private cacheMisses: number = 0;
-  // Bible V8 §9.1 action-level performance tracking
-  private actionTimings: ActionTiming[] = [];
+  // Bible V8 §9.1 action-level performance tracking (O(1) bounded ring buffer)
+  private static readonly ACTION_TIMINGS_CAPACITY = 500;
+  private actionTimingsRing: Array<ActionTiming | undefined> = new Array(
+    EngineTelemetry.ACTION_TIMINGS_CAPACITY
+  );
+  private actionTimingsHead: number = 0;
+  private actionTimingsCount: number = 0;
+  private lastActionTimingIndex: number = -1;
+  private nextActionTimingSeq: number = 1;
+  private actionsRecorded: number = 0;
   private actionThresholdViolations: number = 0;
   private broadcastThresholdViolations: number = 0;
+  private perfWarnState: Map<string, { lastLoggedAt: number; suppressed: number }> = new Map();
   // Periodic emit interval
   private emitInterval: ReturnType<typeof setInterval> | null = null;
   private onEvent?: (event: TelemetryEvent) => void;
@@ -124,6 +136,7 @@ export class EngineTelemetry {
     this.emitInterval = setInterval(() => {
       this.emitSnapshot();
     }, 60_000);
+    this.emitInterval.unref?.();
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -197,8 +210,37 @@ export class EngineTelemetry {
   // ═══════════════════════════════════════════════════════════════════════════
 
   /**
+   * Per-table rate-limited §9.1 performance warning logger.
+   * Counters still increment on every violation; only console.warn is throttled
+   * to at most once per PERF_WARNING_COOLDOWN_MS per table, reporting any
+   * suppressed count on the next emitted warning.
+   */
+  private logPerfWarning(
+    tableId: string,
+    action: string,
+    detailParts: string[],
+    now = Date.now()
+  ): void {
+    const state = this.perfWarnState.get(tableId);
+    if (state && now >= state.lastLoggedAt && now - state.lastLoggedAt < PERF_WARNING_COOLDOWN_MS) {
+      state.suppressed++;
+      return;
+    }
+    const suppressed = state?.suppressed ?? 0;
+    this.perfWarnState.set(tableId, { lastLoggedAt: now, suppressed: 0 });
+    const parts = [`§9.1 PERF WARNING: ${action} on ${tableId}`, ...detailParts];
+    if (suppressed > 0) {
+      parts.push(`suppressed=${suppressed}`);
+    }
+    console.warn(parts.join(' | '));
+  }
+
+  /**
    * Record action processing time (Bible V8 §9.1.1: < 50ms).
-   * Called after every player action is processed.
+   * Called on every authoritative player/horse/forced action processed.
+   * Uses a fixed-capacity ring buffer (O(1) write, zero splice shifts).
+   * Returns a monotonic per-instance sequence number for exact outer-handler
+   * deduplication.
    */
   recordActionProcessingTime(
     tableId: string,
@@ -206,39 +248,164 @@ export class EngineTelemetry {
     action: string,
     processingMs: number,
     broadcastMs: number | null = null
-  ): void {
-    const exceeded =
-      processingMs > ACTION_PROCESSING_THRESHOLD_MS ||
-      (broadcastMs !== null && broadcastMs > BROADCAST_LATENCY_THRESHOLD_MS);
+  ): number {
+    const safeProcessingMs = Number.isFinite(processingMs) ? Math.max(0, processingMs) : 0;
+    const safeBroadcastMs =
+      broadcastMs !== null && Number.isFinite(broadcastMs) ? Math.max(0, broadcastMs) : null;
+    const processingExceeded = safeProcessingMs > ACTION_PROCESSING_THRESHOLD_MS;
+    const broadcastExceeded =
+      safeBroadcastMs !== null && safeBroadcastMs > BROADCAST_LATENCY_THRESHOLD_MS;
+    const exceeded = processingExceeded || broadcastExceeded;
+    const now = Date.now();
 
-    if (exceeded) {
+    this.actionsRecorded++;
+    if (processingExceeded) {
       this.actionThresholdViolations++;
-      // Log warning for threshold violations
-      const parts = [`§9.1 PERF WARNING: ${action} on ${tableId}`];
-      if (processingMs > ACTION_PROCESSING_THRESHOLD_MS) {
-        parts.push(`processing=${processingMs}ms (>${ACTION_PROCESSING_THRESHOLD_MS}ms)`);
+    }
+    if (broadcastExceeded) {
+      this.broadcastThresholdViolations++;
+    }
+    if (exceeded) {
+      const detailParts: string[] = [];
+      if (processingExceeded) {
+        detailParts.push(`processing=${safeProcessingMs}ms (>${ACTION_PROCESSING_THRESHOLD_MS}ms)`);
       }
-      if (broadcastMs !== null && broadcastMs > BROADCAST_LATENCY_THRESHOLD_MS) {
-        parts.push(`broadcast=${broadcastMs}ms (>${BROADCAST_LATENCY_THRESHOLD_MS}ms)`);
-        this.broadcastThresholdViolations++;
+      if (broadcastExceeded) {
+        detailParts.push(`broadcast=${safeBroadcastMs}ms (>${BROADCAST_LATENCY_THRESHOLD_MS}ms)`);
       }
-      console.warn(parts.join(' | '));
+      this.logPerfWarning(tableId, action, detailParts, now);
     }
 
-    this.actionTimings.push({
-      tableId,
-      userId,
-      action,
-      processingMs,
-      broadcastMs,
-      timestamp: Date.now(),
-      exceededThreshold: exceeded,
-    });
-
-    // Keep last 500 action timings
-    if (this.actionTimings.length > 500) {
-      this.actionTimings.splice(0, this.actionTimings.length - 500);
+    const seq = this.nextActionTimingSeq++;
+    const idx = this.actionTimingsHead;
+    const existing = this.actionTimingsRing[idx];
+    if (existing) {
+      existing.seq = seq;
+      existing.tableId = tableId;
+      existing.userId = userId;
+      existing.action = action;
+      existing.processingMs = safeProcessingMs;
+      existing.broadcastMs = safeBroadcastMs;
+      existing.timestamp = now;
+      existing.exceededThreshold = exceeded;
+    } else {
+      this.actionTimingsRing[idx] = {
+        seq,
+        tableId,
+        userId,
+        action,
+        processingMs: safeProcessingMs,
+        broadcastMs: safeBroadcastMs,
+        timestamp: now,
+        exceededThreshold: exceeded,
+      };
     }
+    this.lastActionTimingIndex = idx;
+    this.actionTimingsHead = (idx + 1) % EngineTelemetry.ACTION_TIMINGS_CAPACITY;
+    if (this.actionTimingsCount < EngineTelemetry.ACTION_TIMINGS_CAPACITY) {
+      this.actionTimingsCount++;
+    }
+    return seq;
+  }
+
+  /**
+   * Attach measured action->broadcast duration to the most recently recorded
+   * action when broadcast completes asynchronously after action recording.
+   * Never double-counts `actionCount`.
+   */
+  attachBroadcastLatencyToLatestAction(broadcastMs: number): void {
+    if (this.lastActionTimingIndex < 0 || !Number.isFinite(broadcastMs)) return;
+    const entry = this.actionTimingsRing[this.lastActionTimingIndex];
+    if (!entry || entry.broadcastMs !== null) return;
+    const safeBroadcastMs = Math.max(0, broadcastMs);
+    entry.broadcastMs = safeBroadcastMs;
+    if (safeBroadcastMs > BROADCAST_LATENCY_THRESHOLD_MS) {
+      entry.exceededThreshold = true;
+      this.broadcastThresholdViolations++;
+      this.logPerfWarning(entry.tableId, entry.action, [
+        `broadcast=${safeBroadcastMs}ms (>${BROADCAST_LATENCY_THRESHOLD_MS}ms)`,
+      ]);
+    }
+  }
+
+  private applyOuterProcessingUpdate(entry: ActionTiming, processingMs: number): void {
+    const nextProcessingMs = Math.max(entry.processingMs, Math.max(0, processingMs));
+    const wasExceeded = entry.processingMs > ACTION_PROCESSING_THRESHOLD_MS;
+    const nowExceeded = nextProcessingMs > ACTION_PROCESSING_THRESHOLD_MS;
+    entry.processingMs = nextProcessingMs;
+    if (nowExceeded && !wasExceeded) {
+      entry.exceededThreshold = true;
+      this.actionThresholdViolations++;
+      this.logPerfWarning(entry.tableId, entry.action, [
+        `processing=${nextProcessingMs}ms (>${ACTION_PROCESSING_THRESHOLD_MS}ms)`,
+      ]);
+    }
+  }
+
+  /**
+   * Update an already-recorded action entry identified by its exact monotonic
+   * `seq` (bounded reverse scan of the ring buffer). Prevents double-counting
+   * when concurrent seats act or when durability persistence stalls > 1s.
+   */
+  updateActionProcessingTimeBySeq(
+    seq: number,
+    tableId: string,
+    userId: string,
+    processingMs: number
+  ): boolean {
+    if (
+      !Number.isSafeInteger(seq) ||
+      seq <= 0 ||
+      this.lastActionTimingIndex < 0 ||
+      !Number.isFinite(processingMs)
+    ) {
+      return false;
+    }
+    for (let step = 0; step < this.actionTimingsCount; step++) {
+      const idx =
+        (this.lastActionTimingIndex - step + EngineTelemetry.ACTION_TIMINGS_CAPACITY) %
+        EngineTelemetry.ACTION_TIMINGS_CAPACITY;
+      const entry = this.actionTimingsRing[idx];
+      if (!entry) continue;
+      if (entry.seq === seq) {
+        if (entry.tableId !== tableId || entry.userId !== userId) return false;
+        this.applyOuterProcessingUpdate(entry, processingMs);
+        return true;
+      }
+      if (entry.seq < seq) return false;
+    }
+    return false;
+  }
+
+  /**
+   * Deduplicate an outer HTTP handler timing call against an immediately
+   * preceding internal engine recording for the same action. Updates the
+   * recorded processingMs to include handler overhead without incrementing
+   * actionCount a second time.
+   */
+  updateLatestActionProcessingTime(
+    tableId: string,
+    userId: string,
+    action: string,
+    processingMs: number,
+    maxAgeMs = 1_000
+  ): boolean {
+    if (this.lastActionTimingIndex < 0 || !Number.isFinite(processingMs)) return false;
+    const entry = this.actionTimingsRing[this.lastActionTimingIndex];
+    if (!entry) return false;
+    if (
+      entry.tableId !== tableId ||
+      entry.userId !== userId ||
+      Date.now() - entry.timestamp > maxAgeMs
+    ) {
+      return false;
+    }
+    // Normalized action names (e.g. 'allin' -> 'all_in' or 'call') may differ
+    // from the pressed wire verb; matching tableId + userId within maxAgeMs on
+    // the exact latest action is sufficient and prevents double-counting.
+    void action;
+    this.applyOuterProcessingUpdate(entry, processingMs);
+    return true;
   }
 
   /**
@@ -251,28 +418,38 @@ export class EngineTelemetry {
     p95ProcessingMs: number;
     p95BroadcastMs: number;
     actionCount: number;
+    broadcastCount: number;
+    totalActionsRecorded: number;
     processingViolations: number;
     broadcastViolations: number;
   } {
     const cutoff = Date.now() - ACTION_TIMING_WINDOW_MS;
-    const timings = this.actionTimings.filter((t) => t.timestamp >= cutoff);
-    if (timings.length === 0) {
+    const processingTimes: number[] = [];
+    const broadcastTimes: number[] = [];
+    for (let i = 0; i < this.actionTimingsCount; i++) {
+      const entry = this.actionTimingsRing[i];
+      if (!entry || entry.timestamp < cutoff) continue;
+      processingTimes.push(entry.processingMs);
+      if (entry.broadcastMs !== null) {
+        broadcastTimes.push(entry.broadcastMs);
+      }
+    }
+    if (processingTimes.length === 0) {
       return {
         avgProcessingMs: 0,
         avgBroadcastMs: 0,
         p95ProcessingMs: 0,
         p95BroadcastMs: 0,
         actionCount: 0,
+        broadcastCount: 0,
+        totalActionsRecorded: this.actionsRecorded,
         processingViolations: this.actionThresholdViolations,
         broadcastViolations: this.broadcastThresholdViolations,
       };
     }
 
-    const processingTimes = timings.map((t) => t.processingMs).sort((a, b) => a - b);
-    const broadcastTimes = timings
-      .filter((t) => t.broadcastMs !== null)
-      .map((t) => t.broadcastMs as number)
-      .sort((a, b) => a - b);
+    processingTimes.sort((a, b) => a - b);
+    broadcastTimes.sort((a, b) => a - b);
 
     const p95Index = Math.floor(processingTimes.length * 0.95);
     const bP95Index = Math.floor(broadcastTimes.length * 0.95);
@@ -287,7 +464,9 @@ export class EngineTelemetry {
           : 0,
       p95ProcessingMs: processingTimes[p95Index] ?? 0,
       p95BroadcastMs: broadcastTimes[bP95Index] ?? 0,
-      actionCount: timings.length,
+      actionCount: processingTimes.length,
+      broadcastCount: broadcastTimes.length,
+      totalActionsRecorded: this.actionsRecorded,
       processingViolations: this.actionThresholdViolations,
       broadcastViolations: this.broadcastThresholdViolations,
     };
@@ -302,6 +481,7 @@ export class EngineTelemetry {
     this.timerExpired.delete(tableId);
     this.timerActed.delete(tableId);
     this.handsRecordedByTable.delete(tableId);
+    this.perfWarnState.delete(tableId);
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -585,39 +765,131 @@ export class EngineTelemetry {
    */
   private static readonly fleetCounters = {
     hands: 0,
+    actions: 0,
     processingViolations: 0,
     broadcastViolations: 0,
-    /** Per-engine last-seen values, so only increases are banked. */
-    seen: new WeakMap<EngineTelemetry, { hands: number; proc: number; bcast: number }>(),
+    /** Per-engine high-water marks, so only monotonic increases are banked. */
+    seen: new WeakMap<
+      EngineTelemetry,
+      { hands: number; actions: number; proc: number; bcast: number }
+    >(),
   };
+  /**
+   * Process-wide cache hit/miss counters for singleton engine caches
+   * (`tokenCache`, `TableStateHub` zero-diff hits, `ownPublicHistory`), folded
+   * into `poker_cache_hit_ratio` alongside any per-engine counts.
+   */
+  private static readonly processCacheCounters = {
+    hits: 0,
+    misses: 0,
+  };
+
+  /** Record a hit on a process-wide engine cache. */
+  static recordCacheHit(): void {
+    EngineTelemetry.processCacheCounters.hits++;
+  }
+
+  /** Record a miss on a process-wide engine cache. */
+  static recordCacheMiss(): void {
+    EngineTelemetry.processCacheCounters.misses++;
+  }
+
+  /** Read-only snapshot of process-wide cache counters (for tests & diagnostics). */
+  static getProcessCacheStats(): { hits: number; misses: number } {
+    return {
+      hits: EngineTelemetry.processCacheCounters.hits,
+      misses: EngineTelemetry.processCacheCounters.misses,
+    };
+  }
 
   /**
    * Bank one engine's increase into the process-wide monotonic totals.
    *
-   * Guarded with `> prev` rather than assuming growth: an engine's own count
-   * cannot fall today, but a counter that silently absorbs a negative delta is
-   * exactly the class of bug this whole note is about.
+   * Uses `Math.max` high-water marks in `seen` so even if an engine instance
+   * resets local counters (e.g. during dispose()), previously seen totals can
+   * never move backwards or be double-counted.
    */
   private static bankEngineCounters(
     e: EngineTelemetry,
     hands: number,
+    actions: number,
     proc: number,
     bcast: number
   ): void {
     const f = EngineTelemetry.fleetCounters;
-    const prev = f.seen.get(e) ?? { hands: 0, proc: 0, bcast: 0 };
+    const prev = f.seen.get(e) ?? { hands: 0, actions: 0, proc: 0, bcast: 0 };
     if (hands > prev.hands) f.hands += hands - prev.hands;
+    if (actions > prev.actions) f.actions += actions - prev.actions;
     if (proc > prev.proc) f.processingViolations += proc - prev.proc;
     if (bcast > prev.bcast) f.broadcastViolations += bcast - prev.bcast;
-    f.seen.set(e, { hands, proc, bcast });
+    f.seen.set(e, {
+      hands: Math.max(prev.hands, hands),
+      actions: Math.max(prev.actions, actions),
+      proc: Math.max(prev.proc, proc),
+      bcast: Math.max(prev.bcast, bcast),
+    });
   }
 
   /** Test seam: reset the process-wide banked totals. */
   static __resetFleetCountersForTest(): void {
     EngineTelemetry.fleetCounters.hands = 0;
+    EngineTelemetry.fleetCounters.actions = 0;
     EngineTelemetry.fleetCounters.processingViolations = 0;
     EngineTelemetry.fleetCounters.broadcastViolations = 0;
     EngineTelemetry.fleetCounters.seen = new WeakMap();
+    EngineTelemetry.processCacheCounters.hits = 0;
+    EngineTelemetry.processCacheCounters.misses = 0;
+  }
+
+  /** Append recent broadcast latencies within `cutoff` to `out` for pooled fleet p95. */
+  private collectRecentBroadcastSamples(cutoff: number, out: number[]): void {
+    for (let i = 0; i < this.actionTimingsCount; i++) {
+      const entry = this.actionTimingsRing[i];
+      if (!entry || entry.timestamp < cutoff || entry.broadcastMs === null) continue;
+      out.push(entry.broadcastMs);
+    }
+  }
+
+  /**
+   * Aggregate fleet `/health.performance` metrics with monotonic banked totals
+   * (so `totalActionsRecorded >= broadcastThresholdViolations` always holds and
+   * counts never drop when tables close) and broadcast-sample-weighted
+   * `avgBroadcastMs`.
+   */
+  static aggregateFleetPerformance(engines: Iterable<EngineTelemetry>): {
+    avgActionProcessingMs: number;
+    avgBroadcastMs: number;
+    totalActionsRecorded: number;
+    processingThresholdViolations: number;
+    broadcastThresholdViolations: number;
+  } {
+    let processingWeighted = 0;
+    let broadcastWeighted = 0;
+    let actionCount = 0;
+    let broadcastCount = 0;
+
+    for (const e of engines) {
+      const p = e.getPerformanceSummary();
+      EngineTelemetry.bankEngineCounters(
+        e,
+        e.handsRecorded,
+        p.totalActionsRecorded,
+        p.processingViolations,
+        p.broadcastViolations
+      );
+      processingWeighted += p.avgProcessingMs * p.actionCount;
+      broadcastWeighted += p.avgBroadcastMs * p.broadcastCount;
+      actionCount += p.actionCount;
+      broadcastCount += p.broadcastCount;
+    }
+
+    return {
+      avgActionProcessingMs: actionCount > 0 ? Math.round(processingWeighted / actionCount) : 0,
+      avgBroadcastMs: broadcastCount > 0 ? Math.round(broadcastWeighted / broadcastCount) : 0,
+      totalActionsRecorded: EngineTelemetry.fleetCounters.actions,
+      processingThresholdViolations: EngineTelemetry.fleetCounters.processingViolations,
+      broadcastThresholdViolations: EngineTelemetry.fleetCounters.broadcastViolations,
+    };
   }
 
   /**
@@ -634,13 +906,15 @@ export class EngineTelemetry {
     let activePlayers = 0;
     let handsPerHourWeighted = 0;
     let handDurationWeighted = 0;
-    let cacheHits = 0;
-    let cacheMisses = 0;
+    let cacheHits = EngineTelemetry.processCacheCounters.hits;
+    let cacheMisses = EngineTelemetry.processCacheCounters.misses;
     let processingWeighted = 0;
     let broadcastWeighted = 0;
     let actionCount = 0;
+    let broadcastCount = 0;
     let p95Processing = 0;
-    let p95Broadcast = 0;
+    const fleetBroadcastCutoff = Date.now() - ACTION_TIMING_WINDOW_MS;
+    const pooledBroadcastSamples: number[] = [];
     const tableLines: string[] = [];
 
     for (const e of engines) {
@@ -653,6 +927,7 @@ export class EngineTelemetry {
       EngineTelemetry.bankEngineCounters(
         e,
         s.global.totalHandsDealt,
+        p.totalActionsRecorded,
         p.processingViolations,
         p.broadcastViolations
       );
@@ -661,11 +936,31 @@ export class EngineTelemetry {
       cacheHits += e.cacheHits;
       cacheMisses += e.cacheMisses;
       processingWeighted += p.avgProcessingMs * p.actionCount;
-      broadcastWeighted += p.avgBroadcastMs * p.actionCount;
+      broadcastWeighted += p.avgBroadcastMs * p.broadcastCount;
       actionCount += p.actionCount;
+      broadcastCount += p.broadcastCount;
       p95Processing = Math.max(p95Processing, p.p95ProcessingMs);
-      p95Broadcast = Math.max(p95Broadcast, p.p95BroadcastMs);
+      e.collectRecentBroadcastSamples(fleetBroadcastCutoff, pooledBroadcastSamples);
       tableLines.push(...e.getPrometheusTableLines());
+    }
+
+    // Pooled fleet P95 broadcast latency (replaces Math.max of per-table P95s,
+    // which turned a single slow outlier on one quiet table into the fleet P95).
+    const MAX_POOLED_P95_SAMPLES = 16_384;
+    let p95Broadcast = 0;
+    if (pooledBroadcastSamples.length > 0) {
+      let sampleForSort = pooledBroadcastSamples;
+      if (pooledBroadcastSamples.length > MAX_POOLED_P95_SAMPLES) {
+        const stride = Math.ceil(pooledBroadcastSamples.length / MAX_POOLED_P95_SAMPLES);
+        sampleForSort = [];
+        for (let i = 0; i < pooledBroadcastSamples.length; i += stride) {
+          sampleForSort.push(pooledBroadcastSamples[i]);
+        }
+      }
+      sampleForSort.sort((a, b) => a - b);
+      const rank = Math.ceil(0.95 * sampleForSort.length);
+      const idx = Math.min(Math.max(rank - 1, 0), sampleForSort.length - 1);
+      p95Broadcast = sampleForSort[idx] ?? 0;
     }
 
     /* ── A SCRAPE IS NOT A STALL (2026-09-11) ────────────────────────────────
@@ -799,11 +1094,11 @@ export class EngineTelemetry {
         'poker_broadcast_latency_ms',
         'Average broadcast latency across the fleet',
         'gauge',
-        actionCount > 0 ? Math.round(broadcastWeighted / actionCount) : 0
+        broadcastCount > 0 ? Math.round(broadcastWeighted / broadcastCount) : 0
       ),
       ...g(
         'poker_broadcast_latency_p95_ms',
-        'Worst per-table P95 broadcast latency',
+        'Pooled fleet P95 broadcast latency (ms)',
         'gauge',
         p95Broadcast
       ),
@@ -846,9 +1141,15 @@ export class EngineTelemetry {
     this.tablePlayers.clear();
     this.timerExpired.clear();
     this.timerActed.clear();
+    this.handsRecordedByTable.clear();
+    this.perfWarnState.clear();
     this.cacheHits = 0;
     this.cacheMisses = 0;
-    this.actionTimings = [];
+    this.actionTimingsRing.fill(undefined);
+    this.actionTimingsHead = 0;
+    this.actionTimingsCount = 0;
+    this.lastActionTimingIndex = -1;
+    this.actionsRecorded = 0;
     this.actionThresholdViolations = 0;
     this.broadcastThresholdViolations = 0;
   }

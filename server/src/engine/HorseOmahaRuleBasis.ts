@@ -38,6 +38,12 @@
  *
  * No decision reads this file.
  */
+import {
+  DECLARED_OPTIONS,
+  HORSE_OPTION_DECLARATIONS,
+  withDeclaredEntries,
+  type DeclaredBasis,
+} from './horseOptions/HorseOptionDeclarations.js';
 
 export interface OmahaPricedBasis {
   kind: 'priced';
@@ -105,7 +111,41 @@ const FACING_BET_EV: OmahaPricedBasis = {
   realization: 'the measured realization by street and runout of such calls',
   price: 'the call against the pot after the projected rake and jackpot deduction',
 };
+/** the bomb-pot facing-bet price against the contenders (HorseOmahaBombPotFacingBetPriced.ts) */
+const BOMB_POT_CONTENDERS: OmahaPricedBasis = {
+  kind: 'priced',
+  range:
+    "the whole dealt range of every contender (nobody chose to play a bomb pot), narrowed by each one's postflop action through the engine's bands; the bettor drawn from the top of his band by people's measured bomb-pot betting per street and size",
+  equity:
+    "the engine's correlated two-board sample against the bettor and callers plus each player still to act at people's measured bomb-pot continue rate",
+  realization:
+    'the street and position realization factor of the facing-bet verdicts (1 on the river)',
+  price:
+    'the call against the pot grown by the expected further calls, after the projected rake; a change only beyond the sample error',
+};
 /** the card-impact model (HorseOmahaCardImpact.ts, HorseOmahaPricedSites.ts) */
+/** the presumption tested on his own preflop raise record (HorseOmahaPresumptionMeasured.ts) */
+const PRESUMPTION_MEASURED: OmahaPricedBasis = {
+  kind: 'priced',
+  range:
+    "his preflop raise rate: his lifetime pf.pfr in this game (decision HUD packet) or the worker's counters over every table size, on people's per-player Beta prior (opponent_hud_profiles 2026-12-08, each player once)",
+  equity:
+    'the presumption decides no equity; it keeps or withholds the maniac raise read the downstream prices consume',
+  realization: 'unchanged (the downstream rules price their own realization)',
+  price:
+    'the presumed maniac read stands only when P(pfr >= MANIAC_MIN_RAISE_WIDTH) >= 0.5 under his posterior',
+};
+/** the realised call value of a re-raised flop class (HorseOmahaReraisedFlopRealisedPrice.ts) */
+const REALISED_CALL: OmahaPricedBasis = {
+  kind: 'priced',
+  range:
+    "the bettors' re-raised flop wagers as they were really made by people (the realised chips of calls against them carry their range; people's shown wagers reported beside it)",
+  equity:
+    "the hand's class: made type x draw x board texture x stack-to-pot band, from its own cards and the board",
+  realization:
+    "the chips the Horses' own calls of a person's re-raised flop wager in that class realised from the call on, empirical-Bayes shrunk to the fold paths' level",
+  price: 'the realised value in pots against 0 (the fold), called only above 0 by more than its SE',
+};
 const CARD_IMPACT: OmahaPricedBasis = {
   kind: 'priced',
   range: 'his range after the new card (the range the card left, card-impact model)',
@@ -147,9 +187,80 @@ const PREFLOP_PRICED: OmahaPricedBasis = {
   price: 'the call or re-raise against the pot after deduction',
 };
 
+const RERAISED_POT_PRICED: OmahaPricedBasis = {
+  kind: 'priced',
+  range:
+    "the re-raiser's top share from his own decayed re-raise record against the anchored prior (self-play baseline, reduced population weight); every caller and every player still to act from the self-play measured multiples, the players behind as probable continuers (self-play answer rates)",
+  equity:
+    'seeded joint sampled equity of the exact hand against one holding per player in the field (omahaReraisedEquityAgainst), each subset of continuing players priced on the same samples',
+  realization:
+    'measured in league self-play by role, position against the whole flop field, players at the flop, stack-to-pot ratio and equity (HorseOmahaReraisedPotPriced.RERAISED_POT_REALIZATION)',
+  price:
+    "EV(call) against 0 and, for a proposed re-raise, EV(re-raise) from the re-raiser's own fold-to-re-raise record against the anchored prior, after the table's rake",
+};
+
+/**
+ * The named bases a declaration may cite (horseOptions/declared/<option>.json "omahaBasis": "FACING_BET_EV"); the
+ * loader's DECLARED_OMAHA_BASIS_NAMES is held equal to these keys by aNewOptionDeclaresItselfInItsOwnFile.law.
+ */
+export const OMAHA_NAMED_BASIS: Readonly<Record<string, OmahaPricedBasis>> = Object.freeze({
+  FACING_BET_EV,
+  BOMB_POT_CONTENDERS,
+  PRESUMPTION_MEASURED,
+  REALISED_CALL,
+  CARD_IMPACT,
+  PRICED_RAISE,
+  BET_EV,
+  MATH_CORE,
+  PREFLOP_PRICED,
+  RERAISED_POT_PRICED,
+});
+/** A declared basis: a named one, or the object itself (validated by the loader). */
+export function omahaDeclaredBasis(b: DeclaredBasis): OmahaRuleBasis {
+  if (typeof b === 'string') {
+    const named = OMAHA_NAMED_BASIS[b];
+    if (!named) throw new Error(`unknown named Omaha basis ${b}`);
+    return named;
+  }
+  return Object.freeze({ ...b }) as unknown as OmahaRuleBasis;
+}
+const DECLARED_OPTION_BASIS: readonly (readonly [string, OmahaRuleBasis])[] = DECLARED_OPTIONS.flatMap(
+  (d) => (d.omahaBasis !== undefined ? [[d.name, omahaDeclaredBasis(d.omahaBasis)] as const] : [])
+);
+const DECLARED_REFERENCE_RULE_BASIS: readonly (readonly [string, OmahaRuleBasis])[] =
+  HORSE_OPTION_DECLARATIONS.flatMap((d) =>
+    Object.entries(d.omahaReferenceRuleBasis ?? {}).map(([k, b]) => [k, omahaDeclaredBasis(b)] as const)
+  );
+
 /** every option of OMAHA_OPTION_CLASSES (HorseOmahaRuleSites.ts), by its pricing basis */
-export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Object.freeze({
+export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = withDeclaredEntries('OMAHA_OPTION_BASIS', {
   omahaFourBetFoldPricedCall: PREFLOP_PRICED,
+  omahaReraisedPotCallIsPriced: RERAISED_POT_PRICED,
+  omahaReraisedPotReraiseIsPriced: RERAISED_POT_PRICED,
+  omahaReraisedPotFoldReraiseIsPriced: RERAISED_POT_PRICED,
+  omahaLimpReraiseVsIsoRaiser: RERAISED_POT_PRICED,
+  omahaOopReraiseRangeHoldsVsReraise: {
+    kind: 'priced',
+    range:
+      "the opener's band (HorseMind.bandFor of his line) split by his answer to a 3-bet: his measured fold to a 3-bet shrunk to the prior horse.openerAnswersPriorVersion selects (1: the fitted table OPENER_ANSWERS_PRIOR, game x depth; 2: the indifference answer to the 3-bet faced, HorsePreflopIndifferenceAnchor), 4-bet range on top, calling range below it",
+    equity:
+      'seeded sampled equity of the exact hand against each band (omahaReraisedEquity over omahaPreflopPercentile)',
+    realization:
+      "measured out-of-position realization by depth after the call and the call equity (omahaPreflopDefenceRealization); the 4-bet branch takes the Horse's own answer to the 4-bet, asked on the 4-bet frame",
+    price: 'EV(3-bet) against EV(call) admitted by the calling rule and against 0, after deduction',
+  },
+  omahaOopReraiseRangeReadsOpenerRecord: {
+    kind: 'priced',
+    range:
+      "the opener's band split by his answer to a 3-bet, the 4-bet share his own record in position (HorseOpenerAnswersThreeBet: his decayed 4-bets against a 0.10 baseline worth 6 answers)",
+    equity:
+      'seeded sampled equity of the exact hand against each band (omahaReraisedEquity over omahaPreflopPercentile), as omahaOopReraiseRangeHoldsVsReraise',
+    realization:
+      "as omahaOopReraiseRangeHoldsVsReraise (omahaPreflopDefenceRealization; the Horse's own answer to the 4-bet)",
+    price:
+      'EV(3-bet) against the admitted call and 0, binding with weight w = min(1, his 4-bet rate / 0.10); a rejected 3-bet stands at the seeded frequency 1 - w',
+  },
+  omahaPresumptionReadsHisRecord: PRESUMPTION_MEASURED,
   omahaOpponentLifetimeHudDecides: exempt(
     'input',
     'OPPONENT-HUD-9 consumer flag: reads lifetime public HUD counters shrunk n/(n+k) into HorseMind.opponentRead; decides nothing by itself'
@@ -210,6 +321,102 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
       "the river answer curve with fold share moved by the opponent's lifetime public river fold record shrunk n/(n+k)",
     price: 'the river bet against the check by more than its standard error',
   },
+  omahaRiverBetFoldIsPeopleMeasured: {
+    kind: 'priced',
+    range: 'the river checker/caller range (card-impact range, no opponent kind)',
+    equity: 'equity of the hand against that range on the river',
+    realization:
+      "the river answer curve re-measured on people's answers for the Horse's line and size",
+    price: 'the river bet against the check by more than its standard error',
+  },
+  omahaRiverBetCheckIsHisRecord: {
+    kind: 'priced',
+    range:
+      "the river checker/caller range with his checks capping it by his own lifetime unopened turn/river bet share shrunk to people's",
+    equity: 'equity of the hand against that range on the river',
+    realization: 'the river answer curve of the two river bet rules, unchanged',
+    price: 'the river bet against the check by more than its standard error',
+  },
+  omahaFacingBetRangeIsMeasuredByLine: {
+    kind: 'priced',
+    range:
+      "the bettor's measured strength histogram by street, line, size and pot type, his own shown record shrunk toward it",
+    equity:
+      'the exact 2+3 count of the hand against each strength bin (river top shares; turn every river card)',
+    realization: "today's facing-bet verdict's turn realization; the river is final",
+    price: 'the call against the pot after the projected rake and jackpot deduction',
+  },
+  omahaFacingBetIndifferenceCalls: FACING_BET_EV,
+  omahaFlopRealizationIsPriced: {
+    kind: 'priced',
+    range:
+      "the bettor's measured flop strength histogram by line, size and pot type; the field's measured calling range",
+    equity:
+      'the joint showdown share on two-card runouts against the bettor and the field on the same cards',
+    realization:
+      'the two-street tree: his measured turn and river bet rates and sizes, every later fold priced',
+    price: 'the flop call against the pot after the projected rake and jackpot deduction',
+  },
+  omahaFacingBetMinimumDefencePrior: FACING_BET_EV,
+  omahaFacingBetPriorIsPeopleMeasured: FACING_BET_EV,
+  omahaFacingBetIsDefendedAtIndifference: FACING_BET_EV,
+  omahaFacingBetDefenceIsShownStrengthPriced: FACING_BET_EV,
+  omahaMultiwayFieldIsPeopleMeasured: FACING_BET_EV,
+  omahaPeoplePriorCountsHiddenBets: FACING_BET_EV,
+  omahaRiverRecordCountsMuckedBets: FACING_BET_EV,
+  omahaHiddenBetsArePricedAsGiveUps: FACING_BET_EV,
+  omahaRiverBetPriorIsPotTypeSplit: FACING_BET_EV,
+  omahaRiverBetPriorReadsHisFrequency: FACING_BET_EV,
+  omahaOwnRecordIsRecencyWeighted: FACING_BET_EV,
+  omahaRiverFreqIsRecencyBlended: FACING_BET_EV,
+  omahaDeepTurnRealizationIsDynamic: FACING_BET_EV,
+  omahaTurnCallAgainstAnAllInIsFinal: FACING_BET_EV,
+  omahaRiverCheckedTurnBetReadsHisLineFrequency: FACING_BET_EV,
+  omahaFacingBetOwnRecordPricesBothWays: FACING_BET_EV,
+  omahaFacingBetOwnRecordPosteriorPrices: FACING_BET_EV,
+  omahaFlopPressureCapIsPriced: FACING_BET_EV,
+  omahaBareOverpairContinuationIsPeoplePriced: FACING_BET_EV,
+  omahaGiveUpPricedTurnCallIsAtIndifference: FACING_BET_EV,
+  omahaTurnCheckedFlopRecordIsLineCell: FACING_BET_EV,
+  omahaTurnBetPriorIsPotTypeSplit: FACING_BET_EV,
+  omahaPeopleTablesArePerPlayer: FACING_BET_EV,
+  omahaRiverFacingBetPriorIsPeopleMeasured: FACING_BET_EV,
+  omahaFacingBetTablesArePerPlayer: FACING_BET_EV,
+  omahaCheapCallEquityIsNodeKeyed: {
+    kind: 'priced',
+    range: 'no new range: the token-call bar keeps the range model it already prices against',
+    equity:
+      "the same equity model, drawn from a stream keyed by the node's public state and the Horse's own cards at 3x the variant's sample budget without the early exit (HorseTokenCallNodeKeyedEquity.ts)",
+    realization: "the token-call bar's own realization",
+    price:
+      'the call where that node-keyed estimate meets the required equity at the effective price < 0.15 (omahaCheapCallEquityIsNodeKeyed, PLO4/PLO5)',
+  },
+  omahaRecordReadsItsOwnCell: FACING_BET_EV,
+  omahaFlopFacingBetEquityIsPeoplePriced: FACING_BET_EV,
+  omahaReraisedFlopFoldIsPriced: FACING_BET_EV,
+  omahaBombPotFacingBetIsPriced: BOMB_POT_CONTENDERS,
+  omahaReraisedFlopFoldIsRealisedPrice: REALISED_CALL,
+  omahaTurnFacingBetPriorIsLineSplit: FACING_BET_EV,
+  omahaMultiwayRiverBetPriorIsPeopleMeasured: FACING_BET_EV,
+  omahaFacingBetFieldIsJoint: {
+    kind: 'priced',
+    range:
+      "the bettor's measured range for a bet into several players; each caller's and continuing player's measured calling range",
+    equity:
+      'the joint showdown share with every player dealt on the same cards, over every river card on the turn',
+    realization:
+      "today's facing-bet verdict's turn realization; players behind at their measured continue rate",
+    price:
+      'the call against the pot including the calls of the players behind who continue, after the projected rake',
+  },
+  omahaMultiwayCallNeedsNutShare: FACING_BET_EV,
+  omahaMultiwayValueBetIsPriced: {
+    kind: 'priced',
+    range: "the field's measured calling range for a multiway first wager of each size",
+    equity: 'the joint showdown share against the callers on the same cards',
+    realization: 'the measured share of multiway first wagers of each size every player folded to',
+    price: 'each of three bet sizes against the check',
+  },
   omahaStabDefenceIsPriced: {
     kind: 'priced',
     range:
@@ -221,11 +428,243 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaStrongHandCheckIsPriced: {
     kind: 'priced',
     range:
-      'the opponent calling and stabbing ranges on turn/river heads-up (card-impact range, no opponent kind)',
+      'the opponent calling and stabbing ranges on the heads-up single-raised turn (card-impact range, no opponent kind)',
     equity: 'equity against his continuing range when betting and his stabbing range when checking',
     realization:
-      'measured bet answer curve moved by his lifetime public fold record and check stab frequency/size shrunk n/(n+k)',
-    price: 'the value bet beside the check, mixed by comparison standard error (held dark)',
+      "people's answer curve to a Horse turn bet, people's turn stab and river first-wager rates and bluff shares, moved by his lifetime public record as an odds ratio",
+    price:
+      'the turn value bet beside the check with both rivers priced, check taken with probability Phi(dEV / error)',
+  },
+  omahaFlopRaiseIsPriced: {
+    kind: 'priced',
+    range: "the bettor's measured flop range by line and size (his shown record shrunk toward it)",
+    equity: 'two-card-runout equity of the hand against each strength bin of holdings',
+    realization:
+      'his fold share the equilibrium minimum defence of the pot he is offered; the street realization factor',
+    price: 'each raise size against the call and the fold, by more than the equity estimate error',
+  },
+  omahaRiverTripsBoardBoatIsNotNutClass: {
+    kind: 'priced',
+    range:
+      'every holding of the unseen cards (exact count, the Horse cards and dead cards removed)',
+    equity: 'whether any holding beats the full house (quads or a straight flush on a trips board)',
+    realization:
+      'the measured result of nut-class full house river raises on trips boards (-62 bb a raise, Nov 12-26)',
+    price: 'the raise becomes the call; the call itself stays with the facing-bet verdicts',
+  },
+  omahaRiverValueBetInPositionIsPriced: {
+    kind: 'priced',
+    range: 'the measured strength histogram of a heads-up river checker, exact card removal',
+    equity:
+      'exact share of the hand against the hands that continue (the strongest share of his range)',
+    realization:
+      'his fold share: equilibrium B / (P + B) moved by his own lifetime public river fold record',
+    price:
+      'each engine bet size against the showdown value of the check, by more than his fold rate error',
+  },
+  omahaRiverBluffIsPricedOnBlockers: {
+    kind: 'priced',
+    range:
+      'the measured heads-up river range (after his check, or in position before acting), exact card removal',
+    equity: 'exact share of the hand against the hands that continue',
+    realization:
+      'his fold share with the Horse cards removed: equilibrium B / (P + B) moved by his own lifetime public river fold record',
+    price:
+      'the bluff against the check by more than his fold rate error, and only where the Horse cards raise his fold share',
+  },
+  omahaMultiwayRiverBluffIsPricedOnBlockers: {
+    kind: 'priced',
+    range:
+      'the measured people-only river range of each opponent (after his check, or before he acts), exact card removal',
+    equity:
+      'exact share of the hand against each range for the check; the bet is scored as lost whenever anybody continues',
+    realization:
+      "each opponent's card-removed fold share: the multiway equilibrium (B / (P + B)) ^ (1 / N) moved by people's multiway population and his own lifetime public river fold record; the folds multiplied",
+    price:
+      'the bluff against the check by more than the error of the fold rates, and only where the Horse cards raise the share of the field that folds',
+  },
+  omahaRiverBluffRollIsPriced: {
+    kind: 'priced',
+    range:
+      'no new range: the roll does not happen; the final check meets the priced river bluff rules (his measured river range, exact card removal)',
+    equity: 'exact share of the hand against the hands that continue, in the priced river rules',
+    realization:
+      "his card-removed fold share in the priced river rules: his own record -> people's population -> equilibrium",
+    price:
+      'no bluff is drawn by a random number: a river bluff is made only where a priced rule beats the check by more than its error',
+  },
+  omahaRaiseFoldIsPeopleMeasured: {
+    kind: 'priced',
+    range: "no new range: each raise price keeps the bettor's range it already reads",
+    equity:
+      "the Horse's equity against the part of his range that continues, as each raise price computes it",
+    realization:
+      "his fold share to each raise: his own fold-to-raise record where the price reads one -> PEOPLE's measured answers to postflop raises by street, heads-up or multiway, pot type, size over the pot raise and position (HorseOmahaPeopleRaiseFold.data.ts, people only) -> the equilibrium share",
+    price:
+      'the flop raise price, the turn/river raise price and the sampled raise price, each on that fold share',
+  },
+  omahaFlopTurnBluffIsLinePriced: {
+    kind: 'priced',
+    range: 'no new range: the V38 EV engine prices the spot',
+    equity: "the Horse's equity, realized by street and position, in the V38 EV engine",
+    realization:
+      "his fold share to every bet size: his own fold-to-bet record -> PEOPLE's heads-up answers by line, pot type and size -> equilibrium s / (P + s)",
+    price: 'the V38 EV comparison of every bet size against the check, on that fold share',
+  },
+  omahaRiverBluffIsPricedOnPeopleFolds: {
+    kind: 'priced',
+    range:
+      'his measured river range for the line (after his check, or before he acts), exact card removal',
+    equity:
+      'exact share of the hand against the hands that continue; the check keeps its showdown share',
+    realization:
+      "his card-removed fold share: his own lifetime public river fold record -> people's population for the line and size -> equilibrium B / (P + B)",
+    price:
+      'the bluff on the price alone: the best size whose EV beats the check by more than the error of his fold share, the Horse winning under half when called',
+  },
+  omahaRiverOpeningIsRecencyAndRaisePriced: {
+    kind: 'priced',
+    range:
+      'his measured river range for the line (after his check, or before he acts), exact card removal',
+    equity:
+      'exact share of the hand against the hands that continue; the check keeps its showdown share',
+    realization:
+      "his card-removed fold share from 7-day recency blended with live-session river folds -> people's population -> equilibrium, plus his recency-blended river raise-facing-bet rate shrunk to people's rate",
+    price:
+      '3-outcome river opening EV (fold, call, raise-back fold) against the check by more than combined fold and raise-back error',
+  },
+  omahaSmallBetRangeIsProtected: {
+    kind: 'priced',
+    range:
+      "people-only measured continuing and raising shares per (game, street, boardHigh, size band), shrunk with opponent's decision HUD",
+    equity:
+      'hand class equity against calling and raising ranges (weak small bets fold vs raise; non-vulnerable strong hands continue vs raise)',
+    realization:
+      'street and position realization on weak small bets; full pot-limit raise-induction payoff on non-vulnerable strong hands',
+    price:
+      'candidate size replaces original bet only when EV(B_alt) - EV(B_orig) > combined fold/raise SE margin',
+  },
+  omahaHudReadsAreRecencyBlended: {
+    kind: 'priced',
+    range:
+      'every decision HUD consumer reads 7-day recency-blended eff + live-session ss.st in place of undecayed lifetime counts',
+    equity: 'unchanged equity engine of each consuming priced rule',
+    realization: 'unchanged realization model of each consuming priced rule',
+    price:
+      'each consuming priced rule decides on the recency-blended opponent rate with zero new heuristic thresholds',
+  },
+  omahaBetSizeReadsFoldElasticity: {
+    kind: 'priced',
+    range:
+      'independent small (<=0.50 pot on flop/turn, <=0.70 pot on river) and big (>0.50 / >0.70 pot) opponent fold buckets shrunk to people/MDF priors',
+    equity: 'exact card-removed equity (river opening) or V38 street equity (flop/turn opening)',
+    realization:
+      'size-indexed fold elasticity multiplier linearly interpolated between 0.33 pot and 0.90 pot (0.45 to 0.95 on river)',
+    price:
+      'each candidate bet size is priced against its own size-specific fold share instead of a pooled scalar',
+  },
+  omahaSeatRelativeAggressionIsPriced: {
+    kind: 'priced',
+    range:
+      "in-position opponents' shrunk public aggression excess (pf.3bet, f.stab.hu, f.rBet.hu) over population priors",
+    equity: 'existing preflop hand strength / V38 flop equity',
+    realization:
+      'continuous shrunk OOP bet-branch realization discount (from IP stab pressure) and bet-branch raise-back EV penalty (from IP flop raise excess) against aggressive in-position seats',
+    price:
+      'continuous shrunk preflop open/OOP-call threshold bumps and strictly bet-branch OOP flop EV penalties (never penalizing checkEV); zero effect when unread',
+  },
+  omahaFlopTurnBluffRollIsPriced: {
+    kind: 'priced',
+    range: 'no new range: the roll does not happen; the V38 EV engine prices the spot',
+    equity: "the Horse's equity, realized by street and position, in the V38 EV engine",
+    realization: "the V38 EV engine's fold model for every bet size",
+    price:
+      'no heads-up flop or turn bluff is drawn by a fixed frequency or a persona dial: the bet is made only where its EV beats the check (mixed only inside the EV indifference window)',
+  },
+  omahaRaisedOwnBetReadsRaiserRecord: {
+    kind: 'priced',
+    range:
+      "the raiser's range: the verdict's own value region and a non-value share q = 1 - min(rho, (1 - q_people) x rho_people) / rho, rho = his own public raise rate facing a first wager of this size band on this street (narrow side) shrunk toward PEOPLE's measured cell (street x size band x board high card), q_people = people's shown non-value share of such raises; q bounded by his own shown raises and by the call's bluff-catcher indifference share",
+    equity:
+      "the street's facing-bet verdict: the hand's sampled share against that range (flop: its measured raise range; turn: the value region)",
+    realization:
+      "the street verdict's own realization (flop: the measured flop-call realization; turn: the engine's turn factor)",
+    price:
+      'a fold becomes a call only where the verdict calls with q read at the narrow side of his record; never a raise and never a whole-stack call',
+  },
+  omahaBarrelPlanRollIsPriced: {
+    kind: 'priced',
+    range:
+      'no new range: the persona and plan rolls do not happen; the V38 EV engine prices the spot',
+    equity: "the Horse's equity, realized by street and position, in the V38 EV engine",
+    realization: "the V38 EV engine's fold model for every bet size",
+    price:
+      'no heads-up flop or turn bet or give-up check is drawn by a persona dial or a barrel-plan roll: the bet is made only where its EV beats the check (mixed only inside the EV indifference window)',
+  },
+  omahaValueRollIsPriced: {
+    kind: 'priced',
+    range:
+      "flop/turn: the holdings that continue against each size (card-seeded pool ranked by showdown strength over runouts); river: his measured range by line cell with exact card removal; facing a wager: the bettor's measured range",
+    equity:
+      "the Horse's equity against the holdings that continue (flop/turn), against his card-removed continuing bins (river), against his range per raise size (V8)",
+    realization:
+      "his answer per size: his own public record -> PEOPLE's measured answers (first wager, river fold by line and size, fold to a raise) -> equilibrium",
+    price:
+      'where a value-class roll would decide: the check (or the call) and every legal size priced; the best that beats the check (call) by more than its error; no roll, no size filter',
+  },
+  omahaThinValueBetIsPricedOnContinuingRange: {
+    kind: 'priced',
+    range:
+      'the holdings that continue against each size: a card-seeded pool of holdings of the unseen cards ranked by showdown strength over runouts; his raise range the strongest share he raises, his call range the next share he calls',
+    equity:
+      "the Horse's equity against his raise range, his call range and the whole pool, over runouts",
+    realization:
+      "his fold / call / raise share per size band: his own public record (decision HUD) -> PEOPLE's measured answers to a Horse's heads-up first wager by game, street, board high card and band -> the equilibrium anchor; each line's realization measured on people's hands (check, folded, called, raised)",
+    price:
+      'the check and every legal size; a bet only on an edge over the check larger than the error of the cells it reads; never a raise',
+  },
+  omahaFourWayPlusRiverBluffIsPricedOnBlockers: {
+    kind: 'priced',
+    range:
+      'the measured people-only river range of each opponent (after his check, or before he acts), exact card removal',
+    equity:
+      'exact share of the hand against each range for the check; the bet is scored as lost whenever anybody continues',
+    realization:
+      "each opponent's card-removed fold share: the multiway equilibrium (B / (P + B)) ^ (1 / N) moved by people's multiway population and his own lifetime public river fold record; the folds multiplied",
+    price:
+      'the bluff against the check by more than the error of the fold rates, and only where the Horse cards raise the share of the field that folds',
+  },
+  omahaRiverBluffIsPricedOnRangeAdvantage: {
+    kind: 'priced',
+    range:
+      'the measured heads-up river range (the price), and the measured ranges of both players by role, line and texture (the range advantage), exact card removal',
+    equity: 'exact share of the hand against the hands that continue',
+    realization:
+      'his fold share with the Horse cards removed: equilibrium B / (P + B) moved by his own lifetime public river fold record',
+    price:
+      'the bluff against the check by more than his fold rate error, and only where the Horse range beats his and the hand is in the weakest share that the value in the Horse range carries at the size',
+  },
+  omahaTurnBluffIsPricedOnBlockers: {
+    kind: 'priced',
+    range:
+      'the measured heads-up turn range by role, line and texture (after his check, or in position before acting), exact card removal',
+    equity:
+      'the sampled share of the hand with a card to come against the strongest share of his hands that continues against the size, and against any hand for the check',
+    realization:
+      'his fold share with the Horse cards removed (equilibrium B / (P + B) moved by his own lifetime public turn fold record by size cell), the turn realization for the position, his raise-back share',
+    price:
+      'the bet against the full-realization value of the check by more than the fold rate and sampler errors, and only where the Horse cards raise his fold share',
+  },
+  omahaTurnBluffIsPricedOnRangeAdvantage: {
+    kind: 'priced',
+    range:
+      'the measured heads-up turn ranges of both players by role, line and texture, exact card removal',
+    equity:
+      'the sampled share of the hand with a card to come against the strongest share of his hands that continues against the size, and against any hand for the check',
+    realization:
+      'his fold share with the Horse cards removed (equilibrium B / (P + B) moved by his own lifetime public turn fold record by size cell), the turn realization for the position, his raise-back share',
+    price:
+      'the bet against the full-realization value of the check by more than the fold rate and sampler errors, and only where the Horse range beats his and the hand is in the weakest share that the value in the Horse range carries at the size',
   },
   omahaRiverCheckedToBetIsMeasured: {
     kind: 'priced',
@@ -248,6 +687,36 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     [],
     'aces facing a 3-bet at 250 bb or less: the re-raise: a measured class-by-spot cell used directly as the action (fit and held-out real chips by structure class, spot and depth band), not an EV against a stated range at this decision'
   ),
+  omahaOpenerFacingThreeBetRealisedPrice: {
+    kind: 'priced',
+    range:
+      "the 3-bettor's own measured re-raise width (his record over the population mean, omahaPreflopReraiserReadOf); his fold share to a 4-bet from his own answers over the PEOPLE prior",
+    equity:
+      "the Horse's exact cards against that range, sampled with the seeded deterministic generator (no draw from the brain's stream)",
+    realization:
+      "the anchor realization model plus the realised-chip residual of the branch's own matched class (Horse continues against people's 3-bets, own stored cards), a three-level empirical-Bayes estimate applied only inside the branch's observed support; no fixed margin",
+    price: 'the largest of fold (0), call and the pot-size 4-bet in chips, in and out of position',
+  },
+  omahaAcesFoldReraisesWhenCommitted: {
+    kind: 'priced',
+    range:
+      'the hands people showed after making the same preflop raise (OMAHA_RAISE_RANGE_COMPOSITION), for the stated heads-up equity floor of aces (0.470, lane l11-acesf)',
+    equity: 'aces against those ranges, the measured floor, never sampled at the decision',
+    realization: 'none needed: after a committing re-raise the stack goes in',
+    price:
+      'the share of the final all-in pot still to put in, (E - own bet) / final pot, at most the floor, in the zone where the pot re-raise commits the stack; then the re-raise is worth more than the fold even if he always calls',
+  },
+  omahaAcesReraiseWhenCommitted: {
+    kind: 'priced',
+    range:
+      'the hands people showed after making the same preflop raise (OMAHA_RAISE_RANGE_COMPOSITION, people-only shown 3-bet, 4-bet and 5-bet ranges): used for the stated equity floor of aces, not sampled at the decision',
+    equity:
+      'aces against those ranges above 1/3 (measured offline on every shown Horse aces hand of the measurement, lane l11-aces)',
+    realization:
+      'none needed: after a committing re-raise the stack goes in (the aces never fold to the shove)',
+    price:
+      'the call of the shove that would follow the pot-size re-raise, B / (P2 + 2B), at most 1/3 exactly when the chips left after the re-raise is called are at most the pot then; only there the call becomes the re-raise, deeper the call stands',
+  },
   omahaBandFallbackInBandUnit: exempt('input', 'an input of a priced comparison, not a rule site'),
   omahaBareOverpairOopFlopCheck: blanket(
     ['omahaNoCategoricalRules'],
@@ -259,6 +728,10 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   ),
   omahaBetReadIsModeSplit: exempt('input', 'an input of a priced comparison, not a rule site'),
   omahaBetReadIsPerOpponent: exempt('input', 'an input of a priced comparison, not a rule site'),
+  omahaOwnRecordReadsLongWindow: exempt(
+    'input',
+    "the window of the opponent's own bet record (older hands at their age weight): an input of the bet record's priced comparisons, not a rule site"
+  ),
   omahaBlanketRowsOffInPlo45Cash: exempt(
     'scope',
     'passes the listed blanket rows off in PLO4/PLO5 cash only; it decides where a rule applies, never the action'
@@ -410,6 +883,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     [],
     'a first-in raise below the strongest 20% of the two-card strength order becomes a fold: a measured class-by-spot cell used directly as the action (fit and held-out real chips by structure class, spot and depth band), not an EV against a stated range at this decision'
   ),
+  omahaReraisedFlopFoldField: exempt('scope', 'decides where a rule applies, never the action'),
   omahaOptionGameScope: exempt('scope', 'decides where a rule applies, never the action'),
   omahaOverpairNoOopBarrelVsValueLeader: blanket(
     ['omahaNoCategoricalRules'],
@@ -485,6 +959,10 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaReraisedPositionInLightning: exempt(
     'scope',
     'decides where a rule applies, never the action'
+  ),
+  omahaReraisedPositionVsEveryoneToAct: exempt(
+    'input',
+    'the position term of the priced call of a re-raise (who acts after hero on later streets); an input of a priced comparison, not a rule site'
   ),
   omahaReraisedPotDiscipline: blanket(
     ['omahaNoCategoricalRules'],
@@ -576,6 +1054,11 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     'an input of a priced comparison, not a rule site'
   ),
   omahaTurnRiverRaiseIsPriced: PRICED_RAISE,
+  omahaPricedRaiseNeverMakesNonNutRaise: exempt(
+    'owner_game_rule',
+    'owner rulings 2026-11-15 12:52 / 12:53 (a non-nut hand facing a turn or river bet folds or at best calls, never raises) and 12:30 (a draw raises only in position with a combo draw), enforced inside omahaTurnRiverRaiseIsPriced: it only withholds a raise; the call or fold returned is the priced one (PRICED_RAISE verdict.callStands), and the nut rule reads the same spot in Lightning'
+  ),
+  omahaLateFlattenedCallIsPriced: FACING_BET_EV,
   omahaTurnRiverRaiseNeedsNuts: blanket(
     ['omahaNoCategoricalRules'],
     'the register classes it categorical; removal: switch-off with omahaNoCategoricalRules in PLO4/PLO5 cash, then delete'
@@ -604,12 +1087,64 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     'owner_game_rule',
     'the owner VPIP floor (a game rule, not strategy)'
   ),
+  plo6EquityBudgetIsMeasured: exempt(
+    'other_game',
+    'PLO6, tournaments or hi-lo: outside PLO4/PLO5 cash'
+  ),
   plo6FacingBetIsPriced: exempt('other_game', 'PLO6, tournaments or hi-lo: outside PLO4/PLO5 cash'),
+  plo6FacingBetIsPricedV2: {
+    kind: 'priced',
+    range:
+      'native six-card bettor value quantiles and six-card non-value bluff priors narrowed by line, all-in jam sizing, multiway field, paired boards, and 3-bet/4-bet depth (PLO6 cash only; outside PLO4/PLO5 cash)',
+    equity:
+      'exact six-card counts on turn and river (seeded six-card sample on flop and multiway river) against that six-card range (HorsePlo6FacingBetPricedV2.ts)',
+    realization:
+      'measured street and flop-defence-tree realization with six-card multiway joint callers and showdown on the river',
+    price:
+      'two-way EV(call) and river EV(raise) against the pot after projected rake and jackpot deduction',
+  },
+  plo6RiverFacingBetIsCompositionPriced: {
+    kind: 'priced',
+    range:
+      "the bettor's measured composition: strength histogram of people's shown river wagers by kind, line and size, each player counted once, merged until the cell passes the dominance rule (PLO6, then PLO4+PLO5, PLO4, PLO5)",
+    equity:
+      'exact six-card card removal over his holdings (omahaOpeningBinsOnBoard six); standard error = spread over the per-player histograms / sqrt(players) (HorsePlo6RiverFacingComposition.ts)',
+    realization:
+      'river showdown against his whole composition (no later street, no realization factor)',
+    price:
+      'call / (pot including his wager + call); fold <-> call only when the alternative is better by >= 0.674 standard errors (P >= 0.75)',
+  },
+  plo6RiverBluffIsPricedOnPeopleFoldsV2: {
+    kind: 'priced',
+    range:
+      "his river range: v1's PLO6 people range cell unless one person dominates it, then the PLO5 people cell; exact six-card card removal over his holdings",
+    equity:
+      'omahaRiverOpeningPrice on the legal amounts: his fold share = the first dominance-passing per-player people fold cell (PLO6, PLO4+PLO5, PLO4, PLO5) times his relative river record, at the lower 0.75 bound of its uncertainty (HorsePlo6RiverBluffV2.ts)',
+    realization:
+      'river showdown against the hands that continue (no later street, no realization factor)',
+    price:
+      'EV of each legal bet against the check; bet only when it beats the check at the lower 0.75 bound of his fold multiplier',
+  },
+  plo6FacingBetIsLinePriced: {
+    kind: 'priced',
+    range:
+      'the bettor line range: top valueShare of unseen six-card holdings by made score with weight 1 - priorBluff and the rest with priorBluff, both from the public line (plo6V2Spot); every other live opponent the top min(0.6, 2 x valueShare); no people-measured cell qualifies (concentration rule)',
+    equity:
+      'node-seeded sample: river exact per holding set (40,000 holdings heads-up), turn over one sampled river card (HorsePlo6FacingBetLinePriced.ts)',
+    realization:
+      'river showdown; turn 0.9 out of position with chips behind (unmeasured), 1 otherwise',
+    price:
+      'call / (winnable pot + call); a change only outside a band of max(0.01, 2 x the estimate standard error)',
+  },
   plo6ManiacPriceRefusalToRangePlay: exempt(
     'other_game',
     'PLO6, tournaments or hi-lo: outside PLO4/PLO5 cash'
   ),
   plo6NoMultiwayBetWithWeakMadeHand: exempt(
+    'other_game',
+    'PLO6, tournaments or hi-lo: outside PLO4/PLO5 cash'
+  ),
+  plo6RiverBluffIsPricedOnPeopleFolds: exempt(
     'other_game',
     'PLO6, tournaments or hi-lo: outside PLO4/PLO5 cash'
   ),
@@ -629,7 +1164,8 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     [],
     'preflop 4-bet with suited aces by hand class; removal: priced preflop re-raise (omahaMathCorePreflop / PREFLOP-RAISE-2)'
   ),
-});
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+}, DECLARED_OPTION_BASIS);
 
 /**
  * Options of OMAHA_NO_CATEGORICAL_RULES_OFF and the old-path umbrellas that the register does not hold (their names
@@ -675,7 +1211,27 @@ export const OMAHA_SHARED_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>>
  * Rule sites of the reference policy that have no option of their own, keyed by the receipt each fires when it
  * decides or shades a PLO4/PLO5 cash decision.
  */
-export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Object.freeze({
+export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>> = withDeclaredEntries('OMAHA_REFERENCE_RULE_BASIS', {
+  omaha_oop_reraise_range_holds_kept: exempt(
+    'input',
+    'receipt that omahaOopReraiseRangeHoldsVsReraise priced an out-of-position 3-bet and it stands (EV at or above the alternative, the Horse continues against the 4-bet); decides nothing itself'
+  ),
+  omaha_oop_reraise_range_holds_blocker_kept: exempt(
+    'input',
+    'receipt that a blocker 3-bet whose 4-bet answer is a fold was kept by the seeded keep frequency the cap asks for; decides nothing itself'
+  ),
+  omaha_oop_reraise_range_holds_called: exempt(
+    'input',
+    "receipt that the priced out-of-position 3-bet became the call the existing calling rule admits; the decision is the option's priced verdict"
+  ),
+  omaha_oop_reraise_range_holds_folded: exempt(
+    'input',
+    "receipt that the priced out-of-position 3-bet became the fold; the decision is the option's priced verdict"
+  ),
+  omaha_oop_reraise_range_holds_unpriced: exempt(
+    'legality',
+    'fail-safe counter: the 3-bet could not be priced (no equity sample, or the stage was not reached) and stands as the brain made it'
+  ),
   omaha_blanket_rows_off_in_plo45_cash_applied: exempt(
     'scope',
     'counts a PLO4/PLO5 cash decision made with a listed blanket row passed off; it marks the scope, it decides nothing'
@@ -699,6 +1255,16 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_cbet_raise_priced_branch: BET_EV,
   omaha_cbet_raise_priced_range: FACING_BET_EV,
   omaha_priced_big_bet_size_range_applied: FACING_BET_EV,
+  omaha_priced_raise_non_nut_raise_not_made: exempt(
+    'owner_game_rule',
+    'receipt that omahaPricedRaiseNeverMakesNonNutRaise withheld a raise the priced comparison chose for a hand that is not nut class (owner rulings 2026-11-15 12:52 / 12:53 and 12:30); the priced call or fold stands'
+  ),
+  omaha_priced_raise_non_nut_unpriced_called: exempt(
+    'owner_game_rule',
+    'receipt that a non-nut raise that could not be priced became the call under omahaPricedRaiseNeverMakesNonNutRaise (owner ruling 2026-11-15 12:52 / 12:53); no chips are added and nothing is folded on a failure to price'
+  ),
+  omaha_late_flattened_call_priced_kept: FACING_BET_EV,
+  omaha_late_flattened_call_priced_folded: FACING_BET_EV,
   omaha_priced_big_bet_size_resized: CARD_IMPACT,
   omaha_priced_big_bet_size_kept: CARD_IMPACT,
   omaha_big_draw_bet_on_his_response_bet: CARD_IMPACT,
@@ -717,8 +1283,476 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_flop_facing_stab_hud_range_scaled: FACING_BET_EV,
   omaha_river_bet_fold_his_record_read: CARD_IMPACT,
   omaha_stab_defence_priced: FACING_BET_EV,
+  omaha_priced_facing_bet_range_call: FACING_BET_EV,
+  omaha_priced_facing_bet_range_fold: FACING_BET_EV,
+  omaha_priced_facing_bet_joint_call: FACING_BET_EV,
+  omaha_priced_facing_bet_joint_fold: FACING_BET_EV,
+  omaha_priced_facing_bet_margin_call: FACING_BET_EV,
+  omaha_priced_facing_bet_margin_fold: FACING_BET_EV,
+  omaha_priced_facing_bet_record_read: FACING_BET_EV,
+  omaha_priced_facing_bet_min_defence_bounded: FACING_BET_EV,
+  omaha_priced_facing_bet_changed: FACING_BET_EV,
+  omaha_people_prior_priced: FACING_BET_EV,
+  omaha_people_prior_record_read: FACING_BET_EV,
+  omaha_people_prior_changed: FACING_BET_EV,
+  omaha_defend_priced: FACING_BET_EV,
+  omaha_defend_band_call: FACING_BET_EV,
+  omaha_defend_band_fold: FACING_BET_EV,
+  omaha_defend_indifference_call: FACING_BET_EV,
+  omaha_defend_indifference_fold: FACING_BET_EV,
+  omaha_defend_parent_cell: FACING_BET_EV,
+  omaha_defend_record_read: FACING_BET_EV,
+  omaha_defend_changed: FACING_BET_EV,
+  omaha_shown_defence_priced: FACING_BET_EV,
+  omaha_shown_defence_band_call: FACING_BET_EV,
+  omaha_shown_defence_band_fold: FACING_BET_EV,
+  omaha_shown_defence_indifference_call: FACING_BET_EV,
+  omaha_shown_defence_indifference_fold: FACING_BET_EV,
+  omaha_shown_defence_parent_cell: FACING_BET_EV,
+  omaha_shown_defence_record_read: FACING_BET_EV,
+  omaha_shown_defence_changed: FACING_BET_EV,
+  omaha_mw_people_field_priced: FACING_BET_EV,
+  omaha_turn_line_prior_priced: FACING_BET_EV,
+  omaha_turn_line_prior_checked_flop: FACING_BET_EV,
+  omaha_turn_line_prior_multiway: FACING_BET_EV,
+  omaha_turn_line_prior_record_read: FACING_BET_EV,
+  omaha_turn_line_prior_changed: FACING_BET_EV,
+  omaha_mw_river_people_prior_priced: FACING_BET_EV,
+  omaha_mw_river_people_prior_record_read: FACING_BET_EV,
+  omaha_mw_river_people_prior_changed: FACING_BET_EV,
+  omaha_mw_people_field_changed: FACING_BET_EV,
+  omaha_hidden_bets_prior_read: FACING_BET_EV,
+  omaha_river_mucked_bets_record_read: FACING_BET_EV,
+  omaha_river_mucked_bets_record_changed: FACING_BET_EV,
+  omaha_hidden_give_up_priced: FACING_BET_EV,
+  omaha_hidden_give_up_priced_call: FACING_BET_EV,
+  omaha_river_pot_prior_read: FACING_BET_EV,
+  omaha_river_frequency_prior_read: FACING_BET_EV,
+  omaha_river_frequency_prior_called: FACING_BET_EV,
+  omaha_own_record_recency_changed: FACING_BET_EV,
+  omaha_river_freq_recency_read: FACING_BET_EV,
+  omaha_river_freq_recency_changed: FACING_BET_EV,
+  omaha_hud_recency_changed: FACING_BET_EV,
+  omaha_deep_turn_realization_changed: FACING_BET_EV,
+  // omahaTurnCallAgainstAnAllInIsFinal (2026-12-10): the turn call priced final / the final price changed the verdict
+  omaha_turn_all_in_call_final_priced: FACING_BET_EV,
+  omaha_turn_all_in_call_final_changed: FACING_BET_EV,
+  omaha_bet_size_elasticity_changed: CARD_IMPACT,
+  omaha_seat_relative_aggression_changed: FACING_BET_EV,
+  omaha_small_bet_range_protected_changed: CARD_IMPACT,
+  omaha_small_bet_range_protected_trapped: CARD_IMPACT,
+  omaha_small_bet_range_protected_upsized: CARD_IMPACT,
+  omaha_river_line_frequency_read: FACING_BET_EV,
+  omaha_river_line_frequency_called: FACING_BET_EV,
+  omaha_own_record_both_ways_read: FACING_BET_EV,
+  omaha_own_record_both_ways_folded: FACING_BET_EV,
+  omaha_own_record_both_ways_called: FACING_BET_EV,
+  omaha_own_record_posterior_read: FACING_BET_EV,
+  omaha_own_record_posterior_folded: FACING_BET_EV,
+  omaha_own_record_posterior_called: FACING_BET_EV,
+  omaha_flop_pressure_cap_priced: FACING_BET_EV,
+  omaha_bare_overpair_people_priced: FACING_BET_EV,
+  omaha_bare_overpair_people_priced_call: FACING_BET_EV,
+  omaha_give_up_indifference_priced: FACING_BET_EV,
+  omaha_give_up_indifference_call: FACING_BET_EV,
+  omaha_turn_checked_flop_record_read: FACING_BET_EV,
+  omaha_turn_checked_flop_record_call: FACING_BET_EV,
+  omaha_turn_pot_prior_read: FACING_BET_EV,
+  omaha_record_own_cell_read: FACING_BET_EV,
+  omaha_presumption_measured_withheld: PRESUMPTION_MEASURED,
+  omaha_presumption_measured_kept: PRESUMPTION_MEASURED,
+  omaha_turn_pot_prior_priced: FACING_BET_EV,
+  omaha_turn_pot_prior_multiway: FACING_BET_EV,
+  omaha_turn_pot_prior_record_read: FACING_BET_EV,
+  omaha_turn_pot_paired_realization_read: FACING_BET_EV,
+  omaha_turn_pot_prior_call: FACING_BET_EV,
+  // omahaPeopleTablesArePerPlayer (2026-12-08): the per-hand receipt of the decision frame (the per-player tables changed it)
+  omaha_people_tables_per_player_changed: FACING_BET_EV,
+  // omahaRiverFacingBetPriorIsPeopleMeasured (2026-12-09): the river-only people price priced / changed the verdict
+  omaha_river_only_people_prior_priced: FACING_BET_EV,
+  omaha_river_only_people_prior_changed: FACING_BET_EV,
+  // omahaFacingBetTablesArePerPlayer (2026-12-08): the per-hand receipt of the facing-bet frame
+  omaha_facing_bet_tables_per_player_changed: FACING_BET_EV,
+  omaha_flop_pressure_cap_priced_call: FACING_BET_EV,
+  omaha_flop_pressure_cap_priced_fold: FACING_BET_EV,
+  omaha_flop_people_priced_equity: FACING_BET_EV,
+  omaha_flop_people_priced_equity_call: FACING_BET_EV,
+  omaha_reraised_flop_realised_call: REALISED_CALL,
+  omaha_reraised_flop_realised_fold: REALISED_CALL,
+  omaha_reraised_flop_fold_priced_call: FACING_BET_EV,
+  omaha_bomb_pot_priced_call: BOMB_POT_CONTENDERS,
+  omaha_bomb_pot_priced_fold: BOMB_POT_CONTENDERS,
+  omaha_bomb_pot_priced_fixed_raise: BOMB_POT_CONTENDERS,
+  omaha_bomb_pot_priced_fixed_call: BOMB_POT_CONTENDERS,
+  omaha_reraised_flop_fold_priced_fold: FACING_BET_EV,
+  omaha_reraised_flop_fold_priced_inside_error: FACING_BET_EV,
+  omaha_flop_call_tree_call: FACING_BET_EV,
+  omaha_flop_call_tree_fold: FACING_BET_EV,
+  omaha_flop_call_tree_changed: FACING_BET_EV,
+  omaha_flop_call_tree_record_read: FACING_BET_EV,
+  omaha_flop_call_tree_min_defence_bounded: FACING_BET_EV,
+  omaha_multiway_value_bet_priced_bet: FACING_BET_EV,
+  omaha_multiway_value_bet_check_kept: FACING_BET_EV,
   omaha_strong_hand_check_priced: CARD_IMPACT,
   omaha_four_bet_fold_priced_call: PREFLOP_PRICED,
+  omaha_reraised_pot_priced_call_kept: RERAISED_POT_PRICED,
+  omaha_reraised_pot_priced_call_folded: RERAISED_POT_PRICED,
+  omaha_reraised_pot_priced_call_reraised: RERAISED_POT_PRICED,
+  omaha_reraised_pot_priced_fold_reraised: RERAISED_POT_PRICED,
+  omaha_reraised_pot_priced_fold_reraise_kept: RERAISED_POT_PRICED,
+  omaha_limp_reraise_limped: RERAISED_POT_PRICED,
+  omaha_limp_reraise_open_kept: RERAISED_POT_PRICED,
+  omaha_limp_reraise_reraised: RERAISED_POT_PRICED,
+  omaha_opener_three_bet_realised_changed: {
+    kind: 'priced',
+    range:
+      "the 3-bettor's own measured re-raise width (his record over the population mean); his fold share to a 4-bet from his own answers over the PEOPLE prior",
+    equity: "the Horse's exact cards against that range, seeded deterministic sampler",
+    realization:
+      "the anchor realization model plus the realised-chip residual of the branch's own matched class (HorseOmahaOpenerThreeBetRealisedPrice.data.ts), only inside the branch's observed support",
+    price: 'the largest of fold (0), call and the pot-size 4-bet in chips',
+  },
+  omaha_aces_committed_fold_reraise: {
+    kind: 'priced',
+    range:
+      'the hands people showed after making the same preflop raise (OMAHA_RAISE_RANGE_COMPOSITION), for the stated heads-up equity floor of aces (0.470, lane l11-acesf)',
+    equity: 'aces against those ranges, the measured floor, never sampled at the decision',
+    realization: 'none needed: after a committing re-raise the stack goes in',
+    price:
+      'the share of the final all-in pot still to put in, (E - own bet) / final pot, at most the floor, in the zone where the pot re-raise commits the stack; then the re-raise is worth more than the fold even if he always calls',
+  },
+  omaha_aces_committed_reraise: {
+    kind: 'priced',
+    range:
+      'the hands people showed after making the same preflop raise (OMAHA_RAISE_RANGE_COMPOSITION), for the stated equity floor of aces only',
+    equity:
+      'aces against those ranges above 1/3 (measured offline, lane l11-aces B5: minimum 0.470)',
+    realization: 'none needed: after a committing re-raise the stack goes in',
+    price:
+      'the call of the shove that would follow the pot-size re-raise, B / (P2 + 2B) <= 1/3, i.e. the chips left after it is called at most the pot then',
+  },
+  omaha_limp_reraise_reraise_kept: RERAISED_POT_PRICED,
+  omaha_reraised_pot_priced_fold_called: RERAISED_POT_PRICED,
+  omaha_reraised_pot_priced_fold_kept: RERAISED_POT_PRICED,
+  omaha_reraised_pot_priced_reraise_kept: RERAISED_POT_PRICED,
+  omaha_reraised_pot_priced_reraise_called: RERAISED_POT_PRICED,
+  omaha_reraised_pot_priced_reraise_folded: RERAISED_POT_PRICED,
+  omaha_reraised_pot_priced_failed: exempt(
+    'input',
+    'receipt that the re-raised-pot price threw; the standing decision is returned unchanged'
+  ),
+  omaha_value_roll_priced_v8_raise: {
+    kind: 'priced',
+    range:
+      "the bettor's measured range (flop raise price) or the turn/river priced raise rule's range",
+    equity: "the Horse's equity against that range per raise size",
+    realization:
+      "his fold to a raise: his own record -> PEOPLE's measured answers to a raise -> equilibrium (omahaValueRollIsPriced)",
+    price: 'the priced raise where the V8 value-raise roll would have decided',
+  },
+  omaha_value_roll_priced_v8_call: {
+    kind: 'priced',
+    range:
+      "the bettor's measured range (flop raise price) or the turn/river priced raise rule's range",
+    equity: "the Horse's equity against that range per raise size",
+    realization:
+      "his fold to a raise: his own record -> PEOPLE's measured answers to a raise -> equilibrium (omahaValueRollIsPriced)",
+    price: 'the call: no raise priced above it where the V8 value-raise roll would have decided',
+  },
+  omaha_value_roll_priced_v8_fold: {
+    kind: 'priced',
+    range:
+      "the bettor's measured range (flop raise price) or the turn/river priced raise rule's range",
+    equity: "the Horse's equity against that range per raise size",
+    realization:
+      "his fold to a raise: his own record -> PEOPLE's measured answers to a raise -> equilibrium (omahaValueRollIsPriced)",
+    price:
+      'the fold: the raise price found the fold best where the V8 value-raise roll would have decided',
+  },
+  omaha_value_roll_unpriced_v8: {
+    kind: 'exempt',
+    exemption: 'scope',
+    why: 'a counter, not a decision: the V8 raise price could not price the spot (no flop raise verdict, or the proposed raise is not legal), so the existing roll stands; omahaValueRollIsPriced says so per decision',
+  },
+  omaha_value_roll_priced_bet: {
+    kind: 'priced',
+    range:
+      "the continuing holdings (flop/turn), his card-removed river range by line cell (river), the bettor's measured range (facing a wager)",
+    equity: "the Horse's equity against the holdings that continue",
+    realization:
+      "his own answer record -> PEOPLE's measured answers -> equilibrium (omahaValueRollIsPriced)",
+    price:
+      'the best size, made where a value-class roll would have decided; it beat the check by more than its error',
+  },
+  omaha_value_roll_priced_check: {
+    kind: 'priced',
+    range:
+      "the continuing holdings (flop/turn), his card-removed river range by line cell (river), the bettor's measured range (facing a wager)",
+    equity: "the Horse's equity against the holdings that continue",
+    realization:
+      "his own answer record -> PEOPLE's measured answers -> equilibrium (omahaValueRollIsPriced)",
+    price:
+      'the check: no size beat it by more than its error where a value-class roll would have decided',
+  },
+  omaha_value_roll_priced_raise: {
+    kind: 'priced',
+    range:
+      "the continuing holdings (flop/turn), his card-removed river range by line cell (river), the bettor's measured range (facing a wager)",
+    equity: "the Horse's equity against the holdings that continue",
+    realization:
+      "his own answer record -> PEOPLE's measured answers -> equilibrium (omahaValueRollIsPriced)",
+    price: 'the priced raise, where the V8 value-raise roll would have decided',
+  },
+  omaha_value_roll_priced_call: {
+    kind: 'priced',
+    range:
+      "the continuing holdings (flop/turn), his card-removed river range by line cell (river), the bettor's measured range (facing a wager)",
+    equity: "the Horse's equity against the holdings that continue",
+    realization:
+      "his own answer record -> PEOPLE's measured answers -> equilibrium (omahaValueRollIsPriced)",
+    price: 'the call: no raise priced above it where the V8 value-raise roll would have decided',
+  },
+  omaha_value_roll_priced_fold: {
+    kind: 'priced',
+    range:
+      "the continuing holdings (flop/turn), his card-removed river range by line cell (river), the bettor's measured range (facing a wager)",
+    equity: "the Horse's equity against the holdings that continue",
+    realization:
+      "his own answer record -> PEOPLE's measured answers -> equilibrium (omahaValueRollIsPriced)",
+    price:
+      'the fold: the raise price found the fold best where the V8 value-raise roll would have decided',
+  },
+  omaha_thin_value_priced_bet: {
+    kind: 'priced',
+    range:
+      'his raise and call ranges against the size: the strongest holdings of a card-seeded pool ranked by showdown strength over runouts',
+    equity: "the Horse's equity against those ranges and the whole pool",
+    realization:
+      "his own answer record -> PEOPLE's measured answers to a Horse's heads-up first wager -> equilibrium; each line's realization measured on people's hands (omahaThinValueBetIsPricedOnContinuingRange)",
+    price:
+      'the best size, made only on an edge over the check larger than the error of the cells it reads',
+  },
+  omaha_thin_value_priced_check: {
+    kind: 'priced',
+    range:
+      'his raise and call ranges against each size: the strongest holdings of a card-seeded pool ranked by showdown strength over runouts',
+    equity: "the Horse's equity against those ranges and the whole pool",
+    realization:
+      "his own answer record -> PEOPLE's measured answers to a Horse's heads-up first wager -> equilibrium; each line's realization measured on people's hands (omahaThinValueBetIsPricedOnContinuingRange)",
+    price: 'the check: no size beat it by more than the error of the cells it reads',
+  },
+  omaha_raised_own_bet_record_fold: {
+    kind: 'priced',
+    range:
+      "the raiser's non-value share from his own raise record of this size over people's cells, bounded by his shown raises and the indifference share",
+    equity: "the street's facing-bet verdict against the value region and the non-value part",
+    realization: "the street verdict's own realization",
+    price:
+      'the fold stands where the verdict does not call with q read at the narrow side of his record (omahaRaisedOwnBetReadsRaiserRecord)',
+  },
+  omaha_raised_own_bet_record_own_read: {
+    kind: 'priced',
+    range:
+      "the raiser's non-value share from his own raise record of this size over people's cells, bounded by his shown raises and the indifference share",
+    equity: "the street's facing-bet verdict against the value region and the non-value part",
+    realization: "the street verdict's own realization",
+    price:
+      "the call read the raiser's own lifetime raise record (n > 0) over people's cell (omahaRaisedOwnBetReadsRaiserRecord)",
+  },
+  omaha_raised_own_bet_record_indifference_bound: {
+    kind: 'priced',
+    range:
+      "the raiser's non-value share from his own raise record of this size over people's cells, bounded by his shown raises and the indifference share",
+    equity: "the street's facing-bet verdict against the value region and the non-value part",
+    realization: "the street verdict's own realization",
+    price:
+      "q priced at the call's bluff-catcher indifference share paid / (paid + winnable), below his record's q (omahaRaisedOwnBetReadsRaiserRecord)",
+  },
+  omaha_token_call_equity_node_keyed: {
+    kind: 'priced',
+    range: 'no new range: the token-call bar keeps the range model it already prices against',
+    equity:
+      "the same equity model, drawn from a stream keyed by the node's public state and the Horse's own cards at 3x the variant's sample budget without the early exit (HorseTokenCallNodeKeyedEquity.ts)",
+    realization: "the token-call bar's own realization",
+    price:
+      'the call where that node-keyed estimate meets the required equity at the effective price < 0.15 (omahaCheapCallEquityIsNodeKeyed, PLO4/PLO5)',
+  },
+  omaha_raised_own_bet_record_call: {
+    kind: 'priced',
+    range:
+      "the raiser's non-value share from his own raise record of this size over people's cells, bounded by his shown raises and the indifference share",
+    equity: "the street's facing-bet verdict against that range",
+    realization: "the street verdict's own realization",
+    price:
+      'the call where the verdict calls at the narrow side of the measurement (omahaRaisedOwnBetReadsRaiserRecord)',
+  },
+  omaha_raise_fold_people_measured_flop: {
+    kind: 'priced',
+    range: "no new range: the heads-up flop raise price keeps the bettor's range it reads",
+    equity:
+      "the Horse's equity against the continuing part of his range, as the heads-up flop raise price computes it",
+    realization:
+      "his fold share to each raise: his own fold-to-raise record where read -> PEOPLE's measured answers to postflop raises for the raise's cell -> the equilibrium share (omahaRaiseFoldIsPeopleMeasured)",
+    price: 'the heads-up flop raise price on that fold share',
+  },
+  omaha_raise_fold_people_measured_turn_river: {
+    kind: 'priced',
+    range: "no new range: the turn/river raise price keeps the bettor's range it reads",
+    equity:
+      "the Horse's equity against the continuing part of his range, as the turn/river raise price computes it",
+    realization:
+      "his fold share to each raise: his own fold-to-raise record where read -> PEOPLE's measured answers to postflop raises for the raise's cell -> the equilibrium share (omahaRaiseFoldIsPeopleMeasured)",
+    price: 'the turn/river raise price on that fold share',
+  },
+  omaha_raise_fold_people_measured_sampled: {
+    kind: 'priced',
+    range: "no new range: the sampled flop/turn raise price keeps the bettor's range it reads",
+    equity:
+      "the Horse's equity against the continuing part of his range, as the sampled flop/turn raise price computes it",
+    realization:
+      "his fold share to each raise: his own fold-to-raise record where read -> PEOPLE's measured answers to postflop raises for the raise's cell -> the equilibrium share (omahaRaiseFoldIsPeopleMeasured)",
+    price: 'the sampled flop/turn raise price on that fold share',
+  },
+  omaha_raise_fold_people_measured_changed: {
+    kind: 'priced',
+    range:
+      "no new range: the raise price that read people's fold to a raise keeps the bettor's range it reads",
+    equity:
+      "the Horse's equity against the continuing part of his range, as that raise price computes it",
+    realization:
+      "his fold share to each raise: his own fold-to-raise record where read -> PEOPLE's measured answers to postflop raises for the raise's cell -> the equilibrium share (omahaRaiseFoldIsPeopleMeasured)",
+    price:
+      'the flop, turn/river or sampled raise price on that fold share; the receipt names the change it made',
+  },
+  omaha_bluff_roll_priced_scare_blocker_plan: {
+    kind: 'priced',
+    range: 'no new range: the V38 EV engine prices the turn bet against the check',
+    equity: "the Horse's equity, realized by street and position, in the V38 EV engine",
+    realization:
+      "the V38 EV engine's fold model, the scare-card blocker read applied without regard to the drawn barrel plan",
+    price: 'the turn bet only where its EV beats the check (omahaBarrelPlanRollIsPriced)',
+  },
+  omaha_flop_raise_priced_resized: {
+    kind: 'priced',
+    range: "the bettor's measured flop range by line and size (his shown record shrunk toward it)",
+    equity: 'two-card-runout equity of the hand against each strength bin of holdings',
+    realization:
+      'his fold share the equilibrium minimum defence of the pot he is offered; the street realization factor',
+    price: 'each raise size against the call and the fold, by more than the equity estimate error',
+  },
+  omaha_flop_raise_priced_called: {
+    kind: 'priced',
+    range: "the bettor's measured flop range by line and size (his shown record shrunk toward it)",
+    equity: 'two-card-runout equity of the hand against each strength bin of holdings',
+    realization:
+      'his fold share the equilibrium minimum defence of the pot he is offered; the street realization factor',
+    price: 'each raise size against the call and the fold, by more than the equity estimate error',
+  },
+  omaha_flop_raise_priced_folded: {
+    kind: 'priced',
+    range: "the bettor's measured flop range by line and size (his shown record shrunk toward it)",
+    equity: 'two-card-runout equity of the hand against each strength bin of holdings',
+    realization:
+      'his fold share the equilibrium minimum defence of the pot he is offered; the street realization factor',
+    price: 'each raise size against the call and the fold, by more than the equity estimate error',
+  },
+  omaha_river_trips_board_boat_called: {
+    kind: 'priced',
+    range:
+      'every holding of the unseen cards (exact count, the Horse cards and dead cards removed)',
+    equity: 'whether any holding beats the full house (quads or a straight flush on a trips board)',
+    realization:
+      'the measured result of nut-class full house river raises on trips boards (-62 bb a raise, Nov 12-26)',
+    price: 'the raise becomes the call; the call itself stays with the facing-bet verdicts',
+  },
+  omaha_river_value_bet_priced: {
+    kind: 'priced',
+    range: 'the measured strength histogram of a heads-up river checker, exact card removal',
+    equity: 'exact share of the hand against the hands that continue',
+    realization: 'his fold share: equilibrium moved by his own lifetime public river fold record',
+    price:
+      'the value bet against the showdown value of the check, by more than his fold rate error',
+  },
+  omaha_river_bluff_priced: {
+    kind: 'priced',
+    range: 'the measured heads-up river range, exact card removal',
+    equity: 'exact share of the hand against the hands that continue',
+    realization:
+      'his card-removed fold share: equilibrium moved by his own lifetime public river fold record',
+    price:
+      'the bluff against the check by more than his fold rate error, with a positive blocker effect',
+  },
+  omaha_flop_turn_line_priced: {
+    kind: 'priced',
+    range: 'no new range: the V38 EV engine prices the spot',
+    equity: "the Horse's equity, realized by street and position, in the V38 EV engine",
+    realization:
+      "his fold share to every bet size: his own fold-to-bet record -> PEOPLE's heads-up answers by line, pot type and size -> equilibrium s / (P + s)",
+    price: 'the V38 EV comparison of every bet size against the check, on that fold share',
+  },
+  omaha_river_bluff_priced_on_people_folds: {
+    kind: 'priced',
+    range: 'the measured heads-up river range, exact card removal',
+    equity: 'exact share of the hand against the hands that continue',
+    realization:
+      "his card-removed fold share: his own lifetime public river fold record -> people's population for the line and size -> equilibrium",
+    price:
+      'the bluff against the check by more than his fold rate error, on the price alone (the blocker leg did not hold)',
+  },
+  omaha_river_opening_recency_changed: {
+    kind: 'priced',
+    range: 'the measured heads-up river range, exact card removal',
+    equity: 'exact share of the hand against the hands that continue',
+    realization:
+      "his card-removed fold share from 7-day recency blended with live-session river folds -> people's population -> equilibrium, plus his recency-blended river raise-facing-bet rate",
+    price:
+      '3-outcome river opening EV (fold, call, raise-back fold) against the check by more than combined fold and raise-back error',
+  },
+  omaha_multiway_river_bluff_priced_on_blockers: {
+    kind: 'priced',
+    range: 'the measured people-only river range of each opponent, exact card removal',
+    equity: 'exact share of the hand against each range; a continued bet is scored as lost',
+    realization:
+      "each opponent's card-removed fold share: multiway equilibrium moved by people's multiway population and his own record",
+    price:
+      'the bluff against the check by more than the fold rates error, with a positive blocker effect on the field',
+  },
+  omaha_four_way_plus_river_bluff_priced_on_blockers: {
+    kind: 'priced',
+    range: 'the measured people-only river range of each opponent, exact card removal',
+    equity: 'exact share of the hand against each range; a continued bet is scored as lost',
+    realization:
+      "each opponent's card-removed fold share: multiway equilibrium moved by people's multiway population and his own record",
+    price:
+      'the bluff against the check by more than the fold rates error, with a positive blocker effect on the field',
+  },
+  omaha_river_bluff_priced_on_range: {
+    kind: 'priced',
+    range: 'the measured heads-up river ranges of both players, exact card removal',
+    equity: 'exact share of the hand against the hands that continue',
+    realization:
+      'his card-removed fold share: equilibrium moved by his own lifetime public river fold record',
+    price:
+      'the bluff against the check by more than his fold rate error, with the range advantage and inside the bluffs the range value carries',
+  },
+  omaha_turn_bluff_priced_on_blockers: {
+    kind: 'priced',
+    range: 'the measured heads-up turn range by role, line and texture, exact card removal',
+    equity: 'the sampled share of the hand with a card to come against the hands that continue',
+    realization:
+      'his card-removed fold share (equilibrium moved by his own turn fold record), the turn realization, his raise-back share',
+    price:
+      'the bet against the check by more than the fold rate and sampler errors, with a positive blocker effect',
+  },
+  omaha_turn_bluff_priced_on_range: {
+    kind: 'priced',
+    range: 'the measured heads-up turn ranges of both players by role, line and texture',
+    equity: 'the sampled share of the hand with a card to come against the hands that continue',
+    realization:
+      'his card-removed fold share (equilibrium moved by his own turn fold record), the turn realization, his raise-back share',
+    price:
+      'the bet against the check by more than the fold rate and sampler errors, with the range advantage and inside the bluffs the range value carries',
+  },
   omaha_river_checked_to_bet_measured: {
     kind: 'priced',
     range: 'the checker range after his river check (card-impact range, no opponent kind)',
@@ -754,7 +1788,7 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
     'a fixed +0.04 equity implied credit only with a physical draw and equity >= 0.25'
   ),
   plo_opponent_presumed_aggressive: partly(
-    ['omahaNeutralUnknown', 'omahaMathCore'],
+    ['omahaNeutralUnknown', 'omahaMathCore', 'omahaPresumptionReadsHisRecord'],
     'every unknown Omaha opponent is presumed a maniac (raise width, call-down) until his record disproves it (owner update 2026-10-27); a label prior, not a measured population prior'
   ),
   maniac_pressure_preflop: partly(
@@ -822,4 +1856,5 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
     'owner_game_rule',
     'the owner VPIP floor (a game rule, not strategy)'
   ),
-});
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new receipt's basis is its option's declaration "omahaReferenceRuleBasis"
+}, DECLARED_REFERENCE_RULE_BASIS);

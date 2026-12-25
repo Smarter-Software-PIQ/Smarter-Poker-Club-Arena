@@ -1,0 +1,6 @@
+scripts/ci/fixtures/tournament-create-request/current-dependencies.json
+scripts/qualification/fixtures/horse-cash-november/transition-guarantee-protected-proof.sql
+scripts/qualification/spin-expiry-committed-refund-oracle.py
+supabase/migrations/20261004195024_managed_game_browser_updates_use_command_gateway.sql
+supabase/migrations/20261018170308_union_statements_distinguish_missing_legacy_payment_details.sql
+tests/fixtures/union-statement-availability/bomb-after.sql

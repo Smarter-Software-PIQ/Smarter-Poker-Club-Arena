@@ -14,7 +14,8 @@
  *   4. Shadow re-decision counts (same/changed overall & person-present), exact change rate
  *      + 95% Wilson CI, and people-first share
  *   5. Shadow skip counters (backlog, budget, rate, stage_self_disabled, redecide_failed, etc.)
- *   6. Safety & latency since `since`: horse_error_log, alarm/config_error/illegal/exception/breaker,
+ *   6. Safety & latency since `since`: Horse errors from three sources (horse_error_log, failing features of the
+ *      flush receipts, live /metrics: scripts/ops/horse-errors-lib.mjs), alarm/config_error/illegal/exception/breaker,
  *      and horse_brain_flush_receipts latency (nlh / style_read / shadow avg/max/>100ms %)
  *   7. Deterministic verdict: HEALTHY_ACTIVE | HEALTHY_IDLE | ROLLBACK_TRIGGERED + ready-to-paste
  *      inbox receipt summary.
@@ -26,6 +27,12 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  EXIT_UNKNOWN,
+  boundedReadTimeoutMs,
+  readFailure,
+  unknownVerdictLine,
+} from './read-only-query-lib.mjs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -41,6 +48,7 @@ import {
   resolveLinkedSupabaseWorkdir,
   resolveShadowWindow,
 } from './shadow-read-report-lib.mjs';
+import { readHorseErrors } from './horse-errors-lib.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -88,7 +96,8 @@ export function querySupabaseReadOnly(sql, { cwd = REPO_ROOT, supabaseWorkdir = 
     cwd: linkedWorkdir,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: 45_000,
+    // read-only: a bounded, longer timeout (read-only-query-lib; was a fixed 45 s that evening load ran past)
+    timeout: boundedReadTimeoutMs(),
     maxBuffer: 16 * 1024 * 1024,
   });
 
@@ -200,6 +209,22 @@ export async function runCli(argv, injectedDeps = {}) {
   const firstBatch = Array.isArray(batchRows) ? batchRows[0] : batchRows;
   const dbSnapshot = firstBatch?.snapshot ?? firstBatch ?? {};
 
+  // Step 3: Horse errors, by the one shared three-source read (scripts/ops/horse-errors-lib.mjs). Its first source
+  // is the report's horse_error_log count; the batch above no longer counts that table itself.
+  const horseErrors = await readHorseErrors({
+    since: windowMeta.since,
+    until: windowMeta.until,
+    queryDb: (sql) => querySupabase(String(sql).replace(/;\s*$/, '')),
+    ...(injectedDeps.fetchMetricsText ? { fetchMetricsText: injectedDeps.fetchMetricsText } : {}),
+    metricsUrl: String(options.healthUrl).replace(/\/health\/?$/, '/metrics'),
+    skipMetrics: options.skipHealth === true,
+  });
+  dbSnapshot.horseErrors = horseErrors;
+  dbSnapshot.errorLog = {
+    count: horseErrors.sources.errorLog.occurrences,
+    recent: horseErrors.sources.errorLog.byReason.slice(0, 10),
+  };
+
   const report = buildShadowReadReport({
     option: options.option,
     switchRow,
@@ -229,7 +254,10 @@ if (isDirectRun) {
       process.exitCode = exitCode;
     })
     .catch((err) => {
-      process.stderr.write(`Fatal error: ${err instanceof Error ? err.message : String(err)}\n`);
-      process.exitCode = 2;
+      // A read that failed or timed out has no answer: VERDICT=UNKNOWN, exit 3 (2026-12-17). Never a verdict.
+      const failure = readFailure(err);
+      process.stderr.write(`Fatal error: ${failure.detail}\n`);
+      process.stdout.write(`${unknownVerdictLine(failure)}\n`);
+      process.exitCode = EXIT_UNKNOWN;
     });
 }

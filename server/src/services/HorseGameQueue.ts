@@ -67,6 +67,57 @@ export interface HorseQueueGameInfo {
   bigBlind: number | null;
 }
 
+/* ── A REPEAT JOIN KEEPS ITS PLACE (2026-11-22) ─────────────────────────────
+   cash_game_waitlist_one_open allows one OPEN row per (game, player), and open
+   means 'waiting' OR 'notified' (the tick has called the name into a chair and
+   is holding it). The fleet's queue read used to ask for 'waiting' rows only,
+   so a horse whose name had just been called looked like it was on no list,
+   the planner could put it down for that game again, and the database refused
+   the whole batch insert (23505): 67 refusals in the 24 hours to 02:21 UTC on
+   2026-11-23, all from this insert, all 60 players horses, and in each case
+   read back the row had been called and was later seated or expired. Every
+   other game's arrival in that batch was lost with it. A person's door
+   (fn_cash_game_join) already answers a repeat join with the place they hold
+   (ON CONFLICT DO NOTHING, then their position); this is the same answer for
+   the fleet. */
+
+/** One open row of a game's list as the fleet reads it. */
+export interface OpenListRow {
+  id: string;
+  game_id: string;
+  user_id: string;
+  status: string;
+}
+
+/** The statuses cash_game_waitlist_one_open treats as one open place. */
+export const OPEN_LIST_STATUSES = ['waiting', 'notified'] as const;
+
+/**
+ * PURE. The plan with every arrival removed whose horse will still hold an
+ * open place on that game's list once this cycle's cancels land. A 'notified'
+ * row is never cancelled here (the cancel only touches 'waiting' rows), so it
+ * always holds its place; a 'waiting' row holds it unless this plan cancels it.
+ * Nothing else changes: every cancel, every other arrival and every existing
+ * row (its place in line included) stay exactly as planned.
+ */
+export function keepHeldPlaces(
+  plan: HorseQueuePlan,
+  openRows: readonly OpenListRow[]
+): HorseQueuePlan {
+  if (plan.add.length === 0 || openRows.length === 0) return plan;
+  const cancelled = new Set(plan.cancel);
+  const held = new Set<string>();
+  for (const r of openRows) {
+    if (r.status !== 'notified' && (r.status !== 'waiting' || cancelled.has(r.id))) continue;
+    held.add(`${r.game_id}\u0000${r.user_id}`);
+  }
+  if (held.size === 0) return plan;
+  return {
+    cancel: plan.cancel,
+    add: plan.add.filter((a) => !held.has(`${a.game_id}\u0000${a.user_id}`)),
+  };
+}
+
 /** How long a horse stays in line before it gives up, 25 to 55 minutes. */
 export function queuePatienceMs(rowId: string): number {
   return (25 + (mix32(horseHash(`${rowId}:patience`)) % 31)) * 60_000;
@@ -140,6 +191,16 @@ export function comparableGames(
  * - at most ONE new horse per game per cycle, chosen from the asking tables'
  *   pools, never a horse already seated in that game or on its list.
  */
+/**
+ * Maximum horse-only waiting list depth when a game's 2nd table is refused by
+ * the hourly horse-only table cap (`fn_cash_hourly_feeder_admissible = false`).
+ * Matches the DB 3-player auto-start rule (Dan 2026-12-07): never stack 3+
+ * horses onto a full game that cannot open a 2nd table, avoiding wasted
+ * insert/cancel churn while leaving room for a real player joining as #3 to
+ * immediately trigger the 2nd table.
+ */
+export const MAX_CAPPED_HORSE_WAIT = 2;
+
 export function planHorseQueues(input: {
   asks: readonly HorseQueueAsk[];
   tables: readonly QueueGameTable[];
@@ -148,6 +209,8 @@ export function planHorseQueues(input: {
   humanWaitingGameIds: ReadonlySet<string>;
   seatedByGame: ReadonlyMap<string, ReadonlySet<string>>;
   nowMs: number;
+  /** Games whose 2nd table is currently refused by the hourly cap (cap at 2). */
+  cappedGameIds?: ReadonlySet<string>;
   /** Variant and big blind per game; a game missing here is never comparable. */
   gameInfo?: ReadonlyMap<string, HorseQueueGameInfo>;
   /** Horses seated at any open table, any game. */
@@ -158,6 +221,7 @@ export function planHorseQueues(input: {
 }): HorseQueuePlan {
   const gameInfo = input.gameInfo ?? new Map<string, HorseQueueGameInfo>();
   const seatedAnywhere = input.seatedAnywhere ?? new Set<string>();
+  const cappedGameIds = input.cappedGameIds ?? new Set<string>();
   const allFull = new Map<string, boolean>();
   for (const t of input.tables) {
     const full = t.maxPlayers > 0 && t.seated >= t.maxPlayers;
@@ -171,7 +235,11 @@ export function planHorseQueues(input: {
     if (a.gameId && a.variant !== undefined && !gameKind.has(a.gameId))
       gameKind.set(a.gameId, { variant: a.variant, bigBlind: a.bigBlind });
     if (!a.gameId || a.waitTarget <= 0) continue;
-    desired.set(a.gameId, Math.max(desired.get(a.gameId) ?? 0, Math.floor(a.waitTarget)));
+    const rawTarget = Math.floor(a.waitTarget);
+    const effectiveTarget = cappedGameIds.has(a.gameId)
+      ? Math.min(rawTarget, MAX_CAPPED_HORSE_WAIT)
+      : rawTarget;
+    desired.set(a.gameId, Math.max(desired.get(a.gameId) ?? 0, effectiveTarget));
     const p = pools.get(a.gameId) ?? [];
     p.push(...a.pool);
     pools.set(a.gameId, p);
@@ -326,4 +394,69 @@ export function planHorseQueues(input: {
     linesOf.set(keep.user_id, [...(linesOf.get(keep.user_id) ?? []), gameId]);
   }
   return { cancel, add };
+}
+
+/**
+ * TABLE-2 ANTI-STALL BRIDGE ON INITIAL SPAWN.
+ *
+ * When a freshly spawned secondary cash table (created within the last 5
+ * minutes in a cluster with >= 2 active tables) has 1 or 2 seated humans and
+ * 0 pending offers (for example because one of the 3 initial spawn waiters
+ * expired or declined), allow a single liquidity bridge horse to sit there so
+ * the 1-2 seated humans immediately get dealt cards instead of stalling
+ * short-handed. Once a 3rd human joins, a bridge horse is already seated, or
+ * the table ages past initial launch, normal horse policy resumes.
+ */
+export const TABLE2_ANTI_STALL_WINDOW_MS = 5 * 60_000;
+export const TABLE2_ANTI_STALL_MIN_CLUSTER_TABLES = 2;
+export const TABLE2_ANTI_STALL_MIN_HUMANS = 1;
+export const TABLE2_ANTI_STALL_MAX_HUMANS = 2;
+export const TABLE2_ANTI_STALL_BRIDGE_HORSES = 1;
+
+export interface Table2AntiStallInput {
+  clusterId: string | null | undefined;
+  clusterTableCount: number;
+  isPrimaryMain?: boolean;
+  createdAt: string | number | null | undefined;
+  nowMs: number;
+  seatedHumans: number;
+  seatedHorses: number;
+  pendingOffers: number;
+  maxPlayers: number;
+}
+
+/**
+ * PURE. Returns true when a freshly spawned secondary cluster table should
+ * accept a single liquidity bridge horse so 1-2 seated humans can be dealt
+ * cards without stalling short-handed.
+ */
+export function needsTable2AntiStallBridge(input: Table2AntiStallInput): boolean {
+  if (!input.clusterId) return false;
+  if (input.isPrimaryMain === true) return false;
+  if (input.clusterTableCount < TABLE2_ANTI_STALL_MIN_CLUSTER_TABLES) return false;
+  if (
+    input.seatedHumans < TABLE2_ANTI_STALL_MIN_HUMANS ||
+    input.seatedHumans > TABLE2_ANTI_STALL_MAX_HUMANS
+  ) {
+    return false;
+  }
+  if (input.pendingOffers > 0) return false;
+  if (input.seatedHorses >= TABLE2_ANTI_STALL_BRIDGE_HORSES) return false;
+  if (input.maxPlayers <= 0 || input.seatedHumans + input.seatedHorses >= input.maxPlayers) {
+    return false;
+  }
+  const createdMs =
+    typeof input.createdAt === 'number'
+      ? input.createdAt
+      : typeof input.createdAt === 'string'
+        ? Date.parse(input.createdAt)
+        : NaN;
+  if (!Number.isFinite(createdMs) || !Number.isFinite(input.nowMs)) return false;
+  const ageMs = input.nowMs - createdMs;
+  return ageMs >= 0 && ageMs <= TABLE2_ANTI_STALL_WINDOW_MS;
+}
+
+/** PURE. Returns 1 when the Table-2 anti-stall bridge applies, 0 otherwise. */
+export function table2AntiStallBridgeSeats(input: Table2AntiStallInput): number {
+  return needsTable2AntiStallBridge(input) ? TABLE2_ANTI_STALL_BRIDGE_HORSES : 0;
 }

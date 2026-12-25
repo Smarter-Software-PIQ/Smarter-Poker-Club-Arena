@@ -115,13 +115,13 @@ jobs:
 
           COMPONENT=client
           if [ "$GITHUB_EVENT_NAME" = repository_dispatch ]; then COMPONENT="$REQUESTED_COMPONENT"; fi
-          case "$COMPONENT" in client|private-record-gateway|private-record-bootstrap|private-record-credentials|private-record-inspect) ;; *) echo '::error::Unknown publication component'; exit 1;; esac
+          case "$COMPONENT" in client|private-record-gateway|private-record-bootstrap|private-record-credentials|private-record-inspect|private-record-rebind) ;; *) echo '::error::Unknown publication component'; exit 1;; esac
           echo "component=$COMPONENT" >> "$GITHUB_OUTPUT"
           echo "sha=$TARGET" >> "$GITHUB_OUTPUT"
           echo "Publishing target: ${TARGET:0:7}; current main: ${TIP:0:7}; trigger: ${GITHUB_SHA:0:7}"
 
       - name: Checkout the exact protected runtime admission source
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ steps.target.outputs.sha }}
           fetch-depth: 0
@@ -147,7 +147,7 @@ jobs:
           fi
       - name: Preserve immutable runtime admission evidence
         if: steps.target.outputs.component == 'client' && steps.runtime.outputs.publish == 'false'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: club-arena-runtime-admission
           path: runtime-admission.json
@@ -237,8 +237,16 @@ jobs:
             exit 0
           fi
 
-          OK=$(timeout 30s gh api "repos/${{ github.repository }}/commits/$HEAD/check-runs?per_page=100" \
-                 --jq '[.check_runs[] | select(.name=="Client Unit Tests (vitest)" and .conclusion=="success")] | length' 2>/dev/null || echo 0)
+          CHECK_RUNS_ERR=$(mktemp)
+          OK=$(
+            timeout 30s gh api --paginate --slurp \
+              "repos/${{ github.repository }}/commits/$HEAD/check-runs?check_name=Client%20Unit%20Tests%20%28vitest%29&status=completed&per_page=100" 2>"$CHECK_RUNS_ERR" \
+              | jq -r '[.[].check_runs[] | select(.name=="Client Unit Tests (vitest)" and .conclusion=="success")] | length'
+          ) || OK=0
+          if [ -s "$CHECK_RUNS_ERR" ]; then
+            echo "::warning::check-runs lookup failed: $(tr '\n' ' ' < "$CHECK_RUNS_ERR")"
+          fi
+          rm -f "$CHECK_RUNS_ERR"
           if [ "${OK:-0}" -ge 1 ]; then
             echo "tests_proven=true" >> "$GITHUB_OUTPUT"
             echo "::notice::tree $TREE already passed Client Unit Tests on PR #$PR head ${HEAD:0:7} - skipping the shards."
@@ -275,12 +283,12 @@ jobs:
       attestations: write
     steps:
       - name: Checkout the admitted gateway source
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ needs.publish-needed.outputs.target_sha }}
           fetch-depth: 1
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
       - name: Compile and qualify the gateway
@@ -304,7 +312,7 @@ jobs:
         env:
           BUNDLE: ${{ steps.gateway-attestation.outputs.bundle-path }}
         run: cp "$BUNDLE" "$RUNNER_TEMP/gateway-transfer/attestation.jsonl"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: private-record-gateway-${{ needs.publish-needed.outputs.target_sha }}
           path: ${{ runner.temp }}/gateway-transfer
@@ -320,7 +328,8 @@ jobs:
       ((needs.publish-needed.outputs.component == 'private-record-gateway' && needs.build-record-gateway.result == 'success') ||
        needs.publish-needed.outputs.component == 'private-record-bootstrap' ||
        needs.publish-needed.outputs.component == 'private-record-credentials' ||
-       needs.publish-needed.outputs.component == 'private-record-inspect'))
+       needs.publish-needed.outputs.component == 'private-record-inspect' ||
+       needs.publish-needed.outputs.component == 'private-record-rebind'))
       && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]'))) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     concurrency:
       group: publish-club-arena-production

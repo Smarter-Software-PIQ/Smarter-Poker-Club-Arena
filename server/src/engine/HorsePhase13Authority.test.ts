@@ -150,6 +150,11 @@ describe('P13.3 maniac pressure (2026-10-22): every selection is null and the PL
       HORSE_PHASE13_VARIANTS.filter((v) => PHASE13_PROTECTED_RELEASE_SELECTIONS[v] !== null)
     ).toEqual([]);
     expect(Object.keys(RETIRED_2026_10_22_PHASE13_SELECTIONS).sort()).toEqual(['plo4', 'plo8']);
+    // 2026-12-21: Dan removed the 9-max 3-handed rake discount, moving the
+    // Phase 13 contract digest; retired 2026-10-22 records keep their original
+    // contractDigest and are now refused by contract_digest_mismatch.
+    const RETIRED_2026_10_22_CONTRACT_DIGEST =
+      '0cd88d970c600fb64933337672af349e9d106402d4edfcc3510e1f26374741f8';
     for (const variant of ['plo4', 'plo8'] as const) {
       const retained = RETIRED_2026_10_22_PHASE13_SELECTIONS[variant]!;
       expect(Object.isFrozen(retained)).toBe(true);
@@ -159,15 +164,19 @@ describe('P13.3 maniac pressure (2026-10-22): every selection is null and the PL
         variant,
         sourceSha: 'da94e43740fa4940e7d1f6e4488264c2b6ffb58a',
         packVersion: HORSE_PHASE13_PACK_VERSION,
-        contractDigest: PHASE13_RUNNING_CONTRACT_DIGEST,
+        contractDigest: RETIRED_2026_10_22_CONTRACT_DIGEST,
         approvalGeneration: 1,
         expiresAt: null,
         withdrawn: null,
       });
-      const refused = admitHorsePhase13ReleaseAuthority(variant, Date.now(), retained);
+      const refused = admitHorsePhase13ReleaseAuthority(
+        variant,
+        Date.UTC(2026, 11, 11, 18, 0, 0),
+        retained
+      );
       expect(refused, variant).toEqual({
         status: 'refused',
-        reason: 'policy_digest_mismatch',
+        reason: 'contract_digest_mismatch',
         transient: false,
       });
       expect(selectedHorsePhase13Authority(variant, refused)).toBeNull();
@@ -293,9 +302,12 @@ describe('P13.3 maniac pressure (2026-10-22): every selection is null and the PL
         // the running policy digest through its own committed selection.
         const retained = RETIRED_2026_10_22_PHASE13_SELECTIONS[variant];
         if (retained?.qualificationPath === `docs/evidence/phase13/${file}`) {
-          expect(admitHorsePhase13ReleaseAuthority(variant, Date.now(), retained), file).toEqual({
+          expect(
+            admitHorsePhase13ReleaseAuthority(variant, Date.UTC(2026, 11, 11, 18, 0, 0), retained),
+            file
+          ).toEqual({
             status: 'refused',
-            reason: 'policy_digest_mismatch',
+            reason: 'contract_digest_mismatch',
             transient: false,
           });
           continue;

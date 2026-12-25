@@ -1,0 +1,9 @@
+scripts/ci/fixtures/hand-submission/current-authorities-20260918.json
+scripts/dev/fixtures/departure-closing-functions.sql
+scripts/dev/test-diamond-wheel-single-spin-race.sh
+scripts/ops/build-settlement-conservation-index-concurrently.sql
+scripts/qualification/approved-agent-adjustment/fixtures/money-component-owners.json
+scripts/verification-harness/horse-request-legacy-f06-preimage.json
+supabase/migrations/20260921052548_payee_documents_are_private_to_their_payee_and_rosters_are_n.sql
+supabase/migrations/20261015220231_diamond_launch_copy_and_report_only_rule_are_explicit.sql
+tests/fixtures/union-ops-financial-admin/assertions.sql

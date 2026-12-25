@@ -231,18 +231,30 @@ describe('a Lightning player between hands', () => {
       expect(page).not.toMatch(/spectatorLightningStates\[tableState\.clusterId\] != null/);
     });
 
-    it('offers no chair to tap on a Lightning game table', () => {
-      expect(page).toMatch(/!lightningRoom &&\s*\/\*[\s\S]*?\*\/\s*!anchorLightningClusterId &&/);
+    it('offers no chair to pick on a Lightning game table: an open chair is a + into Join Lightning', () => {
+      /* Dan 2026-12-17: "IF I WAS 'KICKED' I SHOULD SEE A + BUTTON, NOT AN
+         EMPTY BUTTON". On the Lightning view of a game's own table an open
+         chair is a +, but the tap never buys that chair: handleSeatClick sends
+         it to the player's own room or the Join Lightning door (2026-10-24,
+         "YOU DON'T SELECT YOUR SEAT"). */
+      expect(page).toMatch(
+        /!lightningRoom &&\s*\/\*[\s\S]*?\*\/\s*\(!anchorLightningClusterId \|\| lightningObserver\) &&/
+      );
+      expect(page).toMatch(
+        /if \(anchorLightningClusterId && heroSeatRef\.current <= 0 && tableState\.heroSeat <= 0\) \{\s*openLightningAnchorEntry\(\);\s*return;/
+      );
     });
 
     it('sends a lapsed Lightning chair back through Join Lightning, never the list', () => {
       /* Join Lightning is one tap (2026-10-24): the refusal opens the game's
          door with the amount question already up, never the waiting list. */
       expect(page).toMatch(
-        /if \(anchorLightningClusterId\) \{\s*\/\*[\s\S]*?\*\/\s*openLightningAnchorEntry\(\);\s*return false;\s*\}\s*toast\.info\('This Seat Is Reserved/
+        /if \(anchorLightningClusterId\) \{\s*\/\*[\s\S]*?\*\/\s*openLightningAnchorEntry\(\);\s*return false;\s*\}\s*toast\.info\(\s*\/must-move list\/i\.test\(rawRefusalMessage\)\s*\?\s*message\s*:\s*'This Seat Is Reserved/
       );
+      /* A player who already holds a chair in the room goes straight back to
+         it (Dan 2026-12-17); everyone else takes the Join Lightning door. */
       expect(page).toMatch(
-        /const openLightningAnchorEntry = \(\) => \{\s*if \(!anchorLightningClusterId\) return;\s*navigate\(lightningJoinRoute\(anchorLightningClusterId\)\);\s*\};/
+        /const openLightningAnchorEntry = \(\) => \{\s*if \(!anchorLightningClusterId\) return;\s*\/\*[\s\S]*?\*\/\s*if \(lightningHandoffRef\.current\?\.readyPoolSessionId\) \{\s*lightningHandoffRef\.current\.viewReady\(\);\s*return;\s*\}\s*navigate\(lightningJoinRoute\(anchorLightningClusterId\)\);\s*\};/
       );
     });
   });

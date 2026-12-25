@@ -15,7 +15,7 @@ export const TIER_LABELS: Record<Tier, string> = {
 export const TIER_COLORS: Record<Tier, string> = {
   daily: 'var(--realism-cyan, #55e8ff)',
   weekly: 'var(--realism-chrome, #b8c4c9)',
-  monthly: 'var(--realism-gold, #ffc93c)',
+  monthly: 'var(--realism-chrome, #b8c4c9)',
 };
 
 export const TIER_CONTROL_ICONS: Record<Tier, CasinoControlIconVariant> = {
@@ -67,6 +67,13 @@ export const MISSION_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
   day: 'numeric',
   timeZone: 'UTC',
 });
+
+/** What a claim says when the combined activity cap held a reward back. The reward stays in the vault. */
+export function activityLimitMessage(paidNow: number): string {
+  return paidNow > 0
+    ? `${paidNow.toLocaleString()} Diamonds Paid. Activity Limit Reached, So The Rest Stays In Your Vault`
+    : 'Activity Limit Reached. This Reward Stays In Your Vault To Claim Another Day';
+}
 
 /** Restore keyboard focus after a state update removes the activated control. */
 export function focusAfterMissionUpdate(targetId: string): void {

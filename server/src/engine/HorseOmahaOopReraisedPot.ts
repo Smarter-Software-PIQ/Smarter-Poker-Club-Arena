@@ -143,6 +143,7 @@ import {
   RERAISED_POT_VARIANTS,
   omahaReraisedEquity,
   omahaReraisedEquityAgainst,
+  omahaReraisedEquityInPercentileBand,
   omahaReraisedPremium,
   preflopRaiseCount,
 } from './HorseOmahaReraisedPot.js';
@@ -407,18 +408,10 @@ export function omahaOopReraisedClassCell(
   const declaredFourBet =
     fourBet && (lo >= OOP_PRIOR_BAND_FOUR_BET[0] - 1e-9 || (i.outOfPosition && dominatedKeyCard));
   const effLo = fourBet ? Math.max(lo, 0.7) : lo;
-  const equity = omahaReraisedEquity(
-    i.hole,
-    [],
-    i.dead,
-    declaredFourBet
-      ? (h) => omahaReraisedPremium(h)
-      : (h) => {
-          const p = omahaPreflopPercentile([...h], false);
-          return p >= effLo && p <= hi;
-        },
-    OOP_EQUITY_SAMPLES
-  );
+  // against a percentile band: omahaReraisedEquity bit for bit, through the id sampler (2026-11-26)
+  const equity = declaredFourBet
+    ? omahaReraisedEquity(i.hole, [], i.dead, (h) => omahaReraisedPremium(h), OOP_EQUITY_SAMPLES)
+    : omahaReraisedEquityInPercentileBand(i.hole, i.dead, effLo, hi, OOP_EQUITY_SAMPLES);
   if (equity === null) return null;
   if (commitment)
     return equity > price
@@ -561,6 +554,13 @@ export interface OmahaReraisedCallPricing {
   /** the seat-order facts behind inPosition (receipts; absent: not derived) */
   position?: OmahaReraisedPosition;
   /**
+   * omahaReraisedPositionVsEveryoneToAct (default off): the chance the Horse plays the flop out of position, from the
+   * players who act after him on later streets (in for the price: certain; still to act: their measured chance to
+   * continue, omahaReraisedPendingContinue). Present only with the option on in a PLO4/PLO5 cash table hand with
+   * hero in position against the re-raiser; the realization is then weighted by it. Absent: inPosition decides.
+   */
+  oopWeight?: number;
+  /**
    * other players in the pot besides the re-raiser. PLO4/PLO5 cash: the players
    * who have called the current price (the measurements' count). Tournaments,
    * fast-table cash: those, and a raiser of this hand still to act (as before).
@@ -655,12 +655,17 @@ export function omahaReraisedCallEv(
   const price = call / potAfter;
   const behind = Math.max(0, Math.min(stack - call, Math.max(0, p.raiserBehind)));
   const sprAfter = behind / potAfter;
-  const realization = omahaReraisedCallRealization(
-    p.inPosition,
-    sprAfter,
-    p.othersIn,
-    p.headsUpDiluted ?? 0
-  );
+  const realization =
+    p.oopWeight !== undefined && Number.isFinite(p.oopWeight)
+      ? (() => {
+          const w = Math.min(1, Math.max(0, p.oopWeight));
+          return (
+            w * omahaReraisedCallRealization(false, sprAfter, p.othersIn, p.headsUpDiluted ?? 0) +
+            (1 - w) *
+              omahaReraisedCallRealization(true, sprAfter, p.othersIn, p.headsUpDiluted ?? 0)
+          );
+        })()
+      : omahaReraisedCallRealization(p.inPosition, sprAfter, p.othersIn, p.headsUpDiluted ?? 0);
   const award =
     potAfter * (1 - clamp01(Number.isFinite(p.rakeFraction) ? p.rakeFraction : 0, 0, 0.5));
   const evCall = realization * equity * award - call;
@@ -697,6 +702,12 @@ export function omahaReraisedCallPriced(
   const lo = 1 - width;
   const inRange =
     lo <= 1e-9 ? () => true : (h: readonly Card[]) => omahaPreflopPercentile([...h], false) >= lo;
+  // Heads-up against the re-raiser: omahaReraisedEquity(hole, [], dead, inRange), the same number bit for bit; a
+  // range narrower than all hands takes the id sampler (percentile in [lo, 1]: every percentile is at most 1).
+  const headsUpEquity = (): number | null =>
+    lo <= 1e-9
+      ? omahaReraisedEquity(hole, [], dead, inRange, RERAISE_CALL_EQUITY_SAMPLES)
+      : omahaReraisedEquityInPercentileBand(hole, dead, lo, 1, RERAISE_CALL_EQUITY_SAMPLES);
   const bands = p.othersInBands ?? [];
   // Other players already in for the price: the equity is the share of the pot
   // against the re-raiser and each of them (no separate charge follows).
@@ -720,7 +731,7 @@ export function omahaReraisedCallPriced(
     // for the price charged the 0.35 dilution, so a class fold is still decided
     // by a number and receipted (omaha_reraised_call_priced_heads_up_diluted),
     // never left an unpriced call.
-    const headsUp = omahaReraisedEquity(hole, [], dead, inRange, RERAISE_CALL_EQUITY_SAMPLES);
+    const headsUp = headsUpEquity();
     if (headsUp === null) return null;
     const { othersInBands: _unused, ...fallback } = p;
     void _unused;
@@ -729,7 +740,7 @@ export function omahaReraisedCallPriced(
       headsUpDiluted: p.othersIn,
     });
   }
-  const equity = omahaReraisedEquity(hole, [], dead, inRange, RERAISE_CALL_EQUITY_SAMPLES);
+  const equity = headsUpEquity();
   if (equity === null) return null;
   return omahaReraisedCallEv(equity, width, call, pot, stack, p);
 }
@@ -811,6 +822,37 @@ export function omahaReraisedPositionOf(
     callersPendingBehind,
     inPosition: ipVsRaiser && inForBehind === 0 && raisersPendingBehind === 0,
   };
+}
+
+/**
+ * omahaReraisedPositionVsEveryoneToAct (PLO lead-7 2026-11-26, default off). The chance that a player who acts after
+ * the Horse on later streets and has not yet answered the current price continues to the flop: one minus his fold to
+ * a re-raise, his own decayed fold-to-3-bet record against an anchored prior worth RERAISED_PENDING_PRIOR_MASS
+ * opportunities. Prior (break-even anchored, then the measured shape of 2026-11-17..24, 58,681 PLO4/PLO5/NLH cash
+ * hands with two or more preflop raises, public actions only): an opener facing a re-raise with a caller in folds
+ * about half the time (measured 49-56%; the break-even of a pot-sized re-raise with no equity when called is 0.5), so
+ * he continues 0.5 (PLO4) / 0.52 (PLO5); a player who has not raised and faces a re-raise cold continues 0.2 / 0.25
+ * (measured 21-34% for a caller of the open; the people at the tables never fold, their own record outweighs this
+ * after a few opportunities). Pure.
+ */
+export const RERAISED_PENDING_CONTINUE_PRIOR: Readonly<
+  Record<'plo4' | 'plo5', { raiser: number; other: number }>
+> = Object.freeze({
+  plo4: { raiser: 0.5, other: 0.2 },
+  plo5: { raiser: 0.52, other: 0.25 },
+});
+export const RERAISED_PENDING_PRIOR_MASS = 8;
+export function omahaReraisedPendingContinue(
+  game: 'plo4' | 'plo5',
+  raisedBefore: boolean,
+  measured: { fold: number; opportunities: number } | null
+): number {
+  const prior = RERAISED_PENDING_CONTINUE_PRIOR[game][raisedBefore ? 'raiser' : 'other'];
+  const n =
+    measured && Number.isFinite(measured.opportunities) ? Math.max(0, measured.opportunities) : 0;
+  if (!measured || !(n > 0) || !Number.isFinite(measured.fold)) return prior;
+  const cont = 1 - Math.min(1, Math.max(0, measured.fold));
+  return (cont * n + prior * RERAISED_PENDING_PRIOR_MASS) / (n + RERAISED_PENDING_PRIOR_MASS);
 }
 
 export type OmahaFlopContinueReason =
@@ -950,16 +992,8 @@ export function omahaDowngradedThreeBetCalls(i: {
   if (!(i.toCall > 0.005) || !(i.pot > 0) || !(i.stack > 0)) return true;
   const call = Math.min(i.toCall, i.stack);
   const [lo, hi] = i.band ?? OOP_PRIOR_BAND_OPEN;
-  const equity = omahaReraisedEquity(
-    i.hole,
-    [],
-    i.dead,
-    (h) => {
-      const p = omahaPreflopPercentile([...h], false);
-      return p >= lo && p <= hi;
-    },
-    OOP_EQUITY_SAMPLES
-  );
+  // omahaReraisedEquity against the percentile band, bit for bit, without its cost (2026-11-26)
+  const equity = omahaReraisedEquityInPercentileBand(i.hole, i.dead, lo, hi, OOP_EQUITY_SAMPLES);
   if (equity === null) return true;
   return (
     equity >=

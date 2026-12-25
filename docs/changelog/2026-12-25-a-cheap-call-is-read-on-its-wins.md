@@ -1,0 +1,3 @@
+# A cheap call that keeps losing is read on its wins (2026-12-25)
+
+A booked PLO leak ("equity 0 in 10 of 10, -33.4 +/- 6.9 bb" for river calls the facing-bet stage made over a node-keyed fold) was re-counted on every record of Dec 14 to Dec 25: 17 river decisions, 1 win of 357 bb, realised -9.7 +/- 23.4 bb at a mean price of 0.128. No loss is shown: ten losses in ten at a price of 0.09 is what a break-even call does 4 times in 10, and the first standard error was the spread of the losses. New read-only command `node scripts/ops/horse-cheap-call-read.mjs --n --wins --price [--claimed]` (arithmetic only) and its test. No Horse decision changes. Root cause: `docs/horse-root-causes.d/a-cheap-call-that-lost-every-time-was-read-as-a-leak.md`.

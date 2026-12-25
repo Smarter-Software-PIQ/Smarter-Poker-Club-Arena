@@ -5,6 +5,7 @@ import { UnionOpsService } from '../../services/UnionOpsService';
 import { AgentAssignmentService } from '../../services/AgentAssignmentService';
 import { useToast } from '../common/Toast';
 import { reportError } from '../../utils/errorReporter';
+import { wasCancelledByLeavingPage } from '../../lib/leavingDocument';
 import {
   playerDisplayName,
   PLAYER_NAME_COLUMNS,
@@ -65,6 +66,8 @@ export default function MemberAssignAgent({
 }) {
   const toast = useToast();
   const [allowed, setAllowed] = useState(false);
+  // The permission or agent-list read failed (unknown, not a refusal).
+  const [loadFailed, setLoadFailed] = useState(false);
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
@@ -77,6 +80,7 @@ export default function MemberAssignAgent({
   const load = useCallback(async () => {
     const mine = ++version.current;
     setAllowed(false);
+    setLoadFailed(false);
     setAgents([]);
     try {
       const permission = await supabase.rpc('fn_can_manage_club_assignments', {
@@ -123,8 +127,13 @@ export default function MemberAssignAgent({
       );
       setAllowed(true);
     } catch (cause) {
-      if (mine !== version.current) return;
+      // Unmount bumps the version; a reload or navigation away cancels the
+      // read without unmounting, so the browser's own cancellation is quiet too.
+      if (mine !== version.current || wasCancelledByLeavingPage(cause)) return;
       reportError(cause, 'MemberAssignAgent.load');
+      // A failed read is not "you may not assign": say so and offer a retry
+      // instead of silently dropping the control until the record remounts.
+      setLoadFailed(true);
     }
   }, [clubId, userId]);
 
@@ -136,8 +145,11 @@ export default function MemberAssignAgent({
     setBusy(false);
     inFlight.current = false;
     void load();
+    // The live counter itself is bumped on cleanup: a read still in flight
+    // sees a newer version and stays quiet.
+    const counter = version;
     return () => {
-      ++version.current;
+      ++counter.current;
     };
   }, [load]);
 
@@ -206,7 +218,19 @@ export default function MemberAssignAgent({
     }
   };
 
-  if (!allowed) return null;
+  if (!allowed) {
+    if (!loadFailed) return null;
+    return (
+      <div className="mm-assign" aria-label="Assign To Agent">
+        <p className="mm-winloss__note mm-assign__error" role="alert">
+          Agent Assignment Could Not Be Loaded.
+        </p>
+        <button type="button" className="mm-assign__button" onClick={() => void load()}>
+          Retry Agent Assignment
+        </button>
+      </div>
+    );
+  }
 
   const choices = agents.filter((a) => a.user_id !== currentAgentId && a.user_id !== shownUplineId);
 

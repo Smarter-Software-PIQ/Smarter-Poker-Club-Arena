@@ -1,71 +1,82 @@
+import './StatsReadouts.css';
 import { StatRow } from './StatRow';
 import { ratioOrUnmeasured, aggressionFactorLabel } from './format';
 import type { FullStats, OverallStats } from './types';
+
+const percent = (v: number) => `${v.toFixed(1)}%`;
 
 export default function TournamentPlayingStats({
   overall,
   full,
   onOpenHands,
+  onOpenLeakFinder,
 }: {
   overall: OverallStats;
   full: FullStats | null;
   onOpenHands?: () => void;
+  onOpenLeakFinder?: () => void;
 }) {
+  const measured = full?.contract.quality.metric_availability;
   return (
-    <>
-      <section aria-label="Tournament Playing Statistics">
+    <div className="stats-workbench stats-readouts">
+      <section
+        className="stats-workbench-surface tournament-playing"
+        aria-label="Tournament Playing Statistics"
+      >
         <div className="stats-section-header">
-          <h3>Tournament Playing Statistics</h3>
+          <h3>Playing Statistics</h3>
         </div>
-        {onOpenHands && (
-          <div className="stats-club-actions">
-            <button type="button" onClick={onOpenHands}>
-              Review Tournament Hands
-            </button>
+        {(onOpenHands || onOpenLeakFinder) && (
+          <div className="stats-club-actions tournament-study-actions">
+            {onOpenHands && (
+              <button type="button" onClick={onOpenHands}>
+                Review Hands
+              </button>
+            )}
+            {onOpenLeakFinder && (
+              <button type="button" onClick={onOpenLeakFinder}>
+                Analyze Leaks
+              </button>
+            )}
           </div>
         )}
-        <div className="stats-grid">
-          <StatRow label="Recorded Hands" value={overall.tourney_hands.toLocaleString()} />
+        <div className="stats-rate-grid">
+          <StatRow label="Hands" value={overall.tourney_hands.toLocaleString()} />
           <StatRow
             label="VPIP"
-            value={ratioOrUnmeasured(
-              overall.vpip * 100,
-              overall.tourney_hands,
-              (v) => `${v.toFixed(1)}%`
-            )}
+            value={ratioOrUnmeasured(overall.vpip * 100, overall.tourney_hands, percent)}
           />
           <StatRow
             label="PFR"
-            value={ratioOrUnmeasured(
-              overall.pfr * 100,
-              overall.tourney_hands,
-              (v) => `${v.toFixed(1)}%`
-            )}
+            value={ratioOrUnmeasured(overall.pfr * 100, overall.tourney_hands, percent)}
           />
           <StatRow label="Hands Won" value={overall.hands_won.toLocaleString()} />
           <StatRow label="Showdowns" value={overall.showdowns_total.toLocaleString()} />
           <StatRow
             label="3-Bet"
+            vip={overall.locked}
             value={ratioOrUnmeasured(
               overall.three_bet_percent * 100,
-              full?.contract.quality.metric_availability.three_bet_opportunities ?? 0,
-              (v) => `${v.toFixed(1)}%`
+              measured?.three_bet_opportunities ?? 0,
+              percent
             )}
           />
           <StatRow
             label="Flop C-Bet"
+            vip={overall.locked}
             value={ratioOrUnmeasured(
               overall.cbet_flop * 100,
-              full?.contract.quality.metric_availability.cbet_flop_opportunities ?? 0,
-              (v) => `${v.toFixed(1)}%`
+              measured?.cbet_flop_opportunities ?? 0,
+              percent
             )}
           />
           <StatRow
             label="WTSD"
+            vip={overall.locked}
             value={ratioOrUnmeasured(
               overall.wtsd * 100,
-              full?.contract.quality.metric_availability.wtsd_opportunities ?? 0,
-              (v) => `${v.toFixed(1)}%`
+              measured?.wtsd_opportunities ?? 0,
+              percent
             )}
           />
           <StatRow
@@ -73,26 +84,33 @@ export default function TournamentPlayingStats({
             value={ratioOrUnmeasured(
               (overall.showdowns_won / overall.showdowns_total) * 100,
               overall.showdowns_total,
-              (v) => `${v.toFixed(1)}%`
+              percent
             )}
           />
           <StatRow
             label={aggressionFactorLabel(overall.aggression_factor_basis)}
+            vip={overall.locked}
             value={ratioOrUnmeasured(
               overall.aggression_factor,
-              full?.contract.quality.metric_availability.aggression_factor_denominator ?? 0,
+              measured?.aggression_factor_denominator ?? 0,
               (v) => v.toFixed(2)
             )}
           />
         </div>
       </section>
       {(full?.positions.length ?? 0) > 0 && (
-        <section aria-label="Tournament Position Statistics">
+        <section
+          className="stats-workbench-surface tournament-playing"
+          aria-label="Tournament Position Statistics"
+        >
           <div className="stats-section-header">
-            <h3>Tournament Positions</h3>
+            <h3>Positions</h3>
           </div>
           <div className="stats-club-table-wrap">
-            <table className="stats-club-table">
+            <table
+              className="stats-club-table tournament-positions-table"
+              aria-label="Tournament Positions"
+            >
               <thead>
                 <tr>
                   <th>Position</th>
@@ -110,14 +128,14 @@ export default function TournamentPlayingStats({
                       {ratioOrUnmeasured(
                         (row.vpip_count / row.hands_played) * 100,
                         row.hands_played,
-                        (v) => `${v.toFixed(1)}%`
+                        percent
                       )}
                     </td>
                     <td>
                       {ratioOrUnmeasured(
                         (row.pfr_count / row.hands_played) * 100,
                         row.hands_played,
-                        (v) => `${v.toFixed(1)}%`
+                        percent
                       )}
                     </td>
                   </tr>
@@ -129,13 +147,12 @@ export default function TournamentPlayingStats({
             (full.contract.coverage.analysis_sampled_sections === undefined ||
               full.contract.coverage.analysis_sampled_sections.includes('positions')) && (
               <p className="stats-notice">
-                Position Analysis Uses The Most Recent{' '}
-                {full.contract.coverage.analysis_hand_cap.toLocaleString()} Tournament Hands In This
-                Range.
+                Based On The Most Recent {full.contract.coverage.analysis_hand_cap.toLocaleString()}{' '}
+                Hands.
               </p>
             )}
         </section>
       )}
-    </>
+    </div>
   );
 }

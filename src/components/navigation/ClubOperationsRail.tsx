@@ -1,8 +1,9 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { useLocation } from 'react-router-dom';
 import { getClubOperationContext } from '../../config/clubOperationsNavigation';
 import { useClubNavigationAccess } from '../../hooks/useClubNavigationAccess';
 import { isDiamondArenaClubKey } from '../../lib/constants';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
 /**
  * The compact sibling rail for club staff pages. The fuller tool inventory
@@ -15,9 +16,23 @@ import { isDiamondArenaClubKey } from '../../lib/constants';
  * is ClubOperationsRailBody, loaded only when the answer is yes. See the note
  * at the top of that file.
  */
+/**
+ * PLAYER MANAGEMENT CARRIES NO RAIL (Dan 2026-11-29): "CLUB OPERATIONS, IS NOT
+ * SUPPOSED TO APPEAR ON TOP OF THE PLAYER MANAGEMENT PAGE, ITS SUPPOSED TO BE
+ * INSIDE THE HAMBURGER MENU." Player Management and the player records under
+ * it open straight onto the page; staff reach Club Operations from the
+ * hamburger menu's Club Operations link. Pinned by
+ * tests/club-operations-is-not-on-player-management.law.test.ts.
+ */
+export function isPlayerManagementRoute(pathname: string): boolean {
+  return /^\/clubs\/[^/]+\/members(?:\/|$)/.test(pathname);
+}
+
 export default function ClubOperationsRail() {
   const location = useLocation();
-  const clubId = getClubOperationContext(location.pathname);
+  const clubId = isPlayerManagementRoute(location.pathname)
+    ? null
+    : getClubOperationContext(location.pathname);
   const isDiamondArena = isDiamondArenaClubKey(clubId);
   const access = useClubNavigationAccess(clubId);
 
@@ -33,4 +48,4 @@ export default function ClubOperationsRail() {
   );
 }
 
-const ClubOperationsRailBody = lazy(() => import('./ClubOperationsRailBody'));
+const ClubOperationsRailBody = lazyWithRetry(() => import('./ClubOperationsRailBody'));

@@ -19,10 +19,10 @@
         ".gitmodules"
       ],
       "declarationFiles": {
-        "tests/a-waiting-release-withdrawal-keeps-its-original-owner.law.test.ts": "b1beb1219ded11daf9abb6ddc798c0a1583036cf85b4206dd4df08e91f658e79",
-        "tests/operations/waiting-engine-release-withdrawal.test.py": "c1da2df51686ee3b5d7a31b6f1f0bffdd89dcc1fcbb547f6526f0e9f38bd2ef7",
+        "tests/a-waiting-release-withdrawal-keeps-its-original-owner.law.test.ts": "62c33883c05811189acbec16ea2417dc4134a0921677b1617f52a0e14b841c97",
+        "tests/operations/waiting-engine-release-withdrawal.test.py": "29957c1eb1dfd7d3524f4d5bd4a93b61e9fe8b667852ecb8c2df483f09e77a05",
         "tests/operations/pinned-history-sources.py": "f095d619a956c8689e69d8b68ce7593cac827684b70ac2c3f5a048ff22fa689e",
-        "scripts/ci/withdraw-waiting-engine-release.py": "4f5fc5c4ab3b3d0637557f1d38499e713456039ea07d220c0f90de5adb9bb7c5"
+        "scripts/ci/withdraw-waiting-engine-release.py": "a3cd114dd584437488848d6dfbbe8875f0adb198b67d07aea5dd5ae151443c35"
       },
       "replacement": null,
       "observedSeconds": 44.14,
@@ -44,10 +44,10 @@
         "server/Dockerfile"
       ],
       "declarationFiles": {
-        "tests/operations/engine-main-profile.test.mjs": "ae125af97144f81851806c4640e465ec2d7489f85876f38123473342a00ee1f8",
-        "scripts/ci/profile-engine-main-thread.mjs": "0a8cfc7d56620f03f9a26e906bd4248596178696edf5f446b93253e484f2ae85",
+        "tests/operations/engine-main-profile.test.mjs": "8544e234083f6ab58d3fc6fecfa1c0ae7bb49bec5c53afb4f1b73738a2ad996c",
+        "scripts/ci/profile-engine-main-thread.mjs": "dad644db86b6e4a883cf572f452771c440750772edbdc3ca32c4d69a8c5c793f",
         "tests/fixtures/engine-native-fault/qualify.py": "569edba6d2c6c8144a4f45b3b27b03760cb4d76f3f188f5cdba01c1c81e15191",
-        "tests/fixtures/engine-native-fault/qualify_host_unit.py": "85bb680c8bd3d584ed42f2a44f854fd884eb097f9ef8986b3e243cf35e37b510"
+        "tests/fixtures/engine-native-fault/qualify_host_unit.py": "77a31489276ef4274763a6b06bccf6121fe36ddc27eb9bd0ee3c6917c6d5f637"
       },
       "replacement": null,
       "observedSeconds": null,
@@ -69,10 +69,10 @@
         "server/Dockerfile"
       ],
       "declarationFiles": {
-        "tests/operations/native-fault-observation.test.mjs": "2d1ac7a32c4c24eddeeec3963f72a9b435905c9795625c239151f227556bec9d",
-        "scripts/ci/native-fault-observation.py": "020c6c74be9e6942feadb2b9b3eca80db41f8af1515deaa48f9b8ba5d6d76a72",
+        "tests/operations/native-fault-observation.test.mjs": "8f255d6085f00d6a216faf88892b6b3a8c07f632e663037f564ab1e6ccc4ad45",
+        "scripts/ci/native-fault-observation.py": "ac32baccc424d2c3737cbfa2b50be71e0e0ee28641915c3c57e4640a0737d2a9",
         "tests/fixtures/engine-native-fault/qualify.py": "569edba6d2c6c8144a4f45b3b27b03760cb4d76f3f188f5cdba01c1c81e15191",
-        "tests/fixtures/engine-native-fault/qualify_host_unit.py": "85bb680c8bd3d584ed42f2a44f854fd884eb097f9ef8986b3e243cf35e37b510"
+        "tests/fixtures/engine-native-fault/qualify_host_unit.py": "77a31489276ef4274763a6b06bccf6121fe36ddc27eb9bd0ee3c6917c6d5f637"
       },
       "replacement": null,
       "observedSeconds": null,

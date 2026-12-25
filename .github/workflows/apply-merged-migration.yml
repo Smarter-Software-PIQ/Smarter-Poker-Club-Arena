@@ -29,6 +29,21 @@
 # It is not a repair job (CLAUDE.md 10.12) - it writes no money and retries
 # nothing. THE READER is the person who dispatches it: the run's own conclusion
 # is the answer, and the job summary states it.
+#
+# THE APPLY RUN REPORTS ITS OWN REFUSAL (2026-11-27). The merge dispatcher
+# starts this run with the Actions job token, so no person is watching it, and
+# GitHub raises no workflow_run event for a run the job token started: the
+# separate Migration Apply Refusal Alert workflow, which listened for one, never
+# heard run 46054847104 refuse 20261127172908 (statement timeout, 13:13 CST) and
+# nothing was posted on its pull request or on #11599. The report-refusal job
+# below is therefore part of this run: when the apply job concludes failure it
+# posts one deduplicated alert on the owning pull request and one on the
+# custody log. It is reporting only: no environment, no database credential, no
+# retry, no dispatch. tests/the-apply-run-reports-its-own-refusal.law.test.ts.
+# A job that reaches its timeout-minutes concludes cancelled, not failure, so
+# the job also runs on cancelled; the script reports a cancelled apply job only
+# when its log shows the applier was reached (TIMED OUT / UNKNOWN, the outcome
+# unread), and skips one cancelled before anything was sent (2026-11-27).
 name: Apply Merged Migration
 run-name: Apply Merged Migration ${{ inputs.migration || github.event.client_payload.migration }}${{ github.event.client_payload.intent_nonce && format(' {0}', github.event.client_payload.intent_nonce) || '' }}
 
@@ -94,6 +109,11 @@ on:
         required: false
         default: false
         type: boolean
+      release_freeze_override:
+        description: 'Outage only: why this file must install inside the 23:45-04:15 Chicago release schema freeze (at least 20 characters); empty = refused inside the freeze'
+        required: false
+        default: ''
+        type: string
   repository_dispatch:
     types: [apply-merged-migration]
 
@@ -131,6 +151,8 @@ jobs:
     name: Apply ${{ inputs.migration || github.event.client_payload.migration }}
     runs-on: ubuntu-latest
     environment: ci-main
+    outputs:
+      applied_count: ${{ steps.apply.outputs.applied_count }}
     # Queue wait (900 s) + the applier's bounded DDL admission wait (12 min,
     # apply-recorded-migration.mjs) + the apply itself. Pinned by
     # tests/unit/aMergedMigrationIsInstallable.test.ts.
@@ -146,9 +168,9 @@ jobs:
           # scripts/ci/dispatch-intent.mjs: sender run, artifact, exact inputs and one-time title.
           gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/scripts/ci/dispatch-intent.mjs?ref=$GITHUB_SHA" > "$RUNNER_TEMP/dispatch-intent.mjs"
           node "$RUNNER_TEMP/dispatch-intent.mjs" prove --receiver apply-merged-migration
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Use the production Node major
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -171,6 +193,13 @@ jobs:
           RECOVER_TRANSIENT_OID: ${{ inputs.recover_transient_oid }}
           MAINTENANCE_THAW_REPAIR: ${{ inputs.maintenance_thaw_repair }}
           QUALIFY_RAKE_REPORT_HISTORY: ${{ inputs.qualify_rake_report_history }}
+          RELEASE_FREEZE_OVERRIDE: ${{ inputs.release_freeze_override }}
+          # A HAND INSTALL RESPECTS THE RELEASE SCHEMA FREEZE (2026-11-24): every
+          # run is held to the 23:45-04:15 Chicago freeze except a job-token
+          # repository_dispatch whose intent the step above proved (the merge
+          # dispatcher already chose a send time outside the freeze; a queue
+          # wait past 23:45 must not strand its file). scripts/ci/release-freeze-admission.mjs.
+          RELEASE_FREEZE_ENFORCED: ${{ (github.event_name == 'repository_dispatch' && (endsWith(github.actor, '[bot]') || endsWith(github.triggering_actor, '[bot]'))) && 'false' || 'true' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
@@ -197,9 +226,18 @@ jobs:
           # the Backup certificate another full run. An unreadable Backup state
           # is REFUSED with nothing sent, exactly like an unreadable queue.
           deadline=$(( $(date +%s) + 900 ))
+          # A BACKUP EXPORT IS WAITED OUT IN FULL (2026-11-30, incident e2b56247).
+          # A refresh export measured 15 minutes from its "due" decision to its
+          # end when it repeats once (run 46351540847: 04:13:17-04:28:20 UTC), so
+          # the shared 900 s refused 20261130015136 at 04:28:12, eight seconds
+          # before the export ended, and the file then sat behind the 01:00 hold
+          # and the nightly freeze for six hours. While the only thing ahead is an
+          # export, the wait runs to 1500 s (the job allows 35 minutes); a queue of
+          # earlier applier runs keeps its 900 s.
+          export_deadline=$(( $(date +%s) + 1500 ))
           while :; do
             earlier=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/apply-merged-migration.yml/runs?per_page=100" \
-              --jq "[.workflow_runs[] | select(.id < $GITHUB_RUN_ID and .status != \"completed\")] | .[] | \"\(.id) \(.status) \(.created_at)\"" 2>/dev/null)
+              --jq "[.workflow_runs[] | select(.id < $GITHUB_RUN_ID and .status != \"completed\")] | sort_by(.id) | .[] | \"\(.id) \(.status) \(.created_at)\"" 2>/dev/null)
             if [ $? -ne 0 ]; then
               echo "[apply] REFUSED: could not read the applier queue. Nothing was sent; dispatch again." | tee /tmp/apply.log
               echo "code=1" >> "$GITHUB_OUTPUT"
@@ -213,15 +251,37 @@ jobs:
             # still queued ten minutes after creation with ZERO jobs is that
             # orphan and is skipped by name. An unreadable job count is NOT
             # zero: that run stays ahead (CLAUDE.md 10.86 rule 1).
+            # A RUN WHOSE INSTALL HAS FINISHED IS NOT AHEAD (2026-12-17). After
+            # the apply job a run still owes its Backup wakeup or its refusal
+            # report, and each of those needs a runner of its own. Neither sends
+            # anything to the database, yet the whole run counted as ahead until
+            # they ended. With runners short after the 16:00 cycle, run
+            # 50170034194 finished its SQL at 16:18:47 and sat queued on its
+            # wakeup job for more than 15 minutes; run 50170165158 was refused
+            # behind it, its own refusal report then queued as well, and 33
+            # files waited for jobs that install nothing. Only the apply job
+            # decides. Oldest first, one job read per pass: the first run still
+            # installing settles it. An unreadable or missing apply job is NOT
+            # finished: that run stays ahead (CLAUDE.md 10.86 rule 1).
             ahead=0
             while read -r id status created; do
               [ -n "$id" ] || continue
+              if [ "$ahead" != 0 ]; then
+                ahead=$((ahead + 1))
+                continue
+              fi
               if [ "$status" = queued ] && (( $(date +%s) - $(date -d "$created" +%s) > 600 )); then
                 jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" --jq .total_count 2>/dev/null)
                 if [ "$jobs" = 0 ]; then
                   echo "[queue] run $id queued since $created with no job; GitHub will never start it, so it is not ahead"
                   continue
                 fi
+              fi
+              installing=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                --jq '[.jobs[] | select(.name | startswith("Apply ")) | .status] | if length > 0 and all(. == "completed") then "finished" else "installing" end' 2>/dev/null)
+              if [ "$installing" = finished ]; then
+                echo "[queue] run $id has finished its install; only its wakeup or report is left, so it is not ahead"
+                continue
               fi
               ahead=$((ahead + 1))
             done <<< "$earlier"
@@ -235,11 +295,54 @@ jobs:
               fi
               [[ "$exporting" == "0" ]] && break
             fi
-            if (( $(date +%s) >= deadline )); then
+            if { [[ "$ahead" != "0" ]] && (( $(date +%s) >= deadline )); } \
+               || { [[ "$ahead" == "0" ]] && (( $(date +%s) >= export_deadline )); }; then
               if [[ "$ahead" != "0" ]]; then
+                # ALREADY-APPLIED CHECK BEFORE QUEUE-TIMEOUT REFUSAL (2026-12-11):
+                # An earlier applier run's newer-drain step can install this file while
+                # still finishing its own work (e.g. #48911685588). Check
+                # schema_migrations read-only before posting a false refusal alert.
+                if [[ -z "${RECOVER_INDEX:-}${RECOVER_OID:-}${RECOVER_BEFORE:-}${RECOVER_TRANSIENT_OID:-}${RECOVER_SELECTOR_OID:-}${FINAL_TABLE_PAGES:-}${FINAL_TABLE_OPERATION:-}" ]] \
+                   && [[ "${QUALIFY_RAKE_REPORT_HISTORY:-false}" != "true" ]] \
+                   && [[ "${MAINTENANCE_THAW_REPAIR:-false}" != "true" ]] \
+                   && [[ "${SERIAL_JOURNAL_INDEX:-false}" != "true" ]]; then
+                  already_recorded=$(node -e '
+                    const fs = require("node:fs");
+                    const pg = require("pg");
+                    const file = process.env.MIGRATION_FILE || "";
+                    const m = /^(\d{14})_([a-z0-9_]+)\.sql$/.exec(file);
+                    if (!m || !process.env.DATABASE_URL) process.exit(0);
+                    const [, version, slug] = m;
+                    const url = new URL(process.env.DATABASE_URL);
+                    for (const k of ["sslmode", "ssl", "sslrootcert"]) url.searchParams.delete(k);
+                    const ssl = { rejectUnauthorized: true, ca: fs.readFileSync("scripts/ci/certificates/supabase-prod-ca-2021.crt", "utf8") };
+                    const client = new pg.Client({ connectionString: url.toString(), ssl, application_name: "apply-queue-already-check", connectionTimeoutMillis: 10000, query_timeout: 10000 });
+                    (async () => {
+                      await client.connect();
+                      const { rows } = await client.query(
+                        "SELECT version, name FROM supabase_migrations.schema_migrations WHERE version = $1 OR name = $2 OR name = left($2, 55)",
+                        [version, slug]
+                      );
+                      await client.end();
+                      // A row whose version is the version of ANOTHER committed file records
+                      // that file, not this one (scripts/ci/recorded-as-this-file.mjs).
+                      // An unreadable directory leaves only rows under this version.
+                      let committed = null;
+                      try { committed = new Set(fs.readdirSync("supabase/migrations").map((f) => (/^(\d{14})_/.exec(f) || [])[1]).filter(Boolean)); } catch {}
+                      const own = rows.filter((r) => String(r.version) === version || (committed !== null && !committed.has(String(r.version))));
+                      if (own.length > 0) process.stdout.write(String(own[0].version || version));
+                    })().catch(() => { client.end().catch(() => {}); });
+                  ' 2>/dev/null)
+                  if [[ -n "$already_recorded" ]]; then
+                    echo "[apply] ALREADY-APPLIED (drained by earlier run): $MIGRATION_FILE is already recorded in supabase_migrations.schema_migrations ($already_recorded)." | tee /tmp/apply.log
+                    echo "code=0" >> "$GITHUB_OUTPUT"
+                    echo "applied_count=0" >> "$GITHUB_OUTPUT"
+                    exit 0
+                  fi
+                fi
                 echo "[apply] REFUSED: $ahead earlier applier run(s) still active after 900s. Nothing was sent; dispatch again once they finish." | tee /tmp/apply.log
               else
-                echo "[apply] REFUSED: a Backup export of production is still running after 900s. Nothing was sent; dispatch again once it finishes." | tee /tmp/apply.log
+                echo "[apply] REFUSED: a Backup export of production is still running after 1500s. Nothing was sent; dispatch again once it finishes." | tee /tmp/apply.log
               fi
               echo "code=1" >> "$GITHUB_OUTPUT"
               exit 1
@@ -251,6 +354,35 @@ jobs:
             fi
             sleep 15
           done
+          # REFRESH DEFAULT BRANCH AFTER THE QUEUE WAIT (incident 87465f61,
+          # 2026-12-07). The checkout above captured main at run creation time,
+          # up to 25 minutes before the queue gate cleared. On 2026-12-07, run
+          # 47899465909 waited in the queue while 20261207164125 (#12867) and
+          # 20261207180824 (#12879) merged during a GitHub Actions startup_failure
+          # / ghost-queue blip; running install-older-merged-first against the
+          # stale checkout missed both older migrations and left them stranded
+          # for 3 hours (MergedMigrationNotInstalled). Refreshing to current
+          # origin/<default_branch> after the queue clears ensures older and
+          # drained migrations merged during the wait install in version order,
+          # in-place fixes send their latest bytes, and reverted files are refused.
+          default_branch="${{ github.event.repository.default_branch }}"
+          if [[ "${GITHUB_REF_NAME:-}" == "$default_branch" ]]; then
+            refreshed=0
+            for _attempt in 1 2 3; do
+              if git fetch --no-tags --depth=1 origin "$default_branch" >/dev/null 2>&1 \
+                 && git checkout --detach FETCH_HEAD >/dev/null 2>&1; then
+                refreshed=1
+                echo "[queue] refreshed checkout to $default_branch ($(git rev-parse --short HEAD))"
+                break
+              fi
+              sleep $(( _attempt * 2 ))
+            done
+            if [[ "$refreshed" != "1" ]]; then
+              echo "[apply] REFUSED: could not refresh $default_branch after the queue wait. Nothing was sent; dispatch again." | tee /tmp/apply.log
+              echo "code=1" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+          fi
           # AN OLDER MERGED MIGRATION INSTALLS FIRST (incident 90972d77). The
           # queue above runs files in dispatch order, which is not version
           # order. So before this file, install every older ordinary file on
@@ -260,6 +392,7 @@ jobs:
           node scripts/ci/install-older-merged-first.mjs \
             --ssl-root-cert scripts/ci/certificates/supabase-prod-ca-2021.crt \
             --migration "$MIGRATION_FILE" \
+            ${RELEASE_FREEZE_OVERRIDE:+--release-freeze-override "$RELEASE_FREEZE_OVERRIDE"} \
             ${{ (inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') && '--dry-run' || '' }} 2>&1 | tee /tmp/apply.log
           code=${PIPESTATUS[0]}
           if [[ "$code" != "0" ]]; then
@@ -291,11 +424,29 @@ jobs:
           node scripts/ci/apply-recorded-migration.mjs \
             --ssl-root-cert scripts/ci/certificates/supabase-prod-ca-2021.crt \
             --migration "$MIGRATION_FILE" \
+            ${RELEASE_FREEZE_OVERRIDE:+--release-freeze-override "$RELEASE_FREEZE_OVERRIDE"} \
             "${recovery_args[@]}" \
             ${{ (inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') && '--dry-run' || '' }} 2>&1 | tee -a /tmp/apply.log
           code=${PIPESTATUS[0]}
+          # UNBLOCK STRANDED NEWER MIGRATIONS AFTER A HEAD-OF-QUEUE FIX
+          # (incidents 13ba4d28 / c1b92486, 2026-12-02): when an older failed
+          # migration is fixed and installed, drain any newer already-merged
+          # ordinary migrations that were blocked behind it (outside the
+          # nightly freeze and excluding files created during an active cycle
+          # deferral) so they cannot strand Backup certification before 23:45.
+          if [[ "$code" == "0" ]] && [[ "${#recovery_args[@]}" -eq 0 ]] && [[ "${{ (inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') && 'true' || 'false' }}" != "true" ]]; then
+            node scripts/ci/install-older-merged-first.mjs \
+              --drain-newer \
+              --ssl-root-cert scripts/ci/certificates/supabase-prod-ca-2021.crt \
+              --migration "$MIGRATION_FILE" \
+              ${RELEASE_FREEZE_OVERRIDE:+--release-freeze-override "$RELEASE_FREEZE_OVERRIDE"} 2>&1 | tee -a /tmp/apply.log
+            code=${PIPESTATUS[0]}
+          fi
           set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          applied_count=$(grep -c '^\[apply\] APPLIED$' /tmp/apply.log 2>/dev/null || true)
+          [[ "$applied_count" =~ ^[0-9]+$ ]] || applied_count=0
+          echo "applied_count=$applied_count" >> "$GITHUB_OUTPUT"
           exit "$code"
 
       - name: Say what happened
@@ -328,3 +479,400 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           test "$code" = "0"
+
+  # The reader of a refusal nobody is watching (see the header). It runs only
+  # when the apply job FAILED: a skipped apply (a refused job-token dispatch or
+  # re-run), a cancelled one and a successful one report nothing. A dry run
+  # sends nothing, so its refusal is not a merged migration left uninstalled
+  # and is not reported; the person who asked for the dry run reads the run.
+  # Only a run of the default branch is reported, as the listener required.
+  # The script reads the apply job's conclusion and log through the API; a
+  # completed job's log is readable while the run is still in progress. It
+  # dedups by run id, so the hand door and the workflow_run door of
+  # migration-apply-refusal-alert.yml, which can only start after this run has
+  # finished, find the alert already posted.
+  report-refusal:
+    name: Report a refused install
+    needs: apply
+    if: ${{ always() && (needs.apply.result == 'failure' || needs.apply.result == 'cancelled') && github.ref_name == github.event.repository.default_branch && !(inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout reviewed default-branch automation
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Report the refusal to the owning pull request and the custody log
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          APPLY_RUN_ID: ${{ github.run_id }}
+        run: node scripts/ci/migration-apply-refusal-alert.mjs
+
+  # EVENT-DRIVEN MIGRATION -> BACKUP WAKEUP (Wave J, 2026-12-06).
+  # When Apply Merged Migration commits >= 1 migration on main (exit 0, not
+  # ALREADY-APPLIED noop, not dry_run) and main holds an uncertified server or
+  # release-control commit ahead of live servingSha with zero active Backup
+  # Engine run targeting main, record a verified dispatch-intent and dispatch
+  # backup-engine.yml as the estate GitHub App (with job-token fallback +
+  # warning) so Backup wakes immediately instead of sitting idle for 2-3 hours.
+  prepare-backup-wakeup:
+    name: Decide whether Backup should wake after migration install
+    needs: apply
+    if: needs.apply.result == 'success' && needs.apply.outputs.applied_count != '' && needs.apply.outputs.applied_count != '0' && github.ref_name == github.event.repository.default_branch && github.run_attempt == 1 && !(inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+    outputs:
+      wake: ${{ steps.check.outputs.wake }}
+      wakeup_reason: ${{ steps.check.outputs.wakeup_reason }}
+      nonce: ${{ steps.intent.outputs.nonce }}
+      dispatch_body: ${{ steps.intent.outputs.dispatch_body }}
+    steps:
+      - name: Checkout default-branch automation
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: true
+          sparse-checkout: |
+            scripts/ci/dispatch-intent.mjs
+            scripts/ci/read-engine-prequalification.py
+            scripts/release/gh-retry.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Check whether main needs an immediate Backup wakeup
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          MIGRATION_FILE: ${{ inputs.migration || github.event.client_payload.migration }}
+          APPLIED_COUNT: ${{ needs.apply.outputs.applied_count }}
+        run: |
+          set -euo pipefail
+          gh_api_retry() {
+            local idem=()
+            if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
+            local helper="scripts/release/gh-retry.sh"
+            if [ -x "$helper" ] && [ "$(type -t gh 2>/dev/null)" != function ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
+            local err rc attempt
+            err=$(mktemp)
+            for attempt in 1 2 3 4; do
+              rc=0
+              gh api "$@" 2>"$err" || rc=$?
+              if [ "$rc" -eq 0 ]; then rm -f "$err"; return 0; fi
+              if [ "$attempt" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service Unavailable|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$err"; then
+                cat "$err" >&2
+                sleep "${GH_RETRY_SLEEP:-$((attempt == 1 ? 1 : attempt == 2 ? 2 : 4))}"
+                continue
+              fi
+              cat "$err" >&2; rm -f "$err"; return "$rc"
+            done
+          }
+          base_file=$(basename "$MIGRATION_FILE")
+          version=$(printf '%s' "$base_file" | sed -n 's/^\([0-9]\{14\}\)_.*/\1/p')
+          if ! [[ "$version" =~ ^[0-9]{14}$ ]]; then
+            echo "Migration file $MIGRATION_FILE has no 14-digit version prefix; skipping Backup wakeup."
+            echo "wake=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          serving=''
+          for _ in 1 2 3; do
+            if serving=$(curl -fsS --max-time 15 -H 'Cache-Control: no-cache' https://engine.smarter.poker/health 2>/dev/null | jq -er 'select(.running == true) | .releaseSha | select(type == "string" and test("^[0-9a-f]{40}$"))' 2>/dev/null); then
+              break
+            fi
+            serving=''
+            sleep 2
+          done
+          if ! [[ "$serving" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Live servingSha is unreadable; skipping Backup wakeup (fail-safe)."
+            echo "wake=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags -q origin main || true
+          main_head=$(git rev-parse --verify refs/remotes/origin/main^{commit} 2>/dev/null || git rev-parse --verify HEAD^{commit})
+          control_paths=()
+          while IFS= read -r cp; do
+            [ -n "$cp" ] && control_paths+=("$cp")
+          done < <(python3 -B -c 'import runpy; m=runpy.run_path("scripts/ci/read-engine-prequalification.py"); print("\n".join(m["CONTROL_INPUTS"]))' 2>/dev/null || true)
+          candidate=$(git log -1 --first-parent --format=%H "$main_head" -- server ${control_paths[@]+"${control_paths[@]}"} 2>/dev/null || echo '')
+          if ! [[ "$candidate" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Could not resolve newest server/control commit on main; skipping Backup wakeup."
+            echo "wake=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$candidate" = "$serving" ] || ! git merge-base --is-ancestor "$serving" "$candidate" 2>/dev/null; then
+            echo "Newest server/control commit $candidate is not ahead of serving $serving; no Backup wakeup needed."
+            echo "wake=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cand_state=$(gh_api_retry "repos/$REPO/commits/$candidate/statuses?per_page=100" \
+            --jq '[.[] | select(.context == "backup-engine/certified")][0].state // "missing"' 2>/dev/null) || cand_state=unreadable
+          needs_cert=0
+          if [ "$cand_state" != success ] && [ "$cand_state" != unreadable ]; then
+            needs_cert=1
+          elif [ "$cand_state" = success ] && [ "$main_head" != "$candidate" ]; then
+            if git diff --name-only "$candidate" "$main_head" -- supabase/migrations 2>/dev/null | grep -q .; then
+              head_state=$(gh_api_retry "repos/$REPO/commits/$main_head/statuses?per_page=100" \
+                --jq '[.[] | select(.context == "backup-engine/certified")][0].state // "missing"' 2>/dev/null) || head_state=unreadable
+              if [ "$head_state" != success ] && [ "$head_state" != unreadable ]; then
+                needs_cert=1
+              fi
+            fi
+          fi
+          if [ "$needs_cert" != 1 ]; then
+            echo "Candidate $candidate already holds backup-engine/certified = $cand_state and main needs no migration wakeup."
+            echo "wake=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # GHOST-QUEUED BACKUP RUNS ARE NOT ACTIVE (incident 87465f61, 2026-12-07).
+          # During a GitHub Actions blip, workflow runs can stay `queued` forever
+          # with 0 jobs (e.g. 47899596928 & 47899635596 on 2026-12-07). Counting
+          # those orphans as active permanently suppresses migration->Backup wakeup.
+          # Apply the same fail-closed orphan filter as the applier queue above:
+          # only skip a run `queued` > 600s whose jobs.total_count is literally 0;
+          # an unreadable job count stays counted as active.
+          active_lines=$(gh_api_retry "repos/$REPO/actions/workflows/backup-engine.yml/runs?branch=main&per_page=30" \
+            --jq '.workflow_runs[] | select(.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested") | "\(.id) \(.status) \(.created_at)"' 2>/dev/null) || active_lines=unreadable
+          if [ "$active_lines" = unreadable ]; then
+            echo "Active backup-engine.yml runs on main are unreadable; skipping Backup wakeup (fail-safe)."
+            echo "wake=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          active=0
+          now_epoch=$(date +%s)
+          while read -r run_id run_status run_created; do
+            [ -n "$run_id" ] || continue
+            if [ "$run_status" = queued ] && [ -n "$run_created" ]; then
+              created_epoch=$(node -e 'const t = Date.parse(process.argv[1]); if (Number.isFinite(t)) console.log(Math.floor(t / 1000));' "$run_created" 2>/dev/null || echo "")
+              if [[ "$created_epoch" =~ ^[0-9]+$ ]] && (( now_epoch - created_epoch > 600 )); then
+                run_jobs=$(gh_api_retry "repos/$REPO/actions/runs/$run_id/jobs" --jq .total_count 2>/dev/null || echo unreadable)
+                if [ "$run_jobs" = 0 ]; then
+                  echo "Ignoring ghost-queued backup-engine.yml run $run_id (queued since $run_created with 0 jobs)."
+                  continue
+                fi
+              fi
+            fi
+            active=$((active + 1))
+          done <<< "$active_lines"
+          if [ "$active" -gt 0 ]; then
+            echo "$active active backup-engine.yml run(s) already targeting main; no wakeup dispatch needed."
+            echo "wake=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          reason="after-migration:$version"
+          echo "Applied $APPLIED_COUNT migration(s) ($MIGRATION_FILE); candidate $candidate is ahead of serving $serving ($cand_state) with 0 active Backup runs -> waking Backup ($reason)."
+          echo "wake=true" >> "$GITHUB_OUTPUT"
+          echo "wakeup_reason=$reason" >> "$GITHUB_OUTPUT"
+
+      - name: Record the exact Backup wakeup intent before sending it
+        id: intent
+        if: steps.check.outputs.wake == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAKEUP_REASON: ${{ steps.check.outputs.wakeup_reason }}
+        run: |
+          set -euo pipefail
+          node scripts/ci/dispatch-intent.mjs write --operation backup-after-migration --dir "$RUNNER_TEMP/dispatch-intents" \
+            --input "wakeup_reason=$WAKEUP_REASON" --input refresh=false > "$RUNNER_TEMP/migration-wakeup-intent.json"
+          jq -c .body "$RUNNER_TEMP/migration-wakeup-intent.json" > "$RUNNER_TEMP/migration-wakeup-dispatch.json"
+          jq -e --arg reason "$WAKEUP_REASON" \
+            '.ref == "main" and .inputs.wakeup_reason == $reason and .inputs.refresh == "false" and (.inputs.intent_nonce | test("^[0-9a-f]{32}$"))' \
+            "$RUNNER_TEMP/migration-wakeup-dispatch.json" >/dev/null
+          echo "nonce=$(jq -r .nonce "$RUNNER_TEMP/migration-wakeup-intent.json")" >> "$GITHUB_OUTPUT"
+          echo "dispatch_body=$(cat "$RUNNER_TEMP/migration-wakeup-dispatch.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the Backup wakeup intent on this exact run attempt
+        if: steps.check.outputs.wake == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dispatch-intents-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dispatch-intents
+          if-no-files-found: error
+          retention-days: 7
+
+  wakeup-backup-as-estate-app:
+    name: Wake Backup As The Estate App After Migration Install
+    needs: [apply, prepare-backup-wakeup]
+    if: needs.apply.result == 'success' && needs.prepare-backup-wakeup.result == 'success' && github.run_attempt == 1 && ((github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') || (github.event_name == 'repository_dispatch' && github.event.action == 'apply-merged-migration')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    environment: github-app-main
+    permissions:
+      actions: write
+    steps:
+      - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
+        if: ((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/scripts/ci/dispatch-intent.mjs?ref=$GITHUB_SHA" > "$RUNNER_TEMP/dispatch-intent.mjs"
+          node "$RUNNER_TEMP/dispatch-intent.mjs" prove --receiver apply-merged-migration
+
+      - name: Read the recorded wakeup intent to decide whether Backup is owed
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OUT_WAKE: ${{ needs.prepare-backup-wakeup.outputs.wake }}
+          OUT_REASON: ${{ needs.prepare-backup-wakeup.outputs.wakeup_reason }}
+          OUT_NONCE: ${{ needs.prepare-backup-wakeup.outputs.nonce }}
+          OUT_BODY: ${{ needs.prepare-backup-wakeup.outputs.dispatch_body }}
+        run: |
+          set -euo pipefail
+          name="dispatch-intents-$GITHUB_RUN_ATTEMPT"
+          count=unknown
+          artifact=''
+          for _ in 1 2 3; do
+            if listing=$(gh api "repos/$REPO/actions/runs/$GITHUB_RUN_ID/artifacts?name=$name&per_page=10" 2>/dev/null) &&
+              found=$(jq -r --arg n "$name" 'if (.artifacts | type) == "array" then [.artifacts[] | select(.name == $n and (.expired | not)) | .id] | "\(length) \(.[0] // "")" else empty end' <<< "$listing" 2>/dev/null) &&
+              [ -n "$found" ]; then
+              read -r count artifact <<< "$found" || true
+              break
+            fi
+            sleep 5
+          done
+          nonce=''
+          reason=''
+          body=''
+          if [ "$count" = 1 ] && [[ "$artifact" =~ ^[1-9][0-9]*$ ]]; then
+            zip="$RUNNER_TEMP/migration-wakeup-intents.zip"
+            if gh api "repos/$REPO/actions/artifacts/$artifact/zip" > "$zip" 2>/dev/null &&
+              member=$(unzip -Z1 "$zip" 2>/dev/null) && [[ "$member" =~ ^[0-9a-f]{32}\.json$ ]] &&
+              record=$(unzip -p "$zip" "$member" 2>/dev/null | head -c 65536) &&
+              reason=$(jq -er --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg nonce "${member%.json}" '
+                select(.operation == "backup-after-migration" and .senderRunId == $run and .senderRunAttempt == $attempt and .nonce == $nonce
+                  and (.inputs.wakeup_reason | test("^after-migration:[0-9]{14}$")) and .inputs.refresh == "false" and ((.inputs | keys | length) == 2)) |
+                .inputs.wakeup_reason' <<< "$record" 2>/dev/null) &&
+              body=$(jq -ce --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg nonce "${member%.json}" '
+                {ref: "main", inputs: {wakeup_reason: .inputs.wakeup_reason, refresh: .inputs.refresh, intent_run_id: $run, intent_run_attempt: $attempt, intent_nonce: $nonce}}' <<< "$record" 2>/dev/null); then
+              nonce="${member%.json}"
+              echo "This run recorded a migration Backup wakeup intent ($nonce, $reason)."
+            else
+              body=''
+              reason=''
+              echo '::warning title=RECORDED INTENT UNREADABLE::This run published a wakeup intent artifact that could not be read back; the job outputs decide.'
+            fi
+          fi
+          if [ -z "$nonce" ] && [ "$OUT_WAKE" = true ] && [[ "$OUT_NONCE" =~ ^[0-9a-f]{32}$ ]] && [[ "$OUT_REASON" =~ ^after-migration:[0-9]{14}$ ]]; then
+            nonce="$OUT_NONCE"
+            reason="$OUT_REASON"
+            body="$OUT_BODY"
+          fi
+          if [ -n "$nonce" ]; then
+            echo "send=true" >> "$GITHUB_OUTPUT"
+            echo "nonce=$nonce" >> "$GITHUB_OUTPUT"
+            echo "wakeup_reason=$reason" >> "$GITHUB_OUTPUT"
+            echo "body=$body" >> "$GITHUB_OUTPUT"
+          else
+            echo "send=false" >> "$GITHUB_OUTPUT"
+            echo "No Backup wakeup intent recorded (artifacts: $count); nothing sent."
+          fi
+
+      - name: Mint the estate App token for this one wakeup dispatch
+        id: app-token
+        if: steps.decide.outputs.send == 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.AUTOPILOT_APP_ID }}
+          private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: Smarter-Poker-Club-Arena
+          permission-actions: write
+
+      - name: Wake Backup Engine on main and verify it started
+        if: steps.decide.outputs.send == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          WAKEUP_REASON: ${{ steps.decide.outputs.wakeup_reason }}
+          INTENT_NONCE: ${{ steps.decide.outputs.nonce }}
+          DISPATCH_BODY: ${{ steps.decide.outputs.body }}
+        run: |
+          set -euo pipefail
+          [[ "$INTENT_NONCE" =~ ^[0-9a-f]{32}$ ]] || { echo '::error::No recorded Backup wakeup intent.'; exit 1; }
+          [[ "$WAKEUP_REASON" =~ ^after-migration:[0-9]{14}$ ]] || { echo "::error::Invalid wakeup_reason: $WAKEUP_REASON"; exit 1; }
+          if [ -z "$DISPATCH_BODY" ]; then
+            echo '::warning title=RECORDED BODY NOT RECEIVED::The recorded wakeup dispatch body did not reach this job; rebuilding from recorded fields.'
+            DISPATCH_BODY=$(jq -cn --arg reason "$WAKEUP_REASON" --arg nonce "$INTENT_NONCE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+              '{ref: "main", inputs: {wakeup_reason: $reason, refresh: "false", intent_run_id: $run, intent_run_attempt: $attempt, intent_nonce: $nonce}}')
+          fi
+          printf '%s' "$DISPATCH_BODY" > "$RUNNER_TEMP/migration-wakeup-dispatch.json"
+          jq -e --arg reason "$WAKEUP_REASON" --arg nonce "$INTENT_NONCE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '.ref == "main" and .inputs.wakeup_reason == $reason and .inputs.refresh == "false" and .inputs.intent_nonce == $nonce
+              and .inputs.intent_run_id == $run and .inputs.intent_run_attempt == $attempt and ((.inputs | keys | length) == 5) and ((keys | length) == 2)' \
+            "$RUNNER_TEMP/migration-wakeup-dispatch.json" >/dev/null
+          title="Backup wakeup $WAKEUP_REASON $INTENT_NONCE"
+          sent_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          send() {
+            GH_TOKEN="$1" gh api --method POST "repos/$REPO/actions/workflows/backup-engine.yml/dispatches" --input "$RUNNER_TEMP/migration-wakeup-dispatch.json" >/dev/null
+          }
+          started() {
+            gh api "repos/$REPO/actions/workflows/backup-engine.yml/runs?event=workflow_dispatch&per_page=30" |
+              jq -r --arg title "$title" --arg sent "$sent_at" \
+                '[.workflow_runs[] | select(.display_title == $title and .created_at >= $sent)][0] | if . == null then empty else "\(.id) \(.triggering_actor.login // .actor.login // "unknown")" end'
+          }
+          sender='the job token'
+          if [ -n "$APP_TOKEN" ]; then
+            if send "$APP_TOKEN"; then
+              sender='the estate App'
+            else
+              seen=''
+              for _ in $(seq 1 6); do
+                sleep 5
+                seen=$(started || true)
+                [ -z "$seen" ] || break
+              done
+              if [ -n "$seen" ]; then
+                sender='the estate App'
+                echo "::warning title=ESTATE APP DISPATCH ANSWER LOST::GitHub answered the estate App dispatch with an error and started \"$title\" anyway; nothing is sent again."
+              else
+                echo "::warning title=ESTATE APP DISPATCH FAILED, JOB TOKEN FALLBACK::GitHub did not accept the estate App dispatch. Sending \"$title\" with the job token exactly as before 2026-11-27: the Backup still certifies, but its completion starts no election. The operator fallback on the Mac is the cover for the next cycle while that Mac is on."
+                send "$GH_TOKEN"
+              fi
+            fi
+          else
+            echo "::warning title=NO ESTATE APP TOKEN, JOB TOKEN FALLBACK::No estate App token could be minted (see the step above). Sending \"$title\" with the job token exactly as before 2026-11-27: the Backup still certifies, but its completion starts no election. The operator fallback on the Mac is the cover for the next cycle while that Mac is on."
+            send "$GH_TOKEN"
+          fi
+          backup_id=''
+          actor=unknown
+          for _ in $(seq 1 12); do
+            read -r backup_id actor <<< "$(started || true)" || true
+            [ -z "$backup_id" ] || break
+            sleep 5
+          done
+          if [[ "$backup_id" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Backup wakeup run $backup_id (\"$title\") started by $sender (actor: $actor)."
+            { echo "### Backup Wakeup"; echo ""; echo "- Dispatched Backup run \`$backup_id\` (\`$title\`) via $sender (\`$actor\`)."; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          else
+            echo "::warning title=BACKUP WAKEUP RUN NOT YET LISTED::GitHub accepted the dispatch for \"$title\" via $sender, but the run was not listed within 60s."
+          fi

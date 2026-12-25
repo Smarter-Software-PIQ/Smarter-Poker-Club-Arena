@@ -1,0 +1,9 @@
+{
+  "id": "promotion-assigns-the-rate",
+  "rule": "Promotion assigns the rate",
+  "words": "MAKE SURE THAT RAKE BACK PERCENTAGES ARE ASSIGNED WHEN CREATING THEM (CO-OWNERS AND ADMINS GET NO RAKE BACK).",
+  "wordsKind": "verbatim",
+  "date": "2026-08-31",
+  "dateSource": "earliest commit of the law (09ece79c7); the law does not state the date of the order",
+  "law": "tests/promotion-assigns-the-rate.law.test.ts"
+}

@@ -12,6 +12,7 @@ export interface WeeklyPlayerResults {
 }
 
 export interface UnionStatementClub {
+  weekly_collection?: ReturnType<typeof parseWeeklyCollection>;
   weekly_player_results?: WeeklyPlayerResults | null;
   eco_version?: number | null;
   eco_components?: UnionEcoComponent[] | null;
@@ -99,6 +100,10 @@ export interface UnionStatementTotals {
   net: number;
   payment_details_available?: boolean;
   collected: number | null;
+  /** Payments received on invoices where the club pays the union. */
+  collected_from_clubs: number | null;
+  /** Payments made on invoices where the union pays the club. */
+  paid_to_clubs: number | null;
   outstanding: number | null;
   rake_generated: number;
   eco_amount: number;
@@ -239,6 +244,31 @@ function weekInstants(start: unknown, end: unknown, label: string): [string | nu
 const cents = (value: number): number => Math.round(value * 100);
 const sumCents = (values: number[]): number => values.reduce((sum, value) => sum + cents(value), 0);
 
+export function parseWeeklyCollection(row: Record<string, unknown>) {
+  if (row.weekly_collection == null) return null;
+  const facts = objectValue(row.weekly_collection, 'Weekly collection');
+  if (facts.version !== 1 || facts.basis !== 'player_result_plus_rakeback')
+    throw new Error('Unrecognized weekly collection basis');
+  const before = moneyValue(facts.net_before_advances, 'Weekly amount before advances');
+  const advances = moneyValue(facts.prior_advance_to_union, 'Weekly advances');
+  const after = moneyValue(facts.net_after_advances, 'Weekly amount at issue');
+  const players = moneyValue(facts.player_win_loss, 'Weekly player win/loss');
+  const rakeback = moneyValue(facts.rakeback_credit, 'Weekly rakeback');
+  if (
+    cents(players) !== cents(moneyValue(row.players_won, 'Recorded player win/loss')) ||
+    cents(rakeback) !== cents(moneyValue(row.rakeback_due, 'Recorded rakeback')) ||
+    cents(before) !== -cents(players) - cents(rakeback) ||
+    cents(advances) !== cents(moneyValue(row.presettled, 'Recorded advances')) ||
+    cents(after) !== cents(before) - cents(advances)
+  )
+    throw new Error('Weekly collection does not reconcile');
+  return {
+    net_before_advances: before,
+    prior_advance_to_union: advances,
+    net_after_advances: after,
+  };
+}
+
 export function parseWeeklyPlayerResults(row: Record<string, unknown>): WeeklyPlayerResults | null {
   // Old immutable invoices have no original activity split. Missing stays unknown.
   if (row.weekly_player_results !== undefined && row.weekly_player_results !== null) {
@@ -351,6 +381,7 @@ function parseClub(value: unknown, unionId: string): ParsedClub {
     throw new Error('Statement house row is misidentified');
   parsed.union_house = house;
 
+  parsed.weekly_collection = parseWeeklyCollection(row);
   parsed.weekly_player_results = parseWeeklyPlayerResults(row);
 
   if (row.eco_version === 2 && !parsed.eco_components)
@@ -455,7 +486,10 @@ function parseClub(value: unknown, unionId: string): ParsedClub {
   if (parsed.stored_outstanding !== null) {
     const due = cents(parsed.stored_outstanding);
     if (
-      due !== cents(parsed.eco_amount) + cents(parsed.presettled) ||
+      due !==
+        (parsed.weekly_collection
+          ? -cents(parsed.weekly_collection.net_after_advances)
+          : cents(parsed.eco_amount) + cents(parsed.presettled)) ||
       Math.abs(due) !== Math.abs(cents(parsed.amount)) ||
       Math.sign(due) !==
         (parsed.direction === 'union owes club'
@@ -510,6 +544,14 @@ function parseTotals(value: unknown): UnionStatementTotals {
     union_owes: moneyValue(totals.union_owes, 'Statement union owed', true),
     net: moneyValue(totals.net, 'Statement net'),
     collected: available ? moneyValue(totals.collected, 'Statement collected', true) : null,
+    collected_from_clubs:
+      available && totals.collected_from_clubs !== undefined
+        ? moneyValue(totals.collected_from_clubs, 'Statement collected from clubs', true)
+        : null,
+    paid_to_clubs:
+      available && totals.paid_to_clubs !== undefined
+        ? moneyValue(totals.paid_to_clubs, 'Statement paid to clubs', true)
+        : null,
     outstanding: available ? moneyValue(totals.outstanding, 'Statement outstanding', true) : null,
     rake_generated: moneyValue(totals.rake_generated, 'Statement rake generated', true),
     eco_amount: moneyValue(totals.eco_amount, 'Statement ECO total'),
@@ -631,7 +673,20 @@ export function parseUnionStatementBoard(
     suppliedSignedTotals.clubs_owe === expected.clubs_owe &&
     suppliedSignedTotals.union_owes === expected.union_owes &&
     suppliedSignedTotals.net === expected.net;
-  if (!matchesSignedTotals(normalizedSignedTotals) && !matchesSignedTotals(legacySignedTotals)) {
+  // A server that signs each invoice by its direction says so. From then on
+  // an unsigned total (a union-pays invoice counted as money the clubs owe)
+  // is refused, so the MIDWAY-2026-000064 week can never read as collecting.
+  const signConvention =
+    board.amount_sign_convention === undefined || board.amount_sign_convention === null
+      ? null
+      : board.amount_sign_convention;
+  if (signConvention !== null && signConvention !== 'positive_club_owes_union') {
+    throw new Error('Statement sign convention is unknown');
+  }
+  if (
+    !matchesSignedTotals(normalizedSignedTotals) &&
+    (signConvention !== null || !matchesSignedTotals(legacySignedTotals))
+  ) {
     throw new Error('Statement signed totals do not reconcile');
   }
 
@@ -654,6 +709,24 @@ export function parseUnionStatementBoard(
                 .map((row) => row.outstanding as number)
             ),
             'outstanding',
+          ],
+        ] as Array<[number, number, string]>)
+      : []),
+    ...(available && totals.collected_from_clubs !== null
+      ? ([
+          [
+            totals.collected_from_clubs,
+            sumCents(clubs.filter((row) => row.amount > 0).map((row) => row.paid_total as number)),
+            'collected from clubs',
+          ],
+        ] as Array<[number, number, string]>)
+      : []),
+    ...(available && totals.paid_to_clubs !== null
+      ? ([
+          [
+            totals.paid_to_clubs,
+            sumCents(clubs.filter((row) => row.amount < 0).map((row) => row.paid_total as number)),
+            'paid to clubs',
           ],
         ] as Array<[number, number, string]>)
       : []),
@@ -708,6 +781,16 @@ export function parseUnionStatementBoard(
       clubs_owe: afterCreditTotals.clubs_owe / 100,
       union_owes: afterCreditTotals.union_owes / 100,
       net: afterCreditTotals.net / 100,
+      // Money in and money out are never added together: a week where the
+      // union pays a club shows that payment as paid out, not as collected.
+      collected_from_clubs: available
+        ? sumCents(clubs.filter((row) => row.amount > 0).map((row) => row.paid_total as number)) /
+          100
+        : null,
+      paid_to_clubs: available
+        ? sumCents(clubs.filter((row) => row.amount < 0).map((row) => row.paid_total as number)) /
+          100
+        : null,
       outstanding: unpaidRows.every((row) => row.remaining_unpaid !== null)
         ? sumCents(unpaidRows.map((row) => row.remaining_unpaid as number)) / 100
         : totals.outstanding,
@@ -783,6 +866,8 @@ export function unionStatementAmountDue(
     | 'club_name'
     | 'credit_notes'
     | 'remaining_after_credits'
+    | 'weekly_collection'
+    | 'remaining_unpaid'
   >,
   clubName: string,
   unionName: string
@@ -790,6 +875,10 @@ export function unionStatementAmountDue(
   const payLine = unionStatementPayLine(club, clubName, unionName);
   if (club.status === 'missing' || club.direction === 'square' || cents(club.amount) === 0)
     return payLine;
+  if (club.weekly_collection && club.remaining_unpaid != null)
+    return club.remaining_unpaid === 0
+      ? 'Nothing Due'
+      : `${payLine} ${formatWalletChips(club.remaining_unpaid)}`;
   if (club.credit_notes?.length) {
     const remaining = club.remaining_after_credits ?? 0;
     return cents(remaining) <= 0

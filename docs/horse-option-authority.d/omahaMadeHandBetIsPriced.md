@@ -53,3 +53,7 @@ League cards (HorseLeague.ts, declared, not run): plo4_omaha_made_hand_bet_is_pr
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: LEGACY (as of 2026-11-19 this file records a replay in prose only; it was not written by the scorer's --row, so the scorer commit and the validity of its arms' option sets are not recorded. A row needs a new run)
+
+## Off Status
+
+- Off status: dead. Measured harm or a failed evaluation, locked off-only: failed its declared evaluation: replay on audited real decisions FAIL: pooled 3 fixed, 5 newly wrong (judge +159 bb, n 14).

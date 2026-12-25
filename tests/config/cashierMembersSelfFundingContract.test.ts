@@ -18,11 +18,30 @@ it('certifies the installed agent self-funding cashier member list', () => {
   const installed = createHash('md5')
     .update(definition.slice(0, end) + '\n')
     .digest('hex');
-  const contract = readFileSync('scripts/verification-harness/cashier-release-contract.sql', 'utf8');
+  const contract = readFileSync(
+    'scripts/verification-harness/cashier-release-contract.sql',
+    'utf8'
+  );
   const entry = contract.match(
     /'signature', 'public\.fn_club_cashier_members\(uuid\)',([\s\S]*?)\n {4}\)/
   )?.[1];
   expect(entry).toBeDefined();
   expect(entry).toContain("'hash', '052a7ade475196368af0e465417f23eb'");
   expect(entry).toContain(`'replacement_hash', '${installed}'`);
+  const portrait = readFileSync(
+    'supabase/migrations/20261220150019_cashier_players_use_the_poker_portrait.sql',
+    'utf8'
+  );
+  const expected = definition
+    .slice(0, end)
+    .replace(
+      "coalesce(nullif(btrim(pr.avatar_url), ''),\n                  nullif(btrim(pr.arena_avatar_url), ''), '')::text",
+      "coalesce(btrim(pr.arena_avatar_url), '')::text"
+    );
+  expect(portrait).toContain(expected);
+  const hash = createHash('md5')
+    .update(expected + '\n')
+    .digest('hex');
+  expect(entry).toContain(`'portrait_successor_hash', '${hash}'`);
+  expect(contract).toContain("WHERE version = '20261220150019'");
 });

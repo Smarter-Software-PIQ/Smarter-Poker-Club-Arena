@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameServer } from '../GameServer.js';
 import { QuarantinedTournamentManagers } from './quarantinedTournamentManagers.js';
 
@@ -21,6 +21,13 @@ const SWEEPS = [
   'GameServer.completing_manager_stop_failed',
   'GameServer.never_dealt_stop_engine',
 ];
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function harness() {
   const server = Object.create(GameServer.prototype) as any;

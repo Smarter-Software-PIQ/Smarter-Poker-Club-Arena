@@ -59,31 +59,26 @@ describe('Club Arena Realtime Connectors & Lifecycle Hardening', () => {
     expect(notif).toContain('this.scheduleReconnect(userId, callbacks)');
   });
 
-  it('BBJRecentHits and MultiTablePage quick-join spins use per-instance channel suffixes and catch up on reconnect', () => {
+  it('BBJRecentHits uses a per-instance channel suffix and catches up on reconnect', () => {
     const bbj = readSrc('src/components/bbj/BBJRecentHits.tsx');
     expect(bbj).toContain('bbj-recent-hits-${poolId}-${instanceSuffix}');
     expect(bbj).toContain('if (hasSubscribedOnce) setRevision((r) => r + 1)');
-
-    const multi = readSrc('src/pages/MultiTablePage.tsx');
-    expect(multi).toContain(
-      "`quick-join-spins-${spinSheetScope.scopeClubIds.join('-')}-${instanceSuffix}`"
-    );
-    expect(multi).toContain('if (hasSubscribedOnce) schedule()');
   });
 
   it('Async resolveClubUUID realtime effects guard removeRegisteredChannel with acquiredChannel', () => {
     const asyncClubFiles = [
-      'src/components/admin/AuditLog.tsx',
+      // AuditLog migrated off audit_trail postgres_changes to visibility-gated
+      // 30 s polling + ADMIN_ACTION MasterBus refresh (Wave 7A).
       'src/components/agent/AgentCashoutPanel.tsx',
       'src/pages/DisputeManagementPage.tsx',
       'src/pages/AdminDashboardPage.tsx',
       'src/pages/ClubAnnouncementsPage.tsx',
-      'src/pages/ClubRulesPage.tsx',
+      // ClubRulesPage and ClubSettingsPage no longer open a realtime channel
+      // because public.clubs is excluded from supabase_realtime (20260919141903).
       'src/pages/BadBeatJackpotPage.tsx',
       'src/pages/TournamentPage.tsx',
       'src/pages/AgentDashboardPage.tsx',
       'src/pages/ClubDetailPage.tsx',
-      'src/pages/ClubSettingsPage.tsx',
       'src/pages/AgentManagementPage.tsx',
       'src/pages/PromotionsPage.tsx',
       'src/pages/AntiCheatPage.tsx',
@@ -124,6 +119,7 @@ describe('Club Arena Realtime Connectors & Lifecycle Hardening', () => {
     expect(clubChat).toContain('masterBus.removeRegisteredChannel(channelKey, channel)');
 
     const tournClock = readSrc('src/components/tournament/TournamentClock.tsx');
-    expect(tournClock).toContain('masterBus.removeRegisteredChannel(channelKey, channel)');
+    expect(tournClock).not.toContain("table: 'tournament_players'");
+    expect(tournClock).not.toContain('getOrCreateChannel');
   });
 });

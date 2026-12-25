@@ -33,6 +33,7 @@ export interface CashBoardRow {
   current_players?: number | null;
   name?: string | null;
   game_variant?: string | null;
+  cluster_mode?: string | null;
 }
 
 /* Within each betting-structure tier, sort by the stakes printed to the player. */
@@ -71,6 +72,8 @@ export function cashBoardComparator(
 
   const limitLast = (a: CashBoardRow, b: CashBoardRow) =>
     Number(isFixedLimitVariant(a.game_variant)) - Number(isFixedLimitVariant(b.game_variant));
+  const liveLightningFirst = (a: CashBoardRow, b: CashBoardRow) =>
+    Number(b.cluster_mode === 'lightning') - Number(a.cluster_mode === 'lightning');
   switch (sortKey) {
     case 'stakes_high':
       return (a, b) =>
@@ -93,6 +96,11 @@ export function cashBoardComparator(
     case 'recommended':
     default:
       return (a, b) =>
-        limitLast(a, b) || cmpVariant(a, b) || cmpStakes(a, b) || cmpPlayers(a, b) || cmpName(a, b);
+        limitLast(a, b) ||
+        cmpVariant(a, b) ||
+        liveLightningFirst(a, b) ||
+        cmpStakes(a, b) ||
+        cmpPlayers(a, b) ||
+        cmpName(a, b);
   }
 }

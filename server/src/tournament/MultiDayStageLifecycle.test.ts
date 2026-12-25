@@ -220,7 +220,7 @@ async function flush(): Promise<void> {
 }
 
 // ───────────────────────────────────────────────────────────────────────────
-describe('inert unless a sealed plan exists AND the capability is available', () => {
+describe('stage authority for existing sealed plans', () => {
   it.each([
     { tournament_type: 'MTT', variant: 'spin' },
     { tournament_type: 'MTT', variant: 'sng' },
@@ -236,20 +236,47 @@ describe('inert unless a sealed plan exists AND the capability is available', ()
   });
 
   it.each(['42P01', 'PGRST205'])(
-    'a missing plan table (%s) reads as no multi-day, before the migrations exist',
+    'a missing plan table or schema cache (%s) cannot prove the event has no seal',
     async (code) => {
       const db = fakeDb({
         tables: { tournament_stage_plans: () => ({ data: null, error: { code, message: 'x' } }) },
       });
       const state = manager();
       await state.loadMultiDayPlan(state.tournamentCache, state.lifecycleEpoch.current());
-      expect(state.multiDayPlan).toEqual({ kind: 'none' });
+      expect(state.multiDayPlan.kind).toBe('unknown');
       expect(db.rpc).toHaveLength(0);
     }
   );
 
+  it('holds a withdrawn seal when the plan cache disappears on the boundary retry', async () => {
+    const state = manager({ currentLevel: 2 });
+    state.tableEngines.set('table-a', engine({ parked: false }));
+    state.setLifecycleTimeout = vi.fn(() => 0);
+    let reads = 0;
+    const db = fakeDb({
+      tables: {
+        tournament_stage_plans: () =>
+          ++reads === 1
+            ? { data: planRow(), error: null }
+            : { data: null, error: { code: 'PGRST205', message: 'cache unavailable' } },
+      },
+      rpc: {
+        fn_capability_available: () => ({ data: false, error: null }),
+        fn_can_continue_multi_day: () => ({ data: null, error: { code: '57014' } }),
+        fn_publish_tournament_blind_level: publishHandler(state),
+      },
+    });
+    await state.loadMultiDayPlan(state.tournamentCache, state.lifecycleEpoch.current());
+    expect(state.multiDayPlan.kind).toBe('unknown');
+    await state.advanceBlindLevel(structure);
+    expect(reads).toBe(2);
+    expect(state.currentLevel).toBe(2);
+    expect(state.multiDayPlan.kind).toBe('unknown');
+    expect(db.rpcNames()).not.toContain('fn_publish_tournament_blind_level');
+  });
+
   it.each(['42883', 'PGRST202'])(
-    'a missing capability function (%s) reads as no multi-day',
+    'a missing capability function (%s) cannot erase a sealed plan',
     async (code) => {
       fakeDb({
         tables: { tournament_stage_plans: () => ({ data: planRow(), error: null }) },
@@ -257,29 +284,73 @@ describe('inert unless a sealed plan exists AND the capability is available', ()
       });
       const state = manager();
       await state.loadMultiDayPlan(state.tournamentCache, state.lifecycleEpoch.current());
-      expect(state.multiDayPlan).toEqual({ kind: 'none' });
+      expect(state.multiDayPlan.kind).toBe('unknown');
     }
   );
 
-  it('no plan row, or the capability answering false, is no multi-day', async () => {
+  it('an event without a plan has no capability or continuity cost', async () => {
     const noPlan = fakeDb({});
     const a = manager();
     await a.loadMultiDayPlan(a.tournamentCache, a.lifecycleEpoch.current());
     expect(a.multiDayPlan).toEqual({ kind: 'none' });
     expect(noPlan.rpc).toHaveLength(0);
-    vi.restoreAllMocks();
+  });
 
+  it.each([
+    { data: false, error: null },
+    { data: null, error: { code: 'PGRST202' } },
+    { data: null, error: { code: '57014' } },
+    { data: 'true', error: null },
+  ])(
+    'withdrawn creation cannot turn an unverified sealed plan into ordinary play (%o)',
+    async (answer) => {
+      const db = fakeDb({
+        tables: { tournament_stage_plans: () => ({ data: planRow(), error: null }) },
+        rpc: {
+          fn_capability_available: () => ({ data: false, error: null }),
+          fn_can_continue_multi_day: () => answer,
+        },
+      });
+      const b = manager({ currentLevel: 2 });
+      b.tableEngines.set('table-a', engine());
+      b.setLifecycleTimeout = vi.fn(() => 0);
+      await b.loadMultiDayPlan(b.tournamentCache, b.lifecycleEpoch.current());
+      expect(b.multiDayPlan.kind).toBe('unknown');
+      expect(db.from.map((q) => q.table)).toEqual(['tournament_stage_plans']);
+      expect(db.rpc).toEqual([
+        ['fn_capability_available', { p_capability_id: 'tournament.multi_day.single_flight' }],
+        ['fn_can_continue_multi_day', { p_tournament_id: T }],
+      ]);
+      await b.advanceBlindLevel(structure);
+      expect(b.currentLevel).toBe(2);
+      expect(db.rpcNames()).not.toContain('fn_publish_tournament_blind_level');
+    }
+  );
+
+  it('drives day end through its fenced door for an accepted plan after withdrawal', async () => {
     const db = fakeDb({
-      tables: { tournament_stage_plans: () => ({ data: planRow(), error: null }) },
-      rpc: { fn_capability_available: () => ({ data: false, error: null }) },
+      tables: {
+        tournament_stage_plans: () => ({ data: planRow(), error: null }),
+        tournament_stages: () => ({ data: stageRows(), error: null }),
+      },
+      rpc: {
+        fn_capability_available: () => ({ data: false, error: null }),
+        fn_can_continue_multi_day: () => ({ data: true, error: null }),
+        fn_begin_stage_end: () => ({ data: { ok: true }, error: null }),
+      },
     });
-    const b = manager();
-    await b.loadMultiDayPlan(b.tournamentCache, b.lifecycleEpoch.current());
-    expect(b.multiDayPlan).toEqual({ kind: 'none' });
-    expect(db.from.map((q) => q.table)).toEqual(['tournament_stage_plans']);
-    expect(db.rpc).toEqual([
-      ['fn_capability_available', { p_capability_id: 'tournament.multi_day.single_flight' }],
+    const state = manager({ currentLevel: 2 });
+    state.tableEngines.set('table-a', engine({ parked: false }));
+    state.setLifecycleTimeout = vi.fn(() => 0);
+    await state.loadMultiDayPlan(state.tournamentCache, state.lifecycleEpoch.current());
+    await state.advanceBlindLevel(structure);
+    expect(db.rpcNames()).toEqual([
+      'fn_capability_available',
+      'fn_can_continue_multi_day',
+      'fn_begin_stage_end',
     ]);
+    expect(state.stageEndPause).toEqual({ stageNo: 1, endedLevel: 2 });
+    expect(state.currentLevel).toBe(2);
   });
 
   it('an unreadable plan is UNKNOWN, never folded into "no plan"', async () => {
@@ -475,14 +546,15 @@ describe('no level is published past end_after_level', () => {
     expect(state.stageEndPause).toEqual({ stageNo: 1, endedLevel: 2 });
   });
 
-  it('a withdrawn capability reads as no multi-day: the event plays on', async () => {
+  it('a capability refusal at the day boundary never publishes over the seal', async () => {
     const { state, db } = dayEnd({
       data: { ok: false, reason: 'capability_unavailable' },
       error: null,
     });
     await state.advanceBlindLevel(structure);
-    expect(db.rpcNames()).toEqual(['fn_begin_stage_end', 'fn_publish_tournament_blind_level']);
-    expect(state.multiDayPlan).toEqual({ kind: 'none' });
+    expect(db.rpcNames()).toEqual(['fn_begin_stage_end']);
+    expect(state.multiDayPlan.kind).toBe('active');
+    expect(state.currentLevel).toBe(2);
   });
 
   it('a lost lease stands the manager down; nothing is published', async () => {
@@ -768,6 +840,95 @@ describe('restart after the day-end receipt (boundary 1)', () => {
 });
 
 // ───────────────────────────────────────────────────────────────────────────
+describe('a blocked day is asked again by its next owner (20261217215729)', () => {
+  const row = {
+    id: T,
+    status: 'RUNNING',
+    format_contract: 'mtt-v1',
+    tournament_type: 'MTT',
+    variant: 'freezeout',
+    blind_structure: structure,
+    current_level: 2,
+    level_started_at: '2026-12-17T15:00:00.000Z',
+    prize_pool_finalized: true,
+    on_break: false,
+  };
+  function adopt(reopen: (args: any) => unknown) {
+    const db = fakeDb({
+      tables: {
+        tournaments: () => ({ data: row, error: null }),
+        tables: () => ({
+          data: [{ id: 'table-a', small_blind: 100, big_blind: 200, ante: 25, stakes: '100/200' }],
+          error: null,
+        }),
+        tournament_stage_plans: () => ({ data: planRow(), error: null }),
+        tournament_stages: () => ({ data: stageRows('blocked'), error: null }),
+      },
+      rpc: {
+        fn_capability_available: () => ({ data: true, error: null }),
+        fn_reopen_blocked_stage: reopen,
+      },
+    });
+    const order: string[] = [];
+    const replacement = engine({ parked: false });
+    replacement.pauseAfterHand.mockImplementation(() => order.push('paused'));
+    const state = manager({
+      readTournamentClub: vi.fn(async () => {}),
+      createManagedTableEngine: vi.fn(() => replacement),
+      wireEliminationWake: vi.fn(),
+      admitManagedTableEngine: vi.fn(),
+      startManagedTableEngine: vi.fn(() => order.push('started')),
+      restoreDrawnFirstButtons: vi.fn(async () => {}),
+      drainTableEngineStartJobs: vi.fn(async () => {}),
+      startBlindTimer: vi.fn(),
+      startEliminationChecker: vi.fn(),
+    });
+    return { db, state, order, replacement };
+  }
+
+  it('reopens through the fenced door before any dealer exists, holds every table, arms no clock', async () => {
+    const { db, state, order, replacement } = adopt((args: any) => ({
+      data: { ok: true, replay: false, reopened: true, stage_no: args.p_stage_no, stage_state: 'day_ending' },
+      error: null,
+    }));
+    await state.resumeLifecycle(state.lifecycleEpoch.current());
+    expect(db.rpc.filter(([name]) => name === 'fn_reopen_blocked_stage')).toEqual([
+      ['fn_reopen_blocked_stage', { p_tournament_id: T, p_lease_generation: GEN, p_stage_no: 1 }],
+    ]);
+    expect(state.stageEndPause).toEqual({ stageNo: 1, endedLevel: 2 });
+    expect(state.multiDayPlan.stages[0].state).toBe('day_ending');
+    expect(state.stageBagHeldReason).toBeNull();
+    expect(order).toEqual(['paused', 'started']);
+    expect(replacement.pauseAfterHand).toHaveBeenCalledWith(MAX_HEALTHY_PAUSE_MS, {
+      beforeNextHand: true,
+      untilResumed: true,
+    });
+    expect(state.startBlindTimer).not.toHaveBeenCalled();
+  });
+
+  it('a refused reopen keeps the day held as blocked: still paused, the bag is never asked', async () => {
+    const { db, state, order } = adopt(() => ({
+      data: { ok: false, reason: 'tournament_not_running' },
+      error: null,
+    }));
+    await state.resumeLifecycle(state.lifecycleEpoch.current());
+    expect(state.stageEndPause).toEqual({ stageNo: 1, endedLevel: 2 });
+    expect(state.stageBagHeldReason).toBe('blocked');
+    expect(order).toEqual(['paused', 'started']);
+    expect(state.startBlindTimer).not.toHaveBeenCalled();
+    state.advanceStageEndBarrier();
+    await flush();
+    expect(db.rpcNames()).not.toContain('fn_bag_tournament_stage');
+  });
+
+  it('a lost lease on the reopen stands this manager down', async () => {
+    const { state } = adopt(() => ({ data: { ok: false, reason: 'lease_lost' }, error: null }));
+    await state.resumeLifecycle(state.lifecycleEpoch.current());
+    expect(state.standDownForDatabaseFence).toHaveBeenCalled();
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────────
 describe('the stage-end barrier and the bag', () => {
   function barrier(bag: (args: any) => unknown, opts: { parked?: boolean } = {}) {
     const state = manager({
@@ -791,7 +952,13 @@ describe('the stage-end barrier and the bag', () => {
           error: null,
         }),
       },
-      rpc: { fn_bag_tournament_stage: bag },
+      rpc: {
+        fn_bag_tournament_stage: bag,
+        fn_record_stage_block: (args: any) => ({
+          data: { ok: true, replay: false, block_id: 'block-1', stage_no: args.p_stage_no, stage_state: 'blocked' },
+          error: null,
+        }),
+      },
     });
     return { state, db };
   }
@@ -892,7 +1059,16 @@ describe('the stage-end barrier and the bag', () => {
       expect(state.stageBagHeldReason).toBe('failed');
       state.advanceStageEndBarrier();
       await flush();
-      expect(db.rpc).toHaveLength(1);
+      // One bag, then the hold made durable once (20261217215729); no second bag.
+      expect(db.rpcNames()).toEqual(['fn_bag_tournament_stage', 'fn_record_stage_block']);
+      expect(db.rpc[1][1]).toEqual({
+        p_tournament_id: T,
+        p_lease_generation: GEN,
+        p_stage_no: 1,
+        p_reason: 'failed',
+        p_facts: { outcome: 'failed', code, message: 'refused' },
+      });
+      expect(state.multiDayPlan.stages[0].state).toBe('blocked');
     }
   );
 
@@ -906,10 +1082,49 @@ describe('the stage-end barrier and the bag', () => {
       await flush();
     }
     // Five re-drives plus two per table (two tables), then the refusal is
-    // held for a fix and reported.
-    expect(db.rpc).toHaveLength(10);
+    // held for a fix, reported, and recorded durably once (20261217215729).
+    expect(db.rpcNames().filter((name) => name === 'fn_bag_tournament_stage')).toHaveLength(10);
+    expect(db.rpcNames().filter((name) => name === 'fn_record_stage_block')).toHaveLength(1);
     expect(state.requestEliminationSweep).toHaveBeenCalledTimes(9);
     expect(state.stageBagHeldReason).toBe('stack_invalid');
+    const block = db.rpc.find(([name]) => name === 'fn_record_stage_block')![1];
+    expect(block).toEqual({
+      p_tournament_id: T,
+      p_lease_generation: GEN,
+      p_stage_no: 1,
+      p_reason: 'stack_invalid',
+      p_facts: { redrives: 10, budget: 9 },
+    });
+  });
+
+  it('a refusal held for a fix is recorded with the facts the bag answered', async () => {
+    const { state, db } = barrier(() => ({
+      data: { ok: false, reason: 'bounty_heads_mismatch', expected: 3, found: 2 },
+      error: null,
+    }));
+    state.advanceStageEndBarrier();
+    await flush();
+    expect(state.stageBagHeldReason).toBe('bounty_heads_mismatch');
+    expect(db.rpcNames()).toEqual(['fn_bag_tournament_stage', 'fn_record_stage_block']);
+    expect(db.rpc[1][1].p_facts).toEqual({
+      ok: false,
+      reason: 'bounty_heads_mismatch',
+      expected: 3,
+      found: 2,
+    });
+    expect(state.stop).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an uncertain answer', { data: null, error: { code: '57P01', message: 'gone' } }],
+    ['a decided field', { data: { ok: false, reason: 'field_decided' }, error: null }],
+    ['a lost lease', { data: { ok: false, reason: 'lease_lost' }, error: null }],
+    ['a frozen platform', { data: { ok: false, reason: 'platform_frozen' }, error: null }],
+  ])('%s is not a block: nothing is recorded', async (_name, answer) => {
+    const { state, db } = barrier(() => answer);
+    state.advanceStageEndBarrier();
+    await flush();
+    expect(db.rpcNames()).not.toContain('fn_record_stage_block');
   });
 
   it('a lost lease stands the manager down', async () => {
@@ -943,6 +1158,7 @@ describe('the next stage resumes (resumeStageLifecycle)', () => {
   ];
 
   function resume(opts: {
+    withdrawn?: boolean;
     row?: Record<string, unknown>;
     stages?: unknown[];
     begin?: (args: any) => unknown;
@@ -952,6 +1168,7 @@ describe('the next stage resumes (resumeStageLifecycle)', () => {
     tables?: unknown[];
     liveSeats?: unknown[];
   }) {
+    let nextInsertedTableSeq = 0;
     const db = fakeDb({
       tables: {
         tournaments: () => ({ data: opts.row ?? { ...baggedRow }, error: null }),
@@ -967,12 +1184,13 @@ describe('the next stage resumes (resumeStageLifecycle)', () => {
         }),
         tables: (q) =>
           q.op === 'insert'
-            ? { data: { id: `new-table-${Math.random().toString(36).slice(2, 8)}` }, error: null }
+            ? { data: { id: `new-table-${++nextInsertedTableSeq}` }, error: null }
             : { data: opts.tables ?? [], error: null },
         table_seats: () => ({ data: opts.liveSeats ?? [], error: null }),
       },
       rpc: {
-        fn_capability_available: () => ({ data: true, error: null }),
+        fn_capability_available: () => ({ data: !opts.withdrawn, error: null }),
+        fn_can_continue_multi_day: () => ({ data: true, error: null }),
         fn_begin_stage_resume:
           opts.begin ??
           ((args: any) => ({
@@ -1031,6 +1249,21 @@ describe('the next stage resumes (resumeStageLifecycle)', () => {
       expect(state.resumeLifecycle).toHaveBeenCalledOnce();
     }
   );
+
+  it('still claims the resume and seats each entitlement exactly once when new seals are withdrawn', async () => {
+    const { db, state } = resume({ withdrawn: true });
+    await state.resumeStage();
+    expect(db.rpc).toContainEqual(['fn_can_continue_multi_day', { p_tournament_id: T }]);
+    expect(db.rpcNames().filter((n) => n === 'fn_begin_stage_resume')).toHaveLength(1);
+    expect(
+      db.rpc
+        .filter(([n]) => n === 'fn_seat_stage_entitlement')
+        .map(([, args]) => args.p_entitlement_id)
+        .sort()
+    ).toEqual(entitlementRows.map((row) => row.id).sort());
+    expect(db.rpcNames().filter((n) => n === 'fn_complete_stage_resume')).toHaveLength(1);
+    expect(state.resumeLifecycle).toHaveBeenCalledOnce();
+  });
 
   it('adopts all predecessor tables and occupied chairs beyond the response cap', async () => {
     const tables = Array.from({ length: 1002 }, (_, i) => ({

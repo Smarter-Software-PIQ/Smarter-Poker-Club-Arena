@@ -30,7 +30,8 @@ import {
   emptyHudProfile,
   handRecordFromRow,
   validHudProfile,
-  type HudFamily,
+  // the benchmark deals the families a decision reads (plo4, plo5, nlh): the store-only plo6 is not one of them
+  type HudReadFamily as HudFamily,
   type HudStreet,
   type OpponentHudProfile,
 } from '../engine/opponentHud/OpponentHudProfile.js';

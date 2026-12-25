@@ -26,7 +26,6 @@ import {
   FALLBACK_CATALOG,
   isVerifiedCheckoutPrecommitRefusal,
   isVerifiedCheckoutTerminalExpiration,
-  isVerifiedVipPurchasePrecommitRefusal,
   loadStoreCatalog,
   marketplaceCheckoutReturnUrls,
   marketplaceNativeReturnPath,
@@ -37,7 +36,6 @@ import {
   storeFetch,
   verifiedStripeCheckoutResponse,
   verifiedStripeCheckoutUrl,
-  verifiedVipDiamondPurchaseReceipt,
   verifiedWalletInfo,
   verifiedMarketplaceItems,
   verifiedMarketplaceCardCheckoutStatus,
@@ -62,7 +60,7 @@ const STRICT_SERVER_CATALOG = {
   vipPlans: FALLBACK_CATALOG.vipPlans.map((plan) => ({
     ...plan,
     cardCheckoutReady: true,
-    diamondCheckoutReady: true,
+    diamondCheckoutReady: false,
   })),
   shopCategories: [
     { name: 'Time Banks', grantType: 'time_bank', grantUnit: 'uses', secondsPerUse: 20 },
@@ -385,7 +383,7 @@ describe('durable Marketplace purchase identities', () => {
     try {
       const scope = marketplacePurchaseScope(
         'fade0000-0000-4000-8000-000000000001',
-        'vip-diamonds',
+        'vip-card',
         'monthly'
       );
       const terms = JSON.stringify({ plan: 'monthly', priceDiamonds: 2000 });
@@ -690,146 +688,6 @@ describe('wallet response verification', () => {
   });
 });
 
-describe('VIP Diamond purchase receipt verification', () => {
-  const now = Date.parse('2026-09-15T12:00:00Z');
-  const accountId = 'fade0000-0000-4000-8000-000000000001';
-  const requestId = 'fade0000-0000-4000-8000-000000000002';
-  const expectedMonthly = { accountId, requestId, plan: 'monthly' as const, cost: 2000 };
-  const monthlyReceipt = {
-    success: true,
-    accountId,
-    requestId,
-    idempotent: false,
-    duplicate: false,
-    isVip: true,
-    plan: 'monthly',
-    tier: 'monthly',
-    cost: 2000,
-    daysAdded: 30,
-    expiresAt: '2026-10-15T12:00:00Z',
-    newBalance: 8001,
-  };
-
-  it('accepts only the exact successful plan, cost, VIP, balance, replay, and expiry receipt', () => {
-    expect(verifiedVipDiamondPurchaseReceipt(monthlyReceipt, expectedMonthly, now)).toEqual(
-      monthlyReceipt
-    );
-    expect(
-      verifiedVipDiamondPurchaseReceipt(
-        { ...monthlyReceipt, idempotent: true, duplicate: true },
-        expectedMonthly,
-        now
-      )
-    ).not.toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt({ ...monthlyReceipt, tier: 'yearly' }, expectedMonthly, now)
-    ).not.toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt(
-        { ...monthlyReceipt, tier: 'lifetime', expiresAt: null },
-        expectedMonthly,
-        now
-      )
-    ).toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt(
-        {
-          ...monthlyReceipt,
-          idempotent: true,
-          duplicate: true,
-          expiresAt: '2026-09-14T12:00:00Z',
-        },
-        expectedMonthly,
-        now
-      )
-    ).not.toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt(
-        {
-          ...monthlyReceipt,
-          plan: 'lifetime',
-          tier: 'lifetime',
-          cost: 50000,
-          daysAdded: null,
-          expiresAt: null,
-          newBalance: 0,
-        },
-        { accountId, requestId, plan: 'lifetime', cost: 50000 },
-        now
-      )
-    ).not.toBeNull();
-  });
-
-  it('fails closed on every receipt field that gives success its meaning', () => {
-    expect(
-      verifiedVipDiamondPurchaseReceipt({ ...monthlyReceipt, success: false }, expectedMonthly, now)
-    ).toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt({ ...monthlyReceipt, isVip: false }, expectedMonthly, now)
-    ).toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt({ ...monthlyReceipt, plan: 'yearly' }, expectedMonthly, now)
-    ).toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt(
-        {
-          ...monthlyReceipt,
-          plan: 'yearly',
-          tier: 'monthly',
-          cost: 20000,
-          daysAdded: 365,
-        },
-        { accountId, requestId, plan: 'yearly', cost: 20000 },
-        now
-      )
-    ).toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt({ ...monthlyReceipt, cost: 1 }, expectedMonthly, now)
-    ).toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt({ ...monthlyReceipt, newBalance: -1 }, expectedMonthly, now)
-    ).toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt(
-        { ...monthlyReceipt, accountId: 'fade0000-0000-4000-8000-000000000003' },
-        expectedMonthly,
-        now
-      )
-    ).toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt(
-        { ...monthlyReceipt, requestId: 'fade0000-0000-4000-8000-000000000004' },
-        expectedMonthly,
-        now
-      )
-    ).toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt(
-        { ...monthlyReceipt, idempotent: true, duplicate: false },
-        expectedMonthly,
-        now
-      )
-    ).toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt({ ...monthlyReceipt, daysAdded: 365 }, expectedMonthly, now)
-    ).toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt(
-        { ...monthlyReceipt, expiresAt: '2026-10-15T12:00:00' },
-        expectedMonthly,
-        now
-      )
-    ).toBeNull();
-    expect(
-      verifiedVipDiamondPurchaseReceipt(
-        { ...monthlyReceipt, expiresAt: '2026-09-15T11:59:59Z' },
-        expectedMonthly,
-        now
-      )
-    ).toBeNull();
-  });
-});
-
 describe('Card checkout response and request retirement verification', () => {
   it('accepts only a string HTTPS redirect on the exact Stripe Checkout origin', () => {
     const valid =
@@ -972,103 +830,6 @@ describe('Card checkout response and request retirement verification', () => {
     });
   });
 
-  it('rotates a VIP Diamond key only after a route-matched definitive precommit refusal', () => {
-    const responsePath = '/api/store/purchase-vip-with-diamonds';
-    const expected = {
-      accountId: 'fade0000-0000-4000-8000-000000000001',
-      requestId: 'fade0000-0000-4000-8000-000000000002',
-    };
-    expect(
-      isVerifiedVipPurchasePrecommitRefusal(
-        {
-          responseReceived: true,
-          responsePath,
-          status: 400,
-          data: { success: false, ...expected, code: 'INSUFFICIENT_DIAMONDS' },
-        },
-        expected
-      )
-    ).toBe(true);
-    expect(
-      isVerifiedVipPurchasePrecommitRefusal(
-        {
-          responseReceived: true,
-          responsePath,
-          status: 409,
-          data: { success: false, ...expected, code: 'OFFER_PRICE_CHANGED' },
-        },
-        expected
-      )
-    ).toBe(true);
-    expect(
-      isVerifiedVipPurchasePrecommitRefusal(
-        {
-          responseReceived: true,
-          responsePath,
-          status: 409,
-          data: { success: false, ...expected, code: 'IDEMPOTENCY_CONFLICT' },
-        },
-        expected
-      )
-    ).toBe(false);
-    expect(isVerifiedVipPurchasePrecommitRefusal(new Error('network lost'), expected)).toBe(false);
-    expect(
-      isVerifiedVipPurchasePrecommitRefusal(
-        { responseReceived: true, responsePath, status: '400' },
-        expected
-      )
-    ).toBe(false);
-    expect(
-      isVerifiedVipPurchasePrecommitRefusal(
-        { responseReceived: true, responsePath, status: 500 },
-        expected
-      )
-    ).toBe(false);
-    expect(
-      isVerifiedVipPurchasePrecommitRefusal(
-        {
-          responseReceived: true,
-          responsePath,
-          status: 409,
-          data: { duplicate: true, error: 'A VIP purchase is already in progress.' },
-        },
-        expected
-      )
-    ).toBe(false);
-    expect(
-      isVerifiedVipPurchasePrecommitRefusal(
-        {
-          responseReceived: true,
-          responsePath: '/api/other-route',
-          status: 400,
-        },
-        expected
-      )
-    ).toBe(false);
-    expect(
-      isVerifiedVipPurchasePrecommitRefusal(
-        {
-          responseReceived: true,
-          responsePath,
-          status: 409,
-          data: {
-            success: false,
-            ...expected,
-            accountId: 'fade0000-0000-4000-8000-000000000003',
-            code: 'ALREADY_LIFETIME',
-          },
-        },
-        expected
-      )
-    ).toBe(false);
-    expect(
-      isVerifiedVipPurchasePrecommitRefusal(
-        { checkoutPrecommitRefusal: true },
-        { ...expected, requestId: 'not-a-uuid' }
-      )
-    ).toBe(false);
-  });
-
   it('rotates a Card key only after a route-matched definitive precommit refusal', () => {
     const responsePath = '/api/store/create-checkout-session';
     expect(
@@ -1164,7 +925,22 @@ describe('FALLBACK_CATALOG : used when /store-catalog is unreachable', () => {
     // an empty list, so leaving a populated chip table in the client would have
     // silently restored the offer the server had just withdrawn.
     expect('chipPackages' in FALLBACK_CATALOG).toBe(false);
-    expect(JSON.stringify(FALLBACK_CATALOG)).not.toMatch(/chips/i);
+    // The one chip mention allowed is the VIP renewal perk (Dan, 2026-12-14):
+    // promo chips the Midway Union pays per paid renewal, never chips bought
+    // with Diamonds or cash. Every other word of the catalog stays chip-free.
+    const RENEWAL_PERK = '20 Promo Chips And 500 Diamonds Every Paid Renewal';
+    const withoutPerk = {
+      ...FALLBACK_CATALOG,
+      vipPlans: FALLBACK_CATALOG.vipPlans.map((plan) => ({
+        ...plan,
+        features: plan.features.filter((line) => line !== RENEWAL_PERK),
+      })),
+    };
+    expect(JSON.stringify(withoutPerk)).not.toMatch(/chips/i);
+    const perkPlans = FALLBACK_CATALOG.vipPlans.filter((plan) =>
+      plan.features.includes(RENEWAL_PERK)
+    );
+    expect(perkPlans.map((plan) => plan.planKey)).toEqual(['monthly']);
   });
 
   it('quantity-bearing categories declare a unit so the admin form asks for one', () => {

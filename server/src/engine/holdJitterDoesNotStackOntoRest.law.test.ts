@@ -72,7 +72,7 @@ describe('hold jitter does not stack onto rest', () => {
   const OWED = owedBetweenHandsMs({ wentToShowdown: false });
 
   it('absorbs entry lag after HAND_COMPLETE without shortening the visible hold', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const e = makeEngine();
     const endedAt = Date.now();
     e.lastAcceptedHandEndedAtMs = endedAt;
@@ -97,7 +97,7 @@ describe('hold jitter does not stack onto rest', () => {
   });
 
   it('absorbs hold timer overshoot into rest so stacked jitter stays within budget', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const e = makeEngine();
     const endedAt = Date.now();
     e.lastAcceptedHandEndedAtMs = endedAt;
@@ -134,7 +134,7 @@ describe('hold jitter does not stack onto rest', () => {
   });
 
   it('caps overshoot absorption so board-clear and Rabbit Hunt visibility stay intact', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const e = makeEngine();
     const endedAt = Date.now();
     e.lastAcceptedHandEndedAtMs = endedAt;
@@ -154,7 +154,7 @@ describe('hold jitter does not stack onto rest', () => {
   });
 
   it('preserves full hold and rest on direct calls and backward clock steps', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const e = makeEngine();
 
     // Direct armNextHandRest without prior hold: full REST.

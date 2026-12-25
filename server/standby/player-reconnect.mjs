@@ -7,7 +7,50 @@ import { setTimeout as delay } from 'node:timers/promises';
 const [mode, table, user, seat, from, to] = process.argv.slice(2);
 const engine = 'club-arena-engine-standby:8080';
 const kong = 'http://supabase_kong_standby:8000';
-const deadline = Date.now() + 12 * 60_000;
+// THE WITNESS LASTS AS LONG AS THE REHEARSAL IT WATCHES (2026-11-26, O30c).
+// trial_swap (standby-trials.sh) allows the break up to t0 + 1800 s to thaw and
+// then up to 1200 s for the successor to deal. A fixed 12-minute witness gave up
+// first on a 207-seat copy whose last-hand drain alone took 483 s (run
+// 45918356098): the engine thawed and dealt, and the rehearsal was refused.
+export const WITNESS_BUDGET_MS = (1800 + 1200) * 1000;
+const deadline = Date.now() + WITNESS_BUDGET_MS;
+// THE FIRST LOOK AT THE SEAT IS ASKED FOR AGAIN AND HAS ITS OWN LIMIT (2026-12-23).
+// Nothing has been swapped yet at this point, so this is not a phase of the
+// rehearsal's own waits. The engine sends one snapshot on connecting; a player
+// not at the seat in that one frame was never seen again, the rehearsal gave up
+// after 45 silent seconds and the build was refused. The witness now asks for a
+// fresh snapshot every two seconds and, at this limit, says what it saw.
+export const FIRST_SEAT_BUDGET_MS = 30000;
+export const FIRST_SEAT_RESYNC_MS = 2000;
+
+// THE FIXTURE SIGN-IN OUTLASTS AN AUTH SERVICE THAT IS STILL WARMING (2026-11-29).
+// Run 46307999770 certified on a copy restored two minutes earlier. The engine
+// was live in 11 seconds and dealing; the copy's own auth service answered the
+// fixture's first request with 500 and the whole rehearsal was refused as
+// "player_session_unavailable", 14 seconds in. A 5xx or a dropped connection
+// from the isolated auth service is "not ready yet", so it is asked again for
+// a bounded time. Any other answer (4xx) is a real refusal and is not retried.
+// The whole wait fits inside start_player_witness's 75 seconds (WITNESS_START_SECONDS).
+export const FIXTURE_AUTH_BUDGET_MS = 30000;
+export const FIXTURE_AUTH_RETRY_MS = 2000;
+export async function fixtureAuthRequest(
+  url,
+  init,
+  { fetchImpl = fetch, wait = delay, now = Date.now, budgetMs = FIXTURE_AUTH_BUDGET_MS } = {}
+) {
+  const giveUpAt = now() + budgetMs;
+  for (;;) {
+    let response = null;
+    try {
+      response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(10000) });
+    } catch {
+      response = null;
+    }
+    if (response && response.status < 500) return response;
+    if (now() + FIXTURE_AUTH_RETRY_MS >= giveUpAt) return response ?? { ok: false, status: 0 };
+    await wait(FIXTURE_AUTH_RETRY_MS);
+  }
+}
 
 async function session() {
   if (process.env.ENGINE_STANDBY_CLONE !== '1' || process.env.SUPABASE_URL !== kong)
@@ -15,7 +58,7 @@ async function session() {
   const password = randomBytes(32).toString('hex');
   const email = 'standby-' + user + '@example.invalid';
   const admin = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const update = await fetch(kong + '/auth/v1/admin/users/' + user, {
+  const update = await fixtureAuthRequest(kong + '/auth/v1/admin/users/' + user, {
     method: 'PUT',
     headers: {
       apikey: admin,
@@ -23,14 +66,12 @@ async function session() {
       'content-type': 'application/json',
     },
     body: JSON.stringify({ email, password, email_confirm: true }),
-    signal: AbortSignal.timeout(10000),
   });
   if (!update.ok) throw Error('Backup fixture identity initialization failed ' + update.status);
-  const response = await fetch(kong + '/auth/v1/token?grant_type=password', {
+  const response = await fixtureAuthRequest(kong + '/auth/v1/token?grant_type=password', {
     method: 'POST',
     headers: { apikey: process.env.SUPABASE_ANON_KEY, 'content-type': 'application/json' },
     body: JSON.stringify({ email, password }),
-    signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) throw Error('Backup fixture sign-in failed ' + response.status);
   const auth = await response.json();
@@ -44,18 +85,96 @@ async function identity() {
   return (await health.json()).releaseSha;
 }
 
-export async function observe({ url, token, predecessor, table, user, seat, connected, deadline }) {
+// THE WITNESS NAMES WHAT IT SAW (2026-12-07, run 47763676598). The swap had
+// passed and the witness sat until its budget ran out, then said only "player
+// snapshot deadline". Nothing told the rehearsal whether the successor never
+// answered, the table stopped dealing, or the witness player had left the seat.
+// The deadline now names its case from counts alone. Per the first line of this
+// file it never carries a bearer, a snapshot, a table id or a user id.
+export function deadlineCase({
+  predecessor,
+  proved,
+  tableSnapshots,
+  seatedSnapshots,
+  lastSeated,
+  deltas = 0,
+}) {
+  const prefix = 'player snapshot deadline: ';
+  const engine = predecessor ? 'predecessor' : 'successor';
+  const seen = '(' + seatedSnapshots + ' of ' + tableSnapshots + ' snapshots)';
+  if (tableSnapshots === 0) return prefix + engine + ' sent no snapshot for the table';
+  if (!proved) return prefix + 'the player was not at the seat on the ' + engine + ' ' + seen;
+  if (predecessor) return prefix + 'seat seen on the predecessor, its connection never closed';
+  if (!lastSeated)
+    return prefix + 'seat recovered, then the player was no longer at the seat ' + seen;
+  const updates = deltas > 0 ? ', the table kept sending updates' : ', the table sent no update';
+  return prefix + 'seat recovered, the table dealt no further hand ' + seen + updates;
+}
+
+// Only these messages leave the witness. Anything else (a parse error can
+// quote the frame it choked on) is reduced to the error's class name.
+const NAMED_FAILURES = [
+  'player snapshot deadline',
+  'Backup table socket error',
+  'socket closed before player snapshot',
+  'predecessor unavailable',
+  'successor unavailable',
+  'successor changed during snapshot',
+];
+export function namedFailure(error) {
+  const message = String(error?.message ?? '');
+  if (NAMED_FAILURES.some((known) => message.startsWith(known))) return message.slice(0, 200);
+  return (
+    'unexpected ' +
+    String(error?.name || 'Error')
+      .replace(/[^A-Za-z]/g, '')
+      .slice(0, 40)
+  );
+}
+
+export async function observe({
+  url,
+  token,
+  predecessor,
+  table,
+  user,
+  seat,
+  connected,
+  deadline,
+  firstSeatBudgetMs = FIRST_SEAT_BUDGET_MS,
+  firstSeatResyncMs = FIRST_SEAT_RESYNC_MS,
+}) {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url, ['bearer', token]);
     let proved = false;
     let firstHand;
     let lastResync = 0;
+    // Counts only: what the deadline needs to name its case.
+    const seen = { tableSnapshots: 0, seatedSnapshots: 0, lastSeated: false, deltas: 0 };
+    // One budget for the whole witness: a per-phase cap shorter than the
+    // rehearsal's own waits refuses a swap that is still inside them.
     const timer = setTimeout(
-      () => finish(Error('player snapshot deadline')),
-      Math.min(deadline - Date.now(), predecessor ? 600000 : 480000)
+      () => finish(Error(deadlineCase({ predecessor, proved, ...seen }))),
+      Math.max(0, deadline - Date.now())
     );
+    const firstSeatTimer =
+      predecessor &&
+      setTimeout(
+        () => finish(Error(deadlineCase({ predecessor, proved, ...seen }))),
+        firstSeatBudgetMs
+      );
+    const askAgain =
+      predecessor &&
+      setInterval(() => {
+        if (socket.readyState === 1) socket.send(JSON.stringify({ type: 'RESYNC' }));
+      }, firstSeatResyncMs);
+    function seatSeen() {
+      clearTimeout(firstSeatTimer);
+      clearInterval(askAgain);
+    }
     function finish(error) {
       clearTimeout(timer);
+      seatSeen();
       socket.onclose = null;
       socket.close();
       if (error) reject(error);
@@ -65,6 +184,7 @@ export async function observe({ url, token, predecessor, table, user, seat, conn
       try {
         const frame = JSON.parse(data);
         if (frame.type === 'PING') socket.send(JSON.stringify({ type: 'PONG', ts: frame.ts }));
+        if (frame.type === 'DELTA' && frame.tableId === table) seen.deltas++;
         if (
           !predecessor &&
           proved &&
@@ -76,6 +196,8 @@ export async function observe({ url, token, predecessor, table, user, seat, conn
           socket.send(JSON.stringify({ type: 'RESYNC' }));
         }
         if ((predecessor && proved) || frame.type !== 'SNAPSHOT' || frame.tableId !== table) return;
+        seen.tableSnapshots++;
+        seen.lastSeated = false;
         const players = frame.state?.players;
         if (!Array.isArray(players)) return;
         const matching = players.filter(
@@ -84,11 +206,15 @@ export async function observe({ url, token, predecessor, table, user, seat, conn
         if (matching.length !== 1 || !Number.isFinite(matching[0].stack)) return;
         const hand = frame.state.hand_number;
         if (!Number.isSafeInteger(hand) || hand < 0) return;
+        seen.seatedSnapshots++;
+        seen.lastSeated = true;
         const nextHand = proved && hand > firstHand;
         if (!proved) firstHand = hand;
         proved = true;
-        if (predecessor) connected();
-        else if (nextHand) finish();
+        if (predecessor) {
+          seatSeen();
+          connected();
+        } else if (nextHand) finish();
       } catch (error) {
         finish(error);
       }
@@ -96,6 +222,7 @@ export async function observe({ url, token, predecessor, table, user, seat, conn
     socket.onerror = () => finish(Error('Backup table socket error'));
     socket.onclose = () => {
       clearTimeout(timer);
+      seatSeen();
       if (predecessor && proved) resolve();
       else reject(Error('socket closed before player snapshot'));
     };
@@ -140,6 +267,15 @@ if (
   (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
 ) {
   if (mode === 'session') await session();
-  else if (mode === 'witness') await witness();
-  else throw Error('unknown qualification mode');
+  else if (mode === 'witness') {
+    try {
+      await witness();
+    } catch (error) {
+      // One line for the rehearsal's verdict, one for the job log; both named.
+      const witnessFailed = namedFailure(error);
+      console.log(JSON.stringify({ from, to, witnessFailed }));
+      console.error('Error: ' + witnessFailed);
+      process.exit(1);
+    }
+  } else throw Error('unknown qualification mode');
 }

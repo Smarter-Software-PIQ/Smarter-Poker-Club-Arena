@@ -1125,7 +1125,7 @@ class ReaderTests(unittest.TestCase):
         self.assertNotIn('contents: write', job)
         self.assertIn('python3 -B tests/operations/release-recovery-read.test.py', job)
         self.assertIn('python3 -B scripts/ci/read-scoped-release-recovery.py', job)
-        self.assertIn('actions/upload-artifact@v4', job)
+        self.assertIn('actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0', job)
         source = (ROOT / 'scripts/ci/read-scoped-release-recovery.py').read_text()
         self.assertIn('StrictHostKeyChecking=yes', source)
         self.assertIn("'_SYSTEMD_INVOCATION_ID=' + invocation", source)
@@ -2067,10 +2067,24 @@ class LinuxKernelOwnerTests(unittest.TestCase):
 import ctypes,json,os,signal,socket,sys
 role=sys.argv[1]
 opaque_comm=len(sys.argv)>2 and sys.argv[2]=='opaque'
-srv=None;child=None;control=None;ack=None;port=None
+srv=None;child=None;control=None;ack=None;port=None;guard=None
+def listen_v4():
+ # A port free on 127.0.0.1 can still be LISTENING on ::1 (another process,
+ # another test). The reader then sees two listeners for one port and rightly
+ # answers "listener ambiguous", which read as a random 'unknown' role. Hold
+ # the IPv6 side of the same port with a bound, never-listening v6-only socket
+ # for the fixture's whole life, so the only listener on the port is ours.
+ for _ in range(64):
+  s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(('127.0.0.1',0));p=s.getsockname()[1]
+  g=socket.socket(socket.AF_INET6,socket.SOCK_STREAM);g.setsockopt(socket.IPPROTO_IPV6,socket.IPV6_V6ONLY,1)
+  try:g.bind(('::',p))
+  except OSError:
+   g.close();s.close();continue
+  s.listen();return s,g,p
+ raise RuntimeError('no port was free on both address families')
 try:
  if role in ('main','shared'):
-  srv=socket.socket();srv.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);srv.bind(('127.0.0.1',0));srv.listen();port=srv.getsockname()[1]
+  srv,guard,port=listen_v4()
  if role in ('other','shared'):
   read,write=os.pipe();ready_read,ready_write=os.pipe();child=os.fork()
   if child==0:
@@ -2087,7 +2101,7 @@ try:
      own_name=ctypes.create_string_buffer(b'own-\xc3\xb8-\xff')
      if prctl(15,own_name,0,0,0)!=0:raise RuntimeError('owned fixture comm change unavailable')
     if role=='other':
-     srv=socket.socket();srv.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);srv.bind(('127.0.0.1',0));srv.listen();port=srv.getsockname()[1]
+     srv,guard,port=listen_v4()
     os.write(ready_write,(str(port)+'\n').encode());os.close(ready_write)
     while True:
      command=os.read(read,1)
@@ -2101,9 +2115,14 @@ try:
      raise RuntimeError('owned fixture comm restore unavailable')
    os._exit(0)
   os.close(read);os.close(ready_write);control=write
-  raw=b''
-  while not raw.endswith(b'\n'):raw+=os.read(ready_read,32)
-  os.close(ready_read);port=int(raw)
+  # The port alone is not a readiness barrier. The child can still be
+  # closing ready_write as the real /proc descriptor scan walks its FDs.
+  # Read through EOF from the sole writer before publishing either PID.
+  with os.fdopen(ready_read,'rb') as ready_pipe:
+   raw=ready_pipe.read(32)
+  if len(raw)>=32 or not raw.endswith(b'\n') or not raw[:-1].isdigit():
+   raise RuntimeError('invalid child readiness frame')
+  port=int(raw)
  print(json.dumps({'main':os.getpid(),'child':child,'port':port}),flush=True)
  for line in sys.stdin:
   if line.strip()=='quit':break
@@ -2117,6 +2136,7 @@ finally:
  if child:
   os.write(control,b'q');os.close(control);os.waitpid(child,0)
  if srv:srv.close()
+ if guard:guard.close()
 """
 
     @contextlib.contextmanager
@@ -2177,7 +2197,9 @@ finally:
                                        ('other','other_container_process',True)]:
             with self.subTest(role=fixture,opaque_comm=opaque),self.fixture(fixture,opaque) as (identity,_,__):
                 role,evidence=R.pending_socket_owner_details(identity,R.time.monotonic()+3)
-                self.assertEqual(role,expected)
+                # The evidence names the stage and reason, never a pid, so a
+                # failure says why the reader refused.
+                self.assertEqual(role,expected,json.dumps(evidence))
                 self.assertEqual(evidence,{'stage':'complete','code':'exclusive'})
                 self.assertNotIn(identity['hostPid'],json.dumps((role,evidence)))
                 self.assertNotIn('own-',json.dumps((role,evidence)))

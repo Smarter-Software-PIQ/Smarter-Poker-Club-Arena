@@ -3,7 +3,7 @@
  * COMPLETE day and must never throw past its boundary (a failed audit is a
  * reportError, not an engine incident).
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 const rpcMock = vi.fn();
 vi.mock('./supabase/client.js', () => ({
@@ -22,15 +22,19 @@ describe('HorseDailyAudit.runDailyAudit', () => {
     rpcMock.mockReset();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('audits yesterday (UTC) by default', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
     rpcMock.mockResolvedValue({ data: { findings: 3 }, error: null });
     const { runDailyAudit } = await import('./HorseDailyAudit.js');
     await runDailyAudit();
     expect(rpcMock).toHaveBeenCalledTimes(1);
     const [fn, args] = rpcMock.mock.calls[0] as [string, { p_day: string }];
     expect(fn).toBe('fn_run_horse_daily_audit');
-    const expected = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-    expect(args.p_day).toBe(expected);
+    expect(args.p_day).toBe('2026-12-10');
   });
 
   it('a failed RPC reports, does not throw, and says it FAILED', async () => {

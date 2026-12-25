@@ -101,6 +101,48 @@ describe('classify-fixture-absence.mjs', () => {
     expect(res.failures).toEqual(['nine-seat layout proof', 'seat-move notice proof']);
   });
 
+  it('judges the thrown line, not the code frame Playwright prints under it (2026-12-11)', () => {
+    // The exact shape of the 2026-12-11 report: the excerpt of
+    // productionFixture.ts names both disqualifiers on its line 173.
+    const frame = [
+      'ProductionLacksFixture: PRODUCTION_LACKS_FIXTURE cash/4+live-games/running: the cash catalogue lists 2 live cash game(s) and the proof needs 4',
+      '',
+      '   at support/productionFixture.ts:172',
+      '',
+      "  171 |   if (proof.verdict === 'absent')",
+      '> 172 |     return new ProductionLacksFixture(proof.kind, proof.detail, { ...evidence, proof });',
+      "  173 |   const marker = proof.verdict === 'missed' ? SELECTOR_MISSED_FIXTURE : FIXTURE_ABSENCE_UNPROVEN;",
+      '    at missingFixtureError (/home/runner/work/x/tests/e2e/support/productionFixture.ts:172:12)',
+    ].join('\n');
+    const res = classifyFixtureAbsence(
+      makeReport([
+        {
+          title: 'View Game opens four spectator games while preserving the lobby page',
+          status: 'unexpected',
+          results: [{ status: 'failed', errors: [{ message: '\u001b[31m' + frame }] }],
+        },
+      ])
+    );
+    expect(res.verdict).toBe('non-verdict');
+    expect(res.kinds).toEqual(['cash/4+live-games/running']);
+    // A real miss still fails, whatever its frame says.
+    const missed = frame.replace(
+      'ProductionLacksFixture: PRODUCTION_LACKS_FIXTURE',
+      'Error: SELECTOR_MISSED_FIXTURE'
+    );
+    expect(
+      classifyFixtureAbsence(
+        makeReport([
+          {
+            title: 'missed',
+            status: 'unexpected',
+            results: [{ status: 'failed', errors: [{ message: missed }] }],
+          },
+        ])
+      ).verdict
+    ).toBe('fail');
+  });
+
   it('fails closed on selector misses, unproven absences, mixed failures, timeouts, retries, and unreadable reports', () => {
     expect(
       classifyFixtureAbsence(
@@ -469,7 +511,7 @@ describe('record-post-deploy-verdict.mjs NON_VERDICT_LANES', () => {
 });
 
 describe('live-table-certificate-coverage.mjs non-verdict refusal', () => {
-  it('sets complete=false when any spec carries a non-verdict annotation even if all four required cases passed', () => {
+  it('sets complete=false when any spec carries a non-verdict annotation even if all eight required cases passed', () => {
     const dir = mkdtempSync(join(tmpdir(), 'live-coverage-nv-'));
     try {
       const reportPath = join(dir, 'report.json');
@@ -480,26 +522,31 @@ describe('live-table-certificate-coverage.mjs non-verdict refusal', () => {
         'an already-running SNG table stays realtime and recovers one owner',
         'an already-running table stays live and recovers one owner after a network loss',
       ];
+      const passed = (title: string) => ({
+        file: 'production-live-table-realtime.spec.ts',
+        title,
+        ok: true,
+        tests: [
+          {
+            projectName: 'webkit-live-table-realtime',
+            expectedStatus: 'passed',
+            status: 'expected',
+            results: [{ status: 'passed' }],
+          },
+        ],
+      });
       writeFileSync(
         reportPath,
         JSON.stringify({
           errors: [],
           suites: [
             {
+              suites: [320, 375, 393, 430].map((width) => ({
+                title: `${width}px physical phone`,
+                specs: [passed('occupied six and nine seat cash layouts preserve mobile displays')],
+              })),
               specs: [
-                ...requiredTitles.map((title) => ({
-                  file: 'production-live-table-realtime.spec.ts',
-                  title,
-                  ok: true,
-                  tests: [
-                    {
-                      projectName: 'webkit-live-table-realtime',
-                      expectedStatus: 'passed',
-                      status: 'expected',
-                      results: [{ status: 'passed' }],
-                    },
-                  ],
-                })),
+                ...requiredTitles.map(passed),
                 {
                   file: 'production-live-table-realtime.spec.ts',
                   title: 'occupied 6-seat and 9-seat mobile layouts hold',
@@ -532,7 +579,7 @@ describe('live-table-certificate-coverage.mjs non-verdict refusal', () => {
       expect(res.status).toBe(0);
       const parsed = JSON.parse(res.stdout.split('\n')[0]);
       expect(parsed.complete).toBe(false);
-      expect(parsed.missing.some((m: string) => m.startsWith('non-verdict:'))).toBe(true);
+      expect(parsed.missing).toEqual([expect.stringMatching(/^non-verdict:/)]);
       expect(readFileSync(outputPath, 'utf8')).toContain('complete=false');
     } finally {
       rmSync(dir, { recursive: true, force: true });

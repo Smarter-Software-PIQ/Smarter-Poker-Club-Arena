@@ -1,0 +1,15 @@
+scripts/ci/fixtures/club-operations-overview/dashboard-installed.sql
+scripts/ci/fixtures/never-dealt-rebuy/original-helper.sql
+scripts/ci/fixtures/player-search-privacy/downline-watch.sql
+scripts/ci/fixtures/undrawn-spin-cancellation/current-receipt-owners.json
+scripts/ci/probes/f06-movement-receipt-evidence.sql
+scripts/ci/probes/mtt-seat-capacity-admission-lock.spec
+scripts/ci/probes/production-alert-core/notification/inputs/linked-invoice-positive.sql
+scripts/ci/probes/spin-funded-launch-native.sql
+scripts/dev/qualify-sep8-spin-custody.py
+supabase/migrations/20261005001852_union_risk_bounds_gap_hand_allocation.sql
+tests/fixtures/club-settlement-floor/seed.sql
+tests/fixtures/club-weekly-summary/delivery-preimage.sql
+tests/fixtures/stats-game-mode/bootstrap.sql
+tests/fixtures/union-send-db/zd3core-live.sql
+tests/fixtures/weekly-accounting-coordinator/regression.sql

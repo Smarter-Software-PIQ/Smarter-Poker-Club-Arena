@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { parse, stringify } from 'yaml';
+import { pinned } from '../support/pinnedActions';
 
 const read = (path: string) => readFileSync(resolve(__dirname, '../..', path), 'utf8');
 const uncommented = (source: string) =>
@@ -46,21 +48,49 @@ const ci = read('.github/workflows/ci.yml');
 describe('the required server check joins independent accounting and engine work', () => {
   const shards = uncommented(job(ci, 'server_shards'));
   const aggregate = uncommented(job(ci, 'server'));
+  const prerequisites = [
+    'changes',
+    'server_shards',
+    // The engine tests that read files outside server/, run in place of the
+    // shards when nothing under server/ changed (2026-12-24).
+    'server_repository_readers',
+    'accounting_postgres',
+    'native_qualification_image',
+    'server_dockerfile_smoke',
+  ];
+  const expectPrerequisites = (workflow: string) => {
+    const needs = parse(workflow)?.jobs?.server?.needs;
+    expect(Array.isArray(needs), 'server.needs must name every prerequisite').toBe(true);
+    expect([...needs].sort()).toEqual([...prerequisites].sort());
+  };
   it('starts independent jobs together and retains both complete prerequisites', () => {
     expect(aggregate).toMatch(/^ {4}name: Server Engine \(typecheck \+ tests\)$/m);
-    expect(aggregate).toMatch(
-      /^ {4}needs: \[changes, server_shards, accounting_postgres, native_qualification_image\]$/m
-    );
+    expectPrerequisites(ci);
     expect(aggregate).toMatch(/^ {4}if: always\(\)$/m);
     expect(shards).toMatch(/^ {4}needs: changes$/m);
     expect(shards).not.toContain('needs.accounting_postgres');
-    expect(shards).toMatch(/^ {8}shard: \[1, 2, 3, 4\]$/m);
+    expect(shards).toMatch(/^ {8}shard: \[1, 2, 3, 4, 5, 6, 7, 8\]$/m);
     expect(shards).not.toMatch(/^\s+(?:include|exclude|continue-on-error):/m);
     expect(shards).toMatch(
-      /^\s+npm test -- --exclude src\/engine\/RetainedHistoricalCheckpointQualification\.test\.ts --shard="\$SERVER_TEST_SHARD\/4"\s*$/m
+      /^\s+npm test -- --exclude src\/engine\/RetainedHistoricalCheckpointQualification\.test\.ts --shard="\$SERVER_TEST_SHARD\/8" --exclude src\/maintenance\/legacyCensusNativeQualification\.test\.ts --exclude src\/handlers\/playerHudLoad\.test\.ts\s*$/m
     );
     expect(shards).toContain("needs.changes.result != 'success'");
     expect(aggregate).toContain('ACCOUNTING_RESULT: ${{ needs.accounting_postgres.result }}');
+  });
+  it('accepts equivalent inline and block YAML dependency lists', () => {
+    for (const needs of [
+      `needs: [${prerequisites.join(', ')}]`,
+      `needs:\n${prerequisites.map((name) => `      - ${name}`).join('\n')}`,
+    ]) {
+      expectPrerequisites(`jobs:\n  server:\n    ${needs}\n`);
+    }
+  });
+  it.each(prerequisites)('rejects a missing %s prerequisite', (missing) => {
+    const workflow = parse(ci);
+    workflow.jobs.server.needs = workflow.jobs.server.needs.filter(
+      (name: string) => name !== missing
+    );
+    expect(() => expectPrerequisites(stringify(workflow))).toThrow();
   });
   const script = aggregate
     .match(/^ {8}run: \|\n((?:^ {10}.+\n?)+)/m)?.[1]
@@ -244,8 +274,8 @@ describe('engine deployment reports what actually happened', () => {
     expect(shards).toMatch(/^ {8}working-directory: server$/m);
     expect(shards).toMatch(/^\s+npm ci --no-audit --no-fund\s*$/m);
     expect(shards).toMatch(/^\s+npm run build\s*$/m);
-    expect(shards).toMatch(/shard: \[1, 2, 3, 4\]/);
-    expect(shards).toContain('--shard="$RELEASE_TEST_SHARD/4"');
+    expect(shards).toMatch(/shard: \[1, 2, 3, 4, 5, 6, 7, 8\]/);
+    expect(shards).toContain('--shard="$RELEASE_TEST_SHARD/8"');
     expect(shards).not.toMatch(/secrets\.|continue-on-error|exclude:/);
     expect(preflight).toContain('scripts/ci/read-engine-prequalification.py');
     expect(preflight).not.toContain('npm test');
@@ -350,7 +380,9 @@ describe('the Club Arena bundle publishes directly to its Hetzner origin', () =>
     const count = (needle: string) => origin.split(needle).length - 1;
     const transports = count('UserKnownHostsFile=$HOME/.ssh/ca_origin_known_hosts');
 
-    expect(transports).toBe(5);
+    // 6 since 2026-12-10: the origin web server config install uses the same
+    // pinned session (tests/the-static-origin-sends-its-security-headers.law.test.ts).
+    expect(transports).toBe(6);
     expect(count('GlobalKnownHostsFile=/dev/null')).toBe(transports);
     expect(count('StrictHostKeyChecking=yes')).toBe(transports);
     expect(count('IdentitiesOnly=yes')).toBe(transports);
@@ -481,7 +513,7 @@ describe('the Club Arena bundle publishes directly to its Hetzner origin', () =>
       client.indexOf('- name: Upload dist for the sync job'),
       client.indexOf('- name: Verify dist is complete')
     );
-    expect(upload).toContain('uses: actions/upload-artifact@v4');
+    expect(upload).toContain(`uses: ${pinned('actions/upload-artifact@v6')}`);
     expect(upload).toContain('include-hidden-files: true');
     expect(transaction).toContain('test -s dist/.release-manifest.sha256');
   });
@@ -574,7 +606,9 @@ describe('the Club Arena bundle publishes directly to its Hetzner origin', () =>
     const jobTimeouts = [publish, client, transaction]
       .flatMap((source) => [...source.matchAll(/^ {4}timeout-minutes: (\d+)$/gm)])
       .map((match) => Number(match[1]));
-    expect(jobTimeouts).toHaveLength(13);
+    // 15 since 2026-12-22: rebind-record-gateway-host and
+    // install-record-gateway-verifier (issue #13928).
+    expect(jobTimeouts).toHaveLength(15);
     expect(jobTimeouts.every((minutes) => minutes > 0 && minutes <= 60)).toBe(true);
     const origin = originJob();
     expect(origin).toContain('timeout 35s ssh');

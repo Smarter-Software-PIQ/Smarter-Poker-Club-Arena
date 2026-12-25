@@ -12,7 +12,7 @@ import { usePlayerPreference } from '../../hooks/usePlayerPreference';
  * Used in: Commander admin panels, Financial Admin Hub
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
@@ -64,19 +64,28 @@ const ACTION_CONFIG: Record<string, { icon: string; color: string; label: string
 export default function ArenaLedger({ clubId, maxEntries = 200 }: ArenaLedgerProps) {
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = usePlayerPreference('arenaLedger.filter', 'all', clubId);
-  const [searchQuery, setSearchQuery] = usePlayerPreference('arenaLedger.search', '', clubId);
+  const [searchQuery, setSearchQuery] = useState('');
   const [isLive, setIsLive] = useState(true);
   const isMounted = useIsMounted();
+  const reqSeqRef = useRef(0);
 
   // ── Fetch initial data ──────────────────────────────────────────────────────
   const fetchEntries = useCallback(async () => {
-    if (!clubId) return;
+    if (!clubId) {
+      setEntries([]);
+      setLoadError(null);
+      setLoading(false);
+      return;
+    }
+    const seq = ++reqSeqRef.current;
+    const isCurrent = () => isMounted.current && seq === reqSeqRef.current;
     setLoading(true);
 
     try {
       // Fetch audit logs
-      const { data: auditData } = await supabase
+      const { data: auditData, error: auditError } = await supabase
         .from('audit_trail')
         .select('id, action, actor_id, details:after_state, created_at')
         .eq('club_id', clubId)
@@ -84,12 +93,22 @@ export default function ArenaLedger({ clubId, maxEntries = 200 }: ArenaLedgerPro
         .limit(maxEntries);
 
       // Fetch messages
-      const { data: msgData } = await supabase
+      const { data: msgData, error: msgError } = await supabase
         .from('messages')
         .select('id, content, sender_id, created_at')
         .eq('club_id', clubId)
         .order('created_at', { ascending: false })
         .limit(50);
+
+      if (!isCurrent()) return;
+
+      if (auditError) reportError(auditError, 'ArenaLedger.audit_fetch_error');
+      if (msgError) reportError(msgError, 'ArenaLedger.messages_fetch_error');
+      if (auditError && msgError) {
+        setLoadError('Could Not Refresh Ledger Entries');
+        return;
+      }
+      setLoadError(auditError || msgError ? 'Some Ledger Entries Could Not Be Refreshed' : null);
 
       const auditEntries: LedgerEntry[] = (auditData || []).map((a) => ({
         id: `audit-${a.id}`,
@@ -109,53 +128,47 @@ export default function ArenaLedger({ clubId, maxEntries = 200 }: ArenaLedgerPro
         createdAt: m.created_at,
       }));
 
-      // Combine and sort by time (newest first)
-      const combined = [...auditEntries, ...msgEntries].sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
-
-      if (isMounted.current) setEntries(combined.slice(0, maxEntries));
+      if (isCurrent()) {
+        setEntries((prev) => {
+          const nextAudit = auditError ? prev.filter((e) => e.type === 'audit') : auditEntries;
+          const nextMsg = msgError ? prev.filter((e) => e.type === 'message') : msgEntries;
+          return [...nextAudit, ...nextMsg]
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+            .slice(0, maxEntries);
+        });
+      }
     } catch (err) {
       reportError(err, 'ArenaLedger.Fetch_error');
+      if (isCurrent()) {
+        setLoadError('Could Not Refresh Ledger Entries');
+      }
     } finally {
-      if (isMounted.current) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [clubId, maxEntries]);
+  }, [clubId, maxEntries, isMounted]);
 
   useEffect(() => {
-    fetchEntries();
+    // Reset stale entries immediately when clubId changes so a failing fetch
+    // for the new club can never display rows from the previous club.
+    reqSeqRef.current += 1;
+    setEntries([]);
+    setLoadError(null);
+    void fetchEntries();
+    return () => {
+      reqSeqRef.current += 1;
+    };
   }, [fetchEntries]);
 
-  // ── Realtime subscriptions ──────────────────────────────────────────────────
+  // ── Realtime for messages + visibility-gated 30s polling for audit_trail ────
+  const fetchEntriesRef = useRef(fetchEntries);
+  fetchEntriesRef.current = fetchEntries;
+
   useEffect(() => {
     if (!clubId || !isLive) return;
 
     const channelKey = `arena-ledger-${clubId}`;
     const channel = masterBus
       .getOrCreateChannel(channelKey)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'audit_trail',
-          filter: `club_id=eq.${clubId}`,
-        },
-        (payload) => {
-          if (!isMounted.current) return;
-          const a = payload.new;
-          const entry: LedgerEntry = {
-            id: `audit-${a.id}`,
-            type: 'audit',
-            action: a.action,
-            userId: a.actor_id,
-            metadata:
-              typeof a.details === 'object' ? (a.details as Record<string, unknown>) : undefined,
-            createdAt: a.created_at,
-          };
-          setEntries((prev) => [entry, ...prev].slice(0, maxEntries));
-        }
-      )
       .on(
         'postgres_changes',
         {
@@ -186,10 +199,40 @@ export default function ArenaLedger({ clubId, maxEntries = 200 }: ArenaLedgerPro
         }
       });
 
-    return () => {
-      masterBus.removeRegisteredChannel(channelKey);
+    // audit_trail refreshes via visibility-gated 30s polling + MasterBus
+    // local-mutation invalidation instead of a postgres_changes WAL binding.
+    let missedWhileHidden = false;
+    const pollAudit = () => {
+      if (!isMounted.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        missedWhileHidden = true;
+        return;
+      }
+      void fetchEntriesRef.current();
     };
-  }, [clubId, isLive, maxEntries]);
+    const onVisibility = () => {
+      if (document.visibilityState !== 'hidden' && missedWhileHidden) {
+        missedWhileHidden = false;
+        pollAudit();
+      }
+    };
+    const pollTimer = setInterval(pollAudit, 30_000);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    const unsubAdmin = masterBus.subscribe?.('ADMIN_ACTION', pollAudit);
+    const unsubBalance = masterBus.subscribe?.('BALANCE_UPDATED', pollAudit);
+
+    return () => {
+      clearInterval(pollTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+      unsubAdmin?.();
+      unsubBalance?.();
+      masterBus.removeRegisteredChannel(channelKey, channel);
+    };
+  }, [clubId, isLive, maxEntries, isMounted]);
 
   // ── Filtering ───────────────────────────────────────────────────────────────
   const filteredEntries = entries.filter((e) => {
@@ -258,6 +301,11 @@ export default function ArenaLedger({ clubId, maxEntries = 200 }: ArenaLedgerPro
       </div>
 
       {/* Entries */}
+      {loadError && (
+        <div className="arena-ledger__error" role="alert">
+          {loadError}
+        </div>
+      )}
       <div className="arena-ledger__list">
         {loading ? (
           <div className="arena-ledger__loading">Loading Ledger...</div>

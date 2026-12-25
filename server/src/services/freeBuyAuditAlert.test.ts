@@ -10,7 +10,10 @@ import {
 } from './freeBuyAuditAlert.js';
 
 /** Records the exact query the helper builds and answers with `result`. */
-function fakeStore(result: { data: Array<{ id: string }> | null; error: { message: string } | null }) {
+function fakeStore(result: {
+  data: Array<{ id: string }> | null;
+  error: { message: string } | null;
+}) {
   const calls: Array<[string, ...unknown[]]> = [];
   const store: FreeBuyAlertStore = {
     from(table: 'financial_alerts') {
@@ -63,14 +66,14 @@ describe('the Free Buy watch closes its own alert', () => {
 
   it('nothing open is nothing closed', async () => {
     const { store } = fakeStore({ data: [], error: null });
-    expect(await closeFreeBuyBoardAlert(store, 4, Date.now())).toBe(0);
+    expect(await closeFreeBuyBoardAlert(store, 4, Date.UTC(2026, 11, 11, 18, 0, 0))).toBe(0);
   });
 
   it('a database error is thrown, never read as closed', async () => {
     const { store } = fakeStore({ data: null, error: { message: 'timeout' } });
-    await expect(closeFreeBuyBoardAlert(store, 4, Date.now())).rejects.toThrow(
-      'free_buy_audit_close_failed: timeout'
-    );
+    await expect(
+      closeFreeBuyBoardAlert(store, 4, Date.UTC(2026, 11, 11, 18, 0, 0))
+    ).rejects.toThrow('free_buy_audit_close_failed: timeout');
   });
 
   it('the source is the one the watch raises', () => {

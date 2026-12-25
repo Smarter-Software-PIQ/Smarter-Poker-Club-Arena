@@ -1,4 +1,4 @@
-import { expect, type Page, type TestInfo } from '@playwright/test';
+import { expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 
 type FoldFrame = {
   at: number;
@@ -18,7 +18,54 @@ type FoldFrame = {
 declare global {
   interface Window {
     lightningFoldProof?: { frames: FoldFrame[]; running: boolean };
+    lightningDecisionArrivals?: Array<{ at: number; turnStart: number }>;
   }
+}
+
+/**
+ * Stamp, on the page's own clock, the moment each engine frame that names a turn reaches the page (the socket's
+ * message event, before the app's own listeners run). Install before the page loads.
+ *
+ * WHY (2026-12-11, lane L4 flaky-timing). The decision budget was measured from `Date.now()` in the test process taken
+ * BEFORE the harness sent the snapshot, so it charged the app for the Playwright route carrying the frame from the
+ * test process to the browser. On a loaded hosted runner WebKit received it late and the gate read 28745 and 28871
+ * against 29000 (lightning-hero-cards.pw.ts, 2026-12-10 and 2026-12-11) on changes that touched no client code. In
+ * production that leg is the network, which the app does not control and which the server's turn clock already
+ * carries; what the app owns is the time from the frame's arrival to a hit-testable decision, so that is what is held
+ * to one second.
+ */
+export async function recordDecisionArrivals(target: Page | BrowserContext): Promise<void> {
+  await target.addInitScript(() => {
+    const arrivals: Array<{ at: number; turnStart: number }> = [];
+    window.lightningDecisionArrivals = arrivals;
+    const stamped = new WeakSet<object>();
+    const stamp = (Base: typeof WebSocket): typeof WebSocket => {
+      if (stamped.has(Base)) return Base;
+      class Stamped extends Base {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(url, protocols);
+          this.addEventListener('message', (event: MessageEvent) => {
+            const at = Date.now();
+            if (typeof event.data !== 'string') return;
+            const turn = /"turn_start_time_ms":(\d+)/.exec(event.data);
+            if (turn && Number(turn[1]) > 0) arrivals.push({ at, turnStart: Number(turn[1]) });
+          });
+        }
+      }
+      stamped.add(Stamped);
+      return Stamped;
+    };
+    // Playwright's routeWebSocket installs its own WebSocket after this script runs: whatever class is put on the
+    // window later is stamped the same way, so the page's socket is always one that records its frames.
+    let current = stamp(window.WebSocket);
+    Object.defineProperty(window, 'WebSocket', {
+      configurable: true,
+      get: () => current,
+      set: (next: typeof WebSocket) => {
+        current = stamp(next);
+      },
+    });
+  });
 }
 
 /** Capture the touch itself and each following painted opportunity, including blank and dealing frames. */
@@ -111,22 +158,49 @@ export async function verifyLightningFoldFrames(
     proof.running = false;
     return proof.frames;
   });
+  // the moment the decision's frame reached the page (recordDecisionArrivals), on the page's clock
+  const arrivedAt = await page.evaluate(
+    (turnStart) =>
+      window.lightningDecisionArrivals?.find((arrival) => arrival.turnStart === turnStart)?.at ??
+      null,
+    decisionAt
+  );
   const handLabel = 'Hand #' + hand;
   const first = frames.findIndex(
     (frame) => frame.hand === handLabel && frame.faces.length === 5 && frame.canAct
   );
   const decision = frames[first];
   const remaining = decision ? decisionAt + durationMs - decision.at : null;
+  const presentationMs = decision && arrivedAt !== null ? decision.at - arrivedAt : null;
   // Preserve the timing and first failing geometry when an assertion ends the live run.
   if (testInfo) {
     await testInfo.attach('lightning-fold-frames.json', {
-      body: JSON.stringify({ decisionAt, observedRemainingMs: remaining, frames }),
+      body: JSON.stringify({
+        decisionAt,
+        arrivedAt,
+        deliveryMs: arrivedAt === null ? null : arrivedAt - decisionAt,
+        presentationMs,
+        observedRemainingMs: remaining,
+        frames,
+      }),
       contentType: 'application/json',
     });
   }
   expect(first, 'a complete private hand and hit-testable decision appeared').toBeGreaterThan(0);
-  // Presentation may consume at most one second after the authoritative actor arrives.
-  expect(remaining).toBeGreaterThanOrEqual(durationMs - 1000);
+  expect(
+    arrivedAt,
+    'the decision frame was stamped on arrival (recordDecisionArrivals before the page loads)'
+  ).not.toBeNull();
+  // Presentation may consume at most one second after the authoritative actor arrives: measured from the frame's
+  // arrival in the page, not from when the test process handed it to the harness.
+  expect(
+    presentationMs!,
+    'the decision is hit-testable after its frame arrives'
+  ).toBeGreaterThanOrEqual(0);
+  expect(
+    durationMs - presentationMs!,
+    'presentation consumed at most one second of the turn after the frame arrived'
+  ).toBeGreaterThanOrEqual(durationMs - 1000);
   expect([...decision.faces].sort()).toEqual([...expectedCards].sort());
   expect(decision.faces).not.toEqual(frames[0].faces);
   for (const frame of frames) {
@@ -155,5 +229,5 @@ export async function verifyLightningFoldFrames(
     expect(Math.abs(frame.rowY! - decision.rowY!), 'hero card row top').toBeLessThanOrEqual(1);
     expect(Math.abs(frame.heroY! - decision.heroY!), 'hero seat top').toBeLessThanOrEqual(1);
   }
-  return { decisionAt, observedRemainingMs: remaining, frames };
+  return { decisionAt, arrivedAt, presentationMs, observedRemainingMs: remaining, frames };
 }

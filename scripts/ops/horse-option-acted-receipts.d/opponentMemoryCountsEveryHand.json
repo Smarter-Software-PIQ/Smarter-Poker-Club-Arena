@@ -1,0 +1,29 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of opponentMemoryCountsEveryHand (do not edit by hand)",
+  "option": "opponentMemoryCountsEveryHand",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "opponent_memory_every_hand_bets_read",
+      "opponent_memory_every_hand_boot_failed",
+      "opponent_memory_every_hand_boot_loaded",
+      "opponent_memory_every_hand_boot_stopped_budget",
+      "opponent_memory_every_hand_boot_stopped_cap",
+      "opponent_memory_every_hand_boot_stopped_page",
+      "opponent_memory_every_hand_boot_stopped_query",
+      "opponent_memory_every_hand_changed",
+      "opponent_memory_every_hand_not_ready_seen",
+      "opponent_memory_every_hand_reference_read",
+      "opponent_memory_every_hand_store_replaced",
+      "opponent_memory_every_hand_told_again"
+    ],
+    "prefixes": [
+      "opponent_memory_every_hand_bets_read",
+      "opponent_memory_every_hand_changed",
+      "opponent_memory_every_hand_reference_read"
+    ],
+    "unlessOn": []
+  }
+}

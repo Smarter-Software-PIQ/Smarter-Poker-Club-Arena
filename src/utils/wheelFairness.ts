@@ -1,20 +1,10 @@
-import { wheelV5MainWeights, WHEEL_V5_WEIGHTS } from './wheelV5Model';
+import { wheelCardHalves } from './wheelAward';
 import type {
   WheelCardPick,
   WheelDrawDomain,
-  WheelPreviousOutcome,
   WheelSpinResult,
   WheelSegment,
 } from '../services/DiamondWheelService';
-import {
-  WHEEL_V4_FOLLOW,
-  WHEEL_V4_GAME_BY_ORD,
-  WHEEL_V4_GAME_ORDS,
-  WHEEL_V4_TOTAL,
-  WHEEL_V4_UPGRADE_ORD_BY_GAME,
-  WHEEL_V4_UPGRADE_WEIGHTS,
-  WHEEL_V4_WEIGHTS,
-} from './wheelV4Model';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  DIAMOND WHEEL FAIRNESS - recompute a spin in the browser
@@ -147,67 +137,6 @@ export async function verifyWheelSpin(input: WheelFairnessInput): Promise<WheelF
   };
 }
 
-/**
- * THE PUBLISHED FOLLOW-UP LAW (owner ruling 2026-09-21, R12), recomputed here.
- *
- * The spin after ord i draws from ROW i of the symmetric matrix in
- * `wheelV4Model.ts`, and when the previous final outcome was a SUPER game the
- * ordinary card of that same game is dropped from the row as well, its weight
- * shared evenly (largest share first) among the other three ordinary games. A
- * player's very first spin ever draws the base law. The browser derives the row
- * itself so that a receipt cannot hand it a set of weights of its own choosing.
- */
-export function wheelV4MainWeights(previous: WheelPreviousOutcome | null | undefined): number[] {
-  if (!previous || !Number.isInteger(previous.ord) || previous.ord < 1 || previous.ord > 12)
-    return [...WHEEL_V4_WEIGHTS];
-  const row = [...WHEEL_V4_FOLLOW[previous.ord - 1]];
-  if (previous.tier !== 'super' || !previous.game) return row;
-  const hit = WHEEL_V4_GAME_ORDS.find((ord) => WHEEL_V4_GAME_BY_ORD[ord] === previous.game);
-  if (hit === undefined) return row;
-  const others = WHEEL_V4_GAME_ORDS.filter((ord) => ord !== hit);
-  const share = Math.floor(row[hit - 1] / others.length);
-  const rest = row[hit - 1] % others.length;
-  row[hit - 1] = 0;
-  others.forEach((ord, index) => {
-    row[ord - 1] += share + (index < rest ? 1 : 0);
-  });
-  return row;
-}
-
-/**
- * The Upgrade wheel's own law: after an ORDINARY game the Super card of that
- * game is dropped and its weight shared among the other three Super games. A
- * Super previous outcome cannot reach this wheel at all, because two Upgrades
- * in a row are impossible.
- */
-export function wheelV4UpgradeWeights(previous: WheelPreviousOutcome | null | undefined): number[] {
-  const row = [...WHEEL_V4_UPGRADE_WEIGHTS];
-  const game = previous?.game;
-  if (!game) return row;
-  const hit = WHEEL_V4_UPGRADE_ORD_BY_GAME[game];
-  if (hit === undefined) return row;
-  const others = Object.values(WHEEL_V4_UPGRADE_ORD_BY_GAME)
-    .filter((ord) => ord !== hit)
-    .sort((a, b) => a - b);
-  const share = Math.floor(row[hit - 1] / others.length);
-  const rest = row[hit - 1] % others.length;
-  row[hit - 1] = 0;
-  others.forEach((ord, index) => {
-    row[ord - 1] += share + (index < rest ? 1 : 0);
-  });
-  return row;
-}
-
-const sameWeights = (a: readonly number[], b: readonly number[]): boolean =>
-  a.length === b.length && a.every((w, i) => w === b[i]);
-
-/** The eligible list a contract-4 receipt draws from: its own row, zeros dropped. */
-function eligibleFromWeights(weights: readonly number[]): Array<{ ord: number; weight: number }> {
-  return weights
-    .map((weight, index) => ({ ord: index + 1, weight }))
-    .filter((segment) => segment.weight > 0);
-}
-
 /** A fresh client seed: 16 random bytes as hex. The player may replace it. */
 export function randomClientSeed(): string {
   const bytes = new Uint8Array(16);
@@ -217,40 +146,37 @@ export function randomClientSeed(): string {
     .join('');
 }
 
-/** Verify every draw on the saved table. Upgrade is a distinct committed draw,
- * never a second payment or a client-selected game. Legacy tables remain readable. */
+/**
+ * THE BROWSER HOLDS NO ODDS (owner ruling 2026-12-22: "thats internal use only").
+ *
+ * The server draws every spin again from its revealed seed before it answers and
+ * says so (`fairness.checked`), for every contract. What a browser checks itself
+ * is that the seed revealed is the seed sealed before the spin. A server that has
+ * not learned to say it yet still sends an older receipt's own numbers, and those
+ * are walked exactly as they are written; no weight is kept here to compare them to.
+ */
 export async function verifyWheelReceiptFairness(
   receipt: WheelSpinResult,
   legacySegments: WheelSegment[] = []
 ): Promise<WheelFairnessVerdict> {
-  // FROM CONTRACT 4 THE TABLE AND THE DRAW ARE TWO DIFFERENT THINGS. `segments`
-  // is the published prize table, always at its base weights, so the odds a
-  // player was shown never move; `fairness.weights` is the row this one spin
-  // drew from. The row is recomputed here from the published law rather than
-  // trusted, and the walk uses the row, not the table.
-  const lawful = (
-    fairness: WheelSpinResult['fairness'],
-    expected: number[]
-  ): { eligible: Array<{ ord: number; weight: number }>; lawMatches: boolean } | null => {
-    if (!fairness.weights) return null;
-    const eligible = eligibleFromWeights(fairness.weights);
+  if (receipt.contract_version === 7 || receipt.fairness.checked === true) {
+    const computedHash = await sha256Hex(receipt.fairness.server_seed);
+    const hashMatches = computedHash === receipt.fairness.server_seed_hash.toLowerCase();
+    const checked = receipt.fairness.checked === true;
     return {
-      eligible,
-      lawMatches:
-        sameWeights(fairness.weights, expected) &&
-        fairness.weight_total === fairness.weights.reduce((sum, w) => sum + w, 0) &&
-        eligible.length === fairness.eligible_ords.length &&
-        eligible.every((segment) => fairness.eligible_ords.includes(segment.ord)),
+      hashMatches,
+      rollMatches: checked,
+      outcomeMatches: checked,
+      lawMatches: checked,
+      fair: hashMatches && checked,
+      computedHash,
+      computedRoll: 0,
+      computedPoint: 0,
+      computedOrd: checked ? receipt.outcome.ord : null,
     };
-  };
-  const verify = (
-    fairness: WheelSpinResult['fairness'],
-    table: WheelSegment[],
-    ord: number,
-    expected: number[]
-  ) => {
-    const row = lawful(fairness, expected);
-    return verifyWheelSpin({
+  }
+  const walk = (fairness: WheelSpinResult['fairness'], table: WheelSegment[], ord: number) =>
+    verifyWheelSpin({
       domain: fairness.domain,
       serverSeed: fairness.server_seed,
       serverSeedHash: fairness.server_seed_hash,
@@ -258,42 +184,31 @@ export async function verifyWheelReceiptFairness(
       nonce: fairness.nonce,
       roll: fairness.roll,
       weightTotal: fairness.weight_total,
-      eligible: row ? row.eligible : table.filter((s) => fairness.eligible_ords.includes(s.ord)),
+      // From contract 4 a spin draws from its own row, not from the table shown.
+      eligible: fairness.weights
+        ? fairness.weights
+            .map((weight, index) => ({ ord: index + 1, weight }))
+            .filter((segment) => segment.weight > 0)
+        : table.filter((s) => fairness.eligible_ords.includes(s.ord)),
       outcomeOrd: ord,
-      lawMatches: row ? row.lawMatches : true,
     });
-  };
-  const previous = receipt.fairness.previous;
-  const first = await verify(
+  const first = await walk(
     receipt.fairness,
     receipt.segments ?? legacySegments,
-    receipt.outcome.ord,
-    receipt.contract_version === 5 ? wheelV5MainWeights(previous) : wheelV4MainWeights(previous)
+    receipt.outcome.ord
   );
-  const publishedTable =
-    receipt.contract_version === 5
-      ? receipt.segments?.length === 12 &&
-        receipt.segments.every(
-          (s) => s.weight === WHEEL_V5_WEIGHTS[s.ord - 1] && s.probability === s.weight / 100000
-        )
-      : receipt.contract_version === 4
-        ? (receipt.segments ?? []).reduce((sum, s) => sum + s.weight, 0) === WHEEL_V4_TOTAL
-        : true;
-  if (!receipt.secondary)
-    return publishedTable ? first : { ...first, lawMatches: false, fair: false };
-  const second = await verify(
+  if (!receipt.secondary) return first;
+  const second = await walk(
     receipt.secondary.fairness,
     receipt.secondary.segments,
-    receipt.secondary.outcome.ord,
-    wheelV4UpgradeWeights(previous)
+    receipt.secondary.outcome.ord
   );
   return {
     ...first,
     hashMatches: first.hashMatches && second.hashMatches,
     rollMatches: first.rollMatches && second.rollMatches,
     outcomeMatches: first.outcomeMatches && second.outcomeMatches,
-    lawMatches: first.lawMatches && second.lawMatches && publishedTable,
-    fair: first.fair && second.fair && publishedTable,
+    fair: first.fair && second.fair,
   };
 }
 
@@ -335,11 +250,8 @@ export async function verifyWheelCardPick(pick: WheelCardPick): Promise<WheelCar
   );
   const computedRoll = rollFromHmacHex(hmac);
   const computedPermutation = Number((BigInt(computedRoll) * 6n) / TWO_48);
-  const half = pick.cards.find(
-    (value) =>
-      value === Math.ceil(risk / 2) ||
-      (pick.payout_rules_version !== 2 && value === Math.floor(risk / 2))
-  );
+  const halves = wheelCardHalves(pick);
+  const half = pick.cards.find((value) => halves.includes(value));
   const computedCards =
     half === undefined
       ? null

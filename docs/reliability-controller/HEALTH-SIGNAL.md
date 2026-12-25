@@ -42,6 +42,10 @@ only.
   raises, names the missing objects and changes nothing.
 - A heartbeat that has never ticked stays NULL. The collector treats NULL as
   unreadable and publishes nothing, which the absent rule reports.
+- `notifications_queued` leaves out a money escalation held for the daily summary
+  (since 20261223001325): never tried, and either it is before 08:00 Chicago or
+  today's summary went out before the row existed. A row that failed an attempt,
+  or that a summary should have carried, still counts.
 - `notifications_queued` counts state `queued` only. `rate_limited` rows are a
   deliberate hold by `max_dm_per_hour` and are left out so a busy hour is not
   reported as a stuck outbox.

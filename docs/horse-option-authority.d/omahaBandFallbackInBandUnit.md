@@ -15,3 +15,7 @@ The unit change went into the batch as a plain fix. On exact journal replay it m
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-20 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it; the two-hand exact replay is in repairs/EMERG/CORE-LAND.md)
+
+## Off Status
+
+- Off status: needs a test. A replay on fresh PLO4/PLO5 cash hands with a person. Never evaluated.

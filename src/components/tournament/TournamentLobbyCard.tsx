@@ -1,3 +1,4 @@
+import { MttArtwork, mttTitle } from '@/components/tournament/MttArtwork';
 import { useSatelliteDestination } from '../lobby/game-cards/useTournamentCardText';
 import {
   tournamentEntryWindow,
@@ -46,8 +47,9 @@ import {
  * lobby tab.
  */
 
-import { useState, useEffect, useRef, memo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, memo } from 'react';
 import { gameInviteText, shareLink, tournamentShareUrl } from '../../lib/share';
+import { usePrivateGameInviteLauncher } from '../../hooks/usePrivateGameInviteLauncher';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
 import { ShareLinkFallback } from '../common/ShareLinkFallback';
 import { InviteLinkIcon } from '../table/TableMenuIcons';
@@ -56,9 +58,11 @@ import { InviteLinkIcon } from '../table/TableMenuIcons';
    target /tournaments/:id, and every one of them used to drop a seated player
    off /table/* - action bar and all. useAppNavigate keeps them in the tab and
    is plain useNavigate everywhere else. See InTabLobbyContext.tsx. */
+import { tournamentSeatNavigationOptions } from '../../utils/tournamentEntryNavigation';
 import { useAppNavigate } from '../../context/InTabLobbyContext';
 import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
+import { useEntryFreeze } from '../../hooks/useEntryFreeze';
 import styles from './TournamentLobbyCard.module.css';
 import { reportError } from '../../utils/errorReporter';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
@@ -80,8 +84,10 @@ import { spinMultiplierLabel } from '../../utils/spinReveal';
 import { SpadeConsole, type ConsoleInk, type PlateButtonProps } from '../console/SpadeConsole';
 import { ClubPageSection } from '../club/ClubPageSection';
 import { DAY_COMPLETE_LABEL } from '../../utils/multiDaySchedule';
+import { classifyTournamentBadges } from '../../utils/tournamentLobbyFilters';
 
 interface Tournament extends TournamentEntryWindowRow {
+  mtt_artwork?: unknown;
   format_contract?: unknown;
   /* The live late-reg countdown (lateRegCountdown) reads the level clock, the
      structure and the event's own break, exactly as the lobby card does. */
@@ -89,6 +95,7 @@ interface Tournament extends TournamentEntryWindowRow {
   blind_structure?: string | null;
   synchronized_breaks?: boolean | null;
   on_break?: boolean | null;
+  final_table_triggered?: boolean;
   break_ends_at?: string | null;
   id: string;
   name: string;
@@ -153,6 +160,16 @@ interface Tournament extends TournamentEntryWindowRow {
      passes neither gets the chip ladder's ceiling, as before. */
   arena?: TournamentArenaEmbed['arena'];
   diamond_spin_ceiling?: number | null;
+  big_blind_ante?: boolean | null;
+  bigBlindAnte?: boolean | null;
+  flight_label?: string | null;
+  flightLabel?: string | null;
+  flight_number?: string | number | null;
+  day_number?: number | null;
+  total_days?: number | null;
+  parent_tournament_id?: string | null;
+  is_turbo?: boolean | null;
+  blind_speed?: string | null;
 }
 
 interface TournamentLobbyCardProps {
@@ -176,6 +193,8 @@ interface TournamentLobbyCardProps {
    * and, if that fails too, to the refuses-to-guess branch below.
    */
   knownRegistration?: boolean | null;
+  announced?: boolean;
+  viewerAction?: { owner: string; tournamentId: string; tableId: string | null };
   /**
    * Multi-day only, and only when the caller has read a sealed plan for this
    * event with the capability available: "Day 1 Complete" and "Day 2 Starts
@@ -262,10 +281,17 @@ function TournamentLobbyCardInner({
   tournament,
   onRegister,
   knownRegistration,
+  announced,
+  viewerAction,
   stageNote,
   user,
 }: TournamentLobbyCardProps & { user: ReturnType<typeof useAuthUser>['user'] }) {
   const navigate = useAppNavigate();
+  /** "Opens In 2:05" while the database refuses new entries (BUG-8D358E96). */
+  const { label: entryHeld } = useEntryFreeze();
+  /* Invite To Game on a Spin or Heads Up still taking seats holds the
+     friend's seat (2026-11-22, usePrivateGameInviteLauncher). */
+  const privateInvite = usePrivateGameInviteLauncher();
   const registrationRead = useRef(0);
   const registrationAbort = useRef<AbortController | null>(null);
   const [registering, setRegistering] = useState(false);
@@ -289,7 +315,9 @@ function TournamentLobbyCardInner({
    *  other. */
   const [msToStart, setMsToStart] = useState<number | null>(null);
   const [lateRegCountdown, setLateRegCountdown] = useState<string>('');
-  const [lateRegActive, setLateRegActive] = useState(false);
+  const [lateRegActive, setLateRegActive] = useState(
+    () => tournament.status === 'running' && tournamentEntryWindowOpen(tournament, Date.now())
+  );
   const [mounted, setMounted] = useState(false);
   const [inviteFeedback, setInviteFeedback] = useState<'idle' | 'copied' | 'shared'>('idle');
   const [inviteFallbackUrl, setInviteFallbackUrl] = useState('');
@@ -321,12 +349,31 @@ function TournamentLobbyCardInner({
   );
   const handleInviteToTournament = (e: React.MouseEvent) => {
     e.stopPropagation();
+    const row = tournament as unknown as Record<string, unknown>;
+    void privateInvite
+      .offer({
+        id: tournament.id,
+        name: tournament.name,
+        status: String(row.status ?? ''),
+        variant: typeof row.variant === 'string' ? row.variant : null,
+        max_players: Number(row.maxPlayers ?? row.max_players ?? 0),
+        format_contract: row.format_contract ?? row.formatContract,
+        current_players: Number(row.currentPlayers ?? row.current_players ?? NaN),
+        started_at: typeof row.started_at === 'string' ? row.started_at : null,
+        alreadySeated: isRegistered,
+      })
+      .then((taken) => {
+        if (!taken) shareTournamentLink();
+      });
+  };
+
+  const shareTournamentLink = () => {
     const url = tournamentShareUrl(tournament.id, { inviteCode });
     setInviteFallbackUrl('');
     void shareLink({
       source: 'TournamentLobbyCard.inviteToGame',
-      title: tournament.name || 'Tournament',
-      text: gameInviteText(tournament.name),
+      title: mttTitle(tournament, tournament.name || 'Tournament'),
+      text: gameInviteText(mttTitle(tournament, tournament.name)),
       url,
     }).then((outcome) => {
       if (outcome === 'copied' || outcome === 'shared') {
@@ -360,7 +407,7 @@ function TournamentLobbyCardInner({
       checkRegistration();
     }
     let interval: ReturnType<typeof setInterval> | undefined;
-    if (tournament.startsAt && !startsWhenFull) {
+    if (tournament.status === 'registering' && tournament.startsAt && !startsWhenFull) {
       updateCountdown();
       interval = setInterval(updateCountdown, 1000);
     } else if (startsWhenFull) {
@@ -372,19 +419,33 @@ function TournamentLobbyCardInner({
       registrationAbort.current?.abort();
       if (interval !== undefined) clearInterval(interval);
     };
-  }, [tournament.id, tournament.startsAt, startsWhenFull, knownRegistration, user?.id]);
+  }, [
+    tournament.id,
+    tournament.status,
+    tournament.startsAt,
+    startsWhenFull,
+    knownRegistration,
+    user?.id,
+  ]);
 
   // See lateRegState() above for why these two are not one variable.
   const entryWindow = tournamentEntryWindow({
     ...tournament,
     late_reg_mins: tournament.late_reg_mins ?? tournament.lateRegMins,
   });
+  const entryOpenNow = (nowMs: number) =>
+    tournamentEntryWindowOpen(
+      { ...tournament, late_reg_mins: tournament.late_reg_mins ?? tournament.lateRegMins },
+      nowMs
+    );
   const lateRegLevels = entryWindow.mode === 'levels' ? entryWindow.cap : 0;
   const lateRegMinutes = entryWindow.mode === 'minutes' ? entryWindow.minutes : 0;
   const hasLateReg =
     tournament.add_on_available === true || lateRegLevels > 0 || lateRegMinutes > 0;
 
-  useEffect(() => {
+  // Before paint: when an event starts, its card must not offer Watch for a
+  // frame in the place Late Register is about to be.
+  useLayoutEffect(() => {
     if (tournament.status === 'running' && hasLateReg) {
       updateLateRegCountdown();
       // The countdown shows seconds, so it ticks every second for every event.
@@ -505,6 +566,15 @@ function TournamentLobbyCardInner({
       // Open with nothing to count: the entry levels are over and the engine
       // is finishing hands before the add-on minute opens.
       setLateRegCountdown(active ? 'Add-On Starting' : 'Closed');
+      return;
+    }
+    /* WHICHEVER DEADLINE PASSES FIRST CLOSES ENTRY, on the server and here. An
+       event with both a level cap and a clock fell through to the level count
+       once its clock had run out, and offered Late Register that could only be
+       refused. */
+    if (lateRegLevels > 0 && !entryOpenNow(nowMs)) {
+      setLateRegActive(false);
+      setLateRegCountdown('Closed');
       return;
     }
     const next = lateRegState({
@@ -751,19 +821,47 @@ function TournamentLobbyCardInner({
   if (tournament.isMultiDay) tags.push('Multi-Day');
   if (tournament.isRebuy) tags.push('Rebuy');
 
+  const lobbyBadges = classifyTournamentBadges({
+    ...tournament,
+    structureFacts,
+    blind_structure: tournament.blind_structure ?? tournament.blindStructure,
+  });
+  const showLateRegBadge =
+    tournament.status === 'running' ? lateRegActive : lobbyBadges.lateRegOpen;
+  const hasCompactBadges =
+    lobbyBadges.startingBB !== null ||
+    lobbyBadges.isBba ||
+    lobbyBadges.flightLabel !== null ||
+    showLateRegBadge;
+
   /* THE PILL SLOT. One short word for the state a player is deciding on. */
-  const pill =
+  const paused = tournament.status === 'running' && tournament.on_break === true;
+  const scheduled = tournament.status === 'registering' && announced;
+  const artworkStage =
     tournament.status === 'running' && hasLateReg && lateRegActive
-      ? 'Late Reg'
-      : tournament.status === 'registering' && isFull
-        ? 'Full'
-        : getStatusLabel(tournament.status);
+      ? 'late_reg'
+      : scheduled
+        ? 'announced'
+        : tournament.status === 'registering' && isCountdownCritical
+          ? 'starting_soon'
+          : tournament.status;
+  const pill = paused
+    ? 'On Break'
+    : scheduled
+      ? 'Scheduled'
+      : tournament.status === 'running' && hasLateReg && lateRegActive
+        ? 'Late Reg'
+        : tournament.status === 'registering' && isFull
+          ? 'Full'
+          : getStatusLabel(tournament.status);
   const pillInk: ConsoleInk =
-    tournament.status === 'running' && hasLateReg && lateRegActive
-      ? 'gold'
-      : tournament.status === 'registering' && isFull
-        ? 'red'
-        : getStatusInk(tournament.status);
+    paused || scheduled
+      ? 'blue'
+      : tournament.status === 'running' && hasLateReg && lateRegActive
+        ? 'gold'
+        : tournament.status === 'registering' && isFull
+          ? 'red'
+          : getStatusInk(tournament.status);
 
   /**
    * THE ACTION, on the blue glass. One branch per state, exactly the branches
@@ -820,9 +918,9 @@ function TournamentLobbyCardInner({
           ? 'Entry Status Unavailable'
           : isFull
             ? 'Tournament Full'
-            : `Register (${tournament.buyInLabel ?? money(tournament.buyIn)})`,
-      ink: isFull || !entryDetailsKnown ? 'muted' : 'white',
-      disabled: registering || isFull,
+            : (entryHeld ?? `Register (${tournament.buyInLabel ?? money(tournament.buyIn)})`),
+      ink: isFull || !entryDetailsKnown || entryHeld ? 'muted' : 'white',
+      disabled: registering || isFull || entryHeld !== undefined,
       onClick: (e) => {
         e.stopPropagation();
         handleRegister();
@@ -839,6 +937,54 @@ function TournamentLobbyCardInner({
         navigate(`/tournaments/${tournament.id}`);
       },
     };
+  } else if (
+    tournament.status === 'running' &&
+    knownRegistration === true &&
+    viewerAction &&
+    viewerAction.owner === user?.id &&
+    viewerAction.tournamentId === tournament.id
+  ) {
+    // An occupied seat is verified against both viewer and event by the board.
+    // Re-entry always opens the full eligibility and confirmation screen.
+    primary = {
+      label: viewerAction.tableId ? 'Return To Table' : 'Check Re-Entry',
+      ink: 'white',
+      onClick: (e) => {
+        e.stopPropagation();
+        if (viewerAction.tableId)
+          navigate(
+            `/table/${viewerAction.tableId}`,
+            tournamentSeatNavigationOptions(viewerAction.owner, tournament.id)
+          );
+        else navigate('/tournaments/' + tournament.id);
+      },
+    };
+  } else if (
+    tournament.status === 'running' &&
+    lateRegActive &&
+    !isRegistered &&
+    !isSeatFirstCard &&
+    (regCheckFailed || (!isFull && entryDetailsKnown))
+  ) {
+    /* LATE REGISTRATION IS A REGISTRATION DOOR, NOT A SPECTATOR LINK.
+       Previously this fell through to the generic `running` branch below, so a
+       card wearing a gold "Late Reg" pill offered Watch (?watch=1 -> /table/:id)
+       instead of Late Register, stranding the player on a spectator felt. */
+    if (regCheckFailed) {
+      primary = { label: 'Entry Status Unavailable', ink: 'muted', disabled: true };
+    } else {
+      primary = {
+        label: registering
+          ? 'Registering...'
+          : (entryHeld ?? `Late Register (${tournament.buyInLabel ?? money(tournament.buyIn)})`),
+        ink: entryHeld ? 'muted' : 'white',
+        disabled: registering || entryHeld !== undefined,
+        onClick: (e) => {
+          e.stopPropagation();
+          handleRegister();
+        },
+      };
+    }
   } else if (tournament.status === 'running') {
     /* Dan 2026-08-25 (binding): "when I click on a tournament that's
        RUNNING I should be able to click a button and watch."
@@ -877,275 +1023,335 @@ function TournamentLobbyCardInner({
       : undefined;
   const Section = unframed ? ClubPageSection : SpadeConsole;
   return (
-    <Section
-      data-unframed={unframed || undefined}
-      as="div"
-      className={styles.card}
-      /* The recorded format names the card; a format nobody has recorded is
+    <>
+      {privateInvite.element}
+      <Section
+        data-unframed={unframed || undefined}
+        as="div"
+        className={styles.card}
+        /* The recorded format names the card; a format nobody has recorded is
          plainly a Tournament, never a guess. */
-      eyebrow={formatKnown ? getTypeLabel(displayType) : 'Tournament'}
-      title={formatTournamentTitle(tournament.name)}
-      subtitle={[guarantee, destination].filter(Boolean).join(' · ') || undefined}
-      pill={pill}
-      pillInk={pillInk}
-      onClick={() => navigate(`/tournaments/${tournament.id}`)}
-      style={{
-        cursor: 'pointer',
-        opacity: mounted ? 1 : 0,
-        transform: mounted ? 'translateY(0)' : 'translateY(8px)',
-        transition:
-          'opacity 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
-      }}
-      foot={primary ? undefined : 'foot'}
-      plates={
-        primary
-          ? {
-              secondary: {
-                label: 'Details',
-                onClick: (e) => {
-                  e.stopPropagation();
-                  navigate(`/tournaments/${tournament.id}`);
+        eyebrow={formatKnown ? getTypeLabel(displayType) : 'Tournament'}
+        title={formatKind === 'mtt' ? mttTitle(tournament) : formatTournamentTitle(tournament.name)}
+        subtitle={[guarantee, destination].filter(Boolean).join(' · ') || undefined}
+        pill={pill}
+        pillInk={pillInk}
+        onClick={() => navigate(`/tournaments/${tournament.id}`)}
+        style={{
+          cursor: 'pointer',
+          opacity: mounted ? 1 : 0,
+          transform: mounted ? 'translateY(0)' : 'translateY(8px)',
+          transition:
+            'opacity 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
+        }}
+        foot={primary ? undefined : 'foot'}
+        plates={
+          primary
+            ? {
+                secondary: {
+                  label: 'Details',
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    navigate(`/tournaments/${tournament.id}`);
+                  },
                 },
-              },
-              primary,
-            }
-          : undefined
-      }
-    >
-      {tags.length > 0 && (
-        <p className={styles.tags}>
-          {tags.map((tag) => (
-            <span key={tag} className={`${styles.tag} sc-label sc-ink--blue`}>
-              {tag}
-            </span>
-          ))}
-        </p>
-      )}
+                primary,
+              }
+            : undefined
+        }
+      >
+        {formatKind === 'mtt' &&
+          !tournament.satellite_target_id &&
+          !tournament.satellite_target &&
+          tournament.type !== 'satellite' && (
+            <MttArtwork
+              tournament={
+                artworkStage === tournament.status
+                  ? tournament
+                  : { ...tournament, status: artworkStage }
+              }
+              variant="card"
+            />
+          )}
+        {tags.length > 0 && (
+          <p className={styles.tags}>
+            {tags.map((tag) => (
+              <span key={tag} className={`${styles.tag} sc-label sc-ink--blue`}>
+                {tag}
+              </span>
+            ))}
+          </p>
+        )}
 
-      <div className={styles.rows}>
-        <div className={styles.row}>
-          <span className="sc-label sc-ink--blue">Buy-In</span>
-          {/* Whole chips only (Dan 2026-08-20), and EXACT: this is the figure
-              the server charges, so it is never abbreviated. */}
-          <span className={`${styles.value} sc-ink--silver`}>
-            {tournament.buyInLabel ?? money(tournament.buyIn)}
-          </span>
-        </div>
-
-        <div className={styles.row}>
-          <span className="sc-label sc-ink--blue">
-            {spinLabels
-              ? spinLabels.moneyLabel
-              : (tournament.bountyPool ?? 0) > 0
-                ? 'Total Pool'
-                : 'Prize Pool'}
-          </span>
-          <span className={`${styles.value} sc-ink--silver`}>
-            {spinLabels
-              ? (spinLabels.money ?? 'Unavailable')
-              : (() => {
-                  return compactChips(
-                    displayTotalPool(
-                      tournament.prizePool,
-                      tournament.guaranteedPrize,
-                      tournament.bountyPool,
-                      tournament.totalRake,
-                      tournament.prize_pool_finalized === true
-                    )
-                  );
-                })()}
-            {/* `guaranteedPrize && ...` printed a literal 0 after the pool
-                ("400" for a 40-chip pool with no guarantee): React renders the
-                number 0. Compare, never coerce. */}
-            {!spinLabels && (tournament.guaranteedPrize ?? 0) > 0 && (
-              <span className={`${styles.gtd} sc-ink--gold`}>GTD</span>
+        {hasCompactBadges && (
+          <div className={styles.badges} data-testid="tournament-lobby-badges">
+            {lobbyBadges.startingBB !== null && (
+              <span
+                className={`${styles.badge} ${styles.badgeDepth}`}
+                data-testid="tournament-badge-depth"
+              >
+                {`${lobbyBadges.startingBB} BB`}
+              </span>
             )}
-            {/* THE OVERLAY, BESIDE THE POOL IT IS NOT PART OF (2026-11-06).
-                The pool is what the field paid net of rake; the house share
-                still owed if the field closes now is shown on its own, the
-                same figure the Rewards tab prints beside the guarantee. */}
-            {(() => {
-              if (spinLabels || tournament.prize_pool_finalized === true) return null;
-              // Paid entries only. A ticket-funded entry (Free Buy) puts promo
-              // chips in the pool that do not count toward the guarantee, so
-              // the row alone cannot price its overlay; Rewards reads that
-              // from the database authority instead.
-              if (!((tournament.buyIn ?? 0) > 0)) return null;
-              const overlay = guaranteeShortfall(
-                tournament.guaranteedPrize,
-                tournament.prizePool,
-                tournament.bountyPool,
-                tournament.totalRake
-              );
-              return overlay > 0 ? (
-                <span className={`${styles.overlay} sc-ink--silver`}>
-                  {compactChips(overlay)} Overlay
-                </span>
-              ) : null;
-            })()}
-          </span>
-        </div>
-
-        {/* The multiplier is the whole reason the format exists, so a Spin
-            says where it stands: the ladder's ceiling while it fills, the
-            drawn number once the wheel has landed. */}
-        {spinLabels && (
-          <div className={styles.row}>
-            <span className="sc-label sc-ink--blue">Multiplier</span>
-            <span className={`${styles.value} sc-ink--gold`}>{spinLabels.multiplier}</span>
+            {lobbyBadges.isBba && (
+              <span
+                className={`${styles.badge} ${styles.badgeBba}`}
+                data-testid="tournament-badge-bba"
+              >
+                BBA
+              </span>
+            )}
+            {lobbyBadges.flightLabel && (
+              <span
+                className={`${styles.badge} ${styles.badgeFlight}`}
+                data-testid="tournament-badge-flight"
+              >
+                {lobbyBadges.flightLabel}
+              </span>
+            )}
+            {showLateRegBadge && (
+              <span
+                className={`${styles.badge} ${styles.badgeLateReg}`}
+                data-testid="tournament-badge-late-reg"
+              >
+                <span className={styles.badgeDot} aria-hidden="true" />
+                Late Reg Open
+              </span>
+            )}
           </div>
         )}
 
-        <div className={styles.row}>
-          {/* ENTRIES, NOT PLAYERS (2026-08-25). This number comes from
+        <div className={styles.rows}>
+          <div className={styles.row}>
+            <span className="sc-label sc-ink--blue">Buy-In</span>
+            {/* Whole chips only (Dan 2026-08-20), and EXACT: this is the figure
+              the server charges, so it is never abbreviated. */}
+            <span className={`${styles.value} sc-ink--silver`}>
+              {tournament.buyInLabel ?? money(tournament.buyIn)}
+            </span>
+          </div>
+
+          <div className={styles.row}>
+            <span className="sc-label sc-ink--blue">
+              {spinLabels
+                ? spinLabels.moneyLabel
+                : (tournament.bountyPool ?? 0) > 0
+                  ? 'Total Pool'
+                  : 'Prize Pool'}
+            </span>
+            <span className={`${styles.value} sc-ink--silver`}>
+              {spinLabels
+                ? (spinLabels.money ?? 'Unavailable')
+                : (() => {
+                    return compactChips(
+                      displayTotalPool(
+                        tournament.prizePool,
+                        tournament.guaranteedPrize,
+                        tournament.bountyPool,
+                        tournament.totalRake,
+                        tournament.prize_pool_finalized === true
+                      )
+                    );
+                  })()}
+              {/* `guaranteedPrize && ...` printed a literal 0 after the pool
+                ("400" for a 40-chip pool with no guarantee): React renders the
+                number 0. Compare, never coerce. */}
+              {!spinLabels && (tournament.guaranteedPrize ?? 0) > 0 && (
+                <span className={`${styles.gtd} sc-ink--gold`}>GTD</span>
+              )}
+              {/* THE OVERLAY, BESIDE THE POOL IT IS NOT PART OF (2026-11-06).
+                The pool is what the field paid net of rake; the house share
+                still owed if the field closes now is shown on its own, the
+                same figure the Rewards tab prints beside the guarantee. */}
+              {(() => {
+                if (spinLabels || tournament.prize_pool_finalized === true) return null;
+                // Paid entries only. A ticket-funded entry (Free Buy) puts promo
+                // chips in the pool that do not count toward the guarantee, so
+                // the row alone cannot price its overlay; Rewards reads that
+                // from the database authority instead.
+                if (!((tournament.buyIn ?? 0) > 0)) return null;
+                const overlay = guaranteeShortfall(
+                  tournament.guaranteedPrize,
+                  tournament.prizePool,
+                  tournament.bountyPool,
+                  tournament.totalRake
+                );
+                return overlay > 0 ? (
+                  <span className={`${styles.overlay} sc-ink--silver`}>
+                    {compactChips(overlay)} Overlay
+                  </span>
+                ) : null;
+              })()}
+            </span>
+          </div>
+
+          {/* The multiplier is the whole reason the format exists, so a Spin
+            says where it stands: the ladder's ceiling while it fills, the
+            drawn number once the wheel has landed. */}
+          {spinLabels && (
+            <div className={styles.row}>
+              <span className="sc-label sc-ink--blue">Multiplier</span>
+              <span className={`${styles.value} sc-ink--gold`}>{spinLabels.multiplier}</span>
+            </div>
+          )}
+
+          <div className={styles.row}>
+            {/* ENTRIES, NOT PLAYERS (2026-08-25). This number comes from
               tournaments.current_players, which is a REGISTRATION counter: it
               is incremented on entry and is never decremented on an
               unregistration or an elimination, so it drifts above the number of
               people actually sitting down. Labelling it "Players" presented a
               registration total as live seat truth. The seat truth lives in
               tournament_players and is what TournamentInfoPanel reads. */}
-          <span className="sc-label sc-ink--blue">Entries</span>
-          <span className={`${styles.value} sc-ink--silver`}>
-            {tournament.registeredPlayers.toLocaleString()}
-            {entryCapacity !== null ? `/${entryCapacity.toLocaleString()}` : ''}
-          </span>
-        </div>
-
-        <div className={styles.row}>
-          <span className="sc-label sc-ink--blue">Starting Chips</span>
-          <span className={`${styles.value} sc-ink--silver`}>
-            {tournament.startingChips ? compactChips(tournament.startingChips) : '-'}
-            {structureFacts.startingDepthBB !== null &&
-              ` · ${structureFacts.startingDepthBB.toLocaleString(undefined, { maximumFractionDigits: 2 })} BB`}
-          </span>
-        </div>
-
-        {tournament.gameType && (
-          <div className={styles.row}>
-            <span className="sc-label sc-ink--blue">Game</span>
+            <span className="sc-label sc-ink--blue">Entries</span>
             <span className={`${styles.value} sc-ink--silver`}>
-              {(
-                {
-                  NLH: 'NLH',
-                  FLH: 'FLH',
-                  PLO4: 'PLO4',
-                  PLO5: 'PLO5',
-                  PLO6: 'PLO6',
-                  PLO8: 'PLO8',
-                  PLO_HILO: 'PLO Hi-Lo',
-                  SHORT_DECK: 'Short Deck',
-                  PINEAPPLE: 'Crazy Pineapple',
-                  MIXED: 'Mixed',
-                } as Record<string, string>
-              )[tournament.gameType ?? ''] ?? tournament.gameType}
+              {tournament.registeredPlayers.toLocaleString()}
+              {entryCapacity !== null ? `/${entryCapacity.toLocaleString()}` : ''}
             </span>
           </div>
-        )}
 
-        <div className={styles.row}>
-          <span className="sc-label sc-ink--blue">Structure</span>
-          <span className={`${styles.value} sc-ink--silver`}>
-            {structureFacts.speedLabel ?? 'Unconfirmed'}
-          </span>
-        </div>
-
-        <div className={styles.row}>
-          <span className="sc-label sc-ink--blue">Levels</span>
-          <span className={`${styles.value} sc-ink--silver`}>
-            {mttClockDescription(structureFacts)}
-          </span>
-        </div>
-
-        {hasLateReg &&
-          (tournament.status === 'registering' ||
-            (tournament.status === 'running' && lateRegActive)) && (
-            <div className={styles.row}>
-              <span className="sc-label sc-ink--blue">Late Reg</span>
-              <span className={`${styles.value} sc-ink--gold`}>
-                {tournament.status === 'running'
-                  ? lateRegCountdown || 'Open'
-                  : lateRegLevels > 0
-                    ? tournament.add_on_available === true
-                      ? `Through Lvl ${lateRegLevels} + Add-On`
-                      : `Through Lvl ${lateRegLevels}`
-                    : tournament.add_on_available === true
-                      ? 'Through The Add-On'
-                      : `${lateRegMinutes} Min`}
-              </span>
-            </div>
-          )}
-
-        {tournament.status === 'bagged' && stageNote && (
-          <div className={`${styles.row} ${styles.rowStacked}`}>
-            <span className="sc-label sc-ink--blue">{stageNote.headline}</span>
-            <span className={`${styles.value} sc-ink--gold`}>
-              {stageNote.next ?? 'Next Day To Be Announced'}
-            </span>
-          </div>
-        )}
-
-        {startsWhenFull && tournament.status === 'registering' && (
           <div className={styles.row}>
-            <span className="sc-label sc-ink--blue">Starts</span>
-            <span className={`${styles.value} sc-ink--silver`}>When Full</span>
+            <span className="sc-label sc-ink--blue">Starting Chips</span>
+            <span className={`${styles.value} sc-ink--silver`}>
+              {tournament.startingChips ? compactChips(tournament.startingChips) : '-'}
+              {structureFacts.startingDepthBB !== null &&
+                ` · ${structureFacts.startingDepthBB.toLocaleString(undefined, { maximumFractionDigits: 2 })} BB`}
+            </span>
           </div>
-        )}
 
-        {!startsWhenFull &&
-          tournament.startsAt &&
-          tournament.status === 'registering' &&
-          countdown && (
+          {tournament.gameType && (
             <div className={styles.row}>
-              <span className="sc-label sc-ink--blue">Starts In</span>
-              <span
-                className={`${styles.value} ${isCountdownCritical ? 'sc-ink--red' : 'sc-ink--silver'}`}
-              >
-                {countdown}
+              <span className="sc-label sc-ink--blue">Game</span>
+              <span className={`${styles.value} sc-ink--silver`}>
+                {(
+                  {
+                    NLH: 'NLH',
+                    FLH: 'FLH',
+                    PLO4: 'PLO4',
+                    PLO5: 'PLO5',
+                    PLO6: 'PLO6',
+                    PLO8: 'PLO8',
+                    PLO_HILO: 'PLO Hi-Lo',
+                    SHORT_DECK: 'Short Deck',
+                    PINEAPPLE: 'Crazy Pineapple',
+                    MIXED: 'Mixed',
+                  } as Record<string, string>
+                )[tournament.gameType ?? ''] ?? tournament.gameType}
               </span>
             </div>
           )}
 
-        <div className={styles.row}>
-          <span className="sc-label sc-ink--blue">Seats</span>
-          <span className={`${styles.value} sc-ink--silver`}>
-            {hasMaxPlayers
-              ? isFull
-                ? 'Tournament Full'
-                : `${spotsRemaining.toLocaleString()} ${spotsRemaining === 1 ? 'Spot' : 'Spots'} Remaining`
-              : unlimited
-                ? 'Open Entry'
-                : 'Entry Details Unavailable'}
-          </span>
-        </div>
-      </div>
-      {!['finished', 'completed', 'cancelled'].includes(
-        String(tournament.status || '').toLowerCase()
-      ) && (
-        <div className={styles.inviteRow}>
-          <button
-            type="button"
-            className={styles.inviteBtn}
-            data-testid="tournament-card-invite-btn"
-            onClick={handleInviteToTournament}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            <InviteLinkIcon />
-            <span>
-              {inviteFeedback === 'copied'
-                ? 'Invite Link Copied'
-                : inviteFeedback === 'shared'
-                  ? 'Invite Link Shared'
-                  : 'Invite To Game'}
+          <div className={styles.row}>
+            <span className="sc-label sc-ink--blue">Structure</span>
+            <span className={`${styles.value} sc-ink--silver`}>
+              {structureFacts.speedLabel ?? 'Unconfirmed'}
             </span>
-          </button>
-          {inviteFallbackUrl && (
-            <div onClick={(e) => e.stopPropagation()}>
-              <ShareLinkFallback url={inviteFallbackUrl} label="Game Invite Link" />
+          </div>
+
+          <div className={styles.row}>
+            <span className="sc-label sc-ink--blue">Levels</span>
+            <span className={`${styles.value} sc-ink--silver`}>
+              {mttClockDescription(structureFacts)}
+            </span>
+          </div>
+
+          {hasLateReg &&
+            (tournament.status === 'registering' ||
+              (tournament.status === 'running' && lateRegActive)) && (
+              <div className={styles.row}>
+                <span className="sc-label sc-ink--blue">Late Reg</span>
+                <span className={`${styles.value} sc-ink--gold`}>
+                  {tournament.status === 'running'
+                    ? lateRegCountdown || 'Open'
+                    : lateRegLevels > 0
+                      ? tournament.add_on_available === true
+                        ? `Through Lvl ${lateRegLevels} + Add-On`
+                        : `Through Lvl ${lateRegLevels}`
+                      : tournament.add_on_available === true
+                        ? 'Through The Add-On'
+                        : `${lateRegMinutes} Min`}
+                </span>
+              </div>
+            )}
+
+          {tournament.status === 'bagged' && stageNote && (
+            <div className={`${styles.row} ${styles.rowStacked}`}>
+              <span className="sc-label sc-ink--blue">{stageNote.headline}</span>
+              <span className={`${styles.value} sc-ink--gold`}>
+                {stageNote.next ?? 'Next Day To Be Announced'}
+              </span>
             </div>
           )}
+
+          {startsWhenFull && tournament.status === 'registering' && (
+            <div className={styles.row}>
+              <span className="sc-label sc-ink--blue">Starts</span>
+              <span className={`${styles.value} sc-ink--silver`}>When Full</span>
+            </div>
+          )}
+
+          {!startsWhenFull &&
+            tournament.startsAt &&
+            tournament.status === 'registering' &&
+            countdown && (
+              <div className={styles.row}>
+                <span className="sc-label sc-ink--blue">Starts In</span>
+                <span
+                  className={`${styles.value} ${isCountdownCritical ? 'sc-ink--gold' : 'sc-ink--silver'}`}
+                >
+                  {countdown}
+                </span>
+              </div>
+            )}
+
+          <div className={styles.row}>
+            <span className="sc-label sc-ink--blue">Seats</span>
+            <span className={`${styles.value} sc-ink--silver`}>
+              {hasMaxPlayers
+                ? isFull
+                  ? 'Tournament Full'
+                  : `${spotsRemaining.toLocaleString()} ${spotsRemaining === 1 ? 'Spot' : 'Spots'} Remaining`
+                : unlimited
+                  ? 'Open Entry'
+                  : 'Entry Details Unavailable'}
+            </span>
+          </div>
         </div>
-      )}
-    </Section>
+        {/* Owner ruling (2026-11-23): MTT display cards on the front-facing
+          tournament lobby list do not show an Invite link button — Invite
+          links for MTTs live inside the clicked-in tournament lobby
+          (TournamentDetails). Seat-first cards (SNG, Spin) and Satellites keep
+          their direct Invite control. */}
+        {['sng', 'spin', 'satellite'].includes(tournament.type) &&
+          !['finished', 'completed', 'cancelled'].includes(
+            String(tournament.status || '').toLowerCase()
+          ) && (
+            <div className={styles.inviteRow}>
+              <button
+                type="button"
+                className={styles.inviteBtn}
+                data-testid="tournament-card-invite-btn"
+                onClick={handleInviteToTournament}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                <InviteLinkIcon />
+                <span>
+                  {inviteFeedback === 'copied'
+                    ? 'Invite Link Copied'
+                    : inviteFeedback === 'shared'
+                      ? 'Invite Link Shared'
+                      : 'Invite To Game'}
+                </span>
+              </button>
+              {inviteFallbackUrl && (
+                <div onClick={(e) => e.stopPropagation()}>
+                  <ShareLinkFallback url={inviteFallbackUrl} label="Game Invite Link" />
+                </div>
+              )}
+            </div>
+          )}
+      </Section>
+    </>
   );
 }
 export default memo(function TournamentLobbyCard(props: TournamentLobbyCardProps) {

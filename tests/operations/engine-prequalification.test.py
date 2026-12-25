@@ -32,7 +32,8 @@ class Evidence(unittest.TestCase):
         tree = "e"*40
         image = "sha256:" + "1"*64
         rollback = "sha256:" + "2"*64
-        names = [f"Qualify exact engine ({n}/4)" for n in range(1, 5)]
+        names = [f"Qualify exact engine ({n}/8)" for n in range(1, 9)]
+        names.append("Retire superseded prequalification runs")
         names.append("Stage immutable candidate and rollback images")
         self.jobs = [dict(name=n, run_id=99, run_attempt=1, head_sha=self.args.target,
                           status="completed", conclusion="success", steps=[],
@@ -51,6 +52,31 @@ class Evidence(unittest.TestCase):
 
     def test_complete_exact_candidate(self):
         self.assertEqual(self.verify()["rollbackImageId"], "sha256:"+"2"*64)
+
+    def test_retire_job_allows_success_neutral_skipped_while_qualify_and_prestage_require_success(self):
+        retire_idx = next(
+            i for i, j in enumerate(self.jobs) if j["name"] == "Retire superseded prequalification runs"
+        )
+        for allowed in ("success", "neutral", "skipped"):
+            with self.subTest(retire_conclusion=allowed):
+                self.jobs[retire_idx]["conclusion"] = allowed
+                self.assertEqual(self.verify()["rollbackImageId"], "sha256:" + "2" * 64)
+        for denied in ("failure", "cancelled", "timed_out"):
+            with self.subTest(retire_denied=denied):
+                self.jobs[retire_idx]["conclusion"] = denied
+                with self.assertRaises(reader.Unqualified):
+                    self.verify()
+        self.jobs[retire_idx]["conclusion"] = "success"
+        # Every qualify shard and prestage MUST stay strictly "success".
+        for idx, job in enumerate(self.jobs):
+            if idx == retire_idx:
+                continue
+            for non_success in ("neutral", "skipped", "failure"):
+                with self.subTest(job=job["name"], conclusion=non_success):
+                    job["conclusion"] = non_success
+                    with self.assertRaises(reader.Unqualified):
+                        self.verify()
+            job["conclusion"] = "success"
 
     def test_late_or_superseded_evidence_refuses(self):
         with self.assertRaises(reader.Unqualified):
@@ -149,9 +175,44 @@ class Selection(unittest.TestCase):
              patch.object(reader, "projection", side_effect=["old", "new"] if controls else ["same", "same"]), \
              patch.object(reader, "owner_selection_policy") as policy, \
              patch.object(reader.subprocess, "check_output", return_value=archive + (b"x" if altered else b"")):
-            reader.verify_selection(repo, "22", cutoff, qualification, owner_id)
+            serving = reader.verify_selection(repo, "22", cutoff, qualification, owner_id)
             if owner:
                 policy.assert_called_once_with(qualification["targetSha"], run["head_sha"], owner_id, cutoff)
+            return serving
+
+    def test_selection_exposes_protected_serving_sha_and_refuses_invalid(self):
+        repo = "Smarter-Software-PIQ/Smarter-Poker-Club-Arena"
+        cutoff = int(datetime(2026, 11, 25, 9, 30, tzinfo=timezone.utc).timestamp())
+        serving_sha = "d07cd7d7feec0165fa07008aa46338f57946d2f0"
+        qualification = {"targetSha": "a"*40, "controlSha": "b"*40, "qualificationRunId": 21}
+        run = dict(id=22, run_attempt=1, event="schedule", actor={"type": "User"},
+                   created_at="2026-11-25T09:30:05Z", head_branch="main", status="in_progress",
+                   path=".github/workflows/stage-engine-release.yml", head_sha="b"*40,
+                   repository={"full_name": repo}, head_repository={"full_name": repo},
+                   display_title="Daily engine reservation")
+        job = dict(name="Record the daily release evidence", run_id=22, run_attempt=1,
+                   head_sha="b"*40, status="completed", conclusion="success",
+                   started_at="2026-11-25T09:30:10Z", completed_at="2026-11-25T09:31:00Z")
+        for candidate_serving, should_pass in ((serving_sha, True), ("not-a-sha", False)):
+            receipt = dict(schema=1, outcome="selected", cutoffEpoch=cutoff,
+                           servingSha=candidate_serving, qualification=qualification,
+                           stageSha="b"*40, targetSha="a"*40, controlSha="b"*40)
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w") as bundle:
+                bundle.writestr("daily-selection.json", json.dumps(receipt))
+            archive = data.getvalue()
+            artifact = dict(id=7, name="daily-engine-selection-2026-11-25", expired=False,
+                            size_in_bytes=len(archive),
+                            digest="sha256:" + hashlib.sha256(archive).hexdigest())
+            with patch.object(reader, "api", side_effect=[run, {"total_count": 1, "jobs": [job]}, {"total_count": 1, "artifacts": [artifact]}]), \
+                 patch.object(reader, "git", side_effect=lambda *a: qualification["controlSha"] if a[0] == "rev-list" else ""), \
+                 patch.object(reader, "projection", return_value="same"), \
+                 patch.object(reader.subprocess, "check_output", return_value=archive):
+                if should_pass:
+                    self.assertEqual(reader.verify_selection(repo, "22", cutoff, qualification), serving_sha)
+                else:
+                    with self.assertRaises(reader.Unqualified):
+                        reader.verify_selection(repo, "22", cutoff, qualification)
 
     def test_owner_requires_original_protected_exact_stage_and_bound_artifact(self):
         self.verify(owner=True)
@@ -173,6 +234,45 @@ class Selection(unittest.TestCase):
         for mismatch in ("altered","duplicate","late","pending","stale","controls","replay"):
             with self.subTest(mismatch=mismatch), self.assertRaises(reader.Unqualified):
                 self.verify(**{mismatch: True})
+
+
+class GitHubReadSurvivesOneServerError(unittest.TestCase):
+    """Receiver run 46617252088: one HTTP 503 on the selection archive refused the 04:00 cycle."""
+
+    def failure(self, text, binary=True):
+        return subprocess.CalledProcessError(1, ["gh", "api"], stderr=text.encode() if binary else text)
+
+    def test_a_5xx_timeout_or_network_error_is_asked_again_and_then_answers(self):
+        for first in (self.failure("gh: HTTP 503\n"), self.failure("gh: HTTP 502", binary=False),
+                      self.failure("dial tcp: connection reset by peer"),
+                      subprocess.TimeoutExpired(["gh", "api"], 30)):
+            with patch.object(reader.subprocess, "check_output", side_effect=[first, b"archive"]) as command, \
+                 patch.object(reader.time, "sleep") as sleep, patch.object(reader.sys, "stderr"):
+                self.assertEqual(reader.gh_api("repos/o/r/actions/artifacts/1/zip"), b"archive")
+            self.assertEqual(command.call_count, 2)
+            sleep.assert_called_once_with(reader.GH_RETRY_SECONDS[0])
+
+    def test_a_4xx_fails_at_once_and_a_lasting_5xx_fails_after_three_more_asks(self):
+        for text in ("gh: Not Found (HTTP 404)", "gh: HTTP 403: rate limit", "gh: HTTP 401"):
+            with patch.object(reader.subprocess, "check_output", side_effect=self.failure(text)) as command, \
+                 patch.object(reader.time, "sleep") as sleep, patch.object(reader.sys, "stderr"):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    reader.gh_api("x")
+            self.assertEqual((command.call_count, sleep.call_count), (1, 0))
+        with patch.object(reader.subprocess, "check_output", side_effect=self.failure("gh: HTTP 503")) as command, \
+             patch.object(reader.time, "sleep") as sleep, patch.object(reader.sys, "stderr"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                reader.gh_api("x")
+        self.assertEqual(command.call_count, 4)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], list(reader.GH_RETRY_SECONDS))
+
+    def test_every_github_read_in_the_reader_goes_through_the_one_bounded_call(self):
+        source = Path(reader.__file__).read_text()
+        self.assertEqual(source.count('"gh", "api"'), 1)
+        self.assertLessEqual(sum(reader.GH_RETRY_SECONDS) + 30 * (len(reader.GH_RETRY_SECONDS) + 1), 180)
+        with patch.object(reader, "gh_api", return_value='{"ok": true}') as read:
+            self.assertEqual(reader.api("repos/o/r"), {"ok": True})
+        read.assert_called_once_with("repos/o/r", text=True)
 
 
 class ReservationDoorOwner(unittest.TestCase):
@@ -429,8 +529,9 @@ class ControlInputs(unittest.TestCase):
             run_row = dict(id=99, run_attempt=1, event="push", head_branch="main",
                            path=reader.PATH, head_sha=target, repository=name,
                            head_repository=name, status="completed", conclusion="success")
-            names = [f"Qualify exact engine ({n}/4)" for n in range(1, 5)] + [
-                "Stage immutable candidate and rollback images"
+            names = [f"Qualify exact engine ({n}/8)" for n in range(1, 9)] + [
+                "Retire superseded prequalification runs",
+                "Stage immutable candidate and rollback images",
             ]
             jobs = [dict(name=n, run_id=99, run_attempt=1, head_sha=target,
                          status="completed", conclusion="success", steps=[],
@@ -598,8 +699,9 @@ class ControlInputs(unittest.TestCase):
             run_row = dict(id=99, run_attempt=1, event="push", head_branch="main",
                            path=reader.PATH, head_sha=base, repository=name,
                            head_repository=name, status="completed", conclusion="success")
-            names = [f"Qualify exact engine ({n}/4)" for n in range(1, 5)] + [
-                "Stage immutable candidate and rollback images"
+            names = [f"Qualify exact engine ({n}/8)" for n in range(1, 9)] + [
+                "Retire superseded prequalification runs",
+                "Stage immutable candidate and rollback images",
             ]
             jobs = [dict(name=n, run_id=99, run_attempt=1, head_sha=base,
                          status="completed", conclusion="success", steps=[],

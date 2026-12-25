@@ -153,7 +153,7 @@ describe('the lobby holds no seventh copy of the rule', () => {
     // query quietly succeeded with nothing.
     expect(code).not.toMatch(/xmttResults/);
     expect(code).toMatch(
-      /const \[tableResult, clubTournamentResult, bbjResult\] = await Promise\.all/
+      /const \[\s*tableResult,\s*clubTournamentResult,\s*bbjResult(?:,\s*unionMemberCountRes)?,?\s*\]\s*=\s*await Promise\.all/
     );
   });
 });

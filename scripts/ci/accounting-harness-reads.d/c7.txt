@@ -1,0 +1,8 @@
+scripts/ci/fixtures/backed-payout-scan/wallet-inline-native.py
+scripts/ci/probes/bbj-bank-replay/fixture.sql
+scripts/ci/probes/f06-shared-hand-lane/lease_reaper_qualification.py
+scripts/ci/test-agent-data-boundary-postgres.py
+supabase/components/spin-history-retention.rollback.sql
+supabase/migrations/20261027173840_player_stat_rates_use_recorded_opportunities.sql
+tests/fixtures/cashier-statements/baseline.sql
+tests/fixtures/pnl-evidence/verify-wrapper-source-binding.py

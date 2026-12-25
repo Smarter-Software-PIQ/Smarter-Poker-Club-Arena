@@ -1,0 +1,13 @@
+scripts/admin/retire-patterned-identities.sql
+scripts/ci/probes/mtt-seat-consumers-preparation-native.sql
+scripts/dev/fixtures/a-bust-is-ranked-by-when-it-happened/candidate-lookup-authority-20260917.json
+scripts/dev/fixtures/atomic-blind-publication/claim-lease.sql
+scripts/qualification/hand-history-incident-identity/native.mjs
+scripts/qualification/rake-repair-record-evidence.manifest.json
+supabase/migrations/20261021172828_agent_wallet_can_fund_own_player_wallet.sql
+supabase/migrations/20261022061048_the_club_game_page_counts_cash_players_for_visible_rows_only.sql
+supabase/migrations/20261022061936_club_data_export_counts_cash_players_in_one_grouped_pass.sql
+supabase/migrations/20261206184148_bankroll_challenge_45_day_cap_and_chip_dumping_rules.sql
+supabase/migrations/20261218015640_turned_off_notification_types_stop_arriving.sql
+tests/fixtures/accounting-delivery/diamond-games/trivia-journal-index.sql
+tests/fixtures/member-transaction-history.sql

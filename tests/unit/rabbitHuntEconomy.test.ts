@@ -6,8 +6,9 @@ import { VIP_MONTHLY_ALLOWANCES, FEATURE_PRICING } from '../../src/services/VIPS
 const read = (p: string) => readFileSync(resolve(__dirname, '../../', p), 'utf8');
 
 describe('rabbit hunt economy', () => {
-  it('gives VIP exactly 100 free hunts, not unlimited', () => {
-    expect(VIP_MONTHLY_ALLOWANCES.rabbitHunts).toBe(100);
+  it('gives VIP exactly 500 free hunts, not unlimited', () => {
+    // 100 until the owner ruling of 2026-12-22.
+    expect(VIP_MONTHLY_ALLOWANCES.rabbitHunts).toBe(500);
     expect(Number.isFinite(VIP_MONTHLY_ALLOWANCES.rabbitHunts)).toBe(true);
   });
 

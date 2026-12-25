@@ -1,5 +1,7 @@
 import { AuthorizedPrivateSend } from './AuthorizedPrivateSend.js';
 
+/** Topics one socket may hold. The channel socket's inbound allowance is computed from it. */
+export const PRIVATE_RECORD_MAX_TOPICS_PER_CONNECTION = 64;
 export const PRIVATE_RECORD_TOPIC =
   /^(?:member-record:[0-9a-f-]{36}:[0-9a-f-]{36}|club-roster:[0-9a-f-]{36})$/;
 interface Invalidation {
@@ -26,7 +28,10 @@ export class PrivateRecordSubscriptions {
     ready: () => boolean,
     phase: () => 'connecting' | 'unavailable' = () => 'connecting'
   ): Promise<void> {
-    if (!PRIVATE_RECORD_TOPIC.test(topic) || (!this.topics.has(topic) && this.topics.size >= 64))
+    if (
+      !PRIVATE_RECORD_TOPIC.test(topic) ||
+      (!this.topics.has(topic) && this.topics.size >= PRIVATE_RECORD_MAX_TOPICS_PER_CONNECTION)
+    )
       return;
     this.leave(topic);
     const pipe: AuthorizedPrivateSend = new AuthorizedPrivateSend({
@@ -84,6 +89,7 @@ export class PrivateRecordSubscriptions {
       // Commit notifications arriving before delivery completes owe a trailing
       // invalidation. Each actual frame still performs a fresh private ACL read.
       if (state.dirty) this.flushInvalidation(topic, state);
+      else if (this.invalidations.get(topic) === state) this.invalidations.delete(topic);
     });
   }
   readiness(ready: boolean, phase: 'connecting' | 'unavailable' = 'unavailable'): void {

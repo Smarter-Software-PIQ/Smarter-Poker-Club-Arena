@@ -98,6 +98,7 @@ import { isRetiredTournament } from '../../lib/retiredTournamentVisibility';
 import { useTopChromeOffset } from './useTopChromeOffset';
 import { useRailSilence } from './useRailSilence';
 import { TickerRail } from './TickerRail';
+import { backgroundReadOutage } from '../../lib/backgroundReadOutage';
 
 /** How far ahead an event counts as "about to start". */
 const LEAD_MS = 5 * 60 * 1000;
@@ -107,11 +108,116 @@ const POLL_MS = 30_000;
 const SCOPE_TTL_MS = 5 * 60_000;
 /** How long the exit animation runs before the strip is unmounted. */
 const LEAVE_MS = 240;
+/**
+ * A STALLED NETWORK IS ONE OUTAGE, NOT TWO REPORTS EVERY 30 SECONDS (2026-12-10).
+ * Both polls back off while the player's network is not answering (30 s, 60 s,
+ * 120 s at most) and file one report per outage; the last confirmed
+ * announcements stay on the rail and keep counting down locally. Coming back
+ * to the tab or the browser going `online` asks again at once.
+ * See src/lib/backgroundReadOutage.ts.
+ */
+const STALL_BACKOFF_CAP_MS = 120_000;
+const settingsOutage = backgroundReadOutage('TournamentStartingTicker.loadManagedSettings', {
+  baseMs: POLL_MS,
+  capMs: STALL_BACKOFF_CAP_MS,
+});
+const feedOutage = backgroundReadOutage('TournamentStartingTicker.fetchFeed', {
+  baseMs: POLL_MS,
+  capMs: STALL_BACKOFF_CAP_MS,
+});
 
 interface Scope {
   clubIds: string[];
   fetchedAt: number;
   userId: string | null;
+}
+
+function isTickerDocumentVisible(): boolean {
+  if (typeof document === 'undefined') return true;
+  if (document.hidden) return false;
+  return typeof document.visibilityState !== 'string' || document.visibilityState === 'visible';
+}
+
+const managedScopeLookupInFlight = new Map<
+  string,
+  {
+    signal: AbortSignal;
+    promise: Promise<{ clubId: string | null; unionId: string | null; exists: boolean }>;
+  }
+>();
+
+function readClubUnionDeduped(
+  clubUuid: string,
+  signal: AbortSignal
+): Promise<{ clubId: string | null; unionId: string | null; exists: boolean }> {
+  const key = `club:${clubUuid}`;
+  const existing = managedScopeLookupInFlight.get(key);
+  if (existing && !existing.signal.aborted) return existing.promise;
+  const onAbort = () => {
+    if (managedScopeLookupInFlight.get(key)?.signal === signal) {
+      managedScopeLookupInFlight.delete(key);
+    }
+  };
+  signal.addEventListener('abort', onAbort, { once: true });
+  const promise = Promise.resolve(
+    supabase.from('clubs').select('union_id').eq('id', clubUuid).abortSignal(signal).maybeSingle()
+  )
+    .then(({ data, error }) => {
+      if (error) throw error;
+      return {
+        clubId: clubUuid,
+        unionId: (data as { union_id?: string | null } | null)?.union_id || null,
+        exists: Boolean(data),
+      };
+    })
+    .finally(() => {
+      signal.removeEventListener('abort', onAbort);
+      if (managedScopeLookupInFlight.get(key)?.signal === signal) {
+        managedScopeLookupInFlight.delete(key);
+      }
+    });
+  managedScopeLookupInFlight.set(key, { signal, promise });
+  return promise;
+}
+
+function readTableScopeDeduped(
+  tableUuid: string,
+  signal: AbortSignal
+): Promise<{ clubId: string | null; unionId: string | null; exists: boolean }> {
+  const key = `table:${tableUuid}`;
+  const existing = managedScopeLookupInFlight.get(key);
+  if (existing && !existing.signal.aborted) return existing.promise;
+  const onAbort = () => {
+    if (managedScopeLookupInFlight.get(key)?.signal === signal) {
+      managedScopeLookupInFlight.delete(key);
+    }
+  };
+  signal.addEventListener('abort', onAbort, { once: true });
+  const promise = Promise.resolve(
+    supabase
+      .from('tables')
+      .select('club_id,union_id')
+      .eq('id', tableUuid)
+      .abortSignal(signal)
+      .maybeSingle()
+  )
+    .then(({ data, error }) => {
+      if (error) throw error;
+      const row = data as { club_id?: string | null; union_id?: string | null } | null;
+      return {
+        clubId: row?.club_id || null,
+        unionId: row?.union_id || null,
+        exists: Boolean(data),
+      };
+    })
+    .finally(() => {
+      signal.removeEventListener('abort', onAbort);
+      if (managedScopeLookupInFlight.get(key)?.signal === signal) {
+        managedScopeLookupInFlight.delete(key);
+      }
+    });
+  managedScopeLookupInFlight.set(key, { signal, promise });
+  return promise;
 }
 
 function isCanceledTickerRequest(error: unknown, signal?: AbortSignal): boolean {
@@ -218,7 +324,14 @@ function TickerHost() {
     };
 
     const loadManaged = async () => {
-      if (cancelled || document.hidden || epoch !== scopeEpochRef.current) return;
+      if (
+        cancelled ||
+        document.hidden ||
+        !isTickerDocumentVisible() ||
+        epoch !== scopeEpochRef.current
+      )
+        return;
+      if (!settingsOutage.ready()) return;
       if (inFlight) {
         pending = true;
         return;
@@ -243,19 +356,13 @@ function TickerHost() {
              same 22P02 the table branch below used to raise, from the branch
              that looks guarded. Check the value that is about to be used, not
              the function that produced it. */
-              const resolved = await resolveClubUUID(clubMatch[1]);
+              const resolved = await resolveClubUUID(clubMatch[1], signal);
               if (signal.aborted) return;
               if (isUUID(resolved)) {
                 clubUuid = resolved;
-                const { data, error } = await supabase
-                  .from('clubs')
-                  .select('union_id')
-                  .eq('id', clubUuid)
-                  .abortSignal(signal)
-                  .maybeSingle();
-                if (error) throw error;
-                if (!data) warnOnce(`club:${clubUuid}`, 'noSuchClub', clubMatch[1]);
-                unionUuid = data?.union_id || null;
+                const lookup = await readClubUnionDeduped(clubUuid, signal);
+                if (!lookup.exists) warnOnce(`club:${clubUuid}`, 'noSuchClub', clubMatch[1]);
+                unionUuid = lookup.unionId;
               } else {
                 warnOnce(`club:${clubMatch[1]}`, 'unresolvedSegment', clubMatch[1]);
               }
@@ -270,13 +377,7 @@ function TickerHost() {
              without the round trip and without filing anything. Fail at the
              boundary once, not once per poll in Postgres. */
               if (isUUID(tableMatch[1])) {
-                const { data, error } = await supabase
-                  .from('tables')
-                  .select('club_id,union_id')
-                  .eq('id', tableMatch[1])
-                  .abortSignal(signal)
-                  .maybeSingle();
-                if (error) throw error;
+                const lookup = await readTableScopeDeduped(tableMatch[1], signal);
                 /* .maybeSingle() answers {data: null, error: null} for a well-formed
                uuid with no row a viewer may read - no row, no error, no report,
                and the rail silently served platform defaults instead of the
@@ -284,9 +385,10 @@ function TickerHost() {
                flood and it was found beside it; it is a warning rather than an
                error because RLS makes it reachable without anything being
                broken. warnOnce keeps it from becoming the next flood. */
-                if (!data) warnOnce(`table:${tableMatch[1]}`, 'noSuchTable', tableMatch[1]);
-                clubUuid = data?.club_id || null;
-                unionUuid = data?.union_id || null;
+                if (!lookup.exists)
+                  warnOnce(`table:${tableMatch[1]}`, 'noSuchTable', tableMatch[1]);
+                clubUuid = lookup.clubId;
+                unionUuid = lookup.unionId;
               } else {
                 warnOnce(`table:${tableMatch[1]}`, 'unresolvedSegment', tableMatch[1]);
               }
@@ -302,6 +404,7 @@ function TickerHost() {
           },
           { signal: controller.signal }
         );
+        settingsOutage.succeed();
       } catch (error) {
         if (
           cancelled ||
@@ -310,7 +413,7 @@ function TickerHost() {
         ) {
           return;
         }
-        reportError(error, 'TournamentStartingTicker.loadManagedSettings');
+        settingsOutage.fail(error);
         /* NOT a reset to defaults. `tickerManagementService.get` already holds
            the last authoritative answer and hands it back on a failed read, so
            a club that switched the rail OFF stays off through a transient
@@ -324,19 +427,23 @@ function TickerHost() {
       }
     };
 
-    void loadManaged();
+    if (isTickerDocumentVisible()) void loadManaged();
     const poll = setInterval(() => {
-      if (!document.hidden) void loadManaged();
+      if (!document.hidden && isTickerDocumentVisible()) void loadManaged();
     }, POLL_MS);
     const onVisibility = () => {
-      if (!document.hidden) void loadManaged();
+      if (document.hidden || !isTickerDocumentVisible()) return;
+      settingsOutage.wake();
+      void loadManaged();
     };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onVisibility);
     return () => {
       cancelled = true;
       activeRead?.abort();
       clearInterval(poll);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onVisibility);
     };
   }, [location.pathname, onTickerRoute, tickerScopeRevision, viewerRevision]);
 
@@ -344,6 +451,11 @@ function TickerHost() {
   const [now, setNow] = useState(() => Date.now());
   const [dismissed, setDismissed] = useState<Set<string>>(() => readDismissed());
   const scopeRef = useRef<Scope | null>(null);
+  const scopeInFlightRef = useRef<{
+    key: string;
+    signal: AbortSignal;
+    promise: Promise<Scope | null>;
+  } | null>(null);
   const notifiedRef = useRef<Record<string, { fiveMin: boolean; ninetySec: boolean }>>({});
   const itemsRef = useRef(items);
 
@@ -378,6 +490,7 @@ function TickerHost() {
       // response must not repopulate either the scope or the previous viewer's rail.
       scopeEpochRef.current += 1;
       scopeRef.current = null;
+      scopeInFlightRef.current = null;
       itemsRef.current = [];
       notifiedRef.current = {};
       setItems([]);
@@ -408,32 +521,51 @@ function TickerHost() {
       scopeRef.current = { clubIds: [], fetchedAt: Date.now(), userId: null };
       return scopeRef.current;
     }
-    try {
-      const { data, error } = await supabase
-        .from('club_members')
-        .select('club_id')
-        .eq('user_id', uid)
-        .in('status', ['active', 'approved'])
-        .abortSignal(signal);
-      if (error) throw error;
-      if (
-        signal.aborted ||
-        epoch !== scopeEpochRef.current ||
-        (readLocalSession()?.userId || null) !== uid
-      ) {
-        return null;
-      }
-      const ids = (data || []).map((r: { club_id: string }) => r.club_id).filter(Boolean);
-      scopeRef.current = { clubIds: ids, fetchedAt: Date.now(), userId: uid };
-      return scopeRef.current;
-    } catch (e) {
-      if (!isCanceledTickerRequest(e, signal)) {
-        reportError(e, 'TournamentStartingTicker.loadScope');
-      }
-      // An error is not an authoritative empty membership list. Retry on the
-      // next tick without poisoning the five-minute cache or borrowing a user.
-      return null;
+    const flightKey = `${epoch}:${uid}`;
+    if (scopeInFlightRef.current?.key === flightKey && !scopeInFlightRef.current.signal.aborted) {
+      return scopeInFlightRef.current.promise;
     }
+    const onScopeAbort = () => {
+      if (scopeInFlightRef.current?.signal === signal) {
+        scopeInFlightRef.current = null;
+      }
+    };
+    signal.addEventListener('abort', onScopeAbort, { once: true });
+    const promise = (async (): Promise<Scope | null> => {
+      try {
+        const { data, error } = await supabase
+          .from('club_members')
+          .select('club_id')
+          .eq('user_id', uid)
+          .in('status', ['active', 'approved'])
+          .abortSignal(signal);
+        if (error) throw error;
+        if (
+          signal.aborted ||
+          epoch !== scopeEpochRef.current ||
+          (readLocalSession()?.userId || null) !== uid
+        ) {
+          return null;
+        }
+        const ids = (data || []).map((r: { club_id: string }) => r.club_id).filter(Boolean);
+        scopeRef.current = { clubIds: ids, fetchedAt: Date.now(), userId: uid };
+        return scopeRef.current;
+      } catch (e) {
+        if (!isCanceledTickerRequest(e, signal)) {
+          reportError(e, 'TournamentStartingTicker.loadScope');
+        }
+        // An error is not an authoritative empty membership list. Retry on the
+        // next tick without poisoning the five-minute cache or borrowing a user.
+        return null;
+      } finally {
+        signal.removeEventListener('abort', onScopeAbort);
+        if (scopeInFlightRef.current?.signal === signal) {
+          scopeInFlightRef.current = null;
+        }
+      }
+    })();
+    scopeInFlightRef.current = { key: flightKey, signal, promise };
+    return promise;
   }, []);
 
   const sources = managedTicker.sources;
@@ -450,7 +582,14 @@ function TickerHost() {
     const epoch = scopeEpochRef.current;
 
     const fetchFeed = async () => {
-      if (cancelled || document.hidden || epoch !== scopeEpochRef.current) return;
+      if (
+        cancelled ||
+        document.hidden ||
+        !isTickerDocumentVisible() ||
+        epoch !== scopeEpochRef.current
+      )
+        return;
+      if (!feedOutage.ready()) return;
       if (inFlight) {
         pending = true;
         return;
@@ -459,6 +598,7 @@ function TickerHost() {
       pending = false;
       const controller = new AbortController();
       activeRead = controller;
+      let firstFeedError: unknown = null;
       try {
         await runWithRequestDeadline(
           async (signal) => {
@@ -540,7 +680,7 @@ function TickerHost() {
               ? supabase
                   .from('tournaments')
                   .select(
-                    'format_contract, id, name, status, start_time, guaranteed_prize, prize_pool, bounty_pool, total_rake, current_players, buy_in_amount, buy_in_fee, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, started_at, current_level, max_players'
+                    'format_contract, id, name, status, start_time, guaranteed_prize, prize_pool, bounty_pool, total_rake, current_players, buy_in_amount, buy_in_fee, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, started_at, current_level, max_players'
                   )
                   .in('club_id', clubIds)
                   .eq('tournament_type', 'MTT')
@@ -563,7 +703,7 @@ function TickerHost() {
               ? supabase
                   .from('tournaments')
                   .select(
-                    'format_contract,id,name,status,start_time,started_at,ended_at,updated_at,guaranteed_prize,prize_pool,bounty_pool,current_players,late_reg_levels,late_reg_mins,rebuy_levels,prize_pool_finalized,current_level,blind_structure,level_started_at,max_players'
+                    'format_contract,id,name,status,start_time,started_at,ended_at,updated_at,guaranteed_prize,prize_pool,bounty_pool,current_players,late_reg_levels,late_reg_mins,rebuy_levels,prize_pool_finalized,add_on_available,addon_from_start,addon_period_started_at,addon_period_ends_at,current_level,blind_structure,level_started_at,max_players'
                   )
                   .in('club_id', clubIds)
                   // Completed results only render for ten minutes. Exclude older
@@ -614,8 +754,10 @@ function TickerHost() {
             const failedKinds = new Set<TickerItem['kind']>();
 
             if (upcomingRes.error || myRegs === null) {
-              if (upcomingRes.error)
+              if (upcomingRes.error && !isCanceledTickerRequest(upcomingRes.error, signal)) {
                 reportError(upcomingRes.error, 'TournamentStartingTicker.fetchUpcoming');
+                firstFeedError ??= upcomingRes.error;
+              }
               failedKinds.add('starting_soon');
             } else {
               for (const t of (upcomingRes.data || []) as Record<string, unknown>[]) {
@@ -642,7 +784,10 @@ function TickerHost() {
             }
 
             if (overlayRes.error) {
-              reportError(overlayRes.error, 'TournamentStartingTicker.fetchOverlays');
+              if (!isCanceledTickerRequest(overlayRes.error, signal)) {
+                reportError(overlayRes.error, 'TournamentStartingTicker.fetchOverlays');
+                firstFeedError ??= overlayRes.error;
+              }
               failedKinds.add('overlays');
             } else {
               for (const announcement of rankOverlayAnnouncements(
@@ -655,10 +800,13 @@ function TickerHost() {
             }
 
             if (opsTournamentRes.error) {
-              reportError(
-                opsTournamentRes.error,
-                'TournamentStartingTicker.fetchOperationalTournaments'
-              );
+              if (!isCanceledTickerRequest(opsTournamentRes.error, signal)) {
+                reportError(
+                  opsTournamentRes.error,
+                  'TournamentStartingTicker.fetchOperationalTournaments'
+                );
+                firstFeedError ??= opsTournamentRes.error;
+              }
               failedKinds.add('registration_closing');
               failedKinds.add('guarantees');
               failedKinds.add('winner_results');
@@ -720,7 +868,10 @@ function TickerHost() {
             }
 
             if (opsTableRes.error) {
-              reportError(opsTableRes.error, 'TournamentStartingTicker.fetchTableOpenings');
+              if (!isCanceledTickerRequest(opsTableRes.error, signal)) {
+                reportError(opsTableRes.error, 'TournamentStartingTicker.fetchTableOpenings');
+                firstFeedError ??= opsTableRes.error;
+              }
               failedKinds.add('table_openings');
             }
             for (const row of (opsTableRes.error ? [] : opsTableRes.data || []) as Record<
@@ -748,6 +899,11 @@ function TickerHost() {
           },
           { signal: controller.signal }
         );
+        if (firstFeedError) {
+          feedOutage.fail(firstFeedError);
+        } else {
+          feedOutage.succeed();
+        }
       } catch (e) {
         if (
           cancelled ||
@@ -756,7 +912,7 @@ function TickerHost() {
         ) {
           return;
         }
-        reportError(e, 'TournamentStartingTicker.fetchFeed');
+        feedOutage.fail(e);
       } finally {
         controller.abort();
         if (activeRead === controller) activeRead = null;
@@ -780,25 +936,33 @@ function TickerHost() {
       poll = null;
     };
     const onVisibility = () => {
-      if (document.hidden) {
+      if (document.hidden || !isTickerDocumentVisible()) {
         stopPoll();
       } else {
+        feedOutage.wake();
         void fetchFeed();
         startPoll();
       }
     };
 
-    if (!document.hidden) {
+    if (!document.hidden && isTickerDocumentVisible()) {
       void fetchFeed();
       startPoll();
     }
     document.addEventListener('visibilitychange', onVisibility);
+    const onOnline = () => {
+      if (document.hidden) return;
+      feedOutage.wake();
+      void fetchFeed();
+    };
+    window.addEventListener('online', onOnline);
 
     return () => {
       cancelled = true;
       activeRead?.abort();
       stopPoll();
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
     };
   }, [
     loadScope,
@@ -855,10 +1019,17 @@ function TickerHost() {
   useEffect(() => {
     if (!hasClock && lane.length === 0) return undefined;
     const tick = setInterval(() => {
-      const currentNow = Date.now();
-      setNow(currentNow);
+      if (!isTickerDocumentVisible()) return;
+      setNow(Date.now());
     }, 1000);
-    return () => clearInterval(tick);
+    const onClockVisible = () => {
+      if (isTickerDocumentVisible()) setNow(Date.now());
+    };
+    document.addEventListener('visibilitychange', onClockVisible);
+    return () => {
+      clearInterval(tick);
+      document.removeEventListener('visibilitychange', onClockVisible);
+    };
   }, [hasClock, lane.length]);
 
   /* The two toasts a REGISTERED player gets, which are separate from the bar:
@@ -876,6 +1047,7 @@ function TickerHost() {
   useEffect(() => {
     if (upcomingForToasts.length === 0) return undefined;
     const tick = setInterval(() => {
+      if (!isTickerDocumentVisible()) return;
       const currentNow = Date.now();
       itemsRef.current.forEach((entry) => {
         if (entry.kind !== 'starting_soon' || typeof entry.deadlineMs !== 'number') return;
@@ -1055,10 +1227,14 @@ export function TournamentStartingTicker() {
   /* The live ticker belongs on active tables and inside a club's live lobby.
      The club route matters: its desktop reference reserves this exact strip
      below the global header, and suppressing it there left no ticker band at
-     all. Other Club Arena pages remain quiet. */
+     all. Other Club Arena pages remain quiet, and secondary desktop pop-out
+     table windows (`?popout=1`) suppress the duplicate ticker so compact
+     pop-out windows keep 100% of their vertical felt while the main window
+     continues showing announcements. */
   const atLiveTable = location.pathname.startsWith('/table');
   const atClubLobby = /^\/clubs\/[^/]+(?:\/lobby)?\/?$/.test(location.pathname);
   if (!(atLiveTable || atClubLobby)) return null;
+  if (new URLSearchParams(location.search).get('popout') === '1') return null;
   if (tickerSettings.showTicker === false) return null;
 
   return <TickerHost />;

@@ -1,0 +1,14 @@
+scripts/ci/fixtures/certification-club-lock-scope/preimages.json
+scripts/ci/fixtures/hand-submission/current-outbox-20260918.json
+scripts/ci/test-player-fee-redemption.sh
+scripts/operations/owner-net-guarantee-completed-f22ceae6.sql
+scripts/qualification/own-agent-v1/original-owners.json
+supabase/migrations/20260927003247_scoped_achievement_and_commission_history_reads.sql
+supabase/migrations/20261004153522_union_ops_reports_stay_inside_the_signed_in_budget.sql
+supabase/migrations/20261025185834_messenger_excludes_certification_conversations.sql
+supabase/migrations/20261027152318_scope_the_horse_cash_roster_to_club_arena.sql
+supabase/migrations/20261027165306_privilege_changes_do_not_reload_the_schema.sql
+supabase/migrations/20261029200737_physically_impossible_superseded_action_work_exits_its_exist.sql
+tests/fixtures/scope-weekly-accounting/scope-authority.sql
+tests/fixtures/union-weekly-basis/captured-installed-preconditions.json
+tests/sql/run-diamond-cash-admission.py

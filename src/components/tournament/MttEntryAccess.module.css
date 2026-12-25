@@ -1,0 +1,43 @@
+.panel {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px var(--tdl-gutter, 12px);
+  background: #091b34;
+  color: #eaf5ff;
+  font-size: 14px;
+}
+.panel input,
+.panel button {
+  min-height: 44px;
+  min-width: 0;
+  color: #f5fbff;
+  background: #061124;
+  border: 1px solid #7495b6;
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.panel input {
+  flex: 1;
+  max-width: 340px;
+  font-size: 16px;
+}
+.panel input::placeholder {
+  color: #b9cfe4;
+  font-size: 13px;
+}
+.panel button {
+  background: #124d96;
+  font-weight: 700;
+  cursor: pointer;
+}
+.panel :focus-visible {
+  outline: 2px solid #9fe6ff;
+}
+.panel [role='alert'] {
+  flex-basis: 100%;
+  text-align: center;
+}

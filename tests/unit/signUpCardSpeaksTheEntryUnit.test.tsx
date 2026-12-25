@@ -12,7 +12,7 @@
  *   - at a chip event, reads exactly as it did (head, balance, gate, note);
  *   - at a Diamond event, names the head in Diamonds and reads no chip wallet;
  *   - when the unit could not be read, shows its own unknown mark for the head,
- *     reads no wallet and leaves the gate to the server (R7).
+ *     reads no wallet and prevents confirmation of an unspecified currency.
  */
 import {
   act,
@@ -60,7 +60,7 @@ vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: mocks.emit } }))
 vi.mock('../../src/lib/supabase', () => ({ supabase: { from: vi.fn() } }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: mocks.reportError }));
 
-import { SignUpHost } from '../../src/components/tournament/signUpDialog';
+import { signUpDialog, SignUpHost } from '../../src/components/tournament/signUpDialog';
 import { useTournamentRegistration } from '../../src/hooks/useTournamentRegistration';
 import { CHIP_UNIT_CENTS, DIAMOND_UNIT_CENTS } from '../../server/src/tournament/tournamentUnit';
 
@@ -165,11 +165,22 @@ describe('the sign up card speaks the unit the entry is priced in', () => {
     expect(confirm).not.toBeDisabled();
     fireEvent.click(confirm);
     await waitFor(() =>
-      expect(mocks.registerPlayer).toHaveBeenCalledWith('tournament-1', 'user-1', 'Player', null)
+      expect(mocks.registerPlayer).toHaveBeenCalledWith('tournament-1', 'user-1', 'Player', null, {
+        buyInAmount: 100,
+        buyInFee: 10,
+        unitCents: DIAMOND_UNIT_CENTS,
+        isLateRegistration: false,
+      })
     );
   });
 
-  it('an unread unit shows the unknown mark and leaves the gate to the server', async () => {
+  it('states the loss of unregistration rights after play starts', async () => {
+    const dialog = await openCard(CHIP_UNIT_CENTS, { ...bountyEvent, status: 'IN_PROGRESS' });
+    expect(dialog).toHaveTextContent('Late Entries Cannot Be Unregistered');
+    expect(dialog).not.toHaveTextContent('You Can Unregister');
+  });
+
+  it('an unread unit shows the unknown mark and refuses a wallet charge', async () => {
     const dialog = await openCard(null);
     expect(head(dialog)).toBe('--');
     await act(async () => {
@@ -177,7 +188,11 @@ describe('the sign up card speaks the unit the entry is priced in', () => {
     });
     expect(mocks.readBalance).not.toHaveBeenCalled();
     expect(dialog.textContent).not.toMatch(/Chips|Diamonds/);
-    expect(screen.getByRole('button', { name: 'Confirm' })).not.toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Entry Currency Unavailable');
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(mocks.registerPlayer).not.toHaveBeenCalled();
   });
 
   it('the unit is read beside the ticket lookup, never after the card is on screen', async () => {
@@ -198,5 +213,128 @@ describe('the sign up card speaks the unit the entry is priced in', () => {
     await act(async () => resolveTicket(null));
     const dialog = await screen.findByRole('dialog');
     expect(head(dialog)).toBe('5 Diamonds');
+  });
+});
+
+describe('MTT confirmation isolation', () => {
+  const request = {
+    unitCents: CHIP_UNIT_CENTS,
+    name: 'Nightly 35K',
+    buyInAmount: 31.5,
+    buyInFee: 3.5,
+    userId: 'u1',
+    clubId: 'club',
+    tournamentId: 'night',
+  };
+
+  it.each([
+    [50000, 'Nightly 50K'],
+    [0, 'Nightly'],
+  ] as const)(
+    'uses the current guarantee %s in every confirmation label',
+    async (guaranteed_prize, title) => {
+      const event = {
+        ...bountyEvent,
+        name: 'Nightly 35K (NLH)',
+        artworkTournament: {
+          name: 'Nightly 35K (NLH)',
+          guaranteed_prize,
+          mtt_artwork: { includeGuarantee: true },
+        },
+      };
+      const dialog = await openCard(CHIP_UNIT_CENTS, event);
+      await waitFor(() => expect(dialog.querySelector('.mtt-scene--signup')).toBeTruthy(), {
+        timeout: 8000,
+      });
+      expect(dialog.textContent).not.toContain('35K');
+      expect(dialog.querySelector('.signup-value.sc-ink--silver')?.textContent).toBe(title);
+      expect(dialog.textContent).toContain('110 (100 + 10)');
+      expect(mocks.registerPlayer).not.toHaveBeenCalled();
+    }
+  );
+
+  it('renders the selected art without changing the confirmed entry terms', async () => {
+    const event = {
+      ...bountyEvent,
+      artworkTournament: {
+        ...bountyEvent,
+        mtt_artwork: { theme: 'major' },
+        game_type: 'NLH',
+      },
+    };
+    const dialog = await openCard(CHIP_UNIT_CENTS, event);
+    await waitFor(
+      () =>
+        expect(dialog.querySelector('.mtt-scene--signup')).toHaveAttribute('data-theme', 'major'),
+      { timeout: 8000 }
+    );
+    expect(dialog.textContent).toContain('110 (100 + 10)');
+    expect(mocks.registerPlayer).not.toHaveBeenCalled();
+  });
+
+  it.each([{ buyInAmount: 0, buyInFee: 0 }, { tournamentTicketId: 'ticket' }])(
+    'keeps no-debit entries available when the currency is unread (%j)',
+    async (terms) => {
+      render(<SignUpHost />);
+      act(() => {
+        void signUpDialog({ ...request, ...terms, unitCents: null });
+      });
+      expect(await screen.findByRole('button', { name: 'Confirm' })).not.toBeDisabled();
+      expect(mocks.readBalance).not.toHaveBeenCalled();
+    }
+  );
+
+  it('preserves fractional wallet balances and projects exactly one debit', async () => {
+    mocks.readBalance.mockResolvedValue({ balance: 45.75 });
+    render(<SignUpHost />);
+    act(() => {
+      void signUpDialog(request);
+    });
+    expect(await screen.findByText('45.75 Chips')).toBeInTheDocument();
+    expect(screen.getByText('10.75 Chips')).toBeInTheDocument();
+    expect(screen.getByRole('dialog').textContent).toContain('35 (31.50 + 3.50)');
+    expect(mocks.registerPlayer).not.toHaveBeenCalled();
+  });
+
+  it('declines a duplicate prompt for the same user/event, keeping the original decision', async () => {
+    render(<SignUpHost />);
+    let first!: Promise<boolean>, second!: Promise<boolean>;
+    await act(async () => {
+      first = signUpDialog(request);
+      second = signUpDialog({ ...request, clubId: 'other-lobby' });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await Promise.all([first, second])).toEqual([true, false]);
+  });
+
+  it('drops an orphaned confirmation before a different lobby can submit it', async () => {
+    mocks.readUnit.mockResolvedValue(CHIP_UNIT_CENTS);
+    render(<SignUpHost />);
+    const hook = renderHook(() => useTournamentRegistration());
+    act(() => {
+      void hook.result.current.register(bountyEvent);
+    });
+    await screen.findByRole('dialog');
+    hook.unmount();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mocks.registerPlayer).not.toHaveBeenCalled();
+  });
+
+  it('never shows a previous wallet when the next read is unavailable', async () => {
+    mocks.readBalance
+      .mockResolvedValueOnce({ balance: 100 })
+      .mockResolvedValueOnce({ balance: null });
+    render(<SignUpHost />);
+    act(() => {
+      void signUpDialog(request);
+      void signUpDialog({ ...request, name: 'Sunday', tournamentId: 'sunday' });
+    });
+    await screen.findByText('65 Chips');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Sign Up' }));
+    await waitFor(() => expect(mocks.readBalance).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('After Entry')).toBeNull();
+    expect(screen.queryByText('100 Chips')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Confirm' })).not.toBeDisabled();
   });
 });

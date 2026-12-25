@@ -1,0 +1,9 @@
+scripts/ci/fixtures/mtt-format-preparation/satellite-creator-legacy.sql
+scripts/ci/fixtures/original-paid-custody/conserved-hand.sql
+scripts/ci/fixtures/player-search-privacy/setup.sql
+scripts/ci/fixtures/schedule-request/current-authority.json
+scripts/ci/probes/f06-drained-custody.sql
+supabase/migrations/20261013120756_spent_dss_one_off_wallet_operations_are_retired.sql
+supabase/migrations/20261102181232_complete_remaining_guarantee_terms.sql
+tests/fixtures/club-weekly-summary/coordinator-preimage.sql
+tests/fixtures/union-earned-close/conservation-preimage.sql

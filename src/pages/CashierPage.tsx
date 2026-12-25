@@ -1,3 +1,5 @@
+import PromoChipRulesLink from '../components/legal/PromoChipRulesLink';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { useRecentRecipients } from '../hooks/useRecentRecipients';
 import {
@@ -8,6 +10,8 @@ import {
 import {
   reserveCashierWalletOperation,
   clearCashierWalletOperation,
+  closeFailedWalletSend,
+  releaseCashierWalletOperationInFlight,
 } from '../services/CashierWalletRecovery';
 import CashierConservationReport from '../components/wallet/CashierConservationReport';
 import CashierPendingOperations from '../components/wallet/CashierPendingOperations';
@@ -21,7 +25,7 @@ import CashierPendingOperations from '../components/wallet/CashierPendingOperati
  *  Chip Flow: Union → Club Bank → Agent Wallet → Player Wallet → Games
  *
  *  Roles & Actions:
- *  - Union Owner: Mint, Send to clubs, Send to agents/players, History
+ *  - Union Owner: Mint in the Union Bank; member clubs cannot mint
  *  - Club Owner (standalone): Mint, Send to agents/players, History
  *  - Club Owner (in union): Send to agents/players, History (no mint)
  *  - Agent/Super Agent: Send to sub-agents/players, History
@@ -31,17 +35,23 @@ import CashierPendingOperations from '../components/wallet/CashierPendingOperati
  *  Every single chip transaction is recorded with full audit trail.
  */
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+const LazyPromoExpiryBanner = lazyWithRetry(() => import('../components/promo/PromoExpiryBanner'));
 import { isClubStaff, isAgentRole } from '../types/clubRoles';
 import { holdsPlayerWallet } from '../components/wallet/walletRows';
-import { useNavigate, useSearchParams, useParams } from 'react-router-dom';
+import { sendKindLine } from '../components/wallet/sendKind';
+import { readCashierMintScope } from '../services/cashierMintScope';
+import { useNavigate, useSearchParams, useParams, useLocation } from 'react-router-dom';
 import { withClubContext } from '../utils/clubScopedPath';
+import { sanitizePostgrestFilterValue } from '../utils/postgrestFilter';
 import { masterBus } from '../core/MasterBus';
 import { useMasterBusChannel } from '../hooks/useMasterBusChannel';
 import { useMasterBusSubscriptions } from '../hooks/useMasterBusSubscription';
 import { useWalletStore } from '../stores/useWalletStore';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useBridgeRate } from '../hooks/useBridgeRate';
+import { resolveMinCashoutFromSettings } from '../lib/clubMinCashout';
 import { CashoutRefusedError, type CashoutRequest } from '../services/CashoutService';
 import { CASHOUT_NOTE_LIMIT } from '../utils/cashoutNote';
 import { validateCashoutAmount } from '../utils/cashoutAmount';
@@ -59,6 +69,7 @@ import {
   isCashoutStartCurrent,
 } from '../hooks/usePreparedCashoutOperations';
 import { supabase } from '../lib/supabase';
+import * as ownProfileMod from '../lib/ownProfile';
 import CashierClubSwitcher from '../components/club/CashierClubSwitcher';
 
 import { useToast } from '../components/common/Toast';
@@ -75,6 +86,7 @@ import {
 import { checkSettlementLock } from '../utils/settlementLock';
 import AgentPromoPanel from '../components/agent/AgentPromoPanel';
 import CashoutRequestModal from '../components/wallet/CashoutRequestModal';
+import { PromoPlayThroughProgress } from '../components/wallet/PromoPlayThroughProgress';
 import DynamicWallet from '../components/wallet/DynamicWallet';
 import WalletCashierModal from '../components/wallet/WalletCashierModal';
 import {
@@ -85,6 +97,7 @@ import {
 } from '../components/wallet/cashierModes';
 import { canHoldAgentWallet } from '../components/wallet/walletRows';
 import PlayerWalletModal from '../components/wallet/PlayerWalletModal';
+import ClubBBJModal from '../components/bbj/ClubBBJModal';
 import StandardContentLayout from '../components/layouts/StandardContentLayout';
 import styles from './CashierPage.module.css';
 import { useIsMounted } from '../hooks/useIsMounted';
@@ -92,7 +105,7 @@ import { retryFetch } from '../utils/retryFetch';
 import { reportError } from '../utils/errorReporter';
 import { formatPopupText } from '../utils/popupStyle';
 import { CashierWorkspace } from '../components/wallet/CashierWorkspace';
-import { SpadeConsole } from '../components/console/SpadeConsole';
+import { ClubPageSection } from '../components/club/ClubPageSection';
 import { compactChips, formatWalletChips } from '../utils/format';
 import { enumToTitleCase, titleCase } from '../utils/titleCase';
 
@@ -262,24 +275,28 @@ import { useCashierHistory } from '../hooks/useCashierHistory';
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { platformFrozenMessage } from '../utils/platformFrozen';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
-export default function CashierPage() {
+export default function CashierPage({ embeddedClubId }: { embeddedClubId?: string } = {}) {
   const { user } = useAuthUser();
   const [params] = useSearchParams();
   const { clubId } = useParams<{ clubId?: string }>();
-  const key = useCashoutScopeKey(user?.id, JSON.stringify([clubId, params.toString()]));
-  return <CashierContent key={key} />;
+  const key = useCashoutScopeKey(
+    user?.id,
+    JSON.stringify([embeddedClubId ?? clubId, params.toString()])
+  );
+  return <CashierContent key={key} embeddedClubId={embeddedClubId} />;
 }
 
-function CashierContent() {
+function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
   useEffect(() => {
     document.title = 'Cashier | Smarter Poker';
   }, []);
 
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const [searchParams] = useSearchParams();
   const { clubId: routeClubId } = useParams<{ clubId?: string }>();
   const tableId = searchParams.get('table');
-  const clubId = routeClubId || searchParams.get('club');
+  const clubId = embeddedClubId || routeClubId || searchParams.get('club');
 
   const { user } = useAuthUser();
   const isCashoutCurrent = useCashoutScope(user?.id, JSON.stringify([clubId, tableId]));
@@ -390,6 +407,8 @@ function CashierContent() {
   const cashoutConfirmationVisible =
     cashoutConfirm.show && isCashoutStartCurrent(cashoutConfirm.start ?? null);
   const [showCashoutModal, setShowCashoutModal] = useState(false);
+  const [clubMinCashout, setClubMinCashout] = useState<number | null>(null);
+  const [pendingRakeback, setPendingRakeback] = useState<number>(0);
 
   // Send confirmation for high-value transfers (≥10K)
   const [sendConfirm, setSendConfirm] = useState<{
@@ -417,6 +436,7 @@ function CashierContent() {
   // lobby quick links) and redirect; only show the empty state if they
   // genuinely have no club.
   const [hasNoClubs, setHasNoClubs] = useState(false);
+  const [resolvedClubId, setResolvedClubId] = useState<string | null>(null);
   useEffect(() => {
     if (clubId || !user?.id) return;
     let live = true;
@@ -424,13 +444,19 @@ function CashierContent() {
       let target = resolveTargetClub(readCachedQuickLinkClubs(user.id));
       if (!target) target = resolveTargetClub(await fetchQuickLinkClubs(user.id));
       if (!live) return;
-      if (target) navigate(`/clubs/${target.id}/cashier`, { replace: true });
-      else setHasNoClubs(true);
+      if (target) {
+        const query = new URLSearchParams(searchParams);
+        query.delete('walletTools');
+        navigate(
+          { pathname: `/clubs/${target.id}/cashier`, search: query.toString(), hash },
+          { replace: true }
+        );
+      } else setHasNoClubs(true);
     })();
     return () => {
       live = false;
     };
-  }, [clubId, user?.id, navigate]);
+  }, [clubId, user?.id, navigate, searchParams, hash]);
 
   // Auto-dismiss success/error messages after 8s
   useEffect(() => {
@@ -484,7 +510,8 @@ function CashierContent() {
   // ALL TRANSACTIONS AND OTHER AVAILABLE DATA WHEN CLICKED." The row opens the
   // member's own statement - a read-only view, so it is not an activeCashier.
   const [showPlayerWallet, setShowPlayerWallet] = useState(false);
-  const [isInUnion, setIsInUnion] = useState(false);
+  const [showBBJInfo, setShowBBJInfo] = useState(false);
+  const [standaloneMintClub, setStandaloneMintClub] = useState<string | null>(null);
   const [isUnionOwner, setIsUnionOwner] = useState(false);
   const [clubName, setClubName] = useState('');
   /**
@@ -603,11 +630,13 @@ function CashierContent() {
     setMessage(null);
     setCashoutConfirm({ show: false, value: 0 });
     setShowCashoutModal(false);
+    setClubMinCashout(null);
+    setPendingRakeback(0);
     setSendConfirm({ show: false, value: 0, recipientId: '', recipientName: '' });
     setLoadingContext(true);
     setContextError(null);
     setUserRole('player');
-    setIsInUnion(false);
+    setStandaloneMintClub(null);
     setIsUnionOwner(false);
     setSelectedRecipient('');
     setPendingCashouts([]);
@@ -665,6 +694,39 @@ function CashierContent() {
     loadPendingCashouts();
   }, [clubId, user?.id, action, isCashoutCurrent]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Read-only pending weekly rakeback total so cash-out views keep it separate from cashable chips.
+  useEffect(() => {
+    if ((action !== 'cashout' && !showCashoutModal) || tableId || !user?.id || !resolvedClubId)
+      return;
+    let active = true;
+    (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('rakeback_periods')
+          .select('rakeback_earned')
+          .eq('user_id', user.id)
+          .eq('club_id', resolvedClubId)
+          .eq('status', 'pending')
+          .limit(50);
+        if (!active || !isMounted.current) return;
+        if (error) {
+          reportError(error, 'CashierPage.loadPendingRakeback');
+          return;
+        }
+        const total = (Array.isArray(data) ? data : []).reduce((sum, row) => {
+          const earned = Number((row as { rakeback_earned?: unknown })?.rakeback_earned);
+          return Number.isFinite(earned) && earned > 0 ? sum + earned : sum;
+        }, 0);
+        setPendingRakeback(Math.round(total * 100) / 100);
+      } catch (err) {
+        reportError(err, 'CashierPage.loadPendingRakeback');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [action, showCashoutModal, tableId, user?.id, resolvedClubId, isMounted]);
+
   // NOTE: WALLET_REFRESHED is handled by the combined subscriber at line ~710
   // (removed duplicate subscription that was here)
 
@@ -686,6 +748,7 @@ function CashierContent() {
             .eq('player_id', user.id)
             .in('status', ['pending'])
             .order('created_at', { ascending: false })
+            .limit(100)
             .then((r) => r),
         { maxRetries: 2, isMountedRef: isMounted }
       );
@@ -741,7 +804,7 @@ function CashierContent() {
           () =>
             supabase
               .from('clubs')
-              .select('name, union_id')
+              .select('name, union_id, settings')
               .eq('id', resolvedId)
               .maybeSingle()
               .then((r) => r),
@@ -788,7 +851,9 @@ function CashierContent() {
       if (isAgentRole(role) && floatResult?.data?.status && floatResult.data.status !== 'active')
         role = 'player';
       setUserRole(role);
+      setResolvedClubId(resolvedId || null);
       setClubName(clubResult?.data?.name || '');
+      setClubMinCashout(resolveMinCashoutFromSettings(clubResult?.data?.settings));
       setContextError(null);
       // A row that does not exist is a float of zero. A row we could not READ
       // is unknown, and stays null so the pre-flight check below cannot refuse
@@ -804,7 +869,7 @@ function CashierContent() {
       // Union check — derived from combined query above
       const detectedUnionId = clubResult?.data?.union_id;
       if (detectedUnionId) {
-        setIsInUnion(true);
+        setStandaloneMintClub(null);
         // Only need 1 more query: union owner check
         /* `retryFetch` RETURNS the Supabase result with `error` set rather
            than throwing, so reading only `data` made a failed union lookup
@@ -815,7 +880,7 @@ function CashierContent() {
           () =>
             supabase
               .from('unions')
-              .select('owner_id')
+              .select('owner_id, settings')
               .eq('id', detectedUnionId)
               .maybeSingle()
               .then((r) => r),
@@ -831,10 +896,20 @@ function CashierContent() {
           });
         } else {
           setIsUnionOwner(unionData?.owner_id === user.id);
+          setClubMinCashout(
+            resolveMinCashoutFromSettings(clubResult?.data?.settings, unionData?.settings)
+          );
         }
       } else {
-        setIsInUnion(false);
         setIsUnionOwner(false);
+        const mintScope =
+          clubResult?.data?.union_id === null &&
+          ['owner', 'co_owner', 'admin'].includes(role) &&
+          resolvedId
+            ? await readCashierMintScope(resolvedId)
+            : null;
+        if (!isMounted.current || stale()) return;
+        setStandaloneMintClub(mintScope === 'club' ? resolvedId : null);
       }
     } catch (e) {
       reportError(e, 'CashierPage.loadUserContext');
@@ -976,9 +1051,12 @@ function CashierContent() {
     // The latest request owns the spinner. A superseded (stale) request
     // returns early, and before this the spinner it raised was never lowered.
     const recipientsSeq = ++recipientsRequestRef.current;
+    const recipientsCurrent = () =>
+      isMounted.current && !stale() && recipientsRequestRef.current === recipientsSeq;
     setLoadingRecipients(true);
     try {
       const resolvedId = await resolveClubUUID(clubId);
+      if (!recipientsCurrent()) return;
       // Determine which roles this user can send to
       let roleFilter: string[];
       // 'admin' was missing from every branch, so a club admin fell through to
@@ -1010,8 +1088,10 @@ function CashierContent() {
         roleFilter = ['sub_agent', 'member', 'player'];
       } else {
         // Regular members can't send chips
-        setRecipients([]);
-        setLoadingRecipients(false);
+        if (recipientsCurrent()) {
+          setRecipients([]);
+          setLoadingRecipients(false);
+        }
         return;
       }
 
@@ -1230,14 +1310,14 @@ function CashierContent() {
           return (order[a.role] ?? 3) - (order[b.role] ?? 3);
         });
 
-      if (isMounted.current) {
+      if (recipientsCurrent()) {
         setRecipients(list);
         setSelectedRecipient((current) => (list.some((r) => r.id === current) ? current : ''));
         // Update cache
         recipientsCacheRef.current = { data: list, ts: Date.now(), clubId };
       }
     } catch (err: unknown) {
-      if (!isMounted.current || stale()) return;
+      if (!recipientsCurrent()) return;
       // A failed status read cannot leave a previously verified recipient payable.
       recipientsCacheRef.current = null;
       setRecipients([]);
@@ -1271,7 +1351,9 @@ function CashierContent() {
             // club as related_entity_id. Rows with no entity (mints, global
             // adjustments) are kept rather than hidden — the alternative is
             // silently dropping records the user is entitled to see.
-            .or(`related_entity_id.eq.${historyClubId},related_entity_id.is.null`)
+            .or(
+              `related_entity_id.eq.${sanitizePostgrestFilterValue(historyClubId)},related_entity_id.is.null`
+            )
             .order('created_at', { ascending: false })
             .limit(50)
             .then((r) => r),
@@ -1289,7 +1371,7 @@ function CashierContent() {
             // OUT of this user by an admin or the system were readable but
             // never requested — they simply vanished from their history.
             .or(
-              `performed_by.eq.${user.id},to_entity_id.eq.${user.id},from_entity_id.eq.${user.id}`
+              `performed_by.eq.${sanitizePostgrestFilterValue(user.id)},to_entity_id.eq.${sanitizePostgrestFilterValue(user.id)},from_entity_id.eq.${sanitizePostgrestFilterValue(user.id)}`
             )
             // Scope to THIS club. Chips are per club, but this query had no
             // club filter at all, so every club's cashier showed the same
@@ -1419,12 +1501,20 @@ function CashierContent() {
       const change = payload as
         | {
             clubId?: string;
+            userId?: string;
+            agentId?: string;
             eventType?: string;
             new?: { club_id?: string; role?: string; status?: string | null };
             old?: { club_id?: string };
           }
         | undefined;
       const prior = memberAuthoritySnapshot.current;
+      // Ignore bare SUBSCRIBED / empty signals before the initial context read
+      // has established memberAuthoritySnapshot; otherwise initial channel join
+      // aborts the in-flight mount load and double-fetches.
+      if (!change && !prior) return;
+      const targetUserId = change?.userId ?? change?.agentId;
+      if (targetUserId && user?.id && targetUserId !== user.id) return;
       const changedClub = change?.clubId || change?.new?.club_id || change?.old?.club_id;
       if (changedClub && prior && changedClub !== prior.clubId) return;
       if (
@@ -1447,18 +1537,30 @@ function CashierContent() {
       // hid a committed send's confirmation and left the form filled, inviting a
       // second real send, and stranded the recipient list on "Loading".
       if (!change?.new && prior && user?.id) {
-        void Promise.resolve(
+        const isAgentRole = ['agent', 'super_agent', 'sub_agent'].includes(prior.role);
+        void Promise.all([
           supabase
             .from('club_members')
             .select('role,status')
             .eq('club_id', prior.clubId)
             .eq('user_id', user.id)
-            .maybeSingle()
-        ).then(({ data, error }) => {
-          if (error) return;
+            .maybeSingle(),
+          isAgentRole
+            ? supabase
+                .from('agents')
+                .select('status')
+                .eq('club_id', prior.clubId)
+                .eq('user_id', user.id)
+                .maybeSingle()
+            : Promise.resolve({ data: null, error: null }),
+        ]).then(([memberRes, agentRes]) => {
+          if (memberRes.error || agentRes.error) return;
+          const data = memberRes.data;
           const now = memberAuthoritySnapshot.current;
           if (!now || now.clubId !== prior.clubId) return;
+          const agentSuspended = isAgentRole && agentRes.data && agentRes.data.status !== 'active';
           if (
+            !agentSuspended &&
             data &&
             (data.role || 'player') === now.role &&
             (data.status || 'active') === now.status
@@ -1472,15 +1574,38 @@ function CashierContent() {
     },
     [loadUserContext, user?.id]
   );
+  const cashierAuthorityChannelName =
+    user?.id && clubId ? `advanced-cashier-authority-${user.id}-${clubId}` : null;
+  const cashierAuthoritySubStateRef = useRef<{
+    channelName: string | null;
+    hasSubscribedOnce: boolean;
+    hadRealtimeDisconnect: boolean;
+  }>({ channelName: null, hasSubscribedOnce: false, hadRealtimeDisconnect: false });
+  if (cashierAuthoritySubStateRef.current.channelName !== cashierAuthorityChannelName) {
+    cashierAuthoritySubStateRef.current = {
+      channelName: cashierAuthorityChannelName,
+      hasSubscribedOnce: false,
+      hadRealtimeDisconnect: false,
+    };
+  }
   useMasterBusChannel({
-    channelName: user?.id && clubId ? `advanced-cashier-authority-${user.id}-${clubId}` : null,
+    channelName: cashierAuthorityChannelName,
     table: 'club_members',
     filter: user?.id ? `user_id=eq.${user.id}` : null,
     event: '*',
     enabled: !!user?.id && !!clubId,
     onPayload: refreshCashierAuthority,
     onSubscriptionStatus: (status) => {
-      if (status === 'SUBSCRIBED') refreshCashierAuthority();
+      const subState = cashierAuthoritySubStateRef.current;
+      if (status === 'SUBSCRIBED') {
+        const isInitialCleanSubscribe =
+          !subState.hasSubscribedOnce && !subState.hadRealtimeDisconnect;
+        subState.hasSubscribedOnce = true;
+        subState.hadRealtimeDisconnect = false;
+        if (!isInitialCleanSubscribe) refreshCashierAuthority();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        subState.hadRealtimeDisconnect = true;
+      }
     },
   });
   useMasterBusSubscriptions(['MEMBER_ROLE_CHANGED', 'AGENT_UPDATED'], refreshCashierAuthority);
@@ -1492,10 +1617,11 @@ function CashierContent() {
     (payload) => {
       const event = payload as { userId?: string };
       if (!user?.id || (event?.userId && event.userId !== user.id)) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       clearClubChipBalanceCache();
       void loadBalances(user.id, true);
       setClubChipsNonce((value) => value + 1);
-      void loadTransactions();
+      if (action === 'history') void loadTransactions();
     },
     { debounce: 200 }
   );
@@ -1514,11 +1640,8 @@ function CashierContent() {
    * knows what "runs the club" means, exactly as canMint already does.
    */
   const canSend = isClubStaff(userRole) || isAgentRole(userRole) || isUnionOwner;
-  // Mirrors fn_mint_chips_from_diamonds: a STANDALONE club's owner, co-owner
-  // or admin, or a union owner minting into the union bank. co_owner and admin
-  // were missing here while the RPC has always admitted them, so two roles saw
-  // no Mint tab on a club they are entitled to mint for. (Dan 2026-08-23.)
-  const canMint = (!isInUnion && ['owner', 'co_owner', 'admin'].includes(userRole)) || isUnionOwner;
+  const canMint =
+    !roleUnknown && !!standaloneMintClub && ['owner', 'co_owner', 'admin'].includes(userRole);
 
   // The Club Bank row routes here, and it renders for owner / co_owner / admin
   // / super_agent — so all four must have the tab, or the row would open a tab
@@ -1624,6 +1747,19 @@ function CashierContent() {
     : selectedRecipientData
       ? clubBankDestinationFor(selectedRecipientData.role, distributeWallet)
       : 'player_wallet';
+  // The Send tab always debits the Agent Wallet; Distribute may debit the Club Bank.
+  const sendKind = selectedRecipient
+    ? sendKindLine({
+        source: action === 'distribute' && distributeViaClubBank ? 'club_bank' : 'agent_wallet',
+        destination: distributeDestination,
+        toSelf: selectedRecipient === user?.id,
+      })
+    : null;
+  const sendKindNote = sendKind ? (
+    <p className="sc-copy" data-testid="send-kind">
+      {sendKind}
+    </p>
+  ) : null;
   // Each wallet the recipient holds, with its current balance (Dan 2026-10-15:
   // "AND IT SHOULD HAVE THERE CURRENT CHIP BALANCES AS WELL").
   const distributeBalances = useRecipientWalletBalances(clubId, selectedRecipientData?.id);
@@ -1892,44 +2028,54 @@ function CashierContent() {
           );
           if (!operation)
             throw new Error('Transfer Identity Could Not Be Saved. No Request Was Submitted');
-          if (!transferCurrent()) return;
-          sendOpIdRef.current = operation.operationId;
-          const { data: sendData, error: sendError } = await supabase.rpc('fn_agent_wallet_send', {
-            ...sendArgs,
-            p_op_id: sendOpIdRef.current,
-          });
-          if (sendError) throw sendError;
-          const sendRes = (Array.isArray(sendData) ? sendData[0] : sendData) as {
-            success?: boolean;
-            error?: string;
-            replayed?: boolean;
-          } | null;
-          // The RPC reports a refusal as { success: false, error }. The old path
-          // had no result check at all, so a refusal printed "Sent 500 chips".
-          if (!sendRes?.success) {
-            // A definitive refusal moved nothing, so its journal entry closes.
-            if (sendRes && sendRes.success === false) await clearCashierWalletOperation(operation);
-            throw new Error(sendRes?.error || 'The Cashier Refused That Send');
-          }
-
-          await clearCashierWalletOperation(operation);
-          // The money moved: always report it in the view that asked. Only a
-          // changed club or page retires the message, never an authority
-          // refresh, or the user sees nothing and sends a second time.
-          if (!isMounted.current || transferView.current !== owningView) return;
-          if (isMounted.current)
-            setMessage({
-              type: 'success',
-              text: sendRes.replayed
-                ? `That send had already gone through. ${chipFigure(value)} chips are with ${recipient?.username || 'them'}`
-                : `Sent ${chipFigure(value)} chips to ${recipient?.username || 'them'} from your agent wallet`,
+          try {
+            if (!transferCurrent()) return;
+            sendOpIdRef.current = operation.operationId;
+            const rpcRes = await supabase.rpc('fn_agent_wallet_send', {
+              ...sendArgs,
+              p_op_id: sendOpIdRef.current,
             });
-          toast.success(
-            `Sent ${chipFigure(value)} Chips To ${recipient?.username || 'Player'}`,
-            undefined,
-            undefined,
-            operation.operationId
-          );
+            if (rpcRes.error) {
+              if (await closeFailedWalletSend(operation, rpcRes.error.code))
+                throw new Error('Send Closed. No Chips Were Sent');
+              throw rpcRes.error;
+            }
+            const sendData = rpcRes.data;
+            const sendRes = (Array.isArray(sendData) ? sendData[0] : sendData) as {
+              success?: boolean;
+              error?: string;
+              replayed?: boolean;
+            } | null;
+            // The RPC reports a refusal as { success: false, error }. The old path
+            // had no result check at all, so a refusal printed "Sent 500 chips".
+            if (!sendRes?.success) {
+              // A definitive refusal moved nothing, so its journal entry closes.
+              if (sendRes && sendRes.success === false)
+                await clearCashierWalletOperation(operation);
+              throw new Error(sendRes?.error || 'The Cashier Refused That Send');
+            }
+
+            await clearCashierWalletOperation(operation);
+            // The money moved: always report it in the view that asked. Only a
+            // changed club or page retires the message, never an authority
+            // refresh, or the user sees nothing and sends a second time.
+            if (!isMounted.current || transferView.current !== owningView) return;
+            if (isMounted.current)
+              setMessage({
+                type: 'success',
+                text: sendRes.replayed
+                  ? `That send had already gone through. ${chipFigure(value)} chips are with ${recipient?.username || 'them'}`
+                  : `Sent ${chipFigure(value)} chips to ${recipient?.username || 'them'} from your agent wallet`,
+              });
+            toast.success(
+              `Sent ${chipFigure(value)} Chips To ${recipient?.username || 'Player'}`,
+              undefined,
+              undefined,
+              operation.operationId
+            );
+          } finally {
+            releaseCashierWalletOperationInFlight(operation.operationId);
+          }
           clearClubChipBalanceCache();
           setClubChipsNonce((n) => n + 1);
           loadBalances(user.id);
@@ -1943,6 +2089,7 @@ function CashierContent() {
           // Whole chips, checked on the spelling: "100.00" is not how a whole
           // chip is typed, and 1.5 would be charged and credited as something
           // other than what this page said.
+          if (!canMint || !standaloneMintClub) return;
           const whole = parseWholeChipAmount(input);
           if (!whole.ok || whole.value !== value) {
             if (isMounted.current)
@@ -1989,7 +2136,13 @@ function CashierContent() {
           lastActionRef.current = now;
           if (!mintOpIdRef.current) mintOpIdRef.current = newOpId();
           try {
-            const resolvedForMint = (await resolveClubUUID(clubId!)) || clubId!;
+            const resolvedForMint = standaloneMintClub;
+            const permission = await readCashierMintScope(resolvedForMint);
+            if (!transferCurrent()) return;
+            if (permission !== 'club') {
+              setStandaloneMintClub(null);
+              throw new Error('Mint Rights Could Not Be Verified');
+            }
             const { data: mintData, error: mintError } = await supabase.rpc(
               'fn_mint_chips_from_diamonds',
               {
@@ -1998,6 +2151,7 @@ function CashierContent() {
                 p_op_id: mintOpIdRef.current,
               }
             );
+            if (!transferCurrent()) return;
             if (mintError) throw mintError;
             const mintRes = (Array.isArray(mintData) ? mintData[0] : mintData) as {
               success?: boolean;
@@ -2006,11 +2160,12 @@ function CashierContent() {
               scope?: string;
               chips?: number;
             } | null;
-            if (!mintRes?.success) throw new Error(mintRes?.error || 'Mint Refused');
+            if (mintRes?.success !== true || mintRes.scope !== 'club')
+              throw new Error(mintRes?.error || 'Mint Outcome Needs Verification');
             // Landed. The next press is a new mint, so it needs a new key.
             mintOpIdRef.current = null;
             const minted = Number(mintRes.chips) || value;
-            const bank = mintRes.scope === 'union' ? 'Union Bank' : 'Club Bank';
+            const bank = 'Club Bank';
             if (isMounted.current)
               setMessage({
                 type: 'success',
@@ -2030,8 +2185,11 @@ function CashierContent() {
             if (isMounted.current) setIsProcessing(false);
             return;
           }
-          loadBalances(user.id);
+          if (typeof ownProfileMod.invalidateOwnProfileCache === 'function') {
+            ownProfileMod.invalidateOwnProfileCache(user.id);
+          }
           masterBus.emit('BALANCE_UPDATED', { source: 'chip_mint', userId: user.id });
+          void loadBalances(user.id, true);
           notifyWalletChange(user.id, value);
         } else if (action === 'buyin') {
           // ─── TABLE BUY-IN ───
@@ -2178,8 +2336,8 @@ function CashierContent() {
     } finally {
       if (isTransfer) {
         transferBusy.current = false;
-        if (isMounted.current) setIsProcessing(false);
       }
+      if (isMounted.current) setIsProcessing(false);
       if (cashoutActionToken && cashoutActionInFlight.current === cashoutActionToken) {
         cashoutActionInFlight.current = null;
       }
@@ -2354,6 +2512,11 @@ function CashierContent() {
   if (!clubId) {
     return (
       <StandardContentLayout className={styles.page}>
+        {hasNoClubs && (
+          <div className="arena-workspace">
+            <PromoChipRulesLink />
+          </div>
+        )}
         <CashierWorkspace
           title="Cashier"
           summary="Move Chips Between Your Club Wallets, Answer Chip Requests, Redeem Tickets And Check Every Ledger Entry."
@@ -2387,12 +2550,60 @@ function CashierContent() {
     );
   }
 
+  // Request Cashout is a page, never a popup: it replaces the Cashier's content.
+  if (showCashoutModal && clubId && user?.id) {
+    return (
+      <CashoutRequestModal
+        isOpen
+        onClose={() => setShowCashoutModal(false)}
+        playerId={user.id}
+        clubId={clubId}
+        // Per-club chips, matching what request-cashout.js actually checks.
+        currentBalance={myClubChips}
+        minCashout={clubMinCashout}
+        pendingRakeback={pendingRakeback > 0 ? pendingRakeback : undefined}
+        onComplete={() => {
+          loadBalances(user.id);
+          loadPendingCashouts();
+          clearClubChipBalanceCache();
+          setClubChipsNonce((n) => n + 1);
+        }}
+      />
+    );
+  }
+
+  const Layout = embeddedClubId ? 'div' : StandardContentLayout;
   return (
-    <StandardContentLayout className={styles.page}>
+    <Layout
+      className={
+        embeddedClubId ? styles.inlineTools : `${styles.page} arena-workspace arena-cashier`
+      }
+    >
+      {!embeddedClubId && (
+        <ArenaWorkspaceHeader
+          area="cashier"
+          title="Cashier"
+          context={clubName}
+          subtitle={
+            !roleUnknown && ['agent', 'sub_agent', 'super_agent'].includes(userRole)
+              ? undefined
+              : 'Club Wallets'
+          }
+        />
+      )}
+      {!embeddedClubId && <PromoChipRulesLink club={clubId} />}
+      {!embeddedClubId && clubId && (
+        <Suspense fallback={null}>
+          <LazyPromoExpiryBanner clubId={clubId} />
+        </Suspense>
+      )}
       {/* ── Wallet Display: compact live balances using the cashier directory layout. ── */}
-      {user?.id && clubId && (
-        <div className={styles.walletHeader}>
+      {!embeddedClubId && user?.id && clubId && (
+        <section className={`${styles.walletHeader} arena-case`} aria-label="Wallet Balances">
+          <h2 className="arena-section-title">Wallet Balances</h2>
           <DynamicWallet
+            cashierLedger
+            showArtwork={false}
             actionClassName={styles.wordAction}
             refreshKey={walletRevision}
             userId={user.id}
@@ -2426,7 +2637,7 @@ function CashierContent() {
             onOpenPromoWallet={() => setActiveCashier('promo_wallet')}
             onOpenAgentWallet={() => setActiveCashier('agent_wallet')}
             onOpenClubBank={() => setActiveCashier('club_bank')}
-            onOpenBBJ={() => clubId && navigate(`/clubs/${clubId}/jackpot`)}
+            onOpenBBJ={() => clubId && setShowBBJInfo(true)}
           />
           {/* "Get Chips" (diamonds -> chips) REMOVED 2026-08-19.
               Chips can NEVER be bought with diamonds — product rule, Dan.
@@ -2435,7 +2646,7 @@ function CashierContent() {
               returns 410 and the underlying RPCs have EXECUTE revoked from
               every application role, so this was the last of three layers.
               Do not reinstate without an explicit product decision. */}
-        </div>
+        </section>
       )}
 
       {/* Club Bank Cashier — the same modal the lobby opens. Role-gated inside,
@@ -2454,10 +2665,18 @@ function CashierContent() {
             onClose={() => setShowPlayerWallet(false)}
             clubId={clubId}
           />
+          <ClubBBJModal
+            isOpen={showBBJInfo}
+            onClose={() => setShowBBJInfo(false)}
+            clubId={clubId}
+            currentUserId={user?.id}
+          />
         </>
       )}
 
       <CashierWorkspace
+        inline={Boolean(embeddedClubId)}
+        hasVisibleTitle
         title="Cashier"
         summary="Move Chips Between Your Club Wallets, Answer Chip Requests, Redeem Tickets And Check Every Ledger Entry."
         context={titleCase(clubName || 'Club Wallet')}
@@ -2468,23 +2687,26 @@ function CashierContent() {
           {/* Loading context skeleton — shown INSIDE content area, NOT blocking tabs/nav */}
 
           {/* ── Club context bar — which club's cashier, with multi-club switcher ── */}
-          {clubId && <CashierClubSwitcher clubId={clubId} clubName={clubName} />}
-          <CashierPendingOperations
-            actionClassName={styles.wordAction}
-            key={`${user?.id}:${clubId}`}
-            userId={user?.id}
-            clubId={clubId || null}
-          />
+          {!embeddedClubId && clubId && <CashierClubSwitcher clubId={clubId} clubName={clubName} />}
+          {!embeddedClubId && (
+            <>
+              <CashierPendingOperations
+                key={`${user?.id}:${clubId}`}
+                userId={user?.id}
+                clubId={clubId || null}
+              />
 
-          <CashierConservationReport
-            key={`${user?.id}:${clubId}:${userRole}`}
-            userId={user?.id}
-            clubId={clubId || null}
-            role={userRole}
-            ready={!roleUnknown}
-            getAuthorityEpoch={() => authorityEpoch.current}
-            actionClassName={styles.wordAction}
-          />
+              <CashierConservationReport
+                key={`${user?.id}:${clubId}:${userRole}`}
+                userId={user?.id}
+                clubId={clubId || null}
+                role={userRole}
+                ready={!roleUnknown}
+                getAuthorityEpoch={() => authorityEpoch.current}
+                actionClassName={styles.wordAction}
+              />
+            </>
+          )}
 
           {/* Action Tabs */}
           {/* No tab set while the role is unknown: an owner whose role read
@@ -2492,9 +2714,9 @@ function CashierContent() {
           {!contextError && (
             <nav
               ref={tabNavRef}
-              className={styles.tabNav}
+              className={`${styles.tabNav} arena-switch`}
               role="tablist"
-              aria-label="Cashier Actions"
+              aria-label={embeddedClubId ? 'Wallet Operations' : 'Cashier Actions'}
               aria-busy={roleUnknown || undefined}
               onKeyDown={handleTabKeyDown}
             >
@@ -2550,13 +2772,15 @@ function CashierContent() {
             </div>
           )}
 
-          {/* Agent Promo Panel — visible to agents only */}
+          {/* Agent Promo Panel — visible to agents only; receives resolved UUID
+              so opening /clubs/:slug/cashier by club name never sends a slug to
+              agents.club_id, club_members.club_id, or fn_promo_wallet_send(uuid). */}
           {(userRole === 'agent' || userRole === 'super_agent' || userRole === 'sub_agent') &&
-            clubId &&
+            resolvedClubId &&
             user?.id && (
               <AgentPromoPanel
                 actionClassName={styles.wordAction}
-                clubId={clubId}
+                clubId={resolvedClubId}
                 userId={user.id}
                 role={userRole}
                 onDistribute={() => loadBalances(user.id)}
@@ -2586,7 +2810,7 @@ function CashierContent() {
             panel with a permanently empty recipient dropdown. */}
           {action === 'send' && canSend && !roleUnknown && (
             <section
-              className={styles.panel}
+              className={`${styles.panel} arena-case`}
               id="cashier-panel-send"
               role="tabpanel"
               aria-labelledby="cashier-tab-send"
@@ -2747,10 +2971,11 @@ function CashierContent() {
                     inputMode="decimal"
                   />
                   {amountFeedback}
+                  {sendKindNote}
                 </div>
 
                 {/* Quick amounts */}
-                <div className={styles.presetGrid}>
+                <div className={styles.presetGrid} role="group" aria-label="Send Amount Presets">
                   {preset.map((val) => (
                     <button
                       key={val}
@@ -2769,7 +2994,7 @@ function CashierContent() {
                   <button
                     className={styles.presetBtn}
                     disabled={myAgentWallet === null}
-                    onClick={() => setAmount(String(Math.floor(myAgentWallet ?? 0)))}
+                    onClick={() => myAgentWallet !== null && setAmount(String(myAgentWallet))}
                   >
                     Max
                   </button>
@@ -2794,7 +3019,7 @@ function CashierContent() {
                         {selectedRecipientData.username}
                       </span>
                       <span className={`${styles.value} sc-ink--silver`}>
-                        {canHoldAgentWallet(selectedRecipientData.role)
+                        {distributeDestination === 'agent_wallet'
                           ? `Agent Wallet Receives ${chipFigure(typedChips)} Chips`
                           : `${formatWalletChips(selectedRecipientData.balance)} → ${formatWalletChips(chipCents(selectedRecipientData.balance + typedChips))}`}
                       </span>
@@ -2851,7 +3076,7 @@ function CashierContent() {
           {/* ═══ DISTRIBUTE CHIPS ═══ */}
           {action === 'distribute' && canDistribute && !roleUnknown && (
             <section
-              className={styles.panel}
+              className={`${styles.panel} arena-case`}
               id="cashier-panel-distribute"
               role="tabpanel"
               aria-labelledby="cashier-tab-distribute"
@@ -2980,6 +3205,7 @@ function CashierContent() {
                     inputMode="decimal"
                   />
                   {amountFeedback}
+                  {sendKindNote}
                 </div>
 
                 {message && !duplicateAmountMessage && (
@@ -3096,45 +3322,50 @@ function CashierContent() {
                         throw new Error(
                           'Transfer Identity Could Not Be Saved. No Request Was Submitted'
                         );
-                      if (!transferCurrent()) return;
-                      promoOpIdRef.current = operation.operationId;
-                      const { data: distData, error: distError } = await supabase.rpc(
-                        transferAction,
-                        {
-                          ...distArgs,
-                          p_op_id: promoOpIdRef.current,
+                      try {
+                        if (!transferCurrent()) return;
+                        promoOpIdRef.current = operation.operationId;
+                        const { data: distData, error: distError } = await supabase.rpc(
+                          transferAction,
+                          {
+                            ...distArgs,
+                            p_op_id: promoOpIdRef.current,
+                          }
+                        );
+                        if (distError) throw distError;
+                        const distRes = (Array.isArray(distData) ? distData[0] : distData) as {
+                          success?: boolean;
+                          error?: string;
+                        } | null;
+                        if (!distRes?.success) {
+                          // A definitive refusal moved nothing; its journal entry closes.
+                          if (distRes && distRes.success === false)
+                            await clearCashierWalletOperation(operation);
+                          throw new Error(
+                            distRes?.error || 'The Cashier Refused That Distribution'
+                          );
                         }
-                      );
-                      if (distError) throw distError;
-                      const distRes = (Array.isArray(distData) ? distData[0] : distData) as {
-                        success?: boolean;
-                        error?: string;
-                      } | null;
-                      if (!distRes?.success) {
-                        // A definitive refusal moved nothing; its journal entry closes.
-                        if (distRes && distRes.success === false)
-                          await clearCashierWalletOperation(operation);
-                        throw new Error(distRes?.error || 'The Cashier Refused That Distribution');
+                        await clearCashierWalletOperation(operation);
+                        // The money moved: report it unless the view itself changed.
+                        if (!isMounted.current || transferView.current !== owningView) return;
+                        toast.success(
+                          `Distributed ${chipFigure(value)} Chips To ${recipientRow?.username || 'Player'}`,
+                          undefined,
+                          undefined,
+                          operation.operationId
+                        );
+                      } finally {
+                        releaseCashierWalletOperationInFlight(operation.operationId);
                       }
-                      await clearCashierWalletOperation(operation);
-                      // The money moved: report it unless the view itself changed.
-                      if (!isMounted.current || transferView.current !== owningView) return;
-                      const recipient = recipientRow;
-                      toast.success(
-                        `Distributed ${chipFigure(value)} Chips To ${recipient?.username || 'Player'}`,
-                        undefined,
-                        undefined,
-                        operation.operationId
-                      );
                       clearClubChipBalanceCache();
                       setClubChipsNonce((n) => n + 1);
                       if (isMounted.current)
                         setMessage({
                           type: 'success',
-                          text: `Distributed ${chipFigure(value)} chips to ${recipient?.username || 'player'}`,
+                          text: `Distributed ${chipFigure(value)} chips to ${recipientRow?.username || 'player'}`,
                         });
                       masterBus.emit('CHIPS_DISTRIBUTED', {
-                        clubId: clubId || '',
+                        clubId: resolvedForDistribute || clubId || '',
                         amount: value,
                         userId: selectedRecipient,
                       });
@@ -3182,7 +3413,7 @@ function CashierContent() {
           {/* ═══ BUY-IN / CASH-OUT / MINT ═══ */}
           {(action === 'buyin' || action === 'cashout' || action === 'mint') && !roleUnknown && (
             <section
-              className={styles.panel}
+              className={`${styles.panel} arena-case`}
               id={`cashier-panel-${action}`}
               role="tabpanel"
               aria-labelledby={`cashier-tab-${action}`}
@@ -3260,6 +3491,9 @@ function CashierContent() {
                 </div>
               ) : (
                 <div className={styles.stack}>
+                  {action === 'cashout' && !tableId && clubId && (
+                    <PromoPlayThroughProgress clubId={clubId} />
+                  )}
                   {action === 'cashout' && cashoutPreparations.error && (
                     <p className="sc-copy sc-ink--red" role="status">
                       {cashoutPreparations.error}{' '}
@@ -3303,7 +3537,7 @@ function CashierContent() {
                     </div>
                   )}
 
-                  {/* Open full CashoutRequestModal for premium step-tracker experience */}
+                  {/* Opens the Request Cashout page with its step tracker. */}
                   {action === 'cashout' && !tableId && clubId && user?.id && (
                     <button
                       className={`${styles.wordAction} sc-ink--blue`}
@@ -3318,6 +3552,15 @@ function CashierContent() {
                     <div className="sc-copy">
                       Your Chips Will Be Held In Escrow Until Your Assigned Agent Approves The
                       Cashout.
+                      {clubMinCashout !== null && clubMinCashout > 0 && (
+                        <> Minimum Cash Out Is {formatWalletChips(clubMinCashout)} Chips.</>
+                      )}
+                    </div>
+                  )}
+                  {action === 'cashout' && !tableId && pendingRakeback > 0 && (
+                    <div className="sc-copy sc-ink--muted" data-testid="cashier-pending-rakeback">
+                      Pending Weekly Rakeback: {formatWalletChips(pendingRakeback)} (Not Yet
+                      Credited To Wallet)
                     </div>
                   )}
 
@@ -3453,7 +3696,7 @@ function CashierContent() {
           {/* ═══ TRANSACTION HISTORY ═══ */}
           {action === 'history' && !roleUnknown && (
             <section
-              className={styles.panel}
+              className={`${styles.panel} arena-case`}
               id="cashier-panel-history"
               role="tabpanel"
               aria-labelledby="cashier-tab-history"
@@ -3586,24 +3829,6 @@ function CashierContent() {
         </div>
       </CashierWorkspace>
 
-      {/* Cashout Request Modal — Full step tracker UX */}
-      {clubId && user?.id && (
-        <CashoutRequestModal
-          isOpen={showCashoutModal}
-          onClose={() => setShowCashoutModal(false)}
-          playerId={user.id}
-          clubId={clubId}
-          // Per-club chips, matching what request-cashout.js actually checks.
-          currentBalance={myClubChips}
-          onComplete={() => {
-            loadBalances(user.id);
-            loadPendingCashouts();
-            clearClubChipBalanceCache();
-            setClubChipsNonce((n) => n + 1);
-          }}
-        />
-      )}
-
       {/* Send Confirmation Modal for high-value transfers (≥10K) */}
       {sendConfirm.show && (
         <div
@@ -3621,7 +3846,7 @@ function CashierContent() {
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
-            <SpadeConsole
+            <ClubPageSection
               onClose={
                 isProcessing
                   ? undefined
@@ -3635,7 +3860,7 @@ function CashierContent() {
               pill="Verify"
               pillInk="blue"
               foot="plates"
-              className={styles.console}
+              className="arena-case arena-transfer-review"
               plates={{
                 secondary: {
                   label: 'Cancel',
@@ -3676,11 +3901,34 @@ function CashierContent() {
               }}
             >
               <div className={styles.glass}>
-                <p className="sc-copy">
-                  You Are About To Send{' '}
-                  <strong className="sc-ink--silver">{chipFigure(sendConfirm.value)}</strong> Chips
-                  To <strong className="sc-ink--silver">{sendConfirm.recipientName}</strong>.
-                </p>
+                <div className="arena-transfer-amount">
+                  <small>Chip Amount</small>
+                  <strong>{chipFigure(sendConfirm.value)}</strong>
+                </div>
+                <dl className="arena-transfer-lines">
+                  <div>
+                    <dt>From</dt>
+                    <dd>Agent Wallet</dd>
+                  </div>
+                  <div>
+                    <dt>Recipient</dt>
+                    <dd>{sendConfirm.recipientName}</dd>
+                  </div>
+                  <div>
+                    <dt>Recipient Wallet</dt>
+                    <dd>
+                      {titleCase(
+                        (sendConfirm.destination ?? distributeDestination).replace(/_/g, ' ')
+                      )}
+                    </dd>
+                  </div>
+                  {myAgentWallet !== null && (
+                    <div>
+                      <dt>Available After Transfer</dt>
+                      <dd>{formatWalletChips(chipCents(myAgentWallet - sendConfirm.value))}</dd>
+                    </div>
+                  )}
+                </dl>
                 <p className="sc-copy sc-ink--red">
                   {/* THE SAME SCREEN SAYS "Claim Back Window: Ten Minutes" three
                   hundred lines up. This warning said the opposite - "This
@@ -3692,10 +3940,10 @@ function CashierContent() {
                   Amount And Recipient.
                 </p>
               </div>
-            </SpadeConsole>
+            </ClubPageSection>
           </div>
         </div>
       )}
-    </StandardContentLayout>
+    </Layout>
   );
 }

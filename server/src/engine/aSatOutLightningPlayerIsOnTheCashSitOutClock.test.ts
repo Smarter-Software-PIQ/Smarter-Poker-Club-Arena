@@ -10,7 +10,7 @@
  * counting its population (the halt law). Horses and humans alike.
  */
 import { readFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   mode: vi.fn(),
@@ -74,11 +74,16 @@ function parkedAnchor(players: Array<{ id: string; horse: boolean }>) {
   e.lifecycleCanMutate = () => true;
   return e;
 }
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 const sitOut = (e: any, id: string, minutesAgo: number) =>
   e.disconnectEngine.sitOut(TABLE, id, 'voluntary', Date.now() - minutesAgo * 60_000);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   mocks.frozen.v = false;
   mocks.mode.mockResolvedValue('lightning');
   // By default the live seat rows agree with memory: every asked occupant is sat out.

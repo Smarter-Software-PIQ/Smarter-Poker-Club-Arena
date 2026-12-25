@@ -32,6 +32,9 @@ jobs:
       && github.event.workflow_run.path == '.github/workflows/agent-branch-proposal.yml'
       && github.event.workflow_run.head_branch != github.event.repository.default_branch
       && !startsWith(github.event.workflow_run.head_branch, 'backup/')
+      && !startsWith(github.event.workflow_run.head_branch, 'bookmark/')
+      && !startsWith(github.event.workflow_run.head_branch, 'handoff/')
+      && !startsWith(github.event.workflow_run.head_branch, 'wip/')
       && !startsWith(github.event.workflow_run.head_branch, 'ci-marker/')
       && !startsWith(github.event.workflow_run.head_branch, 'build/')
       && !startsWith(github.event.workflow_run.head_branch, 'dependabot/')
@@ -45,14 +48,14 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout reviewed default-branch automation
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 1
 
       - name: Mint the GitHub App installation token
         id: app-token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.AUTOPILOT_APP_ID }}
           private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
@@ -76,6 +79,35 @@ jobs:
             exit 0
           fi
 
+          # Bounded grace window so an agent's own immediate `gh pr create` after
+          # push wins without racing this workflow and creating a duplicate PR
+          # whose closure cancels a parallel CI run on the same SHA (#12166/#12167).
+          sleep 15
+          EXISTING=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open \
+            --json number --jq 'length')
+          if [ "$EXISTING" != "0" ]; then
+            echo "A PR for $BRANCH was opened during the grace window; no duplicate was created."
+            exit 0
+          fi
+
+          # A closed pull request stays closed (2026-12-24). This run starts from a
+          # push, but it can wait many minutes for a runner. #14272 was closed at
+          # 15:19 to free runners; this job, queued since the push, opened the same
+          # commit again as #14276 six minutes later and the full suite ran twice
+          # (#14253 and #14262 the same day). If a pull request already existed for
+          # the branch's current commit, somebody decided about it. New commits are
+          # proposed as before.
+          HEAD_SHA=$(gh api "repos/$REPO/commits/heads/$BRANCH" --jq '.sha')
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error::Could not read the current commit of $BRANCH."; exit 1; }
+          DECIDED=$(gh pr list --repo "$REPO" --head "$BRANCH" --state closed --limit 50 \
+            --json number,headRefOid \
+            --jq "[.[] | select(.headRefOid == \"$HEAD_SHA\") | .number] | first // empty")
+          if [ -n "$DECIDED" ]; then
+            echo "::notice::No PR opened for $BRANCH: #$DECIDED already carried $HEAD_SHA and is closed. Reopen it, or push a new commit."
+            exit 0
+          fi
+
           AHEAD=$(gh api "repos/$REPO/compare/${DEFAULT_BRANCH}...${BRANCH}" --jq '.ahead_by')
           if [ "$AHEAD" = "0" ]; then
             echo "$BRANCH has no commit beyond $DEFAULT_BRANCH; nothing to propose."
@@ -84,7 +116,33 @@ jobs:
 
           TITLE=$(gh api "repos/$REPO/commits/$SIGNAL_SHA" \
             --jq '.commit.message | split("\n")[0]')
+
+          # Unfinished work is never proposed (PR #3170, 2026-11-27): a bookmark,
+          # handoff or wip branch, or a head commit marked wip, bookmark:,
+          # handoff: or [do-not-ship], gets no pull request and therefore no
+          # auto-merge. A PR opened later can be held with the do-not-ship label.
+          set +e
+          HOLD=$(bash .github/scripts/unfinished-work-guard.sh "$BRANCH" "$TITLE")
+          HOLD_RC=$?
+          set -e
+          if [ "$HOLD_RC" = "10" ]; then
+            echo "::notice::No PR opened for $BRANCH: $HOLD"
+            exit 0
+          fi
+          [ "$HOLD_RC" = "0" ] || { echo "::error::unfinished-work guard failed ($HOLD_RC)"; exit 1; }
+
           [ -n "$TITLE" ] || TITLE="Propose $BRANCH"
-          gh pr create --repo "$REPO" --head "$BRANCH" --base "$DEFAULT_BRANCH" \
+          CREATED_URL=""
+          if ! CREATED_URL=$(gh pr create --repo "$REPO" --head "$BRANCH" --base "$DEFAULT_BRANCH" \
             --title "$TITLE" \
-            --body "Opened by the reviewed Agent Open PR workflow from branch proposal signal $SIGNAL_SHA. Required checks and protected squash auto-merge remain authoritative."
+            --body "Opened by the reviewed Agent Open PR workflow from branch proposal signal $SIGNAL_SHA. Required checks and protected squash auto-merge remain authoritative." 2>&1); then
+            EXISTING=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open \
+              --json number --jq 'length')
+            if [ "$EXISTING" != "0" ]; then
+              echo "A concurrent PR for $BRANCH won the race; no duplicate was created."
+              exit 0
+            fi
+            echo "$CREATED_URL" >&2
+            exit 1
+          fi
+          echo "Opened PR: $CREATED_URL"

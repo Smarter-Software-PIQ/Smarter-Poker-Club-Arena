@@ -1,3 +1,4 @@
+import { TableEffect } from '../motion/TableEffect';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  SEAT KNOCKOUT — a bounty being taken, ON THE SEAT it was taken from
@@ -479,6 +480,7 @@ export function KnockoutFlurry({ uid, showStamp = true }: { uid: string; showSta
           {/* The one element whose DURATION is information rather than drama, so
             the one element exempted from the global reduced-motion collapse. */}
           <div className="sko__stamp" data-motion="keep" aria-hidden="true">
+            <TableEffect kind="stamp" />
             <StampArt uid={uid} />
           </div>
         </>

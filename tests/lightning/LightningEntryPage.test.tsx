@@ -360,6 +360,16 @@ describe('the Lightning route', () => {
     await screen.findByRole('button', { name: /opens in 0:4\d/i });
   });
 
+  it('a Join tap the freeze overtakes is refused with its time, never dropped', async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    freeze.rows = [{ phase: 'counting_down', remaining_ms: 47_000, reason: 'x' }];
+    renderAt(`/lightning/${CLUSTER}?join=1`);
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledTimes(1));
+    expect(String(toast.warning.mock.calls[0][0])).toMatch(/Seats Reopen In About 4\d Seconds\./);
+    expect(buyInContext).not.toHaveBeenCalled();
+    await screen.findByRole('button', { name: /opens in 0:4\d/i });
+  });
+
   it('refuses a malformed Cluster id without asking the database', () => {
     renderAt('/lightning/not-a-cluster');
     expect(screen.getByText(/game unavailable/i)).toBeTruthy();

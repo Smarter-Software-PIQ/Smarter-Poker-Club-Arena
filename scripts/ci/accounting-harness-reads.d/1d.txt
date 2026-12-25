@@ -1,0 +1,7 @@
+scripts/ci/probes/spin-expiry/manifest.json
+scripts/dev/fixtures/lightning-five-ready-group-preimage.sql
+scripts/dev/fixtures/lightning-phase4-population-schema.sql
+scripts/dev/fixtures/lightning-six-seat-assertions.sql
+supabase/migrations/20261016155403_private_cash_join_requires_approved_membership.sql
+supabase/migrations/20261102041113_halve_transition_tournament_guarantees_once.sql
+supabase/migrations/20261107031542_club_metric_page_uses_report_attribution.sql

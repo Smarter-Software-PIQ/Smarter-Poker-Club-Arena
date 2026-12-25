@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { transpileModule } from 'typescript';
-import { openLobbyGameSection } from '../e2e/support/lobbyGameSections';
+import { lobbyTabLabel, openLobbyGameSection } from '../e2e/support/lobbyGameTabs';
 import { admitsForCoverage, coverageComplete } from '../e2e/support/cashTableCandidates';
 import { missingFixtureError } from '../e2e/support/productionFixture';
 import {
@@ -418,6 +418,7 @@ describe('the actual cash selector scans across lobby tabs', () => {
       'CASH_FIXTURE',
       'proveMissingFixture',
       'missingFixtureError',
+      'lobbyTabLabel',
       transpileModule(body, {}).outputText +
         transpileModule(
           `async function openWinner(page, selected) {
@@ -469,7 +470,8 @@ describe('the actual cash selector scans across lobby tabs', () => {
         },
         dealing: [],
       }),
-      missingFixtureError
+      missingFixtureError,
+      lobbyTabLabel
     );
     return {
       result: await selector.select(page, {}),
@@ -484,7 +486,7 @@ describe('the actual cash selector scans across lobby tabs', () => {
   it('opens the Cash Games section before waiting for cash cards and scanning variants', async () => {
     const { readiness, visited } = await select({ NLH: ['live'] });
     expect(readiness).toEqual(['cash-section-open', 'cards-ready']);
-    expect(visited).toEqual(['NLH', 'PLO', 'LIMIT']);
+    expect(visited).toEqual(['NLH', 'PLO', 'Limit']);
   });
 
   it('keeps the first NLH table and discovers PLO and LIMIT witnesses without duplicates', async () => {
@@ -492,9 +494,9 @@ describe('the actual cash selector scans across lobby tabs', () => {
       default: ['nlh'],
       NLH: ['nlh'],
       PLO: ['plo'],
-      LIMIT: ['limit'],
+      Limit: ['limit'],
     });
-    expect(visited).toEqual(['NLH', 'PLO', 'LIMIT']);
+    expect(visited).toEqual(['NLH', 'PLO', 'Limit']);
     expect(result.tables.map((row: any) => row.candidate.id)).toEqual(['nlh', 'plo', 'limit']);
     expect(reads.at(-1)).toEqual(['nlh', 'plo', 'limit']);
     expect(result.tables.every((row: any) => row.table.handCount === result.health.sequence)).toBe(
@@ -510,7 +512,7 @@ describe('the actual cash selector scans across lobby tabs', () => {
     });
     expect(result.tables).toHaveLength(8);
     expect(new Set(result.tables.map((row: any) => row.candidate.id)).size).toBe(8);
-    expect(visited).not.toContain('LIMIT');
+    expect(visited).not.toContain('Limit');
     expect(reads.at(-1)).toHaveLength(8);
   });
 
@@ -526,9 +528,9 @@ describe('the actual cash selector scans across lobby tabs', () => {
         default: ['nlh'],
         NLH: ['nlh'],
         PLO: ['plo'],
-        LIMIT: ['limit'],
+        Limit: ['limit'],
       });
-      expect(fixture.active()).toBe('LIMIT');
+      expect(fixture.active()).toBe('Limit');
       const id = winnerTab === 'NLH' ? 'nlh' : 'plo';
       const winner = fixture.result.tables.find((entry: any) => entry.candidate.id === id);
       await expect(fixture.open(winner)).resolves.toMatchObject({ viewId: id });

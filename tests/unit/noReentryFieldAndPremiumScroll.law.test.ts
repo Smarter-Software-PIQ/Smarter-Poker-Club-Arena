@@ -60,8 +60,12 @@ describe('the entry register stays live while the event does', () => {
       path.join(ROOT, 'src/pages/tournament/TournamentDetails.tsx'),
       'utf8'
     );
-    expect(owner).toContain("table: 'tournament_players'");
-    expect(owner).toContain('Number(updatedPlayer.rebuys)');
-    expect(owner).toContain('updatedPlayer.add_on');
+    // tournament_players is not in the supabase_realtime publication; TournamentDetails
+    // owns the single standings fetch (including rebuys and add_on) and feeds EntriesTab
+    // via props without opening a dead postgres_changes subscription.
+    expect(owner).toContain('readTournamentStandings(');
+    expect(owner).toContain('rebuys: Number(e.rebuys) || 0');
+    expect(owner).toContain('add_ons: e.add_on ? 1 : 0');
+    expect(owner).not.toMatch(/table:\s*['"]tournament_players['"]/);
   });
 });

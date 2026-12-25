@@ -62,13 +62,35 @@ interface LivenessEnv {
   now(): number;
 }
 
+function resolveResumeEventBinding(type: string): {
+  target: EventTarget | null;
+  eventName: string;
+} {
+  if (type === 'visibilitychange') {
+    return { target: typeof document !== 'undefined' ? document : null, eventName: type };
+  }
+  if (type === 'connectionchange') {
+    const conn =
+      typeof navigator !== 'undefined'
+        ? (navigator as unknown as { connection?: EventTarget | null }).connection
+        : null;
+    const valid = conn && typeof conn.addEventListener === 'function' ? conn : null;
+    return { target: valid, eventName: 'change' };
+  }
+  return { target: typeof window !== 'undefined' ? window : null, eventName: type };
+}
+
 function browserEnv(): LivenessEnv | null {
   if (typeof window === 'undefined' || typeof document === 'undefined') return null;
   return {
-    addEventListener: (type, listener) =>
-      (type === 'visibilitychange' ? document : window).addEventListener(type, listener),
-    removeEventListener: (type, listener) =>
-      (type === 'visibilitychange' ? document : window).removeEventListener(type, listener),
+    addEventListener: (type, listener) => {
+      const { target, eventName } = resolveResumeEventBinding(type);
+      target?.addEventListener(eventName, listener);
+    },
+    removeEventListener: (type, listener) => {
+      const { target, eventName } = resolveResumeEventBinding(type);
+      target?.removeEventListener(eventName, listener);
+    },
     isVisible: () => document.visibilityState !== 'hidden',
     setTimeout: (fn, ms) => window.setTimeout(fn, ms),
     clearTimeout: (handle) => window.clearTimeout(handle as number),
@@ -173,8 +195,15 @@ function reportForcedReconnect(reason: string, data: Record<string, unknown>): v
   markForcedReconnect(reason as RevivalReason, waited, resumedAt);
 }
 
-/** The four moments a page comes back to the player. */
-export const RESUME_EVENTS = ['visibilitychange', 'pageshow', 'online', 'focus'] as const;
+/** Every way a page or network link comes back to the player (web, bfcache, Capacitor shell, Wi-Fi/5G handoff). */
+export const RESUME_EVENTS = [
+  'visibilitychange',
+  'pageshow',
+  'online',
+  'focus',
+  'ca:native-resume',
+  'connectionchange',
+] as const;
 
 /**
  * Probe the realtime socket whenever the page comes back. Returns a disposer.

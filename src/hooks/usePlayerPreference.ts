@@ -12,8 +12,10 @@ import {
   registerPreferenceFlush,
 } from '../lib/tableSettingIntents';
 import {
+  invalidateUserPagePreferenceCache,
   notePagePreferenceRevision,
   pagePreferenceRevision,
+  readUserPagePreferenceCoalesced,
   savePagePreference,
 } from '../lib/pagePreferenceSave';
 
@@ -104,8 +106,26 @@ async function save(owner: string, name: string, value: unknown, id: string): Pr
       const pending = readTableSettingIntent(owner, `page:${name}`);
       if (pending) void save(owner, name, pending.value, pending.id);
     });
-    if (outcome.status === 'conflict') cache(owner, name, outcome.value);
+    if (
+      outcome.status === 'conflict' &&
+      useUserStore.getState().user?.id === owner &&
+      latestSelections.get(selectionKey)?.id === id
+    ) {
+      cache(owner, name, outcome.value);
+    }
   });
+}
+
+const FORBIDDEN_SEARCH_PREFERENCE_KEY =
+  /(?:^|[:./])(?:search|searchQuery|searchFilter|searchInput|searchTerm|memberSearch|playerSearch|rosterSearch|clubSearch|agentSearch|adminSearch|assetSearch|recordQuery|historySearch|query)$/i;
+
+/**
+ * Free-text search boxes must reset to '' whenever a player leaves a page or
+ * closes a modal (owner direction, 2026-12-21). Persisting them through
+ * usePlayerPreference is forbidden across the entire client.
+ */
+export function isForbiddenSearchPreferenceKey(name: string): boolean {
+  return FORBIDDEN_SEARCH_PREFERENCE_KEY.test(name.trim());
 }
 
 /** Player-selected filters have no TTL. Mounting never writes a default. */
@@ -114,6 +134,12 @@ export function usePlayerPreference<T>(
   initial: T | (() => T),
   scopeId?: string | null
 ): [T, (next: SetStateAction<T>) => void] {
+  const forbiddenSearchKey = isForbiddenSearchPreferenceKey(name);
+  if (forbiddenSearchKey && (import.meta.env?.DEV || import.meta.env?.MODE === 'test')) {
+    throw new Error(
+      `usePlayerPreference("${name}") is forbidden: typed search inputs must use transient state and reset on page leave.`
+    );
+  }
   const userId = useUserStore((state) => state.user?.id ?? null);
   const owner = userId ?? 'guest';
   // The public URL is shared by full pages and native routing. Embedded lobbies
@@ -125,10 +151,14 @@ export function usePlayerPreference<T>(
   const fallbackRef = useRef<T>(typeof initial === 'function' ? (initial as () => T)() : initial);
   const [state, setState] = useState(() => ({
     scope,
-    value: read(owner, scopedName, fallbackRef.current),
+    value: forbiddenSearchKey ? fallbackRef.current : read(owner, scopedName, fallbackRef.current),
   }));
   const current =
-    state.scope === scope ? state.value : read(owner, scopedName, fallbackRef.current);
+    state.scope === scope
+      ? state.value
+      : forbiddenSearchKey
+        ? fallbackRef.current
+        : read(owner, scopedName, fallbackRef.current);
   const valueRef = useRef({ scope, value: current });
   valueRef.current = { scope, value: current };
   const revisionRef = useRef(0);
@@ -204,6 +234,10 @@ export function usePlayerPreference<T>(
   }, [owner, scopedName, scope]);
 
   useEffect(() => {
+    if (forbiddenSearchKey) {
+      settledScopeRef.current = scope;
+      return;
+    }
     let active = true;
     const revision = revisionRef.current;
     const pending = readTableSettingIntent(owner, `page:${scopedName}`);
@@ -214,12 +248,14 @@ export function usePlayerPreference<T>(
     if (userId) {
       const result = replay.then(async () => {
         try {
-          const { data, error } = await supabase
-            .from('user_page_preferences')
-            .select('value, revision')
-            .eq('user_id', userId)
-            .eq('preference_key', scopedName)
-            .maybeSingle();
+          const { data, error } = await readUserPagePreferenceCoalesced(owner, scopedName, () =>
+            supabase
+              .from('user_page_preferences')
+              .select('value, revision')
+              .eq('user_id', userId)
+              .eq('preference_key', scopedName)
+              .maybeSingle()
+          );
           if (error) throw error;
           if (active) settledScopeRef.current = scope;
           if (data)
@@ -258,7 +294,7 @@ export function usePlayerPreference<T>(
       active = false;
       flush();
     };
-  }, [owner, scopedName, scope, userId, flush]);
+  }, [forbiddenSearchKey, owner, scopedName, scope, userId, flush]);
 
   useEffect(() => {
     window.addEventListener('pagehide', flush);
@@ -270,8 +306,15 @@ export function usePlayerPreference<T>(
       const previous =
         valueRef.current.scope === scope
           ? valueRef.current.value
-          : read(owner, scopedName, fallbackRef.current);
+          : forbiddenSearchKey
+            ? fallbackRef.current
+            : read(owner, scopedName, fallbackRef.current);
       const value = typeof next === 'function' ? (next as (previous: T) => T)(previous) : next;
+      if (forbiddenSearchKey) {
+        valueRef.current = { scope, value };
+        setState({ scope, value });
+        return;
+      }
       /* A gesture made before the account value arrives is still the player's
          choice even when it matches the cached/default value on screen: it
          claims the selection, so the late read cannot flip the page to the
@@ -291,6 +334,7 @@ export function usePlayerPreference<T>(
       const needsInitialBase = !held || (held.id === earlier?.id && earlier.baseline !== undefined);
       revisionRef.current += 1;
       valueRef.current = { scope, value };
+      invalidateUserPagePreferenceCache(owner, scopedName);
       cache(owner, scopedName, value);
       const id = beginTableSettingIntent(owner, `page:${scopedName}`, value, base);
       latestSelections.set(`${owner}:${scopedName}`, {
@@ -308,7 +352,7 @@ export function usePlayerPreference<T>(
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(flush, 500);
     },
-    [owner, scopedName, scope, flush]
+    [forbiddenSearchKey, owner, scopedName, scope, flush]
   );
   return [current, select];
 }

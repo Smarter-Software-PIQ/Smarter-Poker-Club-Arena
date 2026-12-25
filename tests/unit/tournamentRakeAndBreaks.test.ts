@@ -587,7 +587,10 @@ describe('a paused table parks whatever it was doing', () => {
   it('it parks after a hand lands only once the completion display and the hand-free broadcast have run', () => {
     const dealAt = loop.indexOf('await this.dealHand(');
     const displayPause = loop.indexOf('await this.awaitHandCompletionDisplay(', dealAt);
-    const cleanState = loop.indexOf('this.broadcastCurrentState();', displayPause);
+    const cleanState = loop.indexOf(
+      "this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());",
+      displayPause
+    );
     const postDealGate = loop.indexOf('await this.awaitPauseGate()', dealAt);
     expect(displayPause).toBeGreaterThan(dealAt);
     expect(cleanState).toBeGreaterThan(displayPause);
@@ -622,12 +625,16 @@ describe('a paused table parks whatever it was doing', () => {
     const gateAt = loopSrc.indexOf('await this.awaitPauseGate()');
     // The top-of-loop park must be conditional on holdBeforeNextHand.
     expect(loopSrc.slice(0, gateAt)).toMatch(/this\.handForHandPaused && this\.holdBeforeNextHand/);
-    // The bubble sync's re-pause must NOT claim it.
+    // The bubble sync releases each table for one hand causally (re-arming
+    // pauseAfterHand() at exact hand start in DEALING, never beforeNextHand).
     const sync = sliceMethod(BASE, 'protected startHandForHandSync');
     const advance = sliceMethod(BASE, 'private advanceHandForHandBarrier');
     expect(sync).toMatch(/this\.advanceHandForHandBarrier\(\)/);
-    expect(advance).toMatch(/engine\.pauseAfterHand\(\)/);
+    expect(advance).toMatch(/engine\.resumeDealingForOneHand\(\)/);
     expect(advance).not.toMatch(/beforeNextHand/);
+    expect(DEALING).toMatch(
+      /if \(this\.armPauseOnNextHandStart\)[\s\S]{0,160}this\.pauseAfterHand\(\)/
+    );
   });
 
   it('every STOP caller asks for the hold, so nothing is dealt into a break', () => {

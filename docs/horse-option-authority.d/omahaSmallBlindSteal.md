@@ -40,3 +40,7 @@ OFF-ONLY in the switch registry (owner hold on the blind-steal family): it canno
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
 - Replay: NOT RUN (as of 2026-11-19 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
+
+## Off Status
+
+- Off status: owner hold. Owner hold: blind steal; owner ruling 2026-11-14 21:30 Chicago (tight steal responses stay OFF): a steal option: held until the owner lifts it by name.

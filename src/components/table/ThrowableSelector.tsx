@@ -16,8 +16,8 @@
  * with: eight tiles, six of which painted a fallback and selected nothing.
  *
  * Five tabs: React · Throw · Sports · Cheer · VIP
- * VIP: 500 free throws/month, then 1 Diamond each. Lifetime VIP: unlimited.
- * Non-VIP: 30 free throws/month, then 1 Diamond per throw.
+ * Free throws a month, then a Diamond price each; Lifetime VIP is unlimited.
+ * The numbers are the server's: see ThrowableService.getThrowAllowance.
  */
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -28,6 +28,7 @@ import {
   ThrowableCategory,
   ThrowAllowance,
 } from '../../services/ThrowableService';
+import { featureCost } from '../../services/VIPService';
 import { ThrowableImage, preloadThrowableImages } from './ThrowableImage';
 import { useToast } from '../common/Toast';
 import { showDiamondTopUp } from '../common/DiamondTopUpToast';
@@ -38,6 +39,20 @@ import { prepareThrowableArtwork } from '../../throwables/artwork';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { getThrowableFavorites } from '../../services/ThrowableFavoritesService';
 import { NOTE_COLORS, playerNotesService } from '../../services/PlayerNotesService';
+import { QUICK_TAG_COLORS, quickTagPlayerColor } from '../../services/playerNoteQuickTag';
+import {
+  QUICK_READS,
+  addQuickRead,
+  quickReadLine,
+  type QuickRead,
+} from '../../services/notes/playerNoteQuickReads';
+import {
+  NOTES_LIMIT_MESSAGE,
+  PlayerNoteRuleError,
+  isNotesLimit,
+} from '../../services/PlayerNotesService';
+import { usePlayerPreference } from '../../hooks/usePlayerPreference';
+import { useHasAnyPlayerNote } from '../../hooks/useHasAnyPlayerNote';
 
 import { PlayerCashStats } from './PlayerCashStats';
 
@@ -78,30 +93,80 @@ export function ThrowableSelector({
   cashTableId,
   throwsEnabled = true,
   targetUserId,
-  hasNote = false,
+  hasNote: hasNoteFromTable = false,
 }: ThrowableSelectorProps) {
-  /* THE NOTE READ, WITHOUT THE EDITOR (2026-11-04): the existing note's colour
-     and tags, from the notes service cache. Never the note text, which is
-     the player's private prose and belongs in the editor. */
-  const [notePreview, setNotePreview] = useState<{ color: string; tags: string[] } | null>(null);
+  /* THE NOTE READ, WITHOUT THE EDITOR (2026-11-04, text added 2026-12-02): the
+     existing note's colour, tags and the first two lines of its text, from the
+     notes service. The menu belongs to the viewer alone and the row is
+     owner-only under RLS, so the text is shown to nobody else; the full note
+     stays in the editor. A read that fails prints nothing at all. */
+  const [notePreview, setNotePreview] = useState<{
+    color: string;
+    colorLabel: string;
+    tags: string[];
+    text: string;
+  } | null>(null);
+  /* A one-tap tag changes whether a note exists before the table's own marker
+     read has re-rendered this menu. Until the prop moves, the tap's confirmed
+     result is the truth. */
+  const [noteOverride, setNoteOverride] = useState<boolean | null>(null);
+  const hasNote = noteOverride ?? hasNoteFromTable;
+  const noteKey = `${userId}:${targetUserId ?? ''}`;
+  const noteKeyRef = useRef(noteKey);
   useEffect(() => {
     let cancelled = false;
-    setNotePreview(null);
-    if (!hasNote || !targetUserId || !userId) return;
+    setNoteOverride(null);
+    if (noteKeyRef.current !== noteKey) {
+      noteKeyRef.current = noteKey;
+      setNotePreview(null);
+    }
+    if (!hasNoteFromTable || !targetUserId || !userId) {
+      setNotePreview(null);
+      return;
+    }
     playerNotesService
       .getNote(userId, targetUserId)
       .then((note) => {
         if (cancelled) return;
-        const color = NOTE_COLORS.find((c) => c.hex === note.color)?.name ?? '';
-        setNotePreview({ color: color === 'Default' ? '' : color, tags: note.tags });
+        const match = NOTE_COLORS.find((c) => c.hex === note.color);
+        const color = match?.name ?? '';
+        setNotePreview({
+          color: color === 'Default' ? '' : color,
+          colorLabel: match?.value ?? 'none',
+          tags: note.tags,
+          text: (note.note || '').trim(),
+        });
       })
       .catch(() => {
         /* a preview that cannot be read simply does not print */
+        if (!cancelled) setNotePreview(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [hasNote, targetUserId, userId]);
+  }, [hasNoteFromTable, noteKey, targetUserId, userId]);
+
+  /* ONE-TAP COLOUR TAG (2026-12-02). A ref as well as state, for the same
+     reason as the throw below: two taps inside one commit both read stale
+     state. The row is disabled for the whole round trip. */
+  const taggingRef = useRef(false);
+  const [tagging, setTagging] = useState(false);
+
+  /* FIRST-USE HINT (2026-12-02): shown only to a viewer whose notes were read
+     and found empty, until dismissed or until any note is saved. The read is
+     skipped once the hint is dismissed. */
+  const [noteHintDismissed, setNoteHintDismissed] = usePlayerPreference(
+    'playerNotes.addNoteHintDismissed',
+    false,
+    'global'
+  );
+  const hintCouldShow = !!onOpenNotes && !!targetUserId && !noteHintDismissed;
+  const hasAnyNote = useHasAnyPlayerNote(hintCouldShow ? userId : null);
+  useEffect(() => {
+    // Once the viewer holds a note the hint has done its job, for good.
+    if (hasAnyNote === true && !noteHintDismissed) setNoteHintDismissed(true);
+  }, [hasAnyNote, noteHintDismissed, setNoteHintDismissed]);
+  const showNoteHint = hintCouldShow && hasAnyNote === false && !hasNote;
 
   const [throwables, setThrowables] = useState<Record<ThrowableCategory, Throwable[]>>({
     reactions: [],
@@ -242,7 +307,7 @@ export function ThrowableSelector({
       if (/diamond|insufficient/i.test(result.error || '')) {
         showDiamondTopUp(toast, navigate, {
           feature: 'Throwable',
-          cost: allowance?.diamondCost || 1,
+          cost: allowance?.diamondCost || featureCost('throwable', !!allowance?.isMember),
         });
       } else {
         toast.error(result.error || 'Could Not Send Reaction');
@@ -252,6 +317,93 @@ export function ThrowableSelector({
     onSelect(throwable, result.requestId);
     onClose();
   };
+
+  const handleQuickTag = async (colorLabel: string) => {
+    if (taggingRef.current || sendingRef.current || !targetUserId || !userId) return;
+    const requestedUserId = userId;
+    const requestedKey = noteKey;
+    const isCurrent = () =>
+      activeUserRef.current === requestedUserId && noteKeyRef.current === requestedKey;
+    taggingRef.current = true;
+    setTagging(true);
+    haptic.light();
+    try {
+      const result = await quickTagPlayerColor(requestedUserId, targetUserId, colorLabel);
+      if (!isCurrent()) return;
+      setNoteOverride(result.hasNote);
+      if (result.hasNote) {
+        const name = NOTE_COLORS.find((c) => c.value === result.colorLabel)?.name ?? '';
+        setNotePreview({
+          color: name === 'Default' ? '' : name,
+          colorLabel: result.colorLabel,
+          tags: result.tags,
+          text: result.text.trim(),
+        });
+        setNoteHintDismissed(true);
+      } else {
+        setNotePreview(null);
+      }
+    } catch (error) {
+      // The previous colour, preview and marker all stay exactly as they were.
+      // The player is told through the Toast layer; this file sends no
+      // telemetry (tests/throwables-play-the-measured-grammar.law.test.ts).
+      if (!isCurrent()) return;
+      if (isNotesLimit(error)) toast.error(NOTES_LIMIT_MESSAGE);
+      else toast.error('Could Not Tag This Player. Please Try Again.');
+    } finally {
+      taggingRef.current = false;
+      setTagging(false);
+    }
+  };
+
+  /* ONE-TAP READS (2026-12-03). While the clock runs there is no time to open
+     the editor: one tap adds a dated line to the note ("Dec 3: Folds To
+     Pressure") through the one writer, creating the note when none exists.
+     The same latch as the colour tag, so the two rows are disabled together
+     for the round trip and a second tap cannot race the first. A read that is
+     already the note's last line today is lit, and tapping it writes nothing. */
+  const handleQuickRead = async (read: QuickRead) => {
+    if (taggingRef.current || sendingRef.current || !targetUserId || !userId) return;
+    const requestedUserId = userId;
+    const requestedKey = noteKey;
+    const isCurrent = () =>
+      activeUserRef.current === requestedUserId && noteKeyRef.current === requestedKey;
+    taggingRef.current = true;
+    setTagging(true);
+    haptic.light();
+    try {
+      const result = await addQuickRead(requestedUserId, targetUserId, read);
+      if (!isCurrent()) return;
+      const name = NOTE_COLORS.find((c) => c.value === result.colorLabel)?.name ?? '';
+      setNoteOverride(true);
+      setNotePreview({
+        color: name === 'Default' ? '' : name,
+        colorLabel: result.colorLabel,
+        tags: result.tags,
+        text: result.text.trim(),
+      });
+      setNoteHintDismissed(true);
+      if (result.added) toast.success('Read Added To Your Note');
+    } catch (error) {
+      // The note, its preview and the marker all stay exactly as they were.
+      if (!isCurrent()) return;
+      toast.error(
+        isNotesLimit(error)
+          ? NOTES_LIMIT_MESSAGE
+          : error instanceof PlayerNoteRuleError && error.code === 'too_long'
+            ? 'This Note Is Full. Open It To Make Room.'
+            : 'Could Not Add This Read. Please Try Again.'
+      );
+    } finally {
+      taggingRef.current = false;
+      setTagging(false);
+    }
+  };
+  /* The note's last line, when the menu holds a confirmed read of the note. */
+  const lastNoteLine =
+    hasNote && notePreview?.text
+      ? notePreview.text.slice(notePreview.text.lastIndexOf('\n') + 1).trim()
+      : '';
 
   const visibleItems =
     activeCategory === 'favorites'
@@ -288,7 +440,9 @@ export function ThrowableSelector({
         {/* THE NOTE DOOR (Dan 2026-11-04). Notes had two users in production:
             the way in was a small "Notes" word in this header. It is now the
             first thing in the menu, says what it does, carries the post-it,
-            and shows the colour and tags of a note that already exists. */}
+            and shows the colour and tags of a note that already exists. The
+            note's text, the first-use hint and the one-tap colour row print
+            under it (2026-12-02). */}
         {onOpenNotes && (
           <button
             className={`throwable-selector__tab throwable-selector__note-door${
@@ -344,6 +498,109 @@ export function ThrowableSelector({
           </span>
         )}
       </div>
+
+      {onOpenNotes && hasNote && notePreview?.text && (
+        <p className="throwable-selector__note-text" data-testid="note-text-preview">
+          {notePreview.text}
+        </p>
+      )}
+
+      {showNoteHint && (
+        <div className="throwable-selector__note-hint" role="note">
+          <span className="throwable-selector__note-hint-text">
+            Tap Add Note To Keep A Private Read On This Player
+          </span>
+          <button
+            type="button"
+            className="throwable-selector__tab throwable-selector__note-hint-dismiss"
+            onClick={() => setNoteHintDismissed(true)}
+            aria-label="Dismiss This Hint"
+          >
+            Got It
+          </button>
+        </div>
+      )}
+
+      {onOpenNotes && targetUserId && (
+        <div className="throwable-selector__quick-tag" role="group" aria-label="Color Tag">
+          <div className="throwable-selector__quick-tag-head">
+            <span className="throwable-selector__quick-tag-title">Color Tag</span>
+            <button
+              type="button"
+              className="throwable-selector__tab throwable-selector__quick-tag-clear"
+              onClick={() => handleQuickTag('none')}
+              disabled={tagging || sending || !hasNote}
+              aria-label="Clear This Player's Color Tag"
+            >
+              Clear
+            </button>
+          </div>
+          <div className="throwable-selector__quick-tag-row">
+            {QUICK_TAG_COLORS.map((color) => {
+              const on = hasNote && notePreview?.colorLabel === color.value;
+              return (
+                <button
+                  key={color.value}
+                  type="button"
+                  className={`throwable-selector__quick-tag-btn${
+                    on ? ' throwable-selector__quick-tag-btn--on' : ''
+                  }`}
+                  onClick={() => handleQuickTag(color.value)}
+                  disabled={tagging || sending}
+                  aria-busy={tagging}
+                  aria-pressed={on}
+                  aria-label={`Tag This Player ${color.name}`}
+                  title={color.name}
+                >
+                  <span
+                    className="throwable-selector__quick-tag-swatch"
+                    style={{ backgroundColor: color.hex }}
+                    aria-hidden="true"
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ONE-TAP READS (2026-12-03): behind the same gate as the colour tag, so
+          an anonymous table (which hands this menu no note door and no
+          target to note) never offers them. */}
+      {onOpenNotes && targetUserId && (
+        <div
+          className="throwable-selector__quick-tag throwable-selector__quick-read"
+          role="group"
+          aria-label="Quick Reads"
+        >
+          <div className="throwable-selector__quick-tag-head">
+            <span className="throwable-selector__quick-tag-title">Quick Reads</span>
+          </div>
+          <div className="throwable-selector__quick-read-row">
+            {QUICK_READS.map((read) => {
+              const on = lastNoteLine !== '' && lastNoteLine === quickReadLine(read);
+              return (
+                <button
+                  key={read}
+                  type="button"
+                  className={`throwable-selector__tab throwable-selector__quick-read-btn${
+                    on ? ' throwable-selector__quick-read-btn--on' : ''
+                  }`}
+                  onClick={() => handleQuickRead(read)}
+                  disabled={tagging || sending}
+                  aria-busy={tagging}
+                  aria-pressed={on}
+                  aria-label={
+                    on ? `${read}, Added To Your Note Today` : `Add The Read ${read} To Your Note`
+                  }
+                >
+                  {read}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {throwsEnabled && (
         <>

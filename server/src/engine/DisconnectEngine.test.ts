@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 import { DisconnectEngine } from './DisconnectEngine.js';
 import { PreciseActionTimer } from './PreciseActionTimer.js';
 import { DeadlineScheduler } from './DeadlineScheduler.js';
@@ -60,18 +60,17 @@ describe('DisconnectEngine FSM projection (PR-E)', () => {
   });
 
   it('DISCONNECTED once grace window has elapsed', () => {
-    // DisconnectEngine uses Date.now() internally. Monkey-patch it BEFORE
+    // DisconnectEngine uses Date.now() internally. Spy on it BEFORE
     // markDisconnected so disconnectedAt is stored on the mocked clock, then
     // advance past the grace window on that same clock.
-    const realNow = Date.now;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => h.nowFn());
     try {
-      (Date as any).now = () => h.nowFn();
       eng.markDisconnected('t', 'p1');
       h.advance(31_000);
       const fsm = eng.getFsmState('t', 'p1');
       expect(fsm?.state).toBe('DISCONNECTED');
     } finally {
-      (Date as any).now = realNow;
+      spy.mockRestore();
     }
   });
 
@@ -132,9 +131,14 @@ describe('DisconnectEngine.restoreFsmStates (B10)', () => {
   let eng: DisconnectEngine;
 
   beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
     h = mkScheduler();
     timer = new PreciseActionTimer(undefined, h.sched, h.nowFn);
     eng = new DisconnectEngine(timer);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('restores a DISCONNECTED player instead of assuming they are back', () => {

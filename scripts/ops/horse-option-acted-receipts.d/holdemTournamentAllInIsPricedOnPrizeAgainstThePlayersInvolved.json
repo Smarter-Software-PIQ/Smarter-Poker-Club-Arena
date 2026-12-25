@@ -1,0 +1,18 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved (do not edit by hand)",
+  "option": "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "holdem_tournament_all_in_prize_call_to_fold",
+      "holdem_tournament_all_in_prize_fold_to_call",
+      "holdem_tournament_all_in_prize_fold_to_jam",
+      "holdem_tournament_all_in_prize_jam_to_fold",
+      "holdem_tournament_all_in_prize_priced_seen"
+    ],
+    "prefixes": ["holdem_tournament_all_in_prize_"],
+    "unlessOn": []
+  }
+}

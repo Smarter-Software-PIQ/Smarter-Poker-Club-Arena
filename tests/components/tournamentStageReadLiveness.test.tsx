@@ -1,8 +1,11 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const io = vi.hoisted(() => ({ rpc: vi.fn(), gate: 'available' }));
+const io = vi.hoisted(() => ({ rpc: vi.fn(), gate: 'available', viewer: 'one' }));
 vi.mock('../../src/lib/supabase', () => ({ supabase: { rpc: io.rpc } }));
 vi.mock('../../src/hooks/usePlatformCapability', () => ({ usePlatformCapability: () => io.gate }));
+vi.mock('../../src/stores/useUserStore', () => ({
+  useUserStore: (select: (value: unknown) => unknown) => select({ user: { id: io.viewer } }),
+}));
 import { readTournamentStageView } from '../../src/services/TournamentStageService';
 import {
   useTournamentStageView,
@@ -24,6 +27,7 @@ const answer = (id: string) => ({
     tournament_id: id,
     status: 'BAGGED',
     plan: { rule_version: 'multi-day-v1', time_zone: 'UTC', stage_count: 2 },
+    current_stage: { stage_no: 1, day_no: 1, state: 'bagged' },
     stages: [],
   },
   error: null,
@@ -31,6 +35,7 @@ const answer = (id: string) => ({
 beforeEach(() => {
   io.rpc.mockReset();
   io.gate = 'available';
+  io.viewer = 'one';
 });
 afterEach(() => {
   cleanup();
@@ -135,22 +140,44 @@ describe('stage reads keep a finite scoped answer', () => {
     });
     expect(Object.keys(h.result.current)).toEqual(['B']);
   });
-  it('never returns a capability-disabled snapshot even in the first disabled render', async () => {
-    const a = deferred();
-    io.rpc.mockReturnValue(a.query);
-    const seen: unknown[] = [];
-    const h = renderHook(() => {
-      const value = useTournamentStageView('A');
-      seen.push({ gate: io.gate, view: value.view });
-      return value;
-    });
+  it('keeps a verified view when new seals are disabled but never across accounts', async () => {
+    const a = deferred(),
+      b = deferred();
+    io.rpc.mockReturnValueOnce(a.query).mockReturnValueOnce(b.query);
+    const h = renderHook(() => useTournamentStageView('A'));
     await act(async () => {
       a.resolve(answer('A'));
     });
     io.gate = 'unavailable';
     h.rerender();
-    expect(
-      seen.filter((x: any) => x.gate === 'unavailable').every((x: any) => x.view === null)
-    ).toBe(true);
+    expect(h.result.current.view?.tournamentId).toEqual('A');
+    io.viewer = 'two';
+    h.rerender();
+    expect(h.result.current.view).toBeNull();
+    await act(async () => {
+      b.resolve({ data: { ok: false, reason: 'not_authenticated' }, error: null });
+    });
+    expect(h.result.current.unknown).toBe(true);
+  });
+  it('reads bagged lobby views after withdrawal', async () => {
+    io.gate = 'unavailable';
+    const a = deferred();
+    io.rpc.mockReturnValue(a.query);
+    const h = renderHook(() => useTournamentStageViews(['A']));
+    await act(async () => {
+      a.resolve(answer('A'));
+    });
+    expect(h.result.current.A?.plan?.stageCount).toBe(2);
+  });
+  it.each([
+    { tournament_id: 'B' },
+    { plan: undefined },
+    { current_stage: null },
+    { current_stage: { stage_no: 0, day_no: 0, state: 'running' } },
+  ])('treats incomplete or mismatched evidence as unknown (%o)', async (patch) => {
+    const a = deferred();
+    io.rpc.mockReturnValue(a.query);
+    a.resolve({ data: { ...answer('A').data, ...patch }, error: null });
+    await expect(readTournamentStageView('A')).resolves.toMatchObject({ status: 'unknown' });
   });
 });

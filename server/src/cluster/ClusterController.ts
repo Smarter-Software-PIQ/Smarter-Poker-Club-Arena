@@ -5,9 +5,9 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  *
  * "How do tables open and close with no human?" This. Every 5 s on the
- * leader it makes ONE call, fn_cash_clusters_tick_all(eligible_by_main1), and
- * the SQL runs the worklist itself: for every due game it calls
- * fn_cash_cluster_tick(game_id, eligible_horses), which locks the game row and
+ * leader it makes ONE call, fn_cash_clusters_tick_all_uncapped(eligible_by_main1),
+ * and the SQL runs the worklist itself: for every due game it calls
+ * fn_cash_cluster_tick_uncapped(game_id, eligible_horses), which locks the game row and
  * derives every decision from rows - must-move plans, a feeder opening, a
  * feeder promoted, a table breaking, roles renumbered, live or dormant. The
  * SQL is the brain; this file is the clock and the two things only the engine
@@ -46,10 +46,19 @@
  */
 
 import { supabase } from '../services/supabase.js';
+import { invalidatePloLightningPostHumanDemandCache } from '../services/ploLightningPostHumanDemandCache.js';
 import { reportError } from '../services/errorReporter.js';
 import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { clusterMetrics } from './ClusterMetrics.js';
-import { noteMovesPlanned, tickReportsMovesPlanned } from './seatBoundarySignals.js';
+import {
+  noteMovesPlanned,
+  tickPlannedSourceTableIds,
+  tickReportsMovesPlanned,
+} from './seatBoundarySignals.js';
+import {
+  isClusterGameDestinationRefused,
+  isSeatMoveDestinationRefused,
+} from './destinationRefusalCooldown.js';
 
 export const CLUSTER_TICK_MS = 5000;
 
@@ -60,15 +69,18 @@ export const CLUSTER_TICK_MS = 5000;
  * still far quicker than a human notices.
  */
 export const CLUSTER_WAKE_DEBOUNCE_MS = 500;
+export const CLUSTER_WAKE_MIN_GAP_MS = 3_500;
+export const CLUSTER_WAKE_IDLE_MIN_GAP_MS = 5_000;
+export const CLUSTER_IDLE_ADAPTIVE_TICK_MAX_MS = 12_000;
 
 /**
  * How long a dormant, enabled, EMPTY game with no horse eligible may go
  * between ticks. The decision lives in the SQL worklist
- * (fn_cash_clusters_tick_all); this constant is the documented value the law
+ * (fn_cash_clusters_tick_all_uncapped); this constant is the documented value the law
  * test pins against the migration. Anything seated, any horse wanted, or a
  * wake bypasses it.
  */
-export const CLUSTER_DORMANT_REST_S = 30;
+export const CLUSTER_DORMANT_REST_S = 180;
 
 /**
  * A pass still open after this long is reported and the latch released. A real
@@ -98,7 +110,7 @@ export interface ClusterTickResult {
   actions?: unknown[];
 }
 
-/** One entry of fn_cash_clusters_tick_all's `results`. */
+/** One entry of fn_cash_clusters_tick_all_uncapped's `results`. */
 export interface ClusterTickAllEntry {
   game_id: string;
   main1_table_id: string | null;
@@ -153,6 +165,8 @@ export interface ClusterControllerDeps {
   hasEngine(tableId: string): boolean;
   /** Seated count at a table, from rows; the wake decision needs it. */
   seatedCount(tableId: string): Promise<number>;
+  /** Optional: known destination (Main) table IDs for a game in multi-main clusters. */
+  destinationTableIds?(gameId: string): ReadonlyArray<string>;
   /** Injected for tests. */
   frozen?: () => boolean;
   rpc?: typeof supabase.rpc;
@@ -177,14 +191,51 @@ export interface ClusterTickSummary {
   actions: Array<{ game_id: string; actions: unknown[] }>;
 }
 
+/** Whether a single-game or batch cluster tick RPC reported any committed actions or planned moves. */
+function clusterTickMutated(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  if (tickReportsMovesPlanned(data)) return true;
+  const directActions = (data as { actions?: unknown }).actions;
+  if (Array.isArray(directActions) && directActions.length > 0) return true;
+  const results = (data as { results?: unknown }).results;
+  if (!Array.isArray(results)) return false;
+  for (const entry of results) {
+    if (!entry || typeof entry !== 'object') continue;
+    const result = (entry as { result?: unknown }).result;
+    if (!result || typeof result !== 'object') continue;
+    if (tickReportsMovesPlanned(result)) return true;
+    const entryActions = (result as { actions?: unknown }).actions;
+    if (Array.isArray(entryActions) && entryActions.length > 0) return true;
+  }
+  return false;
+}
+
 /** Signal each game the pass reported `moves_planned` for. Never throws. */
-function noteCommittedPlans(data: unknown): void {
+function noteCommittedPlans(
+  data: unknown,
+  destinationTableIdsForGame?: (gameId: string) => ReadonlyArray<string> | undefined
+): void {
   const results = (data as { results?: unknown } | null)?.results;
   if (!Array.isArray(results)) return;
   for (const entry of results) {
     const game = (entry as { game_id?: unknown } | null)?.game_id;
     if (typeof game !== 'string') continue;
-    if (tickReportsMovesPlanned((entry as { result?: unknown }).result)) noteMovesPlanned(game);
+    const main1 = (entry as { main1_table_id?: unknown } | null)?.main1_table_id;
+    const result = (entry as { result?: unknown }).result;
+    const rawTables = (result as { tables?: unknown } | null | undefined)?.tables;
+    const tableCount =
+      typeof rawTables === 'number' && Number.isFinite(rawTables) ? rawTables : null;
+    if (
+      isClusterGameDestinationRefused(game, typeof main1 === 'string' ? main1 : null, {
+        tableCount,
+        destinationTableIds: destinationTableIdsForGame?.(game),
+      })
+    ) {
+      continue;
+    }
+    if (tickReportsMovesPlanned(result)) {
+      noteMovesPlanned(game, tickPlannedSourceTableIds(result));
+    }
   }
 }
 
@@ -202,6 +253,14 @@ function noteCommittedPlans(data: unknown): void {
  */
 export interface ClusterWakeOptions {
   now?: boolean;
+  /**
+   * Optional specific destination table targeted by this wake (e.g. a Main 2
+   * vacancy or parked Main 2) so multi-main refusal gating evaluates the exact
+   * destination instead of assuming Main 1.
+   */
+  targetTableId?: string;
+  /** Internal re-wake flag when a wake arrived while a prior wake was in flight. */
+  fromWakeAgain?: boolean;
 }
 
 /**
@@ -225,7 +284,12 @@ export function wakeCluster(gameId: string, opts: ClusterWakeOptions = {}): void
 }
 
 export class ClusterController {
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private consecutiveIdlePasses = 0;
+  private readonly lastWakeCompletedByGame = new Map<
+    string,
+    { atMs: number; hadActions: boolean }
+  >();
   private running = false;
   /**
    * A cleared interval does not join a pass already inside its RPC, and a
@@ -256,6 +320,10 @@ export class ClusterController {
   private readonly wakeAgain = new Set<string>();
   /** ...and a vacancy among them keeps its urgency for that later pass. */
   private readonly wakeAgainNow = new Set<string>();
+  /** Optional targeted destination table associated with a queued wake. */
+  private readonly wakeTargetTable = new Map<string, string | null>();
+  /** Optional targeted destination table retained for a wakeAgain follow-up. */
+  private readonly wakeAgainTargetTable = new Map<string, string | null>();
   /** Wakes that reached the RPC (for the summary line and tests). */
   private wakesFiredCount = 0;
   private wakesCoalescedCount = 0;
@@ -272,7 +340,7 @@ export class ClusterController {
    */
   private rowByGame = new Map<
     string,
-    { main1_table_id: string | null; enabled: boolean; seenAtPass: number }
+    { main1_table_id: string | null; enabled: boolean; tables: number | null; seenAtPass: number }
   >();
   /**
    * Passes completed, so a row can say how long it has been since the worklist
@@ -330,6 +398,40 @@ export class ClusterController {
     }
   }
 
+  private nextAdaptiveTickIntervalMs(): number {
+    if (this.consecutiveIdlePasses <= 0) return CLUSTER_TICK_MS;
+    // Adaptive 5s..12s periodic cadence when consecutive passes have 0 actions
+    // and 0 deferred games (always <= 15s so ClusterControllerStalled 60s never trips).
+    return Math.min(
+      CLUSTER_IDLE_ADAPTIVE_TICK_MAX_MS,
+      CLUSTER_TICK_MS + this.consecutiveIdlePasses * 2_000
+    );
+  }
+
+  private scheduleNextPeriodicTick(generation: number): void {
+    if (!this.lifecycleIsCurrent(generation)) return;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    const delayMs = this.nextAdaptiveTickIntervalMs();
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      if (!this.lifecycleIsCurrent(generation)) return;
+      this.launchLifecycleJob(
+        generation,
+        async () => {
+          try {
+            await this.tick();
+          } finally {
+            this.scheduleNextPeriodicTick(generation);
+          }
+        },
+        'ClusterController.tick_error'
+      );
+    }, delayMs);
+  }
+
   start(): void {
     if (this.stopOperation) {
       console.warn('[ClusterController] Start refused while the prior generation is stopping');
@@ -337,11 +439,10 @@ export class ClusterController {
     }
     if (this.timer) return;
     this.running = true;
+    this.consecutiveIdlePasses = 0;
     const generation = ++this.lifecycleGeneration;
     activeController = this; // eslint-disable-line @typescript-eslint/no-this-alias -- module wake door
-    this.timer = setInterval(() => {
-      this.launchLifecycleJob(generation, () => this.tick(), 'ClusterController.tick_error');
-    }, CLUSTER_TICK_MS);
+    this.scheduleNextPeriodicTick(generation);
     console.log(`[ClusterController] Running - every ${CLUSTER_TICK_MS / 1000}s on the leader`);
   }
 
@@ -351,12 +452,16 @@ export class ClusterController {
     // Synchronous generation fence first; no old callback is admitted after it.
     this.running = false;
     this.lifecycleGeneration++;
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.consecutiveIdlePasses = 0;
+    this.lastWakeCompletedByGame.clear();
     for (const t of this.wakeTimers.values()) clearTimeout(t);
     this.wakeTimers.clear();
     this.wakeAgain.clear();
     this.wakeAgainNow.clear();
+    this.wakeTargetTable.clear();
+    this.wakeAgainTargetTable.clear();
     if (activeController === this) activeController = null;
 
     const drain = this.drainLifecycleJobs();
@@ -379,6 +484,11 @@ export class ClusterController {
     };
   }
 
+  private mergeWakeTarget(gameId: string, targetTableId: string | null): void {
+    const existingTarget = this.wakeTargetTable.get(gameId) ?? null;
+    this.wakeTargetTable.set(gameId, existingTarget === targetTableId ? targetTableId : null);
+  }
+
   /**
    * A seat changed or a hand ended on one of this game's tables. Tick it
    * soon - once, however many times this is called inside the debounce
@@ -386,11 +496,28 @@ export class ClusterController {
    */
   wake(gameId: string, opts: ClusterWakeOptions = {}): void {
     if (!this.running || !gameId) return;
+    // A wake explicitly targeting a refused/parked destination (e.g. parked Main 2)
+    // is skipped immediately without disturbing healthy sibling wakes.
+    if (opts.targetTableId && isSeatMoveDestinationRefused(opts.targetTableId)) return;
+    if (opts.now) {
+      this.consecutiveIdlePasses = 0;
+    }
+    const targetTableId = opts.targetTableId ?? null;
     if (this.wakeInFlight.has(gameId)) {
       this.wakeAgain.add(gameId);
       if (opts.now) this.wakeAgainNow.add(gameId);
+      if (!this.wakeAgainTargetTable.has(gameId) || targetTableId === null) {
+        this.wakeAgainTargetTable.set(gameId, targetTableId);
+      } else if (this.wakeAgainTargetTable.get(gameId) !== targetTableId) {
+        this.wakeAgainTargetTable.set(gameId, null);
+      }
       this.wakesCoalescedCount++;
       return;
+    }
+    if (this.wakeTimers.has(gameId)) {
+      this.mergeWakeTarget(gameId, targetTableId);
+    } else {
+      this.wakeTargetTable.set(gameId, targetTableId);
     }
     const pending = this.wakeTimers.get(gameId);
     if (pending) {
@@ -401,26 +528,58 @@ export class ClusterController {
       this.wakeTimers.delete(gameId);
     }
     const generation = this.lifecycleGeneration;
+    const runWakeTick = () => {
+      if (!this.lifecycleIsCurrent(generation)) return;
+      this.wakeTimers.delete(gameId);
+      if (!opts.now && !opts.fromWakeAgain) {
+        const priorWake = this.lastWakeCompletedByGame.get(gameId);
+        if (priorWake) {
+          const minGapMs = priorWake.hadActions
+            ? CLUSTER_WAKE_MIN_GAP_MS
+            : CLUSTER_WAKE_IDLE_MIN_GAP_MS;
+          const gapRemainingMs = priorWake.atMs + minGapMs - Date.now();
+          if (gapRemainingMs > 0) {
+            const deferredHandle = setTimeout(() => {
+              if (!this.lifecycleIsCurrent(generation)) return;
+              this.wakeTimers.delete(gameId);
+              dispatchWakeJob();
+            }, gapRemainingMs);
+            this.wakeTimers.set(gameId, deferredHandle);
+            return;
+          }
+        }
+      }
+      dispatchWakeJob();
+    };
+    const dispatchWakeJob = () => {
+      this.wakeInFlight.add(gameId);
+      this.launchLifecycleJob(
+        generation,
+        async () => {
+          try {
+            await this.tickGame(gameId);
+          } finally {
+            this.wakeInFlight.delete(gameId);
+            const again = this.wakeAgain.delete(gameId);
+            const now = this.wakeAgainNow.delete(gameId);
+            const againTarget = this.wakeAgainTargetTable.get(gameId) ?? undefined;
+            this.wakeAgainTargetTable.delete(gameId);
+            if (again && this.lifecycleIsCurrent(generation)) {
+              this.wake(gameId, {
+                now,
+                fromWakeAgain: true,
+                ...(againTarget ? { targetTableId: againTarget } : {}),
+              });
+            }
+          }
+        },
+        'ClusterController.wake_tick_error',
+        { game_id: gameId }
+      );
+    };
     const handle = setTimeout(
       () => {
-        if (!this.lifecycleIsCurrent(generation)) return;
-        this.wakeTimers.delete(gameId);
-        this.wakeInFlight.add(gameId);
-        this.launchLifecycleJob(
-          generation,
-          async () => {
-            try {
-              await this.tickGame(gameId);
-            } finally {
-              this.wakeInFlight.delete(gameId);
-              const again = this.wakeAgain.delete(gameId);
-              const now = this.wakeAgainNow.delete(gameId);
-              if (again && this.lifecycleIsCurrent(generation)) this.wake(gameId, { now });
-            }
-          },
-          'ClusterController.wake_tick_error',
-          { game_id: gameId }
-        );
+        runWakeTick();
       },
       opts.now ? 0 : CLUSTER_WAKE_DEBOUNCE_MS
     );
@@ -434,27 +593,77 @@ export class ClusterController {
    * Any changes received meanwhile become one new debounced wake afterwards.
    */
   private async tickGame(gameId: string): Promise<void> {
+    const targetTableId = this.wakeTargetTable.get(gameId) ?? null;
+    this.wakeTargetTable.delete(gameId);
     const generation = this.lifecycleGeneration;
     const frozen = this.deps.frozen ?? isMaintenanceFrozen;
     if (frozen() || !this.running) return;
     const rpc = this.deps.rpc ?? supabase.rpc.bind(supabase);
     const row = this.rowByGame.get(gameId);
+    const refusalOpts = {
+      targetTableId,
+      tableCount: row?.tables ?? null,
+      destinationTableIds: this.deps.destinationTableIds?.(gameId),
+    };
+    // Do not thrash doomed must-move plans every 2.5 s while the targeted
+    // destination (or every destination in the game) is operator-floor parked
+    // or inside a destination_refused cooldown.
+    if (isClusterGameDestinationRefused(gameId, row?.main1_table_id, refusalOpts)) return;
     // A full pass may replace or retire this hint while the wake is waiting.
     // Its old Main 1 must not be started after the newer roster wins.
     const wakeIsCurrent = () =>
       this.lifecycleIsCurrent(generation) && this.rowByGame.get(gameId) === row;
     // A horse is a buyer. The fleet counted, this cycle, how many could sit
-    // at Main 1; that is the game's horse demand.
-    const eligible = row?.main1_table_id ? this.deps.eligibleHorseCount(row.main1_table_id) : 0;
+    // at the target destination (or Main 1 when healthy); that is the game's
+    // horse demand. When Main 1 is refused and a healthy sibling target (e.g.
+    // Main 2) woke the game, read demand for that healthy destination instead.
+    const demandTableId =
+      targetTableId && !isSeatMoveDestinationRefused(targetTableId)
+        ? targetTableId
+        : row?.main1_table_id && !isSeatMoveDestinationRefused(row.main1_table_id)
+          ? row.main1_table_id
+          : null;
+    const eligible = demandTableId ? this.deps.eligibleHorseCount(demandTableId) : 0;
     this.wakesFiredCount++;
-    const { data, error } = await uncappedTick(rpc, 'fn_cash_cluster_tick', {
+    const { data, error } = await rpc(uncappedTickRpcName, {
       p_game_id: gameId,
       p_eligible_horses: eligible,
     });
-    if (!wakeIsCurrent()) return;
+    if (!this.lifecycleIsCurrent(generation)) return;
+    const hadWakeActions = !error && clusterTickMutated(data);
+    this.lastWakeCompletedByGame.set(gameId, {
+      atMs: Date.now(),
+      hadActions: hadWakeActions,
+    });
+    if (hadWakeActions) {
+      this.consecutiveIdlePasses = 0;
+      invalidatePloLightningPostHumanDemandCache(supabase);
+      if (this.deps.rpc) invalidatePloLightningPostHumanDemandCache();
+    }
+    const postResultTables =
+      typeof (data as { tables?: unknown } | null | undefined)?.tables === 'number' &&
+      Number.isFinite((data as { tables: number }).tables)
+        ? (data as { tables: number }).tables
+        : (row?.tables ?? null);
+    if (row && postResultTables !== null) {
+      row.tables = postResultTables;
+    }
     // Tell the game's feeders now, before anything below awaits
-    // (seatBoundarySignals). Like the pass, a fenced wake signals nothing.
-    if (!error && tickReportsMovesPlanned(data)) noteMovesPlanned(gameId);
+    // (seatBoundarySignals). Even if a periodic 5 s pass refreshed `rowByGame`
+    // while this wake RPC was in flight, this controller generation still owns
+    // leadership and the SQL already committed those planned moves. Only a
+    // stopped/superseded controller generation signals nothing.
+    if (
+      !error &&
+      !isClusterGameDestinationRefused(gameId, row?.main1_table_id, {
+        ...refusalOpts,
+        tableCount: postResultTables,
+      }) &&
+      tickReportsMovesPlanned(data)
+    ) {
+      noteMovesPlanned(gameId, tickPlannedSourceTableIds(data));
+    }
+    if (!wakeIsCurrent()) return;
     if (error) {
       reportError(error, 'ClusterController.wake_rpc_failed', { game_id: gameId });
       return;
@@ -561,19 +770,34 @@ export class ClusterController {
         // could actually sit at are sent; the SQL reads a missing key as 0.
         const eligible: Record<string, number> = {};
         for (const [tableId, n] of this.deps.eligibleCounts()) {
-          if (n > 0) eligible[tableId] = n;
+          if (Number.isFinite(n) && n > 0 && !isSeatMoveDestinationRefused(tableId)) {
+            eligible[tableId] = n;
+          }
         }
 
         summary.rpcs++;
-        const { data, error } = await uncappedTick(rpc, 'fn_cash_clusters_tick_all', {
+        const { data, error } = await rpc(uncappedTickAllRpcName, {
           p_eligible: eligible,
         });
         if (!passIsCurrent()) return summary;
+        const passMutated = !error && clusterTickMutated(data);
+        if (passMutated) {
+          this.consecutiveIdlePasses = 0;
+          invalidatePloLightningPostHumanDemandCache(supabase);
+          if (this.deps.rpc) invalidatePloLightningPostHumanDemandCache();
+        } else if (
+          !error &&
+          Number((data as Partial<ClusterTickAllResult> | null)?.deferred ?? 0) === 0
+        ) {
+          this.consecutiveIdlePasses = Math.min(8, this.consecutiveIdlePasses + 1);
+        } else {
+          this.consecutiveIdlePasses = 0;
+        }
         // Every plan this current pass committed reaches its game's feeders
         // now, before the per-game follow-up below awaits anything
         // (seatBoundarySignals). A fenced pass signals nothing; its committed
         // plans are still found by each feeder's next pending-move read.
-        if (!error) noteCommittedPlans(data);
+        if (!error) noteCommittedPlans(data, this.deps.destinationTableIds);
         if (error) {
           reportError(error, 'ClusterController.pass_failed');
           summary.errors++;
@@ -618,9 +842,14 @@ export class ClusterController {
             state: typeof entry.state === 'string' ? entry.state : undefined,
             enabled: entry.enabled === true,
           };
+          const entryTables =
+            typeof entry.result?.tables === 'number' && Number.isFinite(entry.result.tables)
+              ? entry.result.tables
+              : null;
           this.rowByGame.set(row.game_id, {
             main1_table_id: row.main1_table_id,
             enabled: row.enabled,
+            tables: entryTables,
             seenAtPass: this.passCount,
           });
           seen.push(row);
@@ -667,9 +896,11 @@ export class ClusterController {
             state: typeof entry.state === 'string' ? entry.state : undefined,
             enabled: entry.enabled === true,
           };
+          const previousTables = this.rowByGame.get(row.game_id)?.tables ?? null;
           this.rowByGame.set(row.game_id, {
             main1_table_id: row.main1_table_id,
             enabled: row.enabled,
+            tables: previousTables,
             seenAtPass: this.passCount,
           });
           seen.push(row);
@@ -782,27 +1013,12 @@ export class ClusterController {
  * This engine seats horses at every secondary table of an allowed game
  * (HorseUnionCashPlan.horseCashPlanSecondTables), so it calls the uncapped
  * tick (migration 20261112154904: `<name>_uncapped`, no table count, the OPEN
- * rule alone decides). The originals are untouched and every older engine
- * calls only them: that is the compatibility contract. Should this engine
- * ever run against a database without the uncapped functions (PostgREST
- * PGRST202), it falls back to the capped tick for that call rather than skip
- * the tick.
+ * rule alone decides). The capped originals were retired on 2026-11-23 so
+ * every tick fix lands on the single live copy the engine calls; there is no
+ * fallback to the retired originals.
  */
-/** The two doors uncappedTick opens, one per line so the release gate's door
- *  check (scripts/ci/check-engine-doors-exist.mjs, `...RpcName = '<name>'`)
+/** The two doors ClusterController opens, one per line so the release gate's
+ *  door check (scripts/ci/check-engine-doors-exist.mjs, `...RpcName = '<name>'`)
  *  requires both before this engine can ship. */
 export const uncappedTickRpcName = 'fn_cash_cluster_tick_uncapped';
 export const uncappedTickAllRpcName = 'fn_cash_clusters_tick_all_uncapped';
-
-export async function uncappedTick(
-  rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: any; error: any }>,
-  fn: 'fn_cash_cluster_tick' | 'fn_cash_clusters_tick_all',
-  args: Record<string, unknown>
-): Promise<{ data: any; error: any }> {
-  const res = await rpc(
-    fn === 'fn_cash_cluster_tick' ? uncappedTickRpcName : uncappedTickAllRpcName,
-    args
-  );
-  if (res?.error && (res.error as { code?: unknown }).code === 'PGRST202') return rpc(fn, args);
-  return res;
-}

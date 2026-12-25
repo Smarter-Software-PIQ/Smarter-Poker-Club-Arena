@@ -1,11 +1,12 @@
 {
   "_why": "Every SECURITY DEFINER function in public that a logged-out visitor may EXECUTE. A definer function runs with its owner's privileges, so this list is the anonymous attack surface of the database and it should only ever shrink by accident. scripts/ci/check-anon-definer-grants.mjs compares the live grants to this file.",
-  "_measured": "2026-09-18. 2,571 SECURITY DEFINER functions in public; 35 were anon-executable, 772 authenticated-executable. 2 of the 2,571 leave search_path mutable and neither is anon-executable, so the exploitable combination is empty. Thirteen inert grants were revoked by migration 20260918121836.",
+  "_measured": "2026-12-12. Audited all 34 live anon-executable SECURITY DEFINER functions in public against Club Arena, World Hub and Commander call sites. Revoked PUBLIC/anon/authenticated on trigger function fn_tournament_fee_names_its_player(), removed 5 previously revoked entries (fn_home_is_group_staff, fn_club_leaderboard_period_v2, fn_club_tournament_leaderboard_folded, get_home_group_public_detail, get_venue_public_detail), revoked wildcard PUBLIC grants on fn_global_leaderboard_period / fn_user_rank_global_period / get_daily_challenge (preserving explicit anon/authenticated/service_role), and pinned pg_temp on every remaining anon-executable search_path lacking it. 33 deliberate anon-executable definers remain.",
   "_reasons": {
     "anon-policy": "Named by an RLS policy that anon evaluates. A policy expression runs as the QUERYING role, so this grant is load-bearing: revoking it breaks anonymous reads of the table.",
     "invoker-view": "Named by a security_invoker view that anon may SELECT, which evaluates as the caller for the same reason.",
     "public-read": "A read deliberately offered to logged-out visitors - the signed-out marketing, SEO and sign-up surface.",
-    "credential-read": "A dedicated random receive credential is required before returning any private delivery metadata; a public API key alone grants no data."
+    "credential-read": "A dedicated random receive credential is required before returning any private delivery metadata; a public API key alone grants no data.",
+    "freeze-predicate": "Read by the platform freeze predicate fn_platform_frozen(), which every role (anon included) may evaluate; it answers one boolean that predicate already reveals."
   },
   "allowed": [
     {
@@ -33,8 +34,8 @@
       "reason": "anon-policy"
     },
     {
-      "fn": "fn_home_is_group_staff(p_caller uuid, p_group_id uuid)",
-      "reason": "invoker-view"
+      "fn": "fn_home_caller_is_group_staff(p_group_id uuid)",
+      "reason": "anon-policy"
     },
     {
       "fn": "check_username_available(p_username text)",
@@ -61,15 +62,6 @@
       "reason": "public-read"
     },
     {
-      "fn": "fn_club_leaderboard_period_v2(p_club_id uuid, p_metric text, p_period text, p_limit integer, p_offset integer)",
-      "reason": "public-read"
-    },
-    {
-      "fn": "fn_get_tournament_start_hold_status()",
-      "reason": "public-read",
-      "note": "Returns only the public tournament start hold status (blocked boolean, reason, requested_at, and Midway Union MTT server-update popup banner copy). No user, club, wallet or financial data; read-only."
-    },
-    {
       "fn": "fn_global_leaderboard_period(p_metric text, p_period text, p_limit integer, p_offset integer)",
       "reason": "public-read"
     },
@@ -92,23 +84,11 @@
       "note": "A share link. The id is a random UUID minted only by the authenticated owner of a settled game, and the function returns that one immutable, explicitly shared prize snapshot. A logged-out caller learns nothing else: no identity, wallet, club detail, seed, unshared game, enumeration or write capability. The grant is deliberate and load-bearing - migration 20260919153418 makes it, asserts it, and raises if it is absent - and it is the same written decision already held in public.ca_browser_definer_allowlist and in the anonPublicSurface list of scripts/ci/definer-authorization.allowlist.json."
     },
     {
-      "fn": "fn_tournament_fee_names_its_player()",
-      "reason": "public-read"
-    },
-    {
       "fn": "get_daily_challenge()",
       "reason": "public-read"
     },
     {
-      "fn": "get_home_group_public_detail(p_slug_or_id text, p_viewer_id uuid, p_inactivity_days integer)",
-      "reason": "public-read"
-    },
-    {
       "fn": "get_public_profile_by_username(p_username text)",
-      "reason": "public-read"
-    },
-    {
-      "fn": "get_venue_public_detail(p_venue_slug text, p_venue_id integer, p_caller_user_id uuid)",
       "reason": "public-read"
     },
     {
@@ -133,6 +113,44 @@
       "fn": "fn_ca_lightning_share_preview(p_cluster_id uuid)",
       "reason": "public-read",
       "note": "A Lightning cluster share link (smarter.poker/l/<id>). One uuid in, the lobby-card facts of one public Lightning cluster out; private, VIP-only, disabled, closed, non-Lightning and non-public-club clusters answer {found:false} exactly like a missing id. A logged-out caller learns nothing else: no player, seat, card, hand, wallet, chat, enumeration or write capability. Granted and asserted by migration 20261122025656, and recorded in public.ca_browser_definer_allowlist, reviewedAnonReaders and anonPublicSurface in the same change."
+    },
+    {
+      "fn": "fn_ca_shared_hand_open(p_token text, p_count boolean)",
+      "reason": "public-read",
+      "note": "Short shared-hand replay link (smarter.poker/h/<token>). Takes an 8-char random token minted by the authenticated sender and returns only that explicitly shared hand snapshot, preview and invite code; malformed, missing or deleted-sender tokens return {found:false}, and revoked links return {found:true,revoked:true} with no hand payload. Deliberately granted to anon in migration 20261107021555 so signed-out visitors and link-preview crawlers can open shared hands. Since migration 20261126054024 (issue #9828) it is STABLE and writes nothing: p_count is accepted and ignored, and views are counted by fn_ca_shared_hand_count_view (authenticated and service_role only). Recorded in public.ca_browser_definer_allowlist, reviewedAnonReaders and anonPublicSurface in that change."
+    },
+    {
+      "fn": "fn_ca_tournament_prize_funding(p_tournament_id uuid)",
+      "reason": "public-read",
+      "note": "Aggregate tournament prize funding reader for lobby/rewards display (collected, overlay, gross_coverage, house_required, house_posted, house_due). STABLE read-only SQL that enforces the same private-event club-membership check as tournaments_select_scoped via auth.role() and auth.uid(), returning zero rows for private events to non-members and exposing no player identities, wallets or bank details. Deliberately granted to anon in migration 20261102051957 (updated 20261105222502)."
+    },
+    {
+      "fn": "fn_social_profile_post_count(p_author_id uuid)",
+      "reason": "public-read",
+      "note": "The Posts number on a public profile. Read-only; returns one integer: how many of one author's social_posts the caller may see, decided by auth.uid() exactly as the social_posts SELECT policies decide it, computed set-wise so a heavy author no longer times out at anon's 3 s budget. A signed-out visitor learns only the count the public profile already shows. Refuses if the policy changes. Deliberately granted to anon in migration 20261126232411."
+    },
+    {
+      "fn": "fn_staking_link_is_active(p_token uuid)",
+      "reason": "public-read",
+      "note": "World Hub public staking statement share-link liveness predicate (World Hub migration 20261128120608, shared pokeriq baseline 2026-12-03). Pure STABLE SQL taking a 122-bit random bearer UUID from public.staking_share_links and returning only true/false for whether an unrevoked, unexpired share link exists. Zero writes, zero dynamic SQL, and zero identity, arrangement or financial disclosure."
+    },
+    {
+      "fn": "fn_staking_statement(p_token uuid)",
+      "reason": "public-read",
+      "note": "World Hub public staking statement share-link reader (World Hub migration 20261128101849, shared pokeriq baseline 2026-12-03). Pure STABLE SQL taking a 122-bit random bearer UUID minted by the arrangement owner in public.staking_share_links (default 30-day expiry, revocable) and returning only (entry_date, category, gross_result, player_share, backer_share, makeup_before, makeup_after) for that single active shared arrangement; missing, revoked or expired tokens return zero rows. Returns no user_id, arrangement_id, ledger_entry_id, wallet balance, contact info, enumeration or write capability."
+    },
+    {
+      "fn": "fn_ca_can_read_tournament_roster(p_tournament_id uuid)",
+      "reason": "anon-policy"
+    },
+    {
+      "fn": "fn_ca_player_account_is_closed(p_user_id uuid)",
+      "reason": "anon-policy",
+      "note": "Named by the restrictive anon read policy on tournament_players (migration 20261210053038, daily-maintenance window). Returns one bit for an account id the caller already holds: whether it is a closed person a tournament result names. It replaces SELECT on the view ca_closed_player_labels, which listed those ids and labels to anon; the view is no longer selectable by a browser role. No writes, no dynamic SQL, no enumeration."
+    },
+    {
+      "fn": "fn_ca_emergency_money_freeze_active()",
+      "reason": "freeze-predicate"
     }
   ]
 }

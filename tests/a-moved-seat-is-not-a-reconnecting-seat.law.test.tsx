@@ -142,7 +142,9 @@ describe('the move is announced once, whichever transport hears it first', () =>
     expect(MTP).toMatch(
       /if \(!claimMoveAnnouncement\(announcedMovesRef\.current, fromId, destinationId\)\) return;/
     );
-    expect(MTP).toMatch(/toast\.info\(`You've Been Moved To \$\{name\}`, 6000\)/);
+    expect(MTP).toMatch(
+      /toast\.info\(`You've Been Moved To \$\{name\}`, \{ vital: true, duration: 6000 \}\)/
+    );
     // The socket path (the tab re-point) ...
     expect(MTP).toMatch(
       /if \(tabIsTournament\(before\)\) \{\s*announceTournamentMoveRef\.current\(tableId, updates\.movedToTableId\);\s*\}/
@@ -155,7 +157,12 @@ describe('the move is announced once, whichever transport hears it first', () =>
 
   it('both paths stamp the tab, and the table page hands the stamp to the felt line', () => {
     expect(MTP.match(/arrivedByMoveAt: Date\.now\(\)/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(MTP.match(/arrivedByMoveAtMs=\{table\.arrivedByMoveAt\}/g)).toHaveLength(2);
+    // The felt being left is not the one the player was moved to (2026-12-22).
+    expect(
+      MTP.match(
+        /arrivedByMoveAtMs=\{\s*table\.leavingFelt \? undefined : table\.arrivedByMoveAt\s*\}/g
+      )
+    ).toHaveLength(2);
     const at = PAGE.indexOf('<DisconnectToast');
     const mount = PAGE.slice(at, PAGE.indexOf('/>', at));
     expect(mount).toMatch(/movedHereAtMs=\{followingPlayer \? undefined : arrivedByMoveAtMs\}/);

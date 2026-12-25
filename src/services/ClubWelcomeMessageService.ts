@@ -58,12 +58,7 @@ export async function readClubWelcomeSettings(
         typeof row.content !== 'string' ||
         typeof row.enabled !== 'boolean' ||
         !Number.isSafeInteger(row.revision) ||
-        row.revision < 0 ||
-        (row.role === 'owner' &&
-          (typeof row.owner_content !== 'string' ||
-            typeof row.owner_enabled !== 'boolean' ||
-            !Number.isSafeInteger(row.owner_revision) ||
-            Number(row.owner_revision) < 0))
+        row.revision < 0
     )
   ) {
     throw new Error('Welcome Message Settings Could Not Be Verified');
@@ -75,14 +70,18 @@ export async function saveClubWelcomeSettings(
   currentActor: () => string | null,
   input: {
     clubId: string;
-    messageKind?: 'downline' | 'club_owner';
+    messageKind?: 'downline';
     content: string;
     enabled: boolean;
     revision: number;
     requestId: string;
   }
 ): Promise<{ revision: number; content: string; enabled: boolean }> {
-  const receipt = await request(actorId, currentActor, { action: 'save', ...input });
+  const receipt = await request(actorId, currentActor, {
+    action: 'save',
+    ...input,
+    messageKind: 'downline',
+  });
   if (
     !Number.isSafeInteger(receipt.revision) ||
     receipt.revision < 1 ||

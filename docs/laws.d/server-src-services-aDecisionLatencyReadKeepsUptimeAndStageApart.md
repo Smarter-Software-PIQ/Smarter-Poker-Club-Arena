@@ -1,0 +1,3 @@
+# server/src/services/aDecisionLatencyReadKeepsUptimeAndStageApart.law.test.ts
+
+The hourly decision-latency read (`scripts/ops/horse-decision-latency-by-hour.mjs`) judges every worker and every format (cash, tournament) on its own, first hour after boot against the last full hour, by the declared rule (more than 2x and at least 1 point higher, 300+ decisions in both hours): SLOWER exit 10, CLEAN 0, TOO FEW 14 when no full hour after the first exists or nothing is judgeable; its SQL is one read-only statement over `ca_horse_decision_records` and `horse_decision_latency` returning aggregates only.

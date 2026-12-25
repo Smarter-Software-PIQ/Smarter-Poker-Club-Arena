@@ -143,7 +143,7 @@ describe('the quiet tournament table backs off', () => {
   });
 
   it('a seat arrival announced by the manager ends the pause at once and restarts the clock', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     loadTable.mockResolvedValue({ ...TABLE_ROW, tournament_id: TOURNAMENT });
     loadSeatedPlayers.mockResolvedValue([seat(1)]);
     const engine = pacedByRealTimers();
@@ -180,7 +180,7 @@ describe('the quiet tournament table backs off', () => {
   it.each([false, true])(
     'a tournament move wakes the quiet loop and claims its physical gate (pending settlement: %s)',
     async (pendingSettlement) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       loadTable.mockResolvedValue({ ...TABLE_ROW, tournament_id: TOURNAMENT });
       loadSeatedPlayers.mockResolvedValue([seat(1)]);
       const engine = pacedByRealTimers();
@@ -257,7 +257,7 @@ describe('the quiet tournament table backs off', () => {
   it.each([false, true])(
     'a tournament move during a roster read reaches the gate without another sleep (pending settlement: %s)',
     async (pendingSettlement) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       loadTable.mockResolvedValue({ ...TABLE_ROW, tournament_id: TOURNAMENT });
       loadSeatedPlayers.mockResolvedValue([seat(1)]);
       const engine = pacedByRealTimers();
@@ -347,7 +347,7 @@ describe('the quiet tournament table backs off', () => {
   );
 
   it('a stop ends the pause so teardown never waits out a minute', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     loadTable.mockResolvedValue({ ...TABLE_ROW, tournament_id: TOURNAMENT });
     loadSeatedPlayers.mockResolvedValue([seat(1)]);
     const engine = pacedByRealTimers();

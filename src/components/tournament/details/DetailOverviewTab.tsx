@@ -1,4 +1,13 @@
-import { tournamentEntryTerms } from './entryTerms';
+import { IconTrophy } from '../../icons/LobbyIcons';
+import { FinalTableResults } from './FinalTableResults';
+import { getAvatarWithFallback, handleAvatarImageError } from '../../../utils/avatarGenerator';
+import { SeriesPanel } from './SeriesPanel';
+import { extractFlightLabel } from '../../../utils/tournamentLobbyFilters';
+import { linkedTournament } from './linkedTournament';
+import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
+import { useTournamentClockResume } from './useTournamentClockResume';
+import { DIAMOND_UNIT_CENTS } from '../../../../server/src/tournament/tournamentUnit';
+import { hourlyBreakSchedule, tournamentEntryTerms } from './entryTerms';
 import { displayTotalPool } from '../../../utils/tournamentPrizeFunding';
 import {
   useSatelliteAwards,
@@ -6,12 +15,16 @@ import {
   satelliteAwardNotice,
 } from './useSatelliteAwards';
 import { lateRegEndMs } from '../../lobby/lateRegWindow';
+import { lateRegCountdown } from '../../lobby/lateRegCountdown';
 import type { LobbyTournamentRow } from '../../lobby/lobbyEntries';
-import { tournamentEntryWindowOpen } from '../../../utils/tournamentEntryWindow';
+import { tournamentEntryWindowOpen, tournamentInPlay } from '../../../utils/tournamentEntryWindow';
 import { useTournamentHandForHand } from '../../../hooks/useTournamentHandForHand';
 import {
   readTournamentFormat,
+  isUnlimitedTournamentFormat,
   getTournamentEntryCapacity,
+  tournamentClosingStatus,
+  tournamentStartsWhenFull,
 } from '../../../utils/tournamentPresentation';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -59,19 +72,17 @@ import {
  * announces itself once a second is a screen-reader denial-of-service.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { TournamentTabProps, NormalisedBlindLevel } from './types';
 import {
   chips,
   chipsCompact,
   stackChips,
   clockText,
-  effectivePlaceLadderPool,
   finishedFieldSummary,
   isPlayerLive,
   lastPaidPlace,
   ordinal,
-  placePrize,
   resolvePayoutStructure,
   tournamentRowUnitCents,
 } from './types';
@@ -79,7 +90,7 @@ import { tournamentService } from '../../../services/TournamentService';
 import { useMaintenanceBreak } from '../../../hooks/useMaintenanceBreak';
 import { serverNow } from '../../../utils/serverClock';
 import { reportError } from '../../../utils/errorReporter';
-import { formatBuyIn, money } from '../../../utils/buyIn';
+import { formatBuyIn, money, totalBuyIn } from '../../../utils/buyIn';
 import { formatPrizeAtUnit, moneySuffixAtUnit, moneyWordAtUnit } from '../../../utils/format';
 import {
   CHIP_UNIT_CENTS,
@@ -88,24 +99,34 @@ import {
 import { spinMultiplierLabel } from '../../../utils/spinReveal';
 import RegistrationApprovalsPanel from '../RegistrationApprovalsPanel';
 import TournamentDealReview from '../TournamentDealReview';
-import SatelliteCard from './SatelliteCard';
 import { HandForHandBanner } from '../HandForHandBanner';
 import MultiDayStagePanel from './MultiDayStagePanel';
-import { isBaggedStatus } from '../../../utils/multiDaySchedule';
+import { isBaggedStatus, multiDayProgressLabel } from '../../../utils/multiDaySchedule';
+import { useTournamentStageView } from '../../../hooks/useTournamentStageView';
 import { isRecordedSatelliteQualifier } from '../../../utils/satelliteQualification';
-import { tournamentStartsWhenFull } from '../../../utils/tournamentPresentation';
 import {
   activationStatusLine,
   formatCents,
   topBountyCents,
 } from '../../../services/MysteryBountyService';
-import { useSatellites } from './useSatellites';
 import { useMyPlayers } from './useMyPlayers';
+import {
+  satelliteLeftOverLine,
+  satelliteNextSeatLine,
+  satellitePlanMoney,
+  satelliteSeatsLine,
+  useSatellitePlanFor,
+} from './useSatelliteAwardPlan';
 import MyPlayersCard from './MyPlayersCard';
 import {
   describeMttStructure,
   mttClockDescription,
 } from '../../../../server/src/tournament/mttStructureDescription';
+import {
+  FREEROLL_PROMO_DISCLOSURE,
+  isFreerollTournamentLike,
+} from '../../../lib/freerollPromoDisclosure';
+import { PromoRulesInlineLink } from '../../legal/PromoRulesInlineLink';
 import '../../../styles/tournament-lobby-3d.css';
 import './DetailOverviewTab.css';
 
@@ -125,19 +146,24 @@ interface LooseLevel {
   isBreak?: boolean;
 }
 
+function safePositive(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 function sbOf(level: LooseLevel | null | undefined): number {
-  return Number(level?.small_blind ?? level?.smallBlind ?? 0) || 0;
+  return safePositive(level?.small_blind ?? level?.smallBlind);
 }
 function bbOf(level: LooseLevel | null | undefined): number {
-  return Number(level?.big_blind ?? level?.bigBlind ?? 0) || 0;
+  return safePositive(level?.big_blind ?? level?.bigBlind);
 }
 function anteOf(level: LooseLevel | null | undefined): number {
-  return Number(level?.ante ?? 0) || 0;
+  return safePositive(level?.ante);
 }
 
 /** A wait longer than a day reads as "2d 4h"; anything shorter is a clock. */
 function untilText(seconds: number): string {
-  if (seconds <= 0) return '0:00';
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0:00';
   if (seconds >= 86_400) {
     const d = Math.floor(seconds / 86_400);
     const h = Math.floor((seconds % 86_400) / 3600);
@@ -189,85 +215,63 @@ export default function DetailOverviewTab({
   tables,
   blindLevels,
   currentUserId,
+  viewerLinkClub,
   onWatchPlayer,
   isRegistered,
   mysteryBounty,
   onOpenTab,
+  onOpenEvent,
   satelliteAwards: providedAwards,
 }: TournamentTabProps) {
-  /* Shared with SatellitesTab. This used to be a private copy of the fetch and
-     a byte-identical copy of the mapper, so both surfaces carried the same
-     three dead column reads, the same permanent-spinner guard and the same
-     one-query-per-card cost. See useSatellites for the full account. */
-  const {
-    cards: satellites,
-    registration: satRegistration,
-    loading: satLoading,
-    error: satError,
-    retry: satRetry,
-  } = useSatellites(tournament?.id, currentUserId);
   /* An agent's own players, on the first tab they land on (Dan 2026-11-08). */
-  const myPlayers = useMyPlayers(tournament, entries || [], tables || [], currentUserId);
+  const myPlayers = useMyPlayers(
+    tournament,
+    entries || [],
+    tables || [],
+    currentUserId,
+    viewerLinkClub
+  );
 
   /* ── The one-second heartbeat. Only runs when something on screen actually
         moves: a running level clock, or a countdown to a start time. ── */
   const [tick, setTick] = useState(0);
   const status = String(tournament?.status || '').toUpperCase();
-  const isRunning = status === 'RUNNING';
+  /* A multi-day event is one row: its day comes from the sealed stage plan,
+     never from day_number. Read only for an event that carries the badge. */
+  const { view: stageView } = useTournamentStageView(
+    tournament?.is_multi_day ? tournament.id : null,
+    status
+  );
+  const isRunning = tournamentInPlay(status);
   const handForHand = useTournamentHandForHand(tournament.id, currentUserId, isRunning);
-  const isCompleted = status === 'COMPLETED';
+  const closingStatus = tournamentClosingStatus(status);
+  const isCompleted = closingStatus === 'Completed';
+  const isCompleting = closingStatus === 'Completing';
   /* CANCELLED IS ITS OWN STATE (2026-10-04 review pass). It is neither running
      nor completed, so it fell through to the pre-start branch: the hero band
      counted down "Starts In" to an event that will never start (or sat on
      0:00), ticking once a second, over tiles for Remaining, Blinds Up and
      Late Reg. The header and the footer both said Cancelled; this tab said
      the opposite. */
-  const isCancelled = status === 'CANCELLED';
+  const isCancelled = closingStatus === 'Cancelled';
   /* BAGGED (multi-day, between days): live, but no table and no clock. It is
      neither finished nor about to start, so it gets its own hero line and no
      one-second heartbeat. */
   const isBagged = isBaggedStatus(status);
   const startsWhenFull =
-    tournamentStartsWhenFull(tournament) && !isRunning && !isCompleted && !isCancelled && !isBagged;
+    tournamentStartsWhenFull(tournament) && !isRunning && !closingStatus && !isBagged;
   const { maintenanceBreak } = useMaintenanceBreak();
   const eventPaused = isRunning && tournament?.on_break === true;
-  const [observedPause, setObservedPause] = useState<{
-    id: string;
-    index: number;
-    anchor: number | null;
-  } | null>(null);
-  const clockAnchor = Date.parse(tournament?.level_started_at || '');
-  const clockIndex = Number(tournament?.current_level);
-  const pauseForThisEvent = observedPause?.id === tournament?.id ? observedPause : null;
-  const creditedClock = Boolean(
-    pauseForThisEvent &&
-    ((Number.isFinite(clockAnchor) &&
-      (pauseForThisEvent.anchor === null || clockAnchor > pauseForThisEvent.anchor)) ||
-      (Number.isInteger(clockIndex) && clockIndex > pauseForThisEvent.index))
-  );
-  // The engine clears on_break before it persists the resumed level anchor.
-  // Hold an observed pause through that gap; neither deadline expiry nor a
-  // global maintenance release can credit this tournament's clock.
-  const waitingForClock = isRunning && Boolean(pauseForThisEvent) && !creditedClock;
+  const waitingForClock = useTournamentClockResume(tournament, isRunning, eventPaused);
   const clockPaused = eventPaused || waitingForClock;
-  useEffect(() => {
-    if (eventPaused) {
-      setObservedPause({
-        id: tournament.id,
-        index: Number.isInteger(clockIndex) ? clockIndex : -1,
-        anchor: Number.isFinite(clockAnchor) ? clockAnchor : null,
-      });
-    } else if (!isRunning || observedPause?.id !== tournament?.id || creditedClock) {
-      setObservedPause(null);
-    }
-  }, [eventPaused, tournament?.id, clockIndex, clockAnchor, isRunning, creditedClock]);
 
-  const isSatellite =
-    String(tournament?.variant ?? '').toLowerCase() === 'satellite' ||
-    String(tournament?.tournament_type ?? '').toUpperCase() === 'SATELLITE' ||
-    Boolean(tournament?.satellite_target_id || tournament?.satellite_target);
+  const isSatellite = isSatelliteEvent(tournament);
 
   const awardEvidence = useSatelliteAwards(tournament, entries, providedAwards, currentUserId);
+  /* The seats the satellite pays (frozen) or the current pool would pay
+     (provisional): the plan Rewards prints, never the advertised count alone
+     (2026-12-09). */
+  const satellitePlan = useSatellitePlanFor(isSatellite ? tournament : null).plan;
 
   /**
    * A finished event has nothing left that moves, and an event three days out
@@ -286,15 +290,15 @@ export default function DetailOverviewTab({
 
   const startsWithinADay =
     startAtMs !== null &&
-    startAtMs - Date.now() < 86_400_000 &&
-    startAtMs - Date.now() > -86_400_000;
+    startAtMs - serverNow() < 86_400_000 &&
+    startAtMs - serverNow() > -86_400_000;
 
   useEffect(() => {
-    if (isCompleted || isBagged || isCancelled || (startsWhenFull && !isRunning)) return;
+    if (closingStatus || isBagged || (startsWhenFull && !isRunning)) return;
     if (!isRunning && !startsWithinADay) return;
     const id = setInterval(() => setTick((n) => (n + 1) % 86_400), 1000);
     return () => clearInterval(id);
-  }, [isCompleted, isBagged, isCancelled, isRunning, startsWithinADay, startsWhenFull]);
+  }, [closingStatus, isBagged, isRunning, startsWithinADay, startsWhenFull]);
 
   /* Who is still in, counted ONCE. `field` below builds its figures from this
      same list, so the deal gate and the displayed count cannot disagree -- and
@@ -330,11 +334,10 @@ export default function DetailOverviewTab({
     const list = Array.isArray(entries) ? entries : [];
     const alive = aliveList;
     const eliminated = list.length - alive.length;
-    const totalChips = alive.reduce((sum, e) => sum + (Number(e.chips) || 0), 0);
+    const totalChips = alive.reduce((sum, e) => sum + safePositive(e.chips), 0);
+    const startingChips = Math.trunc(safePositive(tournament?.starting_chips));
     const avgStack =
-      alive.length > 0 && totalChips > 0
-        ? Math.trunc(totalChips / alive.length)
-        : Number(tournament?.starting_chips) || 0;
+      alive.length > 0 && totalChips > 0 ? Math.trunc(totalChips / alive.length) : startingChips;
     return {
       entries: list.length,
       alive: alive.length,
@@ -352,20 +355,21 @@ export default function DetailOverviewTab({
       index: Math.max(0, Number(tournament?.current_level) || 0),
       isBreak: false,
       amountsKnown: false,
-      sb: opening?.smallBlind ?? 0,
-      bb: opening?.bigBlind ?? 0,
-      ante: opening?.ante ?? 0,
-      nextSb: blindLevels?.[1]?.smallBlind ?? 0,
-      nextBb: blindLevels?.[1]?.bigBlind ?? 0,
+      sb: safePositive(opening?.smallBlind),
+      bb: safePositive(opening?.bigBlind),
+      ante: safePositive(opening?.ante),
+      nextSb: safePositive(blindLevels?.[1]?.smallBlind),
+      nextBb: safePositive(blindLevels?.[1]?.bigBlind),
       remaining: 0,
-      duration: (opening?.duration ?? 0) * 60,
+      duration: safePositive(opening?.duration) * 60,
     };
     if (!tournament) return fallback;
     try {
-      const ls = tournamentService.getCurrentLevelState(tournament);
+      const ls = tournamentService.getCurrentLevelState(tournament, serverNow());
       const cur = ls.currentLevel as LooseLevel | null;
       const next = ls.nextLevel as LooseLevel | null;
-      const durMin = Number(blindLevels?.[ls.levelIndex]?.duration) || 0;
+      const durMin = safePositive(blindLevels?.[ls.levelIndex]?.duration);
+      const rawRemaining = Number(ls.timeRemainingSeconds);
       return {
         index: ls.levelIndex,
         isBreak: Boolean(cur?.isBreak),
@@ -375,7 +379,7 @@ export default function DetailOverviewTab({
         ante: anteOf(cur),
         nextSb: sbOf(next),
         nextBb: bbOf(next),
-        remaining: Math.max(0, Math.floor(Number(ls.timeRemainingSeconds) || 0)),
+        remaining: Number.isFinite(rawRemaining) && rawRemaining > 0 ? Math.floor(rawRemaining) : 0,
         duration: durMin * 60,
       };
     } catch (e) {
@@ -388,7 +392,7 @@ export default function DetailOverviewTab({
   const secondsToStart = useMemo(() => {
     void tick;
     if (startAtMs === null) return 0;
-    return Math.max(0, Math.floor((startAtMs - Date.now()) / 1000));
+    return Math.max(0, Math.floor((startAtMs - serverNow()) / 1000));
   }, [startAtMs, tick]);
 
   const payoutStructure = useMemo(() => resolvePayoutStructure(tournament) ?? [], [tournament]);
@@ -402,12 +406,32 @@ export default function DetailOverviewTab({
      every prize, so a finished Diamond event read as though it had paid its
      winners in chips. Compact chips at a chip event, character for character
      as before; whole Diamonds at a Diamond one; the word follows the unit. */
-  const podiumPrize = (n: number) =>
-    `${
-      normalizeUnitCents(overviewUnitCents) === CHIP_UNIT_CENTS
-        ? chipsCompact(n)
-        : formatPrizeAtUnit(n, overviewUnitCents)
-    } ${moneyWordAtUnit(overviewUnitCents)}`;
+  const podiumPrize = useCallback(
+    (n: number) =>
+      `${
+        normalizeUnitCents(overviewUnitCents) === CHIP_UNIT_CENTS && Number.isInteger(n)
+          ? chipsCompact(n)
+          : formatPrizeAtUnit(n, overviewUnitCents)
+      } ${moneyWordAtUnit(overviewUnitCents)}`,
+    [overviewUnitCents]
+  );
+
+  const isBountyEvent = Boolean(
+    tournament?.is_bounty || tournament?.is_pko || tournament?.is_mystery_bounty
+  );
+  const isCurrentBba =
+    level.amountsKnown &&
+    !level.isBreak &&
+    level.ante > 0 &&
+    level.bb > 0 &&
+    (Boolean(tournament?.big_blind_ante) || level.ante === level.bb);
+  const isOpeningBba = useMemo(() => {
+    const opening = (blindLevels || []).find((row) => !row.isBreak);
+    if (!opening) return false;
+    const ante = safePositive(opening.ante);
+    const bb = safePositive(opening.bigBlind);
+    return ante > 0 && bb > 0 && (Boolean(tournament?.big_blind_ante) || ante === bb);
+  }, [blindLevels, tournament?.big_blind_ante]);
 
   /* ── Prize pool: the stored pool is authoritative. The total is places plus
      bounties, net of rake; the guarantee is never printed as the pool, and
@@ -423,23 +447,14 @@ export default function DetailOverviewTab({
         tournament?.total_rake,
         tournament?.prize_pool_finalized === true
       ),
-      ladder: effectivePlaceLadderPool(
-        tournament?.prize_pool,
-        tournament?.guaranteed_prize,
-        payoutStructure,
-        field.entries,
-        tournament?.bubble_protection === true,
-        Number(tournament?.buy_in_amount) || 0,
-        isSatellite,
-        tournament?.bounty_pool,
-        tournament?.total_rake,
-        tournament?.prize_pool_finalized === true
-      ),
-      guarantee: Number(tournament?.guaranteed_prize) || 0,
+      places: safePositive(tournament?.prize_pool),
+      bounties: safePositive(tournament?.bounty_pool),
+      guarantee: safePositive(tournament?.guaranteed_prize),
     };
-  }, [tournament, field.entries, payoutStructure, isSatellite]);
+  }, [tournament]);
 
   const lateRegText = useMemo(() => {
+    void tick; // Re-evaluate the entry deadline on the clock heartbeat.
     if (isRunning && !tournamentEntryWindowOpen(tournament, serverNow())) return 'Closed';
     const levels = Number(tournament?.late_reg_levels ?? tournament?.rebuy_levels) || 0;
     const mins = Number(tournament?.late_reg_mins) || 0;
@@ -457,6 +472,15 @@ export default function DetailOverviewTab({
   /* ── The nine stat tiles. ── */
   const stats = useMemo<StatTile[]>(() => {
     const maxPlayers = tournament ? getTournamentEntryCapacity(tournament) : null;
+    const bountyShortLabel = tournament?.is_mystery_bounty ? 'Mystery' : 'Bounty';
+    const prizeSub =
+      isBountyEvent && prize.bounties > 0
+        ? prize.guarantee > 0
+          ? `${chipsCompact(prize.guarantee)} GTD · ${chipsCompact(prize.bounties)} ${bountyShortLabel}`
+          : `${chipsCompact(prize.places)} Places · ${chipsCompact(prize.bounties)} ${bountyShortLabel}`
+        : prize.guarantee > 0
+          ? `${chipsCompact(prize.guarantee)} GTD`
+          : undefined;
     /* A FINISHED EVENT (2026-10-04). The nine tiles below describe an event in
        progress. On a finished one they read "Remaining 7" (the seat winners,
        who are not playing), "Tables 0", "Blinds Up -" and "Late Reg Closed":
@@ -469,7 +493,7 @@ export default function DetailOverviewTab({
           key: 'prize',
           label: 'Prize Pool',
           value: prize.effective > 0 ? chipsCompact(prize.effective) : '-',
-          sub: prize.guarantee > 0 ? `${chipsCompact(prize.guarantee)} GTD` : undefined,
+          sub: prizeSub,
           tone: 'accent',
         },
       ];
@@ -481,7 +505,7 @@ export default function DetailOverviewTab({
           sub: 'Qualified For Target',
         });
       } else {
-        const paid = finished.paid > 0 ? finished.paid : payoutStructure.length;
+        const paid = finished.paid;
         done.push({ key: 'paid', label: 'Places Paid', value: paid > 0 ? chips(paid) : '-' });
       }
       return done;
@@ -489,21 +513,30 @@ export default function DetailOverviewTab({
     /* A cancelled event has no field in play and no clock. It says how many
        had entered and what it would have cost, and nothing that implies it is
        still going to happen. */
-    if (isCancelled) {
+    if (closingStatus && !isCompleted) {
       return [
         { key: 'entries', label: 'Entries', value: chips(field.entries) },
         {
           key: 'buyin',
           label: 'Buy-In',
           value: formatBuyIn(
-            Number(tournament?.buy_in_amount) || 0,
-            Number(tournament?.buy_in_fee) || 0,
+            safePositive(tournament?.buy_in_amount),
+            safePositive(tournament?.buy_in_fee),
             tournament
           ),
         },
-        { key: 'state', label: 'Status', value: 'Cancelled', tone: 'warn' },
+        { key: 'state', label: 'Status', value: closingStatus, tone: 'warn' },
       ];
     }
+    const avgStackBB =
+      isRunning &&
+      field.alive > 0 &&
+      field.totalChips > 0 &&
+      level.amountsKnown &&
+      !level.isBreak &&
+      level.bb > 0
+        ? Math.trunc(field.avgStack / level.bb)
+        : null;
     return [
       {
         key: 'remaining',
@@ -519,12 +552,13 @@ export default function DetailOverviewTab({
         key: 'avg',
         label: 'Avg Stack',
         value: stackChips(field.avgStack),
+        sub: avgStackBB !== null ? `${chips(avgStackBB)} BB` : undefined,
       },
       {
         key: 'total',
         label: 'Total Chips',
         value: stackChips(
-          field.totalChips || field.entries * (Number(tournament?.starting_chips) || 0)
+          field.totalChips || field.entries * Math.trunc(safePositive(tournament?.starting_chips))
         ),
       },
       { key: 'tables', label: 'Tables', value: chips(tables?.length || 0) },
@@ -544,7 +578,7 @@ export default function DetailOverviewTab({
         key: 'prize',
         label: 'Prize Pool',
         value: prize.effective > 0 ? chipsCompact(prize.effective) : 'TBD',
-        sub: prize.guarantee > 0 ? `${chipsCompact(prize.guarantee)} GTD` : undefined,
+        sub: prizeSub,
         tone: 'accent',
       },
       { key: 'out', label: 'Eliminated', value: chips(field.eliminated) },
@@ -555,16 +589,19 @@ export default function DetailOverviewTab({
     level,
     isRunning,
     isCompleted,
-    isCancelled,
+    closingStatus,
     clockPaused,
     lateRegText,
     prize,
+    isBountyEvent,
     tournament,
     finished,
-    payoutStructure,
   ]);
 
   /* ── Rule tags. One wrapping row; these were six separate paragraphs. ── */
+  const personalEntry = currentUserId
+    ? aliveList.find((player) => player.user_id === currentUserId)
+    : undefined;
   const tags = useMemo(() => {
     const t = tournament || ({} as Record<string, unknown>);
     const out: Array<{ label: string; kind: 'default' | 'action' | 'good' | 'danger' | 'mute' }> =
@@ -595,13 +632,15 @@ export default function DetailOverviewTab({
     if (t.ban_chat) out.push({ label: 'No Chat', kind: 'mute' });
     if (t.early_bird_enabled && Number(t.early_bird_chips) > 0)
       out.push({ label: `Early Bird +${chipsCompact(Number(t.early_bird_chips))}`, kind: 'good' });
-    if (isRegistered) out.push({ label: 'You Are In', kind: 'good' });
+    if (isRegistered && !closingStatus && (!isRunning || personalEntry))
+      out.push({ label: 'You Are In', kind: 'good' });
     return out;
-  }, [tournament, blindLevels, isRegistered, isSatellite]);
+  }, [tournament, blindLevels, isRegistered, isSatellite, closingStatus, isRunning, personalEntry]);
 
   /* ── The former label/value list, minus everything the stat grid already
         answers (prize pool, entries, late reg). ── */
   const info = useMemo<InfoItem[]>(() => {
+    void tick; // Keep time-based entry terms and duration in sync with the clock.
     const t = tournament || ({} as Record<string, unknown>);
     /* THE REBUY WINDOW IS READ, NOT ASSUMED (2026-10-04 review pass). This was
        `late_reg_levels ?? rebuy_levels ?? 8, || 8`: an event that configured
@@ -682,11 +721,18 @@ export default function DetailOverviewTab({
         : []),
       {
         key: 'when',
-        label: isRunning ? 'Started' : isCompleted ? 'Ended' : isCancelled ? 'Was Due' : 'Starts',
+        label:
+          isRunning || isCompleting
+            ? 'Started'
+            : isCompleted
+              ? 'Ended'
+              : isCancelled
+                ? 'Was Due'
+                : 'Starts',
         value: startsWhenFull
           ? 'When Full'
           : shortDate(
-              isRunning ? t.started_at : isCompleted ? t.ended_at || t.started_at : t.start_time
+              isRunning || isCompleting ? t.started_at : isCompleted ? t.ended_at : t.start_time
             ),
       },
       { key: 'entries', label: 'Entries', value: chips(field.entries) },
@@ -706,10 +752,50 @@ export default function DetailOverviewTab({
       });
     }
 
-    if (t.is_bounty) {
+    if (isCurrentBba || isOpeningBba) {
+      rows.push({
+        key: 'ante-structure',
+        label: 'Ante Structure',
+        value: 'Big Blind Ante (BBA)',
+      });
+    }
+
+    if (satellitePlan) {
+      const planMoney = satellitePlanMoney(overviewUnitCents);
+      rows.push({
+        key: 'satellite-seats',
+        label: satellitePlan.provisional ? 'Seats At Current Pool' : 'Seats Awarded',
+        value: [
+          satelliteSeatsLine(satellitePlan),
+          satelliteLeftOverLine(satellitePlan, planMoney),
+          satelliteNextSeatLine(satellitePlan, planMoney),
+          satellitePlan.provisional ? 'Provisional' : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        wide: true,
+        tone: 'accent',
+      });
+    }
+
+    if (isBountyEvent && (prize.places > 0 || prize.bounties > 0)) {
+      rows.push({
+        key: 'place-pool',
+        label: 'Place Prize Pool',
+        value: prize.places > 0 ? podiumPrize(prize.places) : '--',
+      });
+      rows.push({
+        key: 'bounty-pool',
+        label: t.is_mystery_bounty ? 'Mystery Bounty Pool' : 'Bounty Pool',
+        value: prize.bounties > 0 ? podiumPrize(prize.bounties) : '--',
+        tone: 'danger',
+      });
+    }
+
+    if (t.is_bounty || t.is_pko || (t.is_mystery_bounty && safePositive(t.bounty_amount) > 0)) {
       /* THE HEAD AT THE EVENT'S UNIT (2026-09-21): `money` at a chip event,
          exactly as before, and whole Diamonds that say so at a Diamond one. */
-      const head = Number(t.bounty_amount) || 0;
+      const head = safePositive(t.bounty_amount);
       const headFigure =
         normalizeUnitCents(overviewUnitCents) === CHIP_UNIT_CENTS
           ? money(head)
@@ -764,7 +850,7 @@ export default function DetailOverviewTab({
       rows.push({
         key: 'spin',
         label: 'Spin Multiplier',
-        value: spinMultiplierLabel(tournament) ?? 'Revealed at start',
+        value: spinMultiplierLabel(tournament) ?? 'Revealed At Start',
         tone: 'accent',
       });
     }
@@ -772,7 +858,7 @@ export default function DetailOverviewTab({
       rows.push({
         key: 'days',
         label: 'Multi-Day',
-        value: `Day ${Number(t.day_number) || 1} of ${Number(t.total_days) || 2}`,
+        value: multiDayProgressLabel(stageView, t.total_days),
       });
     }
     return rows;
@@ -782,11 +868,20 @@ export default function DetailOverviewTab({
     isRunning,
     isCompleted,
     isCancelled,
+    isCompleting,
     startsWhenFull,
     field.entries,
     mysteryBounty?.inventory,
     overviewUnitCents,
+    isBountyEvent,
+    isCurrentBba,
+    isOpeningBba,
+    prize.places,
+    prize.bounties,
+    satellitePlan,
+    podiumPrize,
     clockPaused,
+    stageView,
     maintenanceBreak.active,
     tick,
   ]);
@@ -794,32 +889,19 @@ export default function DetailOverviewTab({
   /* ── Podium, for a finished event. ── */
   const podium = useMemo(() => {
     if (!isCompleted) return [];
-    /* The EFFECTIVE pool, not the raw one. Rewards prints first place off the
-       guarantee-floored figure; printing the raw `prize_pool` here made the two
-       tabs quote different money for the same finish on any overlay event. */
-    const pool = prize.ladder;
+    // A place ladder cannot establish a payment, especially after a deal.
     return (Array.isArray(entries) ? entries : [])
-      .filter((e) => typeof e.position === 'number' && (e.position as number) <= 3)
-      .sort((a, b) => (a.position || 99) - (b.position || 99))
-      .map((player) => {
-        const row = payoutStructure.find((p) => p.place === player.position);
-        // The whole structure, not one percentage: the last paid place absorbs
-        // the residual, so a place cannot be priced without the others.
-        const recorded = Number(player.prize);
-        return {
-          player,
-          prizeValue: isSatellite
-            ? Number.isFinite(recorded)
-              ? recorded
-              : 0
-            : Number.isFinite(recorded)
-              ? recorded
-              : row && pool !== null
-                ? placePrize(pool, payoutStructure, row.place, overviewUnitCents)
-                : 0,
-        };
-      });
-  }, [isCompleted, entries, payoutStructure, prize.ladder, overviewUnitCents, isSatellite]);
+      .filter(
+        (entry) =>
+          Number.isSafeInteger(entry.position) && entry.position! >= 1 && entry.position! <= 3
+      )
+      .sort((a, b) => a.position! - b.position!)
+      .map((player) => ({ player, prizeValue: player.prize }));
+  }, [isCompleted, entries]);
+  const champion =
+    !isSatellite && podium.filter(({ player }) => player.position === 1).length === 1
+      ? podium.find(({ player }) => player.position === 1 && player.status === 'winner')?.player
+      : undefined;
 
   /**
    * The runners-up list under the podium.
@@ -831,16 +913,9 @@ export default function DetailOverviewTab({
   const finishers = useMemo(() => {
     if (!isCompleted) return [];
     const list = Array.isArray(entries) ? entries : [];
-    /* "In The Money" has to mean it (2026-10-04). This listed the next ten
-       finishing positions whoever they were, so a satellite printed 10th,
-       11th and 12th - who won nothing - under "In The Money Behind Them".
-       Where prizes are recorded per player, only the paid ones are listed.
-       An event settled before prizes were recorded keeps the old list, since
-       there is nothing to tell paid from unpaid by. */
-    const prizesRecorded = list.some((e) => Number(e.prize) > 0);
     return list
       .filter((e) => typeof e.position === 'number' && (e.position as number) > 3)
-      .filter((e) => !prizesRecorded || Number(e.prize) > 0)
+      .filter((e) => Number(e.prize) > 0)
       .sort((a, b) => (a.position || 999) - (b.position || 999))
       .slice(0, 10);
   }, [isCompleted, entries]);
@@ -885,6 +960,14 @@ export default function DetailOverviewTab({
      types.ts: on a structure whose places do not run contiguously from 1, the
      count is a place that is not in the money, and hand-for-hand would start
      at the wrong point. */
+  const registeredAt = useMemo(
+    () =>
+      (entries || []).reduce((first, entry) => {
+        const stamp = Date.parse(entry.created_at || '');
+        return Number.isFinite(stamp) ? Math.min(first, stamp) : first;
+      }, Infinity),
+    [entries]
+  );
   const paidPositions = useMemo(() => lastPaidPlace(payoutStructure), [payoutStructure]);
 
   if (!tournament) {
@@ -899,7 +982,7 @@ export default function DetailOverviewTab({
   }
 
   const levelProgress =
-    level.duration > 0
+    Number.isFinite(level.duration) && level.duration > 0 && Number.isFinite(level.remaining)
       ? Math.min(100, Math.max(0, (1 - level.remaining / level.duration) * 100))
       : 0;
   const urgent = isRunning && !clockPaused && level.remaining > 0 && level.remaining <= 60;
@@ -934,17 +1017,31 @@ export default function DetailOverviewTab({
             ? 'Maintenance Complete. Tables Are Resuming.'
             : 'Maintenance Break In Progress. Seats And Chips Are Safe.';
 
-  const lateRegOpen = tournamentEntryWindowOpen(tournament, serverNow());
+  /* The same clock the lobby card counts (mttPhaseText). The strict deadline
+     alone has no answer for an add-on event until its add-on window opens, so
+     this read "--:--" for the whole of late registration (Dan 2026-12-22). */
+  const nowMs = serverNow();
+  const lateRegOpen = tournamentEntryWindowOpen(tournament, nowMs);
+  const lateRegRow = tournament as unknown as LobbyTournamentRow;
+  const lateRegProjection = lateRegOpen ? lateRegCountdown(lateRegRow, nowMs) : null;
   const lateRegDeadline = lateRegOpen
-    ? lateRegEndMs(tournament as unknown as LobbyTournamentRow)
+    ? (lateRegProjection?.endMs ?? lateRegEndMs(lateRegRow))
     : null;
-  const lateRegTime =
-    lateRegDeadline === null
-      ? lateRegOpen
-        ? '--:--'
-        : '-'
-      : clockText(Math.max(0, (lateRegDeadline - serverNow()) / 1000));
+  const lateRegCounting = lateRegDeadline !== null && lateRegDeadline > nowMs;
+  const addOnStarting = lateRegOpen && !lateRegCounting && tournament.add_on_available === true;
+  const lateRegTime = lateRegCounting
+    ? clockText((lateRegDeadline - nowMs) / 1000)
+    : addOnStarting
+      ? 'Starting'
+      : lateRegOpen
+        ? 'Open'
+        : '-';
 
+  // The countdown already presents these three figures alongside the blinds.
+  const scheduledCountdown = status === 'REGISTERING' && !startsWhenFull;
+  const visibleStats = scheduledCountdown
+    ? stats.filter(({ key }) => key !== 'level' && key !== 'tables' && key !== 'latereg')
+    : stats;
   const heroTime = clockPaused
     ? pauseLabel === 'Expected Resume In'
       ? clockText(resumeSeconds)
@@ -959,9 +1056,15 @@ export default function DetailOverviewTab({
   const heroEyebrow = clockPaused
     ? pauseLabel
     : isRunning
-      ? lateRegOpen
-        ? 'Late Reg Ends In'
-        : 'Registration Closed'
+      ? lateRegCounting
+        ? lateRegProjection?.phase === 'add_on'
+          ? 'Add-On Ends In'
+          : 'Late Reg Ends In'
+        : addOnStarting
+          ? 'Add-On'
+          : lateRegOpen
+            ? 'Late Registration'
+            : 'Registration Closed'
       : isBagged
         ? 'Day Complete'
         : isCancelled
@@ -981,6 +1084,42 @@ export default function DetailOverviewTab({
             : startsWhenFull
               ? `${chips(field.entries)} Registered`
               : `${shortDate(tournament.start_time)} - ${chips(field.entries)} Registered`);
+
+  const finalTable =
+    isUnlimitedTournamentFormat(tournament) && tournament.final_table_triggered === true;
+  const breakRule = {
+    hourly: 'Hourly At :55',
+    none: 'No Hourly Breaks',
+    unknown: 'Schedule Unavailable',
+  }[hourlyBreakSchedule(tournament)];
+  const closeRule = info.find((item) => item.key === 'late-registration-closes')?.value;
+  const elapsed = info.find((item) => item.key === 'running-time')?.value;
+  const addOn = info.find((item) => item.key === 'addon-when');
+  const linkedEvent = linkedTournament(tournament, isSatellite);
+  const flightNumber = Number(tournament.flight_number);
+  const linkedFlight =
+    linkedEvent && !isSatellite && Number.isSafeInteger(flightNumber) && flightNumber > 0
+      ? Number(tournament.day_number) === 1
+        ? extractFlightLabel({
+            day_number: 1,
+            flight_number: flightNumber,
+            parent_tournament_id: linkedEvent,
+          })
+        : 'Flight ' + flightNumber
+      : null;
+  const eventPhase =
+    closingStatus ||
+    (isBagged
+      ? 'Bagged'
+      : isRunning
+        ? clockPaused || maintenanceBreak.active
+          ? 'On Break'
+          : lateRegOpen
+            ? 'Late Registration'
+            : 'Running'
+        : status === 'REGISTERING'
+          ? 'Registration Open'
+          : 'Scheduled');
 
   return (
     <section className="dov" aria-label="Tournament Overview">
@@ -1010,7 +1149,8 @@ export default function DetailOverviewTab({
                 {qualifiers.map((player) => (
                   <li key={player.user_id} className="dov-finisher dov-finisher--qualified">
                     <span className="dov-finisher__pos">
-                      {awardEvidence.kindFor(player.user_id, player.prize) === 'ticket'
+                      {awardEvidence.awardFor(player.user_id, player.prize, player.position)
+                        .kind === 'seat'
                         ? 'Seat'
                         : 'Win'}
                     </span>
@@ -1019,8 +1159,10 @@ export default function DetailOverviewTab({
                       <div className="dov-podium__prize">
                         {Number(player.prize) > 0
                           ? satelliteAwardLabel(
-                              awardEvidence.kindFor(player.user_id, player.prize),
-                              formatPrizeAtUnit(Number(player.prize), overviewUnitCents)
+                              awardEvidence.awardFor(player.user_id, player.prize, player.position),
+                              Number(player.prize),
+                              (value) => formatPrizeAtUnit(value, overviewUnitCents),
+                              moneySuffixAtUnit(overviewUnitCents)
                             )
                           : 'Award Details Unavailable'}
                       </div>
@@ -1041,21 +1183,66 @@ export default function DetailOverviewTab({
                   key={player.user_id}
                   className={`dov-podium__card dov-podium__card--p${player.position}`}
                 >
+                  <img
+                    className="dov-podium__portrait"
+                    width="38"
+                    height="38"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    src={getAvatarWithFallback(
+                      player.avatar_url,
+                      player.user_id,
+                      player.username || '?',
+                      44
+                    )}
+                    onError={handleAvatarImageError}
+                  />
+                  {champion === player && (
+                    <strong className="dov-champion">
+                      <IconTrophy size={16} />
+                      Champion
+                    </strong>
+                  )}
                   <span className="dov-podium__place">{ordinal(player.position)}</span>
                   <span className="dov-podium__name">{player.username}</span>
                   <span className="dov-podium__prize">
-                    {prizeValue > 0
+                    {prizeValue != null && Number.isFinite(prizeValue) && prizeValue > 0
                       ? isSatellite
                         ? satelliteAwardLabel(
-                            awardEvidence.kindFor(player.user_id, player.prize),
-                            formatPrizeAtUnit(prizeValue, overviewUnitCents)
+                            awardEvidence.awardFor(player.user_id, player.prize, player.position),
+                            prizeValue,
+                            (value) => formatPrizeAtUnit(value, overviewUnitCents),
+                            moneySuffixAtUnit(overviewUnitCents)
                           )
                         : podiumPrize(prizeValue)
-                      : '-'}
+                      : prizeValue === 0 || isSatellite
+                        ? '-'
+                        : 'Unconfirmed'}
                   </span>
+                  {safePositive(player.bounty_winnings) > 0 && (
+                    <span className="dov-podium__bounty">
+                      Bounties: {podiumPrize(Number(player.bounty_winnings))}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
+          )}
+          {finalTable && !isSatellite && (
+            <FinalTableResults
+              key={JSON.stringify([
+                tournament.id,
+                currentUserId,
+                tournament.started_at,
+                tournament.ended_at,
+              ])}
+              id={tournament.id}
+              started={tournament.started_at}
+              ended={tournament.ended_at}
+              entries={entries}
+              unit={overviewUnitCents}
+            />
           )}
           {finishers.length > 0 && (
             <>
@@ -1070,12 +1257,94 @@ export default function DetailOverviewTab({
                   <li key={player.user_id} className="dov-finisher">
                     <span className="dov-finisher__pos">{ordinal(player.position)}</span>
                     <span className="dov-finisher__name">{player.username}</span>
+                    {!isSatellite && (
+                      <span className="dov-finisher__award">
+                        {formatPrizeAtUnit(player.prize, overviewUnitCents)}{' '}
+                        {moneyWordAtUnit(overviewUnitCents)}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
             </>
           )}
         </div>
+      ) : isCompleting ? (
+        <section className="tl-panel dov-podium-panel" aria-label="Tournament Results">
+          <div className="tl-section-head">
+            <h3>Results Are Being Finalized</h3>
+          </div>
+        </section>
+      ) : scheduledCountdown ? (
+        <section className="console-countdown" aria-label="Tournament Starts In">
+          <h3>
+            Tournament <span className="dov-hero__eyebrow">{heroEyebrow}</span>
+          </h3>
+          <strong className="console-time dov-hero__time">{heroTime}</strong>
+          <small className="dov-hero__note">{heroNote}</small>
+          <dl className="console-facts">
+            <div>
+              <dt>Buy-In</dt>
+              <dd>
+                {money(
+                  totalBuyIn(Number(tournament.buy_in_amount), tournament.buy_in_fee, tournament)
+                )}{' '}
+                {tournamentRowUnitCents(tournament) === DIAMOND_UNIT_CENTS ? 'Diamonds' : 'Chips'}
+              </dd>
+            </div>
+            {prize.guarantee > 0 && (
+              <div>
+                <dt>Guaranteed</dt>
+                <dd>{chips(prize.guarantee)}</dd>
+              </div>
+            )}
+          </dl>
+          <dl className="console-pair">
+            <div>
+              <dt>Entries</dt>
+              <dd>{field.entries}</dd>
+            </div>
+            <div>
+              <dt>Starting Stack</dt>
+              <dd>{chips(tournament.starting_chips)}</dd>
+            </div>
+          </dl>
+          <div className="mtt-instruments">
+            {[
+              ['Level', level.index + 1],
+              ['Blinds', level.amountsKnown ? `${level.sb} / ${level.bb}` : '-'],
+              ...(level.amountsKnown && level.ante > 0
+                ? [
+                    [
+                      'Ante',
+                      isCurrentBba ? `${chipsCompact(level.ante)} BBA` : chipsCompact(level.ante),
+                    ],
+                  ]
+                : []),
+              [
+                'Next',
+                blindLevels[1]?.isBreak
+                  ? 'Break'
+                  : level.nextBb > 0
+                    ? `${level.nextSb} / ${level.nextBb}`
+                    : '-',
+              ],
+              ['Late Reg', lateRegText],
+              [
+                'Levels',
+                Number.isFinite(level.duration) && level.duration > 0
+                  ? `${Math.round((level.duration / 60) * 100) / 100} Min`
+                  : '-',
+              ],
+              ['Tables', tables?.length ?? 0],
+            ].map(([label, value]) => (
+              <div key={label}>
+                {label}
+                <strong>{value}</strong>
+              </div>
+            ))}
+          </div>
+        </section>
       ) : (
         <div className="tl-panel dov-hero" aria-live="off">
           <div className="dov-hero__main">
@@ -1120,6 +1389,11 @@ export default function DetailOverviewTab({
                       ? `Ante ${chipsCompact(level.ante)}`
                       : 'No Ante'}
                 </span>
+                {isCurrentBba && (
+                  <span className="tl-badge dov-blind__bba" title="Big Blind Ante">
+                    BBA
+                  </span>
+                )}
               </div>
               <div className="dov-blind dov-blind--next">
                 <span className="dov-blind__label">Next</span>
@@ -1131,13 +1405,44 @@ export default function DetailOverviewTab({
               </div>
             </div>
           </div>
-          {/* Decoration: the hero clock above it IS the value. */}
-          {!clockPaused && (
-            <div className="tl-meter dov-hero__meter" aria-hidden="true">
-              <div
-                className={`tl-meter__fill${urgent ? ' tl-meter__fill--under' : ''}`}
-                style={{ width: `${levelProgress}%` }}
-              />
+          <dl className="arena-event-facts">
+            <div>
+              <dt>Buy-In</dt>
+              <dd>
+                {money(
+                  totalBuyIn(Number(tournament.buy_in_amount), tournament.buy_in_fee, tournament)
+                )}{' '}
+                {tournamentRowUnitCents(tournament) === DIAMOND_UNIT_CENTS ? 'Diamonds' : 'Chips'}
+              </dd>
+            </div>
+            {prize.guarantee > 0 && (
+              <div>
+                <dt>Guaranteed</dt>
+                <dd>{chips(prize.guarantee)}</dd>
+              </div>
+            )}
+          </dl>
+          <div className="mtt-pair">
+            <div>
+              Entries<strong>{field.entries}</strong>
+            </div>
+            <div>
+              Starting Stack<strong>{chips(Number(tournament.starting_chips) || 0)}</strong>
+            </div>
+          </div>
+          {isRunning && !clockPaused && level.duration > 0 && level.amountsKnown && (
+            <div
+              role="progressbar"
+              aria-label={level.isBreak ? 'Break Progress' : 'Level Progress'}
+              aria-valuenow={Math.round(levelProgress)}
+              aria-valuetext={`${clockText(level.remaining)} Remaining`}
+            >
+              <div className="tl-meter dov-hero__meter" aria-hidden="true">
+                <div
+                  className={`tl-meter__fill${urgent ? ' tl-meter__fill--under' : ''}`}
+                  style={{ width: `${levelProgress}%` }}
+                />
+              </div>
             </div>
           )}
         </div>
@@ -1154,7 +1459,7 @@ export default function DetailOverviewTab({
       )}
 
       {/* Multi-day schedule, bag, leaders and Day 2 seat. Renders null unless
-          the multi-day capability is available and this event has a plan. */}
+          this event already has a sealed plan. */}
       <MultiDayStagePanel tournamentId={tournament.id} status={tournament.status} />
 
       {/* Bubble play. Renders null unless hand-for-hand is actually on. */}
@@ -1168,7 +1473,7 @@ export default function DetailOverviewTab({
 
       {/* ── BAND 2 — the figures that move ── */}
       <div className="tl-stat-grid dov-stats">
-        {stats.map((tile) => (
+        {visibleStats.map((tile) => (
           <div key={tile.key} className="tl-stat">
             <span className="tl-stat__label">{tile.label}</span>
             <span className={`tl-stat__value${tile.tone ? ` tl-stat__value--${tile.tone}` : ''}`}>
@@ -1178,6 +1483,158 @@ export default function DetailOverviewTab({
           </div>
         ))}
       </div>
+
+      {!tournamentStartsWhenFull(tournament) && (
+        <details className="tl-panel dov-path" key={tournament.id}>
+          <summary>
+            <strong>Event Timeline</strong>
+            <span>{eventPhase}</span>
+          </summary>
+          <dl>
+            {linkedFlight && (
+              <div>
+                <dt>Flight</dt>
+                <dd>{linkedFlight}</dd>
+              </div>
+            )}
+            {!isCancelled && (
+              <div data-current={status === 'REGISTERING'}>
+                <dt>Registration Opens</dt>
+                <dd>
+                  {status === 'REGISTERING'
+                    ? 'Open Now'
+                    : status === 'ANNOUNCED'
+                      ? 'Time Not Published'
+                      : 'Opening Time Not Recorded'}
+                </dd>
+              </div>
+            )}
+            {Number.isFinite(registeredAt) && (
+              <div>
+                <dt>First Recorded Entry</dt>
+                <dd>{shortDate(new Date(registeredAt).toISOString())}</dd>
+              </div>
+            )}
+            {tournament.start_time && (
+              <div>
+                <dt>Scheduled Start</dt>
+                <dd>{shortDate(tournament.start_time)}</dd>
+              </div>
+            )}
+            {tournament.started_at && (
+              <div>
+                <dt>Actual Start</dt>
+                <dd>{shortDate(tournament.started_at)}</dd>
+              </div>
+            )}
+            {!isCancelled && (
+              <>
+                <div data-current={lateRegOpen && isRunning}>
+                  <dt>Late Registration</dt>
+                  <dd>{isBagged ? 'Closed' : closeRule || lateRegText}</dd>
+                </div>
+                <div data-current={clockPaused || (isRunning && maintenanceBreak.active)}>
+                  <dt>Scheduled Breaks</dt>
+                  <dd>
+                    {isRunning && maintenanceBreak.active
+                      ? 'Maintenance Break'
+                      : clockPaused
+                        ? 'Paused'
+                        : breakRule}
+                  </dd>
+                </div>
+                {addOn && (
+                  <div>
+                    <dt>Add-On Window</dt>
+                    <dd>{addOn.value}</dd>
+                  </div>
+                )}
+                {!isSatellite &&
+                  (paidPositions > 0 ||
+                    (isRunning && handForHand === true) ||
+                    (isCompleted && finished.paid > 0)) && (
+                    <div data-current={isRunning && handForHand === true}>
+                      <dt>Money Bubble</dt>
+                      <dd>
+                        {isCompleted
+                          ? finished.paid > 0
+                            ? chips(finished.paid) + ' Recorded Payouts'
+                            : 'Payouts Unconfirmed'
+                          : isRunning && handForHand === true
+                            ? 'Hand For Hand Active'
+                            : (tournament.prize_pool_finalized === true
+                                ? 'Payout Line '
+                                : 'Estimated Payout Line ') + ordinal(paidPositions)}
+                      </dd>
+                    </div>
+                  )}
+                {isUnlimitedTournamentFormat(tournament) && !isSatellite && (
+                  <div data-current={finalTable && isRunning}>
+                    <dt>Final Table</dt>
+                    <dd>
+                      {finalTable
+                        ? 'Final Table Reached'
+                        : isCompleted
+                          ? 'No Recorded Transition'
+                          : 'Awaiting Confirmation'}
+                    </dd>
+                  </div>
+                )}
+                {isRunning && personalEntry && Number.isFinite(personalEntry.chips) && (
+                  <div>
+                    <dt>Your Stack</dt>
+                    <dd>{stackChips(Number(personalEntry.chips))}</dd>
+                  </div>
+                )}
+                {isCompleted ? (
+                  <>
+                    <div>
+                      <dt>Finish Time</dt>
+                      <dd>
+                        {tournament.ended_at ? shortDate(tournament.ended_at) : 'Unavailable'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Event Duration</dt>
+                      <dd>{elapsed}</dd>
+                    </div>
+                  </>
+                ) : (
+                  <div>
+                    <dt>Completion</dt>
+                    <dd>{isCompleting ? 'Finalizing Results' : 'When Play Ends'}</dd>
+                  </div>
+                )}
+              </>
+            )}
+          </dl>
+          {onOpenTab && !isCancelled && (isCompleted || (isRunning && personalEntry)) && (
+            <button type="button" className="dov-ladder-link" onClick={() => onOpenTab('ranking')}>
+              {isCompleted ? 'Final Standings' : 'Your Ranking'}
+            </button>
+          )}
+          {onOpenTab && isCompleted && (
+            <button type="button" className="dov-ladder-link" onClick={() => onOpenTab('rewards')}>
+              View Rewards
+            </button>
+          )}
+          {onOpenEvent && linkedEvent && (
+            <button
+              type="button"
+              className="dov-ladder-link"
+              onClick={() => onOpenEvent(linkedEvent)}
+            >
+              {isSatellite ? 'Destination Tournament' : 'Parent Tournament'}
+            </button>
+          )}
+        </details>
+      )}
+
+      <SeriesPanel
+        tournament={tournament}
+        currentUserId={currentUserId}
+        onOpenEvent={onOpenEvent}
+      />
 
       {/* ── BAND 3 — rule tags ── */}
       {tags.length > 0 && (
@@ -1191,6 +1648,13 @@ export default function DetailOverviewTab({
             </span>
           ))}
         </div>
+      )}
+
+      {isFreerollTournamentLike(tournament) && (
+        <p className="dov-freeroll-disclosure" data-testid="freeroll-promo-disclosure">
+          {FREEROLL_PROMO_DISCLOSURE}{' '}
+          <PromoRulesInlineLink label="Promo Rules" className="dov-freeroll-disclosure__link" />
+        </p>
       )}
 
       {dealPanel &&
@@ -1232,71 +1696,28 @@ export default function DetailOverviewTab({
            It is all in DetailOverviewTab.css now, where the media queries can
            reach it. */}
       <div className="tl-panel dov-info tl-scroll dov-info--band">
-        <div className="dov-band">
-          {/* TOURNAMENT DETAILS */}
-          <div className="dov-band__section">
-            <h3 className="dov-band__title">Tournament Details</h3>
-            <dl className="dov-info__grid">
-              {info.map((item) => (
-                <div
-                  key={item.key}
-                  className={`dov-info__item${item.wide ? ' dov-info__item--wide' : ''}`}
-                >
-                  <dt className="dov-info__label">{item.label}</dt>
-                  <dd
-                    className={`dov-info__value${item.tone ? ` dov-info__value--${item.tone}` : ''}`}
-                  >
-                    {item.value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            {Boolean(tournament.is_mystery_bounty) && onOpenTab && (
-              <button
-                type="button"
-                className="dov-ladder-link"
-                onClick={() => onOpenTab('bounties')}
+        <div className="dov-band__section">
+          <h3 className="dov-band__title">Tournament Details</h3>
+          <dl className="dov-info__grid">
+            {info.map((item) => (
+              <div
+                key={item.key}
+                className={`dov-info__item${item.wide ? ' dov-info__item--wide' : ''}`}
               >
-                Open The Full Mystery Ladder
-              </button>
-            )}
-          </div>
-
-          {/* SATELLITE DETAILS */}
-          <div className="dov-band__section">
-            <h3 className="dov-band__title">Satellite Details</h3>
-            {satLoading ? (
-              <div className="dov-band__note" role="status" aria-live="polite" aria-busy="true">
-                Loading Satellites...
+                <dt className="dov-info__label">{item.label}</dt>
+                <dd
+                  className={`dov-info__value${item.tone ? ` dov-info__value--${item.tone}` : ''}`}
+                >
+                  {item.value}
+                </dd>
               </div>
-            ) : satError ? (
-              /* There was no error branch at all: a failed fetch reported to
-                 error reporting and then rendered the empty state, telling the player
-                 as a fact that this event has no satellites. */
-              <div className="dov-band__note dov-band__note--error" role="alert">
-                <span>{satError}</span>
-                <button type="button" className="dov-band__retry" onClick={satRetry}>
-                  Try Again
-                </button>
-              </div>
-            ) : satellites.length === 0 ? (
-              /* Was "NO SATELITTES AVAILABLE FOR THIS TOURNAMENT" -- two
-                 misspellings, and shouted, against the Title Case rule this
-                 file follows everywhere else. */
-              <div className="dov-band__note">No Satellites Available For This Tournament</div>
-            ) : (
-              <div className="dov-band__sats">
-                {satellites.map((sat) => (
-                  <SatelliteCard
-                    key={sat.id}
-                    onRegistered={satRetry}
-                    tournament={sat}
-                    knownRegistration={satRegistration ? Boolean(satRegistration[sat.id]) : null}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
+            ))}
+          </dl>
+          {Boolean(tournament.is_mystery_bounty) && onOpenTab && (
+            <button type="button" className="dov-ladder-link" onClick={() => onOpenTab('bounties')}>
+              Open The Full Mystery Ladder
+            </button>
+          )}
         </div>
       </div>
     </section>

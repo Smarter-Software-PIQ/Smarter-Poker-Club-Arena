@@ -45,6 +45,7 @@ import {
   type OpponentHudProfile,
 } from './OpponentHudProfile.js';
 import { noteFire } from '../BrainTelemetry.js';
+import { HUD_ANCHOR_K_FLOOR, hudAnchorMode, hudAnchorOf } from '../HorseEquilibriumAnchor.js';
 // the math core reads its opponent records through this packet (lane CORE-EXTEND-5; a function-only cycle)
 import './OmahaMathCoreHudRecords.js';
 // B3 math core turn/river seat-only HUD adapter (function-only cycle; default OFF behind turn/river flags)
@@ -243,6 +244,18 @@ export function decisionHudCounts(
   return installed && installed.family === family ? installed.opp[opponentId]?.eff : undefined;
 }
 
+/** The installed packet opponent entry (`eff` + `lc`) for empirical-prior consumers (N-M6), or undefined. */
+export function decisionHudOpponent(
+  opponentId: string,
+  family: HudFamily
+):
+  | { eff?: Readonly<Record<string, HudCount>>; lc?: Readonly<Record<string, HudCount>> }
+  | undefined {
+  if (!installed || installed.family !== family) return undefined;
+  const o = installed.opp[opponentId];
+  return o ? { eff: o.eff, lc: o.lc } : undefined;
+}
+
 export interface HudRead {
   stat: string;
   family: HudFamily;
@@ -271,20 +284,36 @@ export function hudStat(
   family: HudFamily,
   stat: string,
   prior?: number | null,
-  receipt = true
+  receipt = true,
+  respectExplicitPrior = false
 ): HudRead {
   try {
     const pk = installed && installed.family === family ? installed : null;
     const pri = pk?.pri[stat];
-    const k = pri ? Math.min(HUD_K_MAX, Math.max(HUD_K_MIN, pri[1])) : HUD_DEFAULT_K;
+    // THE EQUILIBRIUM ANCHOR (2026-11-26, HorseEquilibriumAnchor.ts): while an anchored reader is on, the
+    // read shrinks toward the anchor (never the population row, never a caller's measured cell) with k >= 20.
+    // Callers supplying an explicit people-only / Omaha equilibrium prior pass `respectExplicitPrior = true`
+    // (or use `hudStatWithExplicitPrior`) so `hudAnchorMode()` never clobbers their prior on n = 0.
+    const anchored = hudAnchorMode();
+    const hasExplicitPrior = typeof prior === 'number' && Number.isFinite(prior);
+    const k = anchored
+      ? Math.max(HUD_ANCHOR_K_FLOOR, pri ? Math.min(HUD_K_MAX, pri[1]) : HUD_ANCHOR_K_FLOOR)
+      : pri
+        ? Math.min(HUD_K_MAX, Math.max(HUD_K_MIN, pri[1]))
+        : HUD_DEFAULT_K;
     const pr =
-      typeof prior === 'number' && Number.isFinite(prior)
+      respectExplicitPrior && hasExplicitPrior
         ? Math.min(1, Math.max(0, prior))
-        : pri
-          ? pri[0]
-          : null;
+        : anchored
+          ? hudAnchorOf(stat)
+          : hasExplicitPrior
+            ? Math.min(1, Math.max(0, prior))
+            : pri
+              ? pri[0]
+              : null;
     const o = hudStatIsRegistered(stat) ? pk?.opp[opponentId] : undefined;
-    const c = o?.eff[stat];
+    const c0 = o?.eff[stat];
+    const c = c0 && hudRecencyBlendActive() ? blendEffWithSessionFold(o!, stat, c0) : c0;
     const n = c ? c[0] : 0;
     const hits = c ? Math.min(c[0], c[1]) : 0;
     const raw = n > 0 ? hits / n : null;
@@ -308,6 +337,20 @@ export function hudStat(
       hands: 0,
     };
   }
+}
+
+/**
+ * `hudStat` preserving an explicit caller-supplied numeric `prior` even when `hudAnchorMode()` is active
+ * (e.g., people-only `OMAHA_THIN_VALUE_PEOPLE` or Omaha equilibrium priors on n = 0).
+ */
+export function hudStatWithExplicitPrior(
+  opponentId: string,
+  family: HudFamily,
+  stat: string,
+  prior?: number | null,
+  receipt = true
+): HudRead {
+  return hudStat(opponentId, family, stat, prior, receipt, true);
 }
 
 export interface HudSpot {
@@ -391,7 +434,8 @@ export function hudLifetimeCount(
   const stat = hudContextStatId(alias, ctx);
   try {
     const pk = installed && installed.family === family ? installed : null;
-    const c = stat ? pk?.opp[opponentId]?.lc?.[stat] : undefined;
+    const o = pk?.opp[opponentId];
+    const c = stat ? (hudRecencyContextPair(o, stat) ?? o?.lc?.[stat]) : undefined;
     return c ? { n: c[0], hits: Math.min(c[0], c[1]), stat } : { n: 0, hits: 0, stat };
   } catch {
     return { n: 0, hits: 0, stat };
@@ -405,10 +449,33 @@ export function hudLifetimeCountOf(
 ): { n: number; hits: number } {
   try {
     const pk = installed && installed.family === family ? installed : null;
-    const c = pk?.opp[opponentId]?.lc?.[stat];
+    const o = pk?.opp[opponentId];
+    const c = hudRecencyContextPair(o, stat) ?? o?.lc?.[stat];
     return c ? { n: c[0], hits: Math.min(c[0], c[1]) } : { n: 0, hits: 0 };
   } catch {
     return { n: 0, hits: 0 };
+  }
+}
+/**
+ * THE CHECKED-LINE RECORD (lane LINEREC 2026-11-29; omahaRiverCheckedTurnBetReadsHisLineFrequency): his first
+ * action on the turn or river with no wager yet on it AND no wager on the previous street (opps), and the first
+ * wagers among them (bets): the profile's <t|r>.probe statistic, raw and undecayed, players and pot types pooled.
+ * Null when the decision's packet holds no profile of him or no such opportunity (the consumer then prices people).
+ */
+export function hudCheckedLineRecord(
+  opponentId: string,
+  family: HudFamily,
+  street: 'turn' | 'river'
+): { bets: number; opps: number } | null {
+  try {
+    const pk = installed && installed.family === family ? installed : null;
+    const o = pk?.opp[opponentId];
+    const key = `${street === 'turn' ? 't' : 'r'}.probe`;
+    const c = hudRecencyContextPair(o, key) ?? o?.lc?.[key];
+    if (!c || !(c[0] > 0)) return null;
+    return { bets: Math.min(c[0], c[1]), opps: c[0] };
+  } catch {
+    return null;
   }
 }
 /**
@@ -435,15 +502,33 @@ export function hudFirstWagerRecord(
 } | null {
   try {
     const pk = installed && installed.family === family ? installed : null;
-    if (!pk?.opp[opponentId]) return null;
+    const oppRec = pk?.opp[opponentId];
+    if (!oppRec) return null;
     const st = hudLifetimeCount(opponentId, family, 'x.stab', { street, players });
     const ld = hudLifetimeCount(opponentId, family, 'x.lead', { street, players });
-    const sz = pk.opp[opponentId].lc?.[`${SK[street]}.stabsz.${players}`];
-    const brl = street === 'flop' ? null : hudBarrelRecord(opponentId, family, { street, players });
+    const szKey = `${SK[street]}.stabsz.${players}`;
+    const sz = hudRecencyContextPair(oppRec, szKey) ?? oppRec.lc?.[szKey];
+    const brlRaw =
+      street === 'flop' ? null : hudBarrelRecord(opponentId, family, { street, players });
+    const totalOpps = st.n + ld.n;
+    // Keep `afterOwnWager.opps <= opps` when recency blending shrinks `st`/`ld` below raw lifetime counts.
+    let brl = brlRaw;
+    if (brlRaw && hudRecencyActive) {
+      const sk = SK[street];
+      const lifeStN = oppRec.lc?.[`${sk}.stab.${players}`]?.[0] ?? 0;
+      const lifeLdN = oppRec.lc?.[`${sk}.lead.${players}`]?.[0] ?? 0;
+      const lifeTotal = lifeStN + lifeLdN;
+      if (lifeTotal > 0 && totalOpps < lifeTotal) {
+        const scale = Math.max(0, Math.min(1, totalOpps / lifeTotal));
+        const scaledOpps = Math.min(totalOpps, brlRaw.opps * scale);
+        const scaledBets = Math.min(scaledOpps, brlRaw.bets * scale);
+        brl = { bets: scaledBets, opps: scaledOpps };
+      }
+    }
     return {
       ...(brl ? { afterOwnWager: { bets: brl.bets, opps: brl.opps } } : {}),
       bets: st.hits + ld.hits,
-      opps: st.n + ld.n,
+      opps: totalOpps,
       checkedTo: {
         bets: st.hits,
         opps: st.n,
@@ -476,17 +561,19 @@ export function hudFirstWagerSizeCounts(
     if (!sk || (ctx.players !== 'hu' && ctx.players !== 'mw')) return null;
     const lines = ctx.line === undefined ? (['stab', 'lead'] as const) : [ctx.line];
     const bins = new Array<number>(HUD_FW_BINS).fill(0);
+    const lc = pk?.opp[opponentId]?.lc;
     let opps = 0;
     for (const ln of lines) {
       if (ln !== 'stab' && ln !== 'lead') return null;
-      opps += hudLifetimeCount(opponentId, family, ln === 'stab' ? 'x.stab' : 'x.lead', {
-        street: ctx.street,
-        players: ctx.players,
-      }).n;
+      // Read undecayed lifetime `lc` denominator matching undecayed `xc` size bins so `bets <= opps` always holds.
+      const rawPair = lc?.[`${sk}.${ln}.${ctx.players}`];
+      const rawN = rawPair && Number.isFinite(rawPair[0]) && rawPair[0] > 0 ? rawPair[0] : 0;
+      opps += rawN;
       for (let i = 0; i < HUD_FW_BINS; i++)
         bins[i] += xc[`${sk}.fw.${ln}.${ctx.players}.b${String(i).padStart(2, '0')}`] ?? 0;
     }
-    return { opps, bets: bins.reduce((a, b) => a + b, 0), bins, edges: HUD_FW_EDGES_ID };
+    const bets = bins.reduce((a, b) => a + b, 0);
+    return { opps: Math.max(opps, bets), bets, bins, edges: HUD_FW_EDGES_ID };
   } catch {
     return null;
   }
@@ -666,6 +753,206 @@ export function hudSessionRecord(
   } catch {
     return null;
   }
+}
+/**
+ * RECENCY-BLENDED FIRST-WAGER RECORD (omahaRiverFreqIsRecencyBlended, default OFF; 2026-12-06): reads the opponent's
+ * already-shipped `eff` layer (75% 7-day-half-life recency + 25% lifetime floor) for his unopened first wagers
+ * (stab + lead) on this street and field size. Pure read; zero packet changes; never throws.
+ */
+export function hudRecentFirstWagerRecord(
+  opponentId: string,
+  family: HudFamily,
+  street: HudReadContext['street'],
+  players: 'hu' | 'mw'
+): { bets: number; opps: number } | null {
+  try {
+    const pk = installed && installed.family === family ? installed : null;
+    const eff = pk?.opp[opponentId]?.eff;
+    const sk = SK[street];
+    if (!eff || !sk || (players !== 'hu' && players !== 'mw')) return null;
+    const st = eff[`${sk}.stab.${players}`];
+    const ld = eff[`${sk}.lead.${players}`];
+    const opps = (st ? st[0] : 0) + (ld ? ld[0] : 0);
+    const bets = (st ? Math.min(st[0], st[1]) : 0) + (ld ? Math.min(ld[0], ld[1]) : 0);
+    if (!Number.isFinite(opps) || !Number.isFinite(bets) || !(opps > 0) || bets < 0) return null;
+    return { bets: Math.min(bets, opps), opps };
+  } catch {
+    return null;
+  }
+}
+/**
+ * RECENCY-BLENDED FIRST-WAGER FOLD RECORD (omahaRiverOpeningIsRecencyAndRaisePriced, default OFF; 2026-12-06): reads
+ * the opponent's already-shipped `eff` layer for his folds facing the street's first wager by size ('small'|'big').
+ */
+export function hudRecentFirstWagerFoldRecord(
+  opponentId: string,
+  family: HudFamily,
+  street: HudReadContext['street'],
+  players: 'hu' | 'mw',
+  size: 'small' | 'big'
+): { folds: number; opps: number } | null {
+  try {
+    const pk = installed && installed.family === family ? installed : null;
+    const eff = pk?.opp[opponentId]?.eff;
+    const sk = SK[street];
+    if (!eff || !sk || (players !== 'hu' && players !== 'mw')) return null;
+    const c = eff[`${sk}.fb.${size === 'big' ? 'bg' : 'sm'}.${players}`];
+    if (!c || !Number.isFinite(c[0]) || !Number.isFinite(c[1]) || !(c[0] > 0) || c[1] < 0)
+      return null;
+    return { folds: Math.min(c[0], c[1]), opps: c[0] };
+  } catch {
+    return null;
+  }
+}
+/**
+ * SESSION FIRST-WAGER FOLD RECORD (omahaRiverOpeningIsRecencyAndRaisePriced, default OFF; 2026-12-06): reads the
+ * opponent's already-shipped live session cell `ss.st[<s>.fb.<sm|bg>.<hu|mw>]` when `atMs` is within
+ * HUD_SESSION_GAP_MS of `ss.at` (deterministic from decision action timestamps; never reads wall clock).
+ */
+export function hudSessionFirstWagerFoldRecord(
+  opponentId: string,
+  family: HudFamily,
+  street: HudReadContext['street'],
+  players: 'hu' | 'mw',
+  size: 'small' | 'big',
+  atMs: number
+): { folds: number; opps: number } | null {
+  try {
+    if (!Number.isFinite(atMs) || !(atMs > 0)) return null;
+    const pk = installed && installed.family === family ? installed : null;
+    const ss = pk?.opp[opponentId]?.ss;
+    const sk = SK[street];
+    if (!ss || !sk || (players !== 'hu' && players !== 'mw')) return null;
+    if (atMs < ss.at - 60_000 || atMs - ss.at > HUD_SESSION_GAP_MS) return null;
+    const c = ss.st?.[`${sk}.fb.${size === 'big' ? 'bg' : 'sm'}.${players}`];
+    if (!c || !Number.isFinite(c[0]) || !Number.isFinite(c[1]) || !(c[0] > 0) || c[1] < 0)
+      return null;
+    return { folds: Math.min(c[0], c[1]), opps: c[0] };
+  } catch {
+    return null;
+  }
+}
+/**
+ * RECENCY-BLENDED RIVER RAISE-FACING-BET RECORD (omahaRiverOpeningIsRecencyAndRaisePriced, default OFF; 2026-12-06):
+ * reads the opponent's already-shipped `eff['r.rBet.<hu|mw>']` (7-day recency blended raises facing a river bet).
+ */
+export function hudRecentRiverRaiseRecord(
+  opponentId: string,
+  family: HudFamily,
+  players: 'hu' | 'mw'
+): { raises: number; opps: number } | null {
+  try {
+    const pk = installed && installed.family === family ? installed : null;
+    const eff = pk?.opp[opponentId]?.eff;
+    if (!eff || (players !== 'hu' && players !== 'mw')) return null;
+    const c = eff[`r.rBet.${players}`] ?? eff['r.rBet'];
+    if (!c || !Number.isFinite(c[0]) || !Number.isFinite(c[1]) || !(c[0] > 0) || c[1] < 0)
+      return null;
+    return { raises: Math.min(c[0], c[1]), opps: c[0] };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * UNIFIED DECISION-SCOPED HUD RECENCY & SESSION BLEND (omahaHudReadsAreRecencyBlended, default OFF; 2026-12-06).
+ * Placed strictly below `hudSessionRecord` so the default-off `.ss` guard stays intact.
+ * When active inside `withHudRecencyBlend(true, atMs, fn)`:
+ *   1. Context readers (`hudLifetimeCount`, `hudLifetimeCountOf`, `hudCheckedLineRecord`, `hudFirstWagerRecord`)
+ *      prefer the opponent's already-shipped 7-day recency-blended `eff` counters over undecayed `lc`.
+ *   2. Any fold stat present in the opponent's live session (`ss.st[stat]`, valid when deterministic `atMs - ss.at <=
+ *      HUD_SESSION_GAP_MS`) is blended smoothly with `eff` on sample size and Laplace-smoothed z^2 divergence.
+ * Zero packet schema changes; zero Date.now(); byte-identical when inactive.
+ */
+let hudRecencyActive = false;
+let hudRecencyAtMs = 0;
+let hudRecencyHits = 0;
+
+export function hudRecencyBlendActive(): boolean {
+  return hudRecencyActive;
+}
+
+export function hudRecencyBlendMark(): number {
+  return hudRecencyHits;
+}
+
+export function noteHudRecencyBlendHit(): void {
+  if (hudRecencyActive) hudRecencyHits++;
+}
+
+export function withHudRecencyBlend<T>(on: boolean, atMs: number, fn: () => T): T {
+  const nextAt = on && Number.isFinite(atMs) && atMs > 0 ? atMs : 0;
+  if (on === hudRecencyActive && nextAt === hudRecencyAtMs) return fn();
+  const prevOn = hudRecencyActive;
+  const prevAt = hudRecencyAtMs;
+  hudRecencyActive = on;
+  hudRecencyAtMs = nextAt;
+  try {
+    return fn();
+  } finally {
+    hudRecencyActive = prevOn;
+    hudRecencyAtMs = prevAt;
+  }
+}
+
+function blendEffWithSessionFold(
+  o: HudPacketOpponent,
+  stat: string,
+  eff: readonly [number, number]
+): readonly [number, number] {
+  if (!hudRecencyActive || !(hudRecencyAtMs > 0)) return eff;
+  const ss = o.ss;
+  if (!ss || hudRecencyAtMs < ss.at - 60_000 || hudRecencyAtMs - ss.at > HUD_SESSION_GAP_MS)
+    return eff;
+  const s = ss.st?.[stat];
+  if (!s || !Number.isFinite(s[0]) || !Number.isFinite(s[1]) || !(s[0] > 0) || s[1] < 0) return eff;
+  const rN = Number.isFinite(eff[0]) && eff[0] > 0 ? eff[0] : 0;
+  if (!(rN > 0)) return eff;
+  const rF = Math.max(0, Math.min(rN, Number.isFinite(eff[1]) ? eff[1] : 0));
+  const sN = Math.min(rN, s[0]);
+  const sF = Math.max(0, Math.min(sN, s[1]));
+  const oldN = rN - sN;
+  if (sN < 4 - 1e-9 || oldN < 4 - 1e-9) return eff;
+  const oldF = Math.max(0, Math.min(oldN, rF - sF));
+  const pRec = rF / rN;
+  const pSes = sF / sN;
+  const pOld = oldF / oldN;
+  const pPool = (rF + 1) / (rN + 2);
+  const se2 = pPool * (1 - pPool) * (1 / sN + 1 / oldN);
+  const diff = pSes - pOld;
+  const z2 = se2 > 1e-12 ? (diff * diff) / se2 : 0;
+  const wBase = Math.min(0.5, sN / (sN + 12));
+  const wShift = z2 > 1 ? z2 / (z2 + 4) : 0;
+  const alpha = Math.max(0, Math.min(1, Math.max(wBase, wShift)));
+  if (!(alpha > 0)) return eff;
+  const pEff = Math.max(0, Math.min(1, alpha * pSes + (1 - alpha) * pRec));
+  const nEff = Math.max(sN, alpha * sN + (1 - alpha) * rN);
+  hudRecencyHits++;
+  return [nEff, nEff * pEff];
+}
+
+function hudRecencyContextPair(
+  o: HudPacketOpponent | undefined,
+  stat: string
+): readonly [number, number] | undefined {
+  if (!hudRecencyActive || !o) return undefined;
+  const eff = o.eff[stat];
+  if (!eff || !Number.isFinite(eff[0]) || !(eff[0] > 0)) return undefined;
+  const blended = blendEffWithSessionFold(o, stat, eff);
+  if (blended === eff) {
+    const lc = o.lc?.[stat];
+    const effHits = Math.min(eff[0], Number.isFinite(eff[1]) ? eff[1] : 0);
+    const lcHits =
+      lc && Number.isFinite(lc[0]) && Number.isFinite(lc[1]) ? Math.min(lc[0], lc[1]) : NaN;
+    const differsFromLc =
+      !lc ||
+      !Number.isFinite(lc[0]) ||
+      !Number.isFinite(lcHits) ||
+      Math.abs(eff[0] - lc[0]) > 1e-6 ||
+      Math.abs(effHits - lcHits) > 1e-6;
+    if (differsFromLc) hudRecencyHits++;
+  }
+  return blended;
 }
 /** hudStat for a context alias; an unknown alias or context reads as no evidence (the prior). */
 export function hudStatIn(

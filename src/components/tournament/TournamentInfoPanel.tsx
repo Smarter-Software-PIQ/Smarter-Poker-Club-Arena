@@ -1,3 +1,4 @@
+import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
 import { readTournamentStandings } from '../../services/readTournamentStandings';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -63,6 +64,8 @@ import {
   type TournamentArenaEmbed,
 } from './details/types';
 import './TournamentInfoPanel.css';
+import { PlayerNoteMarker } from '../common/PlayerNoteMarker';
+import { useNoteMarkerLookup } from '../../hooks/useNoteMarkerLookup';
 
 type TabId = 'ranking' | 'prizes' | 'tables' | 'blinds';
 
@@ -144,6 +147,8 @@ const TAB_LABELS: Record<TabId, string> = {
 
 export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose }: Props) {
   const [tab, setTab] = useState<TabId>('ranking');
+  // The signed-in viewer's own notes; the lookup refuses the viewer's own id.
+  const noteColorFor = useNoteMarkerLookup();
   const [t, setT] = useState<TournamentRow | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [fieldSize, setFieldSize] = useState<number | null>(null);
@@ -172,7 +177,7 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
               supabase
                 .from('tournaments')
                 .select(
-                  'id, name, status, variant, tournament_type, spin_multiplier, buy_in_amount, buy_in_fee, prize_pool, guaranteed_prize, bubble_protection, satellite_target_id, satellite_target, bounty_pool, total_rake, current_players, max_players, starting_chips, current_level, level_started_at, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, started_at, blind_structure, payout_structure, is_bounty, is_pko, start_time, arena:clubs!tournaments_club_id_fkey(id, asset, is_platform, union_id)'
+                  'id, name, status, format_contract, variant, tournament_type, spin_multiplier, buy_in_amount, buy_in_fee, prize_pool, guaranteed_prize, bubble_protection, satellite_target_id, satellite_target, bounty_pool, total_rake, current_players, max_players, starting_chips, current_level, level_started_at, late_reg_levels, late_reg_mins, rebuy_levels, prize_pool_finalized, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, started_at, blind_structure, payout_structure, is_bounty, is_pko, start_time, arena:clubs!tournaments_club_id_fkey(id, asset, is_platform, union_id)'
                 )
                 .eq('id', tournamentId)
                 .abortSignal(signal)
@@ -181,7 +186,9 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
           ),
           readTournamentStandings(
             tournamentId,
-            'id, user_id, username, chips, status, position, prize, rebuys, bounties_collected, table_id'
+            'id, user_id, username, chips, status, position, prize, rebuys, bounties_collected, table_id',
+            false,
+            owner.controller.signal
           ),
         ]);
 
@@ -234,16 +241,13 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
     setFieldSize(null);
     setLoading(true);
     void refresh();
-    const stop = subscribeTournamentStandings(tournamentId, () => void refresh());
-    const onVisible = () => {
-      if (!document.hidden) void refresh();
-    };
-    document.addEventListener('visibilitychange', onVisible);
+    const stop = subscribeTournamentStandings(tournamentId, () => void refresh(), {
+      minIntervalMs: 5_000,
+    });
     return () => {
       owner.active = false;
       owner.controller.abort();
       stop();
-      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [load, tournamentId]);
 
@@ -297,10 +301,7 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
   const unitCents = useMemo(() => tournamentRowUnitCents(t), [t]);
   const blinds = useMemo(() => asArray(t?.blind_structure), [t]);
   const payouts = useMemo(() => resolvePayoutStructure(t) ?? [], [t]);
-  const isSatellite =
-    String(t?.variant ?? '').toLowerCase() === 'satellite' ||
-    String(t?.tournament_type ?? '').toUpperCase() === 'SATELLITE' ||
-    Boolean(t?.satellite_target_id || t?.satellite_target);
+  const isSatellite = isSatelliteEvent(t);
   const placeLadderPool = useMemo<number | null>(() => {
     if (!t) return 0;
     if (t.bubble_protection === true && !isSatellite && fieldSize === null) return null;
@@ -463,7 +464,12 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
                       className={heroUserId && r.user_id === heroUserId ? 'is-me' : ''}
                     >
                       <td>{stats.ranks.get(r.user_id)}</td>
-                      <td className="tip__name">{r.username || 'Player'}</td>
+                      <td className="tip__name">
+                        {noteColorFor(r.user_id) !== null && (
+                          <PlayerNoteMarker color={noteColorFor(r.user_id)} size={12} />
+                        )}
+                        {r.username || 'Player'}
+                      </td>
                       <td className="tip__num">{compactChips(num(r.chips))}</td>
                       {t?.is_bounty && <td className="tip__num">{num(r.bounties_collected)}</td>}
                     </tr>

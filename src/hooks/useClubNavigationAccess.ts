@@ -5,6 +5,7 @@ import {
   type ClubNavigationCapabilities,
 } from '../config/clubArenaNavigation';
 import { masterBus } from '../core/MasterBus';
+import { readCachedOrInFlightOwnProfile } from '../lib/ownProfile';
 import { supabase } from '../lib/supabase';
 import { reportError } from '../utils/errorReporter';
 import { resolveClubUUIDStrict } from '../utils/clubIdResolver';
@@ -58,7 +59,9 @@ export function useClubNavigationAccess(clubId: string | null | undefined): Club
             .eq('club_id', resolvedId)
             .eq('user_id', user.id)
             .maybeSingle(),
-          supabase.from('profiles').select('role').eq('id', user.id).maybeSingle(),
+          (async () =>
+            (await readCachedOrInFlightOwnProfile<{ role?: string | null }>(user.id, 'role')) ??
+            (await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle()))(),
         ]);
         if (cancelled) return;
         if (membershipResult.error) throw membershipResult.error;
@@ -74,7 +77,7 @@ export function useClubNavigationAccess(clubId: string | null | undefined): Club
         if (!cancelled) {
           setFallbackRole(null);
           setFallbackPlatformStaff(false);
-          setFallbackError('Club permissions could not be confirmed.');
+          setFallbackError('Club Permissions Could Not Be Confirmed.');
         }
       } finally {
         if (!cancelled) setFallbackLoading(false);

@@ -1,0 +1,26 @@
+/* One scene per game across the board, registration, tournament list and Club Data. */
+[data-board-scene='spin-nlh'] {
+  --panorama: url('./console-art/poker-spin-nlh.webp');
+  --spin-focus: 37%;
+}
+[data-board-scene='spin-plo4'] {
+  --panorama: url('./console-art/poker-spin-plo4.webp');
+  --spin-focus: 71%;
+}
+[data-board-scene='spin-plo5'] {
+  --panorama: url('./console-art/poker-spin-plo5.webp');
+  --spin-focus: 40%;
+  --spin-size: 112%;
+}
+[data-board-scene='spin-plo6'] {
+  --panorama: url('./console-art/poker-spin-plo6.webp');
+  --spin-focus: 41%;
+  --spin-size: 120%;
+}
+
+.arena-workspace[data-lobby-view='cards'] .lobby-row > strong[data-board-scene^='spin-'],
+.arena-workspace .arena-ledger-row > [data-board-scene^='spin-'] {
+  background:
+    linear-gradient(90deg, #010814 30%, #010814b8 56%, transparent 78%),
+    var(--panorama) right var(--spin-focus) / auto var(--spin-size, 145%) no-repeat #010814;
+}

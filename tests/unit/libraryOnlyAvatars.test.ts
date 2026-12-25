@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isLibraryAvatarUrl } from '../../src/services/AvatarService';
+import { composeQuickAvatar } from '../../src/components/customization/AvatarCustomizer';
+import { generateAvatarSvg, generateDefaultAvatar } from '../../src/utils/avatarGenerator';
 
 /**
  * Dan 2026-08-21: "they can now only use avatars."
@@ -33,9 +35,14 @@ describe('library-only avatar guard', () => {
     ).toBe(true);
   });
 
-  it('accepts the generated monogram fallback', () => {
-    // Drawn locally from initials; contains no user image at all.
+  it('accepts poker-symbol Quick Avatars but REFUSES legacy letter-monogram SVGs', () => {
+    // Poker-symbol quick avatars (spade/heart/club/diamond) remain allowed.
+    expect(isLibraryAvatarUrl(composeQuickAvatar('♠', '#3b82f6'))).toBe(true);
     expect(isLibraryAvatarUrl('data:image/svg+xml;utf8,<svg/>')).toBe(true);
+    // Legacy letter-monogram SVGs are refused at the write boundary so they can
+    // never be written back into profiles.arena_avatar_url or user_avatars.
+    expect(isLibraryAvatarUrl(generateAvatarSvg('u1', 'Slacky'))).toBe(false);
+    expect(isLibraryAvatarUrl(generateDefaultAvatar())).toBe(false);
   });
 
   it('REFUSES every shape a profile picture could arrive in', () => {

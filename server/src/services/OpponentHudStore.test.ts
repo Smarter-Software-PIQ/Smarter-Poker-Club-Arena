@@ -8,10 +8,16 @@ import {
   HUD_CATCHUP_MAX_PAUSE_MS,
   HUD_CATCHUP_PAGE_ROWS,
   HUD_CATCHUP_PAUSE_MS,
+  HUD_NLH_PREFLOP_CONSUMERS,
+  HUD_NLH_RIVER_CONSUMERS,
+  HUD_NLH_TOURNAMENT_CONSUMERS,
+  HUD_NLH_TURN_CONSUMERS,
   HUD_READY_DEADLINE_MS,
   HUD_RECONCILE_PAGE_ROWS,
   HUD_RING_MS,
   OpponentHudStore,
+  armOpponentHudFromSwitch,
+  armOpponentHudFromTrial,
   opponentHudSnapshotField,
   setOpponentHudStoreForTest,
   supabaseHudDeps,
@@ -669,9 +675,9 @@ describe('OpponentHudStore: owner requirements (15 seconds on every seat change;
       expect(drainFires().map((f) => f.feature)).toContain('opponent_hud_packet_opponent_missing');
       deps.tick(1);
       // the decision is answered at once on the population read, never waiting on the store
-      const t0 = Date.now();
+      const t0 = performance.now();
       expect(ask(store, 1).opponentHud!.opp[U(1)]).toBeUndefined();
-      expect(Date.now() - t0).toBeLessThan(50);
+      expect(performance.now() - t0).toBeLessThan(50);
       expect(drainFires().map((f) => f.feature)).toContain('opponent_hud_packet_opponent_late');
       store.tickAlerts();
       expect(alerts).toContainEqual(['OpponentHudProfileLate', true]);
@@ -829,6 +835,128 @@ describe('OpponentHudStore: owner requirements (15 seconds on every seat change;
     }
   });
 
+  it('an NLH river consumer opts in the heads-up NLH cash river decision only, and only while it is switched', () => {
+    const store = new OpponentHudStore(fakeDeps(new Map()));
+    store.setArmed(true);
+    setOpponentHudStoreForTest(store);
+    try {
+      const two = [{ user_id: U(1) }, { user_id: U(2) }];
+      const three = [...two, { user_id: U(3) }];
+      const folded = [...two, { user_id: U(3), is_folded: true }];
+      const sittingOut = [...two, { user_id: U(3), is_sitting_out: true }];
+      const allInThird = [...two, { user_id: U(3), is_sitting_out: true, is_all_in: true }];
+      const river = (players: typeof three, extra: Record<string, unknown> = {}) =>
+        opponentHudSnapshotField(
+          { gameVariant: 'nlh', gameMode: 'cash', stage: 'river', players, bigBlind: 2, ...extra },
+          U(1),
+          T0
+        );
+      // no consumer switched: nothing, as before
+      expect(river(two)).toEqual({});
+      // the switch reading names the consumer: on, shadow and on_shadow opt in; off and absent do not
+      for (const [state, attached] of [
+        ['on', true],
+        ['shadow', true],
+        ['on_shadow', true],
+        ['off', false],
+      ] as const) {
+        store.setNlhRiverConsumer(false);
+        armOpponentHudFromSwitch({
+          status: 'ok',
+          config: {
+            version: 2,
+            style: { version: 1, options: {} },
+            options: { omahaOpponentLifetimeHud: 'on', [HUD_NLH_RIVER_CONSUMERS[0]]: state },
+          },
+        });
+        expect(store.nlhRiverConsumer(), state).toBe(attached);
+      }
+      store.setNlhRiverConsumer(true);
+      expect(river(two).opponentHud?.family).toBe('nlh');
+      expect(river(folded).opponentHud?.family).toBe('nlh');
+      // a seat sitting out holds no cards; a third player all in is still in the hand
+      expect(river(sittingOut).opponentHud?.family).toBe('nlh');
+      expect(river(allInThird)).toEqual({});
+      // not multiway, not another street, not a tournament
+      expect(river(three)).toEqual({});
+      for (const stage of ['preflop', 'flop', 'turn'])
+        expect(
+          opponentHudSnapshotField(
+            { gameVariant: 'nlh', gameMode: 'cash', stage, players: two, bigBlind: 2 },
+            U(1),
+            T0
+          )
+        ).toEqual({});
+      expect(river(two, { gameMode: 'tournament' })).toEqual({});
+      expect(river(two, { tournament: { id: 't1' } })).toEqual({});
+      // disarmed, the consumer attaches nothing
+      store.setArmed(false);
+      expect(river(two)).toEqual({});
+    } finally {
+      setOpponentHudStoreForTest(null);
+    }
+  });
+
+  it('an NLH turn consumer opts in the heads-up NLH cash turn decision only, and only while it is switched', () => {
+    const store = new OpponentHudStore(fakeDeps(new Map()));
+    store.setArmed(true);
+    setOpponentHudStoreForTest(store);
+    try {
+      const two = [{ user_id: U(1) }, { user_id: U(2) }];
+      const three = [...two, { user_id: U(3) }];
+      const at = (
+        stage: string,
+        players: { user_id: string; is_folded?: boolean }[],
+        extra: Record<string, unknown> = {}
+      ) =>
+        opponentHudSnapshotField(
+          { gameVariant: 'nlh', gameMode: 'cash', stage, players, bigBlind: 2, ...extra },
+          U(1),
+          T0
+        );
+      // no consumer switched: nothing, as before
+      expect(at('turn', two)).toEqual({});
+      // the river consumer alone never attaches the turn, and the turn consumer alone never attaches the river
+      store.setNlhRiverConsumer(true);
+      expect(at('turn', two)).toEqual({});
+      expect(at('river', two).opponentHud?.family).toBe('nlh');
+      store.setNlhRiverConsumer(false);
+      for (const [state, attached] of [
+        ['on', true],
+        ['shadow', true],
+        ['on_shadow', true],
+        ['off', false],
+      ] as const) {
+        store.setNlhTurnConsumer(false);
+        armOpponentHudFromSwitch({
+          status: 'ok',
+          config: {
+            version: 2,
+            style: { version: 1, options: {} },
+            options: { omahaOpponentLifetimeHud: 'on', [HUD_NLH_TURN_CONSUMERS[0]]: state },
+          },
+        });
+        expect(store.nlhTurnConsumer(), state).toBe(attached);
+        expect(store.nlhRiverConsumer(), state).toBe(false);
+      }
+      store.setNlhTurnConsumer(true);
+      expect(at('turn', two).opponentHud?.family).toBe('nlh');
+      expect(at('turn', [...two, { user_id: U(3), is_folded: true }]).opponentHud?.family).toBe(
+        'nlh'
+      );
+      // not multiway, not another street, not a tournament
+      expect(at('turn', three)).toEqual({});
+      for (const stage of ['preflop', 'flop', 'river']) expect(at(stage, two)).toEqual({});
+      expect(at('turn', two, { gameMode: 'tournament' })).toEqual({});
+      expect(at('turn', two, { tournament: { id: 't1' } })).toEqual({});
+      // disarmed, the consumer attaches nothing
+      store.setArmed(false);
+      expect(at('turn', two)).toEqual({});
+    } finally {
+      setOpponentHudStoreForTest(null);
+    }
+  });
+
   it('AUDIT-24H P1-2: boot prewarm queries only PLO4/PLO5 and NLH cache traffic can never evict PLO4/PLO5 profiles', async () => {
     const p1 = emptyHudProfile(U(1), 'plo4');
     const p3 = emptyHudProfile(U(3), 'nlh');
@@ -943,7 +1071,7 @@ describe('OpponentHudStore: the production hands-page dependency lets the adapti
       rpc(name: string, args: Record<string, unknown>) {
         return {
           async abortSignal(): Promise<DbAnswer> {
-            if (name !== 'fn_opponent_hud_hands_page' || !gate.open)
+            if (name !== 'fn_opponent_hud_hands_page_v2' || !gate.open)
               return { data: [], error: null, status: 200 };
             pageCalls.push(args);
             return handsPage(args, pageCalls.length);
@@ -1050,5 +1178,553 @@ describe('OpponentHudStore: the production hands-page dependency lets the adapti
     );
     expect(message).not.toMatch(/hunter2|db\.internal|secret-row-value|secret-hint|\n/);
     expect(message.length).toBeLessThanOrEqual(300);
+  });
+});
+
+describe('OpponentHudStore: the switch-on catch-up reads its pages through the bounded adaptive retry (production dependencies)', () => {
+  const dayStart = Date.parse('2027-01-14T12:00:00Z');
+  const hands = [
+    row(72_001, 1, 2, dayStart + 1000),
+    row(72_002, 1, 2, dayStart + 2000),
+    row(72_003, 1, 2, dayStart + 3000),
+  ];
+  type DbAnswer = {
+    data: unknown;
+    error: { code: string; message: string } | null;
+    status: number;
+  };
+  const timeout: DbAnswer = {
+    data: null,
+    error: { code: '57014', message: 'canceling statement due to statement timeout' },
+    status: 500,
+  };
+  const page = (args: Record<string, unknown>): DbAnswer => ({
+    data: hands
+      .filter(
+        (r) =>
+          r.created_at > String(args.p_after_at) ||
+          (r.created_at === args.p_after_at && r.id > String(args.p_after_id))
+      )
+      .slice(0, Number(args.p_limit)),
+    error: null,
+    status: 200,
+  });
+  /** A database client as the production dependencies call it; every statement that is not a hands page is empty. */
+  function stubClient(handsPage: (args: Record<string, unknown>, call: number) => DbAnswer) {
+    const pageCalls: Record<string, unknown>[] = [];
+    const client = {
+      rpc(name: string, args: Record<string, unknown>) {
+        return {
+          async abortSignal(): Promise<DbAnswer> {
+            if (name !== 'fn_opponent_hud_hands_page_v2')
+              return { data: [], error: null, status: 200 };
+            pageCalls.push(args);
+            return handsPage(args, pageCalls.length);
+          },
+        };
+      },
+    };
+    return { client, pageCalls };
+  }
+  /** Switch the option on over the production dependencies and wait for the switch-on catch-up (catchUpInto). */
+  async function switchOn(client: unknown) {
+    enableBrainTelemetry();
+    drainFires();
+    const store = new OpponentHudStore({
+      ...supabaseHudDeps(client),
+      sleep: async () => {},
+      now: () => dayStart + 60_000,
+    });
+    store.setArmed(true);
+    for (let i = 0; i < 400 && !store.lastActivation; i++) await flush();
+    const fires = drainFires().map((f) => f.feature);
+    return { store, fires };
+  }
+
+  it('one statement timeout is retried on half the rows and the catch-up then applies every hand', async () => {
+    const { client, pageCalls } = stubClient((args, call) => (call === 1 ? timeout : page(args)));
+    const { store, fires } = await switchOn(client);
+    expect(store.lastActivation).toMatchObject({ applied: 6 });
+    expect(pageCalls[0].p_limit).toBe(HUD_CATCHUP_PAGE_ROWS);
+    expect(pageCalls[1].p_limit).toBe(Math.floor(HUD_CATCHUP_PAGE_ROWS / 2));
+    expect(pageCalls.length).toBe(3); // pass 1: the timeout, its retry; pass 2: one page
+    expect(store.catchupStats.retries).toBe(1);
+    expect(fires).toContain('opponent_hud_hands_page_retry');
+    expect(fires).not.toContain('opponent_hud_catchup_failed');
+    expect(fires).not.toContain('opponent_hud_catchup_incomplete');
+    store.setArmed(false);
+    await flush();
+  });
+
+  it('a page that keeps timing out is read at most 5 times (4 retries, halving to the floor), then the catch-up is incomplete', async () => {
+    const { client, pageCalls } = stubClient(() => timeout);
+    const { store, fires } = await switchOn(client);
+    expect(pageCalls.map((c) => c.p_limit)).toEqual([250, 125, 62, 31, 25]);
+    expect(store.lastActivation).toMatchObject({ applied: 0 });
+    expect(store.catchupStats.retries).toBe(4);
+    expect(fires).toContain('opponent_hud_catchup_failed');
+    expect(fires).toContain('opponent_hud_catchup_incomplete');
+    store.setArmed(false);
+    await flush();
+  });
+
+  it('a database error that is not transient fails on the first attempt', async () => {
+    const { client, pageCalls } = stubClient(() => ({
+      data: null,
+      error: {
+        code: '42501',
+        message: 'permission denied for function fn_opponent_hud_hands_page',
+      },
+      status: 403,
+    }));
+    const { store, fires } = await switchOn(client);
+    expect(pageCalls.length).toBe(1);
+    expect(store.lastActivation).toMatchObject({ applied: 0 });
+    expect(store.catchupStats.retries).toBe(0);
+    expect(fires).not.toContain('opponent_hud_hands_page_retry');
+    expect(fires).toContain('opponent_hud_catchup_failed');
+    expect(fires).toContain('opponent_hud_catchup_incomplete');
+    store.setArmed(false);
+    await flush();
+  });
+
+  it('no retry is started once the option is off', async () => {
+    const holder: { store: OpponentHudStore | null } = { store: null };
+    const { client, pageCalls } = stubClient(() => {
+      holder.store?.setArmed(false); // switched off while the first page is being read
+      return timeout;
+    });
+    const store = new OpponentHudStore({
+      ...supabaseHudDeps(client),
+      sleep: async () => {},
+      now: () => dayStart + 60_000,
+    });
+    holder.store = store;
+    store.setArmed(true);
+    for (let i = 0; i < 400 && !store.lastActivation; i++) await flush();
+    await flush();
+    expect(pageCalls.length).toBe(1);
+    expect(store.armed()).toBe(false);
+  });
+});
+
+describe('OpponentHudStore: a nightly verification that could not complete is reported, never read as a clean night', () => {
+  const day0 = Date.parse('2027-01-14T18:00:00Z'); // noon Chicago
+  const hands = [row(73_001, 1, 2, day0), row(73_002, 1, 2, day0 + 60_000)];
+  async function armed() {
+    const alerts: [string, boolean, string][] = [];
+    const deps = fakeDeps(new Map());
+    deps.sleep = async () => {};
+    deps.alert = (name, firing, summary) => alerts.push([name, firing, summary]);
+    const store = new OpponentHudStore(deps);
+    store.setArmed(true);
+    await flush();
+    store.warm([U(1), U(2)], 'plo5', 'sit');
+    await flush();
+    store.onAcceptedHand(row(72_900, 1, 2, day0 - 86_400_000));
+    for (const h of hands) store.onAcceptedHand(h);
+    enableBrainTelemetry();
+    drainFires();
+    return { store, deps, alerts };
+  }
+  const reader =
+    (rows: ReturnType<typeof row>[]) =>
+    async (afterAt: string, afterId: string, limit: number, _s: AbortSignal, until?: string) =>
+      rows
+        .filter(
+          (r) =>
+            (r.created_at > afterAt || (r.created_at === afterAt && r.id > afterId)) &&
+            (!until || r.created_at <= until)
+        )
+        .slice(0, limit);
+
+  it('a hands page that cannot be read: the result says failed, the store keeps the stage and reason, a counter and the alert fire, nothing throws', async () => {
+    const { store, deps, alerts } = await armed();
+    let calls = 0;
+    deps.handsPage = async () => {
+      calls += 1;
+      throw new Error(
+        'opponent hud hands page failed (code 42501, http 403): permission denied for function fn_opponent_hud_hands_page'
+      );
+    };
+    const before = JSON.stringify(store.profile(U(1), 'plo5'));
+    const writes = deps.upserts.length;
+    const res = await store.reconcileDay('2027-01-14');
+    expect(res).toEqual({
+      compared: 0,
+      drifted: 0,
+      missed: 0,
+      extra: 0,
+      miscounted: 0,
+      failed: 'hands_page',
+    });
+    expect(calls).toBe(1);
+    expect(store.lastReconcileFailure).toMatchObject({ day: '2027-01-14', stage: 'hands_page' });
+    expect(store.lastReconcileFailure!.reason).toMatch(/code 42501, http 403.*permission denied/);
+    expect(store.lastReconcile).toBeNull();
+    expect(store.reconcileFailures).toBe(1);
+    const fires = drainFires().map((f) => f.feature);
+    expect(fires).toContain('opponent_hud_reconcile_failed');
+    expect(fires).toContain('opponent_hud_reconcile_failed_hands_page');
+    expect(fires).not.toContain('opponent_hud_reconcile_clean');
+    expect(alerts.length).toBe(1);
+    expect(alerts[0][0]).toBe('OpponentHudDrift');
+    expect(alerts[0][1]).toBe(true);
+    expect(alerts[0][2]).toMatch(/could not complete \(hands_page: .*NOT verified/);
+    // verification only: no profile changed, nothing was written
+    expect(JSON.stringify(store.profile(U(1), 'plo5'))).toBe(before);
+    expect(deps.upserts.length).toBe(writes);
+
+    // the next night that completes clears the failure and resolves the alert
+    deps.handsPage = reader(hands);
+    const ok = await store.reconcileDay('2027-01-14');
+    expect(ok).toEqual({ compared: 2, drifted: 0, missed: 0, extra: 0, miscounted: 0 });
+    expect('failed' in ok).toBe(false);
+    expect(store.lastReconcileFailure).toBeNull();
+    expect(store.lastReconcile).toMatchObject({ day: '2027-01-14', compared: 2, drifted: 0 });
+    expect(store.reconcileFailures).toBe(1);
+    expect(alerts.map((a) => [a[0], a[1]])).toEqual([
+      ['OpponentHudDrift', true],
+      ['OpponentHudDrift', false],
+    ]);
+  });
+
+  it('a page that keeps timing out is given up after the bounded retries and reported the same way, with one bounded line of reason', async () => {
+    const { store, deps } = await armed();
+    const limits: number[] = [];
+    deps.handsPage = async (_a, _i, limit) => {
+      limits.push(limit);
+      throw new Error(
+        `canceling statement due to statement timeout at postgresql://svc:hunter2@db.internal:5432/postgres\n${'x'.repeat(900)}`
+      );
+    };
+    const res = await store.reconcileDay('2027-01-14');
+    expect(res.failed).toBe('hands_page');
+    expect(res.compared).toBe(0);
+    expect(limits).toEqual([500, 250, 125, 62, 31]);
+    const reason = store.lastReconcileFailure!.reason;
+    expect(reason).toMatch(/statement timeout/);
+    expect(reason).not.toMatch(/hunter2|db\.internal|\n/);
+    expect(reason.length).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('OpponentHudStore: the nightly verification waits for the catch-up of the day it verifies', () => {
+  // 2026-11-24 production (alert 448614): the switch went on at 05:08 Chicago with a sync point 28 hours old; the first
+  // alert tick (05:13) ran the 04:40 verification of the previous day while the switch-on catch-up was still reading,
+  // so it compared profiles that had not yet absorbed the day's hands (1,867 of 1,892 "differ", 620,057 "not counted")
+  // and raised OpponentHudDrift; when the catch-up finished every hand was in its profile (646,086 of 646,086).
+  it('a verification that falls due during the catch-up is deferred (no alert, the day not consumed) and runs clean after it', async () => {
+    const alerts: [string, boolean][] = [];
+    const day0 = Date.parse('2027-01-14T18:00:00Z'); // noon Chicago, 2027-01-14
+    const user = (n: number): HudStoredRow => {
+      // a profile that has tracked its day lists since the day before (so the verification can compare it)
+      const p = emptyHudProfile(U(n), 'plo5');
+      applyHudHand(p, handRecordFromRow(row(59_000 + n, 1, 2, day0 - 86_400_000)) as HudHandRecord);
+      return { user_id: U(n), family: 'plo5', version: 1, hands: p.hands, wm_ms: p.wm, profile: p };
+    };
+    const stored = new Map<string, HudStoredRow>([
+      [`plo5|${U(1)}`, user(1)],
+      [`plo5|${U(2)}`, user(2)],
+      // the sync point (the backfill's last hand) is an hour before the day's hands: the catch-up must count them
+      [
+        'plo5|*',
+        {
+          user_id: '*',
+          family: 'plo5',
+          version: 1,
+          hands: 0,
+          wm_ms: day0 - 3600_000,
+          profile: { family: {}, stakes: {} },
+        },
+      ],
+    ]);
+    const deps = fakeDeps(stored);
+    deps.alert = (name, firing) => alerts.push([name, firing]);
+    deps.sleep = async () => {};
+    const hands = [
+      row(60_001, 1, 2, day0),
+      row(60_002, 1, 2, day0 + 60_000),
+      row(60_003, 1, 2, day0 + 120_000),
+    ];
+    // the switch-on catch-up reads 250-row pages, the verification 500-row pages: hold the catch-up until released
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    deps.handsPage = async (
+      afterAt: string,
+      _id: string,
+      limit: number,
+      _s: AbortSignal,
+      until?: string
+    ) => {
+      if (limit === HUD_CATCHUP_PAGE_ROWS) await gate;
+      return hands.filter((r) => r.created_at > afterAt && (!until || r.created_at <= until));
+    };
+    // 05:00 Chicago on 2027-01-15: past the 04:40 verification time
+    deps.tick(Date.parse('2027-01-15T11:00:00Z') - deps.now());
+    const store = new OpponentHudStore(deps);
+    enableBrainTelemetry();
+    drainFires();
+    store.setArmed(true);
+    for (let i = 0; i < 10; i++) await flush();
+    // the verification falls due while the catch-up is still reading: not run, not alerted, the day not consumed
+    await store.maybeReconcile();
+    expect(alerts).toEqual([]);
+    expect(store.lastReconcile).toBeNull();
+    expect(drainFires().map((f) => f.feature)).toContain('opponent_hud_reconcile_deferred');
+    // called directly mid catch-up, it reports "not verified" and leaves the alert alone
+    expect(await store.reconcileDay('2027-01-14')).toMatchObject({
+      compared: 0,
+      drifted: 0,
+      deferred: 'catchup_in_progress',
+    });
+    expect(alerts).toEqual([]);
+    // the catch-up completes; the next alert tick verifies the day: every hand counted, nothing raised
+    release();
+    for (let i = 0; i < 50; i++) await flush();
+    expect(store.profile(U(1), 'plo5')!.hands).toBe(4);
+    await store.maybeReconcile();
+    expect(store.lastReconcile).toEqual({
+      day: '2027-01-14',
+      compared: 2,
+      drifted: 0,
+      missed: 0,
+      extra: 0,
+      miscounted: 0,
+    });
+    expect(alerts).toEqual([]);
+    store.stop();
+  });
+
+  it('indexes ring hands per player for O(player hands) load/reloadMerge replay and evicts ringByPlayer buckets cleanly (5dce66d5)', async () => {
+    const t0 = Date.parse('2027-01-14T12:00:00Z');
+    const deps = fakeDeps(new Map());
+    deps.tick(t0 - deps.now());
+    const store = new OpponentHudStore(deps);
+    store.setArmed(true);
+    await flush();
+
+    // Populate the ring with 200 hands for unrelated players (10..29) plus 3 hands for U(1)/U(2).
+    for (let i = 0; i < 200; i++) {
+      const a = 10 + (i % 10);
+      const b = 20 + (i % 10);
+      store.onAcceptedHand(row(80_000 + i, a, b, t0 + i * 1_000));
+    }
+    store.onAcceptedHand(row(81_001, 1, 2, t0 + 201_000));
+    store.onAcceptedHand(row(81_002, 1, 2, t0 + 202_000));
+    store.onAcceptedHand(row(81_003, 1, 2, t0 + 203_000));
+    expect(store.stats().ring).toBe(203);
+
+    // Loading U(1) replays only U(1)'s 3 indexed ring hands in order.
+    store.warm([U(1)], 'plo5', 'sit');
+    await flush();
+    await flush();
+    expect(store.profile(U(1), 'plo5')?.hands).toBe(3);
+
+    // Advance past HUD_RING_MS so all 203 hands age out; ring and per-player index stay bounded.
+    deps.tick(HUD_RING_MS + 500_000);
+    store.onAcceptedHand(row(82_001, 3, 4, deps.now()));
+    expect(store.stats().ring).toBe(1);
+    const indexSize = (store as unknown as { ringByPlayer: Map<string, unknown[]> }).ringByPlayer
+      .size;
+    expect(indexSize).toBe(2);
+
+    // Deactivation clears both ring and per-player index.
+    store.setArmed(false);
+    await flush();
+    await flush();
+    expect(store.stats().ring).toBe(0);
+    expect((store as unknown as { ringByPlayer: Map<string, unknown[]> }).ringByPlayer.size).toBe(
+      0
+    );
+    store.stop();
+  });
+
+  it('N-C1 / X-C4: arms independently for NLH cash preflop/multiway, NLH tournaments, and split trials without leaking into PLO4/PLO5 when omahaOpponentLifetimeHud is off', async () => {
+    expect(HUD_NLH_PREFLOP_CONSUMERS).toContain('holdemCashAdaptationParityIsPriced');
+    expect(HUD_NLH_TOURNAMENT_CONSUMERS).toContain('holdemTournamentPostflopParityIsPriced');
+    expect(HUD_NLH_TOURNAMENT_CONSUMERS).toContain('holdemTournamentShortStackAndBountyIsPriced');
+
+    const stored = new Map<string, HudStoredRow>([
+      [
+        `nlh|${U(3)}`,
+        {
+          user_id: U(3),
+          family: 'nlh',
+          version: 1,
+          hands: 0,
+          wm_ms: -1,
+          rev: 1,
+          profile: emptyHudProfile(U(3), 'nlh'),
+        },
+      ],
+    ]);
+    const prewarmFamilies: string[] = [];
+    const deps = fakeDeps(stored);
+    const baseRecent = deps.recent;
+    deps.recent = async (family, sinceIso, afterUser, limit, signal) => {
+      prewarmFamilies.push(family);
+      return baseRecent(family, sinceIso, afterUser, limit, signal);
+    };
+    const store = new OpponentHudStore(deps);
+    setOpponentHudStoreForTest(store);
+    try {
+      const three = [{ user_id: U(1) }, { user_id: U(2) }, { user_id: U(3) }];
+
+      // 1. All OFF: disarmed, byte-identical {} everywhere.
+      armOpponentHudFromSwitch({
+        status: 'ok',
+        config: {
+          version: 2,
+          style: { version: 1, options: {} },
+          options: { omahaOpponentLifetimeHud: 'off' },
+        },
+      });
+      expect(store.armed()).toBe(false);
+      expect(
+        opponentHudSnapshotField(
+          { gameVariant: 'nlh', gameMode: 'cash', stage: 'preflop', players: three, bigBlind: 2 },
+          U(1),
+          T0
+        )
+      ).toEqual({});
+      expect(
+        opponentHudSnapshotField(
+          {
+            gameVariant: 'nlh',
+            gameMode: 'tournament',
+            stage: 'flop',
+            players: three,
+            bigBlind: 200,
+          },
+          U(1),
+          T0
+        )
+      ).toEqual({});
+
+      // 2. NLH cash adaptation parity ON while omahaOpponentLifetimeHud is OFF:
+      // arms store, prewarms 'nlh', attaches NLH cash preflop + multiway postflop, NEVER attaches PLO4/PLO5 cash or NLH tournament!
+      armOpponentHudFromSwitch({
+        status: 'ok',
+        config: {
+          version: 2,
+          style: { version: 1, options: {} },
+          options: {
+            omahaOpponentLifetimeHud: 'off',
+            holdemCashAdaptationParityIsPriced: 'shadow',
+          },
+        },
+      });
+      await flush();
+      expect(store.armed()).toBe(true);
+      expect(prewarmFamilies).toContain('nlh');
+      for (const stage of ['preflop', 'flop', 'turn', 'river']) {
+        expect(
+          opponentHudSnapshotField(
+            { gameVariant: 'nlh', gameMode: 'cash', stage, players: three, bigBlind: 2 },
+            U(1),
+            T0
+          ).opponentHud?.family,
+          stage
+        ).toBe('nlh');
+      }
+      expect(
+        opponentHudSnapshotField(
+          { gameVariant: 'plo5', gameMode: 'cash', stage: 'flop', players: three, bigBlind: 2 },
+          U(1),
+          T0
+        )
+      ).toEqual({});
+      expect(
+        opponentHudSnapshotField(
+          {
+            gameVariant: 'nlh',
+            gameMode: 'tournament',
+            stage: 'flop',
+            players: three,
+            bigBlind: 200,
+          },
+          U(1),
+          T0
+        )
+      ).toEqual({});
+
+      // 3. NLH tournament consumer active: attaches NLH tournament preflop/flop/turn/river (never PLO tournament or NLH cash).
+      armOpponentHudFromSwitch({
+        status: 'ok',
+        config: {
+          version: 2,
+          style: { version: 1, options: {} },
+          options: {
+            omahaOpponentLifetimeHud: 'off',
+            holdemTournamentPostflopParityIsPriced: 'on_shadow',
+          },
+        },
+      });
+      expect(store.armed()).toBe(true);
+      expect(store.nlhTournamentConsumer()).toBe(true);
+      for (const stage of ['preflop', 'flop', 'turn', 'river']) {
+        expect(
+          opponentHudSnapshotField(
+            { gameVariant: 'nlh', gameMode: 'tournament', stage, players: three, bigBlind: 200 },
+            U(1),
+            T0
+          ).opponentHud?.family,
+          `tourney-${stage}`
+        ).toBe('nlh');
+      }
+      expect(
+        opponentHudSnapshotField(
+          {
+            gameVariant: 'plo5',
+            gameMode: 'tournament',
+            stage: 'flop',
+            players: three,
+            bigBlind: 200,
+          },
+          U(1),
+          T0
+        )
+      ).toEqual({});
+      expect(
+        opponentHudSnapshotField(
+          { gameVariant: 'nlh', gameMode: 'cash', stage: 'flop', players: three, bigBlind: 2 },
+          U(1),
+          T0
+        )
+      ).toEqual({});
+
+      // 4. Active split trial arms NLH tournament HUD even when switch row is 'off', and disarms when trial clears.
+      armOpponentHudFromSwitch({
+        status: 'ok',
+        config: {
+          version: 2,
+          style: { version: 1, options: {} },
+          options: { omahaOpponentLifetimeHud: 'off' },
+        },
+      });
+      expect(store.armed()).toBe(false);
+      armOpponentHudFromTrial('holdemTournamentShortStackAndBountyIsPriced');
+      expect(store.armed()).toBe(true);
+      expect(store.nlhTournamentConsumer()).toBe(true);
+      expect(
+        opponentHudSnapshotField(
+          {
+            gameVariant: 'nlh',
+            gameMode: 'tournament',
+            stage: 'preflop',
+            players: three,
+            bigBlind: 200,
+          },
+          U(1),
+          T0
+        ).opponentHud?.family
+      ).toBe('nlh');
+      armOpponentHudFromTrial(null);
+      expect(store.armed()).toBe(false);
+    } finally {
+      setOpponentHudStoreForTest(null);
+      store.stop();
+    }
   });
 });

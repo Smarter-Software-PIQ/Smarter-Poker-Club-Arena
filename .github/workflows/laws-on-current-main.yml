@@ -1,0 +1,238 @@
+name: Laws on current main
+# ─────────────────────────────────────────────────────────────────────────────
+# THE LAWS PASS ON THE MERGE WITH CURRENT MAIN (2026-12-22).
+#
+# On 2026-12-21 #13875 merged green after #13899 had put a new law on main: its
+# required checks had run on a tree without that law, and main went red for
+# every pull request until #13917.
+#
+# This workflow keeps ONE commit status, "Laws pass on the merge with current
+# main", on every open pull request, and renews it by itself. The rules live in
+# scripts/ci/laws-on-current-main.mjs. What starts it, all events, no timer:
+#   - a pull request opened, pushed, reopened or marked ready: check it;
+#   - a push to main: where main gained a law since a pull request's verdict,
+#     start a new run if its other required checks have passed, else set the
+#     verdict back to pending;
+#   - a required check finishing green on a pull request: the same, for that
+#     head. This is what renews a verdict that went stale while CI ran;
+#   - by hand, `gh workflow run laws-on-current-main.yml -f pr=<n>` checks one
+#     pull request now; without a number it brings every one up to date.
+# A run it starts itself comes from the job token and starts nothing further.
+#
+# WHERE PULL REQUEST CODE RUNS. Only in `check`: a same-repository head, a
+# read-only token that no step receives and that is not left in the checkout, no
+# secret. The status is written by `decide`, `report` and `reconcile`, which
+# check out main's script only. pull_request_target makes GitHub use main's copy
+# of this file, so a pull request cannot give its own code a token by editing it.
+#
+# NO JOB HERE MAY CARRY THE STATUS'S NAME. GitHub requires a check run and a
+# commit status of one name BOTH to pass, and a cancelled check run is never
+# renewed by a status.
+# tests/a-laws-verdict-renews-itself.law.test.ts pins all of this.
+# ─────────────────────────────────────────────────────────────────────────────
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_run:
+    # Every workflow that produces a required check. CI finishes last, so it
+    # always counts; the others count when somebody re-ran them after CI.
+    workflows:
+      - CI — Build & Type Safety
+      - Incident class proofs
+      - Weekly refusal receipt cover
+      - Promo play-through locks the grant until its fees are paid
+      - Window Migrations Install Before Merge
+      - Trusted Money Trigger Recovery
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Pull request number to check now; empty brings every open one up to date'
+        required: false
+        default: ''
+        type: string
+
+permissions: {}
+
+# One run per pull request: a new push replaces the run for the old head, and a
+# renewal waits behind a running one. All pushes to main share one group: a
+# waiting run replaced by a later one loses nothing, because each compares every
+# verdict with the main that is current when it runs. A finished check
+# has a group of its own.
+concurrency:
+  group: laws-on-current-main-${{ github.event.pull_request.number || inputs.pr || (github.event_name == 'workflow_run' && format('run-{0}', github.run_id)) || 'all' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+
+jobs:
+  decide:
+    name: Say the laws check has started
+    if: github.event_name == 'pull_request_target' || (github.event_name == 'workflow_dispatch' && inputs.pr != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      number: ${{ steps.decide.outputs.number }}
+      head: ${{ steps.decide.outputs.head }}
+      companions: ${{ steps.decide.outputs.companions }}
+    steps:
+      - name: Check out main's script
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci/laws-on-current-main.mjs
+          sparse-checkout-cone-mode: false
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/laws-on-current-main.mjs decide
+
+  check:
+    name: Run the laws on the merge
+    needs: decide
+    if: needs.decide.outputs.run == 'true' && (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      verdict: ${{ steps.merge.outputs.verdict || steps.run.outputs.verdict }}
+    steps:
+      # The later file reads this checkout makes from GitHub are anonymous (the
+      # repository is public), so no token has to stay in it.
+      - name: Checkout main with full history
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      # Main's copy runs even when the pull request changes the script.
+      - name: Merge the pull request with current main
+        id: merge
+        env:
+          HEAD_SHA: ${{ needs.decide.outputs.head }}
+          COMPANIONS: ${{ needs.decide.outputs.companions }}
+          LAWS_FILE: ${{ runner.temp }}/laws.json
+        run: |
+          set -euo pipefail
+          cp scripts/ci/laws-on-current-main.mjs "$RUNNER_TEMP/laws.mjs"
+          node "$RUNNER_TEMP/laws.mjs" merge
+
+      - name: Setup Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+
+      # Installed from the merged lockfile: a law may use a package the pull
+      # request adds. Saved only when the package files are main's own, before
+      # any law runs.
+      - name: Restore client node_modules
+        if: steps.merge.outputs.root == 'true'
+        id: cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: node_modules
+          key: nm-laws-on-current-main-v2-${{ runner.os }}-node22-${{ hashFiles('package-lock.json', '.npmrc') }}
+
+      - name: Install client dependencies
+        if: steps.merge.outputs.root == 'true' && steps.cache.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - name: Save client node_modules
+        if: steps.merge.outputs.root == 'true' && steps.cache.outputs.cache-hit != 'true' && steps.merge.outputs.packages_are_mains == 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: node_modules
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Install server dependencies
+        if: steps.merge.outputs.server == 'true'
+        run: npm ci --prefix server --ignore-scripts --no-audit --no-fund
+
+      - name: Run the laws
+        if: steps.merge.outputs.verdict == ''
+        id: run
+        env:
+          HEAD_SHA: ${{ needs.decide.outputs.head }}
+          MAIN_SHA: ${{ steps.merge.outputs.main }}
+          LAWS_FILE: ${{ runner.temp }}/laws.json
+        run: node "$RUNNER_TEMP/laws.mjs" run
+
+  report:
+    name: Post the laws verdict
+    needs: [decide, check]
+    if: always() && needs.decide.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+      actions: write
+    steps:
+      - name: Check out main's script
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci/laws-on-current-main.mjs
+          sparse-checkout-cone-mode: false
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.decide.outputs.number }}
+          HEAD_SHA: ${{ needs.decide.outputs.head }}
+          RESULT: ${{ needs.check.result }}
+          VERDICT: ${{ needs.check.outputs.verdict }}
+          COMPANIONS: ${{ needs.decide.outputs.companions }}
+        run: node scripts/ci/laws-on-current-main.mjs report
+
+  reconcile:
+    name: Renew the verdicts main has outgrown
+    if: >-
+      github.event_name == 'push'
+      || (github.event_name == 'workflow_dispatch' && inputs.pr == '')
+      || (github.event_name == 'workflow_run'
+      && github.event.workflow_run.conclusion == 'success'
+      && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target')
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && (github.event.workflow_run.path == '.github/workflows/ci.yml'
+      || (github.event.workflow_run.run_attempt > 1
+      && (github.event.workflow_run.path == '.github/workflows/incident-class-proofs.yml'
+      || github.event.workflow_run.path == '.github/workflows/weekly-refusal-cover.yml'
+      || github.event.workflow_run.path == '.github/workflows/promo-play-through.yml'
+      || github.event.workflow_run.path == '.github/workflows/window-migrations-install-before-merge.yml'
+      || github.event.workflow_run.path == '.github/workflows/money-trigger-recovery.yml'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: write
+      actions: write
+    steps:
+      - name: Check out main's script
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci/laws-on-current-main.mjs
+          sparse-checkout-cone-mode: false
+      - name: Reconcile
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || '' }}
+        run: node scripts/ci/laws-on-current-main.mjs reconcile

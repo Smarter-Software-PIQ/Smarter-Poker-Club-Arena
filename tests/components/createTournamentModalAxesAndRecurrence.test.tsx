@@ -14,17 +14,26 @@ import { installScheduleCreateFixture, scheduleReceipt } from '../helpers/schedu
 installScheduleCreateFixture();
 
 const mocks = vi.hoisted(() => ({
+  gate: vi.fn(),
+  verify: vi.fn(),
+  confirm: vi.fn(),
   create: vi.fn(),
   bundle: vi.fn(),
   resume: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  warning: vi.fn(),
+}));
+vi.mock('../../src/hooks/usePlatformCapability', () => ({ usePlatformCapability: mocks.gate }));
+vi.mock('../../src/services/TournamentStageService', () => ({
+  verifySealedStagePlan: mocks.verify,
 }));
 vi.mock('../../src/services/TournamentService', async (original) => {
   const actual = await original<typeof import('../../src/services/TournamentService')>();
   return {
     ...actual,
     tournamentService: {
+      confirmTournamentCreationStage: mocks.confirm,
       resumePendingTournamentCreation: mocks.resume,
       createTournament: mocks.create,
       createTournamentWithSatellites: mocks.bundle,
@@ -33,7 +42,7 @@ vi.mock('../../src/services/TournamentService', async (original) => {
   };
 });
 vi.mock('../../src/components/common/Toast', () => ({
-  useToast: () => ({ success: mocks.success, error: mocks.error }),
+  useToast: () => ({ success: mocks.success, error: mocks.error, warning: mocks.warning }),
 }));
 import CreateTournamentModal from '../../src/components/club/CreateTournamentModal';
 import { RESTART_WEEKLY_MINUTES } from '../../src/services/TournamentService';
@@ -41,9 +50,22 @@ import { supabase } from '../../src/lib/supabase';
 
 const CLUB = 'd6000000-0000-4000-8000-000000000001';
 
+function scheduleRead() {
+  return {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
+    abortSignal: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(supabase, 'from').mockReturnValue(scheduleRead() as never);
   mocks.create.mockResolvedValue({ id: 'synthetic-created-event' });
+  mocks.gate.mockReturnValue('unavailable');
   mocks.resume.mockResolvedValue(null);
 });
 afterEach(() => {
@@ -330,6 +352,19 @@ describe('one recurrence control at the foot of the form', () => {
     expect(controls.at(-1)).toBe(repeat());
   });
 
+  it('submits only a private code fingerprint after the operator saves their code', async () => {
+    const { container } = mount();
+    fireEvent.click(screen.getByText('Private Entry · Off'));
+    fireEvent.click(screen.getByText('Generate Entry Code'));
+    const code = (screen.getByLabelText('Private Entry Code') as HTMLInputElement).value;
+    expect(code).toMatch(/^[A-F0-9]{32}$/);
+    fireEvent.click(screen.getByLabelText('I Saved The Code'));
+    const event = await submit(container);
+    expect(event.isPrivate).toBe(true);
+    expect(event.mttEntryHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.stringify(event)).not.toContain(code);
+  });
+
   it('a one-off event saves no schedule', async () => {
     const rpc = spyScheduleRpc();
     const { container } = mount();
@@ -338,6 +373,19 @@ describe('one recurrence control at the foot of the form', () => {
       'fn_create_tournament_schedule_request',
       expect.anything()
     );
+  });
+
+  it('previews the real three placements and persists artwork to daily recurrence', async () => {
+    const rpc = spyScheduleRpc();
+    const { container } = mount();
+    choose(repeat(), 'daily');
+    fireEvent.click(container.querySelector('.mtt-designer summary')!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Royal lion' }));
+    fireEvent.click(screen.getByLabelText('Include Guarantee In Card Title'));
+    expect(container.querySelectorAll('.mtt-scene[data-theme="major"]')).toHaveLength(3);
+    const schedule = await savedSchedule(rpc, container);
+    expect(schedule.config.mttArtwork).toEqual({ theme: 'major', includeGuarantee: true });
+    expect(schedule.config.name).toBe('Synthetic Axes Draft');
   });
 
   it('Daily saves set times on every day with the daily cadence and no interval', async () => {
@@ -473,9 +521,13 @@ describe('one recurrence control at the foot of the form', () => {
 });
 
 describe('the add-on rule says what the engine does', () => {
-  it('prints one 60-second period that opens when the rebuy period closes', () => {
+  it('prints one period, 60 or 90 seconds, that opens when the rebuy period closes', () => {
     mount('mtt_rebuy');
-    expect(screen.getByText('One 60-Second Period When The Rebuy Period Closes')).toBeVisible();
+    expect(
+      screen.getByText(
+        'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'
+      )
+    ).toBeVisible();
     expect(screen.getByText(/Play Pauses After The Current Hand/)).toHaveTextContent('No Rake');
     // An add-on due during the :55 break opens inside it and lasts until the
     // break ends (coincidingSynchronizedBreakEndMs), never a second break after.
@@ -489,7 +541,7 @@ describe('the add-on rule says what the engine does', () => {
 describe('chat stays off for multi-table tournaments', () => {
   it('sends banChat true and shows the rule locked', async () => {
     const { container } = mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Show Advanced Options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show Tournament Options' }));
     expect(screen.getByText('Chat: Off')).toBeVisible();
     expect(screen.queryByRole('switch', { name: /Chat/ })).toBeNull();
     const config = await submit(container);
@@ -503,7 +555,7 @@ describe('chat stays off for multi-table tournaments', () => {
     'a %s starts with chat on and keeps the host switch',
     async (f) => {
       const { container } = mount(f);
-      fireEvent.click(screen.getByRole('button', { name: 'Show Advanced Options' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Show Tournament Options' }));
       expect(screen.queryByText('Chat: Off')).toBeNull();
       const toggle = screen.getByRole('switch', { name: 'Ban Chat' }) as HTMLInputElement;
       expect(toggle.checked).toBe(false);
@@ -622,4 +674,112 @@ it('checks an original pending request before refusing an elapsed draft date', a
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe('single-flight multi-day creation', () => {
+  it('submits the day plan atomically, then checks the original receipt before success', async () => {
+    mocks.gate.mockReturnValue('available');
+    const { container } = mount();
+    fireEvent.click(screen.getByRole('switch', { name: 'Multi-Day Tournament' }));
+    choose(screen.getByLabelText('Start Time') as HTMLSelectElement, 'scheduled');
+    const date = screen.getByLabelText('Tournament Start Date') as HTMLSelectElement;
+    choose(date, date.options[2].value);
+    choose(screen.getByLabelText('Tournament Start Time') as HTMLSelectElement, '12:00');
+    choose(screen.getByLabelText('Time Zone') as HTMLSelectElement, 'America/Chicago');
+    fireEvent.change(screen.getByLabelText('Day 2 Starts At'), {
+      target: { value: '2035-12-30T09:00' },
+    });
+    mocks.create.mockImplementationOnce(async (_club, _config, creationStagePlan) => ({
+      id: 'original',
+      creationStagePlan,
+    }));
+    mocks.verify.mockResolvedValueOnce(true);
+    const config = await submit(container);
+    expect(config.isMultiDay).toBe(false);
+    const plan = mocks.create.mock.calls[0][2];
+    expect(plan).toMatchObject({
+      time_zone: 'America/Chicago',
+      stages: [
+        { stage_no: 1, end_after_level: 12 },
+        { stage_no: 2, scheduled_start_utc: '2035-12-30T15:00:00Z' },
+      ],
+    });
+    expect(mocks.verify).toHaveBeenCalledWith('original', plan);
+    expect(mocks.confirm).toHaveBeenCalledWith(CLUB, 'original', plan);
+    expect(mocks.success).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the original request pending when the plan cannot be verified', async () => {
+    mocks.gate.mockReturnValue('available');
+    mocks.resume.mockResolvedValueOnce([
+      { id: 'original', creationStagePlan: { time_zone: 'UTC', stages: [] } },
+    ]);
+    mocks.verify.mockResolvedValueOnce(false);
+    const { container } = mount();
+    fireEvent.submit(container.querySelector('form')!);
+    await waitFor(() => expect(mocks.error).toHaveBeenCalled());
+    expect(mocks.resume).toHaveBeenCalledWith(CLUB, true);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.success).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('never substitutes a one-day event if the capability becomes unknown', async () => {
+    mocks.gate.mockReturnValue('available');
+    const { container } = mount();
+    fireEvent.click(screen.getByRole('switch', { name: 'Multi-Day Tournament' }));
+    mocks.gate.mockReturnValue('unknown');
+    choose(prizeStyle(), 'bounty');
+    fireEvent.submit(container.querySelector('form')!);
+    await waitFor(() =>
+      expect(mocks.error).toHaveBeenCalledWith(expect.stringMatching(/multi-day/i))
+    );
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+});
+
+it('checks an immediate union schedule submission before the preview timer, without duplicating the write', async () => {
+  const query = scheduleRead();
+  query.abortSignal.mockResolvedValueOnce({ data: [], count: 0 }).mockResolvedValueOnce({
+    data: [
+      {
+        name: ' SAME  EVENT ',
+        days_of_week: EVERY_DAY,
+        start_times_utc: ['18:00'],
+        time_zone: null,
+      },
+    ],
+    count: 1,
+  });
+  vi.spyOn(supabase, 'from').mockReturnValue(query as never);
+  const rpc = spyScheduleRpc();
+  const { container } = render(
+    <CreateTournamentModal clubId={CLUB} unionId={CLUB} onClose={vi.fn()} onSuccess={vi.fn()} />
+  );
+  fireEvent.change(screen.getByPlaceholderText('E.G. Saturday Night Turbo'), {
+    target: { value: 'Same Event' },
+  });
+  choose(repeat(), 'daily');
+  const saved = await savedSchedule(rpc, container);
+  expect(saved.unionId).toBe(CLUB);
+  expect(query.eq).toHaveBeenCalledWith('union_id', CLUB);
+  expect(mocks.warning).toHaveBeenCalledWith(
+    expect.stringContaining('Repeats This Name And Start Time')
+  );
+  expect(mocks.warning.mock.invocationCallOrder[0]).toBeLessThan(rpc.mock.invocationCallOrder[0]);
+  expect(
+    rpc.mock.calls.filter(([n]) => n === 'fn_create_tournament_schedule_request')
+  ).toHaveLength(1);
+});
+it('finishes a pending tournament receipt before any fresh conflict or deadline check', async () => {
+  const read = scheduleRead();
+  vi.spyOn(supabase, 'from').mockReturnValue(read as never);
+  mocks.resume.mockResolvedValueOnce([{ id: 'event' }]);
+  const { container } = mount();
+  fireEvent.submit(container.querySelector('form')!);
+  await waitFor(() =>
+    expect(mocks.success).toHaveBeenCalledWith('The Original Tournament Request Is Complete.')
+  );
+  expect(read.abortSignal).not.toHaveBeenCalled();
+  expect(mocks.create).not.toHaveBeenCalled();
 });

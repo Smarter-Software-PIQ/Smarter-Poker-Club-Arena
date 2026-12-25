@@ -106,7 +106,7 @@ class ReaderTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):R.environment_names(names)
 
     def test_docker_format_single_extra_terminal_newline(self):
-        names = b'PATH\nNODE_VERSION\nYARN_VERSION\nNODE_ENV\nENGINE_ALERT_JOURNAL_DIR\nNODE_OPTIONS\nGIT_COMMIT_SHA\n'
+        names = b'PATH\nNODE_VERSION\nYARN_VERSION\nNODE_ENV\nENGINE_ALERT_JOURNAL_DIR\nNODE_OPTIONS\nGIT_COMMIT_SHA\nMALLOC_ARENA_MAX\n'
         self.assertEqual(R.environment_names(names + b'\n'), sorted(names.decode().splitlines()))
         for bad in [names + b'\n\n', b'PATH\n\nNODE_ENV\n\n', b'PATH\nPATH\n\n', b'UNKNOWN\n\n', b'\n\n']:
             with self.subTest(raw=bad), self.assertRaises(RuntimeError):

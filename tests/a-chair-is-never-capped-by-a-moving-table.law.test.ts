@@ -62,6 +62,6 @@ describe('a chair is never capped by a moving table', () => {
     );
     expect(source).toContain('scalerLayoutLeftPx(tableScalerRef.current)');
     expect(block).not.toMatch(/getBoundingClientRect/);
-    expect(block).toMatch(/canvasLeftPx\]\);/);
+    expect(block).toMatch(/canvasLeftPx\s*,?\s*\]\);/);
   });
 });

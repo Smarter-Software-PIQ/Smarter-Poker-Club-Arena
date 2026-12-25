@@ -19,7 +19,9 @@ vi.mock('../../src/components/common/Toast', () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn() }),
 }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
-vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: vi.fn() } }));
+vi.mock('../../src/core/MasterBus', () => ({
+  masterBus: { emit: vi.fn(), subscribe: vi.fn(() => () => {}) },
+}));
 vi.mock('../../src/components/wallet/ChipMintModal', () => ({ default: () => null }));
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
@@ -53,6 +55,7 @@ vi.mock('../../src/lib/supabase', () => ({
        is recorded as a read of the 'clubs' money so the filter assertions below
        still cover it. */
     rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === 'fn_cashier_mint_scope') return Promise.resolve({ data: null, error: null });
       if (name !== 'fn_club_money_panel') {
         fixture.rpc(name, args);
         return Promise.resolve({
@@ -202,7 +205,8 @@ describe('the open cashier reads the balances that changed elsewhere', () => {
       />
     );
     await flush();
-    expect(screen.getByRole('heading', { name: 'Send Out' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Club Bank' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Send Out' })).toHaveAttribute('aria-selected', 'true');
     const card = screen.getByRole('region', { name: 'Selected Player' });
     expect(card).toHaveTextContent('KingFish');
     const selector = within(card).getByRole('combobox', { name: 'Send Into' });
@@ -219,6 +223,7 @@ describe('the open cashier reads the balances that changed elsewhere', () => {
     expect(input).toHaveValue('100,000');
     fireEvent.click(screen.getByRole('tab', { name: 'Transaction Ledger' }));
     await flush();
+    expect(screen.getByRole('heading', { name: 'Club Bank' })).toBeInTheDocument();
     expect(fixture.rpc).toHaveBeenCalledWith(
       'fn_club_bank_ledger',
       expect.objectContaining({ p_club_id: CLUB, p_offset: 0 })

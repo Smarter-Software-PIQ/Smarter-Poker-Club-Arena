@@ -12,7 +12,11 @@
  * before the page knows its player were discarded and nothing asked again.
  */
 import { TERMS_REVISION } from '../../src/components/legal/legalDates';
-import { tapLightningFold, verifyLightningFoldFrames } from '../e2e/support/lightningFoldFrames';
+import {
+  recordDecisionArrivals,
+  tapLightningFold,
+  verifyLightningFoldFrames,
+} from '../e2e/support/lightningFoldFrames';
 import { writeFile } from 'node:fs/promises';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { PLAYER, newBackend, signIn } from '../stale-client/mock-backend';
@@ -236,7 +240,7 @@ class LightningEngine {
     this.heroCards = { hand, seat, cards };
   }
 
-  handEvent(hand: number, type: string): void {
+  handEvent(hand: number, type: string, extra: Record<string, unknown> = {}): void {
     this.eventSeq += 1;
     this.all({
       type: 'EVENT',
@@ -249,12 +253,18 @@ class LightningEngine {
         hand_number: hand,
         dealer_seat: 6,
         timestamp: Date.now(),
+        ...extra,
       },
     });
   }
 
-  handStarted(hand: number): void {
-    this.handEvent(hand, 'hand_started');
+  /** `arrivalMs` is the window a Lightning engine sends while the new table's opponents arrive. */
+  handStarted(hand: number, arrivalMs?: number): void {
+    this.handEvent(
+      hand,
+      'hand_started',
+      arrivalMs === undefined ? {} : { lightning_arrival_ms: arrivalMs }
+    );
   }
 
   waitingAfterFold(hand: number, seat: number): void {
@@ -385,6 +395,7 @@ async function openRoom(page: Page, opts: { muted: boolean }): Promise<Lightning
     },
     [ROOM, CLUSTER, CLUB, opts.muted] as const
   );
+  await recordDecisionArrivals(page);
   const engine = await LightningEngine.install(page);
   // The page reports each hand it had to ask again for, once, by name.
   page.on('console', (m) => {
@@ -578,6 +589,35 @@ test('PLO5 decision survives a delayed start with every visible frame and card h
     const frameImage = testInfo.outputPath('plo5-active.png');
     await page.screenshot({ path: frameImage });
     await testInfo.attach('plo5-active', { path: frameImage, contentType: 'image/png' });
+  } finally {
+    engine.dispose();
+  }
+});
+
+/* 2026-12-17. With an arrival window the deal starts on a timer AFTER the hand's snapshot and private cards have
+   landed, and a quiet table sends nothing more until somebody acts. The seats the deal flies to were memoized on
+   values that had all stopped changing by then, so the deal waited for a roster it already had and gave up: no
+   cards flew (production Post-Deploy E2E run 49950091614). The frames the engine has ALREADY sent must be enough. */
+test('a deal that waits for the arrival window flies with nothing sent after its snapshot', async ({
+  page,
+}) => {
+  const engine = await openRoom(page, { muted: true });
+  try {
+    await firstHand(page, engine);
+    const asked = engine.resyncs;
+    engine.handStarted(102, 420);
+    engine.publish(102, 1, 0, 'plo5');
+    engine.deal(102, 1, [
+      ...HAND_TWO,
+      { rank: '10', suit: 'd' },
+      { rank: '9', suit: 'h' },
+      { rank: '8', suit: 's' },
+    ]);
+    // Five rounds for six seats. Nothing else is sent: no later snapshot may be what starts the deal.
+    await expect(page.locator('.deal-animation__card')).toHaveCount(30, { timeout: 5_000 });
+    expect(engine.resyncs, 'no re-requested snapshot started this deal').toBe(asked);
+    await expect(page.locator('.deal-animation')).toHaveCount(0);
+    await expect(page.locator('.seat--hero .seat__cards--hero .seat__card--face')).toHaveCount(5);
   } finally {
     engine.dispose();
   }

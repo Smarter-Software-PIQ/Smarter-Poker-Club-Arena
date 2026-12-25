@@ -31,9 +31,17 @@ function fixture(data: unknown) {
   let starts = 0;
   let installed: any;
   let allocator: any;
+  let prefetch: any;
+  let clearPrefetch: any;
+  let stateCalls = 0;
+  let breakHolds = 0;
   const engine = {
     installF06Allocator: (_epoch: any, fn: any) => {
       allocator = fn;
+    },
+    installF06HandStatePrefetch: (fn: any, clear: any) => {
+      prefetch = fn;
+      clearPrefetch = clear;
     },
     installF06HandAdmission: (f: any) => (installed = f),
     installF06OwnReservedPermitReconciler: () => {},
@@ -49,6 +57,9 @@ function fixture(data: unknown) {
     // The opening wave (tableOpenWaves.ts) is its own tested unit; here the
     // slot is granted at once so the admission body runs as before.
     awaitTableOpeningWave: async () => {},
+    holdSourceForItsBreak: () => {
+      breakHolds++;
+    },
     tableEngines: new Map([[tableId, engine]]),
     gameServer: {
       ownsTournamentTableEngine: () => true,
@@ -63,6 +74,7 @@ function fixture(data: unknown) {
       engine,
       {
         rpc: async (name: string) => {
+          if (name === 'fn_f06_hand_number_state') stateCalls++;
           if (
             name === 'fn_f06_allocate_hand_number' ||
             (name === 'fn_f06_hand_number_state' && starts > 0)
@@ -71,8 +83,12 @@ function fixture(data: unknown) {
             expect(headers.get('x-smarter-tournament-id')).toBe(tournamentId);
             expect(headers.get('x-smarter-tournament-lease-generation')).toBe(leaseGeneration);
           }
+          const result = typeof data === 'function' ? data(name) : data;
+          if (result && typeof result === 'object' && '__rpcResponse' in result) {
+            return { data: result.data, error: result.error };
+          }
           return {
-            data: typeof data === 'function' ? data(name) : data,
+            data: result,
             error: null,
           };
         },
@@ -90,6 +106,10 @@ function fixture(data: unknown) {
     starts: () => starts,
     installed: () => installed,
     allocator: () => allocator,
+    prefetch: () => prefetch,
+    clearPrefetch: () => clearPrefetch,
+    stateCalls: () => stateCalls,
+    breakHolds: () => breakHolds,
     fence: () => (valid = false),
   };
 }
@@ -148,4 +168,64 @@ it('actual allocator callback validates canonical safe decimal and exact table/l
   );
   await f.invoke();
   expect(await f.allocator()()).toBe(1000001);
+});
+
+it('uses only the current allocation once and proves admission again after clear or error', async () => {
+  let mode: 'ok' | 'error' | 'break' = 'ok';
+  let number = 1000000;
+  const f = fixture((name: string) => {
+    if (mode === 'error') {
+      mode = 'ok';
+      return { __rpcResponse: true, data: null, error: { message: 'transient_timeout' } };
+    }
+    if (mode === 'break') {
+      return { ...state, can_reserve: false, blocked_reason: 'source_excluded' };
+    }
+    if (name === 'fn_f06_allocate_hand_number') {
+      return {
+        ok: true,
+        table_id: tableId,
+        lifecycle: state.lifecycle,
+        hand_number_high_water: String(number),
+        hand_number: String(++number),
+      };
+    }
+    return state;
+  });
+  await f.invoke();
+  const afterStart = f.stateCalls();
+  const prepare = () => {
+    const pending = f.allocator()();
+    void f.prefetch()();
+    return pending;
+  };
+
+  const first = await prepare();
+  expect((await f.installed()(String(first))).binding.lifecycle).toBe(state.lifecycle);
+  expect(f.stateCalls()).toBe(afterStart);
+  expect((await f.installed()(String(first))).binding.lifecycle).toBe(state.lifecycle);
+  expect(f.stateCalls()).toBe(afterStart + 1);
+
+  // Invalidate before the asynchronous reply, which must not reclaim ownership.
+  const stale = prepare();
+  f.clearPrefetch()();
+  expect((await f.installed()(String(await stale))).binding.lifecycle).toBe(state.lifecycle);
+  expect(f.stateCalls()).toBe(afterStart + 2);
+
+  mode = 'error';
+  await expect(prepare()).rejects.toThrow('f06_allocation_unproven');
+  // No number from the failed request. Even a successful inline allocation
+  // now requires a new state read, and an unreadable state refuses admission.
+  const inline = String(await f.allocator()());
+  mode = 'error';
+  await expect(f.installed()(inline)).rejects.toThrow('f06_fresh_hand_projection_unproven');
+  expect(f.stateCalls()).toBe(afterStart + 3);
+  expect((await f.installed()(inline)).binding.lifecycle).toBe(state.lifecycle);
+  expect(f.stateCalls()).toBe(afterStart + 4);
+
+  mode = 'break';
+  await f.prefetch()();
+  await expect(f.installed()('1000005')).rejects.toThrow(/source_excluded/);
+  expect(f.stateCalls()).toBe(afterStart + 5);
+  expect(f.breakHolds()).toBe(1);
 });

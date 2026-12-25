@@ -1,4 +1,12 @@
-import { useLayoutEffect, useRef } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef } from 'react';
+
+/**
+ * Pause `useFitText` ResizeObservers across an entire hidden subtree (for
+ * example background tabs kept mounted inside `MultiTablePage` or a closed
+ * tournament dock). When the provider flips back to `false`, every mounted
+ * consumer synchronously re-measures before paint.
+ */
+export const FitTextPauseContext = createContext(false);
 
 /**
  * Shrink a single-line label until it fits its zone (or, where the caller
@@ -32,6 +40,8 @@ import { useLayoutEffect, useRef } from 'react';
 export type FitTextOptions = {
   /** Defer measurement until the owning surface is ready; other callers fit immediately. */
   enabled?: boolean;
+  /** Pause ResizeObserver subscriptions while the owning surface is hidden off-screen. */
+  paused?: boolean;
   /**
    * Let the label take a second line instead of shrinking below this ratio.
    *
@@ -46,7 +56,10 @@ export type FitTextOptions = {
    * `data-fit-wrap="true"` and measures again; the stylesheet decides what a
    * wrapped label looks like (white-space, its own base size, line-height).
    * The wrapped result is kept only when it renders larger than the one-line
-   * result - never a smaller face on more lines. The block may take at most
+   * result - never a smaller face on more lines. A threshold of 1 requests
+   * the shared designed size, so even a gain below five percent keeps a
+   * fitting wrapped label. Other thresholds retain the five-percent preference
+   * against unnecessary wrapping. The block may take at most
    * `maxLines` lines and its widest line must fit the zone; re-flow is
    * discrete, so the hook steps down and re-measures until both hold.
    */
@@ -93,18 +106,22 @@ function* fitText(target: FitTextTarget): Fit {
     }) as { room: number; needed: number };
     if (!room || !needed || needed <= room) return 1;
     let ratio = Math.max(minRatio, room / needed);
-    for (let pass = 0; pass < 4; pass += 1) {
+    /* Return only a ratio that was measured to fit (or the floor). Rendered
+       width moves in steps, not continuously: measured on the live lobby
+       2026-11-27, "Open Registration" stayed 90px wide from --fit 0.70 down
+       to 0.6754 and dropped to 79px at 0.67. A proportional correction of a
+       1px overflow is under 1.2% a pass, so four passes ended on 0.6754 -
+       written, never measured - and the label overran its 89px face. Each
+       pass now steps down at least 2% until the measurement fits. */
+    for (let pass = 0; ; pass += 1) {
       yield {
         kind: 'write',
         run: () => el.style.setProperty('--fit', String(Math.floor(ratio * 10000) / 10000)),
       };
       const actual = (yield { kind: 'read', run: () => el.scrollWidth * scaleX }) as number;
-      if (actual <= room || ratio <= minRatio) break;
-      const corrected = Math.max(minRatio, ratio * (room / actual));
-      if (ratio - corrected < 0.0005) break;
-      ratio = corrected;
+      if (actual <= room || ratio <= minRatio || pass >= 63) return ratio;
+      ratio = Math.max(minRatio, Math.min(ratio * (room / actual), ratio * 0.98));
     }
-    return ratio;
   }
 
   const wrappedLines = () => {
@@ -154,7 +171,13 @@ function* fitText(target: FitTextTarget): Fit {
   }
   const linePx = (yield { kind: 'read', run: fontPx }) as number;
   const wrapped = yield* fitWrapped();
-  if (wrapped !== null && ((yield { kind: 'read', run: fontPx }) as number) > linePx * 1.05) {
+  // A strict full-size caller must not lose its shared size merely because
+  // restoring it gains less than five percent (the live 378px satellite card).
+  const minimumWrappedGain = wrapBelow === 1 ? 1 : 1.05;
+  if (
+    wrapped !== null &&
+    ((yield { kind: 'read', run: fontPx }) as number) > linePx * minimumWrappedGain
+  ) {
     yield { kind: 'write', run: () => setFit(wrapped) };
     return;
   }
@@ -224,12 +247,14 @@ export function useFitText<T extends HTMLElement = HTMLElement>(
   options?: FitTextOptions
 ) {
   const ref = useRef<T | null>(null);
+  const contextPaused = useContext(FitTextPauseContext);
   const wrapBelow = options?.wrapBelow;
   const maxLines = options?.maxLines ?? 2;
   const enabled = options?.enabled ?? true;
+  const paused = Boolean(options?.paused || contextPaused);
 
   useLayoutEffect(() => {
-    if (!enabled) return;
+    if (!enabled || paused) return;
     const el = ref.current;
     if (!el) return;
     const zone = el.parentElement;
@@ -239,11 +264,42 @@ export function useFitText<T extends HTMLElement = HTMLElement>(
     // paint, instead of forcing a layout for every label on the game board.
     const target: FitTextTarget = { element: el, zone, scaleX, minRatio, wrapBelow, maxLines };
     let active = true;
+    let lastWidth: number | null = null;
+    let lastFontSize: string | null = null;
     const fit = () => {
       if (active) queueTextFit(target);
     };
+    const onResize: ResizeObserverCallback = (entries) => {
+      if (!active) return;
+      // Preserve test harnesses and browser edge cases that invoke the observer
+      // with empty entries or non-finite box dimensions.
+      if (!entries || entries.length === 0) {
+        fit();
+        return;
+      }
+      const width = entries[entries.length - 1]?.contentRect?.width;
+      if (typeof width !== 'number' || !Number.isFinite(width)) {
+        fit();
+        return;
+      }
+      if (width <= 0) return;
+      // fitText depends on horizontal room and zone font-size (e.g. desktop
+      // Text Size toggles change zone font-size + 1lh height at fixed width),
+      // while ignoring vertical-only bounces from inner `--fit` shrinks or wraps.
+      const fontSize =
+        typeof getComputedStyle === 'function' ? getComputedStyle(zone).fontSize : null;
+      const widthChanged = lastWidth === null || Math.abs(width - lastWidth) >= 0.5;
+      const fontSizeChanged =
+        fontSize !== null && lastFontSize !== null && fontSize !== lastFontSize;
+      if (lastFontSize === null && fontSize !== null) lastFontSize = fontSize;
+      if (widthChanged || fontSizeChanged) {
+        lastWidth = width;
+        if (fontSize !== null) lastFontSize = fontSize;
+        fit();
+      }
+    };
     fit();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResize);
     observer?.observe(zone);
     if (typeof document !== 'undefined' && 'fonts' in document) {
       document.fonts.ready.then(fit).catch(() => undefined);
@@ -253,7 +309,7 @@ export function useFitText<T extends HTMLElement = HTMLElement>(
       observer?.disconnect();
       cancelTextFit(target);
     };
-  }, [text, scaleX, minRatio, wrapBelow, maxLines, enabled]);
+  }, [text, scaleX, minRatio, wrapBelow, maxLines, enabled, paused]);
 
   return ref;
 }

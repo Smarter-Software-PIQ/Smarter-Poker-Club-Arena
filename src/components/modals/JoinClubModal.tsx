@@ -1,3 +1,4 @@
+import { compactChips } from '../../utils/format';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  JOIN A CLUB - on the spade console (#ClubArenaConsole)
@@ -35,18 +36,20 @@ import { useNavigate } from 'react-router-dom';
 import {
   ClubJoinService,
   type ClubJoinPreview,
+  type JoinInvitation,
   type ClubJoinResult,
 } from '../../services/ClubJoinService';
+import { readPendingInviteCode } from '../../services/ClubInviteService';
 import haptic from '../../services/HapticService';
 import { useToast } from '../common/Toast';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useDialogEscape } from '../../hooks/useDialogEscape';
+import { decodeClubInviteQr } from '../../utils/decodeClubInviteQr';
 import { reportError } from '../../utils/errorReporter';
 import { ClubEntryTrustService } from '../../services/ClubEntryTrustService';
 import { titleCase } from '../../utils/titleCase';
 import { SpadeConsole, type ConsoleInk } from '../console/SpadeConsole';
-import { compactChips } from '../../utils/format';
 import styles from './JoinClubModal.module.css';
 
 interface JoinClubModalProps {
@@ -70,18 +73,30 @@ export default function JoinClubModal({
   const trapRef = useFocusTrap(isOpen);
   const [clubCode, setClubCode] = useState('');
   const [referralCode, setReferralCode] = useState<string | null>(null);
+  const [invite, setInvite] = useState<JoinInvitation | null>(null);
   const [preview, setPreview] = useState<ClubJoinPreview | null>(null);
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const qrInputRef = useRef<HTMLInputElement>(null);
   const previewSequenceRef = useRef(0);
   const verifiedIdentifierRef = useRef<string | null>(null);
+  const joiningRef = useRef(false);
+  const cancellingRef = useRef(false);
+  const scanningRef = useRef(false);
+  const isBusy = isJoining || isCancelling || isScanning;
+  const isBusyRef = useRef(isBusy);
+  isBusyRef.current = isBusy;
+  const isBusyNow = useCallback(
+    () => joiningRef.current || cancellingRef.current || scanningRef.current || isBusyRef.current,
+    []
+  );
 
   const loadPreview = useCallback(
-    async (identifier: string) => {
+    async (identifier: string, invitation: JoinInvitation | null = null) => {
       const normalized = identifier.trim();
       if (!ClubJoinService.isValidIdentifier(normalized)) return;
       const sequence = ++previewSequenceRef.current;
@@ -90,16 +105,18 @@ export default function JoinClubModal({
       setIsPreviewing(true);
       setStatusMessage(null);
       try {
-        const result = await ClubJoinService.preview(normalized);
+        const result = invitation
+          ? await ClubJoinService.previewInvite(invitation)
+          : await ClubJoinService.preview(normalized);
         if (!isMounted.current || sequence !== previewSequenceRef.current) return;
         setPreview(result.found ? result : null);
         verifiedIdentifierRef.current = result.found ? normalized : null;
-        if (!result.found) setStatusMessage('No club was found for that code.');
+        if (!result.found) setStatusMessage('No Club Was Found For That Code.');
       } catch (error) {
         if (!isMounted.current || sequence !== previewSequenceRef.current) return;
         reportError(error, 'JoinClubModal.Preview');
         setPreview(null);
-        setStatusMessage(error instanceof Error ? error.message : 'Could not look up that code.');
+        setStatusMessage(error instanceof Error ? error.message : 'Could Not Look Up That Code.');
       } finally {
         if (isMounted.current && sequence === previewSequenceRef.current) setIsPreviewing(false);
       }
@@ -113,22 +130,28 @@ export default function JoinClubModal({
     const code =
       initialCode && ClubJoinService.isValidIdentifier(initialCode) ? initialCode.trim() : '';
     setClubCode(code);
+    setInvite(null);
+    setIsPreviewing(false);
     setReferralCode(initialRef?.trim() || null);
     setPreview(null);
     verifiedIdentifierRef.current = null;
     setStatusMessage(null);
     setIsJoining(false);
+    setIsCancelling(false);
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 100);
     if (code) loadPreview(code);
 
     const resume = () => {
       ClubJoinService.resumePending()
-        .then((result) => result && handleJoinResult(result))
+        .then((result) => {
+          if (isMounted.current && result) handleJoinResult(result);
+        })
         .catch((error) => reportError(error, 'JoinClubModal.ResumePending'));
     };
     resume();
     window.addEventListener('online', resume);
     return () => {
+      previewSequenceRef.current += 1;
       window.clearTimeout(focusTimer);
       window.removeEventListener('online', resume);
     };
@@ -143,13 +166,13 @@ export default function JoinClubModal({
       verifiedIdentifierRef.current = null;
       return;
     }
-    const timer = window.setTimeout(() => loadPreview(clubCode), 400);
+    const timer = window.setTimeout(() => loadPreview(clubCode, invite), 400);
     return () => window.clearTimeout(timer);
-  }, [clubCode, isOpen, loadPreview]);
+  }, [clubCode, invite, isOpen, loadPreview]);
 
   const handleJoinResult = (result: ClubJoinResult) => {
     if (!result.success) {
-      setStatusMessage(result.error || 'This club could not be joined.');
+      setStatusMessage(result.error || 'This Club Could Not Be Joined.');
       return;
     }
     const club = result.club;
@@ -157,10 +180,10 @@ export default function JoinClubModal({
     setPreview((current) => (current ? { ...current, membership_status: result.status } : current));
     if (result.status === 'pending') {
       toast.success(titleCase(`Request sent to ${club.name}. You can track or cancel it here.`));
-      setStatusMessage('Application pending owner approval.');
+      setStatusMessage('Application Pending Owner Approval.');
       return;
     }
-    toast.success(titleCase(`Welcome to ${club.name}!`));
+    if (result.status !== 'already_member') toast.success(titleCase(`Welcome to ${club.name}!`));
     if (onSuccess) {
       onSuccess(club.id);
     } else {
@@ -171,12 +194,13 @@ export default function JoinClubModal({
 
   const handleJoin = async () => {
     if (isJoining) return;
+    if (isBusyNow()) return;
     haptic.medium();
     if (!preview?.id || verifiedIdentifierRef.current !== clubCode.trim()) {
       toast.error('Look up and confirm the club before joining.');
       return;
     }
-    if (preview.membership_status && preview.membership_status !== 'pending') {
+    if (!invite && preview.membership_status && preview.membership_status !== 'pending') {
       if (onSuccess) {
         onSuccess(preview.id);
       } else {
@@ -185,10 +209,18 @@ export default function JoinClubModal({
       }
       return;
     }
+    joiningRef.current = true;
     setIsJoining(true);
     setStatusMessage(null);
     try {
-      handleJoinResult(await ClubJoinService.join({ identifier: clubCode, referralCode }));
+      if (invite && !preview.invite) throw new Error('Verify This Invitation Again.');
+      const result = await ClubJoinService.join(
+        preview.invite
+          ? { identifier: preview.id, invite: preview.invite }
+          : { identifier: clubCode, referralCode }
+      );
+      if (!isMounted.current) return;
+      handleJoinResult(result);
     } catch (error) {
       reportError(error, 'JoinClubModal.Join');
       if (isMounted.current) {
@@ -201,73 +233,110 @@ export default function JoinClubModal({
         toast.error(message);
       }
     } finally {
+      joiningRef.current = false;
       if (isMounted.current) setIsJoining(false);
     }
   };
 
   const consumeInput = (value: string) => {
     const parsed = ClubJoinService.parseInput(value);
-    if (!parsed || !ClubJoinService.isValidIdentifier(parsed.identifier)) {
-      setStatusMessage('Paste A 5-6 Digit Code Or A Valid Club Arena Invite Link.');
-      return false;
-    }
     previewSequenceRef.current += 1;
     verifiedIdentifierRef.current = null;
     setPreview(null);
-    setClubCode(parsed.identifier);
-    setReferralCode(parsed.referralCode);
-    setStatusMessage(parsed.referralCode ? 'Invitation detected. Confirm the club below.' : null);
+    setIsPreviewing(false);
+    if (!parsed) {
+      setClubCode('');
+      setReferralCode(null);
+      setInvite(null);
+      setStatusMessage('Paste A 5-6 Digit Code Or A Valid Club Arena Invite Link.');
+      return false;
+    }
+    if ('inviteCode' in parsed) {
+      const pending = readPendingInviteCode();
+      setClubCode(parsed.inviteCode);
+      setReferralCode(null);
+      setInvite({
+        code: parsed.inviteCode,
+        firstSeen: pending?.code === parsed.inviteCode ? pending.firstSeen : Date.now(),
+      });
+    } else {
+      setInvite(null);
+      setClubCode(parsed.identifier);
+      setReferralCode(parsed.referralCode);
+      // Pasting the displayed identifier again does not restart the debounce.
+      if (clubCode === parsed.identifier && !invite) void loadPreview(parsed.identifier);
+    }
+    setStatusMessage('Invitation Detected. Confirm The Club Below.');
     return true;
   };
 
   const pasteFromClipboard = async () => {
+    if (isBusyNow()) return;
     try {
-      consumeInput(await navigator.clipboard.readText());
+      const sequence = previewSequenceRef.current;
+      const text = await navigator.clipboard.readText();
+      if (!isMounted.current || sequence !== previewSequenceRef.current) return;
+      consumeInput(text);
     } catch (error) {
       reportError(error, 'JoinClubModal.Clipboard');
-      setStatusMessage('Clipboard access was blocked. Paste directly into the code field.');
+      if (isMounted.current) {
+        setStatusMessage('Clipboard Access Was Blocked. Paste Directly Into The Code Field.');
+      }
     }
   };
 
   const scanQrImage = async (file: File) => {
+    if (isBusyNow()) return;
+    scanningRef.current = true;
     setIsScanning(true);
     try {
-      const Detector = (
-        window as unknown as {
-          BarcodeDetector?: new (options: { formats: string[] }) => {
-            detect(source: ImageBitmap): Promise<Array<{ rawValue: string }>>;
-          };
-        }
-      ).BarcodeDetector;
-      if (!Detector) throw new Error('QR scanning is not supported by this browser.');
-      const bitmap = await createImageBitmap(file);
-      const codes = await new Detector({ formats: ['qr_code'] }).detect(bitmap);
-      bitmap.close();
-      if (!codes[0]?.rawValue || !consumeInput(codes[0].rawValue)) {
+      const value = await decodeClubInviteQr(file);
+      if (!isMounted.current) return;
+      if (!consumeInput(value || '')) {
         throw new Error('No Club Arena invite was found in that QR image.');
       }
       ClubEntryTrustService.track('join', 'qr_imported', { outcome: 'succeeded' });
     } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : 'Could not read that QR image.');
+      if (isMounted.current) {
+        consumeInput('');
+        setStatusMessage(error instanceof Error ? error.message : 'Could Not Read That QR Image.');
+      }
     } finally {
-      setIsScanning(false);
+      scanningRef.current = false;
+      if (isMounted.current) setIsScanning(false);
       if (qrInputRef.current) qrInputRef.current.value = '';
     }
   };
 
   const cancelPending = async () => {
-    if (!preview?.id) return;
+    const targetClubId = preview?.id;
+    if (!targetClubId || isBusyNow()) return;
+    cancellingRef.current = true;
+    setIsCancelling(true);
     try {
-      if (await ClubJoinService.cancelRequest(preview.id)) {
-        setPreview({ ...preview, membership_status: null });
-        setStatusMessage('Join request cancelled.');
+      const cancelled = await ClubJoinService.cancelRequest(targetClubId);
+      if (!isMounted.current) return;
+      if (cancelled) {
+        setPreview((current) =>
+          current && current.id === targetClubId ? { ...current, membership_status: null } : current
+        );
+        setStatusMessage('Join Request Cancelled.');
       }
     } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : 'Could not cancel the request.');
+      if (isMounted.current) {
+        setStatusMessage(error instanceof Error ? error.message : 'Could Not Cancel The Request.');
+      }
+    } finally {
+      cancellingRef.current = false;
+      if (isMounted.current) setIsCancelling(false);
     }
   };
 
-  useDialogEscape(isOpen, onClose);
+  const safeClose = useCallback(() => {
+    if (!isBusyNow()) onClose();
+  }, [isBusyNow, onClose]);
+
+  useDialogEscape(isOpen, safeClose, isBusy);
 
   if (!isOpen) return null;
 
@@ -285,27 +354,28 @@ export default function JoinClubModal({
   /* Two literal branches rather than one clever ternary: the plate label is
      what a test reads, and `Confirm Join <club>` is pinned by name. */
   const primaryPlate =
-    preview?.membership_status === 'pending'
+    preview?.membership_status === 'pending' && !invite
       ? {
-          label: 'Cancel Pending Request',
+          label: isCancelling ? 'Cancelling...' : 'Cancel Pending Request',
           ink: 'red' as const,
           onClick: cancelPending,
+          disabled: isBusy,
         }
       : {
           label: isJoining
             ? 'Securing Access'
-            : preview?.membership_status
+            : !invite && preview?.membership_status && preview.membership_status !== 'pending'
               ? 'Enter Club'
               : preview
                 ? `Confirm Join ${titleCase(preview.name)}`
                 : 'Verify A Club Code',
           ink: 'white' as const,
           onClick: handleJoin,
-          disabled: isJoining || !preview?.id,
+          disabled: isBusy || !preview?.id,
         };
 
   return (
-    <div className={styles.overlay} onClick={onClose}>
+    <div className={styles.overlay} onClick={safeClose}>
       <div
         ref={trapRef}
         className={styles.modalContainer}
@@ -316,7 +386,7 @@ export default function JoinClubModal({
       >
         <div className={styles.scrollBody}>
           <SpadeConsole
-            onClose={onClose}
+            onClose={isBusy ? undefined : safeClose}
             as="div"
             className={styles.console}
             eyebrow="Club Access"
@@ -325,7 +395,7 @@ export default function JoinClubModal({
             pill={pill}
             pillInk={pillInk}
             plates={{
-              secondary: { label: 'Close', onClick: onClose },
+              secondary: { label: 'Close', onClick: safeClose, disabled: isBusy },
               primary: primaryPlate,
             }}
           >
@@ -349,23 +419,24 @@ export default function JoinClubModal({
                 placeholder="48291"
                 className={styles.codeInput}
                 value={clubCode}
+                disabled={isBusy}
                 onPaste={(event) => {
                   const pasted = event.clipboardData.getData('text');
-                  if (ClubJoinService.parseInput(pasted)) {
-                    event.preventDefault();
-                    consumeInput(pasted);
-                  }
+                  event.preventDefault();
+                  consumeInput(pasted);
                 }}
                 onChange={(event) => {
                   previewSequenceRef.current += 1;
                   verifiedIdentifierRef.current = null;
                   setPreview(null);
+                  setInvite(null);
+                  setIsPreviewing(false);
                   setClubCode(event.target.value.replace(/\D/g, ''));
                   setReferralCode(null);
                   setStatusMessage(null);
                 }}
                 onKeyDown={(event) =>
-                  event.key === 'Enter' && (preview ? handleJoin() : loadPreview(clubCode))
+                  event.key === 'Enter' && (preview ? handleJoin() : loadPreview(clubCode, invite))
                 }
               />
             </div>
@@ -378,6 +449,7 @@ export default function JoinClubModal({
                 type="button"
                 className={`${styles.word} sc-ink--blue`}
                 onClick={pasteFromClipboard}
+                disabled={isBusy}
               >
                 Paste Invitation
               </button>
@@ -385,7 +457,7 @@ export default function JoinClubModal({
                 type="button"
                 className={`${styles.word} ${isScanning ? 'sc-ink--muted' : 'sc-ink--blue'}`}
                 onClick={() => qrInputRef.current?.click()}
-                disabled={isScanning}
+                disabled={isBusy}
               >
                 {isScanning ? 'Scanning' : 'Scan QR Image'}
               </button>
@@ -413,9 +485,19 @@ export default function JoinClubModal({
                   <div className={styles.fact}>
                     <dt className={`sc-label sc-ink--blue ${styles.factLabel}`}>Members</dt>
                     <dd className={`${styles.factValue} sc-ink--silver`}>
-                      {compactChips(preview.member_count)}
+                      {preview.member_display_total === undefined
+                        ? compactChips(preview.member_count)
+                        : (preview.member_display_total?.toLocaleString() ?? '…')}
                     </dd>
                   </div>
+                  {preview.active_display_total != null && (
+                    <div className={styles.fact}>
+                      <dt className={`sc-label sc-ink--blue ${styles.factLabel}`}>Active</dt>
+                      <dd className={`${styles.factValue} sc-ink--silver`}>
+                        {preview.active_display_total.toLocaleString()}
+                      </dd>
+                    </div>
+                  )}
                 </dl>
                 {preview.description && (
                   <p className={`sc-copy ${styles.copy}`}>{titleCase(preview.description)}</p>

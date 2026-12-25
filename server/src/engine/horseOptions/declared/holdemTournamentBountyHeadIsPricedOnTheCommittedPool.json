@@ -1,0 +1,208 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentBountyHeadIsPricedOnTheCommittedPool",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-13 lane lead-20 worker nlh-bountycall, the successor of holdemTournamentAllInPriceCountsTheBounty (#13363, graded NOT MET: its head was a median 1.44 times too large because the live prize pool is the pool credited so far, 0.00 in a free-buy PKO until entry closes). Default off (read === true). No Limit Hold'em tournaments with a live bounty only (PKO, flat knockout, mystery bounty while its bounty period is active; never a satellite), preflop only. The head ONLY, no range or read change: where the Horse covers an all-in player, the all-in call price adds the cash his knockout pays now (PKO half the head, flat the whole head, mystery the mean unopened chest) converted to chips at (COMMITTED regular prize pool + bounty money still in play) / chips in play, the committed pool being what the entries, rebuys and add-ons actually taken already owe the prize pool, floored at the guarantee, bounty money excluded, no forecast (HorseTournamentCommittedPool). The chip-only Nash caller table, the big blind's chart against a small-blind jam and the open-jam chart keep every call or jam they make; their fold is priced with the head (never rolled) and changes only where min(chip EV, 0) + head EV > 0. A figure that cannot be read gives no head. Rides on holdemTournamentAllInCallIsPriced; where holdemTournamentShortStackAndBountyIsPriced or holdemTournamentAllInIsPricedOnOpponentPrizeEquity is on, that option owns the bounty term. Off: identical in every state of the other options.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_pool_head_priced_seen",
+        "consumer": "HorseLogic holdemAllInCallReference (holdemTournamentBountyHeadIsPricedOnTheCommittedPool)",
+        "note": "default-off holdemTournamentBountyHeadIsPricedOnTheCommittedPool: an all-in call was priced with the head of a covered all-in player in it (the all-in call price or the chip-only chart fold); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_pool_head_kept_seen",
+        "consumer": "HorseLogic holdemAllInCallReference (holdemTournamentBountyHeadIsPricedOnTheCommittedPool)",
+        "note": "holdemTournamentBountyHeadIsPricedOnTheCommittedPool priced the head and the decision is the one the chip price alone gives; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_pool_head_unpriced_seen",
+        "consumer": "HorseLogic holdemPoolHeadChartCall (holdemTournamentBountyHeadIsPricedOnTheCommittedPool)",
+        "note": "holdemTournamentBountyHeadIsPricedOnTheCommittedPool: a chart fold with a collectible head could not be priced (no range or equity) and stands; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_pool_head_jam_priced_seen",
+        "consumer": "HorseLogic decidePreflop open-jam chart (holdemTournamentBountyHeadIsPricedOnTheCommittedPool)",
+        "note": "default-off holdemTournamentBountyHeadIsPricedOnTheCommittedPool: a first-in jam the chip-only chart did not make was priced with the heads of the covered players behind; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_pool_head_jam_kept_seen",
+        "consumer": "HorseLogic decidePreflop open-jam chart (holdemTournamentBountyHeadIsPricedOnTheCommittedPool)",
+        "note": "holdemTournamentBountyHeadIsPricedOnTheCommittedPool priced the first-in jam with the heads and the chart fold or check stands (min(chip EV, 0) + head EV is not above zero); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_pool_head_call_under_2bb",
+        "consumer": "HorseLogic notePoolHeadChange (holdemTournamentBountyHeadIsPricedOnTheCommittedPool)",
+        "note": "holdemTournamentBountyHeadIsPricedOnTheCommittedPool turned a fold into the call of an all-in: the chip price folds, the price with the head calls; the heads counted are worth under 2 big blinds",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_pool_head_call_2_to_5bb",
+        "consumer": "HorseLogic notePoolHeadChange (holdemTournamentBountyHeadIsPricedOnTheCommittedPool)",
+        "note": "holdemTournamentBountyHeadIsPricedOnTheCommittedPool turned a fold into the call of an all-in: the chip price folds, the price with the head calls; the heads counted are worth 2 to 5 big blinds",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_pool_head_call_5_to_10bb",
+        "consumer": "HorseLogic notePoolHeadChange (holdemTournamentBountyHeadIsPricedOnTheCommittedPool)",
+        "note": "holdemTournamentBountyHeadIsPricedOnTheCommittedPool turned a fold into the call of an all-in: the chip price folds, the price with the head calls; the heads counted are worth 5 to 10 big blinds",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_pool_head_call_10bb_plus",
+        "consumer": "HorseLogic notePoolHeadChange (holdemTournamentBountyHeadIsPricedOnTheCommittedPool)",
+        "note": "holdemTournamentBountyHeadIsPricedOnTheCommittedPool turned a fold into the call of an all-in: the chip price folds, the price with the head calls; the heads counted are worth 10 big blinds or more",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_pool_head_jam_under_2bb",
+        "consumer": "HorseLogic notePoolHeadChange (holdemTournamentBountyHeadIsPricedOnTheCommittedPool)",
+        "note": "holdemTournamentBountyHeadIsPricedOnTheCommittedPool turned the chip-only chart fold or check into the first-in jam: min(chip EV, 0) + head EV is above zero; the largest head counted is worth under 2 big blinds",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_pool_head_jam_2_to_5bb",
+        "consumer": "HorseLogic notePoolHeadChange (holdemTournamentBountyHeadIsPricedOnTheCommittedPool)",
+        "note": "holdemTournamentBountyHeadIsPricedOnTheCommittedPool turned the chip-only chart fold or check into the first-in jam: min(chip EV, 0) + head EV is above zero; the largest head counted is worth 2 to 5 big blinds",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_pool_head_jam_5_to_10bb",
+        "consumer": "HorseLogic notePoolHeadChange (holdemTournamentBountyHeadIsPricedOnTheCommittedPool)",
+        "note": "holdemTournamentBountyHeadIsPricedOnTheCommittedPool turned the chip-only chart fold or check into the first-in jam: min(chip EV, 0) + head EV is above zero; the largest head counted is worth 5 to 10 big blinds",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_pool_head_jam_10bb_plus",
+        "consumer": "HorseLogic notePoolHeadChange (holdemTournamentBountyHeadIsPricedOnTheCommittedPool)",
+        "note": "holdemTournamentBountyHeadIsPricedOnTheCommittedPool turned the chip-only chart fold or check into the first-in jam: min(chip EV, 0) + head EV is above zero; the largest head counted is worth 10 big blinds or more",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_tournament_pool_head_call_under_2bb",
+      "holdem_tournament_pool_head_call_2_to_5bb",
+      "holdem_tournament_pool_head_call_5_to_10bb",
+      "holdem_tournament_pool_head_call_10bb_plus",
+      "holdem_tournament_pool_head_jam_under_2bb",
+      "holdem_tournament_pool_head_jam_2_to_5bb",
+      "holdem_tournament_pool_head_jam_5_to_10bb",
+      "holdem_tournament_pool_head_jam_10bb_plus"
+    ]
+  },
+  "costLaw": "engine/aHoldemTournamentBountyHeadIsPricedOnTheCommittedPool.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_pko_holdem_tournament_bounty_head_is_priced_on_the_committed_pool_12bb",
+      "seats": 6,
+      "stackBB": 12,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 24,
+          "medianStackChips": 24,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "isPko": true,
+          "isBounty": true,
+          "isMysteryBounty": false,
+          "mysteryBountyStage": "none",
+          "bountyFactor": 0.5,
+          "buyInCents": 3000,
+          "startingStackChips": 24,
+          "prizePoolCents": 450000,
+          "bountyPoolCents": 450000,
+          "meanBountyCents": 2000,
+          "bountyByUser": {
+            "league-1": 2000,
+            "league-2": 2000,
+            "league-3": 2000,
+            "league-4": 2000,
+            "league-5": 2000,
+            "league-6": 2000
+          },
+          "stacks": [
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+            40, 40, 40, 40
+          ],
+          "committedPrizePoolCents": 450000
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "handIdentity": "deal_seed",
+      "a": {
+        "holdemTournamentAllInCallIsPriced": true,
+        "holdemTournamentBountyHeadIsPricedOnTheCommittedPool": true
+      },
+      "b": {
+        "holdemTournamentAllInCallIsPriced": true
+      }
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentCommittedPoolHead.ts": "the default-off head of a covered all-in player in a tournament all-in price, priced on the committed pool (2026-12-13, holdemTournamentBountyHeadIsPricedOnTheCommittedPool): the cash a knockout pays now in chips at (committed regular prize pool + bounty money still in play) / chips in play, the rule that a chip-only chart fold changes only where min(chip EV, 0) + head EV > 0, and the first-in jam priced with the heads of the covered players behind; pure arithmetic, no clock, no random draw; off it is never called",
+    "src/engine/HorseTournamentCommittedPool.ts": "the committed regular prize pool (2026-12-13, holdemTournamentBountyHeadIsPricedOnTheCommittedPool): what the entries, rebuys and add-ons actually taken already owe the prize pool from the event's own terms, floored at the guarantee, bounty money excluded, no forecast; pure arithmetic; computed into the tournament context as a counted figure and read only by the default-off head price"
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "holdemPricedCall": [
+        1,
+        "holdemTournamentBountyHeadIsPricedOnTheCommittedPool per-hand receipt: builds the call the priced verdict already decided, only to name it in the receipt; the decision returned is not taken from this call"
+      ],
+      "notePoolHeadChange": [
+        3,
+        "holdemTournamentBountyHeadIsPricedOnTheCommittedPool per-hand receipt: names a decision the head changed and the band of the head used (noteFire + noteDecisionRuleReceipt); it returns nothing and decides nothing"
+      ]
+    },
+    "outside": {
+      "return holdemPoolHeadChartCall(decision, player, gs, vi, opts, tele, phase6Ref);": [
+        1,
+        "holdemTournamentBountyHeadIsPricedOnTheCommittedPool: the chart-fold head price is handed the telemetry flag only so it can note its receipts; its verdict never reads the flag"
+      ],
+      "tele: boolean,": [
+        1,
+        "holdemTournamentBountyHeadIsPricedOnTheCommittedPool: the telemetry flag parameter of holdemPoolHeadChartCall, read only to gate receipts"
+      ]
+    }
+  }
+}

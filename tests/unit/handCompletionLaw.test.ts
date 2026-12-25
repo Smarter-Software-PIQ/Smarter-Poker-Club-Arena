@@ -306,8 +306,11 @@ describe('the win-banner backstop is a backstop, not a reset', () => {
     for (const forbidden of ['setTableState', 'communityCards', 'boardStage', 'setRitResult']) {
       expect(code, `the backstop must not touch ${forbidden}`).not.toContain(forbidden);
     }
-    // What it DOES do: clear the winner display.
-    expect(code).toMatch(/setWinnerInfo\(\{/);
+    // What it DOES do: clear the winner display (via frozen EMPTY_WINNER_INFO bailout).
+    expect(PAGE).toMatch(/const EMPTY_WINNER_INFO:\s*WinnerInfoState\s*=\s*Object\.freeze\(/);
+    expect(code).toMatch(
+      /setWinnerInfo\(\(prev\) => \(isWinnerInfoEmpty\(prev\) \? prev : EMPTY_WINNER_INFO\)\)/
+    );
     expect(code).toMatch(/setWinnerParticle\(/);
   });
 

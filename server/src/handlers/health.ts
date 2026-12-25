@@ -27,12 +27,18 @@ import {
   type HorseSpinStatus,
 } from '../services/HorseDiamondSpinsDriver.js';
 import { horsePlo5DepartureEvidence } from '../services/HorsePlo5DepartureEvidence.js';
+import { horseNewTableJoinEvidence } from '../services/HorseNewTableJoinEvidence.js';
 import { horseWorkScheduleEvidence } from '../services/HorseWorkSchedule.js';
 import { overlayCoverEvidence } from '../services/horseOverlayCover.js';
 import {
   horseDecisionLatencyHealth,
   type HorseDecisionLatencyHealthSnapshot,
 } from '../observability/HorseDecisionLatencyHealth.js';
+import {
+  longUptimeMemoryHealth,
+  type LongUptimeMemorySnapshot,
+} from '../observability/LongUptimeMemoryTelemetry.js';
+import type { TableStateHubMemoryStats } from '../transport/TableStateHub.js';
 
 // Minimal structural typing so handlers don't need to import the GameServer
 // class (which lives in `index.ts`) nor the transport classes. Anything that
@@ -75,6 +81,11 @@ export interface HealthDeps {
    * rolling window (read-only diagnostic; never moves routing readiness).
    */
   horseDecisionLatency?: () => HorseDecisionLatencyHealthSnapshot | null;
+  /**
+   * Phase 4 Stream 3: bounded O(1) long-uptime RSS/heap baseline, peak, and
+   * delta telemetry (read-only diagnostic; never moves routing readiness).
+   */
+  longUptimeMemory?: () => LongUptimeMemorySnapshot | null;
 }
 
 export interface WsMetricsDeps {
@@ -83,6 +94,8 @@ export interface WsMetricsDeps {
     /** Optional — B12 backpressure counters. Climbing softDropped = clients
      *  cannot keep up; any hardDropped = a socket was evicted mid-session. */
     backpressureStats?(): { softDropped: number; hardDropped: number };
+    /** Optional — Phase 4 Stream 3 hub memory/cardinality counters. */
+    memoryStats?(): TableStateHubMemoryStats;
   };
   engineWs: {
     connectionCount(): number;
@@ -102,6 +115,8 @@ export interface WsMetricsDeps {
       muxSubscriptions: number;
       maxSubsOnOneSocket: number;
     };
+    /** Optional — frames dropped past the inbound rate and sockets closed as floods since boot. */
+    inboundRateStats?(): { inboundFramesDropped: number; inboundFloodCloses: number };
   };
   /**
    * 2026-08-24: the /ws/channel side — wallet FINANCIAL_UPDATEs, tournament
@@ -123,7 +138,9 @@ export interface WsMetricsDeps {
 export function handleHealth(
   res: ServerResponse,
   deps: HealthDeps,
-  params = new URLSearchParams()
+  params = new URLSearchParams(),
+  /** True for a caller from the public proxy with no internal key (review F4.10). */
+  opts: { withoutSeatMix?: boolean } = {}
 ): void {
   const parsed = parsePublicTableLivenessQuery(params);
   if (!parsed.ok) {
@@ -170,13 +187,17 @@ export function handleHealth(
   // body, never a routing verdict.
   const horseDiamondSpins = (deps.horseDiamondSpins ?? horseDiamondSpinsStatus)();
   const horseDecisionLatency = (deps.horseDecisionLatency ?? horseDecisionLatencyHealth)();
-  const status = {
+  const longUptimeMemory = (deps.longUptimeMemory ?? longUptimeMemoryHealth)();
+  const fullStatus = {
     ...snapshot,
     ...(horseJournal ? { horseJournal } : {}),
     ...(horseDiamondSpins ? { horseDiamondSpins } : {}),
     // Actual departure decisions only, with no seat identities or amounts.
     // A diagnostic count never changes dealer routing readiness.
     horsePlo5Departure: horsePlo5DepartureEvidence(),
+    // Aggregate new-table >=40s join-delay and ramp-stagger telemetry (counts +
+    // min/max ms only; redacted from public unauthenticated /health below).
+    horseNewTableJoinDelay: horseNewTableJoinEvidence(),
     // The work schedule and days off being kept (owner 2026-11-12): counts
     // only, no identities. A diagnostic; never a routing verdict.
     horseWorkSchedule: horseWorkScheduleEvidence(),
@@ -184,8 +205,46 @@ export function handleHealth(
     // Per-worker >100 ms starvation telemetry (5-minute rolling window, bounded O(1) memory).
     // Read-only diagnostic; never moves dealer routing readiness.
     ...(horseDecisionLatency ? { horseDecisionLatency } : {}),
+    // Long-uptime RSS/heap baseline, peak, and delta tracker (bounded O(1) memory).
+    // Read-only diagnostic; never moves dealer routing readiness.
+    ...(longUptimeMemory ? { longUptimeMemory } : {}),
   };
+  // One body for 200 and 503 (tests/a-degraded-engine-can-still-be-replaced):
+  // the reduction depends only on who asked, never on the routing verdict.
+  const status = opts.withoutSeatMix ? healthWithoutSeatMix(fullStatus) : fullStatus;
   sendJSON(res, dealerReady ? 200 : 503, status);
+}
+
+/**
+ * WHAT A STRANGER IS NOT TOLD (review F4.10, 2026-12-08). `/health` is public
+ * and unauthenticated, and its body said how many seats were people
+ * (`humansSeatedTotal`, each table's `humans`) and how many horses each game
+ * was allotted (`horseWorkSchedule`). At a quiet hour the fleet total is one
+ * table's worth, which tells a seated player how many opponents are horses.
+ * `/metrics` has dropped the same facts for a stranger since 2026-10-05.
+ *
+ * Only those fields go. Everything the release route, the drain gate and the
+ * public liveness readers use (`status`, `liveness`, `releaseSha`,
+ * `maintenance`, `handsInFlightTotal`, `stalledTableCount`, the liveness
+ * summary) is untouched, and a caller on the host or with the internal key
+ * still receives the whole body.
+ */
+const SEAT_MIX_HEALTH_KEYS = new Set([
+  'humansSeatedTotal',
+  'humans',
+  'horseWorkSchedule',
+  'horseNewTableJoinDelay',
+]);
+
+export function healthWithoutSeatMix(value: unknown, depth = 0): unknown {
+  if (value === null || typeof value !== 'object' || depth > 6) return value;
+  if (Array.isArray(value)) return value.map((item) => healthWithoutSeatMix(item, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (SEAT_MIX_HEALTH_KEYS.has(key)) continue;
+    out[key] = healthWithoutSeatMix(child, depth + 1);
+  }
+  return out;
 }
 
 /**
@@ -209,16 +268,20 @@ export function handleWsMetrics(res: ServerResponse, deps: WsMetricsDeps): void 
     softDropped: 0,
     hardDropped: 0,
   };
+  const hubMemory = deps.tableStateHub.memoryStats?.();
   sendJSON(res, 200, {
     totalSubscribers: deps.tableStateHub.totalSubscribers(),
     activeConnections: deps.engineWs.connectionCount(),
     connectionAccess: deps.engineWs.connectionAccessStats?.() ?? null,
     ...mux,
     ...backpressure,
+    // 2026-12-21: frames dropped past the inbound rate and sockets closed as floods (inboundFrameRate.ts).
+    ...(deps.engineWs.inboundRateStats?.() ?? {}),
     // 2026-08-24: channel transport visibility — see WsMetricsDeps.channelHub.
     channelSockets: deps.channelHub?.connectionCount() ?? 0,
     channelUsers: deps.channelHub?.userCount() ?? 0,
     lobbySubscribers: deps.channelHub?.lobbySubscriberCount() ?? 0,
+    ...(hubMemory ? { hubMemory } : {}),
   });
 }
 

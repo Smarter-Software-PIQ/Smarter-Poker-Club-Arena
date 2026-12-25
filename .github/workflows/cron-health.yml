@@ -50,18 +50,18 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Use Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Ask the database which scheduled work is failing
         id: cron
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           set -o pipefail
           # Exit 1 = a job never succeeded. Exit 2 = the script itself could not
@@ -90,7 +90,7 @@ jobs:
         if: always()
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           set -o pipefail
           set +e
@@ -111,13 +111,39 @@ jobs:
         if: always()
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           set -o pipefail
           set +e
           node scripts/ci/anchor-cron-roster.mjs 2>&1 | tee /tmp/cron-roster.log
           echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
           set -e
+
+      - name: Verify critical PostgREST view-to-table embeds resolve without PGRST200
+        id: embed_smoke
+        if: always()
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -o pipefail
+          set +e
+          node scripts/ops/postgrest-embed-smoke.mjs 2>&1 | tee /tmp/postgrest-embed-smoke.log
+          echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          set -e
+
+      - name: Record live database performance and bloat health snapshot
+        id: db_perf
+        if: always()
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "(DATABASE_URL not configured in this environment; skipped)" | tee /tmp/db-perf-health.log
+            exit 0
+          fi
+          set -o pipefail
+          node scripts/ops/db-perf-health-check.mjs 2>&1 | tee /tmp/db-perf-health.log || true
 
       - name: Summary
         if: always()
@@ -133,6 +159,18 @@ jobs:
             echo ""
             echo '```'
             cat /tmp/db-copy.log 2>/dev/null || echo "(the check produced no output)"
+            echo '```'
+            echo ""
+            echo "## PostgREST embed smoke"
+            echo ""
+            echo '```'
+            cat /tmp/postgrest-embed-smoke.log 2>/dev/null || echo "(the check produced no output)"
+            echo '```'
+            echo ""
+            echo "## Database performance snapshot"
+            echo ""
+            echo '```'
+            cat /tmp/db-perf-health.log 2>/dev/null || echo "(the check produced no output)"
             echo '```'
             echo ""
             echo "\`critical\` = ran in the window and never once succeeded. Read the job's"
@@ -156,4 +194,10 @@ jobs:
         if: always() && steps.roster.outputs.status != '0'
         run: |
           echo "::error title=Scheduled-work roster changed::A pg_cron job appeared or vanished on production. See the job summary, then commit the regenerated docs/attestation/cron-roster.tsv and the new count in tests/the-scheduled-work-roster-is-pinned.law.test.ts."
+          exit 1
+
+      - name: Fail the run when a critical PostgREST embed breaks
+        if: always() && steps.embed_smoke.outputs.status != '0'
+        run: |
+          echo "::error title=PostgREST embed smoke failed::A critical PostgREST view-to-table FK embed returned PGRST200 or an unexpected error. See the job summary."
           exit 1

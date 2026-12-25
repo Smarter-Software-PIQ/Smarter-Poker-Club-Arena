@@ -24,18 +24,49 @@ import { describe, expect, it } from 'vitest';
 const serverRoot = fileURLToPath(new URL('../../', import.meta.url));
 const srcRoot = join(serverRoot, 'src');
 
-/** The runtime build excludes exactly these (tsconfig.runtime.json + server/.dockerignore). */
+function compilePositiveGlob(rule: string): RegExp {
+  const norm = rule
+    .replace(/^(\.\/)+/, '')
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/\/+/g, '/');
+  const segs = norm.split('/');
+  const parts: string[] = [];
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i]!;
+    if (seg === '**') {
+      if (i === segs.length - 1) parts.push(parts.length ? '(?:/.*)?' : '.*');
+      else parts.push(parts.length ? '/(?:.+/)?' : '(?:.+/)?');
+    } else {
+      if (parts.length && !parts[parts.length - 1]!.endsWith('/)?')) parts.push('/');
+      parts.push(
+        seg
+          .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+          .replace(/\*/g, '[^/]*')
+          .replace(/\?/g, '[^/]')
+      );
+    }
+  }
+  return new RegExp(`^${parts.join('')}$`);
+}
+
+const RUNTIME_EXCLUDES_RAW = (
+  (
+    JSON.parse(readFileSync(join(serverRoot, 'tsconfig.runtime.json'), 'utf8')) as {
+      exclude?: string[];
+    }
+  ).exclude ?? []
+).filter((p) => p.startsWith('src/'));
+
+const RUNTIME_EXCLUDE_REGEXES = RUNTIME_EXCLUDES_RAW.map(compilePositiveGlob);
+
+/** The runtime build excludes every pattern in server/tsconfig.runtime.json "exclude" (X-M5). */
 const isRuntimeSource = (relFromSrc: string): boolean => {
   if (!/\.(ts|mts|cts|tsx)$/.test(relFromSrc) || relFromSrc.endsWith('.d.ts')) return false;
-  if (/\.(test|spec)\.(ts|mts|cts|tsx)$/.test(relFromSrc)) return false;
-  if (/\.test-support\./.test(relFromSrc)) return false;
-  if (relFromSrc.startsWith('testing/') || relFromSrc.startsWith('engine/testing/')) return false;
-  if (
-    relFromSrc.startsWith('benchmark/fixtures/') ||
-    /^benchmark\/Sparring[^/]*\.ts$/.test(relFromSrc) ||
-    relFromSrc === 'benchmark/sparringRun.ts'
-  ) {
-    return false;
+  const serverRel = `src/${relFromSrc}`;
+  const parts = serverRel.split('/');
+  for (let end = 1; end <= parts.length; end++) {
+    const prefix = parts.slice(0, end).join('/');
+    if (RUNTIME_EXCLUDE_REGEXES.some((rx) => rx.test(prefix))) return false;
   }
   return true;
 };
@@ -62,6 +93,23 @@ function jsonSpecifiersOf(text: string): string[] {
 }
 
 const posix = (path: string): string => path.split(sep).join('/');
+
+/** Static value imports and re-exports of a .json module that carry no `with { type: 'json' }` attribute. */
+function jsonImportsWithoutTheAttribute(text: string): string[] {
+  const sf = ts.createSourceFile('x.ts', text, ts.ScriptTarget.Latest, false);
+  const out: string[] = [];
+  for (const st of sf.statements) {
+    if (!ts.isImportDeclaration(st) && !ts.isExportDeclaration(st)) continue;
+    const spec = st.moduleSpecifier;
+    if (!spec || !ts.isStringLiteral(spec) || !/\.json$/i.test(spec.text)) continue;
+    if (ts.isImportDeclaration(st) ? st.importClause?.isTypeOnly : st.isTypeOnly) continue;
+    const typed = (st.attributes?.elements ?? []).some(
+      (e) => e.name.text === 'type' && ts.isStringLiteral(e.value) && e.value.text === 'json'
+    );
+    if (!typed) out.push(spec.text);
+  }
+  return out;
+}
 
 describe('LAW: a runtime engine source imports JSON only when the engine image compile emits it', () => {
   it('the detector sees every import form and ignores comments and strings', () => {
@@ -116,6 +164,45 @@ describe('LAW: a runtime engine source imports JSON only when the engine image c
     expect(
       emitted.filter((f) => !imported.has(f)),
       'tsconfig.emit.json emits a JSON file no runtime source imports: remove it from "files"'
+    ).toEqual([]);
+  });
+
+  it('every JSON module a runtime source imports carries the json import attribute Node requires', () => {
+    // The emit keeps the import statement as written, and Node refuses a JSON module imported without
+    // `with { type: 'json' }` (ERR_IMPORT_ATTRIBUTE_MISSING): the engine cannot load the file. tsc, vitest and tsx
+    // all accept the bare form, so only the hosted native smoke saw it (#14057, 2026-12-22).
+    expect(
+      jsonImportsWithoutTheAttribute(
+        [
+          "import a from './a.json' with { type: 'json' };",
+          "import b from './b.json';",
+          "import type C from './c.json';",
+          "export { default as d } from './d.json';",
+          "import e from './e.js';",
+        ].join('\n')
+      )
+    ).toEqual(['./b.json', './d.json']);
+    const bare: string[] = [];
+    for (const file of runtimeSources(srcRoot))
+      for (const spec of jsonImportsWithoutTheAttribute(readFileSync(file, 'utf8')))
+        bare.push(`${posix(relative(serverRoot, file))} <- ${spec}`);
+    expect(
+      bare.sort(),
+      "a runtime source imports a JSON module without `with { type: 'json' }`: Node cannot load the emitted file"
+    ).toEqual([]);
+  });
+
+  it('server/tsconfig.runtime.json src/ excludes match server/.dockerignore symmetrically (X-M5)', () => {
+    const dockerRules = new Set(
+      readFileSync(join(serverRoot, '.dockerignore'), 'utf8')
+        .split('\n')
+        .map((l) => l.replace(/\r$/, '').trim())
+        .filter((l) => l !== '' && !l.startsWith('#'))
+    );
+    const missingInDockerignore = RUNTIME_EXCLUDES_RAW.filter((r) => !dockerRules.has(r));
+    expect(
+      missingInDockerignore,
+      'every src/ pattern in server/tsconfig.runtime.json "exclude" must also be in server/.dockerignore'
     ).toEqual([]);
   });
 });

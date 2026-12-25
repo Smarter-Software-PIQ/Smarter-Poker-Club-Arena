@@ -1,3 +1,4 @@
+import { newMttCode, mttEntryHash } from '../../lib/mttPrivateEntry';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   RESTART_MAX_MINUTES,
@@ -27,6 +28,29 @@ import styles from './CreateTournamentModal.module.css';
 import { useToast } from '../common/Toast';
 import { reportError } from '../../utils/errorReporter';
 import { supabase } from '../../lib/supabase';
+import { holdUnsavedWork } from '../../lib/navigationGuard';
+import { MttCreatorReview } from '../tournament/MttCreatorReview';
+import { inspectSchedule, reviewSchedule } from '../../utils/mttScheduleReview';
+import { localStartProblem, registrationDeadlineProblem } from '../../lib/mttCreatorVersions';
+import DayScheduleEditor from '../tournament/DayScheduleEditor';
+import FlightScheduleEditor from '../tournament/FlightScheduleEditor';
+import {
+  buildFlightPlan,
+  defaultFlightPlanDraft,
+  MULTI_FLIGHT_CAPABILITY,
+  type SealedFlightPlanBody,
+} from '../../utils/multiFlightSchedule';
+import { usePlatformCapability } from '../../hooks/usePlatformCapability';
+import {
+  buildStagePlan,
+  defaultStagePlanDraft,
+  MULTI_DAY_CAPABILITY,
+  type SealedStagePlanBody,
+} from '../../utils/multiDaySchedule';
+import { verifySealedStagePlan } from '../../services/TournamentStageService';
+import '../tournament/MttArtworkEditor.css';
+import { MttArtworkEditor } from '../tournament/MttArtworkEditor';
+import { artworkPreview, type MttArtworkDraft } from '../../lib/mttArtworkDraft';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import { digitsOnly, isWholeBuyIn, money, rakeRateFor, splitBuyIn } from '../../utils/buyIn';
@@ -46,11 +70,23 @@ import {
 import { BlindStructureBuilder } from '../tournament/BlindStructureBuilder';
 import { Toggle } from '../table-config/controls';
 import {
+  PLAYER_HUD_TOURNAMENT_SWITCH_LABEL,
+  PLAYER_HUD_OWNER_NOTICE,
+  setPlayerHudTableSwitch,
+} from '../../services/PlayerHudTableSwitchService';
+import {
   manualTournamentBlindPreset,
   mttAndSngOpeningBlinds,
   newTournamentPlayingLevels,
   type BlindLevel,
 } from '../../config/blindStructures';
+import {
+  MTT_QUICK_TEMPLATES,
+  analyzePlayingStructure,
+  getMttQuickTemplate,
+  type MttQuickTemplate,
+  type MttQuickTemplateId,
+} from '../../config/mttQuickTemplates';
 import { canRunAsSpin, type TournamentGameVariant } from '../../config/tournamentVariants';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { confirmDialog } from '../common/confirmDialog';
@@ -75,6 +111,7 @@ import {
 interface Props {
   clubId: string;
   unionId?: string; // If provided, this is a XMTT (union-level tournament)
+  originalXmttRequestId?: string;
   /** Open the modal pre-set to a format (e.g. 'spin' from a Spins surface). */
   initialFormat?: TournamentFormat;
   onClose: () => void;
@@ -143,11 +180,13 @@ type TournamentFormat =
 export default function CreateTournamentModal({
   clubId,
   unionId,
+  originalXmttRequestId,
   initialFormat,
   onClose,
   onSuccess,
 }: Props) {
   const toast = useToast();
+  useEffect(() => holdUnsavedWork(), []);
   /* A `visibleSections` state and six uncleaned setTimeouts used to sit here,
      driving a stagger nothing read - the value was never referenced anywhere
      in this file. Closing the modal inside 540ms still fired them, setting
@@ -186,6 +225,23 @@ export default function CreateTournamentModal({
   // See CREATOR_PAID_FIELD_PERCENTS. 15 is the default for every new MTT.
   const [payoutPercent, setPayoutPercent] = useState<MttPayoutDepth>(MTT_DEFAULT_PAYOUT_DEPTH);
   const isSngOrSpin = format === 'sng' || format === 'spin';
+  const isSatellite = format === 'satellite';
+  /** Heads Up, Spin and Satellite carry no entry-rules or prize-style axes. */
+  const isFixedCategory = format === 'sng' || format === 'spin' || isSatellite;
+  const multiDayGate = usePlatformCapability(isFixedCategory ? null : MULTI_DAY_CAPABILITY);
+  const [entryCode, setEntryCode] = useState('');
+  const [retainedCode, setRetainedCode] = useState(false);
+  useEffect(() => {
+    setEntryCode('');
+    setRetainedCode(false);
+  }, [clubId, unionId]);
+  const [multiDayMtt, setMultiDayMtt] = useState(false);
+  const [stagePlan, setStagePlan] = useState(defaultStagePlanDraft);
+  // Day 1 flights (multi-flight-v1): offered only while its own capability is
+  // available, on top of multi-day.
+  const multiFlightGate = usePlatformCapability(isFixedCategory ? null : MULTI_FLIGHT_CAPABILITY);
+  const [dayOneFlights, setDayOneFlights] = useState(false);
+  const [flightPlan, setFlightPlan] = useState(defaultFlightPlanDraft);
   const fieldCap = isSngOrSpin ? fieldCapFor(maxPlayers) : null;
   const [blindSpeed, setBlindSpeed] = useState<'turbo' | 'regular' | 'deepStack' | 'custom'>(
     'turbo'
@@ -193,8 +249,14 @@ export default function CreateTournamentModal({
   // An explicit selection applies the shared new-draft profile. Mounting the
   // modal keeps the existing custom draft, and fixed-seat formats keep theirs.
   const [mttPreset, setMttPreset] = useState<MttCreationProfileId | 'custom' | null>(null);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<MttQuickTemplateId | null>(null);
+  const selectedTemplate = useMemo(
+    () => (selectedTemplateId ? (getMttQuickTemplate(selectedTemplateId) ?? null) : null),
+    [selectedTemplateId]
+  );
   /* Seeded from the builder's existing template on first opening. Keep that
      editor mounted after use so switching presets never discards custom work. */
+  const [blindVersion, setBlindVersion] = useState(0);
   const [customBlinds, setCustomBlinds] = useState<BlindLevel[]>([]);
   const [guaranteedPrize, setGuaranteedPrize] = useState('0');
 
@@ -300,7 +362,11 @@ export default function CreateTournamentModal({
   // ── Advanced options (PokerBros parity, 2026-08-22). Collapsed by default
   // so the modal stays usable; every field maps to an fn_create_tournament
   // p_config key. ──
+  const [hudAllowed, setHudAllowed] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [mttArtwork, setMttArtwork] = useState<MttArtworkDraft>({});
+  const [uploadingArt, setUploadingArt] = useState(false);
+  useEffect(() => setMttArtwork({}), [scheduleScope]);
   const [shortDescription, setShortDescription] = useState('');
   const [isVipOnly, setIsVipOnly] = useState(false);
   /* TOURNAMENT CHAT IS OFF BY DEFAULT; SPINS AND SIT N GOS MAY CHAT (Dan,
@@ -452,14 +518,21 @@ export default function CreateTournamentModal({
     startingStack: parseInt(startingChips),
     rebuyChips: isRebuy || isReentry ? parseInt(rebuyChips) || parseInt(startingChips) : undefined,
     rebuyLevels: isRebuy || isReentry ? parseInt(lateRegLevels) || 8 : undefined,
-    addOnChips: addOnAvailable
-      ? parseInt(startingChips)
-      : undefined /* Dan 2026-11-01: an add-on pays the starting stack, exactly */,
-    addOnLevels: addOnAvailable ? 1 : undefined,
+    addOnChips:
+      addOnAvailable || isRebuy
+        ? parseInt(startingChips)
+        : undefined /* Dan 2026-11-01: an add-on pays the starting stack, exactly */,
+    addOnLevels: addOnAvailable || isRebuy ? 1 : undefined,
   });
   const isFreeBuy = freeBuyTerms.freeBuy === true;
+  // Owner 2026-12-07: every rebuy tournament includes an add-on.
+  const effectiveAddOnAvailable = addOnAvailable || isRebuy || isFreeBuy;
   const showCustomBlinds =
-    !isSngOrSpin && mttPreset !== null ? mttPreset === 'custom' : blindSpeed === 'custom';
+    !isSngOrSpin && mttPreset !== null
+      ? mttPreset === 'custom'
+      : !isFixedCategory && selectedTemplate !== null
+        ? false
+        : blindSpeed === 'custom';
 
   // The selected custom blind ladder is used only while its control is on.
   const effectiveBlinds = useMemo(() => {
@@ -480,11 +553,25 @@ export default function CreateTournamentModal({
         (level) => ({ ...level, durationMinutes: values.blindsUpMinutes })
       );
     }
+    if (!isFixedCategory && selectedTemplate) {
+      return newTournamentPlayingLevels(
+        mttAndSngOpeningBlinds(selectedTemplate.levels.map((level) => ({ ...level })))
+      );
+    }
     if (blindSpeed === 'custom') return mttAndSngOpeningBlinds(customBlinds);
     return isSngOrSpin
       ? BLIND_STRUCTURES[blindSpeed]
       : newTournamentPlayingLevels(BLIND_STRUCTURES[blindSpeed]);
-  }, [blindSpeed, customBlinds, format, isSngOrSpin, mttPreset, showCustomBlinds]);
+  }, [
+    blindSpeed,
+    customBlinds,
+    format,
+    isFixedCategory,
+    isSngOrSpin,
+    mttPreset,
+    selectedTemplate,
+    showCustomBlinds,
+  ]);
   const mttPresetSelection = showCustomBlinds
     ? 'custom'
     : mttPreset && mttPreset !== 'custom'
@@ -495,8 +582,13 @@ export default function CreateTournamentModal({
       : 'custom';
   // Preview the same whole-chip input the existing submit path serializes.
   const structureFacts = describeStoredMttStructure(effectiveBlinds, parseInt(startingChips));
+  const structureAnalysis = useMemo(
+    () => analyzePlayingStructure(effectiveBlinds, parseInt(startingChips) || 0),
+    [effectiveBlinds, startingChips]
+  );
 
   const applyMttPreset = (selection: MttCreationProfileId | 'custom') => {
+    setSelectedTemplateId(null);
     setMttPreset(selection);
     if (selection !== 'custom') {
       setStartingChips(String(manualMttCreationProfile(selection).startingChips));
@@ -519,10 +611,6 @@ export default function CreateTournamentModal({
   );
   const payoutsValid = payoutTotalIsValid(payoutsTotal);
   const blindsValid = Array.isArray(effectiveBlinds) && effectiveBlinds.length > 0;
-
-  const isSatellite = format === 'satellite';
-  /** Heads Up, Spin and Satellite carry no entry-rules or prize-style axes. */
-  const isFixedCategory = format === 'sng' || format === 'spin' || isSatellite;
 
   // Load candidate target tournaments (upcoming, non-satellite in this club) once
   // the satellite format is chosen, so the organiser can pick what seats feed into.
@@ -589,9 +677,32 @@ export default function CreateTournamentModal({
     };
   }, [isSatellite, clubId]);
 
-  // Apply the selected format's defaults.
+  // Apply the selected format's defaults and reset incompatible cross-format state.
   const handleFormatChange = (f: TournamentFormat) => {
+    setSelectedTemplateId(null);
     setFormat(f);
+    if (f !== 'satellite') {
+      setSatelliteTargetId('');
+      setSatelliteSeats('1');
+    }
+    if (f !== 'mystery_bounty') {
+      setMysteryProfile('classic');
+    }
+    if (f !== 'bounty' && f !== 'progressive_bounty' && f !== 'mystery_bounty') {
+      setBountyAmount('5');
+    }
+    if (
+      f === 'bounty' ||
+      f === 'progressive_bounty' ||
+      f === 'mystery_bounty' ||
+      f === 'spin' ||
+      f === 'satellite'
+    ) {
+      setGenerateSatellites(false);
+    }
+    if ((f === 'sng' || f === 'spin' || f === 'satellite') && buyIn === '0') {
+      setBuyIn('10');
+    }
     switch (f) {
       case 'sng':
         setMttEntryRules('freezeout');
@@ -653,6 +764,38 @@ export default function CreateTournamentModal({
       ? format
       : 'regular';
 
+  const activeTemplateId = useMemo<MttQuickTemplateId | null>(() => {
+    if (isFixedCategory || showCustomBlinds || mttPreset !== null || !selectedTemplate) {
+      return null;
+    }
+    const parsedChips = parseInt(startingChips, 10);
+    const parsedBuyIn = parseInt(buyIn, 10);
+    const parsedLateReg = parseInt(lateRegLevels, 10);
+    const matches =
+      gameVariant === selectedTemplate.gameVariant &&
+      mttEntryRules === selectedTemplate.entryRules &&
+      mttPrizeStyle === selectedTemplate.prizeStyle &&
+      parsedChips === selectedTemplate.startingChips &&
+      parsedBuyIn === selectedTemplate.defaultBuyIn &&
+      parsedLateReg === selectedTemplate.lateRegLevels &&
+      bigBlindAnte === selectedTemplate.useBba &&
+      synchronizedBreaks === selectedTemplate.synchronizedBreaks;
+    return matches ? selectedTemplate.id : null;
+  }, [
+    bigBlindAnte,
+    buyIn,
+    gameVariant,
+    isFixedCategory,
+    lateRegLevels,
+    mttEntryRules,
+    mttPreset,
+    mttPrizeStyle,
+    selectedTemplate,
+    showCustomBlinds,
+    startingChips,
+    synchronizedBreaks,
+  ]);
+
   /* ENTRY RULES AND PRIZE STYLE ARE INDEPENDENT AXES. `format` carries the
      prize style (and, for a Regular event, the entry rules as well), so both
      handlers resolve a Regular format through this ONE map. The prize-style
@@ -666,6 +809,69 @@ export default function CreateTournamentModal({
         : rules === 'reentry'
           ? 'mtt_reentry'
           : 'mtt_freezeout';
+
+  const applyQuickTemplate = (template: MttQuickTemplate) => {
+    setDraftTouched(true);
+    const trimmedName = name.trim();
+    const matchesTemplateName = MTT_QUICK_TEMPLATES.some(
+      (entry) => entry.name.toLowerCase() === trimmedName.toLowerCase()
+    );
+    if (!trimmedName || matchesTemplateName) {
+      setName(template.name.slice(0, 44));
+    }
+    setSelectedTemplateId(template.id);
+    setMttPreset(null);
+    setBlindSpeed(
+      template.blindRamp === 'slow'
+        ? 'deepStack'
+        : template.blindRamp === 'standard'
+          ? 'regular'
+          : 'turbo'
+    );
+    setMttEntryRules(template.entryRules);
+    setFormat(
+      template.prizeStyle === 'regular'
+        ? regularFormatFor(template.entryRules)
+        : template.prizeStyle
+    );
+    setGameVariant(template.gameVariant);
+    setBuyIn(String(template.defaultBuyIn));
+    setStartingChips(String(template.startingChips));
+    setLateRegLevels(String(template.lateRegLevels));
+    setAddOnAvailable(template.entryRules !== 'freezeout');
+    setRebuyCost('');
+    setRebuyChips('');
+    setAddOnCost('');
+    setBigBlindAnte(template.useBba);
+    setSynchronizedBreaks(template.synchronizedBreaks);
+
+    const templateRakeRate = rakeRateFor({
+      variant: template.prizeStyle === 'regular' ? 'mtt_freezeout' : template.prizeStyle,
+      maxPlayers: fieldCap,
+    });
+    if (template.prizeStyle === 'mystery_bounty') {
+      const nextSplit = splitBuyIn(template.defaultBuyIn, templateRakeRate);
+      const nextHalf = Math.max(
+        0,
+        Math.min(Math.floor(nextSplit.total / 2), Math.trunc(nextSplit.prize))
+      );
+      setBountyAmount(String(nextHalf));
+      setMysteryProfile('classic');
+      setGenerateSatellites(false);
+    } else if (template.prizeStyle === 'bounty' || template.prizeStyle === 'progressive_bounty') {
+      const nextSplit = splitBuyIn(template.defaultBuyIn, templateRakeRate);
+      const defaultBounty = Math.max(
+        1,
+        Math.min(Math.trunc(template.defaultBuyIn / 2), Math.trunc(nextSplit.prize))
+      );
+      setBountyAmount(String(defaultBounty));
+      setMysteryProfile('classic');
+      setGenerateSatellites(false);
+    } else {
+      setBountyAmount('5');
+      setMysteryProfile('classic');
+    }
+  };
 
   const applyMttEntryRules = (rules: MttEntryRules) => {
     // A bounty is funded out of the buy-in; a Free Buy's buy-in is 0. The
@@ -694,13 +900,55 @@ export default function CreateTournamentModal({
 
   const applyMttPrizeStyle = (style: MttPrizeStyle) => {
     if (style !== 'regular' && mttEntryRules === 'free_buy') return;
+    if (style !== 'mystery_bounty') {
+      setMysteryProfile('classic');
+    }
     if (style === 'regular') {
+      setBountyAmount('5');
       setFormat(regularFormatFor(mttEntryRules));
       return;
+    }
+    setGenerateSatellites(false);
+    if (style === 'bounty' || style === 'progressive_bounty') {
+      const currentBounty = Math.round(Number(bountyAmount));
+      if (!isWholeBuyIn(bountyAmount) || currentBounty > split.prize) {
+        const safeBounty = Math.max(
+          1,
+          Math.min(5, Math.trunc(split.prize) > 0 ? Math.trunc(split.prize) : 5)
+        );
+        setBountyAmount(String(safeBounty));
+      }
     }
     setFormat(style);
     setLateRegLevels('8');
   };
+
+  const scheduleForSave = (): WeeklyScheduleValue =>
+    repeatsWeekly
+      ? {
+          ...schedule,
+          mode: 'times',
+          intervalMinutes: schedule.intervalMinutes,
+          ...weeklySlotFromStart(),
+        }
+      : scheduleCadence === 'weekly'
+        ? schedule
+        : // Daily and Monthly run at set times on every day; the monthly
+          // day filter is the spawner's. An interval can never ride along.
+          { ...schedule, mode: 'times', daysOfWeek: EVERY_DAY_OF_WEEK };
+
+  const scheduleForReview = (value: WeeklyScheduleValue) =>
+    reviewSchedule(
+      {
+        schedule: value,
+        configKeys: {
+          recurrenceCadence: scheduleCadence,
+          recurrenceDayOfMonth: scheduleDayOfMonth,
+        },
+      },
+      scheduleTimeZone,
+      savedSchedule.current?.scope === scheduleScope ? savedSchedule.current.id : undefined
+    );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -708,7 +956,7 @@ export default function CreateTournamentModal({
        change until React re-renders, so two submits in the same tick - a
        double tap, or Enter held down - both got through and created two
        tournaments. The durable request identity also survives a lost reply. */
-    if (submittingRef.current) return;
+    if (submittingRef.current || uploadingArt) return;
     submittingRef.current = true;
     setIsSubmitting(true);
     const generation = submitGeneration.current;
@@ -717,10 +965,32 @@ export default function CreateTournamentModal({
       currentSubmitScope.current === scheduleScope &&
       submitGeneration.current === generation;
 
+    // Staged creation seals the plan in the original transaction. Keep the
+    // durable intent until its exact schedule can be read back.
+    const confirmPlan = async (id: string, plan: SealedStagePlanBody) => {
+      if (!(await verifySealedStagePlan(id, plan)))
+        throw new Error(
+          'Multi-Day Schedule Unconfirmed. Submit Again To Check The Original Request.'
+        );
+      if (isCurrent()) await tournamentService.confirmTournamentCreationStage(clubId, id, plan);
+    };
+
     try {
-      const resumed = await tournamentService.resumePendingTournamentCreation(clubId);
+      const resumed = originalXmttRequestId
+        ? await tournamentService.resumePendingTournamentCreation(
+            clubId,
+            false,
+            originalXmttRequestId
+          )
+        : multiDayGate === 'available'
+          ? await tournamentService.resumePendingTournamentCreation(clubId, true)
+          : await tournamentService.resumePendingTournamentCreation(clubId);
       if (!isCurrent()) return;
       if (resumed) {
+        if (resumed[0]?.creationStagePlan) {
+          await confirmPlan(resumed[0].id, resumed[0].creationStagePlan);
+          if (!isCurrent()) return;
+        }
         toast.success('The Original Tournament Request Is Complete.');
         onSuccess();
         return;
@@ -730,6 +1000,11 @@ export default function CreateTournamentModal({
        picking yesterday got no feedback at all. A minute of slack, for a form
        filled in while the clock moves: the shared rule every surface uses. */
       if (startTimeMode === 'scheduled') {
+        const problem = localStartProblem(joinLocalStart(scheduledDate, scheduledTime));
+        if (problem) {
+          toast.error(problem);
+          return;
+        }
         const startsAt = new Date(joinLocalStart(scheduledDate, scheduledTime)).getTime();
         if (!Number.isFinite(startsAt) || startTimeIsPast(startsAt)) {
           toast.error(TOURNAMENT_CREATE_ERRORS.start_time_in_past);
@@ -739,6 +1014,13 @@ export default function CreateTournamentModal({
         }
       }
 
+      if (!isFixedCategory && !originalXmttRequestId) {
+        const cutoff = registrationDeadlineProblem(lateRegLevels);
+        if (cutoff) {
+          toast.error(cutoff);
+          return;
+        }
+      }
       // ── Satellite validation: without a target it silently becomes a cash
       // payout, defeating the point (winners should earn seats). ──
       if (
@@ -766,7 +1048,7 @@ export default function CreateTournamentModal({
               [string, string, boolean]
             >)
           : []),
-        ...(addOnAvailable && addOnCost.trim()
+        ...(effectiveAddOnAvailable && addOnCost.trim()
           ? ([['Add-on cost', addOnCost, true]] as Array<[string, string, boolean]>)
           : []),
         ...(isBountyFormat
@@ -845,23 +1127,17 @@ export default function CreateTournamentModal({
       // Repeats Weekly: the slot is the start time's own weekday and hour,
       // read at submit so a start time changed after the box was ticked still
       // wins. The event is spawner-owned (no hand-made first instance).
-      const effectiveSchedule: WeeklyScheduleValue = repeatsWeekly
-        ? {
-            ...schedule,
-            mode: 'times',
-            intervalMinutes: schedule.intervalMinutes,
-            ...weeklySlotFromStart(),
-          }
-        : scheduleCadence === 'weekly'
-          ? schedule
-          : // Daily and Monthly run at set times on every day; the monthly
-            // day filter is the spawner's. An interval can never ride along.
-            { ...schedule, mode: 'times', daysOfWeek: EVERY_DAY_OF_WEEK };
+      const effectiveSchedule = scheduleForSave();
       const effectiveScheduleEnabled = scheduleEnabled || repeatsWeekly;
       const effectiveCadence: 'daily' | 'weekly' | 'monthly' = repeatsWeekly
         ? 'weekly'
         : scheduleCadence;
       const effectiveStartTimeMode = repeatsWeekly ? 'schedule_only' : startTimeMode;
+      // Only a definitively refused child can need corrections. Its main
+      // event and any accompanying schedule have already been accepted.
+      if (originalXmttRequestId && (effectiveScheduleEnabled || !generateSatellites)) {
+        throw new Error('Finish The Original Satellites Without Creating Another Schedule.');
+      }
       if (effectiveScheduleEnabled) {
         const problem = validateWeeklySchedule(effectiveSchedule);
         if (problem) {
@@ -872,6 +1148,10 @@ export default function CreateTournamentModal({
         }
       }
 
+      if (generateSatellites && !/^([1-9]|10)$/.test(genSatCount)) {
+        toast.error('Choose Between 1 And 10 Satellites');
+        return;
+      }
       const clampInt = (raw: string, lo: number, hi: number, dflt: number) => {
         const n = Math.round(Number(raw));
         if (!Number.isFinite(n)) return dflt;
@@ -909,15 +1189,17 @@ export default function CreateTournamentModal({
         rebuyChips:
           isRebuy || isReentry ? parseInt(rebuyChips) || parseInt(startingChips) : undefined,
         rebuyCost: isRebuy || isReentry ? Math.round(Number(rebuyCost)) || parsedBuyIn : undefined,
-        addOnAvailable,
-        addOnChips: addOnAvailable
+        addOnAvailable: effectiveAddOnAvailable,
+        addOnChips: effectiveAddOnAvailable
           ? parseInt(startingChips)
           : undefined /* Dan 2026-11-01: an add-on pays the starting stack, exactly */,
-        addOnCost: addOnAvailable ? Math.round(Number(addOnCost)) || parsedBuyIn : undefined,
-        // Exactly one 60-second add-on period begins when rebuys close.
-        // `addonBreakMinutes` carries the duration; addonLevels remains one
+        addOnCost: effectiveAddOnAvailable
+          ? Math.round(Number(addOnCost)) || Math.round(Number(rebuyCost)) || parsedBuyIn
+          : undefined,
+        // Exactly one add-on period begins when rebuys close; the engine sets its
+        // length (server addOnBreakLength.ts), not `addonBreakMinutes`; addonLevels remains one
         // only for compatibility with older database rows.
-        addOnLevels: addOnAvailable ? 1 : undefined,
+        addOnLevels: effectiveAddOnAvailable ? 1 : undefined,
         freeBuy: mttEntryRules === 'free_buy',
         // One window, opening at sit-down and staying open through the break.
         addOnFromStart: mttEntryRules === 'free_buy',
@@ -929,7 +1211,7 @@ export default function CreateTournamentModal({
                 seatsAwarded: Math.max(1, parseInt(satelliteSeats) || 1),
               }
             : undefined,
-        // Day 2 resume and flight merging are unavailable; the database refuses them.
+        // Only the atomic stage plan owns multi-day play. Legacy flags stay off.
         isMultiDay: false,
         totalDays: undefined,
         isXmtt: !!unionId,
@@ -963,6 +1245,7 @@ export default function CreateTournamentModal({
             : undefined,
 
         // ── PokerBros parity (2026-08-22) ──
+        mttArtwork: isFixedCategory ? undefined : mttArtwork,
         shortDescription: shortDescription.trim() || undefined,
         isVipOnly,
         banChat,
@@ -988,7 +1271,7 @@ export default function CreateTournamentModal({
           maxSeatsTheDeckAllows(gameVariant.toLowerCase()),
           fieldCap ?? 10
         ),
-        addonBreakMinutes: addOnAvailable ? 1 : undefined,
+        addonBreakMinutes: effectiveAddOnAvailable ? 1 : undefined,
         earlyBirdEnabled,
         earlyBirdChips: earlyBirdEnabled
           ? Math.max(0, Math.round(Number(earlyBirdChips) || 0))
@@ -1005,6 +1288,88 @@ export default function CreateTournamentModal({
         mysteryBountyActivationValue: undefined,
         mysteryBountyPoolPercent: format === 'mystery_bounty' ? 100 : undefined,
       };
+
+      if (entryCode) {
+        if (!retainedCode) throw new Error('Save Your Private Entry Code Before Publishing.');
+        if (
+          unionId ||
+          isFixedCategory ||
+          multiDayMtt ||
+          generateSatellites ||
+          restartMinutes !== null ||
+          recurrence !== 'none' ||
+          effectiveScheduleEnabled ||
+          startTimeMode === 'schedule_only'
+        )
+          throw new Error(
+            'Private Codes Require A Standalone One-Time MTT Without Satellites, Restarts Or Stages.'
+          );
+        tournamentConfig.isPrivate = true;
+        tournamentConfig.mttEntryHash = await mttEntryHash(entryCode);
+        if (!isCurrent()) return;
+      }
+      let sealedPlan: SealedStagePlanBody | SealedFlightPlanBody | null = null;
+      if (multiDayMtt && dayOneFlights) {
+        if (isFixedCategory || multiDayGate !== 'available' || multiFlightGate !== 'available')
+          throw new Error('Day 1 Flights Are Unavailable For This Event. Turn Them Off To Continue.');
+        if (
+          startTimeMode !== 'scheduled' ||
+          effectiveScheduleEnabled ||
+          restartMinutes !== null ||
+          generateSatellites
+        )
+          throw new Error(
+            'Schedule A Single Flight Event Without Recurrence, Restarts Or Automatic Satellites.'
+          );
+        const result = buildFlightPlan(flightPlan, {
+          day1StartUtc: startTime.toISOString(),
+          addOnOffered: effectiveAddOnAvailable,
+          entryLevels: Math.max(
+            tournamentConfig.lateRegistrationLevels || 0,
+            tournamentConfig.rebuyLevels || 0
+          ),
+        });
+        if (!result.ok) throw new Error(result.message);
+        sealedPlan = result.plan;
+      } else if (multiDayMtt) {
+        if (isFixedCategory || multiDayGate !== 'available')
+          throw new Error('Multi-Day Play Is Unavailable For This Event. Turn It Off To Continue.');
+        if (
+          startTimeMode !== 'scheduled' ||
+          effectiveScheduleEnabled ||
+          restartMinutes !== null ||
+          generateSatellites
+        )
+          throw new Error(
+            'Schedule A Single Multi-Day MTT Without Recurrence, Restarts Or Automatic Satellites.'
+          );
+        const result = buildStagePlan(stagePlan, {
+          day1StartUtc: startTime.toISOString(),
+          entryLevels: Math.max(
+            tournamentConfig.lateRegistrationLevels || 0,
+            tournamentConfig.rebuyLevels || 0,
+            tournamentConfig.addOnLevels || 1
+          ),
+        });
+        if (!result.ok) throw new Error(result.message);
+        sealedPlan = result.plan;
+      }
+
+      // Refresh the exact submission after retained requests have been
+      // reconciled, including submits before the preview debounce fires.
+      if (!isFixedCategory && !originalXmttRequestId) {
+        const note = await inspectSchedule(clubId, unionId, {
+          name,
+          start: effectiveStartTimeMode === 'scheduled' ? startTime.toISOString() : '',
+          schedule: effectiveScheduleEnabled ? scheduleForReview(effectiveSchedule) : undefined,
+        });
+        if (!isCurrent()) return;
+        if (note) toast.warning?.(note);
+        if (startTimeMode === 'scheduled' && startTimeIsPast(startTime)) {
+          toast.error(TOURNAMENT_CREATE_ERRORS.start_time_in_past);
+          return;
+        }
+      }
 
       // ── Weekly recurring schedule (2026-08-22): save the recurrence with
       // the exact p_config a hand-created tournament would send, minus
@@ -1043,6 +1408,13 @@ export default function CreateTournamentModal({
           active: true,
           config: rpcConfig,
         });
+        if (!hudAllowed && scheduleId) {
+          const hud = await setPlayerHudTableSwitch(scheduleId, true);
+          if (!hud.ok) {
+            reportError(new Error(hud.message), 'CreateTournamentModal.schedule_hud_switch_failed');
+            toast.error(`Schedule Saved With The HUD Allowed: ${hud.message}`);
+          }
+        }
         if (!isCurrent()) return;
         savedSchedule.current = { scope: scheduleScope, id: scheduleId };
         toast.success(
@@ -1079,15 +1451,59 @@ export default function CreateTournamentModal({
               },
             });
           }
-          await tournamentService.createTournamentWithSatellites(
+          const created = await tournamentService.createTournamentWithSatellites(
             clubId,
             tournamentConfig,
-            satellites
+            satellites,
+            null,
+            originalXmttRequestId
           );
+          if (!hudAllowed) {
+            const ids = (created ?? []).map((t) => t?.id).filter((id): id is string => Boolean(id));
+            if (ids.length === 0) {
+              reportError(
+                new Error('The HUD Setting Could Not Be Saved'),
+                'CreateTournamentModal.hud_switch_failed'
+              );
+              toast.error(
+                'Tournament Created With The HUD Allowed: The HUD Setting Could Not Be Saved'
+              );
+            } else {
+              for (const id of ids) {
+                const hud = await setPlayerHudTableSwitch(id, true);
+                if (!hud.ok) {
+                  reportError(new Error(hud.message), 'CreateTournamentModal.hud_switch_failed');
+                  toast.error(`Tournament Created With The HUD Allowed: ${hud.message}`);
+                  break;
+                }
+              }
+            }
+          }
           if (!isCurrent()) return;
           toast.success(`Main Event and ${satCount} Satellite(s) Created`);
         } else {
-          await tournamentService.createTournament(clubId, tournamentConfig);
+          if (originalXmttRequestId) throw new Error('Finish The Original Satellite Request.');
+          const created = sealedPlan
+            ? await tournamentService.createTournament(clubId, tournamentConfig, sealedPlan)
+            : await tournamentService.createTournament(clubId, tournamentConfig);
+          if (sealedPlan || created?.creationStagePlan) {
+            if (!isCurrent()) return;
+            if (!created?.id || !created.creationStagePlan)
+              throw new Error(
+                'Multi-Day Receipt Unconfirmed. Submit Again To Check The Original Request.'
+              );
+            await confirmPlan(created.id, created.creationStagePlan);
+            if (!isCurrent()) return;
+          }
+          if (!hudAllowed) {
+            const hud = created?.id
+              ? await setPlayerHudTableSwitch(created.id, true)
+              : ({ ok: false, message: 'The HUD Setting Could Not Be Saved' } as const);
+            if (!hud.ok) {
+              reportError(new Error(hud.message), 'CreateTournamentModal.hud_switch_failed');
+              toast.error(`Tournament Created With The HUD Allowed: ${hud.message}`);
+            }
+          }
           if (!isCurrent()) return;
           toast.success('Tournament created');
         }
@@ -1223,7 +1639,128 @@ export default function CreateTournamentModal({
     return true;
   })();
 
-  const canSubmit = coreValid && bountyValid && payoutsValid && blindsValid && !isSubmitting;
+  const versionDraft = {
+    multiDayMtt,
+    stagePlan,
+    name,
+    format,
+    mttEntryRules,
+    gameVariant,
+    buyIn,
+    startingChips,
+    payoutPercent,
+    guaranteedPrize,
+    generateSatellites,
+    genSatCount,
+    genSatBuyIn,
+    genSatSeats,
+    startTimeMode,
+    scheduledDate,
+    scheduledTime,
+    lateRegLevels,
+    rebuyCost,
+    rebuyChips,
+    addOnAvailable,
+    addOnCost,
+    bountyAmount,
+    mysteryProfile,
+    hudAllowed,
+    mttArtwork,
+    shortDescription,
+    isVipOnly,
+    allInOrFold,
+    labelAsNew,
+    hideClubName,
+    isFeatured,
+    acceleratedMtt,
+    bigBlindAnte,
+    authorizedToRegister,
+    synchronizedBreaks,
+    actionTimeSeconds,
+    tableSize,
+    earlyBirdEnabled,
+    earlyBirdChips,
+    bubbleProtection,
+    finalTableDeal,
+    restartEvery,
+    maxRebuysStr,
+    recurrence,
+    weeklyMatchesStart,
+    schedule,
+    scheduleDayOfMonth,
+    levels: effectiveBlinds,
+  };
+  const previewStart =
+    startTimeMode === 'scheduled' && scheduledDate && scheduledTime
+      ? joinLocalStart(scheduledDate, scheduledTime)
+      : '';
+  const previewEvent = artworkPreview(
+    { name, gameVariant, type: format, buyIn, guaranteedPrize, startTime: previewStart },
+    clubId
+  );
+  const restoreVersion = (draft: typeof versionDraft) => {
+    if (submittingRef.current || savedSchedule.current)
+      throw new Error('Finish The Current Request Before Restoring A Copy.');
+    if (draft.multiDayMtt && multiDayGate !== 'available')
+      throw new Error('Multi-Day Play Is Unavailable. This Copy Cannot Be Restored Yet.');
+    setDraftTouched(true);
+    setNameTouched(true);
+    setSelectedTemplateId(null);
+    setBlindSpeed('custom');
+    setMttPreset('custom');
+    setCustomBlinds(draft.levels);
+    setBlindVersion((n) => n + 1);
+    setName(draft.name);
+    setFormat(draft.format);
+    setMultiDayMtt(draft.multiDayMtt);
+    setStagePlan(draft.stagePlan);
+    setMttEntryRules(draft.mttEntryRules);
+    setGameVariant(draft.gameVariant);
+    setBuyIn(draft.buyIn);
+    setStartingChips(draft.startingChips);
+    setPayoutPercent(draft.payoutPercent);
+    setGuaranteedPrize(draft.guaranteedPrize);
+    setGenerateSatellites(draft.generateSatellites);
+    setGenSatCount(draft.genSatCount);
+    setGenSatBuyIn(draft.genSatBuyIn);
+    setGenSatSeats(draft.genSatSeats);
+    setStartTimeMode(draft.startTimeMode);
+    setScheduledDate(draft.scheduledDate);
+    setScheduledTime(draft.scheduledTime);
+    setLateRegLevels(draft.lateRegLevels);
+    setRebuyCost(draft.rebuyCost);
+    setRebuyChips(draft.rebuyChips);
+    setAddOnAvailable(draft.addOnAvailable);
+    setAddOnCost(draft.addOnCost);
+    setBountyAmount(draft.bountyAmount);
+    setMysteryProfile(draft.mysteryProfile);
+    setHudAllowed(draft.hudAllowed);
+    setMttArtwork(draft.mttArtwork);
+    setShortDescription(draft.shortDescription);
+    setIsVipOnly(draft.isVipOnly);
+    setAllInOrFold(draft.allInOrFold);
+    setLabelAsNew(draft.labelAsNew);
+    setHideClubName(draft.hideClubName);
+    setIsFeatured(draft.isFeatured);
+    setAcceleratedMtt(draft.acceleratedMtt);
+    setBigBlindAnte(draft.bigBlindAnte);
+    setAuthorizedToRegister(draft.authorizedToRegister);
+    setSynchronizedBreaks(draft.synchronizedBreaks);
+    setActionTimeSeconds(draft.actionTimeSeconds);
+    setTableSize(draft.tableSize);
+    setEarlyBirdEnabled(draft.earlyBirdEnabled);
+    setEarlyBirdChips(draft.earlyBirdChips);
+    setBubbleProtection(draft.bubbleProtection);
+    setFinalTableDeal(draft.finalTableDeal);
+    setRestartEvery(draft.restartEvery);
+    setMaxRebuysStr(draft.maxRebuysStr);
+    setRecurrence(draft.recurrence);
+    setWeeklyMatchesStart(draft.weeklyMatchesStart);
+    setSchedule(draft.schedule);
+    setScheduleDayOfMonth(draft.scheduleDayOfMonth);
+  };
+  const canSubmit =
+    coreValid && bountyValid && payoutsValid && blindsValid && !isSubmitting && !uploadingArt;
 
   return (
     /* THE BACKDROP DOES NOT DISCARD A CONFIGURED TOURNAMENT.
@@ -1291,6 +1828,92 @@ export default function CreateTournamentModal({
               />
             </div>
 
+            {!isFixedCategory && (
+              <MttArtworkEditor
+                key={JSON.stringify([clubId, unionId])}
+                tournament={previewEvent}
+                libraryUnion={unionId ?? null}
+                value={mttArtwork}
+                onChange={(next) => {
+                  setDraftTouched(true);
+                  setMttArtwork(next);
+                }}
+                onBusy={setUploadingArt}
+                disabled={isSubmitting}
+                series={recurrence !== 'none'}
+              />
+            )}
+            {((!unionId && !isFixedCategory) || entryCode) && (
+              <details className="mtt-designer" open={!!entryCode || undefined}>
+                <summary>Private Entry {entryCode ? '· Code Required' : '· Off'}</summary>
+                <div className="mtt-designer__body">
+                  <p>
+                    For One-Time Standalone Club MTTs Without Satellites Or Restarts. The Code
+                    Controls Entry. Club Members May Still See The Listing.
+                  </p>
+                  {entryCode && (
+                    <>
+                      <label>
+                        Private Entry Code
+                        <input
+                          value={entryCode}
+                          readOnly
+                          autoComplete="off"
+                          onFocus={(e) => e.currentTarget.select()}
+                        />
+                      </label>
+                      <p>
+                        Keep This Code And Share It Privately With Invited Players. It Cannot Be
+                        Retrieved Later. Templates Exclude The Code.
+                      </p>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={retainedCode}
+                          disabled={isSubmitting}
+                          onChange={(e) => setRetainedCode(e.target.checked)}
+                        />{' '}
+                        I Saved The Code
+                      </label>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setDraftTouched(true);
+                      setRetainedCode(false);
+                      setEntryCode(entryCode ? '' : newMttCode());
+                    }}
+                  >
+                    {entryCode ? 'Remove Entry Code' : 'Generate Entry Code'}
+                  </button>
+                </div>
+              </details>
+            )}
+            {!isFixedCategory && (
+              <MttCreatorReview
+                draft={versionDraft}
+                club={clubId}
+                union={unionId}
+                surface="club-event"
+                start={previewStart}
+                busy={isSubmitting || uploadingArt}
+                preview={previewEvent}
+                restore={restoreVersion}
+                recurring={recurrence !== 'none'}
+                scheduleOnly={repeatsWeekly || startTimeMode === 'schedule_only'}
+                schedule={
+                  scheduleEnabled || repeatsWeekly
+                    ? scheduleForReview(scheduleForSave())
+                    : undefined
+                }
+                levels={effectiveBlinds.length}
+                entryWindow={lateRegLevels}
+                fee={split.fee}
+                issue={canSubmit ? null : 'Check The Required Fields Before Publishing.'}
+              />
+            )}
             {/* THE CATEGORY IS ALWAYS REACHABLE (2026-09-20). This select used to
                 render only when the format was ALREADY a Heads Up, Spin or
                 Satellite, so an Event opened from the tournament page or a
@@ -1311,6 +1934,42 @@ export default function CreateTournamentModal({
                 <option value="spin">Spin & Go</option>
               </select>
             </div>
+
+            {/* Quick-start MTT templates: one-click industry presets without clobbering scope. */}
+            {!isFixedCategory && (
+              <div className={styles.formGroup}>
+                <span className={styles.sectionLabel}>Quick-Start Templates</span>
+                <div
+                  className={styles.templateStrip}
+                  role="group"
+                  aria-label="Quick-Start Templates"
+                >
+                  {MTT_QUICK_TEMPLATES.map((template) => {
+                    const isActive = activeTemplateId === template.id;
+                    return (
+                      <button
+                        key={template.id}
+                        type="button"
+                        className={`${styles.templatePill}${isActive ? ` ${styles.templatePillActive}` : ''}`}
+                        aria-pressed={isActive}
+                        onClick={() => applyQuickTemplate(template)}
+                      >
+                        <span className={styles.templateCategory}>{template.category}</span>
+                        <span className={styles.templateName}>{template.name}</span>
+                        <span className={styles.templateMeta}>
+                          {money(template.defaultBuyIn)} Buy-In · {money(template.startingChips)}{' '}
+                          Chips · {template.levelMinutes} Min
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className={styles.helperText}>
+                  Pick A Preset To Pre-Fill Rules, Stack, And Blind Structure. You Can Still Adjust
+                  Any Field Below.
+                </span>
+              </div>
+            )}
 
             {/* Entry rules and prize style are independent tournament axes. */}
             {!isFixedCategory && (
@@ -1514,6 +2173,8 @@ export default function CreateTournamentModal({
                 {structureFacts.startingDepthBB === null
                   ? 'Opening Depth Unconfirmed'
                   : `${structureFacts.startingDepthBB.toLocaleString(undefined, { maximumFractionDigits: 2 })} Big Blinds At Start`}
+                {structureAnalysis.playLevels > 0 &&
+                  ` · ${structureAnalysis.playLevels} Playing ${structureAnalysis.playLevels === 1 ? 'Level' : 'Levels'} · ${structureAnalysis.estimatedDuration} Estimated Runtime · ${bigBlindAnte || structureAnalysis.isBba ? 'Big Blind Ante (BBA)' : 'Standard Ante'}`}
               </div>
             )}
 
@@ -1540,6 +2201,8 @@ export default function CreateTournamentModal({
                     Policy.
                   </span>
                   <BlindStructureBuilder
+                    key={blindVersion}
+                    initialStructure={customBlinds.length ? customBlinds : undefined}
                     onChange={setCustomBlinds}
                     startingChips={parseInt(startingChips) || 10000}
                   />
@@ -1980,10 +2643,15 @@ export default function CreateTournamentModal({
                     <div className={styles.toggleRow}>
                       <Toggle
                         label="Allow Add-Ons"
-                        value={addOnAvailable || isFreeBuy}
+                        value={effectiveAddOnAvailable}
                         onChange={setAddOnAvailable}
-                        disabled={isFreeBuy}
+                        disabled={isRebuy || isFreeBuy}
                       />
+                      {isRebuy && !isFreeBuy && (
+                        <span className={styles.helperText}>
+                          Included Automatically On All Rebuy Tournaments
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -2050,7 +2718,7 @@ export default function CreateTournamentModal({
                   </>
                 )}
 
-                {(addOnAvailable || isFreeBuy) && (
+                {effectiveAddOnAvailable && (
                   <div className={styles.row} style={{ marginTop: 8 }}>
                     <div className={styles.col}>
                       <div className={styles.formGroup}>
@@ -2092,7 +2760,7 @@ export default function CreateTournamentModal({
                         <div className={styles.readOnlyRule}>
                           {isFreeBuy
                             ? 'From Seating Until The Add-On Window Closes'
-                            : 'One 60-Second Period When The Rebuy Period Closes'}
+                            : 'One Period When The Rebuy Period Closes: 60 Seconds, Or 90 Seconds With A Buy-In Of 35 Chips Or More'}
                         </div>
                         <span className={styles.helperText}>
                           {isFreeBuy
@@ -2106,13 +2774,54 @@ export default function CreateTournamentModal({
               </div>
             )}
 
-            {/* Multi-day creation is refused until Day 2 and flight merging exist. */}
-            {(format === 'mtt_freezeout' || format === 'mtt_rebuy' || format === 'mtt_reentry') && (
+            {(!isFixedCategory || multiDayMtt) && (
               <div className={styles.formGroup}>
-                <span className={styles.toggleLabel}>Multi-Day Tournament</span>
+                {multiDayGate === 'available' || multiDayMtt ? (
+                  <Toggle
+                    label="Multi-Day Tournament"
+                    value={multiDayMtt}
+                    onChange={setMultiDayMtt}
+                  />
+                ) : (
+                  <span className={styles.toggleLabel}>Multi-Day Tournament</span>
+                )}
                 <span className={styles.helperText}>
-                  Not Available Yet. Day 2 Resume And Flight Merging Are Not Supported.
+                  {multiDayGate === 'available'
+                    ? 'One Flight Only. Schedule Day 1 Above. Play Stops After The Selected Level And Resumes With The Saved Stacks.'
+                    : multiDayGate === 'loading'
+                      ? 'Checking Multi-Day Availability'
+                      : multiDayGate === 'unknown'
+                        ? 'Multi-Day Availability Could Not Be Verified.'
+                        : 'Multi-Day Play Is Unavailable For This Event.'}
                 </span>
+                {multiDayMtt && multiDayGate === 'available' && multiFlightGate === 'available' && (
+                  <>
+                    <Toggle
+                      label="Day 1 Flights"
+                      value={dayOneFlights}
+                      onChange={setDayOneFlights}
+                    />
+                    <span className={styles.helperText}>
+                      Several Day 1 Flights Feed One Day 2. Each Player Keeps One Surviving Entry; Re-Enter A Later Flight Only After Busting.
+                    </span>
+                  </>
+                )}
+                {multiDayMtt && multiDayGate === 'available' && dayOneFlights && multiFlightGate === 'available' ? (
+                  <FlightScheduleEditor
+                    value={flightPlan}
+                    onChange={setFlightPlan}
+                    day1StartLocal={previewStart}
+                  />
+                ) : (
+                  multiDayMtt &&
+                  multiDayGate === 'available' && (
+                    <DayScheduleEditor
+                      value={stagePlan}
+                      onChange={setStagePlan}
+                      day1StartLocal={previewStart}
+                    />
+                  )
+                )}
               </div>
             )}
 
@@ -2198,6 +2907,21 @@ export default function CreateTournamentModal({
               </div>
             )}
 
+            {/* ── Smarter HUD Switch (per-tournament, stored on player_hud_table_switches) ── */}
+            <div className={styles.sectionDivider}>
+              <div className={styles.toggleRow}>
+                <Toggle
+                  label={PLAYER_HUD_TOURNAMENT_SWITCH_LABEL}
+                  value={hudAllowed}
+                  onChange={setHudAllowed}
+                  tooltip="VIP Members Seated Here May See The Smarter HUD. Turn It Off And No One Sees HUD Stats At Any Table Of This Tournament."
+                />
+              </div>
+              <span className={styles.helperText} role="note">
+                {PLAYER_HUD_OWNER_NOTICE}
+              </span>
+            </div>
+
             {/* ── Advanced Options (PokerBros parity, 2026-08-22) ── */}
             <div className={styles.sectionDivider}>
               <button
@@ -2207,7 +2931,7 @@ export default function CreateTournamentModal({
                 aria-controls="tournament-advanced-options"
                 onClick={() => setShowAdvanced((v) => !v)}
               >
-                {showAdvanced ? 'Hide Advanced Options' : 'Show Advanced Options'}
+                {showAdvanced ? 'Hide Tournament Options' : 'Show Tournament Options'}
               </button>
 
               {showAdvanced && (

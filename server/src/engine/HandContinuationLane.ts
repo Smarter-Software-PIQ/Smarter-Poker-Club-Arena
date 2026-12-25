@@ -1,3 +1,4 @@
+import { detachPlain } from '../lib/detachPlain.js';
 import type { HandEvent } from '../types.js';
 import type { TimeBankEvent } from './TimeBankEngine.js';
 import { carryHorseTurnClock } from './HorseTurnClockReceipt.js';
@@ -7,7 +8,7 @@ export type ContinuationEvent =
   | { type: 'CONTINUATION_TIME_BANK'; event: TimeBankEvent };
 
 function cloneContinuationEvent(event: ContinuationEvent): ContinuationEvent {
-  const copy = structuredClone(event);
+  const copy = detachPlain(event);
   // Retention and dispatch each detach the public event. Carry live private
   // metadata by identity without adding it to the durable or public payload.
   // A deserialized original has no receipt and deliberately stays unknown.
@@ -31,6 +32,62 @@ export interface HandContinuationBatch {
   engine: Record<string, unknown>;
 }
 
+/** Accounting-only engine subset captured after the previous batch dispatches. */
+export interface HandContinuationAccounting {
+  fields: unknown;
+  timeBankMeta: unknown;
+  timeBankDebits: unknown;
+}
+
+/**
+ * Lightweight detached controller metadata captured synchronously alongside
+ * `captureController()` so live retention skips `JSON.parse(batch.controller)`
+ * on the main thread without altering persisted batch bytes (1e532243 Phase 5).
+ */
+export interface HandContinuationControllerMetadata {
+  handStarted: boolean;
+  publicState: unknown;
+}
+
+export interface HandContinuationLaneOptions {
+  /**
+   * Optional narrowed accounting capture that skips control-only fields
+   * (`disconnectStates`, `timeBanks`, `waitingForButton`) on the post-dispatch
+   * second capture (incident 1e532243).
+   */
+  captureAccounting?: () => HandContinuationAccounting;
+  /**
+   * Set true only when `captureEngine` (and `captureAccounting`, if supplied)
+   * already return freshly detached deep copies so the lane does not repeat
+   * `structuredClone` on the same snapshot tree.
+   */
+  engineCaptureDetached?: boolean;
+  /**
+   * Optional detached controller metadata captured on the same synchronous turn
+   * as `captureController()` and passed alongside `batch` to `persist`.
+   */
+  captureControllerMetadata?: () => HandContinuationControllerMetadata;
+  /**
+   * Optional scope wrapper around the per-batch event dispatch loop so async
+   * `await this.dispatch(...)` boundaries can coalesce sibling events (such as
+   * per-seat `CARDS_DEALT` hole-card writes) into a single batched RPC instead
+   * of draining microtask queues after every seat (incident 5dce66d5).
+   */
+  wrapBatchDispatch?: (run: () => Promise<void>) => Promise<void>;
+  /**
+   * Optional sub-25ms coalescing window (default `0`, keeping `queueMicrotask`)
+   * for mid-hand (`sequence >= 2`) Horse continuation batches. Opening deals
+   * (`sequence === 0 -> 1`) and terminal (`SHOWDOWN` / `HAND_COMPLETE`) batches
+   * always flush immediately via `queueMicrotask` with 0 ms added latency.
+   */
+  midHandCoalesceMs?: number;
+  /**
+   * Optional predicate controlling whether mid-hand (`sequence >= 2`) coalescing
+   * applies right now (e.g., when active Horses / automated chain turns exist).
+   */
+  shouldCoalesceMidHand?: () => boolean;
+}
+
 /**
  * The synchronous controller emits several events per mutation. Capture its
  * stable end state at the end of that JavaScript turn, persist one immutable
@@ -41,6 +98,8 @@ export interface HandContinuationBatch {
 export class HandContinuationLane {
   private pending: ContinuationEvent[] = [];
   private scheduled = false;
+  private coalesceTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastBatchCapturedAtMs = Number.NEGATIVE_INFINITY;
   private tail: Promise<void> = Promise.resolve();
   private sequence: number;
   private failure: unknown;
@@ -80,16 +139,17 @@ export class HandContinuationLane {
     if (this.closed || this.failed || !this.current())
       throw new Error('Hand Continuation Is Fenced');
     this.controlDirty = true;
-    if (this.scheduled) return;
-    this.scheduled = true;
-    queueMicrotask(() => this.captureBatch());
+    this.scheduleFlush();
   }
 
   constructor(
     sequence: number,
     private readonly captureController: () => string,
     private readonly captureEngine: () => Record<string, unknown>,
-    private readonly persist: (batch: Readonly<HandContinuationBatch>) => Promise<void>,
+    private readonly persist: (
+      batch: Readonly<HandContinuationBatch>,
+      controllerMeta?: Readonly<HandContinuationControllerMetadata>
+    ) => Promise<void>,
     private readonly dispatch: (
       event: ContinuationEvent,
       identity: ContinuationEventIdentity
@@ -98,7 +158,8 @@ export class HandContinuationLane {
     private readonly reportFailure: (error: unknown) => void,
     initialReplay?: () => Promise<void>,
     private readonly retainedInputReady?: () => Promise<void>,
-    private readonly beforeFirstDispatch?: () => Promise<void>
+    private readonly beforeFirstDispatch?: () => Promise<void>,
+    private readonly options?: HandContinuationLaneOptions
   ) {
     if (!Number.isSafeInteger(sequence) || sequence < 0) throw new Error('Invalid Hand Sequence');
     this.sequence = sequence;
@@ -123,19 +184,69 @@ export class HandContinuationLane {
     if (this.closed || this.failed || !this.current())
       throw new Error('Hand Continuation Is Fenced');
     this.pending.push(cloneContinuationEvent(event));
+    this.scheduleFlush();
+  }
+
+  private hasImmediateTerminalPending(): boolean {
+    for (let i = 0; i < this.pending.length; i++) {
+      const t = this.pending[i]!.type;
+      if (t === 'HAND_COMPLETE' || t === 'SHOWDOWN') return true;
+    }
+    return false;
+  }
+
+  private clearCoalesceTimer(): void {
+    if (this.coalesceTimer !== null) {
+      clearTimeout(this.coalesceTimer);
+      this.coalesceTimer = null;
+    }
+  }
+
+  private scheduleFlush(): void {
+    const windowMs = this.options?.midHandCoalesceMs ?? 0;
+    const withinBurstWindow =
+      this.unretainedBatches > 0 || performance.now() - this.lastBatchCapturedAtMs < 25;
+    const immediate =
+      this.sequence === 0 ||
+      this.hasImmediateTerminalPending() ||
+      !(windowMs > 0) ||
+      !withinBurstWindow ||
+      (this.options?.shouldCoalesceMidHand !== undefined && !this.options.shouldCoalesceMidHand());
+
+    if (immediate) {
+      if (this.coalesceTimer !== null) {
+        this.clearCoalesceTimer();
+        queueMicrotask(() => this.captureBatch());
+        return;
+      }
+      if (this.scheduled) return;
+      this.scheduled = true;
+      queueMicrotask(() => this.captureBatch());
+      return;
+    }
+
     if (this.scheduled) return;
     this.scheduled = true;
-    queueMicrotask(() => this.captureBatch());
+    const delayMs = Math.max(1, Math.floor(this.options!.midHandCoalesceMs!));
+    this.coalesceTimer = setTimeout(() => {
+      this.coalesceTimer = null;
+      this.captureBatch();
+    }, delayMs);
+    (this.coalesceTimer as { unref?: () => void }).unref?.();
   }
 
   private captureBatch(): void {
+    this.clearCoalesceTimer();
     this.scheduled = false;
     if (this.pending.length === 0 && !this.controlDirty) return;
+    this.lastBatchCapturedAtMs = performance.now();
     try {
       if (this.failed || this.closed || !this.current())
         throw new Error('Hand Continuation Is Fenced');
       const controller = this.captureController();
-      const control = structuredClone(this.captureEngine());
+      const controllerMeta = this.options?.captureControllerMetadata?.();
+      const rawControl = this.captureEngine();
+      const control = this.options?.engineCaptureDetached ? rawControl : detachPlain(rawControl);
       const events = this.pending;
       this.pending = [];
       this.controlDirty = false;
@@ -148,11 +259,15 @@ export class HandContinuationLane {
             throw new Error('Hand Continuation Is Fenced');
           // Engine metadata follows the PREVIOUS fully dispatched batch. The
           // stored events reconstruct only this batch after a process loss.
-          // Each capture copies every hand field and every player's clocks.
-          // Take one coherent accounting snapshot here, rather than repeating
-          // that full work for each of its three selected fields. The earlier
-          // control capture still owns this mutation's presence and time.
-          const accounting = this.captureEngine();
+          // When captureAccounting is supplied, capture only the three
+          // accounting fields instead of repeating disconnectStates/timeBanks/
+          // waitingForButton copies, and skip redundant structuredClone when
+          // the capture producer already detached every mutable field
+          // (incident 1e532243).
+          const accounting = this.options?.captureAccounting
+            ? this.options.captureAccounting()
+            : this.captureEngine();
+          const detached = this.options?.engineCaptureDetached === true;
           const batch: HandContinuationBatch = {
             version: 1,
             sequence,
@@ -160,12 +275,16 @@ export class HandContinuationLane {
             events,
             engine: {
               ...control,
-              fields: structuredClone(accounting.fields),
-              timeBankMeta: structuredClone(accounting.timeBankMeta),
-              timeBankDebits: structuredClone(accounting.timeBankDebits),
+              fields: detached ? accounting.fields : detachPlain(accounting.fields),
+              timeBankMeta: detached
+                ? accounting.timeBankMeta
+                : detachPlain(accounting.timeBankMeta),
+              timeBankDebits: detached
+                ? accounting.timeBankDebits
+                : detachPlain(accounting.timeBankDebits),
             },
           };
-          await this.persist(batch);
+          await this.persist(batch, controllerMeta);
           if (this.closed || !this.current()) throw new Error('Hand Continuation Is Fenced');
           this.unretainedBatches--;
           this.retainedSequence = sequence;
@@ -176,9 +295,16 @@ export class HandContinuationLane {
             await this.beforeFirstDispatch();
             if (this.closed || !this.current()) throw new Error('Hand Continuation Is Fenced');
           }
-          for (const [index, event] of batch.events.entries()) {
-            if (this.closed || !this.current()) throw new Error('Hand Continuation Is Fenced');
-            await this.dispatch(cloneContinuationEvent(event), { sequence, index });
+          const dispatchEvents = async (): Promise<void> => {
+            for (const [index, event] of batch.events.entries()) {
+              if (this.closed || !this.current()) throw new Error('Hand Continuation Is Fenced');
+              await this.dispatch(cloneContinuationEvent(event), { sequence, index });
+            }
+          };
+          if (this.options?.wrapBatchDispatch) {
+            await this.options.wrapBatchDispatch(dispatchEvents);
+          } else {
+            await dispatchEvents();
           }
           // A snapshot requested during retention deliberately has no input
           // capability. When this original lane becomes ready, let its owner
@@ -213,11 +339,17 @@ export class HandContinuationLane {
   /** A terminal owner must join physical writes without demanding a live lease. */
   async drainOwnedWork(): Promise<void> {
     // Admit a controller batch still queued by this same synchronous action.
-    if (this.scheduled) this.captureBatch();
+    if (this.scheduled || this.coalesceTimer !== null) {
+      this.clearCoalesceTimer();
+      this.captureBatch();
+    }
     for (;;) {
       const tail = this.tail;
       await tail;
-      if (this.scheduled) this.captureBatch();
+      if (this.scheduled || this.coalesceTimer !== null) {
+        this.clearCoalesceTimer();
+        this.captureBatch();
+      }
       if (tail === this.tail) break;
     }
     if (this.failed) throw this.failure;
@@ -225,7 +357,10 @@ export class HandContinuationLane {
 
   /** Network acknowledgement waits for bytes, not the next actor's animation beat. */
   async awaitRetention(): Promise<void> {
-    if (this.scheduled) this.captureBatch();
+    if (this.scheduled || this.coalesceTimer !== null) {
+      this.clearCoalesceTimer();
+      this.captureBatch();
+    }
     if (this.failed) throw this.failure;
     if (this.closed || !this.current()) throw new Error('Hand Continuation Is Fenced');
     const sequence = this.sequence;
@@ -237,6 +372,8 @@ export class HandContinuationLane {
 
   close(): void {
     this.closed = true;
+    this.clearCoalesceTimer();
+    this.scheduled = false;
     for (const waiter of this.retentionWaiters.splice(0))
       waiter.reject(new Error('Hand Continuation Is Fenced'));
   }

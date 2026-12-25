@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Profiler } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -57,7 +57,7 @@ vi.mock('../../src/hooks/useMasterBusBroadcastChannel', () => ({
     config: NonNullable<typeof f.wallet> & { channelName?: string }
   ) => {
     if (config.channelName?.startsWith('club-roster:')) f.record = config;
-    else f.wallet = config;
+    else if (config.channelName?.startsWith('club-roster-wallet:')) f.wallet = config;
   },
 }));
 vi.mock('../../src/components/common/Toast', () => ({ useToast: () => f.toast }));
@@ -80,10 +80,20 @@ vi.mock('../../src/lib/rosterWorkspace', async (importOriginal) => {
     },
   };
 });
+import * as rosterLive from '../../src/hooks/useRosterLiveOrder';
+import { PlayerSearchService } from '../../src/services/PlayerSearchService';
 import ClubMembersPage, {
   MemberRow,
+  REALTIME_INTERRUPTION_NOTICE_MS,
   liveRosterRefreshPolicy,
 } from '../../src/pages/ClubMembersPage';
+
+/** A channel interruption is announced once it has lasted this long on screen. */
+async function outlastRoutineRejoin() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(REALTIME_INTERRUPTION_NOTICE_MS);
+  });
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -130,40 +140,39 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it.each([false, true])(
-  'retries failed subscriptions without restarting healthy feeds (Advanced=%s)',
-  async (advanced) => {
-    render(
-      <MemoryRouter initialEntries={['/clubs/shark-club/members']}>
-        <Routes>
-          <Route path="/clubs/:clubId/members" element={<ClubMembersPage />} />
-        </Routes>
-      </MemoryRouter>
-    );
-    await act(async () => {});
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400);
-    });
-    if (advanced) fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
-    act(() => {
-      f.channel?.onSubscriptionStatus?.('SUBSCRIBED');
-      f.wallet?.onSubscriptionStatus?.('SUBSCRIBED');
-      f.record?.onSubscriptionStatus?.('SUBSCRIBED');
-      f.channel?.onSubscriptionError?.('TIMED_OUT');
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Retry Live Sync' }));
-    expect(f.channel?.restartKey).toBe(1);
-    expect(f.wallet?.restartKey ?? 0).toBe(0);
-    expect(f.audit?.restartKey ?? 0).toBe(0);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400);
-    });
-    act(() => f.channel?.onSubscriptionStatus?.('SUBSCRIBED'));
-    expect(screen.queryByRole('button', { name: 'Refresh', exact: true })).not.toBeInTheDocument();
-    expect(f.channel?.restartKey).toBe(1);
-    expect(f.wallet?.restartKey ?? 0).toBe(0);
-  }
-);
+it('retries failed subscriptions without restarting healthy feeds', async () => {
+  render(
+    <MemoryRouter initialEntries={['/clubs/shark-club/members']}>
+      <Routes>
+        <Route path="/clubs/:clubId/members" element={<ClubMembersPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+  act(() => {
+    f.channel?.onSubscriptionStatus?.('SUBSCRIBED');
+    f.wallet?.onSubscriptionStatus?.('SUBSCRIBED');
+    f.record?.onSubscriptionStatus?.('SUBSCRIBED');
+    f.channel?.onSubscriptionError?.('TIMED_OUT');
+  });
+  // A routine rejoin is not announced; one that lasts is, with its retry.
+  expect(screen.queryByRole('button', { name: 'Retry Live Sync' })).not.toBeInTheDocument();
+  await outlastRoutineRejoin();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry Live Sync' }));
+  expect(f.channel?.restartKey).toBe(1);
+  expect(f.wallet?.restartKey ?? 0).toBe(0);
+  expect(f.audit?.restartKey ?? 0).toBe(0);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+  act(() => f.channel?.onSubscriptionStatus?.('SUBSCRIBED'));
+  expect(screen.queryByRole('button', { name: 'Refresh', exact: true })).not.toBeInTheDocument();
+  expect(f.channel?.restartKey).toBe(1);
+  expect(f.wallet?.restartKey ?? 0).toBe(0);
+});
 
 it('retires an audit failure when the viewer no longer has audit access', async () => {
   const summary = (role: string) => ({
@@ -197,6 +206,7 @@ it('retires an audit failure when the viewer no longer has audit access', async 
     f.record?.onSubscriptionStatus?.('SUBSCRIBED');
     f.audit?.onSubscriptionError?.('TIMED_OUT');
   });
+  await outlastRoutineRejoin();
   expect(screen.getByRole('button', { name: 'Retry Live Sync' })).toBeInTheDocument();
   f.summary.mockResolvedValue(summary('player'));
   fireEvent.click(screen.getByRole('button', { name: 'Retry Live Sync' }));
@@ -207,7 +217,7 @@ it('retires an audit failure when the viewer no longer has audit access', async 
   expect(screen.queryByRole('button', { name: 'Retry Live Sync' })).not.toBeInTheDocument();
 });
 
-it('defaults to a compact directory and restores the full workspace in Advanced', async () => {
+it('shows one Player Management title and direct roster controls without a tools switch', async () => {
   render(
     <MemoryRouter initialEntries={['/clubs/shark-club/members']}>
       <Routes>
@@ -218,28 +228,33 @@ it('defaults to a compact directory and restores the full workspace in Advanced'
   await act(async () => {
     await vi.advanceTimersByTimeAsync(110);
   });
-  expect(screen.getByRole('button', { name: 'Simple' })).toHaveAttribute('aria-pressed', 'true');
-  // No page hero in either mode (Dan 2026-10-17); Advanced adds the live totals to the page bar.
-  expect(screen.getByRole('heading', { level: 1, name: 'Player Management' })).toHaveClass(
-    'ca-page-bar__title'
+  expect(screen.queryByRole('button', { name: /^(Simple|Advanced)$/ })).toBeNull();
+  const mast = screen
+    .getByRole('heading', { level: 1, name: 'Player Management' })
+    .closest('.arena-workspace-mast');
+  expect(mast).toBeVisible();
+  expect(mast).not.toHaveTextContent('Member Directory');
+  const help = screen.getByRole('button', { name: 'Page Help' });
+  expect(mast).toContainElement(help);
+  expect(screen.queryByText(/Find Any Member, Read Their Live Club Status/)).toBeNull();
+  fireEvent.click(help);
+  expect(screen.getByRole('dialog', { name: 'Player Management' })).toHaveTextContent(
+    'Find Any Member, Read Their Live Club Status'
   );
-  expect(screen.queryByText('Player Command')).not.toBeInTheDocument();
-  expect(screen.queryByText('Total Members')).not.toBeInTheDocument();
-  expect(screen.queryByRole('combobox', { name: 'Filter Players' })).not.toBeInTheDocument();
-  expect(screen.queryByText('Metric Definitions')).not.toBeInTheDocument();
-  expect(screen.getByRole('searchbox', { name: 'Search Club Members' })).toBeInTheDocument();
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'King' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
-  expect(screen.queryByText('Player Command')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Close Help' }));
+  expect(help).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Sort And Roster Tools' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Find A Player' })).toBeVisible();
+  expect(screen.getByRole('combobox', { name: 'Filter Players' })).toBeVisible();
+  expect(screen.getByRole('combobox', { name: 'Sort Players' })).toBeVisible();
   expect(screen.getByLabelText('Player Management Live Summary')).toHaveTextContent(
     'Total Members'
   );
-  expect(screen.getByRole('combobox', { name: 'Filter Players' })).toBeInTheDocument();
-  expect(screen.getByText('Metric Definitions')).toBeInTheDocument();
-  expect(screen.getByRole('searchbox')).toHaveValue('King');
-  fireEvent.click(screen.getByRole('button', { name: 'Simple' }));
+  expect(screen.queryByRole('button', { name: 'Export CSV' })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'King' } });
   expect(screen.getByRole('searchbox')).toHaveValue('King');
   expect(screen.queryByRole('link', { name: 'Applicants' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Cashier' })).not.toBeInTheDocument();
 });
 
 it('routes Simple agent and role grouping controls through the existing server query', async () => {
@@ -253,11 +268,13 @@ it('routes Simple agent and role grouping controls through the existing server q
   await act(async () => {
     await vi.advanceTimersByTimeAsync(110);
   });
+
   fireEvent.click(screen.getByRole('button', { name: 'Agents' }));
   await act(async () => {
     await vi.advanceTimersByTimeAsync(110);
   });
   expect(f.page.mock.calls.at(-1)?.[1].filter).toBe('agents');
+  const sortBeforeGrouping = f.page.mock.calls.at(-1)?.[1].sort;
   fireEvent.click(screen.getByRole('button', { name: 'Group By Role' }));
   await act(async () => {
     await vi.advanceTimersByTimeAsync(110);
@@ -267,7 +284,33 @@ it('routes Simple agent and role grouping controls through the existing server q
   await act(async () => {
     await vi.advanceTimersByTimeAsync(110);
   });
-  expect(f.page.mock.calls.at(-1)?.[1].sort).toBe('name');
+  // Off returns to the sort it replaced (Active Now by default since
+  // 2026-11-12), never to Name (A To Z) (2026-12-01).
+  expect(sortBeforeGrouping).toBe('activity');
+  expect(f.page.mock.calls.at(-1)?.[1].sort).toBe(sortBeforeGrouping);
+});
+
+it('opens the same club Cashier from the authorized player directory', async () => {
+  f.summary.mockResolvedValue({
+    viewer_role: 'owner',
+    capabilities: { can_view_financials: true, can_manage_members: true },
+    counts: { total: 0, online: 0, seated: 0, agents: 0, admins: 0 },
+    page_size: 80,
+  });
+  render(
+    <MemoryRouter initialEntries={['/clubs/kings-club/members']}>
+      <Routes>
+        <Route path="/clubs/:clubId/members" element={<ClubMembersPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+  expect(screen.getByRole('link', { name: 'Cashier' })).toHaveAttribute(
+    'href',
+    '/clubs/kings-club/cashier'
+  );
 });
 
 it('labels lifetime fee criteria Overall while preserving current-week display and query values', async () => {
@@ -287,9 +330,9 @@ it('labels lifetime fee criteria Overall while preserving current-week display a
   await act(async () => {
     await vi.advanceTimersByTimeAsync(400);
   });
+
   expect(screen.getByRole('combobox', { name: 'Win And Loss Period' })).toHaveValue('week');
   expect(screen.getByRole('combobox', { name: 'Sort Players' })).toHaveValue('activity');
-  fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
   expect(screen.getByRole('option', { name: 'Overall Fees 100+' })).toHaveValue('high_fees');
   expect(screen.getByRole('option', { name: 'Most Overall Fees' })).toHaveValue('fees');
   fireEvent.change(screen.getByRole('combobox', { name: 'Filter Players' }), {
@@ -355,7 +398,7 @@ it('shows authorized period fees and player wallet, and opens the existing manag
   expect(screen.getByText('Fees This Week')).toBeInTheDocument();
   expect(screen.queryByText('98.7K')).not.toBeInTheDocument();
   expect(screen.getByText('Wallet Balance 98,765.00')).toBeInTheDocument();
-  expect(screen.getByText(/ID: 3258017/)).toBeInTheDocument();
+  expect(screen.getByText('Player ID 3258017')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Applicants' })).toHaveAttribute(
     'href',
     '/clubs/shark-club/applicants'
@@ -364,35 +407,193 @@ it('shows authorized period fees and player wallet, and opens the existing manag
   expect(screen.getByText('Player Management Record')).toBeInTheDocument();
 });
 
-for (const mode of ['Simple', 'Advanced']) {
-  it(`keeps ${mode} query reads usable without a refresh control`, async () => {
-    render(
-      <MemoryRouter initialEntries={['/clubs/shark-club/members']}>
-        <Routes>
-          <Route path="/clubs/:clubId/members" element={<ClubMembersPage />} />
-        </Routes>
-      </MemoryRouter>
+it.each(['Watch River At Table, Test Table', 'Watch At Table, Test Table'])(
+  'keeps the selected destination when leaving the directory while %s is pending',
+  async (button) => {
+    const seat = {
+      user_id: 'player-1',
+      table_id: 'test-table',
+      tournament_id: null,
+      username: 'river',
+      alias: 'River',
+      name: 'Test Table',
+      stakes: '1/2',
+      is_tournament: false,
+      avatar_url: null,
+    };
+    const live = vi.spyOn(rosterLive, 'useClubLiveSeats').mockReturnValue({
+      known: true,
+      byUser: new Map([[seat.user_id, [seat]]]),
+      seats: [seat],
+    });
+    let deliver!: () => void;
+    const access = vi.spyOn(PlayerSearchService, 'getTableWatchAccess').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          deliver = () =>
+            resolve({ found: true, table_id: seat.table_id, can_watch: true, action: 'watch' });
+        })
     );
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400);
-    });
-    if (mode === 'Advanced') fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
-    expect(screen.queryByRole('button', { name: 'Refresh', exact: true })).not.toBeInTheDocument();
-    const search = screen.getByRole('searchbox');
-    fireEvent.change(search, { target: { value: 'pending' } });
-    fireEvent.change(search, { target: { value: '' } });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400);
-    });
-    const calls = f.page.mock.calls.length;
-    fireEvent.change(search, { target: { value: 'King' } });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400);
-    });
-    expect(f.page.mock.calls.length).toBe(calls + 1);
-    expect(f.page.mock.calls.at(-1)?.[1].search).toBe('King');
+    try {
+      f.page.mockResolvedValue({
+        items: [{ ...seat, role: 'player', can_view_financials: false }],
+        filtered_total: 1,
+        has_more: false,
+      });
+      function Path() {
+        return <output>{useLocation().pathname}</output>;
+      }
+      render(
+        <MemoryRouter initialEntries={['/clubs/shark-club/members']}>
+          <Link to="/elsewhere">Leave Directory</Link>
+          <Routes>
+            <Route path="/clubs/:clubId/members" element={<ClubMembersPage />} />
+            <Route path="*" element={<Path />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(150);
+      });
+      fireEvent.click(screen.getByRole('button', { name: button, exact: true }));
+      expect(access).toHaveBeenCalledWith(seat.table_id, seat.user_id);
+      fireEvent.click(screen.getByRole('link', { name: 'Leave Directory' }));
+      await act(async () => deliver());
+      expect(screen.getByRole('status')).toHaveTextContent('/elsewhere');
+    } finally {
+      access.mockRestore();
+      live.mockRestore();
+    }
+  }
+);
+
+it('uses each available roster filter/sort and financial display option for the chosen member', async () => {
+  const member = {
+    user_id: 'player-options',
+    alias: 'Options',
+    role: 'agent',
+    can_view_financials: true,
+    player_wallet: 41,
+    agent_wallet: 65,
+    downline_total: 3,
+    last_login: '2026-01-05T12:00:00Z',
+  };
+  f.summary.mockResolvedValue({
+    viewer_role: 'agent',
+    capabilities: { can_view_financials: true },
+    counts: { total: 1, online: 0, seated: 0, agents: 1, admins: 0 },
   });
-}
+  f.page.mockResolvedValue({
+    items: [member],
+    filtered_total: 1,
+    next_cursor: null,
+    has_more: false,
+  });
+  const feesByPeriod: Record<string, number> = { today: 11, week: 22, month: 33, overall: 44 };
+  f.period.mockImplementation(
+    async (_club, _ids, period) =>
+      new Map([[member.user_id, { fees: feesByPeriod[period], net: 1 }]])
+  );
+  render(
+    <MemoryRouter initialEntries={['/clubs/shark-club/members']}>
+      <Routes>
+        <Route path="/clubs/:clubId/members" element={<ClubMembersPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  const settle = () =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(350);
+    });
+  await settle();
+  const filter = screen.getByRole('combobox', { name: 'Filter Players' });
+  const sort = screen.getByRole('combobox', { name: 'Sort Players' });
+  for (const choice of [
+    'mine',
+    'seated',
+    'online',
+    'agents',
+    'admins',
+    'inactive_30',
+    'inactive_60',
+    'inactive_90',
+    'high_fees',
+  ]) {
+    fireEvent.change(filter, { target: { value: choice } });
+    await settle();
+    expect(f.page.mock.calls.at(-1)?.[1].filter).toBe(choice);
+  }
+  fireEvent.click(screen.getByRole('button', { name: /Clear Filter/ }));
+  await settle();
+  expect(f.page.mock.calls.at(-1)?.[1].filter).toBe('all');
+  for (const choice of [
+    'newest',
+    'oldest',
+    'hierarchy',
+    'name',
+    'downlines',
+    'wallet',
+    'fees',
+    'activity',
+  ]) {
+    fireEvent.change(sort, { target: { value: choice } });
+    await settle();
+    expect(f.page.mock.calls.at(-1)?.[1].sort).toBe(choice);
+  }
+  fireEvent.click(screen.getByText('Columns', { selector: 'summary' }));
+  for (const [label, value] of [
+    ['Fees', 'Fees This Week'],
+    ['Downlines', 'Downlines 3'],
+    ['Wallets', 'Agent Wallet 65.00'],
+    ['Activity', /Seen /],
+  ] as const) {
+    const choice = screen.getByRole('checkbox', { name: label, exact: true }) as HTMLInputElement;
+    if (!choice.checked) fireEvent.click(choice);
+    expect(screen.getByText(value)).toBeInTheDocument();
+    fireEvent.click(choice);
+    expect(screen.queryByText(value)).not.toBeInTheDocument();
+  }
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Fees', exact: true }));
+  const periods = screen.getByRole('combobox', { name: 'Win And Loss Period' });
+  for (const [period, label, amount] of [
+    ['today', 'Fees Today', '11.00'],
+    ['month', 'Fees This Month', '33.00'],
+    ['overall', 'Fees Overall', '44.00'],
+    ['week', 'Fees This Week', '22.00'],
+  ]) {
+    fireEvent.change(periods, { target: { value: period } });
+    await settle();
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByText(amount)).toBeInTheDocument();
+  }
+});
+
+it('keeps roster query reads usable without a refresh control', async () => {
+  render(
+    <MemoryRouter initialEntries={['/clubs/shark-club/members']}>
+      <Routes>
+        <Route path="/clubs/:clubId/members" element={<ClubMembersPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+  expect(screen.queryByRole('button', { name: 'Refresh', exact: true })).not.toBeInTheDocument();
+  const search = screen.getByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'pending' } });
+  fireEvent.change(search, { target: { value: '' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+  const calls = f.page.mock.calls.length;
+  fireEvent.change(search, { target: { value: 'King' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+  expect(f.page.mock.calls.length).toBe(calls + 1);
+  expect(f.page.mock.calls.at(-1)?.[1].search).toBe('King');
+});
 
 it('requires every enabled roster feed to acknowledge before reporting connected', async () => {
   f.summary.mockResolvedValue({
@@ -425,6 +626,7 @@ it('requires every enabled roster feed to acknowledge before reporting connected
   expect(status()).toHaveAttribute('data-roster-connection', 'live');
   act(() => f.audit?.onSubscriptionError?.('TIMED_OUT'));
   expect(status()).toHaveAttribute('data-roster-connection', 'reconnecting');
+  await outlastRoutineRejoin();
   fireEvent.click(screen.getByRole('button', { name: 'Retry Live Sync' }));
   await act(async () => {});
   await act(async () => {
@@ -464,10 +666,12 @@ it('requires a newly enabled audit feed even when existing member and wallet fee
     counts: { total: 0, online: 0, seated: 0, agents: 0, admins: 0 },
     page_size: 80,
   });
-  act(() => window.dispatchEvent(new Event('online')));
-  await act(async () => {});
+  // A membership change re-reads the summary on the floor; the owner role it
+  // returns enables the audit feed. (A network return no longer re-reads a
+  // healthy page at once: it waits for the same floor.)
+  act(() => f.channel?.onPayload({ eventType: 'INSERT', new: {} }));
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(400);
+    await vi.advanceTimersByTimeAsync(liveRosterRefreshPolicy.minIntervalMs + 400);
   });
   expect(f.audit?.enabled).toBe(true);
   act(() => {
@@ -610,7 +814,7 @@ it.each([
       winLossLabel="Week W/L"
     />
   );
-  expect(screen.getByText('PlayerID: 695811')).toBeInTheDocument();
+  expect(screen.getByText('Player ID 695811')).toBeInTheDocument();
   const amount = container.querySelector('.member-simple-balance__winloss');
   expect(amount?.textContent?.trim()).toBe(label);
   expect(amount).toHaveAttribute('aria-label', `Week W/L ${label}`);
@@ -618,7 +822,14 @@ it.each([
 });
 
 it('shows automatic name relevance during search and restores the selected manual order on clear', async () => {
-  f.page.mockResolvedValue({ items: [], has_more: false, next_cursor: null, filtered_total: 0 });
+  const roster = [
+    { user_id: 'player-1', alias: 'Burls', role: 'player' },
+    { user_id: 'player-2', alias: 'WooWoo', role: 'player' },
+  ];
+  f.page.mockImplementation(async (_club, { search }) => {
+    const items = roster.filter((player) => player.alias.includes(search));
+    return { items, has_more: false, next_cursor: null, filtered_total: items.length };
+  });
   render(
     <MemoryRouter initialEntries={['/clubs/shark-club/members']}>
       <Routes>
@@ -629,6 +840,7 @@ it('shows automatic name relevance during search and restores the selected manua
   await act(async () => {
     await vi.advanceTimersByTimeAsync(400);
   });
+
   const sort = screen.getByRole('combobox', { name: 'Sort Players' });
   await act(async () => {
     fireEvent.change(sort, { target: { value: 'oldest' } });
@@ -641,27 +853,29 @@ it('shows automatic name relevance during search and restores the selected manua
   await act(async () => {
     await vi.advanceTimersByTimeAsync(400);
   });
+  expect(screen.getByText('1 Result', { exact: true })).toBeVisible();
   expect(sort).toHaveValue('search');
   expect(sort).toBeDisabled();
   expect(screen.getByRole('option', { name: 'Player Name Matches' })).toBeInTheDocument();
   expect(f.page.mock.calls.at(-1)?.[1]).toMatchObject({ search: 'Burls', sort: 'oldest' });
+  fireEvent.change(search, { target: { value: 'Unmatched' } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+  expect(screen.getByText('0 Results', { exact: true })).toBeVisible();
   fireEvent.change(search, { target: { value: '' } });
   await act(async () => {
     await vi.advanceTimersByTimeAsync(400);
   });
+  expect(screen.getByText('2 Results', { exact: true })).toBeVisible();
   expect(sort).toHaveValue('oldest');
   expect(sort).not.toBeDisabled();
   expect(f.page.mock.calls.at(-1)?.[1]).toMatchObject({ search: '', sort: 'oldest' });
 });
 
-it.each([
-  { advanced: false, sort: 'activity' },
-  { advanced: true, sort: 'activity' },
-  { advanced: false, sort: 'oldest' },
-  { advanced: true, sort: 'oldest' },
-])(
-  'acknowledges the complete preference URL before workspace readiness (Advanced=$advanced sort=$sort)',
-  async ({ advanced, sort }) => {
+it.each(['activity', 'oldest'])(
+  'acknowledges the complete preference URL before workspace readiness (sort=%s)',
+  async (sort) => {
     let resolve!: (value: unknown) => void;
     f.workspaceRead = new Promise((done) => {
       resolve = done;
@@ -721,11 +935,11 @@ it.each([
       </MemoryRouter>
     );
     await act(async () => {});
-    if (advanced) fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
     expect(document.querySelector('.members-console')).toHaveAttribute('aria-busy', 'true');
     await act(async () =>
       resolve({ search: 'Saved Search', filter: 'online', sort, columns: ['fees'] })
     );
+
     expect(screen.getByRole('combobox', { name: 'Sort Players' })).toHaveValue('search');
     expect(screen.getByTestId('workspace-url')).toHaveTextContent(expected);
     expect(document.querySelector('.members-console')).toHaveAttribute('aria-busy', 'false');
@@ -760,10 +974,10 @@ it('keeps workspace controls unavailable until the account workspace resolves, t
     </MemoryRouter>
   );
   await act(async () => {});
-  expect(screen.getByRole('button', { name: 'All', exact: true })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'All Players', exact: true })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Agents', exact: true })).toBeDisabled();
+
   expect(screen.getByRole('button', { name: 'Group By Role', exact: true })).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
   const search = screen.getByRole('searchbox', { name: 'Search Club Members' });
   expect(search).toBeDisabled();
   expect(screen.getByRole('combobox', { name: 'Filter Players' })).toBeDisabled();
@@ -786,10 +1000,19 @@ it('keeps workspace controls unavailable until the account workspace resolves, t
     target: { value: 'online' },
   });
   fireEvent.change(search, { target: { value: 'Preference Proof' } });
+  // The typed search is saved once it settles, never once per keystroke.
+  expect(f.workspaceWrite).not.toHaveBeenCalledWith(
+    expect.anything(),
+    expect.anything(),
+    expect.objectContaining({ search: 'Preference Proof' })
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(260);
+  });
   expect(f.workspaceWrite).toHaveBeenLastCalledWith(
     f.actor.user.id,
     '00000000-0000-0000-0000-000000000043',
-    expect.objectContaining({ search: 'Preference Proof', filter: 'online', sort: 'name' })
+    expect.objectContaining({ search: '', filter: 'online', sort: 'name' })
   );
   let resolveNext!: (value: unknown) => void;
   f.workspaceRead = new Promise((done) => {

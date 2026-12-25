@@ -57,6 +57,8 @@ export interface LightningFactsHand {
   allInRunoutWitness?: import('../types.js').AllInRunoutWitness | null;
   /** The host's own price of the first all-in runout (LightningRunoutEquity). */
   allInEquity?: import('./LightningRunoutEquity.js').RunoutEquity | null;
+  /** The hand's settled pots, main pot first, before rake: the denominator of the all-in EV. */
+  pots: ReadonlyArray<{ amount: number; eligible: readonly string[] }>;
   winners: ReadonlyArray<{ userId: string; amount: number }>;
   actions: ReadonlyArray<Record<string, unknown>>;
   participants: ReadonlyArray<{ playerId: string; isHorse: boolean }>;
@@ -87,6 +89,7 @@ export function lightningHandFactsInput(hand: LightningFactsHand): HandFactsInpu
     dealtStacksAtDeal: new Map(hand.stacksBefore),
     allInRunoutWitness: hand.allInRunoutWitness,
     allInEquity: hand.allInEquity ?? null,
+    pots: hand.pots.map((p) => ({ amount: cents(p.amount), eligible: [...p.eligible] })),
     winners: hand.winners.map((w) => ({ userId: w.userId, amount: w.amount })),
     actions: hand.actions as unknown as HandAction[],
     roster: hand.participants.map((p) => ({ userId: p.playerId, isHorse: p.isHorse })),

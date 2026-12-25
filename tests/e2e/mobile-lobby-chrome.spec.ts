@@ -1,4 +1,9 @@
 import { registerMissionTextReflowCases } from './css/missionTextReflowCases';
+import {
+  lobbyAllStatusesLabel,
+  lobbySectionTabLabels,
+  lobbyTabLabel,
+} from './support/lobbyGameTabs';
 registerMissionTextReflowCases();
 import { registerLobbyGameSectionsCases } from './support/lobbyGameSectionsCases';
 import { lobbyGameSectionsFixture } from './helpers/lobby-game-sections-fixture.mjs';
@@ -12,15 +17,31 @@ import { registerMobileAvatarPaintCases } from './support/mobileAvatarPaintCases
 registerMobileAvatarPaintCases();
 import { registerPlayerActionAudioCases } from './audio/playerActionAudioCases';
 import { registerLeaderboardLoadingLayoutCases } from './css/leaderboardLoadingLayoutCases';
+import { registerPublicLandingWorkspaceCases } from './css/publicLandingWorkspaceCases';
 
 registerPlayerActionAudioCases();
 registerLeaderboardLoadingLayoutCases();
+registerPublicLandingWorkspaceCases();
 
 import { registerCompactLobbyRowsCases } from './support/compactLobbyRowsCases';
 registerCompactLobbyRowsCases();
 import { registerGameLobbyCardCases } from './support/gameLobbyCardCases';
 registerGameLobbyCardCases();
+import { registerMustMoveLobbyRosterCases } from './support/mustMoveLobbyRosterCases';
+registerMustMoveLobbyRosterCases();
 import { registerDiamondJackpotReadoutCases } from './helpers/diamond-jackpot-readout-cases';
+import { registerTournamentLobbyActionCases } from './support/tournamentLobbyActionCases';
+import { registerTournamentLobbyTabPanelHeightCases } from './css/tournamentLobbyTabPanelHeightCases';
+import { registerMoneyPopupCases } from './css/moneyPopupCases';
+import { registerSignUpConfirmStaysInViewCases } from './css/signUpConfirmStaysInViewCases';
+import { registerRankingNumbersReadabilityCases } from './css/rankingNumbersReadabilityCases';
+
+// The Tournament Lobby's tab rail stays one row, so its tab panel keeps real height.
+registerTournamentLobbyTabPanelHeightCases();
+registerSignUpConfirmStaysInViewCases();
+registerMoneyPopupCases();
+registerTournamentLobbyActionCases();
+registerRankingNumbersReadabilityCases();
 
 // The live Diamond plaque is part of this existing, required lobby chrome suite.
 registerDiamondJackpotReadoutCases();
@@ -59,6 +80,152 @@ import { stackedLobbyDoorsFixture } from './helpers/stacked-lobby-doors-fixture.
 import { dismissClubEntryMessage } from './global-setup';
 
 const css = (p: string) => readFileSync(p, 'utf8');
+
+test('Every tournament tab has a complete tappable chrome face', async ({ page }) => {
+  const labels = [
+    'Details',
+    'Satellites',
+    'Blinds',
+    'Ranking',
+    'Entries',
+    'Unions',
+    'Tables',
+    'Rewards',
+  ];
+  const styles = [
+    'src/pages/tournament/TournamentDetails.css',
+    'src/components/lobby/ArenaLobbyConsole.css',
+    'src/components/lobby/MttConsole.css',
+    'src/components/lobby/MttSurfaces.css',
+  ]
+    .map(css)
+    .join('\n');
+  for (const width of [320, 393, 900]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}${styles}</style><section class="tournament-details console-lobby">
+      <div class="details-tabs" role="tablist">${labels
+        .map(
+          (label, i) =>
+            `<button class="tab ${i === 0 ? 'active' : ''}" role="tab">${label}</button>`
+        )
+        .join('')}</div></section>`);
+    const tabs = page.getByRole('tab');
+    for (let i = 0; i < labels.length; i++) {
+      const face = await tabs.nth(i).evaluate((tab) => {
+        const rect = tab.getBoundingClientRect();
+        const host = tab.parentElement!.getBoundingClientRect();
+        return {
+          layoutHeight: tab.offsetHeight,
+          paintedHeight: rect.height,
+          fits: rect.left >= host.left && rect.right <= host.right,
+          hittable: [rect.left + 3, rect.right - 3].every(
+            (x) => document.elementFromPoint(x, rect.top + rect.height / 2) === tab
+          ),
+          chrome: getComputedStyle(tab).borderImageSource,
+        };
+      });
+      expect(face.layoutHeight, labels[i]).toBeGreaterThanOrEqual(44);
+      // WebKit reports scaled DOMRects as floats, including 43.999996 for a 44px face.
+      expect(face.paintedHeight + 0.00001, labels[i]).toBeGreaterThanOrEqual(44);
+      expect(face.fits && face.hittable, labels[i]).toBe(true);
+      expect(face.chrome).toContain(i === 0 ? 'chrome-active.webp' : 'chrome-row.webp');
+    }
+  }
+});
+
+test('Tournament Price Stays Centered Between Unequal Header Controls', async ({ page }) => {
+  for (const width of [320, 393, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const popup of [false, true]) {
+      await page.setContent(`<style>${css('src/components/lobby/MttConsole.css')}</style>
+        <div class="tournament-details console-lobby"><header class="details-header">
+          <div class="mtt-meta"><b>Late Registration</b>
+            <div class="mtt-price"><p class="tournament-buyin">35 Chips · 31.50 + 3.50</p></div>
+            <div class="mtt-meta-actions"><button>Invite To Game</button>${popup ? '<button>Close</button>' : ''}</div>
+          </div></header></div>`);
+      const distance = await page.locator('.tournament-buyin').evaluate((price) => {
+        const range = document.createRange();
+        range.selectNodeContents(price);
+        const text = range.getBoundingClientRect();
+        const header = price.closest('header')!.getBoundingClientRect();
+        return Math.abs(text.left + text.width / 2 - header.left - header.width / 2);
+      });
+      expect(distance).toBeLessThanOrEqual(1);
+    }
+  }
+});
+
+test('The Shared Lobby Matches The Approved Canvas Inside The Club Chrome', async ({ page }) => {
+  const styles = [
+    'src/components/layouts/AppLayout.module.css',
+    'src/pages/tournament/TournamentDetails.css',
+    'src/components/lobby/ArenaLobbyConsole.css',
+    'src/components/lobby/MttConsole.css',
+    'src/components/lobby/MttSurfaces.css',
+    'src/components/lobby/GameLobbyPanel.css',
+  ]
+    .map(css)
+    .join('\n');
+  for (const width of [393, 616, 971]) {
+    await page.setViewportSize({ width, height: 1014 });
+    await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+      <style>*{box-sizing:border-box}body{margin:0;line-height:1.6;--space-3:12px;--space-4:16px;--space-6:24px;--space-8:32px;--ca-global-header-height:63px;--ca-bottom-chrome-h:72px}
+      ${styles}</style>
+      <main class="main casinoStage"><section class="tournament-details console-lobby"><header class="details-header">
+      <div class="mtt-meta"><div class="mtt-price"><p class="tournament-buyin">35 Chips</p></div></div></header></section></main>
+      <div class="glp-backdrop"><aside class="glp"></aside></div>`);
+    const interior = await page.locator('.console-lobby').boundingBox();
+    expect(interior!.y).toBe(0);
+    expect(interior!.width).toBe(Math.min(width, 600));
+    expect(interior!.x + interior!.width / 2).toBeCloseTo(width / 2);
+    await expect(page.locator('.tournament-buyin')).toHaveCSS('color', 'rgb(86, 216, 255)');
+    await expect(page.locator('.console-lobby')).toHaveCSS('line-height', 'normal');
+    const sheet = await page.locator('.glp-backdrop').boundingBox();
+    expect(sheet!.y).toBe(63);
+    expect(sheet!.y + sheet!.height).toBe(1014 - 72);
+  }
+});
+
+test('The Tournament Title And Guarantee Fit Above The Buy-In', async ({ page }) => {
+  const styles = [
+    'src/pages/tournament/TournamentDetails.css',
+    'src/components/lobby/ArenaLobbyConsole.css',
+    'src/components/lobby/MttConsole.css',
+    'src/components/lobby/MttSurfaces.css',
+  ]
+    .map(css)
+    .join('\n');
+  for (const viewport of [
+    { width: 393, height: 852 },
+    { width: 667, height: 375 },
+  ]) {
+    await page.setViewportSize(viewport);
+    for (const title of [
+      '<span class="nightly-plaque"><small>Tournament</small><strong>Nightly 20K</strong>',
+      '<span class="arena-format-plaque"><img alt="Satellite" width="360" height="76"><strong>Satellite Into Nightly 20K</strong>',
+    ]) {
+      await page.setContent(`<style>${styles}</style>
+        <div class="tournament-details console-lobby"><header class="details-header">
+          <h1 class="tournament-name">${title}<span class="event-title-guarantee">20,000 Guaranteed</span></span></h1>
+          <div class="mtt-meta"><b>Registering</b><div class="mtt-price">35 Chips</div></div>
+        </header></div>`);
+      await expect(page.locator('h1')).toHaveCSS('-webkit-line-clamp', 'none', { timeout: 1000 });
+      const visible = await page.locator('h1').evaluate((heading) => {
+        const frame = heading.getBoundingClientRect();
+        const buyIn = heading.nextElementSibling!.getBoundingClientRect();
+        return [...heading.querySelectorAll('strong, .event-title-guarantee')].every((label) => {
+          const box = label.getBoundingClientRect();
+          return (
+            box.height > 0 &&
+            box.top >= frame.top - 1 &&
+            box.bottom <= Math.min(frame.bottom, buyIn.top) + 1
+          );
+        });
+      });
+      expect(visible).toBe(true);
+    }
+  }
+});
 
 // Real tournament styles, including the later shared .tl-scroll rule that
 // previously trapped gestures over lists even when their content fit.
@@ -230,7 +397,7 @@ for (const clubMessage of [false, true]) {
     // The control becomes actionable after the optional two-second probe.
     // The old ordering stranded its handler when that probe timed out.
     await prepareCashLobbyActions(page);
-    const tab = page.getByRole('tab', { name: 'NLH', exact: true });
+    const tab = page.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true });
     await tab.click({ timeout: 6_000 });
     await expect(page.getByRole('dialog', { name: 'Diamond Spins', exact: true })).toBeHidden();
     await expect(page.locator('#declines')).toHaveText('1');
@@ -363,7 +530,9 @@ async function mountLobbyDoors(
     [first, invitationCloses, notNowDelayMs, startClosed] as const
   );
   if (startClosed) {
-    await expect(page.getByRole('tab', { name: 'NLH', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true })
+    ).toBeVisible();
     // The tab paints before the fixture's effect installs showLobbyDoor, and
     // WebKit can run a caller's evaluate in between (post-deploy run
     // 39051205956: "window.showLobbyDoor is not a function").
@@ -406,7 +575,7 @@ for (const first of ['invitation', 'greeting'] as const) {
   }) => {
     await mountLobbyDoors(page, first);
     await prepareCashLobbyActions(page);
-    const tab = page.getByRole('tab', { name: 'NLH', exact: true });
+    const tab = page.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true });
     await tab.click({ timeout: 10_000 });
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -457,7 +626,7 @@ for (const first of ['invitation', 'greeting'] as const) {
     // Re-register the optional offer only when it exists, as a later lobby
     // action can. The greeting must also own the standalone late case below.
     await prepareCashLobbyActions(page);
-    const tab = page.getByRole('tab', { name: 'NLH', exact: true });
+    const tab = page.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true });
     await tab.click({ timeout: 10_000 });
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -479,7 +648,7 @@ test('cash lobby handles a standalone late greeting after Diamond retirement', a
       )
     )
     .toBe(true);
-  const tab = page.getByRole('tab', { name: 'NLH', exact: true });
+  const tab = page.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true });
   await tab.click({ timeout: 10_000 });
   await expect(tab).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -501,10 +670,9 @@ test('cash lobby refuses an unowned layer over a late greeting', async ({ page }
   await expect(prepareCashLobbyActions(page, { retainInvitationHandler: false })).rejects.toThrow(
     /Club Message Enter Lobby control is covered by an unowned layer/
   );
-  await expect(page.getByRole('tab', { name: 'NLH', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'false'
-  );
+  await expect(
+    page.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true })
+  ).toHaveAttribute('aria-selected', 'false');
   await expect(page.getByRole('dialog', { name: /^Club Message From / })).toBeVisible();
   expect(await lobbyDoorCounts(page)).toEqual({ declines: 0, dismissals: 0 });
 });
@@ -542,7 +710,7 @@ test('an unowned layer over the invitation is reported, never clicked through', 
   `);
   const failures: unknown[] = [];
   await registerDiamondInvitationDismissal(page, { onFailure: (error) => failures.push(error) });
-  const tab = page.getByRole('tab', { name: 'NLH', exact: true });
+  const tab = page.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true });
   await expect(tab.click({ timeout: 12_000 })).rejects.toThrow(/Timeout 12000ms exceeded/);
   expect(String((failures[0] as Error)?.message)).toMatch(/intercepts pointer events/);
   // Retire the handler so these reads do not re-run it: the invitation was
@@ -734,20 +902,20 @@ function lobby(opts: { countText: string; publishControlsHeight: boolean; inTab?
               </div>
               <div class="game-bar">
                 <div class="game-bar__types" role="tablist">
-                  ${['All', 'MTT', 'NLH', 'PLO', 'Limit', 'Spins', 'Heads Up']
+                  ${[...lobbySectionTabLabels('cash'), ...lobbySectionTabLabels('tournaments')]
                     .map(
                       (t) =>
-                        `<button type="button" role="tab" class="game-bar__type${t === 'NLH' ? ' is-active' : ''}">${t}</button>`
+                        `<button type="button" role="tab" class="game-bar__type${t === lobbyTabLabel('HOLDEM') ? ' is-active' : ''}">${t}</button>`
                     )
                     .join('')}
                 </div>
               </div>
               <div class="lobby-refinements">
               <div class="quickprefs"><div class="quickprefs__row quickprefs__row--status">
-                ${['All', 'Full', 'Empty', 'Open Seats', 'Favorites']
+                ${[lobbyAllStatusesLabel('cash'), 'Full', 'Empty', 'Open Seats', 'Favorites']
                   .map(
                     (s) =>
-                      `<button type="button" class="quickprefs__chip${s === 'All' ? ' is-on' : ''}">${s}</button>`
+                      `<button type="button" class="quickprefs__chip${s === lobbyAllStatusesLabel('cash') ? ' is-on' : ''}">${s}</button>`
                   )
                   .join('')}
               </div></div>
@@ -885,16 +1053,18 @@ for (const width of [320, 393]) {
     // This historical chrome fixture also serves scroll/nav tests with all
     // game types. This case represents the opened tournament family: four
     // types, and the five supported tournament statuses.
-    await page.locator('.game-bar__types').evaluate((types) => {
-      types.innerHTML = ["MTT'S", 'Spins', "Sit N Go's", 'Satellites']
+    // The tournament family's real labels (incident 838c2142): a fit test
+    // measured against retired lettering proves nothing about today's lobby.
+    await page.locator('.game-bar__types').evaluate((types, labels) => {
+      types.innerHTML = labels
         .map((label) => `<button type="button" role="tab" class="game-bar__type">${label}</button>`)
         .join('');
-    });
-    await page.locator('.quickprefs__row--status').evaluate((status) => {
-      status.innerHTML = ['All', 'Running', 'Open Registration', 'Late Reg', 'Starting Soon']
+    }, lobbySectionTabLabels('tournaments'));
+    await page.locator('.quickprefs__row--status').evaluate((status, all) => {
+      status.innerHTML = [all, 'Running', 'Open Registration', 'Late Reg', 'Starting Soon']
         .map((label) => `<button type="button" class="quickprefs__chip">${label}</button>`)
         .join('');
-    });
+    }, lobbyAllStatusesLabel('tournaments'));
     const metrics = await page.locator('.lobby-controls').evaluate((controls) => {
       const rects = (selector: string) =>
         [...controls.querySelectorAll<HTMLElement>(selector)].map((el) => {
@@ -1011,6 +1181,66 @@ test.describe('mobile lobby chrome', () => {
     await page.setContent(lobby({ countText: '', publishControlsHeight: true }));
     const empty = await measureCountLine(page);
     expect(empty.text.trim()).toBe('');
+  });
+
+  test('Cashier aligns its ledger title and count on one line inside the chrome at mobile and desktop widths', async ({
+    page,
+  }) => {
+    await page.setContent(lobby({ countText: '4 Balances', publishControlsHeight: false }));
+    await page.addStyleTag({ content: css('src/components/lobby/ArenaWorkspace.css') });
+    await page.evaluate(() => {
+      const card = document.querySelector('.cashier-my-wallets')!;
+      card.classList.add('arena-case');
+      card.querySelector('strong')!.textContent = 'Wallet Balances';
+      const cashier = document.createElement('main');
+      cashier.className = 'arena-workspace arena-cashier arena-trade';
+      cashier.append(card);
+      document.body.replaceChildren(cashier);
+    });
+    const trigger = page.locator('.lobby-wallets-trigger');
+    for (const [width, count] of [
+      [320, 4],
+      [393, 6],
+      [1024, 12],
+    ]) {
+      await page.setViewportSize({ width, height: 850 });
+      await trigger.locator('small').evaluate((line, n) => {
+        line.textContent = n + ' Balances';
+      }, count);
+      const g = await trigger.evaluate((button) => {
+        const frame = button.getBoundingClientRect();
+        const range = document.createRange();
+        const textBox = (selector: string) => {
+          range.selectNodeContents(button.querySelector(selector)!);
+          return range.getBoundingClientRect();
+        };
+        const title = textBox('strong'),
+          count = textBox('small');
+        return {
+          titleInset: title.left - frame.left,
+          titleEnd: title.right,
+          countStart: count.left,
+          caretGap:
+            button.querySelector('.lobby-wallets-trigger__chevron')!.getBoundingClientRect().left -
+            count.right,
+          verticalOverlap: Math.min(title.bottom, count.bottom) - Math.max(title.top, count.top),
+          clipped:
+            count.left < frame.left ||
+            count.right > frame.right ||
+            count.top < frame.top ||
+            count.bottom > frame.bottom,
+          background: getComputedStyle(button).backgroundImage,
+        };
+      });
+      expect(g.titleInset).toBeGreaterThanOrEqual(0);
+      expect(g.titleInset).toBeLessThan(10);
+      expect(g.titleEnd).toBeLessThan(g.countStart);
+      expect(g.caretGap).toBeGreaterThanOrEqual(2);
+      expect(g.caretGap).toBeLessThan(24);
+      expect(g.verticalOverlap).toBeGreaterThan(0);
+      expect(g.clipped).toBe(false);
+      expect(g.background).toBe('none');
+    }
   });
 
   test('compact game rows fit the phone and keep touch targets', async ({ page }) => {

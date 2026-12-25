@@ -76,9 +76,17 @@ vi.mock('../../src/services/AvatarService', () => ({
 // only has to be a portalled, fixed-position surface so the stacking question is
 // the same one the browser asks.
 vi.mock('../../src/components/customization/AvatarGallery', () => ({
-  AvatarGallery: ({ isOpen, onClose }: any) =>
+  AvatarGallery: ({ isOpen, onClose, onAvatarChanged }: any) =>
     isOpen ? (
       <div data-testid="avatar-gallery">
+        <button
+          onClick={() => {
+            onAvatarChanged('/avatars/table/free_fox@2x.webp');
+            onClose();
+          }}
+        >
+          Choose Fox
+        </button>
         <button onClick={onClose}>Close Gallery</button>
       </div>
     ) : null,
@@ -96,6 +104,13 @@ beforeEach(() => {
   mocks.profileRow = {
     username: 'danimal5022',
     arena_avatar_url: '/avatars/table/free_samurai@2x.webp',
+  };
+  mocks.user = {
+    id: 'user-1',
+    username: 'danimal5022',
+    display_name: 'Danimal Bekavac',
+    avatar_url: '/avatars/table/free_samurai@2x.webp',
+    vip_level: 'bronze',
   };
   mocks.setUser.mockReset();
   mocks.setUserAvatar.mockReset();
@@ -170,6 +185,21 @@ describe('The gate reads the profile row, not the session stub', () => {
     expect(result.current.profileStatus).toBe('incomplete');
   });
 
+  it.each([
+    ['Player4821', true],
+    ['Player12345678a', true],
+    ['Player12345678b', false],
+    ['FirstRun5a0123', false],
+  ] as const)('decides %s with the default Shadow Ninja avatar', async (username, incomplete) => {
+    mocks.profileRow = { username, arena_avatar_url: '/avatars/table/free_ninja@2x.webp' };
+    const { result } = renderHook(() =>
+      useCompleteProfile({ id: '12345678-abcd-4def-8000-000000000000' })
+    );
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(result.current.showProfileModal).toBe(incomplete);
+    expect(result.current.profileStatus).toBe(incomplete ? 'incomplete' : 'complete');
+  });
+
   it('opens for a real alias with no arena avatar', async () => {
     mocks.profileRow = { username: 'danimal5022', arena_avatar_url: '' } as any;
 
@@ -228,5 +258,135 @@ describe('The gate reads the profile row, not the session stub', () => {
     });
 
     expect(result.current.showProfileModal).toBe(false);
+  });
+});
+
+describe('A skipped poker avatar uses the player’s assigned portrait', () => {
+  it.each(['Player12345678a', 'Player4821'])('cannot finish with placeholder %s', (username) => {
+    mocks.user = { ...mocks.user, id: '12345678-abcd-4def-8000-000000000000', username };
+    const onComplete = vi.fn();
+    const { container } = render(<CompleteProfileModal isOpen onComplete={onComplete} />);
+    const input = container.querySelector('#complete-profile-alias')!;
+    fireEvent.change(input, { target: { value: username } });
+    expect(screen.getByRole('button', { name: /Enter Arena/i })).toBeDisabled();
+    fireEvent.submit(input.closest('form')!);
+    expect(mocks.setUserAvatar).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it('drops the old portrait as soon as the account changes', async () => {
+    mocks.profileRow.username = 'Player4821';
+    const { result, rerender } = renderHook((id: string) => useCompleteProfile({ id }), {
+      initialProps: 'user-1',
+    });
+    await waitFor(() => expect(result.current.showProfileModal).toBe(true));
+    expect(result.current.profileAvatar).toContain('free_samurai');
+    mocks.profileRow = {
+      username: 'Player4822',
+      arena_avatar_url: '/avatars/table/free_lion@2x.webp',
+    };
+    rerender('user-2');
+    expect(result.current.profileAvatar).toBeUndefined();
+    expect(result.current.showProfileModal).toBe(false);
+    await waitFor(() => expect(result.current.profileAvatar).toContain('free_lion'));
+  });
+
+  it('keeps a newer gallery choice over the initial profile without a duplicate save', async () => {
+    const done = vi.fn();
+    render(
+      <CompleteProfileModal
+        isOpen
+        onComplete={done}
+        profileAvatar={mocks.profileRow.arena_avatar_url}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Avatar/i }));
+    fireEvent.click(await screen.findByText('Choose Fox'));
+    expect(screen.getByAltText('Your Avatar')).toHaveAttribute(
+      'src',
+      expect.stringContaining('free_fox')
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Enter Arena/i }));
+    await waitFor(() => expect(done).toHaveBeenCalledOnce());
+    expect(mocks.setUserAvatar).not.toHaveBeenCalled();
+    expect(mocks.setUser).toHaveBeenLastCalledWith(
+      expect.objectContaining({ avatar_url: '/avatars/table/free_fox@2x.webp' })
+    );
+  });
+
+  it('keeps the confirmed poker portrait on an alias-only save before store hydration', async () => {
+    mocks.profileRow = {
+      username: 'Player4821',
+      arena_avatar_url: '/avatars/table/free_samurai@2x.webp',
+    };
+    mocks.user = { ...mocks.user, avatar_url: null };
+    const { result } = renderHook(() => useCompleteProfile(mocks.user));
+    await waitFor(() => expect(result.current.profileStatus).toBe('incomplete'));
+    const done = vi.fn();
+    render(
+      <CompleteProfileModal isOpen onComplete={done} profileAvatar={result.current.profileAvatar} />
+    );
+    expect(screen.getByAltText('Your Avatar')).toHaveAttribute(
+      'src',
+      expect.stringContaining('free_samurai')
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Enter Arena/i }));
+    await waitFor(() => expect(done).toHaveBeenCalledOnce());
+    expect(mocks.setUserAvatar).not.toHaveBeenCalled();
+    expect(mocks.setUser).toHaveBeenCalledWith(
+      expect.objectContaining({ avatar_url: mocks.profileRow.arena_avatar_url })
+    );
+  });
+
+  it('previews and persists /avatars/table/free_knight@2x.webp if the user joins without choosing an avatar', async () => {
+    mocks.user = {
+      id: '10000000-0000-4000-8000-000000000002',
+      username: 'NewShark',
+      display_name: 'New Shark',
+      avatar_url: null,
+      vip_level: 'bronze',
+    };
+    const onComplete = vi.fn();
+
+    render(<CompleteProfileModal isOpen onComplete={onComplete} />);
+
+    const preview = screen.getByAltText('Your Avatar') as HTMLImageElement;
+    expect(preview.getAttribute('src')).toContain('/avatars/table/free_knight@2x.webp');
+    expect(preview.getAttribute('src')).not.toMatch(/^data:image\/svg\+xml/);
+
+    fireEvent.click(screen.getByRole('button', { name: /Enter Arena/i }));
+
+    await waitFor(() => expect(mocks.setUserAvatar).toHaveBeenCalledTimes(1));
+    expect(mocks.setUserAvatar).toHaveBeenCalledWith(
+      '10000000-0000-4000-8000-000000000002',
+      '/avatars/table/free_knight@2x.webp'
+    );
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces a stale legacy letter-SVG avatar in store with Shadow Ninja on Enter Arena', async () => {
+    const { generateAvatarSvg } = await import('../../src/utils/avatarGenerator');
+    mocks.user = {
+      id: 'user-legacy',
+      username: 'OldLetterUser',
+      display_name: 'Old Letter User',
+      avatar_url: generateAvatarSvg('user-legacy', 'OL'),
+      vip_level: 'bronze',
+    };
+    const onComplete = vi.fn();
+
+    render(<CompleteProfileModal isOpen onComplete={onComplete} />);
+
+    const preview = screen.getByAltText('Your Avatar') as HTMLImageElement;
+    expect(preview.getAttribute('src')).toContain('/avatars/table/free_ninja@2x.webp');
+
+    fireEvent.click(screen.getByRole('button', { name: /Enter Arena/i }));
+
+    await waitFor(() => expect(mocks.setUserAvatar).toHaveBeenCalledTimes(1));
+    expect(mocks.setUserAvatar).toHaveBeenCalledWith(
+      'user-legacy',
+      '/avatars/table/free_ninja@2x.webp'
+    );
+    expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });

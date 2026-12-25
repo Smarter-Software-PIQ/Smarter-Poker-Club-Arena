@@ -346,6 +346,7 @@ export function backoffForRefusal(error: string): number | null {
     return 2 * 60 * 60_000;
   if (e.includes('host') || e.includes('fund') || e.includes('cover')) return 30 * 60_000;
   if (e.includes('maintenance')) return 6 * 60_000;
+  if (e.includes('session_revoked') || e.includes('session revoked')) return 60 * 60_000;
   if (e.includes('diamond') && (e.includes('enough') || e.includes('not have'))) return 60 * 60_000;
   return null;
 }

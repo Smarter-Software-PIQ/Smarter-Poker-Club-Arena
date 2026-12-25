@@ -67,6 +67,13 @@ import { WatchAtTableButton } from '../club/WatchAtTableButton';
 import { withStakes } from '../../utils/tableEyebrow';
 import { compactChips, formatWalletChips } from '../../utils/format';
 import styles from './FindPlayerModal.module.css';
+import { NotedPlayerMark } from '../common/PlayerNoteMarker';
+import {
+  effectiveNoteFilter,
+  passesNoteFilter,
+  useNoteFilter,
+  type NoteFilterValue,
+} from '../../hooks/useNoteFilter';
 
 interface FindPlayerModalProps {
   isOpen: boolean;
@@ -115,7 +122,7 @@ export default function FindPlayerModal({
 }: FindPlayerModalProps) {
   const navigate = useNavigate();
   const trapRef = useFocusTrap(isOpen);
-  const [searchQuery, setSearchQuery] = usePlayerPreference('findPlayer.search', '', 'global');
+  const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState<PlayerSearchResult[]>([]);
   const [suggestions, setSuggestions] = useState<PlayerSearchResult[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -141,6 +148,14 @@ export default function FindPlayerModal({
     'relevance',
     'global'
   );
+  /* MY NOTES (2026-12-03): narrow the results on screen to players the viewer
+     holds a private note on, or to one note colour. It reads the viewer's one
+     shared note feed, so it adds no query; it is not sent to the search and
+     not remembered between visits. No options (signed out, or no notes at
+     all) means no control. */
+  const noteFilter = useNoteFilter();
+  const [notesChoice, setNotesChoice] = useState<NoteFilterValue>('all');
+  const notesFilter = effectiveNoteFilter(notesChoice, noteFilter.options);
   const [showAccessRules, setShowAccessRules] = useState(false);
   const [expandedAccounts, setExpandedAccounts] = useState<Set<string>>(new Set());
   const [verifyingTableId, setVerifyingTableId] = useState<string | null>(null);
@@ -165,7 +180,7 @@ export default function FindPlayerModal({
     async (query: string, offset = 0, append = false) => {
       const normalized = query.trim().slice(0, QUERY_MAX_CHARS).trim();
       if (normalized.length < 2) {
-        setError('Enter at least two characters.');
+        setError('Enter At Least Two Characters.');
         return;
       }
       searchAbortRef.current?.abort();
@@ -213,7 +228,7 @@ export default function FindPlayerModal({
         setError(
           searchError instanceof Error && searchError.message === SEARCH_UNAVAILABLE
             ? SEARCH_UNAVAILABLE
-            : 'Could not search right now. Please try again.'
+            : 'Could Not Search Right Now. Please Try Again.'
         );
       } finally {
         if (searchAbortRef.current === controller) {
@@ -226,7 +241,17 @@ export default function FindPlayerModal({
   );
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setSearchQuery('');
+      setResults([]);
+      setSuggestions([]);
+      setShowSuggestions(false);
+      setHighlightedIndex(-1);
+      setHasMore(false);
+      setTotal(0);
+      setError(null);
+      return;
+    }
     watchScope.current = { open: true, generation: watchScope.current.generation + 1 };
     setVerifyingTableId(null);
     ClubEntryTrustService.track('find', 'opened', { outcome: 'viewed' });
@@ -379,13 +404,13 @@ export default function FindPlayerModal({
 
       setError(
         access.action === 'observers_restricted'
-          ? 'This table does not allow observers.'
-          : 'This game is not available to watch.'
+          ? 'This Table Does Not Allow Observers.'
+          : 'This Game Is Not Available To Watch.'
       );
     } catch (accessError) {
       if (!isCurrent()) return;
       reportError(accessError, 'FindPlayerModal.WatchAccess');
-      setError('Could not verify table access. Please try again.');
+      setError('Could Not Verify Table Access. Please Try Again.');
     } finally {
       if (isCurrent()) {
         watchBusyRef.current = false;
@@ -412,6 +437,7 @@ export default function FindPlayerModal({
     setTotal(0);
     setHasMore(false);
     setExpandedAccounts(new Set());
+    setNotesChoice('all');
     lastCompletedQueryRef.current = '';
     ClubEntryTrustService.track('find', 'closed', { outcome: 'cancelled' });
     onClose();
@@ -436,6 +462,11 @@ export default function FindPlayerModal({
   });
 
   if (!isOpen) return null;
+
+  const shownResults =
+    notesFilter === 'all'
+      ? results
+      : results.filter((player) => passesNoteFilter(notesFilter, noteFilter.colorFor(player.id)));
 
   return (
     // The backdrop is deliberately inert: the locator is a full-surface page and
@@ -491,6 +522,8 @@ export default function FindPlayerModal({
               <input
                 id="find-player-query"
                 type="search"
+                autoComplete="off"
+                spellCheck={false}
                 className={styles.input}
                 placeholder="Name, Alias Or Player Number"
                 maxLength={QUERY_MAX_CHARS}
@@ -565,6 +598,7 @@ export default function FindPlayerModal({
                         index === highlightedIndex ? 'sc-ink--white' : 'sc-ink--silver'
                       }`}
                     >
+                      <NotedPlayerMark playerId={player.id} />
                       {titleCase(player.display_name || player.username)}
                     </span>
                     {showsHandle(player) && (
@@ -602,6 +636,15 @@ export default function FindPlayerModal({
                   value={sort}
                   onChange={setSort}
                 />
+                {noteFilter.options.length > 0 && (
+                  <WordFilter
+                    label="My Notes"
+                    groupLabel="Player Search My Notes"
+                    options={noteFilter.options}
+                    value={notesFilter}
+                    onChange={setNotesChoice}
+                  />
+                )}
                 <div className={styles.fact}>
                   <span className="sc-label sc-ink--blue">Directory</span>
                   <span className={`${styles.factValue} sc-ink--silver`}>
@@ -628,13 +671,26 @@ export default function FindPlayerModal({
                 )}
               {results.length > 0 && (
                 <div className={styles.resultList}>
-                  {results.map((player) => (
+                  {/* The search found players and the My Notes filter hid
+                      every one loaded so far: say so, and leave Load More. */}
+                  {shownResults.length === 0 && (
+                    <p
+                      className={`sc-copy sc-copy--center sc-ink--muted ${styles.copy}`}
+                      data-testid="find-player-notes-empty"
+                    >
+                      {hasMore
+                        ? 'None Of These Players Match Your Notes Filter. Load More To Keep Looking.'
+                        : 'None Of These Players Match Your Notes Filter.'}
+                    </p>
+                  )}
+                  {shownResults.map((player) => (
                     <article key={player.id} className={styles.player}>
                       <button
                         className={styles.playerHeader}
                         onClick={() => handleProfileClick(player.id)}
                       >
                         <span className={`${styles.rowName} sc-ink--silver`}>
+                          <NotedPlayerMark playerId={player.id} />
                           {titleCase(player.display_name || player.username)}
                         </span>
                         {showsHandle(player) && (

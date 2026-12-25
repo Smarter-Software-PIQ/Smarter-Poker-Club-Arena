@@ -46,7 +46,7 @@ export function PurchaseConsole({
           className="addon-console__art"
           src={
             amountControls
-              ? `${import.meta.env.BASE_URL}assets/club-buttons/popups/cash-purchase-v2/chassis.png`
+              ? `${import.meta.env.BASE_URL}assets/club-buttons/popups/cash-purchase-v2/chassis-opt-v1.webp`
               : `${import.meta.env.BASE_URL}assets/club-buttons/popups/add-on-v2/chassis.png`
           }
           alt=""

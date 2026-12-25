@@ -158,7 +158,41 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // (20261022030326, CLAUDE.md section 2 rule 9), ca-bust-backlog-page-2m
 // (20261022172522) and ca-horse-roster-refresh (applied 20261023182203). Read
 // from cron.job on 2026-10-24 21:52 UTC; the roster file records the rows.
-const ACTIVE_JOBS = 140;
+// 2026-12-05: 140 -> 190 active (+52 scheduled by merged migrations since
+// 2026-10-24, -2 retired: hand-history-compact and hand-history-compact-vacuum),
+// retained-inactive unchanged at 2. Read live from cron.job / fn_ca_cron_health
+// on 2026-12-06T00:19:50Z (Cron Health run 47571419095: 190 active, 185 ok,
+// 0 warn, 0 critical, 5 idle); every added and retired name is listed in
+// docs/attestation/cron-roster.tsv's header and body.
+// 2026-12-14: 190 -> 191 active: horse-decision-records-prune, scheduled by migration
+// 20261214035854 (every Horse decision keeps its record), listed in the roster header and body.
+// 2026-12-16 (Wave 6C): 191 -> 198 active (+7 active jobs already live in cron.job from
+// applied migrations: ca-money-tripwire-5m, ca-ops-telemetry-retention,
+// ca-settle-outstanding-owner-wallet-claims, commander-audit-chain-nightly,
+// commander-purge-expired-exports, commander-test-week-auto-runner, retention-sweep;
+// 0 retired; retained-inactive unchanged at 2; 45 live schedule reconciliations plus
+// 3 decongested slots in 20261216114500_wave6c_diamond_spins_stats_roster_indexes_and_cron_sync).
+// 2026-12-18: 198 -> 199 active: lightning-prime-time-check-5m, scheduled by migration
+// 20261218031113 (Lightning prime time, Dan 2026-12-17), listed in the roster header and body.
+// 2026-12-18: 199 -> 200 active: ca-hetzner-network-watch-1m, scheduled by migration
+// 20261218173638 (a Hetzner suspension is paged in two minutes), listed in the roster header and body.
+// 2026-12-18: 200 -> 201 active: lightning-prime-time-live-alert-5m, scheduled by migration
+// 20261219003307 (Lightning prime time calls its players), listed in the roster header and body.
+// 2026-12-19: 201 -> 202 active: lightning-experience-rollup-5m, scheduled by migration
+// 20261219003904 (a Lightning evening is measured by its people), listed in the roster header and body.
+// 2026-12-22: 202 -> 204 active: lightning-orphan-session-reap-15m and lightning-morning-digest-daily,
+// scheduled by migration 20261222061318 (Lightning Wave 3 audit hardening), listed in the roster header and body.
+// 2026-12-22: 204 -> 205 active: collusion-horse-rows-close-once, scheduled by migration
+// 20261222195000. Temporary: it unschedules itself when no open collusion row names a Horse.
+// 2026-12-22: 205 -> 207 active: ca-club-referral-rake-monday-auto and ca-referral-unverified-phone-notice-hourly,
+// scheduled by migration 20261222191200 (Monday automated 20% club referral rake & upline phone verification reminders), listed in the roster header and body.
+// 2026-12-23: 207 -> 208 active: diamond-spins-unplayed-games-24h, scheduled by migration
+// 20261223021500 (owner rule: an unplayed Diamond Spins game ends by itself after 24 hours).
+// 2026-12-23: 208 -> 207 active: lightning-prime-time-live-alert-5m, retired by migration
+// 20261223173500 (Lightning pools are internal and are never announced to players, Dan 2026-12-23).
+// 2026-12-24: 207 -> 208 active: ca-bulk-read-gives-way-10s, scheduled by migration
+// 20261224151102 (argument in that migration's header).
+const ACTIVE_JOBS = 208;
 const RETAINED_INACTIVE = 2;
 const TOTAL_JOBS = ACTIVE_JOBS + RETAINED_INACTIVE;
 
@@ -202,8 +236,8 @@ describe('the scheduled-work roster is pinned', () => {
     expect(Number(headerValue('retained-inactive'))).toBe(RETAINED_INACTIVE);
   });
 
-  it('142 total is 140 active plus the two rows cron.job keeps inactive', () => {
-    expect(TOTAL_JOBS).toBe(142);
+  it('210 total is 208 active plus the two rows cron.job keeps inactive', () => {
+    expect(TOTAL_JOBS).toBe(210);
     // The two bust sweeps 20260910073355 restored disabled are both of them
     // again: union-weekly-rakeback-close was the third until 20261003101805
     // re-armed jobid 272, and it is now an ACTIVE row of the body instead.

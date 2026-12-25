@@ -1,5 +1,5 @@
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { useToast } from '../../components/common/Toast';
@@ -288,27 +288,35 @@ export default function AnalyticsDashboard() {
   }, [refreshAll]);
 
   useEffect(() => {
-    const interval = setInterval(refreshAll, 30_000);
-    return () => clearInterval(interval);
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const interval = setInterval(() => {
+      if (!isHidden()) void refreshAll();
+    }, 30_000);
+    const onVisible = () => {
+      if (!isHidden()) void refreshAll();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible);
+    }
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+    };
   }, [refreshAll]);
 
-  // Debounced refresh helper
+  // Debounced refresh helper — single ref preserved across renders and cleared on unmount.
+  const debouncedRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    const debounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-    // Create a ref to store the timer for cleanup
-    const cleanupRef = { timer: null as ReturnType<typeof setTimeout> | null };
-
     return () => {
-      if (cleanupRef.timer) clearTimeout(cleanupRef.timer);
+      if (debouncedRefreshRef.current) clearTimeout(debouncedRefreshRef.current);
     };
   }, []);
 
-  // Bus listeners
-  const debouncedRefreshRef = { timer: null as ReturnType<typeof setTimeout> | null };
   const debouncedRefresh = useCallback(() => {
-    if (debouncedRefreshRef.timer) clearTimeout(debouncedRefreshRef.timer);
-    debouncedRefreshRef.timer = setTimeout(refreshAll, 5000);
+    if (debouncedRefreshRef.current) clearTimeout(debouncedRefreshRef.current);
+    debouncedRefreshRef.current = setTimeout(refreshAll, 5000);
   }, [refreshAll]);
 
   useMasterBusSubscription('HAND_COMPLETED', debouncedRefresh);

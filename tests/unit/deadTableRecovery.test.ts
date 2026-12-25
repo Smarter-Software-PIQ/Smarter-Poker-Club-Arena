@@ -186,18 +186,34 @@ describe('resolveTournamentLiveTable_rpc_empty', () => {
       eq: () => chain,
       neq: () => chain,
       order: () => chain,
-      limit: async () => ({ data: [], error: null }),
+      limit: async () => ({ data: [{ id: LIVE }], error: null }),
     };
     m.from.mockReturnValue(chain);
   });
 
-  it('is reported once per tournament per session, however often it is polled', async () => {
+  it('is reported once per tournament per session when a fallback table exists, however often it is polled', async () => {
     for (let i = 0; i < 50; i++) await tableService.resolveTournamentLiveTable(TOURNEY);
     await tableService.resolveTournamentLiveTable('bbbbbbbb-0000-4000-8000-000000000002');
     const empties = m.reportError.mock.calls.filter(
       ([, source]) => source === 'TableService.resolveTournamentLiveTable_rpc_empty'
     );
     expect(empties).toHaveLength(2);
+  });
+
+  it('stays silent when no non-closed table exists at all (pre-start or recycling tournament)', async () => {
+    const emptyChain = {
+      select: () => emptyChain,
+      eq: () => emptyChain,
+      neq: () => emptyChain,
+      order: () => emptyChain,
+      limit: async () => ({ data: [], error: null }),
+    };
+    m.from.mockReturnValue(emptyChain);
+    await tableService.resolveTournamentLiveTable(TOURNEY);
+    const empties = m.reportError.mock.calls.filter(
+      ([, source]) => source === 'TableService.resolveTournamentLiveTable_rpc_empty'
+    );
+    expect(empties).toHaveLength(0);
   });
 });
 

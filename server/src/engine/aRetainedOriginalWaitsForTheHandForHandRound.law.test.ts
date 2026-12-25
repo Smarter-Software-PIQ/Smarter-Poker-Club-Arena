@@ -160,7 +160,13 @@ async function retainedUnder(owners: { handForHand: boolean; unclaimedMove: bool
     });
   };
   const attempt = { started: false, cause: null as string | null };
-  const run = f.e.runOriginalController(f.roster, f.controller, 55574170, Date.now(), attempt);
+  const run = f.e.runOriginalController(
+    f.roster,
+    f.controller,
+    55574170,
+    Date.UTC(2026, 11, 11, 18, 0, 0),
+    attempt
+  );
   await vi.waitFor(() => expect(retaining).toBe(true));
   if (owners.handForHand) f.e.pauseAfterHand();
   if (owners.unclaimedMove) f.e.tournamentMovePauseOwners.add('balancer-probe');

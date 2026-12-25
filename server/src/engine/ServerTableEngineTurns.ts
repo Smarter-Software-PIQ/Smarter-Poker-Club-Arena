@@ -1,5 +1,12 @@
+import { ownTurnArmRefusal } from './PreActionOnOwnTurn.js';
+import { horseDecisionShard } from './horseDecision/shard.js';
 import { confirmedHuman } from './HorseConfirmedSeatRole.js';
-import { opponentHudSnapshotField } from '../services/OpponentHudStore.js';
+import {
+  opponentHudReadInstantsBySeat,
+  opponentKnowledgeHeldBySeat,
+  opponentHudSnapshotField,
+  opponentRecordSnapshotField,
+} from '../services/OpponentHudStore.js';
 import { publicMemoryDomainFromRules } from './HorsePublicMemoryDomain.js';
 import { horseFeatureAcceptanceUsable } from './HorseFeatureAuthority.js';
 import {
@@ -11,6 +18,7 @@ import {
   omahaMathCoreRecoverAdmission,
   omahaMathCoreSwitchOn,
 } from './omahaMathCore/OmahaMathCoreSwitchState.js';
+import { tournamentBreakKeepsMemoryOn } from './horseDecision/tournamentBreakMemorySwitch.js';
 import type { OmahaMathCoreDecisionReceipt } from './omahaMathCore/OmahaMathCoreRule.js';
 import { recheckHorsePhase8GuardBeforeAcceptance } from './HorsePhase8GuardAcceptance.js';
 import { liveHorsePhase8GuardAuthority } from './HorseTournamentCatastropheGuardAuthority.js';
@@ -61,7 +69,17 @@ import type {
 } from '../types.js';
 
 import { canQuickCheckFold, facingShovePrice } from './HorseQuickCheckFold.js';
-import { HorseLogic, holdemPremiumAggression, type HorseGameStateV2 } from './HorseLogic.js';
+import {
+  invalidateTournamentTimeBankUser,
+  updateCachedTournamentTimeBankAutoActivate,
+} from '../tournament/tournamentLevelRegistry.js';
+import {
+  HorseLogic,
+  holdemPremiumAggression,
+  holdemPremiumPostflopCheckWasPriced,
+  holdemPricedAnswerStoodAtTheDecision,
+  type HorseGameStateV2,
+} from './HorseLogic.js';
 import { resolveHorseHybridProfile } from './HorseHybridProfile.js';
 import { riverNutsRaise, fullPotNearPotWager } from './HorseRiverNuts.js';
 import {
@@ -73,6 +91,7 @@ import { noteValueSizeBandWager } from './HorseRiverValueAudit.js';
 import { tournamentShoveDiscipline } from './HorseTournamentShoveDiscipline.js';
 import { shortAllInCallFloor } from './HorseShortAllInCallFloor.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import { headsAfterSettledKnockouts } from '../services/TournamentSettledKnockoutHeads.js';
 import {
   buildTournamentMState,
   TOURNAMENT_CONTEXT_INCOMPLETE,
@@ -90,6 +109,13 @@ import type { TimeBankEvent } from './TimeBankEngine.js';
 import { broadcastTimeBankActivation } from '../services/timeBankBroadcast.js';
 import type { HandEvent, SeatedPlayer } from '../types.js';
 import { reportError } from '../services/errorReporter.js';
+import { horseOptionsOn, recordHorseError } from '../services/HorseErrorLog.js';
+import {
+  countHandOptionReceipts,
+  noteHandOptionReceiptPointers,
+} from './HorseHandOptionReceipts.js';
+import { horseDecisionOwnVpipOf, noteHorseDecisionRecord } from './HorseDecisionRecord.js';
+import { horsesInvested, noteHandTrialReceipt } from './HorseTrialHandReceipts.js';
 import { ServerTableEngineSeating } from './ServerTableEngineSeating.js';
 // Static watchdog thresholds live on the Base class (single source of truth).
 import { ServerTableEngineBase } from './ServerTableEngineBase.js';
@@ -140,7 +166,7 @@ import {
   getLiveHorseDecisionWorker,
   HorseDecisionAbortedError,
   horseDecisionFallbackReason,
-  liveHorseDecisionWorkerStatus,
+  liveHorseDecisionOldestQueuedAgeMs,
   markHorseDecisionRejection,
   type FastHorseDecisionResult,
   type LiveHorseDecisionSnapshot,
@@ -150,6 +176,8 @@ import {
   horseDecisionDeadlineMs,
 } from './horseDecision/decisionDeadline.js';
 import { horseDecideOptsFromRuntimeSettings } from './runtimeSettings/apply.js';
+import { SeatLatencyLedger, MAX_LAG_COMPENSATION_MS } from './seatLatency.js';
+import { signalPlayerTimeout } from '../services/playerTimeoutSignal.js';
 
 /**
  * Why a decision did NOT earn a V44 second look (2026-09-06).
@@ -338,6 +366,36 @@ type HorseTurnAbandonReason =
  * fold. Recorded for horse seats as horse_turn_resolved_without_decision_<reason>
  * (HorseDataLedger) and in engine_recovery_events.
  */
+/**
+ * WHY THE ENGINE ACTED FOR A SEAT (2026-12-06). Written on every server-made
+ * fold or check in the hand history as `autoReason`, so the table, Previous
+ * Hand and the Timeout Report can say what happened in plain words:
+ *   timeout       - the seat's clock (or time bank) ran out
+ *   disconnected  - the seat's connection was gone and its allowance ran out
+ *   sat_out       - the seat was sitting out
+ *   recovery      - the engine resolved a stuck turn (watchdog, recovery)
+ */
+export type ServerAutoReason = 'timeout' | 'disconnected' | 'sat_out' | 'recovery';
+
+/** How long after the engine acts for a seat a late tap is still explained. */
+export const LATE_TAP_WINDOW_MS = 60_000;
+
+export function serverAutoReasonFor(reason: HorseTurnForcedReason): ServerAutoReason {
+  switch (reason) {
+    case 'timer_expired':
+    case 'timebank_expired':
+    case 'manual_timebank_expired':
+    case 'published_timebank_expired':
+    case 'recovered_timebank_expired':
+      return 'timeout';
+    case 'reconnect_protection_expired':
+    case 'disconnect_auto_action':
+      return 'disconnected';
+    default:
+      return 'recovery';
+  }
+}
+
 export type HorseTurnForcedReason =
   | 'timer_expired'
   | 'timebank_expired'
@@ -373,18 +431,6 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
    */
   private readonly ownClientSockets = new Set<string>();
   private readonly ownClientClaims = new Set<string>();
-
-  /**
-   * True only after an externally-computed runout payout may have touched the
-   * HandController and before that controller has emitted HAND_COMPLETE.
-   *
-   * The no-seat watchdog normally calls continueRunout as a recovery. That is
-   * safe while a runout is only parked, but it would distribute the pot again
-   * after Run It Twice has already credited its winners. The runout layer owns
-   * this fence; the turn layer reads it because the watchdog is the only
-   * lower-layer continuation that can bypass the runout error boundary.
-   */
-  protected runoutPayoutMutationUnsafe = false;
 
   /**
    * Dan 2026-08-20: a queued pre-action (auto-check / auto-fold / auto-call)
@@ -762,6 +808,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       const dealable = this.seatedPlayers.filter(
         (p) =>
           p.stack > 0 &&
+          (p.leave_pending !== true ||
+            (!this.isTournamentTable() && this.dealsInWhileSittingOut(p.user_id))) &&
           // Tournament sit-outs are dealt in (blind-off) — the watchdog must
           // agree with the dealing loop or it would restart an "idle" table.
           (!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
@@ -829,6 +877,13 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     }
 
     if (idleMs <= ServerTableEngineBase.WATCHDOG_STALL_MS) return;
+
+    // A legitimate turn or mid-hand decision window can outlive WATCHDOG_STALL_MS
+    // (45s): e.g. primary + time bank + VIP 45s reconnect protection, a configured
+    // >45s action clock, or an active RIT / Insurance / Pineapple discard window.
+    // Consult the single authoritative, fail-closed live-deadline oracle shared
+    // with GameServer's liveness and ca-stall-watch gauges.
+    if (this.hasLiveDecisionClock()) return;
 
     const state = this.handController.getState();
     const seat = state.currentPlayerSeat;
@@ -935,27 +990,40 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       // next seat's freshly scheduled work instead.
       const brainDecisionPending = this.horseDecisionAbortController !== null;
       this.cancelHorseDecisionWork();
-      try {
-        applied = this.handController.performAction(seat, forced as any, undefined, 'forced');
-        if (applied) {
+      const firstAttempt = this.runTimedPerformAction({
+        userId: p.user_id,
+        action: forced,
+        run: () => this.handController!.performAction(seat, forced as any, undefined, 'forced'),
+        onError: (err) => {
+          reportError(err, 'ServerTableEngine.' + this.tableId + '.watchdog_force_action_failed');
+        },
+      });
+      if (firstAttempt.accepted) {
+        applied = true;
+        this.noteHorseTurnResolvedWithoutDecision(
+          seat,
+          forced,
+          'watchdog_forced',
+          brainDecisionPending
+        );
+      } else if (!firstAttempt.threw) {
+        const foldAttempt = this.runTimedPerformAction({
+          userId: p.user_id,
+          action: 'fold',
+          run: () => this.handController!.performAction(seat, 'fold' as any, undefined, 'forced'),
+          onError: (err) => {
+            reportError(err, 'ServerTableEngine.' + this.tableId + '.watchdog_force_action_failed');
+          },
+        });
+        if (foldAttempt.accepted) {
+          applied = true;
           this.noteHorseTurnResolvedWithoutDecision(
             seat,
-            forced,
+            'fold',
             'watchdog_forced',
             brainDecisionPending
           );
-        } else {
-          applied = this.handController.performAction(seat, 'fold' as any, undefined, 'forced');
-          if (applied)
-            this.noteHorseTurnResolvedWithoutDecision(
-              seat,
-              'fold',
-              'watchdog_forced',
-              brainDecisionPending
-            );
         }
-      } catch (err) {
-        reportError(err, 'ServerTableEngine.' + this.tableId + '.watchdog_force_action_failed');
       }
       // CRITICAL: markProgress() also zeroes watchdogTrips. Calling it after a
       // REJECTED force (the exact state a stale currentPlayerSeat produces)
@@ -1021,7 +1089,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
   protected forceResolveSeat(
     seat: number,
     preferCheck: boolean,
-    reason: HorseTurnForcedReason = 'unspecified'
+    reason: HorseTurnForcedReason = 'unspecified',
+    autoReason: ServerAutoReason = serverAutoReasonFor(reason)
   ): boolean {
     if (this.pendingOriginalContinuation) return false;
     if (!this.lifecycleCanMutate() || !this.handController) return false;
@@ -1031,7 +1100,22 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     const brainDecisionPending = this.horseDecisionAbortController !== null;
     this.cancelHorseDecisionWork();
     const order: Array<'check' | 'fold'> = preferCheck ? ['check', 'fold'] : ['fold'];
+    const seatPlayerId =
+      typeof this.handController.getState === 'function'
+        ? (this.handController.getState()?.players?.find((pl) => pl.seat === seat)?.user_id ??
+          `seat_${seat}`)
+        : `seat_${seat}`;
     for (const a of order) {
+      const prevClock = this.lastActionAcceptedAtMs ?? 0;
+      const prevInFlight = this.actionPerformanceInFlight ?? false;
+      const prevBroadcastMs = this.lastActionBroadcastMs ?? null;
+      this.lastActionAcceptedAtMs = Date.now();
+      this.lastActionBroadcastMs = null;
+      this.actionPerformanceInFlight = true;
+      const forcePerfStart = performance.now();
+      let fellThrough = false;
+      let threw = false;
+      let capturedBroadcastMs: number | null = null;
       try {
         if (
           this.handController.performAction(
@@ -1043,14 +1127,33 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               seat,
               reason.endsWith('_expired') ? 'timeout' : 'forced',
               reason
-            )
+            ),
+            autoReason
           )
         ) {
           this.noteHorseTurnResolvedWithoutDecision(seat, a, reason, brainDecisionPending);
+          this.noteServerResolvedTurn(seatPlayerId, autoReason);
           return true;
         }
+        fellThrough = true;
       } catch (err) {
+        threw = true;
         reportError(err, 'ServerTableEngine.' + this.tableId + '.force_' + a + '_threw');
+      } finally {
+        const applied = !threw && !fellThrough;
+        capturedBroadcastMs = this.lastActionBroadcastMs;
+        this.actionPerformanceInFlight = prevInFlight;
+        this.lastActionBroadcastMs = prevBroadcastMs;
+        if (!applied) {
+          this.lastActionAcceptedAtMs = prevClock;
+        } else {
+          this.recordEngineActionTiming(
+            seatPlayerId,
+            a,
+            Math.max(0, Math.round(performance.now() - forcePerfStart)),
+            capturedBroadcastMs
+          );
+        }
       }
     }
     return false;
@@ -1298,7 +1401,17 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // A restored clock whose display deadline has already passed keeps only
     // the grace it had left (restoreTurnClockAfterRejectedAction), so a
     // refusal inside the grace window can never buy a fresh two seconds.
-    const GRACE_PERIOD_MS = Number.isFinite(graceMs) ? Math.max(0, Math.min(2000, graceMs)) : 2000;
+    // The ordinary 2s grace plus at most twice the measured lag of a slow
+    // connection (seatLatency.ts): a tap made in time on a phone that is
+    // seconds behind still arrives inside the turn it was made for. Twice,
+    // because the lag is paid on both legs: a phone whose clock is learned
+    // from one-way samples draws its ring up to one lag late, and the tap
+    // then travels back one lag (measured end to end on 2026-12-06 in the
+    // slow-phone harness: one lag of grace refused a tap made with 3 s on
+    // the ring of a phone 5 s behind).
+    const GRACE_PERIOD_MS = Number.isFinite(graceMs)
+      ? Math.max(0, Math.min(2000 + 2 * MAX_LAG_COMPENSATION_MS, graceMs))
+      : 2000;
     const totalDurationMs = safeDurationSeconds * 1000 + GRACE_PERIOD_MS;
 
     // ── Law 1.16 `timer_countdown` (roadmap batch 6, 2026-08-21) ─────────
@@ -1491,6 +1604,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
           }
           this.turnFSM.transition('time_bank_active');
           this.timeBankActivatedThisTurn = true;
+          this.noteActiveClockProgress();
           // F06 fix: clear only the primary PreciseActionTimer when durable time
           // bank takes over this SAME turn, preserving in-flight horse tank/decision
           // work so THINK_TIMEBANK_SENTINEL tanks commit cleanly inside time_bank.
@@ -1524,14 +1638,24 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
 
           if (!activationIsDurable) {
             // Preserve the opponent-timer message without retaining a channel.
-            void broadcastTimeBankActivation(this.tableId, {
-              player_id: userId,
-              table_id: this.tableId,
-              additional_seconds: grantedSeconds,
-              auto_activated: true,
-              uses_remaining: usesAfterActivation,
-              unlimited_activations: bank?.unlimitedActivations === true,
-            });
+            this.detachTableWork(
+              'broadcastTimeBankActivation',
+              broadcastTimeBankActivation(
+                this.tableId,
+                this.timeBankActivationForPublicChannel(
+                  {
+                    player_id: userId,
+                    table_id: this.tableId,
+                    additional_seconds: grantedSeconds,
+                    auto_activated: true,
+                    uses_remaining: usesAfterActivation,
+                    unlimited_activations: bank?.unlimitedActivations === true,
+                  },
+                  userId,
+                  seat
+                )
+              )
+            );
 
             // FIX 125 + 2026-04-14 spam fix: warn ONLY at the last 1 remaining
             // and at 0 (the very last one was just used). Was firing at <=5
@@ -1926,6 +2050,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     }
 
     this.timeBankActivatedThisTurn = true;
+    this.noteActiveClockProgress();
     if (activationIsDurable) this.clearTurnTimer();
 
     // Get bank info for the broadcast
@@ -1947,15 +2072,25 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
 
     if (!activationIsDurable) {
       // Preserve the opponent-timer message without retaining a channel.
-      void broadcastTimeBankActivation(this.tableId, {
-        player_id: userId,
-        table_id: this.tableId,
-        additional_seconds: bankSeconds,
-        uses_remaining: bank?.usesRemaining ?? 0,
-        total_remaining: bank?.remainingSeconds ?? 0,
-        unlimited_activations: bank?.unlimitedActivations === true,
-        auto_activated: false,
-      });
+      this.detachTableWork(
+        'broadcastTimeBankActivation',
+        broadcastTimeBankActivation(
+          this.tableId,
+          this.timeBankActivationForPublicChannel(
+            {
+              player_id: userId,
+              table_id: this.tableId,
+              additional_seconds: bankSeconds,
+              uses_remaining: bank?.usesRemaining ?? 0,
+              total_remaining: bank?.remainingSeconds ?? 0,
+              unlimited_activations: bank?.unlimitedActivations === true,
+              auto_activated: false,
+            },
+            userId,
+            player.seat
+          )
+        )
+      );
 
       // FIX 125 + 2026-04-14 spam fix: warn ONLY at the last 1 remaining (or 0
       // = just used last one). Previous <=5 condition spammed on 4-max tables.
@@ -2058,13 +2193,24 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       this.disconnectEngine.getState(this.tableId, userId)
     ) {
       this.timeBankEngine.setAutoActivate(this.tableId, userId, presenceOptions.autoTimeBank);
+      if (this.isTournamentTable() && this.tableInfo?.tournament_id) {
+        updateCachedTournamentTimeBankAutoActivate(
+          this.tableInfo.tournament_id,
+          userId,
+          presenceOptions.autoTimeBank
+        );
+      }
     }
+    const wasConnected = this.disconnectEngine.isConnected(this.tableId, userId);
     this.disconnectEngine.heartbeat(this.tableId, userId, presenceOptions?.transportOnly);
     if (presenceOptions?.turnRendered) {
       this.disconnectEngine.noteTurnRendered(this.tableId, userId);
     }
     if (presenceOptions?.rebuyPromptOpen) this.noteRebuyPromptOpen(userId);
     const connected = this.disconnectEngine.isConnected(this.tableId, userId);
+    if (!wasConnected && connected && this.isTournamentTable() && this.tableInfo?.tournament_id) {
+      invalidateTournamentTimeBankUser(this.tableInfo.tournament_id, userId);
+    }
     return { success: true, connected, gracePeriodRemaining: 0 };
   }
 
@@ -2102,6 +2248,115 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
        is registered; a spectator's beacon is still a no-op. */
     this.registerSeatedPlayerOnDemand(userId);
     this.disconnectEngine.markPageLeft(this.tableId, userId);
+  }
+
+  /**
+   * A SLOW CONNECTION GETS ITS LAG BACK AS TIME (2026-12-06). Server-measured
+   * round trips per player (seatLatency.ts); read when a turn clock is armed.
+   */
+  protected readonly seatLatency = new SeatLatencyLedger();
+  /** The lag added to the CURRENT turn's clock and to its enforcement grace. */
+  protected turnLagMs = 0;
+
+  /**
+   * The last turn the engine resolved FOR each player (a clock, a bank, a
+   * disconnect or a sit-out ran out), so a tap that arrives after it can be
+   * told how late it was. Only the most recent one per player matters.
+   */
+  protected readonly lastServerResolvedTurn = new Map<
+    string,
+    { atMs: number; displayDeadlineMs: number; autoReason: ServerAutoReason }
+  >();
+
+  /** Record that the engine acted for this player on the current turn. */
+  protected noteServerResolvedTurn(userId: string, autoReason: ServerAutoReason): void {
+    // Bookkeeping for a later explanation only: it must never break the
+    // action it records (the action has already landed).
+    try {
+      if (!userId) return;
+      const displayDeadlineMs = this.playerTurnStartTime + this.playerTurnDuration * 1000;
+      this.lastServerResolvedTurn?.set(userId, {
+        atMs: Date.now(),
+        displayDeadlineMs: Number.isFinite(displayDeadlineMs) ? displayDeadlineMs : Date.now(),
+        autoReason,
+      });
+    } catch {
+      /* an explanation is never worth a stuck turn */
+    }
+  }
+
+  /**
+   * A LATE TAP IS PROOF OF A PERSON (2026-12-06). Called when the seated
+   * player's own authenticated request is refused because the turn moved on.
+   * The action is never applied; the press still proves somebody is there,
+   * so it ends the timeout streak (DisconnectEngine.recordPresenceProof).
+   * When the engine had just acted for this player, the refusal also says
+   * how late the tap was, to the player (HTTP hint and a private event) so
+   * their table can say it in plain words instead of looking like it ignored
+   * them. A spectator's request is not a seat and proves nothing here.
+   */
+  protected noteLateActionFromSeat(
+    userId: string
+  ): { lateByMs: number; autoReason: ServerAutoReason } | null {
+    const seated = this.handController
+      ?.getState()
+      ?.players?.some((p) => p.user_id === userId && !p.is_folded);
+    const resolved = this.lastServerResolvedTurn?.get(userId);
+    const recentlyResolved = !!resolved && Date.now() - resolved.atMs <= LATE_TAP_WINDOW_MS;
+    if (!seated && !recentlyResolved) return null;
+    this.disconnectEngine?.recordPresenceProof(this.tableId, userId);
+    if (!resolved || !recentlyResolved) return null;
+    const late = {
+      lateByMs: Math.max(0, Math.round(Date.now() - resolved.displayDeadlineMs)),
+      autoReason: resolved.autoReason,
+    };
+    try {
+      this.hub?.sendToUser(this.tableId, userId, {
+        type: 'late_action_refused',
+        table_id: this.tableId,
+        player_id: userId,
+        late_by_ms: late.lateByMs,
+        auto_reason: late.autoReason,
+        timestamp: Date.now(),
+      });
+    } catch {
+      /* the HTTP answer carries the same facts */
+    }
+    /* A REFUSED LATE TAP IS AN INCIDENT THE MOMENT IT HAPPENS (Dan
+       2026-12-06): the player pressed in time on their screen and lost the
+       decision to the clock. Fire-and-forget; reads no horse flag (10.5). */
+    signalPlayerTimeout({
+      kind: 'late_action_refused',
+      failing: true,
+      userId,
+      tableId: this.tableId,
+      tournamentId: this.tableInfo?.tournament_id ?? null,
+      handNumber: this.handCount,
+      detail: { lateByMs: late.lateByMs, autoReason: late.autoReason },
+    });
+    return late;
+  }
+
+  /**
+   * One server-measured PING round trip for a player at this table. The
+   * estimate it produces is told to that player alone (`seat_lag`,
+   * `one_way_lag_ms`), so their table can draw the true remaining time: a
+   * browser only ever learns a lower bound of its own lag, the server holds
+   * the measured one.
+   */
+  public recordSeatLatency(userId: string, rttMs: number): void {
+    this.seatLatency.record(userId, rttMs);
+    try {
+      this.hub?.sendToUser(this.tableId, userId, {
+        type: 'seat_lag',
+        table_id: this.tableId,
+        player_id: userId,
+        one_way_lag_ms: this.seatLatency.oneWayLagMs(userId),
+        timestamp: Date.now(),
+      });
+    } catch {
+      /* the clock extension does not depend on the player hearing about it */
+    }
   }
 
   public notifyTransportDisconnect(userId: string): void {
@@ -2256,7 +2511,11 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
   public setPreAction(
     userId: string,
     action: string,
-    maxCallAmount?: number
+    maxCallAmount?: number,
+    /** Lightning only (POST /preaction's `handId`); a table ignores it. */
+    _handId?: string,
+    /** The decision the browser was showing when the player armed this. */
+    seenActionContext?: string
   ): { success: boolean; error?: string; code?: string; armedToCall?: number } {
     if (this.isOriginalInputPending())
       return {
@@ -2341,6 +2600,20 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       return { success: false, error: `Invalid pre-action: ${action}` };
     }
 
+    /* Dan 2026-11-24 (CoachTim68): on the player's OWN turn an arm is an
+       action, and an action that can put chips in must have seen this
+       decision. See PreActionOnOwnTurn.ts. Refused before anything is armed,
+       so a stale Call Any is neither executed now nor left to run later. */
+    const armedOnOwnTurn =
+      player.seat === state.currentPlayerSeat &&
+      !player.is_folded &&
+      !player.is_all_in &&
+      !player.is_sitting_out;
+    if (armedOnOwnTurn) {
+      const stale = ownTurnArmRefusal(action, seenActionContext, this.getActionContext());
+      if (stale) return { ...stale };
+    }
+
     /**
      * Dan 2026-08-28 (CRITICAL): record the price the player is looking at
      * RIGHT NOW, computed by the engine from its own authoritative state —
@@ -2367,12 +2640,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // this player's turn and they can still act, resolve the pre-action now
     // and route it through the normal serialized action path
     // (handlePlayerAction: validation, lock, timer clear, broadcast).
-    if (
-      player.seat === state.currentPlayerSeat &&
-      !player.is_folded &&
-      !player.is_all_in &&
-      !player.is_sitting_out
-    ) {
+    if (armedOnOwnTurn) {
       const toCall = Math.max(0, state.currentBet - (player.bet ?? 0));
       const preResult = this.preActionEngine.executePreAction(
         this.tableId,
@@ -2464,6 +2732,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       actionContext !== undefined &&
       (typeof actionContext !== 'string' || actionContext !== this.getActionContext())
     ) {
+      const late = this.noteLateActionFromSeat(userId);
       return {
         success: false,
         code: actionContext === null ? 'ACTION_CONTEXT_REQUIRED' : 'STALE_ACTION',
@@ -2471,6 +2740,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
           actionContext === null
             ? 'The table view is out of date. Reload to continue.'
             : 'The turn has changed. Review the table before acting again.',
+        ...(late ? { hint: late } : {}),
       };
     }
     // Bible V8 §1.1.4: Serialize all actions — no parallel processing
@@ -2858,25 +3128,49 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       // name says: accepted -> every seat has it. Rejection disarms below,
       // so a refused action cannot leave a live clock for the next broadcast
       // to pick up.
-      const actClockWasArmed = this.lastActionAcceptedAtMs;
-      this.lastActionAcceptedAtMs = Date.now();
       // What the engine actually executed. Since the 2026-10-04 ruling an
       // all-in press can be accepted as a call, and the log line below must
       // say what happened to the chips, not which button was pressed.
       const accepted: { record: Readonly<ActionRecord> | null } = { record: null };
-      const actionApplied = this.handController.performAction(
-        seat,
-        normalizedAction as any,
-        amount,
-        origin,
-        (record) => {
-          accepted.record = record;
-          preClock?.(record);
+      // Arm the act->broadcast clock BEFORE performAction (LAW 7: performAction
+      // emits PLAYER_ACTION synchronously and calls broadcastCurrentState).
+      const actClockWasArmed = this.lastActionAcceptedAtMs;
+      const prevInFlight = this.actionPerformanceInFlight ?? false;
+      const prevBroadcastMs = this.lastActionBroadcastMs ?? null;
+      this.lastActionAcceptedAtMs = Date.now();
+      this.lastActionBroadcastMs = null;
+      this.actionPerformanceInFlight = true;
+      const humanPerfStart = performance.now();
+      let actionAppliedResult = false;
+      let capturedBroadcastMs: number | null = null;
+      try {
+        const actionApplied = this.handController.performAction(
+          seat,
+          normalizedAction as any,
+          amount,
+          origin,
+          (record) => {
+            accepted.record = record;
+            preClock?.(record);
+          }
+        );
+        actionAppliedResult = actionApplied;
+      } finally {
+        capturedBroadcastMs = this.lastActionBroadcastMs;
+        this.actionPerformanceInFlight = prevInFlight;
+        this.lastActionBroadcastMs = prevBroadcastMs;
+        if (!actionAppliedResult) {
+          this.lastActionAcceptedAtMs = actClockWasArmed;
         }
-      );
-      if (!actionApplied) {
-        // Restore whatever was pending; this action contributed nothing.
-        this.lastActionAcceptedAtMs = actClockWasArmed;
+      }
+      const actionApplied = actionAppliedResult;
+      if (actionApplied) {
+        this.recordEngineActionTiming(
+          userId,
+          accepted.record?.action ?? normalizedAction,
+          Math.max(0, Math.round(performance.now() - humanPerfStart)),
+          capturedBroadcastMs
+        );
       }
       // SWEEP #4 FIX (2026-07-23): performAction returns false (it does NOT throw)
       // when the engine rejects an action the validator let through — most reachably
@@ -2887,6 +3181,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       // with no clock until the 10-minute HAND_SAFETY_TIMEOUT void (and the acting client
       // was told the action succeeded). Re-arm this player's turn and surface the rejection.
       if (!actionApplied) {
+        this.lastActionAcceptedAtMs = actClockWasArmed;
         console.warn(
           `[ServerTableEngine:${this.tableId}] Engine REJECTED action ${normalizedAction} from ${userId} - re-arming turn timer`
         );
@@ -3050,14 +3345,26 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // action sent every two seconds hold the turn open indefinitely.
     const displayRemainingMs = displayDeadlineMs - Date.now();
     if (displayRemainingMs > 0) {
-      this.startTurnTimer(userId, seat, Math.max(0.001, displayRemainingMs / 1000));
+      this.startTurnTimer(
+        userId,
+        seat,
+        Math.max(0.001, displayRemainingMs / 1000),
+        'primary',
+        2000 + 2 * this.turnLagMs
+      );
       return;
     }
     // The published display deadline is the one already passed: keep it, so
     // a second refusal measures its grace from the same instant.
     const publishedStart = this.playerTurnStartTime;
     const publishedDuration = this.playerTurnDuration;
-    this.startTurnTimer(userId, seat, 0.001, 'primary', Math.max(0, 2000 + displayRemainingMs));
+    this.startTurnTimer(
+      userId,
+      seat,
+      0.001,
+      'primary',
+      Math.max(0, 2000 + 2 * this.turnLagMs + displayRemainingMs)
+    );
     if (publishedStart + publishedDuration * 1000 === displayDeadlineMs) {
       this.playerTurnStartTime = publishedStart;
       this.playerTurnDuration = publishedDuration;
@@ -3083,6 +3390,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     if (!deadline || deadline <= Date.now()) return false;
     // A running bank owns its accounting until its own expiry callback hands over.
     if (this.timeBankEngine.getPlayerBank(this.tableId, userId)?.isActive) return false;
+    // protectExpiredTurn() may synchronously emit PLAYER_DISCONNECTED, whose
+    // mid-turn handler already re-entered here and armed disconnect:<userId>.
+    if (this.disconnectEngine.armedAutoActionDeadlineMs(this.tableId, userId) > 0) return true;
     this.preciseTimer.cancelTimer(this.tableId, userId);
     this.disconnectEngine.onPlayerTurn(
       this.tableId,
@@ -3093,6 +3403,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     this.playerTurnStartTime = Date.now();
     this.playerTurnDuration = Math.max(0, (armed - this.playerTurnStartTime) / 1000);
     this.timeBankSuppressedThisTurn = true;
+    if (armed > this.playerTurnStartTime) this.noteActiveClockProgress();
     return true;
   }
 
@@ -3329,6 +3640,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     );
     if (seconds === null) return;
     this.timeBankActivatedThisTurn = true;
+    this.noteActiveClockProgress();
     this.startTurnTimer(actor.user_id, actor.seat, seconds, 'time_bank');
     const seated = this.seatedPlayers.find(
       (p) => p.user_id === actor.user_id && p.seat_number === actor.seat
@@ -3407,6 +3719,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
 
     const actionTime = this.actionClockSeconds();
     this.timeBankActivatedThisTurn = false; // Reset anti-spam lock for this NEW turn
+    this.turnLagMs = 0; // A new turn measures its own lag when its clock is armed
     // A new turn (and a reconnect re-arm, which routes through here) always
     // restores normal time-bank behaviour.
     this.timeBankSuppressedThisTurn = false;
@@ -3518,29 +3831,27 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         const st = controllerAtBeat.getState();
         if (st.currentPlayerSeat !== seat) return;
       }
-      let preApplied = false;
-      // FORCED-ACTION COUNTING (2026-11-15): the fold of a player who left while not on turn is the engine's, not
-      // a choice he made at this node, exactly as the on-turn leave fold (foldLeaverNow) and a timeout are. It is
-      // recorded 'forced', so no learner (exploit counters, SQL reducer, style tallies, public stats) counts it as
-      // a voluntary fold or its hand as a participation opportunity. A pre-action fold he armed himself stays
-      // 'pre_action'.
       const leaveFold = this.hasCommittedLeaveFold(player.user_id);
-      try {
-        preApplied = controllerAtBeat.performAction(
-          seat,
-          (leaveFold ? 'fold' : preResult.action) as any,
-          leaveFold ? undefined : preResult.amount,
-          leaveFold ? 'forced' : 'pre_action',
-          this.horseClockObserver(
+      const { accepted: preApplied } = this.runTimedPerformAction({
+        userId: player.user_id,
+        action: leaveFold ? 'fold' : preResult.action,
+        run: () =>
+          controllerAtBeat.performAction(
             seat,
-            armedPreAction === 'auto_check_fold' && !this.hasCommittedLeaveFold(player.user_id)
-              ? 'quick_check_fold'
-              : 'pre_action'
-          )
-        );
-      } catch (err) {
-        reportError(err, 'ServerTableEngine.' + this.tableId + '.preaction_threw');
-      }
+            (leaveFold ? 'fold' : preResult.action) as any,
+            leaveFold ? undefined : preResult.amount,
+            leaveFold ? 'forced' : 'pre_action',
+            this.horseClockObserver(
+              seat,
+              armedPreAction === 'auto_check_fold' && !this.hasCommittedLeaveFold(player.user_id)
+                ? 'quick_check_fold'
+                : 'pre_action'
+            )
+          ),
+        onError: (err) => {
+          reportError(err, 'ServerTableEngine.' + this.tableId + '.preaction_threw');
+        },
+      });
       if (preApplied) {
         console.log(
           `[ServerTableEngine:${this.tableId}] Pre-action executed: ${player.user_id} → ${preResult.action}${preResult.amount ? ` ${preResult.amount}` : ''}`
@@ -3565,16 +3876,37 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     if (
       player.is_horse &&
       !this.isOwnClientControlling(player.user_id) &&
+      !this.isBlindedOff(player.user_id) &&
       this.disconnectEngine.isSittingOut?.(this.tableId, player.user_id) &&
       !this.disconnectEngine.isClientSitOut?.(this.tableId, player.user_id)
     ) {
       this.disconnectEngine.sitBack?.(this.tableId, player.user_id);
       enginePlayer.is_sitting_out = false;
     }
+    // A blinded-off cash seat on a physical table is always auto-checked/folded
+    // as sitting-out, even if a lightning -> must_move reversion dealt its
+    // first physical hand before restoreBlindOffFromSessions() flipped its FSM.
+    if (
+      !this.isTournamentTable() &&
+      !this.isLightningAnchorNow() &&
+      this.isBlindedOff(player.user_id)
+    ) {
+      if (!this.disconnectEngine.isClientSitOut?.(this.tableId, player.user_id)) {
+        this.disconnectEngine.markClientSitOut?.(this.tableId, player.user_id);
+      }
+      if (!this.disconnectEngine.isSittingOut?.(this.tableId, player.user_id)) {
+        this.disconnectEngine.sitOut?.(this.tableId, player.user_id, 'voluntary');
+      }
+      enginePlayer.is_sitting_out = true;
+    }
+    // A DISCONNECT CAN LENGTHEN A TURN, NEVER SHORTEN IT (2026-12-06). The
+    // engine acts for a missing seat no sooner than the ordinary clock and its
+    // grace would have run out for a seat that was present.
     const playerCanAct = this.disconnectEngine.onPlayerTurn(
       this.tableId,
       player.user_id,
-      canCheckForPreAction
+      canCheckForPreAction,
+      Date.now() + actionTime * 1000 + this.unshownDealMs() + 2000
     );
     if (!playerCanAct) {
       // Player is disconnected or sitting out — DisconnectEngine will handle
@@ -3634,8 +3966,23 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     );
     if (recoveredSeconds !== null) {
       this.timeBankActivatedThisTurn = true;
+      this.turnLagMs = 0;
       this.startTurnTimer(player.user_id, seat, recoveredSeconds, 'time_bank');
-    } else this.startTurnTimer(player.user_id, seat, effectiveActionTime);
+    } else {
+      // A SLOW CONNECTION GETS ITS LAG BACK AS TIME (2026-12-06): the seat's
+      // server-measured one-way delay is added to the clock it sees and to
+      // the grace its tap travels back in. 0 for a seat with no measured lag
+      // (every horse, every player on a good connection): the same rule for
+      // everyone, never an identity branch (CLAUDE.md 10.5).
+      this.turnLagMs = this.seatLatency.oneWayLagMs(player.user_id);
+      this.startTurnTimer(
+        player.user_id,
+        seat,
+        effectiveActionTime + (this.turnLagMs + this.unshownDealMs()) / 1000,
+        'primary',
+        2000 + 2 * this.turnLagMs
+      );
+    }
 
     // Step 5: If this is a horse, schedule their action after a realistic think time
     // The horse uses the SAME timer as a real player — the action fires within that timer window.
@@ -3669,6 +4016,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
   } {
     if (!this.isTournamentTable()) return { format: 'cash' as const };
     const tid = this.tableInfo?.tournament_id ? String(this.tableInfo.tournament_id) : '';
+    // The heads with every knockout a table has settled that the ledger read does not hold yet; null when none is owed.
+    const headsAfterKnockouts = tid ? headsAfterSettledKnockouts(tid) : null;
     const snapshot = tid
       ? getTournamentBrainContextSnapshot(tid)
       : {
@@ -3835,6 +4184,11 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // noteTournamentContextIssues): launch-day data must say why a tournament
     // decision had no ICM utility, not only that it had none.
     noteTournamentContextIssues(contextStatus, localIssues);
+    // aTournamentBreakKeepsTheHorsesMemory (default off, read from the delivered switch on this thread): the snapshot
+    // of a hand played while the level clock is paused is marked, and counted once per marked decision.
+    const breakKeepsMemory =
+      tournamentBreakKeepsMemoryOn() && localIssues.includes('level_timing_paused');
+    if (breakKeepsMemory) noteFire('tournament_break_memory_marked');
 
     return {
       // Tournament metadata may name a Spin/MTT/HU structure only after the
@@ -3921,6 +4275,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         addOnChips: tctx?.addOnChips ?? null,
         addOnLevels: tctx?.addOnLevels ?? null,
         onBreak: tctx?.onBreak ?? false,
+        // aTournamentBreakKeepsTheHorsesMemory (default off): a paused level clock is marked so the hand keeps the
+        // observer memory it is played under (HorseObserverReadContext). Absent with the option off: same bytes.
+        ...(breakKeepsMemory ? { breakKeepsMemory: true as const } : {}),
         handForHand: this.handForHandPaused,
         handForHandExpected: tctx?.handForHandExpected ?? false,
         m,
@@ -3950,6 +4307,10 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         mysteryTopLive: tctx?.mysteryTopLive ?? false,
         meanBountyCents: tctx?.meanBountyCents ?? 0,
         prizePoolCents: tctx?.prizePoolCents ?? 0,
+        committedPrizePoolCents: tctx?.committedPrizePoolCents ?? null,
+        dueAddOnPricingPoolCents: tctx?.dueAddOnPricingPoolCents ?? null,
+        dueAddOnChips: tctx?.dueAddOnChips ?? null,
+        finalPoolCentsPerChip: tctx?.finalPoolCentsPerChip ?? null,
         ...(tctx?.payoutTermsVersion === 1
           ? {
               payoutTermsVersion: 1 as const,
@@ -4000,8 +4361,13 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         // survival, not a ladder — see HorseLogic.satelliteRead.
         satellite: tctx?.satellite ?? false,
         satelliteSeats: tctx?.satelliteSeats ?? 0,
+        // satelliteSeatEquityDecidesBeforeChips (default OFF): the plan the pool funds before entry closes; data only
+        ...(tctx?.satelliteProvisional ? { satelliteProvisional: tctx.satelliteProvisional } : {}),
         // V37 BOUNTIES: whose head is worth what, this hand.
         bountyByUser: tctx?.bountyByUser ?? {},
+        // horseKnockoutHeadIsCurrentNextHand (default OFF): the same heads with every knockout a table has settled and
+        // the ledger read does not hold yet; present only then; data only
+        ...(headsAfterKnockouts ? { bountyByUserAfterKnockouts: headsAfterKnockouts } : {}),
       },
     };
   }
@@ -4129,6 +4495,22 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     let pendingRemainingLedger: HorseDecision['remainingVariantPolicy'];
     let pendingJointLedger: HorseDecision['jointPolicy'];
     let pendingExecutionWitness: HorseDecision['executionWitness'];
+    // PER-HAND OPTION RECEIPTS (2026-11-25): what the reply behind `decision` carried (action kinds only);
+    // counted into the hand when that decision's action is accepted. Evidence only, never read to act.
+    let pendingOptionReceipts: unknown;
+    // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): the worker's record of the decision this turn acts on.
+    let pendingDecisionRecord: unknown;
+    // RECORD ONLY (2026-12-18): the read instants of the opponent HUD profiles behind this turn's packet, by seat.
+    // Kept here, beside the snapshot; never in the snapshot, the worker request or the decision key.
+    let pendingHudReadInstants: unknown;
+    // RECORD ONLY (2026-12-18): the decision-worker shard this turn's fence routes to (lane.ts). Never a decision input.
+    let pendingWorkerShard: unknown;
+    // RECORD ONLY (2026-12-21, inputs24): the Horse's own judged VPIP this turn's decision read at a floored table (`ov`).
+    // Read from the snapshot's game state after the key is built; never a decision input.
+    let pendingOwnVpip: unknown;
+    let pendingKnowledgeHeld: unknown;
+    // THE TRIAL (2026-12-03, HorseTrialHandReceipts): the fast reply's trial receipt; kept with its node on accept.
+    let pendingTrialReceipt: unknown;
 
     const retireUtility = (ledger: HorseDecision['tournamentUtility']): void => {
       if (ledger?.executionStatus === 'pending') {
@@ -4229,7 +4611,11 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         return 'hand_replaced';
       }
       if (!this.lifecycleCanMutate()) return 'lifecycle_locked';
-      if (handControllerRef.getState().currentPlayerSeat !== seat) return 'seat_moved';
+      const activeSeat =
+        typeof handControllerRef.getCurrentPlayerSeat === 'function'
+          ? handControllerRef.getCurrentPlayerSeat()
+          : handControllerRef.getState().currentPlayerSeat;
+      if (activeSeat !== seat) return 'seat_moved';
       const currentLease = this.getEngineLeaseAuthority();
       if (
         leaseGeneration === null ||
@@ -4263,7 +4649,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         handControllerRef === this.handController &&
         this.handCount === handNumber &&
         this.lifecycleCanMutate() &&
-        handControllerRef.getState().currentPlayerSeat === seat
+        (typeof handControllerRef.getCurrentPlayerSeat === 'function'
+          ? handControllerRef.getCurrentPlayerSeat()
+          : handControllerRef.getState().currentPlayerSeat) === seat
       ) {
         const retryTimer = this.setHandTimeout(() => {
           if (this.horseActionTimer === retryTimer) this.horseActionTimer = null;
@@ -4470,6 +4858,11 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       // gets the floor, window and ITS OWN judged figure - the same numbers the
       // eviction reads - and widens toward the floor like a regular would.
       ...this.horseVpipDecisionInputs(authoritativePlayer.user_id),
+      // vpipFloorLimpFoldsToARaise (default OFF): this Horse's own floor limp of this hand, remembered from its
+      // accepted decision's mark. Absent unless that mark was set, so with the option off the state is unchanged.
+      ...(this.currentHandVpipFloorLimps.has(authoritativePlayer.user_id)
+        ? { ownVpipFloorLimpThisHand: true }
+        : {}),
       // V18 / V87.1 STRADDLE (2026-08-26, hardened 2026-11-11): straddle posts
       // are not ActionRecords, so report whether a straddle was actually posted
       // on THIS hand (plus its exact posted amount) rather than merely whether
@@ -4542,8 +4935,27 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       // OPPONENT HUD (2026-11-20, lane OPPONENT-HUD, option omahaOpponentLifetimeHud): every live opponent's lifetime
       // public profile while armed for PLO4/PLO5 cash; {} otherwise (the snapshot and its key are unchanged).
       ...opponentHudSnapshotField(gameState, decisionPlayer.user_id, Date.now()),
+      ...opponentRecordSnapshotField(gameState, decisionPlayer.user_id),
     };
     decisionSnapshot.decisionKey = buildHorseDecisionKey(decisionSnapshot);
+    // After the key is built, and outside the snapshot: record only.
+    pendingHudReadInstants = opponentHudReadInstantsBySeat(
+      gameState,
+      decisionPlayer.user_id,
+      (decisionSnapshot as { opponentHud?: unknown }).opponentHud !== undefined
+    );
+    pendingOwnVpip = horseDecisionOwnVpipOf(gameState);
+    // RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`); never a decision input.
+    pendingKnowledgeHeld = opponentKnowledgeHeldBySeat(gameState, decisionPlayer.user_id);
+    try {
+      const laneWorkers = (getLiveHorseDecisionWorker() as { workerCount?: unknown }).workerCount;
+      pendingWorkerShard =
+        typeof laneWorkers === 'number' && Number.isSafeInteger(laneWorkers) && laneWorkers >= 1
+          ? horseDecisionShard(decisionSnapshot.fence, laneWorkers)
+          : undefined;
+    } catch {
+      pendingWorkerShard = undefined;
+    }
 
     // ROOT-CAUSE CAPACITY FIX (2026-09-08). HorseLogic is CPU-heavy and owns
     // process-global RNG, opponent memory and solver stores. Running it in
@@ -4654,6 +5066,25 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               ...(fallbackAction === 'call' ? { amount: pricedCall ?? toCall } : {}),
               thinkTime: 0,
             };
+        // THE HORSE ERROR LOG (2026-11-24): the rejected decision and the liveness action the seat takes
+        // instead, as a durable public-context row (services/HorseErrorLog.ts). Never throws.
+        recordHorseError({
+          type: 'decision_fallback',
+          reason: workerRefusalReason ?? horseDecisionFallbackReason(error),
+          error,
+          horseId: decisionPlayer.user_id,
+          tableId: this.tableId,
+          handNumber,
+          variant: activeVariant,
+          mode: tournamentHand ? 'tournament' : 'cash',
+          street: String(state.stage),
+          action: String(safeDecision.action),
+          optionsOn: horseOptionsOn(decisionSnapshot.opts),
+          extra: {
+            fallback_reason: horseDecisionFallbackReason(error),
+            core_recovered: !!coreRecovered,
+          },
+        });
         safeDecision.executionWitness = createHorseExecutionWitness(
           decisionSnapshot,
           safeDecision,
@@ -4692,6 +5123,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         pendingRemainingLedger = decision.remainingVariantPolicy;
         pendingJointLedger = decision.jointPolicy;
         pendingExecutionWitness = decision.executionWitness;
+        pendingOptionReceipts = fastResult.optionReceipts;
+        pendingDecisionRecord = fastResult.decisionRecord;
+        pendingTrialReceipt = fastResult.trialReceipt;
         if (this.weeklyHandPause.held() && !(await this.weeklyHandPause.checkpoint())) {
           markPendingUtilityNotExecuted();
           return;
@@ -4864,10 +5298,10 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         // `secondLookHoldUntil`, which never passes the clock less its margin
         // (or a protected deadline). A worker fallback is a liveness action,
         // not a read, and never earns one.
-        const workerStatusForSecondLook = liveHorseDecisionWorkerStatus();
+        const oldestQueuedAgeMs = liveHorseDecisionOldestQueuedAgeMs();
         const pipelineUnderPressure =
-          typeof workerStatusForSecondLook?.oldestQueuedAgeMs === 'number' &&
-          workerStatusForSecondLook.oldestQueuedAgeMs >= DECISION_QUEUE_AGE_DISTRESS_MS;
+          typeof oldestQueuedAgeMs === 'number' &&
+          oldestQueuedAgeMs >= DECISION_QUEUE_AGE_DISTRESS_MS;
         const skipSecondLookForPressure =
           pipelineUnderPressure || isHorseDecisionShardBusy(this.tableId);
         const turnBudgetMs =
@@ -4931,77 +5365,82 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               settleSecondLook();
               return;
             }
-            void getLiveHorseDecisionWorker()
-              .decideDeep(
-                {
-                  ...decisionSnapshot,
-                  rngBefore: fastResult.rngBefore,
-                  deepEquity: ServerTableEngineTurns.SECOND_LOOK_DEPTH,
-                },
-                abortController.signal,
-                // The deep job lives exactly as long as the action may wait.
-                { deadlineMs: Math.max(1, secondLookClockDeadline() - Date.now()) }
-              )
-              .then(async (deepResult) => {
-                if (this.weeklyHandPause.held() && !(await this.weeklyHandPause.checkpoint())) {
-                  retireDecision(deepResult.decision);
-                  return;
-                }
-                if (
-                  deepResult.generation !== turnToken ||
-                  deepResult.fence !== fence ||
-                  !fenceIsCurrent('deep_result')
-                ) {
-                  retireDecision(deepResult.decision);
-                  return;
-                }
-                if (deepResult.decision.policyFallback === 'brain_exception') {
-                  retireDecision(deepResult.decision, 'brain_exception');
-                  noteFire('phase15_deep_brain_exception_retired');
-                  return;
-                }
-                const disposition = ServerTableEngineTurns.secondLookDisposition(
-                  decision,
-                  deepResult.decision
-                );
-                if (disposition.kind === 'replace') {
-                  const verdict = disposition;
-                  noteFire('v44_second_look_flipped');
-                  retireHorseExecutionWitness(pendingExecutionWitness, 'second_look_replaced');
-                  markPendingUtilityNotExecuted();
-                  decision = {
-                    // The deep replay owns the Phase 7 utility receipt too.
-                    // Keeping the fast object while changing only its action
-                    // made the ledger claim a different selected action from
-                    // the one the table was about to execute.
-                    ...deepResult.decision,
-                    action: verdict.action as ActionType,
-                    amount: verdict.amount,
-                    thinkTime: decision.thinkTime,
-                  };
-                  pendingUtilityLedger = decision.tournamentUtility;
-                  pendingPostflopLedger = decision.tournamentPostflop;
-                  pendingGuardLedger = decision.tournamentCatastropheGuard;
-                  pendingPlo4Ledger = decision.plo4Policy;
-                  pendingOmahaLedger = decision.omahaVariantPolicy;
-                  pendingRemainingLedger = decision.remainingVariantPolicy;
-                  pendingJointLedger = decision.jointPolicy;
-                  pendingExecutionWitness = decision.executionWitness;
-                } else {
-                  retireDecision(deepResult.decision, disposition.reason);
-                }
-              })
-              .catch(async (error) => {
-                if (this.weeklyHandPause.held() && !(await this.weeklyHandPause.checkpoint()))
-                  return;
-                if (
-                  !(error instanceof HorseDecisionAbortedError) &&
-                  !abortController.signal.aborted
-                ) {
-                  reportError(error, 'ServerTableEngineTurns.secondLook');
-                }
-              })
-              .finally(settleSecondLook);
+            this.detachTableWork(
+              'getLiveHorseDecisionWorker',
+              getLiveHorseDecisionWorker()
+                .decideDeep(
+                  {
+                    ...decisionSnapshot,
+                    rngBefore: fastResult.rngBefore,
+                    deepEquity: ServerTableEngineTurns.SECOND_LOOK_DEPTH,
+                  },
+                  abortController.signal,
+                  // The deep job lives exactly as long as the action may wait.
+                  { deadlineMs: Math.max(1, secondLookClockDeadline() - Date.now()) }
+                )
+                .then(async (deepResult) => {
+                  if (this.weeklyHandPause.held() && !(await this.weeklyHandPause.checkpoint())) {
+                    retireDecision(deepResult.decision);
+                    return;
+                  }
+                  if (
+                    deepResult.generation !== turnToken ||
+                    deepResult.fence !== fence ||
+                    !fenceIsCurrent('deep_result')
+                  ) {
+                    retireDecision(deepResult.decision);
+                    return;
+                  }
+                  if (deepResult.decision.policyFallback === 'brain_exception') {
+                    retireDecision(deepResult.decision, 'brain_exception');
+                    noteFire('phase15_deep_brain_exception_retired');
+                    return;
+                  }
+                  const disposition = ServerTableEngineTurns.secondLookDisposition(
+                    decision,
+                    deepResult.decision
+                  );
+                  if (disposition.kind === 'replace') {
+                    const verdict = disposition;
+                    noteFire('v44_second_look_flipped');
+                    retireHorseExecutionWitness(pendingExecutionWitness, 'second_look_replaced');
+                    markPendingUtilityNotExecuted();
+                    decision = {
+                      // The deep replay owns the Phase 7 utility receipt too.
+                      // Keeping the fast object while changing only its action
+                      // made the ledger claim a different selected action from
+                      // the one the table was about to execute.
+                      ...deepResult.decision,
+                      action: verdict.action as ActionType,
+                      amount: verdict.amount,
+                      thinkTime: decision.thinkTime,
+                    };
+                    pendingUtilityLedger = decision.tournamentUtility;
+                    pendingPostflopLedger = decision.tournamentPostflop;
+                    pendingGuardLedger = decision.tournamentCatastropheGuard;
+                    pendingPlo4Ledger = decision.plo4Policy;
+                    pendingOmahaLedger = decision.omahaVariantPolicy;
+                    pendingRemainingLedger = decision.remainingVariantPolicy;
+                    pendingJointLedger = decision.jointPolicy;
+                    pendingExecutionWitness = decision.executionWitness;
+                    pendingOptionReceipts = deepResult.optionReceipts;
+                    pendingDecisionRecord = deepResult.decisionRecord;
+                  } else {
+                    retireDecision(deepResult.decision, disposition.reason);
+                  }
+                })
+                .catch(async (error) => {
+                  if (this.weeklyHandPause.held() && !(await this.weeklyHandPause.checkpoint()))
+                    return;
+                  if (
+                    !(error instanceof HorseDecisionAbortedError) &&
+                    !abortController.signal.aborted
+                  ) {
+                    reportError(error, 'ServerTableEngineTurns.secondLook');
+                  }
+                })
+                .finally(settleSecondLook)
+            );
           }, secondLook.afterMs);
           this.horseSecondLookTimer.unref?.();
         }
@@ -5295,10 +5734,39 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               // omahaMathCore: the core's applied EV choice is final; the
               // commit-door wager rules never re-decide it.
               const mathCoreOwned = omahaMathCoreOwns(decision);
+              const commitHoldemFourBetOneSize =
+                decisionSnapshot.opts?.holdemPremiumFourBetIsOneSize === true ||
+                (Array.isArray(pendingOptionReceipts) &&
+                  pendingOptionReceipts.some(
+                    (r) =>
+                      r !== null &&
+                      typeof r === 'object' &&
+                      (r as { option?: unknown }).option === 'holdemPremiumFourBetIsOneSize'
+                  )) ||
+                (pendingTrialReceipt !== null &&
+                  typeof pendingTrialReceipt === 'object' &&
+                  (pendingTrialReceipt as { option?: unknown }).option ===
+                    'holdemPremiumFourBetIsOneSize' &&
+                  (pendingTrialReceipt as { applied?: unknown }).applied === true);
+              // holdemPricedAllInAnswerStandsOverUnpricedRules (default OFF): a decision whose own receipt says the
+              // priced answer stood over the premium rule or the deep-shove rule is not handed to those two rules
+              // again at the door (they have no price here either). The owner's short all-in call floor below still
+              // applies. With the option off no such receipt exists and the door is unchanged.
+              const commitPricedAnswerStands =
+                holdemPricedAnswerStoodAtTheDecision(pendingOptionReceipts);
+              // holdemPremiumPostflopBetIsPriced (default OFF): the decision priced the rule's postflop wager against
+              // the check; a check that leaves it is not turned into the unpriced wager at the door.
+              const commitPremiumPostflopPriced = holdemPremiumPostflopCheckWasPriced(
+                decisionSnapshot.opts as Readonly<Record<string, unknown>> | undefined,
+                decision,
+                commitState
+              );
               const wagerGuarded =
                 safeWorkerFallback ||
                 decision.policyFallback === 'brain_exception' ||
                 mathCoreOwned ||
+                commitPricedAnswerStands ||
+                commitPremiumPostflopPriced ||
                 omahaValueSizeBandHolds(decision, privateHero, commitState)
                   ? decision
                   : fullPotNearPotWager(
@@ -5306,6 +5774,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                         tournamentShoveDiscipline(
                           holdemPremiumAggression(decision, privateHero, commitState, {
                             holdemDominatedFold: false,
+                            ...(commitHoldemFourBetOneSize
+                              ? { holdemPremiumFourBetIsOneSize: true }
+                              : {}),
                           }),
                           privateHero,
                           commitState
@@ -5378,6 +5849,23 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
             }
 
             const horseWatchMode = tournamentHand ? 'tournament' : 'cash';
+            // THE HORSE ERROR LOG (2026-11-24): a legalizer correction is counted AND written as a durable
+            // public-context row (services/HorseErrorLog.ts), so the switch watch lists read a real number.
+            const noteLegalizerCorrection = (reason: string): void => {
+              noteHorseLegalizerDegraded(activeVariant, horseWatchMode, reason);
+              recordHorseError({
+                type: 'action_corrected',
+                reason,
+                horseId: decisionPlayer.user_id,
+                tableId: this.tableId,
+                handNumber,
+                variant: activeVariant,
+                mode: horseWatchMode,
+                street: String(state.stage),
+                optionsOn: horseOptionsOn(decisionSnapshot.opts),
+                extra: { chosen_action: String(action) },
+              });
+            };
             noteHorseTelemetryOpportunity(activeVariant, horseWatchMode, 'commit_evaluated');
             const wholeChipWager =
               tournamentHand ||
@@ -5442,7 +5930,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     rawAmount > legalMax * 1.02 + (wholeChipWager ? 1 : 0.05) &&
                     !commitActions.legalActions.includes('all_in')
                   ) {
-                    noteHorseLegalizerDegraded(activeVariant, horseWatchMode, 'pot_or_cap_max_bet');
+                    noteLegalizerCorrection('pot_or_cap_max_bet');
                   }
                 }
                 amount = clamped;
@@ -5489,11 +5977,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     rawAmount > legalMax * 1.02 + (wholeChipWager ? 1 : 0.05) &&
                     !commitActions.legalActions.includes('all_in')
                   ) {
-                    noteHorseLegalizerDegraded(
-                      activeVariant,
-                      horseWatchMode,
-                      'pot_or_cap_max_raise'
-                    );
+                    noteLegalizerCorrection('pot_or_cap_max_raise');
                   }
                 }
                 amount = clamped;
@@ -5536,7 +6020,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                 action = 'raise';
                 amount = snapWagerCap(commitActions.maxRaiseTo);
                 noteHorseActionClamped(activeVariant, horseWatchMode, 'all_in_to_max_raise');
-                noteHorseLegalizerDegraded(activeVariant, horseWatchMode, 'all_in_to_max_raise');
+                noteLegalizerCorrection('all_in_to_max_raise');
               } else if (
                 commitActions.legalActions.includes('bet') &&
                 typeof commitActions.maxRaiseTo === 'number'
@@ -5544,7 +6028,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                 action = 'bet';
                 amount = snapWagerCap(commitActions.maxRaiseTo);
                 noteHorseActionClamped(activeVariant, horseWatchMode, 'all_in_to_max_bet');
-                noteHorseLegalizerDegraded(activeVariant, horseWatchMode, 'all_in_to_max_bet');
+                noteLegalizerCorrection('all_in_to_max_bet');
               }
             }
 
@@ -5562,11 +6046,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                 action = substituted as typeof action;
                 amount = substituted === 'call' ? toCall : undefined;
                 noteHorseActionClamped(activeVariant, horseWatchMode, 'fixed_limit_capped_street');
-                noteHorseLegalizerDegraded(
-                  activeVariant,
-                  horseWatchMode,
-                  'fixed_limit_capped_street'
-                );
+                noteLegalizerCorrection('fixed_limit_capped_street');
               }
             }
 
@@ -5583,7 +6063,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               action === 'all_in' &&
               !commitActions.legalActions.includes('all_in');
             if (promotedShoveIsIllegal) {
-              noteHorseLegalizerDegraded(activeVariant, horseWatchMode, 'promoted_shove_illegal');
+              noteLegalizerCorrection('promoted_shove_illegal');
             }
 
             const normalizedAmount =
@@ -5626,16 +6106,19 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     Number(p.stack ?? 0) <= 0
                 );
               if ((movesAllIn && !promotedShoveIsIllegal) || callsAllInBet) {
-                void gestureBeforeAllIn(
-                  buildAllInGestureInput(
-                    this.tableInfo,
-                    this.seatedPlayers,
-                    player.user_id,
-                    this.handCount,
-                    this.isTournamentTable(),
-                    currentState.players,
-                    currentState.lastAggressorSeat,
-                    toCall
+                this.detachTableWork(
+                  'gestureBeforeAllIn',
+                  gestureBeforeAllIn(
+                    buildAllInGestureInput(
+                      this.tableInfo,
+                      this.seatedPlayers,
+                      player.user_id,
+                      this.handCount,
+                      this.isTournamentTable(),
+                      currentState.players,
+                      currentState.lastAggressorSeat,
+                      toCall
+                    )
                   )
                 );
               }
@@ -5650,8 +6133,6 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
             const acceptanceObserver = (record: Readonly<ActionRecord>): void => {
               acceptedActions.push({ record, intended: !attemptingFallback });
             };
-            const horseClockWasArmed = this.lastActionAcceptedAtMs;
-            this.lastActionAcceptedAtMs = Date.now();
             const worker = getLiveHorseDecisionWorker();
             const attemptAction = (
               attemptedAction: ActionType,
@@ -5667,44 +6148,85 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                 !horseFeatureAcceptanceUsable(decision)
               ) {
                 noteFire('horse_feature_authority_withdrawn_before_acceptance');
-                noteHorseLegalizerDegraded(
-                  activeVariant,
-                  horseWatchMode,
-                  'feature_authority_refused'
-                );
+                noteLegalizerCorrection('feature_authority_refused');
                 return false;
               }
               const receiptsBefore = acceptedActions.length;
-              let returned = false;
-              try {
-                const capture = this.horseClockObserver(
-                  seat,
-                  origin === 'horse_policy' ? 'strategy' : 'fallback',
-                  origin === 'horse_fallback'
-                    ? (workerRefusalReason ?? decision.policyFallback ?? 'action_refused')
-                    : undefined
-                );
-                returned = handControllerRef.performAction(
-                  seat,
-                  attemptedAction,
-                  attemptedAmount,
-                  origin,
-                  (record) => {
-                    acceptanceObserver(record);
-                    capture?.(record);
-                  }
-                );
-              } catch (err) {
-                reportError(err, 'ServerTableEngine.' + this.tableId + '.horse_action_threw');
-              }
-              // The controller records acceptance before advancing the game.
-              // A later exception or contradictory return cannot undo that
-              // action and must never authorize another action for this turn.
-              return returned || acceptedActions.length > receiptsBefore;
+              const { accepted: acceptedNow } = this.runTimedPerformAction({
+                userId: authoritativePlayer.user_id,
+                action: attemptedAction,
+                armClock: false,
+                run: () => {
+                  const capture = this.horseClockObserver(
+                    seat,
+                    origin === 'horse_policy' ? 'strategy' : 'fallback',
+                    origin === 'horse_fallback'
+                      ? (workerRefusalReason ?? decision.policyFallback ?? 'action_refused')
+                      : undefined
+                  );
+                  return handControllerRef.performAction(
+                    seat,
+                    attemptedAction,
+                    attemptedAmount,
+                    origin,
+                    (record) => {
+                      acceptanceObserver(record);
+                      capture?.(record);
+                    }
+                  );
+                },
+                // The controller records acceptance before advancing the game.
+                // A later exception or contradictory return cannot undo that
+                // action and must never authorize another action for this turn.
+                isAccepted: (returned) =>
+                  returned === true || acceptedActions.length > receiptsBefore,
+                resolveRecorded: () => {
+                  const lastRecord =
+                    acceptedActions.length > receiptsBefore
+                      ? acceptedActions[acceptedActions.length - 1]!.record
+                      : null;
+                  return {
+                    userId: lastRecord?.userId ?? authoritativePlayer.user_id,
+                    action: lastRecord?.action ?? attemptedAction,
+                  };
+                },
+                onError: (err) => {
+                  reportError(err, 'ServerTableEngine.' + this.tableId + '.horse_action_threw');
+                },
+              });
+              return acceptedNow;
             };
+            const horseClockWasArmed = this.lastActionAcceptedAtMs;
             worker.runWithDispatchBarrier(() => {
               if (decision.policyFallback === 'brain_exception') {
-                noteHorseLegalizerDegraded(activeVariant, horseWatchMode, 'brain_exception');
+                noteLegalizerCorrection('brain_exception');
+              }
+              this.lastActionAcceptedAtMs = Date.now();
+              // THE TRIAL (2026-12-03): the node a trial receipt is kept with, read before the action is applied
+              // (public numbers only: the action's ordinal and the chips the hand's Horses had put in).
+              let trialNode: { actionOrdinal: number; horseInvestedBefore: number } | null = null;
+              // WHICH DECISION (2026-12-11): the ordinal the accepted action will take, read only when the decision
+              // carries a receipt (a length read: the action itself is untouched).
+              const receiptOrdinal =
+                Array.isArray(pendingOptionReceipts) && pendingOptionReceipts.length > 0
+                  ? this.currentHandActions.length
+                  : -1;
+              // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): the ordinal the accepted action will take (a length
+              // read; the action itself is untouched).
+              const recordOrdinal = this.currentHandActions.length;
+              if (pendingTrialReceipt) {
+                try {
+                  const trialPlayers = this.handController?.getState()?.players ?? [];
+                  trialNode = {
+                    actionOrdinal: this.currentHandActions.length,
+                    horseInvestedBefore: horsesInvested(
+                      new Map(trialPlayers.map((p) => [p.user_id, Number(p.totalInvested) || 0])),
+                      this.seatedPlayers.filter((s) => s.is_horse).map((s) => s.user_id)
+                    ),
+                  };
+                } catch {
+                  trialNode = null;
+                }
               }
               if (!promotedShoveIsIllegal) {
                 applied = attemptAction(
@@ -5719,6 +6241,25 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               if (applied) {
                 executedAction = action as ActionType;
                 executedAmount = normalizedAmount;
+                // PER-HAND OPTION RECEIPTS: this decision's action was accepted. An in-memory count, total.
+                countHandOptionReceipts(this.currentHandOptionReceipts, pendingOptionReceipts);
+                // WHICH DECISION: the same receipts with their pointer (street, seat, ordinal, OFF kind). Total.
+                if (receiptOrdinal >= 0)
+                  noteHandOptionReceiptPointers(
+                    this.currentHandOptionReceiptPointers,
+                    pendingOptionReceipts,
+                    {
+                      street: acceptedActions[0]?.record.stage,
+                      seat,
+                      actionOrdinal: receiptOrdinal,
+                    }
+                  );
+                // THE TRIAL: this decision's trial receipt, with its node. An in-memory list, total.
+                noteHandTrialReceipt(this.currentHandTrialReceipts, pendingTrialReceipt, trialNode);
+                // vpipFloorLimpFoldsToARaise (default OFF): the accepted call was the floor's limp; remember it
+                // for this hand. The mark is set by the worker only with the option on.
+                if (decision.vpipFloorLimp === true && action === 'call')
+                  this.currentHandVpipFloorLimps.add(authoritativePlayer.user_id);
               }
               const acceptedWager = acceptedActions.length === 1 ? acceptedActions[0] : null;
               // omahaValueSizeIsUnreadable (default off): the river value alarm excuses exactly
@@ -5779,7 +6320,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               }
               if (!applied) {
                 if (!promotedShoveIsIllegal) {
-                  noteHorseLegalizerDegraded(activeVariant, horseWatchMode, 'controller_rejected');
+                  noteLegalizerCorrection('controller_rejected');
                 }
                 attemptingFallback = true;
                 console.warn(
@@ -5791,10 +6332,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     seat +
                     ' - falling back to check/fold'
                 );
-                // Bible V8 §1.7.4 preferCheckOverFold. Re-arm: the rejected attempt
-                // above produced no broadcast, so the clock must start again for
-                // whichever of these two lands.
-                this.lastActionAcceptedAtMs = Date.now();
+                // Bible V8 §1.7.4 preferCheckOverFold. Each fallback attemptAction()
+                // arms and restores its own act->broadcast clock cleanly.
                 // COREGUARD: a refused core choice facing a bet is priced, never an
                 // automatic fold: the minimal exact computation on the fresh price
                 // calls when the equity beats it (then check, then fold, as before).
@@ -5815,6 +6354,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     })
                   : null;
                 applied = false;
+                this.lastActionAcceptedAtMs = Date.now();
                 if (refusedCore?.action === 'call' || refusedCore?.action === 'all_in') {
                   const coreCallAmount =
                     refusedCore.action === 'call' ? snapWagerNearest(toCall) : undefined;
@@ -5836,6 +6376,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     executedAmount = null;
                   }
                 }
+                if (!applied) {
+                  this.lastActionAcceptedAtMs = horseClockWasArmed;
+                }
               }
               settleHorseExecutionWitness(decision.executionWitness, {
                 applied,
@@ -5849,6 +6392,29 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                   ? actual.amount
                   : null;
               }
+              // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, HorseDecisionRecord.ts): this accepted decision's
+              // record (ordinal, seat, executed and decided action, route, priced EVs). In memory, synchronous, total;
+              // its result is not read, and nothing reads the list to decide.
+              if (applied)
+                noteHorseDecisionRecord(
+                  this.currentHandHorseDecisionRecords,
+                  authoritativePlayer.user_id,
+                  pendingDecisionRecord,
+                  {
+                    seat,
+                    actionOrdinal: recordOrdinal,
+                    executed: executedAction,
+                    decided: action,
+                    fallback: !intendedApplied,
+                    optionReceipts: intendedApplied ? pendingOptionReceipts : undefined,
+                    hudReadInstants: pendingHudReadInstants,
+                    workerShard: pendingWorkerShard,
+                    ownVpip: pendingOwnVpip,
+                    knowledgeHeld: pendingKnowledgeHeld,
+                    // a table decision is asked on its turn: never an early look (Lightning only; record `el`)
+                    earlyLookActions: undefined,
+                  }
+                );
               const matchesUtilitySelection =
                 !utilityLedger ||
                 (utilityLedger.selectedAction === executedAction &&
@@ -6148,9 +6714,6 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               }
               this.markProgress();
             } else {
-              // Nothing landed, so no broadcast carries this clock. Put back what
-              // was pending; a dead attempt must not become the next sample.
-              this.lastActionAcceptedAtMs = horseClockWasArmed;
               try {
                 EngineMetrics.horseSeatUnactableTotal.inc(1);
               } catch {

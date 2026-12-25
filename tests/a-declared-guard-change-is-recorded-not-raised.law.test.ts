@@ -41,6 +41,23 @@ const DECLARE = 'fn_ca_declare_guard_redefinition';
 /** Ratchet added after an unapplied migration tried to declare an unlisted trigger. */
 const DECLARATION_TARGET_LAW =
   '20261006012010_a_resolved_incident_never_predates_its_detection.sql';
+/**
+ * Ratchet added after 20261216170723 declared fn_ca_financial_alert_to_incident
+ * BEFORE patching it (baselining the old text) and altered
+ * fn_poker_diamond_cashout without declaring it at all; the blanket
+ * "file mentions the declaration" skip let both through. From this migration on
+ * every redefined guard must be declared by name, and the database settles each
+ * declaration at COMMIT (constraint trigger ca_guard_defs_declaration_settles_at_commit),
+ * so where in the transaction the declaration sits no longer matters.
+ */
+const PER_GUARD_LAW = '20261217154010_a_guard_declaration_settles_at_commit.sql';
+const SETTLE_TRIGGER = 'ca_guard_defs_declaration_settles_at_commit';
+/** Ratchet added after 20261122222254 patched a guard via pg_get_functiondef(::regprocedure) + EXECUTE. */
+const REGPROCEDURE_PATCH_LAW =
+  '20261122222254_a_sit_and_go_whose_launch_has_begun_cannot_be_unregistered.sql';
+/** Ratchet added after 20261218144605 bound an intermediate regprocedure variable before pg_get_functiondef(f) + EXECUTE. */
+const INTERMEDIATE_REGPROCEDURE_LAW =
+  '20261218144605_a_retired_certification_club_leaves_the_mint_ceiling.sql';
 
 /**
  * An already-installed migration is immutable. Each of these omitted its
@@ -115,11 +132,27 @@ const installedWatchTimeoutDeclarations: InstalledOmission[] = [
   successorSha256: WATCH_TIMEOUT_SUCCESSOR_SHA256,
   guard,
 }));
+const installedSngLaunchUnregisterDeclaration: InstalledOmission = {
+  original: '20261122222254_a_sit_and_go_whose_launch_has_begun_cannot_be_unregistered.sql',
+  originalSha256: '678ac1b98f096a0651e0b95ca91c123dc743f5f7e40daaa3029c202ad236f87d',
+  successor: '20261123150909_declare_installed_sng_launch_unregister_guard.sql',
+  successorSha256: 'b0ee6cb8f6db595f916b50c7d8c78c426df8c18d69b53927dd123388cff464bf',
+  guard: 'fn_poker_diamond_tournament_unregister',
+};
+const installedCertRetirementMintVelocityDeclaration: InstalledOmission = {
+  original: '20261218144605_a_retired_certification_club_leaves_the_mint_ceiling.sql',
+  originalSha256: 'e1434495a348970f7fcb875c69de21f298ae8c357f4912cce7aa80ed74a2778a',
+  successor: '20261219040511_declare_installed_cert_retirement_mint_velocity_guard.sql',
+  successorSha256: 'e024549e8936eb52cf958551907cf3dcd9a29f2e482851b19c67bb9ae98766b1',
+  guard: 'fn_ca_mint_velocity_watch',
+};
 const installedOmissions: InstalledOmission[] = [
   installedFundingDeclaration,
   installedEscalationTickDeclaration,
   installedAutoledgerDeclaration,
   ...installedWatchTimeoutDeclarations,
+  installedSngLaunchUnregisterDeclaration,
+  installedCertRetirementMintVelocityDeclaration,
 ];
 const sha256 = (sql: string): string => createHash('sha256').update(sql).digest('hex');
 const matchesOmission = (
@@ -199,14 +232,23 @@ const likeToRegExp = (pattern: string): RegExp =>
   );
 
 /** Does this migration text redefine (or alter pg_get_functiondef of) `guard`? */
-const redefines = (sql: string, guard: string): boolean => {
+const redefines = (sql: string, guard: string, migrationName?: string): boolean => {
+  const checkRegprocedure = !migrationName || migrationName >= REGPROCEDURE_PATCH_LAW;
+  const checkIntermediateRegprocedure =
+    !migrationName || migrationName >= INTERMEDIATE_REGPROCEDURE_LAW;
   if (
     sql.includes(`CREATE OR REPLACE FUNCTION public.${guard}(`) ||
     sql.includes(`CREATE OR REPLACE FUNCTION public.${guard}\n`) ||
     // the asserted-substitution shape: read the live definition, replace, EXECUTE
     (sql.includes('pg_get_functiondef') &&
       sql.includes('EXECUTE') &&
-      sql.includes(`p.proname = '${guard}'`))
+      (sql.includes(`p.proname = '${guard}'`) ||
+        (checkRegprocedure &&
+          new RegExp(`:=\\s*pg_get_functiondef\\s*\\(\\s*'public\\.${guard}\\(`, 'i').test(sql)) ||
+        (checkIntermediateRegprocedure &&
+          new RegExp(`'public\\.${guard}\\s*\\([^']*'(?:\\s*::\\s*regprocedure|\\s*\\))`, 'i').test(
+            sql
+          ))))
   ) {
     return true;
   }
@@ -265,6 +307,12 @@ describe('a declared guard change is recorded, not raised', () => {
     expect(
       redefines(
         "DO $$ BEGIN SELECT pg_get_functiondef(p.oid) FROM pg_proc p WHERE p.proname = 'fn_real_guard'; EXECUTE definition; END $$;",
+        'fn_real_guard'
+      )
+    ).toBe(true);
+    expect(
+      redefines(
+        "DO $$ DECLARE f constant regprocedure := 'public.fn_real_guard()'::regprocedure; s text := pg_get_functiondef(f); BEGIN EXECUTE s; END $$;",
         'fn_real_guard'
       )
     ).toBe(true);
@@ -332,7 +380,11 @@ describe('a declared guard change is recorded, not raised', () => {
     const offenders: string[] = [];
     for (const m of migrationCorpus()) {
       if (m.name < LAW) continue; // history: the declaration did not exist yet
-      if (m.sql.includes(DECLARE)) continue;
+      // Before PER_GUARD_LAW one declaration anywhere in a file excused every
+      // guard it touched; 20261216170723 declared one guard and silently
+      // altered another. From PER_GUARD_LAW on, each guard is judged alone.
+      const perGuard = m.name >= PER_GUARD_LAW;
+      if (!perGuard && m.sql.includes(DECLARE)) continue;
       // A verified recording of an applied migration cannot declare anything
       // now: its redefinition already ran, and fn_ca_guard_defs_watch has
       // already raised or cleared it live. Judging the file would only keep
@@ -341,7 +393,8 @@ describe('a declared guard change is recorded, not raised', () => {
       for (const g of guards) {
         // history for THIS guard: it was not on the list when the migration ran
         if (m.name < (from.get(g) ?? LAW)) continue;
-        if (redefines(m.sql, g) && !hasExactInstalledDeclaration(m, g, migrationCorpus())) {
+        if (redefines(m.sql, g, m.name) && !hasExactInstalledDeclaration(m, g, migrationCorpus())) {
+          if (perGuard && declarationTargets(m.sql).includes(g)) continue;
           offenders.push(`${m.name} redefines ${g}`);
         }
       }
@@ -356,6 +409,34 @@ describe('a declared guard change is recorded, not raised', () => {
         offenders.join('\n'),
       ].join('\n')
     ).toEqual([]);
+  });
+
+  it('a declaration settles at commit, so its position in the transaction does not matter', () => {
+    const corpus = migrationCorpus();
+    const law = corpus.find((m) => m.name === PER_GUARD_LAW);
+    expect(law, 'the per-guard law migration must be in the corpus').toBeDefined();
+    expect(law!.sql).toMatch(
+      new RegExp(
+        `CREATE CONSTRAINT TRIGGER ${SETTLE_TRIGGER}\\s+AFTER INSERT OR UPDATE OF declared_at, declared_ref ON public\\.ca_guard_defs\\s+DEFERRABLE INITIALLY DEFERRED`
+      )
+    );
+    // Nothing after it may drop the trigger or make it immediate.
+    const later = corpus.filter((m) => m.name > PER_GUARD_LAW);
+    for (const m of later) {
+      expect(m.sql, `${m.name} must not drop ${SETTLE_TRIGGER}`).not.toMatch(
+        new RegExp(`DROP TRIGGER[^;]*${SETTLE_TRIGGER}`, 'i')
+      );
+    }
+  });
+
+  it('one declared guard no longer excuses another guard in the same file', () => {
+    const sql =
+      "PERFORM public.fn_ca_declare_guard_redefinition('fn_real_guard', 'migration x');\n" +
+      'CREATE OR REPLACE FUNCTION public.fn_real_guard() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\n' +
+      "ALTER FUNCTION public.fn_other_guard(uuid) SET statement_timeout = '10s';";
+    expect(redefines(sql, 'fn_other_guard')).toBe(true);
+    expect(declarationTargets(sql)).toContain('fn_real_guard');
+    expect(declarationTargets(sql)).not.toContain('fn_other_guard');
   });
 
   it.each(installedOmissions)(
@@ -427,9 +508,12 @@ describe('a declared guard change is recorded, not raised', () => {
       ).toBe(false);
       expect(hasExactInstalledDeclaration(original, 'fn_ca_guard_watchlist', corpus)).toBe(false);
       // and one entry's successor never pardons another entry's original
+      const withoutOwnSuccessor = corpus.filter((m) => m.name !== repair.successor);
       for (const other of installedOmissions) {
         if (other.original === repair.original) continue;
-        expect(hasExactInstalledDeclaration(original, other.guard, corpus)).toBe(false);
+        expect(hasExactInstalledDeclaration(original, other.guard, withoutOwnSuccessor)).toBe(
+          false
+        );
       }
       for (const mutate of [
         (sql: string) =>

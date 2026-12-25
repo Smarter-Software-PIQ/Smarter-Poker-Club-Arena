@@ -28,7 +28,7 @@ describe('Data console PostgreSQL contracts stay in the required CI verdict', ()
   });
 
   it('runs every native Stats contract exactly once plus both financial admin contracts', () => {
-    expect(statsScripts).toHaveLength(8);
+    expect(statsScripts).toHaveLength(9);
     for (const script of statsScripts) {
       expect(wrapper.split(`scripts/dev/${script}`)).toHaveLength(2);
       expect(read(`scripts/dev/${script}`)).toContain('STATS_PG_SCRATCH_PARENT');
@@ -64,6 +64,28 @@ describe('Data console PostgreSQL contracts stay in the required CI verdict', ()
     );
     expect(native).toContain('bomb-before.sql');
     expect(native).toContain('bomb-after.sql');
+  });
+
+  it('executes the bomb-pot hand result proof in the required PostgreSQL job', () => {
+    expect(wrapper.split('scripts/ci/test-hand-player-facts-bomb-pot.sh')).toHaveLength(2);
+    const native = read('scripts/ci/test-hand-player-facts-bomb-pot.sh');
+    for (const input of [
+      '20261124144034_a_player_s_hand_result_counts_the_bomb_pot_ante_and_charges_.sql',
+      '20261124145120_stored_bomb_pot_stat_rows_take_the_corrected_hand_result.sql',
+      'live-predecessor.sql',
+      'hands.sql',
+      'stored-rows.sql',
+      'assertions.sql',
+      'ordinary.sql',
+      'privileges.sql',
+      'recompute-assertions.sql',
+    ])
+      expect(native).toContain(input);
+    // The proof shows the defect on the live bodies before it installs the patch.
+    expect(native.indexOf('The live bodies unexpectedly passed')).toBeLessThan(
+      native.indexOf('-f "$patch"')
+    );
+    expect(native).toContain('Bomb-pot patch already installed');
   });
 
   it('executes the roster join-order regression in the required PostgreSQL job', () => {
@@ -123,12 +145,16 @@ describe('Data console PostgreSQL contracts stay in the required CI verdict', ()
     'scripts/dev/test-financial-admin-revenue-postgres.sh',
     'scripts/dev/test-union-ops-financial-admin-postgres.sh',
     'scripts/dev/test-stats-club-scope-postgres.sh',
+    'scripts/dev/test-stats-saved-hand-evidence-postgres.sh',
+    'tests/fixtures/stats-club-scope/saved-hand-evidence/assertions.sql',
     'tests/fixtures/financial-admin-revenue/assertions.sql',
     'tests/fixtures/union-ops-financial-admin/source-binding.json',
     'tests/fixtures/union-statement-availability/after.sql',
     'scripts/dev/test-statement-availability-postgres.sh',
     'tests/fixtures/stats-operational-quality/bootstrap.sql',
     'tests/data-console-postgres-contracts-wired.test.ts',
+    'scripts/ci/test-hand-player-facts-bomb-pot.sh',
+    'tests/fixtures/hand-player-facts-bomb-pot/hands.sql',
   ])('routes executable contract input %s to the native server job', (path) => {
     expect(classifyChangedPaths([path])).toMatchObject({ server: true, tests: true });
   });

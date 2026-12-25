@@ -1,0 +1,15 @@
+{
+  "_owner": "agent/claude-lightning-ops/ops-observability. Migration 20261219003904_a_lightning_evening_is_measured_by_its_people: what people met in the ruled Lightning games, the nightly report's entry point, the CI notice door, and the runbook link on every Lightning alert; installed through apply-merged-migration after merge.",
+  "tables": [
+    "cash_lightning_person_hand",
+    "cash_lightning_person_session",
+    "cash_lightning_game_minute",
+    "cash_lightning_experience_state"
+  ],
+  "functions": [
+    "fn_cash_lightning_experience_rollup",
+    "fn_cash_lightning_person_alert_close",
+    "fn_lightning_prime_time_evening_report",
+    "fn_lightning_ops_notice"
+  ]
+}

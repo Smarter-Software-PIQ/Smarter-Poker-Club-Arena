@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useMasterBusBroadcastChannel } from '../../hooks/useMasterBusBroadcastChannel';
 
 interface RecordProps {
@@ -7,13 +8,23 @@ interface RecordProps {
 }
 
 function StatsLiveRecord({ userId, clubId, onChange }: RecordProps) {
+  const subscribedOnce = useRef(false);
+  const hadDisconnect = useRef(false);
   useMasterBusBroadcastChannel({
     channelName: `member-record:${clubId.toLowerCase()}:${userId.toLowerCase()}`,
     event: 'record_changed',
     onPayload: onChange,
-    // A reconnect covers commits missed while this subscription was away.
+    // A reconnect covers commits missed while this subscription was away;
+    // skip the initial clean SUBSCRIBED because the page already runs its mount read.
     onSubscriptionStatus: (status) => {
-      if (status === 'SUBSCRIBED') onChange();
+      if (status === 'SUBSCRIBED') {
+        const shouldRefresh = hadDisconnect.current;
+        subscribedOnce.current = true;
+        hadDisconnect.current = false;
+        if (shouldRefresh) onChange();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        hadDisconnect.current = true;
+      }
     },
   });
   return null;

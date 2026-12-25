@@ -1,0 +1,577 @@
+{
+  "schema": "horse-option-switch-state/v1",
+  "asOfUtc": "2026-12-25T02:09:31.233Z",
+  "auditMax": 298,
+  "rows": {
+    "cashDefenceTrimColdCalls": {
+      "state": "on",
+      "auditId": 193,
+      "changedAt": "2026-11-24T08:17:54.583Z"
+    },
+    "holdemCallDownExcludesCurrentHand": {
+      "state": "on",
+      "auditId": 14,
+      "changedAt": "2026-11-15T23:32:41.284Z"
+    },
+    "holdemCallDownNeedsStyleEvidence": {
+      "state": "on",
+      "auditId": 15,
+      "changedAt": "2026-11-15T23:32:41.908Z"
+    },
+    "holdemFacingBetIsPlannedOnOwnEvidence": {
+      "state": "shadow",
+      "auditId": 291,
+      "changedAt": "2026-12-10T22:32:37.760Z"
+    },
+    "holdemGearShiftReach": {
+      "state": "on",
+      "auditId": 16,
+      "changedAt": "2026-11-15T23:32:42.551Z"
+    },
+    "holdemManiacSampleGate": {
+      "state": "on",
+      "auditId": 13,
+      "changedAt": "2026-11-15T23:32:40.672Z"
+    },
+    "holdemManiacShortHandedReach": {
+      "state": "on",
+      "auditId": 58,
+      "changedAt": "2026-11-16T23:50:40.945Z"
+    },
+    "holdemPersonaPostflop": {
+      "state": "on",
+      "auditId": 59,
+      "changedAt": "2026-11-16T23:50:40.945Z"
+    },
+    "holdemPersonaReRaiseMix": {
+      "state": "off",
+      "auditId": 75,
+      "changedAt": "2026-11-19T01:12:24.137Z"
+    },
+    "holdemPremiumFourBetIsOneSize": {
+      "state": "off",
+      "auditId": 283,
+      "changedAt": "2026-12-08T17:07:22.241Z"
+    },
+    "holdemProfileCompletenessCap": {
+      "state": "on",
+      "auditId": 57,
+      "changedAt": "2026-11-16T23:50:40.945Z"
+    },
+    "holdemRiverBluffIsPricedOnPeople": {
+      "state": "on",
+      "auditId": 219,
+      "changedAt": "2026-11-28T11:17:15.645Z"
+    },
+    "holdemRiverFacingBetPriorIsPeopleMeasured": {
+      "state": "on",
+      "auditId": 233,
+      "changedAt": "2026-11-29T00:09:50.775Z"
+    },
+    "holdemRiverFullHouseValue": {
+      "state": "on",
+      "auditId": 18,
+      "changedAt": "2026-11-15T23:32:43.876Z"
+    },
+    "holdemRiverFullHouseValueIsPriced": {
+      "state": "on",
+      "auditId": 166,
+      "changedAt": "2026-11-21T01:19:04.816Z"
+    },
+    "holdemTournamentAllInCallIsPriced": {
+      "state": "on",
+      "auditId": 186,
+      "changedAt": "2026-11-23T01:25:29.995Z"
+    },
+    "holdemTournamentBlindDefenceIsPriced": {
+      "state": "off",
+      "auditId": 293,
+      "changedAt": "2026-12-11T13:12:24.669Z"
+    },
+    "holdemTournamentBlindDefenceIsRobustlyPriced": {
+      "state": "shadow",
+      "auditId": 294,
+      "changedAt": "2026-12-11T14:16:11.337Z"
+    },
+    "holdemTournamentIcmCacheIsTableShared": {
+      "state": "off",
+      "auditId": 282,
+      "changedAt": "2026-12-08T15:22:37.586Z"
+    },
+    "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole": {
+      "state": "on",
+      "auditId": 297,
+      "changedAt": "2026-12-24T06:24:04.020Z"
+    },
+    "holdemTurnBluffIsPricedOnPeople": {
+      "state": "on",
+      "auditId": 224,
+      "changedAt": "2026-11-28T21:20:56.414Z"
+    },
+    "holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced": {
+      "state": "off",
+      "auditId": 239,
+      "changedAt": "2026-11-30T02:08:17.509Z"
+    },
+    "horseActionTimeIsPublicOnly": {
+      "state": "on",
+      "auditId": 20,
+      "changedAt": "2026-11-16T02:55:24.020Z"
+    },
+    "horseSlowplayIsPriced": {
+      "state": "off",
+      "auditId": 284,
+      "changedAt": "2026-12-08T18:09:20.988Z"
+    },
+    "huBbDefendsUnreadToPrice": {
+      "state": "on",
+      "auditId": 168,
+      "changedAt": "2026-11-21T04:42:12.080Z"
+    },
+    "icmBustPaysPlace": {
+      "state": "on",
+      "auditId": 11,
+      "changedAt": "2026-11-15T23:32:39.459Z"
+    },
+    "lightningVpipFloorLimpOnly": {
+      "state": "on",
+      "auditId": 296,
+      "changedAt": "2026-12-19T15:13:12.948Z"
+    },
+    "omahaAcesFoldReraisesWhenCommitted": {
+      "state": "on",
+      "auditId": 246,
+      "changedAt": "2026-12-01T14:07:12.982Z"
+    },
+    "omahaAcesReraiseWhenCommitted": {
+      "state": "on",
+      "auditId": 243,
+      "changedAt": "2026-12-01T07:06:19.251Z"
+    },
+    "omahaBareOverpairOopFlopCheck": {
+      "state": "on",
+      "auditId": 133,
+      "changedAt": "2026-11-20T05:13:33.964Z"
+    },
+    "omahaBarrelPlanRollIsPriced": {
+      "state": "off",
+      "auditId": 267,
+      "changedAt": "2026-12-05T17:06:17.282Z"
+    },
+    "omahaBigBetIsPotShare": {
+      "state": "on",
+      "auditId": 138,
+      "changedAt": "2026-11-20T05:16:45.803Z"
+    },
+    "omahaBigDrawAggression": {
+      "state": "on",
+      "auditId": 134,
+      "changedAt": "2026-11-20T05:14:12.550Z"
+    },
+    "omahaBlanketRowsOffInPlo45Cash": {
+      "state": "on",
+      "auditId": 174,
+      "changedAt": "2026-11-22T01:26:35.737Z"
+    },
+    "omahaBluffCatcherFoldVsValueLeader": {
+      "state": "off",
+      "auditId": 183,
+      "changedAt": "2026-11-22T22:24:45.612Z"
+    },
+    "omahaBluffShareFromBetRate": {
+      "state": "off",
+      "auditId": 95,
+      "changedAt": "2026-11-20T04:53:45.524Z"
+    },
+    "omahaCardImpact": {
+      "state": "on",
+      "auditId": 140,
+      "changedAt": "2026-11-20T05:18:10.663Z"
+    },
+    "omahaCheapCallEquityIsNodeKeyed": {
+      "state": "on",
+      "auditId": 275,
+      "changedAt": "2026-12-08T02:29:58.130Z"
+    },
+    "omahaEliteContinuesVsMeasuredWideThreeBettor": {
+      "state": "on",
+      "auditId": 141,
+      "changedAt": "2026-11-20T05:18:50.648Z"
+    },
+    "omahaEvFoldModelHeadsUp": {
+      "state": "off",
+      "auditId": 162,
+      "changedAt": "2026-11-20T20:13:21.469Z"
+    },
+    "omahaFacingBetEv": {
+      "state": "on",
+      "auditId": 128,
+      "changedAt": "2026-11-20T05:10:04.344Z"
+    },
+    "omahaFacingBetPriorIsPeopleMeasured": {
+      "state": "on",
+      "auditId": 292,
+      "changedAt": "2026-12-10T23:33:32.611Z"
+    },
+    "omahaFlopFacingBetEquityIsPeoplePriced": {
+      "state": "on",
+      "auditId": 231,
+      "changedAt": "2026-11-28T23:34:39.523Z"
+    },
+    "omahaFlopFacingBetEv": {
+      "state": "off",
+      "auditId": 192,
+      "changedAt": "2026-11-24T07:08:52.774Z"
+    },
+    "omahaFlopPressureCapIsPriced": {
+      "state": "on",
+      "auditId": 209,
+      "changedAt": "2026-11-27T18:13:05.797Z"
+    },
+    "omahaFlopRaiseIsPriced": {
+      "state": "on",
+      "auditId": 222,
+      "changedAt": "2026-11-28T21:07:05.641Z"
+    },
+    "omahaHiddenBetsArePricedAsGiveUps": {
+      "state": "off",
+      "auditId": 252,
+      "changedAt": "2026-12-02T21:26:21.087Z"
+    },
+    "omahaLimpReraiseVsIsoRaiser": {
+      "state": "on",
+      "auditId": 240,
+      "changedAt": "2026-11-30T03:09:14.820Z"
+    },
+    "omahaMadeHandDefenseVsValueLeader": {
+      "state": "on",
+      "auditId": 131,
+      "changedAt": "2026-11-20T05:12:04.995Z"
+    },
+    "omahaManiacReRaiseWidthMeasured": {
+      "state": "on",
+      "auditId": 142,
+      "changedAt": "2026-11-20T05:19:30.897Z"
+    },
+    "omahaMathCorePlo5Flop": {
+      "state": "off",
+      "auditId": 264,
+      "changedAt": "2026-12-03T16:26:48.849Z"
+    },
+    "omahaMultiwayRiverBetPriorIsPeopleMeasured": {
+      "state": "on",
+      "auditId": 235,
+      "changedAt": "2026-11-29T00:18:10.839Z"
+    },
+    "omahaMultiwayRiverBluffIsPricedOnBlockers": {
+      "state": "on",
+      "auditId": 229,
+      "changedAt": "2026-11-28T23:14:15.656Z"
+    },
+    "omahaNoCallColdFourBetWithoutPremium": {
+      "state": "on",
+      "auditId": 143,
+      "changedAt": "2026-11-20T05:20:10.804Z"
+    },
+    "omahaNoDrawRaiseOutOfPosition": {
+      "state": "on",
+      "auditId": 135,
+      "changedAt": "2026-11-20T05:14:50.867Z"
+    },
+    "omahaOopReraiseRangeHoldsVsReraise": {
+      "state": "off",
+      "auditId": 200,
+      "changedAt": "2026-11-26T03:06:44.529Z"
+    },
+    "omahaOopReraisedPotStrongRange": {
+      "state": "on",
+      "auditId": 144,
+      "changedAt": "2026-11-20T05:20:51.343Z"
+    },
+    "omahaOopTurnCheckAfterFlopCall": {
+      "state": "off",
+      "auditId": 76,
+      "changedAt": "2026-11-19T05:06:13.221Z"
+    },
+    "omahaOpponentLifetimeHud": {
+      "state": "on",
+      "auditId": 194,
+      "changedAt": "2026-11-24T11:08:01.305Z"
+    },
+    "omahaOverpairNoOopBarrelVsValueLeader": {
+      "state": "on",
+      "auditId": 118,
+      "changedAt": "2026-11-20T05:04:58.625Z"
+    },
+    "omahaOwnRecordIsRecencyWeighted": {
+      "state": "off",
+      "auditId": 271,
+      "changedAt": "2026-12-07T22:20:43.865Z"
+    },
+    "omahaPairedBoardFoldRespectsPrice": {
+      "state": "on",
+      "auditId": 130,
+      "changedAt": "2026-11-20T05:11:25.554Z"
+    },
+    "omahaPairedRiverNoThinLeadVsValueLeader": {
+      "state": "on",
+      "auditId": 120,
+      "changedAt": "2026-11-20T05:05:38.224Z"
+    },
+    "omahaPairedTurnNoBarrelWithoutBoatVsValueLeader": {
+      "state": "on",
+      "auditId": 122,
+      "changedAt": "2026-11-20T05:06:16.580Z"
+    },
+    "omahaPeoplePriorCountsHiddenBets": {
+      "state": "on",
+      "auditId": 217,
+      "changedAt": "2026-11-28T07:30:16.498Z"
+    },
+    "omahaPreflopReraiseDefencePricedInPosition": {
+      "state": "on",
+      "auditId": 150,
+      "changedAt": "2026-11-20T05:24:46.843Z"
+    },
+    "omahaPressureNeedsPostflopAggression": {
+      "state": "off",
+      "auditId": 155,
+      "changedAt": "2026-11-20T06:01:05.948Z"
+    },
+    "omahaPricedRaiseNeverMakesNonNutRaise": {
+      "state": "on",
+      "auditId": 198,
+      "changedAt": "2026-11-24T18:09:58.496Z"
+    },
+    "omahaRecordReadsItsOwnCell": {
+      "state": "off",
+      "auditId": 286,
+      "changedAt": "2026-12-08T22:07:09.430Z"
+    },
+    "omahaReraiseRangeEarlyPosition": {
+      "state": "on",
+      "auditId": 145,
+      "changedAt": "2026-11-20T05:21:30.563Z"
+    },
+    "omahaReraiseRangeOutOfPosition": {
+      "state": "off",
+      "auditId": 77,
+      "changedAt": "2026-11-19T09:31:49.449Z"
+    },
+    "omahaReraisedPotCallIsPriced": {
+      "state": "off",
+      "auditId": 295,
+      "changedAt": "2026-12-17T05:22:33.695Z"
+    },
+    "omahaReraisedPotFlopContinueNeedsEquityShape": {
+      "state": "off",
+      "auditId": 69,
+      "changedAt": "2026-11-18T01:42:08.570Z"
+    },
+    "omahaReraisedPotFoldReraiseIsPriced": {
+      "state": "on",
+      "auditId": 212,
+      "changedAt": "2026-11-28T01:32:18.112Z"
+    },
+    "omahaRiverBetPriorIsPotTypeSplit": {
+      "state": "on",
+      "auditId": 227,
+      "changedAt": "2026-11-28T23:07:00.010Z"
+    },
+    "omahaRiverBetPriorReadsHisFrequency": {
+      "state": "on",
+      "auditId": 238,
+      "changedAt": "2026-11-29T01:08:06.057Z"
+    },
+    "omahaRiverBluffIsPricedOnBlockers": {
+      "state": "on",
+      "auditId": 204,
+      "changedAt": "2026-11-27T10:30:49.983Z"
+    },
+    "omahaRiverBluffIsPricedOnPeopleFolds": {
+      "state": "on",
+      "auditId": 265,
+      "changedAt": "2026-12-03T22:22:37.592Z"
+    },
+    "omahaRiverBluffIsPricedOnRangeAdvantage": {
+      "state": "on",
+      "auditId": 210,
+      "changedAt": "2026-11-27T19:13:47.555Z"
+    },
+    "omahaRiverBluffRollIsPriced": {
+      "state": "off",
+      "auditId": 268,
+      "changedAt": "2026-12-05T20:14:14.535Z"
+    },
+    "omahaRiverCurrentNutsCallFloor": {
+      "state": "on",
+      "auditId": 163,
+      "changedAt": "2026-11-20T22:38:31.323Z"
+    },
+    "omahaRiverFreqIsRecencyBlended": {
+      "state": "off",
+      "auditId": 273,
+      "changedAt": "2026-12-08T00:24:16.917Z"
+    },
+    "omahaRiverMediumBetStrongHandCalls": {
+      "state": "on",
+      "auditId": 132,
+      "changedAt": "2026-11-20T05:12:43.281Z"
+    },
+    "omahaRiverNutBlockerBluffReachable": {
+      "state": "off",
+      "auditId": 154,
+      "changedAt": "2026-11-20T05:48:44.332Z"
+    },
+    "omahaSmallBetIsPriced": {
+      "state": "off",
+      "auditId": 86,
+      "changedAt": "2026-11-19T23:11:47.572Z"
+    },
+    "omahaStabDefenceIsPriced": {
+      "state": "off",
+      "auditId": 182,
+      "changedAt": "2026-11-22T20:07:44.082Z"
+    },
+    "omahaStrategyInTournaments": {
+      "state": "on",
+      "auditId": 44,
+      "changedAt": "2026-11-16T02:55:24.020Z"
+    },
+    "omahaStreetPlan": {
+      "state": "off",
+      "auditId": 171,
+      "changedAt": "2026-11-21T06:26:58.565Z"
+    },
+    "omahaStrongHandSlowplayMix": {
+      "state": "off",
+      "auditId": 156,
+      "changedAt": "2026-11-20T08:01:50.568Z"
+    },
+    "omahaStrongHandValue": {
+      "state": "on",
+      "auditId": 137,
+      "changedAt": "2026-11-20T05:16:07.749Z"
+    },
+    "omahaTurnBetNeedsRiverPlan": {
+      "state": "off",
+      "auditId": 165,
+      "changedAt": "2026-11-21T00:08:07.676Z"
+    },
+    "omahaTurnBetPriorIsPotTypeSplit": {
+      "state": "off",
+      "auditId": 287,
+      "changedAt": "2026-12-08T23:07:19.935Z"
+    },
+    "omahaTurnFacingBetPriorIsLineSplit": {
+      "state": "on",
+      "auditId": 218,
+      "changedAt": "2026-11-28T08:31:16.887Z"
+    },
+    "omahaTurnRiverRaiseIsPriced": {
+      "state": "on",
+      "auditId": 149,
+      "changedAt": "2026-11-20T05:24:07.266Z"
+    },
+    "omahaTurnRiverRaiseNeedsNuts": {
+      "state": "on",
+      "auditId": 147,
+      "changedAt": "2026-11-20T05:22:49.149Z"
+    },
+    "omahaUnderpairNoMultiwayFlopContinue": {
+      "state": "off",
+      "auditId": 184,
+      "changedAt": "2026-11-22T23:07:17.967Z"
+    },
+    "omahaValueSizeIsUnreadable": {
+      "state": "on",
+      "auditId": 151,
+      "changedAt": "2026-11-20T05:25:26.135Z"
+    },
+    "omahaVpipFloorByLimp": {
+      "state": "on",
+      "auditId": 51,
+      "changedAt": "2026-11-16T02:55:24.020Z"
+    },
+    "ownPublicHistoryIsAsOfItsRead": {
+      "state": "shadow",
+      "auditId": 298,
+      "changedAt": "2026-12-25T02:09:29.557Z"
+    },
+    "styleBigBetHonesty": {
+      "state": "on",
+      "auditId": 2,
+      "changedAt": "2026-11-14T06:19:03.210Z"
+    },
+    "styleFoldBluff": {
+      "state": "on",
+      "auditId": 9,
+      "changedAt": "2026-11-14T06:23:20.487Z"
+    },
+    "styleFoldRatePreRepair": {
+      "state": "on",
+      "auditId": 4,
+      "changedAt": "2026-11-14T06:19:03.210Z"
+    },
+    "styleLongShownMemory": {
+      "state": "on",
+      "auditId": 61,
+      "changedAt": "2026-11-16T23:50:40.945Z"
+    },
+    "styleRaiseRespect": {
+      "state": "on",
+      "auditId": 1,
+      "changedAt": "2026-11-14T06:19:03.210Z"
+    },
+    "styleTightMultiSignal": {
+      "state": "on",
+      "auditId": 12,
+      "changedAt": "2026-11-15T23:32:40.058Z"
+    },
+    "styleTightPlayerExploit": {
+      "state": "on",
+      "auditId": 173,
+      "changedAt": "2026-11-21T23:07:09.203Z"
+    },
+    "styleTightReRaiserRespect": {
+      "state": "on",
+      "auditId": 10,
+      "changedAt": "2026-11-14T07:16:35.955Z"
+    },
+    "styleValueBettorNotManiac": {
+      "state": "on",
+      "auditId": 3,
+      "changedAt": "2026-11-14T06:19:03.210Z"
+    },
+    "styleValueExtraction": {
+      "state": "on",
+      "auditId": 5,
+      "changedAt": "2026-11-14T06:19:03.210Z"
+    },
+    "tournamentUtilityStackScaledMargin": {
+      "state": "on",
+      "auditId": 60,
+      "changedAt": "2026-11-16T23:50:40.945Z"
+    },
+    "v46ShortDeck": {
+      "state": "off",
+      "auditId": 74,
+      "changedAt": "2026-11-19T00:08:32.981Z"
+    },
+    "vpipFloorLimpFoldsToARaise": {
+      "state": "on",
+      "auditId": 206,
+      "changedAt": "2026-11-27T16:31:28.225Z"
+    },
+    "vpipFloorLimpOnly": {
+      "state": "on",
+      "auditId": 73,
+      "changedAt": "2026-11-18T20:18:59.435Z"
+    },
+    "vpipFloorLimpOnlyTenHandWindow": {
+      "state": "on",
+      "auditId": 237,
+      "changedAt": "2026-11-29T00:20:45.008Z"
+    }
+  }
+}

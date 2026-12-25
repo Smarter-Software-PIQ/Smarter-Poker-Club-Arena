@@ -24,6 +24,13 @@
  * it re-arms for `remaining` milliseconds and updates the caller's timer handle
  * via `onHandle`.
  */
+/** Node's maximum 32-bit signed setTimeout delay (~24.85 days); larger delays overflow to 1ms. */
+export const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+function clampTimerDelayMs(remainingMs: number): number {
+  return Math.min(Math.ceil(Math.max(0, remainingMs)), MAX_TIMER_DELAY_MS);
+}
+
 export function scheduleAtExactEpochMs<THandle = NodeJS.Timeout>(
   targetEpochMs: number,
   now: () => number,
@@ -39,14 +46,14 @@ export function scheduleAtExactEpochMs<THandle = NodeJS.Timeout>(
     }
     const remaining = targetEpochMs - now();
     if (remaining > 0) {
-      const nextHandle = setTimer(tick, remaining);
+      const nextHandle = setTimer(tick, clampTimerDelayMs(remaining));
       onHandle(nextHandle);
       return;
     }
     onHandle(null);
     onDue();
   };
-  const initialDelay = Math.max(0, targetEpochMs - now());
+  const initialDelay = clampTimerDelayMs(targetEpochMs - now());
   const initialHandle = setTimer(tick, initialDelay);
   onHandle(initialHandle);
   return initialHandle;

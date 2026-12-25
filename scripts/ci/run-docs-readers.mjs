@@ -54,7 +54,8 @@ const DOCS_PIECES =
   /['"`]docs['"`]\s*,\s*['"`]([A-Za-z0-9_.@-]+)['"`](?:\s*,\s*['"`]([A-Za-z0-9_.@-]+)['"`])?/g;
 const SCRIPT_LITERAL = /scripts\/[A-Za-z0-9_./-]+\.(?:mjs|cjs|js|ts)\b/g;
 const CLIENT_TEST = /^tests\/(?!_archive\/).+\.test\.tsx?$/;
-const SERVER_TEST = /^server\/src\/(?:.+\.test\.ts|testing\/horseRegression\/.+\.test\.mjs)$/;
+export const SERVER_TEST =
+  /^server\/src\/(?:.+\.test\.ts|testing\/horseRegression\/.+\.test\.mjs)$/;
 
 /** The source with its comments blanked: a comment citing a doc does not read it. */
 export function withoutComments(source) {

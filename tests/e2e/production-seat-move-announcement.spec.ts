@@ -3,6 +3,10 @@ import {
   requestObserverForegroundProbe,
 } from './support/spectatorSocketRead';
 import { openLobbyGameSection } from './support/lobbyGameSections';
+import {
+  isEngineDoorThatIsNotParticipation,
+  isEngineHudRead,
+} from './support/engineDoorsThatAreNotParticipation';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type WebSocketRoute } from '@playwright/test';
 import { formatPopupText } from '../../src/utils/popupStyle';
@@ -19,6 +23,16 @@ import {
   proveClassicCashSourceAbsence,
   proveSeatMoveDestinationAbsence,
 } from './support/productionFixture';
+import { lobbyTabLabel, selectLobbyAllStatuses } from './support/lobbyGameTabs';
+
+// Both the seat and the first occupied chair can change between browser
+// calls. Keep the exact displayed name and player id from the same render.
+function readSeatIdentity(seat: Element) {
+  return {
+    actorId: seat.getAttribute('data-player-id'),
+    alias: seat.querySelector<HTMLElement>('.seat__name')!.innerText.trim(),
+  };
+}
 
 const CLUB_ID = process.env.E2E_CLUB_ID || 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 const ENGINE_HOST = 'engine.smarter.poker';
@@ -37,7 +51,7 @@ type RefusedWrite = { transport: 'http' | 'websocket'; operation: string; path: 
 function forbiddenParticipation(method: string, url: URL, body: string | null): boolean {
   if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return false;
   const path = url.pathname.toLowerCase().replace(/\/+$/, '');
-  if (url.hostname === ENGINE_HOST) return !path.endsWith('/heartbeat');
+  if (url.hostname === ENGINE_HOST) return !isEngineDoorThatIsNotParticipation(path);
   if (
     /\/(?:action|buyin|buy-in|cashout|cash-out|addchips|add-chips|rebuy|leave|seat-move|seat-change|request-cashout|approve-cashout|transfer-chips|mint-chips|distribute-chips|clawback-chips|settle-period|agent-credit)$/.test(
       path
@@ -96,6 +110,7 @@ test('the published table explains controlled seat moves without moving a player
   let tableClient: WebSocketRoute | null = null;
   let latestSequence = 0;
   let syntheticPhase = false;
+  let syntheticHeroSeat = 0;
   let destinationId: string | null = null;
   let destinationSocket: WebSocketRoute | null = null;
   const refusedSynthetic = { http: 0, websocket: 0 };
@@ -124,6 +139,11 @@ test('the published table explains controlled seat moves without moving a player
       await route.abort('blockedbyclient');
       return;
     }
+    // A HUD read is not participation, and a controlled browser still sends the engine nothing.
+    if (nonRead && url.hostname === ENGINE_HOST && isEngineHudRead(url.pathname)) {
+      await route.abort('blockedbyclient');
+      return;
+    }
     if (
       url.pathname.endsWith('/rest/v1/tables') &&
       url.searchParams.get('select') === SEAT_MOVE_DESTINATION_COLUMNS
@@ -140,6 +160,26 @@ test('the published table explains controlled seat moves without moving a player
       (url.searchParams.get('user_id') || '').startsWith('eq.')
     )
       observedViewerId = url.searchParams.get('user_id')!.slice(3);
+    if (syntheticPhase && route.request().method() === 'GET' && syntheticHeroSeat > 0) {
+      const tableParam = url.searchParams.get('table_id') || '';
+      const activeTableId = destinationId ?? subjectTableId;
+      if (activeTableId && tableParam === `eq.${activeTableId}`) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify([
+            {
+              table_id: activeTableId,
+              seat_number: syntheticHeroSeat,
+              user_id: fixtureUserId,
+              status: 'active',
+              leave_pending: false,
+            },
+          ]),
+        });
+        return;
+      }
+    }
     await route.fallback();
   });
   await context.routeWebSocket(
@@ -200,7 +240,7 @@ test('the published table explains controlled seat moves without moving a player
         } catch {
           /* refused below */
         }
-        if (!isReadOnlySpectatorSocketType(type)) {
+        if (!isReadOnlySpectatorSocketType(type, message)) {
           writes.push({
             transport: 'websocket',
             operation: type || 'unreadable-frame',
@@ -225,6 +265,20 @@ test('the published table explains controlled seat moves without moving a player
     expect(rewrite.run_id).toBe(origin.run_id);
     expect(origin.built_by).toBe('publish-club-arena.yml');
     return { ca_sha: origin.ca_sha as string, run_id: String(origin.run_id) };
+  };
+  // A protected publish during the proof leaves no single build it could
+  // certify. Every re-read of the build identity names that case exactly; the
+  // workflow step classifies it as a NON-VERDICT only when the release window
+  // confirms a forward publish. A bare toEqual here reported a mid-proof
+  // publish as a defect (run 46145685859, aaeead9b -> 51b966e2).
+  const requireSameBuild = async () => {
+    const now = await readBuild();
+    if (JSON.stringify(now) !== JSON.stringify(evidence.before)) {
+      throw new Error(
+        `PRODUCTION_ADVANCED_DURING_PROOF ${JSON.stringify(evidence.before)} -> ${JSON.stringify(now)}`
+      );
+    }
+    return now;
   };
 
   try {
@@ -263,13 +317,10 @@ test('the published table explains controlled seat moves without moving a player
     await expect(page.locator('.club-home')).toBeVisible({ timeout: 30_000 });
     await prepareCashLobbyActions(page);
     await openLobbyGameSection(page, 'ALL');
-    const allGames = page.getByRole('tab', { name: 'ALL', exact: true });
+    const allGames = page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true });
     await allGames.click();
     await expect(allGames).toHaveAttribute('aria-selected', 'true');
-    const allStatuses = page
-      .getByLabel('Game Status', { exact: true })
-      .getByRole('button', { name: 'All', exact: true });
-    await allStatuses.click();
+    const allStatuses = await selectLobbyAllStatuses(page, 'ALL');
     await expect(allStatuses).toHaveAttribute('aria-pressed', 'true');
     // An empty lobby is not yet an absence: the catalogue below decides.
     const cardsShown = await page
@@ -353,11 +404,6 @@ test('the published table explains controlled seat moves without moving a player
     const seats = page.locator('.seat[data-player-id]');
     await expect.poll(() => seats.count()).toBeGreaterThanOrEqual(2);
     const actor = seats.filter({ has: page.locator('.seat__name') }).first();
-    const actorId = await actor.getAttribute('data-player-id');
-    const alias = (await actor.locator('.seat__name').innerText()).trim();
-    expect(actorId).not.toBe(fixtureUserId);
-    expect(actorId).toMatch(UUID);
-    expect(alias).not.toBe('');
     await expect.poll(() => clients.length).toBeGreaterThan(0);
     expect(
       realIncomingFrames,
@@ -366,6 +412,10 @@ test('the published table explains controlled seat moves without moving a player
     const openChat = page.getByRole('button', { name: /^Open Table Chat/ });
     if (await openChat.isVisible()) await openChat.click();
     await expect(page.getByRole('dialog', { name: 'Table Chat', exact: true })).toBeVisible();
+    const { actorId, alias } = await actor.evaluate(readSeatIdentity);
+    expect(actorId).not.toBe(fixtureUserId);
+    expect(actorId).toMatch(UUID);
+    expect(alias).not.toBe('');
     const routeBefore = page.url();
     const exactText = (selector: string, text: string) =>
       page
@@ -395,7 +445,7 @@ test('the published table explains controlled seat moves without moving a player
     const otherText = `${alias} Was Moved To ${other.name.trim()}`;
     inject(main, timestamp, 'must_move');
     await expect(systemMessage(mainText)).toHaveCount(1);
-    await expect(toastMessage(mainText)).toBeVisible();
+    await expect(toastMessage(mainText)).toHaveCount(0);
     await info.attach('mobile-live-table-seat-move-main', {
       body: await page.screenshot(),
       contentType: 'image/png',
@@ -409,7 +459,8 @@ test('the published table explains controlled seat moves without moving a player
     inject(main, timestamp + 1, 'must_move', true);
     inject(other, timestamp + 2, 'seat_change');
     await expect(systemMessage(otherText)).toHaveCount(1);
-    await expect(toastMessage(otherText)).toBeVisible();
+    await expect(toastMessage(otherText)).toHaveCount(0);
+    await expect(toastMessage(mainText)).toHaveCount(0);
     await expect(systemMessage(mainText)).toHaveCount(1);
     expect(
       nameReads.get(`eq.${main.id}`),
@@ -425,8 +476,7 @@ test('the published table explains controlled seat moves without moving a player
       body: await page.screenshot(),
       contentType: 'image/png',
     });
-    evidence.after = await readBuild();
-    expect(evidence.after).toEqual(evidence.before);
+    evidence.after = await requireSameBuild();
     Object.assign(evidence, {
       sourceTableId: source.id,
       actorId,
@@ -483,8 +533,13 @@ test('the published table explains controlled seat moves without moving a player
     // rendered actor for the parser control and subsequent hero diagnostic.
     const currentActor = page.locator('.seat[data-player-id]').first();
     await expect(currentActor).toBeVisible();
-    const diagnosticActorId = await currentActor.getAttribute('data-player-id');
-    const diagnosticAlias = (await currentActor.locator('.seat__name').innerText()).trim();
+    // The chat line is the positive control for the published event parser.
+    // Open it before the synthetic phase so no gesture can reach a live table.
+    if (await openChat.isVisible()) await openChat.click();
+    const chat = page.getByRole('dialog', { name: 'Table Chat', exact: true });
+    await expect(chat).toBeVisible();
+    const { actorId: diagnosticActorId, alias: diagnosticAlias } =
+      await currentActor.evaluate(readSeatIdentity);
     expect(diagnosticActorId).toMatch(UUID);
     expect(diagnosticActorId).not.toBe(fixtureUserId);
     // Block every write and upstream frame before delivering a synthetic own
@@ -505,7 +560,12 @@ test('the published table explains controlled seat moves without moving a player
         },
       })
     );
-    await expect(toastMessage(`${diagnosticAlias} Was Moved To The Main Game`)).toBeVisible();
+    const diagnosticText = `${diagnosticAlias} Was Moved To The Main Game`;
+    await expect(systemMessage(diagnosticText)).toHaveCount(1);
+    await expect(systemMessage(diagnosticText)).toBeVisible();
+    await expect(toastMessage(diagnosticText)).toHaveCount(0);
+    await chat.getByRole('button', { name: 'Close Chat', exact: true }).click();
+    await expect(chat).toBeHidden();
     tableClient!.send(
       JSON.stringify({
         type: 'EVENT',
@@ -563,6 +623,7 @@ test('the published table explains controlled seat moves without moving a player
     input.state.players[index].user_id = fixtureUserId;
     input.seq = latestSequence + 1;
     // The guard is armed before any synthetic bytes reach the real parser.
+    syntheticHeroSeat = seat;
     syntheticPhase = true;
     tableClient!.send(JSON.stringify(input));
     await expect(page.locator(`.seat--hero[data-player-id="${fixtureUserId}"]`)).toHaveCount(1);
@@ -711,15 +772,7 @@ test('the published table explains controlled seat moves without moving a player
     expect(refusedSynthetic.http).toBeGreaterThan(0);
     expect(forwardedSyntheticUpstream).toBe(0);
     expect(heroDiagnostics).toEqual([]);
-    const afterSynthetic = await readBuild();
-    // A protected publish during the proof leaves no single build it could
-    // certify. Name that case exactly; the workflow step classifies it as a
-    // NON-VERDICT only when the release window confirms a forward publish.
-    if (JSON.stringify(afterSynthetic) !== JSON.stringify(evidence.before)) {
-      throw new Error(
-        `PRODUCTION_ADVANCED_DURING_PROOF ${JSON.stringify(evidence.before)} -> ${JSON.stringify(afterSynthetic)}`
-      );
-    }
+    const afterSynthetic = await requireSameBuild();
     evidence.heroDiagnostic = {
       source: 'synthetic-reserved-row-browser-input',
       actualServedParserMapperAndEffect: true,

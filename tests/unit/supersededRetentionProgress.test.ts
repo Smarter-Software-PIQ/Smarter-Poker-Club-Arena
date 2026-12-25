@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { classifyChangedPaths } from '../../scripts/ci/classify-ci-changes.mjs';
+import { pinned } from '../support/pinnedActions';
 
 describe('superseded action retention progress remains enforced', () => {
   it('budgets raw discovery chunks without changing its existing job', () => {
@@ -65,13 +66,13 @@ describe('superseded action retention progress remains enforced', () => {
       step.run?.includes('scripts/ci/test-superseded-horse-actions.py')
     );
     expect(steps).toHaveLength(1);
-    expect(steps[0].if).toBe('matrix.shard == 6');
+    expect(steps[0].if).toBe('matrix.shard == 10');
     expect(steps[0]['continue-on-error']).toBeUndefined();
     expect(steps[0].run).toContain('--pg-bin "$POKER_AUDIT_PG_BIN"');
     expect(steps[0].run).toContain('--evidence artifacts/superseded-horse-actions');
     expect(ci.jobs.accounting_postgres.steps).toContainEqual(
       expect.objectContaining({
-        uses: 'actions/upload-artifact@v4',
+        uses: pinned('actions/upload-artifact@v4'),
         with: expect.objectContaining({ path: 'artifacts/superseded-horse-actions/' }),
       })
     );

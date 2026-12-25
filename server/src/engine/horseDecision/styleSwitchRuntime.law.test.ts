@@ -25,6 +25,7 @@ import { seedFastRandom } from '../HorseEval.js';
 import {
   STYLE_SWITCH_POLL_MS,
   STYLE_SWITCH_STALE_MS,
+  SWITCH_HOLD_LAST_GOOD_MS,
   StyleSwitchHolder,
 } from '../HorseStyleSwitch.js';
 import { createStyleSwitchWorkerInbox } from './styleSwitchDelivery.js';
@@ -171,8 +172,12 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe('law 1: the deep second look honours the 120 s bound and a switch-off', () => {
-  it('deliveries stop: a second look past STYLE_SWITCH_STALE_MS runs with no style option and journals v3', async () => {
+// AMENDED 2026-12-13 (lead-20 ruling, hold the last good read). Law 1 was "the deep second look honours the 120 s
+// bound": a second look 130 s after the last delivery ran with no style option. Deliveries that stop no longer turn a
+// style option off at 120 s (that rule dropped every switched option on 2026-12-13 4:31 AM Chicago); the bound a
+// state cannot outlive is now SWITCH_HOLD_LAST_GOOD_MS, and the second look's own refresh still enforces it.
+describe('law 1: the deep second look honours the hold bound and a switch-off', () => {
+  it('deliveries stop: a second look past STYLE_SWITCH_STALE_MS still runs with the last good read', async () => {
     const w = opened();
     expect(w.deliver(ON)).toBe(true);
     // 100 s later (still inside the 120 s bound) a fast decision runs: the option is on for it
@@ -181,18 +186,40 @@ describe('law 1: the deep second look honours the 120 s bound and a switch-off',
     const fast = await w.fast(request);
     expectOn(fast);
     expect(w.features).toContain('style_switch_styleFoldBluff_on_seen');
-    // nothing more is delivered and no other fast decision runs. 30 s on, the delivery is 130 s old; the
-    // retained reads (60 s) are still good and the holder's own poll (60 s) is not due, so only the second
-    // look's own refresh can notice.
+    // nothing more is delivered. 30 s on, the delivery is 130 s old: the option the operator switched on stands
     w.advance(30_000);
     expect(130_000).toBeGreaterThan(STYLE_SWITCH_STALE_MS);
+    expect(30_000).toBeLessThan(Math.min(SECOND_LOOK_TTL_MS, STYLE_SWITCH_POLL_MS));
+    const mark = w.features.length;
+    const deep = await w.deep(request, fast.result, 101);
+    expectOn(deep);
+    expect(w.features.slice(mark)).not.toContain('style_switch_styleFoldBluff_off_seen');
+  });
+
+  it('deliveries stop: a second look past the 30 minute hold bound runs with no style option and journals v3', async () => {
+    const w = opened();
+    expect(w.deliver(ON)).toBe(true);
+    // 10 s before the hold bound a fast decision runs: the read is stale, alarmed and held, so the option is on
+    w.advance(SWITCH_HOLD_LAST_GOOD_MS - 10_000);
+    const request = requestAt(1);
+    const fast = await w.fast(request);
+    expectOn(fast);
+    expect(w.features).toEqual(
+      expect.arrayContaining([
+        'style_switch_config_stale_seen',
+        'style_switch_config_held_last_good_seen',
+      ])
+    );
+    // no other fast decision runs. 30 s on, the read is past the bound; the retained reads (60 s) are still good
+    // and the holder's own poll (60 s) is not due, so only the second look's own refresh can notice.
+    w.advance(30_000);
     expect(30_000).toBeLessThan(Math.min(SECOND_LOOK_TTL_MS, STYLE_SWITCH_POLL_MS));
     const mark = w.features.length;
     const deep = await w.deep(request, fast.result, 101);
     expectOff(deep);
     expect(w.features.slice(mark)).toEqual(
       expect.arrayContaining([
-        'style_switch_config_stale_seen',
+        'style_switch_config_hold_expired_seen',
         'style_switch_styleFoldBluff_off_seen',
       ])
     );
@@ -249,12 +276,27 @@ describe('law 2: a real STYLE_SWITCH_STATE message reaches a real fast decision'
     expect(switchReceipts(w.features)).toEqual(['style_switch_styleFoldBluff_on_seen']);
   });
 
+  // 2026-12-13: an `unreadable` message was the first row of the table below (all off after the poll interval).
+  // It now holds the last good read; the two invalid rows stay strict.
+  it('on, then an `unreadable` message: the next decisions keep the option on, with the alarm and the hold receipt at each read', async () => {
+    const w = opened();
+    w.deliver(ON);
+    expectOn(await w.fast(requestAt(1, tableId, 1000101)));
+    w.advance(1_000);
+    expect(w.deliver(null, 'unreadable')).toBe(true);
+    for (let k = 1; k <= 2; k++) {
+      w.advance(STYLE_SWITCH_POLL_MS);
+      const mark = w.features.length;
+      expectOn(await w.fast(requestAt(1 + k, tableId, 1000101 + k)));
+      expect(switchReceipts(w.features.slice(mark))).toEqual([
+        'style_switch_config_unreadable_seen',
+        'style_switch_config_held_last_good_seen',
+        'style_switch_config_held_last_good_le5min_seen',
+      ]);
+    }
+  });
+
   const bad: Array<[string, (w: ReturnType<typeof worker>) => boolean, string]> = [
-    [
-      'an `unreadable` message',
-      (w) => w.deliver(null, 'unreadable'),
-      'style_switch_config_unreadable_seen',
-    ],
     [
       'an invalid envelope (no sequence)',
       (w) =>

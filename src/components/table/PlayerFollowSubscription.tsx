@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { subscribeTournamentStandings } from '../../services/tournamentStandingsUpdates';
+import { warmTable } from '../../services/tableWarmup';
 import { supabase } from '../../lib/supabase';
 import { reportError } from '../../utils/errorReporter';
 import type { FollowTournamentPlayer } from '../../utils/followTournamentPlayer';
@@ -73,6 +74,9 @@ export default function PlayerFollowSubscription(props: Props) {
           unavailable(new Error('Follow destination is not available'));
           return;
         }
+        // Pre-warm destination table while verifying source seat membership so
+        // the follow switch overlaps the table_seats round trip.
+        warmTable(table.id);
         // Cold URLs arrive before the container's seat recovery. Verify the source
         // admission before replacing it so a real played seat is never mistaken
         // for an observer while that independent read is still in flight.
@@ -99,7 +103,9 @@ export default function PlayerFollowSubscription(props: Props) {
     // invalidations, reconnect and visibility recovery for every reader.
     let stop = () => {};
     try {
-      stop = subscribeTournamentStandings(target.tournamentId, () => void refresh());
+      stop = subscribeTournamentStandings(target.tournamentId, () => void refresh(), {
+        minIntervalMs: 2_500,
+      });
       void refresh();
     } catch (error) {
       unavailable(error);

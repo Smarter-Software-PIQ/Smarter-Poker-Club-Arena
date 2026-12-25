@@ -26,6 +26,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / 'supabase/migrations/20261111132958_reliability_push_device_receipts.sql'
+# 2026-12-11: important pushes (join notices, messages, seat offers) also carry
+# receipts, and the dispatcher's claim finishes a push left with no attempt.
+SUCCESSOR = ROOT / 'supabase/migrations/20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql'
+CLAIM_PREIMAGE = ROOT / 'supabase/migrations/20260914151155_accounting_push_notices_wait_for_the_next_allowed_delivery.sql'
+OLD_ALLOWLIST = "       OR o.event IN ('cashout_overdue', 'cashout_prebreach_warning', 'notice_board_mention', 'notice_board_reply')\n"
 
 OWNER = '47965354-0e56-43ef-931c-ddaab82af765'
 OTHER = '11111111-1111-4111-8111-111111111111'
@@ -214,6 +219,108 @@ def main():
         proof = next(l for l in MIGRATION.read_text().splitlines() if l.startswith('-- @live-proof: '))[len('-- @live-proof: '):]
         assert sql(f'SELECT {proof}') == 't'
         ok('@live-proof evaluates true')
+
+        # ---- 20261211142617 over the production preimage (isolated block)
+        # Production's mint allowlist was later widened outside this file
+        # (payout and Notice Board events); the successor's guard pins that
+        # md5. Rebuild both preimages and prove they are byte-for-byte the
+        # production definitions before installing the successor.
+        succ = SUCCESSOR.read_text()
+        sql('ALTER TABLE public.push_outbox ADD COLUMN attempts integer NOT NULL DEFAULT 0, '
+            'ADD COLUMN claimed_at timestamptz, ADD COLUMN next_attempt_at timestamptz, ADD COLUMN failure_reason text')
+        claim_src = CLAIM_PREIMAGE.read_text()
+        start = claim_src.index('CREATE OR REPLACE FUNCTION public.claim_push_outbox_batch(')
+        claim_src = claim_src[start:claim_src.index('$function$;', start) + len('$function$;')]
+        start = succ.index('CREATE OR REPLACE FUNCTION public.fn_mint_push_receipt(')
+        mint_new = succ[start:succ.index('$function$;', start) + len('$function$;')]
+        new_list = mint_new[mint_new.index("       OR o.event IN ("):mint_new.index("     );\n  IF v_recipient")]
+        mint_old = mint_new.replace(new_list, OLD_ALLOWLIST)
+        r = psql(['-f', '-'], claim_src + '\n' + mint_old + '\n')
+        assert r.returncode == 0, r.stderr
+        assert sql("SELECT md5(pg_get_functiondef('public.claim_push_outbox_batch(integer,integer)'::regprocedure))") == 'b771fe4defe5534fd007532e0502723a'
+        assert sql("SELECT md5(pg_get_functiondef('public.fn_mint_push_receipt(uuid,uuid,text)'::regprocedure))") == '1f60843ad482e2fb03127f1e509cf69d'
+        ok('successor: both preimages are the production definitions its guard pins')
+
+        JOIN = 'aaaaaaaa-0000-4000-8000-000000000011'
+        JOIN_PENDING = 'aaaaaaaa-0000-4000-8000-000000000012'
+        SYSTEM = 'aaaaaaaa-0000-4000-8000-000000000013'
+        sql(f"INSERT INTO public.push_outbox (id, recipient_user_id, event, status) VALUES "
+            f"('{JOIN}', '{OWNER}', 'club_invite_joined', 'processing'), "
+            f"('{JOIN_PENDING}', '{OWNER}', 'club_invite_joined', 'pending'), "
+            f"('{SYSTEM}', '{OWNER}', 'system', 'processing')")
+        assert mint(JOIN, PHONE, '4' * 64) == 'f', 'the preimage refuses a join notice'
+        BEFORE = 'cccccccc-0000-4000-8000-000000000099'
+        sql(f"INSERT INTO public.push_outbox (id, recipient_user_id, event, status, attempts, failure_reason) "
+            f"VALUES ('{BEFORE}', '{OWNER}', 'club_invite_joined', 'pending', 5, 'retry')")
+        sql('SELECT count(*) FROM public.claim_push_outbox_batch(300, 5)')
+        assert sql(f"SELECT status || '|' || attempts FROM public.push_outbox WHERE id = '{BEFORE}'") == 'pending|5', \
+            'the preimage claim leaves an exhausted pending push for ever'
+        sql(f"UPDATE public.push_outbox SET status = 'pending', attempts = 0, claimed_at = NULL WHERE id = '{JOIN_PENDING}'")
+        ok('before the successor: a join notice gets no receipt and an exhausted pending push is never finished')
+        r = psql(['-f', str(SUCCESSOR)])
+        assert r.returncode == 0, r.stderr
+        r = psql(['-f', str(SUCCESSOR)])
+        assert r.returncode != 0 and 'changed since 2026-12-11 readback' in r.stderr, 'a replay is refused by its own guard'
+        ok('successor installs once over the production preimage and refuses a replay')
+
+        assert mint(JOIN, PHONE, '4' * 64) == 't'
+        assert mint(PUSH_OTHER_EVENT, MAC, '5' * 64) == 't', 'a message push is minted'
+        assert mint(JOIN_PENDING, PHONE, '6' * 64) == 'f', 'an unclaimed join notice is not minted'
+        assert mint(SYSTEM, PHONE, '6' * 64) == 'f', 'an unlisted event is still refused'
+        assert mint(JOIN, STRANGER, '6' * 64) == 'f', "another user's device is still refused"
+        assert mint(JOIN, RETIRED, '6' * 64) == 'f'
+        assert record(JOIN, '4' * 64, 'displayed') == {'ok': True, 'result': 'recorded', 'stage': 'displayed'}
+        assert record(PUSH_OTHER_EVENT, '5' * 64, 'received') == {'ok': True, 'result': 'recorded', 'stage': 'received'}
+        assert record(JOIN, '5' * 64) == nf, "the message device's token does not open the join notice"
+        events = sql("SELECT string_agg(event, ',' ORDER BY event) FROM smarter_private.push_device_receipts "
+                     f"WHERE push_outbox_id IN ('{JOIN}', '{PUSH_OTHER_EVENT}')")
+        assert events == 'club_invite_joined,new_message', events
+        for n, event in enumerate(('chip_request', 'waitlist_seat_open', 'invoice_reminder',
+                      'cashout_overdue', 'notice_board_reply', 'reliability_escalation')):
+            row = f'aaaaaaaa-0000-4000-8000-0000000001{n:02d}'
+            sql(f"INSERT INTO public.push_outbox (id, recipient_user_id, event, status) VALUES ('{row}', '{OWNER}', '{event}', 'processing')")
+            assert mint(row, PHONE, '7' * 64) == 't', event
+            sql(f"DELETE FROM smarter_private.push_device_receipts WHERE push_outbox_id = '{row}'")
+        ok('successor: join notices, messages and the other important events mint a device receipt and record display')
+
+        # Claim: a pending row with no attempt left is finished by the claim.
+        rows_sql = []
+        def outbox(i, status, attempts, reason='NULL', due='NULL', event='new_message'):
+            oid = f'cccccccc-0000-4000-8000-{i:012d}'
+            rows_sql.append(f"('{oid}', '{OWNER}', '{event}', '{status}', {attempts}, {reason}, {due}, now() - interval '{100 - i} seconds')")
+            return oid
+        stranded = outbox(1, 'pending', 5, "'all endpoints failed'")
+        abandoned = outbox(2, 'pending', 5)
+        operational = outbox(3, 'pending', 5, "'operational_inbox_pending'", event='system')
+        due = outbox(4, 'pending', 2)
+        later = outbox(5, 'pending', 0, due="now() + interval '10 minutes'", event='accounting_invoice')
+        held = outbox(6, 'processing', 5)
+        sql('ALTER TABLE public.push_outbox ALTER COLUMN created_at DROP DEFAULT')
+        sql('INSERT INTO public.push_outbox (id, recipient_user_id, event, status, attempts, failure_reason, next_attempt_at, created_at) VALUES '
+            + ', '.join(rows_sql))
+        claimed = sql('SELECT string_agg(id::text, \',\' ORDER BY id) FROM public.claim_push_outbox_batch(300, 5)')
+        state = lambda oid: sql(f"SELECT status || '|' || attempts || '|' || coalesce(failure_reason, '') FROM public.push_outbox WHERE id = '{oid}'")
+        assert due in claimed.split(',') and stranded not in claimed and abandoned not in claimed, claimed
+        assert state(stranded) == 'failed|5|attempts_exhausted:all endpoints failed', state(stranded)
+        assert state(BEFORE) == 'failed|5|attempts_exhausted:retry', 'the row stranded before the fix is finished by the next claim'
+        assert state(abandoned) == 'failed|5|attempts_exhausted:claim_abandoned', state(abandoned)
+        assert state(operational) == 'pending|5|operational_inbox_pending', 'the operational inbox owner keeps its row'
+        assert state(due) == 'processing|3|', state(due)
+        assert state(later) == 'pending|0|', 'a deferred row waits for its due time'
+        assert state(held) == 'processing|5|', 'a row another claimant holds is untouched'
+        assert sql('SELECT count(*) FROM public.claim_push_outbox_batch(300, 5)') == '0'
+        assert state(stranded).startswith('failed|5|') and state(due) == 'processing|3|'
+        assert sql("SELECT count(*) FROM public.push_outbox WHERE status = 'pending' AND attempts >= 5 "
+                   "AND failure_reason IS DISTINCT FROM 'operational_inbox_pending'") == '0'
+        ok('successor: the claim finishes every exhausted pending push, explained, and still claims only due rows')
+
+        for role in ('anon', 'authenticated'):
+            r = as_role(role, 'SELECT count(*) FROM public.claim_push_outbox_batch(1, 5)')
+            assert r.returncode != 0 and 'permission denied' in r.stderr, (role, r.stderr)
+        r = as_role('service_role', 'SELECT count(*) FROM public.claim_push_outbox_batch(1, 5)')
+        assert r.returncode == 0, r.stderr
+        assert sql(f'SELECT {proof}') == 't'
+        ok('successor keeps the claim and mint service-only and the receipt @live-proof true')
     finally:
         subprocess.run([pg_bin('pg_ctl'), '-D', str(data), '-m', 'immediate', 'stop'], capture_output=True)
         shutil.rmtree(scratch, ignore_errors=True)

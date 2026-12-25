@@ -5,16 +5,16 @@ import { describe, expect, it } from 'vitest';
  * #ClubArenaConsole IS THE CASHIER'S VISUAL AUTHORITY (Dan, September 2026).
  *
  * October 10 owner direction replaces routed page frames with Players-style
- * CashierWorkspace layouts. Cashier-owned dialogs remain ON the approved
- * painted master through `SpadeConsole`, directly: no wrapper framework, no
- * retired vault picture, no flat `x` close glyph, no CSS-built frame, plate or
- * pill on the glass, no browser number spinner, and the console's own crest
- * (the spade, the one crest Dan approved). This file reads the source and the
- * stylesheets so a regression fails before it can be rendered.
+ * CashierWorkspace layouts. On 2026-12-24 he ruled the console popups out of
+ * the Cashier too, so its dialogs wear the approved Actions form (vault header,
+ * status strip, chrome keys) through `CashierActionForm` or
+ * `CashierDialogFrame`, and no surface here renders a console. This file reads
+ * the source and the stylesheets so a regression fails before it is rendered.
  *
  * The retired Cashier-only wrapper (`CashierConsoleSurface`) was deleted on
  * 2026-09-22; a surface that reintroduces it, or any second console framework,
- * fails here.
+ * fails here. The approved Cashier Actions chooser and its three transaction
+ * forms are the explicitly scoped December 11 design.
  */
 
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -34,9 +34,9 @@ const CASHIER_SURFACES: ReadonlyArray<{
   {
     tsx: 'src/pages/CashierTradePage.tsx',
     css: 'src/pages/CashierTradePage.module.css',
-    consoles: 4,
+    consoles: 0,
   },
-  { tsx: 'src/pages/CashierPage.tsx', css: 'src/pages/CashierPage.module.css', consoles: 1 },
+  { tsx: 'src/pages/CashierPage.tsx', css: 'src/pages/CashierPage.module.css', consoles: 0 },
   {
     tsx: 'src/pages/CashierStatementsPage.tsx',
     css: 'src/pages/CashierStatementsPage.module.css',
@@ -45,33 +45,32 @@ const CASHIER_SURFACES: ReadonlyArray<{
   {
     tsx: 'src/components/wallet/WalletCashierModal.tsx',
     css: 'src/components/wallet/WalletCashierModal.css',
-    consoles: 2,
+    consoles: 0,
   },
   {
     tsx: 'src/components/wallet/PlayerWalletModal.tsx',
     css: 'src/components/wallet/WalletCashierModal.css',
-    consoles: 1,
+    consoles: 0,
   },
   {
     tsx: 'src/components/wallet/CashoutRequestModal.tsx',
     css: 'src/components/wallet/CashoutRequestModal.css',
-    consoles: 1,
+    consoles: 0,
   },
   {
     tsx: 'src/components/wallet/ChipMintModal.tsx',
     css: 'src/components/wallet/ChipMintModal.css',
-    consoles: 1,
+    consoles: 0,
   },
   {
     tsx: 'src/components/union/UnionWalletModal.tsx',
     css: 'src/components/union/UnionWalletModal.css',
-    consoles: 1,
+    consoles: 0,
   },
   {
     tsx: 'src/components/wallet/DiamondWalletModal.tsx',
     css: 'src/components/wallet/DiamondWalletModal.css',
-    consoles: 1,
-    crest: 'flat',
+    consoles: 0,
   },
 ];
 
@@ -134,6 +133,14 @@ describe('#ClubArenaConsole is the Cashier visual authority', () => {
       expect(consoleTags(source)).toHaveLength(consoles);
     }
   );
+
+  it('uses the workspace transfer review with the confirmed recipient and amount', () => {
+    const page = read('src/pages/CashierPage.tsx');
+    expect(page).toContain('className="arena-case arena-transfer-review"');
+    expect(page).toContain('chipFigure(sendConfirm.value)');
+    expect(page).toContain('{sendConfirm.recipientName}');
+    expect(page).toContain('handleAction(confirmed)');
+  });
 
   it('the table top-up uses the owner-supplied October 9 purchase master', () => {
     const source = read('src/components/table/CashierModal.tsx');
@@ -220,10 +227,13 @@ describe('#ClubArenaConsole is the Cashier visual authority', () => {
     }
   });
 
-  it('keeps both routed Cashier pages behind the console authority', () => {
+  it('consolidates the old wallet entry under the authorized club Cashier', () => {
     const app = read('src/App.tsx');
     expect(app).toContain('path="clubs/:clubId/cashier"');
     expect(app).toContain('path="clubs/:clubId/cashier-classic"');
+    expect(app).toContain('<CashierEntrance />');
+    expect(read('src/pages/CashierTradePage.tsx')).not.toContain('<WalletOperations');
+    expect(read('src/pages/CashierPage.tsx')).toContain('inline={Boolean(embeddedClubId)}');
     expect(app).toContain('path="clubs/:clubId/cashier/statements"');
     expect(read('src/pages/CashierTradePage.tsx')).toContain('title="Cashier"');
     expect(read('src/pages/CashierPage.tsx')).toContain('title="Cashier"');
@@ -246,11 +256,15 @@ describe('#ClubArenaConsole is the Cashier visual authority', () => {
     );
   });
 
-  it('puts every Trade Cashier dialog on the painted authority', () => {
+  it('shares the approved chooser header with every Cashier Trade form, Diamonds included', () => {
     const trade = read('src/pages/CashierTradePage.tsx');
-    for (const title of ['Transaction Receipt', 'Request Chips', 'Send Out', 'Claim Back']) {
-      expect(trade).toContain(title);
-    }
+    expect(trade.match(/<CashierActionForm\b/g)).toHaveLength(4);
+    for (const title of ['Claim Back', 'Transaction Receipt', 'Request Chips'])
+      expect(trade).toMatch(new RegExp(`<CashierActionForm[\\s\\S]*?title="${title}"`));
+    expect(trade).toContain("'Send Diamonds'");
+    const actions = read('src/components/wallet/CashierActions.tsx');
+    expect(count(actions, /<CashierActionHeader\b/g)).toBe(2);
+    expect(count(actions, /cashier-vault-hero-v1\.webp/g)).toBe(1);
   });
 
   it('offers the decimal keypad wherever a Cashier amount goes to two places', () => {

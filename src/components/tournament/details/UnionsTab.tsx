@@ -63,8 +63,11 @@ import { getClubLevel, getTierForLevel, MAX_CLUB_LEVEL } from '../../../utils/cl
 import type { ClubTier } from '../../../utils/clubLevels';
 import { chips, initials, ordinal, type TournamentTabProps } from './types';
 import type { TournamentEntry } from './types';
+import { getAvatarWithFallback, handleAvatarImageError } from '../../../utils/avatarGenerator';
 import '../../../styles/tournament-lobby-3d.css';
 import './UnionsTab.css';
+import { PlayerNoteMarker } from '../../common/PlayerNoteMarker';
+import { useNoteMarkerLookup } from '../../../hooks/useNoteMarkerLookup';
 
 /**
  * How many ids go into one `.in()`. Supabase encodes these into the URL, and a
@@ -203,6 +206,10 @@ function ClubLogo({ club }: { club: ClubRow | null }) {
   const [broken, setBroken] = useState(false);
   const url = club?.logo_url;
 
+  useEffect(() => {
+    setBroken(false);
+  }, [url]);
+
   if (!url || broken) {
     return (
       <span className="tl-avatar un-logo" aria-hidden="true">
@@ -223,23 +230,21 @@ function ClubLogo({ club }: { club: ClubRow | null }) {
 }
 
 function PlayerAvatar({ entry }: { entry: TournamentEntry }) {
-  const [broken, setBroken] = useState(false);
+  const avatarSrc = getAvatarWithFallback(
+    entry.avatar_url,
+    entry.user_id,
+    entry.username || '?',
+    36
+  );
 
-  if (!entry.avatar_url || broken) {
-    return (
-      <span className="tl-avatar un-face" aria-hidden="true">
-        {initials(entry.username)}
-      </span>
-    );
-  }
   return (
     <img
       className="tl-avatar un-face"
-      src={entry.avatar_url}
+      src={avatarSrc}
       alt=""
       loading="lazy"
       decoding="async"
-      onError={() => setBroken(true)}
+      onError={handleAvatarImageError}
     />
   );
 }
@@ -255,11 +260,13 @@ function statusOf(entry: TournamentEntry): { text: string; badge: string } {
         text: entry.position ? `Finished ${ordinal(entry.position)}` : 'Eliminated',
         badge: 'tl-badge--mute',
       };
-    case 'playing':
+    case 'playing': {
+      const stack = Number(entry.chips);
       return {
-        text: entry.chips ? `${chips(entry.chips)} Chips` : 'Playing',
+        text: Number.isFinite(stack) && stack > 0 ? `${chips(stack)} Chips` : 'Playing',
         badge: 'tl-badge--good',
       };
+    }
     default:
       return { text: 'Registered', badge: '' };
   }
@@ -273,6 +280,8 @@ interface ClubCardProps {
   group: ClubGroup;
   isHost: boolean;
   currentUserId?: string;
+  /** The viewer's note colour for a player id, or null (useNoteMarkerLookup). */
+  noteColorFor: (playerId: string | null | undefined) => string | null;
   open: boolean;
   onToggle: (key: string) => void;
 }
@@ -281,6 +290,7 @@ const ClubCard = React.memo(function ClubCard({
   group,
   isHost,
   currentUserId,
+  noteColorFor,
   open,
   onToggle,
 }: ClubCardProps) {
@@ -343,21 +353,27 @@ const ClubCard = React.memo(function ClubCard({
           {players.map((player) => {
             const state = statusOf(player);
             const isHero = !!currentUserId && player.user_id === currentUserId;
+            const noteColor = isHero ? null : noteColorFor(player.user_id);
             return (
               <li key={player.id || player.user_id} className="un-roster__item">
                 <div className={`tl-row un-player${isHero ? ' tl-row--hero' : ''}`}>
                   <PlayerAvatar entry={player} />
                   <span className="un-player__id">
-                    <span className="tl-name">{player.username}</span>
+                    <span className="tl-name">
+                      {noteColor !== null && <PlayerNoteMarker color={noteColor} />}
+                      {player.username}
+                    </span>
                     <span className="tl-sub">{state.text}</span>
                   </span>
                   {isHero && <span className="tl-badge tl-badge--action">You</span>}
                   <span className={`tl-badge ${state.badge}`}>
                     {player.status === 'playing'
                       ? 'In'
-                      : player.status === 'winner'
-                        ? 'Won'
-                        : 'Out'}
+                      : player.status === 'registered'
+                        ? 'Registered'
+                        : player.status === 'winner'
+                          ? 'Won'
+                          : 'Out'}
                   </span>
                 </div>
               </li>
@@ -390,6 +406,7 @@ function EventUnionsTab({ tournament, entries, currentUserId }: TournamentTabPro
   const [data, setData] = useState<LoadedData | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set());
+  const noteColorFor = useNoteMarkerLookup();
 
   // `is_xmtt` / `union_id` are on the row in production but not yet on the
   // generated Tournament type, so they are read through one narrow cast rather
@@ -510,6 +527,7 @@ function EventUnionsTab({ tournament, entries, currentUserId }: TournamentTabPro
     ): Promise<T[]> {
       const out: T[] = [];
       for (let i = 0; i < ids.length; i += ID_CHUNK) {
+        if (cancelled || controller.signal.aborted) return out;
         const { data: rows, error } = await run(ids.slice(i, i + ID_CHUNK));
         if (error) throw error;
         if (rows) out.push(...rows);
@@ -535,6 +553,7 @@ function EventUnionsTab({ tournament, entries, currentUserId }: TournamentTabPro
       const MAX_PAGES = 60; // 60k entrants is far past any real field.
       const out: T[] = [];
       for (let i = 0; i < MAX_PAGES; i++) {
+        if (cancelled || controller.signal.aborted) return out;
         const { data: rows, error } = await run(i * PAGE, (i + 1) * PAGE - 1);
         if (error) throw error;
         const got = rows || [];
@@ -791,7 +810,7 @@ function EventUnionsTab({ tournament, entries, currentUserId }: TournamentTabPro
   }
 
   return (
-    <div className="tl-panel un-panel">
+    <div className="tl-panel un-panel" data-union-event={isUnionEvent}>
       {/* ── Header ───────────────────────────────────────────────────────── */}
       <div className="un-head">
         <div className="un-head__title">
@@ -844,6 +863,7 @@ function EventUnionsTab({ tournament, entries, currentUserId }: TournamentTabPro
               group={group}
               isHost={!isUnionEvent && !!hostClubId && group.club?.id === hostClubId}
               currentUserId={currentUserId}
+              noteColorFor={noteColorFor}
               open={openKeys.has(group.key)}
               onToggle={toggle}
             />

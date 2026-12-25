@@ -88,7 +88,7 @@ const unhandled: unknown[] = [];
 const onUnhandled = (reason: unknown) => unhandled.push(reason);
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   vi.mocked(reportError).mockClear();
   unhandled.length = 0;
   process.on('unhandledRejection', onUnhandled);

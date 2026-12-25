@@ -22,11 +22,18 @@
  *
  * Pure over the installed HUD packet: no database, no clock, no random draw from the brain's stream.
  */
+import { HUD_ANCHOR_RAISE_SHARE, hudAnchorMode } from './HorseEquilibriumAnchor.js';
 import type { Card } from '../types.js';
 import { omahaPreflopPercentile } from './HorseEval.js';
 import { omahaReraisedEquity, omahaReraisedEquityAgainst } from './HorseOmahaReraisedPot.js';
 import { omahaReraisedCallRealization } from './HorseOmahaOopReraisedPot.js';
-import { hudPreflopExactCounts, hudStat, HUD_DEFAULT_K } from './opponentHud/OpponentHud.js';
+import {
+  hudPreflopExactCounts,
+  hudRecencyBlendActive,
+  hudStat,
+  noteHudRecencyBlendHit,
+  HUD_DEFAULT_K,
+} from './opponentHud/OpponentHud.js';
 import type { HudFamily, HudTableSize } from './opponentHud/OpponentHudProfile.js';
 
 export interface SixMaxPreflopPlayer {
@@ -103,6 +110,20 @@ export const HUD_PF_BVO_PRIOR: Readonly<PreflopResponseTriplet> = Object.freeze(
   raise: 0.1,
 });
 
+/** EQUILIBRIUM ANCHORS (2026-11-26, lane prior-anchor; read while hudAnchorMode()): a limper facing a pot-sized
+ *  isolation raise folds 0.5 (its indifference point); a blind facing a pot-sized open folds 1/3 (it defends to its
+ *  price); the continuing part splits call : raise 85 : 15 (HUD_ANCHOR_RAISE_SHARE). Never the population. */
+export const HUD_PF_LR_ANCHOR: Readonly<PreflopResponseTriplet> = Object.freeze({
+  fold: 0.5,
+  call: 0.5 * (1 - HUD_ANCHOR_RAISE_SHARE),
+  raise: 0.5 * HUD_ANCHOR_RAISE_SHARE,
+});
+export const HUD_PF_BVO_ANCHOR: Readonly<PreflopResponseTriplet> = Object.freeze({
+  fold: 1 / 3,
+  call: (2 / 3) * (1 - HUD_ANCHOR_RAISE_SHARE),
+  raise: (2 / 3) * HUD_ANCHOR_RAISE_SHARE,
+});
+
 export interface SixMaxPreflopHudVerdict {
   action: 'fold' | 'call' | 'raise';
   evFold: number | null;
@@ -144,9 +165,27 @@ export function shrunkPreflopExactTriplet(
   family: HudFamily,
   stat: 'pf.lr' | 'pf.bvo',
   size: HudTableSize,
-  prior: Readonly<PreflopResponseTriplet> = stat === 'pf.lr' ? HUD_PF_LR_PRIOR : HUD_PF_BVO_PRIOR,
-  k: number = HUD_DEFAULT_K
+  prior: Readonly<PreflopResponseTriplet> = hudAnchorMode()
+    ? stat === 'pf.lr'
+      ? HUD_PF_LR_ANCHOR
+      : HUD_PF_BVO_ANCHOR
+    : stat === 'pf.lr'
+      ? HUD_PF_LR_PRIOR
+      : HUD_PF_BVO_PRIOR,
+  k: number = HUD_DEFAULT_K,
+  responders = 1
 ): PreflopResponseTriplet | null {
+  // the anchor is one responder's indifference point; with m responders each folds the joint minimum defence share
+  // 1 - (1 - f)^(1/m) (HorseEquilibriumAnchor.anchorFold), the continuing part keeping its call : raise split
+  if (hudAnchorMode() && responders > 1) {
+    const f1 = prior.fold;
+    const fm = 1 - Math.pow(1 - f1, 1 / responders);
+    const rest = prior.call + prior.raise;
+    prior =
+      rest > 0
+        ? { fold: fm, call: ((1 - fm) * prior.call) / rest, raise: ((1 - fm) * prior.raise) / rest }
+        : prior;
+  }
   const xc = hudPreflopExactCounts(userId, family, stat, size);
   if (xc === null) return null;
   const f = Math.max(0, Number.isFinite(xc.fold) ? xc.fold : 0);
@@ -188,7 +227,40 @@ function readShRate(
     const h = clamp(Number.isFinite(split.hits) ? split.hits : 0, 0, n);
     const prior =
       typeof base.prior === 'number' && Number.isFinite(base.prior) ? base.prior : priorOrBase;
-    return clamp((h + HUD_DEFAULT_K * prior) / (n + HUD_DEFAULT_K), 0.01, 0.99);
+    const pSh = clamp((h + HUD_DEFAULT_K * prior) / (n + HUD_DEFAULT_K), 0.01, 0.99);
+    // omahaHudReadsAreRecencyBlended: when active, blend 6-max lifetime `sh` rate with 7-day recency `eff` rate
+    // on sample size and Laplace-smoothed divergence ONLY when `eff` is not HU/FR-contaminated (`shShare >= 0.8`),
+    // and increment the recency hit counter so preflop flips emit `omaha_hud_recency_changed`.
+    if (
+      hudRecencyBlendActive() &&
+      base.n >= 12 &&
+      typeof base.raw === 'number' &&
+      Number.isFinite(base.raw) &&
+      typeof base.p === 'number' &&
+      Number.isFinite(base.p)
+    ) {
+      const huSplit = hudPreflopExactCounts(userId, family, stat, 'hu');
+      const huOpps =
+        huSplit && Number.isFinite(huSplit.opps) && huSplit.opps > 0 ? huSplit.opps : 0;
+      const frSplit = hudPreflopExactCounts(userId, family, stat, 'fr');
+      const frOpps =
+        frSplit && Number.isFinite(frSplit.opps) && frSplit.opps > 0 ? frSplit.opps : 0;
+      const shShare = n / Math.max(1, n + huOpps + frOpps);
+      if (shShare >= 0.8) {
+        const pRawSh = h / n;
+        const pPool = (h + base.hits + 1) / (n + base.n + 2);
+        const se2 = pPool * (1 - pPool) * (1 / base.n + 1 / n);
+        const diff = base.raw - pRawSh;
+        const z2 = se2 > 1e-12 ? (diff * diff) / se2 : 0;
+        const wBase = Math.min(0.5, base.n / (base.n + 24));
+        const wShift = z2 > 1 ? Math.min(0.75, z2 / (z2 + 4)) : 0;
+        const wRec = clamp(Math.max(wBase, wShift), 0, 0.75);
+        const blended = clamp(wRec * base.p + (1 - wRec) * pSh, 0.01, 0.99);
+        if (Math.abs(blended - pSh) > 1e-6) noteHudRecencyBlendHit();
+        return blended;
+      }
+    }
+    return pSh;
   }
   const v = base.p ?? base.prior;
   if (typeof v !== 'number' || !Number.isFinite(v)) return null;
@@ -403,12 +475,28 @@ export function priceOmahaPreflopHudSixMax(
     let vsRaise: PreflopResponseTriplet;
     if (isLimper) {
       // Law 11: limpers require exact pf.lr (strict silence when absent)
-      const lr = shrunkPreflopExactTriplet(p.user_id, fam, 'pf.lr', 'sh');
+      const lr = shrunkPreflopExactTriplet(
+        p.user_id,
+        fam,
+        'pf.lr',
+        'sh',
+        undefined,
+        undefined,
+        live.length
+      );
       if (lr === null) return null;
       vsRaise = lr;
     } else if (raises === 0 && isBlindBehind) {
       // Law 11: behind blinds in unopened/limped pots require exact pf.bvo (strict silence when absent)
-      const bvo = shrunkPreflopExactTriplet(p.user_id, fam, 'pf.bvo', 'sh');
+      const bvo = shrunkPreflopExactTriplet(
+        p.user_id,
+        fam,
+        'pf.bvo',
+        'sh',
+        undefined,
+        undefined,
+        live.length
+      );
       if (bvo === null) return null;
       vsRaise = bvo;
     } else if (isRaiser) {

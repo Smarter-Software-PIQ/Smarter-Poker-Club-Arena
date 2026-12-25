@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../services/supabase/client.js', () => ({ supabase: {}, maintenanceSupabase: {} }));
 vi.mock('../services/errorReporter.js', () => ({ reportError: vi.fn() }));
 vi.mock('../http/auth.js', () => ({ authenticateRequest: vi.fn() }));
@@ -13,6 +13,9 @@ import { readBody } from '../http/body.js';
 import { mockReq, mockRes, parseJson } from '../handlers/_testHelpers.js';
 
 const hosts: any[] = [];
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 afterEach(async () => {
   for (const h of hosts.splice(0)) await h.abort('test_complete');
   vi.restoreAllMocks();

@@ -23,7 +23,7 @@ describe('Ubuntu package installs go through one entry point and one mirror list
     expect(shared).toContain('PG_UBUNTU_APT="$GITHUB_WORKSPACE/scripts/ci/ubuntu-apt.sh"');
     const setup = shared.indexOf('bash "$PG_UBUNTU_APT" setup');
     expect(setup).toBeGreaterThan(0);
-    expect(setup).toBeLessThan(shared.indexOf('cp /etc/apt/sources.list.d/ubuntu.sources'));
+    expect(setup).toBeLessThan(shared.indexOf('pg_select_ubuntu_sources /etc/apt "$pg_sources"'));
     expect(setup).toBeLessThan(shared.indexOf('pg_attempt sudo apt-get'));
     // Every attempt is bounded and a retry starts on a different mirror.
     expect(shared).toContain('until timeout --kill-after=15 "$bound" "$@"; do');
@@ -210,7 +210,9 @@ describe('Ubuntu package installs go through one entry point and one mirror list
     expect(install['timeout-minutes']).toBeGreaterThan(0);
     expect(install['timeout-minutes']).toBeLessThanOrEqual(10);
     expect(install['continue-on-error']).not.toBe(true);
-    expect(job['timeout-minutes']).toBe(120);
+    // 150 since 2026-12-04, with the deployed-page step bounded inside it
+    // (tests/the-client-certificate-keeps-its-log.law.test.ts).
+    expect(job['timeout-minutes']).toBe(150);
     const liveIndex = job.steps.findIndex((step: { id?: string }) => step.id === 'live');
     expect(liveIndex).toBeGreaterThan(installIndex);
     expect(job.steps[liveIndex].if).toBeUndefined();
@@ -222,6 +224,31 @@ describe('Ubuntu package installs go through one entry point and one mirror list
       expect(job.steps.indexOf(step)).toBeGreaterThan(liveIndex);
       expect(step.if).toContain("steps.live.outputs.ready == 'true'");
     }
+  });
+
+  it('never sets a workflow step timeout-minutes tighter than ubuntu-apt.sh default 9-minute retry budget', () => {
+    const tooTight: string[] = [];
+    for (const file of readdirSync('.github/workflows').filter((name) => /\.ya?ml$/.test(name))) {
+      const workflow = parse(readFileSync(join('.github/workflows', file), 'utf8'));
+      for (const [jobId, job] of Object.entries(
+        (workflow?.jobs ?? {}) as Record<
+          string,
+          { steps?: { name?: string; run?: string; 'timeout-minutes'?: number }[] }
+        >
+      )) {
+        for (const step of job.steps ?? []) {
+          const run = typeof step.run === 'string' ? step.run : '';
+          if (!run.includes('ubuntu-apt.sh')) continue;
+          const timeoutMin = step['timeout-minutes'];
+          if (typeof timeoutMin === 'number' && timeoutMin < 10) {
+            tooTight.push(
+              `${file} :: ${jobId} :: ${step.name ?? 'unnamed'} (${timeoutMin}m < 10m)`
+            );
+          }
+        }
+      }
+    }
+    expect(tooTight).toEqual([]);
   });
 
   it('changes only active Azure Ubuntu URIs, preserves trust and is idempotent', () => {
@@ -358,7 +385,7 @@ describe('Ubuntu package installs go through one entry point and one mirror list
           'http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:4 # ca-fallback: replaced mirror, tried last\n'
       );
       expect(readFileSync(join(root, 'apt.conf.d', '80-ca-bounded-fetch'), 'utf8')).toBe(
-        'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\n'
+        'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\nDPkg::Lock::Timeout "60";\n'
       );
       const again = run();
       expect(again).toContain('updated 0 source files');
@@ -465,7 +492,7 @@ describe('Ubuntu package installs go through one entry point and one mirror list
         shared.map((uri, i) => `${uri}\tpriority:${i + 1}\n`).join('')
       );
       expect(readFileSync(join(root, 'apt.conf.d', '80-ca-bounded-fetch'), 'utf8')).toBe(
-        'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\n'
+        'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\nDPkg::Lock::Timeout "60";\n'
       );
       entryPoint(root, ['rotate'], image);
       expect(readFileSync(list, 'utf8').split('\n')[0]).toBe(`${shared[1]}\tpriority:1`);
@@ -492,6 +519,97 @@ describe('Ubuntu package installs go through one entry point and one mirror list
     }
   });
 
+  it('reaps lingering apt/dpkg lock holders after a timed-out attempt before retrying on the next mirror', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ca-apt-reap-'));
+    try {
+      mkdirSync(join(root, 'sources.list.d'));
+      writeFileSync(
+        join(root, 'sources.list.d', 'ubuntu.sources'),
+        'Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: noble\nComponents: main\n'
+      );
+      writeFileSync(
+        join(root, 'apt-mirrors.txt'),
+        'https://archive.ubuntu.com/ubuntu/\tpriority:1\n'
+      );
+      const events = join(root, 'events.log');
+      const reapHook = join(root, 'reap.sh');
+      writeFileSync(reapHook, `#!/usr/bin/env bash\necho "reap:$1" >> "${events}"\n`, {
+        mode: 0o755,
+      });
+      const probe =
+        `echo "try" >> "${events}"; ` + `[ "$(grep -c '^try$' "${events}")" -ge 2 ] || sleep 10`;
+      entryPoint(root, ['run', 'sh', '-c', probe], {
+        UBUNTU_APT_ATTEMPT_SECONDS: '1',
+        UBUNTU_APT_REAP_HOOK: reapHook,
+      });
+      const log = readFileSync(events, 'utf8').trim().split('\n');
+      expect(log).toEqual(['try', 'reap:124', 'try']);
+
+      const script = readFileSync('scripts/ci/ubuntu-apt.sh', 'utf8');
+      expect(script).toContain("as_root pkill -TERM -x 'apt-get|apt|dpkg'");
+      expect(script).toContain("as_root pkill -KILL -x 'apt-get|apt|dpkg'");
+      expect(script).toContain('/var/lib/apt/lists/lock');
+      expect(script).toContain('/var/lib/dpkg/lock-frontend');
+      expect(script).toContain('as_root timeout --kill-after=15 "$seconds" "$@"');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('kills an orphaned lock-holding background child after timeout and succeeds on Attempt 2', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ca-apt-orphan-'));
+    try {
+      mkdirSync(join(root, 'sources.list.d'));
+      writeFileSync(
+        join(root, 'sources.list.d', 'ubuntu.sources'),
+        'Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: noble\nComponents: main\n'
+      );
+      writeFileSync(
+        join(root, 'apt-mirrors.txt'),
+        'http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n'
+      );
+      const pidFile = join(root, 'lingering.pid');
+      const lockFile = join(root, 'dpkg-lock-frontend');
+      const attemptsLog = join(root, 'attempts.log');
+      const wrapper = join(root, 'fake-playwright-install.sh');
+      writeFileSync(
+        wrapper,
+        `#!/usr/bin/env bash
+set -euo pipefail
+echo "attempt" >> "${attemptsLog}"
+count="$(wc -l < "${attemptsLog}" | tr -d ' ')"
+if [ "$count" -eq 1 ]; then
+  # Simulate Playwright spawning detached root apt-get holding dpkg lock-frontend
+  (
+    trap 'rm -f "${lockFile}"; exit 0' TERM
+    touch "${lockFile}"
+    sleep 30
+  ) </dev/null >/dev/null 2>&1 &
+  echo "$!" > "${pidFile}"
+  sleep 10
+fi
+if [ -f "${lockFile}" ]; then
+  echo "E: Could not get lock ${lockFile}" >&2
+  exit 100
+fi
+exit 0
+`,
+        { mode: 0o755 }
+      );
+
+      entryPoint(root, ['run', wrapper], {
+        UBUNTU_APT_ATTEMPT_SECONDS: '1',
+        UBUNTU_APT_LINGERING_PIDFILE: pidFile,
+        UBUNTU_APT_TEST_LOCK_FILE: lockFile,
+      });
+
+      expect(readFileSync(attemptsLog, 'utf8').trim().split('\n')).toEqual(['attempt', 'attempt']);
+      expect(readdirSync(root)).not.toContain('dpkg-lock-frontend');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('refuses a missing source directory', () => {
     const root = mkdtempSync(join(tmpdir(), 'ca-apt-mirror-'));
     try {
@@ -502,6 +620,133 @@ describe('Ubuntu package installs go through one entry point and one mirror list
       ).toThrow();
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // 2026-12-11 run 48899117444 (Diamond playfield shard 3/3): all Ubuntu mirrors
+  // returned Hit, yet `npx playwright install chromium --with-deps` exited 100 on
+  // all 3 attempts because the pre-installed Microsoft repo returned 403 Forbidden.
+  it('disables unrelated pre-installed packages.microsoft.com sources idempotently without touching Ubuntu or PGDG', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ca-apt-ms-'));
+    try {
+      mkdirSync(join(root, 'sources.list.d'));
+      const ubuntu = join(root, 'sources.list.d', 'ubuntu.sources');
+      const pgdg = join(root, 'sources.list.d', 'pgdg.list');
+      const msList = join(root, 'sources.list.d', 'microsoft-prod.list');
+      const msSources = join(root, 'sources.list.d', 'microsoft-prod.sources');
+      const ubuntuText =
+        'Types: deb\nURIs: https://archive.ubuntu.com/ubuntu\nSuites: noble\nComponents: main\n';
+      const pgdgText =
+        'deb [signed-by=/etc/apt/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt noble-pgdg main\n';
+      writeFileSync(ubuntu, ubuntuText);
+      writeFileSync(pgdg, pgdgText);
+      writeFileSync(
+        msList,
+        'deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/24.04/prod noble main\n'
+      );
+      writeFileSync(
+        msSources,
+        'Types: deb\nURIs: https://packages.microsoft.com/ubuntu/24.04/prod\nSuites: noble\nComponents: main\nEnabled: yes\n'
+      );
+
+      const run = () =>
+        execFileSync('python3', ['scripts/ci/ubuntu-apt-mirror.py', '--root', root], {
+          encoding: 'utf8',
+        });
+      const first = run();
+      expect(first).toContain('disabled third-party sources:');
+      expect(first).toContain('microsoft-prod.list');
+      expect(first).toContain('microsoft-prod.sources');
+      expect(readFileSync(ubuntu, 'utf8')).toBe(ubuntuText);
+      expect(readFileSync(pgdg, 'utf8')).toBe(pgdgText);
+      expect(readFileSync(msList, 'utf8')).toMatch(
+        /^# ca-disabled: unrelated runner repo \(packages\.microsoft\.com\): deb \[arch=amd64/
+      );
+      expect(readFileSync(msSources, 'utf8')).toContain('Enabled: no');
+      expect(readFileSync(msSources, 'utf8')).not.toContain('Enabled: yes');
+
+      // Idempotent on second run.
+      const second = run();
+      expect(second).not.toContain('disabled third-party sources:');
+      expect(readFileSync(msList, 'utf8').match(/ca-disabled:/g)).toHaveLength(1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('handles folded multiline URIs, indented continuation Enabled: no, uppercase HTTPS/:443, and fails closed on mixed Ubuntu+Microsoft stanzas', () => {
+    const run = (root: string) =>
+      execFileSync('python3', ['scripts/ci/ubuntu-apt-mirror.py', '--root', root], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+      });
+
+    // 1. Folded multiline URIs:
+    const rootMultiline = mkdtempSync(join(tmpdir(), 'ca-apt-ms-multi-'));
+    try {
+      mkdirSync(join(rootMultiline, 'sources.list.d'));
+      const ms = join(rootMultiline, 'sources.list.d', 'ms-folded.sources');
+      writeFileSync(
+        ms,
+        'Types: deb\nURIs:\n  https://packages.microsoft.com/ubuntu/24.04/prod\nSuites: noble\nComponents: main\n'
+      );
+      run(rootMultiline);
+      expect(readFileSync(ms, 'utf8')).toContain('\nEnabled: no\n');
+    } finally {
+      rmSync(rootMultiline, { recursive: true, force: true });
+    }
+
+    // 2. Indented `  Enabled: no` continuation line inside another field must NOT trick the parser.
+    const rootIndented = mkdtempSync(join(tmpdir(), 'ca-apt-ms-indent-'));
+    try {
+      mkdirSync(join(rootIndented, 'sources.list.d'));
+      const ms = join(rootIndented, 'sources.list.d', 'ms-indented.sources');
+      writeFileSync(
+        ms,
+        [
+          'Types: deb',
+          'URIs: https://packages.microsoft.com/ubuntu/24.04/prod',
+          'Suites: noble',
+          'Components: main',
+          'Description: Microsoft repo',
+          '  Enabled: no',
+          '',
+        ].join('\n')
+      );
+      run(rootIndented);
+      const after = readFileSync(ms, 'utf8');
+      expect(after).toMatch(/^Enabled: no$/m);
+    } finally {
+      rmSync(rootIndented, { recursive: true, force: true });
+    }
+
+    // 3. Uppercase HTTPS://PACKAGES.MICROSOFT.COM:443/...
+    const rootUpper = mkdtempSync(join(tmpdir(), 'ca-apt-ms-upper-'));
+    try {
+      mkdirSync(join(rootUpper, 'sources.list.d'));
+      const ms = join(rootUpper, 'sources.list.d', 'ms-upper.sources');
+      writeFileSync(
+        ms,
+        'Types: deb\nURIs: HTTPS://PACKAGES.MICROSOFT.COM:443/ubuntu/24.04/prod\nSuites: noble\nComponents: main\n'
+      );
+      run(rootUpper);
+      expect(readFileSync(ms, 'utf8')).toMatch(/^Enabled: no$/m);
+    } finally {
+      rmSync(rootUpper, { recursive: true, force: true });
+    }
+
+    // 4. Mixed Ubuntu + Microsoft URI stanza must fail closed without disabling Ubuntu.
+    const rootMixed = mkdtempSync(join(tmpdir(), 'ca-apt-ms-mixed-'));
+    try {
+      mkdirSync(join(rootMixed, 'sources.list.d'));
+      const mixed = join(rootMixed, 'sources.list.d', 'mixed.sources');
+      const mixedText =
+        'Types: deb\nURIs: https://archive.ubuntu.com/ubuntu https://packages.microsoft.com/ubuntu/24.04/prod\nSuites: noble\nComponents: main\n';
+      writeFileSync(mixed, mixedText);
+      expect(() => run(rootMixed)).toThrow(/mixed-URI stanza/i);
+      expect(readFileSync(mixed, 'utf8')).not.toContain('Enabled: no');
+    } finally {
+      rmSync(rootMixed, { recursive: true, force: true });
     }
   });
 });

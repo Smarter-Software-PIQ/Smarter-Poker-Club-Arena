@@ -1,0 +1,9 @@
+{
+  "id": "a-live-seat-comes-back-to-the-action-bar",
+  "rule": "A player still live at a table always finds that seat in the action bar on returning to the lobby, one tap from the table.",
+  "words": "ANYTIME THEY COME BACK TO THE GAME LOBBY, THERE \"CURRENT SEAT\" SHOULD 1O0$ ALWAYS BE LIVE AND RUNNING AND ALL THEY HAVE TO DO IS CLICK THE ACTION PILL",
+  "wordsKind": "verbatim",
+  "date": "2026-12-24",
+  "dateSource": "stated in the law",
+  "law": "tests/the-plus-opens-the-lobby-and-a-live-seat-comes-back.law.test.ts"
+}
