@@ -100,7 +100,8 @@ export async function loadFeaturePricing(force = false): Promise<Record<VIPFeatu
       }
     }
     for (const key of Object.keys(FEATURE_PRICING)) {
-      if (!serverPriced.has(key)) {
+      // A key that is never offered is not advertised, so its absence is right.
+      if (!serverPriced.has(key) && FEATURE_PRICING[key as VIPFeature].sold !== false) {
         drift.push(
           `${key}: advertised at ${FEATURE_PRICING[key as VIPFeature].costWithoutVip}, not for sale`
         );

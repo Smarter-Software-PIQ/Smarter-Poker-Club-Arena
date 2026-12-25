@@ -225,7 +225,8 @@ describe('the fits and the refit proposal', () => {
     // + the NLH cash 4-bet ranges (cashtwo25)
     // + the satellite seat price (satshort24)
     // + the recent crowd's river fold by position (rivbluff24)
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(30);
+    // + the rolling recent people prior (holdemfb24)
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(31);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();

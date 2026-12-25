@@ -9,6 +9,8 @@
  *      one accessor (familyOf, seenAt, raiseCellOf) and the whole-row sum of the long layer (rowGet);
  *   3. the record-versus-people ratio arithmetic (OMAHA_PEOPLE_PRIOR_RECORD_BETS) lives only in the one ratio function,
  *      which takes a KeyedReference (its key is the reference's measurement key);
+ *      the weight is named once more, by the one predicate omahaPeoplePriorTurnAddIsCarriedByHisRecord (a count
+ *      compared with the weight, no ratio; lead-25 ruling 2026-12-24), and nowhere else;
  *   4. no engine source but HorseRecordKey.ts makes a RecordKey by a cast;
  *   5. every reader that hands a record to a price builds its key with omahaOwnRecordKeyOf (no bare count pair).
  * The runtime half is aRecordReaderKeyHasAWriter.law.test.ts; the unit half aRecordKeyRefusesMixedUnits.test.ts.
@@ -99,10 +101,19 @@ export function recordKeyStaticViolations(
       'HorseOmahaFacingBetPeoplePrior.ts: omahaPeoplePriorRecordRatio does not take a KeyedReference'
     );
   const ratioUses = (pp?.src.match(/\bOMAHA_PEOPLE_PRIOR_RECORD_BETS\b/g) ?? []).length;
-  // the definition and the one formula (numerator and denominator)
-  if (ratioUses !== 3)
+  // The definition, the one formula (numerator and denominator) and, since 2026-12-24 (lead-25 ruling), ONE named
+  // predicate that compares a keyed read's shown count with the weight and does no ratio arithmetic:
+  // omahaPeoplePriorTurnAddIsCarriedByHisRecord. Comments are not uses. A fifth use, or a use in another function, fails.
+  const code = (pp?.src ?? '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  const codeUses = (code.match(/\bOMAHA_PEOPLE_PRIOR_RECORD_BETS\b/g) ?? []).length;
+  const predicate =
+    /export function omahaPeoplePriorTurnAddIsCarriedByHisRecord\(shown: number\): boolean \{\s*return Number\.isFinite\(shown\) && shown >= OMAHA_PEOPLE_PRIOR_RECORD_BETS;\s*\}/.test(
+      code
+    );
+  const allowed = predicate ? 4 : 3;
+  if (codeUses !== allowed)
     bad.push(
-      `HorseOmahaFacingBetPeoplePrior.ts: OMAHA_PEOPLE_PRIOR_RECORD_BETS used ${ratioUses} times (definition + one formula = 3)`
+      `HorseOmahaFacingBetPeoplePrior.ts: OMAHA_PEOPLE_PRIOR_RECORD_BETS used ${codeUses} times in code (definition + one formula = 3${predicate ? ', + the one named predicate = 4' : ''}; ${ratioUses} with comments)`
     );
   // 5. readers in the engine build their record keys with the one key function
   for (const f of fs) {

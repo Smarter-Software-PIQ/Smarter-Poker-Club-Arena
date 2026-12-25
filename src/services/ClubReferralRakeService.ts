@@ -71,6 +71,8 @@ export interface ClubReferralRakeSummary {
   clubId: string;
   ratePct: number;
   isAgent: boolean;
+  /** The owner is the house: no referral rake from their own club (Dan, 2026-12-24). */
+  isClubOwner?: boolean;
   isOwnerOrAdmin?: boolean;
   isDiamondClub: boolean;
   eligible: boolean;
@@ -152,6 +154,27 @@ export interface OwnerUpcomingPayoutRow {
   heldUnverified: number;
 }
 
+/** A player with 4+ verified referrals who is not an agent yet, asked or not. */
+export interface OwnerFourPlusPlayer {
+  userId: string;
+  playerName: string;
+  total: number;
+  verified: number;
+  /** Played a raked cash hand or sat down in a tournament. */
+  played: number;
+  sharedDevice: number;
+  sharedIp: number;
+  hasPendingRequest: boolean;
+}
+
+export interface OwnerSignupPromoSummary {
+  decemberSignups: number;
+  phoneVerified: number;
+  freeChipsPaid: number;
+  freeChipsOwed: number;
+  vipDollarSignups: number;
+}
+
 export interface ClubReferralOwnerOverview {
   clubId: string;
   clubTreasury: number;
@@ -160,6 +183,8 @@ export interface ClubReferralOwnerOverview {
   unverifiedHeldTotal: number;
   totalPaidToDate: number;
   pendingRequests: OwnerPendingAgentRequest[];
+  fourPlusPlayers: OwnerFourPlusPlayer[];
+  promoSummary: OwnerSignupPromoSummary | null;
   upcomingPayouts: OwnerUpcomingPayoutRow[];
 }
 
@@ -239,6 +264,7 @@ export async function getClubReferralRakeSummary(
       clubId: String(raw.club_id ?? clubId),
       ratePct: toNumber(raw.rate_pct) || CLUB_REFERRAL_RAKE_RATE_PCT,
       isAgent: Boolean(raw.is_agent),
+      isClubOwner: Boolean(raw.is_club_owner),
       isOwnerOrAdmin: Boolean(raw.is_owner_or_admin),
       isDiamondClub: Boolean(raw.is_diamond_club),
       eligible: Boolean(raw.eligible),
@@ -498,6 +524,11 @@ export async function getClubReferralOwnerOverview(
     const raw = data as Record<string, unknown>;
     const rawReqs = Array.isArray(raw.pending_requests) ? raw.pending_requests : [];
     const rawUpcoming = Array.isArray(raw.upcoming_payouts) ? raw.upcoming_payouts : [];
+    const rawFourPlus = Array.isArray(raw.four_plus_players) ? raw.four_plus_players : [];
+    const promo =
+      typeof raw.promo_summary === 'object' && raw.promo_summary !== null
+        ? (raw.promo_summary as Record<string, unknown>)
+        : null;
     return {
       clubId: String(raw.club_id ?? clubId),
       clubTreasury: toNumber(raw.club_treasury),
@@ -514,6 +545,23 @@ export async function getClubReferralOwnerOverview(
         status: String(r.status ?? 'pending'),
         createdAt: String(r.created_at ?? ''),
       })),
+      fourPlusPlayers: rawFourPlus.map((r: Record<string, unknown>) => ({
+        userId: String(r.user_id ?? ''),
+        playerName: String(r.username ?? 'Player'),
+        total: toNumber(r.total),
+        verified: toNumber(r.verified),
+        played: toNumber(r.played),
+        sharedDevice: toNumber(r.shared_device),
+        sharedIp: toNumber(r.shared_ip),
+        hasPendingRequest: r.has_pending_request === true,
+      })),
+      promoSummary: promo && {
+        decemberSignups: toNumber(promo.december_signups),
+        phoneVerified: toNumber(promo.phone_verified),
+        freeChipsPaid: toNumber(promo.free_chips_paid),
+        freeChipsOwed: toNumber(promo.free_chips_owed),
+        vipDollarSignups: toNumber(promo.vip_dollar_signups),
+      },
       upcomingPayouts: rawUpcoming.map((u: Record<string, unknown>) => ({
         referrerId: String(u.referrer_id ?? ''),
         referrerUsername: String(u.referrer_username ?? 'Player'),
@@ -525,6 +573,137 @@ export async function getClubReferralOwnerOverview(
     };
   } catch (err) {
     reportError(err, 'ClubReferralRakeService.owner_overview_exception');
+    return null;
+  }
+}
+
+/** Approve a player as an Agent at the percentage the owner picked, asked or not. */
+export async function approveReferralAgent(
+  clubId: string,
+  userId: string,
+  commissionRate: number
+): Promise<{ success: boolean; attachedPlayers: number; error?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('fn_approve_referral_agent', {
+      p_club_id: clubId,
+      p_user_id: userId,
+      p_commission_rate: commissionRate,
+    });
+    if (error) throw error;
+    const raw = (data ?? {}) as Record<string, unknown>;
+    return {
+      success: raw.success === true,
+      attachedPlayers: toNumber(raw.attached_players),
+      error: typeof raw.error === 'string' ? raw.error : undefined,
+    };
+  } catch (err) {
+    reportError(err, 'ClubReferralRakeService.approve_referral_agent');
+    return {
+      success: false,
+      attachedPlayers: 0,
+      error: 'Could Not Approve That Player. Try Again.',
+    };
+  }
+}
+
+/** Put a mis-tapped approval back, whole, inside 24 hours. */
+export async function undoReferralAgent(
+  clubId: string,
+  userId: string
+): Promise<{ success: boolean; movedBack: number; error?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('fn_undo_referral_agent', {
+      p_club_id: clubId,
+      p_user_id: userId,
+    });
+    if (error) throw error;
+    const raw = (data ?? {}) as Record<string, unknown>;
+    return {
+      success: raw.success === true,
+      movedBack: toNumber(raw.moved_back),
+      error: typeof raw.error === 'string' ? raw.error : undefined,
+    };
+  } catch (err) {
+    reportError(err, 'ClubReferralRakeService.undo_referral_agent');
+    return { success: false, movedBack: 0, error: 'Could Not Undo That Approval. Try Again.' };
+  }
+}
+
+export interface GrowthPlayer {
+  userId: string;
+  name: string;
+  /** Joined, or for a player who is owed chips, owed since. */
+  since: string;
+  phoneVerified: boolean;
+  emailVerified: boolean;
+  invitedBy: string | null;
+}
+
+export interface NewAgentProgress {
+  userId: string;
+  name: string;
+  approvedAt: string;
+  commissionRate: number;
+  canUndo: boolean;
+  players: number;
+  activePlayers: number;
+  rake: number;
+  newSignups: number;
+}
+
+export interface ClubGrowthOverview {
+  unverified: GrowthPlayer[];
+  unverifiedCount: number;
+  owed: GrowthPlayer[];
+  funnel: { signedUp: number; verified: number; paid: number; played: number; cameBack: number };
+  newAgents: NewAgentProgress[];
+}
+
+const rows = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
+
+const growthPlayer = (raw: Record<string, unknown>): GrowthPlayer => ({
+  userId: String(raw.user_id ?? ''),
+  name: String(raw.username ?? 'Player'),
+  since: String(raw.owed_since ?? raw.joined_at ?? ''),
+  phoneVerified: raw.phone_verified === undefined || raw.phone_verified === true,
+  emailVerified: raw.email_verified === undefined || raw.email_verified === true,
+  invitedBy: typeof raw.invited_by === 'string' ? raw.invited_by : null,
+});
+
+/** Null when it could not be read: the page then shows what it always did. */
+export async function getClubGrowthOverview(clubId: string): Promise<ClubGrowthOverview | null> {
+  try {
+    const { data, error } = await supabase.rpc('fn_club_growth_overview', { p_club_id: clubId });
+    if (error) throw error;
+    const raw = (data ?? {}) as Record<string, unknown>;
+    if (raw.success !== true) return null;
+    const funnel = (raw.funnel ?? {}) as Record<string, unknown>;
+    return {
+      unverified: rows(raw.unverified).map(growthPlayer),
+      unverifiedCount: toNumber(raw.unverified_count),
+      owed: rows(raw.owed).map(growthPlayer),
+      funnel: {
+        signedUp: toNumber(funnel.signed_up),
+        verified: toNumber(funnel.verified),
+        paid: toNumber(funnel.paid),
+        played: toNumber(funnel.played),
+        cameBack: toNumber(funnel.came_back),
+      },
+      newAgents: rows(raw.new_agents).map((a) => ({
+        userId: String(a.user_id ?? ''),
+        name: String(a.username ?? 'Player'),
+        approvedAt: String(a.approved_at ?? ''),
+        commissionRate: toNumber(a.commission_rate),
+        canUndo: a.can_undo === true,
+        players: toNumber(a.players),
+        activePlayers: toNumber(a.active_players),
+        rake: toNumber(a.rake),
+        newSignups: toNumber(a.new_signups),
+      })),
+    };
+  } catch (err) {
+    reportError(err, 'ClubReferralRakeService.growth_overview');
     return null;
   }
 }

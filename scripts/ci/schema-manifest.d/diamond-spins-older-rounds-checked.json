@@ -1,0 +1,5 @@
+{
+  "_owner": "fix/diamond-spins-older-rounds-say-checked",
+  "tables": [],
+  "functions": ["fn_choice_road_end", "fn_choice_round_checked"]
+}

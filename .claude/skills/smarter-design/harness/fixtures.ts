@@ -285,6 +285,91 @@ const memberRewards = (lane: 'arena' | 'missions') => ({
   },
 });
 export const rpcFixtures: Record<string, unknown> = {
+  /* Agent Management: who is ready to be an agent (AgentReferralCases). */
+  fn_club_referral_owner_overview: {
+    success: true,
+    club_id: CLUB_UUID,
+    club_treasury: 6396006.56,
+    upcoming_monday_liability: 214.6,
+    treasury_shortfall: 0,
+    unverified_held_total: 38.2,
+    total_paid_to_date: 0,
+    pending_requests: [
+      {
+        id: 'request-1',
+        user_id: 'referrer-1',
+        username: 'ButtonClicker',
+        referral_count_at_request: 9,
+        requested_commission_rate: 0.4,
+        status: 'pending',
+        created_at: '2026-12-23T19:19:36Z',
+      },
+    ],
+    four_plus_players: [
+      {
+        user_id: 'referrer-1',
+        username: 'ButtonClicker',
+        total: 46,
+        verified: 33,
+        played: 27,
+        shared_device: 0,
+        shared_ip: 0,
+        has_pending_request: true,
+      },
+      {
+        user_id: 'referrer-2',
+        username: 'RiverRat',
+        total: 10,
+        verified: 6,
+        played: 2,
+        shared_device: 3,
+        shared_ip: 4,
+        has_pending_request: false,
+      },
+    ],
+    promo_summary: {
+      december_signups: 89,
+      phone_verified: 67,
+      free_chips_paid: 55,
+      free_chips_owed: 12,
+      vip_dollar_signups: 10,
+    },
+    upcoming_payouts: [],
+  },
+  /* Agent Management: signups, owed chips and new agents (AgentGrowthCases). */
+  fn_club_growth_overview: {
+    success: true,
+    unverified_count: 22,
+    unverified: ['LuckyLou', 'TurnQueen', 'BigBlindBen', 'SetMiner', 'FoldedAces', 'RiverQ'].map(
+      (username, i) => ({
+        user_id: `unverified-${i}`,
+        username,
+        joined_at: now,
+        phone_verified: i % 3 === 1,
+        email_verified: i % 3 === 2,
+        invited_by: i % 2 === 0 ? 'ButtonClicker' : null,
+      })
+    ),
+    owed: ['PocketRockets', 'CheckRaise'].map((username, i) => ({
+      user_id: `owed-${i}`,
+      username,
+      owed_since: '2026-12-23T18:00:00Z',
+    })),
+    funnel: { signed_up: 89, verified: 67, paid: 55, played: 41, came_back: 19 },
+    new_agents: [
+      {
+        user_id: 'agent-new-1',
+        username: 'StackBuilder',
+        approved_at: '2026-12-24T12:00:00Z',
+        commission_rate: 0.35,
+        can_undo: true,
+        players: 24,
+        active_players: 11,
+        rake: 182.4,
+        new_signups: 3,
+      },
+    ],
+  },
   /* Promotions: the owner's view of the first deposit bonus and its tools. */
   fn_club_promo_deposit_requests: {
     allowed: true,
@@ -437,6 +522,8 @@ export const rpcFixtures: Record<string, unknown> = {
   get_my_full_profile: [
     {
       id: ownerId,
+      club_arena_tos_accepted_at: '2026-11-20T00:00:00Z',
+      club_arena_tos_revision: TERMS_REVISION,
       username: 'KingDan',
       alias: 'KingDan',
       display_name: 'Dan',
@@ -1098,6 +1185,13 @@ export const fixtures = {
         /* Read from the app, so a new revision never puts the terms over every shot. */
         club_arena_tos_revision: TERMS_REVISION,
       },
+      {
+        id: 'referrer-1',
+        username: 'ButtonClicker',
+        avatar_url:
+          'https://kuklfnapbkmacvwxktbh.supabase.co/storage/v1/object/public/custom-avatars/generated/6bcbc505-1add-4f2b-b206-0cc254aff8e6_1798052526052.png',
+      },
+      { id: 'referrer-2', username: 'RiverRat', avatar_url: null },
       /* Connections' players (Friends page, batch P5) and Credit Admin agent
          names (batch O2), after the owner: a single-row read takes the first row. */
       {

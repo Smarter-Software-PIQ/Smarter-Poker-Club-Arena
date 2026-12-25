@@ -3510,6 +3510,27 @@ groups:
             DESC LIMIT 50; then open that card at that screen size.
           runbook: 'docs/runbooks/client-errors.md'
 
+      # THE TERMS KEEP NOBODY OUT (2026-12-24). 21 players were refused over
+      # four hours, a few an hour, and no alert fired. A player refused here
+      # cannot enter Club Arena at all, so this one is critical.
+      - alert: PlayersLockedOutByTerms
+        expr: |
+          poker_terms_refused_users_60m >= 3
+        for: 0m
+        labels:
+          severity: critical
+          component: client
+        annotations:
+          summary: '{{ $value }} players could not accept the terms in the last hour, and cannot enter Club Arena'
+          description: |
+            The database refuses the terms revision the published client sends.
+            It must accept both the revision being replaced and the new one:
+            compare TERMS_REVISION in src/components/legal/legalDates.ts, at the
+            commit in /hub/club-arena/build-info.json, with the revisions named
+            in public.fn_ca_accept_terms_revision. Fix the function by a
+            migration that names both. Do not roll the client back alone.
+          runbook: 'docs/runbooks/client-errors.md'
+
   # ═══════════════════════════════════════════════════════════════════════
   # HORSE BRAIN PHASE 15: OUT-OF-DOMAIN AND SILENCE ALARMS (2026-10-16)
   # ═══════════════════════════════════════════════════════════════════════
