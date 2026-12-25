@@ -42,7 +42,6 @@ interface Member {
   totalRake: number;
   handsPlayed: number;
   joinedAt: Date;
-  lastActive: Date | null;
   isBanned: boolean;
 }
 
@@ -128,7 +127,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
       const { data, error } = await supabase
         .from('club_members')
         .select(
-          'user_id, role, chip_balance, held_chips, locked_chips, promo_balance, credit_used, hands_played, created_at, last_active, status, total_rake:total_rake_paid'
+          'user_id, role, chip_balance, held_chips, locked_chips, promo_balance, credit_used, hands_played, created_at, status, total_rake:total_rake_paid'
         )
         .eq('club_id', resolvedId)
         .order('created_at', { ascending: true })
@@ -175,7 +174,6 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
             totalRake: Number(m.total_rake) || 0,
             handsPlayed: Number(m.hands_played) || 0,
             joinedAt: new Date(m.created_at),
-            lastActive: m.last_active ? new Date(m.last_active) : null,
             isBanned: m.status === 'banned',
           };
         })
