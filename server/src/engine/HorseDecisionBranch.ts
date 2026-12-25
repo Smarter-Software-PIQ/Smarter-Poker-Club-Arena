@@ -418,6 +418,7 @@ export const HORSE_DECISION_STEPS = Object.freeze([
   'full_pot_near_pot_wager',
   'holdem_all_in_call',
   'holdem_change_aware_facing_bet',
+  'holdem_closing_raise',
   'holdem_cash_weak_pair_turn_call',
   'holdem_facing_bet_own_evidence',
   'holdem_facing_bet_two_sided',

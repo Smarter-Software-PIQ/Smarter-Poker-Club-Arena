@@ -13,7 +13,10 @@
     "looseVpip": 0.38,
     "minEvidence": 18.942589,
     "priorHands": 16,
-    "startingVpip": { "full": 0.2238, "short": 0.3633 },
+    "startingVpip": {
+      "full": 0.2238,
+      "short": 0.3633
+    },
     "poolPeople": 6,
     "minPeople": 5
   },
@@ -188,7 +191,47 @@
     "32o",
     "22"
   ],
-  "refused": { "over4": { "players": 2, "jams": 2, "why": "a 5-bet or later is not read" } },
+  "refused": {
+    "over4": {
+      "players": 2,
+      "jams": 2,
+      "why": "a 5-bet or later is not read"
+    }
+  },
+  "pools": [
+    {
+      "what": "role of the all in (the full raises before it): open, re-raise, over a 3-bet",
+      "unit": "equity of the shown hand class against a random hand, each person one number",
+      "groups": [
+        {
+          "name": "open",
+          "n": 12,
+          "players": 10,
+          "mean": 0.5919,
+          "se": 0.0463
+        },
+        {
+          "name": "rejam",
+          "n": 24,
+          "players": 12,
+          "mean": 0.5858,
+          "se": 0.0358
+        },
+        {
+          "name": "over3",
+          "n": 7,
+          "players": 6,
+          "mean": 0.6775,
+          "se": 0.0332
+        }
+      ],
+      "chi2": 4.21,
+      "df": 2,
+      "p": 0.1219,
+      "detects": 0.1367,
+      "pooled": true
+    }
+  ],
   "cells": {
     "open": {
       "players": 10,

@@ -49,6 +49,43 @@ export interface PairedBoardFoldInput {
   toCall?: number;
   pot: number;
   v86MultiStreetUnblocked?: boolean;
+  /**
+   * omahaPairedBoardFoldPricesTheCallTheHorseCanMake (default off; only `true` turns it on): the token-call line
+   * (required equity under 15% is left to the brain) reads the call the Horse can make and the pot that call can
+   * win (pairedBoardCallablePrice), not the whole bet faced. Absent or false: exactly as before.
+   */
+  priceTheCallTheHorseCanMake?: boolean;
+}
+
+/**
+ * THE PRICE OF THE CALL THE HORSE CAN MAKE (omahaPairedBoardFoldPricesTheCallTheHorseCanMake, 2026-12-25, PLO lead-26
+ * worker hupair31; docs/horse-root-causes.d/the-paired-board-fold-priced-a-call-the-horse-could-not-make.md).
+ *
+ * A Horse with 1.7 big blinds facing a bet of 15 can put in 1.7, and can win only the part of the pot those 1.7 match.
+ * The fold below read its price on the whole bet faced (15 over pot + 15), so a call offered at 7% read as 23% and the
+ * rule's own under-15% line never saw a short stack. This is that price on the chips that can go in: call = the bet
+ * faced capped at the Horse's stack; pot = the pot less the part of every other live bet the Horse's call cannot match.
+ * When the bet faced is within the stack it is exactly toCall / (pot + toCall). Pure arithmetic on public chip counts:
+ * no card, no identity, no random draw.
+ */
+export function pairedBoardCallablePrice(i: {
+  hero: Pick<SeatPlayer, 'stack' | 'bet' | 'user_id'>;
+  players: Array<Pick<SeatPlayer, 'user_id' | 'is_folded' | 'bet'>>;
+  toCall: number;
+  pot: number;
+}): { call: number; pot: number; price: number } {
+  const stack = Number.isFinite(i.hero.stack) ? Math.max(0, i.hero.stack) : 0;
+  const toCall = Number.isFinite(i.toCall) ? Math.max(0, i.toCall) : 0;
+  const call = Math.min(toCall, stack);
+  const matched = (Number.isFinite(i.hero.bet) ? Math.max(0, i.hero.bet || 0) : 0) + call;
+  let unmatched = 0;
+  for (const p of i.players) {
+    if (p.user_id === i.hero.user_id) continue;
+    const bet = Number.isFinite(p.bet) ? Math.max(0, p.bet || 0) : 0;
+    if (bet > matched) unmatched += bet - matched;
+  }
+  const pot = Math.max(0, (Number.isFinite(i.pot) ? Math.max(0, i.pot) : 0) - unmatched);
+  return { call, pot, price: call / (pot + call || 1) };
 }
 
 export function boardIsPaired(board: Card[]): boolean {
@@ -80,7 +117,10 @@ export function ploPairedBoardMustFold(i: PairedBoardFoldInput): boolean {
   if (!(category > 0) || category >= FULL_HOUSE) return false;
 
   const pot = Number.isFinite(i.pot) ? Math.max(0, i.pot) : 0;
-  const requiredEquity = toCall / (pot + toCall || 1);
+  const requiredEquity =
+    i.priceTheCallTheHorseCanMake === true
+      ? pairedBoardCallablePrice({ hero: i.hero, players: i.players, toCall, pot }).price
+      : toCall / (pot + toCall || 1);
   if (requiredEquity < TOKEN_CALL_REQUIRED_EQUITY) return false;
 
   const bettorAllIn = i.players.some(

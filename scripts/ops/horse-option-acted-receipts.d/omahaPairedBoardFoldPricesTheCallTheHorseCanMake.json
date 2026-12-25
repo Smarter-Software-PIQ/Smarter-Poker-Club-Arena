@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaPairedBoardFoldPricesTheCallTheHorseCanMake (do not edit by hand)",
+  "option": "omahaPairedBoardFoldPricesTheCallTheHorseCanMake",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": ["omaha_paired_board_fold_callable_price_stood_aside"],
+    "prefixes": ["omaha_paired_board_fold_callable_price_"],
+    "unlessOn": []
+  }
+}
