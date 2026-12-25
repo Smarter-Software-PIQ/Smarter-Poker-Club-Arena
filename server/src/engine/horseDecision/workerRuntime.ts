@@ -4717,6 +4717,8 @@ export class HorseDecisionWorkerRuntime {
         observerView,
         governorScale,
         computeMs,
+        // THE DRAW SEED (2026-12-25, replay35): record only, the value this decision's stream was restored to above.
+        rngSeed: rngBefore,
       });
       // Reserve before promising issuance. The synchronous lane cannot run a
       // commit until send returns; a failed send relinquishes only this reservation.
@@ -6327,6 +6329,8 @@ export class HorseDecisionWorkerRuntime {
         // were stored on 710 decisions Dec 20-22).
         opponentRecords: retained.opponentRecords,
         observerView: retained.observerView,
+        // THE DRAW SEED (2026-12-25, replay35): record only; the second look ran on the fast look's own value.
+        rngSeed: request.rngBefore,
       });
       this.send({
         type: 'DEEP_RESULT',

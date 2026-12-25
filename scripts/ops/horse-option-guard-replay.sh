@@ -216,7 +216,7 @@ echo "job hands $(gzip -dc $R/ext/people.jsonl.gz | wc -l | tr -d ' ')"
 #     INSIDE a value, so `ov: {h: 0, v: null}` (a Horse with no judged hand yet) reached the replay as `{h: 0}`, which the
 #     pin refuses: 195 of 17,232 nodes replayed with no own figure (PLO6 preflop excess +49% +/- 9, n 32).
 q "select jsonb_build_object('h', r.hand_id, 'd', (select coalesce(jsonb_agg((select jsonb_object_agg(kv.key, kv.value) from jsonb_each(e) kv
-     where kv.key in ('o', 's', 'a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op', 'el'))), '[]'::jsonb) from jsonb_array_elements(r.decisions) e where e ? 'o'))
+     where kv.key in ('o', 's', 'a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op', 'el', 'rs'))), '[]'::jsonb) from jsonb_array_elements(r.decisions) e where e ? 'o'))
    from ca_horse_decision_records r join hand_history h on h.id = r.hand_id
    where h.has_human and $TSQL and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE'" | gzip > $R/ext/records.jsonl.gz
 echo "job hands with a live decision record $(gzip -dc $R/ext/records.jsonl.gz | wc -l | tr -d ' ')"
