@@ -558,8 +558,6 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
         'lane HVH-MULTI multiway terms: correlated all-fold continuation outcomes and calls with players behind',
       'src/engine/omahaMathCore/OmahaDraws.ts':
         'lane DRAWS exact draw profile and measured later-street term, on the math core one-step fallback path only',
-      'src/engine/omahaMathCore/peopleTables.v1.json':
-        'the math core people tables (sweepH 2026-12-25; provenance public_actions / showdown_only): what PEOPLE do at the spots the core prices an opponent on (answers to wagers by street, line, size and players, wager frequencies, shown non-value shares, preflop frequencies, answers to a preflop raise, fold by board texture), measured cells only; no Horse decision is counted in any cell and no identity key exists; core default off',
       'src/engine/omahaMathCore/OmahaMathCoreAcceptance.ts':
         'COREGUARD: the acceptance law of an omahaMathCore decision (exact legalize, the core run standalone from the decide catch); nothing between the core and the table alters its choice',
       'src/engine/opponentHud/OmahaMathCoreHudRecords.ts':
