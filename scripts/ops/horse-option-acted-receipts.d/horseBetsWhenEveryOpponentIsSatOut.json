@@ -6,6 +6,7 @@
     "releaseDefault": "off",
     "source": "declared",
     "keys": [
+      "every_opponent_sat_out_all_in_only",
       "every_opponent_sat_out_already_wagers",
       "every_opponent_sat_out_bet",
       "every_opponent_sat_out_no_legal_wager",
