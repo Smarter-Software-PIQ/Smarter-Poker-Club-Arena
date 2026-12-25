@@ -98,8 +98,27 @@ describe('an unanswered seat read is asked again until it is answered', () => {
   });
 
   it('every way the read can fail asks again, and so does a restored page', () => {
-    expect(MULTI.match(/askForSeatsAgain\(\);/g)).toHaveLength(3);
+    expect(MULTI.match(/askForSeatsAgain\(\);/g)).toHaveLength(4);
     expect(MULTI).toContain("window.addEventListener('pageshow', recover);");
+  });
+});
+
+describe('a leave and the close that follows it are one act', () => {
+  it('whichever handler removes the tab says so before the next message arrives', () => {
+    for (const [from, removed] of [
+      ["useMasterBusSubscription('TABLE_LEFT'", 'newTables'],
+      ["if (payload?.action !== 'CLOSE_TABLE_TAB'", 'next'],
+    ]) {
+      const handler = MULTI.slice(MULTI.indexOf(from));
+      const known = handler.indexOf(`tablesRef.current = ${removed};`);
+      expect(known, from).toBeGreaterThan(-1);
+      expect(known, from).toBeLessThan(handler.indexOf(`setTables(${removed});`));
+    }
+  });
+
+  it('a closed Lightning room is matched by its game, not by a table id it never had', () => {
+    expect(closedTableFor(3, 0, 'cluster').clusterId).toBe('cluster');
+    expect(MULTI).toContain('row.cluster_id === closed.clusterId');
   });
 });
 
