@@ -12,7 +12,15 @@
  * that the required check refuses every way of running neither.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -173,29 +181,46 @@ describe('the tests that read the repository', () => {
   });
 
   it('a test that reads the repository without being known fails, and is told what to add', () => {
+    // In a copy, never in server/src: tests beside this one list that tree and
+    // read every file in it, and one met this file as it was removed (2026-12-25).
+    const repo = mkdtempSync(join(tmpdir(), 'unknown-reader-'));
+    const server = join(repo, 'server');
+    const testing = join(server, 'src/testing');
     const name = 'src/testing/zzUnknownReader.test.ts';
-    const path = join(SERVER, name);
-    const body = (mark: string) => `${mark}
+    const run = (mark: string) => {
+      writeFileSync(
+        join(server, name),
+        `${mark}
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 const up = '..';
 it('reads', () => expect(readFileSync([up, 'package.json'].join('/'), 'utf8')).toContain('{'));
-`;
-    const run = (mark: string) => {
-      writeFileSync(path, body(mark));
+`
+      );
       return spawnSync('npx', ['vitest', 'run', name], {
-        cwd: SERVER,
+        cwd: server,
         encoding: 'utf8',
         env: { ...process.env, VITEST: undefined, NODE_ENV: 'test' },
       });
     };
     try {
+      mkdirSync(testing, { recursive: true });
+      for (const file of ['everyRepositoryReaderIsKnown.ts', 'repositoryReaders.ts'])
+        copyFileSync(join(SERVER, 'src/testing', file), join(testing, file));
+      symlinkSync(join(SERVER, 'node_modules'), join(server, 'node_modules'));
+      for (const dir of [repo, server])
+        writeFileSync(join(dir, 'package.json'), '{ "type": "module" }');
+      writeFileSync(
+        join(server, 'vitest.config.ts'),
+        `export default { test: { setupFiles: ['./src/testing/everyRepositoryReaderIsKnown.ts'] } };`
+      );
       const unknown = run('');
       expect(unknown.status).not.toBe(0);
       expect(unknown.stdout + unknown.stderr).toContain(`// ${READER_MARK}`);
-      expect(run(`// ${READER_MARK}`).status).toBe(0);
+      const marked = run(`// ${READER_MARK}`);
+      expect(marked.status, marked.stdout + marked.stderr).toBe(0);
     } finally {
-      rmSync(path, { force: true });
+      rmSync(repo, { recursive: true, force: true });
     }
   }, 120_000);
 

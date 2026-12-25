@@ -17,3 +17,8 @@ what those branches ran before. The other cases are unchanged.
 `tests/a-database-change-runs-the-engine-tests-that-read-it.law.test.ts` now
 evaluates both jobs' real conditions for seven classifier answers. On the old
 workflow it fails for the older branch: neither job runs.
+
+The same law file wrote a temporary test into `server/src` while it ran. Tests
+beside it list that tree and read every file in it, so one could meet the file
+as it was removed: `vip-is-bought-with-money-only` failed that way on this
+branch's first run. The probe now runs in its own temporary copy.
