@@ -90,6 +90,7 @@ import {
   HOLDEM_FACING_BET_TOP_REGIONS,
   HOLDEM_TURN_FACING_BET_OWN_PRIOR_BETS,
 } from './HorseHoldemFacingBetPeoplePrior.js';
+import { holdemFacingBetRecentOwnShares } from './HorseHoldemFacingBetPeoplePriorRecent.js';
 import {
   holdemRiverChopBetGain,
   holdemRiverChopOnly,
@@ -32457,8 +32458,18 @@ export class HorseLogic {
           decision = namedStep('holdem_turn_river_plan_on_people', decision, (stepIn) =>
             this.holdemTurnRiverPlanOnPeople(stepIn, player, gs, vi, opts)
           );
+        // holdemRiverFacingBetPriorIsRecentPeopleMeasured (holdemfb24, default off): the same river price on people's
+        // RECENT river bets, each person counted once; when on it supersedes the live table (the live path is skipped).
+        if (
+          opts.holdemRiverFacingBetPriorIsRecentPeopleMeasured === true &&
+          opts.holdemFacingBetIsTwoSidedAndRecencyPriced !== true
+        )
+          decision = namedStep('holdem_river_facing_bet_on_recent_people', decision, (stepIn) =>
+            this.holdemRiverFacingBetOnRecentPeople(stepIn, player, gs, vi, opts)
+          );
         if (
           opts.holdemRiverFacingBetPriorIsPeopleMeasured === true &&
+          opts.holdemRiverFacingBetPriorIsRecentPeopleMeasured !== true &&
           opts.holdemFacingBetIsTwoSidedAndRecencyPriced !== true
         )
           decision = namedStep('holdem_river_facing_bet_on_people', decision, (stepIn) =>
@@ -54467,6 +54478,123 @@ export class HorseLogic {
       return called;
     } catch {
       if (tele) noteFire('holdem_river_people_prior_unpriced');
+      return decision;
+    }
+  }
+
+  /**
+   * holdemRiverFacingBetPriorIsRecentPeopleMeasured (PLO lead-24 worker holdemfb24 2026-12-21, default off, read
+   * `=== true`): the live holdemRiverFacingBetOnPeople's scope and price (NLH cash table and Lightning, one board,
+   * heads-up at the bet, the river's FIRST bet, the brain's FOLD becomes a call when the call's value clears its
+   * error), with people's population cells read from the RECENT table, each person counted once, a cell with fewer
+   * than 5 people or one person above 0.30 of its bets falling back to its parent
+   * (HorseHoldemFacingBetPeoplePriorRecent.ts). The bettor's own shown river bets are read as the live price reads
+   * them. Reads no other option's switch (the mean-error margin is not read). Never folds a call, never raises,
+   * prices nothing facing a raise. Draws nothing from fastRandom.
+   */
+  private static holdemRiverFacingBetOnRecentPeople(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    opts: HorseDecideOpts
+  ): HorseDecision {
+    if (opts.holdemRiverFacingBetPriorIsRecentPeopleMeasured !== true) return decision;
+    if (decision.action !== 'fold' || gs.stage !== 'river') return decision;
+    if (
+      String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
+      vi.isOmaha ||
+      vi.isShortDeck ||
+      vi.isFixedLimit ||
+      vi.holeCount !== 2 ||
+      isTournamentMode(gs) ||
+      gs.bombPot === true ||
+      gs.allInOrFold === true ||
+      ((gs as { communityCards2?: readonly unknown[] }).communityCards2?.length ?? 0) > 0 ||
+      !Array.isArray(player.cards) ||
+      player.cards.length !== 2
+    )
+      return decision;
+    const live = gs.players.filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    if (live.length !== 1) return decision;
+    const opp = live[0] as SeatPlayer;
+    const tele = telemetryOn(opts);
+    try {
+      const board = gs.communityCards ?? [];
+      if (board.length !== 5) return decision;
+      const heroIn = Math.max(0, Number(player.bet ?? 0));
+      const villainIn = Math.max(0, Number(opp.bet ?? 0));
+      const currentBet = Math.max(Number(gs.currentBet ?? 0), villainIn);
+      const heroStack = Math.max(0, Number(player.stack ?? 0));
+      const owed = currentBet - heroIn;
+      if ((gs.actionHistory ?? []).some((x) => x.stage === 'river' && x.action === 'fold'))
+        return decision;
+      const riverWagers = (gs.actionHistory ?? []).filter(
+        (x) =>
+          x.stage === 'river' &&
+          (x.action === 'bet' || x.action === 'raise' || x.action === 'all_in')
+      );
+      if (
+        !(owed > 0) ||
+        heroIn > 0 ||
+        !(heroStack > 0) ||
+        riverWagers.length !== 1 ||
+        (riverWagers[0] as { seat: number }).seat !== opp.seat
+      )
+        return decision;
+      const toCall = Math.min(owed, heroStack);
+      const pot = Math.max(0, Number(gs.pot ?? 0));
+      const winnable = pot - (owed - toCall);
+      const before = pot - villainIn;
+      if (!(before > 0) || !(winnable > 0)) return decision;
+      const ratio = villainIn / before;
+      const wins = holdemFacingBetRegionWins(player.cards, board);
+      if (wins === null) {
+        if (tele) noteFire('holdem_river_recent_people_prior_unpriced');
+        return decision;
+      }
+      const line = holdemFacingBetLineOf(gs.actionHistory, opp.seat);
+      const shares = holdemFacingBetRecentOwnShares(
+        ratio,
+        line,
+        holdemFacingBetPotOf(gs.actionHistory),
+        opts.mind !== false ? holdemBetReadOf(opp.user_id, line, ratio) : null
+      );
+      if (tele && shares.shown > 0) noteFire('holdem_river_recent_people_prior_own_record_read');
+      const price = holdemFacingBetPrice(
+        wins.wins,
+        shares,
+        winnable,
+        toCall,
+        rakeDrag(pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat))
+      );
+      if (price === null) {
+        if (tele) noteFire('holdem_river_recent_people_prior_unpriced');
+        return decision;
+      }
+      if (!price.call) {
+        if (tele) noteFire('holdem_river_recent_people_prior_fold_stands');
+        return decision;
+      }
+      const called = this.legalize(
+        { action: 'call', amount: toCall, thinkTime: 0 },
+        player,
+        gs,
+        vi
+      );
+      if (called.action !== 'call' && called.action !== 'all_in') {
+        if (tele) noteFire('holdem_river_recent_people_prior_unpriced');
+        return decision;
+      }
+      if (tele) {
+        noteFire('holdem_river_recent_people_prior_call');
+        noteDecisionRuleReceipt('holdem_river_recent_people_prior_call', decision, called);
+      }
+      return called;
+    } catch {
+      if (tele) noteFire('holdem_river_recent_people_prior_unpriced');
       return decision;
     }
   }
