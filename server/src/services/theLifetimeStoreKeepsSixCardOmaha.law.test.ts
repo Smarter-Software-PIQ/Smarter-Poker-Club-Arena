@@ -23,8 +23,10 @@
  *      applies, saves and counts no PLO6 hand (it is the build it was), and a PLO6 population row never moves the
  *      sync point the three decision families are caught up from.
  *   7  the migration widens the check and the three profile functions to 'plo6', adds the v3 page and the family
- *      list function, and leaves fn_opponent_hud_hands_page and _v2 as they are; the engine asks v3 first and falls
- *      back to v2, then to the first page function.
+ *      list function, and leaves fn_opponent_hud_hands_page and _v2 as they are.
+ *   8  the page with PLO6 hands (v3) is read only by a store that keeps PLO6, which then catches PLO6 hands up after
+ *      a restart; a store that keeps the three families and the player HUD's catch-up read the page they always read
+ *      (v2, then the first page function), call for call.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -422,27 +424,12 @@ describe('the lifetime store keeps a six-card Omaha family', () => {
     expect(v3).not.toMatch(/p->'cards'|table_hole_cards/);
     expect(sql.split(/^BEGIN;$/m)).toHaveLength(2);
     expect(sql.trimEnd().endsWith('COMMIT;')).toBe(true);
-    // the engine: v3 first, then v2, then the first page function; a missing family function means the three
-    const called: string[] = [];
+    // a missing family function means the three decision families
     const missing = { code: 'PGRST202', message: 'no such function' };
-    const client = {
-      rpc(fn: string) {
-        called.push(fn);
-        const answer =
-          fn === 'fn_opponent_hud_hands_page'
-            ? { data: [], error: null, status: 200 }
-            : { data: null, error: missing, status: 404 };
-        return { abortSignal: async () => answer };
-      },
-    };
-    const deps = supabaseHudDeps(client);
-    await deps.handsPage!('2026-12-25T00:00:00Z', H(0), 10, new AbortController().signal);
-    expect(called).toEqual([
-      'fn_opponent_hud_hands_page_v3',
-      'fn_opponent_hud_hands_page_v2',
-      'fn_opponent_hud_hands_page',
-    ]);
-    expect(await deps.storeFamilies!(new AbortController().signal)).toEqual([]);
+    const none = supabaseHudDeps({
+      rpc: () => ({ abortSignal: async () => ({ data: null, error: missing, status: 404 }) }),
+    });
+    expect(await none.storeFamilies!(new AbortController().signal)).toEqual([]);
     const named = supabaseHudDeps({
       rpc: () => ({
         abortSignal: async () => ({ data: ['plo4', 'plo5', 'nlh', 'plo6', 7], error: null }),
@@ -455,5 +442,93 @@ describe('the lifetime store keeps a six-card Omaha family', () => {
       'plo6',
     ]);
     expect(emptyHudProfile(U(1), 'plo6').family).toBe('plo6');
+  });
+  it('8: the page with PLO6 hands is read only by a store that keeps PLO6; every other reader reads the page it always read', async () => {
+    const hands = [row(70_001, 'plo6', 1, 2, T0 - 30_000), row(70_002, 'plo5', 1, 2, T0 - 20_000)];
+    const pager = (rows: ReturnType<typeof row>[], calls: { n: number }) => {
+      return async (afterAt: string, afterId: string, limit: number) => {
+        calls.n += 1;
+        return rows
+          .filter((r) => r.created_at > afterAt || (r.created_at === afterAt && r.id > afterId))
+          .slice(0, limit);
+      };
+    };
+    const boot = (accepts: readonly string[] | undefined) => {
+      const w = world(accepts);
+      w.stored.get('plo5|*')!.wm_ms = T0 - 60_000;
+      const three = { n: 0 };
+      const four = { n: 0 };
+      // the older page holds the three decision families' hands; v3 holds the PLO6 hand as well
+      w.handsPage = pager(
+        hands.filter((h) => h.game_variant !== 'plo6'),
+        three
+      );
+      w.storeHandsPage = pager(hands, four);
+      return { w, three, four };
+    };
+    // a store that keeps PLO6: the hands played while the engine was down are caught up from v3, PLO6 included
+    const kept = boot(HUD_STORE_FAMILIES);
+    const store = await armed(kept.w);
+    expect(kept.four.n).toBeGreaterThan(0);
+    expect(kept.three.n).toBe(0);
+    expect(store.profile(U(1), 'plo6')?.hands).toBe(1);
+    expect(store.profile(U(1), 'plo5')?.hands).toBe(1);
+    // a store the database has not named PLO6 to: v3 is never asked, the older page is read as before
+    for (const accepts of [undefined, ['plo4', 'plo5', 'nlh']] as const) {
+      const old = boot(accepts);
+      const before = await armed(old.w);
+      expect(old.four.n).toBe(0);
+      expect(old.three.n).toBeGreaterThan(0);
+      expect(before.profile(U(1), 'plo6')).toBeNull();
+      expect(before.profile(U(1), 'plo5')?.hands).toBe(1);
+    }
+    // the production readers, call for call
+    const called: string[] = [];
+    const missing = { code: 'PGRST202', message: 'no such function' };
+    const client = (installed: readonly string[]) => ({
+      rpc(fn: string) {
+        called.push(fn);
+        const answer = installed.includes(fn)
+          ? { data: [], error: null, status: 200 }
+          : { data: null, error: missing, status: 404 };
+        return { abortSignal: async () => answer };
+      },
+    });
+    const signal = new AbortController().signal;
+    const all = [
+      'fn_opponent_hud_hands_page_v3',
+      'fn_opponent_hud_hands_page_v2',
+      'fn_opponent_hud_hands_page',
+    ];
+    // `handsPage` (the store without PLO6, and the player HUD): v2, and the first page function when v2 is missing
+    await supabaseHudDeps(client(all)).handsPage!('2026-12-25T00:00:00Z', H(0), 10, signal);
+    expect(called.splice(0)).toEqual(['fn_opponent_hud_hands_page_v2']);
+    await supabaseHudDeps(client(all.slice(2))).handsPage!(
+      '2026-12-25T00:00:00Z',
+      H(0),
+      10,
+      signal
+    );
+    expect(called.splice(0)).toEqual([
+      'fn_opponent_hud_hands_page_v2',
+      'fn_opponent_hud_hands_page',
+    ]);
+    // `storeHandsPage`: v3, and the same older chain when v3 is missing
+    await supabaseHudDeps(client(all)).storeHandsPage!('2026-12-25T00:00:00Z', H(0), 10, signal);
+    expect(called.splice(0)).toEqual(['fn_opponent_hud_hands_page_v3']);
+    await supabaseHudDeps(client(all.slice(2))).storeHandsPage!(
+      '2026-12-25T00:00:00Z',
+      H(0),
+      10,
+      signal
+    );
+    expect(called.splice(0)).toEqual(all);
+    // the player HUD's catch-up takes `handsPage` and never the page with the store-only families
+    const hud = readFileSync(
+      resolve(ROOT, 'server/src/services/playerHud/PlayerHudFormatStore.ts'),
+      'utf8'
+    );
+    expect(hud).toContain('...(lifetime.handsPage ? { handsPage: lifetime.handsPage } : {}),');
+    expect(hud).not.toContain('storeHandsPage');
   });
 });

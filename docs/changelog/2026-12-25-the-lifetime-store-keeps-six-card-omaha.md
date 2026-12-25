@@ -17,7 +17,7 @@ A Horse decision record stores, for each live opponent, how many hands the platf
 
 ## Proof
 
-- Law `server/src/services/theLifetimeStoreKeepsSixCardOmaha.law.test.ts` (seven properties); its first two, run against main's sources, fail ("expected 0 to be 2").
+- Law `server/src/services/theLifetimeStoreKeepsSixCardOmaha.law.test.ts` (eight properties); its first two, run against main's sources, fail ("expected 0 to be 2").
 - `scripts/ci/test-opponent-hud-upsert-postgres.sh` step 8 on a throwaway PostgreSQL 17: PASS.
 - Root cause: `docs/horse-root-causes.d/six-card-omaha-had-no-lifetime-profile.md`.
 

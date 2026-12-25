@@ -308,6 +308,20 @@ export interface OpponentHudStoreDeps {
     untilIso?: string
   ): Promise<{ id: string; created_at: string }[]>;
   /**
+   * The same page as `handsPage` with the hands of the store-only families in it (fn_opponent_hud_hands_page_v3;
+   * plo6mem31, 2026-12-25). Read by the store ONLY while it keeps a store-only family; `handsPage` stays the page of
+   * the three decision families, for the store before it keeps one and for the player HUD's catch-up, which reads
+   * `handsPage` and nothing else. Optional: absent, the store pages `handsPage` and a store-only family is caught up
+   * by its backfill alone.
+   */
+  storeHandsPage?(
+    afterAt: string,
+    afterId: string,
+    limit: number,
+    signal: AbortSignal,
+    untilIso?: string
+  ): Promise<{ id: string; created_at: string }[]>;
+  /**
    * The families the DATABASE accepts a profile row for (fn_opponent_hud_store_families; plo6mem31, 2026-12-25).
    * Optional: absent, failing or not yet installed, the store keeps the decision families only (plo4, plo5, nlh),
    * exactly as before a store-only family existed, so an engine released before its migration writes no row the
@@ -1738,7 +1752,12 @@ export class OpponentHudStore {
         const t = setTimeout(() => ac.abort(), HUD_DB_TIMEOUT_MS * 10);
         (t as { unref?: () => void }).unref?.();
         try {
-          const out = await this.deps.handsPage!(afterAt, afterId, pageLimit, ac.signal, untilIso);
+          // the page with the store-only families' hands only while this process keeps one of them
+          const page =
+            this.storeOnlyKept.size > 0 && this.deps.storeHandsPage
+              ? this.deps.storeHandsPage
+              : this.deps.handsPage!;
+          const out = await page(afterAt, afterId, pageLimit, ac.signal, untilIso);
           return Array.isArray(out) ? out : [];
         } finally {
           clearTimeout(t);
@@ -2687,6 +2706,29 @@ function hudDbFailure(
 
 type HudDbClient = Awaited<typeof import('./supabase.js')>['supabase'];
 
+/**
+ * The hands page of the three decision families (plo4, plo5, nlh), exactly as the store has read it since 2026-12-07:
+ * fn_opponent_hud_hands_page_v2, and fn_opponent_hud_hands_page when v2 is not installed (N-1 fallback).
+ */
+async function decisionFamiliesPage(
+  c: HudDbClient,
+  args: { p_after_at: string; p_after_id: string; p_until: string; p_limit: number },
+  signal: AbortSignal
+): Promise<{
+  data: unknown;
+  error: { code?: string; message?: string } | null;
+  status?: number;
+}> {
+  let { data, error, status } = await c
+    .rpc('fn_opponent_hud_hands_page_v2', args)
+    .abortSignal(signal);
+  // N-1 fallback: if fn_opponent_hud_hands_page_v2 is not yet installed, fall back to fn_opponent_hud_hands_page.
+  if (error && missing(error)) {
+    ({ data, error, status } = await c.rpc('fn_opponent_hud_hands_page', args).abortSignal(signal));
+  }
+  return { data, error, status };
+}
+
 /** The production dependencies. `clientForTest` stands in for the database client in a test of these wrappers. */
 export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
   // imported lazily so engine tests that never touch the store need no database client
@@ -2733,24 +2775,28 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
             p_until: untilIso ?? new Date().toISOString(),
             p_limit: limit,
           };
+          const { data, error, status } = await decisionFamiliesPage(await client(), args, signal);
+          if (error) throw hudDbFailure('opponent hud hands page failed', error, status);
+          return (data ?? []) as { id: string; created_at: string }[];
+        })
+    ),
+    storeHandsPage: bindToProcessRootPreservingBackgroundLane(
+      async (afterAt, afterId, limit, signal, untilIso) =>
+        inHudBackgroundLane(async () => {
+          const args = {
+            p_after_at: afterAt,
+            p_after_id: afterId,
+            p_until: untilIso ?? new Date().toISOString(),
+            p_limit: limit,
+          };
           const c = await client();
-          // v3 (plo6mem31, 2026-12-25) is v2 with six-card Omaha hands in the page: the store keeps a PLO6 family.
-          // Not yet installed (an engine released before its migration): v2, which pages the three older families,
-          // so those are caught up and verified exactly as before and PLO6 waits for the migration.
-          let { data, error, status } = await c
-            .rpc('fn_opponent_hud_hands_page_v3', args)
-            .abortSignal(signal);
-          if (error && missing(error)) {
-            ({ data, error, status } = await c
-              .rpc('fn_opponent_hud_hands_page_v2', args)
-              .abortSignal(signal));
-          }
-          // N-1 fallback: if fn_opponent_hud_hands_page_v2 is not yet installed, fall back to fn_opponent_hud_hands_page.
-          if (error && missing(error)) {
-            ({ data, error, status } = await c
-              .rpc('fn_opponent_hud_hands_page', args)
-              .abortSignal(signal));
-          }
+          // v3 is v2 with the store-only families' hands in the page. Not installed (the store is only asked for
+          // it after the database named a store-only family, so this is a rollback): the page it read before.
+          const v3 = await c.rpc('fn_opponent_hud_hands_page_v3', args).abortSignal(signal);
+          const { data, error, status } =
+            v3.error && missing(v3.error)
+              ? await decisionFamiliesPage(c, args, signal)
+              : { data: v3.data as unknown, error: v3.error, status: v3.status };
           if (error) throw hudDbFailure('opponent hud hands page failed', error, status);
           return (data ?? []) as { id: string; created_at: string }[];
         })

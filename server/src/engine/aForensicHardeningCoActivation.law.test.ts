@@ -1438,19 +1438,19 @@ describe('LAW: 2026-12-07 Forensic Hardening & Co-Activation Invariants', () => 
     armOpponentHudFromTrial('holdemTournamentPostflopParityIsPriced');
     expect(mockStore.recordOn()).toBe(false);
 
-    // (d) N-1 fallback: fn_opponent_hud_hands_page_v3 (the page with the six-card family, 2026-12-25) and
-    // fn_opponent_hud_hands_page_v2 PGRST202 fall back cleanly, in that order, to fn_opponent_hud_hands_page
+    // (d) N-1 fallback: fn_opponent_hud_hands_page_v2 PGRST202 falls back cleanly to fn_opponent_hud_hands_page
     const rpcsCalled: string[] = [];
     const fakeClient = {
       rpc(name: string) {
         rpcsCalled.push(name);
         const res =
-          name === 'fn_opponent_hud_hands_page_v3' || name === 'fn_opponent_hud_hands_page_v2'
+          name === 'fn_opponent_hud_hands_page_v2'
             ? {
                 data: null,
                 error: {
                   code: 'PGRST202',
-                  message: `Could not find the function public.${name} in the schema cache`,
+                  message:
+                    'Could not find the function public.fn_opponent_hud_hands_page_v2 in the schema cache',
                 },
               }
             : {
@@ -1468,11 +1468,7 @@ describe('LAW: 2026-12-07 Forensic Hardening & Co-Activation Invariants', () => 
       new AbortController().signal,
       '2026-12-07T01:00:00Z'
     );
-    expect(rpcsCalled).toEqual([
-      'fn_opponent_hud_hands_page_v3',
-      'fn_opponent_hud_hands_page_v2',
-      'fn_opponent_hud_hands_page',
-    ]);
+    expect(rpcsCalled).toEqual(['fn_opponent_hud_hands_page_v2', 'fn_opponent_hud_hands_page']);
     expect(rows).toEqual([{ id: 'fallback-hand-1', created_at: '2026-12-07T00:01:00Z' }]);
   });
 });
