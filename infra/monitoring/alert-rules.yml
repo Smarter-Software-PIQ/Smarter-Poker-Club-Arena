@@ -3510,6 +3510,27 @@ groups:
             DESC LIMIT 50; then open that card at that screen size.
           runbook: 'docs/runbooks/client-errors.md'
 
+      # THE TERMS KEEP NOBODY OUT (2026-12-24). 21 players were refused over
+      # four hours, a few an hour, and no alert fired. A player refused here
+      # cannot enter Club Arena at all, so this one is critical.
+      - alert: PlayersLockedOutByTerms
+        expr: |
+          poker_terms_refused_users_60m >= 3
+        for: 0m
+        labels:
+          severity: critical
+          component: client
+        annotations:
+          summary: '{{ $value }} players could not accept the terms in the last hour, and cannot enter Club Arena'
+          description: |
+            The database refuses the terms revision the published client sends.
+            It must accept both the revision being replaced and the new one:
+            compare TERMS_REVISION in src/components/legal/legalDates.ts, at the
+            commit in /hub/club-arena/build-info.json, with the revisions named
+            in public.fn_ca_accept_terms_revision. Fix the function by a
+            migration that names both. Do not roll the client back alone.
+          runbook: 'docs/runbooks/client-errors.md'
+
   # ═══════════════════════════════════════════════════════════════════════
   # HORSE BRAIN PHASE 15: OUT-OF-DOMAIN AND SILENCE ALARMS (2026-10-16)
   # ═══════════════════════════════════════════════════════════════════════
@@ -3603,6 +3624,31 @@ groups:
             lastError and spillError. No decision, action or chip is affected.
             This alert reports; it starts no repair.
           runbook: docs/changelog/2026-12-18-a-decision-record-is-held-not-shed.md
+      - alert: HorseBrainJournalStopped
+        # A STOPPED JOURNAL RAISES AN ALARM (2026-12-24). From the 22:00Z engine
+        # release all four Horse decision journal writers refused every new record
+        # and nothing said so: the state was only in /health. A stopped writer is
+        # restarted every minute and reads ready for a few seconds each time, so
+        # an instant reading flaps; the 15 minute average does not. MEASURED
+        # BASELINE: 0 with every shard capturing (a start takes seconds).
+        # MEASURED FAULT: 3 to 4 stopped in every reading. THRESHOLD: half a
+        # writer over 15 minutes, so one shard alone is enough.
+        # Fixtures: tests/monitoring/horse-journal-stopped.test.yml.
+        expr: avg_over_time(poker_horse_journal_writers_stopped[15m]) >= 0.5
+        for: 5m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: 'The Horse decision journal is not being written'
+          description: |
+            At least one Horse decision journal writer has not captured for most
+            of the last 15 minutes, so those hands are missing from the archive
+            the hand audits and replays read. Read /health horseJournal: capture
+            says which reason (paused with pausedReason, or failed with
+            lastFailureReason). No decision, action or chip is affected. This
+            alert reports; it starts no repair.
+          runbook: docs/changelog/2026-12-24-a-stopped-horse-journal-raises-an-alarm.md
       - alert: HorseBrainPolicyLedgerSilent
         # Horses act but no live decision reaches the policy ledger: the
         # observer, the graph or the worker result path went quiet while play
