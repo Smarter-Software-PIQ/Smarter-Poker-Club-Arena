@@ -676,7 +676,7 @@ export interface ReplayLine {
   error?: string;
 }
 
-/** The arms' option sets: `off` = the switch rows as production holds them; each arm adds options on. */
+/** The arms' option sets: `off` = the switch rows as production holds them; each arm adds options on (`-name`: off). */
 export function armsOf(
   rows: readonly SwitchRow[],
   armSpecs: Readonly<Record<string, readonly string[]>> = {}
@@ -702,7 +702,18 @@ export function armsOf(
   const arms: Record<string, Record<string, 'on' | 'off'>> = { off: base };
   for (const [arm, list] of Object.entries(armSpecs)) {
     const set = { ...base };
-    for (const o of list) set[o] = 'on';
+    for (const o of list) {
+      if (!o.startsWith('-')) {
+        set[o] = 'on';
+        continue;
+      }
+      // `-name` turns a registered option OFF in this arm: what one rule of the production set forces is the decision
+      // with it off (sweepH, 2026-12-25). An unknown name is refused, never read as "nothing changed".
+      const name = o.slice(1);
+      if (!OPTION_SWITCH_PLAIN_NAMES.includes(name))
+        throw new Error(`arm ${arm}: ${name} is not a registered option to turn off`);
+      set[name] = 'off';
+    }
     if (optionSwitchStatesFrom(set) === null)
       throw new Error(`arm ${arm}: the registry refuses the set`);
     arms[arm] = set;
