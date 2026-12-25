@@ -25,7 +25,7 @@
 -- @replaces-md5: public.fn_ca_promo_expire_principal(integer)=059c00c9be073aa2ac76b96acd435c53
 -- @replaces-md5: public.fn_ca_promo_send_rule_notices(integer)=185b2b82ee69c4af2946022e8cbbf10e
 -- @replaces-md5: public.fn_ca_promo_expire_inactive_profits(integer)=90e1b0f37ecdf424892379d98a15bae1
--- @replaces-md5: public.fn_ca_accept_terms_revision(uuid,text)=2054dc5bcd17c5164c3488b39d1ee3a9
+-- @replaces-md5: public.fn_ca_accept_terms_revision(uuid,text)=f2a53d85563c750ec199a303a1198490
 -- @live-proof: to_regprocedure('public.fn_ca_promo_who_deposits(text,uuid,integer)') IS NOT NULL AND position('fn_ca_promo_unplayed_due_at' in pg_get_functiondef('public.fn_ca_promo_expire_principal(integer)'::regprocedure)) > 0 AND position('fn_ca_promo_send_play_notices' in pg_get_functiondef('public.fn_ca_promo_send_rule_notices(integer)'::regprocedure)) > 0
 
 BEGIN;
@@ -302,6 +302,49 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_who_deposits(text, uuid, integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_who_deposits(text, uuid, integer) TO authenticated, service_role;
 
+-- A refusal here is what a player reads as "Terms have changed. Refresh Club
+-- Arena", and what PlayersLockedOutByTerms counts. Every older revision stays.
+CREATE OR REPLACE FUNCTION public.fn_ca_accept_terms_revision(p_user_id uuid, p_terms_revision text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  c_accepted CONSTANT text[] := ARRAY['2026-12-23-18f2aacce0a36ac0', '2026-12-24-8dec828dc0465029', '2026-12-25-b78e4875a8dde5a0', '2026-12-26-9f64e1192a62bc1b'];
+  accepted_at timestamptz;
+  revision text;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' THEN
+    RAISE EXCEPTION 'terms_acceptance_service_role_required' USING ERRCODE = '42501';
+  END IF;
+  IF p_user_id IS NULL OR p_terms_revision IS NULL OR array_position(c_accepted, p_terms_revision) IS NULL THEN
+    RAISE EXCEPTION 'current_terms_revision_required' USING ERRCODE = '22023';
+  END IF;
+  SELECT p.club_arena_tos_accepted_at, p.club_arena_tos_revision
+    INTO accepted_at, revision
+    FROM public.profiles p
+   WHERE p.id = p_user_id
+     FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'terms_acceptance_profile_missing' USING ERRCODE = 'P0002';
+  END IF;
+  IF array_position(c_accepted, revision) > array_position(c_accepted, p_terms_revision) THEN
+    RAISE EXCEPTION 'current_terms_revision_required' USING ERRCODE = '22023';
+  END IF;
+  IF revision IS DISTINCT FROM p_terms_revision OR accepted_at IS NULL OR NOT isfinite(accepted_at) THEN
+    UPDATE public.profiles
+       SET club_arena_tos_accepted_at = clock_timestamp(),
+           club_arena_tos_revision = p_terms_revision
+     WHERE id = p_user_id
+     RETURNING club_arena_tos_accepted_at, club_arena_tos_revision INTO accepted_at, revision;
+  END IF;
+  RETURN jsonb_build_object('termsRevision', revision, 'acceptedAt', accepted_at);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.fn_ca_accept_terms_revision(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_accept_terms_revision(uuid, text) TO service_role;
+
 -- The rules that change, edited from their exact live bodies. Owner, security,
 -- settings and grants stay.
 DO $migration$
@@ -350,9 +393,7 @@ $o$, $n$  -- First hand, chips gone back, first unlock and the limit.
   PERFORM public.fn_ca_promo_send_play_notices(v_limit);
 
   -- 4. The weekly promo report, Mondays from 9 AM.
-$n$),
-    (7, 'public.fn_ca_accept_terms_revision(uuid,text)', '2054dc5bcd17c5164c3488b39d1ee3a9', 1,
-     $o$'2026-12-26-4be2c1d625fd4748']$o$, $n$'2026-12-26-4be2c1d625fd4748', '2026-12-26-9f64e1192a62bc1b']$n$)
+$n$)
   ) e(step, fn, preimage, times, old_text, new_text) ORDER BY step LOOP
     v_fn := v_edit.fn::regprocedure;
     v_def := pg_get_functiondef(v_fn);
@@ -379,9 +420,9 @@ $migration$;
 -- @probe-for: public.fn_ca_promo_send_play_notices
 -- @probe-for: public.fn_ca_promo_send_rule_notices
 -- @probe-for: public.fn_ca_promo_who_deposits
--- @probe-exempt: public.fn_ca_promo_expire_principal: running it returns real players' chips; tests/promo-chips-nobody-plays-go-back.law.test.ts plays it on PostgreSQL
--- @probe-exempt: public.fn_ca_promo_expire_inactive_profits: running it returns real players' winnings; the same law plays it on PostgreSQL
--- @probe-exempt: public.fn_ca_accept_terms_revision: it answers only to service_role and writes a player's acceptance; tests/legal-dates-move-with-the-words.law.test.tsx pins the revision
+-- @probe-exempt: public.fn_ca_promo_expire_principal running it returns real players' chips; tests/promo-chips-nobody-plays-go-back.law.test.ts plays it on PostgreSQL
+-- @probe-exempt: public.fn_ca_promo_expire_inactive_profits running it returns real players' winnings; the same law plays it on PostgreSQL
+-- @probe-exempt: public.fn_ca_accept_terms_revision it answers only to service_role and writes a player's acceptance; tests/legal-dates-move-with-the-words.law.test.tsx pins the revision
 DO $probe$
 BEGIN
   IF public.fn_ca_promo_last_play(gen_random_uuid(), gen_random_uuid()) IS NOT NULL

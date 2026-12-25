@@ -19,4 +19,4 @@ His own deposits are always free to cash out. Unlocks before December 27 are not
 
 **One check for every table payment.** Buy-ins, rebuys, top-ups and Lightning all record their payment through `fn_ca_promo_apply_original_cash_funding`, so the stake rule sits there. Its refusal starts with "Insufficient": that is the one refusal the engine answers without restarting the table.
 
-**Order.** The migration accepts the December 26 Terms before the client asks for them.
+**Order.** Migration `20261225175741`, in the same pull request, accepts the December 26 Terms before the client asks for them.

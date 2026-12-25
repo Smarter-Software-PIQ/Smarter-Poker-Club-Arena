@@ -9,7 +9,7 @@
 --   10x limit           10 times the promo plus his deposits, until 100 deposited
 --   owner and the 15th  only when a request reaches into unlocked promo money
 --   idle expiry         locked winnings go back after 30 idle days, deposit or not
--- The December 26 Terms say so, and are accepted here before any screen asks.
+-- The December 26 Terms say so; 20261225175741 accepts them before any screen asks.
 -- His own deposits are always free to cash out. Unlocks before that day are not
 -- counted. Every cash table payment passes one check, so no door can miss it.
 --
@@ -24,7 +24,6 @@
 -- @replaces-md5: public.fn_cashier_player_cashout_verification(uuid,uuid)=088890287a35012ac1499dbec731f7da
 -- @replaces-md5: public.fn_notice_cashout_card(uuid,uuid)=c53708a1c65d12a53081fea6815f410b
 -- @replaces-md5: public.fn_ca_promo_apply_original_cash_funding(uuid)=ad9da2e2e4c952c5d1bc4d8cbcab2420
--- @replaces-md5: public.fn_ca_accept_terms_revision(uuid,text)=f2a53d85563c750ec199a303a1198490
 -- @live-proof: to_regprocedure('public.fn_ca_promo_is_capped(uuid,uuid)') IS NOT NULL AND position('fn_ca_promo_assert_table_funding' in (SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.fn_ca_promo_apply_original_cash_funding(uuid)'))) > 0
 
 BEGIN;
@@ -1120,45 +1119,6 @@ BEGIN
   CASE WHEN f.pending_addon_id IS NULL THEN 'table_stack' ELSE 'pending_addon' END,COALESCE(f.pending_addon_id,f.table_id));
 END $$;
 
-CREATE OR REPLACE FUNCTION public.fn_ca_accept_terms_revision(p_user_id uuid, p_terms_revision text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-DECLARE
-  c_accepted CONSTANT text[] := ARRAY['2026-12-23-18f2aacce0a36ac0', '2026-12-24-8dec828dc0465029', '2026-12-25-b78e4875a8dde5a0', '2026-12-26-4be2c1d625fd4748'];
-  accepted_at timestamptz;
-  revision text;
-BEGIN
-  IF auth.role() IS DISTINCT FROM 'service_role' THEN
-    RAISE EXCEPTION 'terms_acceptance_service_role_required' USING ERRCODE = '42501';
-  END IF;
-  IF p_user_id IS NULL OR p_terms_revision IS NULL OR array_position(c_accepted, p_terms_revision) IS NULL THEN
-    RAISE EXCEPTION 'current_terms_revision_required' USING ERRCODE = '22023';
-  END IF;
-  SELECT p.club_arena_tos_accepted_at, p.club_arena_tos_revision
-    INTO accepted_at, revision
-    FROM public.profiles p
-   WHERE p.id = p_user_id
-     FOR NO KEY UPDATE;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'terms_acceptance_profile_missing' USING ERRCODE = 'P0002';
-  END IF;
-  IF array_position(c_accepted, revision) > array_position(c_accepted, p_terms_revision) THEN
-    RAISE EXCEPTION 'current_terms_revision_required' USING ERRCODE = '22023';
-  END IF;
-  IF revision IS DISTINCT FROM p_terms_revision OR accepted_at IS NULL OR NOT isfinite(accepted_at) THEN
-    UPDATE public.profiles
-       SET club_arena_tos_accepted_at = clock_timestamp(),
-           club_arena_tos_revision = p_terms_revision
-     WHERE id = p_user_id
-     RETURNING club_arena_tos_accepted_at, club_arena_tos_revision INTO accepted_at, revision;
-  END IF;
-  RETURN jsonb_build_object('termsRevision', revision, 'acceptedAt', accepted_at);
-END
-$function$;
-
 REVOKE ALL ON FUNCTION public.fn_ca_promo_rules_follow_chips() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_rules_follow_chips() TO service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_cap_lift_deposit() FROM PUBLIC, anon, authenticated;
@@ -1194,8 +1154,6 @@ GRANT EXECUTE ON FUNCTION public.fn_cashier_player_cashout_verification(uuid, uu
 REVOKE ALL ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_notice_cashout_card(uuid, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_apply_original_cash_funding(uuid) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.fn_ca_accept_terms_revision(uuid, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_accept_terms_revision(uuid, text) TO service_role;
 
 -- @probe-for: public.fn_ca_promo_assert_stake_cap
 DO $probe$
@@ -1286,7 +1244,6 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
--- @probe-exempt: public.fn_ca_accept_terms_revision writes a real player acceptance; the same law accepts all four revisions through it
 -- @probe-exempt: public.fn_ca_promo_cashout_requests_trigger is a row trigger on a money table; tests/a-deposit-keeps-the-promo-rules.law.test.ts writes real requests through it
 -- @probe-exempt: public.fn_ca_promo_apply_original_cash_funding needs a real funding receipt; the same law pays a table through it
 

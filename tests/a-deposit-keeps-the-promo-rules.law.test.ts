@@ -216,16 +216,3 @@ it('nobody signed in can call the new rules', () => {
         fn
       ).toBe('f');
 });
-
-it('the database accepts the new Terms and every older one still out there', () => {
-  now.play(`select l_new('t');`);
-  for (const revision of [
-    '2026-12-23-18f2aacce0a36ac0',
-    '2026-12-24-8dec828dc0465029',
-    '2026-12-25-b78e4875a8dde5a0',
-    '2026-12-26-4be2c1d625fd4748',
-  ])
-    expect(
-      now.play(`select fn_ca_accept_terms_revision(lu('t'),'${revision}')->>'termsRevision';`)
-    ).toBe(revision);
-});

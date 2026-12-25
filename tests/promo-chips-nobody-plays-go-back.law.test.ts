@@ -245,7 +245,12 @@ describe('who deposits', () => {
 
 it('the database accepts the Terms that say so', () => {
   now.play(`select l_new('t');`);
-  for (const revision of ['2026-12-25-b78e4875a8dde5a0', '2026-12-26-9f64e1192a62bc1b'])
+  for (const revision of [
+    '2026-12-23-18f2aacce0a36ac0',
+    '2026-12-24-8dec828dc0465029',
+    '2026-12-25-b78e4875a8dde5a0',
+    '2026-12-26-9f64e1192a62bc1b',
+  ])
     expect(
       now.play(`select fn_ca_accept_terms_revision(lu('t'),'${revision}')->>'termsRevision';`)
     ).toBe(revision);
