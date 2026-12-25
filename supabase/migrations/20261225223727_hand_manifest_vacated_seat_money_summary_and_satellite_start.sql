@@ -50,7 +50,7 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '15s';
+SET LOCAL statement_timeout = '10s';
 
 DO $preimage$
 DECLARE
