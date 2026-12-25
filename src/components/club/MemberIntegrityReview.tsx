@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   readPromoIntegrityReview,
   releasePromoIntegrityCase,
@@ -155,6 +156,11 @@ export function MemberIntegrityReview({
               <p>{formatWalletChips(item.original_amount)} Originally Held</p>
             )}
             <p>Case: {item.case_id}</p>
+            {item.can_release && (
+              <Link className="promo-progress__retry" to={`/chip-review/${item.case_id}`}>
+                Open Chip Dump Review
+              </Link>
+            )}
             {item.evidence && (
               <dl>
                 {(['source_principal_lost', 'bank_fee', 'recipient_net_gain'] as const).map(

@@ -1,0 +1,219 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# A FULL-SIZE TOURNAMENT BEFORE EVERY ENGINE SWAP (2026-12-25)
+#
+# On December 24 the 4 PM release added about 0.1 s to nearly every tournament
+# hand and no gate noticed: the Backup soak has only ever dealt cash hands, and
+# beside its database a wasted round trip costs nothing. This plays each release
+# candidate, and the engine it would replace, through the same 69 table event and
+# one add-on break (scripts/release/tournament-load/check.sh) and writes on the
+# candidate, as `tournament-load/compared`, whether it is slower:
+#
+#   success   plays as fast as the serving engine
+#   failure   slower, and the description says in what
+#   error     the check could not tell; says nothing about the engine
+#
+# It runs beside the release route, on GitHub's own runner: it takes no turn on
+# the Backup host, holds no lease and writes nothing to production or either
+# host. It reads one file there, the copy the Backup certifies on.
+#
+# A candidate is played as soon as its image is prequalified, about when the
+# Backup starts on it, so the answer is there before the certificate is. A
+# Backup that finishes plays whatever still has no answer: a build it chose
+# itself, one whose migration was not installed yet, or one read against an
+# engine that has since been replaced.
+# Runbook: docs/runbooks/tournament-load-check.md
+# ─────────────────────────────────────────────────────────────────────────────
+name: Tournament Load Check
+run-name: Tournament load check ${{ inputs.candidate || github.event.workflow_run.id }}
+
+on:
+  workflow_run:
+    workflows: ['Engine release prequalification', 'Backup Engine (Clone, Stage, Certify)']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: 'Exact 40-hex commit to judge'
+        required: true
+        type: string
+      serving:
+        description: 'Exact 40-hex commit to judge it against (default: the live engine)'
+        required: false
+        default: ''
+        type: string
+      publish:
+        description: 'Write the verdict on the candidate commit'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tournament-load-check-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'route' }}
+  cancel-in-progress: false
+
+env:
+  STATUS_CONTEXT: tournament-load/compared
+  # The Backup host and its pinned key, as backup-engine.yml names them.
+  STANDBY_HOST: 49.13.232.218
+  STANDBY_HOST_KEY: '49.13.232.218 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIADwK1hOHZuD/E7vHt8xAyruwBv5E/nbwdIhHOCVaYvq'
+
+jobs:
+  compare:
+    name: The candidate deals a tournament as fast as the serving engine
+    # A job-token dispatch or re-run is refused; a workflow_run is bound to this
+    # repository's own two sender files and their runs of main.
+    if: >-
+      !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.path == '.github/workflows/engine-release-prequalification.yml' || github.event.workflow_run.path == '.github/workflows/backup-engine.yml') && github.event.workflow_run.head_repository.full_name == github.repository && contains(fromJSON('["push", "schedule", "workflow_dispatch", "repository_dispatch"]'), github.event.workflow_run.event)) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-24.04
+    environment: ci-main
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Which build, against which
+        id: pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_CANDIDATE: ${{ inputs.candidate }}
+          INPUT_SERVING: ${{ inputs.serving }}
+          BY: ${{ github.event.workflow_run.name }}
+          HEAD: ${{ github.event.workflow_run.head_sha }}
+          BACKUP_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          nothing() { echo "Nothing to compare: $1"; exit 0; }
+          candidate="$INPUT_CANDIDATE"
+          if [ -z "$candidate" ] && [ "$BY" = 'Engine release prequalification' ]; then candidate="$HEAD"; fi
+          if [ -z "$candidate" ]; then
+            # The commit this Backup run certified: it wrote its own run on it.
+            for sha in $(git log -60 --first-parent --format=%H); do
+              if gh api "repos/$GITHUB_REPOSITORY/commits/$sha/statuses?per_page=100" --jq '[.[] | select(.context == "backup-engine/certified")][0] | "\(.state) \(.target_url)"' \
+                | grep -qE "^success .*/actions/runs/$BACKUP_RUN\$"; then candidate="$sha"; break; fi
+            done
+            [ -n "$candidate" ] || nothing "Backup run $BACKUP_RUN certified no build"
+          fi
+          serving="$INPUT_SERVING"
+          [ -n "$serving" ] || serving="$(curl -fsS --max-time 15 https://engine.smarter.poker/health | jq -er .releaseSha)"
+          for sha in "$candidate" "$serving"; do
+            if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$sha" HEAD; then
+              echo "::error::$sha is not a commit of protected main"; exit 1
+            fi
+          done
+          if [ -z "$INPUT_CANDIDATE" ]; then
+            if [ "$candidate" = "$serving" ] || ! git merge-base --is-ancestor "$serving" "$candidate"; then
+              nothing "$candidate is not ahead of the serving engine $serving"
+            fi
+            ! gh api "repos/$GITHUB_REPOSITORY/commits/$candidate/statuses?per_page=100" --jq "[.[] | select(.context == \"$STATUS_CONTEXT\")][0] | \"\(.state) \(.description)\"" \
+              | grep -qE "^(success|failure) .* vs $serving: " || nothing "$candidate already has its answer against $serving"
+          fi
+          { echo "candidate=$candidate"; echo "serving=$serving"; } >> "$GITHUB_OUTPUT"
+      - name: Both engine images
+        if: steps.pair.outputs.candidate != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ steps.pair.outputs.candidate }}
+          SERVING: ${{ steps.pair.outputs.serving }}
+        run: |
+          set -euo pipefail
+          package=ghcr.io/smarter-software-piq/club-arena-engine
+          printf '%s\n' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          for sha in "$CANDIDATE" "$SERVING"; do
+            # The image the release route built from that commit, else the same build here.
+            if docker pull -q "$package:sha-$sha"; then
+              docker tag "$package:sha-$sha" "load-engine:$sha"
+            else
+              mkdir -p "$RUNNER_TEMP/build-$sha"
+              git archive "$sha" server | tar -x -C "$RUNNER_TEMP/build-$sha"
+              docker build -q --build-arg "GIT_COMMIT_SHA=$sha" -t "load-engine:$sha" "$RUNNER_TEMP/build-$sha/server"
+            fi
+            [ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "load-engine:$sha")" = "$sha" ]
+          done
+      - name: The copy the Backup certified on
+        id: copy
+        if: steps.pair.outputs.candidate != ''
+        continue-on-error: true
+        env:
+          SSH_KEY: ${{ secrets.HETZNER_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keys="$(mktemp -d)"
+          trap 'rm -rf -- "$keys"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$keys/key"
+          printf '%s\n' "$STANDBY_HOST_KEY" > "$keys/hosts"
+          mkdir -p "$RUNNER_TEMP/bundle"
+          # Two reads at most: a refresh may be replacing the file.
+          for attempt in 1 2; do
+            if scp -q -i "$keys/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$keys/hosts" -o ConnectTimeout=15 \
+              "root@$STANDBY_HOST:/var/lib/club-arena-standby/bundle.tgz" "$RUNNER_TEMP/bundle.tgz" \
+              && tar -xzf "$RUNNER_TEMP/bundle.tgz" -C "$RUNNER_TEMP/bundle" schema.dump schema-evidence.json seed; then exit 0; fi
+            [ "$attempt" = 2 ] || sleep 60
+          done
+          exit 1
+      - name: Does the copy hold the candidate's migrations
+        id: schema
+        if: steps.pair.outputs.candidate != '' && steps.copy.outcome == 'success'
+        env:
+          CANDIDATE: ${{ steps.pair.outputs.candidate }}
+          SERVING: ${{ steps.pair.outputs.serving }}
+        run: |
+          set -euo pipefail
+          # A build whose migration is not in the copy yet would be judged on a
+          # database it will never meet. The Backup certifies it once it is, and
+          # that starts this check again.
+          missing="$(git diff --name-only --diff-filter=A "$SERVING" "$CANDIDATE" -- supabase/migrations | { grep -oE '[0-9]{14}' || true; } \
+            | while read -r version; do
+                jq -e --arg v "$version" 'any(.migrations[]; .[0] == $v)' "$RUNNER_TEMP/bundle/schema-evidence.json" >/dev/null || echo "$version"
+              done | paste -sd' ' -)"
+          [ -z "$missing" ] || echo "Not played yet: the copy lacks $missing"
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
+      - name: Play the event on both
+        id: play
+        if: steps.pair.outputs.candidate != '' && steps.schema.outputs.missing == ''
+        env:
+          CANDIDATE: ${{ steps.pair.outputs.candidate }}
+          SERVING: ${{ steps.pair.outputs.serving }}
+          COPY: ${{ steps.copy.outcome }}
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/load"
+          if [ "$COPY" = success ]; then
+            bash scripts/release/tournament-load/check.sh "$RUNNER_TEMP/bundle" "load-engine:$SERVING" "load-engine:$CANDIDATE" "$RUNNER_TEMP/load" || true
+          fi
+          jq -e .verdict "$RUNNER_TEMP/load/verdict.json" >/dev/null 2>&1 \
+            || echo '{"verdict":"could_not_tell","reasons":["the copy could not be read from the Backup host"]}' > "$RUNNER_TEMP/load/verdict.json"
+          node scripts/release/tournament-load/report.mjs "$RUNNER_TEMP/load/verdict.json" "$CANDIDATE" "$SERVING" >> "$GITHUB_OUTPUT"
+      - name: Keep the readings
+        if: always() && steps.play.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tournament-load-${{ steps.pair.outputs.candidate }}-${{ github.run_attempt }}
+          # The engines' own logs name copied Horses; only the figures are kept.
+          path: |
+            ${{ runner.temp }}/load/verdict.json
+            ${{ runner.temp }}/load/serving*.json
+            ${{ runner.temp }}/load/candidate*.json
+          retention-days: 30
+      - name: Write the verdict on the candidate
+        if: steps.play.outcome == 'success' && (github.event_name != 'workflow_dispatch' || inputs.publish)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ steps.pair.outputs.candidate }}
+          STATE: ${{ steps.play.outputs.state }}
+          DESCRIPTION: ${{ steps.play.outputs.description }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$CANDIDATE" -f state="$STATE" -f context="$STATUS_CONTEXT" \
+            -f description="$DESCRIPTION" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null

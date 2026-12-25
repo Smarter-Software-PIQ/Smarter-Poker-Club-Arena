@@ -76,6 +76,14 @@ export const ACTIVE_HOURS = 24;
 export const ARMED = 'auto_merge_enabled';
 /** What an idle pull request's status says. `readStatus` knows it by its first word. */
 export const IDLE_DESCRIPTION = `Idle ${ACTIVE_HOURS} h, not set to merge: checked when pushed, marked ready, set to auto-merge, or by a hand run`;
+/**
+ * How often, and how far apart, GitHub is asked whether a pull request about to
+ * be run conflicts, when its list said UNKNOWN. A push to main makes GitHub work
+ * every answer out again, so right after one the list says UNKNOWN for nearly
+ * all of them; asking for one pull request brings its answer in seconds.
+ */
+export const CONFLICT_LOOKS = 4;
+export const CONFLICT_LOOK_MS = 3000;
 /** A run that has said "Checking" for longer than this died without a report. */
 export const RUN_LOST_MINUTES = 60;
 
@@ -306,6 +314,7 @@ export function lawsStatus({
   repository,
   now = () => Date.now(),
   log = console.log,
+  pause = sleep,
   runUrl = '',
 }) {
   const repo = `repos/${repository}`;
@@ -606,6 +615,16 @@ export function lawsStatus({
   }
 
   /** Bring every open pull request's status (or one head's) up to date with main. */
+  /** GitHub's settled answer, or false when it has none yet: then the run finds out. */
+  async function conflictsAfterAll(number) {
+    for (let look = 1; look <= CONFLICT_LOOKS; look++) {
+      const { mergeable } = await api(`${repo}/pulls/${number}`);
+      if (typeof mergeable === 'boolean') return !mergeable;
+      if (look < CONFLICT_LOOKS) await pause(CONFLICT_LOOK_MS);
+    }
+    return false;
+  }
+
   async function reconcile({ head = null } = {}) {
     const main = await currentMain();
     const pulls = (await openPulls()).filter((p) => !head || p.headRefOid === head);
@@ -628,14 +647,17 @@ export function lawsStatus({
           active:
             Boolean(pull.autoMergeRequest) ||
             now() - Date.parse(pull.updatedAt) < ACTIVE_HOURS * 3600e3,
-          // GitHub's own answer. UNKNOWN (still working it out) is not a
-          // conflict: that pull request is run as before.
+          // GitHub's own answer. UNKNOWN (still working it out) is asked again
+          // below, only for a pull request that would be run.
           conflicting: pull.mergeable === 'CONFLICTING',
           now: now(),
         };
         // Reading the checks costs calls, so ask only when the answer matters.
         const wanted = !pull.isDraft && nextStep({ ...facts, ready: true }) === 'renew';
-        const step = nextStep({ ...facts, ready: wanted && (await ready(pull.headRefOid)) });
+        const isReady = wanted && (await ready(pull.headRefOid));
+        if (isReady && !['MERGEABLE', 'CONFLICTING'].includes(pull.mergeable))
+          facts.conflicting = await conflictsAfterAll(pull.number);
+        const step = nextStep({ ...facts, ready: isReady });
         if (step === 'renew') await startRun(pull.number, pull.headRefOid, main);
         if (step === 'reopen')
           await post(pull.headRefOid, {
