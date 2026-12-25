@@ -168,7 +168,10 @@
   },
   "measuredTables": {
     "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts": {
-      "options": ["holdemTournamentShortStackReshoveIsPricedWithOverCalls"],
+      "options": [
+        "holdemTournamentShortStackReshoveIsPricedWithOverCalls",
+        "satelliteShortStackAllInIsPricedOnSeatProbability"
+      ],
       "whose": "mixed",
       "measures": "no-limit hold'em tournament preflop after folds and one first-in non-all-in open: the opener's hand class (Horse openers: only their cards are read) by seat and depth; the non-blind flat caller's class (Horse callers); the realisation of a non-blind Horse's call; the FIRST answer of every player to an all-in re-shove over that open by role, the opener's seat, chips to add and stack share; every player's over-call after someone called it (public actions); each player counted once, no own cell above a 0.30 one-player share; plus a computed multiway all-in table (no hand data)",
       "fitWindow": {
