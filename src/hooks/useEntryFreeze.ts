@@ -15,6 +15,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { supabase } from '../lib/supabase';
+import { subscribeRealtime } from '../lib/subscribeRealtime';
 import { serverNow } from '../utils/serverClock';
 import { realtimeChannelService } from '../services/RealtimeChannelService';
 import { PLATFORM_FROZEN_MESSAGE, isPlatformFrozenError } from '../utils/platformFrozen';
@@ -30,6 +31,9 @@ import {
 export const UNKNOWN_END_REREAD_MS = 15_000;
 /** Custom window event dispatched when a break screen hits 0:00 and triggers resync. */
 export const BREAK_EXPIRED_RESYNC_EVENT = 'ca:break-expired-resync';
+/** Where the database says an emergency money freeze opened or cleared. */
+export const EMERGENCY_FREEZE_TOPIC = 'platform-freeze';
+export const EMERGENCY_FREEZE_EVENT = 'emergency_money_freeze';
 /** Read a moment after the stated end, so the boundary has passed in the database. */
 const AFTER_END_MS = 750;
 
@@ -135,26 +139,28 @@ function attach(): () => void {
   document.addEventListener('visibilitychange', visible);
   const offLobby = realtimeChannelService.subscribeToLobby({ onMaintenance: refresh });
 
-  // Instant push unlock via Supabase Realtime on freeze/maintenance tables.
+  // An emergency money freeze opens or clears in the database, not in the
+  // engine, so no lobby broadcast carries it. Its own trigger
+  // (fn_publish_emergency_money_freeze) signals this private topic. The signal
+  // only says "ask again": fn_platform_frozen() is still the answer.
+  // Until 2026-12-25 this listened for rows of ca_emergency_money_freeze and
+  // maintenance_windows. The first was never in the realtime publication and
+  // the second does not exist, so the channel joined and could never fire.
   // Wrapped defensively so mocked Supabase clients or offline environments
   // degrade cleanly to lobby broadcast + scheduled re-read with zero errors.
+  const freezeSignal = () => {
+    platformFreezeFallback = true;
+    refresh();
+  };
+  const admission = new AbortController();
   let rtChannel: ReturnType<typeof supabase.channel> | null = null;
   try {
     if (typeof supabase?.channel === 'function') {
-      const ch = supabase.channel('entry-freeze-realtime');
+      const ch = supabase.channel(EMERGENCY_FREEZE_TOPIC, { config: { private: true } });
       if (ch && typeof ch.on === 'function' && typeof ch.subscribe === 'function') {
-        ch.on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'ca_emergency_money_freeze' },
-          refresh
-        )
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'maintenance_windows' },
-            refresh
-          )
-          .subscribe();
+        ch.on('broadcast', { event: EMERGENCY_FREEZE_EVENT }, freezeSignal);
         rtChannel = ch;
+        void subscribeRealtime(ch, () => undefined, admission.signal);
       }
     }
   } catch {
@@ -167,6 +173,7 @@ function attach(): () => void {
     window.removeEventListener(BREAK_EXPIRED_RESYNC_EVENT, refresh);
     document.removeEventListener('visibilitychange', visible);
     offLobby();
+    admission.abort();
     if (rtChannel) {
       try {
         if (typeof supabase?.removeChannel === 'function') {

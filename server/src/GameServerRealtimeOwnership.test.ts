@@ -36,7 +36,7 @@ beforeAll(async () => {
   process.env.SUPABASE_SERVICE_ROLE_KEY ||= 'test-placeholder-key';
   ({ GameServer } = await import('./GameServer.js'));
   ({ supabase } = await import('./services/supabase/client.js'));
-}, 60_000);
+});
 
 beforeEach(() => {
   channels = [];
@@ -87,12 +87,12 @@ beforeEach(() => {
       return Promise.resolve(true);
     }),
   });
-}, 60_000); // importing GameServer alone can pass 10s on a loaded CI runner
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
-}, 60_000);
+});
 
 async function deliverFromOtherManager(work: () => void): Promise<void> {
   await runWithTournamentDataAuthority(sourceOwner, async () => {

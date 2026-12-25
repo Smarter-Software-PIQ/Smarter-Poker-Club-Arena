@@ -16,6 +16,7 @@ import {
   certifyDesktopLiveTableLayout,
   DESKTOP_LIVE_TABLE_CAPACITIES,
 } from './support/desktopLiveTableLayout';
+import { everyStackAgrees, switchByClickingAStack } from './support/liveChipDisplaySwitch';
 import { isSpectatorParticipationMutation } from './support/spectatorParticipation';
 
 /**
@@ -31,6 +32,9 @@ import { isSpectatorParticipationMutation } from './support/spectatorParticipati
  * engine; the pre-merge Cobalt matrix in table-proportions.spec.ts still
  * covers it with fixtures. A run in which no seat count was measured fails
  * (scripts/ci/assert-e2e-actually-ran.mjs refuses a file that only skipped).
+ *
+ * The same spectator then clicks a real stack at a live cash table and a live
+ * tournament table (support/liveChipDisplaySwitch.ts, Dan 2026-12-25).
  *
  * Run only by post-deploy-e2e.yml's desktop-table-layout-proof job, which
  * scoped-proofs-after-publish.yml dispatches after every client publish.
@@ -248,6 +252,58 @@ test.describe('production desktop table layout', () => {
         return;
       }
       expect(mutations, 'the spectator must never take part in the game it measures').toEqual([]);
+    });
+  }
+
+  for (const kind of ['cash', 'tournament'] as const) {
+    test(`a click on a stack at a live ${kind} table switches chips and BB, and back`, async ({
+      page,
+      request,
+    }, testInfo) => {
+      test.setTimeout(240_000);
+      const mutations: string[] = [];
+      await page.route('**/*', async (route) => {
+        const req = route.request();
+        if (isSpectatorParticipationMutation(req.method(), req.url())) {
+          mutations.push(new URL(req.url()).pathname);
+          return route.abort();
+        }
+        return route.continue();
+      });
+      const picked = await selectDealingTables(request);
+      const all = [...picked.byCapacity.values()].flat().sort((a, b) => b.seated - a.seated);
+      const ofKind = (wanted: 'cash' | 'tournament') =>
+        all.filter((table) => (table.format === 'cash') === (wanted === 'cash'));
+      const open = (table: Dealing) =>
+        page.goto(`table/${table.id}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+
+      const stopped: string[] = [];
+      for (const table of ofKind(kind).slice(0, 3)) {
+        try {
+          await open(table);
+          const before = await everyStackAgrees(page, `${kind} table, first look`);
+          const other = before === 'BB' ? 'Chips' : 'BB';
+          await switchByClickingAStack(page, other, `${kind} table`);
+          await page.reload({ waitUntil: 'domcontentloaded' });
+          await everyStackAgrees(page, `${kind} table after a reload`, other);
+          await switchByClickingAStack(page, before, `${kind} table, clicked again`);
+          console.log('LIVE_CHIP_DISPLAY_SWITCH', JSON.stringify({ kind, tableId: table.id }));
+          expect(mutations, 'the spectator must never take part in the game').toEqual([]);
+          return;
+        } catch (error) {
+          // Only a table that stopped dealing earns another subject.
+          if ((await engineDealing(request, [table.id])).has(table.id)) throw error;
+          stopped.push(table.id);
+        }
+      }
+      if (picked.error) throw new Error(`the table catalogue could not be read: ${picked.error}`);
+      await recordNonVerdict(testInfo, {
+        title: `live ${kind} chips and BB switch`,
+        detail: `${PRODUCTION_LACKS_FIXTURE} ${kind}/2+seated/running; the pre-merge browser spec still clicks every figure`,
+        evidence: { kind, stopped },
+        tag: `chip-display-${kind}`,
+      });
+      test.skip(true, `production is dealing no ${kind} table right now`);
     });
   }
 });

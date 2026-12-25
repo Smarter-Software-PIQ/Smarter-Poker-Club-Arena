@@ -99,6 +99,29 @@ describe('the local pre-push gate runs only directly related tests', () => {
     expect(scopeOf('src/App.tsx')).toContain('SCOPE=related');
   });
 
+  it('an engine push that also touches a workflow leaves the widely read names to the hosted client job', () => {
+    const out = select('server/src/GameServer.ts .github/workflows/ci.yml');
+    expect(out).toContain('SCOPE=full');
+    expect(out).toMatch(
+      /ci\.yml is named by \d+ tests: left to the required hosted Client Unit Tests job\./
+    );
+    // 629 to 674 on December 24 and 25, 2026, for four such pushes.
+    const count = Number(/COUNT=(\d+)/.exec(out)?.[1]);
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThanOrEqual(200);
+    // The changed engine source is still traced through its importers.
+    expect(out).toContain('SRC=[ server/src/GameServer.ts]');
+  });
+
+  it('leaves no name out when the hosted client job is not proven to run', () => {
+    const guard = '[ "${CA_HOSTED_CLIENT:-no}" = yes ] && [ -n "$CONTRACT_BASENAMES" ]';
+    expect(hook).toContain(guard);
+    expect(hook).toContain('CA_HOSTED_CLIENT=no\n');
+    // A Node contract is not in that job, so its names are never dropped.
+    expect(hook).toContain('NODE_CONTRACT_BASENAMES=$CONTRACT_BASENAMES\n');
+    expect(hook).toContain(`-F "\${NODE_CONTRACT_PATTERNS[@]}" tests/`);
+  });
+
   it('the local scope is decided once, before it is announced, and never reassigned', () => {
     const announced = hook.indexOf(SCOPE_ANNOUNCE);
     expect(announced).toBeGreaterThan(0);

@@ -90,6 +90,7 @@ export default function SharedTableStage({
   rate,
   offset,
   appearance,
+  showStackInBB = appearance?.showStackInBB,
   holeCount,
 }: {
   model: ReplayModel;
@@ -98,6 +99,8 @@ export default function SharedTableStage({
   heroId: string | null;
   privateOwnerTag: string;
   appearance: SharedTableAppearance | null;
+  /** The watcher's own chips / BB choice; the recorded table's when absent. */
+  showStackInBB?: boolean;
   playing: boolean;
   rate: number;
   offset: number;
@@ -402,7 +405,7 @@ export default function SharedTableStage({
                       }
                     : null
                 }
-                displayMode={appearance?.showStackInBB ? 'bb' : 'chips'}
+                displayMode={showStackInBB ? 'bb' : 'chips'}
                 mainPot={frame.pot}
                 bigBlind={model.bigBlind}
                 streetBets={Object.values(frame.committed).reduce((sum, bet) => sum + bet, 0)}
@@ -517,7 +520,7 @@ export default function SharedTableStage({
                     isActive={active}
                     lastAction={recorded ? recorded.action : action}
                     lastBetAmount={recorded?.bet ?? frame.committed[p.seat]}
-                    showStackInBB={appearance?.showStackInBB}
+                    showStackInBB={showStackInBB}
                     handInPlay={!frame.isShowdown}
                     holeCardCount={
                       discardedSeatsByFrame.has(p.seat) ? Math.max(2, holeCount - 1) : holeCount

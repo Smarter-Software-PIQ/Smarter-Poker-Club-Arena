@@ -64,6 +64,7 @@ import {
   retirePausedPreNavigationSubjects,
   nextHandAdvanced,
   endedBeforeNextHand,
+  replacementOwedItsOwnTime,
 } from './support/preNavigationBoard';
 import { prepareCashLobbyActions } from './support/cashLobbyOverlays';
 import { openLobbyGameSection } from './support/lobbyGameSections';
@@ -1155,10 +1156,10 @@ async function selectProgressingTournamentTable(
   let acceptedFacts: TournamentBoardFacts | null = null;
   const continuouslyActive = createProgressSilenceGuard(MAX_GAMEPLAY_SILENCE_MS);
   // The fixed budget includes every new durable read and any reselection.
-  const progressDeadline = Math.min(options.deadline, Date.now() + pollBudgetMs());
+  let progressDeadline = Math.min(options.deadline, Date.now() + pollBudgetMs());
   // All chained reads share an inner deadline. Leave the poll time to receive
   // their settled outcome; never launch a fresh 15s request at its boundary.
-  const progressReadDeadline = progressDeadline - 1_000;
+  let progressReadDeadline = progressDeadline - 1_000;
   const initiallyExcluded = excluded.size;
   const progressIntervals = [2_000, 3_000, 5_000, 5_000] as const;
   const selection = {
@@ -1175,8 +1176,8 @@ async function selectProgressingTournamentTable(
     deadline: progressReadDeadline,
   };
   const pausedCandidates: ReturnType<typeof retirePausedPreNavigationSubjects> = [];
-  try {
-    await expect
+  const observeNextHand = () =>
+    expect
       .poll(
         () => {
           if (!remainingReadTimeout(progressReadDeadline)) return false;
@@ -1260,6 +1261,33 @@ async function selectProgressingTournamentTable(
         }
       )
       .toBe(true);
+  try {
+    try {
+      await observeNextHand();
+    } catch (error) {
+      operationalPollFailure.rethrowIfPresent();
+      if (
+        !replacementOwedItsOwnTime({
+          endedDuringPoll: excluded.size - initiallyExcluded,
+          waiting: selection.baselines.length,
+          failed: selection.failed.size,
+          retired: selection.retired.size,
+        })
+      )
+        throw error;
+      // AN ENDED MATCH DOES NOT SPEND ITS REPLACEMENT'S TIME (2026-12-25, run
+      // 51745178803). The watched heads-up match ended, its replacement was
+      // admitted 5 s before the 90 s ran out and dealt its hand 17 s later. The
+      // replacement gets one full budget of its own; a board that stops dealing
+      // still fails, and there is no third budget.
+      const startedAt = Date.now();
+      options.deadline += CAUSAL_HAND_TIMEOUT_MS;
+      testInfo.setTimeout(testInfo.timeout + CAUSAL_HAND_TIMEOUT_MS);
+      progressDeadline = Math.min(options.deadline, startedAt + pollBudgetMs());
+      progressReadDeadline = progressDeadline - 1_000;
+      selection.deadline = progressReadDeadline;
+      await observeNextHand();
+    }
   } catch (error) {
     operationalPollFailure.rethrowIfPresent();
     // A heads-up SNG can end on the very first hand. Keep looking for a
