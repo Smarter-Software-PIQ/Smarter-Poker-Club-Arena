@@ -7,6 +7,7 @@
 //   node scripts/ops/push-lock.mjs release --pid <wrapper pid>
 //   node scripts/ops/push-lock.mjs wait-acquire --owner "<who> push of <branch> <sha>" --pid <pid> \
 //        --branch <branch> --head <sha> [--wait-seconds 3600] [--poll-seconds 10] [--gate-script <py>]
+//   node scripts/ops/push-lock.mjs wait-gate --gate-script <py> [--wait-seconds 3600] [--poll-seconds 10]
 //
 // The lock is the directory <git common dir>/ca-push-lock of the shared clone: every worktree of the clone
 // resolves the same path with `git rev-parse --git-common-dir`, and it is on the boot disk beside the object
@@ -36,6 +37,21 @@
 // gate is running; exit 0 (running) and anything but exit 1 (clear), an unreadable inbox included, are
 // busy: an unreadable inbox is never read as clear. A waiter whose worktree has been deleted stops at its
 // next poll with exit 2 (2026-12-17).
+//
+// THE LOCK NO LONGER ADMITS PUSHES (2026-12-25). From 2026-11-26 scripts/agent-push.sh held this lock for the
+// whole of `git push`, pre-push hook included, so the 28-core Mac admitted ONE push at a time (6 to 8 an hour)
+// while about 17 an hour arrived: on 2026-12-25 at 1:25 PM Chicago 18 pushes stood in the line and the head had
+// waited 66 minutes. Nothing in git, the object store or the hook
+// needs two pushes kept apart; the lock only limited CPU, and the heavy-job queue (scripts/lib/heavy-queue.sh)
+// already does that with a width that fits the machine. agent-push.sh now takes no lock: a heavy push is
+// admitted by the heavy queue, a light push by the light line beside it, and the one thing wait-acquire did
+// besides locking, the PLO core gate check, is `wait-gate` below. acquire, wait-acquire and release stay for
+// lane wrappers and for worktrees that have not merged this change; their heavy pushes are still counted by
+// the heavy queue (their ticket). See docs/ops/push-gate-width.md.
+//
+// wait-gate waits (bounded) until scripts/ops/core-gate-running.py says the PLO core gate is clear: exit 0 =
+// clear, exit 1 = still running or unreadable after --wait-seconds, exit 2 = could not be evaluated or the
+// worktree is gone. Fail closed: only the script's exit 1 is clear. It takes no lock and enters no line.
 //
 // release never loops and never waits. scripts/agent-push.sh runs it with a hard time limit, from the
 // clone's common directory (CA_PUSH_LOCK_GIT_COMMON_DIR), and drops its own lock directly when the
@@ -307,6 +323,41 @@ export function runPushLock(argv, deps) {
     }
     flags[rest[i].slice(2)] = rest[i + 1];
   }
+  // wait-gate first: it needs no lock path, so it also works where the clone lock cannot live.
+  if (command === 'wait-gate') {
+    if (!flags['gate-script']) throw new Error('wait-gate needs --gate-script <py>');
+    const waitSeconds = Number(flags['wait-seconds'] ?? 3600);
+    const pollSeconds = Number(flags['poll-seconds'] ?? 10);
+    if (!(waitSeconds >= 0) || !(pollSeconds > 0))
+      throw new Error('bad --wait-seconds/--poll-seconds');
+    const started = deps.now().getTime();
+    let lastLog = null;
+    for (;;) {
+      if (typeof deps.worktreeGone === 'function' && deps.worktreeGone()) {
+        deps.stdout('core gate: this worktree no longer exists; stopped waiting.');
+        return 2;
+      }
+      const gate = deps.gateState(flags['gate-script']);
+      if (gate && gate.state === 'clear') {
+        deps.stdout(`core gate clear (${gate.output}); no lock is taken`);
+        return 0;
+      }
+      const reason =
+        gate && gate.state === 'running'
+          ? `the PLO core gate is running (${gate.output})`
+          : `the core gate could not be confirmed clear, treated as busy (${gate?.output ?? 'no answer'})`;
+      const waited = Math.floor((deps.now().getTime() - started) / 1000);
+      if (waited >= waitSeconds) {
+        deps.stdout(`core gate: still busy after ${waited}s (limit ${waitSeconds}s): ${reason}.`);
+        return 1;
+      }
+      if (lastLog === null || waited - lastLog >= 60) {
+        deps.stdout(`core gate: waiting (${waited}s of ${waitSeconds}s): ${reason}`);
+        lastLog = waited;
+      }
+      deps.sleep(pollSeconds * 1000);
+    }
+  }
   const lock = pushLockDir(deps.gitCommonDir());
   const legacy = legacyPushLockDir(deps.probe);
 
@@ -468,7 +519,7 @@ export function runPushLock(argv, deps) {
     return 0;
   }
   throw new Error(
-    `unknown subcommand "${command}". Expected: path, status, acquire, wait-acquire, release`
+    `unknown subcommand "${command}". Expected: path, status, acquire, wait-acquire, wait-gate, release`
   );
 }
 
