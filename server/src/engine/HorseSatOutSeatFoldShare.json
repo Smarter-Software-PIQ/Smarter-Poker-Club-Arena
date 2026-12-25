@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "what": "No Limit Hold'em tournament hands with a person seated: a person's seat that was sat out with chips behind when a Horse decision was asked and then faced a bet in that hand (a seat-hand, counted once); folds = it folded (the engine for it, or the person back in time), n - folds = the person came back and put chips in; share = folds / n with its error clustered by person (se), people = the accounts, topShare = the largest account's share of n, personMean = the mean of the accounts' own shares. Public actions only; no card.",
+  "fitWindow": {
+    "from": "2026-12-23T14:00:00.000Z",
+    "to": "2026-12-25T10:00:00.000Z"
+  },
+  "source": {
+    "hands": 5193,
+    "seatHands": 1375,
+    "people": 33
+  },
+  "minN": 1000,
+  "cells": {
+    "nlh_tournament": {
+      "n": 1375,
+      "folds": 1369,
+      "share": 0.995636,
+      "se": 0.002006,
+      "people": 33,
+      "topShare": 0.108364,
+      "personMean": 0.928598
+    }
+  },
+  "pools": [
+    {
+      "what": "the first and the second half of the window (seat-hands in the order they were played)",
+      "unit": "share of sat-out seats facing a bet that folded; a seat-hand counted once; error clustered by person",
+      "groups": [
+        {
+          "name": "first half",
+          "n": 687,
+          "players": 18,
+          "mean": 0.997089,
+          "se": 0.002678
+        },
+        {
+          "name": "second half",
+          "n": 688,
+          "players": 23,
+          "mean": 0.994186,
+          "se": 0.003402
+        }
+      ],
+      "p": 0.5026,
+      "pooled": true
+    }
+  ]
+}

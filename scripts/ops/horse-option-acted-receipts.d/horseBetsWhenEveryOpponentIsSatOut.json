@@ -1,0 +1,19 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of horseBetsWhenEveryOpponentIsSatOut (do not edit by hand)",
+  "option": "horseBetsWhenEveryOpponentIsSatOut",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "every_opponent_sat_out_already_wagers",
+      "every_opponent_sat_out_bet",
+      "every_opponent_sat_out_no_legal_wager",
+      "every_opponent_sat_out_priced_out",
+      "every_opponent_sat_out_seen",
+      "every_opponent_sat_out_unmeasured"
+    ],
+    "prefixes": ["every_opponent_sat_out_bet"],
+    "unlessOn": []
+  }
+}

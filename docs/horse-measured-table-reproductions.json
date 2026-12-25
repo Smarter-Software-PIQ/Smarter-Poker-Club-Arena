@@ -1028,6 +1028,22 @@
       "differ": 0,
       "notProduced": 0,
       "onlyInRefit": 0
+    },
+    "src/engine/HorseSatOutSeatFoldShare.json": {
+      "fit": "sat-out-seat-fold-share",
+      "generator": "scripts/ops/sat-out-seat-fold-share-fit.mjs",
+      "window": {
+        "from": "2026-12-23T14:00:00.000Z",
+        "to": "2026-12-25T10:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on by its own pull kind (nlh-tournament-sat-out-seat, 11 four-hour pages, Dec 23 8:00 AM to Dec 25 4:00 AM Chicago; lane seat37 LOG 2026-12-25); the table's fitWindow field holds the same instants and its source field the counts (5,193 hands, 1,375 seat-hands, 33 people)",
+      "storedSha256": "8ea0b41480c845e625f77f84c3e0721afe730d0f863557745f407457cfaae893",
+      "status": "reproduced",
+      "cells": 1,
+      "equal": 1,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
     }
   }
 }

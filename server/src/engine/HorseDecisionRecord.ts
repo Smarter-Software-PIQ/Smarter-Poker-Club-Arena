@@ -357,6 +357,18 @@ export interface HorseDecisionRecordEntry {
    * that cannot must not count the node. Absent on every decision taken on its turn. No decision reads it.
    */
   readonly el?: number;
+  /**
+   * RECORD ONLY (2026-12-25, PLO lead-26 worker seat37): THE OPPONENTS THE ENGINE WAS ACTING FOR. The seats of the
+   * opponents still in the hand that were sat out with chips behind and not all in when the decision was asked
+   * (HorseEveryOpponentSatOut.satOutOpponentSeats of the snapshot's game state), ascending. Such a seat is dealt in
+   * and the engine checks and folds for it; since #14409 the record's `or` counts it like any opponent, so nothing
+   * else in the record says the Horse was facing a seat that folds to any bet (the grade of
+   * horseBetsWhenEveryOpponentIsSatOut and the refit of HorseSatOutSeatFoldShare.json read it). Public state of the
+   * hand, by seat, never by a person id. Absent when there is none. No decision reads it.
+   * STORED AS ONE NUMBER, a bit per seat (seat 3 and seat 5 = 2^3 + 2^5 = 40; `(so >> seat) & 1` reads a seat), so the
+   * largest record keeps the sixteen decisions a row holds whole (a list of ten seats cost one of them).
+   */
+  readonly so?: number;
 }
 
 /** The most actions an early look's snapshot may have held (a hand's own action list is far shorter). */
@@ -1111,6 +1123,8 @@ export function horseDecisionRecordEntry(
     earlyLookActions?: unknown;
     /** RECORD ONLY: OpponentHudStore opponentKnowledgeHeldBySeat of this decision's snapshot, kept beside it */
     knowledgeHeld?: unknown;
+    /** RECORD ONLY: the sat-out opponents still in the hand (HorseEveryOpponentSatOut.satOutOpponentSeats) */
+    satOutSeats?: unknown;
   }
 ): HorseDecisionRecordEntry | null {
   try {
@@ -1154,6 +1168,7 @@ export function horseDecisionRecordEntry(
     const ov = cleanOwnVpip(node.ownVpip);
     const el = cleanEarlyLookActions(node.earlyLookActions);
     const kh = cleanOpponentRecords(node.knowledgeHeld);
+    const so = cleanSatOutSeats(node.satOutSeats);
     const b = isHorseDecisionBranch(c?.b) ? c.b : undefined;
     const ba = b === undefined ? null : horseDecisionActionKind(c?.ba);
     const inputs = b === undefined ? undefined : cleanInputs(c?.in);
@@ -1180,10 +1195,43 @@ export function horseDecisionRecordEntry(
       ...(ba !== null ? { ba } : {}),
       ...(inputs ? { in: inputs } : {}),
       ...(el !== undefined ? { el } : {}),
+      ...(so !== undefined ? { so } : {}),
     };
   } catch {
     return null;
   }
+}
+
+/** The widest table seat a sat-out seat can hold (`so` is a bit per seat, 1 to 10). */
+export const HORSE_DECISION_SAT_OUT_SEAT_MAX = 10;
+
+/**
+ * `so` from a list of seats (the table side) or from a stored number: one bit per distinct whole seat
+ * 1..HORSE_DECISION_SAT_OUT_SEAT_MAX; undefined when there is none or anything is malformed.
+ */
+function cleanSatOutSeats(value: unknown): number | undefined {
+  const max = HORSE_DECISION_SAT_OUT_SEAT_MAX;
+  if (typeof value === 'number')
+    return Number.isInteger(value) && value >= 2 && value < 2 ** (max + 1) && value % 2 === 0
+      ? value
+      : undefined;
+  if (!Array.isArray(value) || value.length === 0 || value.length > max) return undefined;
+  let bits = 0;
+  for (const v of value) {
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > max) return undefined;
+    if ((bits >> v) & 1) return undefined;
+    bits |= 1 << v;
+  }
+  return bits;
+}
+
+/** The seats a stored `so` names, ascending ([] for anything that is not one). Pure, total. */
+export function horseDecisionSatOutSeatsOf(so: unknown): number[] {
+  const bits = cleanSatOutSeats(so);
+  if (bits === undefined) return [];
+  const out: number[] = [];
+  for (let s = 1; s <= HORSE_DECISION_SAT_OUT_SEAT_MAX; s++) if ((bits >> s) & 1) out.push(s);
+  return out;
 }
 
 /**
@@ -1321,6 +1369,9 @@ const ENTRY_FIELD_INPUTS: {
   el: (v, into) => {
     into.node.earlyLookActions = v;
   },
+  so: (v, into) => {
+    into.node.satOutSeats = v;
+  },
 };
 
 /**
@@ -1359,6 +1410,7 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   ba: 'when_it_applies',
   in: 'when_it_applies',
   el: 'when_it_applies',
+  so: 'when_it_applies',
 });
 
 /** Every key a stored entry may carry, in the order they are declared. */

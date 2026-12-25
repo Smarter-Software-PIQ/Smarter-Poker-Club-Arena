@@ -1880,6 +1880,10 @@ import {
   type TournamentUtilityWorkMeter,
 } from './HorseTournamentUtilityWorkBudget.js';
 import { takeOwnHistoryAsOfReadHydrated } from './horseDecision/ownHistoryAsOfReadReceipt.js';
+import {
+  everyOpponentSatOutVerdict,
+  SAT_OUT_FOLD_SHARE_NLH_TOURNAMENT,
+} from './HorseEveryOpponentSatOut.js';
 import { takeStyleEvidenceFloorRead } from './horseDecision/styleEvidenceFloor.js';
 import { takeEntryFloorRead } from './horseDecision/entryReadFloorReceipt.js';
 import { takeOneMemoryRead } from './horseDecision/oneOpponentMemoryReceipt.js';
@@ -17893,6 +17897,62 @@ function holdemCashPreflopAllInFinal(
   return out;
 }
 
+/**
+ * horseBetsWhenEveryOpponentIsSatOut (default OFF; HorseEveryOpponentSatOut.ts; seat37, 2026-12-25): the LAST step of
+ * the decision, after every rule, arbiter and final step has answered. No Limit Hold'em tournaments: when every opponent
+ * still in the hand is a seat the engine is acting for (sat out, chips behind, not all in) and the answer handed in is
+ * a fold, a check or a call, the answer is the smallest legal bet or raise, priced on the measured share of such seats
+ * that fold to it. It reads each seat's public sit-out state this hand, never who a player is and never a card.
+ * Everywhere else the handed answer passes through untouched. Off: the decision it was given, the same object.
+ */
+function everyOpponentSatOutFinal(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.horseBetsWhenEveryOpponentIsSatOut !== true) return decision;
+  if (String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' || !isTournamentMode(gs))
+    return decision;
+  const verdict = everyOpponentSatOutVerdict({
+    players: gs.players,
+    heroId: player.user_id,
+    dealtSeatIds: gs.dealtSeatIds,
+    action: String(decision.action),
+    legalActions: gs.legalActions,
+    minRaiseTo: gs.minRaiseTo,
+    maxRaiseTo: gs.maxRaiseTo,
+    toCall: Number.isFinite(gs.toCall) ? Math.max(0, gs.toCall as number) : 0,
+    pot: gs.pot,
+    heroBet: player.bet,
+    heroStack: player.stack,
+    foldShare: SAT_OUT_FOLD_SHARE_NLH_TOURNAMENT,
+  });
+  if (verdict.kind === 'not_the_spot') return decision;
+  const tele = telemetryOn(opts);
+  // Literal keys: the ledger contract finds each receipt by its noteFire call.
+  if (tele) noteFire('every_opponent_sat_out_seen');
+  if (verdict.kind === 'kept') {
+    if (tele) {
+      if (verdict.why === 'already_wagers') noteFire('every_opponent_sat_out_already_wagers');
+      else if (verdict.why === 'no_legal_wager') noteFire('every_opponent_sat_out_no_legal_wager');
+      else if (verdict.why === 'priced_out') noteFire('every_opponent_sat_out_priced_out');
+      else noteFire('every_opponent_sat_out_unmeasured');
+    }
+    return decision;
+  }
+  const out: HorseDecision = { ...decision, action: verdict.action, amount: verdict.amount };
+  if (tele) {
+    noteFire('every_opponent_sat_out_bet');
+    noteDecisionRuleReceipt(
+      'every_opponent_sat_out_bet',
+      { action: decision.action, amount: decision.amount ?? null },
+      { action: out.action, amount: out.amount ?? null }
+    );
+  }
+  return out;
+}
+
 /** The outer safety net for the hold'em premium rule (#8122), as below; then the out-of-position re-raise range
  *  stage in the same slot as inside wager_rules (it returns its input outside a routed decision). */
 function holdemPremiumAggressionOutsideGraph(
@@ -31955,8 +32015,13 @@ export class HorseLogic {
             ),
             opts
           );
-          return holdemCashPreflopAllInFinal(
-            holdemOpenerReraiseFinal(depthDecided, player, gameState, opts),
+          return everyOpponentSatOutFinal(
+            holdemCashPreflopAllInFinal(
+              holdemOpenerReraiseFinal(depthDecided, player, gameState, opts),
+              player,
+              gameState,
+              opts
+            ),
             player,
             gameState,
             opts
@@ -32004,8 +32069,13 @@ export class HorseLogic {
         ),
         opts
       );
-      return holdemCashPreflopAllInFinal(
-        holdemOpenerReraiseFinal(plainDecided, player, gameState, opts),
+      return everyOpponentSatOutFinal(
+        holdemCashPreflopAllInFinal(
+          holdemOpenerReraiseFinal(plainDecided, player, gameState, opts),
+          player,
+          gameState,
+          opts
+        ),
         player,
         gameState,
         opts

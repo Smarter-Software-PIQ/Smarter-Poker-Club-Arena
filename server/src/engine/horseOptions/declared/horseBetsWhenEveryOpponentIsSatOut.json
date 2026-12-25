@@ -1,0 +1,90 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "horseBetsWhenEveryOpponentIsSatOut",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-26 worker seat37 2026-12-25 (owner: no blanket rules; Horses are not passive). No Limit Hold'em tournaments only; default off (read === true). A sat-out seat is still dealt in and the engine checks for it and folds for it to any bet; every opponent list of the brain leaves it out, so when it is the only opponent the brain has no opponent, prices no fold and folds its small blind or checks (Dec 23-25: 35 hands, 25 folds, 1.30 bb a hand, SE 0.15, both halves). On, as the last step of the decision: when every opponent still in the hand is sat out with chips behind and not all in and the answer is a fold, a check or a call, the answer is the smallest legal bet or raise (the all-in only when it is the only raise offered), where the measured share of such seats that fold (HorseSatOutSeatFoldShare.json, 1,369 of 1,375) times the pot beats the rest times the chips added. It reads each seat's public sit-out state this hand, never who a player is and never a card. Cash games, Omaha and every hand with a live opponent that is not sat out are untouched.",
+    "since": "2026-12-25",
+    "receipts": [
+      {
+        "key": "every_opponent_sat_out_seen",
+        "consumer": "HorseLogic.everyOpponentSatOutFinal (HorseEveryOpponentSatOut.ts, horseBetsWhenEveryOpponentIsSatOut)",
+        "note": "every opponent still in the hand was a sat-out seat with chips behind at a No Limit Hold'em tournament decision (horseBetsWhenEveryOpponentIsSatOut)",
+        "since": "2026-12-25"
+      },
+      {
+        "key": "every_opponent_sat_out_bet",
+        "consumer": "HorseLogic.everyOpponentSatOutFinal (HorseEveryOpponentSatOut.ts, horseBetsWhenEveryOpponentIsSatOut)",
+        "note": "the fold, check or call became the smallest legal bet or raise because every opponent still in the hand was sat out (horseBetsWhenEveryOpponentIsSatOut)",
+        "since": "2026-12-25"
+      },
+      {
+        "key": "every_opponent_sat_out_already_wagers",
+        "consumer": "HorseLogic.everyOpponentSatOutFinal (HorseEveryOpponentSatOut.ts, horseBetsWhenEveryOpponentIsSatOut)",
+        "note": "every opponent was sat out and the answer was already a bet, raise or all-in: untouched (horseBetsWhenEveryOpponentIsSatOut)",
+        "since": "2026-12-25"
+      },
+      {
+        "key": "every_opponent_sat_out_no_legal_wager",
+        "consumer": "HorseLogic.everyOpponentSatOutFinal (HorseEveryOpponentSatOut.ts, horseBetsWhenEveryOpponentIsSatOut)",
+        "note": "every opponent was sat out and the engine offered no bet, raise or all-in: untouched (horseBetsWhenEveryOpponentIsSatOut)",
+        "since": "2026-12-25"
+      },
+      {
+        "key": "every_opponent_sat_out_priced_out",
+        "consumer": "HorseLogic.everyOpponentSatOutFinal (HorseEveryOpponentSatOut.ts, horseBetsWhenEveryOpponentIsSatOut)",
+        "note": "every opponent was sat out and the measured fold share times the pot did not beat the chips added: untouched (horseBetsWhenEveryOpponentIsSatOut)",
+        "since": "2026-12-25"
+      },
+      {
+        "key": "every_opponent_sat_out_unmeasured",
+        "consumer": "HorseLogic.everyOpponentSatOutFinal (HorseEveryOpponentSatOut.ts, horseBetsWhenEveryOpponentIsSatOut)",
+        "note": "every opponent was sat out and the fold share table was missing or under its minimum count: untouched (horseBetsWhenEveryOpponentIsSatOut)",
+        "since": "2026-12-25"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["every_opponent_sat_out_bet"]
+  },
+  "costLaw": "engine/aHorseBetsWhenEveryOpponentIsSatOut.law.test.ts",
+  "actedReceipts": {
+    "prefixes": ["every_opponent_sat_out_bet"]
+  },
+  "league": [
+    {
+      "name": "{variant}_horse_bets_when_every_opponent_is_sat_out",
+      "variants": ["nlh"],
+      "pairs": 200,
+      "productionStyles": true,
+      "a": {
+        "horseBetsWhenEveryOpponentIsSatOut": true
+      },
+      "b": {}
+    }
+  ],
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop", "flop", "turn", "river"],
+    "companions": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseEveryOpponentSatOut.ts": "the default-off rule of horseBetsWhenEveryOpponentIsSatOut (seat37, 2026-12-25): the smallest legal wager when every opponent still in the hand is a sat-out seat, priced on the measured fold share; and the record-only list of sat-out seats"
+  },
+  "measuredTables": {
+    "src/engine/HorseSatOutSeatFoldShare.json": {
+      "options": ["horseBetsWhenEveryOpponentIsSatOut"],
+      "whose": "people",
+      "measures": "No Limit Hold'em tournament hands with a person seated: a person's seat that was sat out with chips behind when a Horse decision was asked and then faced a bet in that hand; how often it folded (the engine folding for it, or the person back in time and folding) against putting chips in; one count per seat and hand, public actions only, error clustered by person",
+      "fitWindow": {
+        "from": "2026-12-23",
+        "to": "2026-12-25",
+        "recorded": "the table's fitWindow field (2026-12-23T14:00:00Z .. 2026-12-25T10:00:00Z: from the first build whose decision records name the view to the last hour read before the bars were hashed)"
+      },
+      "horseShare": 0,
+      "horseShareRecorded": "the fit counts a seat only when its account is a person's (the pull marks each seat; scripts/ops/sat-out-seat-fold-share-fit.mjs); in the window all 33 accounts were people's",
+      "playChangedBy": [],
+      "fit": "sat-out-seat-fold-share"
+    }
+  }
+}

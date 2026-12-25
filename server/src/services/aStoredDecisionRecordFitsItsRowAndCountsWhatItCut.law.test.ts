@@ -129,6 +129,8 @@ function largestNode(ordinal: number) {
       .map((x) => [x, HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX]),
     // an early look's action count at its cap (2026-12-25, replay33)
     earlyLookActions: HORSE_DECISION_EARLY_LOOK_ACTIONS_MAX,
+    // every seat sat out, the widest `so` (one number, a bit per seat; 2026-12-25, seat37)
+    satOutSeats: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
   };
 }
 function largestEntry(ordinal: number): HorseDecisionRecordEntry {
@@ -214,6 +216,8 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       // read on the same database 2026-12-25 (replay33): ov with `fl`, and el
       ov: 83,
       el: 3,
+      // read on the same database 2026-12-25 (seat37): so
+      so: 4,
       r: 98,
       rt: 1200,
       s: 2,
@@ -223,7 +227,7 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     expect(Object.keys(e).sort()).toEqual([...HORSE_DECISION_RECORD_ENTRY_FIELDS].sort());
     for (const [k, bytes] of Object.entries(field))
       expect(horseDecisionJsonbTextBytes(e[k])).toBe(bytes);
-    expect(horseDecisionJsonbTextBytes(e)).toBe(4060);
+    expect(horseDecisionJsonbTextBytes(e)).toBe(4072);
   });
 
   it('B: 60 of the largest decisions: the row fits 65,536 bytes, keeps the first ones whole, and counts the rest', () => {
