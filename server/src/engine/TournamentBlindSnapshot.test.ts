@@ -6,6 +6,11 @@ beforeEach(() => {
 import { createHash } from 'node:crypto';
 import { HandController } from './HandController.js';
 import { horseTournamentProvenanceMatchesSnapshot } from './HorseTournamentContextProvenance.js';
+import {
+  horseObserverReadContextFromRequest,
+  horseObserverReadContextKey,
+} from './HorseObserverReadContext.js';
+import { setTournamentBreakKeepsMemoryForTest } from './horseDecision/tournamentBreakMemorySwitch.js';
 import type {
   FastHorseDecisionResult,
   LiveHorseDecisionSnapshot,
@@ -529,6 +534,97 @@ describe('tournament levels belong to the hand that was created with them', () =
       contextStatus: 'incomplete',
       contextIssues: ['TOURNAMENT_CONTEXT_INCOMPLETE', 'blind_level_cache_lag'],
     });
+  });
+
+  // aTournamentBreakKeepsTheHorsesMemory (seat37, 2026-12-25; law aTournamentBreakNeverEmptiesAHorsesMemory): the
+  // event goes on a break while this hand is still played. The engine marks the snapshot only with the option on in
+  // the delivered switch; the mark is what lets the observer context be derived, on the main thread and the worker.
+  const pausedCache = () => {
+    const cached = cachedTournamentContext('tournament-level-boundary');
+    const issues = ['TOURNAMENT_CONTEXT_INCOMPLETE', 'level_timing_paused'];
+    cached.context!.onBreak = true;
+    cached.context!.contextStatus = 'incomplete';
+    cached.context!.contextIssues = [...issues];
+    cached.status = 'incomplete';
+    cached.issues = [...issues];
+    cached.contextProvenance.status = 'incomplete';
+    cached.contextProvenance.issues = [...issues];
+    cached.contextProvenance.source = {
+      ...cached.contextProvenance.source!,
+      contextStatus: 'incomplete',
+      contextIssues: [...issues],
+      mttFormatContract: 'mtt-v1',
+      contextDigest: createHash('sha256').update(JSON.stringify(cached.context)).digest('hex'),
+    };
+    return cached;
+  };
+  // The fixture seats 'u1'..'u3'; an observer context needs account ids, so the captured request is read with them.
+  const withAccountIds = (request: LiveHorseDecisionSnapshot): LiveHorseDecisionSnapshot => {
+    const copy = structuredClone(request);
+    const id = (user: string) => `30000000-0000-4000-8000-00000000000${user.slice(1)}`;
+    for (const p of copy.gameState.players) p.user_id = id(p.user_id);
+    copy.player.user_id = id(copy.player.user_id);
+    copy.gameState.tournament!.contextProvenance!.projection.actorId = copy.player.user_id;
+    return copy;
+  };
+  it('a hand played into a break: option off, no mark and no observer context (as before)', async () => {
+    setTournamentBreakKeepsMemoryForTest(false);
+    const request = await captureWithCache(pausedCache());
+    expect(request.gameState.tournament).toMatchObject({
+      contextStatus: 'incomplete',
+      contextIssues: ['TOURNAMENT_CONTEXT_INCOMPLETE', 'level_timing_paused'],
+      onBreak: true,
+    });
+    expect(Object.hasOwn(request.gameState.tournament!, 'breakKeepsMemory')).toBe(false);
+    expect(horseTournamentProvenanceMatchesSnapshot(request)).toBe(true);
+    expect(horseTournamentProvenanceMatchesSnapshot(withAccountIds(request))).toBe(true);
+    expect(horseObserverReadContextFromRequest(withAccountIds(request))).toBeNull();
+  });
+  it('a hand played into a break: option on, the engine marks it and the hand keeps its observer context', async () => {
+    setTournamentBreakKeepsMemoryForTest(true);
+    try {
+      const request = await captureWithCache(pausedCache());
+      expect(request.gameState.tournament).toMatchObject({
+        contextStatus: 'incomplete',
+        contextIssues: ['TOURNAMENT_CONTEXT_INCOMPLETE', 'level_timing_paused'],
+        onBreak: true,
+        breakKeepsMemory: true,
+      });
+      expect(horseTournamentProvenanceMatchesSnapshot(request)).toBe(true);
+      const read = withAccountIds(request);
+      expect(horseTournamentProvenanceMatchesSnapshot(read)).toBe(true);
+      const context = horseObserverReadContextFromRequest(read);
+      expect(context).toMatchObject({ format: 'mtt', variant: 'nlh', dealtCount: 3 });
+      // the same key the hand reads under a complete context (the mark changes nothing else)
+      const complete = structuredClone(read);
+      const t = complete.gameState.tournament!;
+      delete (t as { breakKeepsMemory?: boolean }).breakKeepsMemory;
+      t.contextStatus = 'complete';
+      t.contextIssues = [];
+      complete.gameState.format = 'mtt';
+      expect(horseObserverReadContextKey(horseObserverReadContextFromRequest(complete))).toBe(
+        horseObserverReadContextKey(context)
+      );
+      // the decision worker's own Phase 6 request check accepts the marked snapshot
+      expect(() =>
+        (HorseDecisionWorkerRuntime.prototype as any).assertPhase6TournamentSnapshot.call(
+          {},
+          request
+        )
+      ).not.toThrow();
+    } finally {
+      setTournamentBreakKeepsMemoryForTest(false);
+    }
+  });
+  it('a complete context is never marked, whatever the switch', async () => {
+    setTournamentBreakKeepsMemoryForTest(true);
+    try {
+      const request = await captureWithCache(cachedTournamentContext('tournament-level-boundary'));
+      expect(request.gameState.tournament!.contextStatus).toBe('complete');
+      expect(Object.hasOwn(request.gameState.tournament!, 'breakKeepsMemory')).toBe(false);
+    } finally {
+      setTournamentBreakKeepsMemoryForTest(false);
+    }
   });
 
   // The dealt hand is 10/20 with a 2 ante. A previous level that shares only
