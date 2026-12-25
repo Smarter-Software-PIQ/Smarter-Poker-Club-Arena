@@ -46,7 +46,9 @@ async function heldFor(engine: any, ms: number, release: () => void): Promise<vo
   await gate;
 }
 
-beforeEach(() => vi.useFakeTimers());
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date('2026-12-25T18:00:00Z') });
+});
 afterEach(() => vi.useRealTimers());
 
 describe('the hold is graded by what it was, not by the last label on the table', () => {

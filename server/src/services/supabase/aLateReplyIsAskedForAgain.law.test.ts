@@ -60,7 +60,7 @@ const outcomeOf = (request: Promise<Response>) => {
 beforeEach(() => {
   sent = [];
   resetLateReplyTotalsForTests();
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: new Date('2026-12-25T18:00:00Z') });
   vi.stubGlobal(
     'fetch',
     vi.fn(
