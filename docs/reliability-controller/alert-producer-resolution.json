@@ -86,9 +86,13 @@
     },
     "engine-crash-alarm": {
       "kind": "twin-event",
-      "via": "fn_ca_engine_crash_watch_step / fn_ca_engine_crash_watch_selfcheck (:resolved twin with payload.resolves)",
-      "resolvers": ["fn_ca_engine_crash_watch_step", "fn_ca_engine_crash_watch_selfcheck"],
-      "condition": "the engine answers /health again (30 seconds after the page), and the 15-second watch runs again"
+      "via": "fn_ca_engine_crash_watch_step / fn_ca_engine_crash_watch_selfcheck (:resolved twin with payload.resolves); the one-path and silent-second-place warnings close through ca_engine_probe_path_alert and fn_ca_engine_second_probe_report",
+      "resolvers": [
+        "fn_ca_engine_crash_watch_step",
+        "fn_ca_engine_crash_watch_selfcheck",
+        "fn_ca_engine_second_probe_report"
+      ],
+      "condition": "the engine answers /health again (30 seconds after the page), and the 15-second watch runs again; the failed path answers again, and the ops Mac reports again"
     },
     "engine-cutover-watch": {
       "kind": "in-function",
