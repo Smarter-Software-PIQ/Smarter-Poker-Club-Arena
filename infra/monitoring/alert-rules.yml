@@ -305,6 +305,35 @@ groups:
             release step and fix that.
           runbook: docs/runbooks/maintenance-break-fire-drill.md
 
+      # ONE BREAK RAN LONG (2026-12-24).
+      #
+      # The flag is on from the 2-minute announcement to the 5-minute release:
+      # 7 minutes. PlatformFrozenTooOften above reads a 3-hour share, so one
+      # ten-minute freeze (12.6 minutes of flag, share 0.07) is invisible to
+      # it. engine_maintenance_thaws, 2026-12-10 to 12-24: every break froze
+      # 300 s except four, at 488, 606, 617 and 632 s, and none of the four
+      # said anything. Nine minutes without a zero sample is none of the
+      # ordinary breaks and all four of those. A replaced engine leaves a gap,
+      # not a zero, so a cutover does not hide it. No break guard: it is about
+      # the break.
+      - alert: PlatformFreezeRanLong
+        expr: max(min_over_time(poker_maintenance_break_active[9m])) == 1
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'The maintenance break has held every table for more than two minutes past its end'
+          description: |
+            A break is announced 2 minutes ahead and lasts 5. This one is still
+            on 9 minutes after its announcement, so nobody can play. Read the
+            newest row of engine_maintenance_thaws: release_target_at is when
+            play resumes, and shifted->'_target_counts' names the deadline
+            family with the most rows to credit. The thaw may start 90 seconds
+            before the end and needs one engine call per batch of the largest
+            family; if they do not all finish by 04:52 of the break, the
+            release is planned late (migration 20261224221502).
+          runbook: docs/runbooks/maintenance-break-fire-drill.md
+
       # THE DEPLOY-ROUTE WATCHDOG CAN BE BLIND, AND ON 2026-09-21 IT WAS.
       #
       # EngineCannotBeReplaced above reads
