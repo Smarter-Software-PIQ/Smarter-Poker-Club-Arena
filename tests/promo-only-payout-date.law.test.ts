@@ -8,34 +8,18 @@
  * through production's functions; the first shows the old body approving early.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  PROMO_EVENTS,
+  PROMO_NEIGHBOURS,
+  PROMO_RULES,
+  PROMO_WORLD,
+} from './helpers/promoRulesInForce';
 import { PromoStory } from './helpers/promoStory';
 
 const PAYOUT = '_promo_only_cashouts_are_approved_from_the_15th.sql';
 const NOTICES = '_players_and_owners_hear_before_a_promo_deadline.sql';
 let old: PromoStory;
 let now: PromoStory;
-
-/** What the fixture leaves out: the owner role, incidents, cron and notices. */
-const WORLD = `
-  create table if not exists clubs(id uuid primary key, name text, owner_id uuid, settings jsonb, union_id uuid);
-  create table if not exists notifications(id uuid default gen_random_uuid(), user_id uuid, actor_id uuid, type text, title text,
-    message text, link text, action_url text, data jsonb, metadata jsonb, read boolean, created_at timestamptz default clock_timestamp());
-  create or replace function fn_notify_display_name(uuid) returns text language sql as $$select 'Player'$$;
-  create or replace function fn_club_effective_min_cashout(uuid) returns numeric language sql as 'select 50::numeric';
-  create or replace function fn_club_notice_role(uuid,uuid) returns text language sql as $$select 'owner'$$;
-  create table if not exists incidents(source text, dedupe text, cause text);
-  create or replace function fn_ca_raise_drift_incident(p_source text,p_classification text,p_severity text,p_dedupe_key text,
-    p_discrepancy numeric default null,p_expected numeric default null,p_actual numeric default null,p_layer text default null,
-    p_entity_type text default null,p_entity_id uuid default null,p_club_id uuid default null,p_union_id uuid default null,
-    p_table_id uuid default null,p_tournament_id uuid default null,p_hand_id uuid default null,p_settlement_id text default null,
-    p_wallet_ids uuid[] default null,p_transaction_ids uuid[] default null,p_suspected_cause text default null,
-    p_ledger_balanced boolean default null,p_metadata jsonb default null) returns uuid language sql as
-    $$insert into incidents values(p_source,p_dedupe_key,p_suspected_cause) returning gen_random_uuid()$$;
-  create schema if not exists cron;
-  create table if not exists cron.job(jobid bigint, jobname text, active boolean);
-  create table if not exists cron.job_run_details(jobid bigint, runid bigint, status text, end_time timestamptz);
-  insert into cron.job values(1,'promo-principal-product-expiry',true);
-  insert into cron.job_run_details values(1,1,'succeeded',now());`;
 
 const request = (who: string, at = 'null') => `
   insert into cashout_requests(id,club_id,player_id,amount,status,created_at)
@@ -45,9 +29,9 @@ const approve = (who: string) =>
   `update cashout_requests set status='approved' where id=md5('co-${who}')::uuid;`;
 
 beforeAll(() => {
-  old = PromoStory.start([]);
-  now = PromoStory.start([]);
-  for (const story of [old, now]) story.play(WORLD);
+  old = PromoStory.start(PROMO_RULES, PROMO_NEIGHBOURS);
+  now = PromoStory.start(PROMO_RULES, PROMO_NEIGHBOURS);
+  for (const story of [old, now]) story.play(PROMO_EVENTS + PROMO_WORLD);
   now.migrate(PAYOUT);
   now.migrate(NOTICES);
 }, 240_000);
