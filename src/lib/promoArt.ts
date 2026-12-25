@@ -55,6 +55,8 @@ const file = (name: string) => mediaUrl(`assets/promotions/${name}-${VERSION}.we
 
 export const promoBannerUrl = (key: PromoBanner | PromoDoorBanner) =>
   file(key === 'header' ? 'promo-header-hero' : `promo-banner-${key}`);
+/** The Promotions page's own mast: the header painting recut as a wide strip. */
+export const promoMastUrl = () => file('promo-header-mast');
 export const promoIconUrl = (key: PromoIcon) => file(`promo-icon-${key}`);
 export const promoEmblemUrl = (key: PromoEmblem) => file(`promo-emblem-${key}`);
 

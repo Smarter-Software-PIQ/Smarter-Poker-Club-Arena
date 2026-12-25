@@ -53,8 +53,22 @@ const bottom = (r: PaintBox) => r.top + r.height;
 const intersection = (a: PaintBox, b: PaintBox) =>
   Math.max(0, Math.min(right(a), right(b)) - Math.max(a.left, b.left)) *
   Math.max(0, Math.min(bottom(a), bottom(b)) - Math.max(a.top, b.top));
-const area = (parts: PaintBox[], obstacle: PaintBox) =>
-  parts.reduce((sum, part) => sum + intersection(part, obstacle), 0);
+/** The sum of every part's overlap with one box, stopped once it passes `limit`. */
+function overlapArea(parts: PaintBox[], box: PaintBox, limit = Infinity) {
+  // A decoded portrait is hundreds of alpha runs. Read the box once, and do
+  // no arithmetic for a run that is clear of it: adding its 0 changes nothing.
+  const { left, top } = box;
+  const boxRight = right(box),
+    boxBottom = bottom(box);
+  let sum = 0;
+  for (const part of parts) {
+    if (part.top >= boxBottom || part.left >= boxRight) continue;
+    if (part.top + part.height <= top || part.left + part.width <= left) continue;
+    sum += intersection(part, box);
+    if (sum > limit) return sum;
+  }
+  return sum;
+}
 
 /** New paint is checked against the settled layout, never used to move it.
  * November 12: only existing overlap with OWN cards/action labels may grow.
@@ -89,7 +103,14 @@ export function chooseMobileAvatarPaint(
     (sum, p) => sum + p.width * Math.max(0, Math.min(bottom(p), clipBottom) - p.top),
     0
   );
-  const existing = obstacles.map((o) => area(parts, o.box));
+  // What the portrait at rest already covers of each obstacle, worked out only
+  // for an obstacle the grown portrait reaches. Until 2026-12-25 it was worked
+  // out for all of them on every call: every alpha run of this portrait against
+  // every alpha run of every neighbour, for every size tried. That was two
+  // thirds of the table's slowest layout pass (0.9 of 1.4 s on a server CPU)
+  // and held budget phones still for seconds.
+  const existing: number[] = [];
+  const existingAt = (i: number) => (existing[i] ??= overlapArea(parts, obstacles[i].box));
   // November 12 (Dan): the felt is a surface, not a feature. Growing over the
   // felt rim is what every poker app's rail portraits do; what may never be
   // covered is a real display: cards, bet chips and amount tags, plates,
@@ -167,7 +188,6 @@ export function chooseMobileAvatarPaint(
         if (visibleHeight > maxPaintHeight + 0.01) continue;
         if (
           obstacles.some((o, i) => {
-            if (o.ownLayer && existing[i] > 0) return false;
             // Most reserved strips are far from this portrait. Reject them by
             // bounds before walking hundreds of decoded alpha runs. Stop as
             // soon as the same non-negative overlap sum exceeds its allowance.
@@ -178,12 +198,10 @@ export function chooseMobileAvatarPaint(
               nextTop >= bottom(o.box)
             )
               return false;
-            let overlap = 0;
-            for (const part of next) {
-              overlap += intersection(part, o.box);
-              if (overlap > existing[i] + 0.01) return true;
-            }
-            return false;
+            const before = existingAt(i);
+            if (o.ownLayer && before > 0) return false;
+            const allowed = before + 0.01;
+            return overlapArea(next, o.box, allowed) > allowed;
           })
         )
           continue;

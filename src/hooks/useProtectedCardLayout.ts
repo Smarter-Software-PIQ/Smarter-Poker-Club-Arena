@@ -1944,15 +1944,26 @@ export function useProtectedCardLayout(
               // A marker's entire disc stays on felt. On a crowded cap lane,
               // one pixel of edge clearance fits where the chips' eight-pixel
               // decoration margin does not; never fall back off felt or to a neighbour.
-              const onFelt = ninePhoneFelt
-                ? placed.filter(
-                    (candidate) => wagerOnFelt(candidate) && clearsWagerBoard(candidate, board)
-                  )
-                : hasAllInMarker
-                  ? placed.filter((candidate) => wagerOnFeltWithMargin(candidate, 1))
-                  : placed;
-              const eligible = heroWager ? onFelt.filter(aboveHero) : onFelt;
-              const clearOfTable = eligible.filter(
+              const offered = (candidate: CardBox) =>
+                (ninePhoneFelt
+                  ? wagerOnFelt(candidate) && clearsWagerBoard(candidate, board)
+                  : !hasAllInMarker || wagerOnFeltWithMargin(candidate, 1)) && aboveHero(candidate);
+              // Every pool below keeps this player's own spots only. Ask that
+              // first: it is a few distances, and it removes most of the
+              // thousands of slots before any is measured against the table.
+              const rivals = playerCentres
+                .filter((other) => Math.hypot(other.x - desired.x, other.y - desired.y) >= 1)
+                .map((other) => ({ x: other.x, y: other.y, gap: ownershipGap(other) }));
+              const ownedBy = (candidate: (typeof placed)[number]): boolean => {
+                const cx0 = candidate.left + candidate.width / 2;
+                const cy0 = candidate.top + candidate.height / 2;
+                const own = Math.hypot(cx0 - desired.x, cy0 - desired.y);
+                return rivals.every(
+                  (other) => own + other.gap < Math.hypot(cx0 - other.x, cy0 - other.y)
+                );
+              };
+              const ownSlots = placed.filter((slot) => ownedBy(slot) && offered(slot));
+              const clearOfTable = ownSlots.filter(
                 (candidate) => !obstacles.some((obstacle) => markerTouches(candidate, obstacle))
               );
               // Wholly on the felt whenever every wager fits there together. On a
@@ -1961,38 +1972,32 @@ export function useProtectedCardLayout(
               // used, rail band included, rather than leaving a wager on a player.
               // Nearest the wager's own rest point: it moves as little as it can.
               const costAnchor = retainedAnchor ?? anchor;
-              const byCost = (a: (typeof clearOfTable)[number], b: (typeof clearOfTable)[number]) =>
+              const costOf = (slot: CardBox) =>
                 Math.hypot(
-                  a.left + a.width / 2 - costAnchor.x,
-                  a.top + a.height / 2 - costAnchor.y
-                ) -
-                Math.hypot(
-                  b.left + b.width / 2 - costAnchor.x,
-                  b.top + b.height / 2 - costAnchor.y
+                  slot.left + slot.width / 2 - costAnchor.x,
+                  slot.top + slot.height / 2 - costAnchor.y
                 );
+              const byCost = (a: CardBox, b: CardBox) => costOf(a) - costOf(b);
+              // One distance per slot, not two per comparison.
+              const nearestFirst = <T extends CardBox>(slots: T[]): T[] =>
+                slots
+                  .map((slot) => ({ slot, cost: costOf(slot) }))
+                  .sort((a, b) => a.cost - b.cost)
+                  .map(({ slot }) => slot);
               const distinct = (list: typeof clearOfTable, cap: number): CardBox[] => {
                 const kept: CardBox[] = [];
                 for (const candidate of list) {
                   if (
-                    kept.every(
-                      (other) =>
-                        Math.hypot(candidate.left - other.left, candidate.top - other.top) >= 4
-                    )
+                    kept.every((other) => {
+                      const dx = Math.abs(candidate.left - other.left);
+                      const dy = Math.abs(candidate.top - other.top);
+                      return dx >= 4 || dy >= 4 || Math.hypot(dx, dy) >= 4;
+                    })
                   )
                     kept.push(candidate);
                   if (kept.length >= cap) break;
                 }
                 return kept;
-              };
-              const ownedBy = (candidate: (typeof clearOfTable)[number]): boolean => {
-                const cx0 = candidate.left + candidate.width / 2;
-                const cy0 = candidate.top + candidate.height / 2;
-                const own = Math.hypot(cx0 - desired.x, cy0 - desired.y);
-                return playerCentres.every(
-                  (other) =>
-                    Math.hypot(other.x - desired.x, other.y - desired.y) < 1 ||
-                    own + ownershipGap(other) < Math.hypot(cx0 - other.x, cy0 - other.y)
-                );
               };
               if (page.getAttribute('data-seats') === '9' && window.innerWidth <= 480) {
                 const covered = (candidate: CardBox) =>
@@ -2011,8 +2016,7 @@ export function useProtectedCardLayout(
                         ),
                     0
                   );
-                const closest = eligible
-                  .filter(ownedBy)
+                const closest = ownSlots
                   .map((candidate) => ({ candidate, covered: covered(candidate) }))
                   .sort((a, b) => a.covered - b.covered || byCost(a.candidate, b.candidate))
                   .slice(0, 8);
@@ -2049,7 +2053,7 @@ export function useProtectedCardLayout(
                 ninePhoneFelt &&
                 !hasAllInMarker &&
                 bet.closest('.seat-wrapper--cap') &&
-                !clearOfTable.some(ownedBy)
+                !clearOfTable.length
               ) {
                 const felt = scaler.querySelector('.table-surface')?.getBoundingClientRect();
                 if (felt) {
@@ -2071,62 +2075,69 @@ export function useProtectedCardLayout(
                       height: cap.height,
                       depth: 0,
                     };
-                    clearOfTable.push(candidate);
+                    if (ownedBy(candidate)) clearOfTable.push(candidate);
                   }
                 }
               }
-              const nearest = [...clearOfTable].sort(byCost);
-              const owned = nearest.filter(ownedBy);
-              const overPrinting = eligible
-                .filter(ownedBy)
-                .filter(
+              const owned = nearestFirst(clearOfTable);
+              const overPrinting = nearestFirst(
+                ownSlots.filter(
                   (candidate) =>
                     !hardObstacles.some((obstacle) => markerTouches(candidate, obstacle))
                 )
-                .sort(byCost);
+              );
+              const wide = distinct(owned, 160);
+              // A later wager's kept slot must not change what this one was offered.
+              const lastResortObstacles = hardObstacles.slice();
+              let lane: typeof placed | null = null;
               return [
                 {
                   bet,
                   box,
                   hasAllInMarker,
-                  laneCandidates: eligible,
-                  clearCandidates: distinct(nearest, 160),
+                  // Everybody's slots, owned or not: read only when a player is
+                  // left without one and the chairs may have to move for it.
+                  get laneCandidates() {
+                    return (lane ??= placed.filter(offered));
+                  },
                   felt: distinct(owned.filter(wagerOnFelt), 96),
                   // Exactly the rail-band slots this placer has always offered.
                   candidates: distinct(
                     owned.filter((candidate) => candidate.depth <= 20),
                     96
                   ),
-                  wide: distinct(owned, 160),
-                  any: distinct(nearest.filter(ownedBy), 160),
+                  wide,
+                  any: wide,
                   printing: distinct(overPrinting, 160),
                   // Last resort on the smallest felts: this player's own spots, the
                   // least covered first, so two players' wagers never share one.
-                  least: distinct(
-                    eligible
-                      .filter(ownedBy)
-                      .map((candidate) => ({
-                        candidate,
-                        covered: hardObstacles.reduce(
-                          (sum, o) =>
-                            sum +
-                            Math.max(
-                              0,
-                              Math.min(candidate.left + candidate.width, o.left + o.width) -
-                                Math.max(candidate.left, o.left)
-                            ) *
+                  // Worked out only when every pool above has failed.
+                  least: () =>
+                    distinct(
+                      ownSlots
+                        .map((candidate) => ({
+                          candidate,
+                          cost: costOf(candidate),
+                          covered: lastResortObstacles.reduce(
+                            (sum, o) =>
+                              sum +
                               Math.max(
                                 0,
-                                Math.min(candidate.top + candidate.height, o.top + o.height) -
-                                  Math.max(candidate.top, o.top)
-                              ),
-                          0
-                        ),
-                      }))
-                      .sort((a, b) => a.covered - b.covered || byCost(a.candidate, b.candidate))
-                      .map((entry) => entry.candidate),
-                    160
-                  ),
+                                Math.min(candidate.left + candidate.width, o.left + o.width) -
+                                  Math.max(candidate.left, o.left)
+                              ) *
+                                Math.max(
+                                  0,
+                                  Math.min(candidate.top + candidate.height, o.top + o.height) -
+                                    Math.max(candidate.top, o.top)
+                                ),
+                            0
+                          ),
+                        }))
+                        .sort((a, b) => a.covered - b.covered || a.cost - b.cost)
+                        .map((entry) => entry.candidate),
+                      160
+                    ),
                 },
               ];
             })
@@ -2205,7 +2216,7 @@ export function useProtectedCardLayout(
         // complete retained set before assigning any newly generated pools;
         // otherwise an earlier new wager could take that later player's slot.
         for (const entry of entries)
-          for (const pool of ['felt', 'candidates', 'wide', 'any', 'printing', 'least'] as const)
+          for (const pool of ['felt', 'candidates', 'wide', 'any', 'printing'] as const)
             entry[pool] = entry[pool].filter((candidate) =>
               fixedWagers.every((fixed) => !wagerBoxesOverlap(candidate, fixed))
             );
@@ -2623,7 +2634,11 @@ export function useProtectedCardLayout(
             entries.map((entry) => [
               ...entry.wide,
               ...(compactNine ? entry.printing : entry.any),
-              ...entry.least,
+              ...entry
+                .least()
+                .filter((candidate) =>
+                  fixedWagers.every((fixed) => !wagerBoxesOverlap(candidate, fixed))
+                ),
             ])
           );
         // An individually clear lane can still be consumed by another wager.

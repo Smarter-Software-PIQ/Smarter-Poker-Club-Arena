@@ -87,6 +87,7 @@ import { useDiamondLedger, type DiamondLedgerRow } from '../hooks/useDiamondLedg
 import { DiamondLedgerMore } from '../components/wallet/DiamondLedgerMore';
 import { uuid } from '../utils/uuid';
 import { PromoPlayThroughProgress } from '../components/wallet/PromoPlayThroughProgress';
+import LowChipTextsChoice from '../components/wallet/LowChipTextsChoice';
 import './PlayerWalletPage.css';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import type { TutorialStep } from '../components/help/PageHelp';
@@ -1543,6 +1544,8 @@ function PlayerWalletAccount({
               ))}
             </div>
           )}
+
+          {activeTab === 'overview' && <LowChipTextsChoice place="wallet" />}
 
           {/* SEND */}
           {activeTab === 'send' && (

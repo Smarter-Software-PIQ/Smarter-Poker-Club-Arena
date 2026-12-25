@@ -167,10 +167,15 @@ export function normaliseCampaigns(raw: unknown): PromoCampaign[] {
 }
 
 export const promoChips = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+const SIX_DAYS_MS = 6 * 86_400_000;
+/** A weekday alone names the wrong week once the day is further off than that. */
 const when = (iso: string | null) =>
   iso
     ? new Date(iso).toLocaleString('en-US', {
         weekday: 'short',
+        ...(Math.abs(Date.parse(iso) - Date.now()) > SIX_DAYS_MS
+          ? { month: 'short', day: 'numeric' }
+          : {}),
         hour: 'numeric',
         minute: '2-digit',
       })
@@ -180,10 +185,13 @@ const when = (iso: string | null) =>
 export const phoneWords = (e164: string) =>
   /^\+1\d{10}$/.test(e164) ? `${e164.slice(2, 5)}-${e164.slice(5, 8)}-${e164.slice(8)}` : e164;
 
-/** Opens the player's own messages app with the request already written. */
-export function depositTextHref(c: PromoCampaign, playerNumber?: string | null): string | null {
+/** Opens the player's own messages app with the request already written.
+ *  The text names the player by Poker Alias, never by player number (Dan,
+ *  2026-12-25: "IT SHOULD SEND THE 'POKER ALIAS' INSTEAD OF THE PLAYER NUMBER"). */
+export function depositTextHref(c: PromoCampaign, pokerAlias?: string | null): string | null {
   if (c.state !== 'deposit' || !c.contactPhone) return null;
-  const who = playerNumber ? ` I Am Player ${playerNumber} On Smarter.Poker.` : '';
+  const alias = pokerAlias?.trim();
+  const who = alias ? ` My Poker Alias Is ${alias} On Smarter.Poker.` : '';
   const words = `Hi, I Would Like To Make ${
     c.kind === 'deposit_match' ? 'My First' : 'A'
   } Deposit And Get The ${promoChips(c.matchPercent)}% ${c.title}.${who}`;

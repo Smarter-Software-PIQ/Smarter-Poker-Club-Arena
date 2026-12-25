@@ -272,7 +272,8 @@ describe('LAW: fast non-engine local pre-push selector is strictly fail-closed',
     const block = sliceBetween(
       HELPER,
       'CA_HEAVY_PATHS=',
-      'if [ "$(uname -s)" = Darwin ] && ! heavy_local_stage; then'
+      // The admission that follows: the classifier alone is run here, not the lines it chooses between.
+      '# NO PUSH WAITS BEHIND A WIDTH-ONE LOCK'
     );
     expect(block).toContain('prepush-fast-selector.mjs');
 

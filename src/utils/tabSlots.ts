@@ -81,6 +81,15 @@ export const isHubLike = (t: SlotTab): boolean =>
 export const isPageTab = (t: SlotTab): boolean => isLobbyLike(t) || isHubLike(t);
 
 /**
+ * FOUR GAMES FILL THE BAR, NEVER FOUR TABS (Dan 2026-08-21: "until the user
+ * maxes out at 4 games"). The one answer to "is there room for a game or the
+ * lobby?". Pages arrived later than the cap, and every place that compared
+ * `tabs.length` with it began refusing a game because a page was open.
+ */
+export const gamesFillBar = (tabs: readonly SlotTab[], maxGames: number): boolean =>
+  tabs.filter((t) => !isPageTab(t)).length >= maxGames;
+
+/**
  * Only an unseated table observer can be reused. Lobby and Hub pages stay
  * reserved until the player manually closes them (owner October 30).
  *
@@ -133,7 +142,7 @@ export function pickObserveSlot(
   const active = tabs[activeIndex];
   if (active && isFreeSlot(active)) return { action: 'active', index: activeIndex };
 
-  if (tabs.length < maxTables) return { action: 'append', index: tabs.length };
+  if (!gamesFillBar(tabs, maxTables)) return { action: 'append', index: tabs.length };
   return { action: 'full', index: -1 };
 }
 

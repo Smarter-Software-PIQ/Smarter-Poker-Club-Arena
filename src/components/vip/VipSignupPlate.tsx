@@ -5,8 +5,8 @@
  *
  * Dan, 2026-12-17: the top setting of the Poker Arena menu is "Sign Up For
  * VIP", offering the $1 first month with 25 Chips and 500 Diamonds; then the
- * whole follow-up list (a failed renewal, a term about to end, the comeback
- * price, the wording test, tracking, one design with the World Hub row).
+ * whole follow-up list (a failed renewal, a term about to end, the wording
+ * test, tracking, one design with the World Hub row).
  *
  * This component draws; it decides nothing about money. What it says comes
  * from the server's `menuOffer` (src/lib/vipMenuOffer.ts) and whether it is
