@@ -31,3 +31,7 @@ now asks the engine's own /health.version, reads the producer at THAT commit,
 and separates a counter waiting for its first event (not a failure) from a
 rule ahead of the engine (fatal). A build it cannot identify is exit 2,
 COULD NOT TELL, never a pass.
+
+SHARPENED 2026-12-24: a metric written by collect-monitoring-health.sh is
+asked of the collector, not of the engine. The deploy that loads the rule
+installs that script from the same commit, so it waits for no engine release.
