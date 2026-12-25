@@ -564,7 +564,15 @@ export interface ReplayJob {
        * the stored public node leaves out), `or` is compared with the replay memory's own (line.inputs), `a` is the
        * action the live decision took. Absent on hands dealt before the fields existed.
        */
-      record?: { a?: string; or?: Array<[number, number]>; ov?: unknown; w?: number; hi?: unknown };
+      record?: {
+        a?: string;
+        or?: Array<[number, number]>;
+        ov?: unknown;
+        w?: number;
+        hi?: unknown;
+        /** an early look's action count (HorseDecisionRecord `el`): the stored node is the state at the turn */
+        el?: unknown;
+      };
     }>;
   }>;
 }
@@ -583,6 +591,9 @@ export interface ReplayLine {
   ownVpip?: 'recorded' | 'none_recorded' | 'no_record' | 'unreadable';
   /** with a live record: whether the live decision carried an opponent HUD packet (its record's `hi`) */
   liveHud?: boolean;
+  /** the live decision was a Lightning early look (record `el`): the actions it saw and the actions the replayed state
+   *  holds; when they differ the replay did not decide on the state the live decision read */
+  earlyLook?: { saw: number; replayed: number };
   betReadLearned?: number;
   recorded?: string;
   /** the Horse carried a plan from an earlier decision of this hand into this one (ReplayHandPlans) */
@@ -842,6 +853,14 @@ export function replayJob(
             ? 'unreadable'
             : 'none_recorded';
       if (n.record) line.liveHud = Array.isArray(n.record.hi) && n.record.hi.length > 0;
+      // AN EARLY LOOK (Lightning; record `el`): the live decision read the hand as of `el` actions, before the seats in
+      // between acted; this node's stored state is the state at its turn. The line says so, and how many actions the
+      // replayed state holds beyond what the decision saw (0 = the same state).
+      if (n.record && typeof n.record.el === 'number' && Number.isInteger(n.record.el)) {
+        const held = ((stRaw.gs as unknown as { actionHistory?: unknown[] }).actionHistory ?? [])
+          .length;
+        line.earlyLook = { saw: n.record.el, replayed: held };
+      }
       line.bounty = st0.bounty;
       if (st0.bounty === 'missing') {
         line.refused = 'bounty_figures_missing';

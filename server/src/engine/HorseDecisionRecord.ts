@@ -346,6 +346,42 @@ export interface HorseDecisionRecordEntry {
   readonly b?: string;
   readonly ba?: HorseDecisionActionKind;
   readonly in?: HorseDecisionRecordInputs;
+  /**
+   * RECORD ONLY (2026-12-25, PLO lead-26 worker replay33): THE DECISION WAS AN EARLY LOOK. In a Lightning pool a Horse
+   * that is not on the turn looks early (LightningHandHost: decideLightningHorse with earlyLook), and a fold it is
+   * already making is pressed off the turn; the fold lands when the seat's turn comes, after the seats in between have
+   * acted. The stored public node of that fold is the state AT ITS TURN, not the state the decision read, so a replay
+   * priced it against fewer opponents (Dec 21-25, PLO4 pool folds under 50 ms after the action before them: 153 of
+   * 153 live folds, excess +12.4% +/- 2.8). `el` is the number of actions the hand's action list held in the snapshot
+   * the early decision was asked on (0 = none yet): a reader rebuilds the hand as of that many actions, and a replay
+   * that cannot must not count the node. Absent on every decision taken on its turn. No decision reads it.
+   */
+  readonly el?: number;
+}
+
+/** The most actions an early look's snapshot may have held (a hand's own action list is far shorter). */
+export const HORSE_DECISION_EARLY_LOOK_ACTIONS_MAX = 512;
+
+/**
+ * `el` of an early look from the game state it was asked on: the length of its action list. Pure, total; undefined when
+ * the state carries no list.
+ */
+export function horseDecisionEarlyLookActionsOf(gameState: unknown): number | undefined {
+  try {
+    const h = (gameState as { actionHistory?: unknown } | null | undefined)?.actionHistory;
+    return Array.isArray(h) ? cleanEarlyLookActions(h.length) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function cleanEarlyLookActions(value: unknown): number | undefined {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= HORSE_DECISION_EARLY_LOOK_ACTIONS_MAX
+    ? value
+    : undefined;
 }
 
 /**
@@ -1071,6 +1107,8 @@ export function horseDecisionRecordEntry(
     workerShard?: unknown;
     /** RECORD ONLY: the own-VPIP floor read of this decision (horseDecisionOwnVpipOf of its snapshot's game state) */
     ownVpip?: unknown;
+    /** RECORD ONLY: the actions the hand held when an early look was asked (horseDecisionEarlyLookActionsOf) */
+    earlyLookActions?: unknown;
     /** RECORD ONLY: OpponentHudStore opponentKnowledgeHeldBySeat of this decision's snapshot, kept beside it */
     knowledgeHeld?: unknown;
   }
@@ -1114,6 +1152,7 @@ export function horseDecisionRecordEntry(
         ? node.workerShard
         : undefined;
     const ov = cleanOwnVpip(node.ownVpip);
+    const el = cleanEarlyLookActions(node.earlyLookActions);
     const kh = cleanOpponentRecords(node.knowledgeHeld);
     const b = isHorseDecisionBranch(c?.b) ? c.b : undefined;
     const ba = b === undefined ? null : horseDecisionActionKind(c?.ba);
@@ -1140,6 +1179,7 @@ export function horseDecisionRecordEntry(
       ...(b !== undefined ? { b } : {}),
       ...(ba !== null ? { ba } : {}),
       ...(inputs ? { in: inputs } : {}),
+      ...(el !== undefined ? { el } : {}),
     };
   } catch {
     return null;
@@ -1278,6 +1318,9 @@ const ENTRY_FIELD_INPUTS: {
   b: toCore('b'),
   ba: toCore('ba'),
   in: toCore('in'),
+  el: (v, into) => {
+    into.node.earlyLookActions = v;
+  },
 };
 
 /**
@@ -1315,6 +1358,7 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   b: 'when_it_applies',
   ba: 'when_it_applies',
   in: 'when_it_applies',
+  el: 'when_it_applies',
 });
 
 /** Every key a stored entry may carry, in the order they are declared. */

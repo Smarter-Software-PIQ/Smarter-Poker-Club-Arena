@@ -17,6 +17,8 @@
  *      seats by the engine's own functions
  *   D  record only: the mark is read where `ov` is read (after the decision key is built); the brain, its memory and
  *      the worker protocol never name the record field
+ *   E  a Lightning early look (a fold decided before the seat's turn, landed at its turn) says so in its record (`el`:
+ *      the actions its snapshot held); the replay prints what the decision saw beside what the replayed node holds
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -25,6 +27,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import FIXTURE from '../engine/horseComplaints/plo5-set-raises-a-pot-turn-lead-on-the-straight-card.fixture.json';
 import type { ComplaintAction, ExtractedHand } from '../engine/HorseComplaintReplay.js';
 import {
+  horseDecisionEarlyLookActionsOf,
   horseDecisionOwnVpipGameState,
   horseDecisionOwnVpipOf,
   horseDecisionRecordEntry,
@@ -236,6 +239,43 @@ describe('LAW: the replay holds what the live floored decision read', () => {
     expect(g.pots.length).toBe(2);
   });
 
+  it('E: an early look says so in its record (el), and the replay says when its state is not the one decided on', () => {
+    // the count is the action list of the snapshot the early look was asked on
+    expect(horseDecisionEarlyLookActionsOf({ actionHistory: [{}, {}, {}] })).toBe(3);
+    expect(horseDecisionEarlyLookActionsOf({ actionHistory: [] })).toBe(0);
+    expect(horseDecisionEarlyLookActionsOf({})).toBeUndefined();
+    expect(horseDecisionEarlyLookActionsOf(null)).toBeUndefined();
+    const node = { seat: 2, actionOrdinal: 5, executed: 'fold' };
+    expect(horseDecisionRecordEntry({ r: 'reference' }, { ...node, earlyLookActions: 3 })?.el).toBe(
+      3
+    );
+    expect(horseDecisionRecordEntry({ r: 'reference' }, { ...node, earlyLookActions: 0 })?.el).toBe(
+      0
+    );
+    for (const bad of [-1, 1.5, 100_000, '3', null])
+      expect(
+        horseDecisionRecordEntry({ r: 'reference' }, { ...node, earlyLookActions: bad })
+      ).not.toHaveProperty('el');
+    expect(horseDecisionRecordEntry({ r: 'reference' }, node)).not.toHaveProperty('el');
+    // only an early look carries it, and only its landed fold hands it to the record
+    const horse = read('server/src/lightning/LightningHorse.ts');
+    expect(horse).toContain('...(turn.earlyLook === true');
+    expect(horse).toContain(
+      'earlyLookActions: horseDecisionEarlyLookActionsOf(snapshot.gameState)'
+    );
+    expect(
+      read('server/src/lightning/LightningHandHost.ts').split('decision.earlyLookActions').length -
+        1
+    ).toBe(1);
+    // the replay: the recorded decision saw 2 actions; the node's stored state holds more, and the line says both
+    const line = run({ a: 'fold', el: 2 });
+    expect(line.earlyLook?.saw).toBe(2);
+    expect(line.earlyLook!.replayed).toBeGreaterThan(2);
+    expect(run({ a: 'fold' }).earlyLook).toBeUndefined();
+    const py = read('scripts/ops/horse-option-guard-replay.py');
+    expect(py).toContain("if isinstance(el, dict) and el.get('saw') != el.get('replayed')");
+  });
+
   it('D: record only: read where ov is read, after the decision key; the brain and the protocol never name it', () => {
     const turns = read('server/src/engine/ServerTableEngineTurns.ts');
     const key = turns.indexOf(
@@ -251,6 +291,8 @@ describe('LAW: the replay holds what the live floored decision read', () => {
       'server/src/engine/horseDecision/protocol.ts',
       'server/src/engine/horseDecision/workerRuntime.ts',
     ])
-      expect(read(f), f).not.toMatch(/horseDecisionOwnVpip|pendingOwnVpip|\bov\.fl\b/);
+      expect(read(f), f).not.toMatch(
+        /horseDecisionOwnVpip|pendingOwnVpip|\bov\.fl\b|earlyLookActions|horseDecisionEarlyLook/
+      );
   });
 });

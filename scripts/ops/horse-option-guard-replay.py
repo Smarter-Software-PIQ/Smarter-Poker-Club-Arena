@@ -232,7 +232,7 @@ def mkjob(ext, out, only=None, variants=None, tournaments_only=False, records=No
         rec = (records or {}).get(h['handId']) or {}
         for n in ns:
             d = rec.get((n['ord'] - 1, n['seat']))
-            if d: n['record'] = {k: d[k] for k in ('a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op') if k in d}
+            if d: n['record'] = {k: d[k] for k in ('a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op', 'el') if k in d}
         if ns: hands.append({'hand': h, 'nodes': ns}); nodes += len(ns)
     json.dump({'hands': hands}, open(out, 'w'))
     withrec = sum(1 for x in hands for n in x['nodes'] if 'record' in n)
@@ -496,9 +496,14 @@ def node_inputs(r, floored):
     elif floored == 'prefield': v = OWN_VPIP_PREFIELD_LABEL
     else: v = {'recorded': 'own VPIP: pinned from the record', 'none_recorded': 'own VPIP: floored, NOT in the record',
                'no_record': 'own VPIP: floored, no live record'}.get(r.get('ownVpip'), 'own VPIP: floored, NOT in the record')
+    # A LIGHTNING EARLY LOOK (record `el`, replay33): the live decision read the hand before the seats in between acted;
+    # the replayed node is the state at its turn. Named apart whenever the two states differ.
+    el = r.get('earlyLook')
+    if isinstance(el, dict) and el.get('saw') != el.get('replayed'): return [o, h, v, EARLY_LOOK_LABEL]
     return [o, h, v]
 
 
+EARLY_LOOK_LABEL = "early look (Lightning): decided before its turn; the replayed state is the state AT the turn, not the one the decision read"
 OWN_VPIP_UNREADABLE_LABEL = "own VPIP: in the record but UNREADABLE by the replay (the job altered the record's ov)"
 OWN_VPIP_PREFIELD_LABEL = "own VPIP: floored, the engine build wrote NO ov (a record older than the field: start the window after that build)"
 OWN_VPIP_PREFIELD_MIN_NODES = 10
@@ -1009,6 +1014,9 @@ def selftest():
     assert node_inputs(unread, False)[2] == OWN_VPIP_UNREADABLE_LABEL and node_inputs(unread, True)[2] == OWN_VPIP_UNREADABLE_LABEL
     assert node_inputs(mkrow(4, {'check': 3}, 'check', False), 'prefield')[2] == OWN_VPIP_PREFIELD_LABEL
     assert node_inputs(mkrow(4, {'check': 3}, 'check', False), True)[2] == 'own VPIP: floored, NOT in the record'
+    early = mkrow(5, {'call': 3}, 'fold', False); early['earlyLook'] = {'saw': 4, 'replayed': 6}
+    assert node_inputs(early, False)[3] == EARLY_LOOK_LABEL
+    early['earlyLook'] = {'saw': 6, 'replayed': 6}; assert len(node_inputs(early, False)) == 3
     oldb = [dict(mkrow(2000 + i, {'call': 3}, 'call', False), build='old') for i in range(12)]
     newb = [dict(mkrow(3000 + i, {'call': 3}, 'call', False), build='new', ownVpip='recorded' if i else 'none_recorded') for i in range(12)]
     few = [dict(mkrow(4000 + i, {'call': 3}, 'call', False), build='few') for i in range(3)]
