@@ -11,14 +11,22 @@ export interface RecoverableSeatTable {
 }
 
 /** Resolve the durable admission to its private room before mounting any socket.
- * A failed session read is unknown, never permission to restore an observer.
+ * A failed session read is unknown, never permission to restore an observer:
+ * that game's rows are left out and its cluster is named in `unreadClusters`,
+ * so the caller restores every other seat now and asks about this one again.
+ * `idOf` maps each kept seat's table to the tab that shows it.
  * No registry writes here: the caller must reject stale account/read results first.
  */
 export async function resolveLightningSeatRooms<T extends RecoverableSeatTable>(
   rows: readonly T[],
   readSession: (clusterId: string) => Promise<LightningMySession> = fetchMyLightningSession,
   keepAnchors: ReadonlySet<string> = new Set()
-): Promise<{ rows: T[]; rooms: { poolSessionId: string; clusterId: string; meta: null }[] }> {
+): Promise<{
+  rows: T[];
+  rooms: { poolSessionId: string; clusterId: string; meta: null }[];
+  idOf: Map<string, string>;
+  unreadClusters: string[];
+}> {
   const clusters = [
     ...new Set(
       rows
@@ -31,24 +39,16 @@ export async function resolveLightningSeatRooms<T extends RecoverableSeatTable>(
   );
   const sessions = new Map<string, LightningMySession>();
   const failedClusters = new Set<string>();
-  let firstError: unknown = null;
   settled.forEach((outcome, idx) => {
     if (outcome.status === 'fulfilled') {
       sessions.set(outcome.value[0], outcome.value[1]);
     } else {
       failedClusters.add(clusters[idx]);
-      if (firstError === null) firstError = outcome.reason;
     }
   });
-  // Fail closed: if every queried cluster failed, propagate the error so callers
-  // never restore an observer from an unknown ownership read. When other clusters
-  // succeeded, drop only the failed cluster's anchor rows (never mount observers)
-  // while recovering the healthy Lightning rooms.
-  if (failedClusters.size > 0 && sessions.size === 0) {
-    throw firstError;
-  }
   const rooms: { poolSessionId: string; clusterId: string; meta: null }[] = [];
   const recoveredRows: T[] = [];
+  const idOf = new Map<string, string>();
   for (const row of rows) {
     if (
       !keepAnchors.has(row.id) &&
@@ -70,12 +70,16 @@ export async function resolveLightningSeatRooms<T extends RecoverableSeatTable>(
     ) {
       rooms.push({ poolSessionId: session.poolSessionId, clusterId: row.cluster_id, meta: null });
       recoveredRows.push({ ...row, id: session.poolSessionId });
+      idOf.set(row.id, session.poolSessionId);
       continue;
     }
     recoveredRows.push(row);
+    idOf.set(row.id, row.id);
   }
   return {
     rows: recoveredRows,
     rooms,
+    idOf,
+    unreadClusters: [...failedClusters],
   };
 }
