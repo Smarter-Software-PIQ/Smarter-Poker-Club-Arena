@@ -32,6 +32,7 @@ import {
   sortAndFilterMicroTasks,
   submitMicroTaskRating,
   submitMissingDiamondsClaim,
+  timesAreStated,
   toggleSavedMicroTaskId,
   type EarnCompletedOffer,
   type EarnFeedState,
@@ -320,9 +321,15 @@ export default function MicroTasksMenu({
 
   // "Highest Rated" and "Top Rated" appear once players have rated something.
   const anyRated = effectiveOffers.some((offer) => offer.rating !== null);
-  const sortOptions = MICRO_TASK_SORT_OPTIONS.filter((o) => anyRated || o.id !== 'rating_desc');
+  // Time choices match nothing while partners state no times.
+  const timed = timesAreStated(effectiveOffers);
+  const sortOptions = MICRO_TASK_SORT_OPTIONS.filter(
+    (o) =>
+      (anyRated || o.id !== 'rating_desc') &&
+      (timed || !['time_asc', 'time_desc', 'rate'].includes(o.id))
+  );
   const quickFilterOptions = MICRO_TASK_QUICK_FILTER_OPTIONS.filter(
-    (o) => anyRated || o.id !== 'top_rated'
+    (o) => (anyRated || o.id !== 'top_rated') && (timed || o.id !== 'quick_wins')
   );
 
   const savedIdSet = useMemo(() => new Set(savedIds), [savedIds]);
@@ -936,20 +943,22 @@ export default function MicroTasksMenu({
               </select>
             </label>
 
-            <label className="micro-tasks-control">
-              <span className="micro-tasks-control__label">Time Needed</span>
-              <select
-                aria-label="Filter By Time Needed"
-                value={timeBucket}
-                onChange={(e) => setTimeBucket(e.target.value as MicroTaskTimeFilterId)}
-              >
-                {MICRO_TASK_TIME_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {timed && (
+              <label className="micro-tasks-control">
+                <span className="micro-tasks-control__label">Time Needed</span>
+                <select
+                  aria-label="Filter By Time Needed"
+                  value={timeBucket}
+                  onChange={(e) => setTimeBucket(e.target.value as MicroTaskTimeFilterId)}
+                >
+                  {MICRO_TASK_TIME_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             {partnerOptions.length > 1 && (
               <label className="micro-tasks-control">
@@ -1359,9 +1368,9 @@ export default function MicroTasksMenu({
             )}
 
             <div className="micro-task-modal__body">
-              {modal.offer.description && (
+              {(modal.offer.details || modal.offer.description) && (
                 <div className="micro-task-modal__notice">
-                  <p>{modal.offer.description}</p>
+                  <p>{modal.offer.details || modal.offer.description}</p>
                 </div>
               )}
 
@@ -1375,7 +1384,7 @@ export default function MicroTasksMenu({
                 <div className="micro-task-modal__notice">
                   <p>
                     Review The Reward And Objectives Above, Then Tap Launch Task To Begin And Track
-                    Your Progress Inside Kings Club.
+                    Your Progress Here.
                   </p>
                   <button
                     type="button"

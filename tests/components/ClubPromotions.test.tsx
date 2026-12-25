@@ -520,4 +520,52 @@ it('opens the text at once and tells the host, even when the request door is dow
     p_club_id: 'club',
     p_campaign_id: 'dep',
   });
+  // A computer with no messages app does nothing with the link, so the page says it.
+  expect(await screen.findByText(/Text 708-555-0100 From Your Phone/)).toBeTruthy();
+});
+
+it('keeps the tasks on screen when a refresh of them fails', async () => {
+  let up = true;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({
+      ok: up,
+      status: up ? 200 : 503,
+      json: async () =>
+        up
+          ? {
+              offers: [
+                {
+                  id: 'offery:1',
+                  provider: 'offery',
+                  title: 'Watch A Clip',
+                  category: 'videos',
+                  payoutDiamonds: 40,
+                  clickUrl: 'https://offery.io/click/1',
+                },
+              ],
+            }
+          : { error: 'SESSION_CHECK_UNAVAILABLE' },
+    }))
+  );
+  render(
+    <MemoryRouter>
+      <ClubPromotions
+        clubId="club"
+        userId="me"
+        triviaHref={null}
+        onInvite={vi.fn()}
+        tracked
+        onTournament={vi.fn()}
+        view="micro"
+      />
+    </MemoryRouter>
+  );
+  await screen.findByText('Watch A Clip');
+  up = false;
+  await act(async () => {
+    await mock.refresh!();
+  });
+  expect(screen.getByText('Watch A Clip')).toBeTruthy();
+  expect(document.body.textContent).not.toContain('SESSION_CHECK_UNAVAILABLE');
 });

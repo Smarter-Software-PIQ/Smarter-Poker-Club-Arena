@@ -4,6 +4,7 @@ import { useAuthUser } from '../../hooks/useAuthUser';
 import { useDiamondGamesEntry } from '../../hooks/useDiamondGamesEntry';
 import { useFirstDepositOffer } from '../../hooks/useFirstDepositOffer';
 import { phoneWords, promoChips } from '../../lib/promoCampaigns';
+import { recordDepositRequest } from '../../lib/clubPromoReady';
 import { titleCase } from '../../utils/titleCase';
 import { useAutomaticArenaMembership } from '../arena/arenaAccess';
 import { Modal } from '../common/Modal';
@@ -89,6 +90,11 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
   const playSpins = { label: 'Play Diamond Spins', onClick: () => goTo(`/clubs/${clubId}/wheel`) };
   if (offer) {
     const { campaign, textHref } = offer;
+    // The host sees who asked, as from the Promotions page.
+    const text = () => {
+      if (clubId) recordDepositRequest(clubId, campaign.id);
+      close();
+    };
     return (
       <Modal
         isOpen={isOpen}
@@ -106,7 +112,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
           pillInk="green"
           plates={{
             secondary: spins ? playSpins : { label: 'Not Now', onClick: close },
-            primary: { label: 'Text To Deposit', ink: 'white', href: textHref, onClick: close },
+            primary: { label: 'Text To Deposit', ink: 'white', href: textHref, onClick: text },
           }}
         >
           <p className="sc-copy">

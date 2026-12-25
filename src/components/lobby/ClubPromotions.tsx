@@ -41,6 +41,7 @@ import {
   campaignShows,
   claimWords,
   isDepositKind,
+  phoneWords,
   type PromoCampaign,
 } from '../../lib/promoCampaigns';
 import { freeBuyBanner } from '../../lib/promoArt';
@@ -168,7 +169,7 @@ export default function ClubPromotions({
       ready: ready.status === 'fulfilled' ? ready.value : (held?.ready ?? null),
       events: events.status === 'fulfilled' ? events.value : (held?.events ?? []),
       feed:
-        feed.status === 'fulfilled'
+        feed.status === 'fulfilled' && (feed.value.status !== 'error' || !held?.feed)
           ? feed.value
           : (held?.feed ?? {
               status: 'error',
@@ -187,10 +188,10 @@ export default function ClubPromotions({
   }, [clubId, userId]);
   /* A task being waited on asks every minute, so it re-reads the tasks alone. */
   const reloadTasks = useCallback(async () => {
-    const request = ++latest.current;
+    const request = latest.current;
     const feed = await readEarnDiamondsFeed({ expectedUserId: userId });
-    if (request !== latest.current) return;
-    if (feed.status === 'error') return;
+    // A full reload that started since then has the newer answer.
+    if (feed.status === 'error' || request !== latest.current) return;
     setData((held) => (held ? { ...held, feed } : held));
   }, [userId]);
   useVisibilityRefresh(reload);
@@ -311,7 +312,14 @@ export default function ClubPromotions({
         setShowBBJInfo(true);
       }}
       onOpened={() => recordCampaignOpened(clubId, c.id)}
-      onText={() => recordDepositRequest(clubId, c.id)}
+      onText={() => {
+        recordDepositRequest(clubId, c.id);
+        // A computer with no messages app does nothing at all with the link.
+        if (c.contactPhone)
+          setNotice(
+            `If Your Messages Did Not Open, Text ${phoneWords(c.contactPhone)} From Your Phone`
+          );
+      }}
       playerNumber={playerNumber}
       onSetup={() => {
         setTools(true);
