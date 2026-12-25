@@ -4879,8 +4879,6 @@ export default function MultiTablePage() {
    * a satellite card inside the details page — TournamentLobbyCard, three
    * separate navigate calls — dumped the player off the route every time.
    */
-  // Lobby tab landing consumed callback is inline per a-tournament-offers-more-tournaments.law.test.ts.
-
   const renderLobbyTab = (table: TableInstance, isVisible: boolean) => {
     const selectedClub = table.lobbyClubId === undefined ? homeClubId : table.lobbyClubId;
     const stack = table.lobbyTournamentStack ?? [];

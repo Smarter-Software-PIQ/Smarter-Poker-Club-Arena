@@ -1,6 +1,10 @@
 /**
  * THE "+" OPENS THE GAME LOBBY, AND A LIVE SEAT ALWAYS COMES BACK (Dan 2026-12-24)
  *
+ * Dan, 2026-12-24, verbatim: "WHEN YOU ARE INSIDE A LIVE GAME, AND HIT THE + BUTTON, IT SHOULD JUST OPEN A NEW TAB DIRECTLY INTO THE GAME LOBBY, INSTEAD OF SHOWING YOU SIMILAR GAMES"
+ *
+ * Dan, 2026-12-24, verbatim: "ANYTIME THEY COME BACK TO THE GAME LOBBY, THERE "CURRENT SEAT" SHOULD 1O0$ ALWAYS BE LIVE AND RUNNING AND ALL THEY HAVE TO DO IS CLICK THE ACTION PILL"
+ *
  * Registry: docs/laws.d/the-plus-opens-the-lobby-and-a-live-seat-comes-back.md
  * Rendered behaviour: tests/unit/multiTableSeatRebuild.test.tsx
  */
