@@ -152,7 +152,7 @@ describe('the wiring the behaviour above depends on', () => {
 
   it('the dealing loop waits a hold out through the slice that marks progress', () => {
     expect(DEALING).toMatch(
-      /if \(this\.dealHoldUntilMs > Date\.now\(\)\) \{\s*await this\.waitOneDealHoldSlice\(\);\s*continue;\s*\}/
+      /if \(this\.dealHoldUntilMs > Date\.now\(\)\) \{\s*await this\.waitOneDealHoldSlice\(\);\s*await this\.restUnderLaunchHold\(\);\s*continue;\s*\}/
     );
     const slice = DEALING.slice(DEALING.indexOf('protected async waitOneDealHoldSlice'));
     const body = slice.slice(0, slice.indexOf('\n  }\n'));
