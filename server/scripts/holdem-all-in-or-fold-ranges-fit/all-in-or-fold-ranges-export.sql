@@ -13,9 +13,9 @@ select jsonb_build_object('id', h.id, 't', h.tournament_id, 'at', h.created_at, 
   'acts', (select jsonb_agg(jsonb_build_array((a->>'seat')::int, a->>'action', a->>'origin') order by o)
            from jsonb_array_elements(h.actions) with ordinality q(a, o) where a->>'action' in ('fold', 'all_in', 'call')),
   'who', (select jsonb_agg(jsonb_build_array(f.seat, substr(md5(f.user_id::text), 1, 12), p.is_horse,
-            case when p.is_horse or exists (
-                select 1 from jsonb_array_elements(case when jsonb_typeof(h.showdown) = 'array' then h.showdown else '[]'::jsonb end) s
-                where s->>'user_id' = f.user_id::text and s->>'mucked' = 'false')
+            case when p.is_horse or exists (select 1
+                from jsonb_array_elements(case when jsonb_typeof(h.showdown) = 'array' then h.showdown else '[]'::jsonb end) sd
+                where sd->>'user_id' = f.user_id::text and sd->>'mucked' = 'false')
               then f.hand_class end) order by f.seat)
           from public.ca_hand_facts f join public.profiles p on p.id = f.user_id where f.hand_id = h.id)) j
 from h order by h.created_at, h.id
