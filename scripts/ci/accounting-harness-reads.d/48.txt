@@ -1,0 +1,5 @@
+supabase/components/spin-repair-evidence.sql
+supabase/migrations/20260909024950_candidate_promotion_rechecks_execution_provenance.sql
+supabase/migrations/20261029065153_club_promo_send_names_its_journal_source_column.sql
+supabase/migrations/20261031190452_stall_watch_knows_waits_staleness_and_custody.sql
+tests/fixtures/rakeback-write-authority/captured-stats-batch.sql

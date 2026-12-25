@@ -1,0 +1,6 @@
+scripts/ci/equal_share_mystery_retirement.py
+scripts/ci/fixtures/hand-continuation/current-resume-call-dependencies.json
+scripts/ci/fixtures/weekly-linked-window-proof/producer-control-cases.sql
+scripts/ci/probes/satellite-qualifiers-native.sql
+scripts/dev/verify-lightning-stale-progress-owner.mjs
+tests/fixtures/horse-reads-db/seed.sql

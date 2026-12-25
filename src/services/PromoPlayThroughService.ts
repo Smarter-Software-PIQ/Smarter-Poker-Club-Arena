@@ -30,6 +30,9 @@ export interface PromoPlayThroughSummary {
   integrity_held?: number;
   agent_integrity_held?: number;
   integrity_total_held?: number;
+  /** Fees left to the next quarter and the chips it frees; null when not sent. */
+  next_unlock_fees?: number | null;
+  next_unlock_chips?: number | null;
   open_grants: number;
   fee_target: number;
   fee_progress: number;
@@ -54,6 +57,7 @@ export interface CashoutTimelineItem {
   completedAt: string | null;
   cancelledAt: string | null;
   updatedAt: string | null;
+  payoutOpensAt?: string | null;
 }
 
 export interface PlayerCashoutTimeline {
@@ -67,6 +71,13 @@ export interface PlayerCashoutTimeline {
   used24h: number;
   pendingCount: number;
   hasPendingRequest: boolean;
+  isPromoOnly?: boolean;
+  accountCreatedAt?: string | null;
+  accountAgeEligibleAt?: string | null;
+  promoOnlyMaxCap?: number | null;
+  promoOnlyRemainingCap?: number | null;
+  payoutSchedule?: '15th_of_month' | 'standard';
+  payoutOpensAt?: string | null;
   items: CashoutTimelineItem[];
 }
 
@@ -133,6 +144,9 @@ export function parsePromoPlayThrough(raw: unknown): PromoPlayThroughSummary {
       throw new Error('Promo Progress Is Unavailable');
     }
     result[key] = Number(value);
+  }
+  for (const key of ['next_unlock_fees', 'next_unlock_chips'] as const) {
+    result[key] = parseOptionalFiniteNumber(row[key]);
   }
   for (const key of ['override_available', 'integrity_review_available'] as const) {
     if (row[key] !== undefined && typeof row[key] !== 'boolean')
@@ -264,11 +278,19 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
       completedAt: parseOptionalTimestamp(item.completed_at),
       cancelledAt: parseOptionalTimestamp(item.cancelled_at),
       updatedAt: parseOptionalTimestamp(item.updated_at),
+      payoutOpensAt: parseOptionalTimestamp(item.payout_opens_at),
     });
   }
 
   const maxPerRequest = parseOptionalFiniteNumber(row.max_cashout_per_request);
   const maxDaily = parseOptionalFiniteNumber(row.max_daily_cashout);
+  const isPromoOnly = row.is_promo_only === true;
+  const accountCreatedAt = parseOptionalTimestamp(row.account_created_at);
+  const accountAgeEligibleAt = parseOptionalTimestamp(row.account_age_eligible_at);
+  const promoOnlyMaxCap = parseOptionalFiniteNumber(row.promo_only_max_cap);
+  const promoOnlyRemainingCap = parseOptionalFiniteNumber(row.promo_only_remaining_cap);
+  const payoutSchedule: '15th_of_month' | 'standard' =
+    row.payout_schedule === '15th_of_month' ? '15th_of_month' : 'standard';
 
   return {
     clubId,
@@ -281,6 +303,13 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
     used24h,
     pendingCount,
     hasPendingRequest: row.has_pending_request === true || pendingCount > 0,
+    isPromoOnly,
+    accountCreatedAt,
+    accountAgeEligibleAt,
+    promoOnlyMaxCap,
+    promoOnlyRemainingCap,
+    payoutSchedule,
+    payoutOpensAt: parseOptionalTimestamp(row.payout_opens_at),
     items,
   };
 }

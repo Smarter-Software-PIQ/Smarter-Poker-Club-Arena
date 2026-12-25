@@ -1,0 +1,10 @@
+scripts/ci/fixtures/backed-payout-scan/diamond-book-native.py
+scripts/ci/fixtures/hand-continuation/current-resume-correction-shapes.json
+scripts/ci/fixtures/world-hub-cashier-migrations-20261114.json
+scripts/ci/probes/spin-expiry/provider-roles.sql
+scripts/dev/fixtures/tournament-create-payout-depth/candidate.sql
+supabase/accounting/weekly-v3/components/20260914155450_captured_cron_enters_the_sealed_accounting_transition.sql
+supabase/migrations/20260910164655_stage_b_break_window_bootstrap_compatibility.sql
+supabase/migrations/20260927155651_held_tournament_fees_are_recognized_on_the_owner_host_club_b.sql
+supabase/migrations/20261106195136_a_free_buy_promo_chip_moves_at_cutoff_not_signup.sql
+tests/fixtures/member-rakeback/preimage.sql

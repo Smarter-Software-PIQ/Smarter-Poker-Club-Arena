@@ -1,0 +1,9 @@
+scripts/ci/fixtures/cash-assert-empty-presence/after.sql
+scripts/ci/fixtures/hand-submission/current-f06-tables-20260918.json
+scripts/ci/original_paid_custody_native.py
+scripts/ci/probes/f06-movement-added-column.sql
+scripts/ci/test-promo-downline-limit-postgres.py
+scripts/ops/diamond-spins-contract-seven-rollback.sql
+supabase/accounting/credit-reduction-v1/captured-credit-catalog.json
+tests/fixtures/cashier-deleted-accounts/member-summary-preimage.sql
+tests/sql/access-rules-2026-12-08/tools/extract_fn.py

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync, statSync } from 'node:fs';
+import { appendFileSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
@@ -131,7 +131,7 @@ export function accountingJobInputs(root = REPO_ROOT) {
     const named = accountingJobNamedInputs(root);
     if (!named.size) return null;
     const reads = accountingHarnessReadsManifest(root);
-    return (p) => named.has(p) || p === ACCOUNTING_HARNESS_READS || reads.files.has(p);
+    return (p) => named.has(p) || isAccountingHarnessReads(p) || reads.files.has(p);
   } catch {
     return null;
   }
@@ -154,21 +154,35 @@ export function accountingJobInputs(root = REPO_ROOT) {
 // name built at run time) admits nothing. Only widens admission; never skips a
 // job.
 //
-// Reading several hundred harnesses takes seconds on a busy disk, so the set
-// is generated into ACCOUNTING_HARNESS_READS (node
-// scripts/ci/accounting-harness-reads.mjs --write) and the classifier reads
-// that file. tests/unit/theAccountingJobNamesItsOwnInputs.test.ts regenerates
-// it and fails when it differs. That law runs wherever the unit suite runs,
-// including the daily whole-branch run; a harness-only change does not run it
-// (the routing laws keep the unit suite out of accounting-only changes), so a
-// harness that starts reading a new file is caught there, not in its own PR.
-// Only harnesses the job starts are followed: a named one, or a
+// Reading several hundred harnesses takes seconds on a busy disk, and the job that
+// asks (`changes` in ci.yml) checks out scripts/ and .github/ only: worked out there,
+// every supabase/ and tests/ input would be missing and the accounting proofs would be
+// skipped without a word. So the set is generated into ACCOUNTING_HARNESS_READS (node
+// scripts/ci/accounting-harness-reads.mjs --write) and the classifier reads that.
+// tests/unit/theAccountingJobNamesItsOwnInputs.test.ts regenerates it and fails when it
+// differs. That law runs wherever the unit suite runs, including the daily whole-branch
+// run; a harness-only change does not run it (the routing laws keep the unit suite out of
+// accounting-only changes), so a harness that starts reading a new file is caught there,
+// not in its own PR. Only harnesses the job starts are followed: a named one, or a
 // scripts/ci|dev/test-* harness one of them names.
-export const ACCOUNTING_HARNESS_READS = 'scripts/ci/accounting-harness-reads.json';
+//
+// ONE FILE PER HASH, NOT ONE LIST (2026-12-24). As one sorted list, two pull requests
+// that each added a migration of the same day changed neighbouring lines and conflicted,
+// and twice that day the one waiting for a migration window lost it. Each path now
+// lives in the file named by the first two digits of its own hash, one path to a line.
+export const ACCOUNTING_HARNESS_READS = 'scripts/ci/accounting-harness-reads.d';
+export const isAccountingHarnessReads = (path) => path.startsWith(`${ACCOUNTING_HARNESS_READS}/`);
 export function accountingHarnessReadsManifest(root = REPO_ROOT) {
   try {
-    const value = JSON.parse(readFileSync(resolve(root, ACCOUNTING_HARNESS_READS), 'utf8'));
-    return { files: new Set(value.files) };
+    const directory = resolve(root, ACCOUNTING_HARNESS_READS);
+    return {
+      files: new Set(
+        readdirSync(directory)
+          .filter((name) => name.endsWith('.txt'))
+          .flatMap((name) => readFileSync(resolve(directory, name), 'utf8').split('\n'))
+          .filter(Boolean)
+      ),
+    };
   } catch {
     return { files: new Set() };
   }
@@ -267,6 +281,24 @@ const accountingJobInput =
   accountingJobInputs() || ((p) => /^scripts\/(?:ci|dev)\/test-[^/]+$/.test(p));
 
 const all = () => ({ src: true, server: true, tests: true, phase4: true, fixture: true });
+// WHAT CAN CHANGE AN ENGINE TEST THAT READS NOTHING OUTSIDE server/ (2026-12-24).
+//
+// `server` admits two suites of very different reach: the PostgreSQL accounting
+// job, which executes migrations and scripts/ci harnesses, and all 3,208 engine
+// test files on eight machines. 52 of the last 120 merged pull requests bought
+// the engine shards (about 160 machine minutes, usually the last check to
+// finish) without changing one file under server/: a migration, a harness, a
+// workflow. An engine test can notice those only by opening the file.
+//
+// So `engine` admits the eight shards for anything under server/ and for every
+// input that can move the whole suite (`wideClient`: packages, tsconfig, vitest,
+// ci.yml, this script). Where `server` is true and `engine` is not, the job
+// server_repository_readers runs every engine test that reads the repository
+// outside server/, a set derived and proven by server/src/testing/
+// repositoryReaders.ts. An unreadable diff is all(), which runs everything.
+export function engineSuiteChanged(paths) {
+  return paths.some((p) => p.startsWith('server/') || wideClient.test(p));
+}
 const wide =
   /^(package(-lock)?\.json|vite\.config|vitest\.config|tsconfig|\.npmrc|\.nvmrc|\.node-version|\.github\/workflows\/|scripts\/ci\/(classify-ci-changes|fixture-native-gate|ui-test-selection|publisher-ui-selection-base)\.mjs)/;
 // A WORKFLOW THAT IS NOT ci.yml DOES NOT ADMIT THE BROWSER (2026-11-07).
@@ -966,6 +998,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     Object.entries({
       ...result.flags,
       instructions_only: result.complete && instructionOnlyPaths(result.paths),
+      engine: !result.complete || (result.flags.server && engineSuiteChanged(result.paths)),
       native_image: !result.complete || nativeQualificationImageChanged(result.paths),
       unit_shards: JSON.stringify(clientUnitShards(result)),
     })

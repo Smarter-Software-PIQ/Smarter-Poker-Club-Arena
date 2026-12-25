@@ -65,15 +65,6 @@ describe('PKO bounty badges are re-read on a cadence', () => {
   });
 });
 
-describe('the Spin quick-join sheet polls while open', () => {
-  it('re-asks on an interval and stops when closed', () => {
-    expect(multi).toMatch(
-      /const pollId = setInterval\(\(\) => \{[\s\S]{0,200}?void refresh\(\);\s*\}, QUICK_JOIN_SPIN_POLL_MS\)/
-    );
-    expect(multi).toMatch(/clearInterval\(pollId\)/);
-  });
-});
-
 describe('the tournament lobby sells a re-entry to a busted player', () => {
   it('the eliminated footer offers Re-Enter when canRebuy allows it', () => {
     expect(details).toMatch(/await tournamentService\.canRebuy\(t\.id, userId\)/);
@@ -84,9 +75,10 @@ describe('the tournament lobby sells a re-entry to a busted player', () => {
 });
 
 describe('the club tournament page offers Add-On only to a live entry', () => {
-  it('canAddOnNow requires the viewer to be playing', () => {
+  it('canAddOnNow requires the viewer to hold an entry that may still buy one', () => {
+    // Behaviour: tests/unit/tournamentPageHeadSpeaksTheEventUnit.test.tsx.
     expect(clubPage).toMatch(
-      /setCanAddOnNow\(\s*addOnCheck\.allowed && !mine\.error && String\(mine\.data\?\.status \?\? ''\) === 'playing'/
+      /setCanAddOnNow\(addOnCheck\.allowed && !mine\.error && mayBuyAddOn\(mine\.data\)\)/
     );
   });
 });

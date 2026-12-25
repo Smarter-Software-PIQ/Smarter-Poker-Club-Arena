@@ -12,6 +12,7 @@
  * The database enforces the live minimum and cooldown atomically inside
  * fn_cashier_cashout_transition on new hold requests.
  */
+import { parsePayoutOpensAt } from '../utils/promoPayoutGate';
 import { supabase } from './supabase';
 import { isUUID, resolveClubUUID } from '../utils/clubIdResolver';
 import { formatWalletChips } from '../utils/format';
@@ -105,6 +106,17 @@ export interface PlayerCashoutVerification {
   pendingRakeback: number;
   effectiveMinCashout: number;
   cashoutCooldownHours: number;
+  isPromoOnly?: boolean;
+  lifetimeRake?: number;
+  promoGrantedTotal?: number;
+  payoutSchedule?: '15th_of_month' | 'standard';
+  payoutOpensAt?: string | null;
+  /** What he really bought and kept, was paid, and may still take; null when not sent. */
+  netDeposits?: number | null;
+  cashoutsPaidTotal?: number | null;
+  promoCapRemaining?: number | null;
+  clusterMatched?: boolean;
+  clusterSignals?: string[];
 }
 
 function finiteNonNegative(value: unknown): number | null {
@@ -549,6 +561,18 @@ export async function fetchPlayerCashoutVerification(
       pendingRakeback: finiteMoney(row.pending_rakeback),
       effectiveMinCashout: finiteMoney(row.effective_min_cashout),
       cashoutCooldownHours: finiteCooldownHours(row.cashout_cooldown_hours) ?? 0,
+      isPromoOnly: row.is_promo_only === true,
+      lifetimeRake: finiteMoney(row.lifetime_rake),
+      promoGrantedTotal: finiteMoney(row.promo_granted_total),
+      payoutSchedule: row.payout_schedule === '15th_of_month' ? '15th_of_month' : 'standard',
+      payoutOpensAt: parsePayoutOpensAt(row.payout_opens_at),
+      netDeposits: finiteNonNegative(row.net_deposits),
+      cashoutsPaidTotal: finiteNonNegative(row.cashouts_paid_total),
+      promoCapRemaining: finiteNonNegative(row.promo_cap_remaining),
+      clusterMatched: row.cluster_matched === true,
+      clusterSignals: Array.isArray(row.cluster_signals)
+        ? row.cluster_signals.filter((s): s is string => typeof s === 'string')
+        : [],
     };
   } catch {
     return null;

@@ -70,6 +70,7 @@ import {
 import {
   memo,
   Suspense,
+  lazy,
   useState,
   useEffect,
   useLayoutEffect,
@@ -288,6 +289,11 @@ import { gameManagementService } from '../services/GameManagementService';
 import { isRetiredClubBanner } from '../utils/clubBannerDisplay';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
+/* The VIP card at the end of the free week. Optional: a chunk that will not load shows nothing,
+   and never costs the lobby a reload. */
+const VipWeekOffer = lazy(() =>
+  import('../components/vip/VipWeekOffer').catch(() => ({ default: () => null }))
+);
 const ShareInviteSheet = lazyWithRetry(() => import('../components/club/ShareInviteSheet'));
 import {
   ACADEMY_FIRST_TWENTY_CHANGED_EVENT,
@@ -800,7 +806,7 @@ import { useDiamondFreerollCountdown } from '../hooks/useNextDiamondFreeroll';
 
 /**
  * Dan 2026-10-04: `initialGameType` opens the embedded lobby ON a named list.
- * The Quick Join sheet's Browse Full Lobby passes it from a tournament table,
+ * The /tournaments backstop passes it,
  * where the lobby a player means is the club's tournaments, not its cash board.
  * It is a landing, not a preference: nothing is saved, and the first tab the
  * player taps takes over exactly as it does on any other visit.
@@ -7562,6 +7568,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             }}
           />
         ))}
+      <Suspense fallback={null}>
+        <VipWeekOffer />
+      </Suspense>
     </div>
   );
 });

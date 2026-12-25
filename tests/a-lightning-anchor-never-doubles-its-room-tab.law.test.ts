@@ -52,7 +52,7 @@ describe('a Lightning anchor never doubles its room tab', () => {
   it('is what the seat rebuild uses, with the Cluster read alongside each table', () => {
     const page = readFileSync('src/pages/MultiTablePage.tsx', 'utf8');
     expect(page).toMatch(
-      /'id, name, game_variant, game_type, max_players, small_blind, big_blind, tournament_id, cluster_id'/
+      /'id, name, status, is_deleted, game_variant, game_type, max_players, small_blind, big_blind, tournament_id, cluster_id'/
     );
     expect(page).toMatch(
       /const anchorsShown = anchorsShownByOpenRooms\(\s*tblRows \?\? \[\],\s*survivors\.map\(\(t\) => t\.id\),\s*\(tabId\) => getLightningPoolSession\(tabId\)\?\.clusterId\s*\);\s*const candidates = ids\.filter\(\(id\) => !known\.has\(id\) && !anchorsShown\.has\(id\)\);/

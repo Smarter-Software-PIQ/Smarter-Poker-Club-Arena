@@ -80,6 +80,14 @@ export function assertCases(report, eco = false) {
   return actual;
 }
 
+/** Did one published client serve the whole run? Decides only whether to run the cases again. */
+export const sameClient = (before, after) => {
+  for (const pin of [before, after])
+    if (!SHA.test(pin?.clientSha || '') || !ID.test(pin?.publisherRunId || ''))
+      throw new Error('Cashier provenance is incomplete.');
+  return before.clientSha === after.clientSha && before.publisherRunId === after.publisherRunId;
+};
+
 export function assertPins(before, after, cleanup, eco = false) {
   const paths = eco ? ECO_COMPONENT_PATHS : COMPONENT_PATHS;
   for (const pin of [before, after]) {
@@ -106,7 +114,7 @@ export function assertPins(before, after, cleanup, eco = false) {
     )
       throw new Error('Cashier provenance is incomplete.');
   }
-  if (before.clientSha !== after.clientSha || before.publisherRunId !== after.publisherRunId)
+  if (!sameClient(before, after))
     throw new Error('The serving client changed during the cases; no scoped verdict.');
   if (
     before.verificationSha !== after.verificationSha ||
@@ -178,6 +186,23 @@ async function jsonResponse(url, headers = {}) {
   return JSON.parse(body);
 }
 
+/**
+ * THE LIVE PAGE IS TESTED BY THE TESTS THAT SHIPPED WITH IT (2026-12-25).
+ *
+ * A dispatch checks out whatever main is by then, which is often already ahead
+ * of the client that was just published. Any Cashier change in between was
+ * refused as "the served component differs from the verifier source", so the
+ * proof went red with nothing wrong and the page a player had was not checked
+ * (runs 51709827616 and 51711253720). The served commit is on protected main
+ * too, so its own cases and the source they import are what judge it.
+ */
+export function useServedTests(clientSha, run = git) {
+  if (!SHA.test(clientSha || '')) throw new Error('The served client has no exact commit.');
+  run('restore', `--source=${clientSha}`, '--staged', '--worktree', '--', 'src', 'tests/e2e');
+  // Exits nonzero, and so throws, if one file is not the served one.
+  run('diff', '--quiet', clientSha, '--', 'src', 'tests/e2e');
+}
+
 export async function pin(file, environment = process.env) {
   if (
     ![
@@ -217,11 +242,11 @@ export async function pin(file, environment = process.env) {
   git('merge-base', '--is-ancestor', clientSha, 'origin/main');
   const components = {};
   for (const path of eco ? ECO_COMPONENT_PATHS : COMPONENT_PATHS) {
-    const live = git('rev-parse', `${clientSha}:${path}`);
-    if (live !== git('rev-parse', `${source}:${path}`))
-      throw new Error(`The served Cashier component differs from the verifier source: ${path}`);
-    components[path] = live;
+    components[path] = git('rev-parse', `${clientSha}:${path}`);
   }
+  // Last, so nothing above reads a tree this moved.
+  git('merge-base', '--is-ancestor', CASE_FIX, clientSha);
+  useServedTests(clientSha);
   if (!environment.GITHUB_TOKEN)
     throw new Error('Read-only publisher provenance access is unavailable.');
   const api = `https://api.github.com/repos/${environment.GITHUB_REPOSITORY}/actions/runs/${publisherRunId}`;
@@ -298,6 +323,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       clientSha: before.clientSha, publisherRunId: before.publisherRunId, verificationSha: before.verificationSha, runId: before.runId }));
     console.log('The recorded ECO board case passed on the pinned live client. Owner settings proof is a separate permission-bound result.');
     if (!scope.ownerSettingsVerified) process.exitCode = 2;
+  } else if (process.argv[2] === 'same-client' && process.argv.length === 5) {
+    if (!sameClient(...process.argv.slice(3).map(readJson))) process.exitCode = 1;
   } else if (process.argv[2] === 'pin' && process.argv.length === 4) await pin(process.argv[3]);
   else if (process.argv[2] === 'assert' && process.argv.length === 7) {
     const [before, after, report, cleanup] = process.argv.slice(3).map(readJson);

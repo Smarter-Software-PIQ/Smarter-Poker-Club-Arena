@@ -1,0 +1,6 @@
+scripts/ci/fixtures/original-paid-custody/activation-guard.json
+scripts/dev/fixtures/mtt-blind-contract/authoring-native.sql
+supabase/migrations/20260921044045_lightning_phase_3_remediation_the_front_table_is_the_main_ga.sql
+supabase/migrations/20261113010721_promo_funded_tickets_count_in_the_digests_and_the_ticket_sta.sql
+supabase/migrations/20261120025753_the_horse_stats_basis_drops_the_horse_hole_cards_key.sql
+tests/fixtures/club-data-report-db/scenario.sql

@@ -251,7 +251,7 @@ export function diamondSpinsJourneyFixture() {
         };
         export default DiamondGamesService;`,
       DiamondChoiceService: `import {server} from 'spinsServer';
-        import {CHOICE_MODE,ROAD_LADDERS,minePrize} from './src/utils/diamondChoiceMath';
+        import {CHOICE_MODE,ROAD_LADDERS,minePrize} from './tests/helpers/choiceLaw/diamondChoiceMath';
         import {diamondBonusMinimum} from './src/utils/diamondBonusPayout';
         const receipts=${JSON.stringify({ crossing: choiceReceipts.crossing, mines: choiceReceipts.mines })};
         const ROAD=ROAD_LADDERS[CHOICE_MODE.crossing];

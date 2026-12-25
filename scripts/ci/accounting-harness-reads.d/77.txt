@@ -1,0 +1,9 @@
+scripts/ci/test-spin-cancellation-reporting-postgres.py
+scripts/dev/test-union-ops-financial-admin-postgres.sh
+scripts/qualification/tournament-finish-storm/native.mjs
+supabase/accounting/weekly-v3/components/20260914135530_tournament_fees_share_one_recorded_earning_authority.sql
+supabase/migrations/20260828090000_the_engine_is_a_role_not_the_absence_of_a_user.sql
+supabase/migrations/20261021182432_cashier_recovery_survives_unavailable_browser_storage.sql
+supabase/migrations/20261029064252_valid_public_bookkeeping_preserves_aggression_coverage.sql
+tests/fixtures/union-weekly-accounting/regression.sql
+tests/fixtures/union-weekly-basis/negative-regression.sql

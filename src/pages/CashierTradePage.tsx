@@ -200,7 +200,6 @@ import {
   CLAIM_DESTINATION_LABELS,
   type ClaimDestination,
 } from '../components/wallet/claimReturnWallets';
-import { SpadeConsole } from '../components/console/SpadeConsole';
 import { compactChips, figureDigits, formatWalletChips } from '../utils/format';
 import {
   exactChipFigure,
@@ -1973,7 +1972,6 @@ function CashierTradeWorkspace() {
     setAmountModal(null);
     setAmount('');
     setActiveCashier(null);
-    setShowCashoutRequest(false);
     setClubMinCashout(null);
     setCashierPreset(null);
     setTransferFailures([]);
@@ -3061,10 +3059,29 @@ function CashierTradeWorkspace() {
   );
 
   const { addRecipient } = useRecentRecipients(user?.id, clubUuid, 'cashier');
-  const [showCashoutRequest, setShowCashoutRequest] = useState(false);
+  // Request Cashout is a page of the Cashier with its own address (Dan
+  // 2026-12-24), so the phone's Back returns here and a reload stays on it.
+  const cashoutPageRequested = new URLSearchParams(location.search).get('view') === 'cashout';
+  const openCashoutPage = () => {
+    const query = new URLSearchParams(location.search);
+    query.set('view', 'cashout');
+    navigate(
+      { pathname: location.pathname, search: query.toString() },
+      { state: { cashoutFromCashier: true } }
+    );
+  };
+  const closeCashoutPage = useCallback(() => {
+    if ((location.state as { cashoutFromCashier?: boolean } | null)?.cashoutFromCashier) {
+      navigate(-1);
+      return;
+    }
+    const query = new URLSearchParams(location.search);
+    query.delete('view');
+    navigate({ pathname: location.pathname, search: query.toString() }, { replace: true });
+  }, [location.pathname, location.search, location.state, navigate]);
   const [clubMinCashout, setClubMinCashout] = useState<number | null>(null);
   useEffect(() => {
-    if (!showCashoutRequest || !clubUuid || !user?.id) return;
+    if (!cashoutPageRequested || !clubUuid || !user?.id) return;
     let alive = true;
     void readClubMinCashoutSetting(clubUuid).then((setting) => {
       if (alive) setClubMinCashout(setting ? setting.minCashout : null);
@@ -3072,7 +3089,7 @@ function CashierTradeWorkspace() {
     return () => {
       alive = false;
     };
-  }, [showCashoutRequest, clubUuid, user?.id]);
+  }, [cashoutPageRequested, clubUuid, user?.id]);
 
   const rosterById = useMemo(() => new Map(downline.map((row) => [row.userId, row])), [downline]);
 
@@ -5653,8 +5670,6 @@ function CashierTradeWorkspace() {
     setAmountModal(action);
   }
 
-  const CashierAmountFrame = amountModal === 'diamonds' ? SpadeConsole : CashierActionForm;
-
   function returnToCashierActions() {
     setAmountModal(null);
     setClaimOpen(false);
@@ -5664,6 +5679,21 @@ function CashierTradeWorkspace() {
   // Only a club cashier may spend its own bank; recipient eligibility is
   // determined separately for the selected player or agent wallet.
   const selfCanFundPlayerWallet = currentClub?.entityType === 'club' && canSeeClubBank(myRole);
+
+  if (cashoutPageRequested && clubUuid && user?.id && roleResolved && holdsPlayerWallet(myRole)) {
+    return (
+      <CashoutRequestModal
+        key={`${user.id}:${clubUuid}`}
+        isOpen
+        onClose={closeCashoutPage}
+        playerId={user.id}
+        clubId={clubUuid}
+        currentBalance={loading ? null : myBalance}
+        minCashout={clubMinCashout}
+        onComplete={() => void loadClub(true)}
+      />
+    );
+  }
 
   return (
     <div
@@ -5776,7 +5806,7 @@ function CashierTradeWorkspace() {
                 className={styles.cashoutButton}
                 aria-label="Request Cash Out"
                 aria-describedby="cashier-cashout-balance"
-                onClick={() => setShowCashoutRequest(true)}
+                onClick={openCashoutPage}
               >
                 <span className={styles.cashoutLabel}>Request Cash Out</span>
                 <span id="cashier-cashout-balance" className={styles.cashoutBalance}>
@@ -5863,7 +5893,7 @@ function CashierTradeWorkspace() {
                   </button>
                 )}
                 {!managementClaims && holdsPlayerWallet(myRole) && (
-                  <button type="button" onClick={() => setShowCashoutRequest(true)}>
+                  <button type="button" onClick={openCashoutPage}>
                     Cash-Out
                   </button>
                 )}
@@ -5942,7 +5972,7 @@ function CashierTradeWorkspace() {
             </div>
             {roleResolved && managementClaims && holdsPlayerWallet(myRole) && (
               <div className="arena-switch">
-                <button type="button" onClick={() => setShowCashoutRequest(true)}>
+                <button type="button" onClick={openCashoutPage}>
                   Cash-Out
                 </button>
               </div>
@@ -7900,26 +7930,26 @@ function CashierTradeWorkspace() {
         <div className={styles.modalOverlay} onClick={() => setReceipt(null)}>
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} ${styles.formDialog}`}
+            data-popup-chassis="none"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-receipt-title"
             tabIndex={-1}
             onClick={(event) => event.stopPropagation()}
           >
-            <SpadeConsole
+            <CashierActionForm
               onClose={() => setReceipt(null)}
               eyebrow="Immutable Ledger Entry"
               title="Transaction Receipt"
               titleId="cashier-receipt-title"
               pill="Recorded"
               pillInk="green"
-              foot="plates"
               plates={{
                 secondary: { label: 'Close', onClick: () => setReceipt(null) },
                 primary: { label: 'Copy Receipt', ink: 'blue', onClick: () => void copyReceipt() },
               }}
-              className={styles.console}
+              className={styles.actionForm}
             >
               <div className={styles.glass}>
                 <div className={styles.receiptAmount}>
@@ -8016,7 +8046,7 @@ function CashierTradeWorkspace() {
                   </div>
                 </dl>
               </div>
-            </SpadeConsole>
+            </CashierActionForm>
           </div>
         </div>
       )}
@@ -8035,22 +8065,22 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} ${styles.formDialog}`}
+            data-popup-chassis="none"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-ask-title"
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
-            <SpadeConsole
+            <CashierActionForm
               onClose={asking ? undefined : () => setAskOpen(false)}
               eyebrow="Funding Request"
               title="Request Chips"
               titleId="cashier-ask-title"
               pill={asking ? 'Sending' : 'Ready'}
               pillInk={asking ? 'blue' : 'green'}
-              foot="plates"
-              className={styles.console}
+              className={styles.actionForm}
               plates={{
                 secondary: {
                   label: 'Cancel',
@@ -8089,7 +8119,7 @@ function CashierTradeWorkspace() {
                   <p>Goes To Your Agent, Or The Club Owner If You Have None.</p>
                 </DataHelpTip>
               </div>
-            </SpadeConsole>
+            </CashierActionForm>
           </div>
         </div>
       )}
@@ -8110,19 +8140,6 @@ function CashierTradeWorkspace() {
         initialDestination={cashierPreset?.destination ?? null}
       />
 
-      {clubUuid && user?.id && (
-        <CashoutRequestModal
-          key={`${user.id}:${clubUuid}`}
-          isOpen={showCashoutRequest}
-          onClose={() => setShowCashoutRequest(false)}
-          playerId={user.id}
-          clubId={clubUuid}
-          currentBalance={loading ? null : myBalance}
-          minCashout={clubMinCashout}
-          onComplete={() => void loadClub(true)}
-        />
-      )}
-
       {cashoutQueueOpen && clubUuid && (
         <div
           className={styles.modalOverlay}
@@ -8133,7 +8150,7 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} sc-held`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="agent-cashout-title"
@@ -8190,8 +8207,8 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={`${styles.consoleDialog} ${amountModal !== 'diamonds' ? styles.formDialog : ''}`}
-            data-popup-chassis={amountModal !== 'diamonds' ? 'none' : undefined}
+            className={`${styles.consoleDialog} ${styles.formDialog}`}
+            data-popup-chassis="none"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-amount-title"
@@ -8199,7 +8216,7 @@ function CashierTradeWorkspace() {
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
-            <CashierAmountFrame
+            <CashierActionForm
               onClose={
                 busy || diamondSending
                   ? undefined
@@ -8219,7 +8236,7 @@ function CashierTradeWorkspace() {
               titleId="cashier-amount-title"
               pill={busy ? 'Working' : 'Ready'}
               pillInk={busy ? 'blue' : 'green'}
-              className={amountModal === 'diamonds' ? styles.console : styles.actionForm}
+              className={styles.actionForm}
               plates={
                 amountModal === 'diamonds'
                   ? undefined
@@ -8737,7 +8754,7 @@ function CashierTradeWorkspace() {
                   </>
                 )}
               </div>
-            </CashierAmountFrame>
+            </CashierActionForm>
           </div>
         </div>
       )}

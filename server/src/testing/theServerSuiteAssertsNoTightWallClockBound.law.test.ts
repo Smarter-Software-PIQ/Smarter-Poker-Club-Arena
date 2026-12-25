@@ -63,9 +63,10 @@ const NO_REFERENCE =
 const KNOWN: readonly Known[] = [
   {
     file: 'engine/HorseHoldemEliteOverhaul.test.ts',
-    assertion: 'elapsedMs < limit.allowedMs',
+    assertion: 'computeMs < limit.allowedMs',
     kind: 'hang',
-    reason: 'a 12 s ceiling on a 50,000-hand benchmark, scaled by load outside hosted CI',
+    reason:
+      'a 12 s ceiling on the CPU time of a 50,000-hand benchmark, scaled by load outside hosted CI',
   },
   {
     file: 'transport/aSilentPeerCannotHoldShutdown.law.test.ts',
@@ -425,6 +426,82 @@ describe('a server test does not hold a tight upper bound on real elapsed time',
           { warmupRounds: 1, rounds: 3, now: () => t }
         ).ratio;
       expect(at(30) / at(2)).toBeCloseTo(15, 9);
+    });
+
+    // settle (2026-12-24): a law with a 1.10 limit and a true quotient of 1.00 read 1.1017 on a shared runner because
+    // its one block of rounds had not reached either side's floor.
+    describe('settle: measured until both minima have stopped improving', () => {
+      /** A scripted run: both sides cost `floor` times a disturbance that fades block by block; the subject is hit harder. */
+      const scripted = (trueRatio: number, settle: boolean, disturbance = [1.4, 1.2, 1.0]) => {
+        let t = 0;
+        let calls = 0; // one reference + one subject per round; warm-up is 1 round
+        const block = (): number => Math.max(0, Math.floor((calls - 2) / 2 / 5));
+        const of = (b: number): number => disturbance[Math.min(b, disturbance.length - 1)]!;
+        return measureRelativeCost(
+          () => {
+            const b = block();
+            calls++;
+            // the subject is disturbed 10% more than the reference until the machine is quiet
+            t += 20 * trueRatio * of(b) * (of(b) > 1 ? 1.1 : 1);
+          },
+          () => {
+            const b = block();
+            calls++;
+            t += 20 * of(b);
+          },
+          { warmupRounds: 1, rounds: 5, now: () => t, ...(settle ? { settle: true } : {}) }
+        );
+      };
+      it('one unsettled block reads the runner: a true 1.00 reads 1.10', () => {
+        const one = scripted(1, false);
+        expect(one.ratio).toBeCloseTo(1.1, 9);
+        expect([one.blocks, one.settled, one.rounds]).toEqual([1, false, 5]);
+      });
+      it('settled, the same run reads its true 1.00, and says it settled', () => {
+        const cost = scripted(1, true);
+        expect(cost.ratio).toBeCloseTo(1, 9);
+        expect(cost.settled).toBe(true);
+        // blocks 1 and 2 each improved a minimum, block 3 reached the floor, block 4 confirmed it
+        expect([cost.blocks, cost.rounds]).toEqual([4, 20]);
+      });
+      it('a real regression is still read at its size: 1.20 reads 1.20 and 1.12 reads 1.12', () => {
+        expect(scripted(1.2, true).ratio).toBeCloseTo(1.2, 9);
+        expect(scripted(1.12, true).ratio).toBeCloseTo(1.12, 9);
+        // on a quiet machine too, where it settles at once (one block to measure, one to confirm)
+        const quiet = scripted(1.2, true, [1]);
+        expect([quiet.ratio, quiet.blocks, quiet.settled]).toEqual([1.2, 2, true]);
+      });
+      it('the stop rule reads each minimum only: a run that would pass early is measured on, to the same blocks', () => {
+        // a subject CHEAPER than the reference (the quotient is under any limit from the first block) takes exactly
+        // as many blocks as one dearer than it: nothing about the quotient ends the measurement
+        expect(scripted(0.5, true).blocks).toBe(scripted(1.2, true).blocks);
+      });
+      it('never settled within the cap says so, and the caller fails', () => {
+        const never = scripted(1, true, [1.9, 1.8, 1.7, 1.6, 1.5, 1.4, 1.3, 1.2, 1.1, 1.0]);
+        expect([never.blocks, never.settled]).toEqual([8, false]);
+        // the time cap ends it at the end of a block, not settled either
+        let t = 0;
+        const slow = measureRelativeCost(
+          () => {
+            t += 30_000;
+          },
+          () => {
+            t += 30_000;
+          },
+          { warmupRounds: 1, rounds: 3, now: () => t, settle: { maxMs: 60_000 } }
+        );
+        expect([slow.blocks, slow.settled]).toEqual([1, false]);
+      });
+      it('refuses a cap of one block and a tolerance of a half', () => {
+        const run = (settle: object) => () =>
+          measureRelativeCost(
+            () => 0,
+            () => 0,
+            { settle }
+          );
+        expect(run({ maxBlocks: 1 })).toThrow(/at least 2 blocks/);
+        expect(run({ tolerance: 0.5 })).toThrow(/tolerance/);
+      });
     });
 
     it('refuses too few rounds and a reference too small to time', () => {

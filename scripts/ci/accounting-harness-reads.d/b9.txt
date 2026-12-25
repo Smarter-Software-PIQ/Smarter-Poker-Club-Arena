@@ -1,0 +1,8 @@
+scripts/ci/fixtures/lightning-anchor-order-settle-before.sql
+scripts/ci/fixtures/mtt-fifteen-percent-preimages.json
+scripts/ci/test-heavy-thaw-releases-on-the-hour.py
+scripts/qualification/fixtures/spin-receipt-lane/boundary.sql
+scripts/qualification/spin-history-retention-completed.sql
+supabase/migrations/20260902211500_engine_restart_phase1_review_fixes.sql
+supabase/migrations/20261108041131_net_guarantee_coverage_and_union_promo_funding.sql
+tests/fixtures/platform-admin-check/assertions.sql

@@ -279,6 +279,7 @@ import { tableHudControl } from '../components/table/tableHudControl';
 import { ClusterWaitlistCallToAction } from '../components/table/ClusterWaitlistCallToAction';
 import type { CardPresentationMode } from '../presentation/cardPresentation';
 import { viewerMaySqueeze } from '../presentation/cardPresentation/squeezeEligibility';
+import { useSqueezeSession } from '../hooks/useSqueezeSession';
 import { useHeldValue } from '../hooks/useHeldValue';
 import { useVIPStatus } from '../hooks/useVIP';
 import { CommunityCards } from '../components/table/CommunityCards';
@@ -887,6 +888,7 @@ import { CASH_TEMPLATES, cashTemplateKey } from '../config/cashGames';
 import HeroVpipTracker from '../components/table/HeroVpipTracker';
 import { useHeroHandCount } from '../hooks/useHeroHandCount';
 import { useActorGapBridge } from '../hooks/useActorGapBridge';
+import { useHoldToSwitchChipDisplay } from '../hooks/useHoldToSwitchChipDisplay';
 import HitRunCountPill from '../components/table/HitRunCountPill';
 import {
   useBigWinRestarted,
@@ -12042,6 +12044,10 @@ function LiveTablePage({
     toggleSetting: toggleV8Setting,
     setAlias: setV8TableAlias,
   } = useUserTableSettings(userId !== 'guest' ? userId : null);
+  /* Dan 2026-12-24: hold any chip amount on the felt to switch chips / BB. */
+  const holdToSwitchChipDisplay = useHoldToSwitchChipDisplay(
+    () => void toggleV8Setting('show_stack_in_bb')
+  );
   autoTimeBankPreferenceRef.current = v8SettingsLoading ? undefined : v8Settings.auto_time_bank;
   /* The live value behind the inbound reaction/throwable gate (see
      emojiEnabledRef). While the row is still loading the cached value from
@@ -12100,6 +12106,8 @@ function LiveTablePage({
    * There is no other rung - docs/laws.d/vip-is-not-a-ladder.md.
    */
   const { isVIP: viewerIsVip, known: viewerVipKnown } = useVIPStatus();
+  /* Without VIP it can be bought for the session (2026-12-24). */
+  const squeezeSession = useSqueezeSession(userId, viewerVipKnown && !viewerIsVip);
   /**
    * "ALL IN" MEANS IN THE RUN-OUT, NOT ONLY OUT OF CHIPS (audit 2026-09-05).
    * The engine's ALL_IN_RUNOUT carries `getActivePlayers()` - every live
@@ -12117,7 +12125,7 @@ function LiveTablePage({
       allInEquities.some((e) => (e.userId ? e.userId === userId : e.seat === tableState.heroSeat)));
   const heroSqueezeEligible = viewerMaySqueeze({
     heroAllIn: heroInRunout,
-    isVip: viewerIsVip,
+    isVip: viewerIsVip || squeezeSession,
     settingOn: v8Settings.all_in_squeeze,
     runItMultiple: ritRunsThisHand > 1 || (ritResult?.boards?.length ?? 0) > 1,
     /* Dan 2026-09-05: "THIS ISN'T ALLOWED ON BOMB POTS". bombPotActive is the
@@ -35139,7 +35147,7 @@ function LiveTablePage({
               between them, and Cancel / Buy In are the two plates the foot
               already paints. Every guard, every disabled branch and every
               literal below is unchanged. */}
-          <div className="seat-buyin-confirm__card">
+          <div className="seat-buyin-confirm__card sc-held">
             <SpadeConsole
               as="div"
               /* The X is Cancel (Dan 2026-09-23: every popup closes from its
@@ -36578,6 +36586,7 @@ function LiveTablePage({
   const tablePage = (
     <div
       ref={pageRootRef}
+      {...holdToSwitchChipDisplay}
       /* `--embedded` (Dan 2026-08-23: "+ does not create the action box for
          that game"). `.table-page` is `position: fixed; inset: 0; z-index:
          1100` because as a ROUTE it is the whole screen. Inside

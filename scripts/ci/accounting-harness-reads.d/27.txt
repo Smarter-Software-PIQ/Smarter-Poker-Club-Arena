@@ -1,0 +1,13 @@
+scripts/ci/fixtures/certification-retirement/qualify-residue.py
+scripts/ci/fixtures/chip-wallet-choice/setup.sql
+scripts/ci/fixtures/hand-continuation/current-resume-read-dependencies.json
+scripts/ci/fixtures/reporting-catchup-club-probes.sql
+scripts/ci/fixtures/settlement-conservation-index/installed.sql
+scripts/ci/fixtures/weekly-completion-receipts/replacement.json
+scripts/ci/test-owners-earn-no-referral-rake.py
+scripts/dev/fixtures/departure-legacy-cashout-alias.sql
+supabase/accounting/credit-reduction-v1/source-assembly.json
+supabase/migrations/20260914124554_weekly_summary_respects_text_journal_settlement_identity.sql
+supabase/migrations/20260914133503_pko_heads_follow_accepted_knockout_dependencies.sql
+supabase/migrations/20261106074830_club_data_selectable_ranges_and_player_totals.sql
+tests/fixtures/weekly-close-scale/preimage/fn_rake_record_is_ghost_twin.sql

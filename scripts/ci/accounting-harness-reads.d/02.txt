@@ -1,0 +1,13 @@
+scripts/ci/fixtures/f06-movement-admission/current-movement-authorities.json
+scripts/ci/fixtures/fixed-limit-policy/pre_correction_data_owners.sql
+scripts/ci/fixtures/original-paid-custody/hand-dependencies.json
+scripts/ci/fixtures/settlement-attribution/qualify-coverage-receipt-index.py
+scripts/ci/fixtures/tournament-cancellation-lane/doctrine-postimage.json
+scripts/ci/probes/hand-submission-authority.sql
+supabase/accounting/weekly-v3/components/20260914164900_browser_period_controls_retire_to_scoped_observation.sql
+supabase/migrations/20261018195412_member_record_all_field_source_events.sql
+supabase/migrations/20261019094914_commission_keys_in_club_order_refresh_reads_accrued.sql
+supabase/migrations/20261206064019_suppress_arena_check_in_entry_prompt.sql
+tests/fixtures/member-rakeback/browser-boundary.sql
+tests/fixtures/satellite-value-awards/capped-cohort-cases.sql
+tests/fixtures/weekly-scheduler-timing/full-activation-cron-regression.sql

@@ -66,26 +66,6 @@ export type MicroTaskStatusTab = 'available' | 'in_progress' | 'completed';
 
 export type MicroTaskViewMode = 'cards' | 'compact';
 
-export const CATEGORY_FALLBACK_MINUTES: Record<MicroTaskOfferCategory, number> = {
-  videos: 2,
-  'app-installs': 3,
-  quizzes: 4,
-  signups: 5,
-  surveys: 8,
-  games: 12,
-  other: 5,
-};
-
-const CATEGORY_LIKELIHOOD_BASELINE: Record<MicroTaskOfferCategory, number> = {
-  videos: 0.9,
-  quizzes: 0.85,
-  'app-installs': 0.82,
-  signups: 0.78,
-  surveys: 0.75,
-  other: 0.72,
-  games: 0.7,
-};
-
 const CATEGORY_LABELS: Record<string, string> = {
   surveys: 'Surveys',
   games: 'Games',
@@ -148,32 +128,6 @@ export const MICRO_TASK_QUICK_FILTER_OPTIONS: readonly {
   { id: 'saved', label: 'Saved' },
 ] as const;
 
-const PARTNER_TYPICAL_CREDIT_MINUTES: Record<string, number> = {
-  smarterpoker: 5,
-  smarter: 5,
-  offery: 15,
-  bitlabs: 15,
-  cpx: 15,
-  inbrain: 15,
-  rapidoreach: 15,
-  admantum: 30,
-  offerwallgg: 30,
-  ogads: 20,
-  gemiad: 30,
-  mylead: 30,
-  rewardtym: 30,
-};
-
-const CATEGORY_ART_VARIANTS: Record<MicroTaskOfferCategory, readonly string[]> = {
-  surveys: ['surveys-01.webp', 'surveys-02.webp', 'surveys-03.webp', 'surveys-04.webp'],
-  games: ['games-01.webp', 'games-02.webp', 'games-03.webp', 'games-04.webp'],
-  'app-installs': ['app-01.webp', 'app-02.webp', 'app-03.webp', 'app-04.webp'],
-  videos: ['video-01.webp', 'video-02.webp', 'video-03.webp', 'video-04.webp'],
-  signups: ['signup-01.webp', 'signup-02.webp', 'signup-03.webp', 'signup-04.webp'],
-  quizzes: ['quiz-01.webp', 'quiz-02.webp', 'quiz-03.webp', 'quiz-04.webp'],
-  other: ['other-01.webp', 'other-02.webp', 'other-03.webp', 'other-04.webp'],
-};
-
 export const MICRO_TASK_DEVICE_OPTIONS: readonly {
   id: MicroTaskDeviceFilterId;
   label: string;
@@ -226,11 +180,13 @@ export type EarnOffer = {
   category: MicroTaskOfferCategory;
   categoryLabel: string;
   payoutDiamonds: number;
-  estimatedMinutes: number;
+  /** Null when no partner said how long it takes. Never a guess. */
+  estimatedMinutes: number | null;
   typicalCreditMinutes?: number | null;
   fastCredit?: boolean;
   devices: string[];
-  rating: number;
+  /** The average of real player ratings, or null while nobody has rated it. */
+  rating: number | null;
   ratingCount: number;
   userRating?: number | null;
   conversion: number | null;
@@ -270,7 +226,8 @@ export type EarnInProgressOffer = {
   provider: string;
   title: string;
   payoutDiamonds: number;
-  estimatedMinutes: number;
+  /** Null when no partner said how long it takes. Never a guess. */
+  estimatedMinutes: number | null;
   typicalCreditMinutes?: number | null;
   category: MicroTaskOfferCategory;
   categoryLabel: string;
@@ -375,16 +332,19 @@ export function partnerLabel(provider: string): string {
   return key.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function estimateMicroTaskMinutes(
-  categoryInput: unknown,
-  explicitMinutes?: unknown
-): number {
+/** The minutes a partner reported, or null. An unknown time is shown as nothing. */
+export function reportedMicroTaskMinutes(explicitMinutes?: unknown): number | null {
   const parsed = finiteNumber(explicitMinutes);
-  if (parsed !== null && parsed > 0) {
-    return Math.max(1, Math.round(parsed));
-  }
-  const canonical = normalizeMicroTaskCategory(categoryInput);
-  return CATEGORY_FALLBACK_MINUTES[canonical] ?? 5;
+  return parsed !== null && parsed > 0 ? Math.max(1, Math.round(parsed)) : null;
+}
+
+/** "Surveys · 12 Min", or just "Surveys" when nobody said how long it takes. */
+export function microTaskTimeLine(
+  offer: Pick<EarnOffer, 'categoryLabel' | 'estimatedMinutes'>
+): string {
+  return offer.estimatedMinutes === null
+    ? offer.categoryLabel
+    : `${offer.categoryLabel} · ${offer.estimatedMinutes.toLocaleString('en-US')} Min`;
 }
 
 /**
@@ -623,21 +583,6 @@ export function isFastCreditOffer(
   );
 }
 
-export function resolvePartnerCreditEtaMinutes(
-  provider: string,
-  explicitMinutes?: number | null
-): number {
-  if (
-    typeof explicitMinutes === 'number' &&
-    Number.isFinite(explicitMinutes) &&
-    explicitMinutes > 0
-  ) {
-    return Math.max(1, Math.round(explicitMinutes));
-  }
-  const key = text(provider).toLowerCase();
-  return PARTNER_TYPICAL_CREDIT_MINUTES[key] ?? 30;
-}
-
 export function isMilestonePaid(
   milestone: EarnMilestone,
   paidMilestones?: readonly string[]
@@ -690,10 +635,10 @@ export function dedupeAdjacentOfferArt(offers: readonly EarnOffer[]): EarnOffer[
       addCandidate(poolImg);
     }
 
-    const baseMatch = currentImage.match(/^((?:https?:\/\/[^/]+)?\/images\/micro-tasks\/)/i);
-    const prefix = baseMatch ? baseMatch[1] : 'https://smarter.poker/images/micro-tasks/';
-    for (const file of CATEGORY_ART_VARIANTS[offer.category] ?? CATEGORY_ART_VARIANTS.other) {
-      addCandidate(`${prefix}${file}`);
+    // Only pictures the feed itself sent. A file name written here is a guess
+    // about another repository's folder, and the guess drew broken cards.
+    if (candidates.length === 0) {
+      for (const pool of feedPoolByCategory.values()) for (const img of pool) addCandidate(img);
     }
 
     if (candidates.length === 0) {
@@ -737,17 +682,19 @@ export function cleanMicroTaskTitle(rawTitle: string): string {
   return title || rawTitle.trim();
 }
 
-export function initialMicroTaskRating(
-  id: string,
-  featured: boolean
-): { rating: number; ratingCount: number } {
-  const key = id.trim().toLowerCase() || 'micro-task';
-  const h1 = fnv1a32(`count:${key}`);
-  const h2 = fnv1a32(`stars:${key}`);
-  const ratingCount = 7 + (h1 % 9); // 7..15 inclusive
-  const rawAvg = featured ? 4.7 + (h2 % 4) / 10 : 3.5 + (h2 % 16) / 10; // 3.5..5.0 inclusive
-  const rating = Math.min(5.0, Math.max(3.5, Math.round(rawAvg * 10) / 10));
-  return { rating, ratingCount };
+/**
+ * Stars come from players or not at all. The feed counts real player ratings in
+ * `playerRatingsCount`; a rating without that count is not a player's rating.
+ */
+export function realPlayerRating(raw: Record<string, unknown>): {
+  rating: number | null;
+  ratingCount: number;
+} {
+  const count = Math.floor(finiteNumber(raw.playerRatingsCount) ?? 0);
+  const average = normalizeRating(raw.rating);
+  return count > 0 && average !== null
+    ? { rating: Math.round(average * 10) / 10, ratingCount: count }
+    : { rating: null, ratingCount: 0 };
 }
 
 export function describeMicroTaskFallback(params: {
@@ -755,7 +702,8 @@ export function describeMicroTaskFallback(params: {
   description: string;
   category: MicroTaskOfferCategory;
   payoutDiamonds: number;
-  estimatedMinutes: number;
+  /** Null when no partner said how long it takes. Never a guess. */
+  estimatedMinutes: number | null;
   milestones: EarnMilestone[];
   featured: boolean;
 }): string {
@@ -774,7 +722,7 @@ export function describeMicroTaskFallback(params: {
     return rawDesc.length > 150 ? `${rawDesc.slice(0, 147).trimEnd()}...` : rawDesc;
   }
   const reward = `${params.payoutDiamonds.toLocaleString('en-US')} Diamonds`;
-  const mins = Math.max(1, Math.round(params.estimatedMinutes));
+  const takes = params.estimatedMinutes === null ? '' : ` (~${params.estimatedMinutes} min)`;
   if (params.milestones.length >= 2) {
     const firstStep = params.milestones[0]?.title?.trim();
     return firstStep
@@ -783,19 +731,19 @@ export function describeMicroTaskFallback(params: {
   }
   switch (params.category) {
     case 'surveys':
-      return `Share your feedback in this ~${mins}-minute survey to earn ${reward} (50% paid even on screen-outs).`;
+      return `Share your feedback in this survey${takes} to earn ${reward}.`;
     case 'games':
       return `Install and play ${params.title} to reach the listed game goals and earn ${reward}.`;
     case 'app-installs':
       return `Download, install, and open ${params.title} on your device to verify and earn ${reward}.`;
     case 'videos':
-      return `Watch the featured clip in ${params.title} through to completion (~${mins} min) to earn ${reward}.`;
+      return `Watch the featured clip in ${params.title} through to completion${takes} to earn ${reward}.`;
     case 'signups':
       return `Create a free account and complete the quick registration steps on ${params.title} to earn ${reward}.`;
     case 'quizzes':
-      return `Complete the interactive quiz in ${params.title} (~${mins} min) to earn ${reward}.`;
+      return `Complete the interactive quiz in ${params.title}${takes} to earn ${reward}.`;
     default:
-      return `Complete the listed micro-task steps in ${params.title} (~${mins} min) to earn ${reward}.`;
+      return `Complete the listed micro-task steps in ${params.title}${takes} to earn ${reward}.`;
   }
 }
 
@@ -908,8 +856,7 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
   const effectiveDiamonds = featured && payoutDiamonds <= 0 ? 1000 : payoutDiamonds;
   const rawCategory = text(raw.category) || (featured ? 'surveys' : 'other');
   const category = normalizeMicroTaskCategory(rawCategory);
-  const estimatedMinutes = estimateMicroTaskMinutes(
-    rawCategory,
+  const estimatedMinutes = reportedMicroTaskMinutes(
     raw.estimatedMinutes ?? raw.estimated_minutes ?? raw.lengthMinutes ?? raw.loi
   );
   const milestones = normalizeMilestones(raw);
@@ -931,12 +878,7 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     (typicalCreditMinutes !== null && typicalCreditMinutes <= FAST_CREDIT_MAX_MINUTES);
   const eligibilityPills = normalizeEligibilityPills(raw.eligibilityPills ?? raw.eligibility_pills);
   const clickId = text(raw.clickId || raw.click_id);
-  const seed = initialMicroTaskRating(id, featured);
-  const parsedRating = normalizeRating(raw.rating ?? raw.stars);
-  const parsedCount = finiteNumber(raw.ratingCount ?? raw.rating_count);
-  const rating = parsedRating !== null ? Math.round(parsedRating * 10) / 10 : seed.rating;
-  const ratingCount =
-    parsedCount !== null && parsedCount > 0 ? Math.floor(parsedCount) : seed.ratingCount;
+  const { rating, ratingCount } = realPlayerRating(raw);
   const userRating = normalizeRating(raw.userRating ?? raw.user_rating);
   const description = describeMicroTaskFallback({
     title,
@@ -1089,8 +1031,7 @@ function normalizeInProgressOffer(
     title: text(raw.title) || matched?.title || rawOfferId,
     payoutDiamonds:
       diamonds !== null && diamonds > 0 ? Math.floor(diamonds) : (matched?.payoutDiamonds ?? 0),
-    estimatedMinutes: estimateMicroTaskMinutes(
-      rawCategory,
+    estimatedMinutes: reportedMicroTaskMinutes(
       raw.estimatedMinutes ?? raw.claimedMinutes ?? raw.claimed_minutes ?? matched?.estimatedMinutes
     ),
     ...(typicalCreditMinutes !== null ? { typicalCreditMinutes } : {}),
@@ -1287,8 +1228,8 @@ function normalizeSortId(raw?: string): MicroTaskSortId {
 function offerLikelihoodScore(offer: EarnOffer): number {
   if (offer.featured && !offer.completed) return 1.01;
   if (offer.conversion !== null) return offer.conversion;
-  if (offer.rating !== null) return offer.rating / 5;
-  return CATEGORY_LIKELIHOOD_BASELINE[offer.category] ?? 0.72;
+  // Nobody has reported a success rate, so it sorts after every task that has one.
+  return -1;
 }
 
 /** Deterministic For You score from real feed signals only. */
@@ -1303,7 +1244,17 @@ export function offerForYouScore(offer: EarnOffer): number {
 }
 
 function offerDiamondsPerMinute(offer: EarnOffer): number {
-  return offer.payoutDiamonds / Math.max(1, offer.estimatedMinutes);
+  return offer.estimatedMinutes === null
+    ? -1
+    : offer.payoutDiamonds / Math.max(1, offer.estimatedMinutes);
+}
+
+/** Shortest first; a task with no reported time goes last either way. */
+function compareMinutes(a: EarnOffer, b: EarnOffer, direction: 1 | -1 = 1): number {
+  if (a.estimatedMinutes === b.estimatedMinutes) return 0;
+  if (a.estimatedMinutes === null) return 1;
+  if (b.estimatedMinutes === null) return -1;
+  return (a.estimatedMinutes - b.estimatedMinutes) * direction;
 }
 
 function matchesDeviceFilter(offer: EarnOffer, deviceFilter: string, userAgent?: string): boolean {
@@ -1322,6 +1273,7 @@ function matchesTimeBucket(offer: EarnOffer, timeBucket: string): boolean {
   const key = text(timeBucket).toLowerCase();
   if (!key || key === 'any') return true;
   const mins = offer.estimatedMinutes;
+  if (mins === null) return false;
   if (key === 'under_5') return mins < 5;
   if (key === '5_15') return mins >= 5 && mins <= 15;
   if (key === '15_30') return mins > 15 && mins <= 30;
@@ -1365,9 +1317,10 @@ export function sortAndFilterMicroTasks(
     if (!matchesTimeBucket(offer, timeBucket)) return false;
     if (!matchesSearchQuery(offer, query)) return false;
     for (const qf of quickFilters) {
-      if (qf === 'quick_wins' && !(offer.estimatedMinutes < 5)) return false;
+      if (qf === 'quick_wins' && !(offer.estimatedMinutes !== null && offer.estimatedMinutes < 5))
+        return false;
       if (qf === 'high_payout' && !(offer.payoutDiamonds >= 1000)) return false;
-      if (qf === 'top_rated' && !(offer.rating >= 4.5)) return false;
+      if (qf === 'top_rated' && !(offer.rating !== null && offer.rating >= 4.5)) return false;
       if (qf === 'saved' && (!savedSet || !savedSet.has(offer.id))) return false;
     }
     return true;
@@ -1391,30 +1344,30 @@ export function sortAndFilterMicroTasks(
     switch (sortBy) {
       case 'reward_desc': {
         if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
-        if (a.estimatedMinutes !== b.estimatedMinutes)
-          return a.estimatedMinutes - b.estimatedMinutes;
+        const byTime = compareMinutes(a, b);
+        if (byTime !== 0) return byTime;
         return a.id.localeCompare(b.id);
       }
       case 'reward_asc': {
         if (a.payoutDiamonds !== b.payoutDiamonds) return a.payoutDiamonds - b.payoutDiamonds;
-        if (a.estimatedMinutes !== b.estimatedMinutes)
-          return a.estimatedMinutes - b.estimatedMinutes;
+        const byTime = compareMinutes(a, b);
+        if (byTime !== 0) return byTime;
         return a.id.localeCompare(b.id);
       }
       case 'time_asc': {
-        if (a.estimatedMinutes !== b.estimatedMinutes)
-          return a.estimatedMinutes - b.estimatedMinutes;
+        const byTime = compareMinutes(a, b);
+        if (byTime !== 0) return byTime;
         if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
         return a.id.localeCompare(b.id);
       }
       case 'time_desc': {
-        if (b.estimatedMinutes !== a.estimatedMinutes)
-          return b.estimatedMinutes - a.estimatedMinutes;
+        const byTime = compareMinutes(a, b, -1);
+        if (byTime !== 0) return byTime;
         if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
         return a.id.localeCompare(b.id);
       }
       case 'rating_desc': {
-        if (b.rating !== a.rating) return b.rating - a.rating;
+        if (b.rating !== a.rating) return (b.rating ?? 0) - (a.rating ?? 0);
         if (b.ratingCount !== a.ratingCount) return b.ratingCount - a.ratingCount;
         if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
         return a.id.localeCompare(b.id);
@@ -1423,15 +1376,15 @@ export function sortAndFilterMicroTasks(
         const diff = offerDiamondsPerMinute(b) - offerDiamondsPerMinute(a);
         if (Math.abs(diff) > 1e-9) return diff;
         if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
-        if (a.estimatedMinutes !== b.estimatedMinutes)
-          return a.estimatedMinutes - b.estimatedMinutes;
+        const byTime = compareMinutes(a, b);
+        if (byTime !== 0) return byTime;
         return a.id.localeCompare(b.id);
       }
       case 'likelihood': {
         const diff = offerLikelihoodScore(b) - offerLikelihoodScore(a);
         if (Math.abs(diff) > 1e-9) return diff;
-        if (a.estimatedMinutes !== b.estimatedMinutes)
-          return a.estimatedMinutes - b.estimatedMinutes;
+        const byTime = compareMinutes(a, b);
+        if (byTime !== 0) return byTime;
         if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
         return a.id.localeCompare(b.id);
       }
@@ -1439,15 +1392,15 @@ export function sortAndFilterMicroTasks(
         const diff = offerForYouScore(b) - offerForYouScore(a);
         if (diff !== 0) return diff;
         if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
-        if (a.estimatedMinutes !== b.estimatedMinutes)
-          return a.estimatedMinutes - b.estimatedMinutes;
+        const byTime = compareMinutes(a, b);
+        if (byTime !== 0) return byTime;
         return a.id.localeCompare(b.id);
       }
       case 'recommended': {
         if (a.recommended !== b.recommended) return a.recommended ? -1 : 1;
         if (b.payoutDiamonds !== a.payoutDiamonds) return b.payoutDiamonds - a.payoutDiamonds;
-        if (a.estimatedMinutes !== b.estimatedMinutes)
-          return a.estimatedMinutes - b.estimatedMinutes;
+        const byTime = compareMinutes(a, b);
+        if (byTime !== 0) return byTime;
         return a.id.localeCompare(b.id);
       }
     }
@@ -1861,12 +1814,10 @@ export async function submitMicroTaskRating(
     if (!response.ok) {
       return { ok: false, error: text(payload.error) || 'Could Not Save Rating.' };
     }
-    const nextRating = finiteNumber(payload.rating);
-    const nextCount = finiteNumber(payload.ratingCount);
+    const next = realPlayerRating(payload);
     return {
       ok: true,
-      ...(nextRating !== null ? { rating: nextRating } : {}),
-      ...(nextCount !== null ? { ratingCount: Math.floor(nextCount) } : {}),
+      ...(next.rating !== null ? { rating: next.rating, ratingCount: next.ratingCount } : {}),
       error: '',
     };
   } catch {

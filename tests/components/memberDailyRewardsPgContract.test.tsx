@@ -269,6 +269,57 @@ it('renders a VIP member from the same fields, with no amount of its own', async
   expect(screen.getByText('40 Of 120 Left')).toBeTruthy();
   expect(screen.getByText('1,120 Of 1,200 Left')).toBeTruthy();
 });
+const shield = {
+  price: 25,
+  canBuy: false,
+  reason: null,
+  covers: null,
+  availableOn: null,
+  automatic: false,
+  held: false,
+  willProtect: null,
+  dates: [],
+};
+it('sells a streak shield at the price the server sent, and shows the date it protected', async () => {
+  const offer = structuredClone(fixture.termsArenaOffer);
+  offer.protection = { ...shield, canBuy: true, covers: '2026-12-21' };
+  const bought = structuredClone(offer);
+  bought.protection = {
+    ...shield,
+    reason: 'protected_recently',
+    availableOn: '2026-12-28',
+    dates: [{ date: '2026-12-21', source: 'shield' }],
+  };
+  // The first answer is lost on the way; the second press asks about the same purchase.
+  m.respond
+    .mockReturnValueOnce(offer)
+    .mockImplementationOnce(() => {
+      throw new Error('Offline');
+    })
+    .mockReturnValueOnce(bought);
+  mount('arena');
+  const button = await screen.findByRole('button', { name: 'Protect My Streak, 25 Diamonds' });
+  expect(
+    screen.getByText('You Missed December 21. Protect It Before You Check In Today.')
+  ).toBeTruthy();
+  fireEvent.click(button);
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('button', { name: 'Protect My Streak, 25 Diamonds' }));
+  expect(await screen.findByText('December 21 · Protected')).toBeTruthy();
+  expect(screen.getByText('Next Streak Shield Available December 28')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Protect My Streak/ })).toBeNull();
+  const buys = m.respond.mock.calls.filter(([name]) => name === 'fn_protect_my_streak');
+  expect(buys).toHaveLength(2);
+  expect(buys[0][1].p_request_id).toBe(buys[1][1].p_request_id);
+});
+it('shows no streak protection until the reward terms have it', async () => {
+  const off = structuredClone(fixture.termsArenaOffer);
+  off.protection = null;
+  m.respond.mockReturnValueOnce(off);
+  mount('arena');
+  await screen.findByText(/Check-In Pays/);
+  expect(screen.queryByText(/Shield|Protected|Protect My Streak/)).toBeNull();
+});
 it('spells no reward amount or limit in the client source', () => {
   for (const file of ['MemberRewardCard.tsx', 'memberRewards.ts', 'RewardGateway.tsx']) {
     const source = readFileSync(

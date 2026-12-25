@@ -3,14 +3,17 @@ import { supabase } from '../../lib/supabase';
 import { PROMO_BANNERS, PROMO_ICONS, promoBannerUrl, promoIconUrl } from '../../lib/promoArt';
 import { titleCase } from '../../utils/titleCase';
 import {
+  AUDIENCES,
   autoWeek,
   DESTINATIONS,
   draftFrom,
   engineError,
+  isDepositKind,
   PROMO_TEMPLATES,
   promoChips,
   promoPayload,
   promoProblem,
+  type Audience,
   type Destination,
   type EngineView,
   type PromoDraft,
@@ -31,11 +34,14 @@ export default function PromoEngine({
   clubId,
   round,
   onRead,
+  onAllowed,
   onSaved,
 }: {
   clubId: string;
   round: number;
   onRead: (unread: boolean) => void;
+  /** Whether the server showed this person the panel. */
+  onAllowed?: (allowed: boolean) => void;
   onSaved: () => void;
 }) {
   const [view, setView] = useState<EngineView | null>(null);
@@ -68,6 +74,7 @@ export default function PromoEngine({
       (answer) => {
         if (!current) return;
         onRead(false);
+        onAllowed?.(answer !== null);
         setView(answer);
       },
       () => current && onRead(true)
@@ -75,7 +82,7 @@ export default function PromoEngine({
     return () => {
       current = false;
     };
-  }, [call, onRead, round]);
+  }, [call, onAllowed, onRead, round]);
   if (!view) return null;
 
   const funds = (['union', 'club'] as const).filter((f) => view.funds[f] !== undefined);
@@ -118,10 +125,12 @@ export default function PromoEngine({
       | 'title'
       | 'blurb'
       | 'match_percent'
+      | 'min_deposit'
       | 'max_bonus'
       | 'reward'
       | 'weekly_budget'
       | 'max_claims'
+      | 'holdout_percent'
       | 'task_url'
       | 'from'
       | 'to'
@@ -284,9 +293,11 @@ export default function PromoEngine({
           )}
           {field('title', 'Name')}
           {field('blurb', 'One Line To Players')}
-          {draft.kind === 'deposit_match' && (
+          {isDepositKind(draft.kind) && (
             <>
               {field('match_percent', 'Bonus Percent', 'number')}
+              {draft.kind === 'deposit_reload' &&
+                field('min_deposit', 'Smallest Deposit', 'number')}
               {field('max_bonus', 'Most Chips Per Player', 'number')}
             </>
           )}
@@ -308,6 +319,21 @@ export default function PromoEngine({
             </>
           )}
           {draft.kind !== 'spotlight' && field('weekly_budget', 'Weekly Budget', 'number')}
+          <label>
+            Who Sees It
+            <select
+              value={draft.audience}
+              onChange={(e) => set({ audience: e.target.value as Audience })}
+            >
+              {Object.entries(AUDIENCES).map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {field('holdout_percent', 'Percent Held Out To Compare', 'number')}
+          <p>Held Out Players Never See It, So Promo Results Can Show What It Changed.</p>
           {draft.kind === 'spotlight' && (
             <label>
               Opens
@@ -337,7 +363,7 @@ export default function PromoEngine({
               </label>
             </>
           )}
-          {draft.kind !== 'deposit_match' && (
+          {!isDepositKind(draft.kind) && (
             <>
               <div className="arena-switch promo-engine__days" role="group" aria-label="Days">
                 {DAYS.map((day, i) => (
@@ -404,11 +430,12 @@ export default function PromoEngine({
               <b>{c.title}</b> {STATUS[c.status]}
               {c.status === 'live' &&
                 !c.can_pay &&
-                ', Hidden Until The Fund Or Weekly Budget Can Pay It'}
+                ', Shown As Used Up Until The Fund Or Weekly Budget Can Pay It'}
               <small>
                 {c.kind === 'spotlight'
                   ? 'Opens A Page, Pays Nothing'
                   : `${promoChips(c.claims)} Paid, ${promoChips(c.chips_paid)} Chips, ${promoChips(c.paid_this_week)} Of ${promoChips(Number(c.weekly_budget))} This Week`}
+                {c.budget?.used_up && ', Budget Used Up Until Monday'}
               </small>
             </span>
             {c.status !== 'ended' && (

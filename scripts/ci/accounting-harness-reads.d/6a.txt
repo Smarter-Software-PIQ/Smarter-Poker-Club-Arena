@@ -1,0 +1,8 @@
+scripts/ci/fixtures/cash-assert-empty-presence/before.sql
+scripts/ci/fixtures/satellite-refund-admitted-club/lineages.json
+scripts/ci/test-private-record-hosting.sh
+scripts/ci/test-ready-for-agent-measures-once.py
+supabase/migrations/20260913171624_horse_profile_authority_is_server_only.sql
+supabase/migrations/20261005230204_the_final_table_cleanup_advances_in_bounded_transactions.sql
+supabase/migrations/20261027070115_historical_agent_roles_keep_their_earned_commission.sql
+tests/fixtures/union-statement-availability/bootstrap.sql

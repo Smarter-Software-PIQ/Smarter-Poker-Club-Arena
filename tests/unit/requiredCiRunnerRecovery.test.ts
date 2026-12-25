@@ -1068,6 +1068,20 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       });
       steps.splice(at, 2);
     }
+    {
+      // 2026-12-24: the browser jobs keep the Android SDK from 40 GiB free (it
+      // was 100, which a standard runner's 85 GiB never met). Pin that one
+      // number and its message, then normalize them away.
+      const reserve = normalized.jobs['css-beats-e2e'].steps.filter(
+        (step: { name?: string }) => step.name === 'Reserve disk for browser checks'
+      );
+      expect(reserve).toHaveLength(1);
+      expect(reserve[0].run.split('10#$FREE_KB >= 40 * 1024 * 1024')).toHaveLength(2);
+      expect(reserve[0].run.split('At least 40 GiB is free;')).toHaveLength(2);
+      reserve[0].run = reserve[0].run
+        .replace('10#$FREE_KB >= 40 * 1024 * 1024', '10#$FREE_KB >= 100 * 1024 * 1024')
+        .replace('At least 40 GiB is free;', 'At least 100 GiB is free;');
+    }
     normalizeDomainRegistrationAddition(normalized.jobs.typecheck_compile);
     {
       const compilerSteps = normalized.jobs.typecheck_compile.steps.filter(
@@ -1618,6 +1632,28 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       expect(steps[index + 1].name).toBe('Money-trigger CI caller preserves independent authority');
       steps.splice(index, 1);
     }
+    // A change to the graded code of an option is named early (2026-12-24): one
+    // exact added step, pinned here and by tests/unit/gradedCodeTouch.test.ts.
+    // It recomputes the Graded-Code hash in the compile job and names the
+    // option, its switch state and the author's choices; the law it mirrors
+    // runs late in the client suite.
+    {
+      const gradedCodeStep = {
+        name: 'A change to the graded code of an option is named early',
+        env: {
+          CI_BASE_SHA:
+            '${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}',
+          CI_HEAD_SHA: '${{ github.sha }}',
+        },
+        run: 'node scripts/ci/graded-code-touch.mjs',
+      };
+      const steps = normalized.jobs.typecheck_compile.steps;
+      const index = steps.findIndex((s: { name: string }) => s.name === gradedCodeStep.name);
+      expect(steps.filter((s: { name: string }) => s.name === gradedCodeStep.name)).toHaveLength(1);
+      expect(steps[index]).toStrictEqual(gradedCodeStep);
+      expect(steps[index - 1].name).toBe('A docs change runs the tests that read it');
+      steps.splice(index, 1);
+    }
     // Pin the entire reviewed producer and transfer pair before reconstructing
     // the former browser shape. The historical job hash still protects every
     // original build command, browser assertion, timeout and step ordering.
@@ -1705,7 +1741,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     // Repinned 2026-12-17: its if now mirrors css-beats-e2e's daily-run
     // admission (still needs a server change, so main's daily run skips it).
     expect(exactHash(browserBuild)).toBe(
-      'a71a048c37f27f346bc27bf6e0a1c7a8a4b3e2306c553ac0ce3019d2bcbf99b9'
+      '45833dec6aaf6e84d3e611dbefdaf7f63c035b5908d308114ebdff8b5b8de76f'
     );
     expect(browserJob.needs).toEqual(['changes', 'css-beats-build']);
     browserJob.needs = 'changes';
@@ -1828,7 +1864,11 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // actions: write; the cancel moved to retire_superseded, which runs only
       // default-branch code on same-repository pull requests.
       // Moved 2026-11-19 (native qualification image): `changes` publishes native_image.
-      changes: 'e311bf4f2f20a76ff2a46fa31c51a0f140a0ccadac76394d7ae62070f74d17e6',
+      // Moved 2026-12-24: changes, build, css-beats-build and css-beats-e2e fetch
+      // commits without trees (filter: tree:0); no command changed.
+      // Moved 2026-12-24: `changes` publishes engine, server_shards asks it, and
+      // `server` also requires server_repository_readers.
+      changes: '1bf7f49ccf1af20748690a5538cafd9060fb98ebb9de850eee7320891e36eac9',
       retire_superseded: 'fa5219bebe82fd707e0a7f21dac8b96902727de56d63f864986b252a0720425b',
       source_windows: 'a9830648dfc81b5558d0e9a45d75307210fa1535926da65e087f6647e1fa4189',
       stub_gate: '118f1b051bd24a3616cea41a6892985553c577d67f9cb39b2120f3d5a74391ca',
@@ -1859,7 +1899,13 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       accounting_postgres: '36237b6221a814e849226ae223616b1dc59fd1f69051687026adc5b822e4ad62',
       // 2026-12-02 (Wave G): drop duplicate `npx tsc --noEmit` on Shard 2 (`npm run build` compiles
       // the exact same server/tsconfig.json with NODE_OPTIONS=--max-old-space-size=6144).
-      server_shards: '65aeff095cd18be6028eef6d81a2edfb8dff79cc7b2759bed84b9b5b7b847f12',
+      // Moved 2026-12-25: an empty `engine` beside a server change runs the shards.
+      server_shards: 'f0270c5a27eea0669b6a042cf993802507fe38e312e9f67eb098e72d108bbb17',
+      // Added 2026-12-24: the engine tests that read files outside server/, in
+      // place of the shards when nothing under server/ changed
+      // (tests/a-database-change-runs-the-engine-tests-that-read-it.law.test.ts).
+      // Moved 2026-12-25: the drivers' TMPDIR, and the two native qualifications alone first.
+      server_repository_readers: 'cb6959b6aa13c9e8ef449dff719084ca8fb4f0c4fcbed055ae060262886fc4c7',
       // Added 2026-11-19: builds native qualification image when its inputs change.
       native_qualification_image:
         'bfa42b6b249314ab3191e5a4c8b5bc09ed3da27edbfdd25cf0669bc71a453c9a',
@@ -1867,10 +1913,10 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       server_dockerfile_smoke: '45f97eb4b24ce8c1cd4de0776b7ec1560033d6dce5211777473f9b3c2c48dea5',
       // Moved 2026-11-19: `server` also requires native_qualification_image.
       // Moved 2026-11-28 (Wave A-1): `server` also requires server_dockerfile_smoke.
-      server: 'aaf8325677b06ad2e00dc95cadb5a872a1fb9214dcb37d21dd3095bc262bb251',
+      server: 'b71f2b90bbe83badb2a50cd8bf8798d9714f0cf31a074e06ee1b46f8c88516f0',
       verdict: '51ff5df41add022dc51ea5bcacb648971c4db7b63fd03990b47a99ece3a5c529',
       // Moved 2026-11-19: browser installs route through scripts/ci/ubuntu-apt.sh.
-      build: 'c5d7a24f2cf5699273b3aa6cb0f6314202a47bd0bf7c45106293dbc54b7d8890',
+      build: '3c2abbcf04d04b9197d74684eeba3ad1822d0b309eb700b3de015ce849140b60',
       'live-e2e': '507be6a583b15b98f631644534cb71419537dfeaea290a3a0d77bf7a747b666d',
       'post-deploy-check': '86936192ff526aab46d57a6e263e27475c3e60da754b0f04f4948ec40b8b4fcd',
       // 2026-11-28: css-beats-e2e names the table surface ink guard
@@ -1879,7 +1925,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // (tests/e2e/css/note-markers-fit-their-rows.spec.ts).
       // Repinned 2026-12-17: the three CSS Beat jobs also run on main's daily
       // run (tests/the-css-beat-runs-on-main-daily.law.test.ts).
-      'css-beats-e2e': '32fecf2c8b3d9b8ec14b42d9081ddb86a5027c4f3a994ef32bd0164e5830b0dd',
+      'css-beats-e2e': '3a8329d9477a5b582cc392dd6e3f0622234de1c5b631428466bfae16e7712f4a',
       'diamond-playfield-e2e': '4d1eeb6aebdceca8f411a52fa68c12aae92cedbeffc46a5beac0d5e46a32f5f8',
       'css-beats-gate': 'ded3b11970310b8ecfe70d649b4cf93cfcb07643477aeba682b7e8d790556d57',
       // 2026-11-19 (browser cache): build, live-e2e, css-beats-e2e and

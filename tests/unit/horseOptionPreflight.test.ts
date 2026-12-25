@@ -295,6 +295,14 @@ describe('horse option preflight: each gap is a FAIL with its remedy and file', 
       'server/src/engine/HorseOptionSwitch.ts'
     ].replace('Object.freeze({})', `Object.freeze({\n  ${O}: hold(SRC, WHY),\n})`);
     expect(all(f).acted.status).toBe('PASS');
+    // held by name pattern (2026-12-22): read from the registry source, not only the by-name list
+    const sw = readFileSync(
+      path.resolve(__dirname, '../../server/src/engine/HorseOptionSwitch.ts'),
+      'utf8'
+    );
+    expect(P.heldByPattern(sw, 'holdemAllInOrFoldIsPricedOnMeasuredRanges')).toBe(true);
+    expect(P.heldByPattern(sw, 'aofExample')).toBe(true);
+    expect(P.heldByPattern(sw, 'holdemTournamentAllInCallIsPriced')).toBe(false);
     expect(P.duplicateJsonKeys('{"a":{"x":1,"y":{"x":2}},"b":[{"x":1},{"x":2}]}')).toEqual([]);
     expect(P.duplicateJsonKeys('{"a":1,"a":2}')).toEqual([{ path: '', key: 'a' }]);
   });

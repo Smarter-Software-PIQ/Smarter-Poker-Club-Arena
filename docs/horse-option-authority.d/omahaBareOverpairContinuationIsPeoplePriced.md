@@ -66,4 +66,4 @@ Fixed harness (ON-minus-same-seed-no-op, base = live rows + the three options ab
 
 ## Off Status
 
-- Off status: needs a test. Fold against call on fresh PLO4 flop bets by people into a checked bare big pair, one cell of about 1 to 2 decisions a day. Its harness bars passed; the audited sets hold no decision it changes.
+- Off status: booked 2026-12-29. plo28/queue-overrides/RUN-GRADE.sh (bars plo28/queue-overrides/BARS.md, hashed before the window): one read of the option as it stands on main, on PLO4 and PLO5 cash hands dealt from 2026-12-25; it needs 150 restored calls with every card known, and the last read day is 2027-01-08. The audited sets hold no decision it changes.

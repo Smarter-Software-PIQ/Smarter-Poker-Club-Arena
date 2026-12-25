@@ -1,0 +1,9 @@
+scripts/ci/fixtures/original-paid-custody/current-authorities.json
+scripts/ci/fixtures/unpaid-atomic-cash-contract-dependencies.json
+scripts/ci/test-historical-agent-role-postgres.py
+scripts/ci/test-mtt-fifteen-percent.py
+scripts/qualification/fixtures/spin-history-retention/social-alias-reference.sql
+scripts/qualification/fixtures/tournament-finish-storm/declare-guard.sql
+supabase/components/cash-pot-check-evidence.rollback.sql
+supabase/migrations/20260924043224_a_bagged_tournament_is_a_controlled_status.sql
+supabase/migrations/20260927032118_reserved_certification_ledger_actors_are_retired_not_deleted.sql

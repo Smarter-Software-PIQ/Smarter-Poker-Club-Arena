@@ -196,7 +196,9 @@ vi.mock('../../src/components/table/TableTabBar', () => ({
     tabs,
     activeTabId,
     onTabSelect,
+    onAddTable,
   }: {
+    onAddTable: () => void;
     tabs: { id: string; tournamentName?: string }[];
     activeTabId: string;
     onTabSelect: (id: string) => void;
@@ -205,6 +207,7 @@ vi.mock('../../src/components/table/TableTabBar', () => ({
       <div data-testid="tabs" data-active={activeTabId}>
         {tabs.map((tab) => tab.id).join(',')}
       </div>
+      <button onClick={onAddTable}>Plus</button>
       {tabs.map((tab) => (
         <button
           key={tab.id}
@@ -296,6 +299,8 @@ function Location() {
     <>
       <output data-testid="location">{useLocation().pathname}</output>
       <button onClick={() => navigate('/table/A')}>Enter Assigned Tournament</button>
+      <button onClick={() => navigate('/clubs/home')}>Go To Lobby</button>
+      <button onClick={() => navigate('/clubs/home/cashier')}>Go To Cashier</button>
       {['A', 'B', 'C', 'D', 'E'].map((id) => (
         <button key={id} onClick={() => navigate(`/table/${id}`)}>
           View Cash {id}
@@ -752,6 +757,121 @@ describe('Rendered MultiTable authoritative seat rebuild', () => {
     await act(async () => masterBus.emit('TABLE_SEATED', { tableId: 'A', userId: 'account-a' }));
     await settle(state.reads.at(-1)!, ['A']);
     expect(screen.getByTestId('felt-A')).toBeTruthy();
+  });
+
+  it('"+" opens the lobby at once, with no sheet and the game still running', async () => {
+    await seatA();
+    fireEvent.click(screen.getAllByText('Plus')[0]);
+    expect(screen.getAllByTestId('tabs')[0].getAttribute('data-active')).toContain('lobby:');
+    expect(screen.getByTestId('felt-A')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // A second press returns to the same lobby rather than stacking another.
+    fireEvent.click(screen.getByTestId('tab-A'));
+    fireEvent.click(screen.getAllByText('Plus')[0]);
+    const ids = screen.getAllByTestId('tabs')[0].textContent!.split(',');
+    expect(ids.filter((id) => id.startsWith('lobby:'))).toHaveLength(1);
+  });
+
+  /** Let the lobby's own seat read start, then answer it. */
+  async function answerNextRead(before: number, rows: Record<string, unknown>[], ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+    expect(state.reads.length).toBeGreaterThan(before);
+    await act(async () => {
+      for (const read of state.reads.filter((r) => !r.settled))
+        read.resolve({ data: rows, error: null });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  }
+
+  it('a tab closed before its seat was known comes back, and one tap returns to it', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    await act(async () => masterBus.emit('TABLE_LEFT', { tableId: 'A', seat: 0 }));
+    expect(screen.queryByTestId('felt-A')).toBeNull();
+    await answerNextRead(0, [{ table_id: 'A', leave_pending: false }], 0);
+    const before = state.reads.length;
+    await answerNextRead(before, [{ table_id: 'A', leave_pending: false }], 2_500);
+    expect(screen.getByTestId('felt-A')).toBeTruthy();
+    fireEvent.click(screen.getAllByTestId('tab-A')[0]);
+    expect(screen.getByTestId('location').textContent).toBe('/table/A');
+  });
+
+  it('a view closed without a leave brings its live seat back', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    await act(async () =>
+      masterBus.emit('TABLE_MENU_ACTION', { tableId: 'A', action: 'CLOSE_TABLE_TAB' })
+    );
+    expect(screen.queryByTestId('felt-A')).toBeNull();
+    await answerNextRead(state.reads.length, [{ table_id: 'A', leave_pending: false }], 2_500);
+    expect(screen.getByTestId('felt-A')).toBeTruthy();
+  });
+
+  it('a real leave waiting for its hand stays closed however long it takes', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    await act(async () => masterBus.emit('TABLE_LEFT', { tableId: 'A', seat: 3 }));
+    await answerNextRead(0, [{ table_id: 'A', leave_pending: true }], 0);
+    await answerNextRead(state.reads.length, [{ table_id: 'A', leave_pending: true }], 11_000);
+    await act(async () => fireEvent.click(screen.getByText('Go To Cashier')));
+    await answerNextRead(
+      state.reads.length,
+      [{ table_id: 'A', leave_pending: true }],
+      60_000 / 100
+    );
+    expect(screen.queryByTestId('felt-A')).toBeNull();
+  });
+
+  it('a finished game does not come back because its seat row lingers', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    await act(async () => masterBus.emit('TABLE_LEFT', { tableId: 'A', seat: 0 }));
+    state.metadataResults.push({
+      data: [{ id: 'A', name: 'Table A', status: 'closed', tournament_id: null }],
+      error: null,
+    });
+    await answerNextRead(state.reads.length, [{ table_id: 'A', leave_pending: false }], 2_500);
+    expect(screen.queryByTestId('felt-A')).toBeNull();
+  });
+
+  it('every arrival at a lobby page asks for live seats and never moves the player', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    let before = state.reads.length;
+    await act(async () => fireEvent.click(screen.getByText('Go To Lobby')));
+    await answerNextRead(before, [{ table_id: 'A' }, { table_id: 'B' }], 200);
+    expect(screen.getAllByTestId('tabs')[0].textContent).toBe('A,B');
+    expect(screen.getByTestId('location').textContent).toBe('/clubs/home');
+    before = state.reads.length;
+    await act(async () => fireEvent.click(screen.getByText('Go To Cashier')));
+    await answerNextRead(before, [{ table_id: 'A' }, { table_id: 'B' }], 200);
+    expect(screen.getByTestId('location').textContent).toBe('/clubs/home/cashier');
+  });
+
+  it('a failed read in the lobby is asked again, not taken as no seat', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    let before = state.reads.length;
+    await act(async () => fireEvent.click(screen.getByText('Go To Lobby')));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(state.reads.length).toBeGreaterThan(before);
+    await act(async () => state.reads.at(-1)!.resolve({ data: null, error: { message: 'x' } }));
+    before = state.reads.length;
+    await answerNextRead(before, [{ table_id: 'A' }, { table_id: 'B' }], 3_100);
+    expect(screen.getAllByTestId('tabs')[0].textContent).toBe('A,B');
+  });
+
+  it('open pages never keep a live seat out of the action bar', async () => {
+    await seatA();
+    await act(async () => masterBus.emit('OPEN_LOBBY_TAB', {}));
+    for (const path of ['/hub/social-media', '/hub/training'])
+      await act(async () => masterBus.emit('OPEN_HUB_TAB', { path, requestedBy: 'account-a' }));
+    await settle(await reconnect(), ['A', 'B']);
+    expect(screen.getByTestId('felt-B')).toBeTruthy();
   });
 
   it('preserves deliberate lobby and hub pages when the last seat closes', async () => {

@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaTournamentHeadsUpFirstInFoldIsPriced (do not edit by hand)",
+  "option": "omahaTournamentHeadsUpFirstInFoldIsPriced",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": ["omaha_tournament_hu_first_in_priced_seen", "omaha_tournament_hu_first_in_raise"],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

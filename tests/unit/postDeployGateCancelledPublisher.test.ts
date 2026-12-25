@@ -392,3 +392,37 @@ describe('superseded preparation never certifies a release', () => {
     expect(runGate(nested, 'success').error).not.toBeNull();
   });
 });
+
+describe('a publisher that ended early for a newer proven one', () => {
+  const prep = (steps: object[]) => [
+    job('publish-needed', 'success', 8),
+    job('client-publication / admit', 'success', 5),
+    job('client-publication / Validate The Selected Client Publication Source', 'success', 3),
+    ...Array.from({ length: 16 }, (_, i) =>
+      job(`client-publication / client-tests (${i + 1})`, 'success', 5)
+    ),
+    { ...job('client-publication / build-and-store', 'success'), steps },
+    job('build-record-gateway', 'skipped'),
+    job('client-publication / production', 'skipped'),
+    job('production', 'skipped'),
+  ];
+  const ended = (conclusion: string) => ({
+    name: 'End early because a newer proven publication carries this commit',
+    status: 'completed',
+    conclusion,
+  });
+  it('has nothing to certify, on the proof of its own named step', () => {
+    const result = runGate(prep([ended('success')]), 'success');
+    expect(result.error).toBeNull();
+    expect(result.output).not.toContain('should_run=true');
+  });
+  it('still throws for a built bundle nobody published without that proof', () => {
+    for (const steps of [[], [ended('skipped')]])
+      expect(runGate(prep(steps), 'success').error).not.toBeNull();
+  });
+  it('still throws when a test failed beside it', () => {
+    const jobs = prep([ended('success')]);
+    jobs[5] = job('client-publication / client-tests (3)', 'failure', 5);
+    expect(runGate(jobs, 'success').error).not.toBeNull();
+  });
+});

@@ -13,7 +13,7 @@ import { DisputeService, type DisputeTarget } from '../../services/DisputeServic
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useDialogEscape } from '../../hooks/useDialogEscape';
 import { holdUnsavedWork } from '../../lib/navigationGuard';
-import { SpadeConsole } from '../console/SpadeConsole';
+import { CashierDialogFrame } from './CashierDialogFrame';
 import { validateCashoutAmount } from '../../utils/cashoutAmount';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import styles from './DisputeSubmitModal.module.css';
@@ -147,9 +147,15 @@ export default function DisputeSubmitModal({
       aria-modal="true"
       aria-label="Submit A Dispute"
       aria-labelledby="dispute-title"
+      data-popup-chassis="none"
     >
-      <div ref={dialogRef} className={styles.modal} onClick={(event) => event.stopPropagation()}>
-        <SpadeConsole
+      <div
+        ref={dialogRef}
+        className={`${styles.modal} sc-held`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <CashierDialogFrame
+          help="Tell Club Support Which Transaction Is Wrong, The Chip Amount And Why. The Club Reviews Every Dispute."
           title="Submit A Dispute"
           titleId="dispute-title"
           eyebrow="Club Support"
@@ -218,7 +224,7 @@ export default function DisputeSubmitModal({
               />
             </label>
           </div>
-        </SpadeConsole>
+        </CashierDialogFrame>
       </div>
     </div>
   );

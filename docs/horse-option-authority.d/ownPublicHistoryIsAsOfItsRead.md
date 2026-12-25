@@ -1,6 +1,6 @@
 # ownPublicHistoryIsAsOfItsRead: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. **Evidence NOT MET**: not graded yet. Bars written and hashed before the code (lane folder `plo-lead16-01BNteGa/determ21/BARS.md`, option B).
+**State: SHADOW since audit #298, 2026-12-25T02:09:29Z.** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. **Evidence NOT MET**: not graded yet. Bars written and hashed before the code (lane folder `plo-lead16-01BNteGa/determ21/BARS.md`, option B).
 
 Built 2026-12-17 by PLO lead-21 worker determ21 (branch `agent/plo-lead21/determinism-inputs`).
 
@@ -28,4 +28,4 @@ Not graded. Bars (BARS.md, option B): B0 flag-off 0 differences; B1 the cache la
 
 ## Off Status
 
-- Off status: needs a test. The 72-hour watch-only read of determ21/WATCH-BARS-B.md. It has not started because the lead has not set the option to watch-only.
+- Off status: booked 2026-12-27. The one 72-hour watch-only read of determ21/WATCH-BARS-B.md, after 8:10 PM Central that day. The option went to watch-only on 2026-12-24 at 8:09:29 PM Central (switch audit 298), so it records and changes nothing until that read.

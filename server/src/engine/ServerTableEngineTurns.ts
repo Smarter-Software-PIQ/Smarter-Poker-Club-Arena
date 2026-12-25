@@ -72,7 +72,13 @@ import {
   invalidateTournamentTimeBankUser,
   updateCachedTournamentTimeBankAutoActivate,
 } from '../tournament/tournamentLevelRegistry.js';
-import { HorseLogic, holdemPremiumAggression, type HorseGameStateV2 } from './HorseLogic.js';
+import {
+  HorseLogic,
+  holdemPremiumAggression,
+  holdemPremiumPostflopCheckWasPriced,
+  holdemPricedAnswerStoodAtTheDecision,
+  type HorseGameStateV2,
+} from './HorseLogic.js';
 import { resolveHorseHybridProfile } from './HorseHybridProfile.js';
 import { riverNutsRaise, fullPotNearPotWager } from './HorseRiverNuts.js';
 import {
@@ -84,6 +90,7 @@ import { noteValueSizeBandWager } from './HorseRiverValueAudit.js';
 import { tournamentShoveDiscipline } from './HorseTournamentShoveDiscipline.js';
 import { shortAllInCallFloor } from './HorseShortAllInCallFloor.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import { headsAfterSettledKnockouts } from '../services/TournamentSettledKnockoutHeads.js';
 import {
   buildTournamentMState,
   TOURNAMENT_CONTEXT_INCOMPLETE,
@@ -4008,6 +4015,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
   } {
     if (!this.isTournamentTable()) return { format: 'cash' as const };
     const tid = this.tableInfo?.tournament_id ? String(this.tableInfo.tournament_id) : '';
+    // The heads with every knockout a table has settled that the ledger read does not hold yet; null when none is owed.
+    const headsAfterKnockouts = tid ? headsAfterSettledKnockouts(tid) : null;
     const snapshot = tid
       ? getTournamentBrainContextSnapshot(tid)
       : {
@@ -4347,6 +4356,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         ...(tctx?.satelliteProvisional ? { satelliteProvisional: tctx.satelliteProvisional } : {}),
         // V37 BOUNTIES: whose head is worth what, this hand.
         bountyByUser: tctx?.bountyByUser ?? {},
+        // horseKnockoutHeadIsCurrentNextHand (default OFF): the same heads with every knockout a table has settled and
+        // the ledger read does not hold yet; present only then; data only
+        ...(headsAfterKnockouts ? { bountyByUserAfterKnockouts: headsAfterKnockouts } : {}),
       },
     };
   }
@@ -5727,10 +5739,25 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                   (pendingTrialReceipt as { option?: unknown }).option ===
                     'holdemPremiumFourBetIsOneSize' &&
                   (pendingTrialReceipt as { applied?: unknown }).applied === true);
+              // holdemPricedAllInAnswerStandsOverUnpricedRules (default OFF): a decision whose own receipt says the
+              // priced answer stood over the premium rule or the deep-shove rule is not handed to those two rules
+              // again at the door (they have no price here either). The owner's short all-in call floor below still
+              // applies. With the option off no such receipt exists and the door is unchanged.
+              const commitPricedAnswerStands =
+                holdemPricedAnswerStoodAtTheDecision(pendingOptionReceipts);
+              // holdemPremiumPostflopBetIsPriced (default OFF): the decision priced the rule's postflop wager against
+              // the check; a check that leaves it is not turned into the unpriced wager at the door.
+              const commitPremiumPostflopPriced = holdemPremiumPostflopCheckWasPriced(
+                decisionSnapshot.opts as Readonly<Record<string, unknown>> | undefined,
+                decision,
+                commitState
+              );
               const wagerGuarded =
                 safeWorkerFallback ||
                 decision.policyFallback === 'brain_exception' ||
                 mathCoreOwned ||
+                commitPricedAnswerStands ||
+                commitPremiumPostflopPriced ||
                 omahaValueSizeBandHolds(decision, privateHero, commitState)
                   ? decision
                   : fullPotNearPotWager(

@@ -164,6 +164,7 @@ describe('dollar signs never reach arena display copy', () => {
       'src/config/bankrollChallengeRules.ts',
       'src/hooks/useVipIntroEligibility.ts',
       'src/lib/vipMenuOffer.ts',
+      'src/lib/vipWeekOffer.ts',
       'src/pages/BankrollChallengePage.tsx',
       'src/pages/marketplace/MembershipTab.tsx',
     ]);

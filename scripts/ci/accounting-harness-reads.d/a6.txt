@@ -1,0 +1,11 @@
+scripts/ci/fixtures/retirement-original/recorded-seat-first-read-dependencies.sql
+scripts/ci/mtt_historical_freebuy_proof.py
+scripts/ci/test_cash_native_pgcron.py
+scripts/qualification/spin-history-retention.md
+supabase/accounting/weekly-v3/components/20260914154500_weekly_scheduler_visits_every_accounting_scope_fairly.sql
+supabase/migrations/20260909063025_the_v31_input_bundle_can_bootstrap.sql
+supabase/migrations/20260928164258_a_weekly_close_proves_each_book_once_and_never_holds_a_long_.sql
+supabase/migrations/20261224141724_terms_revision_dec24_is_accepted.sql
+tests/fixtures/chip-request-approval-db/scenario.sql
+tests/fixtures/union-ops-financial-admin/transaction-owned-commission-concurrency.py
+tests/sql/run-diamond-concurrency.py

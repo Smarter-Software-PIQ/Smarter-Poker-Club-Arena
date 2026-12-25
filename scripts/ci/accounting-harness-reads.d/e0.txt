@@ -1,0 +1,5 @@
+scripts/ci/fixtures/launch-reset/maintenance-thaw-repair/qualify.py
+scripts/ci/test-member-jackpot-win-loss.sh
+scripts/dev/test-union-pnl-inventory.sh
+supabase/migrations/20261004230841_union_risk_uses_pair_keyed_commission_sums.sql
+tests/sql/run-diamond-top-up.py

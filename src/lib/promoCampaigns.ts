@@ -9,7 +9,15 @@
  */
 import { PROMO_BANNERS, PROMO_ICONS, type PromoBanner, type PromoIcon } from './promoArt';
 
-export type CampaignKind = 'deposit_match' | 'chip_drop' | 'micro_task' | 'spotlight';
+export type CampaignKind =
+  | 'deposit_match'
+  | 'deposit_reload'
+  | 'chip_drop'
+  | 'micro_task'
+  | 'spotlight';
+/** The first deposit bonus and the weekly reload: a text to the host, then a match. */
+export const isDepositKind = (kind: CampaignKind) =>
+  kind === 'deposit_match' || kind === 'deposit_reload';
 export type CampaignState =
   | 'open'
   | 'info'
@@ -22,6 +30,13 @@ export type CampaignState =
   | 'gone'
   | 'blocked';
 export type Cadence = 'once' | 'daily' | 'weekly';
+/** Quiet is the server's: days since the player was last dealt a hand, anywhere. */
+export const AUDIENCES = {
+  all: 'Every Player',
+  quiet_7: 'Players Who Have Not Played For 7 Days',
+  quiet_14: 'Players Who Have Not Played For 14 Days',
+} as const;
+export type Audience = keyof typeof AUDIENCES;
 
 export const DESTINATIONS = {
   tournaments: 'Tournaments',
@@ -63,6 +78,7 @@ export interface PromoCampaign {
   destination: Destination | null;
   cadence: Cadence;
   matchPercent: number;
+  minDeposit: number;
   maxBonus: number;
   reward: number;
   taskUrl: string | null;
@@ -70,10 +86,16 @@ export interface PromoCampaign {
   opensAt: string | null;
   closesAt: string | null;
   playThrough: number;
+  /** What fees winnings from these chips need on top, from the server's own rule. */
+  winningsPlayThrough: number;
   state: CampaignState;
   reason: string | null;
   amount: number;
   readyAt: string | null;
+  /** When a used-up weekly budget starts again. */
+  resetsAt: string | null;
+  /** The bonus needs a verified phone, and this player has not deposited yet. */
+  needsPhone: boolean;
   /** The club owner's or agent's number a first deposit is texted to. */
   contactPhone: string | null;
 }
@@ -83,6 +105,7 @@ const isRecord = (v: unknown): v is Raw => typeof v === 'object' && v !== null &
 const text = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
 const KINDS: ReadonlySet<string> = new Set([
   'deposit_match',
+  'deposit_reload',
   'chip_drop',
   'micro_task',
   'spotlight',
@@ -122,6 +145,7 @@ export function normaliseCampaigns(raw: unknown): PromoCampaign[] {
       destination: String(c.destination) in DESTINATIONS ? (c.destination as Destination) : null,
       cadence: c.cadence === 'daily' || c.cadence === 'weekly' ? c.cadence : 'once',
       matchPercent: Number(c.match_percent) || 0,
+      minDeposit: Number(c.min_deposit) || 0,
       maxBonus: Number(c.max_bonus) || 0,
       reward: Number(c.reward) || 0,
       taskUrl: text(c.task_url),
@@ -129,10 +153,13 @@ export function normaliseCampaigns(raw: unknown): PromoCampaign[] {
       opensAt: text(c.opens_at),
       closesAt: text(c.closes_at),
       playThrough: Number(c.play_through) || 0,
+      winningsPlayThrough: Number(c.winnings_play_through) || 0,
       state: c.state as CampaignState,
       reason: text(c.reason),
       amount: Number(c.amount) || 0,
       readyAt: text(c.ready_at),
+      resetsAt: text(c.resets_at),
+      needsPhone: c.needs_phone === true,
       contactPhone: /^\+[1-9][0-9]{7,14}$/.test(String(c.contact_phone))
         ? String(c.contact_phone)
         : null,
@@ -157,7 +184,9 @@ export const phoneWords = (e164: string) =>
 export function depositTextHref(c: PromoCampaign, playerNumber?: string | null): string | null {
   if (c.state !== 'deposit' || !c.contactPhone) return null;
   const who = playerNumber ? ` I Am Player ${playerNumber} On Smarter.Poker.` : '';
-  const words = `Hi, I Would Like To Make My First Deposit And Get The ${promoChips(c.matchPercent)}% ${c.title}.${who}`;
+  const words = `Hi, I Would Like To Make ${
+    c.kind === 'deposit_match' ? 'My First' : 'A'
+  } Deposit And Get The ${promoChips(c.matchPercent)}% ${c.title}.${who}`;
   return `sms:${c.contactPhone}?&body=${encodeURIComponent(words)}`;
 }
 
@@ -176,7 +205,7 @@ export const campaignDetails = (c: PromoCampaign): string[] =>
   campaignLine(c).split(' · ').filter(Boolean);
 
 export const campaignName = (c: PromoCampaign) =>
-  c.kind === 'deposit_match' ? `${promoChips(c.matchPercent)}% ${c.title}` : c.title;
+  isDepositKind(c.kind) ? `${promoChips(c.matchPercent)}% ${c.title}` : c.title;
 
 const REFUSED: Record<string, string> = {
   staff: 'Owner Preview. Players Claim This',
@@ -190,7 +219,12 @@ const REFUSED: Record<string, string> = {
   bankroll_challenge: 'Available When Your Bankroll Challenge Ends',
   all_claimed: 'All Claimed',
   budget: "This Week's Chips Are All Claimed. More Next Week",
+  fund: 'Not Available Right Now. Check Back Soon',
 };
+const refused = (reason: unknown, resetsAt: string | null) =>
+  reason === 'budget' && resetsAt
+    ? `This Week's Chips Are All Claimed. More ${when(resetsAt)}`
+    : REFUSED[String(reason)];
 
 /** Where this player stands, in one line. */
 function standing(c: PromoCampaign): string | null {
@@ -200,13 +234,20 @@ function standing(c: PromoCampaign): string | null {
     case 'waiting':
       return `Your ${promoChips(c.amount)} Chips Unlock ${when(c.readyAt)}`;
     case 'open':
-      return c.kind === 'deposit_match'
-        ? `Your ${promoChips(c.amount)} Bonus Chips Are Ready`
-        : null;
+      return isDepositKind(c.kind) ? `Your ${promoChips(c.amount)} Bonus Chips Are Ready` : null;
     case 'deposit':
-      return c.contactPhone
-        ? `Text ${phoneWords(c.contactPhone)} To Make Your First Deposit`
-        : null;
+      return (
+        [
+          c.needsPhone ? 'Verify Your Phone First So Your Bonus Can Be Paid' : null,
+          c.contactPhone
+            ? `Text ${phoneWords(c.contactPhone)} To Make ${
+                c.kind === 'deposit_match' ? 'Your First' : 'A'
+              } Deposit`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' · ') || null
+      );
     case 'verify_phone':
       return 'Verify Your Phone To Claim It';
     case 'pending':
@@ -219,7 +260,7 @@ function standing(c: PromoCampaign): string | null {
           : 'Claimed';
     case 'gone':
     case 'blocked':
-      return REFUSED[c.reason ?? ''] ?? 'Not Available';
+      return refused(c.reason, c.resetsAt) ?? 'Not Available';
     default:
       return null;
   }
@@ -227,7 +268,11 @@ function standing(c: PromoCampaign): string | null {
 
 /** What it pays and its terms, always from the campaign's own numbers. */
 function terms(c: PromoCampaign): string | null {
-  const through = c.playThrough ? `${promoChips(c.playThrough)}x Play Through` : null;
+  const through = c.playThrough
+    ? `${promoChips(c.playThrough)}x Play Through${
+        c.winningsPlayThrough ? `, ${promoChips(c.winningsPlayThrough)}x On Winnings` : ''
+      }`
+    : null;
   const parts =
     c.kind === 'deposit_match'
       ? [
@@ -236,14 +281,23 @@ function terms(c: PromoCampaign): string | null {
           'Claim Before You Cash Out',
           through,
         ]
-      : c.kind === 'spotlight'
-        ? []
-        : [
-            `${promoChips(c.reward)} Promo Chips`,
-            c.cadence === 'daily' ? 'Every Day' : c.cadence === 'weekly' ? 'Every Week' : null,
-            c.state === 'open' && c.closesAt ? `Until ${when(c.closesAt)}` : null,
+      : c.kind === 'deposit_reload'
+        ? [
+            `Up To ${promoChips(c.maxBonus)} Promo Chips`,
+            'Your First Deposit Each Week',
+            c.minDeposit > 1 ? `Deposit ${promoChips(c.minDeposit)} Or More` : null,
+            'Recent Cash Outs Come Off Your Deposit',
+            'Claim Within 7 Days, Before You Cash Out',
             through,
-          ];
+          ]
+        : c.kind === 'spotlight'
+          ? []
+          : [
+              `${promoChips(c.reward)} Promo Chips`,
+              c.cadence === 'daily' ? 'Every Day' : c.cadence === 'weekly' ? 'Every Week' : null,
+              c.state === 'open' && c.closesAt ? `Until ${when(c.closesAt)}` : null,
+              through,
+            ];
   return parts.filter(Boolean).join(' · ') || null;
 }
 
@@ -304,7 +358,9 @@ export function claimWords(raw: unknown): { paid: boolean; words: string } {
     return { paid: false, words: 'Tell The Club What You Did First' };
   return {
     paid: false,
-    words: REFUSED[String(answer.reason)] ?? 'This Promo Could Not Be Claimed. Please Try Again',
+    words:
+      refused(answer.reason, text(answer.resets_at)) ??
+      'This Promo Could Not Be Claimed. Please Try Again',
   };
 }
 
@@ -320,6 +376,7 @@ export interface PromoDraft {
   icon: PromoIcon;
   destination: Destination;
   match_percent: string;
+  min_deposit: string;
   max_bonus: string;
   reward: string;
   weekly_budget: string;
@@ -332,6 +389,9 @@ export interface PromoDraft {
   task_steps: string;
   starts_at: string;
   ends_at: string;
+  audience: Audience;
+  /** Percent of players never shown it, to measure what it changed. */
+  holdout_percent: string;
 }
 
 const BLANK: PromoDraft = {
@@ -343,6 +403,7 @@ const BLANK: PromoDraft = {
   icon: 'claim-reward',
   destination: 'tournaments',
   match_percent: '25',
+  min_deposit: '1',
   max_bonus: '250',
   reward: '5',
   weekly_budget: '250',
@@ -355,6 +416,8 @@ const BLANK: PromoDraft = {
   task_steps: '',
   starts_at: '',
   ends_at: '',
+  audience: 'all',
+  holdout_percent: '0',
 };
 
 /** Pick one and every field, picture included, is already filled in. `auto`
@@ -402,6 +465,24 @@ export const PROMO_TEMPLATES: { key: string; label: string; auto: boolean; draft
     icon: 'first-deposit',
     blurb: 'More Chips On Your First Deposit',
     weekly_budget: '2500',
+  }),
+  t('reload', 'Weekly Reload Bonus', false, {
+    kind: 'deposit_reload',
+    banner: 'prime-time-free-buy',
+    icon: 'first-deposit',
+    blurb: 'More Chips On A Deposit Every Week',
+    cadence: 'weekly',
+    match_percent: '10',
+    min_deposit: '20',
+    max_bonus: '100',
+    weekly_budget: '1000',
+  }),
+  t('winback', 'We Miss You', false, {
+    banner: 'welcome-back',
+    icon: 'welcome-back',
+    blurb: 'Chips To Come Back And Play With',
+    reward: '10',
+    audience: 'quiet_14',
   }),
   t('task', 'Micro Task', false, {
     kind: 'micro_task',
@@ -468,9 +549,13 @@ export function promoProblem(d: PromoDraft): string | null {
   };
   if (d.kind !== 'spotlight' && !money(d.weekly_budget, 1, 100000))
     return 'Set A Weekly Budget From 1 To 100,000 Chips';
-  if (d.kind === 'deposit_match') {
+  const held = number(d.holdout_percent);
+  if (!(Number.isInteger(held) && held >= 0 && held <= 50))
+    return 'Hold Out A Whole Percent From 0 To 50';
+  if (isDepositKind(d.kind)) {
     const percent = number(d.match_percent);
     if (!(percent >= 1 && percent <= 100)) return 'Set The Bonus From 1 To 100 Percent';
+    if (!money(d.min_deposit, 1, 100000)) return 'Set The Smallest Deposit, 1 To 100,000';
     if (!money(d.max_bonus, 1, 10000)) return 'Set The Most One Player Can Get, 1 To 10,000';
     if (number(d.max_bonus) > number(d.weekly_budget))
       return 'The Weekly Budget Must Cover One Full Bonus';
@@ -516,14 +601,17 @@ export function promoPayload(d: PromoDraft): Record<string, unknown> {
     blurb: d.blurb.trim(),
     banner: d.banner,
     icon: d.icon,
+    audience: d.audience,
+    holdout_percent: number(d.holdout_percent),
   };
   if (d.starts_at) out.starts_at = new Date(d.starts_at).toISOString();
   if (d.kind !== 'spotlight') out.weekly_budget = number(d.weekly_budget);
-  if (d.kind === 'deposit_match')
+  if (isDepositKind(d.kind))
     return {
       ...out,
+      cadence: d.kind === 'deposit_match' ? 'once' : 'weekly',
       match_percent: number(d.match_percent),
-      min_deposit: 1,
+      min_deposit: number(d.min_deposit),
       max_bonus: number(d.max_bonus),
     };
   if (d.ends_at) out.ends_at = new Date(d.ends_at).toISOString();
@@ -555,6 +643,10 @@ export interface EngineCampaign {
   chips_paid: number;
   paid_this_week: number;
   weekly_budget: number | null;
+  audience?: Audience;
+  holdout_percent?: number;
+  /** This week's spending. used_up: players see the offer as gone until resets_at. */
+  budget?: { spent: number; left: number; used_up: boolean; resets_at: string } | null;
   [field: string]: unknown;
 }
 export interface EngineReview {
@@ -596,6 +688,7 @@ export function draftFrom(c: EngineCampaign): PromoDraft {
       ? c.destination
       : 'tournaments') as Destination,
     match_percent: str(c.match_percent),
+    min_deposit: str(c.min_deposit ?? 1),
     max_bonus: str(c.max_bonus),
     reward: str(c.reward),
     weekly_budget: str(c.weekly_budget),
@@ -608,8 +701,128 @@ export function draftFrom(c: EngineCampaign): PromoDraft {
     task_steps: str(c.task_steps),
     starts_at: local(c.starts_at),
     ends_at: local(c.ends_at),
+    audience: String(c.audience) in AUDIENCES ? (c.audience as Audience) : 'all',
+    holdout_percent: str(c.holdout_percent ?? 0),
   };
 }
+
+/* ── WHO ASKED, WHAT IT DID, WHAT IT PAID ──────────────────────────────── */
+
+export type DepositRequestStatus = 'waiting' | 'deposited' | 'claimed';
+export interface DepositRequest {
+  id: string;
+  player: string;
+  playerNumber: string | null;
+  title: string;
+  kind: 'deposit_match' | 'deposit_reload';
+  askedAt: string;
+  lastAskedAt: string;
+  times: number;
+  status: DepositRequestStatus;
+}
+export interface DepositRequests {
+  /** 'club': sent to the club. 'agent': sent to this agent by their own players. */
+  scope: 'club' | 'agent';
+  waiting: number;
+  requests: DepositRequest[];
+}
+const REQUEST_STATUS: Record<DepositRequestStatus, string> = {
+  waiting: 'Waiting For You',
+  deposited: 'Deposited',
+  claimed: 'Bonus Claimed',
+};
+export const requestStatusWords = (r: DepositRequest) => REQUEST_STATUS[r.status];
+
+/** Null when the caller hosts nobody here. */
+export function normaliseRequests(raw: unknown): DepositRequests | null {
+  if (!isRecord(raw) || raw.allowed !== true) return null;
+  return {
+    scope: raw.scope === 'agent' ? 'agent' : 'club',
+    waiting: Number(raw.waiting) || 0,
+    requests: (Array.isArray(raw.requests) ? raw.requests : [])
+      .filter(isRecord)
+      .filter((r) => text(r.id) && text(r.asked_at) && String(r.status) in REQUEST_STATUS)
+      .map((r) => ({
+        id: String(r.id),
+        player: text(r.player) ?? 'Player',
+        playerNumber: r.player_number == null ? null : String(r.player_number),
+        title: text(r.title) ?? '',
+        kind: r.kind === 'deposit_reload' ? 'deposit_reload' : 'deposit_match',
+        askedAt: String(r.asked_at),
+        lastAskedAt: text(r.last_asked_at) ?? String(r.asked_at),
+        times: Number(r.times) || 1,
+        status: r.status as DepositRequestStatus,
+      })),
+  };
+}
+
+export interface DepositorCount {
+  players: number;
+  depositors: number;
+  firstDeposits: number;
+  chipsDeposited: number;
+}
+export interface PromoResult {
+  id: string;
+  title: string;
+  kind: CampaignKind;
+  status: 'live' | 'paused' | 'ended';
+  audience: Audience;
+  holdoutPercent: number;
+  opened: number;
+  started: number;
+  /** Players paid; `claims` counts every payment. */
+  claimed: number;
+  claims: number;
+  chipsPaid: number;
+  /** Players shown it, and what they deposited afterwards. */
+  shown: DepositorCount;
+  /** Players who would have been shown it, and what they deposited anyway. */
+  heldOut: DepositorCount;
+}
+const count = (raw: Raw, players: unknown): DepositorCount => ({
+  players: Number(players) || 0,
+  depositors: Number(raw.depositors) || 0,
+  firstDeposits: Number(raw.first_deposits) || 0,
+  chipsDeposited: Number(raw.chips_deposited) || 0,
+});
+
+/** Null when the caller does not run this club's offers. */
+export function normaliseResults(raw: unknown): PromoResult[] | null {
+  if (!isRecord(raw) || raw.allowed !== true) return null;
+  return (Array.isArray(raw.campaigns) ? raw.campaigns : [])
+    .filter(isRecord)
+    .filter((c) => text(c.id) && KINDS.has(String(c.kind)))
+    .map((c) => {
+      const held = isRecord(c.held_out) ? c.held_out : {};
+      return {
+        id: String(c.id),
+        title: text(c.title) ?? '',
+        kind: c.kind as CampaignKind,
+        status: c.status === 'paused' || c.status === 'ended' ? c.status : 'live',
+        audience: String(c.audience) in AUDIENCES ? (c.audience as Audience) : 'all',
+        holdoutPercent: Number(c.holdout_percent) || 0,
+        opened: Number(c.opened) || 0,
+        started: Number(c.started) || 0,
+        claimed: Number(c.claimed) || 0,
+        claims: Number(c.claims) || 0,
+        chipsPaid: Number(c.chips_paid) || 0,
+        shown: count(c, c.shown),
+        heldOut: count(held, held.players),
+      };
+    });
+}
+
+export interface RecentPayout {
+  amount: number;
+  title: string;
+  paidAt: string;
+}
+export const normalisePayouts = (raw: unknown): RecentPayout[] =>
+  (isRecord(raw) && Array.isArray(raw.payouts) ? raw.payouts : [])
+    .filter(isRecord)
+    .filter((p) => Number(p.amount) > 0 && text(p.title) && text(p.paid_at))
+    .map((p) => ({ amount: Number(p.amount), title: String(p.title), paidAt: String(p.paid_at) }));
 
 /** The server's own refusals are written for the operator; anything else is not shown raw. */
 export function engineError(error: unknown): string {

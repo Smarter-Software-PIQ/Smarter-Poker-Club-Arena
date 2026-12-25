@@ -1,0 +1,13 @@
+scripts/ci/fixtures/hand-continuation/financial-preimages.json
+scripts/ci/fixtures/hand-continuation/retain_shared_lane_qualification.py
+scripts/ci/fixtures/original-paid-custody/snapshot-catalog.json
+scripts/ci/fixtures/vip-signup-dec23-preimages.sql
+scripts/ci/test-club-data-fact-db-postgres.py
+scripts/ci/test-lightning-anchor-lock-order.py
+scripts/dev/fixtures/lightning-canonical-projection-preimages.sql
+supabase/migrations/20260904180000_a_player_record_says_what_it_measured.sql
+supabase/migrations/20260918095135_parked_tournament_movement_requires_canonical_custody.sql
+supabase/migrations/20260926220706_public_discovery_reads_current_privacy_before_cached_locatio.sql
+supabase/migrations/20261007034442_the_solver_validators_have_one_versioned_door.sql
+supabase/migrations/20261017053808_departed_members_retain_their_earned_accounting_wallet.sql
+tests/fixtures/club-weekly-summary/search-regression.sql

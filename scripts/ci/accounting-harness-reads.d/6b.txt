@@ -1,0 +1,14 @@
+scripts/ci/fixtures/club-operations-overview/bomb-report-installed.sql
+scripts/ci/probes/spin-expiry/provider-supplement.sql
+scripts/ci/test-promo-ticket-postgres.py
+scripts/dev/fixtures/inventory-seal-buckets/qualify.py
+scripts/qualification/cash-pot-failed-run-intake.sql
+scripts/qualification/fixtures/horse-cash-november/transition-guarantee-protected.sql
+supabase/migrations/20261001000500_a_raked_hand_takes_its_club_wallet_where_it_did.sql
+supabase/migrations/20261102134711_certification_accounts_get_a_short_audited_test_vip_grant.sql
+supabase/migrations/20261207224828_prepare_automatic_referral_placement_receipts.sql
+tests/fixtures/satellite-single-value-awards/historical-before.sql
+tests/fixtures/satellite-value-awards/custody-check-cases.sql
+tests/fixtures/tournament-fee-lifecycle/full-lifecycle-earning.sql
+tests/fixtures/tournament-fee-sources/source-binding.json
+tests/fixtures/weekly-accounting-coordinator/credit-writer.sql

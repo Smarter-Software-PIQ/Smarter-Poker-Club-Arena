@@ -473,6 +473,56 @@ export function mustMoveListRows(
     }));
 }
 
+export interface JoinOrderRow extends MustMoveListRow {
+  /** When they joined the game (cash_game_roster), or null if not recorded. */
+  joinedAt: string | null;
+}
+
+/**
+ * EVERY PLAYER IN THE GAME, FIRST TO JOIN FIRST (Dan 2026-12-24: "there should
+ * be list of who joined first last etc, so if they game breaks down to a
+ * regular game, the order is tracked and accurate").
+ *
+ * joined_game_at is cash_game_roster.joined_at, the one record the controller
+ * itself moves players by, and it is not touched by a switch into or out of
+ * Lightning. So this list and the Must Move List that follows it are the same
+ * order; the Must Move List only leaves out the main game. Chair joined_at is
+ * never used: it changes when a player moves tables. A player with no recorded
+ * time is listed last rather than given an invented place.
+ */
+export function joinOrderRows(
+  tables: ReadonlyArray<LobbyTable> | null | undefined,
+  viewerId: string | null | undefined,
+  frontTableId?: string | null
+): JoinOrderRow[] {
+  const time = (value: string | null): number => {
+    const at = value ? Date.parse(value) : NaN;
+    return Number.isFinite(at) ? at : Infinity;
+  };
+  const byUser = new Map<string, Omit<JoinOrderRow, 'position'>>();
+  for (const t of tables ?? []) {
+    for (const s of t.seats ?? []) {
+      if (!s?.user_id || byUser.has(s.user_id)) continue;
+      byUser.set(s.user_id, {
+        key: s.user_id,
+        name: (s.alias ?? '').trim() || 'Player',
+        tableLabel: lobbyTableLabel(t, frontTableId),
+        me: Boolean(viewerId && s.user_id === viewerId),
+        joinedAt: time(s.joined_game_at) === Infinity ? null : s.joined_game_at,
+      });
+    }
+  }
+  return [...byUser.values()]
+    .sort((a, b) => {
+      const x = time(a.joinedAt);
+      const y = time(b.joinedAt);
+      if (x !== y) return x < y ? -1 : 1;
+      // Same millisecond: Postgres keeps microseconds, and its ISO text sorts by them.
+      return (a.joinedAt ?? '').localeCompare(b.joinedAt ?? '') || a.key.localeCompare(b.key);
+    })
+    .map((row, index) => ({ ...row, position: index + 1 }));
+}
+
 export interface FetchCashGameLobbyOptions {
   /** Coalesce onto an active passive single-flight read for the same (viewerId, gameId). */
   passive?: boolean;

@@ -27,8 +27,10 @@
  * no unshown card is read. The options that price on a table come from docs/horse-measured-tables.json and the
  * declarations' measuredTables; whether they are on comes from public.ca_horse_style_switch (on, on_shadow, shadow).
  *
- * EXIT (scripts/ops/ops-report-exit-codes.mjs): 0 clean; 10 a cell drifted (no option that prices on it is on);
- * 11 act: a cell drifted in a table an ON option prices on; 12 incomplete (a page or a table could not be read, or a
+ * EXIT (scripts/ops/ops-report-exit-codes.mjs): 0 clean; 10 a cell drifted (no option that prices on it is on, or
+ * no more cells than DRIFT_ACT_MULTIPLE x the chance count: a watch); 11 act: a table an ON option prices on drifted in
+ * more than DRIFT_ACT_MULTIPLE (2) x the cells chance alone drifts (DRIFT_CHANCE_SHARE 0.05 of its judged cells;
+ * holdemfb24 2026-12-21: the live Hold'em facing-bet prior drifted in 55 of 111, chance about 6); 12 incomplete (a page or a table could not be read, or a
  * table has neither a drift adapter nor a fit); 14 too few players to judge any cell; 64 usage; 70 failed;
  * 76 database unreachable.
  */
@@ -42,6 +44,7 @@ import {
   DRIFT_ADAPTERS,
   adapterOfTable,
   compareCells,
+  driftChanceOf,
   driftExit,
   driftOfHands,
 } from './horse-measured-table-drift-lib.mjs';
@@ -366,8 +369,9 @@ export async function runCli(argv, deps = {}) {
         out(
           `   fit window ${r.fitWindow?.from ?? '?'} .. ${r.fitWindow?.to ?? '?'}${r.fitWindow?.unknown ? ` (unknown: ${r.fitWindow.unknown})` : ''}; error unit ${r.unit}; ON: ${r.liveOptions.join(', ') || 'none'}`
         );
+        const ch = driftChanceOf(n('DRIFTED') + n('IN'));
         out(
-          `   ${r.hands === null ? '' : `hands ${r.hands}, answers ${r.answers}; `}cells DRIFTED ${n('DRIFTED')}, IN ${n('IN')}, THIN ${n('THIN')}, ONE_PLAYER ${n('ONE_PLAYER')}, NOT SEEN ${n('NOT_SEEN')}${r.pagesFailed ? `; ${r.pagesFailed} page(s) unread` : ''}; exit ${r.exit}`
+          `   ${r.hands === null ? '' : `hands ${r.hands}, answers ${r.answers}; `}cells DRIFTED ${n('DRIFTED')}, IN ${n('IN')}, THIN ${n('THIN')}, ONE_PLAYER ${n('ONE_PLAYER')}, NOT SEEN ${n('NOT_SEEN')}${r.pagesFailed ? `; ${r.pagesFailed} page(s) unread` : ''}; chance ${ch.chance.toFixed(1)}, act above ${ch.actAbove.toFixed(1)}; exit ${r.exit}`
         );
         for (const x of r.rows.filter((y) =>
           f.cells ? y.status === 'DRIFTED' || y.status === 'IN' : y.status === 'DRIFTED'

@@ -1,0 +1,5 @@
+scripts/dev/fixtures/lightning-canonical-reversion-preimage.sql
+scripts/qualification/direct-operational-source-legacy-envelope.sql
+scripts/qualification/duplicate-structure-record-evidence.sql
+supabase/migrations/20261001154709_prospective_lifetime_first_club_welcome_package.sql
+supabase/migrations/20261106043955_mikey_shares_half_earned_rake_with_kingfish.sql

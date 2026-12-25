@@ -1,0 +1,8 @@
+scripts/ci/fixtures/split-late-return/schema.sql
+scripts/ci/install-window-migrations.mjs
+scripts/dev/fixtures/agent-downline-rake-scope/source-manifest.json
+scripts/qualification/fixtures/horse-cash-november/classic-demand/cluster-before.sql
+supabase/migrations/20261106010426_bounty_only_pko_ends_with_two_players.sql
+supabase/migrations/20261218051241_notification_snooze_phone_switch_and_ops_alert_switches.sql
+tests/fixtures/dual-eco/governance-before.json
+tests/fixtures/tournament-accounting-provenance/captured-horse-preimages.json
