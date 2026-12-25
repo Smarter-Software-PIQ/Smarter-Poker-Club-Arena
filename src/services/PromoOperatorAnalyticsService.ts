@@ -8,6 +8,7 @@
  *   - Per-player promo forensic ledger (fn_ca_promo_player_forensic_ledger)
  *   - Freeroll shared-device/IP farming flags (fn_ca_freeroll_shared_infra_flags)
  *   - Promo ROI analytics breakdown (fn_ca_promo_roi_summary)
+ *   - Who deposits, by first promo, and shared browsers (fn_ca_promo_who_deposits)
  *   - Promo cashouts due on the payout day (fn_ca_promo_cashouts_due)
  *   - Audit export + RFC-4180 CSV formatting (fn_ca_promo_audit_export)
  *   - Per-campaign promo multiplier/expiry presets (fn_ca_promo_campaign_presets / fn_set_promo_campaign_preset)
@@ -416,6 +417,75 @@ export async function readPromoCashoutsDue(clubId: string): Promise<PromoCashout
       });
     }
     return { count: countInt(res.count), total: money(res.total), requests };
+  } catch {
+    return null;
+  }
+}
+
+/** Who the promo chips reached and who of them deposits. Null when it cannot be read. */
+export interface PromoWhoDeposits {
+  depositors: { players: number; given: number; fees: number };
+  freePlayers: { players: number; given: number; fees: number; neverPlayed: number };
+  /** By the first promo each player ever got, for players who joined in the window. */
+  firstPromos: { bucket: PromoRoiBucketKey; players: number; depositors: number }[];
+  sharedBrowsers: {
+    lastSeen: string;
+    given: number;
+    players: { userId: string; name: string; clubId: string | null }[];
+  }[];
+}
+
+type Row = Record<string, unknown>;
+const rowsOf = (raw: unknown): Row[] =>
+  Array.isArray(raw) ? raw.filter((r): r is Row => !!r && typeof r === 'object') : [];
+
+export async function readPromoWhoDeposits(
+  scopeType: 'club' | 'union',
+  scopeId: string,
+  days = 30
+): Promise<PromoWhoDeposits | null> {
+  try {
+    const resolved =
+      scopeType === 'club' && !isUuidString(scopeId) ? await resolveClubUUID(scopeId) : scopeId;
+    if (!isUuidString(resolved)) return null;
+    const { data, error } = await supabase.rpc('fn_ca_promo_who_deposits', {
+      p_scope_type: scopeType,
+      p_scope_id: resolved,
+      p_days: days,
+    });
+    const res = data as Row | null;
+    if (error || !res || res.ok !== true || !res.depositors || !res.free_players) return null;
+    const paid = res.depositors as Row;
+    const free = res.free_players as Row;
+    return {
+      depositors: {
+        players: countInt(paid.players),
+        given: money(paid.given),
+        fees: money(paid.fees),
+      },
+      freePlayers: {
+        players: countInt(free.players),
+        given: money(free.given),
+        fees: money(free.fees),
+        neverPlayed: countInt(free.never_played),
+      },
+      firstPromos: rowsOf(res.first_promos)
+        .filter((r) => PROMO_PRESET_KEYS.some((k) => k.key === r.bucket))
+        .map((r) => ({
+          bucket: r.bucket as PromoRoiBucketKey,
+          players: countInt(r.players),
+          depositors: countInt(r.depositors),
+        })),
+      sharedBrowsers: rowsOf(res.shared_browsers).map((r) => ({
+        lastSeen: String(r.last_seen ?? ''),
+        given: money(r.given),
+        players: rowsOf(r.players).map((u) => ({
+          userId: String(u.user_id),
+          name: typeof u.name === 'string' && u.name ? u.name : 'Unknown Player',
+          clubId: typeof u.club_id === 'string' ? u.club_id : null,
+        })),
+      })),
+    };
   } catch {
     return null;
   }

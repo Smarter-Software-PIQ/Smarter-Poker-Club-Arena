@@ -87,6 +87,7 @@ import { useDiamondLedger, type DiamondLedgerRow } from '../hooks/useDiamondLedg
 import { DiamondLedgerMore } from '../components/wallet/DiamondLedgerMore';
 import { uuid } from '../utils/uuid';
 import { PromoPlayThroughProgress } from '../components/wallet/PromoPlayThroughProgress';
+import { PromoCashoutLimit } from '../components/wallet/PromoCashoutLimit';
 import './PlayerWalletPage.css';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import type { TutorialStep } from '../components/help/PageHelp';
@@ -1524,6 +1525,7 @@ function PlayerWalletAccount({
             <div className="wallet-rows arena-case arena-ops-case">
               <PromoChipRulesLink club={linkClubId ?? currentClubId} />
               <PromoPlayThroughProgress clubId={currentClubId} autoRefresh />
+              <PromoCashoutLimit clubId={currentClubId} />
               <DiamondPlate
                 diamonds={diamonds}
                 summary={walletSummary}

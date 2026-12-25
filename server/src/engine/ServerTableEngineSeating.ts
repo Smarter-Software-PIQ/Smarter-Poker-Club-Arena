@@ -1,3 +1,4 @@
+import { addOnRefusalText } from './addOnRefusalText.js';
 import { readCashAddonReceipt, readDiamondAddonReceipt } from './cashAddonReceipt.js';
 import { horseCashGameAllowed } from '../services/HorseCashSchedule.js';
 import { recordHorsePlo5Departure } from '../services/HorsePlo5DepartureEvidence.js';
@@ -553,7 +554,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
             code: 'TRANSPORT',
           };
         }
-        const clean = /insufficient/i.test(msg) ? 'Insufficient wallet balance' : 'Add-on failed';
+        const clean = addOnRefusalText(msg);
         reportError(lastError, `ServerTableEngine.${this.tableId}.addChips_debit_failed`, {
           userId,
           amount: applied,
