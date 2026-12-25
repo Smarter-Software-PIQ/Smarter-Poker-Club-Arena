@@ -63,7 +63,7 @@ const pooledCurvesIn = (text: string): string[] =>
         .filter(
           (c) =>
             /[{[(]\s*$/.test(c.slice(0, (c.indexOf('\n') + 1 || c.length) - 1)) ||
-            /=\s*Object\.freeze\(/.test(c.slice(0, 400))
+            /=\s*Object\.freeze\(/.test(c.split(/^[}\])]+(?: as const)?;?\s*$/m)[0]!)
         )
         .filter(
           (c) => (c.split(/^[}\])]+(?: as const)?;?\s*$/m)[0]!.match(/\bn: \d+/g) ?? []).length >= 4
