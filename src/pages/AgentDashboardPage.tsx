@@ -264,7 +264,10 @@ function AgentDashboardContent() {
   const cashoutInFlight = useRef(false);
   const cashoutReadGeneration = useRef(0);
 
-  const [tab, setTabState] = useState<AgentTab>('overview');
+  // The World Hub's Cash Out Requests box opens the queue itself.
+  const [tab, setTabState] = useState<AgentTab>(
+    searchParams.get('tab') === 'cashouts' ? 'cashouts' : 'overview'
+  );
   const setTab = useCallback((next: AgentTab) => {
     setTabState((prev) => {
       if (prev !== next) setPlayerSearch('');
