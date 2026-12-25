@@ -409,6 +409,7 @@ export const HORSE_DECISION_BRANCHES = Object.freeze([
 
 /** The rules after a reference exit that can replace its action (or its size), each by name. Same rules as a code. */
 export const HORSE_DECISION_STEPS = Object.freeze([
+  'all_in_or_fold_priced',
   'all_in_prize',
   'bluff_priced',
   'checked_to_small_value_bet',

@@ -33876,7 +33876,9 @@ export class HorseLogic {
         }
       );
       // holdemAllInOrFoldIsPricedOnMeasuredRanges (default OFF): the last word at an All-In-Or-Fold table
-      const d = allInOrFoldPriced(finished, player, gs, vi, opts);
+      const d = namedStep('all_in_or_fold_priced', finished, (stepIn) =>
+        allInOrFoldPriced(stepIn, player, gs, vi, opts)
+      );
       return namedStep(
         'omaha_value_size_is_unreadable',
         namedStep('omaha_bet_size_by_public_state', d, (stepIn) =>
