@@ -179,8 +179,14 @@ it('puts what can be taken now first and the retry last', async () => {
   page();
   const first = within(await screen.findByRole('region', { name: 'Ready For You' }));
   expect(await first.findByText('Free Bonus Spin')).toBeTruthy();
-  expect(first.getByText('Get 500 Diamonds')).toBeTruthy();
   expect(first.queryByText('Try Again')).toBeNull();
+  // Verify Your Phone leads the page, above Ready For You (Dan, 2026-12-25).
+  const top = screen.getByRole('region', { name: 'Start Here' });
+  expect(within(top).getByText('Get 500 Diamonds')).toBeTruthy();
+  expect(
+    top.compareDocumentPosition(screen.getByRole('region', { name: 'Ready For You' })) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
   const more = screen.getByRole('region', { name: 'More Ways To Earn' });
   expect(more.lastElementChild?.textContent).toContain('Try Again');
 });
@@ -326,9 +332,13 @@ it('counts on the lobby button exactly the rewards the page lists, and never a f
   cleanup();
   page();
   const list = await screen.findByRole('region', { name: 'Ready For You' });
+  // The spin is listed here and the phone at the top of the page: two rewards.
   await waitFor(() =>
-    expect(within(list).getByRole('heading').textContent).toBe('Ready For You 2')
+    expect(within(list).getByRole('heading').textContent).toBe('Ready For You 1')
   );
+  expect(
+    within(screen.getByRole('region', { name: 'Start Here' })).getByText('Verify Your Phone')
+  ).toBeTruthy();
   cleanup();
   // A reward used from the page is gone from the lobby's next count.
   answers.fn_club_promo_ready = () => ({ data: ready });

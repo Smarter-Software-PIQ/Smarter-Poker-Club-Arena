@@ -27,6 +27,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { gitEnvironmentForCwd } from '../scripts/ci/classify-ci-changes.mjs';
@@ -141,7 +142,7 @@ describe('targetAncestry on a real one-commit checkout', () => {
     target = run(origin, 'rev-parse', 'HEAD');
     // What actions/checkout does with `fetch-depth: 1` and a commit ref.
     run(directory, 'init', '-q', checkout);
-    run(checkout, 'remote', 'add', 'origin', `file://${origin}`);
+    run(checkout, 'remote', 'add', 'origin', pathToFileURL(origin).href);
     run(checkout, 'fetch', '-q', '--no-tags', '--depth=1', '--filter=blob:none', 'origin', target);
     run(checkout, 'checkout', '-q', '--detach', target);
   });
