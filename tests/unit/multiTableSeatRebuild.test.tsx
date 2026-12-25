@@ -824,6 +824,36 @@ describe('Rendered MultiTable authoritative seat rebuild', () => {
     expect(screen.queryByTestId('felt-A')).toBeNull();
   });
 
+  /** What the table really sends when a player leaves: both, in one tick. */
+  const leave = (tableId: string, seat: number) =>
+    act(async () => {
+      masterBus.emit('TABLE_LEFT', { tableId, seat });
+      masterBus.emit('TABLE_MENU_ACTION', { tableId, action: 'CLOSE_TABLE_TAB' });
+    });
+
+  it('a table really left does not flash back while its seat is being released', async () => {
+    await seatA();
+    await act(async () => masterBus.emit('TABLE_SEATED', { tableId: 'B', userId: 'account-a' }));
+    for (const read of state.reads.filter((r) => !r.settled)) await settle(read, ['A', 'B']);
+    vi.useFakeTimers();
+    await leave('B', 3);
+    for (let second = 1; second <= 9; second++) {
+      await act(async () => {
+        for (const read of state.reads.filter((r) => !r.settled))
+          read.resolve({ data: [{ table_id: 'A' }, { table_id: 'B' }], error: null });
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(screen.queryByTestId('felt-B'), `second ${second}`).toBeNull();
+    }
+  });
+
+  it('leaving the last table goes to the lobby with no spare Lobby tab', async () => {
+    await seatA();
+    await leave('A', 3);
+    expect(screen.queryAllByTestId('tabs')).toHaveLength(0);
+    expect(screen.getByTestId('location').textContent).toBe('/');
+  });
+
   it('a finished game does not come back because its seat row lingers', async () => {
     await seatA();
     vi.useFakeTimers();
@@ -1206,6 +1236,72 @@ it('a failed Lightning ownership read recovers from the original room-opened eve
   );
   await waitFor(() => expect(state.reads).toHaveLength(2));
   await settle(state.reads[1], [LIGHTNING_ANCHOR]);
+  expect(screen.getByTestId('felt-' + LIGHTNING_ROOM)).toBeTruthy();
+});
+
+it('one unreadable Lightning game never hides the other live seats, and is asked for again', async () => {
+  vi.useFakeTimers();
+  const both = () =>
+    state.metadataResults.push({
+      data: [
+        { id: LIGHTNING_ANCHOR, cluster_id: LIGHTNING_CLUSTER, name: 'L', tournament_id: null },
+        { id: 'A', cluster_id: null, name: 'Table A', tournament_id: null },
+      ],
+      error: null,
+    });
+  both();
+  state.lightningSession.mockResolvedValueOnce({ data: null, error: { message: 'offline' } });
+  render(
+    <MemoryRouter initialEntries={['/clubs']}>
+      <MultiTablePage />
+    </MemoryRouter>
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(200));
+  await settle(state.reads.at(-1)!, [LIGHTNING_ANCHOR, 'A']);
+  expect(screen.getByTestId('felt-A')).toBeTruthy();
+  expect(screen.queryByTestId('felt-' + LIGHTNING_ANCHOR)).toBeNull();
+  both();
+  state.lightningSession.mockResolvedValue(lightningAnswer());
+  const before = state.reads.length;
+  await act(async () => vi.advanceTimersByTimeAsync(3_100));
+  expect(state.reads.length).toBe(before + 1);
+  await settle(state.reads.at(-1)!, [LIGHTNING_ANCHOR, 'A']);
+  expect(screen.getByTestId('felt-' + LIGHTNING_ROOM)).toBeTruthy();
+});
+
+it('an open Lightning room is not closed because its game could not be read', async () => {
+  lightningMetadata();
+  state.lightningSession.mockResolvedValue(lightningAnswer());
+  mount();
+  await waitFor(() => expect(state.reads).toHaveLength(1));
+  await settle(state.reads[0], [LIGHTNING_ANCHOR]);
+  expect(screen.getByTestId('felt-' + LIGHTNING_ROOM)).toBeTruthy();
+  lightningMetadata();
+  state.lightningSession.mockResolvedValue({ data: null, error: { message: 'offline' } });
+  await settle(await reconnect(), [LIGHTNING_ANCHOR]);
+  expect(screen.getByTestId('felt-' + LIGHTNING_ROOM)).toBeTruthy();
+});
+
+it('a Lightning game really left does not come back as its room or its anchor table', async () => {
+  lightningMetadata();
+  state.lightningSession.mockResolvedValue(lightningAnswer());
+  mount();
+  await waitFor(() => expect(state.reads).toHaveLength(1));
+  await settle(state.reads[0], [LIGHTNING_ANCHOR]);
+  await act(async () => {
+    masterBus.emit('TABLE_LEFT', { tableId: LIGHTNING_ROOM, seat: 3 });
+    masterBus.emit('TABLE_MENU_ACTION', { tableId: LIGHTNING_ROOM, action: 'CLOSE_TABLE_TAB' });
+  });
+  lightningMetadata();
+  for (const read of state.reads.filter((r) => !r.settled)) await settle(read, [LIGHTNING_ANCHOR]);
+  expect(screen.queryByTestId('felt-' + LIGHTNING_ROOM)).toBeNull();
+  expect(screen.queryByTestId('felt-' + LIGHTNING_ANCHOR)).toBeNull();
+  // Going back in is the player's choice and wins at once.
+  lightningMetadata();
+  await act(async () =>
+    masterBus.emit('LIGHTNING_ROOM_OPENED', { userId: 'account-a', clusterId: LIGHTNING_CLUSTER })
+  );
+  for (const read of state.reads.filter((r) => !r.settled)) await settle(read, [LIGHTNING_ANCHOR]);
   expect(screen.getByTestId('felt-' + LIGHTNING_ROOM)).toBeTruthy();
 });
 

@@ -32,6 +32,8 @@ const env = (extra: Record<string, string> = {}) => ({
   CA_HEAVY_QUEUE: 'on',
   // The load hold has its own tests (tests/operations/heavy-queue.test.mjs); here slots alone decide.
   CA_HEAVY_QUEUE_LOAD_CEILING: '0',
+  // So does the memory hold: on 2026-12-25 the Mac reported warn pressure and a second job was held here.
+  CA_HEAVY_QUEUE_MEMORY_GUARD: 'off',
   ...extra,
 });
 
@@ -268,20 +270,25 @@ describe('heavy-job queue wiring', () => {
   const hook = readFileSync('.husky/pre-push', 'utf8');
 
   it('agent-push takes a slot for a heavy push before the load wait, and releases it on exit', () => {
-    const branch = helper.slice(helper.indexOf('elif [ "$(uname -s)" = Darwin ]; then'));
+    const branch = helper.slice(helper.indexOf('elif [ "$PUSH_QUEUES" = 1 ]; then'));
     expect(branch.indexOf('hq_acquire "agent-push $BRANCH"')).toBeGreaterThan(0);
     expect(branch.indexOf('hq_acquire')).toBeLessThan(branch.indexOf('while [ "$cores" -gt 0 ]'));
     expect(helper).toMatch(/trap '[^']*hq_release[^']*' EXIT/);
   });
 
-  it('agent-push waits for the clone push lock before it takes a heavy slot (2026-12-17)', () => {
-    // Three of four slots sat idle in push-lock wait-acquire while gates queued behind them.
-    const lock = helper.indexOf('wait-acquire \\');
-    const slot = helper.indexOf('hq_acquire "agent-push $BRANCH"');
-    expect(lock).toBeGreaterThan(0);
-    expect(slot).toBeGreaterThan(0);
-    expect(lock).toBeLessThan(slot);
-    expect(slot).toBeLessThan(helper.indexOf('say "pushing $BRANCH ($HEAD_SHA) to $REMOTE'));
+  it('agent-push takes no clone push lock; the core gate is asked before any slot (2026-12-25)', () => {
+    // 2026-12-17: slots sat idle in push-lock wait-acquire. 2026-12-25: the width-one lock itself held 18
+    // pushes in line. The helper now waits for nothing but the PLO core gate before it asks for a slot.
+    const code = helper
+      .split('\n')
+      .filter((l) => !/^\s*#/.test(l))
+      .join('\n');
+    expect(code).not.toContain('wait-acquire');
+    const gate = code.indexOf('"$PUSH_LOCK_JS" wait-gate');
+    const slot = code.indexOf('hq_acquire "agent-push $BRANCH"');
+    expect(gate).toBeGreaterThan(0);
+    expect(slot).toBeGreaterThan(gate);
+    expect(slot).toBeLessThan(code.indexOf('say "pushing $BRANCH ($HEAD_SHA) to $REMOTE'));
   });
 
   it('the hook queues before every suite it starts and releases in its exit handler', () => {
