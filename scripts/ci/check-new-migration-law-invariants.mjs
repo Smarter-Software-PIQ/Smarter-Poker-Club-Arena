@@ -37,7 +37,7 @@ import { classifyMigration, loadManifest } from './recording-only.mjs';
 
 const BANNED_DASH_RE = /[\u2013\u2014]/;
 const FN_REF_RE =
-  /\b(?:public|smarter_private)\.((?:fn|sp|trg|assert|reliability|hand|ca|atomic|prune|weekly|get|f06|original|tournament)_[a-z0-9_]+)\b/gi;
+  /\b(?:public|smarter_private)\.((?:fn|sp|trg|assert|reliability)_[a-z0-9_]+|(?:hand|ca|atomic|prune|weekly|get|f06|original|tournament)_[a-z0-9_]+(?=\s*\())/gi;
 const CREATE_OBJ_RE =
   /\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE|VIEW)\s+(?:"?(?:public|smarter_private)"?\.)?"?([a-z0-9_]+)"?/gi;
 

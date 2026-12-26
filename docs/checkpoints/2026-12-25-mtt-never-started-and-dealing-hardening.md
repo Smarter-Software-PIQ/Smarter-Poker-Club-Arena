@@ -8,7 +8,7 @@
 - **Pull Request**: `#14495` (`https://github.com/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/pull/14495`)
 - **Policy Reading Receipt**:
   - Policy version: `2.9` (September 17, 2026; storage amended November 9, 2026; live verification November 1, 2026; close-out audit November 24, 2026; self-alarm November 27, 2026)
-  - Canonical `/Users/smarter.poker/Documents/agent-policy.mjs read` + portable `node docs/agent-policy/agent-policy.mjs read` verified at task start (`2026-12-25T19:07:22Z`), first resumption (`2026-12-25T19:19:50Z`), post-compaction resumption (`2026-12-26T02:47:48.369Z`), pre-test resumption (`2026-12-26T03:06:36.250Z`), post-restart resumption (`2026-12-26T14:29:51.819Z`), and pre-push compaction resumption (`2026-12-26T15:10:26.266Z`), `manifestSHA256: dc5f397ae48569c86bcdfd7597f51705d5f42af82e903aa4c712f5371e14d038`.
+  - Canonical `/Users/smarter.poker/Documents/agent-policy.mjs read` + portable `node docs/agent-policy/agent-policy.mjs read` verified at task start (`2026-12-25T19:07:22Z`), first resumption (`2026-12-25T19:19:50Z`), post-compaction resumption (`2026-12-26T02:47:48.369Z`), pre-test resumption (`2026-12-26T03:06:36.250Z`), post-restart resumption (`2026-12-26T14:29:51.819Z`), pre-push compaction resumption (`2026-12-26T15:10:26.266Z`), and host-restart resumption (`2026-12-26T19:04:44.673Z`), `manifestSHA256: dc5f397ae48569c86bcdfd7597f51705d5f42af82e903aa4c712f5371e14d038`.
 
 ---
 
@@ -143,6 +143,11 @@
 - **Hard-Coded Fix & Permanent Hardening**:
   - `markPrizePoolFinalized()` now arms a bounded `pauseAfterHand(BOUNTY_ONLY_FINAL_TWO_PARK_MS, { beforeNextHand: true })` when a running Bounty-Only PKO has 1 table with `<= 2` occupied seats and wakes `requestUrgentEliminationSweepAfter(0)` immediately; `resumeFromBreak` and `finishAddOnBreak` also check `!this.bountyOnlyFinalTwoOwnsPause()`.
   - Verified in `server/src/tournament/anEarlyDecidedSatelliteFinishesBeforeEntryClose.test.ts` and pinned by `tests/a-deferred-satellite-starts-covers-and-settles-atomically.law.test.ts`.
+
+### Supporting Blocker Fix (Recorded per Operating Law §1/§4): Pre-Push Migration Law Gate Table-Read Explosion & Serial USB Read Timeout
+
+- **Demonstrated Task Blocker**: Four consecutive `scripts/agent-push.sh` runs timed out in `scripts/ci/check-new-migration-law-invariants.mjs` (`261s-348s` per file on USB SSD2) because `FN_REF_RE` matched bare table reads (`FROM public.tournament_players`, `FROM public.hand_atomic_commits`, `FROM public.tournament_escrow`) inside function bodies (selecting `215` corpus-wide law tests instead of the `56` routine-referencing law tests), and `readMigration()` in `tests/helpers/migrations.ts` issued `8,205` serial blocking `readFileSync` calls whenever a law scanned `migrationFiles()` without calling `latestDeclaring()` first.
+- **Smallest Authoritative Correction**: `FN_REF_RE` requires `(?=\s*\()` on table-prefix stems (`hand|ca|atomic|prune|weekly|get|f06|original|tournament`) while keeping `CREATE_OBJ_RE` (`FUNCTION|PROCEDURE|VIEW`) and routine prefixes (`fn_|sp_|trg_|assert_|reliability_`), and `readMigration()` warms `contents` via the existing 16-way concurrent `migrationCorpus()` reader once a test exceeds 32 serial reads.
 
 ---
 
