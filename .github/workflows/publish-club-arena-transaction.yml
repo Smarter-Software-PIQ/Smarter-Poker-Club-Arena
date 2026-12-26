@@ -279,6 +279,21 @@ jobs:
           ref: ${{ inputs.target_sha }}
           fetch-depth: 1
           persist-credentials: false
+          # This job publishes a finished bundle. It read about forty files and
+          # checked out 90,000 (30 seconds of every publish, 2026-12-25). A file
+          # it needs that is not named here fails the job before the origin is
+          # touched. Law: tests/a-publish-sends-only-what-changed.law.test.ts
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/
+            /infra/ca-origin/
+            /ops/live-check-fixes.json
+            /scripts/ci/
+            /server/package.json
+            /server/package-lock.json
+            /src/components/legal/legalDates.ts
+            /supabase/migrations/20261029202310_all_new_mtt_tournaments_pay_the_top_fifteen_percent.sql
+            /supabase/migrations/20261029202847_unfinalized_mtt_fields_adopt_fifteen_percent_payout_depth.sql
 
       - name: Use the production Node major for payout admission
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -495,7 +510,14 @@ jobs:
           # --fsync makes each receiver-side file durable before the host can
           # activate the release. The host populates the additive runtime pool
           # from these verified bytes while it holds the same activation lock.
-          timeout 240s rsync -az --delete --fsync --link-dest="$ORIGIN_ROOT/current/" \
+          #
+          # WHAT DID NOT CHANGE IS NOT SENT AGAIN (2026-12-25). `-a` compares and
+          # sets file times, and every build gives every file a new one. So
+          # --link-dest never matched: all 2,486 files (290 MB of artwork) were
+          # rewritten and flushed on every publish, and each unchanged card,
+          # logo and picture looked new to every browser. Files are compared by
+          # their bytes, and an unchanged one keeps its time and its ETag.
+          timeout 240s rsync -rlpz --checksum --delete --fsync --link-dest="$ORIGIN_ROOT/current/" \
             -e "$RSYNC_RSH" dist/ \
             "$ORIGIN_USER@$ORIGIN_HOST:$ORIGIN_ROOT/incoming/$STAGE_NAME/"
 
