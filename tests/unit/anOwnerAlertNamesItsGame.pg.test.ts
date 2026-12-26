@@ -33,6 +33,7 @@ const FILE = readdirSync(DIR).find((f) => f.endsWith('_an_owner_alert_names_its_
 const MIG = readFileSync(resolve(DIR, FILE), 'utf8');
 
 const CLUB = 'c1000000-0000-0000-0000-000000000001';
+const THIRD = 'a3333333-3333-4333-8333-333333333333';
 const SAT = '4522f699-8c6e-41bc-8751-004cf0085d4b';
 const TARGET = '62a564de-12ca-4dfa-9b01-9bb4bbfec898';
 const TABLE = '472b5757-280d-4e8b-a04d-bdc89bcee684';
@@ -215,6 +216,34 @@ it('names the stuck event to the owner once, and never loses a page', () => {
     expect(last()).toContain('2 TOURNAMENTS DID NOT START');
     expect(last()).toContain('Nightly 35K (NLH) (Midway Union)');
     expect(last()).toContain('it has 0 of the 4 players it needs');
+
+    // A held repeat never silences the next, different outage (2026-12-26 review).
+    const state = (firing: string, paged: string) =>
+      sql(
+        `UPDATE public.ca_owner_page_state SET last_firing_at=now()-interval '${firing}', last_paged_at=now()-interval '${paged}', window_started_at=now()-interval '${paged}', pages_in_window=1 WHERE kind='dealing';`
+      );
+    state('4 hours', '4 hours');
+    fire('TournamentNeverStarted', 'alertmanager', never);
+    expect(sent()).toBe(3);
+    fire('EngineDown', 'alertmanager', `{"summary":"The engine is down"}`);
+    expect(sent()).toBe(4);
+    expect(last()).toContain('GAME ENGINE IS NOT ANSWERING');
+    // The outage message does not make the old events news again.
+    fire('TournamentNeverStarted', 'alertmanager', never);
+    expect(sent()).toBe(4);
+    // A third event minutes after the last alert is news at once.
+    sql(`INSERT INTO public.tournaments (id,name,status,club_id,start_time,current_players,min_players)
+           VALUES ('${THIRD}','Morning Deep Stack (NLH)','REGISTERING','${CLUB}',now()-interval '20 minutes',2,4);`);
+    fire('TournamentNeverStarted', 'alertmanager', never);
+    expect(sent()).toBe(5);
+    expect(last()).toContain('Morning Deep Stack (NLH)');
+    // One of them starting leaves nothing new to say.
+    sql(`UPDATE public.tournaments SET status='RUNNING' WHERE id='${THIRD}';`);
+    state('4 hours', '4 hours');
+    fire('TournamentNeverStarted', 'alertmanager', never);
+    expect(sent()).toBe(5);
+
+    sql(`DELETE FROM public.tournaments WHERE id='${THIRD}';`);
 
     // 3. A table alert names the table; other kinds lose the bare id. (Seven hours
     // on: after three pages in a day the route keeps its own six hour cooldown.)

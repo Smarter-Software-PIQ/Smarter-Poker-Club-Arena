@@ -70,7 +70,18 @@ describe('an owner alert says which table or tournament it is about', () => {
 
   it('one stuck event is one message, until the 12 hour reminder', () => {
     expect(flat(route)).toMatch(
-      /v_state\.last_subject_key = v_subject_key AND v_state\.last_paged_at IS NOT NULL AND v_now - v_state\.last_paged_at < c_reminder/
+      /IF v_same_subject THEN v_page := v_page AND \(v_state\.last_paged_at IS NULL OR v_now - v_state\.last_paged_at >= c_reminder\);/
     );
+  });
+
+  it('a held repeat never silences the next outage, and a new event is news at once', () => {
+    const f = flat(route);
+    expect(f).toMatch(
+      /last_firing_at = CASE WHEN v_same_subject THEN last_firing_at ELSE v_now END/
+    );
+    expect(f).toMatch(
+      /ELSIF v_subject_key IS NOT NULL AND v_state\.last_subject_key IS NOT NULL AND NOT v_dampened THEN v_page := true;/
+    );
+    expect(f).toMatch(/last_subject_key = COALESCE\(v_subject_key, v_state\.last_subject_key\)/);
   });
 });

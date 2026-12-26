@@ -10,3 +10,7 @@
 **If the name cannot be read,** the page still goes out with its old summary. The test proves that too.
 
 **Unchanged.** Which alerts reach the owner, the cooldowns, and the bell title (the push guard and the World Hub route by it).
+
+Review, 2026-12-26: a held repeat no longer restarts the three-hour quiet period, so a different outage right after it
+still reaches the owner. An event that was not in the last message is sent at once, and another outage's message no
+longer makes the old event news again. All three are replayed in the PostgreSQL test.

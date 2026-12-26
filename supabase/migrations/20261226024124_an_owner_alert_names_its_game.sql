@@ -269,6 +269,8 @@ DECLARE
   v_state public.ca_owner_page_state%ROWTYPE;
   v_now timestamptz := clock_timestamp();
   v_page boolean;
+  v_dampened boolean := false;
+  v_same_subject boolean := false;
   v_title text;
   v_summary text;
   v_held_suffix text;
@@ -296,12 +298,12 @@ BEGIN
 
   -- Anti-flap dampening (2026-11-21): after 3 pages in 24h, enforce a 6h
   -- minimum cooldown from last_paged_at even if quiet gaps exceed 3h.
-  IF v_page
-     AND v_state.last_paged_at IS NOT NULL
+  v_dampened := v_state.last_paged_at IS NOT NULL
      AND v_state.window_started_at IS NOT NULL
      AND v_now - v_state.window_started_at < c_flap_window
      AND v_state.pages_in_window >= c_flap_threshold
-     AND v_now - v_state.last_paged_at < c_flap_cooldown THEN
+     AND v_now - v_state.last_paged_at < c_flap_cooldown;
+  IF v_dampened THEN
     v_page := false;
   END IF;
 
@@ -319,15 +321,24 @@ BEGIN
       v_subject := NULL;
     END;
     v_subject_key := v_subject ->> 'key';
-    IF v_page AND v_subject_key IS NOT NULL AND v_state.last_subject_key = v_subject_key
-       AND v_state.last_paged_at IS NOT NULL AND v_now - v_state.last_paged_at < c_reminder THEN
-      v_page := false;
+    -- Already told: every event stuck now was in the last message about this alert.
+    v_same_subject := v_subject_key IS NOT NULL AND v_state.last_subject_key IS NOT NULL
+      AND split_part(v_state.last_subject_key, ':', 1) = NEW.alertname
+      AND string_to_array(split_part(v_subject_key, ':', 2), ',') <@ string_to_array(split_part(v_state.last_subject_key, ':', 2), ',');
+    IF v_same_subject THEN
+      v_page := v_page AND (v_state.last_paged_at IS NULL OR v_now - v_state.last_paged_at >= c_reminder);
+    ELSIF v_subject_key IS NOT NULL AND v_state.last_subject_key IS NOT NULL AND NOT v_dampened THEN
+      -- Another event is stuck: a new issue, however recent the last message.
+      v_page := true;
     END IF;
   END IF;
 
   IF NOT v_page THEN
+    -- A repeat of what he was already told does not restart the three hour
+    -- quiet period: a different outage right after it must still reach him.
     UPDATE public.ca_owner_page_state
-       SET last_firing_at = v_now, held_since_page = held_since_page + 1
+       SET last_firing_at = CASE WHEN v_same_subject THEN last_firing_at ELSE v_now END,
+           held_since_page = held_since_page + 1
      WHERE kind = v_kind;
     RETURN NULL;
   END IF;
@@ -508,7 +519,7 @@ BEGIN
   END;
 
   UPDATE public.ca_owner_page_state
-     SET last_firing_at = v_now, last_paged_at = v_now, held_since_page = 0, last_subject_key = v_subject_key,
+     SET last_firing_at = v_now, last_paged_at = v_now, held_since_page = 0, last_subject_key = COALESCE(v_subject_key, v_state.last_subject_key),
          pages_sent = pages_sent + 1,
          window_started_at = v_next_window_start,
          pages_in_window = v_next_pages_in_window
@@ -566,7 +577,7 @@ DO $post$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_ca_a_real_alert_reaches_the_owner()', '81ff25ad9fdfe8ea86e5374859fe50c9', '09064cdb28c7c98f7dd5431f10506460')
+    ('public.fn_ca_a_real_alert_reaches_the_owner()', '81ff25ad9fdfe8ea86e5374859fe50c9', '6060d98617ec7564d7136f0f893d9373')
   ) AS installed(signature, pre, post) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
       RAISE EXCEPTION 'OWNER_ALERT_NAMES_ITS_GAME: post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
