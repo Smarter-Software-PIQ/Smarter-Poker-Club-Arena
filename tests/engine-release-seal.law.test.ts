@@ -2070,14 +2070,18 @@ describe('every host mutation path obeys the durable release authority', () => {
     // limit and aborted at 922, with nothing left to cut from the program
     // (scripts/ci/engine-emit-heap-headroom.mjs holds the measurement). It is
     // still under two thirds of the builder, which is the rule below.
-    expect(heaps).toEqual([1152]);
+    // 2026-12-17: 384 (it was 1152). The emit runs in size-bounded batches
+    // (server/src/build/emit-runtime.mjs) and its heap no longer grows with the
+    // program: measured on main 6bdce6a5e29 with Node 22.23.3 it finishes at a
+    // 160 MiB limit (aborts at 144) and peaks at 526 MiB RSS.
+    expect(heaps).toEqual([384]);
     const limit = Number(/^BUILD_MEMORY_BYTES=(\d+)$/m.exec(imageBuilderSource)?.[1]);
     expect(limit).toBe(2048 * 1024 * 1024);
     // The builder stays bounded with no swap, and the heap leaves native and
     // BuildKit memory inside that same boundary.
     expect(imageBuilderSource).toContain('--driver-opt "memory-swap=$BUILD_MEMORY_BYTES"');
     expect(heaps[0] * 1024 * 1024).toBeLessThanOrEqual((limit * 2) / 3);
-    expect(heaps[0]).toBeGreaterThanOrEqual(Math.ceil(544 * 1.4));
+    expect(heaps[0]).toBeGreaterThanOrEqual(Math.ceil(160 * 1.4));
     expect(limit).toBeGreaterThanOrEqual(Math.ceil(830 * 1.4) * 1024 * 1024);
     // The first real bounded Linux build at this heap peaked at 1322455040
     // bytes of cgroup memory (page cache included); keep 40% above that too.
