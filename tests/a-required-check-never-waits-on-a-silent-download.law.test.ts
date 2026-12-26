@@ -43,6 +43,15 @@ const paths = [
   laws,
   'migration-merge-window.yml',
 ];
+// Not a merge check, but a hung download here costs a three-hour cutover: four
+// "Qualify exact engine" jobs hung for 24 to 28 minutes on 2026-12-25 and 26.
+const RELEASE = [
+  'stage-engine-release.yml',
+  'auto-deploy-hetzner.yml',
+  'backup-engine.yml',
+  'engine-release-prequalification.yml',
+];
+paths.push(...RELEASE);
 
 describe('every workflow that decides a merge', () => {
   it('is on the list', () => {
@@ -130,6 +139,13 @@ describe('a checkout that did not finish is asked for again', () => {
       const steps = job.steps ?? [];
       steps.forEach((step: any, i: number) => {
         if (!isCheckout(step) || isSecondTryOf(steps[i - 1], step)) return;
+        // cycle-look-back: reports only, may not hold its run open, and the next run looks again.
+        if (job['continue-on-error'] === true && job['timeout-minutes'] <= 4) return;
+        // Optional by design, answered by the step after it: only its limit matters.
+        if (RELEASE.includes(file) && step['continue-on-error'] && !step.id) {
+          expect(step['timeout-minutes'], key).toBeLessThanOrEqual(4);
+          return;
+        }
         found += 1;
         expect(isSecondTryOf(step, steps[i + 1]), `${key} has no second try`).toBe(true);
         // Three and five minutes must fit, with time left for the work.

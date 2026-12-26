@@ -13,6 +13,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
 import { afterAll, describe, expect, it } from 'vitest';
+import { checkedOutOnce } from './support/checkoutTwice';
 // A pre-push hook exports GIT_DIR and friends; a step reading a disposable
 // fixture repository must not be pointed at the repository being pushed.
 const hookFreeEnv = (): NodeJS.ProcessEnv =>
@@ -1361,7 +1362,9 @@ gh() {
     const inherit = backup.jobs.plan.steps.find((s: any) => s.id === 'inherit');
     // The candidate's checkout is the step right before the inherit step (the
     // plan job also checks out its own commit for a post-seal run, O24).
-    const checkout = backup.jobs.plan.steps[backup.jobs.plan.steps.indexOf(inherit) - 1];
+    // (Asked for twice since 2026-12-26; folded back into one here.)
+    const planned = checkedOutOnce(backup).jobs.plan.steps;
+    const checkout = planned[planned.findIndex((s: any) => s.id === 'inherit') - 1];
     const identityScript = read('scripts/ci/engine-source-identity.sh');
     const repoDockerignore = read('server/.dockerignore');
     const candidate = 'a'.repeat(40);

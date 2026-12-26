@@ -226,6 +226,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # A fetch that goes silent is dropped after two minutes, as in ci.yml.
+  GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
   # The Backup Engine host (club-arena-engine-standby-cx53, Hetzner CX53 nbg1, ID 180302815). Firewall: SSH key-only.
   STANDBY_HOST: 49.13.232.218
   # Pinned host key, so the lane never trusts a substituted machine.
@@ -240,7 +243,7 @@ jobs:
       actions: read
       statuses: write
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 13
     outputs:
       # An inherited certificate plans nothing, exactly like a superseded run.
       sha: ${{ steps.inherit.outputs.inherited != 'true' && steps.plan.outputs.sha || '' }}
@@ -331,6 +334,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: github.event_name == 'repository_dispatch' && steps.seal.outputs.sha != ''
         continue-on-error: true
+        timeout-minutes: 4
         with:
           fetch-depth: 0
           filter: blob:none
@@ -673,8 +677,25 @@ jobs:
       # The identity needs the candidate's trees and main's first-parent
       # history. Identity and qualification readers are checked out; tree inputs
       # and the Dockerfile are fetched on demand.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check out the code
+        id: source
         if: steps.plan.outputs.inherit_eligible == 'true'
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ steps.plan.outputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            scripts/ci/engine-source-identity.sh
+            scripts/ci/read-engine-prequalification.py
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: (steps.plan.outputs.inherit_eligible == 'true') && steps.source.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ steps.plan.outputs.sha }}
           fetch-depth: 0
@@ -796,7 +817,40 @@ jobs:
           else
             node "$RUNNER_TEMP/dispatch-intent.mjs" prove --receiver backup-after-seal
           fi
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check out the code
+        id: source
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.plan.outputs.control_sha }}
+          filter: blob:none
+          sparse-checkout: |
+            .github/pgdg
+            .github/actions/install-postgres-17
+            scripts/ci/backup-candidate-priority.py
+            scripts/ci/engine-source-identity.sh
+            scripts/ci/read-engine-prequalification.py
+            scripts/ci/ubuntu-apt.sh
+            scripts/ci/ubuntu-apt-mirror.py
+            scripts/ci/ubuntu-apt-mirrors.txt
+            scripts/dr
+            scripts/release/backup-dedupe-check.py
+            scripts/release/backup-step-helpers.py
+            scripts/release/copy-age.py
+            scripts/release/gh-retry.sh
+            scripts/release/step-down-past-held-migration.py
+            scripts/verification-harness/leaderboard-native-function-batch.mjs
+            scripts/ci/test_native_supabase_export.py
+            server/scripts/engine-release-installed-migrations.py
+            server/standby
+            supabase/migrations
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           ref: ${{ needs.plan.outputs.control_sha }}
@@ -1797,7 +1851,30 @@ jobs:
               echo "wrote=0" >> "$GITHUB_OUTPUT"
               ;;
           esac
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check out the code
+        id: source
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.refresh.outputs.control_sha || needs.plan.outputs.control_sha }}
+          fetch-depth: 0
+          sparse-checkout: |
+            scripts/ci/read-engine-prequalification.py
+            scripts/release/backup-step-helpers.py
+            scripts/release/gh-retry.sh
+            scripts/release/step-down-past-held-migration.py
+            scripts/release/draft-revert-bad-commit.py
+            scripts/release/resolve-prestaged-image.py
+            scripts/release/soak-duration-for-commit.py
+            server/scripts
+            server/standby/schema-evidence.py
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.refresh.outputs.control_sha || needs.plan.outputs.control_sha }}
           fetch-depth: 0
