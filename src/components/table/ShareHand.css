@@ -465,7 +465,7 @@
 .share-hand__video-btn--plate {
   min-width: 0;
   color: #ffffff;
-  background: #101721 url('/assets/results/session-button.webp') center / 100% 100%;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
@@ -577,7 +577,7 @@
   color: #ff6b6b;
 }
 
-/* Same artwork as the Session Results card. Keep the full share controls reachable on short screens. */
+/* Keep the full share controls reachable on short screens. */
 .share-hand-modal {
   width: min(95vw, 470px);
   max-width: none;
@@ -586,15 +586,14 @@
   padding: 18px clamp(12px, 4vw, 26px);
   box-sizing: border-box;
   border-radius: 18px;
-  background: #101318;
-  border: 12px solid transparent;
-  border-image: url('/assets/results/session-frame.webp') 25 27 / 12px stretch;
+  background: #03132c;
+  border: 1px solid #7196b8;
   font-family: 'Arial Narrow', 'Roboto Condensed', sans-serif;
 }
 .share-hand__header,
 .share-hand__result {
-  border: 2px ridge #9eafbc;
-  background: #121419 url('/assets/results/session-quilt.webp') center / cover;
+  border-bottom: 1px solid #4282b9;
+  background: linear-gradient(98deg, #0a2546, #03132c 65%);
 }
 .share-hand__header {
   justify-content: center;
@@ -666,7 +665,7 @@
 .share-hand-modal .share-hand__native-share,
 .share-hand-modal .share-hand__copy-embed {
   color: white;
-  background: #101721 url('/assets/results/session-button.webp') center / 100% 100%;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
 }
 .share-hand__tabs,
 .share-hand__content {

@@ -1367,11 +1367,13 @@ test.describe('the action pill', () => {
       const fold = await paint('.pre-action-btn.fold');
       const call = await paint('.pre-action-btn.call');
       /* Dan 2026-12-13: Fold is red, Call is green and Call Any is blue (the
-         chassis art's own colour). Same art, size and weight on all three. */
+         cobalt gradient's own colour). Same art, size and weight on all three. */
       expect(await paint('.pre-action-btn.call-any')).toEqual({ ...call, filter: 'none' });
       expect(call.filter).toBe('hue-rotate(265deg)');
       expect(fold.filter).toBe('hue-rotate(130deg)');
-      expect(fold.art).toContain('chassis-opt-v1.webp');
+      expect(fold.art).toBe(
+        'linear-gradient(rgb(21, 120, 226), rgb(0, 74, 182) 56%, rgb(4, 59, 137))'
+      );
       expect(Number.parseFloat(fold.size)).toBeGreaterThanOrEqual(24);
       engine.giveHeroTurn();
       await expect(pre).toHaveCount(0);

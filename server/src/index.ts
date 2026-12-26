@@ -130,7 +130,7 @@ import {
   backgroundDatabaseBulkhead,
   serviceReadBulkhead,
 } from './services/supabase/backgroundDatabaseBulkhead.js';
-import { stopF06LaneSession } from './services/lightningLaneSession.js';
+import { stopF06LaneSession, stopMoneyLaneSession } from './services/lightningLaneSession.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -751,6 +751,7 @@ async function performShutdown(): Promise<void> {
     : Promise.resolve<ShutdownStepResult>({ step: 'leader startup', status: 'fulfilled' });
   const localStops = [
     beginShutdownStep('f06 lane session', () => stopF06LaneSession()),
+    beginShutdownStep('money lane session', () => stopMoneyLaneSession()),
     beginShutdownStep('connection flood sweep', () => stopConnectionFloodSweep()),
     beginShutdownStep('Player Session Revocations', () => unsubscribePlayerRevocations()),
     beginShutdownStep('Player Access Revocations', () => unsubscribePlayerAccessRevocations()),

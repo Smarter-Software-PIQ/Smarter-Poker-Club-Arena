@@ -12,9 +12,9 @@
 .player-cash-stats .player-cash-stats__toggle {
   min-height: 44px;
   width: min(100%, 170px);
-  border: 7px solid transparent;
-  border-image: url('/assets/results/session-button.webp') 20 22 stretch;
-  background: #14191d;
+  border: 1px solid #3586c9;
+  border-radius: 8px;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
   font: inherit;
   font-size: 16px;
   font-weight: 750;
@@ -32,8 +32,8 @@
   width: min(100%, 360px);
   min-width: 0;
   margin: 0;
-  border: 8px solid transparent;
-  border-image: url('/assets/results/session-frame.webp') 25 27 / 8px stretch;
+  border: 1px solid #7196b8;
+  border-radius: 10px;
   background: #101417;
   color: #f0f3f5;
   line-height: 1.2;
@@ -42,7 +42,7 @@
 .player-cash-stats__game h3 {
   margin: 0;
   padding: 7px 10px;
-  background: #101214 url('/assets/results/session-quilt.webp') repeat center / 62px auto;
+  background: linear-gradient(98deg, #0a2546, #03132c 65%);
   font: inherit;
   font-weight: 750;
   font-size: 16px;
