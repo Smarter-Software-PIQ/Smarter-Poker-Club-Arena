@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PG = Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/16/bin'))
+PG = Path(os.environ.get('PG_BIN') or next(p for p in ('/usr/lib/postgresql/17/bin', '/usr/lib/postgresql/16/bin') if Path(p).exists()))
 NAME = 'fn_lightning_pool_prefers_another_table'
 NEW = next((ROOT / 'supabase/migrations').glob('*_a_lightning_table_asks_its_own_game_which_table_is_fuller.sql'))
 OLD = next((ROOT / 'supabase/migrations').glob('20261201153659_*.sql'))
