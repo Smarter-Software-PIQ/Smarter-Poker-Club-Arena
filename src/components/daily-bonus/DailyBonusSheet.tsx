@@ -57,6 +57,7 @@ import { formatCountdown, useDailyBonus } from './useDailyBonus';
    itself rather than trusting the chunk to carry it. */
 import '../console/SpadeConsole.css';
 import './DailyBonusSheet.css';
+import './DailyBonusShowcase.css';
 
 export interface DailyBonusSheetProps {
   /** `modal` floats over the page with a backdrop; `inline` renders as a page section. */
@@ -92,11 +93,18 @@ const ICON_SRC = {
   /* The shield that protects a Daily Missions streak protects this one too:
      one render for one idea, wherever a streak is kept. */
   shield: mediaUrl('images/challenges/daily-missions-streak-freeze-v1.webp'),
-  free_spin: mediaUrl('images/daily-bonus/blue-diamond-v1.webp'),
+  free_spin: mediaUrl('assets/diamond-spins/diamond-spins-badge.webp'),
 } as const;
 
 /** The throwable tile shows the classic: the tomato render every table throws. */
 const THROWABLE_ICON_ID = 'tomato';
+
+const WEEK_ART: Record<DailyBonusTileKind, string> = {
+  ...ICON_SRC,
+  time_bank: mediaUrl('assets/club-buttons/timebank-centered-blue-v1.webp'),
+  throwables: mediaUrl('assets/diamond-spins/wheel-prize-throwables-v1.webp'),
+  boost: mediaUrl('images/throwables/stylized/lightning_bolt-192-242cf8769546.webp'),
+};
 
 function TileRender({
   kind,
@@ -234,6 +242,7 @@ function BonusRow({ tile, busy, burst, revealed }: RowProps) {
     <article
       className="dbs-row"
       data-kind={tile.kind}
+      data-art={renderKind}
       data-state={state}
       data-vip={tile.vip_only || undefined}
       data-burst={burst || undefined}
@@ -549,7 +558,7 @@ export default function DailyBonusSheet({
       }
       if (event.key !== 'Tab') return;
       const focusable = sheetRef.current?.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), [href], [tabindex]:not([tabindex="-1"])'
+        'button:not(:disabled), summary, [href], [tabindex]:not([tabindex="-1"])'
       );
       if (!focusable?.length) return;
       const first = focusable[0];
@@ -651,6 +660,29 @@ export default function DailyBonusSheet({
     const boostLive = boost.active && boostSecondsLeft > 0;
     return (
       <>
+        <div className="dbs__tiles">
+          {status.tiles.map((tile) => (
+            <BonusRow
+              key={tile.slot}
+              tile={tile}
+              busy={claimingSlot !== null && !tile.claimed && !tile.locked}
+              burst={burstSlot === 0 && tile.claimed}
+              revealed={revealSlot === 0 && tile.claimed}
+            />
+          ))}
+        </div>
+
+        {mode === 'inline' && nextClaimable && (
+          <button
+            type="button"
+            className="dbs-word sc-ink--white dbs__claim-all"
+            disabled={claimingSlot !== null}
+            onClick={() => void handleClaim()}
+          >
+            {claimingSlot !== null ? 'Claiming' : claimActionLabel}
+          </button>
+        )}
+
         <dl className="dbs__readouts">
           <div className="dbs__readout" aria-label={`Day ${status.streak} Streak`}>
             <dt className="sc-label sc-ink--blue">Streak</dt>
@@ -683,6 +715,15 @@ export default function DailyBonusSheet({
         <ol className="dbs__week" aria-label="This Week">
           {status.week.map((d) => {
             const cell = weekDayDisplay(d);
+            const art = d.chest
+              ? ICON_SRC.mystery
+              : d.has_spin
+                ? ICON_SRC.free_spin
+                : d.diamonds
+                  ? ICON_SRC.diamonds
+                  : d.primary_kind
+                    ? WEEK_ART[d.primary_kind]
+                    : null;
             return (
               <li
                 key={d.day}
@@ -705,6 +746,7 @@ export default function DailyBonusSheet({
                 >
                   {cell.label}
                 </span>
+                {art && <img className="dbs__day-art" src={art} alt="" width="36" height="32" />}
                 <span
                   className={`dbs__day-value ${
                     d.state === 'done'
@@ -738,37 +780,7 @@ export default function DailyBonusSheet({
           })}
         </ol>
 
-        <div className="dbs__tiles">
-          {status.tiles.map((tile) => (
-            <BonusRow
-              key={tile.slot}
-              tile={tile}
-              busy={claimingSlot !== null && !tile.claimed && !tile.locked}
-              burst={burstSlot === 0 && tile.claimed}
-              revealed={revealSlot === 0 && tile.claimed}
-            />
-          ))}
-        </div>
-
-        {mode === 'inline' && nextClaimable && (
-          <button
-            type="button"
-            className="dbs-word sc-ink--white dbs__claim-all"
-            disabled={claimingSlot !== null}
-            onClick={() => void handleClaim()}
-          >
-            {claimingSlot !== null ? 'Claiming' : claimActionLabel}
-          </button>
-        )}
-
         <dl className="dbs__notes">
-          <div className="dbs__note">
-            <dt className="sc-label sc-ink--blue">Bonus Spin</dt>
-            <dd className="sc-copy">
-              Every Tenth Streak Day Adds One 100 Diamond Bonus Spin. Claim It Here, Then Use It In
-              Your Club. Your Welcome Spin Stays Separate.
-            </dd>
-          </div>
           {(status.bonus_spins_held ?? 0) > 0 && (
             <div className="dbs__note">
               <dt className="sc-label sc-ink--gold">Spins</dt>
@@ -861,6 +873,13 @@ export default function DailyBonusSheet({
             </div>
           )}
         </dl>
+        <details className="dbs__rules">
+          <summary>Bonus Spin Rules</summary>
+          <p>
+            Every Tenth Streak Day Adds One 100 Diamond Bonus Spin. Claim It Here, Then Use It In
+            Your Club. Your Welcome Spin Stays Separate.
+          </p>
+        </details>
       </>
     );
   })();

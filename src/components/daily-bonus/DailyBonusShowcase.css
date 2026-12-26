@@ -1,0 +1,240 @@
+/* The shared reward stage has its own art direction in both sheet hosts. */
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs .dbs__tiles {
+  gap: 8px;
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs .dbs-row {
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  grid-template-columns: minmax(0, 3fr) minmax(80px, 2fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  align-items: center;
+  gap: 7px 9px;
+  min-height: clamp(125px, 32cqw, 185px);
+  padding: clamp(14px, 4cqw, 26px);
+  border: 1px solid #7797b5;
+  border-radius: 9px;
+  background:
+    radial-gradient(ellipse at 76% 48%, #1962a3, transparent 52%),
+    linear-gradient(120deg, #071321 12%, #102b4b 65%, #030a15);
+  box-shadow:
+    inset 0 1px 1px #b4cdde,
+    inset 0 -3px 5px #010813,
+    0 4px 8px #020712;
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs-row::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background: linear-gradient(120deg, #b9d9ff15, transparent 37%);
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs-row[data-art='time_bank']::before {
+  background:
+    linear-gradient(90deg, #030c19 0%, #051327c9 41%, transparent 65%),
+    url('./time-bank-stage.webp') center right / cover no-repeat;
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs .dbs-row__render {
+  grid-area: 1 / 2 / 3 / 3;
+  justify-self: center;
+  width: min(100%, 135px);
+  height: auto;
+  max-height: 125px;
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs .dbs-row__render--print {
+  align-self: end;
+  color: #f2f8ff;
+  font-size: clamp(28px, 7cqw, 42px);
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay)
+  .dbs
+  .dbs-row[data-art='time_bank']
+  .dbs-row__render {
+  align-self: end;
+  align-items: baseline;
+  aspect-ratio: auto;
+  justify-self: end;
+  justify-content: end;
+  width: auto;
+  padding: 3px 8px;
+  background: #021326d9;
+  border: 1px solid #92c3e3;
+  border-radius: 5px;
+  font-size: clamp(15px, 4cqw, 23px);
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs .dbs-row__lines {
+  grid-area: 1 / 1;
+  display: grid;
+  gap: 6px;
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs .dbs-row__type,
+.dbs-overlay .dbs__console .sc-sd__title {
+  color: #ecf7ff;
+  font:
+    italic 900 clamp(24px, 6.8cqw, 43px)/1.02 'Barlow',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: -0.035em;
+  text-transform: none;
+  text-shadow:
+    0 2px #566e85,
+    0 4px 5px #010710;
+}
+@supports (background-clip: text) {
+  :is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs .dbs-row__type,
+  .dbs-overlay .dbs__console .sc-sd__title {
+    background: linear-gradient(#fff 15%, #d7e5f1 44%, #8fa6bc 53%, #f5fbff 85%);
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    text-shadow: none;
+    filter: drop-shadow(0 2px 0 #425975) drop-shadow(0 3px 2px #010611);
+  }
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs .dbs-row__title {
+  display: grid;
+  gap: 4px;
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs .dbs-row__figure {
+  font:
+    800 clamp(22px, 5cqw, 32px)/1 'Roboto Condensed',
+    Arial,
+    sans-serif;
+  color: #fff;
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs .dbs-row__sub {
+  font:
+    500 clamp(12px, 2.8cqw, 15px)/1.35 Inter,
+    Arial,
+    sans-serif;
+  color: #d6e9fb;
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs .dbs-row__action {
+  grid-area: 2 / 1;
+  justify-self: start;
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  font:
+    750 11px/1.2 Inter,
+    Arial,
+    sans-serif;
+  letter-spacing: 0.09em;
+  color: #a6e1ff;
+  -webkit-text-fill-color: currentColor;
+}
+.dbs-overlay .dbs__console.sc--sd {
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 75% 0%, #1f3d5a, transparent 46%), #07111e;
+}
+.dbs-overlay .dbs .dbs__readouts {
+  gap: 5px;
+}
+.dbs-overlay .dbs .dbs__readout {
+  padding: 7px 2px;
+  align-content: start;
+  border: 1px solid #4b6177;
+  border-radius: 5px;
+  background: linear-gradient(#20394f, #0d1c2d 48%, #08121e);
+  box-shadow:
+    inset 0 1px #94adc2,
+    0 2px 3px #020712;
+}
+.dbs-overlay .dbs .sc-label {
+  text-shadow: none;
+}
+.dbs-overlay .dbs .dbs__week {
+  gap: 4px;
+  padding-top: 0;
+  border: 0;
+  box-shadow: none;
+}
+.dbs-overlay .dbs .dbs__day {
+  padding: 6px 1px;
+  border: 1px solid #43586e;
+  border-radius: 5px;
+  background: linear-gradient(155deg, #243b53, #091322 69%);
+  box-shadow: inset 0 1px #7791aa;
+}
+.dbs-overlay .dbs .dbs__day[data-state='today'] {
+  background: linear-gradient(140deg, #185d9f, #10294d 70%);
+  border-color: #78caff;
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs .dbs__day {
+  align-content: start;
+  justify-items: center;
+  animation: none;
+}
+.dbs .dbs__day-art {
+  display: block;
+  width: min(32px, 84%);
+  height: 28px;
+  object-fit: contain;
+  align-self: center;
+  filter: drop-shadow(0 2px 2px #020814);
+}
+.dbs-overlay .dbs .dbs__notes {
+  padding-top: 0;
+  gap: 0;
+  border: 0;
+  box-shadow: none;
+}
+.dbs-overlay .dbs .dbs__note {
+  padding: 5px 2px;
+  background: transparent;
+  border-color: #2f4359;
+}
+.dbs .dbs__rules {
+  font:
+    500 13px/1.45 Inter,
+    Arial,
+    sans-serif;
+  color: #cadbed;
+}
+.dbs .dbs__rules summary {
+  width: fit-content;
+  min-height: 44px;
+  align-content: center;
+  color: #b2dcff;
+  cursor: pointer;
+}
+.dbs .dbs__rules summary:focus-visible {
+  outline: 2px solid #abdfff;
+  outline-offset: 2px;
+}
+.dbs .dbs__rules p {
+  margin: 0 0 8px;
+  max-width: 65ch;
+}
+.dbs-overlay .sc-sd__foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background: #07121f;
+}
+.dbs-overlay .dbs__console .sc-sd__lettering {
+  display: flex;
+  flex-direction: row;
+  gap: 9px;
+  align-items: center;
+}
+.dbs-overlay .dbs__console .sc-sd__lettering::before {
+  content: '';
+  flex: 0 0 clamp(30px, 8cqw, 44px);
+  aspect-ratio: 1;
+  background: url('../lobby/console-art/diamond.webp') center / contain no-repeat;
+  filter: drop-shadow(0 3px 3px #010812);
+}
+.dbs-overlay .dbs__console .sc-sd__plate--primary {
+  background: linear-gradient(#81c9ff, #227fdf 12%, #125db2 46%, #07377d 51%, #13579c 95%, #9fe3ff);
+  box-shadow:
+    inset 0 2px 2px #c4eaff,
+    inset 0 -3px 3px #041936,
+    0 3px 5px #000;
+}
+:is(.daily-bonus-page.arena-workspace, .dbs-overlay) .dbs .dbs-row:only-child {
+  min-height: clamp(155px, 37cqw, 205px);
+}
