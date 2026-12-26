@@ -710,6 +710,7 @@ import {
   tokenCallNodeSeed,
 } from './HorseTokenCallNodeKeyedEquity.js';
 import { plo6EquityBudgetDepth } from './HorsePlo6EquityBudget.js';
+import { PLO6_EQUITY_SCALE } from './HorsePlo6EquityScale.js';
 import { plo6TopSetIsCurrentNuts } from './HorsePlo6TopSetNut.js';
 import { plo6NoMultiwayBetWithWeakMadeHand } from './HorsePlo6MultiwayWeakBet.js';
 import {
@@ -15050,6 +15051,8 @@ let holdemTourneyAggroPricedCheckPending = false;
 let holdemFlopFirstBetPricedCheckPending = false;
 /** FIND15 (omahaCheapCallEquityIsNodeKeyed): the postflop decision priced a node-keyed token-price estimate. */
 let nodeKeyedTokenEquityPending = false;
+/** plo6ReadsItsOwnEquityScale: this decision set its multiway value bars on PLO6's own scale (its receipt). */
+let plo6OwnEquityScalePending = false;
 /** plo6EquityBudgetIsMeasured: the decision runs at the measured PLO6 equity depth (set by decideCaptured's bracket). */
 let plo6EquityBudgetActive = false;
 // holdemTournamentFirstBetIsPricedOnPeople (lead-14 MTTBET, default off): the node-keyed equity of this postflop
@@ -15491,7 +15494,8 @@ function plo6RiverNutDiscipline(
       if (telemetryOn(opts)) noteFire('plo6_facing_bet_priced_river_nut_rule_not_run');
       return decision;
     }
-    if (opts.plo6FacingBetIsPricedV2 === true && plo6FacingBetPricedV2Scope(player, gs) !== null) {
+    // Only where V2 has a price: a spot it refuses keeps this rule, so a refusal leaves today's decision (2026-12-25).
+    if (plo6FacingBetPricedV2Of(player, gs, opts) !== null) {
       if (telemetryOn(opts)) noteFire('plo6_facing_bet_priced_v2_river_nut_rule_not_run');
       return decision;
     }
@@ -15765,11 +15769,8 @@ export function plo6FacingBetPricedV2VerdictOf(
   let answer: Plo6FacingBetPricedV2Verdict | null = null;
   try {
     if (plo6FacingBetPricedV2Scope(player, gs) !== null) {
-      const inPosition = actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []);
       answer = plo6FacingBetPricedV2(player, gs, {
         rake: rakeDrag(gs.pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)),
-        inPosition,
-        realization: realizationFactor({ street: 'turn', inPosition }),
       });
     }
   } catch {
@@ -32887,6 +32888,7 @@ export class HorseLogic {
         holdemTourneyAggroPricedCheckPending = false;
         holdemFlopFirstBetPricedCheckPending = false;
         nodeKeyedTokenEquityPending = false;
+        plo6OwnEquityScalePending = false;
         decision = this.decidePostflop(
           player,
           gs,
@@ -32905,6 +32907,12 @@ export class HorseLogic {
         if (plo6EquityBudgetActive && tele) {
           noteFire('plo6_equity_budget_measured');
           noteDecisionRuleReceipt('plo6_equity_budget_measured', null, decision);
+        }
+        // PER-HAND OPTION RECEIPT (plo6ReadsItsOwnEquityScale, telemetry only): an input of the value bars, so the
+        // receipt names the action decided on PLO6's own scale (before: none); a change is only seen by replay.
+        if (plo6OwnEquityScalePending && tele) {
+          noteFire('plo6_own_equity_scale_read');
+          noteDecisionRuleReceipt('plo6_own_equity_scale_read', null, decision);
         }
         if (nodeKeyedTokenEquityPending) {
           nodeKeyedTokenEquityPending = false;
@@ -40843,6 +40851,13 @@ export class HorseLogic {
       (p) => !p.is_folded && p.seat !== player.seat && (!p.is_sitting_out || p.is_all_in)
     );
     const oppCount = Math.max(1, opponents.length);
+    // plo6ReadsItsOwnEquityScale (default OFF): the multiway value bars keep their percentile on PLO6's own
+    // equity scale, not on the Hold'em / PLO4 average. Undefined = the shared scale, as before.
+    const equityScale =
+      opts.plo6ReadsItsOwnEquityScale === true && gs.gameVariant === 'plo6'
+        ? PLO6_EQUITY_SCALE
+        : undefined;
+    if (equityScale && oppCount > 1) plo6OwnEquityScalePending = true;
 
     // ═══ V3: opponent intelligence ═══
     // Range reads from each live opponent's preflop line this hand, exploit
@@ -46727,7 +46742,7 @@ export class HorseLogic {
           });
         const leadRollReached =
           (vulnerable && wetness >= 0.5) ||
-          (equity >= multiwayValueBar(0.8, oppCount) + mw && wetness >= 0.55) ||
+          (equity >= multiwayValueBar(0.8, oppCount, equityScale) + mw && wetness >= 0.55) ||
           (leadValueSpot && equity >= 0.7 + mw);
         const leadPriced = leadRollReached ? valueRollPriced('lead') : null;
         if (leadPriced) return decidedAt('o.lead_omaha_priced', leadPriced);
@@ -46751,11 +46766,11 @@ export class HorseLogic {
         if (pnrLead === null) {
           const donkLead =
             (vulnerable && wetness >= 0.5 && fastRandom() < 0.2) ||
-            (equity >= multiwayValueBar(0.8, oppCount) + mw &&
+            (equity >= multiwayValueBar(0.8, oppCount, equityScale) + mw &&
               wetness >= 0.55 &&
               fastRandom() < 0.3) ||
             (leadValueSpot &&
-              ((equity >= multiwayValueBar(0.8, oppCount) + mw &&
+              ((equity >= multiwayValueBar(0.8, oppCount, equityScale) + mw &&
                 fastRandom() < RIVER_LEAD_VALUE_PASS.monster) ||
                 (equity >= 0.7 + mw && fastRandom() < RIVER_LEAD_VALUE_PASS.strong)));
           if (leadValueSpot && donkLead && tele15) noteFire('river_lead_value_pass');
@@ -46843,7 +46858,7 @@ export class HorseLogic {
         if (!p.bet) return null;
         return this.betSize(planHandKey, pot, 0.27 + 0.06 * p.u, player, gs, vi, params, useSizing);
       };
-      if (equity >= multiwayValueBar(0.8, oppCount) + mw) {
+      if (equity >= multiwayValueBar(0.8, oppCount, equityScale) + mw) {
         const v2Priced =
           !isRiver && wetness < 0.5 && !scare.any && !vulnerable && !turnSetPound && oppCount <= 2
             ? valueRollPriced('v2')
@@ -47087,7 +47102,7 @@ export class HorseLogic {
       }
       // Strong value. V4: a vulnerable made hand sizes UP and never checks
       // back; a dangered hand slows down instead of firing into the new nuts.
-      if (equity >= multiwayValueBar(0.62, oppCount) + mw + sprValShift86) {
+      if (equity >= multiwayValueBar(0.62, oppCount, equityScale) + mw + sprValShift86) {
         if (turnSetPound) {
           const sitesSize = omahaPricedSitesOwnsTurnSetSize(player, gs, opts);
           if (tele15 && !sitesSize) noteFire('omaha_turn_set_pound');
@@ -47254,7 +47269,7 @@ export class HorseLogic {
       // worse. Check back and win at showdown instead.
       if (
         equity >=
-        multiwayValueBar(0.52, oppCount) +
+        multiwayValueBar(0.52, oppCount, equityScale) +
           mw +
           sprValShift86 +
           thinAdj23 -

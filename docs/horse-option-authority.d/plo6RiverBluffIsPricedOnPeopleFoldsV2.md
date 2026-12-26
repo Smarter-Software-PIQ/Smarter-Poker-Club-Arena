@@ -65,4 +65,4 @@ Run after the grade because the repository requires it for any MET claim (it was
 
 ## Off Status
 
-- Off status: dead. It prices PLO6 bluffs on PLO4 players' folds because every PLO6 cell is refused (one player holds 61% of the answers), and PLO6 never reads another game's table; a PLO6 river bluff needs its own cells.
+- Off status: dead. It prices PLO6 bluffs on PLO4 players' folds because every PLO6 cell is refused (one player holds 61% of the answers), and PLO6 never reads another game's table; a PLO6 river bluff needs its own cells. It borrows PLO4/PLO5 numbers and may not be switched on while it does.
