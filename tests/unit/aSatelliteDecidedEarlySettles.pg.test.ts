@@ -379,6 +379,15 @@ it('settles a satellite decided before entry closes, once, and lists a seat guar
       /prize pool is not finalized/
     );
     expect(legs(SE)).toBe(0);
+    // Neither bank can cover the seats: the close is refused, not locked short.
+    sql(`UPDATE union_wallets SET chip_balance = 10; UPDATE clubs SET chip_treasury = 10;`);
+    expect(() => one(`SELECT fn_settle_satellite_tournament('${SE}', '${WINNER}')`)).toThrow(
+      /satellite_seats_unfunded: .* needs 90\.00 chips/
+    );
+    expect(one(`SELECT prize_pool_finalized IS TRUE FROM tournaments WHERE id='${SE}'`)).toBe('f');
+    expect(legs(SE)).toBe(0);
+    // Refilled, the same close goes through.
+    sql(`UPDATE union_wallets SET chip_balance = 100000; UPDATE clubs SET chip_treasury = 100000;`);
     // The winner: the 90.00 shortfall is funded and the event settles, once.
     const settled = JSON.parse(one(`SELECT fn_settle_satellite_tournament('${SE}', '${WINNER}')`));
     expect(settled).toMatchObject({

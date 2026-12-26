@@ -20,11 +20,18 @@
 --    4522f699 stood at 19 entries of the 27 its three seats need. It now reads
 --    the larger of the two promises, for MTTs only.
 --
+-- 3. A SHORT BANK LOCKED A SHORT POOL. When neither bank could cover the seats
+--    the funder returned 0 and the close finalized the short pool anyway, since
+--    the finalizer checks only guaranteed_prize. A finalized pool is never
+--    funded again, so the settlement would have refused for ever, refilled bank
+--    or not. The close is now refused until the seats can be funded, exactly as
+--    a chip guarantee is. Found in independent review before this merged.
+--
 -- Unchanged: overlay timing (nothing moves while more than one player is
 -- live and entry is open), banks, amounts and idempotency keys. No chips,
 -- balances or settled rows move at install. First written in #14495.
 --
--- @live-proof: (SELECT bool_and(md5(pg_get_functiondef(p.sig::regprocedure)) = p.expected) FROM (VALUES ('public.fn_apply_prize_guarantee(uuid,text)', '74a00d8543096a8237be11275148796c'), ('public.fn_ca_fund_satellite_seats_at_close_locked(uuid)', 'd0ff0d4615dd5a49601ec8879bc437b9'), ('public.fn_settle_satellite_tournament(uuid,uuid)', 'a67799d9bfcb8ce412a4ac9c8e57278b'), ('public.fn_overlay_at_risk(uuid)', '0241f065accba286d4e2aa0a9301c3df')) AS p(sig, expected))
+-- @live-proof: (SELECT bool_and(md5(pg_get_functiondef(p.sig::regprocedure)) = p.expected) FROM (VALUES ('public.fn_apply_prize_guarantee(uuid,text)', '9d553566ed0dc0f081bfceee6412bc66'), ('public.fn_ca_fund_satellite_seats_at_close_locked(uuid)', 'b65308fa9f38047bfd2f0f61ffd85389'), ('public.fn_settle_satellite_tournament(uuid,uuid)', 'a67799d9bfcb8ce412a4ac9c8e57278b'), ('public.fn_overlay_at_risk(uuid)', '0241f065accba286d4e2aa0a9301c3df')) AS p(sig, expected))
 BEGIN;
 
 SET LOCAL lock_timeout = '2s';
@@ -115,8 +122,16 @@ BEGIN
       RAISE EXCEPTION USING ERRCODE='P0405',
         MESSAGE='guarantee finalization refused; the excess return is rolled back with it';
     END IF;
-  EXCEPTION WHEN SQLSTATE 'P0405' THEN
-    RETURN v_refusal;
+  EXCEPTION
+    WHEN SQLSTATE 'P0405' THEN
+      RETURN v_refusal;
+    WHEN SQLSTATE 'P0407' THEN
+      -- A seat guarantee nobody can fund yet refuses the close, as a chip
+      -- guarantee does. The pool stays open and the next attempt pays it.
+      PERFORM public.fn_raise_server_financial_alert(
+        'critical', 'fn_ca_fund_satellite_seats_at_close_locked', SQLERRM || '. The entry close waits for the bank.',
+        jsonb_build_object('kind', 'overlay_unfunded', 'tournament_id', p_tournament_id), p_tournament_id::text);
+      RETURN jsonb_build_object('ok', false, 'reason', 'satellite_seats_unfunded: ' || SQLERRM, 'retryable', true);
   END;
   v_overlay:=COALESCE((v_result->>'overlay')::numeric,0);
   IF v_overlay::text IN ('NaN','Infinity','-Infinity')
@@ -240,14 +255,11 @@ BEGIN
           t.id::text);
         v_union := NULL;
       ELSE
-        PERFORM public.fn_raise_server_financial_alert(
-          'critical', 'fn_ca_fund_satellite_seats_at_close_locked',
-          format('%s needs %s chips to fund its guaranteed seats. The union bank holds %s and the club treasury holds %s. BOTH are short and the pool was NOT topped up.',
-                 COALESCE(t.name, t.id::text), v_short, COALESCE(v_bank, 0), COALESCE(v_fallback, 0)),
-          jsonb_build_object('kind', 'overlay_unfunded', 'tournament_id', t.id, 'shortfall', v_short,
-            'bank', COALESCE(v_bank, 0), 'club_treasury', COALESCE(v_fallback, 0)),
-          t.id::text);
-        RETURN 0;
+        -- Finalizing a short pool would lock it: no later refill could fund the
+        -- seats and the settlement would refuse for ever. The close waits.
+        RAISE EXCEPTION '% needs % chips to fund its guaranteed seats. The union bank holds % and the club treasury holds %',
+          COALESCE(t.name, t.id::text), v_short, COALESCE(v_bank, 0), COALESCE(v_fallback, 0)
+          USING ERRCODE = 'P0407';
       END IF;
     ELSE
       PERFORM set_config('app.ledger_autoskip_union_wallets', '1', true);
@@ -259,14 +271,9 @@ BEGIN
     SELECT chip_treasury INTO v_bank FROM public.clubs WHERE id = t.club_id FOR NO KEY UPDATE;
     v_from := 'club_treasury';
     IF COALESCE(v_bank, 0) < v_short THEN
-      PERFORM public.fn_raise_server_financial_alert(
-        'critical', 'fn_ca_fund_satellite_seats_at_close_locked',
-        format('%s needs %s chips to fund its guaranteed seats and the club treasury holds %s. The pool was NOT topped up.',
-               COALESCE(t.name, t.id::text), v_short, COALESCE(v_bank, 0)),
-        jsonb_build_object('kind', 'overlay_unfunded', 'tournament_id', t.id, 'shortfall', v_short,
-          'bank', COALESCE(v_bank, 0)),
-        t.id::text);
-      RETURN 0;
+      RAISE EXCEPTION '% needs % chips to fund its guaranteed seats and the club treasury holds %',
+        COALESCE(t.name, t.id::text), v_short, COALESCE(v_bank, 0)
+        USING ERRCODE = 'P0407';
     END IF;
     PERFORM set_config('app.ledger_autoskip_clubs', '1', true);
     UPDATE public.clubs SET chip_treasury = COALESCE(chip_treasury, 0) - v_short, updated_at = now()
@@ -496,8 +503,8 @@ DECLARE
 BEGIN
   FOR r IN
     SELECT * FROM (VALUES
-      ('public.fn_apply_prize_guarantee(uuid,text)', '74a00d8543096a8237be11275148796c'),
-      ('public.fn_ca_fund_satellite_seats_at_close_locked(uuid)', 'd0ff0d4615dd5a49601ec8879bc437b9'),
+      ('public.fn_apply_prize_guarantee(uuid,text)', '9d553566ed0dc0f081bfceee6412bc66'),
+      ('public.fn_ca_fund_satellite_seats_at_close_locked(uuid)', 'b65308fa9f38047bfd2f0f61ffd85389'),
       ('public.fn_settle_satellite_tournament(uuid,uuid)', 'a67799d9bfcb8ce412a4ac9c8e57278b'),
       ('public.fn_overlay_at_risk(uuid)', '0241f065accba286d4e2aa0a9301c3df')
     ) AS t(sig, expected)

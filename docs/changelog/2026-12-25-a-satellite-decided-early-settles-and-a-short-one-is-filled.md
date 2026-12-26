@@ -10,3 +10,11 @@ behind. First written in #14495, which could not install; carried here without t
 | **Each cutover cleared a live alert and raised it again.**                | The tournament gauges published 0 until the first database read, which waited behind the boot sweeps.                                                                                             | No sample before the first read, and that read does not queue.                                                                                                                              | An engine test and the law.                                                                                                                      |
 
 No chips, balances or settled rows move at install.
+
+## A short bank no longer locks a short pool (review, 2026-12-26)
+
+When neither the union bank nor the club treasury could cover the guaranteed seats, the funder returned 0 and the
+entry close finalized the short pool anyway. A finalized pool is never funded again, so the settlement would have
+refused for ever, even after a refill. The close is now refused by name (`satellite_seats_unfunded`) and retried, as a
+chip guarantee already was; the engine reports the refusal. The PostgreSQL proof empties both banks, sees the close
+refused with the pool still open, refills them and settles once.

@@ -53,6 +53,16 @@ describe('a satellite starts, fills its seats and settles', () => {
     }
   });
 
+  it('a close that cannot fund the seats is refused, never finalized short', () => {
+    const fund = flat(latestDefinition('fn_ca_fund_satellite_seats_at_close_locked').body);
+    expect(fund.match(/ERRCODE = 'P0407'/g)).toHaveLength(2);
+    expect(fund).not.toContain('pool was NOT topped up');
+    const apply = flat(latestDefinition('fn_apply_prize_guarantee').body);
+    expect(apply).toMatch(
+      /WHEN SQLSTATE 'P0407' THEN .*'ok', false, 'reason', 'satellite_seats_unfunded/
+    );
+  });
+
   it('the three settlements of a finished event can close and fund its pool, the satellite one under its finish lane', () => {
     const apply = flat(latestDefinition('fn_apply_prize_guarantee').body);
     expect(apply).toContain(
