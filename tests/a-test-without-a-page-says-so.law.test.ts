@@ -76,6 +76,7 @@ describe('a test without a page says so', () => {
       'package.test.ts': "import React from 'react';",
       'missing.test.ts': "import './not-there';",
       'word.test.ts': 'expect(window.a).toBe(1);',
+      'address.test.ts': "const u = new URL('./x.py', import.meta.url);",
       'mock.test.ts': "vi.mock('../src/a', () => ({}));",
       'asked.test.ts': '// @vitest-environment happy-dom',
       'view.test.tsx': 'export {};',

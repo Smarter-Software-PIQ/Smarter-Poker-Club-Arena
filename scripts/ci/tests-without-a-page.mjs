@@ -25,9 +25,12 @@ const SPECIFIER =
 /** A module named at run time, or loaded around the module runner. */
 const COMPUTED =
   /\b(?:import|require|mock|doMock|importActual|importMock)\s*(?:<[^>\n]*>\s*)?\(\s*(?!\s|['")]|\/\*)|\bcreateRequire\b|\bimport\.meta\.glob\b/;
-/** Words that mean a page, its APIs, or a page-side matcher. In a string counts too. */
+/**
+ * Words that mean a page, its APIs, or a page-side matcher. In a string counts too.
+ * `new URL('./x', import.meta.url)` is one: Vite rewrites it to the page's own address.
+ */
 const PAGE_WORDS =
-  /\b(?:window|document|navigator|localStorage|sessionStorage|matchMedia|requestAnimationFrame|getComputedStyle|DOMParser|XMLSerializer|XMLHttpRequest|customElements|(?:Mutation|Resize|Intersection)Observer|HTML\w*Element|toBeInTheDocument|toBeVisible|toHave(?:TextContent|Attribute|Class|Style)|stubGlobal|jest-dom|happy-?dom|jsdom)\b|\bfetch\s*\(|\bnew\s+(?:\w*Event|EventTarget|AbortController|Blob|File|FormData|Headers|Request|Response|WebSocket)\b|@(?:vitest|jest)-environment/;
+  /\b(?:window|document|navigator|localStorage|sessionStorage|matchMedia|requestAnimationFrame|getComputedStyle|DOMParser|XMLSerializer|XMLHttpRequest|customElements|(?:Mutation|Resize|Intersection)Observer|HTML\w*Element|toBeInTheDocument|toBeVisible|toHave(?:TextContent|Attribute|Class|Style)|stubGlobal|jest-dom|happy-?dom|jsdom)\b|\bfetch\s*\(|\bnew\s+(?:\w*Event|EventTarget|AbortController|Blob|File|FormData|Headers|Request|Response|WebSocket)\b|@(?:vitest|jest)-environment|\bnew\s+URL\([^;]*?\bimport\.meta\.url/;
 
 const RESOLVE = ['', '.ts', '.tsx', '.mjs', '.js', '/index.ts'];
 
