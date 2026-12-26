@@ -6579,8 +6579,8 @@ function CashierTradeWorkspace() {
                 )}
               </div>
 
-              {/* Downline list */}
-              <div className={styles.list}>
+              {/* Downline list. Busy until its rows stand where they will stay. */}
+              <div className={styles.list} aria-busy={list.length > 0 && !rosterOrderFinal}>
                 {/* isHydrating too: before it was read, a hard refresh briefly ran
                 the whole not-found / empty-club branch below while auth was
                 still settling and `user` was null. */}

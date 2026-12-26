@@ -271,6 +271,9 @@ async function synchronized() {
   });
   if (advanced && advanced.getAttribute('aria-expanded') === 'false') fireEvent.click(advanced);
   await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
+  // A row can be picked once the roster stands in its final order.
+  if (!state.sortKeysReply)
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
 }
 
 /** Send Ticket is bought into one tournament (Dan 2026-10-15). */
@@ -2860,6 +2863,7 @@ describe('a member is picked where they stand', () => {
     const before = names();
     expect(before).toHaveLength(2);
     for (const box of boxes()) expect(box).toBeDisabled();
+    expect(boxes()[0].closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true');
     // The row is a target too, not only its checkbox.
     fireEvent.click(boxes()[0].closest('div') as HTMLElement);
     for (const box of boxes()) expect(box).not.toBeChecked();
@@ -2873,6 +2877,7 @@ describe('a member is picked where they stand', () => {
     );
     await waitFor(() => expect(names()).toEqual([...before].reverse()));
     for (const box of boxes()) expect(box).toBeEnabled();
+    expect(boxes()[0].closest('[aria-busy]')).toHaveAttribute('aria-busy', 'false');
     fireEvent.click(boxes()[0]);
     expect(boxes().filter((box) => (box as HTMLInputElement).checked)).toHaveLength(1);
     expect(boxes()[0]).toBeChecked();
