@@ -258,7 +258,7 @@ it('puts up to three like the last paid task over the Easy list only, never twic
 });
 
 // 3. What it buys, and the app's own picture.
-it("says what the reward buys, and shows the app's own picture with ours behind it", async () => {
+it("omits spin equivalents and shows the app's own picture with ours behind it", async () => {
   const app = '/api/offerwall/art?id=ogads%3Aweather';
   menu(
     state({
@@ -269,7 +269,7 @@ it("says what the reward buys, and shows the app's own picture with ours behind 
     })
   );
   const shown = () => cardOf('Weather Now').querySelector('img')!;
-  expect(cardOf('Weather Now').textContent).toContain('Enough For 2 Diamond Spins');
+  expect(cardOf('Weather Now').textContent).not.toContain('Enough For 2 Diamond Spins');
   expect(shown().getAttribute('src')).toBe(app);
   expect(shown().className).toContain('micro-app-picture');
   // Never a partner's own address, and nothing said that the server did not say.
@@ -278,7 +278,7 @@ it("says what the reward buys, and shows the app's own picture with ours behind 
   fireEvent.click(cardOf('Weather Now'));
   const dialog = await screen.findByRole('dialog', { name: 'Weather Now' });
   expect(dialog.querySelector('img')!.getAttribute('src')).toBe(app);
-  expect(within(dialog).getByText('Enough For 2 Diamond Spins')).toBeTruthy();
+  expect(within(dialog).queryByText('Enough For 2 Diamond Spins')).toBeNull();
   fireEvent.error(shown());
   expect(shown().getAttribute('src')).toBe(weather.image);
 });
