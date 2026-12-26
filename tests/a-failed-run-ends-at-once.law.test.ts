@@ -217,6 +217,6 @@ describe('a checkout cannot hold a job open', () => {
   });
 
   it('git gives up on a silent connection soon enough for the checkout to ask again', () => {
-    expect(ci.env).toEqual({ GIT_HTTP_LOW_SPEED_LIMIT: '1', GIT_HTTP_LOW_SPEED_TIME: '120' });
+    expect(ci.env).toEqual({ GIT_HTTP_LOW_SPEED_LIMIT: '1024', GIT_HTTP_LOW_SPEED_TIME: '120' });
   });
 });

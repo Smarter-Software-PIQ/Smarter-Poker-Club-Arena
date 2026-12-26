@@ -120,13 +120,15 @@ concurrency:
 # Run 51824541460, accounting shard 4: `git fetch` sent its request at 17:51:16
 # and received nothing until a person cancelled the run at 18:30:25. git waits
 # for ever on a connection that is open and silent. With these two variables it
-# gives up on a transfer that has moved less than one byte a second for two
+# gives up on a transfer that has moved less than 1,024 bytes a second for two
 # minutes, and actions/checkout, which retries a failed fetch twice, asks
-# again. Every checkout below also carries its own time limit, so no fetch can
+# again. The floor was 1 byte until 2026-12-26 and never ended anything: while
+# it prepares an answer the server sends a 5-byte "still here" packet every five
+# seconds, which is 1 byte a second. Four checkouts hung for ten minutes with it. Every checkout below also carries its own time limit, so no fetch can
 # hold a job for longer whatever the reason. A normal checkout takes 25 to 90
 # seconds. tests/a-failed-run-ends-at-once.law.test.ts.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_LIMIT: '1024'
   GIT_HTTP_LOW_SPEED_TIME: '120'
 
 jobs:
