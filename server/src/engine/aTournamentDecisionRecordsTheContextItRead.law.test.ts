@@ -51,7 +51,7 @@ import {
   HORSE_DRAW_KEY_ADDED_TOURNAMENT_FIELDS,
   HORSE_DRAW_KEY_BASELINE_TOURNAMENT_FIELDS,
   HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS,
-} from './horseDecision/drawKeyTournamentFields.js';
+} from './horseDecision/protocol.js';
 import {
   horseDecisionRecordEntry,
   horseDecisionRecordRow,
@@ -408,7 +408,7 @@ function knockoutField() {
 }
 
 /**
- * The keys of a delivered projection that no draw-key list names (horseDecision/drawKeyTournamentFields.ts). The
+ * The keys of a delivered projection that no draw-key list names (horseDecision/protocol.ts). The
  * source reading of aTournamentFieldNeverMovesTheStrategyDrawUnseen sees the keys the projection LITERAL writes; this
  * sees what the real engine actually handed over, so a field assigned after the literal, or added by another function
  * on the way to the worker, is found too (review29 round 2).

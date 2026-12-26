@@ -8,7 +8,7 @@
  * NEXT field had nothing. The flag-off check cannot see it: its states do not carry a field that does not exist yet.
  *
  *  A  every key the table engine writes into the projection (read from the source of
- *     ServerTableEngineTurns.horseTournamentContext) is in exactly one list of drawKeyTournamentFields.ts: left out of
+ *     ServerTableEngineTurns.horseTournamentContext) is in exactly one list of protocol.ts: left out of
  *     the draw, in it since the baseline, or added to it on purpose with a reason. A key in no list fails; so does a
  *     listed name the engine no longer writes, and a spread the reader cannot read.
  *  B  the lists say what the key does: a field of the excluded list never changes the sampling key and always
@@ -24,7 +24,7 @@ import {
   HORSE_DRAW_KEY_ADDED_TOURNAMENT_FIELDS,
   HORSE_DRAW_KEY_BASELINE_TOURNAMENT_FIELDS,
   HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS,
-} from './drawKeyTournamentFields.js';
+} from './protocol.js';
 import { buildHorseDecisionKey, validatedHorsePolicySamplingKey } from './protocol.js';
 
 const TURNS = join(dirname(fileURLToPath(import.meta.url)), '..', 'ServerTableEngineTurns.ts');
