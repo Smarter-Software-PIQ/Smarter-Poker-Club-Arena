@@ -71,6 +71,29 @@ const passed = (main: string, minutes = 5) => ({
 
 type Any = Record<string, any>;
 
+/** What GitHub answers `checksPass`: one entry per commit the query names. */
+function checksAnswer(query: string, runsOf: (sha: string) => Any[] | null) {
+  const repository: Any = {};
+  for (const [, alias, sha] of query.matchAll(/(h\d+): object\(oid:"(\w+)"\)/g)) {
+    const runs = runsOf(sha);
+    repository[alias] = runs && {
+      statusCheckRollup: {
+        contexts: {
+          pageInfo: { hasNextPage: false },
+          nodes: runs.map((r) => ({
+            __typename: 'CheckRun',
+            databaseId: r.id,
+            name: r.name,
+            conclusion: r.conclusion?.toUpperCase() ?? null,
+            checkSuite: { app: { databaseId: r.app?.id } },
+          })),
+        },
+      },
+    };
+  }
+  return { data: { repository } };
+}
+
 /** A GitHub that holds one pull request (or several) and records every write. */
 function fakeGitHub(options: Any = {}) {
   const state = {
@@ -102,6 +125,10 @@ function fakeGitHub(options: Any = {}) {
     let m: RegExpExecArray | null;
     if (path === 'graphql') {
       expect(body.query).not.toMatch(/mutation/);
+      if (body.query.includes('statusCheckRollup'))
+        return checksAnswer(body.query, (sha) =>
+          sha === state.unreadable ? null : state.checkRuns
+        );
       return {
         data: {
           repository: {
@@ -170,9 +197,6 @@ function fakeGitHub(options: Any = {}) {
       };
     if ((m = /^repos\/o\/r\/commits\/([0-9a-f]{40})$/.exec(path)))
       return { files: state.commits.find((c: Any) => c.sha === m![1]).files };
-    if (state.unreadable && path.includes(`${state.unreadable}/check-runs?`))
-      throw new Error('403');
-    if (path.includes('/check-runs?')) return { check_runs: state.checkRuns };
     if (path.includes('/status?')) return { statuses: [] };
     if (path.startsWith('repos/o/r/commits?')) return [{ sha: 'c0ffee'.padEnd(40, '0') }];
     throw new Error(`unexpected GET ${path}`);
