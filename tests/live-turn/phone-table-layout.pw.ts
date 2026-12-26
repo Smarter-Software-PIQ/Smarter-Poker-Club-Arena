@@ -1985,17 +1985,31 @@ test.describe('a bet reads as the player who made it', () => {
             })
             .toBe('');
         };
+        const heights = () =>
+          page
+            .locator('.seat > .seat__info')
+            .evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height));
         try {
           for (let seat = 1; seat <= seats; seat++) {
             const before = seat === 1 ? seats : seat - 1;
             engine.freshHand(before);
             await expect(page.locator('.seat__bet-chips')).toHaveCount(0);
+            const rest = await heights();
             engine.street({ [before]: { bet: 5 } }, before);
             await expect(page.locator('.seat__bet-chips')).toHaveCount(1);
             engine.street({ [before]: { bet: 5 }, [seat]: { bet: 34, allIn: true } }, before);
             await expect(page.locator('.seat__allin-puck')).toHaveCount(1);
             await page.waitForTimeout(700);
             await settled(`seat ${seat} all in over seat ${before}'s blind`);
+            // And his own plate says so, wherever his chips had to stand.
+            const plate = page.locator('.seat__info:has(.seat__stack-allin)');
+            await expect(plate).toHaveCount(1);
+            await expect(plate.locator('.seat__stack')).toContainText('34');
+            const grown = await heights();
+            expect(
+              Math.max(...grown.map((height, i) => Math.abs(height - rest[i]))),
+              'the tag never makes a plate taller'
+            ).toBeLessThanOrEqual(0.5);
             if (process.env.PHONE_LAYOUT_SHOTS)
               await page.screenshot({
                 path: resolve(
