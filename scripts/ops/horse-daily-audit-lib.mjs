@@ -269,6 +269,11 @@ export function topLeaks(results, k = 5) {
         ':'
       )
     );
+  // a quiet NLH list must not read as clean play either (horse-hand-audit-holdem-judge.json)
+  if (hh?.coverage?.untold > 0)
+    out.push(
+      `NLH: no verdict on ${hh.coverage.untold} of ${hh.coverage.priced} priced decisions (their cells are not calibrated; horse-hand-audit-holdem-judge.mjs)`
+    );
   const om = results['omaha-audit']?.json;
   for (const l of arr(om?.leaks)
     .filter((x) => x.cls === 'HARD')

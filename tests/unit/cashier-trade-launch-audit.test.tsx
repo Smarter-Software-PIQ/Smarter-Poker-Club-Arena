@@ -300,16 +300,27 @@ function launchCashierAction(
   );
 }
 
+/**
+ * Picks one member. A confirmed send reads the roster again in the background,
+ * and a click on a row whose order is not final is dropped by design. The list
+ * is not busy until that read lands, so "not busy" seen before an `await` says
+ * nothing about the click after it. The row is therefore found, proved
+ * pickable, clicked and proved picked in one turn, with no await in between.
+ */
+async function pickMember(name: RegExp) {
+  await waitFor(() => {
+    const box = screen.getByRole('checkbox', { name });
+    if (!(box as HTMLInputElement).checked) {
+      expect(box).toBeEnabled();
+      fireEvent.click(box);
+    }
+    expect(screen.getByRole('checkbox', { name })).toBeChecked();
+  });
+}
+
 async function openSendOut(amount: string, picks: number) {
-  // After a send the roster re-sorts, and a click on a row that is still moving is
-  // dropped by design. Wait for the final order, as a person who sees it would.
-  if (!state.sortKeysReply)
-    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
-  for (let index = 0; index < picks; index += 1) {
-    fireEvent.click(
-      await screen.findByRole('checkbox', { name: new RegExp(`Player ${index + 1}`) })
-    );
-  }
+  for (let index = 0; index < picks; index += 1)
+    await pickMember(new RegExp(`Player ${index + 1}`));
   launchCashierAction('Send Out');
   const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
   fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), {
@@ -3439,9 +3450,31 @@ it.each(
   }
 );
 
-it.each(['send', 'ticket'] as const)(
-  'returns to the cashier start after a confirmed %s, with fresh keys for the next send',
-  async (kind) => {
+/* A confirmed send reads the roster again in the background. In the late cases
+   that read lands just after the next send starts, and its order later still, so
+   the rows stop being pickable in between (the CI failure). */
+it.each([
+  ['send', 'at once'],
+  ['ticket', 'at once'],
+  ['send', 'late'],
+  ['ticket', 'late'],
+] as const)(
+  'returns to the cashier start after a confirmed %s, with fresh keys for the next send, when the roster is read again %s',
+  async (kind, answers) => {
+    const rosterRead = deferred<void>();
+    let holdRosterReads = false;
+    if (answers === 'late') {
+      const backend = vi.mocked(supabase.rpc).getMockImplementation()!;
+      vi.mocked(supabase.rpc).mockImplementation((name, args) => {
+        const reply = backend(name, args);
+        if (!holdRosterReads) return reply;
+        if (name === 'fn_club_cashier_members_page_v3')
+          return rosterRead.promise.then(() => reply) as never;
+        if (name === 'fn_cashier_roster_sort_keys')
+          return new Promise((done) => setTimeout(done, 100)).then(() => reply) as never;
+        return reply;
+      });
+    }
     state.roster = [player(0, 75), player(1, 50)];
     mountCashier();
     await synchronized();
@@ -3454,6 +3487,7 @@ it.each(['send', 'ticket'] as const)(
       dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
       await chooseTournament(dialog);
     }
+    holdRosterReads = true;
     fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('searchbox', { name: /Search .*Members/ })).toHaveValue('');
@@ -3471,7 +3505,9 @@ it.each(['send', 'ticket'] as const)(
     for (const box of screen.getAllByRole('checkbox', { name: /^Include / }))
       expect(box).not.toBeChecked();
     expect(readCashierTransferRecovery(USER_ID, CLUB_A)).toBeNull();
-    const next = await openSendOut('10', 1);
+    const opening = openSendOut('10', 1);
+    rosterRead.resolve();
+    const next = await opening;
     fireEvent.click(within(next).getByRole('button', { name: transferSubmitName }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const calls = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer');

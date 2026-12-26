@@ -3,8 +3,8 @@
  * engine/HorseTrialHandReceipts.ts). Insert only into public.ca_horse_trial_receipts, fire-and-forget after the hand's
  * own commit like the per-hand option receipts (HorseHandReceipts.ts): the hand save never waits for it, and a failed
  * or refused write (the table not installed yet, a timeout) is never thrown. A replayed hand inserts nothing twice
- * (primary key hand_id, trial_id, action_ordinal). The tally is on writeHorseTrialReceiptsTally() for /health readers;
- * a lost row is also visible in the database itself (the trial's split check S2 counts people hands without rows).
+ * (primary key hand_id, trial_id). The tally is on writeHorseTrialReceiptsTally() for /health readers;
+ * a lost row is also visible in the database itself (the trial's split check S2 compares the arms' row counts with the share).
  */
 import { supabase } from './supabase/client.js';
 import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
@@ -36,7 +36,7 @@ export async function writeHorseTrialReceipts(rows: readonly TrialReceiptRow[]):
         supabase
           .from(HORSE_TRIAL_RECEIPTS_TABLE)
           .upsert(rows as TrialReceiptRow[], {
-            onConflict: 'hand_id,trial_id,action_ordinal',
+            onConflict: 'hand_id,trial_id',
             ignoreDuplicates: true,
           })
           .abortSignal(AbortSignal.timeout(HORSE_TRIAL_RECEIPTS_WRITE_TIMEOUT_MS))

@@ -118,7 +118,13 @@ import {
 import { horseDecisionOwnVpipOf, noteHorseDecisionRecord } from './HorseDecisionRecord.js';
 import { satOutOpponentSeats } from './HorseEveryOpponentSatOut.js';
 import { horseTournamentContextRecordOf } from './HorseTournamentContextRecord.js';
-import { horsesInvested, noteHandTrialReceipt } from './HorseTrialHandReceipts.js';
+import {
+  noteHandTrialReceipt,
+  trialNodeOf,
+  trialReceiptAfterSecondLook,
+  trialStateActedOn,
+  type TrialNode,
+} from './HorseTrialHandReceipts.js';
 import { ServerTableEngineSeating } from './ServerTableEngineSeating.js';
 // Static watchdog thresholds live on the Base class (single source of truth).
 import { ServerTableEngineBase } from './ServerTableEngineBase.js';
@@ -5416,6 +5422,13 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     decision,
                     deepResult.decision
                   );
+                  // THE TRIAL: one receipt for the two looks, by the same rule in every hand. Nothing without a trial.
+                  if (pendingTrialReceipt)
+                    pendingTrialReceipt = trialReceiptAfterSecondLook(
+                      pendingTrialReceipt,
+                      deepResult.trialReceipt,
+                      disposition.kind === 'replace'
+                    );
                   if (disposition.kind === 'replace') {
                     const verdict = disposition;
                     noteFire('v44_second_look_flipped');
@@ -5750,20 +5763,21 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               // omahaMathCore: the core's applied EV choice is final; the
               // commit-door wager rules never re-decide it.
               const mathCoreOwned = omahaMathCoreOwns(decision);
+              const commitHoldemFourBetTrial = trialStateActedOn(
+                pendingTrialReceipt,
+                'holdemPremiumFourBetIsOneSize'
+              );
               const commitHoldemFourBetOneSize =
-                decisionSnapshot.opts?.holdemPremiumFourBetIsOneSize === true ||
+                commitHoldemFourBetTrial === 'on' ||
+                (commitHoldemFourBetTrial === null &&
+                  decisionSnapshot.opts?.holdemPremiumFourBetIsOneSize === true) ||
                 (Array.isArray(pendingOptionReceipts) &&
                   pendingOptionReceipts.some(
                     (r) =>
                       r !== null &&
                       typeof r === 'object' &&
                       (r as { option?: unknown }).option === 'holdemPremiumFourBetIsOneSize'
-                  )) ||
-                (pendingTrialReceipt !== null &&
-                  typeof pendingTrialReceipt === 'object' &&
-                  (pendingTrialReceipt as { option?: unknown }).option ===
-                    'holdemPremiumFourBetIsOneSize' &&
-                  (pendingTrialReceipt as { applied?: unknown }).applied === true);
+                  ));
               // holdemPricedAllInAnswerStandsOverUnpricedRules (default OFF): a decision whose own receipt says the
               // priced answer stood over the premium rule or the deep-shove rule is not handed to those two rules
               // again at the door (they have no price here either). The owner's short all-in call floor below still
@@ -6219,8 +6233,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               }
               this.lastActionAcceptedAtMs = Date.now();
               // THE TRIAL (2026-12-03): the node a trial receipt is kept with, read before the action is applied
-              // (public numbers only: the action's ordinal and the chips the hand's Horses had put in).
-              let trialNode: { actionOrdinal: number; horseInvestedBefore: number } | null = null;
+              // (public facts only: the action's ordinal, the chips in, whether a person is still in the hand).
+              let trialNode: TrialNode | null = null;
               // WHICH DECISION (2026-12-11): the ordinal the accepted action will take, read only when the decision
               // carries a receipt (a length read: the action itself is untouched).
               const receiptOrdinal =
@@ -6232,14 +6246,12 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               const recordOrdinal = this.currentHandActions.length;
               if (pendingTrialReceipt) {
                 try {
-                  const trialPlayers = this.handController?.getState()?.players ?? [];
-                  trialNode = {
-                    actionOrdinal: this.currentHandActions.length,
-                    horseInvestedBefore: horsesInvested(
-                      new Map(trialPlayers.map((p) => [p.user_id, Number(p.totalInvested) || 0])),
-                      this.seatedPlayers.filter((s) => s.is_horse).map((s) => s.user_id)
-                    ),
-                  };
+                  trialNode = trialNodeOf(
+                    authoritativePlayer.user_id,
+                    this.currentHandActions.length,
+                    this.handController?.getState()?.players ?? [],
+                    new Set(this.seatedPlayers.filter((s) => s.is_horse).map((s) => s.user_id))
+                  );
                 } catch {
                   trialNode = null;
                 }

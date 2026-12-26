@@ -21,6 +21,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __resetOccupanciesInDoubt } from '../services/supabase/endedOccupancies.js';
 
 const mocks = vi.hoisted(() => ({
   evaluate: vi.fn(),
@@ -172,6 +173,7 @@ function makeCashEngine(
 }
 
 beforeEach(() => {
+  __resetOccupanciesInDoubt();
   vi.useFakeTimers({ now: FIXED_NOW });
   vi.clearAllMocks();
   mocks.frozen.v = false;

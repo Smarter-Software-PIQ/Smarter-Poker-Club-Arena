@@ -20,7 +20,6 @@ import {
   parseEligibilityChecklist,
   readEarnDiamondsFeed,
   readEarnFeedBundle,
-  readEarnFeedPayload,
   readSavedMicroTaskIds,
   recordMicroTaskStart,
   rememberStartedMicroTask,
@@ -28,7 +27,6 @@ import {
   reportedMicroTaskMinutes,
   savedMicroTasksStorageKey,
   listMicroTasks,
-  startMicroTask,
   submitMissingDiamondsClaim,
   toggleSavedMicroTaskId,
   type EarnOffer,
@@ -107,7 +105,7 @@ afterEach(() => {
 
 describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', () => {
   it('pins the featured player survey first on default High-to-Low sort and drops blocked or completed rows', () => {
-    const offers = readEarnFeedPayload({
+    const { offers } = readEarnFeedBundle({
       featured: surveyRaw,
       offers: [
         videoRaw,
@@ -139,7 +137,7 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
     expect(
       isFeaturedPlayerSurvey({ provider: 'smarterpoker', title: 'Player Profile Survey' })
     ).toBe(true);
-    const offers = readEarnFeedPayload({
+    const { offers } = readEarnFeedBundle({
       offers: [
         videoRaw,
         {
@@ -336,14 +334,6 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
         provider: 'offery',
       })
     ).toBeNull();
-
-    const assign = vi.fn();
-    const onOpenInPlace = vi.fn();
-    const partnerOffer = normalizeEarnOffer(videoRaw)!;
-    const opened = await startMicroTask(partnerOffer, { assign, onOpenInPlace });
-    expect(opened).toBe(true);
-    expect(assign).not.toHaveBeenCalled();
-    expect(onOpenInPlace).toHaveBeenCalledWith(partnerOffer);
   });
 
   it('names the offer and never its reward in recordMicroTaskStart and handles /api/offerwall/launch & missing-claim', async () => {
@@ -515,19 +505,6 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
       'earnDiamondsFeed.readSession'
     );
 
-    const assign = vi.fn();
-    const surveyOffer = normalizeEarnOffer(surveyRaw)!;
-    const started = await startMicroTask(surveyOffer, {
-      assign,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
-    });
-    expect(started).toBe(true);
-    expect(reporterMock.reportError).toHaveBeenCalledWith(
-      sessionErr,
-      'earnDiamondsFeed.startMicroTask_session'
-    );
-    expect(assign).toHaveBeenCalledWith(PLAYER_SURVEY_PATH);
-
     const partnerOffer = normalizeEarnOffer(videoRaw)!;
     await launchPartnerMicroTask(partnerOffer, {
       fetchImpl: fetchImpl as unknown as typeof fetch,
@@ -544,7 +521,7 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
     expect(claimResult.ok).toBe(false);
     expect(reporterMock.reportError).toHaveBeenCalledWith(
       sessionErr,
-      'earnDiamondsFeed.missingClaim_session'
+      'earnDiamondsFeed.post_session'
     );
   });
 

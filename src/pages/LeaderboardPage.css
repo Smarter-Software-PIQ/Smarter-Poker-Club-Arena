@@ -1691,6 +1691,18 @@
   border: 0;
 }
 
+/* On a phone a board with nobody on it keeps the controls under it off the
+   screen too. A new club's board used to shrink from a screen to 180px and
+   pull them up under the player's thumb. */
+@media (max-width: 1023px) {
+  .leaderboard-page .leaderboard-list > .empty-state {
+    min-height: 60vh;
+    min-height: 60svh;
+    align-content: start;
+    padding-top: 36px;
+  }
+}
+
 .leaderboard-page .lb-loading-label {
   font:
     700 11px/1 'Roboto Condensed',

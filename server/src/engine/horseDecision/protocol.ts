@@ -629,7 +629,7 @@ export interface FastHorseDecisionResult extends HorseDecisionFence {
   optionReceipts?: readonly import('../HorseHandOptionReceipts.js').HandOptionReceipt[]; /**
    * THE TRIAL (2026-12-03, HorseOptionTrial.ts): this decision's trial receipt (trial, arm, the option's verdict
    * before and after, applied), action kinds only. Absent with no trial. The table keeps it with the action's ordinal
-   * and writes it to ca_horse_trial_receipts after the hand is saved (people-present hands only).
+   * and writes it to ca_horse_trial_receipts after the hand is saved (one row a hand, Horse-only hands included).
    */
   trialReceipt?: import('../HorseOptionTrial.js').OptionTrialReceipt;
   /**
@@ -684,6 +684,8 @@ export interface DeepHorseDecisionResult extends HorseDecisionFence {
   >;
   /** As FastHorseDecisionResult.optionReceipts, for the second look's own decision. Absent when none. */
   optionReceipts?: readonly import('../HorseHandOptionReceipts.js').HandOptionReceipt[];
+  /** As FastHorseDecisionResult.trialReceipt, for the second look's own two verdicts. Absent without a trial. */
+  trialReceipt?: import('../HorseOptionTrial.js').OptionTrialReceipt;
   /** As FastHorseDecisionResult.decisionRecord, for the second look's own decision. */
   decisionRecord?: import('../HorseDecisionRecord.js').HorseDecisionRecordCore;
 }

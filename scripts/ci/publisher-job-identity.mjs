@@ -61,6 +61,47 @@ export function endedForNewerPublication(jobs, conclusion) {
   );
 }
 
+/** publish-club-arena-transaction.yml, retain-runtime: the step that proves it had nothing left to retain. */
+export const RETENTION_STAND_DOWN_STEP =
+  'Stand down because a newer publication already serves this commit';
+
+/**
+ * A RETENTION OVERTAKEN BY A NEWER PUBLICATION (2026-12-25). While this run waited
+ * for the production lock, a later main commit that contains its own was published
+ * on both origins (51899837026, overtaken by 51899874719). It retained and
+ * published nothing. The named step is the proof; a retained receipt, any other
+ * job that ran, or any failure is not this shape.
+ */
+export function retentionOvertaken(jobs, conclusion) {
+  const inside = 'client-publication / production / ';
+  const step = (job, name, result) =>
+    (job.steps ?? []).filter(
+      (s) => s.name === name && s.status === 'completed' && s.conclusion === result
+    ).length === 1;
+  const retained = jobs.filter((job) => publisherJobKey(job.name) === 'retain-runtime');
+  return (
+    conclusion === 'success' &&
+    new Set(jobs.map((job) => job.name)).size === jobs.length &&
+    retained.length === 1 &&
+    retained[0].conclusion === 'success' &&
+    step(retained[0], RETENTION_STAND_DOWN_STEP, 'success') &&
+    step(retained[0], 'Record qualified retained runtime', 'skipped') &&
+    jobs.every((job) => {
+      if (job.status !== 'completed') return false;
+      if (job === retained[0]) return true;
+      const untouched = job.conclusion === 'skipped' && (job.steps ?? []).length === 0;
+      if (job.name.startsWith(inside)) return untouched;
+      return (
+        untouched ||
+        (job.conclusion === 'success' &&
+          /^(?:publish-needed|client-publication \/ (?:admit|Validate The Selected Client Publication Source|client-tests(?: \(\d+\))?))$/.test(
+            job.name
+          ))
+      );
+    })
+  );
+}
+
 const UNDO_JOB = 'Put players back on the last good client';
 const undoJobs = (jobs) =>
   jobs.filter((job) => job?.name === UNDO_JOB || job?.name === `production / ${UNDO_JOB}`);

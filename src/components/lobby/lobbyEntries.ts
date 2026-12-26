@@ -1274,6 +1274,25 @@ export function isClusterFront(
   return t.role === 'main' && Number(t.main_index) === 1;
 }
 
+/**
+ * The row an open game card is showing. A must-move game is listed under its
+ * front table's id, and that table changes while the game runs (Main 1 closes
+ * and another main takes over). The player chose the GAME, so the card follows
+ * it to its new row; a standalone table or a tournament is only ever itself.
+ */
+export function entryForOpenCard<T extends { id: string; game?: { id: string } }>(
+  entries: readonly T[],
+  id: string | null,
+  gameId: string | null
+): T | null {
+  if (!id) return null;
+  return (
+    entries.find((entry) => entry.id === id) ??
+    (gameId ? entries.find((entry) => entry.game?.id === gameId) : undefined) ??
+    null
+  );
+}
+
 /** A cluster table that is NOT the front is never its own row (R10). */
 export function isHiddenClusterMember(
   t: Pick<LobbyTableRow, 'cluster_id' | 'role' | 'main_index'> & {

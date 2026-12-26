@@ -92,7 +92,16 @@ jobs:
     # Runs unless this exact TREE already passed the same suite on the pull
     # request head. See "Has this exact tree already passed" above - it compares
     # tree hashes, not merge lineage, and fails closed.
-    if: needs.admit.outputs.published != 'true' && needs.admit.outputs.superseded != 'true' && inputs.component == 'client' && inputs.tests_proven != 'true'
+    #
+    # NOTHING SHIPS, NOTHING IS TESTED HERE (2026-12-26). When admission proved
+    # that players keep the client they have (publish 'false': an engine,
+    # database or docs merge), no bundle waits for these sixteen machines. 11 of
+    # 48 runs measured used them anyway, and three such merges in nine minutes
+    # queued 48 machines in front of the next real publication. The next one
+    # still tests this commit: scripts/ci/publisher-ui-selection-base.mjs moves
+    # its base only to a run whose sixteen shards all passed.
+    # Law: tests/a-run-that-ships-nothing-tests-nothing.law.test.ts
+    if: needs.admit.outputs.published != 'true' && needs.admit.outputs.superseded != 'true' && inputs.component == 'client' && inputs.tests_proven != 'true' && inputs.publish != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -627,7 +636,7 @@ jobs:
       needs.build-and-store.outputs.superseded != 'true' &&
       inputs.component == 'client' &&
       (needs.client-tests.result == 'success' ||
-       (needs.client-tests.result == 'skipped' && inputs.tests_proven == 'true')) &&
+       (needs.client-tests.result == 'skipped' && (inputs.tests_proven == 'true' || inputs.publish == 'false'))) &&
       (inputs.publish == 'false' || needs.build-and-store.result == 'success')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     concurrency:
       group: publish-club-arena-production

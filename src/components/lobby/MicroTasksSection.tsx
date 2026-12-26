@@ -29,12 +29,13 @@ export default function MicroTasksSection({
   const refresh = useRef(onRefresh);
   refresh.current = onRefresh;
   const readAgain = useRef(false);
+  const [lastRead, setLastRead] = useState(false);
   const pending = feed.surveysPending === true;
   useEffect(() => {
     if (!pending || readAgain.current) return;
     const timer = setTimeout(() => {
       readAgain.current = true;
-      void refresh.current();
+      void Promise.resolve(refresh.current()).finally(() => setLastRead(true));
     }, SURVEYS_WAIT_MS);
     return () => clearTimeout(timer);
   }, [pending]);
@@ -42,6 +43,14 @@ export default function MicroTasksSection({
   const listed =
     feed.offers.length > 0 || feed.inProgressOffers.length > 0 || feed.completedOffers.length > 0;
   const read = feed.status === 'ready' || feed.status === 'empty';
+  const unread =
+    feed.status === 'error'
+      ? feed.error || 'Micro Tasks Could Not Be Loaded'
+      : feed.tasksUnread
+        ? 'Micro Tasks Could Not Be Loaded'
+        : feed.historyUnread
+          ? 'Your Started And Finished Tasks Could Not Be Read'
+          : null;
   return (
     <section
       className="arena-case arena-ops-case club-offers-list"
@@ -52,7 +61,9 @@ export default function MicroTasksSection({
         <h2 className="arena-section-title">
           Micro Tasks
           {/* Tasks that could not be read are not zero tasks. */}
-          {(read || (count > 0 && feed.status !== 'loading')) && <small>{count}</small>}
+          {((read && !feed.tasksUnread) || (count > 0 && feed.status !== 'loading')) && (
+            <small>{count}</small>
+          )}
         </h2>
         <button type="button" aria-expanded={howOpen} onClick={() => setHowOpen(!howOpen)}>
           How It Works
@@ -61,16 +72,18 @@ export default function MicroTasksSection({
       {howOpen && <HowItWorks />}
       {feed.status === 'loading' && <div role="status">Reading Micro Tasks</div>}
       {feed.status === 'signed_out' && <div role="status">Sign In To See Micro Tasks</div>}
-      {feed.status === 'error' && (
+      {unread && (
         <div className="club-offers-retry">
-          {feed.error || 'Micro Tasks Could Not Be Loaded'}
+          {unread}
           <button type="button" onClick={onRetry}>
             Try Again
           </button>
         </div>
       )}
       {read && count === 0 && !listed && <div role="status">No Micro Tasks Available Yet</div>}
-      {read && listed && <MicroTasksMenu feed={feed} {...menu} />}
+      {read && listed && (
+        <MicroTasksMenu feed={feed} surveysComing={pending && !lastRead} {...menu} />
+      )}
       {children}
     </section>
   );

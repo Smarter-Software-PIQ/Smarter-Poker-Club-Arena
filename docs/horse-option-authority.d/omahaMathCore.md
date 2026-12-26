@@ -1,6 +1,6 @@
 # omahaMathCore: authority for the live switch
 
-Lane MATHCORE, 2026-11-19 (lead session 01TLQer8). Default OFF (`opts.omahaMathCore === true`). The lead switches it with A/delivery/activate.sh; nobody else. Evidence NOT MET (grade of 2026-11-26, lead-7 lane grading, "What Was Measured" below): not ready for live shadow; the prior anchor fails (the response cells are 83% Horse play) and the maximum decision time is 45 ms against the 25 ms bar. After the prior-anchor build (same day, "After The Prior-Anchor Build"): replay 62 fixed / 0 newly wrong, no chip loss, the core's added cost max 15.7 ms; still not ready, the range construction is not yet anchored.
+Lane MATHCORE, 2026-11-19 (lead session 01TLQer8). Default OFF (`opts.omahaMathCore === true`). The lead switches it with A/delivery/activate.sh; nobody else. Evidence NOT MET (grade of 2026-11-26, lead-7 lane grading, "What Was Measured" below): not ready for live shadow; the prior anchor fails (the response cells are 83% Horse play) and the maximum decision time is 45 ms against the 25 ms bar. After the prior-anchor build (same day, "After The Prior-Anchor Build"): replay 62 fixed / 0 newly wrong, no chip loss, the core's added cost max 15.7 ms; still not ready, the range construction is not yet anchored. The audited-replay counts in this file are no evidence either way: the PLO hand audit that judged them was checked on 2026-12-25 against what the decisions earned, and it can judge none of them.
 
 ## What It Does
 

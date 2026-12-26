@@ -29,7 +29,12 @@ import { bindRealtimeCallbacksToRegistration } from './realtimeCallbackContext.j
 import { observeFenceInResponse } from './tournamentManagerFence.js';
 import { measureLightningFoldFetch } from '../../lightning/LightningFoldTiming.js';
 import { recordDbAttemptFailure, recordDbResponseStatus } from './dbReplyMetrics.js';
-import { askAgainWhenTheReplyIsLate, mayAskAgain } from './lateReplyAskAgain.js';
+import {
+  askAgainWhenTheReplyIsLate,
+  handSaveAnswer,
+  isATablesOwnLoop,
+  mayAskAgain,
+} from './lateReplyAskAgain.js';
 import { recordDbRpcAttempt } from '../../observability/engineInstruments.js';
 import {
   classifyEventDbConcurrencyLane,
@@ -812,8 +817,14 @@ function createBoundedServiceClient(
                abort, same permit. */
             const operation: Promise<{ response: Response; elapsedMs?: number }> =
               bounded &&
-              mayAskAgain(attemptInput, init.method, eventKey !== null || isCashCriticalDbScope())
-                ? askAgainWhenTheReplyIsLate(send, ctl.signal)
+              mayAskAgain(
+                attemptInput,
+                init.method,
+                eventKey !== null ||
+                  isCashCriticalDbScope() ||
+                  (backgroundSource === null && isATablesOwnLoop())
+              )
+                ? askAgainWhenTheReplyIsLate(send, ctl.signal, handSaveAnswer(attemptInput))
                 : send(ctl.signal).then((response) => ({ response }));
             // Abort is cooperative; reject independently if transport stalls.
             // The race observes late failures without replaying ambiguous writes.

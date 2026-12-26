@@ -42,7 +42,7 @@ describe('LAW: a replay writes its lines as it makes them', () => {
   it('320 MB of lines fit through a 96 MB heap; kept in an array they do not', () => {
     const out = join(dir, 'b.jsonl');
     const written = small(
-      `const { ReplayLineFile } = await import('./src/benchmark/ReplayLineFile.ts');
+      `const { ReplayLineFile } = await import('./src/benchmark/ReplayLineFile.js');
        const f = new ReplayLineFile(${JSON.stringify(out)});
        for (let i = 0; i < 8000; i++) f.add(${LINE});
        await f.finish({}); console.log('done', f.lines);`

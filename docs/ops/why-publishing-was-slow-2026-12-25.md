@@ -30,15 +30,48 @@ to merge, because they run the PostgreSQL 17 and engine suites they can affect.
 | A test that failed one hosted run in ten              | The hosted machines' new `mkdir` can tell two callers they both won a lock. It failed a client publish at 5:06 PM                                               | #14482                                                                      | `tests/a-lock-has-one-winner.law.test.ts`                                                                          |
 | Nobody could see it getting slower                    | No step's time was kept                                                                                                                                         | #14459: `node scripts/push-to-live.mjs` prints each step against its budget | `tests/push-to-live-is-measured.law.test.ts`                                                                       |
 
-## Not done
+## Finished later the same night
 
-- `publish-needed` and `publish-to-origin` still fetch from nothing, about 85
-  seconds of a publish. Their file belongs to #14438, which is open.
-- The client tests end last in a publish. About 2,215 of 5,562 test files appear
-  to need no browser page; running them without one is worth about 10%. It needs
-  a design that cannot skip a file by accident.
+| Change                                                                       | Pull request                               |
+| ---------------------------------------------------------------------------- | ------------------------------------------ |
+| A publish's first and last jobs start from kept packs and send only changes  | #14507                                     |
+| Every complete CI checkout starts from kept packs                            | #14511                                     |
+| A client test that needs no browser page builds none                         | #14510                                     |
+| Engine tests run on fourteen machines                                        | #14521                                     |
+| A hung checkout is stopped and tried once more                               | #14514                                     |
+| The chip-amount browser case is timed by its work (it failed #14497, #14504) | in `a-click-reaches-every-chip-amount.spec.ts` |
+
+Publishes with all of it in, 10:24 to 11:20 PM: 481, 539, 411, 430, 449 and 460
+seconds, median 455. Before: 577 to 678.
+
+**Read the 25 minutes above with this.** `scripts/push-to-live.mjs` recorded eight
+client changes between 7:15 and 11:15 PM. The three that took one clean pass went
+live in 24 to 30 minutes. The other five took 37 to 56: two were run twice by the
+chip-amount case, two touched money inputs (`BonusSetup.tsx`,
+`source-binding.json`) and ran the money suites, as they should, and one changed
+the CI classifier itself.
+
+## Finished on December 26
+
+| Cause                                                                    | How it got that way                                                                                                                                                                                                          | Fix                                                 | Guard                                                                                                          |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| A merge that ships no client still started sixteen client test machines | Keeping the current client was added as a shorter path through the same workflow; the build was dropped and the tests stayed. 11 of the last 50 push runs did it, and three in nine minutes held up the next client publish | #14557                                              | `tests/a-run-that-ships-nothing-tests-nothing.law.test.ts`                                                     |
+| A publish overtaken by a newer client reported a failure                 | `finalize` had no verdict for it                                                                                                                                                                                             | #14543 (another session)                            | `tests/operations/an-overtaken-publish-is-not-a-failure.test.mjs`                                              |
+| World Hub pull requests waited for one long browser part                 | Each new browser check was added where a server was already running                                                                                                                                                          | World Hub #4825, #4840                              | `the-required-browser-gates-always-report.law`                                                                 |
+| World Hub browser checks failed by chance                                | Three were real faults of the site that needed the right moment                                                                                                                                                              | World Hub #4842 (Trivia), #4843 (Home Games forms) | `a-trivia-reminder-never-moves-the-page.law`, `a-form-keeps-what-you-typed.law` |
 
 ## Looked at and left alone
+
+**The PostgreSQL accounting suite for an engine-only change.** It took 1,503 of
+4,480 CI machine minutes in one hour (11:40 PM to 12:40 AM, December 25), mostly
+for Horse strategy changes. It cannot be skipped: 70 of its 269 steps read files
+under `server/`, on all ten machines, and the engine files they start import the
+Horse brain. Only a split of those steps by what they read could make it smaller.
+
+**More World Hub browser parts.** The pool runs about 60 machines at once. The
+split took a run from 64 to 75 machine minutes and the slowest tenth of waits
+from 57 to 90 seconds, for a longest check of 10 minutes instead of 13. Another
+split would cost more waiting than it saves.
 
 Shard balance (perfect balance saves about 1.5 seconds), dependency install (a
 cache hit already skips it), superseded publish runs (ending them would strand

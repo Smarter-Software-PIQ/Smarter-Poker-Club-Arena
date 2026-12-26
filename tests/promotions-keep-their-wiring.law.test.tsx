@@ -72,9 +72,12 @@ import PromotionsPage from '../src/pages/PromotionsPage';
 import {
   readEarnDiamondsFeed,
   readEarnFeedBundle,
+  newerTasks,
   readLocalStartedMicroTasks,
   recordMicroTaskStart,
   rememberStartedMicroTask,
+  submitMicroTaskRating,
+  submitMissingDiamondsClaim,
 } from '../src/lib/earnDiamondsFeed';
 import { campaignLine, normaliseCampaigns } from '../src/lib/promoCampaigns';
 
@@ -230,4 +233,100 @@ it('shows a dash, not a zero, until the club offers are counted', async () => {
   act(() => onSummary({ active: 9, upcoming: 2, micro: 40 }));
   await waitFor(() => expect(pills.textContent).toContain('9Active'));
   expect(pills.textContent).toContain('51All Offers');
+});
+
+// 2026-12-25 audit: what the feed says and this app did not read.
+const paidTask = { ...task, id: 'ogads:9', title: 'Done', diamonds: 5, status: 'credited' };
+const readFeed = (body: object) =>
+  readEarnDiamondsFeed({
+    fetchImpl: (async () => new Response(JSON.stringify(body))) as unknown as typeof fetch,
+  });
+
+it('reads the address of a started task that has left the list', () => {
+  const { inProgressOffers } = readEarnFeedBundle({
+    offers: [],
+    inProgress: [{ id: 'ogads:44', provider: 'ogads', startUrl: 'https://x.example/me' }],
+  });
+  expect(inProgressOffers[0].clickUrl).toBe('https://x.example/me');
+});
+
+it('keeps a task the server lists again: a repeatable one, and one whose payment was taken back', () => {
+  const again = { ...task, id: 'ogads:1', repeatable: true };
+  const back = { ...task, id: 'ogads:2' };
+  const bundle = readEarnFeedBundle({
+    offers: [again, back, paidTask],
+    completed: [{ ...again, status: 'credited' }, { ...back, status: 'reversed' }, paidTask],
+  });
+  expect(bundle.offers.map((o) => o.id).sort()).toEqual(['ogads:1', 'ogads:2']);
+});
+
+it('keeps the history and the tasks on screen when a newer answer could not read them', async () => {
+  const held = await readFeed({
+    offers: [task],
+    completed: [paidTask],
+    inProgress: [{ ...task, id: 'ogads:7' }],
+  });
+  const next = await readFeed({ offers: [task, paidTask], historyKnown: false });
+  expect(next.historyUnread).toBe(true);
+  const merged = newerTasks(held, next);
+  expect(merged.completedOffers).toEqual(held.completedOffers);
+  expect(merged.inProgressOffers).toEqual(held.inProgressOffers);
+  expect(merged.offers.map((o) => o.id)).toEqual(['ogads:44']);
+  expect(merged.historyUnread).toBeUndefined();
+  const failures = [{ provider: 'ogads', error: 'timeout' }];
+  const none = await readFeed({ offers: [], completed: [paidTask], failures });
+  expect(newerTasks(held, none).offers).toEqual(held.offers);
+  // One partner down while others answered is a list like any other.
+  expect((await readFeed({ offers: [task], failures })).tasksUnread).toBeUndefined();
+  expect((await readFeed({ offers: [], failures })).status).toBe('error');
+});
+
+it('says a refused report or rating in words, and never waits forever for one', async () => {
+  const item = { ...task, offerId: '44' };
+  const ask = [
+    (fetchImpl: typeof fetch) => submitMissingDiamondsClaim(item, { fetchImpl }),
+    (fetchImpl: typeof fetch) => submitMicroTaskRating(task, 5, { fetchImpl }),
+  ];
+  for (const send of ask) {
+    const answer = (error: string, status: number) =>
+      send(
+        (async () => new Response(JSON.stringify({ error }), { status })) as unknown as typeof fetch
+      );
+    expect((await answer('Invalid token', 401)).error).toBe('Sign In Again And Retry.');
+    expect((await answer('RATE_LIMITED', 429)).error).toMatch(/Please Try Again\.$/);
+    vi.useFakeTimers();
+    try {
+      const silent = send((() => new Promise(() => {})) as unknown as typeof fetch);
+      await vi.advanceTimersByTimeAsync(21_000);
+      expect((await silent).ok).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+});
+
+it('draws a dash for tasks that could not be read, and still counts the rest', async () => {
+  mock.resolve.mockResolvedValue('club-uuid');
+  page('/promotions?club=kings');
+  await screen.findByText('Offers Of club-uuid');
+  const { onSummary } = mock.promotions.mock.calls.at(-1)![0];
+  act(() => onSummary({ active: 9, upcoming: 2, micro: null }));
+  const pills = screen.getByRole('group', { name: 'Offer View' });
+  await waitFor(() => expect(pills.textContent).toBe('9Active2Upcoming-Micro Tasks-All Offers'));
+});
+
+it('offers Try Again on the page with no club when the tasks could not be read', async () => {
+  let body: object = { offers: [], failures: [{ provider: 'ogads', error: 'timeout' }] };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(body)))
+  );
+  page('/promotions');
+  const box = await screen.findByRole('region', { name: 'Earn Diamonds' });
+  expect(box.textContent).toContain('Micro Tasks Could Not Be Loaded');
+  body = { offers: [task] };
+  fireEvent.click(within(box).getByRole('button', { name: 'Try Again' }));
+  const pills = screen.getByRole('group', { name: 'Offer View' });
+  await waitFor(() => expect(pills.textContent).toContain('1Micro Tasks'));
+  vi.unstubAllGlobals();
 });

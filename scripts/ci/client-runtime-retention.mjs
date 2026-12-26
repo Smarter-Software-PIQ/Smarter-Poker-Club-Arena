@@ -340,8 +340,8 @@ function gitIsMainDescendant(ancestor, descendant) {
   }
 }
 
-// Opt-in (RETAINED_RUNTIME_SUPERSEDE=stand-down): only Club Create
-// Certification stands down; every other caller keeps the strict refusal.
+// Opt-in (RETAINED_RUNTIME_SUPERSEDE=stand-down): Club Create Certification and
+// the Post-Deploy gate stand down; every other caller keeps the strict refusal.
 async function requireCurrentOrSuperseded(receipt) {
   const standDown = process.env.RETAINED_RUNTIME_SUPERSEDE === 'stand-down';
   try {
@@ -376,8 +376,18 @@ async function requireCurrentOrSuperseded(receipt) {
    the run failed instead of retaining 74d10c32. Finalize now re-runs the SAME
    admission against the current origin, inside the lock, and records that
    receipt. Every admission rule still applies; anything that fails
-   re-admission still fails, with both reasons. */
-export async function finalizeRetention(receipt, { requireCurrent, readmit, log = () => {} }) {
+   re-admission still fails, with both reasons.
+
+   A NEWER PUBLISH THAT ALREADY CARRIES THIS COMMIT IS NOT A FAILURE (2026-12-25).
+   51899837026 retained cbd7a450 for 23530580 while 51899874719 published
+   e04be4d5, a later commit of main that contains 23530580. There was nothing
+   left to retain, the run failed, and a critical alert went out. When both
+   origins agree on one main descendant of the runtime and of the source, this
+   returns { supersededBy } and the run ends with nothing to do. */
+export async function finalizeRetention(
+  receipt,
+  { requireCurrent, readmit, supersededBy = () => null, log = () => {} }
+) {
   try {
     await requireCurrent(receipt);
     return receipt;
@@ -387,6 +397,8 @@ export async function finalizeRetention(receipt, { requireCurrent, readmit, log 
     try {
       fresh = await readmit(receipt.verificationSha);
     } catch (refusal) {
+      const by = supersededBy(error, receipt);
+      if (by) return { supersededBy: by };
       throw new Error(
         `${error.message} Re-admission of ${receipt.verificationSha} against the runtime the ` +
           `origin now serves was refused: ${refusal.message}`
@@ -626,8 +638,17 @@ async function main() {
     const finalReceipt = await finalizeRetention(receipt, {
       requireCurrent: requireCurrentReceipt,
       readmit: admit,
+      supersededBy: (error, moved) => retainedRuntimeSupersededBy(error, moved, gitIsMainDescendant),
       log: (line) => console.log(line),
     });
+    if (finalReceipt.supersededBy) {
+      appendFileSync(process.env.GITHUB_OUTPUT, 'superseded=true\n');
+      console.log(
+        `Nothing to retain: both origins already serve ${finalReceipt.supersededBy}, a later main ` +
+          `commit that contains ${receipt.verificationSha}. That publication's own run is the proof.`
+      );
+      return;
+    }
     writeFileSync(args[0], `${JSON.stringify(finalReceipt, null, 2)}\n`);
   } else if (command === 'receive') {
     const receipt = readRetentionReceipt(readFileSync(args[0], 'utf8'), args[1], args[2], args[3]);
