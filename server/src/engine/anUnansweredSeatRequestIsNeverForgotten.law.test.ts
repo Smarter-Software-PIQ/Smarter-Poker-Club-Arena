@@ -216,14 +216,17 @@ describe.each([
     answers(lost, lost, () => new Promise((resolve) => (arrive = resolve)));
     await expect(e.executePendingSeatMoves({ announcedOnly: true }, [move])).rejects.toThrow();
     e.readPendingSeatMoves = async () => [];
-    expect(await e.announcePendingSeatMoves()).toBe(true);
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const deal = e.announcePendingSeatMoves();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await deal).toBe(true);
     // Dealt without them, asked once only, and nobody else's seat waits.
     expect(await e.announcePendingSeatMoves()).toBe(true);
     expect(sent).toHaveLength(3);
     expect(dealt(e, seats)).toEqual([1, 2]);
     const release = await e.acquireSeatBoundary();
     arrive({ data: receipt, error: null });
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await vi.advanceTimersByTimeAsync(5);
     expect(events(e, 'seat_moved')).toEqual([]);
     release();
     await e.unansweredSeatMoveAsk;
