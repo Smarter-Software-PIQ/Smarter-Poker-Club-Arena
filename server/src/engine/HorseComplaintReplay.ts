@@ -33,6 +33,7 @@
 import { HorseLogic, type HorseGameStateV2, type HorseProfileMods } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { restoreFastRandom, seedFastRandom } from './HorseEval.js';
+import { seedHorseBetSizeRandom } from './horsePublicBetSize.js';
 import { harnessStreamSeedFor } from './harnessStreamSeed.js';
 import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
 import { HORSE_HYBRID_PROFILES } from './HorseHybridProfile.js';
@@ -691,7 +692,11 @@ export function replayAt(
   };
   const nodeKey = replayNodeKey(st);
   for (const seed of seeds) {
-    seedFastRandom(harnessStreamSeedFor(seeds, nodeKey, seed));
+    const stream = harnessStreamSeedFor(seeds, nodeKey, seed);
+    seedFastRandom(stream);
+    // the size stream is the operating system's at load: unseeded, a rule that draws from it (omahaBetSizeByPublicState)
+    // answered the same job differently on every run. Its seed is derived as the cross-build replay derives it.
+    seedHorseBetSizeRandom((stream ^ 0x5bd1e995) >>> 0);
     HorseMind.reset();
     drainFires();
     const d = HorseLogic.decide(st.hero, st.gs, profile.style, profile.mods, {

@@ -7542,7 +7542,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
        * during the read keeps it, and the next sweep reads again.
        */
       if (this.satelliteQualifierBoundaryPending && this.satelliteBoundaryIsUnneeded(state)) {
-        if (!this.releaseSatelliteQualifierBoundary(readGeneration))
+        if (!this.releaseSatelliteQualifierBoundary(readGeneration, false))
           return pending('boundary_held_again_during_authoritative_read');
       }
 
@@ -7845,7 +7845,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           state.qualifierIds.length <= 1
         )
           return 'legacy';
-        if (!this.releaseSatelliteQualifierBoundary(generation))
+        if (!this.releaseSatelliteQualifierBoundary(generation, true))
           return pending('boundary_release_refused_generation_moved');
       }
       if (state.state === 'unresolved') {
