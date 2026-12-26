@@ -24,7 +24,8 @@
 //                may not have held the trial yet, or still held it;
 //   tripped      no receipt and a worker reported a trip at or before the hand ended (a tripped worker runs every
 //                hand as untreated until it restarts, and writes no receipt);
-//   scope_unknown the hand row lacks its table speed: it may have been a Lightning hand.
+//   scope_unknown the hand row lacks its table speed (it may have been a Lightning hand), or the hand is a bomb pot or
+//                a two-board game, which the trial's game read leaves out at decision time: listed, never flipped.
 // EXCLUDING (a job whose bars need hands the trial did not touch) drops every exposed hand, whatever its state.
 // HONOURING (a replay that decides each hand with the state it ran under) flips the option in `applied` and
 // `no_receipt` hands and refuses the rest by name: their state is not recorded.
@@ -132,7 +133,8 @@ export function trialOf(row, builtAtMs) {
 
 /**
  * The exposed hands of the trials. `hands`: rows {id, t (table), n (hand number), s (started), e (ended), g (variant),
- * sp (table speed), aof, as (asset), st (streets a Horse decided on), r ([{t trial, arm, ap applied}])}; `trips`: rows
+ * sp (table speed), aof, as (asset), bp (bomb pot), b2 (a second board that is not a run-it-twice), st (streets a Horse
+ * decided on), r ([{t trial, arm, ap applied}])}; `trips`: rows
  * {trial_id, at} (a worker's first trip counter). Returns { exposed: the file, contradictions, counts }.
  */
 export function exposedHands(trialRows, hands, trips, builtAtMs) {
@@ -184,7 +186,7 @@ export function exposedHands(trialRows, hands, trips, builtAtMs) {
       const flippedReceipt = mine.find((r) => r?.arm === trial.flipped);
       const trip = firstTrip.get(trial.trialId);
       let state;
-      if (h?.sp == null) state = 'scope_unknown';
+      if (h?.sp == null || h?.bp === true || h?.b2 === true) state = 'scope_unknown';
       else if (flippedReceipt) state = flippedReceipt.ap === true ? 'applied' : 'not_applied';
       else if (
         started < trial.startsAtMs + TRIAL_STALE_MS ||
@@ -297,6 +299,6 @@ export function exposedSql(fromIso, toIso) {
   return {
     trials: `select coalesce(json_agg(json_build_object('trial_id', trial_id, 'option', option, 'direction', direction, 'game', game, 'streets', streets, 'share_bp', share_bp, 'starts_at', starts_at, 'stopped_at', stopped_at, 'expires_at', expires_at, 'status', status) order by starts_at), '[]'::json) from public.ca_horse_option_trial where starts_at < ${b} and coalesce(stopped_at, expires_at) + interval '3 minutes' > ${a}`,
     trips: `select coalesce(json_agg(json_build_object('trial_id', x.trial_id, 'worker', x.worker_id, 'at', x.at)), '[]'::json) from (select t.trial_id, r.worker_id::text worker_id, min(r.collected_at) at from public.ca_horse_option_trial t join public.horse_brain_flush_receipts r on r.collected_at >= t.starts_at and r.collected_at < coalesce(t.stopped_at, t.expires_at) + interval '10 minutes' and r.fires @> jsonb_build_array(jsonb_build_object('feature', 'option_trial_tripped_' || replace(t.trial_id::text, '-', '') || '_seen')) where t.starts_at < ${b} and coalesce(t.stopped_at, t.expires_at) + interval '3 minutes' > ${a} group by 1, 2) x`,
-    hands: `select coalesce(json_agg(json_build_object('id', h.id, 't', h.table_id, 'n', h.hand_number, 's', coalesce(h.started_at, h.created_at), 'e', coalesce(h.ended_at, h.created_at), 'g', h.game_variant, 'sp', h.public_memory_domain->>'speed', 'aof', exists (select 1 from jsonb_array_elements(h.actions) a where a->'publicNode'->>'allInOrFold' = 'true'), 'as', (select a->'publicNode'->>'asset' from jsonb_array_elements(h.actions) a where a->'publicNode' ? 'asset' limit 1), 'st', (select coalesce(json_agg(distinct a->>'stage'), '[]'::json) from jsonb_array_elements(h.actions) a where a->>'stage' in ('preflop', 'flop', 'turn', 'river') and coalesce(a->>'origin', '') <> 'forced' and (a->>'seat')::int in (select (pl->>'seat')::int from jsonb_array_elements(h.players) pl join public.profiles p on p.id = case when pl->>'userId' ~ '^[0-9a-f-]{36}$' then (pl->>'userId')::uuid end where p.is_horse)), 'r', (select coalesce(json_agg(json_build_object('t', r.trial_id, 'arm', r.arm, 'ap', r.applied)), '[]'::json) from public.ca_horse_trial_receipts r where r.hand_id = h.id)) order by h.created_at), '[]'::json) from public.hand_history h where h.tournament_id is null and h.game_variant in ('plo4', 'plo5', 'nlh') and h.created_at >= ${a} - interval '30 minutes' and h.created_at < ${b} + interval '30 minutes' and coalesce(h.ended_at, h.created_at) >= ${a} and coalesce(h.started_at, h.created_at) < ${b}`,
+    hands: `select coalesce(json_agg(json_build_object('id', h.id, 't', h.table_id, 'n', h.hand_number, 's', coalesce(h.started_at, h.created_at), 'e', coalesce(h.ended_at, h.created_at), 'g', h.game_variant, 'sp', h.public_memory_domain->>'speed', 'aof', exists (select 1 from jsonb_array_elements(h.actions) a where a->'publicNode'->>'allInOrFold' = 'true'), 'bp', (h.bomb_pot is not null), 'b2', (coalesce(cardinality(h.community_cards2), 0) > 0 and h.rit_boards is null), 'as', (select a->'publicNode'->>'asset' from jsonb_array_elements(h.actions) a where a->'publicNode' ? 'asset' limit 1), 'st', (select coalesce(json_agg(distinct a->>'stage'), '[]'::json) from jsonb_array_elements(h.actions) a where a->>'stage' in ('preflop', 'flop', 'turn', 'river') and coalesce(a->>'origin', '') <> 'forced' and (a->>'seat')::int in (select (pl->>'seat')::int from jsonb_array_elements(h.players) pl join public.profiles p on p.id = case when pl->>'userId' ~ '^[0-9a-f-]{36}$' then (pl->>'userId')::uuid end where p.is_horse)), 'r', (select coalesce(json_agg(json_build_object('t', r.trial_id, 'arm', r.arm, 'ap', r.applied)), '[]'::json) from public.ca_horse_trial_receipts r where r.hand_id = h.id)) order by h.created_at), '[]'::json) from public.hand_history h where h.tournament_id is null and h.game_variant in ('plo4', 'plo5', 'nlh') and h.created_at >= ${a} - interval '30 minutes' and h.created_at < ${b} + interval '30 minutes' and coalesce(h.ended_at, h.created_at) >= ${a} and coalesce(h.started_at, h.created_at) < ${b}`,
   };
 }

@@ -323,6 +323,9 @@ describe('LAW: a replay honours the trial state of each hand', () => {
         [{ trial_id: TRIAL_ID, worker: 'w1', at: new Date(T - 5_000).toISOString() }],
       ],
       ['scope_unknown', handRow(treated, [], { sp: null }), []],
+      // a bomb pot and a two-board game are outside the trial's game read: listed, never flipped
+      ['scope_unknown', handRow(treated, [receiptOf(true)], { bp: true }), []],
+      ['scope_unknown', handRow(treated, [], { b2: true }), []],
     ];
     for (const [state, row, trips] of cases) {
       const built = lib.exposedHands([trialRow], [row], trips, NOW);
