@@ -319,7 +319,7 @@ export const REVIEWED: Readonly<Record<string, ReviewedIdentityUse>> = {
 /**
  * STILL KEYED, NOT ALLOWED: a decision's input depends on who is a person here until the named option is on (each default
  * OFF, because the fix changes live play). The list may only get shorter: when an option is on for good its row goes, with
- * the code of the off side. `no live option`: only options that are OFF read it. `no option yet`: live, its fix is still to come.
+ * the code of the off side. `no live option`: only options that are OFF read it.
  */
 export const STILL_KEYED: Readonly<
   Record<
@@ -341,23 +341,20 @@ export const STILL_KEYED: Readonly<
     what: "the population a bet record is compared with counts only persons' bets, and a person is left out of his own comparison",
     uses: { "'horse_fallback'": 1, "'horse_policy'": 1, "'person'": 5, HORSE_ORIGINS: 2 },
   },
-  'src/engine/HorseOmahaFacingBetEquity.ts': {
-    endsWith: 'no option yet',
-    what: "the liveness fallback prices a call only against a person's wager",
-    uses: { is_horse: 1 },
-  },
   'src/engine/HorseOpponentStyle.ts': {
     endsWith: 'no option yet',
     what: 'the rate a raise rate is compared with counts only Horse seats of hands with a person',
     uses: { "'horse_policy'": 1, horseSeatsOf: 1 },
   },
   'src/engine/horseDecision/protocol.ts': {
-    endsWith: 'no option yet',
+    endsWith:
+      'no option now: asking for every seat makes about ten times the database calls while the disk is short',
     what: 'the saved profile row is read at the deal only for seats a person plays; declares the two inputs',
     uses: { savedProfileHumanIds: 1, styleHasHuman: 1 },
   },
   'src/engine/horseDecision/savedProfilePresence.ts': {
-    endsWith: 'no option yet',
+    endsWith:
+      'no option now: asking for every seat makes about ten times the database calls while the disk is short',
     what: 'the saved profile row is read at the deal only for seats a person plays',
     uses: { human: 7, humanIds: 4, savedProfileHumanIds: 4 },
   },

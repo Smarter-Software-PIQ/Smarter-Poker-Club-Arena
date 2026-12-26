@@ -77,10 +77,7 @@ const LEGACY_KIND_CALLER_FILES = new Set<string>([]);
  * Shrinking legacy allowlist of `HorseOmaha*.ts` files permitted to inspect `.is_horse` or
  * `humanUserIds` directly (excluding `HorseOmahaPricedMode.ts`, which defines `omahaOpponentKindOf`).
  */
-const LEGACY_OMAHA_DIRECT_KIND_FILES = new Set<string>([
-  // the liveness fallback only: live, so its fix waits behind an option (noDecisionReadsWhoIsAPerson)
-  'HorseOmahaFacingBetEquity.ts',
-]);
+const LEGACY_OMAHA_DIRECT_KIND_FILES = new Set<string>([]);
 
 /** Exact upper bound on `omahaOpponentKindOf(` calls in `HorseLogic.ts` (removed 2026-12-25). */
 const MAX_HORSE_LOGIC_KIND_CALLS = 0;
