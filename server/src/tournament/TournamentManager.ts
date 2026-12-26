@@ -7456,7 +7456,10 @@ export class TournamentManager extends TournamentManagerEliminations {
     receipt: { sourceSeatNumber: number; destinationSeatNumber: number }
   ): void {
     const sourceEngine = this.tableEngines.get(fromTableId);
-    const sourceOccupancyId = sourceEngine?.getSeatedOccupancyId(userId, receipt.sourceSeatNumber);
+    const sourceOccupancyId = sourceEngine?.getSeatedOccupancyId?.(
+      userId,
+      receipt.sourceSeatNumber
+    );
     if (sourceOccupancyId) {
       recordEndedOccupancy(sourceOccupancyId);
     }
