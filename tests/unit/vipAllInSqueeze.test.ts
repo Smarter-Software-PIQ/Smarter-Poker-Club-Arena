@@ -139,7 +139,7 @@ describe('the ceiling is derived from the server pacing, and the pacing is pinne
         Math.min(H.ALL_IN_STREET_PAUSE_MS, H.ALL_IN_PRE_SHOWDOWN_PAUSE_MS) -
         H.ALL_IN_SQUEEZE_SNAP_RESERVE_MS
     );
-    // 1750 + min(700, 600) - 400 since the 2026-11-06 run-out pause halving.
+    // 1750 + min(1000, 600) - 400 since the 2026-11-06 run-out pause halving.
     expect(ALL_IN_SQUEEZE_CEILING_MS).toBe(1950);
   });
   it('the spec copies of the two engine pauses equal the engine literals', () => {
@@ -154,14 +154,12 @@ describe('the ceiling is derived from the server pacing, and the pacing is pinne
     expect(p.prepareMs + p.squeezeMs + p.revealMs + p.settleMs).toBe(
       HAND_COMPLETION.ALL_IN_SQUEEZE_SNAP_RESERVE_MS
     );
-    expect(p.durationMs).toBe(ALL_IN_SQUEEZE_CEILING_MS);
+    expect(p.prepareMs + p.holdMs).toBe(ALL_IN_SQUEEZE_CEILING_MS);
   });
   it('the ceiling leaves the card face up before the next street or the pot can land', () => {
     const H = HAND_COMPLETION;
-    expect(ALL_IN_SQUEEZE_CEILING_MS).toBeLessThan(
-      H.ALL_IN_STREET_REVEAL_MS + H.ALL_IN_STREET_PAUSE_MS
-    );
-    expect(ALL_IN_SQUEEZE_CEILING_MS).toBeLessThan(
+    expect(P.allIn.durationMs).toBeLessThan(H.ALL_IN_STREET_REVEAL_MS + H.ALL_IN_STREET_PAUSE_MS);
+    expect(P.allIn.durationMs).toBeLessThan(
       H.ALL_IN_STREET_REVEAL_MS + H.ALL_IN_PRE_SHOWDOWN_PAUSE_MS
     );
   });
@@ -234,7 +232,7 @@ describe("the engine's hold is the player's (releaseHold)", () => {
     vi.advanceTimersByTime(p.prepareMs + p.holdMs);
     expect(seen).toContain('squeeze');
     expect(e.phaseAt(r.key)).toBe('squeeze');
-    expect(p.prepareMs + p.holdMs).toBe(ALL_IN_SQUEEZE_CEILING_MS - 300);
+    expect(p.prepareMs + p.holdMs).toBe(ALL_IN_SQUEEZE_CEILING_MS);
     e.dispose();
   });
 
@@ -245,6 +243,46 @@ describe("the engine's hold is the player's (releaseHold)", () => {
     vi.advanceTimersByTime(1100);
     expect(e.releaseHold(r.key)).toBe(true);
     e.cancel(r.key, 'test');
+  });
+
+  it('runs all three private river clocks together, with an ordinary bystander', () => {
+    const players = [
+      { status: 'all_in', holeCards: ['Ah', 'As'], showCards: true },
+      { status: 'all_in', holeCards: ['Kh', 'Ks'], showCards: true },
+      { status: 'active', holeCards: ['Qh', 'Qs'], showCards: true },
+      { status: 'folded', holeCards: [], showCards: false },
+    ];
+    const views = [1, 2, 3, 4, 0].map((seat) => {
+      const engine = build(seat === 2 ? 0.25 : 1);
+      const shown = engine.presentCard(river, {
+        ...input,
+        squeeze: viewerMaySqueeze({
+          heroAllIn: heroInTabledRunout(players, seat),
+          isVip: true,
+          settingOn: true,
+          runItMultiple: false,
+          bombPot: false,
+        }),
+      });
+      return { engine, key: shown.key, interactive: !!shown.profile.interactive };
+    });
+    expect(views.map((v) => v.interactive)).toEqual([true, true, true, false, false]);
+    const advance = (ms: number) => {
+      now += ms;
+      vi.advanceTimersByTime(ms);
+    };
+    advance(300);
+    expect(views[0].engine.releaseHold(views[0].key)).toBe(true);
+    advance(1600);
+    expect(views[1].engine.releaseHold(views[1].key)).toBe(true);
+    expect(views[2].engine.phaseAt(views[2].key)).toBe('hold');
+    advance(50);
+    expect(views[2].engine.phaseAt(views[2].key)).toBe('squeeze');
+    advance(400);
+    for (const { engine, key } of views) {
+      expect(engine.isActive(key)).toBe(false);
+      engine.dispose();
+    }
   });
 
   it('a late release changes nothing, and a non-interactive presentation ignores it', () => {

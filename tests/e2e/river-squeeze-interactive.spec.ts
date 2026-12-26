@@ -305,8 +305,8 @@ test.describe('the river squeeze, with a real mouse', () => {
 
   test('left alone it opens itself, before the next street could land', async ({ page }) => {
     await openRiver(page, { watchHolds: true });
-    // The ceiling is 2550ms at speed 1 and the engine's next street cannot
-    // land before 2950ms, so by 3s the card must have opened ON ITS OWN and
+    // The input deadline is 1950ms and the earliest showdown cannot
+    // land before 2350ms, so by 3s the card must have opened ON ITS OWN and
     // the board must be showing five settled cards.
     await page.waitForTimeout(3000);
     const holds = await page.evaluate(() => (window as unknown as { __holds: string[] }).__holds);
@@ -321,6 +321,10 @@ test.describe('touchscreen river', () => {
     await openRiver(page, { manualClock: true });
     const host = page.locator(HOST);
     await expect(host.getByText('Drag Or Tap')).toBeVisible();
+    // openRiver already advanced the clock by 200 ms. The covering
+    // caller can still tap at 1.9s without extending anyone else's hand.
+    await page.clock.runFor(1700);
+    await expect(host).toHaveAttribute('data-rs-hold', 'drag');
     await host.tap();
     await expect(host).toHaveAttribute('data-rs-hold', 'released');
   });

@@ -161,7 +161,7 @@ describe('the squeeze on the board', () => {
     // reveal. The hold belongs to the viewer with `squeezeEligible`, and its
     // length is the player's ceiling, not the equity gate.
     const p = CARD_PRESENTATION_PROFILES.allIn;
-    expect(p.durationMs).toBe(ALL_IN_SQUEEZE_CEILING_MS);
+    expect(p.prepareMs + p.holdMs).toBe(ALL_IN_SQUEEZE_CEILING_MS);
     const { container, rerender } = render(
       <CommunityCards
         {...props()}
