@@ -119,3 +119,80 @@ describe('entry close adopts a readable financial contract before repricing', ()
     }
   );
 });
+
+describe('registration closes before the pool when rebuys run longer (owner law 2026-11-14)', () => {
+  it('tells players once at registration close, and once more when the pool closes', async () => {
+    const report = vi.fn();
+    const open = {
+      ok: true,
+      entry_closed: false,
+      window_mode: 'levels',
+      retry_after_ms: null,
+      reason: 'rebuy_window_open',
+    };
+    const closed = {
+      ok: true,
+      entry_closed: true,
+      finalized: true,
+      prize_pool: 900,
+      payout_structure: [{ place: 1, percentage: 100 }],
+      reprice_pending: false,
+    };
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { ...open, reason: 'open' }, error: null })
+      .mockResolvedValueOnce({ data: open, error: null })
+      .mockResolvedValueOnce({ data: open, error: null })
+      .mockResolvedValueOnce({ data: closed, error: null });
+    const Subject = new Function(
+      'supabase',
+      'reportError',
+      'TournamentManagerBase',
+      'readTournamentPrizePool',
+      'parsePayoutStructure',
+      compiled
+    )(
+      { rpc },
+      report,
+      { UNRESOLVED_BUST_RETRY_MS: 1000 },
+      readTournamentPrizePool,
+      parsePayoutStructure
+    );
+    const lifecycle = {};
+    const broadcast = vi.fn(async () => undefined);
+    const subject = Object.assign(new Subject(), {
+      tournamentId: 'event',
+      tournamentEntryCloseAnnounced: false,
+      tournamentRebuysOutlastEntryAnnounced: false,
+      tournamentEntryWindowClosed: false,
+      prizePoolFinalized: false,
+      markPrizePoolFinalized(this: { prizePoolFinalized: boolean }) {
+        this.prizePoolFinalized = true;
+      },
+      tournamentCache: { prize_pool: 600, prize_pool_finalized: false },
+      captureLifecycleToken: () => lifecycle,
+      lifecycleIsCurrent: (candidate: unknown) => candidate === lifecycle,
+      clearTournamentEntryCloseTimer: vi.fn(),
+      armTournamentEntryCloseTimer: vi.fn(),
+      requestUrgentEliminationSweepAfter: vi.fn(),
+      recalculateEliminatedPrizes: vi.fn(),
+      broadcast,
+    });
+    const ask = () => subject.reconcileTournamentEntryWindowOnce('blind');
+    expect(await ask()).toBe(true);
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ask()).toBe(true);
+    expect(await ask()).toBe(true);
+    expect(broadcast.mock.calls).toEqual([
+      ['late_reg_closed', { prizePool: 600, rebuysOpen: true }],
+    ]);
+    expect(subject.prizePoolFinalized).toBe(false);
+    expect(subject.tournamentEntryWindowClosed).toBe(false);
+    expect(await ask()).toBe(true);
+    expect(broadcast.mock.calls.slice(1)).toEqual([
+      ['late_reg_closed', { prizePool: 900, rebuysClosed: true }],
+    ]);
+    expect(subject.prizePoolFinalized).toBe(true);
+    expect(report).not.toHaveBeenCalled();
+  });
+});
