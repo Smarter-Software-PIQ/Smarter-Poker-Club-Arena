@@ -1,5 +1,5 @@
 -- Production's own table and functions, installed by World Hub 20261225164518 and
--- 20261225164550 (read December 25, 2026). The law checks each function's md5.
+-- 20261225164550 and 20261226101900 (read December 26, 2026). The law checks each function's md5.
 CREATE TABLE public.low_chip_notices (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL,
@@ -15,23 +15,34 @@ CREATE TABLE public.low_chip_notices (
   UNIQUE (user_id, stage, bust_key)
 );
 
-CREATE OR REPLACE FUNCTION public.fn_promo_told_today(p_user uuid, p_except uuid DEFAULT NULL::uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
+CREATE FUNCTION public.fn_promo_texts_used_up(p_user uuid, p_except uuid DEFAULT NULL)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT count(*) >= 2 FROM public.low_chip_notices x
+   WHERE x.user_id = p_user AND x.created_at > now() - interval '30 days'
+     AND x.id IS DISTINCT FROM p_except
+     AND x.channels ->> 'sms' IN ('sent', 'claimed')
+$function$;
+
+CREATE FUNCTION public.fn_promo_told_today(p_user uuid, p_except uuid DEFAULT NULL)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'public'
 AS $function$
   SELECT EXISTS (SELECT 1 FROM public.low_chip_notices x
                   WHERE x.user_id = p_user AND x.created_at > now() - interval '24 hours'
                     AND x.id IS DISTINCT FROM p_except
+                    -- Recorded because two texts a month is every text; they do not take the day.
+                    AND x.stage NOT IN ('welcome_back_chips', 'ad_offer_paid', 'ad_offer_verify', 'ad_offer_expiring', 'ticket_ready')
                     AND (x.channels = '{}'::jsonb OR EXISTS (SELECT 1 FROM jsonb_each_text(x.channels) c WHERE c.value NOT LIKE 'failed%')))
 $function$;
 
-CREATE OR REPLACE FUNCTION public.fn_promo_message_claim(p_user uuid, p_stage text, p_key text, p_channel text, p_limited boolean DEFAULT true, p_club uuid DEFAULT NULL::uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
+CREATE FUNCTION public.fn_promo_message_claim(p_user uuid, p_stage text, p_key text, p_channel text, p_limited boolean DEFAULT true, p_club uuid DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'public'
 AS $function$
 DECLARE
   v_same public.low_chip_notices;
@@ -50,6 +61,10 @@ BEGIN
   IF v_same.channels ->> p_channel = 'claimed' THEN RETURN jsonb_build_object('ok', false, 'reason', 'in_progress'); END IF;
   IF p_limited AND public.fn_promo_told_today(p_user, v_same.id) THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'told_today');
+  END IF;
+  -- Asked by the sender too. Under the lock two jobs cannot both take the last text.
+  IF p_channel = 'sms' AND public.fn_promo_texts_used_up(p_user, v_same.id) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'text_cap');
   END IF;
   IF v_same.id IS NOT NULL THEN
     UPDATE public.low_chip_notices SET channels = channels || jsonb_build_object(p_channel, 'claimed') WHERE id = v_same.id RETURNING id INTO v_id;

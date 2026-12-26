@@ -127,9 +127,9 @@ describe("the welcome back push and the day's one promo message", () => {
 
   it("the fixture is production's own limit", () => {
     const md5 = (f: string) => psql(`SELECT md5(pg_get_functiondef('public.${f}'::regprocedure));`);
-    expect(md5('fn_promo_told_today(uuid,uuid)')).toBe('99b8eba073a0268f4ff5170b15e23689');
+    expect(md5('fn_promo_told_today(uuid,uuid)')).toBe('ee1e88e3070366408b0dae1bcbb815d6');
     expect(md5('fn_promo_message_claim(uuid,text,text,text,boolean,uuid)')).toBe(
-      'f0f94affaee4a1047983fe140b856690'
+      'f9e39f0fa675a07a1342199e871d4f00'
     );
     expect(md5('fn_promo_message_finish(uuid,text,text)')).toBe('94d82327903e2874ef71f583dd79e23c');
   });

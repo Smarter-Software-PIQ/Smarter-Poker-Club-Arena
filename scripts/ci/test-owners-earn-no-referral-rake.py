@@ -17,6 +17,8 @@ ASKS = next((ROOT / 'supabase/migrations').glob('*_the_referral_bonus_waiting_no
 PLAYERS = next((ROOT / 'supabase/migrations').glob('*_an_unverified_referral_notice_reaches_player_referrers_only.sql'))
 # The later migration that stops a failed notice undoing a payment, run whole.
 GUARD = next((ROOT / 'supabase/migrations').glob('*_a_referral_notice_never_stops_a_payout.sql'))
+# And the one that keeps the hourly notices out of the night.
+MORNING = next((ROOT / 'supabase/migrations').glob('*_referral_verification_notices_wait_for_morning.sql'))
 PG = pathlib.Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin'))
 work = pathlib.Path(tempfile.mkdtemp(prefix='oer-', dir='/tmp'))
 owner = []
@@ -207,6 +209,27 @@ try:
     before = bal(MEG) + bal(FRIEND)
     r = monday()
     check('a payout whose notice fails is still paid', r['settled'] == 1 and r['failed'] == 0 and bal(MEG) + bal(FRIEND) == before + 2, r)
+
+    # 8. 2026-12-26: the hourly run is quiet outside 9 AM to 8 PM Chicago.
+    q('ALTER TABLE notifications DROP CONSTRAINT broken')
+    batch()
+    friend_of(MEG, 500)
+    q(MORNING.read_text())
+    body = re.search(r'CREATE OR REPLACE FUNCTION [\s\S]*?\$function\$[\s\S]*?\$function\$;', MORNING.read_text()).group(0)
+    zone = "AT TIME ZONE 'America/Chicago'"
+    assert body.count(zone) == 1
+    # The same body on a clock that reads the given hour: only the zone differs.
+    utc = int(q("SELECT extract(hour FROM now() AT TIME ZONE 'UTC')::int"))
+    at = lambda hour: q(body.replace(zone, f"AT TIME ZONE interval '{hour - utc} hours'"))
+    heard = notes(MEG, 'referral_phone_unverified')
+    for hour in (0, 3, 8, 20, 23):
+        at(hour)
+        check(f'at {hour}:00 nobody is rung and nobody is marked', batch() == 0 and notes(MEG, 'referral_phone_unverified') == heard
+              and q(f"SELECT count(*) FROM club_referral_verification_notices WHERE downline_id='{U(500)}'") == '0')
+    at(9)
+    check('the first run after 9 tells them, once', batch() == 1 and batch() == 0 and notes(MEG, 'referral_phone_unverified') == heard + 1)
+    friend_of(MEG, 501); at(19)
+    check('7 PM is still the day', batch() == 1)
     print(f'owners earn no referral rake: {passed} checks passed')
 finally:
     run(owner + [PG / 'pg_ctl', '-D', work / 'd', '-m', 'immediate', 'stop'])
