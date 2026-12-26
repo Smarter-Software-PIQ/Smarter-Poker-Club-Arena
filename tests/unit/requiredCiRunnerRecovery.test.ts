@@ -1706,6 +1706,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
           CI_BASE_SHA:
             '${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}',
           CI_HEAD_SHA: '${{ github.sha }}',
+          CI_PR_HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
         },
         run: 'node scripts/ci/graded-code-touch.mjs',
       };
@@ -1715,6 +1716,37 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       expect(steps[index]).toStrictEqual(gradedCodeStep);
       expect(steps[index - 1].name).toBe('A docs change runs the tests that read it');
       steps.splice(index, 1);
+    }
+    // 2026-12-25: a change is judged by its own files (testedBase). Take out exactly the
+    // head each comparison names and the engine lint's base, so every fingerprint below
+    // still proves that nothing else in these three jobs moved.
+    {
+      const head = '${{ github.event.pull_request.head.sha }}';
+      const named = [
+        'typecheck_compile',
+        'typecheck_chip_journal',
+        'typecheck_fleet_throughput',
+      ].map((job) => {
+        const steps = normalized.jobs[job].steps.filter(
+          (step: { env?: Record<string, string> }) => step.env && 'CI_PR_HEAD_SHA' in step.env
+        );
+        for (const step of steps) {
+          expect(step.env.CI_PR_HEAD_SHA).toBe(head);
+          delete step.env.CI_PR_HEAD_SHA;
+        }
+        return steps.length;
+      });
+      expect(named).toEqual([3, 1, 1]);
+      const lint = normalized.jobs.typecheck_compile.steps.find(
+        (step: { name: string }) => step.name === 'Engine promises are never dropped by accident'
+      );
+      const base =
+        'base=$(node scripts/ci/tested-base.mjs)\nif [ -n "$base" ] && git diff --quiet "$base" HEAD';
+      expect(lint.run.startsWith(base)).toBe(true);
+      lint.run = lint.run.replace(
+        base,
+        'if [ -n "$CI_BASE_SHA" ] && git diff --quiet "$CI_BASE_SHA" HEAD'
+      );
     }
     // Pin the entire reviewed producer and transfer pair before reconstructing
     // the former browser shape. The historical job hash still protects every

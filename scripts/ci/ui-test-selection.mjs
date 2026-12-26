@@ -1,6 +1,10 @@
 import ts from 'typescript';
 import postcss from 'postcss';
-import { gitEnvironmentForCwd, nonRuntimeCandidatePaths } from './classify-ci-changes.mjs';
+import {
+  gitEnvironmentForCwd,
+  nonRuntimeCandidatePaths,
+  testedBase,
+} from './classify-ci-changes.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   readFileSync,
@@ -179,7 +183,14 @@ export function configOnly(path, before, after) {
   }
 }
 
-export function selectionInputs(root, base, head, isolatedStyles = false, toolingOnly = false) {
+export function selectionInputs(
+  root,
+  eventBase,
+  head,
+  isolatedStyles = false,
+  toolingOnly = false,
+  prHead = process.env.CI_PR_HEAD_SHA
+) {
   const git = (...args) =>
     execFileSync('git', args, {
       cwd: root,
@@ -188,9 +199,10 @@ export function selectionInputs(root, base, head, isolatedStyles = false, toolin
       maxBuffer: 16 * 1024 * 1024,
     });
   try {
-    if (![base, head].every((s) => /^[0-9a-f]{40}$/.test(s || '')))
+    if (![eventBase, head].every((s) => /^[0-9a-f]{40}$/.test(s || '')))
       throw Error('Missing immutable inputs');
     const current = git('rev-parse', 'HEAD').trim();
+    const base = testedBase(git, eventBase, current === head ? prHead : head);
     if (current !== head) {
       const parents = git('show', '-s', '--format=%P', current).trim().split(' ');
       if (parents.length !== 2 || !parents.includes(base) || !parents.includes(head))
@@ -308,7 +320,12 @@ export function outsideSimulationInputs(path) {
 // a move is judged as both of its paths. A wrong checkout, dirty or untracked
 // input, ambiguous ancestry, empty, oversized, incomplete or unreadable diff,
 // link, submodule or type change keeps both simulations.
-export function simulationInputsUntouched(root, base, head) {
+export function simulationInputsUntouched(
+  root,
+  eventBase,
+  head,
+  prHead = process.env.CI_PR_HEAD_SHA
+) {
   const git = (...args) =>
     execFileSync('git', args, {
       cwd: root,
@@ -318,8 +335,9 @@ export function simulationInputsUntouched(root, base, head) {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   try {
-    if (![base, head].every((s) => /^[0-9a-f]{40}$/.test(s || ''))) return false;
+    if (![eventBase, head].every((s) => /^[0-9a-f]{40}$/.test(s || ''))) return false;
     const current = git('rev-parse', 'HEAD').trim();
+    const base = testedBase(git, eventBase, current === head ? prHead : head);
     if (current !== head) {
       const parents = git('show', '-s', '--format=%P', current).trim().split(' ');
       if (parents.length !== 2 || !parents.includes(base) || !parents.includes(head)) return false;
