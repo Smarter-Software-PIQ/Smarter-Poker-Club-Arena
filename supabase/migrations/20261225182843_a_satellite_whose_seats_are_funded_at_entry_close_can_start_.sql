@@ -165,6 +165,9 @@ BEGIN
 END;
 $function$;
 
+-- Already closed in production; stated here so this file can never reopen it.
+REVOKE EXECUTE ON FUNCTION public.trg_capture_satellite_economics_on_start() FROM PUBLIC, anon, authenticated;
+
 DO $postimage$ BEGIN
   IF md5(pg_get_functiondef('public.trg_capture_satellite_economics_on_start()'::regprocedure))
        IS DISTINCT FROM '0c9875ba1a0f4bae0e2e4c7d826cef5e' THEN
