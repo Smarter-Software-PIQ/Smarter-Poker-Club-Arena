@@ -7,11 +7,13 @@
  * the read was dropped without a word, and no horse joined the line: 178 times
  * in the 24 hours to 20:12 Chicago that day, and every time from noon to 3 PM.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HorseFleetManager } from './HorseFleetManager.js';
 import { supabase } from './supabase.js';
 
 const GAME = 'game-1';
+/** A Friday afternoon in Chicago, with some of these horses on duty. */
+const NOW = Date.parse('2026-12-25T20:00:00Z');
 const HORSES = Array.from({ length: 8 }, (_, i) => `horse-${i}`);
 /** About 6 KB of ids, well under what the gateway takes. */
 const MOST_IDS_IN_ONE_ADDRESS = 150;
@@ -92,7 +94,7 @@ function fleet() {
     lightningClusterIds: async () => new Set<string>(),
     lineDutyBook: null,
     lineContext: {
-      builtAt: Date.now(),
+      builtAt: NOW,
       poolByGame: new Map([[GAME, HORSES]]),
       seatedAnywhere: new Set<string>(),
       gameInfo: new Map([[GAME, { variant: 'nlh', bigBlind: 2 }]]),
@@ -102,11 +104,10 @@ function fleet() {
 }
 
 describe('the line on arrival', () => {
+  beforeEach(() => void vi.spyOn(Date, 'now').mockReturnValue(NOW));
   afterEach(() => vi.restoreAllMocks());
 
   it('asks only about the open tables of a game with thousands of closed ones', async () => {
-    // A Friday afternoon in Chicago, with some of these horses on duty.
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-25T20:00:00Z'));
     for (const closed of [0, 300, 3765]) {
       const db = database(game(closed));
       await fleet().askLineOnArrival('main', 1);
