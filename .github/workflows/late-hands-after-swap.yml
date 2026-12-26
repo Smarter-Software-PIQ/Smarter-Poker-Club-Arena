@@ -24,6 +24,7 @@ jobs:
   read:
     name: Late hands on the new engine beside the last one
     if: >-
+      !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'repository_dispatch' &&
       github.event.workflow_run.path == '.github/workflows/auto-deploy-hetzner.yml' &&
