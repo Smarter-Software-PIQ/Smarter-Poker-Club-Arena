@@ -9,11 +9,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 // @ts-expect-error plain ESM operations module
-import {
-  READING_SQL,
-  compare,
-  msUntilReadable,
-} from '../scripts/operations/late-hands-after-swap.mjs';
+import { READING_SQL, compare, isDue } from '../scripts/operations/late-hands-after-swap.mjs';
 
 const at = '2026-12-26T16:05:16Z';
 const row = (kind: string, side: string, hands: number, late: number) => ({
@@ -71,20 +67,43 @@ describe('late hands after a swap', () => {
     expect(run.stdout).toContain('could not tell');
   });
 
-  it('waits until the last window it reads is written', () => {
-    const first = Date.parse(at);
-    expect(msUntilReadable(at, first)).toBe(42 * 60_000);
-    expect(msUntilReadable(at, first + 60 * 60_000)).toBe(0);
-    expect(msUntilReadable(null)).toBe(0);
+  it('reads each swap once, when its last window is written', () => {
+    const sha = 'ab'.repeat(20);
+    const minutes = (n: number) => Date.parse(at) + n * 60_000;
+    const sealed = {
+      created_at: at,
+      body: `Cycle: 2026-12-26 13:00 CST\nResult: SEALED | Drain\nSealed SHA: \`${sha}\`\n`,
+    };
+    expect(isDue(sha, [sealed], minutes(44))).toBe(false);
+    expect(isDue(sha, [sealed], minutes(45))).toBe(true);
+    expect(isDue(sha, [sealed], minutes(150))).toBe(true);
+    const answered = {
+      created_at: at,
+      body: `Late hands after the swap to \`${sha.slice(0, 12)}\`: no change`,
+    };
+    expect(isDue(sha, [sealed, answered], minutes(150))).toBe(false);
+    expect(isDue('cd'.repeat(20), [sealed], minutes(150))).toBe(false);
+    expect(
+      isDue(sha, [{ ...sealed, body: sealed.body.replace('SEALED', 'REFUSED') }], minutes(150))
+    ).toBe(false);
+    expect(isDue(sha, [], minutes(150))).toBe(false);
+  });
+
+  it('follows a workflow whose end GitHub announces', () => {
+    // The receiver is dispatched with GitHub's own token, and such a run starts no
+    // workflow_run: on December 26 the 1 PM swap sealed and nothing read it.
+    const workflow = parse(readFileSync('.github/workflows/late-hands-after-swap.yml', 'utf8'));
+    expect(workflow.on.workflow_run.workflows).toEqual(['Stage Exact Club Arena Engine Release']);
+    expect(readFileSync('.github/workflows/stage-engine-release.yml', 'utf8')).toContain(
+      'name: Stage Exact Club Arena Engine Release'
+    );
+    expect(workflow.jobs.read.needs).toBe('due');
   });
 
   it('only reads, and its reader is the cutover log', () => {
     expect(READING_SQL).not.toMatch(/\b(insert|update|delete|create|alter)\b/i);
     const text = readFileSync('.github/workflows/late-hands-after-swap.yml', 'utf8');
     const workflow = parse(text);
-    expect(workflow.on.workflow_run.workflows).toEqual([
-      'Auto-Deploy Hetzner Engine (on server/ changes)',
-    ]);
     expect(workflow.jobs.read.permissions).toEqual({ contents: 'read', issues: 'write' });
     expect(text).toContain('issues/11599/comments');
     expect(text).not.toMatch(/\/dispatches|gh workflow run/);
