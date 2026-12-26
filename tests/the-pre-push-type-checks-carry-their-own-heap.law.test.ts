@@ -57,7 +57,9 @@ describe('the pre-push type checks carry their own heap', () => {
     );
     expect(runs.length).toBeGreaterThanOrEqual(2); // client src/ and server/
     for (const l of runs)
-      expect(l, l.trim()).toContain('NODE_OPTIONS="$(ca_tsc_node_options)" ca_tsc_in_line "$');
+      expect(l, l.trim()).toContain(
+        'NODE_OPTIONS="$(ca_tsc_node_options)" $(declare -F ca_tsc_in_line) "$'
+      );
   });
 
   it('2. the hook sources the helper once, before the first compiler run', () => {
