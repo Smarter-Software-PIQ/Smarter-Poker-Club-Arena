@@ -45,7 +45,7 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '60s';
+SET LOCAL statement_timeout = '10s';
 
 DO $preimage$ BEGIN
   IF md5(pg_get_functiondef('public.trg_capture_satellite_economics_on_start()'::regprocedure))
