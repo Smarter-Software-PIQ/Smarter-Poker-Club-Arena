@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""What the calls a player waits for READ, on a full-size ledger (2026-12-26).
+
+Production's schema is rehearsed with no rows, where a read of a member's whole history costs nothing: 20261226023818
+passed every check and made a promo-closing add-on read 4,000 ledger rows. This plays each call in paths.json against the
+invented world in world.sql and adds up what PostgreSQL itself says every statement inside it read (auto_explain, nested
+statements included): 8 KB pages, and rows fetched by a scan. Neither number depends on how busy the machine is, so a
+runner that is slow today gives the same answer. Milliseconds are printed and never judged.
+
+  measure.py load TABLE-STATS.json       put the world into the throwaway copy
+  measure.py paths OUT.json              play every path, write what each read
+  measure.py install FILE.sql OUT.json   install one migration as `postgres` does, write what it read
+  measure.py compare BEFORE.json AFTER.json [INSTALL.json ...] [--accepted MIGRATION.sql ...]
+  measure.py analyze-new                 statistics for the tables an install created
+
+REHEARSAL_ADMIN_PSQL is a superuser psql prefix for the throwaway copy. Never a production URL.
+
+THREE ANSWERS, NEVER ONE FOR ANOTHER. compare exits 0 (fine), 1 (slower) or 3 (could not tell). A path that does not
+play, before or after, was not measured: that is could not tell, and it is said even when every other path is fine.
+"""
+import functools
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+FINE, SLOWER, UNKNOWN = 0, 1, 3
+
+# WHAT IS JUDGED: the pages a path's scans touch, with every 100 rows they fetch counted as one page more, which is
+# PostgreSQL's own price for a row (cpu_tuple_cost 0.01 against seq_page_cost 1). A scan of a whole table is charged
+# the pages that table has in PRODUCTION (table-stats.json), because the world holds only a sample of it.
+ROWS_PER_PAGE = 100
+# THE LIMIT. A path is slower when one function inside it reads over MORE pages more than it did, and over TIMES what it
+# did, and the path as a whole reads that much more too (work that only moved to another function is not new work).
+# 1,000 pages: production read 1,496 of them from disk in 4.3 s on December 26, so this is about three seconds of waiting.
+# One busy member's history in the world costs 3,300, so one new history read for one player is always seen, and a new
+# indexed question (tens of rows, a few pages) never is. Three measurements of one unchanged copy moved by under 100.
+# It is asked of each function because an add-on batch already reads 30,000 pages, where a new 3,000 would be 10 percent.
+MORE, TIMES = 1000, 1.5
+# A Seq Scan that fetched fewer rows than this stopped early, or the world holds none of that table: it is not scaled up.
+WHOLE = 1000
+# An install has no "before". Its own time limit is 8 s and the world holds under 1/90 of production's ledger, so an
+# install that reads more than this here cannot finish there. Building an index is not counted (its own guard has it).
+INSTALL = 50_000
+
+WATCH = """
+SET auto_explain.log_min_duration = 0; SET auto_explain.log_analyze = on; SET auto_explain.log_buffers = on;
+SET auto_explain.log_timing = off; SET auto_explain.log_nested_statements = on; SET auto_explain.log_format = json;
+SET auto_explain.log_level = notice; SET auto_explain.sample_rate = 1; SET client_min_messages = notice;
+"""
+QUIET = "SET auto_explain.log_min_duration = -1;"
+
+
+def psql(sql, user=None, timeout=600):
+    prefix = shlex.split(os.environ["REHEARSAL_ADMIN_PSQL"])
+    if user:
+        prefix[prefix.index("-U") + 1] = user
+    return subprocess.run([*prefix, "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-v", "SHOW_CONTEXT=always", "-f", "-"],
+                          input=sql, text=True, capture_output=True, timeout=timeout)
+
+
+MESSAGE = re.compile(r"^(?:psql:\S+: )?(NOTICE|WARNING|INFO|LOG|ERROR|FATAL|DEBUG):  ", re.M)
+CALLER = re.compile(r'^(?:CONTEXT:  )?(?:PL/pgSQL function ([\w."$]+)[( ]|SQL function "([^"]+)")', re.M)
+
+
+def nodes(plan):
+    yield plan
+    for child in plan.get("Plans", []):
+        yield from nodes(child)
+
+
+@functools.cache
+def production_pages():
+    run = psql("SELECT json_object_agg(relname, rel_pages) FROM fullsize.stat;")
+    return json.loads(run.stdout or "null") or {}
+
+
+def cost(f):
+    return f["pages"] + f["rows"] // ROWS_PER_PAGE
+
+
+def touched(node):
+    return node.get("Shared Hit Blocks", 0) + node.get("Shared Read Blocks", 0)
+
+
+def reads(output, production):
+    """Every statement the output reports, as (function, pages its scans touched, rows they fetched, its worst scan).
+
+    Only scans are counted: catalog lookups and planning belong to the session, not to the change. A statement's plan
+    includes the pages of every function it called, and those report their own statements, so they are taken off.
+    """
+    starts = [m.start() for m in MESSAGE.finditer(output)] + [len(output)]
+    done, waiting = [], []
+    for a, b in zip(starts, starts[1:]):
+        text = output[a:b]
+        found = re.search(r"duration: [\d.]+ ms  plan:\s*\n", text)
+        if not found:
+            continue
+        plan, end = json.JSONDecoder().raw_decode(text[found.end():].lstrip())
+        plan = plan["Plan"]
+        callers = [x or y for x, y in CALLER.findall(text[found.end() + end:])]
+        pages = touched(plan)
+        # PostgreSQL reports a statement when it ends, so what it called is already in the list, one level deeper.
+        inside = [w for w in waiting if w[0] > len(callers)]
+        waiting = [w for w in waiting if w[0] <= len(callers)] + [(len(callers), pages)]
+        rows, scanned, extra, worst = 0, 0, 0, (0, "")
+        for n in nodes(plan):
+            if "Relation Name" not in n or n["Node Type"] in ("ModifyTable", "Bitmap Index Scan"):
+                continue
+            got = round((n.get("Actual Rows", 0) + n.get("Rows Removed by Filter", 0)
+                         + n.get("Rows Removed by Index Recheck", 0)) * n.get("Actual Loops", 1))
+            rows += got
+            own = touched(n) - sum(touched(c) for c in n.get("Plans", []) if "Relation Name" in c)
+            whole = n["Node Type"] == "Seq Scan" and got >= WHOLE * n["Actual Loops"]
+            scanned += max(own, production.get(n["Relation Name"], 0) * n["Actual Loops"] if whole else 0)
+            extra += max(0, production.get(n["Relation Name"], 0) * n["Actual Loops"] - own) if whole else 0
+            worst = max(worst, (got, f"{n['Node Type']} on {n['Relation Name']}"
+                                + (f" using {n['Index Name']}" if n.get("Index Name") else "")))
+        done.append((callers[0] if callers else "(the call itself)", min(scanned, max(0, pages - sum(w[1] for w in inside)) + extra), rows, worst))
+    return done
+
+
+def total(output):
+    by = {}
+    for name, pages, rows, worst in reads(output, production_pages()):
+        f = by.setdefault(name, {"statements": 0, "pages": 0, "rows": 0, "worst": [0, ""]})
+        f["statements"] += 1
+        f["pages"] += pages
+        f["rows"] += rows
+        f["worst"] = max(f["worst"], list(worst))
+    return {"pages": sum(f["pages"] for f in by.values()), "rows": sum(f["rows"] for f in by.values()), "functions": by}
+
+
+def why_not(run):
+    error = re.search(r"(?:ERROR|FATAL):  .*", run.stderr)
+    return (error.group(0) if error else run.stderr.strip()[-300:] or f"psql exit {run.returncode}")[:400]
+
+
+def load(stats):
+    counts = "CREATE TABLE fullsize.stat (schemaname text, relname text, est_rows bigint, rel_pages bigint);\n" + "".join(
+        f"INSERT INTO fullsize.stat VALUES ('{r['schemaname']}', '{r['relname']}', {int(r['est_rows'])}, {int(r['rel_pages'])});\n"
+        for r in json.loads(Path(stats).read_text()) if re.fullmatch(r"\w+", r["relname"]))
+    for step, sql in (("world.sql", (HERE / "world.sql").read_text()),
+                      ("fill.sql", "BEGIN;" + counts + "COMMIT;" + (HERE / "fill.sql").read_text()),
+                      # Statistics are taken once and then left alone: a plan must not change because a worker woke up.
+                      ("statistics", "ALTER SYSTEM SET autovacuum = off;\nSELECT pg_reload_conf();\nVACUUM (ANALYZE);")):
+        began = time.time()
+        run = psql(sql)
+        if run.returncode:
+            print(f"COULD NOT TELL: the full-size world does not load ({step}): {why_not(run)}")
+            return UNKNOWN
+        print(f"  {step}: {time.time() - began:.0f} s", flush=True)
+    print("  " + psql("""SELECT (SELECT count(*) FROM chip_ledger) || ' ledger rows; ' || (SELECT count(*) FROM fullsize.filled)
+        || ' more large tables filled, ' || (SELECT count(DISTINCT rel) FROM fullsize.unfilled) || ' not (their own rules refuse invented rows)'""").stdout.strip())
+    return FINE
+
+
+def play(path):
+    # Once to warm the session (its plans and catalog reads would otherwise be counted), then once for the answer.
+    call = f"{path['call']}\nSET CONSTRAINTS ALL IMMEDIATE;"
+    run = psql(f"""SET search_path = public, extensions; SET statement_timeout = '120s'; BEGIN;
+{path['setup']}
+SAVEPOINT ready; {call} ROLLBACK TO ready;
+\\echo MEASURED
+\\warn MEASURED
+{WATCH}
+{call}
+{QUIET}
+\\echo ANSWER
+{path['ok']};
+ROLLBACK;""")
+    if run.returncode:
+        return {"error": why_not(run)}
+    if run.stdout.strip().rsplit("ANSWER", 1)[-1].strip() != "t":
+        return {"error": "the call returned, but what it should have written is not there"}
+    return total(run.stderr.split("MEASURED", 1)[1])
+
+
+def paths(out):
+    result = {}
+    for path in json.loads((HERE / "paths.json").read_text())["paths"]:
+        began = time.time()
+        got = play(path)
+        got["ms"] = round((time.time() - began) * 1000)
+        result[path["name"]] = got
+        print(f"  {path['name']}: " + (f"NOT MEASURED ({got['error']})" if "error" in got else
+              f"{got['rows']:,} rows, {got['pages']:,} pages"), flush=True)
+    Path(out).write_text(json.dumps(result, indent=1))
+
+
+def install(file, out):
+    name = Path(file).name
+    began = time.time()
+    # A migration runs as `postgres`, which may not switch the watch on for itself: the superuser sets it on the role.
+    names = dict(re.findall(r"SET (auto_explain\.\w+) = ([\w-]+);", WATCH))
+    psql("".join(f"ALTER ROLE postgres SET {k} = '{v}';" for k, v in names.items()))
+    try:
+        run = psql(Path(file).read_text(), user="postgres")
+    finally:
+        psql("".join(f"ALTER ROLE postgres RESET {k};" for k in names))
+    got = {"file": name, **total(run.stderr), "ms": round((time.time() - began) * 1000)}
+    if run.returncode:
+        got["error"] = why_not(run)
+        got["timeout"] = "statement timeout" in run.stderr
+    Path(out).write_text(json.dumps(got, indent=1))
+    print(f"  install {name}: {got['rows']:,} rows, {got['pages']:,} pages" + (f", {got['error']}" if run.returncode else ""), flush=True)
+
+
+NONE = {"pages": 0, "rows": 0}
+
+
+def slower_in(was, now):
+    """The functions that read over the limit more than they did; none when the path as a whole does not."""
+    if cost(now) - cost(was) <= MORE:
+        return []
+    before = {name: cost(f) for name, f in was["functions"].items()}
+    return [name for name, f in now["functions"].items() if cost(f) - before.get(name, 0) > MORE and cost(f) > before.get(name, 0) * TIMES]
+
+
+def blame(was, now):
+    """The three functions whose reads grew most, and the scan to look at in each."""
+    lines = []
+    for name, f in now["functions"].items():
+        b = was["functions"].get(name, NONE)
+        if cost(f) - cost(b) > MORE / 20:
+            lines.append((cost(f) - cost(b), f"    {name}: {f['pages'] - b['pages']:+,} pages, {f['rows'] - b['rows']:+,} rows; "
+                                             f"its largest read is {f['worst'][0]:,} rows by {f['worst'][1]}"))
+    return [line for _, line in sorted(lines, reverse=True)[:3]]
+
+
+def compare(before, after, installs=(), accepted=None):
+    accepted = accepted or {}
+    slower, unknown, say = [], [], []
+    for name, now in after.items():
+        was = before.get(name, {"error": "it was not played before the change"})
+        for when, got in (("before", was), ("with", now)):
+            if "error" in got:
+                unknown.append(name)
+                say.append(f"COULD NOT TELL  {name}: it did not play {when} the change: {got['error']}")
+                break
+        else:
+            line = (f"{name}: {was['pages']:,} pages and {was['rows']:,} rows before, {now['pages']:,} and {now['rows']:,} with the "
+                    f"change ({was['ms']} ms and {now['ms']} ms of wall clock, not judged)")
+            more = bool(slower_in(was, now))
+            if more and name not in accepted:
+                slower.append(name)
+            say.append(("fine            " if not more else "slower, accepted " if name in accepted else "SLOWER          ") + line)
+            if more:
+                say += blame(was, now) + ([f"    the migration accepts it: {accepted[name]}"] if name in accepted else [])
+    for got in installs:
+        line = f"install of {got['file']}: {got['pages']:,} pages and {got['rows']:,} rows ({got['ms']} ms, not judged)"
+        if got.get("timeout") or cost(got) > INSTALL:
+            slower.append(got["file"])
+            say.append(f"SLOWER          {line}" + (f"; {got['error']}" if "error" in got else ""))
+            say += blame({"functions": {}}, got)
+        elif "error" in got:
+            unknown.append(got["file"])
+            say.append(f"COULD NOT TELL  {line}: it did not install on the full copy: {got['error']}")
+        else:
+            say.append(f"fine            {line}")
+    if not after:
+        unknown.append("every path")
+        say.append("COULD NOT TELL  no path was played")
+    answer = SLOWER if slower else UNKNOWN if unknown else FINE
+    head = {FINE: "FINE: no path a player waits on reads much more than it did.",
+            SLOWER: f"SLOWER: {', '.join(slower)}.",
+            UNKNOWN: f"COULD NOT TELL: {', '.join(unknown)}. Nothing measured got slower, and that is not the same as fine."}[answer]
+    if slower:
+        say.append("")
+        say.append(f"A path is slower when a function in it reads over {MORE:,} pages more than it did ({ROWS_PER_PAGE} rows count as a page) and over {TIMES} times as much. "
+                   "Give the read named above an index it can use, ask it only when its answer matters, or ask it outside the call. "
+                   "If the extra work is the point of the change, say in the migration `-- @full-ledger-cost-ok: <path>: <why the player should wait>`.")
+    if slower and unknown:
+        say.append(f"Also could not tell: {', '.join(unknown)}.")
+    return answer, [head, *say]
+
+
+ACCEPT = re.compile(r"^-- @full-ledger-cost-ok:\s*([^:\n]+):\s*(\S.{19,})$", re.M)
+
+
+def main(argv):
+    if argv[:1] == ["load"] and len(argv) == 2:
+        return load(argv[1])
+    if argv[:1] == ["paths"] and len(argv) == 2:
+        paths(argv[1])
+        return FINE
+    if argv == ["analyze-new"]:
+        # A table the change created has no statistics yet; production's autovacuum would have taken them.
+        run = psql("""SELECT format('ANALYZE %s;', relid::regclass) FROM pg_stat_user_tables WHERE last_analyze IS NULL AND n_live_tup > 0 \\gexec""")
+        return UNKNOWN if run.returncode else FINE
+    if argv[:1] == ["install"] and len(argv) == 3:
+        install(argv[1], argv[2])
+        return FINE
+    if argv[:1] == ["compare"] and len(argv) >= 3:
+        at = argv.index("--accepted") if "--accepted" in argv else len(argv)
+        accepted = {m[0].strip(): m[1].strip() for f in argv[at + 1:] for m in ACCEPT.findall(Path(f).read_text())}
+        got = [json.loads(Path(f).read_text()) for f in argv[1:at]]
+        answer, lines = compare(got[0], got[1], got[2:], accepted)
+        print("\n".join(lines))
+        return answer
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

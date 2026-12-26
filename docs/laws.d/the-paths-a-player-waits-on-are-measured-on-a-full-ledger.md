@@ -1,0 +1,3 @@
+# tests/the-paths-a-player-waits-on-are-measured-on-a-full-ledger.law.test.ts
+
+A pull request that adds or changes a migration has the cash buy-in, tournament registration, add-on, rebuy and hand save played before and after it on production's schema filled with invented rows (`scripts/ci/full-ledger/`). What is judged is the pages and rows each function reads, never the clock. Slower refuses the merge through the required check `Ordinary migrations apply, probe and prove on production's schema`; could not tell turns the job red and is never called fine. The double save race runs in the same job.
