@@ -227,9 +227,16 @@ def protected_change(sql):
         else "",
         without_privileges,
     )
+    # A dynamic rewrite of an owned function reads that function's own
+    # definition: its signature is a quoted literal handed to the catalog
+    # ('public.fn_claim_message_push(uuid,uuid)'::regprocedure). An owned
+    # function merely CALLED inside a rewritten unrelated body is not one: on
+    # 2026-12-25 the owner page route (fn_ca_a_real_alert_reaches_the_owner,
+    # 20261225165344) began to call fn_send_message_once, which changes no
+    # message delivery writer (20261225165344).
+    owned_signature = re.compile(r"'" + schema + r'"?(?:' + names + r')"?\s*\(', re.I)
     dynamic = re.search(r"\bEXECUTE\b", dynamic_source, re.I) and re.search(
-        r"pg_get_functiondef|regprocedure|to_regproc", dynamic_source, re.I) and any(
-            re.search(r"\b" + re.escape(name) + r"\b", dynamic_source, re.I) for name in OWNED_FUNCTIONS)
+        r"pg_get_functiondef|regprocedure|to_regproc", dynamic_source, re.I) and owned_signature.search(dynamic_source)
     event = re.search(r"""['"](?:message_receipt|new_message)['"]""", source, re.I)
     retention = re.search(r'\b(?:DELETE\s+FROM|TRUNCATE\s+(?:TABLE\s+)?)\s*' + schema + r'"?messenger_send_requests\b', source, re.I)
     acl = any(
@@ -275,6 +282,12 @@ def writer_coverage():
     check("future-writer guard leaves an unrelated definer that calls an owned helper alongside a DO edit of an unrelated function alone",
           not protected_change("CREATE OR REPLACE FUNCTION public.fn_unrelated() RETURNS boolean LANGUAGE sql AS $fn$SELECT public.fn_caller_is_engine()$fn$;\n"
                                "DO $edit$ DECLARE v text; BEGIN v := pg_get_functiondef('public.fn_other()'::regprocedure); EXECUTE v; END $edit$;"))
+    check("future-writer guard leaves a DO edit of an unrelated function whose new body calls an owned writer alone",
+          not protected_change("DO $patch$ DECLARE v text := pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure); BEGIN\n"
+                               "EXECUTE replace(v, 'END LOOP;', $l$END LOOP; PERFORM public.fn_send_message_once(c, s, r, b, 'text', '{}');$l$); END $patch$;"))
+    check("future-writer guard refuses a DO edit that reads an owned writer's definition",
+          protected_change("DO $patch$ DECLARE v text := pg_get_functiondef('public.fn_send_message_once(uuid,uuid,uuid,text,text,jsonb)'::regprocedure); BEGIN\n"
+                               "EXECUTE replace(v, 'a', 'b'); END $patch$;"))
     check("future-writer guard does not mistake a line comment for a writer",
           not protected_change("-- CREATE FUNCTION public.fn_claim_message_push()\nSELECT 1;"))
 

@@ -16,7 +16,13 @@
  *                                  or evicted view, a cutoff). The measured defect: it is counted here on every
  *                                  decision until the one-memory fix removes it, and its daily count is read by
  *                                  scripts/ops/horse-opponent-memory-continuity.mjs (C5).
- * In a test (strict) the first two throw.
+ *   observer_memory_no_count       a dealt opponent who has not folded is missing from the counts (2026-12-25,
+ *                                  memfix34): NEVER. Heads-up against a sat-out seat that is still dealt in, the
+ *                                  record stored no `or` at all until then
+ *                                  (docs/horse-root-causes.d/a-dealt-opponent-who-sat-out-was-left-out-of-the-count.md).
+ *                                  Judged from the public dealt census alone, in every game; a state with no census
+ *                                  is not judged.
+ * In a test (strict) the first two and the last throw.
  */
 import type { HorseObserverViewNote } from './observerReads.js';
 import { oneMemoryFamilyOf } from './oneOpponentMemory.js';
@@ -24,7 +30,8 @@ import { oneMemoryFamilyOf } from './oneOpponentMemory.js';
 export type OpponentMemoryFinding =
   | 'observer_memory_not_own_view'
   | 'observer_memory_fell_in_view'
-  | 'observer_memory_fell_new_view';
+  | 'observer_memory_fell_new_view'
+  | 'observer_memory_no_count';
 
 export class OpponentMemoryContinuityError extends Error {}
 
@@ -43,7 +50,7 @@ export class OpponentMemoryContinuity {
   check(
     request: {
       player?: { user_id?: unknown } | null;
-      gameState?: { players?: unknown; gameVariant?: unknown } | null;
+      gameState?: { players?: unknown; gameVariant?: unknown; dealtSeatIds?: unknown } | null;
     },
     records: ReadonlyArray<readonly [number, number]>,
     note: HorseObserverViewNote | null,
@@ -51,8 +58,29 @@ export class OpponentMemoryContinuity {
   ): OpponentMemoryFinding[] {
     const hero = request.player?.user_id;
     const players = request.gameState?.players;
-    if (typeof hero !== 'string' || !Array.isArray(players) || note === null) return [];
+    if (typeof hero !== 'string' || !Array.isArray(players)) return [];
     const found = new Set<OpponentMemoryFinding>();
+    // EVERY DEALT OPPONENT WHO HAS NOT FOLDED IS COUNTED (2026-12-25). Read from the census itself, not through the
+    // record's own reader, so a reader that leaves a seat out is caught here.
+    const dealt = request.gameState?.dealtSeatIds;
+    if (Array.isArray(dealt) && dealt.length > 0) {
+      const counted = new Set(records.map(([seat]) => seat));
+      for (const p of players as Array<{
+        user_id?: unknown;
+        seat?: unknown;
+        is_folded?: unknown;
+      } | null>) {
+        if (!p || typeof p.user_id !== 'string' || p.user_id === hero) continue;
+        if (typeof p.seat !== 'number' || p.is_folded === true || !dealt.includes(p.seat)) continue;
+        if (counted.has(p.seat)) continue;
+        found.add('observer_memory_no_count');
+        if (this.strict)
+          throw new OpponentMemoryContinuityError(
+            `a dealt opponent who has not folded (seat ${p.seat}) is missing from the decision's opponent counts`
+          );
+      }
+    }
+    if (note === null) return [...found];
     if (viewOwnerId !== null && viewOwnerId.toLowerCase() !== hero.toLowerCase()) {
       found.add('observer_memory_not_own_view');
       if (this.strict)

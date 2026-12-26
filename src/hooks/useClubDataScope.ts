@@ -19,6 +19,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuthUser } from './useAuthUser';
+import { masterBus } from '../core/MasterBus';
 import { isUUID, resolveClubUUID } from '../utils/clubIdResolver';
 
 export type ClubDataScope = 'club' | 'downline' | null;
@@ -62,6 +63,48 @@ export function clearClubDataScopeCache(): void {
   memory.clear();
 }
 
+const inFlight = new Map<string, Promise<ClubDataScope | undefined>>();
+
+/**
+ * One read per account and club at a time, shared by the footer, the Club
+ * Operations doors and ClubDataGuard (one RPC where there used to be two on
+ * every Data visit). Resolves `undefined` when the answer is unknown; an
+ * unknown permission never opens anything.
+ */
+export function fetchClubDataScope(
+  userId: string,
+  club: string
+): Promise<ClubDataScope | undefined> {
+  const key = cacheKey(userId, club);
+  const pending = inFlight.get(key);
+  if (pending) return pending;
+  const read = (async (): Promise<ClubDataScope | undefined> => {
+    try {
+      const id = isUUID(club) ? club : await resolveClubUUID(club);
+      if (!id || !isUUID(id)) return undefined;
+      const { data, error } = await supabase.rpc('fn_ca_club_data_scope', { p_club_id: id });
+      if (error) return undefined;
+      const scope: ClubDataScope = data === 'club' || data === 'downline' ? data : null;
+      writeCache(userId, club, scope);
+      return scope;
+    } catch {
+      return undefined;
+    } finally {
+      inFlight.delete(key);
+    }
+  })();
+  inFlight.set(key, read);
+  return read;
+}
+
+/**
+ * THE REMEMBERED ANSWER IS A HINT, NOT THE ANSWER (Dan 2026-12-24). The
+ * session cache paints the footer without a flicker, but the database is asked
+ * again on every mount, when the tab comes back into view and when a member's
+ * role changes. It used to be asked once per session: an agent promoted to
+ * admin kept "Agent Data", and a removed agent kept the Data door, until the
+ * app was closed.
+ */
 export function useClubDataScope(club: string | null | undefined): {
   scope: ClubDataScope;
   known: boolean;
@@ -70,30 +113,34 @@ export function useClubDataScope(club: string | null | undefined): {
   const userId = user?.id ?? null;
   const cached = readCachedClubDataScope(userId, club);
   const [answer, setAnswer] = useState<{ key: string; scope: ClubDataScope } | null>(null);
+  const [revision, setRevision] = useState(0);
   const key = userId && club ? cacheKey(userId, club) : null;
 
   useEffect(() => {
-    if (!userId || !club || cached !== undefined) return;
+    if (!userId || !club) return;
     let dead = false;
-    void (async () => {
-      try {
-        const id = isUUID(club) ? club : await resolveClubUUID(club);
-        if (!id || !isUUID(id)) return;
-        const { data, error } = await supabase.rpc('fn_ca_club_data_scope', { p_club_id: id });
-        if (dead || error) return;
-        const scope: ClubDataScope = data === 'club' || data === 'downline' ? data : null;
-        writeCache(userId, club, scope);
-        setAnswer({ key: cacheKey(userId, club), scope });
-      } catch {
-        /* unknown stays unknown: the member doors stay up */
-      }
-    })();
+    void fetchClubDataScope(userId, club).then((scope) => {
+      if (!dead && scope !== undefined) setAnswer({ key: cacheKey(userId, club), scope });
+    });
     return () => {
       dead = true;
     };
-  }, [userId, club, cached]);
+  }, [userId, club, revision]);
 
-  if (cached !== undefined) return { scope: cached, known: true };
+  useEffect(() => {
+    const askAgain = () => setRevision((value) => value + 1);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') askAgain();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    const unsubscribe = masterBus.subscribeDebounced('MEMBER_ROLE_CHANGED', askAgain, 150);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      unsubscribe();
+    };
+  }, []);
+
   if (answer && answer.key === key) return { scope: answer.scope, known: true };
+  if (cached !== undefined) return { scope: cached, known: true };
   return { scope: null, known: false };
 }

@@ -1,5 +1,9 @@
 import { verifiedSavedPresence } from './savedProfilePresence.js';
 import { clearDecisionHud, installDecisionHud } from '../opponentHud/OpponentHud.js';
+import {
+  clearDecisionShownJams,
+  installDecisionShownJams,
+} from '../opponentHud/ShownJamDecision.js';
 import { opponentRecordSizesBySeat } from './opponentRecordSizes.js';
 import { OpponentMemoryContinuity } from './opponentMemoryContinuity.js';
 /** record only (`or`); one reader shared with the replay (opponentRecordSizes.ts) */
@@ -4006,6 +4010,7 @@ export class HorseDecisionWorkerRuntime {
     // (journaled with it); absent installs nothing, so every read answers as before.
     installDecisionHud(request.opponentHud);
     installDecisionRecord(request.opponentRecord);
+    installDecisionShownJams(request.shownJams);
     installOmahaTurn4bHudProviders();
     try {
       let rangeCapture: HorseRangeConsumptionCapture | undefined;
@@ -4706,6 +4711,8 @@ export class HorseDecisionWorkerRuntime {
         this.deps.noteFeature('observer_memory_fell_in_view');
       if (memoryFindings.includes('observer_memory_not_own_view'))
         this.deps.noteFeature('observer_memory_not_own_view');
+      if (memoryFindings.includes('observer_memory_no_count'))
+        this.deps.noteFeature('observer_memory_no_count');
       const decisionRecord = buildHorseDecisionRecordCore(captured.value, {
         ruleReceipts: decisionRuleReceiptsSoFar(),
         tournamentNote: decisionTournamentNoteSoFar(),
@@ -4717,6 +4724,8 @@ export class HorseDecisionWorkerRuntime {
         observerView,
         governorScale,
         computeMs,
+        // THE DRAW SEED (2026-12-25, replay35): record only, the value this decision's stream was restored to above.
+        rngSeed: rngBefore,
       });
       // Reserve before promising issuance. The synchronous lane cannot run a
       // commit until send returns; a failed send relinquishes only this reservation.
@@ -4903,6 +4912,7 @@ export class HorseDecisionWorkerRuntime {
     } finally {
       clearDecisionRecord();
       clearDecisionHud();
+      clearDecisionShownJams();
     }
   }
 
@@ -5728,6 +5738,7 @@ export class HorseDecisionWorkerRuntime {
       // deferred staged re-decisions never drift against ambient HorseMind state.
       installDecisionHud(task.request.opponentHud);
       installDecisionRecord(task.request.opponentRecord);
+      installDecisionShownJams(task.request.shownJams);
       installOmahaTurn4bHudProviders();
       try {
         // RARE-SPOT ADMISSION (2026-12-01): a held eligible pick re-decided after other jobs ran reads its decision's
@@ -5866,6 +5877,7 @@ export class HorseDecisionWorkerRuntime {
       } finally {
         clearDecisionRecord();
         clearDecisionHud();
+        clearDecisionShownJams();
       }
     }
   }
@@ -5977,6 +5989,7 @@ export class HorseDecisionWorkerRuntime {
   private executeDeep(request: DeepHorseDecisionRequest): HorseLifecycleOutcome {
     installDecisionHud((request as { opponentHud?: unknown }).opponentHud);
     installDecisionRecord((request as { opponentRecord?: unknown }).opponentRecord);
+    installDecisionShownJams((request as { shownJams?: unknown }).shownJams);
     installOmahaTurn4bHudProviders();
     try {
       let rangeCapture: HorseRangeConsumptionCapture | undefined;
@@ -6327,6 +6340,8 @@ export class HorseDecisionWorkerRuntime {
         // were stored on 710 decisions Dec 20-22).
         opponentRecords: retained.opponentRecords,
         observerView: retained.observerView,
+        // THE DRAW SEED (2026-12-25, replay35): record only; the second look ran on the fast look's own value.
+        rngSeed: request.rngBefore,
       });
       this.send({
         type: 'DEEP_RESULT',
@@ -6367,6 +6382,7 @@ export class HorseDecisionWorkerRuntime {
     } finally {
       clearDecisionRecord();
       clearDecisionHud();
+      clearDecisionShownJams();
     }
   }
 

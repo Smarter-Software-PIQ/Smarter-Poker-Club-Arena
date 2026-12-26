@@ -2,6 +2,7 @@ import { detachPlain } from '../../lib/detachPlain.js';
 import { horseSavedProfilePresence } from '../../services/HorseSavedProfilePresence.js';
 import { noteOmahaMathCoreSwitchDelivered } from '../omahaMathCore/OmahaMathCoreSwitchState.js';
 import { noteOwnPublicHistoryAsOfReadSwitchDelivered } from './ownPublicHistoryAsOfReadSwitch.js';
+import { noteTournamentBreakMemorySwitchDelivered } from './tournamentBreakMemorySwitch.js';
 import {
   HorseRequestRetentionBudget,
   combineHorseRequestAllowanceMetrics,
@@ -141,6 +142,7 @@ import {
   type DeliveredSwitchConfigs,
   deliveredSwitchConfigsNote,
   ownPublicHistoryAsOfReadGate,
+  tournamentBreakKeepsMemoryGate,
   deliveredSwitchConfigsPrevious,
   horseDecisionReceiptRefusalForGates,
   omahaMathCoreGate,
@@ -1921,6 +1923,8 @@ export class LiveHorseDecisionWorkerClient {
       noteOmahaMathCoreSwitchDelivered(inForce);
       // determ21: the shared own-history read cache reads ownPublicHistoryIsAsOfItsRead from the same delivery.
       noteOwnPublicHistoryAsOfReadSwitchDelivered(ownPublicHistoryAsOfReadGate(inForce));
+      // seat37: the tournament snapshot builder reads aTournamentBreakKeepsTheHorsesMemory from the same delivery.
+      noteTournamentBreakMemorySwitchDelivered(tournamentBreakKeepsMemoryGate(inForce));
       return true;
     } catch {
       return false;

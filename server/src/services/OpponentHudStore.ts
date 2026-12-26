@@ -31,11 +31,14 @@
  */
 import {
   HUD_FAMILIES,
+  HUD_STORE_FAMILIES,
+  HUD_STORE_ONLY_FAMILIES,
   applyHudHand,
   emptyHudProfile,
   extractHandDeltas,
   familyForVariant,
-  handRecordFromRow,
+  storeFamilyForVariant,
+  storeHandRecordFromRow,
   hudDayOf,
   hudHandDigest,
   hudIdPrefix,
@@ -44,9 +47,12 @@ import {
   validHudProfile,
   type HudFamily,
   type HudHandRecord,
+  type HudReadFamily,
   type HudStreet,
   type OpponentHudProfile,
 } from '../engine/opponentHud/OpponentHudProfile.js';
+import { validShownJams } from '../engine/opponentHud/ShownJamRecord.js';
+import type { ShownJamsField } from '../engine/opponentHud/ShownJamDecision.js';
 import {
   OPPONENT_HUD_OPTION,
   buildHudPacket,
@@ -173,6 +179,8 @@ export const HUD_LIVE_SNAPSHOT_FAMILIES: readonly HudFamily[] = ['plo4', 'plo5']
  */
 export const HUD_NLH_RIVER_CONSUMERS: readonly string[] = [
   'holdemRiverBluffIsPricedOnPeople',
+  // sweep41 2026-12-25 (default off): the opening bluff reads the same sized river record
+  'holdemOpeningBluffIsPriced',
   'holdemFacingBetIsTwoSidedAndRecencyPriced',
   // holdem-honest-v2 2026-12-08: the facing bet priced on his own evidence (HUD honesty/value shift)
   'holdemFacingBetIsPlannedOnOwnEvidence',
@@ -187,6 +195,8 @@ export const HUD_NLH_RIVER_CONSUMERS: readonly string[] = [
  */
 export const HUD_NLH_TURN_CONSUMERS: readonly string[] = [
   'holdemTurnBluffIsPricedOnPeople',
+  // sweep41 2026-12-25 (default off): the opening bluff reads the same sized turn record
+  'holdemOpeningBluffIsPriced',
   'holdemFacingBetIsTwoSidedAndRecencyPriced',
   // holdem-honest-v2 2026-12-08: the facing bet priced on his own evidence (HUD honesty/value shift)
   'holdemFacingBetIsPlannedOnOwnEvidence',
@@ -219,6 +229,14 @@ export const HUD_NLH_PREFLOP_CONSUMERS: readonly string[] = ['holdemCashAdaptati
 export const HUD_NLH_TOURNAMENT_CONSUMERS: readonly string[] = [
   'holdemTournamentPostflopParityIsPriced',
   'holdemTournamentShortStackAndBountyIsPriced',
+];
+/**
+ * THE SHOWN RE-JAM RECORD's reader (rejam38, 2026-12-25): while this option is active (on, shadow, on_shadow, or an
+ * active split trial) the store is maintained and a Hold'em tournament preflop decision facing ONE all-in opponent
+ * carries that opponent's 18 shown re-jam counts (shownJamsSnapshotField). Off: nothing attaches (byte-identical {}).
+ */
+export const HUD_SHOWN_JAM_CONSUMERS: readonly string[] = [
+  'holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams',
 ];
 /**
  * Omaha lifetime HUD consumers (X-C4): while any of these options is active (on, shadow, on_shadow, or an active
@@ -257,6 +275,8 @@ export type HudAlertName =
 /** load failures (timeouts and errors) in one alert window that raise OpponentHudLoadFailing */
 export const HUD_ALERT_LOAD_FAILURES = 5;
 export const HUD_ALERT_WINDOW_MS = 5 * 60_000;
+/** how often a process that keeps fewer store-only families than exist asks the database again (plo6mem31) */
+export const HUD_STORE_FAMILIES_RETRY_MS = 10 * 60_000;
 /** the nightly reconciliation runs for the previous Chicago day from this Chicago hour */
 export const HUD_RECONCILE_HOUR = 4;
 export const HUD_RECONCILE_MINUTE = 40;
@@ -301,9 +321,33 @@ export interface OpponentHudStoreDeps {
     signal: AbortSignal,
     untilIso?: string
   ): Promise<{ id: string; created_at: string }[]>;
+  /**
+   * The same page as `handsPage` with the hands of the store-only families in it (fn_opponent_hud_hands_page_v3;
+   * plo6mem31, 2026-12-25). Read by the store ONLY while it keeps a store-only family; `handsPage` stays the page of
+   * the three decision families, for the store before it keeps one and for the player HUD's catch-up, which reads
+   * `handsPage` and nothing else. Optional: absent, the store pages `handsPage` and a store-only family is caught up
+   * by its backfill alone.
+   */
+  storeHandsPage?(
+    afterAt: string,
+    afterId: string,
+    limit: number,
+    signal: AbortSignal,
+    untilIso?: string
+  ): Promise<{ id: string; created_at: string }[]>;
+  /**
+   * The families the DATABASE accepts a profile row for (fn_opponent_hud_store_families; plo6mem31, 2026-12-25).
+   * Optional: absent, failing or not yet installed, the store keeps the decision families only (plo4, plo5, nlh),
+   * exactly as before a store-only family existed, so an engine released before its migration writes no row the
+   * database would refuse.
+   */
+  storeFamilies?(signal: AbortSignal): Promise<readonly string[]>;
   /** Production Alerts (engine_alerts -> operational_alert_events; never a phone page): raise or resolve one named
    *  condition. Optional; absent, conditions are counted only. */
   alert?(name: HudAlertName, firing: boolean, summary: string): void;
+  /** Is the condition open in Production Alerts now, whichever process raised it? Optional; absent, only this
+   *  process's own raises are known. */
+  alertIsOpen?(name: HudAlertName): boolean;
   now(): number;
   warn?(message: string): void;
   /** pause used by the catch-up rate limit (tests inject a recorder); absent, a real unref'd timer */
@@ -404,6 +448,8 @@ export class OpponentHudStore {
     plo4: { family: {}, stakes: {} },
     plo5: { family: {}, stakes: {} },
     nlh: { family: {}, stakes: {} },
+    // six-card Omaha's own population (plo6mem31, 2026-12-25): its own '*' row, never PLO5's
+    plo6: { family: {}, stakes: {} },
   };
   /** failures and late profiles in the current alert window; the alert states raised */
   private window = { loadFailed: 0, late: 0, persistFailed: 0, schemaMissing: 0 };
@@ -539,6 +585,15 @@ export class OpponentHudStore {
   nlhTournamentConsumer(): boolean {
     return this.horseArmedState && this.nlhTournamentConsumerState;
   }
+  /** the shown re-jam record's reader (HUD_SHOWN_JAM_CONSUMERS) is active */
+  private shownJamConsumerState = false;
+  setShownJamConsumer(on: boolean): void {
+    this.shownJamConsumerState = on === true;
+  }
+  /** True while the profiles are maintained and the shown re-jam record's reader is active. */
+  shownJamConsumer(): boolean {
+    return this.armedState && this.shownJamConsumerState;
+  }
   /** True while armed and any NLH HUD consumer (cash or tournament) is active. */
   anyNlhConsumer(): boolean {
     return (
@@ -614,6 +669,52 @@ export class OpponentHudStore {
   private activating: Promise<void> | null = null;
   private activationPending = false;
   private priorsReadFailed = false;
+  /**
+   * THE STORE-ONLY FAMILIES THIS PROCESS KEEPS (plo6mem31, 2026-12-25): the ones of HUD_STORE_ONLY_FAMILIES the
+   * database said it accepts (deps.storeFamilies). Empty until it has answered. A family outside it is not parsed,
+   * warmed, applied, saved or counted: the store behaves exactly as it did before the family existed. Nothing that
+   * reaches a decision reads this (a decision family is always kept and never listed here).
+   */
+  private readonly storeOnlyKept = new Set<HudFamily>();
+  private storeFamiliesAskedAt = Number.NEGATIVE_INFINITY;
+  /** Does this process keep a profile for the family: a decision family always, a store-only one once accepted. */
+  keeps(family: HudFamily): boolean {
+    return isHudFamily(family) || this.storeOnlyKept.has(family);
+  }
+  /** The store's parser for a hand row: a hand of a family this process does not keep is refused as before. */
+  private recordOfRow(row: unknown): ReturnType<typeof storeHandRecordFromRow> {
+    const rec = storeHandRecordFromRow(row);
+    return typeof rec !== 'string' && !this.keeps(rec.family) ? 'not_plo45' : rec;
+  }
+  /**
+   * Ask the database which store-only families it accepts (bounded; never throws). An unreadable answer changes
+   * nothing. A family that is no longer accepted is dropped with its warm profiles (they could not be saved).
+   */
+  async refreshStoreFamilies(): Promise<void> {
+    if (!this.deps.storeFamilies) return;
+    this.storeFamiliesAskedAt = this.deps.now();
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), HUD_DB_TIMEOUT_MS);
+    (t as { unref?: () => void }).unref?.();
+    try {
+      const named = await this.deps.storeFamilies(ac.signal);
+      if (!Array.isArray(named)) return;
+      for (const family of HUD_STORE_ONLY_FAMILIES) {
+        if (named.includes(family)) {
+          if (!this.storeOnlyKept.has(family)) noteFire(`opponent_hud_store_family_kept_${family}`);
+          this.storeOnlyKept.add(family);
+        } else if (this.storeOnlyKept.delete(family)) {
+          noteFire(`opponent_hud_store_family_dropped_${family}`);
+          const prefix = `${family}|`;
+          for (const k of [...this.cache.keys()]) if (k.startsWith(prefix)) this.cache.delete(k);
+        }
+      }
+    } catch {
+      noteFire('opponent_hud_store_families_failed');
+    } finally {
+      clearTimeout(t);
+    }
+  }
   /** the last activation catch-up: from, hands applied, players loaded, milliseconds */
   lastActivation: {
     fromMs: number;
@@ -767,7 +868,7 @@ export class OpponentHudStore {
         st.rows += rows.length;
         let n = 0;
         for (const r of rows) {
-          const rec = handRecordFromRow(r);
+          const rec = this.recordOfRow(r);
           if (typeof rec !== 'string') visit(rec);
           if (++n % HUD_CATCHUP_APPLY_SLICE === 0) await sleep(0);
         }
@@ -779,7 +880,7 @@ export class OpponentHudStore {
     };
     try {
       const players = new Map<HudFamily, Set<string>>(
-        HUD_FAMILIES.map((f) => [f, new Set<string>()])
+        HUD_STORE_FAMILIES.map((f) => [f, new Set<string>()])
       );
       await walk((rec) => {
         for (const seat of rec.seats) players.get(rec.family)!.add(seat.userId);
@@ -847,7 +948,7 @@ export class OpponentHudStore {
   warm(userIds: readonly string[], family: HudFamily, event: HudEvent): void {
     try {
       if (!this.armedState) return;
-      if (!HUD_FAMILIES.includes(family)) return;
+      if (!HUD_STORE_FAMILIES.includes(family) || !this.keeps(family)) return;
       if (this.deps.now() < this.disabledUntil) return;
       const playerHudRead = event === HUD_PLAYER_HUD_EVENT;
       if (playerHudRead) {
@@ -1064,7 +1165,7 @@ export class OpponentHudStore {
    * ceiling so high-volume NLH traffic can never evict prewarmed PLO4 or PLO5 profiles.
    */
   private evict(targetFamily?: HudFamily): void {
-    const families: readonly HudFamily[] = targetFamily ? [targetFamily] : HUD_FAMILIES;
+    const families: readonly HudFamily[] = targetFamily ? [targetFamily] : HUD_STORE_FAMILIES;
     for (const fam of families) {
       const prefix = `${fam}|`;
       let count = 0;
@@ -1261,14 +1362,16 @@ export class OpponentHudStore {
   onAcceptedHand(row: unknown): number {
     if (!this.armedState) return 0;
     try {
-      const rec = handRecordFromRow(row);
+      const rec = this.recordOfRow(row);
       if (typeof rec === 'string') return 0;
       // frozen before the ring keeps it or a second consumer can take it (deepFreezeParsed)
       deepFreezeParsed(rec);
       const cutoff = rec.at - HUD_RING_MS;
       this.pushRing(rec, cutoff);
       const deltas = deepFreezeParsed(extractHandDeltas(rec));
-      this.lastParsed = { id: rec.id, rec, deltas };
+      // a store-only family (plo6) is never handed to a second consumer: the player HUD counts a six-card hand from
+      // its own format-only record (PlayerHudGames.ts), exactly as before the store kept the family
+      this.lastParsed = isHudFamily(rec.family) ? { id: rec.id, rec, deltas } : null;
       let updated = 0;
       for (const d of deltas) {
         const e = this.cache.get(key(rec.family, d.user));
@@ -1675,7 +1778,12 @@ export class OpponentHudStore {
         const t = setTimeout(() => ac.abort(), HUD_DB_TIMEOUT_MS * 10);
         (t as { unref?: () => void }).unref?.();
         try {
-          const out = await this.deps.handsPage!(afterAt, afterId, pageLimit, ac.signal, untilIso);
+          // the page with the store-only families' hands only while this process keeps one of them
+          const page =
+            this.storeOnlyKept.size > 0 && this.deps.storeHandsPage
+              ? this.deps.storeHandsPage
+              : this.deps.handsPage!;
+          const out = await page(afterAt, afterId, pageLimit, ac.signal, untilIso);
           return Array.isArray(out) ? out : [];
         } finally {
           clearTimeout(t);
@@ -1713,7 +1821,7 @@ export class OpponentHudStore {
         );
         if (!rows.length) break;
         for (const r of rows) {
-          const rec = handRecordFromRow(r);
+          const rec = this.recordOfRow(r);
           if (typeof rec === 'string') continue;
           // kept for the profiles loaded later (a player not prewarmed is caught up when he is warmed)
           this.pushRing(rec);
@@ -1742,20 +1850,29 @@ export class OpponentHudStore {
   async loadPriors(): Promise<number | null> {
     let sync: number | null = null;
     this.priorsReadFailed = false;
-    for (const family of HUD_FAMILIES) {
+    await this.refreshStoreFamilies();
+    for (const family of HUD_STORE_FAMILIES) {
+      if (!this.keeps(family)) continue;
+      // a store-only family (plo6) has its own population row and NO part in the sync point or in whether the
+      // activation may run: the three decision families are caught up from the same point as before it existed
+      const decisionFamily = isHudFamily(family);
       const ac = new AbortController();
       const t = setTimeout(() => ac.abort(), HUD_DB_TIMEOUT_MS);
       (t as { unref?: () => void }).unref?.();
       try {
         const rows = await this.deps.read(['*', HUD_SYNC_ROW], family, ac.signal);
         for (const x of rows)
-          if ((x.user_id === '*' || x.user_id === HUD_SYNC_ROW) && Number(x.wm_ms) > (sync ?? -1))
+          if (
+            decisionFamily &&
+            (x.user_id === '*' || x.user_id === HUD_SYNC_ROW) &&
+            Number(x.wm_ms) > (sync ?? -1)
+          )
             sync = Number(x.wm_ms);
         const r = rows.find((x) => x.user_id === '*');
         if (r && r.profile && typeof r.profile === 'object') this.setPriors(family, r.profile);
       } catch {
         noteFire('opponent_hud_priors_failed');
-        this.priorsReadFailed = true;
+        if (decisionFamily) this.priorsReadFailed = true;
       } finally {
         clearTimeout(t);
       }
@@ -1789,8 +1906,17 @@ export class OpponentHudStore {
     this.alertTimer = null;
   }
 
+  /** An earlier process raised it and stopped before its condition cleared: this one must still resolve it. */
+  private leftOpen(name: HudAlertName): boolean {
+    try {
+      return this.deps.alertIsOpen?.(name) === true;
+    } catch {
+      return false;
+    }
+  }
+
   private setAlert(name: HudAlertName, firing: boolean, summary: string): void {
-    if (firing === this.alerting.has(name)) return;
+    if (firing === this.alerting.has(name) && (firing || !this.leftOpen(name))) return;
     if (firing) this.alerting.add(name);
     else this.alerting.delete(name);
     noteFire(firing ? 'opponent_hud_alert_raised' : 'opponent_hud_alert_resolved');
@@ -1804,6 +1930,14 @@ export class OpponentHudStore {
   /** Close the alert window: raise each condition seen in it, resolve each that stayed clean (never throws). */
   tickAlerts(): void {
     if (!this.armedState) return;
+    // a store-only family the database had not accepted yet (its migration installs after this process booted) is
+    // asked for again, at most once every HUD_STORE_FAMILIES_RETRY_MS
+    if (
+      this.deps.storeFamilies &&
+      this.storeOnlyKept.size < HUD_STORE_ONLY_FAMILIES.length &&
+      this.deps.now() - this.storeFamiliesAskedAt >= HUD_STORE_FAMILIES_RETRY_MS
+    )
+      void runInBackgroundDbLane('opponent_hud_store', () => this.refreshStoreFamilies());
     if (this.activationPending && !this.activating) void this.activate();
     else if (this.syncHold === 'capped' && !this.activating) void this.releaseHoldIfBackfilled();
     try {
@@ -1951,7 +2085,7 @@ export class OpponentHudStore {
           break;
         }
         for (const r of rows) {
-          const rec = handRecordFromRow(r);
+          const rec = this.recordOfRow(r);
           if (typeof rec === 'string' || hudDayOf(rec.at) !== day) continue;
           const deltas = extractHandDeltas(rec);
           for (const d of deltas) {
@@ -1980,7 +2114,7 @@ export class OpponentHudStore {
         return { ...out, deferred: 'catchup_in_progress' };
       }
       // every player of the day warm (bounded loads), then compare
-      for (const family of HUD_FAMILIES) {
+      for (const family of HUD_STORE_FAMILIES) {
         // only players not already warm: a warm profile holds hands not yet saved and is never replaced
         const users = [...expected.keys()]
           .filter((k) => k.startsWith(`${family}|`) && this.cache.get(k)?.state !== 'ready')
@@ -2133,11 +2267,20 @@ let lastOmahaOptOn = false;
 let lastTrialOption: string | null = null;
 type HudAlertSink = (name: HudAlertName, firing: boolean, summary: string) => void;
 let alertSink: HudAlertSink | null = null;
+let alertOpenReader: ((name: HudAlertName) => boolean) | null = null;
 /** index.ts wires the Production Alerts route (engine_alerts, page false) here, in the main process. */
-export function setOpponentHudAlertSink(sink: HudAlertSink | null): void {
+export function setOpponentHudAlertSink(
+  sink: HudAlertSink | null,
+  isOpen: ((name: HudAlertName) => boolean) | null = null
+): void {
   alertSink = sink;
+  alertOpenReader = isOpen;
 }
-const familyOf = (variant: unknown): HudFamily | null => familyForVariant(variant);
+/** the family a DECISION reads this game under (plo4, plo5, nlh), or null: every decision-facing field goes by it */
+const familyOf = (variant: unknown): HudReadFamily | null => familyForVariant(variant);
+/** the family the STORE keeps this game under (the above and plo6), or null: warming, applying and the record-only
+ *  count of what the platform held go by it; nothing that reaches a decision does */
+const storeFamilyOf = (variant: unknown): HudFamily | null => storeFamilyForVariant(variant);
 
 /**
  * Seat events (a roster adopted at a table: sit-down, must-move arrival, table move; a Lightning hand formed; a hand
@@ -2151,11 +2294,13 @@ export function warmOpponentHudSeats(
   event: HudEvent
 ): void {
   try {
-    const family = familyOf(variant);
+    const family = storeFamilyOf(variant);
     // tournaments are counted and warmed like cash (lead ruling 2026-11-21 18:38Z); `tournament` is kept for callers
     void tournament;
     if (!shared || !family) return;
     shared.warm(userIds, family, event);
+    // a store-only family (plo6) has no record packet to fill: a seat at its table warms its own family and no other
+    if (!isHudFamily(family)) return;
     // THE ONE OPPONENT RECORD: the player's rows of every family, so his first hand of a new game reads his others
     if (shared.recordOn())
       for (const other of HUD_FAMILIES) if (other !== family) shared.warm(userIds, other, event);
@@ -2175,6 +2320,52 @@ export function warmOpponentRecordPlayers(userIds: readonly string[], event: Hud
     for (const fam of HUD_FAMILIES) shared.warm(userIds, fam, event);
   } catch {
     /* never into an entry path */
+  }
+}
+
+/**
+ * THE JAMMER'S SHOWN RE-JAM RECORD's snapshot field (holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams):
+ * `{ shownJams: { [the all-in opponent]: 18 counts } }` for a No Limit Hold'em TOURNAMENT preflop decision in which
+ * exactly one opponent is left in the hand and he is all in, while the option is not off and his warm lifetime
+ * profile holds a record; `{}` otherwise (the snapshot is then byte-identical). Derived counts only: no card, no
+ * identity flag. Main thread, no database call, never throws.
+ */
+export function shownJamsSnapshotField(
+  gs: {
+    gameVariant?: unknown;
+    gameMode?: unknown;
+    tournament?: unknown;
+    stage?: unknown;
+    players?: readonly {
+      user_id?: string;
+      is_folded?: boolean;
+      is_sitting_out?: boolean;
+      is_all_in?: boolean;
+    }[];
+  },
+  heroId: string
+): { shownJams?: ShownJamsField } {
+  try {
+    if (!shared || !shared.shownJamConsumer()) return {};
+    if (familyOf(gs.gameVariant) !== 'nlh') return {};
+    if (gs.gameMode !== 'tournament' && !gs.tournament) return {};
+    if (String(gs.stage ?? 'preflop') !== 'preflop') return {};
+    const others = (gs.players ?? []).filter(
+      (p) =>
+        p &&
+        p.user_id !== heroId &&
+        p.is_folded !== true &&
+        !(p.is_sitting_out === true && p.is_all_in !== true)
+    );
+    if (others.length !== 1) return {};
+    const jammer = others[0]!;
+    if (jammer.is_all_in !== true || typeof jammer.user_id !== 'string') return {};
+    const record = shared.profile(jammer.user_id, 'nlh')?.sj;
+    if (!validShownJams(record)) return {};
+    noteFire('opponent_hud_shown_jams_attached');
+    return { shownJams: { [jammer.user_id]: [...record] } };
+  } catch {
+    return {};
   }
 }
 
@@ -2285,7 +2476,7 @@ export function opponentKnowledgeHeldBySeat(
 ): Array<[number, number]> | undefined {
   try {
     if (!shared) return undefined;
-    const family = familyOf(gs.gameVariant);
+    const family = storeFamilyOf(gs.gameVariant);
     if (!family) return undefined;
     const out: Array<[number, number]> = [];
     for (const p of gs.players ?? []) {
@@ -2408,6 +2599,7 @@ function applyHudConsumerFlags(
   const nlhFlopOn = isHudConsumerActive(states, HUD_NLH_FLOP_CONSUMERS, trialOpt);
   const nlhPreflopOn = isHudConsumerActive(states, HUD_NLH_PREFLOP_CONSUMERS, trialOpt);
   const nlhTourneyOn = isHudConsumerActive(states, HUD_NLH_TOURNAMENT_CONSUMERS, trialOpt);
+  const shownJamOn = isHudConsumerActive(states, HUD_SHOWN_JAM_CONSUMERS, trialOpt);
   const recordOn = isHudConsumerActive(
     states,
     [OPPONENT_RECORD_OPTION, 'opponentWagerFrequencyPricesTheCall'],
@@ -2421,8 +2613,12 @@ function applyHudConsumerFlags(
   store.setNlhFlopConsumer(nlhFlopOn);
   store.setNlhPreflopConsumer(nlhPreflopOn);
   store.setNlhTournamentConsumer(nlhTourneyOn);
+  store.setShownJamConsumer(shownJamOn);
   store.setRecordReason(recordOn);
-  store.setArmed(omahaOn || nlhRiverOn || nlhTurnOn || nlhFlopOn || nlhPreflopOn || nlhTourneyOn);
+  // the shown re-jam reader keeps the profiles maintained too; it turns on no packet (each packet has its own flag)
+  store.setArmed(
+    omahaOn || nlhRiverOn || nlhTurnOn || nlhFlopOn || nlhPreflopOn || nlhTourneyOn || shownJamOn
+  );
 }
 
 /** Arm or disarm from the switch reading the workers get (lane.ts) and optional active split-trial option: armed
@@ -2452,6 +2648,7 @@ export function armOpponentHudFromSwitch(
     shared?.setNlhFlopConsumer(false);
     shared?.setNlhPreflopConsumer(false);
     shared?.setNlhTournamentConsumer(false);
+    shared?.setShownJamConsumer(false);
     shared?.setRecordReason(false);
     shared?.setArmed(false);
   }
@@ -2601,6 +2798,29 @@ function hudDbFailure(
 
 type HudDbClient = Awaited<typeof import('./supabase.js')>['supabase'];
 
+/**
+ * The hands page of the three decision families (plo4, plo5, nlh), exactly as the store has read it since 2026-12-07:
+ * fn_opponent_hud_hands_page_v2, and fn_opponent_hud_hands_page when v2 is not installed (N-1 fallback).
+ */
+async function decisionFamiliesPage(
+  c: HudDbClient,
+  args: { p_after_at: string; p_after_id: string; p_until: string; p_limit: number },
+  signal: AbortSignal
+): Promise<{
+  data: unknown;
+  error: { code?: string; message?: string } | null;
+  status?: number;
+}> {
+  let { data, error, status } = await c
+    .rpc('fn_opponent_hud_hands_page_v2', args)
+    .abortSignal(signal);
+  // N-1 fallback: if fn_opponent_hud_hands_page_v2 is not yet installed, fall back to fn_opponent_hud_hands_page.
+  if (error && missing(error)) {
+    ({ data, error, status } = await c.rpc('fn_opponent_hud_hands_page', args).abortSignal(signal));
+  }
+  return { data, error, status };
+}
+
 /** The production dependencies. `clientForTest` stands in for the database client in a test of these wrappers. */
 export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
   // imported lazily so engine tests that never touch the store need no database client
@@ -2647,25 +2867,49 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
             p_until: untilIso ?? new Date().toISOString(),
             p_limit: limit,
           };
-          const c = await client();
-          let { data, error, status } = await c
-            .rpc('fn_opponent_hud_hands_page_v2', args)
-            .abortSignal(signal);
-          // N-1 fallback: if fn_opponent_hud_hands_page_v2 is not yet installed, fall back to fn_opponent_hud_hands_page.
-          if (error && missing(error)) {
-            ({ data, error, status } = await c
-              .rpc('fn_opponent_hud_hands_page', args)
-              .abortSignal(signal));
-          }
+          const { data, error, status } = await decisionFamiliesPage(await client(), args, signal);
           if (error) throw hudDbFailure('opponent hud hands page failed', error, status);
           return (data ?? []) as { id: string; created_at: string }[];
         })
+    ),
+    storeHandsPage: bindToProcessRootPreservingBackgroundLane(
+      async (afterAt, afterId, limit, signal, untilIso) =>
+        inHudBackgroundLane(async () => {
+          const args = {
+            p_after_at: afterAt,
+            p_after_id: afterId,
+            p_until: untilIso ?? new Date().toISOString(),
+            p_limit: limit,
+          };
+          const c = await client();
+          // v3 is v2 with the store-only families' hands in the page. Not installed (the store is only asked for
+          // it after the database named a store-only family, so this is a rollback): the page it read before.
+          const v3 = await c.rpc('fn_opponent_hud_hands_page_v3', args).abortSignal(signal);
+          const { data, error, status } =
+            v3.error && missing(v3.error)
+              ? await decisionFamiliesPage(c, args, signal)
+              : { data: v3.data as unknown, error: v3.error, status: v3.status };
+          if (error) throw hudDbFailure('opponent hud hands page failed', error, status);
+          return (data ?? []) as { id: string; created_at: string }[];
+        })
+    ),
+    storeFamilies: bindToProcessRootPreservingBackgroundLane(async (signal) =>
+      inHudBackgroundLane(async () => {
+        const { data, error } = await (await client())
+          .rpc('fn_opponent_hud_store_families')
+          .abortSignal(signal);
+        // not installed yet: the database accepts the three decision families only, which the store keeps anyway
+        if (error && missing(error)) return [];
+        if (error) throw new Error('opponent hud store families failed');
+        return Array.isArray(data) ? data.filter((x): x is string => typeof x === 'string') : [];
+      })
     ),
     alert(name, firing, summary) {
       // Production Alerts through the sink the main process injects (index.ts): this module, on the decision closure
       // through the engine wiring, never imports an alert module (HorseDecisionClosure.test.ts).
       alertSink?.(name, firing, summary);
     },
+    alertIsOpen: (name) => alertOpenReader?.(name) === true,
     upsert: bindToProcessRootPreservingBackgroundLane(async (rows, signal) =>
       inHudBackgroundLane(async () => {
         const { data, error } = await (await client())

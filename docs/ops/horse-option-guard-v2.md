@@ -53,8 +53,9 @@ on the streets to come, and the Horse's own policy answering them.
   as a ratio of sums, in cells of game family (Hold'em / Omaha), street, line and the Horse's strength band on that
   board (equity against a random holding: under 35%, 35-50%, 50-65%, 65% and up). A cell with fewer than 30 decisions
   falls back to the same cell without the strength band.
-- **Cross-fitted.** The hands are split in two halves by their id, and a hand is valued, and calibrated, with the half
-  it is not in.
+- **Forward only** (since Dec 25). A hand is valued with the known ground of the UTC days before it. Until then the hands
+  were split in two halves, each valued with the other
+  (`docs/horse-root-causes.d/the-guards-calibration-could-not-fail.md` says why that check could not fail).
 - **Both arms get the term** of their own line (a fold is 0: nothing follows it).
 - **No extrapolation.** A state with fewer than 30 known decisions in both its cells is not valued
   (`no measured play after <line> in this state`): the guard never carries the play after a line into states the
@@ -65,17 +66,50 @@ on the streets to come, and the Horse's own policy answering them.
 
 ## Calibration gate
 
-Before any verdict, the estimator (with the measured play after the line) is checked on known ground. Known ground is every Horse decision against one person
-that really took a line (call, check, bet, raise, all_in; preflop kept apart), in the replay's base file of people
-hands. The check is predicted minus realised, in big blinds per decision. A line type is **calibrated** when that mean
-is within 1 standard error of zero over at least 30 decisions. The page prints it before the measured play after
-the line and after it, by street, and counts the decisions with no measured continuation.
+Until 2026-12-25 the gate asked for an error within one standard error, so it said how likely a bias is, not how large one could be: a noisy estimator passes easily. On PLO4 / PLO5 hands of 2026-12-08 to 2026-12-21 the preflop lines passed at +1.8 +/- 4.5 bb (raise, n 504) and -3.4 +/- 4.4 bb (call, n 582), which still leaves room for 17.8 bb between a raise and a call (the difference of the two errors plus two standard errors of it). A preflop gain smaller than that figure was not shown by that page, whatever its own standard error (sweepC, 2026-12-25). `scripts/ops/horse-hidable-bias.py check <finished grade>` makes that comparison per game, street, change and hand class; a MET that does not pass it is watch-only at most.
 
-A changed decision whose estimated arm (OFF or ON) is an uncalibrated line type is not valued. Its reason reads
-`estimator uncalibrated for <line> (predicted minus realised ...)`. An option is NOT JUDGEABLE when more than half of
-its changed decisions need an uncalibrated line, because what is left is not the option. It is never
-ROLLBACK-CANDIDATE when any of them do (at most WATCH). Every page prints the calibration table with n, by street.
-Without a known-ground file every estimated line is uncalibrated.
+Before any verdict, the estimator (with the measured play after the line) is checked on known ground: every Horse decision
+against one person that really took a line, in the replay's base file of people hands. Each is predicted from earlier days
+only. The judge is `scripts/ops/horse-calibration-lib.mjs`, cell by cell: game, street, line and the Horse's strength band.
+A change of size only is read in the cell of each size instead. A cell has one of three outcomes:
+
+- **calibrated**: 100 or more known decisions; 8 or more people and nobody over half of them; predicted minus realised within
+  2 standard errors (the wider of clustering by hand and by person); the largest bias the cell can still hide (|error| + 2 SE)
+  at most 0.10 of the pot; and skill: within the cell the estimate follows what the hands really earned (a slope more than
+  3 standard errors above 0). Without the last rule an estimate that knows nothing of the hand passes.
+- **biased**: 100 or more known decisions and an error beyond 2 standard errors.
+- **cannot be told**: everything else, also a cell nobody ever measured, a run without a known-ground file, and a run whose
+  ranges and response rates are not held by day. It is not a pass, and it is not an alarm.
+
+A changed decision is valued only when every estimated line of it is calibrated in its own cell, and when ON minus OFF can hide
+at most 0.15 of the pot. Otherwise it is unvalued and its reason starts with the outcome. An option is NOT JUDGEABLE when more
+than half of its changed decisions are unvalued for that reason, and never ROLLBACK-CANDIDATE when any are (at most WATCH). It
+is also NOT JUDGEABLE when its mean is within what its estimates can hide: that is neither a loss nor a pass. A change whose
+replaced action is a fold needs no estimate and is judged as before.
+
+On the hands of Nov 7 to Dec 1 almost no cell can be told: a bet's result spreads one to three pots, so a cell needs from
+several hundred to a few thousand known decisions. Expect NOT JUDGEABLE for most options that change a bet, a check or a raise.
+
+## Re-pinning a held grade job
+
+For a grade that was booked on the calibration of before Dec 25 and has read no value. Tools change, bars only get stricter,
+the window stays unread.
+
+1. **Check that nothing was read**: no STARTED, GRADED or verdict file. A job that has one is spent and is not re-pinned.
+2. **New grade tree** from the option's head merged with a main that holds this change. Record the new build in the job's pin
+   file, lock the tree, and run the job's flag-off check on hands that are not in the window.
+3. **Change the job's calls.** `foldContexts` and `ctx.folds` are gone: use `ctx.forward = forwardContext(cache, { untilMs
+}).forward`. Replace every reading of `c.ok`, `c.mean`, `c.se` with `c.outcome`, `c.error`, `c.hides` (per pot). A job left as it
+   was values nothing; it cannot pass by accident.
+4. **Give it earlier ground.** A forward check cannot use the window to calibrate its own first days. Put hands of at least the 30
+   days before the window in the calibration file and the history cache. They are already seen; the window is not touched.
+5. **Amend the bars before anything is run**, in a new hashed file. Every old bar stands. Add: a decision whose cell is biased or
+   cannot be told is UNVALUED, never zero and never by another table; the minimums hold for the VALUED decisions; the effect must
+   exceed what its estimates can hide (`scripts/ops/horse-hidable-bias.py`).
+6. **Ask whether it can be judged at all**, on the earlier ground only: run the calibration alone and count the changed kinds whose
+   cells are calibrated. None: the job stays held; do not spend its window.
+7. **Prove the teeth in the pinned tree**: `npx vitest run tests/a-calibration-that-cannot-fail-is-not-one.law.test.ts`. Then
+   the launcher's `--plan`, the port check, and a new calendar line with both hashes.
 
 ## Where the changed decisions come from
 
@@ -112,7 +146,7 @@ Every page prints which record its replays read; a page that says "the LONG reco
 - **The full SE** is bootstrapped (50 draws) for every option the decisions-only SE makes a candidate. In each draw:
   - every hand gets a Poisson(1) weight from its id;
   - every response count is redrawn;
-  - the shown ranges, response rates and measured play after the line (cross-fit kept) are refitted;
+  - the shown ranges, response rates and measured play after the line (earlier days only, as above) are refitted;
   - the option is valued again.
 
   The full SE is the larger of the bootstrap spread and the decisions-only SE: it is never narrower than what the
@@ -124,14 +158,13 @@ Every page prints which record its replays read; a page that says "the LONG reco
 
 **Before a rollback candidate stands** (lead-19, Dec 11 6:50 PM), the guard also checks four things.
 
-- **Out of sample by date.** With `--fold-cache <history day files>`, everything a hand is valued with comes from the
-  other block of days: alternate 3-day blocks of UTC days for the response rates, the shown ranges and the measured
-  play after the line. The calibration is reported on the judged window, each hand predicted from the other blocks.
-- **Calibrated in its own spots.** For each estimated arm, the option's changes are spread over spot strata (game
-  family, street, line, Horse strength band, position, board texture: paired or not, three of a suit or not). Against
-  the dominant person, when he holds >= 50% of the changes, his own known decisions are used. Each arm's weighted
-  predicted minus realised must be within 1 SE, with >= 30 known decisions in every stratum it uses. Otherwise the
-  option is NOT JUDGEABLE (spot uncalibrated), and the page names the arm and the thin or failing strata.
+- **Earlier days only.** The response rates, the shown ranges and the measured play after the line all come from the UTC days
+  before the hand. The run holds them by day; a bundle saved before Dec 25 needs `--fold-cache <history day files>`.
+- **Calibrated in its own spots.** For each estimated arm, the option's changes are spread over spot strata (game, street,
+  line, Horse strength band, position, board texture: paired or not, three of a suit or not). Against the dominant person, when he
+  holds >= 50% of the changes, his own known decisions are used. Each arm, weighted by those strata, must be calibrated by the same
+  judge, with >= 30 known decisions in every stratum it uses. Otherwise the option is NOT JUDGEABLE (spot not calibrated), and the
+  page names the arm and the thin or failing strata.
 - **Live check.** With the option on live, the live hand must have taken the replayed ON action. If it took the OFF
   action or neither on more than 20% of changes, the replay does not match live, the option is NOT JUDGEABLE by the
   replay, and the page says so with the counts. This is how a randomised mix shows up: such an option draws its action
@@ -139,9 +172,8 @@ Every page prints which record its replays read; a page that says "the LONG reco
 - **ON estimated beside ON realised.** For WATCH and candidates the page shows the ON arm as estimated beside the ON
   arm as the live hands really went.
 
-**A change of size only** (the same line at two sizes) is valued only when both sizes are calibrated on their own:
-predicted minus realised, on decisions where Horses really bet or raised that size bucket on that street, within 1 SE
-over >= 30.
+**A change of size only** (the same line at two sizes) is valued only when both sizes are calibrated on their own, on decisions
+where Horses really bet or raised that size bucket on that street.
 
 When both layers valued something the verdict is the worse of the two. The layers read the same hands: they are two
 readings, never two samples to add. Decisions against Horses are reported apart and never set the verdict.
@@ -152,8 +184,8 @@ variance of the measured continuation term it used.
 ## What it cannot do (read before quoting a number)
 
 - It estimates one line with no further betting (one re-raise branch for bets and raises). It does not solve the hand.
-- A line type that fails calibration is not used at all: options whose changes need it are NOT JUDGEABLE until
-  the estimator for that line is fixed.
+- A cell that is biased or cannot be told is not used at all: options whose changes need it are NOT JUDGEABLE until the
+  estimator is fixed or enough hands have been played.
 - A multiway spot is never priced as heads-up: the decision is counted, not valued (unless the replaced action is a
   fold).
 - A hi-lo game (plo8) is refused, never priced as a high-only game.
@@ -175,10 +207,11 @@ from a projected half hour to about two minutes on one core. No estimate changed
 ## Files
 
 - `scripts/ops/horse-option-guard.mjs` (`--v2`), `horse-option-guard-v2-lib.mjs`, `horse-option-guard-v2-io.mjs`,
-  `horse-option-guard-price-lib.mjs`
+  `horse-option-guard-price-lib.mjs`, `horse-calibration-lib.mjs` (the judge)
 - `scripts/ops/horse-live-options-replay.sh`, `horse-option-guard-replay.sh` (`--pull-only`, `--all-games`,
   `--tournaments`), `horse-option-guard-replay.py` (`mkjob --base`)
-- Tests: `tests/unit/horseOptionGuardV2.test.ts`; laws `tests/the-exploit-alarm-and-option-guard-only-read.law.test.ts`,
+- Tests: `tests/unit/horseOptionGuardV2.test.ts`; laws `tests/a-calibration-that-cannot-fail-is-not-one.law.test.ts`,
+  `tests/the-exploit-alarm-and-option-guard-only-read.law.test.ts`,
   `tests/a-hand-records-which-horse-option-receipts-fired-in-it.law.test.ts`,
   `tests/a-receipt-names-the-decision-it-changed.law.test.ts`
 

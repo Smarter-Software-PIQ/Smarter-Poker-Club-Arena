@@ -185,7 +185,7 @@ describe('the proof runs', () => {
     const proof = read('scripts/ci/test-achievement-diamonds-postgres.py');
     expect(proof).toContain('20261019155445_achievements_pay_diamonds_from_server_evidence.sql');
     expect(proof).toContain('psql(MIGRATION.read_text())');
-    const workflow = read('.github/workflows/achievement-diamonds-native-proof.yml');
+    const workflow = read('.github/workflows/migration-pg17-proofs.yml');
     expect(workflow).toContain('- supabase/migrations/**');
     expect(workflow).toContain('run: python3 scripts/ci/test-achievement-diamonds-postgres.py');
   });

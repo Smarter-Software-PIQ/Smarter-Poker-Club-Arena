@@ -205,7 +205,11 @@ describe('cash lobby verification reaches the existing browser gate', () => {
 
 describe('every input the CSS Beat job runs admits that job (2026-10-21)', () => {
   // Read independently of the classifier: the job's own steps, parsed as YAML.
-  const beatSteps: string[] = (ci.jobs['css-beats-e2e'].steps as Array<{ run?: string }>)
+  const beatSteps: string[] = (
+    [...ci.jobs['css-beats-e2e'].steps, ...ci.jobs['css-beats-components'].steps] as Array<{
+      run?: string;
+    }>
+  )
     .map((step) => step.run || '')
     .filter(Boolean);
   const namedSpecs = [
@@ -2296,9 +2300,22 @@ describe('restored provider accounting qualification', () => {
     expect(job['runs-on']).toBe(
       '$' + "{{ matrix.shard == 2 && 'ubuntu-24.04' || 'ubuntu-latest' }}"
     );
-    // The engine shards run for an engine change; this job for every server change.
-    expect(job.if).toBe(
-      String(ci.jobs.server_shards.if).replace('changes.outputs.engine', 'changes.outputs.server')
+    // The engine shards run for an engine change, or a server change whose engine
+    // answer is missing; this job for every server change but a client file a
+    // server test reads, which runs the tests that read it (2026-12-25).
+    const shardsIf = String(ci.jobs.server_shards.if).replace(/\s+/g, ' ');
+    const engineTerms =
+      "(needs.changes.result != 'success' || needs.changes.outputs.engine == 'true' || " +
+      "(needs.changes.outputs.engine != 'false' && needs.changes.outputs.server == 'true'))";
+    expect(shardsIf).toContain(engineTerms);
+    expect(String(job.if).replace(/\s+/g, ' ')).toBe(
+      shardsIf.replace(
+        engineTerms,
+        "(needs.changes.result != 'success' || " +
+          "(needs.changes.outputs.server == 'true' && " +
+          "(needs.changes.outputs.listed_client_only != 'true' || " +
+          "needs.changes.outputs.engine != 'false')))"
+      )
     );
     expect(ci.jobs.server.needs).toContain('accounting_postgres');
     expect(job['continue-on-error']).not.toBe(true);

@@ -4,7 +4,7 @@
  * AND DISMISSIBLE 48-HOUR PROMO EXPIRY BANNER.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -183,6 +183,7 @@ function makeTimelinePayload(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
+  localStorage.clear();
   resetPostSessionPromoRefreshThrottle();
   vi.stubGlobal('crypto', webcrypto);
   mocks.getPlayerCashouts.mockResolvedValue([]);
@@ -271,6 +272,24 @@ describe('PromoPlayThroughProgress live refresh and freshness controls', () => {
     );
     expect(screen.getByRole('button', { name: 'Refresh Promo Progress' })).toBeInTheDocument();
   });
+
+  it('says the time is unknown when the live refresh failed and the plain read answered', async () => {
+    mocks.rpc.mockImplementation((fn: string) =>
+      fn === 'fn_ca_my_promo_play_through_refresh'
+        ? makeRpcQuery(null, { message: 'down' })
+        : makeRpcQuery(makePromoPayload({ refreshed_live: undefined, computed_at: undefined }))
+    );
+    render(
+      <MemoryRouter>
+        <PromoPlayThroughProgress clubId={CLUB_ID} autoRefresh />
+      </MemoryRouter>
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('promo-live-refresh-status').textContent).toBe(
+        'Update Time Unknown'
+      )
+    );
+  });
 });
 
 describe('CashoutRequestModal Track C UX', () => {
@@ -317,7 +336,7 @@ describe('CashoutRequestModal Track C UX', () => {
 
     // Cashable is 450, per-request cap is 300, daily remaining is 400 - 150 = 250 -> Max Cashable fills 250
     const maxBtn = screen.getByTestId('cashout-max-cashable-btn') as HTMLButtonElement;
-    expect(maxBtn.disabled).toBe(false);
+    await waitFor(() => expect(maxBtn.disabled).toBe(false));
     fireEvent.click(maxBtn);
     const input = screen.getByLabelText('Amount') as HTMLInputElement;
     expect(input.value).toBe('250');
@@ -326,7 +345,9 @@ describe('CashoutRequestModal Track C UX', () => {
     expect(screen.getByTestId('checklist-min-balance').textContent).toContain('Pass');
     expect(screen.getByTestId('checklist-cooldown').textContent).toContain('Blocked');
     expect(screen.getByTestId('checklist-pending').textContent).toContain('Pass');
-    expect(screen.getByTestId('checklist-promo').textContent).toContain('No Active Promo Lock');
+    expect(screen.getByTestId('checklist-promo').textContent).toContain(
+      'No Promo Fees Left To Pay'
+    );
     expect(screen.getByTestId('checklist-rakeback').textContent).toContain('22.50 Weekly Rakeback');
     expect(screen.getByTestId('checklist-caps').textContent).toContain(
       '24h Remaining: 250.00 Of 400.00'
@@ -340,7 +361,7 @@ describe('CashoutRequestModal Track C UX', () => {
     const copiedText = writeText.mock.calls[0][0] as string;
     expect(copiedText).toContain(`Club: ${CLUB_ID}`);
     expect(copiedText).toContain('Cashable Balance: 450.00 Chips');
-    expect(copiedText).toContain('Promo Locked: 0.00 Chips');
+    expect(copiedText).toContain('Free Chips Not Cashable Yet: 0.00 Chips');
     expect(copiedText).not.toMatch(/Bearer|token|secret|password/i);
 
     // Collapsible Recent Cash-Out Timeline
@@ -353,7 +374,7 @@ describe('CashoutRequestModal Track C UX', () => {
     expect(timelinePanel.textContent).toContain('Agent Note: Verify handle first');
   });
 
-  it('blocks every cashout for a promo-only player until promo play-through is 100% met', async () => {
+  it('lets a promo-only player cash out what he already paid for, inside his 10x limit', async () => {
     mocks.rpc.mockImplementation((fn: string) => {
       if (fn === 'fn_ca_my_promo_play_through_refresh') return makeRpcQuery(makePromoPayload());
       if (fn === 'fn_ca_my_cashout_timeline')
@@ -378,21 +399,17 @@ describe('CashoutRequestModal Track C UX', () => {
 
     await waitFor(() =>
       expect(screen.getByTestId('checklist-promo').textContent).toContain(
-        'Cashouts Locked Until 100% Met'
+        'Free Chips Need More Fees First. The Rest Can Be Cashed Out'
       )
     );
-    expect(screen.getByTestId('checklist-promo').textContent).toContain('Blocked');
+    expect(screen.getByTestId('checklist-promo').textContent).toContain('Pass');
     expect((screen.getByTestId('cashout-max-cashable-btn') as HTMLButtonElement).disabled).toBe(
-      true
+      false
     );
-    expect(
-      (screen.getByRole('button', { name: 'Check Or Request Cashout' }) as HTMLButtonElement)
-        .disabled
-    ).toBe(true);
     expect(screen.getByTestId('checklist-promo-cap').textContent).toContain('120.00 Chips Left');
   });
 
-  it("never blocks a depositor's own chips over a promo that is still locked", async () => {
+  it("never blocks a depositor's own chips over a promo that still owes fees", async () => {
     mocks.rpc.mockImplementation((fn: string) => {
       if (fn === 'fn_ca_my_promo_play_through_refresh') return makeRpcQuery(makePromoPayload());
       if (fn === 'fn_ca_my_cashout_timeline') return makeRpcQuery(makeTimelinePayload());
@@ -414,7 +431,7 @@ describe('CashoutRequestModal Track C UX', () => {
 
     await waitFor(() =>
       expect(screen.getByTestId('checklist-promo').textContent).toContain(
-        'Your Own Chips Can Be Cashed Out'
+        'The Rest Can Be Cashed Out'
       )
     );
     expect(screen.getByTestId('checklist-promo').textContent).not.toContain('Blocked');
@@ -422,6 +439,108 @@ describe('CashoutRequestModal Track C UX', () => {
     expect((screen.getByTestId('cashout-max-cashable-btn') as HTMLButtonElement).disabled).toBe(
       false
     );
+  });
+
+  const openCashout = (over: Record<string, unknown> = {}) =>
+    render(
+      <MemoryRouter>
+        <CashoutRequestModal
+          isOpen
+          onClose={vi.fn()}
+          playerId={PLAYER_ID}
+          clubId={CLUB_ID}
+          currentBalance={500}
+          {...over}
+        />
+      </MemoryRouter>
+    );
+  const text = (id: string) => screen.getByTestId(id).textContent ?? '';
+  const NO_PROMO = {
+    locked: 0,
+    wallet_locked: 0,
+    open_grants: 0,
+    fee_target: 0,
+    fee_progress: 0,
+    fee_remaining: 0,
+    cashable: 500,
+  };
+
+  it('while the reads are out it says Checking, never a balance, a Pass or All Clear', async () => {
+    const never = {
+      setHeader: vi.fn().mockReturnThis(),
+      abortSignal: () => new Promise<never>(() => {}),
+    };
+    mocks.rpc.mockReturnValue(never);
+    openCashout({ minCashout: 50 });
+    await act(async () => {});
+    expect(text('cashout-checks')).toBe('Checking');
+    expect(text('cashout-available-row')).toContain('Checking');
+    expect(text('cashout-available-row')).not.toContain('500');
+    for (const row of ['min-balance', 'cooldown', 'pending', 'promo'])
+      expect(text(`checklist-${row}`)).toMatch(/^Checking/);
+    expect(screen.queryByText('Ready')).toBeNull();
+    fireEvent.click(screen.getByTestId('cashout-timeline-toggle'));
+    expect(text('cashout-recent-timeline')).toBe('Reading Your Cash-Out History...');
+  });
+
+  it('a failed read says so, invents nothing, and Retry brings the answer', async () => {
+    let down = true;
+    mocks.rpc.mockImplementation((fn: string) => {
+      if (down) return makeRpcQuery(null, { message: 'down' });
+      return fn === 'fn_ca_my_cashout_timeline'
+        ? makeRpcQuery(makeTimelinePayload({ items: [] }))
+        : makeRpcQuery(makePromoPayload(NO_PROMO));
+    });
+    openCashout();
+    await waitFor(() => expect(text('checklist-cooldown')).toMatch(/^Not Checked/));
+    await waitFor(() => expect(text('checklist-promo')).toMatch(/^Not Checked/));
+    expect(text('cashout-checks')).toBe('Not Checked');
+    expect(text('checklist-pending')).toMatch(/^Not Checked/);
+    expect(text('checklist-min-balance')).toBe('Not CheckedCashable Balance: Unavailable');
+    fireEvent.click(screen.getByTestId('cashout-timeline-toggle'));
+    expect(text('cashout-recent-timeline')).toContain('Could Not Be Read');
+    expect(document.body.textContent).not.toMatch(
+      /All Clear|No Recent Cash-Out|No Club Minimum|No Promo Fees Left|Ready/
+    );
+
+    down = false;
+    for (const retry of [
+      screen.getByTestId('checklist-cooldown').querySelector('button'),
+      screen.getByRole('region', { name: 'Promo Play Through' }).querySelector('button'),
+    ])
+      fireEvent.click(retry!);
+    await waitFor(() => expect(text('cashout-checks')).toBe('All Clear'));
+    expect(text('cashout-recent-timeline')).toBe('No Recent Cash-Out Requests In This Club.');
+    expect(text('cashout-available-row')).toContain('500.00 Chips');
+    expect(screen.getByText('Ready')).toBeInTheDocument();
+  });
+
+  it('a timeline that fails after it answered is not shown as today, nor All Clear', async () => {
+    mocks.rpc.mockImplementation((fn: string) =>
+      fn === 'fn_ca_my_cashout_timeline'
+        ? makeRpcQuery(null, { message: 'down' })
+        : makeRpcQuery(makePromoPayload(NO_PROMO))
+    );
+    openCashout({ minCashout: 50 });
+    await waitFor(() => expect(text('checklist-min-balance')).toMatch(/^Pass/));
+    await waitFor(() => expect(text('cashout-checks')).toBe('Not Checked'));
+  });
+
+  it.each([
+    ['the cooldown', { cooldown_next_eligible_at: '2099-01-01T00:00:00Z' }, {}],
+    ['the 10x limit', { is_promo_only: true, promo_only_remaining_cap: 0 }, {}],
+    ['the daily limit', { used_24h: 400 }, {}],
+    ['the minimum', {}, { cashable: 10 }],
+  ])('never says Ready while %s blocks it', async (_name, timeline, promo) => {
+    mocks.rpc.mockImplementation((fn: string) =>
+      fn === 'fn_ca_my_cashout_timeline'
+        ? makeRpcQuery(makeTimelinePayload(timeline))
+        : makeRpcQuery(makePromoPayload({ ...NO_PROMO, ...promo }))
+    );
+    openCashout({ minCashout: 50 });
+    await waitFor(() => expect(text('cashout-checks')).toBe('1 Blocked'));
+    await waitFor(() => expect(screen.getByText('Not Eligible Yet')).toBeInTheDocument());
+    expect(screen.queryByText('Ready')).toBeNull();
   });
 
   it('disables Max Cashable with tooltip when available cashable is below club minimum', async () => {
@@ -458,9 +577,19 @@ describe('CashoutRequestModal Track C UX', () => {
   });
 });
 
-describe('PromoExpiryBanner 48-hour warning and session dismissal', () => {
-  it('renders when expiring_soon_48h.has_expiring is true, navigates on Play Now, and persists dismissal in sessionStorage', async () => {
-    const expiresAt = new Date(Date.now() + 20 * 3_600_000).toISOString();
+describe('PromoExpiryBanner 48-hour warning, Smarter.Poker palette, and permanent dismissal', () => {
+  it('uses Smarter.Poker colors (no yellow/brown/uppercase) in PromoExpiryBanner.css', () => {
+    const css = read('src/components/promo/PromoExpiryBanner.css');
+    expect(css).not.toMatch(/#d49635|#17120a|#f3e5c7|#f6b94c|#100c05|246\s*185\s*76/i);
+    expect(css).not.toMatch(/text-transform\s*:\s*uppercase/i);
+    expect(css).toContain('--sd-ice');
+    expect(css).toContain('--sd-cobalt-top');
+    expect(css).toContain('--sd-white');
+    expect(css).toContain('--sd-silver');
+  });
+
+  it('renders when expiring_soon_48h.has_expiring is true, navigates on Play Now, and hides that warning for good after Dismiss', async () => {
+    let expiresAt = new Date(Date.now() + 20 * 3_600_000).toISOString();
     mocks.rpc.mockImplementation(() =>
       makeRpcQuery(
         makePromoPayload({
@@ -495,15 +624,64 @@ describe('PromoExpiryBanner 48-hour warning and session dismissal', () => {
     fireEvent.click(screen.getByTestId('promo-expiry-dismiss'));
     expect(screen.queryByTestId('promo-expiry-banner')).toBeNull();
 
-    // Remounting in same session stays dismissed for the same grant expiry window
+    // A new browser session: the same warning never comes back.
+    sessionStorage.clear();
     view.unmount();
-    render(
+    const again = render(
       <MemoryRouter>
         <PromoExpiryBanner clubId={CLUB_ID} />
       </MemoryRouter>
     );
     await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(2));
+    await act(async () => {});
     expect(screen.queryByTestId('promo-expiry-banner')).toBeNull();
+    again.unmount();
+
+    // Another club, or a later promo here, is another warning.
+    const other = render(
+      <MemoryRouter>
+        <PromoExpiryBanner clubId="33333333-3333-4333-8333-333333333333" />
+      </MemoryRouter>
+    );
+    expect(await screen.findByTestId('promo-expiry-banner')).toBeInTheDocument();
+    other.unmount();
+    expiresAt = new Date(Date.now() + 20 * 3_600_000 + 7 * 86_400_000).toISOString();
+    render(
+      <MemoryRouter>
+        <PromoExpiryBanner clubId={CLUB_ID} />
+      </MemoryRouter>
+    );
+    expect(await screen.findByTestId('promo-expiry-banner')).toBeInTheDocument();
+  });
+
+  it('with several promos it names no figure and links to the wallet', async () => {
+    mocks.rpc.mockImplementation(() =>
+      makeRpcQuery(
+        makePromoPayload({
+          open_grants: 2,
+          fee_remaining: 140,
+          expiring_soon_48h: {
+            has_expiring: true,
+            amount: 5,
+            earliest_expires_at: new Date(Date.now() + 20 * 3_600_000).toISOString(),
+            hours_remaining: 20,
+            grant_count: 1,
+          },
+        })
+      )
+    );
+    render(
+      <MemoryRouter>
+        <PromoExpiryBanner clubId={CLUB_ID} />
+      </MemoryRouter>
+    );
+    const banner = await screen.findByTestId('promo-expiry-banner');
+    expect(banner.textContent).toContain('5.00 Promo Chips Expire Soon.');
+    expect(banner.textContent).not.toMatch(/140|Fees/);
+    expect(screen.getByRole('link', { name: 'See What Is Left In Your Wallet' })).toHaveAttribute(
+      'href',
+      `/wallet?club=${CLUB_ID}`
+    );
   });
 
   it('stays hidden when no promo chips expire within 48 hours', async () => {
@@ -529,5 +707,19 @@ describe('Track C wiring and schema manifest integrity', () => {
       'fn_ca_my_promo_play_through_refresh',
       'fn_ca_my_cashout_timeline',
     ]);
+
+    const hardeningManifest = JSON.parse(read('scripts/ci/schema-manifest.d/promo-hardening.json'));
+    expect(hardeningManifest.tables).toContain('promo_notice_expiry_48h');
+  });
+
+  it('adds a strictly non-engine 48-hour promo expiry push notification migration', async () => {
+    const { isNonEngineMigration } = await import('../scripts/ci/non-engine-migration.mjs');
+    const sql = read('supabase/migrations/20261225171714_promo_expiry_48h_push_notification.sql');
+    expect(isNonEngineMigration(sql)).toBe(true);
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS public.promo_notice_expiry_48h');
+    expect(sql).toContain('ALTER TABLE public.promo_notice_expiry_48h ENABLE ROW LEVEL SECURITY');
+    expect(sql).toContain('Promo Chips Expiring Within 48 Hours');
+    expect(sql).toContain("'expiry_48h'");
+    expect(sql).toContain('INSERT INTO public.notifications');
   });
 });

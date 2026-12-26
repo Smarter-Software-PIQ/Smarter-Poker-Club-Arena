@@ -1,0 +1,2253 @@
+{
+  "about": "Every fixed shade of the Horse brain and what it pools (aFittedShadeDeclaresWhatItPools.law.test.ts). untestedFrozen, legacyTables and openRefutations may only shrink. legacyTables: on main before the law, what they pool was never tested (not known to be right, not known to be wrong); every option that reads one was off when it was listed (2026-12-24). populationPoolings (jamrole36, 2026-12-25; law F): a measured table fitted on Horse and people rows together (whose: pooled or mixed in its record) pools two populations, and says so with a test that people and Horses play alike there (populations, in the table or its record; p of 0.05 or more). untestedFrozen: the pooled and mixed tables on main before the law (27: 26 on 2026-12-25 06:00 and the river who-continues table by pot size, merged at 07:10 the same morning), never tested for it (not known to be right, not known to be wrong); refuted: tables where the data say people and Horses differ, with the options that read each one. The rest of the list was read on 2026-12-25 (pooled42): 12 more are refuted, 2 price a field total and are their own kind (whose: field-total in their record), and readAndNotSettled says why each of the 6 left cannot be told. Both lists may only shrink. An option that reads a refuted table is not switched on (off or watch-only), unless it is named in acceptedOn with the reason. builtInCurves (sweepB, 2026-12-25): a measured curve written into engine code (file#CONSTANT) that pools people and Horses and was never shown to hold for people; its options may be watched and may not act (switch check 11f). A curve leaves the list when it is fitted on people alone or tested. A key of the form <source>#<NAME> is a measured number typed into source (docs/horse-inline-measured-numbers.d, sweepD 2026-12-25): same rules, same switch-tool check.",
+  "untestedFrozen": [
+    "V61_RIVER_SHADE_CAP",
+    "V61_RIVER_SHADE_SHAPE",
+    "V63_RIVER_SHADE_CAP",
+    "V63_RIVER_SHADE_SHAPE",
+    "V65_TURN_SHADE_CAP",
+    "V65_TURN_SHADE_SLOPE",
+    "V67_RIVER_RAISE_SHADE",
+    "V67_RIVER_RAISE_SHADE_CAP",
+    "V68_AIR_SHADE_SCALE"
+  ],
+  "legacyTables": [
+    "src/engine/HorseAllInOrFoldRanges.data.ts",
+    "src/engine/HorseHoldemCashFourBetRanges.json",
+    "src/engine/HorseHoldemCashTurnWagerRanges.json",
+    "src/engine/HorseHoldemFacingBetPeoplePriorRecentTables.json",
+    "src/engine/HorseHoldemFirstInShortStackPrice.data.ts",
+    "src/engine/HorseHoldemTournamentBigBlindCall.data.ts",
+    "src/engine/HorseHoldemTournamentOpenerRejamRate.data.ts",
+    "src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts",
+    "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts",
+    "src/engine/HorseOmahaPairedBoardFoldPriceTables.json",
+    "src/engine/HorsePlo6RiverShownRangeTables.json",
+    "src/engine/HorseSatelliteSeatPrice.data.ts"
+  ],
+  "openRefutations": {
+    "src/engine/HorseOmahaRiverWhoContinuesTables.json": {
+      "options": ["omahaRiverOpeningBetIsPricedOnWhoContinues"],
+      "found": "2026-12-22 (mergetrain26), read again 2026-12-23 (engine27) on the option's own development replay, Dec 15 to 21",
+      "closes": "a table that does not pool the two halves of its strong bands (its successor), or the option retired",
+      "pools": [
+        {
+          "what": "strength of the Horse's hand inside a band (the stronger and the weaker half of the band)",
+          "unit": "share of the final pot an answered river bet won minus the table's cell, answered bets, clustered by Horse",
+          "groups": [
+            {
+              "name": "stronger half",
+              "n": 2202,
+              "players": 356,
+              "mean": 0.0403,
+              "se": 0.007
+            },
+            {
+              "name": "weaker half",
+              "n": 1823,
+              "players": 336,
+              "mean": -0.049,
+              "se": 0.0072
+            }
+          ],
+          "pooled": true,
+          "refuted": true
+        }
+      ]
+    }
+  },
+  "shades": {
+    "V66_RAISE_SHADE": {
+      "pools": [
+        {
+          "what": "hand class of the call of a flop or turn raise (percentile of holdings beaten)",
+          "unit": "realised chips of real calls, big blinds",
+          "groups": [
+            {
+              "name": "0.6-0.85",
+              "n": 56,
+              "mean": 2.7,
+              "se": 4.7
+            },
+            {
+              "name": "0.85-0.96",
+              "n": 89,
+              "mean": 33.5,
+              "se": 11.9
+            }
+          ],
+          "pooled": true,
+          "refuted": true,
+          "replacedBy": "holdemFlopTurnClosingRaiseCallIsPriced"
+        }
+      ]
+    },
+    "V65_TURN_SHADE_CAP": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V65_TURN_SHADE_SLOPE": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V61_RIVER_SHADE_SHAPE": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V61_RIVER_SHADE_CAP": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V63_RIVER_SHADE_SHAPE": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V63_RIVER_SHADE_CAP": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V67_RIVER_RAISE_SHADE": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V68_AIR_SHADE_SCALE": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    },
+    "V67_RIVER_RAISE_SHADE_CAP": {
+      "untested": "fitted before this law; the hand classes it pools were never tested apart"
+    }
+  },
+  "populationPoolings": {
+    "untestedFrozen": [
+      "src/engine/HorseHoldemTournamentBigBlindCall.data.ts",
+      "src/engine/HorseHoldemTournamentColdCallBehind.data.ts",
+      "src/engine/HorsePlo6RiverShownRangeTables.json",
+      "src/engine/HorseSatelliteSeatPrice.data.ts",
+      "src/engine/omahaMathCore/playbookTexture.v2-pooled.json",
+      "src/engine/omahaMathCore/preflopRealization.v2-pooled.json"
+    ],
+    "refuted": {
+      "src/engine/HorseHoldemTournamentJamByRole.data.ts": {
+        "options": [
+          "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+          "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams",
+          "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"
+        ],
+        "found": "2026-12-25 (nlh32, read again by jamrole36 on every NLH tournament re-jam and jam over a 3-bet of Dec 1 to 24 plus people's shown jams from Nov 7): each player once, about 95% of the players a Horse. First-in jams agree (premium share 8.7% stored, 8.3% people)",
+        "closes": "a read of the jammer that separates the two populations on public play with no identity input (none of his recorded re-raise frequency, played share, raise share of played hands or short-stack re-jam frequency does: lane jamrole36 DEFS-A / DEFS-A2), then a new default-off option beside this one; the table and the on option's graded files are never edited in place. Built 2026-12-25 (rejam38): that read is the jammer's own SHOWN re-jams (the lifetime profile's 18 counts; no public frequency separates the two populations, his shown hands do) and the option beside this one is holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams, default OFF. It reads this table as the shrink target of each jammer's own record (8 or more shown jams, 32 pseudo-jams at the cell), never as people's range, and only adds calls; it is named here as a reader, so it stays off or watch-only until its grade (recorded folds of Chicago days from 2026-12-26) is read and the lead rules. Recorded caveat: a departure gate (read only players whose record departs from the cell) is NOT a read rule: in December the 374 Horses flagged as departing by chance read worse under the record (-0.070 +/- 0.005 log-likelihood)",
+        "acceptedOn": {
+          "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole": "on since 2026-12-24, graded MET on its own bars; it only adds a call where the price holds at the cell's equity less 2 standard errors, so against a person it adds fewer calls than the people's range would allow and never a losing one from this cause (people's re-jams and jams over a 3-bet are wider than the cell); the cost is calls not made: at most 52 decisions in 24 days at +3.16 +/- 0.52 big blinds each over every tournament (the option acts in bounty events only, 136 of the 406 decisions against people) if people were read apart, which needs identity"
+        },
+        "pools": [
+          {
+            "what": "who jams: people (cards shown at showdown, not mucked) and Horses (dealt cards), re-jam over one raise",
+            "unit": "share of AA-JJ and AK among a player's re-jams, each player once",
+            "groups": [
+              {
+                "name": "people",
+                "n": 670,
+                "players": 79,
+                "mean": 0.1903,
+                "se": 0.028
+              },
+              {
+                "name": "Horses",
+                "n": 95716,
+                "players": 1000,
+                "mean": 0.3733,
+                "se": 0.0016
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who jams: people (cards shown at showdown, not mucked) and Horses (dealt cards), jam over a 3-bet",
+            "unit": "share of AA-JJ and AK among a player's jams over a 3-bet, each player once",
+            "groups": [
+              {
+                "name": "people",
+                "n": 178,
+                "players": 50,
+                "mean": 0.2986,
+                "se": 0.0494
+              },
+              {
+                "name": "Horses",
+                "n": 23840,
+                "players": 1000,
+                "mean": 0.603,
+                "se": 0.0034
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["jamByRoleRead", "jamByRoleRange", "jammersShownJamsPrice"],
+          "modules": {
+            "HorseHoldemTournamentExactHead.ts": [
+              "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"
+            ],
+            "HorseHoldemTournamentAllInCallPrize.ts": [
+              "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls"
+            ],
+            "HorseLogic.ts": [
+              "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams",
+              "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"
+            ],
+            "HorseHoldemTournamentJammersShownJams.ts": [
+              "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams"
+            ]
+          },
+          "recordOnly": {
+            "opponentHud/ShownJamRecord.ts": "counts a player's own shown jams into thirds of the stored cell and writes them to his profile; it decides nothing. The one option that reads that record (holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams) reads this table too and is held by it"
+          }
+        }
+      },
+      "src/engine/HorseHoldemTournamentRaiseDefencePriors.data.ts": {
+        "options": [
+          "holdemTournamentBlindDefenceIsPriced",
+          "holdemTournamentBlindDefenceIsRobustlyPriced",
+          "holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds",
+          "holdemTournamentCommittedRaiseIsPriced",
+          "holdemTournamentHeadsUpBigBlindDefenceIsPriced",
+          "holdemTournamentShortHandedBlindsArePriced",
+          "holdemTournamentShortHandedBlindsReadTheOpener",
+          "holdemTournamentShortStackAndBountyIsPriced"
+        ],
+        "found": "2026-12-25 (nlh32, jamrole36): fitted Nov 23-24 on every player of every hand; on 44,943 tournament hands with a person seated (Nov 7 to Dec 24) people differ from the stored value beyond 2 standard errors in 68 of 110 cells",
+        "closes": "an option that reads the people-only table (successor) with its own bars, or the option retired",
+        "successor": "src/engine/HorseHoldemTournamentRaiseDefencePeoplePriors.json",
+        "pools": [
+          {
+            "what": "the first-in non-all-in raise share: who acts: people and the Horses at the same tables (every cell of open)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 15386,
+                "mean": 0.1347,
+                "se": 0.0129
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 121093,
+                "mean": 0.2287,
+                "se": 0.0042
+              }
+            ],
+            "p": 0,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the first-in all-in share, under 15 big blinds: who acts: people and the Horses at the same tables",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 5334,
+                "mean": 0.1796,
+                "se": 0.019
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 41701,
+                "mean": 0.2773,
+                "se": 0.0038
+              }
+            ],
+            "p": 0,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the first-in all-in share, 15 big blinds or more: who acts: people and the Horses at the same tables",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 10052,
+                "mean": 0.0391,
+                "se": 0.011
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 79392,
+                "mean": 0.0159,
+                "se": 0.001
+              }
+            ],
+            "p": 0.0357,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the non-all-in re-raise share facing one open: who acts: people and the Horses at the same tables (every cell of threeBet)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 9899,
+                "mean": 0.0394,
+                "se": 0.0042
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 72811,
+                "mean": 0.0528,
+                "se": 0.0009
+              }
+            ],
+            "p": 0.0018,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the all-in re-raise share facing one open: who acts: people and the Horses at the same tables (every cell of threeBetJam)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 9899,
+                "mean": 0.07,
+                "se": 0.0088
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 72811,
+                "mean": 0.0343,
+                "se": 0.0007
+              }
+            ],
+            "p": 0.0001,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the call share facing one open and one caller: who acts: people and the Horses at the same tables (every cell of overcall)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 429,
+                "mean": 0.3333,
+                "se": 0.0381
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 6642,
+                "mean": 0.1274,
+                "se": 0.0041
+              }
+            ],
+            "p": 0,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the re-raise share facing one open and one caller, under 15 big blinds: who acts: people and the Horses at the same tables",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 114,
+                "mean": 0.1404,
+                "se": 0.0288
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 1784,
+                "mean": 0.0615,
+                "se": 0.0057
+              }
+            ],
+            "p": 0.0072,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the opener's all-in 4-bet share facing a 3-bet: who acts: people and the Horses at the same tables (every cell of fourBetJam)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 326,
+                "mean": 0.181,
+                "se": 0.0207
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 2397,
+                "mean": 0.077,
+                "se": 0.0059
+              }
+            ],
+            "p": 0,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the opener's fold share facing an all-in re-raise: who acts: people and the Horses at the same tables (every cell of openFoldToJam)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 147,
+                "mean": 0.2313,
+                "se": 0.0396
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 1773,
+                "mean": 0.4832,
+                "se": 0.0128
+              }
+            ],
+            "p": 0,
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the 3-bettor's fold share facing the opener's all-in 4-bet: who acts: people and the Horses at the same tables (every cell of threeBetFoldToJam)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 23,
+                "mean": 0.087,
+                "se": 0.0588
+              },
+              {
+                "name": "Horses at the same tables, weighted to the people's cells",
+                "n": 240,
+                "mean": 0.4481,
+                "se": 0.0397
+              }
+            ],
+            "p": 0,
+            "pooled": true,
+            "refuted": true
+          }
+        ]
+      },
+      "src/engine/HorseOmahaRiverWhoContinuesByPotTables.json": {
+        "options": ["omahaRiverOpeningBetIsPricedOnWhoContinuesByPot"],
+        "found": "2026-12-25 (pooled39; lane record pooled39/DEFS-A.md, hashed before any number): every heads-up PLO4 cash river opening decision of a Horse from Nov 21 to Dec 25 06:00Z (development data, before the grade window of the option), the opponent a person in 283 bets by hands in the bands (50 people) and 459 checks (51 people). People FOLD to the bet as Horses do (0.473 +/- 0.030 against 0.466 +/- 0.005 at the same pot and size mix; no pot class beyond 1.1 standard errors): the fold cells hold. They do not answer alike otherwise: they raise it three times as often, and a check returns 0.13 of the pot more against a person than the stored cell (under 15 big blinds +0.159 +/- 0.029, 15 to 30 +0.140 +/- 0.031; 30 and more not shown, n 118). The bettor share of an answered bet is not shown to differ overall (-0.037 +/- 0.038, n 149, 41 people; 15 big blinds and more -0.121 +/- 0.049, under 15 +0.119 +/- 0.056)",
+        "closes": "a check value (and, where it is shown to differ, an answered-bet share) that is not the Horses own for a person: measured on people apart, or read from a public record of the opponent with a sample gate and no identity input, in a successor table read by a successor option with its own bars; or this option retired. Direction on record (the option own verdict with no stored record, development data): the bets it stops against people lose 4.71 +/- 3.23 big blinds against the stored check (n 82, 31 people); in pots of 15 big blinds and more 11.13 +/- 6.01 (n 41, 20 people); in pots under 15 they are not shown to lose (+1.70 +/- 1.02, n 41, 20 people; +0.57 +/- 1.01 with the check at what it returns against people)",
+        "pools": [
+          {
+            "what": "who the opponent is when the Horse checks: people and Horses (the check value v)",
+            "unit": "the river net of a Horse river check over the pot minus the stored cell v of its band half, position and pot class, clustered by the opponent; the Horses weighted to the people mix of position and pot class",
+            "groups": [
+              {
+                "name": "people",
+                "n": 459,
+                "players": 51,
+                "mean": 0.127,
+                "se": 0.024
+              },
+              {
+                "name": "Horses at the same cells",
+                "n": 11057,
+                "players": 452,
+                "mean": -0.011,
+                "se": 0.007
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers the bet: people and Horses (the raise share of the answers)",
+            "unit": "share of river opening bets by hands in the bands that were raised, clustered by the answering player; the Horses weighted to the people mix of pot class and size class",
+            "groups": [
+              {
+                "name": "people",
+                "n": 283,
+                "players": 50,
+                "mean": 0.113,
+                "se": 0.015
+              },
+              {
+                "name": "Horses at the same cells",
+                "n": 16230,
+                "players": 456,
+                "mean": 0.033,
+                "se": 0.002
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["omahaRiverWhoContinuesByPotRule", "omahaRiverByPotPrice"],
+          "modules": {
+            "HorseOmahaRiverWhoContinuesByPot.ts": [
+              "omahaRiverOpeningBetIsPricedOnWhoContinuesByPot"
+            ],
+            "HorseLogic.ts": ["omahaRiverOpeningBetIsPricedOnWhoContinuesByPot"]
+          }
+        }
+      },
+      "src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts": {
+        "options": [
+          "holdemTournamentShortStackReshoveIsPricedWithOverCalls",
+          "satelliteShortStackAllInIsPricedOnSeatProbability"
+        ],
+        "found": "2026-12-25 (pooled39; lane record pooled39/DEFS-B.md, hashed before any cell-level number): the RESPONSE cells in the table's own keys, on the fit's own rows (Dec 4 to 21) plus every NLH tournament hand with a person seated from Nov 7 to Dec 23 06:00Z read by the fit's own parser (all before the grade window of the option): 810 answers by 76 people, 14 measured cells read. The opener folds to a re-shove 0.254 +/- 0.043 against the Horses' 0.455; the players behind fold to one that costs 3 to 6 big blinds 0.79 and 0.86 against 0.44 and 0.61. Cells of 6 big blinds and more to add are within 2.8 standard errors. The OVERCALL cells are too few to tell (154 answers by 43 people). The Horse-own-card parts (open ranges, call ranges, realisation) pool nothing",
+        "closes": "RESPONSE cells measured on people's answers apart (or a public read of the answering player with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the option retired. Direction on record: against a person who opened, the re-shove's fold equity is over-priced by 0.20 (first order 1.4 to 2.0 big blinds a re-shove at an equity of 0.40 to 0.30 when called: an approximation); against people behind at 3 to 6 big blinds it is under-priced",
+        "pools": [
+          {
+            "what": "who answers the re-shove: people and Horses, the opener (role raiser)",
+            "unit": "fold rate at a player's first answer to an all-in re-shove over a single open that nobody has called yet, the answers pooled, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 130,
+                "players": 36,
+                "mean": 0.254,
+                "se": 0.043
+              },
+              {
+                "name": "Horses in the same cell",
+                "n": 40329,
+                "players": 1000,
+                "mean": 0.455,
+                "se": 0.003
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers the re-shove: people and Horses, a blind behind with 3 to 6 big blinds to add (behind_blind|1)",
+            "unit": "fold rate at a player's first answer to an all-in re-shove over a single open that nobody has called yet, the answers pooled, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 62,
+                "players": 26,
+                "mean": 0.79,
+                "se": 0.061
+              },
+              {
+                "name": "Horses in the same cell",
+                "n": 7231,
+                "players": 1000,
+                "mean": 0.44,
+                "se": 0.006
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers the re-shove: people and Horses, a non-blind behind with 3 to 6 big blinds to add (behind_other|1)",
+            "unit": "fold rate at a player's first answer to an all-in re-shove over a single open that nobody has called yet, the answers pooled, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 42,
+                "players": 22,
+                "mean": 0.857,
+                "se": 0.062
+              },
+              {
+                "name": "Horses in the same cell",
+                "n": 4802,
+                "players": 1000,
+                "mean": 0.61,
+                "se": 0.007
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["ocFirstFold", "ocOverCall", "holdemShortStackReshoveOverCallsReference"],
+          "modules": {
+            "HorseHoldemTournamentShortStackReshoveOverCalls.ts": [
+              "holdemTournamentShortStackReshoveIsPricedWithOverCalls"
+            ],
+            "HorseLogic.ts": [
+              "holdemTournamentShortStackReshoveIsPricedWithOverCalls",
+              "satelliteShortStackAllInIsPricedOnSeatProbability"
+            ]
+          }
+        }
+      },
+      "src/engine/HorseHoldemTournamentAllInAnswers.data.ts": {
+        "options": ["holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls"],
+        "found": "2026-12-25 (pooled39; lane record pooled39/DEFS-B.md, hashed before any cell-level number): ALL_IN_ANSWER_RATES in the table's own keys by the fit's own answersOf, on the fit's own rows (Dec 4 to 21) plus every such hand with a person seated from Nov 7 to Dec 25 06:00Z (all before the grade window of the option): 2,034 answers by 87 people, 50 measured cells read. With no caller yet and under 3 big blinds to add people continue 0.464 +/- 0.070 against the Horses' 0.905 (a Horse calls there by a standing rule); a player with nothing posted continues 0.205 under 3 big blinds and 0.250 at 3 to 6 against 0.906 and 0.479; the small blind at 3 to 6 continues 0.185 against 0.525. With one or more callers the cells are not shown to differ (421 and 63 answers). ALL_IN_CALLED_SHARE is alike (0.506 +/- 0.021 against 0.510 first in, 193 all ins by 46 people)",
+        "closes": "the continue rates of the players behind measured on people's answers apart (or a public read of the answering player with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the option retired. Direction on record: against a person behind, the over-call rate the option counts is 0.44 too high under 3 big blinds and 0.15 to 0.23 too high at 3 to 6; the chips were not measured",
+        "pools": [
+          {
+            "what": "who answers the all in: people and Horses, no caller yet, under 3 big blinds to add (0|*|*|0)",
+            "unit": "continue rate at a player's first answer to a preflop all in, the answers pooled, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 112,
+                "players": 38,
+                "mean": 0.464,
+                "se": 0.07
+              },
+              {
+                "name": "Horses in the same cell",
+                "n": 4179,
+                "players": 1000,
+                "mean": 0.905,
+                "se": 0.01
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers the all in: people and Horses, nothing posted, no caller yet, 3 to 6 big blinds to add (0|*|open|1)",
+            "unit": "continue rate at a player's first answer to a preflop all in, the answers pooled, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 164,
+                "players": 37,
+                "mean": 0.25,
+                "se": 0.038
+              },
+              {
+                "name": "Horses in the same cell",
+                "n": 11882,
+                "players": 1000,
+                "mean": 0.479,
+                "se": 0.005
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers the all in: people and Horses, the small blind, no caller yet, 3 to 6 big blinds to add (0|*|sb|1)",
+            "unit": "continue rate at a player's first answer to a preflop all in, the answers pooled, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 54,
+                "players": 17,
+                "mean": 0.185,
+                "se": 0.053
+              },
+              {
+                "name": "Horses in the same cell",
+                "n": 3951,
+                "players": 1000,
+                "mean": 0.525,
+                "se": 0.008
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": [
+            "ALL_IN_ANSWER_RATES",
+            "ALL_IN_CALLED_SHARE",
+            "allInAnswerRate",
+            "priceAllInCallOnPrize"
+          ],
+          "modules": {
+            "HorseHoldemTournamentAllInCallPrize.ts": [
+              "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls"
+            ],
+            "HorseLogic.ts": ["holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls"]
+          }
+        }
+      },
+      "src/engine/HorseHoldemTournamentOpenerFoldToJam.data.ts": {
+        "options": [
+          "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved",
+          "holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds"
+        ],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): every NLH tournament hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, forced actions (the clock ran out, the seat is away) left out: an opener facing one blind's all in folds 0.239 +/- 0.047 when he is a person (67 answers by 27 people) against 0.557 for the Horses of the same hands (the table's own header read 0.308 on 18 answers and 0.508). No price bucket is measured for people on its own",
+        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: a blind's all in over a person's open is priced with twice the folds it gets, so the options add all ins that are called; the chips were not measured",
+        "pools": [
+          {
+            "what": "who opened: people and Horses, facing a blind's all in",
+            "unit": "fold rate, answers pooled, standard error clustered by player, forced folds left out",
+            "groups": [
+              {
+                "name": "people",
+                "n": 67,
+                "players": 27,
+                "mean": 0.239,
+                "se": 0.047
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 1002,
+                "players": 593,
+                "mean": 0.557,
+                "se": 0.016
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["measuredOpenerFoldToJam"],
+          "modules": {
+            "HorseHoldemTournamentBlindDefenceMeasuredJam.ts": [
+              "holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds"
+            ],
+            "HorseHoldemTournamentRaiseDefenceWiring.ts": [
+              "holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds"
+            ],
+            "HorseLogic.ts": ["holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved"]
+          }
+        }
+      },
+      "src/engine/HorseHoldemTournamentOpenerReraise.data.ts": {
+        "options": [
+          "holdemTournamentOpenerFacingReraiseIsPriced",
+          "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
+          "holdemTournamentReraisedOpenerIsPricedBySize"
+        ],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): every NLH tournament hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, forced actions (the clock ran out, the seat is away) left out: people's shown re-raises are far wider than the Horses' at the same tables: the strongest 7% of hands are 0.32 of people's all-in re-raises (274 by 53 people) against 0.72, and 0.53 of the others (83 by 33) against 0.68. The fold to an all-in 4-bet is too thin to tell (15 answers by 12 people, 1 fold)",
+        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: against a person who re-raised, a call is priced against a range that is too strong, so the option folds hands that are calls; the chips were not measured",
+        "pools": [
+          {
+            "what": "who re-raises all in over one open: people and Horses (their shown hands)",
+            "unit": "share of the strongest 7% of hands among the hands shown at showdown and not mucked, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 274,
+                "players": 53,
+                "mean": 0.325,
+                "se": 0.047
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 1401,
+                "players": 730,
+                "mean": 0.72,
+                "se": 0.016
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who re-raises over one open without going all in: people and Horses (their shown hands)",
+            "unit": "share of the strongest 7% of hands among the hands shown at showdown and not mucked, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 83,
+                "players": 33,
+                "mean": 0.53,
+                "se": 0.05
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 849,
+                "players": 541,
+                "mean": 0.682,
+                "se": 0.016
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["OPENER_RERAISE_RANGES", "holdemOpenerReraiseReference"],
+          "modules": {
+            "HorseHoldemTournamentOpenerReraise.ts": [
+              "holdemTournamentOpenerFacingReraiseIsPriced",
+              "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
+              "holdemTournamentReraisedOpenerIsPricedBySize"
+            ],
+            "HorseLogic.ts": [
+              "holdemTournamentOpenerFacingReraiseIsPriced",
+              "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
+              "holdemTournamentReraisedOpenerIsPricedBySize"
+            ]
+          }
+        }
+      },
+      "src/engine/HorseHoldemTournamentReraisedOpener.data.ts": {
+        "options": [
+          "holdemTournamentOpenerFacingReraiseIsPriced",
+          "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
+          "holdemTournamentReraisedOpenerAllInIsRobustlyPriced",
+          "holdemTournamentReraisedOpenerIsPricedByHandClass",
+          "holdemTournamentReraisedOpenerIsPricedBySize"
+        ],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): every NLH tournament hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, forced actions (the clock ran out, the seat is away) left out: people's shown re-raises are far wider than the Horses' at the same tables: the strongest 7% of hands are 0.32 of people's all-in re-raises (274 by 53 people) against 0.72, and 0.53 of the others (83 by 33) against 0.68. The fold to an all-in 4-bet is too thin to tell (15 answers by 12 people, 1 fold). By depth and size the all-in cells differ too (under 15 big blinds and under 2.6 times the open 0.22 against 0.72, n 73). The four-bet line was read apart (pooled42/DEFS-B.md, hashed first) and cannot be told: in every hand from 2026-11-07 to 2026-12-22 06:00Z a person re-raised in 13 of its rows and opened in 9, where 40 by 8 people are needed; it stays a part of this table",
+        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: against a person who re-raised, a call is priced against a range that is too strong, so the option folds hands that are calls; the chips were not measured",
+        "pools": [
+          {
+            "what": "who re-raises all in over one open: people and Horses (their shown hands)",
+            "unit": "share of the strongest 7% of hands among the hands shown at showdown and not mucked, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 274,
+                "players": 53,
+                "mean": 0.325,
+                "se": 0.047
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 1401,
+                "players": 730,
+                "mean": 0.72,
+                "se": 0.016
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who re-raises over one open without going all in: people and Horses (their shown hands)",
+            "unit": "share of the strongest 7% of hands among the hands shown at showdown and not mucked, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 83,
+                "players": 33,
+                "mean": 0.53,
+                "se": 0.05
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 849,
+                "players": 541,
+                "mean": 0.682,
+                "se": 0.016
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": [
+            "RERAISED_OPENER_RANGES",
+            "reraisedOpenerFourBetLine",
+            "holdemOpenerReraiseReference",
+            "holdemReraisedOpenerAllInReference"
+          ],
+          "modules": {
+            "HorseHoldemTournamentOpenerReraise.ts": [
+              "holdemTournamentOpenerFacingReraiseIsPriced",
+              "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
+              "holdemTournamentReraisedOpenerIsPricedByHandClass",
+              "holdemTournamentReraisedOpenerIsPricedBySize"
+            ],
+            "HorseHoldemTournamentReraisedOpenerAllIn.ts": [
+              "holdemTournamentReraisedOpenerAllInIsRobustlyPriced"
+            ],
+            "HorseLogic.ts": [
+              "holdemTournamentOpenerFacingReraiseIsPriced",
+              "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer",
+              "holdemTournamentReraisedOpenerAllInIsRobustlyPriced",
+              "holdemTournamentReraisedOpenerIsPricedByHandClass",
+              "holdemTournamentReraisedOpenerIsPricedBySize"
+            ]
+          }
+        }
+      },
+      "src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts": {
+        "options": ["holdemTournamentReraisedOpenerIsPricedByHandClass"],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): every NLH tournament hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, forced actions (the clock ran out, the seat is away) left out: people's shown re-raises are far wider than the Horses' at the same tables: the strongest 7% of hands are 0.32 of people's all-in re-raises (274 by 53 people) against 0.72, and 0.53 of the others (83 by 33) against 0.68. The fold to an all-in 4-bet is too thin to tell (15 answers by 12 people, 1 fold). The table holds the same re-raises by hand class",
+        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: against a person who re-raised, a call is priced against a range that is too strong, so the option folds hands that are calls; the chips were not measured",
+        "pools": [
+          {
+            "what": "who re-raises all in over one open: people and Horses (their shown hands)",
+            "unit": "share of the strongest 7% of hands among the hands shown at showdown and not mucked, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 274,
+                "players": 53,
+                "mean": 0.325,
+                "se": 0.047
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 1401,
+                "players": 730,
+                "mean": 0.72,
+                "se": 0.016
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who re-raises over one open without going all in: people and Horses (their shown hands)",
+            "unit": "share of the strongest 7% of hands among the hands shown at showdown and not mucked, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 83,
+                "players": 33,
+                "mean": 0.53,
+                "se": 0.05
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 849,
+                "players": 541,
+                "mean": 0.682,
+                "se": 0.016
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["RERAISED_OPENER_BY_CLASS_RANGES", "holdemOpenerReraiseReference"],
+          "modules": {
+            "HorseHoldemTournamentOpenerReraise.ts": [
+              "holdemTournamentReraisedOpenerIsPricedByHandClass"
+            ],
+            "HorseLogic.ts": ["holdemTournamentReraisedOpenerIsPricedByHandClass"]
+          }
+        }
+      },
+      "src/engine/HorseHoldemTournamentRejamRange.data.ts": {
+        "options": [
+          "holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool",
+          "holdemTournamentRejamCallReadsMeasuredRange",
+          "holdemTournamentRejamCallReadsPrecomputedRange"
+        ],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): every NLH tournament hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, forced actions (the clock ran out, the seat is away) left out: the strongest 7% of hands are 0.32 of people's shown re-jams (310 by 57 people) against the Horses' 0.74, and 0.53 of their shown all ins over a 3-bet (85 by 29) against 0.86; the gap is there at every depth that is measured (under 8 big blinds 0.23 against 0.72). The table's own header reported it (mean strength place 0.185 against 0.055) and nothing read the header",
+        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: against a person's all in the call is priced against a range that is too strong, so the options fold hands that are calls",
+        "pools": [
+          {
+            "what": "who moves all in over one raise: people and Horses (their shown hands)",
+            "unit": "share of the strongest 7% of hands among the hands shown at showdown and not mucked, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 310,
+                "players": 57,
+                "mean": 0.319,
+                "se": 0.049
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 1543,
+                "players": 754,
+                "mean": 0.74,
+                "se": 0.012
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who moves all in over a 3-bet: people and Horses (their shown hands)",
+            "unit": "share of the strongest 7% of hands among the hands shown at showdown and not mucked, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 85,
+                "players": 29,
+                "mean": 0.529,
+                "se": 0.058
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 287,
+                "players": 243,
+                "mean": 0.864,
+                "se": 0.019
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": [
+            "HOLDEM_TOURNAMENT_REJAM_CELLS",
+            "measuredRejamRange",
+            "measuredRejamRangePrecomputed"
+          ],
+          "modules": {
+            "HorseHoldemTournamentRejamRange.ts": [
+              "holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool",
+              "holdemTournamentRejamCallReadsMeasuredRange"
+            ],
+            "HorseHoldemTournamentRejamRangePrecomputed.ts": [
+              "holdemTournamentRejamCallReadsPrecomputedRange"
+            ],
+            "HorseLogic.ts": [
+              "holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool",
+              "holdemTournamentRejamCallReadsMeasuredRange",
+              "holdemTournamentRejamCallReadsPrecomputedRange"
+            ]
+          }
+        }
+      },
+      "src/engine/HorseHoldemTournamentShortStackReshove.data.ts": {
+        "options": [
+          "holdemTournamentShortStackReshoveIsPriced",
+          "holdemTournamentShortStackReshoveIsPricedOnEveryAnswer"
+        ],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): every NLH tournament hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, forced actions (the clock ran out, the seat is away) left out: an opener folds to an all-in re-shove 0.258 +/- 0.044 when he is a person (128 answers by 32 people) against 0.509 for the Horses of the same hands. Read by a parser written apart from pooled39's, whose own reading of the successor table's rows gave 0.254 +/- 0.043 (130 answers by 36 people) against 0.455; this table stores 0.458 for the same role. The opening ranges, the call ranges and the realisation are Horse rows",
+        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: against a person who opened, the re-shove's fold equity is over-priced by about 0.20 to 0.25",
+        "pools": [
+          {
+            "what": "who answers the re-shove: people and Horses, the opener (role raiser)",
+            "unit": "fold rate, answers pooled, standard error clustered by player, forced folds left out",
+            "groups": [
+              {
+                "name": "people",
+                "n": 128,
+                "players": 32,
+                "mean": 0.258,
+                "se": 0.044
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 2046,
+                "players": 797,
+                "mean": 0.509,
+                "se": 0.011
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["RESHOVE_RESPONSE", "holdemShortStackReshoveReference"],
+          "modules": {
+            "HorseHoldemTournamentShortStackReshove.ts": [
+              "holdemTournamentShortStackReshoveIsPriced",
+              "holdemTournamentShortStackReshoveIsPricedOnEveryAnswer"
+            ],
+            "HorseLogic.ts": [
+              "holdemTournamentShortStackReshoveIsPriced",
+              "holdemTournamentShortStackReshoveIsPricedOnEveryAnswer"
+            ]
+          }
+        }
+      },
+      "src/engine/HorseAllInOrFoldRanges.data.ts": {
+        "options": ["holdemAllInOrFoldIsPricedOnMeasuredRanges"],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): every All-In-Or-Fold hand with a person seated from 2026-11-07 to 2026-12-21, by the fit's own rule (actions marked player or horse_policy): first in, people go all in 0.40 of the time (24 people) against the Horses' 0.19, over one all in 0.50 (26 people) against 0.14. The fit's rule itself leaves out a person's folds made in advance (1,459 of 2,575 folds that were his own choice); with those counted people still go in more often: 0.283 +/- 0.033 against 0.186 first in (1,428 decisions) and 0.233 +/- 0.016 against 0.127 over one",
+        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. The fit counts a person's folds made in advance first. Direction on record: people's all ins are wider than the table's",
+        "pools": [
+          {
+            "what": "who acts first in at an All-In-Or-Fold table: people and Horses",
+            "unit": "all-in rate, decisions pooled by the fit's own rule, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 1018,
+                "players": 24,
+                "mean": 0.397,
+                "se": 0.035
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 17868,
+                "players": 759,
+                "mean": 0.193,
+                "se": 0.003
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers one all in at an All-In-Or-Fold table: people and Horses",
+            "unit": "all-in rate, decisions pooled by the fit's own rule, standard error clustered by player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 475,
+                "players": 26,
+                "mean": 0.503,
+                "se": 0.021
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 11872,
+                "players": 749,
+                "mean": 0.139,
+                "se": 0.004
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["ALL_IN_OR_FOLD_FIRST_IN", "aofPrice"],
+          "modules": {
+            "HorseAllInOrFoldPrice.ts": ["holdemAllInOrFoldIsPricedOnMeasuredRanges"],
+            "HorseLogic.ts": ["holdemAllInOrFoldIsPricedOnMeasuredRanges"]
+          }
+        }
+      },
+      "src/engine/HorsePreflopPricedNeverRolled.data.ts": {
+        "options": ["horsePreflopIsPricedNeverRolled"],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): the fit's own hands (2026-11-16 to 2026-12-14, a person seated in each), forced folds left out: people fold less than the Horses to an open (Hold'em cash 0.47 against 0.70, tournaments 0.65 against 0.79), to a 3-bet (0.65 against 0.84; 0.67 against 0.76) and to a 4-bet (0.54 against 0.83; 0.48 against 0.68). Omaha: not measurable, one person gives 62% to 91% of people's answers",
+        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: a raise against people is priced with too many folds. For the answers to an open in tournaments the people's cells are fitted (successor) and wait for an option that reads them; the 3-bet and 4-bet answers, cash and Omaha have none",
+        "pools": [
+          {
+            "what": "who answers an open, Hold'em cash: people and Horses",
+            "unit": "fold rate, answers pooled, standard error clustered by player, forced folds left out",
+            "groups": [
+              {
+                "name": "people",
+                "n": 3698,
+                "players": 46,
+                "mean": 0.465,
+                "se": 0.039
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 17683,
+                "players": 407,
+                "mean": 0.695,
+                "se": 0.004
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers a 3-bet, Hold'em cash: people and Horses",
+            "unit": "fold rate, answers pooled, standard error clustered by player, forced folds left out",
+            "groups": [
+              {
+                "name": "people",
+                "n": 896,
+                "players": 43,
+                "mean": 0.654,
+                "se": 0.034
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 4978,
+                "players": 382,
+                "mean": 0.844,
+                "se": 0.005
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers an open, Hold'em tournaments: people and Horses",
+            "unit": "fold rate, answers pooled, standard error clustered by player, forced folds left out",
+            "groups": [
+              {
+                "name": "people",
+                "n": 8218,
+                "players": 58,
+                "mean": 0.648,
+                "se": 0.037
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 65412,
+                "players": 999,
+                "mean": 0.79,
+                "se": 0.002
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers a 3-bet, Hold'em tournaments: people and Horses",
+            "unit": "fold rate, answers pooled, standard error clustered by player, forced folds left out",
+            "groups": [
+              {
+                "name": "people",
+                "n": 1548,
+                "players": 50,
+                "mean": 0.667,
+                "se": 0.022
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 13221,
+                "players": 995,
+                "mean": 0.757,
+                "se": 0.004
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": [
+            "PPNR_TABLES",
+            "makePpnrCtx",
+            "ppnrPickSize",
+            "ppnrJamEv",
+            "ppnrCallJamEv",
+            "ppnrPloThreeBetPrice"
+          ],
+          "modules": {
+            "HorsePreflopPricedNeverRolled.ts": ["horsePreflopIsPricedNeverRolled"],
+            "HorseLogic.ts": ["horsePreflopIsPricedNeverRolled"]
+          }
+        },
+        "successor": "src/engine/HorseHoldemTournamentPeopleOpenAnswers.json"
+      },
+      "src/engine/HorseOmahaFacingBetRangeTables.json": {
+        "options": [
+          "omahaFacingBetFieldIsJoint",
+          "omahaFacingBetIndifferenceCalls",
+          "omahaFacingBetMinimumDefencePrior",
+          "omahaFacingBetRangeIsMeasuredByLine",
+          "omahaFlopRealizationIsPriced",
+          "omahaMultiwayCallNeedsNutShare",
+          "omahaMultiwayValueBetIsPriced"
+        ],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): PLO4 and PLO5 cash hands with a person seated, 2026-11-16 to 2026-12-14, forced folds left out: heads-up against the first bet of a street in PLO4, people continue on the turn 0.62 of the time (872 answers by 28 people) against the Horses' 0.48; against 70% to 110% of the pot the gap is there on the flop too. Flop 0.67 against 0.62 and river 0.42 against 0.33 are not shown to differ at the rule's threshold. PLO5 is not measurable: one person gives 77% to 93% of people's answers. The shown-hand parts were not read: the continue rates decide",
+        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: a value bet on the turn is paid more often by people than the table says and a bluff works less often. For the heads-up answers to a turn bet the people-only table is already live (successor, fitted Nov 19 to 26): on 444 later answers by 31 people its squared error is 0.051 +/- 0.008 lower than this table's; an option that reads it in this table's place needs its own bars",
+        "pools": [
+          {
+            "what": "who faces the first turn bet heads-up, PLO4: people and Horses",
+            "unit": "continue rate, answers pooled, standard error clustered by player, forced folds left out",
+            "groups": [
+              {
+                "name": "people",
+                "n": 872,
+                "players": 28,
+                "mean": 0.622,
+                "se": 0.024
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 850,
+                "players": 269,
+                "mean": 0.475,
+                "se": 0.014
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": [
+            "omahaMeasuredBettorRange",
+            "omahaMeasuredCallerHist",
+            "omahaMeasuredContinueRate",
+            "omahaMeasuredFieldAllFold",
+            "omahaMeasuredCheckerHist",
+            "omahaMeasuredLater",
+            "omahaMeasuredFlushDrawShare",
+            "omahaPricedFacingVerdict",
+            "omahaFlopCallTreeRule",
+            "omahaMultiwayValueBetRule"
+          ],
+          "modules": {
+            "HorseOmahaMeasuredBettorRange.ts": [
+              "omahaFacingBetFieldIsJoint",
+              "omahaFacingBetIndifferenceCalls",
+              "omahaFacingBetMinimumDefencePrior",
+              "omahaFacingBetRangeIsMeasuredByLine",
+              "omahaFlopRealizationIsPriced",
+              "omahaMultiwayCallNeedsNutShare",
+              "omahaMultiwayValueBetIsPriced"
+            ],
+            "HorseOmahaFacingBetPriced.ts": [
+              "omahaFacingBetFieldIsJoint",
+              "omahaFacingBetIndifferenceCalls",
+              "omahaFacingBetMinimumDefencePrior",
+              "omahaFacingBetRangeIsMeasuredByLine",
+              "omahaMultiwayCallNeedsNutShare"
+            ],
+            "HorseOmahaFlopCallTree.ts": [
+              "omahaFacingBetMinimumDefencePrior",
+              "omahaFlopRealizationIsPriced"
+            ],
+            "HorseOmahaMultiwayValueBet.ts": ["omahaMultiwayValueBetIsPriced"],
+            "HorseLogic.ts": [
+              "omahaFacingBetFieldIsJoint",
+              "omahaFacingBetIndifferenceCalls",
+              "omahaFacingBetMinimumDefencePrior",
+              "omahaFacingBetRangeIsMeasuredByLine",
+              "omahaFlopRealizationIsPriced",
+              "omahaMultiwayCallNeedsNutShare",
+              "omahaMultiwayValueBetIsPriced"
+            ]
+          }
+        },
+        "successor": "src/engine/HorseOmahaPeopleFoldTables.json"
+      },
+      "src/engine/HorseOmahaRiverWhoContinuesTables.json": {
+        "options": ["omahaRiverOpeningBetIsPricedOnWhoContinues"],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): PLO4 heads-up river opening decisions of Horses, 2026-11-21 to 2026-12-22 06:00Z: a check returns 0.15 of the pot more than the stored cell when the opponent is a person (363 checks, 35 people) and the stored cell when he is a Horse. The fold share is 0.53 against 0.44 (345 bets, 36 people), forced folds included: these rows do not mark them. PLO5 and PLO6 are not measurable (one person gives 91% and 51% of people's answers)",
+        "closes": "cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: against a person the check is worth more than the table says, so the option bets where checking earns more",
+        "pools": [
+          {
+            "what": "who the opponent is when the Horse checks, PLO4: people and Horses",
+            "unit": "the river net of a Horse check over the pot minus the stored cell of its band and position, standard error clustered by the opponent",
+            "groups": [
+              {
+                "name": "people",
+                "n": 363,
+                "players": 35,
+                "mean": 0.151,
+                "se": 0.028
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 5940,
+                "players": 421,
+                "mean": -0.031,
+                "se": 0.023
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["omahaRiverWhoContinuesCells", "omahaRiverWhoContinuesRule"],
+          "modules": {
+            "HorseOmahaRiverWhoContinues.ts": ["omahaRiverOpeningBetIsPricedOnWhoContinues"],
+            "HorseLogic.ts": ["omahaRiverOpeningBetIsPricedOnWhoContinues"]
+          }
+        }
+      },
+      "src/engine/omahaMathCore/preflopTables.v2-pooled.json": {
+        "options": [],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): PLO4 and PLO5 cash hands with a person seated, 2026-11-16 to 2026-12-14, forced folds left out: in PLO4 people fold to an open 0.28 of the time (2,678 answers by 37 people) against the Horses' 0.71, and to a 3-bet 0.44 (346 by 26) against 0.70. PLO5 is not measurable: one person gives 77% to 93% of people's answers",
+        "closes": "closed 2026-12-25 (sweepH): no module loads it. The math core prices opponents on omahaMathCore/peopleTables.v1.json (people cells, measured only) and on the equilibrium reference where none is measured. cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: the core prices preflop raises against people with too many folds",
+        "pools": [
+          {
+            "what": "who answers an open, PLO4: people and Horses",
+            "unit": "fold rate, answers pooled, standard error clustered by player, forced folds left out",
+            "groups": [
+              {
+                "name": "people",
+                "n": 2678,
+                "players": 37,
+                "mean": 0.28,
+                "se": 0.046
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 8423,
+                "players": 383,
+                "mean": 0.71,
+                "se": 0.005
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers a 3-bet, PLO4: people and Horses",
+            "unit": "fold rate, answers pooled, standard error clustered by player, forced folds left out",
+            "groups": [
+              {
+                "name": "people",
+                "n": 346,
+                "players": 26,
+                "mean": 0.439,
+                "se": 0.055
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 1231,
+                "players": 285,
+                "mean": 0.703,
+                "se": 0.013
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["PF_TABLES"],
+          "modules": {}
+        }
+      },
+      "src/engine/omahaMathCore/publicTables.v4-pooled.json": {
+        "options": [],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-A.md and DEFS-A1.md, hashed before their numbers): PLO4 and PLO5 cash hands with a person seated, 2026-11-16 to 2026-12-14, forced folds left out: in PLO4 people fold to the first bet of the turn 0.42 of the time (1,071 answers by 29 people) against the Horses' 0.62 and of the river 0.60 (512 by 27) against 0.70. PLO5 is not measurable: one person gives 77% to 93% of people's answers",
+        "closes": "closed 2026-12-25 (sweepH): no module loads it. The math core prices opponents on omahaMathCore/peopleTables.v1.json (people cells, measured only) and on the equilibrium reference where none is measured. cells measured on people's play apart (or read from the player's own public record with a sample gate and no identity input) in a successor table read by a successor option with its own bars; or the options that read it retired. Direction on record: the core prices bluffs against people with too many folds",
+        "pools": [
+          {
+            "what": "who answers the first turn bet, PLO4: people and Horses",
+            "unit": "fold rate, answers pooled, standard error clustered by player, forced folds left out",
+            "groups": [
+              {
+                "name": "people",
+                "n": 1071,
+                "players": 29,
+                "mean": 0.423,
+                "se": 0.029
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 1351,
+                "players": 297,
+                "mean": 0.615,
+                "se": 0.012
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "who answers the first river bet, PLO4: people and Horses",
+            "unit": "fold rate, answers pooled, standard error clustered by player, forced folds left out",
+            "groups": [
+              {
+                "name": "people",
+                "n": 512,
+                "players": 27,
+                "mean": 0.602,
+                "se": 0.031
+              },
+              {
+                "name": "Horses in the same cell (the people's mix of the next key)",
+                "n": 668,
+                "players": 221,
+                "mean": 0.699,
+                "se": 0.018
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["publicTables"],
+          "modules": {}
+        }
+      },
+      "src/engine/HorseMind.ts#RESPONSE_READ_PRIOR": {
+        "options": ["readShrinkResponse"],
+        "found": "2026-12-25 (sweepD): 33,255 cash hands with a person dealt in, Nov 19 to Dec 22, standard errors by player: people fold less than the rate this read shrinks toward, Horses about as often or more.",
+        "closes": "a new option whose prior is measured on people for every bettor alike, with its own grade; the number is never edited in place",
+        "readers": {
+          "symbols": ["RESPONSE_READ_PRIOR"],
+          "modules": {
+            "HorseMind.ts": ["readShrinkResponse"]
+          }
+        },
+        "pools": [
+          {
+            "what": "fold to a flop c-bet, No Limit Hold'em cash (stored 0.46): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 1264,
+                "mean": 0.389,
+                "se": 0.019
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 2403,
+                "mean": 0.514,
+                "se": 0.01
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a flop c-bet, Omaha cash (stored 0.46): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 4793,
+                "mean": 0.302,
+                "se": 0.02
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 6229,
+                "mean": 0.484,
+                "se": 0.007
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a river bet, No Limit Hold'em cash (stored 0.55): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 654,
+                "mean": 0.476,
+                "se": 0.025
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 1544,
+                "mean": 0.606,
+                "se": 0.012
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a river bet, Omaha cash (stored 0.66): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 2580,
+                "mean": 0.617,
+                "se": 0.022
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 4038,
+                "mean": 0.676,
+                "se": 0.009
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ]
+      },
+      "src/engine/HorseMind.ts#SCOPED_SHRINK_PRIOR": {
+        "options": ["readScopedShrink"],
+        "found": "2026-12-25 (sweepD): 33,255 cash hands with a person dealt in, Nov 19 to Dec 22, standard errors by player: people fold less than the rate this read shrinks toward, Horses about as often or more. Its c-bet and river cells (0.45 to 0.47 and 0.53 to 0.67 by table size) are the same pooled rates; its other cells (VPIP, raise, 4-bet fold, aggression) were not tested here",
+        "closes": "a new option whose prior is measured on people for every bettor alike, with its own grade; the number is never edited in place",
+        "readers": {
+          "symbols": ["SCOPED_SHRINK_PRIOR"],
+          "modules": {
+            "HorseMind.ts": ["readScopedShrink"]
+          }
+        },
+        "pools": [
+          {
+            "what": "fold to a flop c-bet, No Limit Hold'em cash (stored 0.46): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 1264,
+                "mean": 0.389,
+                "se": 0.019
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 2403,
+                "mean": 0.514,
+                "se": 0.01
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a flop c-bet, Omaha cash (stored 0.46): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 4793,
+                "mean": 0.302,
+                "se": 0.02
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 6229,
+                "mean": 0.484,
+                "se": 0.007
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a river bet, No Limit Hold'em cash (stored 0.55): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 654,
+                "mean": 0.476,
+                "se": 0.025
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 1544,
+                "mean": 0.606,
+                "se": 0.012
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a river bet, Omaha cash (stored 0.66): who answers",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 2580,
+                "mean": 0.617,
+                "se": 0.022
+              },
+              {
+                "name": "Horses at the same tables",
+                "n": 4038,
+                "mean": 0.676,
+                "se": 0.009
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ]
+      },
+      "src/engine/HorseOmahaReraisedPotPricedRule.ts#RERAISED_POT_PRIOR": {
+        "options": ["omahaReraisedPotCallIsPriced", "omahaReraisedPotReraiseIsPriced"],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-D.md (sha 46bd8573dd9c) and DEFS-D2.md (sha 767b5b92e100), hashed before any row was counted): every PLO4 and PLO5 cash hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, clock-forced actions left out, standard errors by player, a person over a third of a cell capped at 20% of it. People almost never fold a 3-bet to a 4-bet or an open to a 3-bet, and they come in cold far wider. Direction: the price counts folds that do not come and ranges that are too strong.",
+        "closes": "the number measured on people read by a successor option of its own with its own bars and grade; the number is never edited in place",
+        "pools": [
+          {
+            "what": "the 3-bettor folds to a 4-bet, PLO4 (stored: prior mean 0.384; PLO5 people 0 of 1,165)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 77,
+                "mean": 0.016,
+                "se": 0.015
+              },
+              {
+                "name": "Horses of the same hands",
+                "n": 108,
+                "mean": 0.454,
+                "se": 0.047
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the opener folds to a 3-bet, PLO4 (stored 0.253)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 236,
+                "mean": 0.064,
+                "se": 0.021
+              },
+              {
+                "name": "Horses of the same hands",
+                "n": 1100,
+                "mean": 0.407,
+                "se": 0.015
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "the opener folds to a 3-bet, PLO5 (stored 0.253)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 2988,
+                "mean": 0.014,
+                "se": 0.008
+              },
+              {
+                "name": "Horses of the same hands",
+                "n": 5769,
+                "mean": 0.391,
+                "se": 0.008
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "a cold player folds to a raise and a re-raise, PLO4 (stored 0.895)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 254,
+                "mean": 0.685,
+                "se": 0.044
+              },
+              {
+                "name": "Horses of the same hands",
+                "n": 1296,
+                "mean": 0.943,
+                "se": 0.007
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "a cold player folds to a raise and a re-raise, PLO5 (stored 0.895)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 1000,
+                "mean": 0.348,
+                "se": 0.063
+              },
+              {
+                "name": "Horses of the same hands",
+                "n": 11999,
+                "mean": 0.933,
+                "se": 0.003
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "a player already in folds to a re-raise and a call, PLO5 (stored 0.533)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 257,
+                "mean": 0.125,
+                "se": 0.067
+              },
+              {
+                "name": "Horses of the same hands",
+                "n": 3313,
+                "mean": 0.754,
+                "se": 0.008
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["RERAISED_POT_PRIOR"],
+          "modules": {
+            "HorseOmahaReraisedPotPricedRule.ts": [
+              "omahaReraisedPotCallIsPriced",
+              "omahaReraisedPotFoldReraiseIsPriced",
+              "omahaReraisedPotReraiseIsPriced"
+            ]
+          }
+        },
+        "readButNotHeld": {
+          "omahaReraisedPotFoldReraiseIsPriced": "On since 2026-11-28 and reads the constant without pricing on it: it acts only heads-up against exactly one 3-bet and takes the re-raiser's width and fold from RERAISED_POT_PEOPLE_PRIOR. With people's numbers in place of these, 0 of 8,726 recorded decisions changed (Dec 1 to 21)."
+        }
+      },
+      "src/engine/HorseMind.ts#OMAHA_EV_FOLD_MODEL": {
+        "options": ["omahaFoldModelFittedOnPeople"],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-D.md (sha 46bd8573dd9c) and DEFS-D2.md (sha 767b5b92e100), hashed before any row was counted): every PLO4 and PLO5 cash hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, clock-forced actions left out, standard errors by player, a person over a third of a cell capped at 20% of it. The stored multiplier of the break-even fold is right multiway (people 1.49 and 1.48) and too high heads-up, where people fold about at break-even. Direction: too many heads-up flop and turn bets.",
+        "closes": "omahaEvFoldModelHeadsUp holds the people cells for the heads-up bet and was graded without value (evfold27, 2026-12-23: the bets it stops did no worse than checking); a further build measures the called branch of the bet first",
+        "pools": [
+          {
+            "what": "fold over break-even, heads-up flop and turn, PLO4 (stored 1.289)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 3824,
+                "mean": 0.986,
+                "se": 0.071
+              },
+              {
+                "name": "Horses of the same hands",
+                "n": 3665,
+                "mean": 1.193,
+                "se": 0.021
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold over break-even, all flop and turn answers, PLO5 (stored 1.458)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 10371,
+                "mean": 1.151,
+                "se": 0.057
+              },
+              {
+                "name": "Horses of the same hands",
+                "n": 17924,
+                "mean": 1.444,
+                "se": 0.012
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to the first bet of a street, PLO5 (stored 0.536)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 12401,
+                "mean": 0.421,
+                "se": 0.016
+              },
+              {
+                "name": "Horses of the same hands",
+                "n": 20985,
+                "mean": 0.589,
+                "se": 0.005
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["OMAHA_EV_FOLD_MODEL"],
+          "modules": {
+            "HorseMind.ts": ["omahaEvFoldModel"],
+            "HorseOmahaFoldModelFittedOnPeople.ts": ["omahaFoldModelFittedOnPeople"]
+          }
+        },
+        "readButNotHeld": {
+          "omahaEvFoldModel": "On in source since 2026-11-09 with no switch row. Its replay with the heads-up people cells (evfold27, 16,660 decisions) stopped about ten bets a day against people that did no worse than checking (+0.21 +/- 0.14 pot for betting), so it stays as it is."
+        }
+      },
+      "src/engine/HorseOmahaStrongHandCheck.ts#OMAHA_STRONG_HAND_CHECK_FOLD_POPULATION": {
+        "options": ["omahaRiverBetFoldIsHisRecord", "omahaStrongHandCheckIsPriced"],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-D.md (sha 46bd8573dd9c) and DEFS-D2.md (sha 767b5b92e100), hashed before any row was counted): every PLO4 and PLO5 cash hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, clock-forced actions left out, standard errors by player, a person over a third of a cell capped at 20% of it. People fold less to a big bet than the stored rates, on the turn and on the river. Direction: a player of average folds is read as one who folds little.",
+        "closes": "the number measured on people read by a successor option of its own with its own bars and grade; the number is never edited in place",
+        "pools": [
+          {
+            "what": "fold to a turn first bet over 0.7 pot, PLO4 (stored 0.661)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 757,
+                "mean": 0.468,
+                "se": 0.022
+              },
+              {
+                "name": "Horses of the same hands",
+                "n": 806,
+                "mean": 0.686,
+                "se": 0.017
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a turn first bet over 0.7 pot, PLO5 (stored 0.593)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 1930,
+                "mean": 0.464,
+                "se": 0.037
+              },
+              {
+                "name": "Horses of the same hands",
+                "n": 2422,
+                "mean": 0.573,
+                "se": 0.01
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a river first bet over 0.7 pot, PLO4 (stored 0.819)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 444,
+                "mean": 0.635,
+                "se": 0.032
+              },
+              {
+                "name": "Horses of the same hands",
+                "n": 639,
+                "mean": 0.725,
+                "se": 0.018
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "fold to a river first bet, PLO4, every size (stored 0.725)",
+            "unit": "player",
+            "groups": [
+              {
+                "name": "people",
+                "n": 787,
+                "mean": 0.554,
+                "se": 0.028
+              },
+              {
+                "name": "Horses of the same hands",
+                "n": 1104,
+                "mean": 0.633,
+                "se": 0.015
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": [
+            "OMAHA_STRONG_HAND_CHECK_FOLD_POPULATION",
+            "omahaStrongHandCheckFoldMultiplier"
+          ],
+          "modules": {
+            "HorseOmahaStrongHandCheck.ts": ["omahaStrongHandCheckIsPriced"],
+            "HorseOmahaRiverBetFoldRecord.ts": ["omahaRiverBetFoldIsHisRecord"]
+          }
+        }
+      },
+      "src/engine/HorseOmahaFacingBetEv.ts#OMAHA_EV_BEHIND_SHARE": {
+        "options": ["omahaMultiwayRiverCallNeedsStrength"],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-D.md (sha 46bd8573dd9c) and DEFS-D2.md (sha 767b5b92e100), hashed before any row was counted): every PLO4 and PLO5 cash hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, clock-forced actions left out, standard errors by player, a person over a third of a cell capped at 20% of it. A PLO4 player still to act behind a call of a turn or river bet comes in more often than stated; PLO5 cannot be told (0.358 +/- 0.064). Direction: a player behind is thought to come in less often than he does, and stronger when he does.",
+        "closes": "omahaMultiwayFieldIsPeopleMeasured holds people's rates and widths of the field and was graded without a gain; a further build needs its own bars",
+        "pools": [
+          {
+            "what": "a player behind the first call of a turn or river bet continues, PLO4",
+            "unit": "player",
+            "stated": 0.25,
+            "groups": [
+              {
+                "name": "people",
+                "n": 80,
+                "mean": 0.412,
+                "se": 0.047
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["OMAHA_EV_BEHIND_SHARE"],
+          "modules": {
+            "HorseOmahaFacingBetEv.ts": ["omahaFacingBetEv"],
+            "HorseOmahaMultiwayDiscipline.ts": ["omahaMultiwayRiverCallNeedsStrength"],
+            "HorseOmahaPricedRules.ts": ["omahaTurnRiverRaiseIsPriced"],
+            "HorsePlo6StrategyCalibration.ts": ["omahaStrategyInPlo6"]
+          }
+        },
+        "readButNotHeld": {
+          "omahaFacingBetEv": "On when the number was refuted, and left as it is. With 0.41 in its place 23 of 8,726 recorded PLO decisions changed in 21 days (Dec 1 to 21), all calls that become folds, 5 of them in PLO4, the game where people refute it: too few to grade.",
+          "omahaTurnRiverRaiseIsPriced": "On when the number was refuted, and left as it is. With 0.41 in its place 23 of 8,726 recorded PLO decisions changed in 21 days (Dec 1 to 21), all calls that become folds, 5 of them in PLO4, the game where people refute it: too few to grade.",
+          "omahaStrategyInPlo6": "PLO6 only. PLO6 is its own game and this number was not tested on PLO6 answers; another lane holds that work."
+        }
+      },
+      "src/engine/HorseOmahaFacingBetEv.ts#OMAHA_EV_CALLER_SHARE": {
+        "options": ["omahaMultiwayRiverCallNeedsStrength", "omahaPairedBoardRiverIsPriced"],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-D.md (sha 46bd8573dd9c) and DEFS-D2.md (sha 767b5b92e100), hashed before any row was counted): every PLO4 and PLO5 cash hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, clock-forced actions left out, standard errors by player, a person over a third of a cell capped at 20% of it. The river width of a caller, read from the shown hands of the first callers (every caller who reached the showdown was shown: 792 of 792 people, none mucked). The turn width was not tested. Direction: a caller is thought far stronger than he is, so multiway river calls are folded.",
+        "closes": "omahaMultiwayFieldIsPeopleMeasured holds people's rates and widths of the field and was graded without a gain; a further build needs its own bars",
+        "pools": [
+          {
+            "what": "top share of holdings the first caller of a river bet holds, PLO4",
+            "unit": "player",
+            "stated": 0.35,
+            "groups": [
+              {
+                "name": "people",
+                "n": 282,
+                "mean": 0.58,
+                "se": 0.025
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          },
+          {
+            "what": "top share of holdings the first caller of a river bet holds, PLO5",
+            "unit": "player",
+            "stated": 0.35,
+            "groups": [
+              {
+                "name": "people",
+                "n": 510,
+                "mean": 0.644,
+                "se": 0.03
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["OMAHA_EV_CALLER_SHARE"],
+          "modules": {
+            "HorseOmahaFacingBetEv.ts": ["omahaFacingBetEv"],
+            "HorseOmahaMultiwayDiscipline.ts": ["omahaMultiwayRiverCallNeedsStrength"],
+            "HorseOmahaPairedRiverPriced.ts": ["omahaPairedBoardRiverIsPriced"],
+            "HorseOmahaPricedRules.ts": ["omahaTurnRiverRaiseIsPriced"],
+            "HorsePlo6FacingBetPricedV2.ts": ["plo6FacingBetIsPricedV2"],
+            "HorsePlo6MultiwayTurnField.ts": ["plo6FacingBetIsPriced"],
+            "HorsePlo6RiverDefence.ts": ["plo6FacingBetIsPriced"],
+            "HorsePlo6StrategyCalibration.ts": ["omahaStrategyInPlo6"]
+          }
+        },
+        "readButNotHeld": {
+          "omahaFacingBetEv": "On when the number was refuted, and left as it is. With 0.60 on the river in its place 1 of 8,726 recorded PLO decisions changed in 21 days (Dec 1 to 21), a fold that becomes a call: too few to grade.",
+          "omahaTurnRiverRaiseIsPriced": "On when the number was refuted, and left as it is. With 0.60 on the river in its place 1 of 8,726 recorded PLO decisions changed in 21 days (Dec 1 to 21), a fold that becomes a call: too few to grade.",
+          "omahaStrategyInPlo6": "PLO6 only. PLO6 is its own game and this number was not tested on PLO6 answers; another lane holds that work.",
+          "plo6FacingBetIsPriced": "PLO6 only. PLO6 is its own game and this number was not tested on PLO6 answers; another lane holds that work.",
+          "plo6FacingBetIsPricedV2": "PLO6 only. PLO6 is its own game and this number was not tested on PLO6 answers; another lane holds that work."
+        }
+      },
+      "src/engine/HorseHoldemTournamentAllInCall.ts#OVERCALL_SHARE": {
+        "options": [
+          "holdemTournamentBlindDefenceIsPriced",
+          "holdemTournamentBlindDefenceIsRobustlyPriced",
+          "holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds",
+          "holdemTournamentCommittedRaiseIsPriced",
+          "holdemTournamentHeadsUpBigBlindDefenceIsPriced",
+          "holdemTournamentShortHandedBlindsArePriced",
+          "holdemTournamentShortHandedBlindsReadTheOpener",
+          "holdemTournamentShortStackAndBountyIsPriced"
+        ],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-D.md (sha 46bd8573dd9c) and DEFS-D2.md (sha 767b5b92e100), hashed before any row was counted): every No Limit Hold'em tournament hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, clock-forced actions left out, standard errors by player. After an all in has been called, a player still to act comes in as often as before the call, not half as often: people 0.309 +/- 0.028 against 0.263 +/- 0.017. Direction: calls with players behind are priced a little too good.",
+        "closes": "the number measured on people read by a successor option of its own with its own bars and grade; the number is never edited in place",
+        "pools": [
+          {
+            "what": "how often a player behind calls an all in that has a caller, over how often he calls one that has none",
+            "unit": "player",
+            "stated": 0.5,
+            "groups": [
+              {
+                "name": "people",
+                "n": 2045,
+                "mean": 1.174,
+                "se": 0.128
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["OVERCALL_SHARE"],
+          "modules": {
+            "HorseHoldemTournamentAllInCall.ts": ["holdemTournamentAllInCallIsPriced"],
+            "HorseLogic.ts": ["holdemTournamentAllInCallIsPriced"],
+            "HorseHoldemTournamentRaiseDefence.ts": [
+              "holdemTournamentBlindDefenceIsPriced",
+              "holdemTournamentBlindDefenceIsRobustlyPriced",
+              "holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds",
+              "holdemTournamentCommittedRaiseIsPriced",
+              "holdemTournamentHeadsUpBigBlindDefenceIsPriced",
+              "holdemTournamentShortHandedBlindsArePriced",
+              "holdemTournamentShortHandedBlindsReadTheOpener"
+            ],
+            "HorseHoldemTournamentShortStackBounty.ts": [
+              "holdemTournamentShortStackAndBountyIsPriced"
+            ]
+          }
+        },
+        "readButNotHeld": {
+          "holdemTournamentAllInCallIsPriced": "On when the number was refuted, and left as it is. At the whole calling range (1.0) 96 of 18,985 recorded answers to an all in changed in 22 days (Dec 1 to 21), 86 of them calls that become folds; those calls had returned +0.29 +/- 1.04 big blinds each, so stopping them is not shown to gain."
+        }
+      },
+      "src/engine/HorseHoldemTournamentAllInCall.ts#OVER_THREE_BET_JAM_WIDTH_DEEP": {
+        "options": [
+          "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved",
+          "holdemTournamentPrizePressureIsPricedPerDecision"
+        ],
+        "found": "2026-12-25 (pooled42; lane record pooled42/DEFS-D.md (sha 46bd8573dd9c) and DEFS-D2.md (sha 767b5b92e100), hashed before any row was counted): every No Limit Hold'em tournament hand with a person seated from 2026-11-07 to 2026-12-22 06:00Z, clock-forced actions left out, standard errors by player. People move all in over a raise and a re-raise about three times as often as stated at 20 to 30 big blinds. Its pair OVER_THREE_BET_JAM_WIDTH_SHORT (0.05) reads 0.114 +/- 0.016 at 8 to 20 (n 492). Direction: such an all in is thought stronger than it is.",
+        "closes": "the number measured on people read by a successor option of its own with its own bars and grade; the number is never edited in place",
+        "pools": [
+          {
+            "what": "all in over a raise and a re-raise, 20 to 30 big blinds",
+            "unit": "player",
+            "stated": 0.035,
+            "groups": [
+              {
+                "name": "people",
+                "n": 362,
+                "mean": 0.102,
+                "se": 0.015
+              }
+            ],
+            "pooled": true,
+            "refuted": true
+          }
+        ],
+        "readers": {
+          "symbols": ["OVER_THREE_BET_JAM_WIDTH_DEEP", "overThreeBetJamWidth"],
+          "modules": {
+            "HorseHoldemTournamentAllInCall.ts": ["holdemTournamentAllInCallIsPriced"],
+            "HorseLogic.ts": [
+              "holdemTournamentAllInCallIsPriced",
+              "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved",
+              "holdemTournamentPrizePressureIsPricedPerDecision"
+            ]
+          }
+        },
+        "readButNotHeld": {
+          "holdemTournamentAllInCallIsPriced": "On when the number was refuted, and left as it is. At people's widths 59 of 18,985 recorded answers changed in 22 days (Dec 1 to 21), all folds that become calls, worth +2.69 +/- 1.54 big blinds against a person (18) and +0.12 +/- 0.99 against a Horse (38) on known cards: not proven, and identity may not select."
+        }
+      }
+    },
+    "readAndNotSettled": {
+      "src/engine/HorseHoldemTournamentBigBlindCall.data.ts": "too few people: 18 answers by 9 people of an opener to the big blind's all in (one gives 44%), fold 0.28 against 0.55; the opening ranges and the realised share are Horse rows",
+      "src/engine/HorseHoldemTournamentColdCallBehind.data.ts": "the two readings disagree: with the folds of people who were away the players behind come in 0.21 against 0.29 (2,127 answers by 79 people), without them 0.260 +/- 0.025 against 0.262 (1,686 by 68), though at 2 to 3 big blinds to add 0.37 against 0.59; the fit does not mark a forced fold",
+      "src/engine/HorsePlo6RiverShownRangeTables.json": "too few people: 47 shown first wagers by 23 people (weak share 0.30 +/- 0.10 against 0.39) and 18 raises by 7",
+      "src/engine/HorseSatelliteSeatPrice.data.ts": "too few people: 8 answers by 5 people to a first-in jam in satellites, 6 by 3 without forced folds",
+      "src/engine/omahaMathCore/playbookTexture.v2-pooled.json": "one person gives 59% to 64% of people's 13,300 answers, so no cell over both games is measured; the same answers in PLO4 alone refute publicTables.v4-pooled",
+      "src/engine/omahaMathCore/preflopRealization.v2-pooled.json": "no difference shown and none ruled out: the first version of the table held the split, heads-up PLO4 0.87 +/- 0.12 against people (n 2,185) and 0.97 +/- 0.12 against Horses, PLO5 1.01 +/- 0.07 (n 2,932) and 1.03 +/- 0.14"
+    },
+    "builtInCurves": {
+      "src/engine/HorseOmahaRiverFirstToActBet.ts#OMAHA_RIVER_FIRST_TO_ACT_RESPONSE": {
+        "options": [
+          "omahaRiverFirstToActBetIsPriced",
+          "omahaRiverBetFoldIsHisRecord",
+          "omahaRiverBetFoldIsPeopleMeasured",
+          "omahaRiverBetCheckIsHisRecord"
+        ],
+        "fitWindow": ["2026-11-13", "2026-11-17"],
+        "whose": "pooled",
+        "what": "how the one opponent answers a river bet made by the first player to act, PLO4 and PLO5 cash, every player pooled",
+        "read": [
+          {
+            "quantity": "fold share",
+            "people": {
+              "mean": 0.544,
+              "se": 0.03,
+              "n": 752,
+              "players": 56
+            },
+            "horses": {
+              "mean": 0.57,
+              "se": 0.014,
+              "n": 1221
+            }
+          },
+          {
+            "quantity": "raise share of the answers that continue",
+            "people": {
+              "mean": 0.283,
+              "se": 0.018,
+              "n": 343,
+              "players": 46
+            },
+            "horses": {
+              "mean": 0.123,
+              "se": 0.015,
+              "n": 542
+            }
+          }
+        ],
+        "untested": "cannot be told by the rule: one person gives 59% of the people answers and 53% of their continues (Nov 21 to Dec 25 2026, people hands). The folds look alike; people raise more than twice as often as the Horses among the answers that continue, which would refute the raise branch if it held without him",
+        "closes": "a curve fitted on people alone, or 40 or more answers of 8 or more people in each size with no person over a third of them, read by the lane rule (sweep41/B/DEFS-CURVES.md, 2026-12-25)"
+      },
+      "src/engine/HorseOmahaRiverCheckedToBet.ts#OMAHA_RIVER_CHECKED_TO_RESPONSE": {
+        "options": [
+          "omahaRiverCheckedToBetIsMeasured",
+          "omahaRiverBetFoldIsHisRecord",
+          "omahaRiverBetFoldIsPeopleMeasured",
+          "omahaRiverBetCheckIsHisRecord"
+        ],
+        "fitWindow": ["2026-11-13", "2026-11-17"],
+        "whose": "pooled",
+        "what": "how the one opponent answers a river bet made after he checked, PLO4 and PLO5 cash, every player pooled",
+        "read": [
+          {
+            "quantity": "fold share",
+            "people": {
+              "mean": 0.657,
+              "se": 0.027,
+              "n": 721,
+              "players": 50
+            },
+            "horses": {
+              "mean": 0.63,
+              "se": 0.019,
+              "n": 708
+            }
+          },
+          {
+            "quantity": "raise share of the answers that continue",
+            "people": {
+              "mean": 0.117,
+              "se": 0.026,
+              "n": 247,
+              "players": 39
+            },
+            "horses": {
+              "mean": 0.003,
+              "se": 0.003,
+              "n": 279
+            }
+          }
+        ],
+        "untested": "cannot be told by the rule: one person gives 69% of the people answers and 63% of their continues (Nov 21 to Dec 25 2026, people hands). The folds look alike; the Horses almost never raise here and people do in 12% of the answers that continue",
+        "closes": "a curve fitted on people alone, or 40 or more answers of 8 or more people in each size with no person over a third of them, read by the lane rule (sweep41/B/DEFS-CURVES.md, 2026-12-25)"
+      },
+      "src/engine/omahaMathCore/OmahaMathCoreTrapRate.ts#OMAHA_TRAP_RATE_TABLE": {
+        "options": [
+          "omahaMathCore",
+          "omahaMathCorePlo4Flop",
+          "omahaMathCorePlo4Turn",
+          "omahaMathCorePlo4River",
+          "omahaMathCorePlo5Flop",
+          "omahaMathCorePlo5Turn",
+          "omahaMathCorePlo5River"
+        ],
+        "whose": "pooled",
+        "what": "how often a player who could have bet a strong hand checked it, by street, position and field, PLO4 and PLO5 cash, every player pooled",
+        "untested": "no reading of people against Horses exists: the fit counted every player once, which makes it a table of the Horses by number, and nobody has split it",
+        "closes": "the table read for people against Horses by the lane rule (pooled39/DEFS-B.md), or refitted on people alone; the math core package is being anchored on people first (sweep41, family H)"
+      },
+      "src/engine/omahaMathCore/OmahaMathCore.ts#OMAHA_MATH_CORE_REALIZATION_CALIBRATION": {
+        "options": [
+          "omahaMathCore",
+          "omahaMathCorePlo4Flop",
+          "omahaMathCorePlo4Turn",
+          "omahaMathCorePlo4River",
+          "omahaMathCorePlo5Flop",
+          "omahaMathCorePlo5Turn",
+          "omahaMathCorePlo5River"
+        ],
+        "whose": "pooled",
+        "what": "the share of his equity a player really won from the flop or turn on, by street and action, PLO4 and PLO5 cash, every player pooled",
+        "untested": "no reading of people against Horses exists: the PLO5 flop cells count 571,358 decisions of 867 players, almost all of them Horses, and nobody has split them",
+        "closes": "the table read for people against Horses by the lane rule (pooled39/DEFS-B.md), or refitted on people alone; the math core package is being anchored on people first (sweep41, family H)"
+      }
+    }
+  }
+}

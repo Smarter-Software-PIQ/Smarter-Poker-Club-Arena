@@ -1160,7 +1160,8 @@ CA_HEAVY_PATHS='^(server/|supabase/|package(-lock)?\.json$)'
 CA_LOCAL_CONTRACT_LIMIT=60
 CA_LOCAL_SCOPE=full
 CA_HOSTED_SERVER=no
-if [ -n "$FILES" ] && ! printf '%s\n' $FILES | grep -qE "$CA_HEAVY_PATHS"; then
+CA_HOSTED_CLIENT=no
+if [ -n "$FILES" ]; then
   # The same classifier the hosted workflow uses to admit its jobs. Any error
   # prints nothing, which keeps the full local selection.
   CA_HOSTED=$(node --input-type=module -e '
@@ -1170,8 +1171,11 @@ if [ -n "$FILES" ] && ! printf '%s\n' $FILES | grep -qE "$CA_HEAVY_PATHS"; then
     const flags = classifyChangedPaths(process.argv.slice(1));
     console.log([flags.src || flags.tests ? "client" : "", flags.server ? "server" : ""].join(" "));
   ' $FILES 2>/dev/null) || CA_HOSTED=""
-  case "$CA_HOSTED" in *client*) CA_LOCAL_SCOPE=related ;; esac
-  case "$CA_HOSTED" in *server*) CA_HOSTED_SERVER=yes ;; esac
+  case "$CA_HOSTED" in *client*) CA_HOSTED_CLIENT=yes ;; esac
+  if ! printf '%s\n' $FILES | grep -qE "$CA_HEAVY_PATHS"; then
+    if [ "$CA_HOSTED_CLIENT" = yes ]; then CA_LOCAL_SCOPE=related; fi
+    case "$CA_HOSTED" in *server*) CA_HOSTED_SERVER=yes ;; esac
+  fi
 fi
 echo "[club-arena pre-push] local test scope: $CA_LOCAL_SCOPE"
 
@@ -1322,12 +1326,33 @@ else
 # contract depends on the basename, so search each distinct name exactly once.
 # Keep deleted paths in this set: their consumers still need verification.
 CONTRACT_BASENAMES=$(printf '%s\n' $FILES | sed 's#.*/##' | sort -u)
+NODE_CONTRACT_BASENAMES=$CONTRACT_BASENAMES
 # Reviewed native closures override only filename collisions. Declaration drift
 # retains the test; invalid/missing inventory stops this actual owning hook.
 UNCHANGED_NATIVE_CONTRACTS=$(node "$CA_TREE_TOP/scripts/ci/source-contract-inventory.mjs" $FILES) || exit 1
 UNCHANGED_NATIVE_CONTRACTS=$(printf '%s\n' "$UNCHANGED_NATIVE_CONTRACTS" | tr '\n' ' ')
-# Directory-scanning workflow contracts do not name an individual YAML file.
-if printf '%s\n' $FILES | grep -qE '^\.github/workflows/'; then
+# A NAME MANY TESTS SAY IS LEFT TO THE CHECK THAT RUNS THEM ALL (2026-12-25).
+# This selection found readers by file name, and for any workflow by the words
+# ".github/workflows". Measured over the last 34 engine or database merges: four
+# that also touched one workflow selected 629 to 674 test files each, against a
+# median of 21, and held the machine's one push lock while every other push
+# waited. The required Client Unit Tests job runs the whole client suite on the
+# same commit. So when the hosted classifier admits that job, a name that more
+# than CA_LOCAL_CONTRACT_LIMIT tests say is left to it, exactly as in the related
+# scope above, and the workflow censuses below stand in for the directory
+# search. When it does not admit the job, or cannot answer, nothing is left out.
+if [ "${CA_HOSTED_CLIENT:-no}" = yes ] && [ -n "$CONTRACT_BASENAMES" ]; then
+  CA_NAME_PATTERNS=()
+  for base in $CONTRACT_BASENAMES; do CA_NAME_PATTERNS+=(-e "$base"); done
+  CA_WIDE_NAMES=$(grep -rHoF --include='*.test.ts' --include='*.test.tsx' "${CA_NAME_PATTERNS[@]}" tests/ 2>/dev/null \
+    | sort -u | sed 's/^[^:]*://' | sort | uniq -c \
+    | awk -v limit="$CA_LOCAL_CONTRACT_LIMIT" '$1 > limit { print $2 " " $1 }') || CA_WIDE_NAMES=""
+  if [ -n "$CA_WIDE_NAMES" ]; then
+    printf '%s\n' "$CA_WIDE_NAMES" | sed 's/^\([^ ]*\) \(.*\)$/[club-arena pre-push] \1 is named by \2 tests: left to the required hosted Client Unit Tests job./'
+    CONTRACT_BASENAMES=$(printf '%s\n' "$CONTRACT_BASENAMES" | grep -vxF "$(printf '%s\n' "$CA_WIDE_NAMES" | cut -d' ' -f1)" || true)
+  fi
+elif printf '%s\n' $FILES | grep -qE '^\.github/workflows/'; then
+  # Directory-scanning workflow contracts do not name an individual YAML file.
   CONTRACT_BASENAMES="$CONTRACT_BASENAMES .github/workflows"
 fi
 # A fixed-string OR search is the same union as one search per basename.
@@ -1336,12 +1361,23 @@ CONTRACT_PATTERNS=()
 for base in $CONTRACT_BASENAMES; do
   CONTRACT_PATTERNS+=(-e "$base")
 done
+# The hosted client job runs Vitest. A Node contract (*.test.mjs) is not in it,
+# so those keep every name, the widely read ones and the directory included.
+if printf '%s\n' $FILES | grep -qE '^\.github/workflows/'; then
+  NODE_CONTRACT_BASENAMES="$NODE_CONTRACT_BASENAMES .github/workflows"
+fi
+NODE_CONTRACT_PATTERNS=()
+for base in $NODE_CONTRACT_BASENAMES; do
+  NODE_CONTRACT_PATTERNS+=(-e "$base")
+done
 if [ "${#CONTRACT_PATTERNS[@]}" -gt 0 ]; then
   for t in $(grep -rl --include='*.test.ts' --include='*.test.tsx' -F "${CONTRACT_PATTERNS[@]}" tests/ 2>/dev/null); do
     case " $UNCHANGED_NATIVE_CONTRACTS " in *" $t "*) continue ;; esac
     case " $CHANGED_TESTS " in *" $t "*) ;; *) CHANGED_TESTS="$CHANGED_TESTS $t" ;; esac
   done
-  for t in $(grep -rl --include='*.test.mjs' -F "${CONTRACT_PATTERNS[@]}" tests/ 2>/dev/null); do
+fi
+if [ "${#NODE_CONTRACT_PATTERNS[@]}" -gt 0 ]; then
+  for t in $(grep -rl --include='*.test.mjs' -F "${NODE_CONTRACT_PATTERNS[@]}" tests/ 2>/dev/null); do
     case " $UNCHANGED_NATIVE_CONTRACTS " in *" $t "*) continue ;; esac
     if grep -q 'node:test' "$t"; then
       case " $NODE_TESTS " in *" $t "*) ;; *) NODE_TESTS="$NODE_TESTS $t" ;; esac
@@ -1718,7 +1754,9 @@ if [ -f server/package.json ]; then
     # classifier admits the Server Engine shards for these paths AND the count
     # is a number above the limit. A missing script, an error or an empty
     # answer runs the crawl here.
-    CA_LOCAL_ENGINE_RELATED_LIMIT=300
+    # 100 since 2026-12-25 (it was 300): a push whose engine file 190 tests
+    # reached spent 202 of its seconds here, on tests the hosted shards ran again.
+    CA_LOCAL_ENGINE_RELATED_LIMIT=100
     CA_ENGINE_RELATED_VERDICT=""
     if [ -f "$CA_TREE_TOP/scripts/ci/prepush-engine-related-count.mjs" ]; then
       CA_ENGINE_RELATED_VERDICT=$(node "$CA_TREE_TOP/scripts/ci/prepush-engine-related-count.mjs" --root "$CA_TREE_TOP" $FILES 2>/dev/null) || CA_ENGINE_RELATED_VERDICT=""

@@ -88,11 +88,17 @@ export function buildSql(sinceMs, untilMs) {
   const over = `(CASE WHEN rd.om->>'d' = 'one' THEN rd.n > ${ONE_MEMORY_MAX_PLAUSIBLE_HANDS} ELSE rd.n > ${bound} + coalesce(co.c, 0) END)`;
   // The hands are named by key: the read-only session turns nested loops off, and a plain join then walked the whole
   // hand_history primary key and timed out on any window (2026-12-23; twelve minutes now read in under a second).
+  // The counts are unpacked in their own step (eo) BEFORE they are joined to the seats (2026-12-25, memfix34). The
+  // planner cannot see how many hands the key list names (it assumes 10), so every step after it is planned for one
+  // row; with the unpacking inside the join it rebuilt the hash of every seat of the boot once per decision (99,757
+  // seats x 142,658 decisions on the boot of Dec 24 10 PM: over 100 s, exit 70 twice). Two plain joins on (hand, seat)
+  // build each hash once: the same boot reads in 10 s.
   return `WITH r AS MATERIALIZED (SELECT d.hand_id, d.played_at, d.game_variant gv, d.tournament trn, d.decisions, h.players, h.started_at, h.ended_at FROM public.ca_horse_decision_records d JOIN (SELECT id, players, started_at, ended_at FROM public.hand_history WHERE id = ANY (ARRAY(SELECT d.hand_id FROM public.ca_horse_decision_records d WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz))) h ON h.id = d.hand_id WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz),
 pl AS MATERIALIZED (SELECT r.hand_id, (p->>'seat')::int seat, p->>'userId' uid FROM r, jsonb_array_elements(r.players) p WHERE p->>'seat' ~ '^[0-9]+$'),
 hd AS MATERIALIZED (SELECT hand_id, count(*)::int dealt FROM pl GROUP BY 1),
 e AS MATERIALIZED (SELECT r.hand_id, r.played_at, r.started_at, r.ended_at, r.gv, r.trn, hd.dealt, (x->>'o')::int o, (x->>'s')::int s, coalesce((x->>'w')::int, -1) w, x->'om' om, x->'or' orr FROM r JOIN hd USING (hand_id), jsonb_array_elements(r.decisions) x WHERE x ? 'o' AND x ? 's' AND jsonb_typeof(x->'or') = 'array'),
-rd AS MATERIALIZED (SELECT e.hand_id, e.played_at, e.started_at, e.ended_at, e.gv, e.trn, e.dealt, e.o, e.s, e.w, e.om, a.uid hid, b.uid oid, (q->>1)::bigint n FROM e JOIN pl a ON a.hand_id = e.hand_id AND a.seat = e.s CROSS JOIN LATERAL jsonb_array_elements(e.orr) q JOIN pl b ON b.hand_id = e.hand_id AND b.seat = (q->>0)::int),
+eo AS MATERIALIZED (SELECT e.hand_id, e.played_at, e.started_at, e.ended_at, e.gv, e.trn, e.dealt, e.o, e.s, e.w, e.om, (q->>0)::int os, (q->>1)::bigint n FROM e, jsonb_array_elements(e.orr) q),
+rd AS MATERIALIZED (SELECT eo.hand_id, eo.played_at, eo.started_at, eo.ended_at, eo.gv, eo.trn, eo.dealt, eo.o, eo.s, eo.w, eo.om, a.uid hid, b.uid oid, eo.n FROM eo JOIN pl a ON a.hand_id = eo.hand_id AND a.seat = eo.s JOIN pl b ON b.hand_id = eo.hand_id AND b.seat = eo.os),
 pairs AS (SELECT DISTINCT hid, oid FROM rd),
 co AS MATERIALIZED (SELECT a.uid hid, b.uid oid, r.gv, r.trn, hd.dealt, count(*)::int c FROM r JOIN hd USING (hand_id) JOIN pl a USING (hand_id) JOIN pl b ON b.hand_id = a.hand_id AND b.uid <> a.uid JOIN pairs k ON k.hid = a.uid AND k.oid = b.uid GROUP BY 1, 2, 3, 4, 5),
 c1 AS (SELECT count(*) reads, count(*) FILTER (WHERE ${over}) implausible, count(DISTINCT (rd.hand_id, rd.o)) FILTER (WHERE ${over}) implausible_decisions, coalesce(max(rd.n), 0) max_count FROM rd LEFT JOIN co ON co.hid = rd.hid AND co.oid = rd.oid AND co.gv = rd.gv AND co.trn = rd.trn AND co.dealt = rd.dealt),

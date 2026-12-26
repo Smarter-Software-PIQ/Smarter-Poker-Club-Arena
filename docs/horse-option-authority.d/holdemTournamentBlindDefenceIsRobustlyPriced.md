@@ -102,4 +102,4 @@ Newly wrong, restricted view, 52: by the audit's own price the option's action i
 
 ## Off Status
 
-- Off status: booked 2027-01-08. bdgrade24/RUN-GRADE.sh; held by the lead until its plain bounty minimum. In watch-only since 2026-12-11.
+- Off status: booked 2027-01-08. bdgrade24/RUN-GRADE.sh. Reads the pooled priors, refuted against people 2026-12-25; its B5 person-raiser bar decides; not switched on before that grade.

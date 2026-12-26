@@ -10,7 +10,8 @@
   "claims": {
     "$comment": [
       "AREA CLAIMS (2026-12-24). A pull request holds an area with a line 'Claim: money' (or terms, registration; several separated by commas) in its description. While it is open, a later pull request that changes the same area fails the Ownership map check and names the holder. A shared database function needs no claim line: replacing it in a migration is the claim, and the later of two open pull requests replacing the same function fails.",
-      "The lower pull request number goes first. To swap the order by agreement, the later one adds 'Takes over: #<number>'; the earlier one then fails instead. A pull request untouched for three days warns and no longer blocks."
+      "The lower pull request number goes first. To swap the order by agreement, the later one adds 'Takes over: #<number>'; the earlier one then fails instead. A pull request untouched for three days warns and no longer blocks.",
+      "ONE OWNER PER INCIDENT (2026-12-25). Before building a fix, claim a short key for the problem with smarter_private.fn_claim_incident_key (AGENTS.md, 'Claim a problem before you build its fix') and put 'Incident: <key>' in the description. The later of two open pull requests with the same key fails and names the holder. The same swap and three-day rules apply."
     ],
     "money": {
       "why": "Two changes to how chips, wallets, rake or settlements move cannot be reviewed apart from each other.",
@@ -315,6 +316,8 @@
         "reliability_*",
         "fn_reliability_*",
         "fn_claim_reliability_incident",
+        "fn_claim_incident_key",
+        "fn_release_incident_key",
         "fn_release_reliability_incident_claim"
       ]
     },
@@ -347,6 +350,7 @@
         "fn_ca_hand_gap_*",
         "fn_ca_engine_cutover_watch",
         "*operational_alert*",
+        "fn_record_operational_condition",
         "fn_bbj_*drill*",
         "fn_try_cron_lock",
         "fn_release_cron_lock"

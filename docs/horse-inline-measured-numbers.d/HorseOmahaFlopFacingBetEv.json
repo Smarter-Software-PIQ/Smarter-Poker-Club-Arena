@@ -1,0 +1,33 @@
+{
+  "source": "src/engine/HorseOmahaFlopFacingBetEv.ts",
+  "measured": {
+    "OMAHA_FLOP_EV_BEHIND_CONTINUE": {
+      "whose": "pooled",
+      "measures": "A PLAYER STILL TO ACT continues against the bet this often, by the bet's share of the pot (points joined by straight lines, flat outside them)",
+      "populations": "untested"
+    },
+    "OMAHA_FLOP_EV_LEAD": {
+      "whose": "pooled",
+      "measures": "THE LINE. A bet into the preflop aggressor BEFORE he has acted on the flop (a lead) is a narrower range than a continuation bet",
+      "populations": "untested"
+    },
+    "OMAHA_FLOP_EV_REALIZATION_FIT": {
+      "whose": "horses",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    }
+  },
+  "assumed": {
+    "OMAHA_FLOP_EV_CALLER_SHARE": "The field on the flop. a caller of this bet holds this share of holdings (turn 0.45, river 0.35)",
+    "OMAHA_FLOP_EV_PRIOR_OTHER": "The share of a flop bet that is NOT in the value region (a draw, a weaker made hand, air), by the bet's share of the pot",
+    "OMAHA_FLOP_EV_VALUE_SHARE": "VALUE REGION on the flop"
+  },
+  "rules": {
+    "OMAHA_FLOP_EV_BETTOR_VALUE_SHARE_MAX": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_FLOP_EV_BETTOR_VALUE_SHARE_MIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_FLOP_EV_REALIZATION_CEILING": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_FLOP_RUNOUT_REALIZATION_MIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_FLOP_RUNOUT_RIVER_FOLDS_AT": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_FLOP_RUNOUT_TURN_FOLDS_AT": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "WALK": "a numerical tolerance, normal quantile, sampling step or simulation error, not play anybody was counted at"
+  }
+}

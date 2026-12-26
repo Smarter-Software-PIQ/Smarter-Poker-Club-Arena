@@ -868,7 +868,7 @@ jobs:
             "${{ github.repository }}" "$SOURCE_RUN_ID" "$SOURCE_RUN_ATTEMPT" > "$JOBS_JSON"
           node - "$JOBS_JSON" "$GITHUB_OUTPUT" <<'NODE'
           const fs = require('node:fs');
-          const { publisherJobKey, endedForNewerPublication } = require('./scripts/ci/publisher-job-identity.mjs');
+          const { publisherJobKey, endedForNewerPublication, rehearsedClientUndo, refuseUnprovedClientUndo } = require('./scripts/ci/publisher-job-identity.mjs');
           const [file, output] = process.argv.slice(2);
           const payload = JSON.parse(fs.readFileSync(file, 'utf8'));
           const publisherJob = (entry, key) => publisherJobKey(entry?.name) === key || entry?.name === key || entry?.name === `production / ${key}`;
@@ -1015,13 +1015,14 @@ jobs:
               productionNeverStarted(entry)));
           const superseded =
             (jobs.length === 0 && payload.jobs.every(inconclusive)) || cancelledBeforeOrigin || cancelledBeforeTransaction ||
-            noPublishNeeded || failedBeforeTransaction || endedForNewerPublication(payload.jobs, process.env.SOURCE_CONCLUSION);
+            noPublishNeeded || failedBeforeTransaction || rehearsedClientUndo(payload.jobs, process.env.SOURCE_CONCLUSION) || endedForNewerPublication(payload.jobs, process.env.SOURCE_CONCLUSION);
           if (superseded) {
             console.log(
               'Nothing reached the origin (the publisher was superseded, had nothing to publish, or failed before production); ' +
                 'nothing was published, so this run has nothing to certify.'
             );
           } else {
+          refuseUnprovedClientUndo(payload.jobs);
           if (jobs.length !== 1) {
             throw new Error(`Expected one latest publish-to-origin job, received ${jobs.length}.`);
           }
@@ -1887,9 +1888,13 @@ jobs:
           if [ '${{ needs.publication-gate.outputs.club_data }}' = true ]; then
             node "$RUNNER_TEMP/client-navigation-certificate.mjs" club-data-report e2e-report/club-data.json
           elif [ "$status" -ne 0 ]; then
+            # This step runs under bash -e, so the answer is taken with ||: a bare
+            # exit 3 (only the release changed) ended the step red before the
+            # next line could accept it (run 51732705904, 2026-12-25).
+            RECHECK=0
             node scripts/ci/recheck-superseded-failures.mjs --report e2e-report/club-data.json \
-              --expected "$EXPECTED_LIVE_SHA" -- --project=chromium --reporter=line,json --workers=1 --retries=0
-            if [ $? -eq 3 ]; then
+              --expected "$EXPECTED_LIVE_SHA" -- --project=chromium --reporter=line,json --workers=1 --retries=0 || RECHECK=$?
+            if [ "$RECHECK" -eq 3 ]; then
               echo 'club-data.json' >> e2e-report/superseded-non-verdicts.txt
               status=0
             fi
@@ -2125,8 +2130,19 @@ jobs:
           # this same Kings Club fixture and its public membership.
           E2E_CLUB_ID=a41434bb-8d0c-400a-8f0d-e8b3d65afed4 run_suite lobby.json tests/e2e/club-lobby.spec.ts --project=chromium --reporter=line,json --workers=1 --retries=0
           lobby_rc=$?; [ $lobby_rc -ne 0 ] && rc=$lobby_rc
-          node scripts/ci/lobby-certificate-coverage.mjs e2e-report/lobby.json
-          lobby_coverage_rc=$?; [ $lobby_coverage_rc -ne 0 ] && rc=$lobby_coverage_rc
+          # The coverage contract reads the first attempt. When the suite above was
+          # a non-verdict (only the release changed, or a fixture was missing) the
+          # contract has nothing to certify; the release window below already
+          # withholds the certificate, so it must not turn the run red a second
+          # time (run 51708258729, 2026-12-25).
+          if grep -qxs 'lobby.json' e2e-report/superseded-non-verdicts.txt e2e-report/fixture-non-verdicts.txt; then
+            echo 'NON-VERDICT: the lobby suite reached no verdict on this release; its coverage contract certifies nothing.'
+            lobby_coverage_rc=0
+          else
+            node scripts/ci/lobby-certificate-coverage.mjs e2e-report/lobby.json
+            lobby_coverage_rc=$?
+          fi
+          [ $lobby_coverage_rc -ne 0 ] && rc=$lobby_coverage_rc
 
           # The exact Shark Club Players route from the six-phase audit. This
           # is read-only, but gets an isolated real member from global-setup so
@@ -2159,7 +2175,7 @@ jobs:
           bash scripts/ci/collect-sweep-shards.sh "$LIVE_SHA" 1,2,3,4
           sweep_rc=$?; [ $sweep_rc -ne 0 ] && rc=$sweep_rc
 
-          echo "stats exit=$stats_rc  financial admin exit=$financial_admin_rc  lobby exit=$lobby_rc  club members exit=$club_members_rc  customization realtime exit=$customization_realtime_rc  gameplay customization exit=$gameplay_customization_runtime_rc  customization commerce exit=$customization_commerce_rc  daily missions exit=$daily_missions_rc  daily missions accessibility exit=$daily_missions_accessibility_rc  daily missions settlement exit=$daily_missions_settlement_rc  sweep exit=$sweep_rc"
+          echo "stats exit=$stats_rc  financial admin exit=$financial_admin_rc  lobby exit=$lobby_rc  lobby coverage exit=$lobby_coverage_rc  table management exit=$table_management_rc  club members exit=$club_members_rc  customization realtime exit=$customization_realtime_rc  gameplay customization exit=$gameplay_customization_runtime_rc  hero celebration exit=$gameplay_hero_celebration_rc  customization commerce exit=$customization_commerce_rc  daily missions exit=$daily_missions_rc  daily missions accessibility exit=$daily_missions_accessibility_rc  daily missions settlement exit=$daily_missions_settlement_rc  sweep exit=$sweep_rc"
           exit $rc
 
       # A closed recovery mode reuses this lane's provenance, fresh identity,
@@ -2739,7 +2755,7 @@ jobs:
             specs: tests/e2e/routes
           - shard: 4
             specs: >-
-              tests/e2e/smoke.spec.ts tests/e2e/production-row-channel-owners.spec.ts tests/e2e/mobile-fit-audit.spec.ts tests/e2e/mobile-tap-targets.spec.ts tests/e2e/mobile-input-zoom.spec.ts tests/e2e/mobile-chrome-occlusion.spec.ts tests/e2e/showdown-beats.spec.ts tests/e2e/card-squeeze-visual-regression.spec.ts tests/e2e/card-squeeze-mobile.spec.ts tests/e2e/river-squeeze-interactive.spec.ts tests/e2e/tournament-buy-in-dialog.spec.ts tests/e2e/tournament-watch.spec.ts tests/e2e/footer-route.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/diamond-arena-route.spec.ts tests/e2e/an-old-bookmark-lands-somewhere-true.spec.ts tests/e2e/production-csp-violations.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts
+              tests/e2e/smoke.spec.ts tests/e2e/production-row-channel-owners.spec.ts tests/e2e/production-live-seat-returns.spec.ts tests/e2e/mobile-fit-audit.spec.ts tests/e2e/mobile-tap-targets.spec.ts tests/e2e/mobile-input-zoom.spec.ts tests/e2e/mobile-chrome-occlusion.spec.ts tests/e2e/showdown-beats.spec.ts tests/e2e/card-squeeze-visual-regression.spec.ts tests/e2e/card-squeeze-mobile.spec.ts tests/e2e/river-squeeze-interactive.spec.ts tests/e2e/tournament-buy-in-dialog.spec.ts tests/e2e/tournament-watch.spec.ts tests/e2e/footer-route.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/diamond-arena-route.spec.ts tests/e2e/an-old-bookmark-lands-somewhere-true.spec.ts tests/e2e/production-csp-violations.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts
     steps:
       - name: Prove a job-token dispatch is the exact intent its trusted sender recorded
         if: (((endsWith(github.actor, '[bot]') && github.actor != 'smarter-poker-autopilot[bot]') || (endsWith(github.triggering_actor, '[bot]') && github.triggering_actor != 'smarter-poker-autopilot[bot]')) && github.event_name == 'repository_dispatch') || ((github.actor == 'smarter-poker-autopilot[bot]' || github.triggering_actor == 'smarter-poker-autopilot[bot]') && github.event_name == 'repository_dispatch' && github.event.client_payload.intent_nonce != '')

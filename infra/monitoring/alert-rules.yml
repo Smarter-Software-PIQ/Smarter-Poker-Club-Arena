@@ -2097,6 +2097,35 @@ groups:
             pass reaches this in under a minute of passes; check that game's
             cash_cluster_events for the last thing it did.
 
+      # THE FIRST PASS AFTER A BREAK WAS THROWN AWAY (2026-12-25).
+      #
+      # Every rule in this group is muted for six minutes after a break, and
+      # one lost pass is far below ClusterPassErrors' ten. So nothing said
+      # that the first pass after nearly every engine break was cancelled at
+      # the 8 s statement limit: nine times in the 7 breaks from 2026-12-24
+      # 04:10Z to 2026-12-25 01:10Z that show one. A single game's failure is
+      # counted here too, and there were none in the 30 hours measured, so one
+      # is enough. No break guard: it is about the break. A pass inside a
+      # break skips as frozen and counts no error.
+      - alert: ClusterPassLostAfterBreak
+        expr: |
+          sum(increase(poker_cluster_pass_errors_total[5m])) > 0
+          and on() max_over_time(poker_maintenance_break_active[10m]) == 1
+        labels:
+          severity: warning
+          component: cluster
+        annotations:
+          summary: 'A cash table pass failed just after a maintenance break'
+          description: |
+            The controller's pass is one transaction, so when it is cancelled
+            all of its work is lost and no feeder opens and no move is planned
+            until a later pass finishes. Read postgres_logs for sqlstate 57014
+            with fn_cash_clusters_tick_all_uncapped in the context: the first
+            line of the context names the function that was slow. On
+            2026-12-24 it was fn_cash_hourly_feeder_admissible reading every
+            fleet heartbeat because none was recent (migration 20261225011619).
+          runbook: 'docs/runbooks/cash-pass-after-a-break.md'
+
       # Nothing ticks at all while there is work. Distinct from the stall:
       # passes complete, on time, and every one of them fails.
       - alert: ClusterTickingNothing
@@ -2439,10 +2468,17 @@ groups:
           runbook: docs/changelog/2026-11-12-cash-throughput-compares-the-same-admission-policy.md
 
       - alert: HorseFleetThroughputBaselineWarming
+        # 2026-12-25: this fired two to four times a day with no policy change.
+        # (a) Every engine cutover leaves the policy unreadable for one scrape
+        # and stable_30m then needs 30 whole minutes again; 45m is longer than
+        # that gap. (b) Lightning is closed 04:30-09:35 Chicago every day, so
+        # there is no history to warm and nothing now to compare. A changed
+        # definition warms for up to three days and still says so.
         expr: |
           sp:lightning_admission_policy:readable == 1
           unless on() sp:lightning_hands:same_hour_mean_6d
-        for: 5m
+          and on() sum(rate(poker_lightning_hands_total{outcome="settled"}[30m])) > 0
+        for: 45m
         labels:
           severity: warning
           component: club-arena-engine
@@ -2958,6 +2994,20 @@ groups:
             the table under its players. taken means another instance holds it.
             stale or missing mean the row is gone or past the audited window.
           runbook: docs/changelog/2026-09-12-a-lease-that-is-not-renewed-says-so.md
+
+      # The heartbeat session read 0 through two incidents (2026-09-22 and
+      # 2026-09-26) and nothing said so. It is on today (1, every heartbeat
+      # dedicated); this speaks if a release or a host change turns it off.
+      - alert: LeaseHeartbeatSessionNotConfigured
+        expr: min(poker_lease_heartbeat_session_enabled) == 0
+        for: 30m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: 'The dedicated lease heartbeat session has been off for 30 minutes'
+          description: 'Every lease renewal is riding the same connection pool as game traffic, the condition behind the 2026-09-22 and 2026-09-26 incidents. Compare poker_lease_heartbeat_statements_total by transport, then check the engine host has its session-mode database address and that its role may run the two heartbeat functions.'
+          runbook: docs/changelog/2026-09-24-lease-renewal-cannot-queue-behind-game-traffic.md
 
       - alert: HorseDecisionFallbacks
         # A FAST decision was rejected and the seat took the legal check/fold.
@@ -3583,6 +3633,24 @@ groups:
             which one is refused, and fix the rule that refuses it. Money is
             already settled at the server.
           runbook: 'docs/runbooks/client-errors.md'
+
+      # ── A person asked in time and got no add-on ─────────────────────
+      - alert: TournamentAddOnPeopleMissed
+        expr: poker_tournament_addon_people_missed_15m >= 1
+        for: 0m
+        labels:
+          severity: critical
+          component: tournament
+        annotations:
+          summary: '{{ $value }} people asked for a tournament add-on in time and did not get it'
+          description: |
+            Their page was refused, or had no answer, before the break ended.
+            Find who with SELECT received_at, user_id, message, context FROM
+            public.client_error_events WHERE code = 'ADDON_NOT_SERVED' ORDER BY
+            received_at DESC LIMIT 20. A purchase whose answer was lost may
+            still have been made: check tournament_players.add_on before
+            saying the player missed out. Never buy it for them afterwards.
+          runbook: 'docs/runbooks/addon-break-left-horses-unserved.md'
 
   # ═══════════════════════════════════════════════════════════════════════
   # HORSE BRAIN PHASE 15: OUT-OF-DOMAIN AND SILENCE ALARMS (2026-10-16)

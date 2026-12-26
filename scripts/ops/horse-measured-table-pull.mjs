@@ -23,6 +23,7 @@ import { cashPreflopSql } from './holdem-cash-preflop-jam-fit.mjs';
 import { buildHandsSql } from './horse-hand-audit-holdem-lib.mjs';
 import { horseOwnCardsSql } from './horse-audit-own-cards.mjs';
 import { pullSql as pairedBoardFoldPriceSql } from './omaha-paired-board-fold-price-fit.mjs';
+import { pullSql as satOutSeatSql } from './sat-out-seat-fold-share-fit.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const sqlFile = (p) =>
@@ -171,6 +172,13 @@ export const PULL_KINDS = Object.freeze({
     pageHours: 24,
     cards: 'none',
   },
+  'nlh-tournament-sat-out-seat': {
+    what: "NLH tournament hands with a person seated and a Horse decision record: who is a person, each Horse decision's ordinal, seat, counted opponents and sat-out opponents, and every public action with the chips it faced and its origin (sat-out-seat-fold-share-fit.mjs pullSql; no card is selected)",
+    sql: (a, b) => satOutSeatSql(a, b),
+    rows: unwrap('j'),
+    pageHours: 4,
+    cards: 'none',
+  },
   'plo-paired-board-horse-cards': {
     what: "PLO4/5/6 hands (cash and tournaments) whose board is paired: public actions with the node figures, each Horse's net result and a Horse's own dealt cards only (omaha-paired-board-fold-price-fit.mjs pullSql)",
     sql: (a, b) => pairedBoardFoldPriceSql(a, b),
@@ -184,6 +192,16 @@ export const PULL_KINDS = Object.freeze({
     rows: unwrap('j'),
     pageHours: 3,
     cards: 'horse-own',
+  },
+  'nlh-closing-raise': {
+    what: "NLH cash hands with two or more wagers on the flop or turn: public actions, the cards people showed (showdown, not mucked) and the Horses' own cards (server/scripts/holdem-closing-raise-fit/pull.sql)",
+    sql: (a, b) =>
+      sqlFile('server/scripts/holdem-closing-raise-fit/pull.sql')
+        .replaceAll('__FROM__', a)
+        .replaceAll('__TO__', b),
+    rows: same,
+    pageHours: 12,
+    cards: 'shown',
   },
   'nlh-tournament-reraise': {
     what: "NLH tournament hands, 3+ dealt, preflop folds, a first-in raise, folds, a second raise: compact public rows, per-seat results and a Horse's own class and cards only (server/scripts/holdem-tournament-reraised-opener-fit/reraise-all-in-export.sql; people's cards never selected)",

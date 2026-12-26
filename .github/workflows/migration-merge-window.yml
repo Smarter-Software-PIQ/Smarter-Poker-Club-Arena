@@ -66,6 +66,7 @@ on:
         options: [sweep, keep]
 
 permissions:
+  checks: read # a pull request whose required check failed holds no turn
   contents: read
   pull-requests: read
   statuses: write
@@ -127,6 +128,53 @@ jobs:
             *) echo "unexpected event $EVENT"; exit 1 ;;
           esac
 
+  # A FINISHED PULL REQUEST DOES NOT MISS ITS WINDOW UNSEEN (2026-12-25): when
+  # several armed pull requests become mergeable at once, GitHub merges one and
+  # takes auto-merge off another it was merging at that second ("Base branch was
+  # modified"). This stands beside the keeper for the same window and arms it
+  # again, as the estate App: a merge by the job token would start no workflow.
+  # A pull request a person disarmed, drafted, held or pushed to since is left
+  # alone (scripts/ci/dropped-auto-merge.mjs).
+  rearm:
+    name: Arm again what GitHub dropped
+    if: github.event_name != 'pull_request_target' && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/stage-engine-release.yml' && github.event.workflow_run.head_repository.full_name == github.repository && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')))
+    runs-on: ubuntu-latest
+    # The estate App key lives only in this main-only environment.
+    environment: github-app-main
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out the default branch only
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            .github/scripts
+            server/src/maintenance/maintenanceSchedulePolicy.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+      - name: Mint the estate App token that arms
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.AUTOPILOT_APP_ID }}
+          private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: Smarter-Poker-Club-Arena
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Arm again what GitHub dropped, for as long as the window
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REARM_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: node scripts/ci/dropped-auto-merge.mjs keep
+
   # A MISSED WINDOW IS PAGED (2026-11-26): after each window, read whether any
   # database-change pull request turned green inside it; a window nobody held
   # fires MigrationMergeWindowNotOpened to the fleet, the next held one resolves
@@ -174,3 +222,10 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           NODE_PATH: ${{ runner.temp }}/pgc/node_modules
         run: node scripts/ci/merge-window-watch.mjs record
+      - name: Record or resolve the pull requests GitHub dropped in that window
+        if: steps.verdict.outputs.needs_db == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          NODE_PATH: ${{ runner.temp }}/pgc/node_modules
+        run: node scripts/ci/dropped-auto-merge.mjs record

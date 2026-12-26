@@ -176,6 +176,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       "holdemFlopTurnCallReadsTheBettorChangeAware (default OFF): flop and turn only, heads-up NLH cash, facing the street's first bet; returns the decision it was given unless the option is on, the decision is a fold or a call, the bettor has evidence of his own and his change-aware read makes the other answer better than against the average player at 0.6745 SE; never a raise (aHoldemFlopTurnCallReadsTheBettorChangeAware.law.test.ts)",
   },
   {
+    owner: 'holdemClosingRaisePriced',
+    kind: 'postflop',
+    proof:
+      "holdemFlopTurnClosingRaiseCallIsPriced (default OFF): flop and turn only, heads-up NLH cash, the first raise over the Horse's own wager when a call closes the betting; returns the decision it was given unless the option is on, the decision is a fold or a call, the hand beats 85% of holdings and the price clears one standard error; never a raise (aHoldemClosingRaiseCallIsPriced.law.test.ts)",
+  },
+  {
     owner: 'holdemCashWeakPairTurnCall',
     kind: 'postflop',
     proof:
@@ -201,6 +207,18 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     kind: 'post_route',
     proof:
       'holdemTournamentAllInCallIsPriced (default OFF): preflop it leaves raises/raising all-ins and exact chart_bb_defend answers untouched, and resets any chart_open_jam or variant_price route to the active preflop reference owner (intent_engine under V7, legacy_preflop otherwise) before returning its priced call or fold; postflop no preflop receipt exists (AHoldemTournamentAllInCallIsPriced.law.test.ts, AHoldemAllInCallReferenceReceiptIsValid.law.test.ts)',
+  },
+  {
+    owner: 'holdemThreeBettorAllInFourBetReference',
+    kind: 'post_route',
+    proof:
+      "holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange (default OFF): preflop only, the Horse's own second raise facing one opponent's all-in third raise above 25 and at most 40 big blinds; it returns the decision it was given unless that decision is a fold and its price calls, and then it returns the legalized call (never a raise) and hands a chart_open_jam, chart_bb_defend or variant_price receipt to the active preflop reference owner, as the all-in call price does",
+  },
+  {
+    owner: 'holdemJammersShownJamsReference',
+    kind: 'post_route',
+    proof:
+      "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams (default OFF): preflop only, the Horse's own open facing one opponent's all-in re-jam, or its own second raise facing his all-in third raise, and only where the decision carries his shown re-jam record; it returns the decision it was given unless that decision is a fold and its price calls, and then it returns the legalized call (never a raise) and hands a chart_open_jam, chart_bb_defend or variant_price receipt to the active preflop reference owner, as the all-in call price does",
   },
   {
     owner: 'holdemRaiseDefenceReference',

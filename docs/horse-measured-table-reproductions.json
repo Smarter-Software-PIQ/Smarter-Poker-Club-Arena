@@ -4,6 +4,33 @@
   "checkedOn": "2026-12-21",
   "retention": "hand_history holds no hand without a person seated before 2026-12-04 (0-2 such hands a day 2026-11-25 .. 12-03, 61,008 on 12-04; checked 2026-12-21). Cells measured on Horse-only hands before that day cannot be regenerated.",
   "tables": {
+    "src/engine/HorseHoldemClosingRaiseRange.json": {
+      "fit": "holdem-closing-raise",
+      "generator": "server/scripts/holdem-closing-raise-fit/fit.py",
+      "window": {
+        "from": "2026-11-01T05:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "declared by the fit (raisefold24, 2026-12-22), Chicago midnights",
+      "storedSha256": "3c60223a8c6c89e456ff968adc1c4664dea2e53d7781d16b44d5e0a73132d9b8",
+      "status": "reproduced",
+      "cells": 6,
+      "equal": 6,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "density by region of holdings (people's shown closing raises, each player once)",
+          "cells": 6,
+          "equal": 6,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ],
+      "note": "2026-12-22: every hand with a person pulled a second time with pull.sql as committed (1,189 hands) and refitted: the output file is identical; the Horse-only hands (last 8 days, used by the pooling tests only) were not pulled twice"
+    },
     "src/engine/HorseHoldemCashPreflopJamRanges.json": {
       "fit": "holdem-cash-preflop-jam-ranges",
       "generator": "scripts/ops/holdem-cash-preflop-jam-fit.mjs",
@@ -12,7 +39,7 @@
         "to": "2026-12-22T06:00:00.000Z"
       },
       "windowHow": "the window the table was pulled on (Oct 19 00:00 to Dec 21 end, Chicago); source.from / source.to are the first and last hand read",
-      "storedSha256": "2d64e9d97e3ed352605f59abc511cf4cb84d761483c757439c2e47cfad3db975",
+      "storedSha256": "93f4cbbd2df992974e1b100bc0af95584b93185ecf1c7c6a18ba6cb874276f3d",
       "status": "reproduced",
       "cells": 24,
       "equal": 24,
@@ -635,6 +662,32 @@
         }
       ]
     },
+    "src/engine/HorseOmahaRiverWhoContinuesByPotTables.json": {
+      "fit": "omaha-river-who-continues-by-pot",
+      "generator": "server/scripts/omaha-river-who-continues-by-pot-fit.ts",
+      "window": {
+        "from": "2026-12-11T06:00:00.000Z",
+        "to": "2026-12-25T06:00:00.000Z"
+      },
+      "windowHow": "declared in the option's bars before the fit and before any option code (lane record riverbet31/BARS.md; the cells split by the half of the band are its amendment A2, before any window hand): the 14 Chicago days Dec 11 - Dec 24, all of it development data; reproduced with --reproduce on a second pull through horse-measured-table-pull.mjs (36,766 pulled rows, 26,802 PLO4 hands); the pools section is identical on both pulls",
+      "storedSha256": "ba5d6e37249c1785af6578761413230672094ce3cbde41028739522bc487a4dd",
+      "status": "reproduced",
+      "cells": 718,
+      "equal": 718,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0,
+      "parts": [
+        {
+          "part": "cells",
+          "cells": 718,
+          "equal": 718,
+          "differ": 0,
+          "notProduced": 0,
+          "status": "equal"
+        }
+      ]
+    },
     "src/engine/HorseOmahaRiverWhoContinuesTables.json": {
       "fit": "omaha-river-who-continues",
       "generator": "server/scripts/omaha-river-who-continues-fit.ts",
@@ -959,6 +1012,86 @@
         }
       ],
       "note": "2026-12-22 aof24: built from the whole window read through the SQL connector; the pull kind's own SQL returned the same rows for one full hour of play (2,214 hands of 2026-12-21, 0 differences), and the fit run twice on the pages gives this table"
+    },
+    "src/engine/HorseHoldemTournamentAllInFourBetRange.json": {
+      "fit": "holdem-tournament-all-in-four-bet-range",
+      "generator": "scripts/ops/holdem-tournament-all-in-four-bet-range-fit.mjs",
+      "window": {
+        "from": "2026-11-07T06:00:00.000Z",
+        "to": "2026-12-25T06:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on by its own pull kind (nlh-shown, 192 six-hour pages, Nov 7 00:00 to Dec 25 00:00 Chicago; lane nlh32 LOG 2026-12-25); the table's source field holds the first and last hand read and the counts (70,781 hands, 42 people's all-in 4-bets at the node, 22 shown from 14 people)",
+      "storedSha256": "d31eb6c48cbe65065cbb29cef044674a6d5970ed3f8acc98893401b9285275c0",
+      "status": "reproduced",
+      "cells": 3,
+      "equal": 3,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
+    },
+    "src/engine/HorseHoldemTournamentRaiseDefencePeoplePriors.json": {
+      "fit": "holdem-tournament-raise-defence-people-priors",
+      "generator": "scripts/ops/holdem-tournament-raise-defence-people-fit.mjs",
+      "window": {
+        "from": "2026-11-07T06:00:00.000Z",
+        "to": "2026-12-25T06:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on by its own pull kind (nlh-shown, 192 six-hour pages, Nov 7 00:00 to Dec 25 00:00 Chicago: the pages of lane nlh32, re-read by lane jamrole36 and refitted by pooled42 2026-12-25, a seat the clock folded taken out); the table's source field holds the first and last hand read and the counts (44,943 tournament hands, 52,264 answers by people, 410,440 by the Horses beside them)",
+      "storedSha256": "6f8db39838350840edc1ff329e2d2f568fef6cdbfc02efe4486f3cc9016d250d",
+      "status": "reproduced",
+      "cells": 103,
+      "equal": 103,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
+    },
+    "src/engine/HorseSatOutSeatFoldShare.json": {
+      "fit": "sat-out-seat-fold-share",
+      "generator": "scripts/ops/sat-out-seat-fold-share-fit.mjs",
+      "window": {
+        "from": "2026-12-23T14:00:00.000Z",
+        "to": "2026-12-25T10:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on by its own pull kind (nlh-tournament-sat-out-seat, 11 four-hour pages, Dec 23 8:00 AM to Dec 25 4:00 AM Chicago; lane seat37 LOG 2026-12-25); the table's fitWindow field holds the same instants and its source field the counts (5,193 hands, 1,375 seat-hands, 33 people; 426 at All-In-Or-Fold tables, 949 at other tables)",
+      "storedSha256": "a146b83dffc523ff208fe4af0cdeb142a511d260b1bb1bd9f04a67b694f1e05f",
+      "status": "reproduced",
+      "cells": 1,
+      "equal": 1,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
+    },
+    "src/engine/omahaMathCore/peopleTables.v1.json": {
+      "fit": "omaha-math-core-people",
+      "generator": "server/scripts/omaha-math-core-people-fit.ts",
+      "window": {
+        "from": "2026-11-01T06:00:00.000Z",
+        "to": "2026-12-11T06:00:00.000Z"
+      },
+      "windowHow": "declared before any number was read (lane record sweep41/H/DEFS-POP.md): Nov 1 00:00 to Dec 10 end, Chicago; reproduced with --reproduce on the 80 twelve-hour pages of kind plo-raw (30,239 hands with a person seated: 9,408 PLO4, 20,831 PLO5; 57 people)",
+      "storedSha256": "258775fac163979727da50379764d2264aa194770d5a41a17a4310292f344caa",
+      "status": "reproduced",
+      "cells": 329,
+      "equal": 329,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
+    },
+    "src/engine/HorseHoldemTournamentPeopleOpenAnswers.json": {
+      "fit": "holdem-tournament-people-open-answers",
+      "generator": "scripts/ops/holdem-tournament-people-open-answer-fit.mjs",
+      "window": {
+        "from": "2026-11-07T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "the pages of its own pull kind (nlh-shown, 180 six-hour pages of lane nlh32, Nov 7 00:00 to Dec 22 00:00 Chicago); the table's source field holds the first and last hand read and the counts (21,329 hands, 8,646 answers by people)",
+      "storedSha256": "5688d4f6640f6a2a2e56505bc0f12ffb43862be21b1f0f9d8014cf0cb686ac87",
+      "status": "reproduced",
+      "cells": 31,
+      "equal": 31,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
     }
   }
 }

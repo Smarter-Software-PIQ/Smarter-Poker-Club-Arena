@@ -950,13 +950,13 @@ function AgentCashoutContent({
                                 </span>
                               </span>
                               <span className="acp-verify-cell">
-                                <span className="acp-verify-label">Promo Locked</span>
+                                <span className="acp-verify-label">Not Cashable Yet</span>
                                 <span className="acp-verify-val">
                                   {formatWalletChips(sumChips([v.locked, v.profitLocked]))}
                                 </span>
                               </span>
                               <span className="acp-verify-cell">
-                                <span className="acp-verify-label">Play-Through</span>
+                                <span className="acp-verify-label">4x Fees Paid</span>
                                 <span className="acp-verify-val">{Math.round(v.percent)}%</span>
                               </span>
                               <span className="acp-verify-cell">
@@ -983,6 +983,7 @@ function AgentCashoutContent({
                                   ['Deposited', v.netDeposits],
                                   ['Already Paid', v.cashoutsPaidTotal],
                                   ['Left Of 10x Limit', v.promoCapRemaining],
+                                  ['Free Chips Received', v.promoGrantedTotal],
                                 ] as const
                               ).map(
                                 ([label, chips]) =>
@@ -998,6 +999,17 @@ function AgentCashoutContent({
                                       </span>
                                     </span>
                                   )
+                              )}
+                              {v.cashoutOpensAt && Date.parse(v.cashoutOpensAt) > Date.now() && (
+                                <span
+                                  className="acp-verify-cell"
+                                  data-testid={`acp-opens-${cashout.id}`}
+                                >
+                                  <span className="acp-verify-label">Cashouts Open</span>
+                                  <span className="acp-verify-val">
+                                    {new Date(v.cashoutOpensAt).toLocaleDateString()}
+                                  </span>
+                                </span>
                               )}
                               {typeof v.lifetimeRake === 'number' && v.lifetimeRake >= 0 && (
                                 <span

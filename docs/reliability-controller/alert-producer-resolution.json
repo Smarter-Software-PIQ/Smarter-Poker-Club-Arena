@@ -13,8 +13,8 @@
     },
     "ca-stall-watch": {
       "kind": "in-function",
-      "resolvers": ["fn_ca_table_stall_watch_ingest"],
-      "since": "#11220 (finished tournaments)"
+      "resolvers": ["fn_ca_table_stall_watch_ingest", "ca_tournament_day_held_signal"],
+      "since": "#11220 (finished tournaments); TournamentDayHeld 20261225165344, resolved when the stage RPC writes the unblocked receipt"
     },
     "cash-pot-conservation-measurement": {
       "kind": "in-function",
@@ -119,6 +119,12 @@
       "resolvers": ["fn_ca_horse_exposure_watch"],
       "since": "20261121011654 (ca-horse-exposure-watch-hourly)",
       "condition": "fn_ca_horse_exposure_watch resolves prior exposure observation when window clears"
+    },
+    "host-credential-watch": {
+      "kind": "twin-event",
+      "via": "operations/ops-mac/credential_watch.py (daily, from heartbeat.sh) posts resolved on the same event_key and problem_key",
+      "since": "2026-12-25",
+      "condition": "the provider accepts the credential again; no untracked .env file in the two shared checkouts is readable by others"
     },
     "host-heartbeat": {
       "kind": "in-function",

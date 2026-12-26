@@ -6,9 +6,11 @@
  * Overview of open promo grants, locked principal, locked promo profit,
  * clickable 7-day expiring human drill-down (linking to per-player forensic
  * drawer), Promo ROI breakdown by source bucket, one-click Audit CSV export,
- * and pending cashouts for Club Staff & Union Operators.
+ * promo cashouts due on the payout day, and pending cashouts for Club Staff &
+ * Union Operators. Figures leave horses out, and no text here may say so: the
+ * word "Human" never reaches the reader. #SmarterDesign: chrome readouts and ledger rows.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { formatWalletChips } from '../../utils/format';
 import {
   fetchPromoOperatorHealth,
@@ -18,13 +20,32 @@ import {
   formatAuditExportCsv,
   readExpiringHumans,
   readPromoAuditExport,
+  readPromoCashoutsDue,
   readPromoRoiSummary,
   triggerCsvDownload,
   type ExpiringHumanPlayer,
+  type PromoCashoutsDue,
   type PromoRoiBucketKey,
   type PromoRoiSummary,
 } from '../../services/PromoOperatorAnalyticsService';
 import PlayerPromoForensicDrawer from './PlayerPromoForensicDrawer';
+import '../lobby/ArenaWorkspace.css';
+import './OperatorPromoHealthCard.css';
+
+// The cashout queue itself, unchanged, opened only when the owner asks for it.
+const AgentCashoutPanel = lazy(() => import('../agent/AgentCashoutPanel'));
+
+const REPORT_DAYS = [7, 30] as const;
+type ReportDays = (typeof REPORT_DAYS)[number];
+
+/** A payout day is a Chicago day, whatever the viewer's own time zone. */
+const payoutDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-US', {
+    timeZone: 'America/Chicago',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
 
 const ROI_BUCKET_LABELS: Readonly<Record<PromoRoiBucketKey, string>> = {
   freeroll: 'Freeroll',
@@ -61,6 +82,12 @@ export default function OperatorPromoHealthCard({
   const [roiOpen, setRoiOpen] = useState(false);
   const [roiLoading, setRoiLoading] = useState(false);
   const [roiSummary, setRoiSummary] = useState<PromoRoiSummary | null>(null);
+  const [roiDays, setRoiDays] = useState<ReportDays>(30);
+  const roiGeneration = useRef(0);
+
+  // Promo cashouts waiting for the payout day (one club; a union has no queue)
+  const [due, setDue] = useState<PromoCashoutsDue | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
 
   // CSV export
   const [exportBusy, setExportBusy] = useState(false);
@@ -76,7 +103,15 @@ export default function OperatorPromoHealthCard({
     }
   }, [scopeType, scopeId]);
 
+  const loadDue = useCallback(async () => {
+    if (scopeType === 'club' && scopeId) setDue(await readPromoCashoutsDue(scopeId));
+  }, [scopeType, scopeId]);
+
   useEffect(() => {
+    roiGeneration.current += 1;
+    setDue(null);
+    setQueueOpen(false);
+    setRoiDays(30);
     setSummary(null);
     setExpiringOpen(false);
     setExpiringPlayers([]);
@@ -91,6 +126,9 @@ export default function OperatorPromoHealthCard({
       if (cancelled) return;
       setSummary(data);
       setLoading(false);
+      if (scopeType !== 'club') return;
+      const waiting = await readPromoCashoutsDue(scopeId);
+      if (!cancelled) setDue(waiting);
     })();
     return () => {
       cancelled = true;
@@ -111,18 +149,22 @@ export default function OperatorPromoHealthCard({
     }
   };
 
-  const handleToggleRoi = async () => {
+  const loadRoi = async (days: ReportDays) => {
     if (!scopeId) return;
+    // Two quick taps: only the last window asked for may land.
+    const generation = ++roiGeneration.current;
+    setRoiDays(days);
+    setRoiLoading(true);
+    const data = await readPromoRoiSummary(scopeType, scopeId, days);
+    if (generation !== roiGeneration.current) return;
+    setRoiSummary(data);
+    setRoiLoading(false);
+  };
+
+  const handleToggleRoi = () => {
     const next = !roiOpen;
     setRoiOpen(next);
-    if (!next) return;
-    setRoiLoading(true);
-    try {
-      const data = await readPromoRoiSummary(scopeType, scopeId, 30);
-      setRoiSummary(data);
-    } finally {
-      setRoiLoading(false);
-    }
+    if (next) void loadRoi(roiDays);
   };
 
   const handleExportCsv = async () => {
@@ -141,301 +183,293 @@ export default function OperatorPromoHealthCard({
   if (!scopeId || !summary) return null;
 
   const isUnion = scopeType === 'union';
-  const btnClass = isUnion ? 'admin-btn admin-btn-ghost admin-btn-sm' : 'btn-discard-settings';
 
   return (
     <section
-      className={isUnion ? 'admin-card' : 'settings-section arena-case arena-ops-case'}
-      style={
-        isUnion ? { padding: '16px 20px', marginBottom: '16px', marginTop: '16px' } : undefined
+      className={
+        isUnion
+          ? 'arena-case promo-health'
+          : 'settings-section arena-case arena-ops-case promo-health'
       }
       data-testid="operator-promo-health-card"
     >
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '8px',
-          flexWrap: 'wrap',
-          marginBottom: '10px',
-        }}
-      >
-        <h3 className={isUnion ? 'admin-card-title' : 'arena-section-title'} style={{ margin: 0 }}>
-          {title}
-        </h3>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className={btnClass}
-            data-testid="operator-promo-roi-toggle"
-            onClick={() => void handleToggleRoi()}
-          >
-            {roiOpen ? 'Hide Promo ROI' : 'Promo ROI (30d)'}
-          </button>
-          <button
-            type="button"
-            className={btnClass}
-            data-testid="operator-promo-export-csv"
-            disabled={exportBusy}
-            onClick={() => void handleExportCsv()}
-          >
-            {exportBusy ? 'Exporting...' : 'Export CSV'}
-          </button>
-          <button
-            type="button"
-            className={btnClass}
-            data-testid="operator-promo-health-refresh"
-            disabled={loading}
-            onClick={() => void loadHealth()}
-          >
-            {loading ? 'Refreshing...' : 'Refresh'}
-          </button>
-        </div>
+      <h3 className="arena-section-title">{title}</h3>
+      <div className="arena-switch">
+        <button
+          type="button"
+          data-testid="operator-promo-roi-toggle"
+          aria-expanded={roiOpen}
+          onClick={handleToggleRoi}
+        >
+          {roiOpen ? 'Hide Promo Report' : 'Promo Report'}
+        </button>
+        <button
+          type="button"
+          data-testid="operator-promo-export-csv"
+          disabled={exportBusy}
+          onClick={() => void handleExportCsv()}
+        >
+          {exportBusy ? 'Exporting...' : 'Export CSV'}
+        </button>
+        <button
+          type="button"
+          data-testid="operator-promo-health-refresh"
+          disabled={loading}
+          onClick={() => {
+            void loadHealth();
+            void loadDue();
+          }}
+        >
+          {loading ? 'Refreshing...' : 'Refresh'}
+        </button>
       </div>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-          gap: '10px',
-        }}
-      >
-        <div
-          style={{ padding: '10px', border: '1px solid rgba(255,255,255,0.08)' }}
-          data-testid="health-human-locked-principal"
-        >
-          <div style={{ fontSize: '11px', opacity: 0.75 }}>Human Locked Principal</div>
-          <div style={{ fontSize: '16px', fontWeight: 700 }}>
-            {formatWalletChips(summary.humanLockedPrincipal)}
-          </div>
-          <div style={{ fontSize: '11px', opacity: 0.7 }}>
+      <div className="promo-health__meters">
+        <div className="arena-meter" data-testid="health-human-locked-principal">
+          <span className="promo-health__label">Promo Chips Locked</span>
+          <strong>{formatWalletChips(summary.humanLockedPrincipal)}</strong>
+          <small>
             {summary.humanOpenGrants} Open {summary.humanOpenGrants === 1 ? 'Grant' : 'Grants'}
-          </div>
+          </small>
         </div>
 
-        <div
-          style={{ padding: '10px', border: '1px solid rgba(255,255,255,0.08)' }}
-          data-testid="health-human-profit-locked"
-        >
-          <div style={{ fontSize: '11px', opacity: 0.75 }}>Human Profit Locked</div>
-          <div style={{ fontSize: '16px', fontWeight: 700 }}>
-            {formatWalletChips(summary.humanProfitLocked)}
-          </div>
-          <div style={{ fontSize: '11px', opacity: 0.7 }}>4x / 2x Play-Through Gate</div>
+        <div className="arena-meter" data-testid="health-human-profit-locked">
+          <span className="promo-health__label">Promo Winnings Locked</span>
+          <strong>{formatWalletChips(summary.humanProfitLocked)}</strong>
+          <small>4x / 2x Play-Through Gate</small>
         </div>
 
-        <div
-          role="button"
-          tabIndex={0}
-          style={{
-            padding: '10px',
-            border: expiringOpen
-              ? '1px solid rgba(251, 191, 36, 0.7)'
-              : '1px solid rgba(255,255,255,0.14)',
-            cursor: 'pointer',
-          }}
+        <button
+          type="button"
+          className="arena-meter promo-health__tile"
+          aria-expanded={expiringOpen}
           data-testid="health-human-expiring-7d"
           onClick={() => void handleToggleExpiringDrilldown()}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              void handleToggleExpiringDrilldown();
-            }
-          }}
         >
-          <div style={{ fontSize: '11px', opacity: 0.75 }}>
+          <span className="promo-health__label">
             Expiring In 7 Days {expiringOpen ? '(Hide)' : '(Drill Down)'}
-          </div>
-          <div
-            style={{
-              fontSize: '16px',
-              fontWeight: 700,
-              color: summary.humanExpiring7dAmount > 0 ? '#FBBF24' : undefined,
-            }}
-          >
+          </span>
+          <strong data-tone={summary.humanExpiring7dAmount > 0 ? 'live' : undefined}>
             {formatWalletChips(summary.humanExpiring7dAmount)}
-          </div>
-          <div style={{ fontSize: '11px', opacity: 0.7 }}>
-            {summary.humanExpiring7dGrants} Human{' '}
+          </strong>
+          <small>
+            {summary.humanExpiring7dGrants}{' '}
             {summary.humanExpiring7dGrants === 1 ? 'Grant' : 'Grants'}
-          </div>
-        </div>
+          </small>
+        </button>
 
-        <div
-          style={{ padding: '10px', border: '1px solid rgba(255,255,255,0.08)' }}
-          data-testid="health-pending-cashouts"
-        >
-          <div style={{ fontSize: '11px', opacity: 0.75 }}>Pending Cashouts</div>
-          <div style={{ fontSize: '16px', fontWeight: 700 }}>
-            {formatWalletChips(summary.pendingCashoutsAmount)}
-          </div>
-          <div style={{ fontSize: '11px', opacity: 0.7 }}>
+        <div className="arena-meter" data-testid="health-pending-cashouts">
+          <span className="promo-health__label">Pending Cashouts</span>
+          <strong>{formatWalletChips(summary.pendingCashoutsAmount)}</strong>
+          <small>
             {summary.pendingCashoutsCount}{' '}
             {summary.pendingCashoutsCount === 1 ? 'Request' : 'Requests'} In Escrow
-          </div>
+          </small>
         </div>
 
         {isUnion && summary.clubsTotal > 0 && (
-          <div
-            style={{ padding: '10px', border: '1px solid rgba(255,255,255,0.08)' }}
-            data-testid="health-club-overrides"
-          >
-            <div style={{ fontSize: '11px', opacity: 0.75 }}>Club Min Cashout</div>
-            <div style={{ fontSize: '16px', fontWeight: 700 }}>
-              {summary.clubsCustomMinCashout} Custom
-            </div>
-            <div style={{ fontSize: '11px', opacity: 0.7 }}>
-              {summary.clubsStandardMinCashout} Using Union Standard
-            </div>
+          <div className="arena-meter" data-testid="health-club-overrides">
+            <span className="promo-health__label">Club Min Cashout</span>
+            <strong>{summary.clubsCustomMinCashout} Custom</strong>
+            <small>{summary.clubsStandardMinCashout} Using Union Standard</small>
           </div>
         )}
       </div>
 
       {expiringOpen && (
-        <div
-          style={{
-            marginTop: '12px',
-            padding: '10px',
-            border: '1px solid rgba(251, 191, 36, 0.35)',
-          }}
-          data-testid="health-expiring-drilldown"
-        >
-          <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
-            Humans With Promo Principal Expiring In 7 Days
-          </div>
+        <div className="promo-health__section" data-testid="health-expiring-drilldown">
+          <h4>Promo Chips Expiring In 7 Days</h4>
           {expiringLoading ? (
-            <div style={{ fontSize: '12px', opacity: 0.75 }}>Loading Expiring Human Grants...</div>
+            <p>Loading Expiring Promo Chips...</p>
           ) : expiringPlayers.length === 0 ? (
-            <div style={{ fontSize: '12px', opacity: 0.75 }}>
-              No Human Players Have Promo Principal Expiring Within 7 Days.
-            </div>
+            <p>No Promo Chips Expire Within 7 Days.</p>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {expiringPlayers.map((player) => (
-                <button
-                  key={`${player.clubId}:${player.userId}`}
-                  type="button"
-                  data-testid={`expiring-human-row-${player.userId}`}
-                  onClick={() =>
-                    setForensicTarget({ clubId: player.clubId, userId: player.userId })
-                  }
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '8px',
-                    flexWrap: 'wrap',
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '6px 8px',
-                    background: 'rgba(255,255,255,0.03)',
-                    color: 'inherit',
-                    border: '1px solid rgba(255,255,255,0.08)',
-                    cursor: 'pointer',
-                    fontSize: '12px',
-                  }}
+            expiringPlayers.map((player) => (
+              <button
+                key={`${player.clubId}:${player.userId}`}
+                type="button"
+                className="arena-ledger-row promo-health__row"
+                data-testid={`expiring-human-row-${player.userId}`}
+                onClick={() => setForensicTarget({ clubId: player.clubId, userId: player.userId })}
+              >
+                <span>
+                  <strong>{player.displayName}</strong>
+                  <small>
+                    {player.username ? `@${player.username} - ` : ''}
+                    {player.clubName}
+                  </small>
+                </span>
+                <span className="promo-health__figure">
+                  <strong>{formatWalletChips(player.remainingPrincipal)} Chips</strong>
+                  <small>
+                    {player.openGrants} {player.openGrants === 1 ? 'Grant' : 'Grants'},{' '}
+                    {player.hoursRemaining}h Left - Inspect Ledger
+                  </small>
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+
+      {due && (
+        <div className="promo-health__section" data-testid="promo-cashouts-due">
+          <h4>
+            Promo Cashouts Due
+            {due.count > 0 && <small>{formatWalletChips(due.total)} Chips Owed</small>}
+          </h4>
+          {due.count === 0 ? (
+            <p>No Promo Cashouts Are Waiting.</p>
+          ) : (
+            <>
+              {due.requests.map((request) => (
+                <div
+                  key={request.cashoutId}
+                  className="arena-ledger-row promo-health__row"
+                  data-testid={`promo-cashout-due-${request.cashoutId}`}
                 >
                   <span>
-                    <strong>{player.displayName}</strong>
-                    {player.username ? ` (@${player.username})` : ''} - {player.clubName}
+                    <strong>{request.playerName}</strong>
+                    <small>Payout Opens {payoutDate(request.payoutOpensAt)}</small>
                   </span>
-                  <span>
-                    <strong>{formatWalletChips(player.remainingPrincipal)} Chips</strong> (
-                    {player.openGrants} {player.openGrants === 1 ? 'Grant' : 'Grants'},{' '}
-                    {player.hoursRemaining}h Left) - Inspect Ledger
+                  <span className="promo-health__figure">
+                    <strong>{formatWalletChips(request.amount)} Chips</strong>
+                    {request.linkedAccounts && <small data-tone="alert">Linked Accounts</small>}
+                    {request.sharedAddressOnly && <small>Shared Internet Address</small>}
                   </span>
-                </button>
+                </div>
               ))}
-            </div>
+              {due.count > due.requests.length && (
+                <p>
+                  Showing The First {due.requests.length} Of {due.count} Requests.
+                </p>
+              )}
+              <div className="arena-switch">
+                <button
+                  type="button"
+                  className="promo-health__primary"
+                  aria-expanded={queueOpen}
+                  data-testid="promo-cashouts-open-queue"
+                  onClick={() => setQueueOpen((open) => !open)}
+                >
+                  {queueOpen ? 'Hide Cashout Queue' : 'Open Cashout Queue'}
+                </button>
+              </div>
+              {queueOpen && scopeId && (
+                <Suspense fallback={<p>Opening The Cashout Queue...</p>}>
+                  <AgentCashoutPanel
+                    clubId={scopeId}
+                    arena
+                    onCashoutProcessed={() => {
+                      void loadHealth();
+                      void loadDue();
+                    }}
+                  />
+                </Suspense>
+              )}
+            </>
           )}
         </div>
       )}
 
       {roiOpen && (
-        <div
-          style={{
-            marginTop: '12px',
-            padding: '10px',
-            border: '1px solid rgba(255,255,255,0.1)',
-          }}
-          data-testid="health-promo-roi-section"
-        >
-          <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '8px' }}>
-            Promo ROI Breakdown (Last 30 Days - Humans Only)
+        <div className="promo-health__section" data-testid="health-promo-roi-section">
+          <h4>Promo Report</h4>
+          <div className="arena-switch" role="group" aria-label="Report Window">
+            {REPORT_DAYS.map((days) => (
+              <button
+                key={days}
+                type="button"
+                aria-pressed={roiDays === days}
+                data-testid={`promo-report-${days}d`}
+                onClick={() => void loadRoi(days)}
+              >
+                Last {days} Days
+              </button>
+            ))}
           </div>
           {roiLoading ? (
-            <div style={{ fontSize: '12px', opacity: 0.75 }}>Loading Promo ROI Analytics...</div>
+            <p>Loading Promo Report...</p>
           ) : !roiSummary ? (
-            <div style={{ fontSize: '12px', opacity: 0.75 }}>Promo ROI Analytics Unavailable.</div>
+            <p>Promo Report Unavailable.</p>
           ) : (
             <>
-              <div
-                style={{
-                  display: 'flex',
-                  gap: '16px',
-                  flexWrap: 'wrap',
-                  fontSize: '12px',
-                  marginBottom: '8px',
-                }}
-              >
-                <span>
-                  Total Granted: <strong>{formatWalletChips(roiSummary.totalGranted)}</strong>
-                </span>
-                <span>
-                  Approved Cashouts:{' '}
+              <div className="promo-health__meters">
+                <div className="arena-meter">
+                  <span className="promo-health__label">Promo Chips Given</span>
+                  <strong>{formatWalletChips(roiSummary.totalGranted)}</strong>
+                  {roiSummary.outcome && (
+                    <small>
+                      To {roiSummary.outcome.promoPlayers}{' '}
+                      {roiSummary.outcome.promoPlayers === 1 ? 'Player' : 'Players'}
+                    </small>
+                  )}
+                </div>
+                {roiSummary.outcome && (
+                  <>
+                    <div className="arena-meter" data-testid="promo-report-fees-paid">
+                      <span className="promo-health__label">Fees Those Players Paid</span>
+                      <strong data-tone="live">
+                        {formatWalletChips(roiSummary.outcome.feesPaid)}
+                      </strong>
+                      <small>All Their Play, Not Only Promo Chips</small>
+                    </div>
+                    <div className="arena-meter" data-testid="promo-report-returned">
+                      <span className="promo-health__label">Returned To The Fund</span>
+                      <strong>{formatWalletChips(roiSummary.outcome.returnedToFund)}</strong>
+                      <small>Expired Or Taken Back</small>
+                    </div>
+                    <div className="arena-meter" data-testid="promo-report-cashed-out">
+                      <span className="promo-health__label">Promo Cashed Out</span>
+                      <strong>{formatWalletChips(roiSummary.outcome.promoCashedOut)}</strong>
+                      <small>Paid Under The Payout Day Rule</small>
+                    </div>
+                    <div className="arena-meter" data-testid="promo-report-depositors">
+                      <span className="promo-health__label">Became Depositors</span>
+                      <strong>{roiSummary.outcome.becameDepositors}</strong>
+                      <small>First Deposit After Promo Chips</small>
+                    </div>
+                  </>
+                )}
+                <div className="arena-meter">
+                  <span className="promo-health__label">All Approved Cashouts</span>
                   <strong>{formatWalletChips(roiSummary.totalCashoutsApproved)}</strong>
-                </span>
-                <span>
-                  Net Cashout Ratio:{' '}
-                  <strong>{Math.round(roiSummary.netCashoutRatio * 100)}%</strong>
-                </span>
+                  <small>
+                    {Math.round(roiSummary.netCashoutRatio * 100)}% Of Promo Chips Given
+                  </small>
+                </div>
               </div>
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                  <thead>
-                    <tr
-                      style={{
-                        textAlign: 'left',
-                        borderBottom: '1px solid rgba(255,255,255,0.12)',
-                      }}
-                    >
-                      <th style={{ padding: '4px 6px' }}>Source</th>
-                      <th style={{ padding: '4px 6px' }}>Players</th>
-                      <th style={{ padding: '4px 6px' }}>Granted</th>
-                      <th style={{ padding: '4px 6px' }}>Open Locked</th>
-                      <th style={{ padding: '4px 6px' }}>Unlocked</th>
-                      <th style={{ padding: '4px 6px' }}>Expired</th>
-                      <th style={{ padding: '4px 6px' }}>Spent</th>
-                      <th style={{ padding: '4px 6px' }}>Fee Target</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {roiSummary.buckets.map((row) => (
-                      <tr
-                        key={row.bucket}
-                        data-testid={`roi-bucket-row-${row.bucket}`}
-                        style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}
-                      >
-                        <td style={{ padding: '4px 6px', fontWeight: 600 }}>
-                          {ROI_BUCKET_LABELS[row.bucket]}
-                        </td>
-                        <td style={{ padding: '4px 6px' }}>{row.humanPlayers}</td>
-                        <td style={{ padding: '4px 6px' }}>{formatWalletChips(row.granted)}</td>
-                        <td style={{ padding: '4px 6px' }}>{formatWalletChips(row.openLocked)}</td>
-                        <td style={{ padding: '4px 6px' }}>{formatWalletChips(row.unlocked)}</td>
-                        <td style={{ padding: '4px 6px' }}>
-                          {formatWalletChips(row.expiredReclaimed)}
-                        </td>
-                        <td style={{ padding: '4px 6px' }}>{formatWalletChips(row.spent)}</td>
-                        <td style={{ padding: '4px 6px' }}>
-                          {formatWalletChips(row.estimatedFeeTarget)}
-                        </td>
-                      </tr>
+              {roiSummary.buckets.map((row) => (
+                <div
+                  key={row.bucket}
+                  className="arena-ledger-row promo-health__source"
+                  data-testid={`roi-bucket-row-${row.bucket}`}
+                >
+                  <strong>
+                    {ROI_BUCKET_LABELS[row.bucket]}
+                    <small>
+                      {row.humanPlayers} {row.humanPlayers === 1 ? 'Player' : 'Players'}
+                    </small>
+                  </strong>
+                  <dl>
+                    {(
+                      [
+                        ['Given', row.granted],
+                        ['Still Locked', row.openLocked],
+                        ['Unlocked', row.unlocked],
+                        ['Expired', row.expiredReclaimed],
+                        ['Spent', row.spent],
+                        ['Fee Target', row.estimatedFeeTarget],
+                      ] as const
+                    ).map(([label, value]) => (
+                      <div key={label}>
+                        <dt>{label}</dt>
+                        <dd>{formatWalletChips(value)}</dd>
+                      </div>
                     ))}
-                  </tbody>
-                </table>
-              </div>
+                  </dl>
+                </div>
+              ))}
             </>
           )}
         </div>

@@ -73,6 +73,7 @@ describe('workflow concurrency guards runner capacity without risking production
         'retain-runtime',
         'publish-to-app',
         'publish-to-origin',
+        'undo-client',
         'publish-record-gateway',
         'bootstrap-record-gateway',
         'install-record-gateway-credentials',
@@ -107,8 +108,7 @@ describe('workflow concurrency guards runner capacity without risking production
   it('cancels superseded pure pull_request checks per PR ref', () => {
     for (const file of [
       'midway-cash-rake-policy.yml',
-      'mutual-friends-unique.yml',
-      'retired-wallet-transfer.yml',
+      'migration-pg17-proofs.yml',
       'physical-safari-package.yml',
       'explicit-table-access.yml',
     ]) {

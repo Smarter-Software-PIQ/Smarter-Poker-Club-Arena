@@ -335,6 +335,26 @@ describe('C2-5: the reason is part of the retry key', () => {
   });
 });
 
+describe('the sheet says what the send is (2026-12-24)', () => {
+  const kind = () => screen.queryByTestId('send-kind')?.textContent ?? null;
+  it('Club Bank to a Player Wallet is a deposit, and says nothing for an Agent Wallet', async () => {
+    openCashier({ walletType: 'club_bank' });
+    await toPlayerWallet();
+    expect(kind()).toBeNull();
+    await pick(/Kingfish/);
+    expect(kind()).toBe('Counts As A Deposit. Sending Free Chips? Use The Promo Wallet.');
+  });
+  it('a promo wallet sends free chips', async () => {
+    fx.agentRow = { agent_wallet_balance: 0, promo_wallet_balance: 40, is_prepaid: true };
+    openCashier({ role: 'agent', walletType: 'promo_wallet' });
+    await toPlayerWallet();
+    await pick(/Kingfish/);
+    expect(kind()).toBe(
+      'Free Chips. The Player Can Play Them Now And Cash Them Out After 4x In Fees.'
+    );
+  });
+});
+
 describe('C2-14: the confirmation names the account being spent', () => {
   it('an agent wallet send is a share of YOUR AGENT WALLET, not the Club Bank', async () => {
     fx.agentRow = { agent_wallet_balance: 40, promo_wallet_balance: 0, is_prepaid: true };

@@ -4,12 +4,12 @@ Read 2026-11-27 12:00-12:15 UTC from production (read-only).
 
 ## Alert rows (`operational_alert_events`)
 
-| id | status | received_at (UTC) | indexCeil | lag_s |
-|---|---|---|---|---|
-| 449660 | firing | 11:25:02 | 10:55:00.47 | 1800.5 |
-| 449662 | resolved | 11:30:01 | 11:24:52.25 | 299.2 |
-| 449663 | firing | 11:56:01 | 11:24:52.25 | 1859.2 |
-| 449667 | resolved | 12:00:01 | 11:54:58.57 | 300.5 |
+| id     | status   | received_at (UTC) | indexCeil   | lag_s  |
+| ------ | -------- | ----------------- | ----------- | ------ |
+| 449660 | firing   | 11:25:02          | 10:55:00.47 | 1800.5 |
+| 449662 | resolved | 11:30:01          | 11:24:52.25 | 299.2  |
+| 449663 | firing   | 11:56:01          | 11:24:52.25 | 1859.2 |
+| 449667 | resolved | 12:00:01          | 11:54:58.57 | 300.5  |
 
 Earlier off-break firings, still `investigating`: 2026-11-24 14:56,
 2026-11-25 09:25, 09:55, 11:55 and 12:25. Every other firing in the last
@@ -17,15 +17,15 @@ three days was at :10 after a cutover (World Hub #2904).
 
 ## `club-stats-maintenance` heartbeats (`probe_heartbeats`)
 
-| run | hands_indexed | ceil_at after |
-|---|---|---|
-| 08:45:19 | 594 | 08:40:00 |
-| 09:00:13 | 0 | 08:40:00 |
-| 11:00:02 | 143 | 10:55:00 |
-| 11:15:05 | 0 | 10:55:00 |
-| 11:30:13 | 283 | 11:24:52 |
-| 11:45:02 | 0 | 11:24:52 |
-| 12:00:02 | 266 | 11:54:58 |
+| run      | hands_indexed | ceil_at after |
+| -------- | ------------- | ------------- |
+| 08:45:19 | 594           | 08:40:00      |
+| 09:00:13 | 0             | 08:40:00      |
+| 11:00:02 | 143           | 10:55:00      |
+| 11:15:05 | 0             | 10:55:00      |
+| 11:30:13 | 283           | 11:24:52      |
+| 11:45:02 | 0             | 11:24:52      |
+| 12:00:02 | 266           | 11:54:58      |
 
 Edge logs show every `ca_refresh_hand_player_index` call returned 200. A run
 that loses the advisory lock returns `ceil_at` NULL. These runs returned the
@@ -65,10 +65,10 @@ The production function is unchanged: `md5(pg_get_functiondef(...))` read on
 `probe_heartbeats`, `club-stats-maintenance`, around rows 462519 / 462520:
 
 | run (UTC) | hands | idx_ceil after | expected with the 5-minute rule |
-|---|---|---|---|
-| 07:30:52 | 1112 | 07:24:59 | about 07:25 |
-| 07:45:46 | 226 | **07:28:29** | about 07:40 |
-| 08:00:33 | 1155 | 07:54:57 | about 07:55 |
+| --------- | ----- | -------------- | ------------------------------- |
+| 07:30:52  | 1112  | 07:24:59       | about 07:25                     |
+| 07:45:46  | 226   | **07:28:29**   | about 07:40                     |
+| 08:00:33  | 1155  | 07:54:57       | about 07:55                     |
 
 At 07:45 the ceiling stopped 17 minutes behind the run, and the next run took
 the 1,155 hands it had left behind. The alert fired at 07:58:33.

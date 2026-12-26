@@ -269,6 +269,16 @@
   position: relative;
 }
 
+/* A pot figure is one line (Dan 2026-12-24). `.pot-area` is a zero-width
+   anchor, so anything here that is allowed to break does break: "410 BB"
+   stacked as 410 over BB and nearly doubled the pill, and below 380px the
+   digits themselves broke apart. */
+.pot-display__amount,
+.pot-display__side-pot-amount,
+.pot-display__total-amount {
+  white-space: nowrap;
+}
+
 /* ── Current-street pill (Dan 2026-08-20) ──
    Sits below the POT pill while a street is being bet: tiny chip stack icon
    + the street's accumulating total. Disappears when the chips sweep in. */
@@ -1099,9 +1109,6 @@
 
   .pot-display__amount {
     font-size: 0.78rem;
-    white-space: normal;
-    overflow: visible;
-    overflow-wrap: anywhere;
   }
 
   .pot-display__side-pots {
@@ -1112,12 +1119,6 @@
 
   .pot-display__side-pot {
     padding: 3px 8px;
-  }
-
-  .pot-display__side-pot-amount {
-    white-space: normal;
-    overflow: visible;
-    overflow-wrap: anywhere;
   }
 }
 

@@ -34,9 +34,9 @@ import {
   buildHistoryDaySql,
   buildReceiptHandsSql,
   bootstrapOption,
-  calibrationTable,
   combineLayers,
-  foldOf,
+  calibrationKey,
+  forwardSources,
   liveCheck,
   spotCalibration,
   formatCalibration,
@@ -153,15 +153,58 @@ const respRows = (fold: number, call: number, who = P) => [
   [who, false, 'nlh:river', 'facing_bet/bet', '56-80', 'fold', fold],
   [who, false, 'nlh:river', 'facing_bet/bet', '56-80', 'call', call],
 ];
-const ctxWith = (fold: number, call: number) =>
-  pricingContext([...checkRecord(10), ...contRecord(10)], respRows(fold, call));
-/** Every line type calibrated (for tests of the rest of the page). */
+/** His history lies weeks before the hands being valued. */
+const EARLIER = '2026-11-01T12:00:00Z';
+const history = () => [...checkRecord(10), ...contRecord(10)].map((h) => ({ ...h, ca: EARLIER }));
+/** Every cell calibrated, hiding almost nothing (for tests of the rest of the page). */
+const cell = (outcome: string, error = 0, se = 0.01) => ({
+  outcome,
+  why: 'test',
+  n: 400,
+  people: 20,
+  top: 0.1,
+  error,
+  se,
+  hides: Math.abs(error) + 2 * se,
+});
+const BANDS = ['s<35', 's35-50', 's50-65', 's>=65'];
+const SIZES = ['<=33', '34-55', '56-80', '81-100', '>pot'];
 const allCalibrated = new Map(
-  ['call', 'check', 'bet', 'raise', 'all_in'].map((t) => [
-    t,
-    { n: 40, mean: 0, se: 1, ok: true, byStreet: {} },
-  ])
+  ['preflop', 'flop', 'turn', 'river'].flatMap((st) =>
+    ['call', 'check', 'bet', 'raise', 'all_in'].flatMap((l) =>
+      [...BANDS, ...SIZES.map((b) => `size ${b}`)].map(
+        (k) => [calibrationKey('nlh', st, l, k), cell('calibrated')] as const
+      )
+    )
+  )
 );
+/** Known ground against him in every spot of the test hands, priced right hand by hand. */
+const goodGround = ['check', 'bet'].flatMap((line) =>
+  BANDS.flatMap((_, b) =>
+    Array.from({ length: 400 }, (_x, i) => {
+      const info = i % 2 ? 1 : -1;
+      const real = info + (i % 4 < 2 ? 0.1 : -0.1);
+      return {
+        gv: 'nlh',
+        street: 'river',
+        line,
+        strength: [0.2, 0.4, 0.6, 0.8][b],
+        pos: 'ip',
+        tex: 'unpaired',
+        oppU: P,
+        ground: { id: `kg${line}${b}-${i}`, who: P, pot: 2, pred: info, real, info, base: 0 },
+      };
+    })
+  )
+);
+const ctxWith = (fold: number, call: number) => {
+  const ctx = pricingContext(history(), respRows(fold, call));
+  return Object.assign(ctx, {
+    forward: forwardSources(ctx.store, [['2026-11-01', respRows(fold, call)]]),
+    calibration: allCalibrated,
+    knownGround: goodGround,
+  });
+};
 
 describe('pricing: cards, hands, equity', () => {
   it('reads every card format and ranks hands', () => {
@@ -345,6 +388,65 @@ describe('guard v2: locating and valuing a changed decision', () => {
       ],
       facts: [{ u: H, inv: folded ? 2 : 5, ret: folded ? 4 : 0, ev: null }],
     });
+  // the option turned a fold into a call and the call lost: both arms are real numbers, no estimate is used
+  const calledAndLost = (id: string) =>
+    riverHand(id, {
+      receipt: 'optR:fold>call',
+      river: [
+        [1, 'bet', 3, 'river', 'player'],
+        [2, 'call', 3, 'river', 'horse_policy'],
+      ],
+      facts: [{ u: H, inv: 5, ret: 0, ev: null }],
+    });
+  it('an estimated loss is no alarm when its lines cannot be told: NOT JUDGEABLE, exit 0', () => {
+    const hands = Array.from({ length: 40 }, (_, i) => bluff(`L${i}`, i % 8 === 0));
+    const out: string[] = [];
+    const rc = runGuardCli(['--v2', '--until', '2026-12-11T00:00:00Z'], {
+      stdout: (s: string) => out.push(s),
+      stderr: () => {},
+      fetchBundle: () => ({
+        options: [{ option: 'optR', on_at: '2026-12-01T00:00:00Z' }],
+        hands,
+        shown: history(),
+        freq: respRows(1, 9),
+        freqDays: [['2026-11-01', respRows(1, 9)]],
+      }),
+      calibration: new Map(),
+    });
+    expect(rc).toBe(0);
+    expect(out.join('\n')).toMatch(/\| optR \|.*NOT JUDGEABLE.*0 biased, 40 cannot be told/);
+  });
+  it('an effect within what its estimates can hide is not a loss and not a pass', () => {
+    const hands = Array.from({ length: 40 }, (_, i) => bluff(`L${i}`, i % 8 === 0));
+    // each side may be 0.14 pot off and the two may err apart: 0.14 pot of 2 bb hides less than the 1.15 bb lost ...
+    const small = guardReportV2(hands, [{ option: 'optR', on_at: null }], ctx, key)[0];
+    expect(small.verdict).toBe('ROLLBACK-CANDIDATE');
+    expect(small.hides).toBeCloseTo(2 * 2 * Math.hypot(0.01, 0.01), 6);
+    // ... and a loss smaller than that is not told apart from the estimates' own error
+    const d = {
+      group: 'person',
+      value: -0.2,
+      var: 0,
+      hides: 0.25,
+      change: 'check>bet',
+      how: 'pointer',
+    };
+    const row = judgeOption(
+      'optX',
+      [],
+      Array.from({ length: 40 }, () => ({ ...d })),
+      key
+    );
+    expect(row.verdict).toBe('NOT JUDGEABLE');
+    expect(row.njWhy).toMatch(/cannot be told: .* is within the 0\.3 bb its estimates can hide/);
+    const gain = judgeOption(
+      'optX',
+      [],
+      Array.from({ length: 40 }, () => ({ ...d, value: 0.2 })),
+      key
+    );
+    expect(gain.verdict).toBe('NOT JUDGEABLE');
+  });
   it('locates a river bluff by the legality of its OFF action (a check is never facing a bet)', () => {
     const loc = locateDecisions(bluff('b1', true));
     expect(loc).toEqual([{ j: 9, how: 'unique', from: 'check', to: 'bet' }]);
@@ -424,8 +526,8 @@ describe('guard v2: locating and valuing a changed decision', () => {
     expect(buildHistoryDaySql('2026-12-10')).toContain("(sd->>'mucked')::boolean IS NOT TRUE");
     expect(buildHistoryDaySql('2026-12-10')).not.toMatch(/p->'cards'|p->>'cards'/);
   });
-  it('runs end to end and exits 1 on a flag', () => {
-    const hands = Array.from({ length: 40 }, (_, i) => bluff(`L${i}`, i % 8 === 0));
+  it('runs end to end and exits 11 on a flag that rests on realised results (OFF folds)', () => {
+    const hands = Array.from({ length: 40 }, (_, i) => calledAndLost(`L${i}`));
     const out: string[] = [];
     const rc = runGuardCli(['--v2', '--until', '2026-12-11T00:00:00Z'], {
       stdout: (s: string) => out.push(s),
@@ -433,7 +535,7 @@ describe('guard v2: locating and valuing a changed decision', () => {
       fetchBundle: () => ({
         options: [{ option: 'optR', on_at: '2026-12-01T00:00:00Z' }],
         hands,
-        shown: [...checkRecord(10), ...contRecord(10)],
+        shown: history(),
         freq: respRows(1, 9),
       }),
       calibration: allCalibrated,
@@ -621,7 +723,7 @@ describe('guard v2: locating and valuing a changed decision', () => {
       ],
       facts: [{ u: H, inv: 5, ret: 10, ev: null }],
     });
-    const fresh = pricingContext(checkRecord(10), []);
+    const fresh = { ...ctxWith(1, 9), memo: new Map() };
     const opts = [{ option: 'optR', on_at: null }];
     // the record first (no size on record), then the same hand from the replay with its OFF size
     const [rec] = guardReportV2([raise], opts, fresh, key);
@@ -728,7 +830,20 @@ describe('the weekly all-live-options report', () => {
       registry,
       fetchBundle: () => ({
         ...bundle,
-        shown: [...checkRecord(10), ...contRecord(10)],
+        hands: bundle.hands.map((h, i) =>
+          h.receipt.startsWith('optR')
+            ? riverHand(`q${i}`, {
+                at: h.at,
+                receipt: 'optR:fold>call',
+                river: [
+                  [1, 'bet', 3, 'river', 'player'],
+                  [2, 'call', 3, 'river', 'horse_policy'],
+                ],
+                facts: [{ u: H, inv: 5, ret: 0, ev: null }],
+              })
+            : h
+        ),
+        shown: history(),
         freq: respRows(1, 9),
       }),
       calibration: allCalibrated,
@@ -855,11 +970,7 @@ describe('the estimator prices each line type on its own record (verify19, Dec 1
     const store = buildCells([h]);
     expect(store.cells.get(`${P}|nlh:river|cont:open:bet:call|56-80`)).toHaveLength(1);
   });
-  it('calibration: a line type whose estimate misses what really happened makes its decisions NOT JUDGEABLE', () => {
-    const bad = new Map([
-      ['bet', { n: 40, mean: 2.5, se: 0.5, ok: false, byStreet: {} }],
-      ['check', { n: 40, mean: 0, se: 1, ok: true, byStreet: {} }],
-    ]);
+  it('calibration: a biased cell and a cell that cannot be told both leave the decision unvalued, each by name', () => {
     const hand = riverHand('v1', {
       river: [
         [1, 'check', 0, 'river', 'player'],
@@ -868,81 +979,32 @@ describe('the estimator prices each line type on its own record (verify19, Dec 1
       ],
       facts: [{ u: H, inv: 5, ret: 0, ev: null }],
     });
-    const [d] = valueHand(hand, { ...ctxWith(8, 2), calibration: bad });
-    expect(d.value).toBeNull();
-    expect(d.why).toMatch(/estimator uncalibrated for bet \(predicted minus realised \+2\.5/);
+    const withBet = (o: unknown) => {
+      const m = new Map<string, unknown>(allCalibrated);
+      for (const b of BANDS) m.set(calibrationKey('nlh', 'river', 'bet', b), o);
+      return { ...ctxWith(8, 2), calibration: m };
+    };
+    const [d] = valueHand(hand, withBet(cell('biased', 0.4, 0.05)));
+    expect(d).toMatchObject({ value: null, uncalibrated: 'biased' });
+    expect(valueHand(hand, withBet(undefined))[0]).toMatchObject({
+      value: null,
+      uncalibrated: 'cannot be told',
+    });
+    // no calibration at all is not a pass either
+    expect(valueHand(hand, { ...ctxWith(8, 2), calibration: undefined })[0].uncalibrated).toBe(
+      'cannot be told'
+    );
+    // two calibrated sides that can err apart by more than the limit: the difference cannot be told
+    const [apart] = valueHand(hand, withBet({ ...cell('calibrated', 0.1, 0.04) }));
+    expect(apart.why).toMatch(/ON minus OFF can hide 0\.18 pot/);
     // an option whose changes need the uncalibrated line is NOT JUDGEABLE, never a rollback candidate
     const losing = Array.from({ length: 40 }, (_, i) => ({ ...hand, id: `u${i}` }));
-    const [opt] = guardReportV2(
-      losing,
-      [{ option: 'optR', on_at: null }],
-      { ...ctxWith(1, 9), calibration: bad },
-      key
+    const bad = { ...withBet(cell('biased', 0.4, 0.05)), memo: new Map() };
+    const [opt] = guardReportV2(losing, [{ option: 'optR', on_at: null }], bad, key);
+    expect(opt).toMatchObject({ verdict: 'NOT JUDGEABLE', uncalibrated: 40, biased: 40 });
+    expect(formatCalibration(bad.calibration)).toMatch(
+      /\| nlh river bet s<35 \| biased \| \+0\.400/
     );
-    expect(opt.verdict).toBe('NOT JUDGEABLE');
-    expect(opt.uncalibrated).toBe(40);
-    expect(formatCalibration(bad)).toMatch(
-      /\| bet \|.*\| NO: decisions whose arm is this line are NOT JUDGEABLE/
-    );
-  });
-  it('the play after the line is measured on known ground, cross-fitted, and a state never measured is not valued', () => {
-    // known ground: 100 river bets in each half of the hands; he folds exactly 10 of each 100
-    const halves = [0, 0];
-    const known: ReturnType<typeof riverHand>[] = [];
-    for (let i = 0; known.length < 200; i++) {
-      const id = `k${i}`;
-      const f = foldOf(id);
-      if (halves[f] >= 100) continue;
-      const folded = halves[f] % 10 === 0;
-      halves[f] += 1;
-      const h = riverHand(id, {
-        river: [
-          [1, 'check', 0, 'river', 'player'],
-          [2, 'bet', 3, 'river', 'horse_policy'],
-          ...(folded
-            ? [
-                [1, 'fold', 0, 'river', 'player'],
-                [2, 'return', 3, 'river', null],
-              ]
-            : [[1, 'call', 3, 'river', 'player']]),
-        ],
-        facts: [{ u: H, inv: folded ? 2 : 5, ret: folded ? 4 : 0, ev: null }],
-      });
-      // only the river decision is a Horse policy decision in this known ground
-      const act = h.acts.map((a) =>
-        a[3] !== 'river' && a[4] === 'horse_policy' ? [a[0], a[1], a[2], a[3], 'player'] : a
-      );
-      known.push({
-        ...h,
-        act,
-        pl: [
-          { s: 1, u: P, h: false },
-          { s: 2, u: H, h: true, cards: ['7c', '2d'] },
-        ],
-      } as never);
-    }
-    const wrong = ctxWith(8, 2); // his record says he folds 80%: with nothing after the line the bet is over-valued
-    const cal = calibrationTable(known, wrong);
-    const bet = cal.get('bet')!;
-    expect(bet.before.mean!).toBeGreaterThan(2);
-    expect(bet.n).toBe(200);
-    expect(Math.abs(bet.mean!)).toBeLessThanOrEqual(bet.se!);
-    expect(bet.ok).toBe(true);
-    expect(wrong.continuation).toBeTruthy();
-    // a check on the river was never measured in this known ground: a change that needs it is not valued
-    const [d] = valueHand(
-      riverHand('v2', {
-        river: [
-          [1, 'check', 0, 'river', 'player'],
-          [2, 'bet', 3, 'river', 'horse_policy'],
-          [1, 'call', 3, 'river', 'player'],
-        ],
-        facts: [{ u: H, inv: 5, ret: 0, ev: null }],
-      }),
-      wrong
-    );
-    expect(d.value).toBeNull();
-    expect(d.why).toMatch(/no measured play after check in this state/);
   });
 });
 
@@ -1015,13 +1077,17 @@ describe('the full SE and the rollback rule (lead-19, Dec 11 6:05 PM)', () => {
 });
 
 describe('out of sample, own spots, and live (lead-19, Dec 11 6:50 PM)', () => {
-  it('a hand is valued with the other block of days: folds alternate by 3-day block of UTC days', () => {
-    const a = foldOf('x', '2026-12-01T00:00:00Z');
-    expect(foldOf('y', '2026-12-01T23:59:59Z')).toBe(a);
-    const next = [1, 2, 3, 4, 5, 6].map((d) =>
-      foldOf('x', new Date(Date.parse('2026-12-01T12:00:00Z') + d * 86_400_000).toISOString())
-    );
-    expect(new Set([a, ...next]).size).toBe(2);
+  it('a hand is priced with earlier days only: not its own day, not a later one, nothing when its time is unknown', () => {
+    const ctx = ctxWith(1, 9);
+    const n = (at: string | null) =>
+      cellFor(ctx.forward.at(at).store, P, false, 'nlh:river', 'check', 'any', 'x')?.own.length ??
+      0;
+    expect(n('2026-11-02T00:00:00Z')).toBe(20);
+    expect(n('2026-11-01T23:59:00Z')).toBe(0);
+    expect(n('2026-10-31T00:00:00Z')).toBe(0);
+    expect(n(null)).toBe(0);
+    expect(ctx.forward.at('2026-11-02T00:00:00Z').freq.by.size).toBeGreaterThan(0);
+    expect(ctx.forward.at('2026-11-01T23:59:00Z').freq.by.size).toBe(0);
   });
   it('the replay does not match live when the live hand took the ON action on fewer than 80% of changes', () => {
     const hands = [
@@ -1043,10 +1109,12 @@ describe('out of sample, own spots, and live (lead-19, Dec 11 6:50 PM)', () => {
       street: 'turn',
       offLine: 'bet',
       onLine: 'check',
-      spot: { fam: 'plo', band: 's50-65', pos: 'oop', tex: 'paired' },
+      spot: { gv: 'plo5', band: 's50-65', pos: 'oop', tex: 'paired' },
     };
     const sc = spotCalibration([d], { knownGround: [] });
     expect(sc.ok).toBe(false);
     expect(sc.words).toMatch(/OFF arm: 1 of 1 strata have fewer than 30 known decisions/);
+    // nothing to calibrate on is not a pass
+    expect(spotCalibration([], { knownGround: [] }).ok).toBe(false);
   });
 });

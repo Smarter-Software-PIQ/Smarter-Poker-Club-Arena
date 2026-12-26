@@ -16,21 +16,40 @@
  * hand, and a read only (the row is written by the accepted-hand transaction
  * and nowhere else). Not awaited, and it cannot throw: a failed or empty read
  * leaves the hand uncounted and the admission exactly as it was.
+ *
+ * THE LIFETIME PROFILES AND THE PLAYER HUD LEARN IT TOO (2026-12-25, alert 448614,
+ * OpponentHudDrift). They are fed by `logHandHistory` and the Lightning settlement
+ * only, so a handed-off hand was in hand_history and in nobody's profile: the two
+ * tournament hands retained at 22:13 and committed at 22:14 Chicago on 2026-12-23
+ * were the whole of that day's No Limit drift (18 of 492,472 dealt seats). The same one read
+ * now carries the public columns the two stores parse, and each gets the hand once.
+ * A hand the switch-on catch-up also read is refused by its id.
  */
+import { opponentHudOnAcceptedHand } from '../OpponentHudStore.js';
+import { playerHudOnAcceptedHand } from '../playerHud/PlayerHudFormatStore.js';
 import { supabase } from './client.js';
 import { countStoredHandMemoryDomain } from './handMemoryDomainSignal.js';
 
-export function countHandedOffHandMemoryDomain(handId: string): void {
+/** The memory-domain columns, and the public record the profile stores parse (no store copies a player's cards). */
+const HANDED_OFF_HAND_COLUMNS =
+  'id,created_at,ended_at,public_memory_domain,game_variant,tournament_id,big_blind,button_seat,bomb_pot,' +
+  'community_cards,community_cards2,community_cards3,rit_boards,showdown,winners,players,actions';
+
+export function learnHandedOffHand(handId: string): void {
   void (async () => {
     try {
       const { data, error } = await supabase
         .from('hand_history')
-        .select('public_memory_domain,game_variant,tournament_id,showdown')
+        .select(HANDED_OFF_HAND_COLUMNS)
         .eq('id', handId)
         .maybeSingle();
-      if (!error) countStoredHandMemoryDomain(data);
+      if (error || !data) return;
+      const row = data as unknown as Record<string, unknown>;
+      countStoredHandMemoryDomain(row);
+      opponentHudOnAcceptedHand({ ...row, id: handId });
+      playerHudOnAcceptedHand(row, handId);
     } catch {
-      /* a signal must never endanger an accepted hand */
+      /* learning must never endanger an accepted hand */
     }
   })();
 }

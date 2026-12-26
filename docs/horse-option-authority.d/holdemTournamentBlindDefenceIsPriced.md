@@ -117,4 +117,4 @@ Off (absent or false) is main: no line of the price runs, the all-in call price 
 
 ## Off Status
 
-- Off status: dead. Made 59 newly wrong and fixed 7 on the audited set; superseded by holdemTournamentBlindDefenceIsRobustlyPriced.
+- Off status: dead. Made 59 newly wrong and fixed 7 on the audited set; superseded by holdemTournamentBlindDefenceIsRobustlyPriced. Read the pooled priors; a successor reads the people table under a new name.

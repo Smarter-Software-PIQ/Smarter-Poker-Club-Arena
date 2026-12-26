@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -19,6 +20,7 @@ import {
   DEFAULT_TEARDOWN_TIMEOUT_MS,
   STALL_EXIT_CODE,
   createOutputTracker,
+  injectVisibleReporter,
   injectVitestTimeouts,
   runWithStallGuard,
 } from '../../scripts/ops/vitest-stall-guard.mjs';
@@ -75,6 +77,29 @@ test('injectVitestTimeouts adds bounded --teardownTimeout for vitest binaries wi
 
   // Non-vitest binaries are left unmodified.
   assert.deepEqual(injectVitestTimeouts('/usr/bin/node', ['-e', '1'], { env: {} }), ['-e', '1']);
+});
+
+test('a run an AI agent starts still shows its progress, which is what the guard judges by', async () => {
+  const vitest = join(ROOT, 'node_modules/.bin/vitest');
+  assert.deepEqual(injectVisibleReporter(vitest, ['run', 'a.test.ts']), [
+    'run',
+    'a.test.ts',
+    '--reporter=default',
+  ]);
+  for (const own of [['--reporter=dot'], ['--reporter', 'json']])
+    assert.deepEqual(injectVisibleReporter(vitest, ['run', ...own]), ['run', ...own]);
+  assert.deepEqual(injectVisibleReporter('/usr/bin/node', ['-e', '1']), ['-e', '1']);
+
+  // The real Vitest, as an agent runs it: 2026-12-25 it printed no line for a file that passed.
+  const file = 'tests/oneMovementIsOneLeg.law.test.ts';
+  const env = { ...process.env, AI_AGENT: 'fixture', CLAUDECODE: '1', NO_COLOR: '1' };
+  const run = (args) => {
+    const r = spawnSync(process.execPath, args, { cwd: ROOT, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return r.stdout + r.stderr;
+  };
+  const guard = join(ROOT, 'scripts/ops/vitest-stall-guard.mjs');
+  assert.match(run([guard, '--', vitest, 'run', file]), new RegExp(`✓ ${file}`));
 });
 
 test('createOutputTracker tracks in-flight and completed test files across ANSI Vitest output', () => {
@@ -237,7 +262,10 @@ test('pre-push hook and agent-push.sh wire vitest-stall-guard, bounded push time
   const prePush = readFileSync(join(ROOT, '.husky/pre-push'), 'utf8');
   const agentPush = readFileSync(join(ROOT, 'scripts/agent-push.sh'), 'utf8');
 
-  assert.match(prePush, /CA_VITEST_GUARD_CMD=\(node "\$CA_TREE_TOP\/scripts\/ops\/vitest-stall-guard\.mjs" --\)/);
+  assert.match(
+    prePush,
+    /CA_VITEST_GUARD_CMD=\(node "\$CA_TREE_TOP\/scripts\/ops\/vitest-stall-guard\.mjs" --\)/
+  );
   assert.equal(
     (prePush.match(/\$\{CA_VITEST_GUARD_CMD\[@\].*?"\$(?:SERVER_)?VITEST"/g) ?? []).length,
     5,
@@ -249,68 +277,27 @@ test('pre-push hook and agent-push.sh wire vitest-stall-guard, bounded push time
     'pre-push node --test invocation must also run under vitest-stall-guard'
   );
 
-  assert.match(agentPush, /AGENT_PUSH_PUSH_TIMEOUT_SECONDS=\$\{AGENT_PUSH_PUSH_TIMEOUT_SECONDS:-1800\}/);
+  assert.match(
+    agentPush,
+    /AGENT_PUSH_PUSH_TIMEOUT_SECONDS=\$\{AGENT_PUSH_PUSH_TIMEOUT_SECONDS:-1800\}/
+  );
   assert.match(agentPush, /export AGENT_PUSH_ACTIVE=1/);
   assert.match(agentPush, /trap 'request_stop "push step exceeded .*?" 124' USR2/);
-  assert.match(agentPush, /on_stop\(\) \{[\s\S]*?release_push_lock/);
-  assert.match(agentPush, /if \[ -n "\$gone" \]; then[\s\S]*?push-lock\.mjs|if \[ -n "\$gone" \]; then[\s\S]*?\$PUSH_LOCK_JS" release --pid "\$MAIN_PID"/);
+  // Since 2026-12-25 agent-push takes no clone push lock; what it holds is its queue ticket, given back by
+  // the EXIT trap on every stop (on_stop exits) and reaped by pid when the helper is killed outright.
+  assert.match(agentPush, /on_stop\(\) \{[\s\S]*?exit "\$2"/);
+  assert.match(agentPush, /trap '[^']*hq_release[^']*' EXIT/);
+  assert.doesNotMatch(agentPush, /release_push_lock|wait-acquire \\/);
 });
 
-/**
- * Create an isolated push-lock wrapper that executes the real `runPushLock`
- * against a lock dir inside `dir` (off `/Volumes` virtually) so harness tests
- * work under any external-SSD `TMPDIR` and never contend with the host's live
- * `ca-push-lock` or `shepherd.lock`.
- */
-function writeIsolatedPushLockShim(dir) {
-  const shimPath = join(dir, 'isolated-push-lock.mjs');
-  const pushLockUrl = new URL('../../scripts/ops/push-lock.mjs', import.meta.url).href;
-  const virtualGitDir = '/isolated-boot-clone/.git';
-  const virtualLockDir = `${virtualGitDir}/ca-push-lock`;
-  const realLockDir = join(dir, 'ca-push-lock');
-
-  writeFileSync(
-    shimPath,
-    `import { existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { runPushLock } from ${JSON.stringify(pushLockUrl)};
-
-const VIRTUAL_LOCK = ${JSON.stringify(virtualLockDir)};
-const REAL_LOCK = ${JSON.stringify(realLockDir)};
-const mapPath = (p) => (p === VIRTUAL_LOCK || p.startsWith(VIRTUAL_LOCK + '/') || p.startsWith(VIRTUAL_LOCK + '.') ? REAL_LOCK + p.slice(VIRTUAL_LOCK.length) : p);
-
-process.exitCode = runPushLock(process.argv.slice(2), {
-  gitCommonDir: () => ${JSON.stringify(virtualGitDir)},
-  probe: { exists: (p) => existsSync(mapPath(p)), dev: () => 1, bootDev: 1 },
-  mkdir: (d) => mkdirSync(mapPath(d)),
-  writeFile: (f, s) => writeFileSync(mapPath(f), s),
-  readFile: (f) => readFileSync(mapPath(f), 'utf8'),
-  removeLock: (d) => {
-    const rd = mapPath(d);
-    rmSync(join(rd, 'owner'), { force: true });
-    rmdirSync(rd);
-  },
-  statMtimeMs: (d) => {
-    try { return statSync(mapPath(d)).mtimeMs; } catch { return null; }
-  },
-  pidAlive: (pid) => {
-    try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
-  },
-  now: () => new Date(),
-  stdout: (s) => console.log(s),
-  parentOf: () => null,
-  sleep: () => {},
-  gateState: () => ({ state: 'clear', output: 'clear' }),
-});
-`
-  );
-  return { shimPath, lockDir: realLockDir };
-}
-
-test('agent-push.sh releases ca-push-lock and terminates child tree when PHASE=push exceeds AGENT_PUSH_PUSH_TIMEOUT_SECONDS', () => {
+test('agent-push.sh gives back its queue ticket and terminates child tree when PHASE=push exceeds AGENT_PUSH_PUSH_TIMEOUT_SECONDS', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agent-push-timeout-'));
   try {
-    const { shimPath, lockDir } = writeIsolatedPushLockShim(dir);
+    const queueDir = join(dir, 'queue');
+    const heldTickets = () => {
+      const t = join(queueDir, 'light', 'tickets');
+      return existsSync(t) ? readdirSync(t) : [];
+    };
     const childPidFile = join(dir, 'hung-child.pid');
 
     const agentPushSrc = readFileSync(join(ROOT, 'scripts/agent-push.sh'), 'utf8');
@@ -323,9 +310,9 @@ test('agent-push.sh releases ca-push-lock and terminates child tree when PHASE=p
       harness,
       [
         preamble,
-        `PUSH_LOCK_JS=${JSON.stringify(shimPath)}`,
-        'PUSH_LOCK_TAKEN=1',
-        'node "$PUSH_LOCK_JS" acquire --owner "test-timeout push of branch sha" --pid "$MAIN_PID" >/dev/null',
+        `export CA_HEAVY_QUEUE_DIR=${JSON.stringify(queueDir)} CA_HEAVY_QUEUE=on HQ_HELD_TICKET=`,
+        `. ${JSON.stringify(join(ROOT, 'scripts/lib/heavy-queue.sh'))}`,
+        'HQ_OWNER_PID=$MAIN_PID HQ_CLASS=light hq_acquire "agent-push test-timeout"',
         'PHASE=push',
         `owned node -e 'require("node:fs").writeFileSync(${JSON.stringify(childPidFile)}, String(process.pid)); setTimeout(() => process.exit(0), 60000);'`,
       ].join('\n'),
@@ -346,7 +333,11 @@ test('agent-push.sh releases ca-push-lock and terminates child tree when PHASE=p
 
     assert.equal(run.status, 124, `expected timeout exit 124, got ${run.status}: ${run.stderr}`);
     assert.match(run.stderr, /STOPPED: push step exceeded 2s timeout/);
-    assert.equal(existsSync(lockDir), false, `ca-push-lock must be released on push timeout: ${run.stderr}`);
+    assert.deepEqual(
+      heldTickets(),
+      [],
+      `the push's queue ticket must be given back on push timeout: ${run.stderr}`
+    );
 
     const childPid = Number(readFileSync(childPidFile, 'utf8').trim());
     assert.equal(pidExists(childPid), false, 'hung child process must be terminated on timeout');
@@ -355,13 +346,17 @@ test('agent-push.sh releases ca-push-lock and terminates child tree when PHASE=p
   }
 });
 
-test('agent-push.sh releases ca-push-lock and terminates child tree immediately on SIGTERM abort', async () => {
+test('agent-push.sh gives back its queue ticket and terminates child tree immediately on SIGTERM abort', async () => {
   const { spawn } = await import('node:child_process');
   const dir = mkdtempSync(join(tmpdir(), 'agent-push-sigterm-'));
   let proc;
   let childPid = null;
   try {
-    const { shimPath, lockDir } = writeIsolatedPushLockShim(dir);
+    const queueDir = join(dir, 'queue');
+    const heldTickets = () => {
+      const t = join(queueDir, 'light', 'tickets');
+      return existsSync(t) ? readdirSync(t) : [];
+    };
     const childPidFile = join(dir, 'child.pid');
 
     const agentPushSrc = readFileSync(join(ROOT, 'scripts/agent-push.sh'), 'utf8');
@@ -373,9 +368,9 @@ test('agent-push.sh releases ca-push-lock and terminates child tree immediately 
       harness,
       [
         preamble,
-        `PUSH_LOCK_JS=${JSON.stringify(shimPath)}`,
-        'PUSH_LOCK_TAKEN=1',
-        'node "$PUSH_LOCK_JS" acquire --owner "test-sigterm push of branch sha" --pid "$MAIN_PID" >/dev/null',
+        `export CA_HEAVY_QUEUE_DIR=${JSON.stringify(queueDir)} CA_HEAVY_QUEUE=on HQ_HELD_TICKET=`,
+        `. ${JSON.stringify(join(ROOT, 'scripts/lib/heavy-queue.sh'))}`,
+        'HQ_OWNER_PID=$MAIN_PID HQ_CLASS=light hq_acquire "agent-push test-sigterm"',
         'PHASE=push',
         `owned node -e 'require("node:fs").writeFileSync(${JSON.stringify(childPidFile)}, String(process.pid)); setTimeout(() => process.exit(0), 60000);'`,
       ].join('\n'),
@@ -399,10 +394,14 @@ test('agent-push.sh releases ca-push-lock and terminates child tree immediately 
 
     // Wait until the lock and child PID exist.
     const waitDeadline = Date.now() + 20_000;
-    while (Date.now() < waitDeadline && (!existsSync(lockDir) || !existsSync(childPidFile))) {
+    while (Date.now() < waitDeadline && (heldTickets().length === 0 || !existsSync(childPidFile))) {
       await new Promise((r) => setTimeout(r, 50));
     }
-    assert.equal(existsSync(lockDir), true, `lock should be held while child runs (${stderr})`);
+    assert.equal(
+      heldTickets().length,
+      2,
+      `the ticket and its run marker should exist while child runs (${stderr})`
+    );
     assert.equal(existsSync(childPidFile), true, `child should have started (${stderr})`);
 
     childPid = Number(readFileSync(childPidFile, 'utf8').trim());
@@ -411,7 +410,11 @@ test('agent-push.sh releases ca-push-lock and terminates child tree immediately 
     const code = await new Promise((resolveExit) => proc.on('close', (c) => resolveExit(c)));
     assert.equal(code, 143, `expected exit 143 on SIGTERM, got ${code}: ${stderr}`);
     assert.match(stderr, /STOPPED: received SIGTERM/);
-    assert.equal(existsSync(lockDir), false, `ca-push-lock must be released on SIGTERM abort (${stderr})`);
+    assert.deepEqual(
+      heldTickets(),
+      [],
+      `the push's queue ticket must be given back on SIGTERM abort (${stderr})`
+    );
     await new Promise((r) => setTimeout(r, 150));
     assert.equal(pidExists(childPid), false, 'child process must be terminated on SIGTERM abort');
   } finally {
@@ -503,7 +506,19 @@ test('F2: forwarded SIGTERM never lets a child exit 0 override exit 143, guards 
     `;
     guardProc = spawn(
       process.execPath,
-      [guardScript, '--idle-ms', '30000', '--max-ms', '30000', '--kill-grace-ms', '500', '--', process.execPath, '-e', childCode],
+      [
+        guardScript,
+        '--idle-ms',
+        '30000',
+        '--max-ms',
+        '30000',
+        '--kill-grace-ms',
+        '500',
+        '--',
+        process.execPath,
+        '-e',
+        childCode,
+      ],
       { stdio: ['ignore', 'pipe', 'pipe'] }
     );
     const deadline = Date.now() + 10_000;
@@ -554,7 +569,9 @@ test('F3: AGENT_PUSH_ACTIVE=1 keeps child in caller PGID while still terminating
   let forkPid = null;
   try {
     const myPgid = Number(
-      spawnSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim()
+      spawnSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], {
+        encoding: 'utf8',
+      }).stdout.trim()
     );
     const out = bufferStream();
     const err = bufferStream();
@@ -620,7 +637,10 @@ test('F4: push-lock serializes stale/empty reclamation with .reclaim, re-checks 
     let clock = Date.parse('2026-12-03T06:00:00Z');
     const paths = new Set(['/', '/Volumes', CLONE_GIT, LOCK]);
     const files = new Map([
-      [`${LOCK}/owner`, 'lane-dead push pid=100 2026-12-03T05:00:00Z via scripts/ops/push-lock.mjs\n'],
+      [
+        `${LOCK}/owner`,
+        'lane-dead push pid=100 2026-12-03T05:00:00Z via scripts/ops/push-lock.mjs\n',
+      ],
     ]);
     const mtimes = new Map([[LOCK, clock - 60_000]]);
     const alive = new Set([200, 300]);
@@ -677,7 +697,10 @@ test('F4: push-lock serializes stale/empty reclamation with .reclaim, re-checks 
     let clock = Date.parse('2026-12-03T06:00:00Z');
     const paths = new Set(['/', '/Volumes', CLONE_GIT, LOCK, RECLAIM]);
     const files = new Map([
-      [`${LOCK}/owner`, 'lane-dead push pid=100 2026-12-03T05:00:00Z via scripts/ops/push-lock.mjs\n'],
+      [
+        `${LOCK}/owner`,
+        'lane-dead push pid=100 2026-12-03T05:00:00Z via scripts/ops/push-lock.mjs\n',
+      ],
     ]);
     const mtimes = new Map([
       [LOCK, clock - 60_000],
@@ -730,7 +753,10 @@ test('F4: push-lock serializes stale/empty reclamation with .reclaim, re-checks 
     const clock = Date.parse('2026-12-03T06:00:00Z');
     const paths = new Set(['/', '/Volumes', CLONE_GIT, LOCK]);
     const files = new Map([
-      [`${LOCK}/owner`, 'lane-dead push pid=100 2026-12-03T05:00:00Z via scripts/ops/push-lock.mjs\n'],
+      [
+        `${LOCK}/owner`,
+        'lane-dead push pid=100 2026-12-03T05:00:00Z via scripts/ops/push-lock.mjs\n',
+      ],
     ]);
     const deps = {
       gitCommonDir: () => CLONE_GIT,
@@ -770,9 +796,14 @@ test('F5: agent-push.sh skips boot-disk /Volumes scaffolds via df -P mountpoint 
   const dir = mkdtempSync(join(tmpdir(), 'agent-push-tmpdir-'));
   try {
     const agentPushSrc = readFileSync(join(ROOT, 'scripts/agent-push.sh'), 'utf8');
-    const blockStart = agentPushSrc.indexOf('if [ "$(uname -s)" = Darwin ]; then\n  ca_is_external_mount()');
+    const blockStart = agentPushSrc.indexOf(
+      'if [ "$(uname -s)" = Darwin ]; then\n  ca_is_external_mount()'
+    );
     const blockEnd = agentPushSrc.indexOf('\n# The watcher outlives this shell.', blockStart);
-    assert.ok(blockStart > 0 && blockEnd > blockStart, 'Darwin TMPDIR selection block must exist in scripts/agent-push.sh');
+    assert.ok(
+      blockStart > 0 && blockEnd > blockStart,
+      'Darwin TMPDIR selection block must exist in scripts/agent-push.sh'
+    );
     const tmpdirBlock = agentPushSrc.slice(blockStart, blockEnd);
 
     const fakeVolumes = join(dir, 'Volumes');

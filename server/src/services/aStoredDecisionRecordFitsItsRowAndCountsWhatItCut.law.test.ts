@@ -7,7 +7,10 @@
  * sent the row whatever its size, so a hand whose records printed to more than 65,536 bytes was refused whole by the
  * database (every decision of the hand lost), and the hand's list (noteHorseDecisionRecord) and the row step both
  * dropped records past the 400th with no trace. With every field #13805 now stores, the largest entry the record
- * functions can build prints to 4,040 bytes (3,539 before `ov`, 2026-12-21; 3,621 before the branch fields `b`, `ba`,
+ * functions can build WITHOUT a tournament context prints to 4,090 bytes (`so` is 12 of them); with the largest tournament context (`tc`,
+ * 2026-12-25, tc40: a block of 1,500 stacks, 400 paid places and every figure at its longest, 52,466 bytes) it prints
+ * to 56,564, and still fits the row alone; the row step stores a block once a hand and leaves blocks out before it
+ * cuts a record (4,040 before `ov.fl`, `el` and `rs`, 2026-12-25; 3,539 before `ov`, 2026-12-21; 3,621 before the branch fields `b`, `ba`,
  * `in`, 3,761 before `om` and `kh`, 2026-12-22): 16 such decisions fit, 17 do not (production 2026-12-20: largest
  * entry 559 bytes, largest hand 37 decisions in 373,362 stored hands; rare, not impossible: no-limit and pot-limit
  * hands have no raise cap).
@@ -44,6 +47,8 @@ import {
   HORSE_DECISION_RECORD_VIEW_SERIAL_MAX,
   HORSE_DECISION_OPTION_RECEIPTS_MAX,
   HORSE_DECISION_RECORDS_PER_HAND_MAX,
+  HORSE_DECISION_EARLY_LOOK_ACTIONS_MAX,
+  HORSE_DECISION_RNG_SEED_MAX,
   HORSE_DECISION_RECORDS_ROW_BYTES_MAX,
   HORSE_DECISION_RECORD_ENTRY_FIELDS,
   HORSE_DECISION_RECORD_SEAT_MAX,
@@ -55,8 +60,11 @@ import {
   horseDecisionRecordsCopy,
   noteHorseDecisionRecord,
   type HorseDecisionRecordEntry,
+  horseDecisionRecordEntryInputs,
   type PendingHorseDecisionRecord,
 } from '../engine/HorseDecisionRecord.js';
+import { largestTournamentContextRecord } from '../engine/HorseTournamentContextRecord.largest.test-support.js';
+import { resolveHorseTournamentContextRecords } from '../engine/HorseTournamentContextRecord.js';
 import {
   horseDecisionRecordsTally,
   resetHorseDecisionRecordsWriterForTest,
@@ -101,6 +109,8 @@ function largestCore(): Record<string, unknown> {
     b: 'o.strong_danger_never_rolled_check',
     ba: 'all_in',
     in: { s: 'mc_preflop', e: 0.1234, q: -0.5432, p: 1.2345, n: -0.9876 },
+    // the live draw seed at its largest (2026-12-25, replay35)
+    rs: HORSE_DECISION_RNG_SEED_MAX,
   };
 }
 function largestNode(ordinal: number) {
@@ -120,11 +130,18 @@ function largestNode(ordinal: number) {
       .map((s) => [s, 8_640_000_000_000]),
     workerShard: HORSE_DECISION_WORKER_SHARD_MAX,
     // the own-VPIP read at its longest (2026-12-21, inputs24): the pool form, every count at its cap
-    ownVpip: { f: 99.999, w: 1_000_000, h: 1_000_000, vh: 1_000_000, le: 1, ff: 1 },
+    // (2026-12-25, replay33) with the floor-limp mark `fl`
+    ownVpip: { f: 99.999, w: 1_000_000, h: 1_000_000, vh: 1_000_000, le: 1, ff: 1, fl: 1 },
     // what the platform held on each live opponent (2026-12-22, adapt25), every pair at its cap
     knowledgeHeld: seats
       .slice(0, HORSE_DECISION_OPPONENT_RECORDS_MAX)
       .map((x) => [x, HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX]),
+    // an early look's action count at its cap (2026-12-25, replay33)
+    earlyLookActions: HORSE_DECISION_EARLY_LOOK_ACTIONS_MAX,
+    // every seat sat out, the widest `so` (one number, a bit per seat; 2026-12-25, seat37)
+    satOutSeats: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    // the tournament context at its largest (2026-12-25, tc40): every figure at its longest, every list at its cap
+    tournamentContext: largestTournamentContextRecord(),
   };
 }
 function largestEntry(ordinal: number): HorseDecisionRecordEntry {
@@ -207,7 +224,15 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       om: 48,
       op: 640,
       or: 215,
-      ov: 74,
+      // read on the same database 2026-12-25 (replay33): ov with `fl`, and el
+      ov: 83,
+      el: 3,
+      // read on the same database 2026-12-25 (seat37): so
+      so: 4,
+      // read on the same database 2026-12-25 (replay35): the live draw seed at 4294967295
+      rs: 10,
+      // read on the same database 2026-12-25 (tc40): the largest tournament context, block included
+      tc: 52466,
       r: 98,
       rt: 1200,
       s: 2,
@@ -217,7 +242,13 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     expect(Object.keys(e).sort()).toEqual([...HORSE_DECISION_RECORD_ENTRY_FIELDS].sort());
     for (const [k, bytes] of Object.entries(field))
       expect(horseDecisionJsonbTextBytes(e[k])).toBe(bytes);
-    expect(horseDecisionJsonbTextBytes(e)).toBe(4040);
+    expect(horseDecisionJsonbTextBytes(e)).toBe(56564);
+    // without its block (left out, `x: 1`; read on the same database: 247) the entry is 4,090 + 8 + 247
+    const lean = { ...e, tc: { ...(e.tc as object), k: undefined, x: 1 } };
+    expect(horseDecisionJsonbTextBytes(lean.tc)).toBe(247);
+    expect(horseDecisionJsonbTextBytes(lean)).toBe(4345);
+    // the largest entry alone still fits its row
+    expect(56564 + 2).toBeLessThanOrEqual(HORSE_DECISION_RECORDS_ROW_BYTES_MAX);
   });
 
   it('B: 60 of the largest decisions: the row fits 65,536 bytes, keeps the first ones whole, and counts the rest', () => {
@@ -230,11 +261,86 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     );
     const last = d[d.length - 1];
     expect(isMarker(last)).toBe(true);
-    const kept = d.slice(0, -1);
-    expect(kept.length).toBe(16);
+    const kept = d.slice(0, -1) as HorseDecisionRecordEntry[];
+    // 16 before `tc`: each kept record now also carries its own 247-byte tournament part; the 52 KB block is left out
+    expect(kept.length).toBe(15);
     expect(kept.length + (last as { cut: number }).cut).toBe(60);
-    expect(kept).toEqual(entries.slice(0, kept.length));
+    // no field of a kept record but the block is touched: the block is left out (x: 1) before any record is cut
+    expect(kept.every((e) => e.tc?.x === 1 && e.tc.k === undefined)).toBe(true);
+    expect(kept).toEqual(
+      entries
+        .slice(0, kept.length)
+        .map((e) => ({ ...e, tc: { v: 1, f: e.tc!.f, x: 1, h: e.tc!.h } }))
+    );
     expect(d.filter(isMarker).length).toBe(1);
+  });
+
+  it('F: one tournament context block is stored once a hand, and a block never costs a decision its record (tc40)', () => {
+    const block = (first: number) => ({
+      tt: 'MTT',
+      en: 419,
+      pl: 300,
+      sp: 63,
+      sk: Array.from({ length: 300 }, (_, i) => first - i * 7),
+      pc: Array.from({ length: 63 }, (_, i) => Math.round((30 - i * 0.4) * 10) / 10),
+    });
+    const withTc = (
+      e: HorseDecisionRecordEntry,
+      k: object,
+      age: number
+    ): HorseDecisionRecordEntry =>
+      horseDecisionRecordEntry(
+        ...(Object.values(
+          horseDecisionRecordEntryInputs({ ...e, tc: { v: 1, f: 'mtt', k, h: { ag: age } } })!
+        ) as [unknown, never])
+      )!;
+    // nine ordinary decisions of one hand: the first six read one snapshot, the last three the next
+    const a = block(90_000);
+    const b = block(91_000);
+    const nine = Array.from({ length: 9 }, (_, i) =>
+      withTc(ordinaryEntry(i), i < 6 ? a : b, 1000 + i)
+    );
+    const row = horseDecisionRecordRow(HAND, { ...META, tournament: true }, pending(nine), ROSTER)!;
+    const d = row.decisions as HorseDecisionRecordEntry[];
+    expect(d.some(isMarker)).toBe(false);
+    expect(d.map((e) => (e.tc!.k ? 'k' : e.tc!.r !== undefined ? `r${e.tc!.r}` : 'x'))).toEqual([
+      'k',
+      'r0',
+      'r0',
+      'r0',
+      'r0',
+      'r0',
+      'k',
+      'r6',
+      'r6',
+    ]);
+    // a reader gets every decision's own block back, and its own decision part
+    expect(resolveHorseTournamentContextRecords(d)).toEqual(nine);
+    // stored once: two blocks, not nine
+    expect(horseDecisionJsonbTextBytes(d)).toBeLessThan(horseDecisionJsonbTextBytes(nine) / 3);
+    // fifteen of the largest records leave room for one such block and not for two: the second is left out, counted
+    // on each decision that read it, and no record is cut
+    const lean = (i: number) => ({ ...largestEntry(i), tc: undefined }) as HorseDecisionRecordEntry;
+    const fifteen = Array.from({ length: 15 }, (_, i) => withTc(lean(i), i < 8 ? a : b, 2000 + i));
+    const tight = horseDecisionRecordRow(
+      HAND,
+      { ...META, tournament: true },
+      pending(fifteen),
+      ROSTER
+    )!;
+    const t = tight.decisions as HorseDecisionRecordEntry[];
+    expect(t.some(isMarker)).toBe(false);
+    expect(t.length).toBe(15);
+    expect(horseDecisionJsonbTextBytes(t)).toBeLessThanOrEqual(
+      HORSE_DECISION_RECORDS_ROW_BYTES_MAX
+    );
+    expect(t.map((e) => (e.tc!.k ? 'k' : e.tc!.r !== undefined ? 'r' : 'x')).join('')).toBe(
+      'krrrrrrrxxxxxxx'
+    );
+    expect(t.map((e) => ({ ...e, tc: undefined }))).toEqual(
+      fifteen.map((e) => ({ ...e, tc: undefined }))
+    );
+    expect(t.map((e) => e.tc!.h)).toEqual(fifteen.map((e) => e.tc!.h));
   });
 
   it('C: 450 noted decisions: 400 kept in the list, 50 counted, the count survives the copy and reaches the row', () => {
@@ -277,7 +383,7 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       ROSTER
     );
     const t = horseDecisionRecordsTally() as unknown as Record<string, number>;
-    expect(t.decisionsWritten).toBe(16);
-    expect(t.decisionsCut).toBe(44);
+    expect(t.decisionsWritten).toBe(15);
+    expect(t.decisionsCut).toBe(45);
   });
 });

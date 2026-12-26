@@ -41,6 +41,11 @@ import type {
   DecisionRuleReceipt,
   DecisionTournamentNote,
 } from './BrainTelemetry.js';
+import {
+  cleanHorseTournamentContextRecord,
+  horseTournamentContextBlockKey,
+  type HorseDecisionRecordTournamentContext,
+} from './HorseTournamentContextRecord.js';
 
 export const HORSE_DECISION_RECORDS_TABLE = 'ca_horse_decision_records';
 /** One hand keeps at most this many decision records (a hand has far fewer Horse decisions). */
@@ -234,6 +239,17 @@ export interface HorseDecisionRecordCore {
   readonly gs?: number;
   readonly sk?: 1;
   readonly om?: HorseDecisionRecordView;
+  /**
+   * THE DRAW SEED THE DECISION RAN ON (2026-12-25, PLO lead-26 worker replay35). RECORD ONLY. The decision worker
+   * restores its random stream to one unsigned 32-bit value before every decision (workerRuntime `rngBefore`: a hash of
+   * the request's sampling key, so it is already a function of the decision's own inputs and adds no input) and every
+   * roll and every Monte Carlo sample of the decision reads that stream. The stored record never carried it, so a
+   * replay could only draw its own seeds and compare RATES: whether one live decision is reproduced was unknowable
+   * (docs/horse-root-causes.d/the-live-draw-seed-was-in-no-record.md). `rs` is that value; a replay that restores it
+   * takes the live decision's own draws, and any difference left is an input the replay does not hold. The second
+   * look runs on the same value (its request carries the fast look's). Absent when the worker did not hand one.
+   */
+  readonly rs?: number;
 }
 
 /**
@@ -346,15 +362,92 @@ export interface HorseDecisionRecordEntry {
   readonly b?: string;
   readonly ba?: HorseDecisionActionKind;
   readonly in?: HorseDecisionRecordInputs;
+  /**
+   * RECORD ONLY (2026-12-25, PLO lead-26 worker replay33): THE DECISION WAS AN EARLY LOOK. In a Lightning pool a Horse
+   * that is not on the turn looks early (LightningHandHost: decideLightningHorse with earlyLook), and a fold it is
+   * already making is pressed off the turn; the fold lands when the seat's turn comes, after the seats in between have
+   * acted. The stored public node of that fold is the state AT ITS TURN, not the state the decision read, so a replay
+   * priced it against fewer opponents (Dec 21-25, PLO4 pool folds under 50 ms after the action before them: 153 of
+   * 153 live folds, excess +12.4% +/- 2.8). `el` is the number of actions the hand's action list held in the snapshot
+   * the early decision was asked on (0 = none yet): a reader rebuilds the hand as of that many actions, and a replay
+   * that cannot must not count the node. Absent on every decision taken on its turn. No decision reads it.
+   */
+  readonly el?: number;
+  /**
+   * RECORD ONLY (2026-12-25, PLO lead-26 worker seat37): THE OPPONENTS THE ENGINE WAS ACTING FOR. The seats of the
+   * opponents still in the hand that were sat out with chips behind and not all in when the decision was asked
+   * (HorseEveryOpponentSatOut.satOutOpponentSeats of the snapshot's game state), ascending. Such a seat is dealt in
+   * and the engine checks and folds for it; since #14409 the record's `or` counts it like any opponent, so nothing
+   * else in the record says the Horse was facing a seat that folds to any bet (the grade of
+   * horseBetsWhenEveryOpponentIsSatOut and the refit of HorseSatOutSeatFoldShare.json read it). Public state of the
+   * hand, by seat, never by a person id. Absent when there is none. No decision reads it.
+   * STORED AS ONE NUMBER, a bit per seat (seat 3 and seat 5 = 2^3 + 2^5 = 40; `(so >> seat) & 1` reads a seat), so the
+   * largest record keeps the sixteen decisions a row holds whole (a list of ten seats cost one of them).
+   */
+  readonly so?: number;
+  /** THE DRAW SEED THE DECISION RAN ON (2026-12-25, replay35), record only: see HorseDecisionRecordCore `rs`. */
+  readonly rs?: number;
+  /**
+   * THE TOURNAMENT CONTEXT THE DECISION READ (2026-12-25, PLO lead-26 worker tc40). RECORD ONLY; tournament decisions
+   * only. The projection the table engine handed the decision (payout curve, field stacks, feed stacks, average stack,
+   * next blinds, level clock, pools, status and issues) in the form of HorseTournamentContextRecord.ts: the block `k`
+   * once per distinct snapshot of the hand, `r` (the action ordinal of the decision that carries the same block) on the
+   * others, `x: 1` when the block was left out so that every record fits the row. No decision reads it.
+   */
+  readonly tc?: HorseDecisionRecordTournamentContext;
+}
+
+/** The largest draw seed a record may hold: the worker's stream state is one unsigned 32-bit value, never 0. */
+export const HORSE_DECISION_RNG_SEED_MAX = 0xffffffff;
+
+/** A draw seed as the record may hold it (an integer 1..2^32-1), or undefined. Pure, total. */
+export function cleanHorseDecisionRngSeed(value: unknown): number | undefined {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= HORSE_DECISION_RNG_SEED_MAX
+    ? value
+    : undefined;
+}
+
+/** The most actions an early look's snapshot may have held (a hand's own action list is far shorter). */
+export const HORSE_DECISION_EARLY_LOOK_ACTIONS_MAX = 512;
+
+/**
+ * `el` of an early look from the game state it was asked on: the length of its action list. Pure, total; undefined when
+ * the state carries no list.
+ */
+export function horseDecisionEarlyLookActionsOf(gameState: unknown): number | undefined {
+  try {
+    const h = (gameState as { actionHistory?: unknown } | null | undefined)?.actionHistory;
+    return Array.isArray(h) ? cleanEarlyLookActions(h.length) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function cleanEarlyLookActions(value: unknown): number | undefined {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= HORSE_DECISION_EARLY_LOOK_ACTIONS_MAX
+    ? value
+    : undefined;
 }
 
 /**
  * The own-VPIP floor read of one decision (record field `ov`): `{ h, v }` at a table (gameState.ownVpip: hands judged,
  * VPIP percent or null), `{ f, w, h, vh, le?, ff? }` in a Lightning pool (gameState.lightningVpipFloor: floor percent,
  * window, hands, voluntary hands, leaving entered, judged from the first hand).
+ *
+ * `fl: 1` (replay33, 2026-12-25), on either form or alone: the decision received gameState.ownVpipFloorLimpThisHand
+ * (this Horse's accepted limp of this hand was the VPIP floor's own: vpipFloorLimpFoldsToARaise). The table engine and
+ * the Lightning hand host remember that mark in memory only and the stored public node never carries it, so a replay
+ * decided the Horse's next preflop decision of the hand without it (docs/horse-root-causes.d/
+ * the-replay-never-had-the-floor-limp-mark-or-the-decision-time.md). Absent when the decision did not receive the mark.
  */
 export type HorseDecisionRecordOwnVpip =
-  | { readonly h: number; readonly v: number | null }
+  | { readonly h: number; readonly v: number | null; readonly fl?: 1 }
   | {
       readonly f: number;
       readonly w: number;
@@ -362,7 +455,9 @@ export type HorseDecisionRecordOwnVpip =
       readonly vh: number;
       readonly le?: 1;
       readonly ff?: 1;
-    };
+      readonly fl?: 1;
+    }
+  | { readonly fl: 1 };
 
 /**
  * The `ov` of a decision from the game state it was decided on: the table form when the state carries a floor above 0
@@ -373,6 +468,7 @@ export function horseDecisionOwnVpipOf(gameState: unknown): HorseDecisionRecordO
     if (!gameState || typeof gameState !== 'object') return undefined;
     const gs = gameState as {
       vpipFloor?: unknown;
+      ownVpipFloorLimpThisHand?: unknown;
       ownVpip?: { hands?: unknown; vpip?: unknown } | null;
       lightningVpipFloor?: {
         floor?: unknown;
@@ -385,19 +481,23 @@ export function horseDecisionOwnVpipOf(gameState: unknown): HorseDecisionRecordO
         };
       } | null;
     };
+    // the floor's own limp of this hand, as the decision received it; kept even where no figure can be (mark only)
+    const mark = gs.ownVpipFloorLimpThisHand === true ? ({ fl: 1 } as const) : undefined;
     const lf = gs.lightningVpipFloor;
     if (lf && typeof lf === 'object')
-      return cleanOwnVpip({
-        f: lf.floor,
-        w: lf.windowHands,
-        h: lf.own?.hands,
-        vh: lf.own?.vpipHands,
-        ...(lf.own?.leavingEntered === true ? { le: 1 } : {}),
-        ...(lf.own?.fromFirstHand === true ? { ff: 1 } : {}),
-      });
-    if (!(Number(gs.vpipFloor) > 0) || !gs.ownVpip || typeof gs.ownVpip !== 'object')
-      return undefined;
-    return cleanOwnVpip({ h: gs.ownVpip.hands, v: gs.ownVpip.vpip });
+      return (
+        cleanOwnVpip({
+          f: lf.floor,
+          w: lf.windowHands,
+          h: lf.own?.hands,
+          vh: lf.own?.vpipHands,
+          ...(lf.own?.leavingEntered === true ? { le: 1 } : {}),
+          ...(lf.own?.fromFirstHand === true ? { ff: 1 } : {}),
+          ...mark,
+        }) ?? mark
+      );
+    if (!(Number(gs.vpipFloor) > 0) || !gs.ownVpip || typeof gs.ownVpip !== 'object') return mark;
+    return cleanOwnVpip({ h: gs.ownVpip.hands, v: gs.ownVpip.vpip, ...mark }) ?? mark;
   } catch {
     return undefined;
   }
@@ -405,7 +505,7 @@ export function horseDecisionOwnVpipOf(gameState: unknown): HorseDecisionRecordO
 
 /** The game-state fields an `ov` stands for (the replay pins them back): the inverse of horseDecisionOwnVpipOf. */
 export function horseDecisionOwnVpipGameState(ov: unknown):
-  | { ownVpip: { hands: number; vpip: number | null } }
+  | { ownVpip: { hands: number; vpip: number | null }; ownVpipFloorLimpThisHand?: true }
   | {
       lightningVpipFloor: {
         floor: number;
@@ -417,10 +517,13 @@ export function horseDecisionOwnVpipGameState(ov: unknown):
           fromFirstHand?: boolean;
         };
       };
+      ownVpipFloorLimpThisHand?: true;
     }
+  | { ownVpipFloorLimpThisHand: true }
   | null {
   const c = cleanOwnVpip(ov);
   if (!c) return null;
+  const mark = c.fl === 1 ? ({ ownVpipFloorLimpThisHand: true } as const) : {};
   if ('f' in c)
     return {
       lightningVpipFloor: {
@@ -433,8 +536,10 @@ export function horseDecisionOwnVpipGameState(ov: unknown):
           ...(c.ff === 1 ? { fromFirstHand: true } : {}),
         },
       },
+      ...mark,
     };
-  return { ownVpip: { hands: c.h, vpip: c.v } };
+  if ('h' in c) return { ownVpip: { hands: c.h, vpip: c.v }, ...mark };
+  return { ownVpipFloorLimpThisHand: true };
 }
 
 const OWN_VPIP_COUNT_MAX = 1_000_000;
@@ -449,6 +554,10 @@ const percent = (v: unknown): number | null =>
 function cleanOwnVpip(value: unknown): HorseDecisionRecordOwnVpip | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const v = value as Record<string, unknown>;
+  const fl = v.fl === 1 ? { fl: 1 as const } : {};
+  // the mark alone: a decision that received the floor-limp mark and no figure
+  if (v.h === undefined && v.f === undefined && v.v === undefined)
+    return v.fl === 1 ? { fl: 1 } : undefined;
   const h = count(v.h);
   if (h === null) return undefined;
   if (v.f !== undefined) {
@@ -463,11 +572,12 @@ function cleanOwnVpip(value: unknown): HorseDecisionRecordOwnVpip | undefined {
       vh,
       ...(v.le === 1 ? { le: 1 as const } : {}),
       ...(v.ff === 1 ? { ff: 1 as const } : {}),
+      ...fl,
     };
   }
-  if (v.v === null) return { h, v: null };
+  if (v.v === null) return { h, v: null, ...fl };
   const pv = percent(v.v);
-  return pv === null ? undefined : { h, v: pv };
+  return pv === null ? undefined : { h, v: pv, ...fl };
 }
 
 /** A record kept in memory until the hand is saved: the stored entry and the deciding player, never written. */
@@ -715,6 +825,8 @@ export function buildHorseDecisionRecordCore(
     governorScale?: unknown;
     /** RECORD ONLY: the acted decision's compute time, ms */
     computeMs?: unknown;
+    /** RECORD ONLY: the value the worker restored its random stream to before this decision (`rngBefore`) */
+    rngSeed?: unknown;
   } = {}
 ): HorseDecisionRecordCore {
   try {
@@ -826,6 +938,7 @@ export function buildHorseDecisionRecordCore(
       typeof scope.computeMs === 'number' &&
       Number.isFinite(scope.computeMs) &&
       scope.computeMs > HORSE_DECISION_SHADOW_ACTED_BUDGET_MS;
+    const rs = cleanHorseDecisionRngSeed(scope.rngSeed);
     return {
       r,
       ...(rt.length > 0 ? { rt } : {}),
@@ -836,6 +949,7 @@ export function buildHorseDecisionRecordCore(
       ...(gs !== undefined ? { gs } : {}),
       ...(sk ? { sk: 1 as const } : {}),
       ...(om ? { om } : {}),
+      ...(rs !== undefined ? { rs } : {}),
     };
   } catch {
     return { r: 'unrecorded' };
@@ -1048,8 +1162,14 @@ export function horseDecisionRecordEntry(
     workerShard?: unknown;
     /** RECORD ONLY: the own-VPIP floor read of this decision (horseDecisionOwnVpipOf of its snapshot's game state) */
     ownVpip?: unknown;
+    /** RECORD ONLY: the actions the hand held when an early look was asked (horseDecisionEarlyLookActionsOf) */
+    earlyLookActions?: unknown;
     /** RECORD ONLY: OpponentHudStore opponentKnowledgeHeldBySeat of this decision's snapshot, kept beside it */
     knowledgeHeld?: unknown;
+    /** RECORD ONLY: the sat-out opponents still in the hand (HorseEveryOpponentSatOut.satOutOpponentSeats) */
+    satOutSeats?: unknown;
+    /** RECORD ONLY: the tournament context this decision read (horseTournamentContextRecordOf of its game state) */
+    tournamentContext?: unknown;
   }
 ): HorseDecisionRecordEntry | null {
   try {
@@ -1091,7 +1211,11 @@ export function horseDecisionRecordEntry(
         ? node.workerShard
         : undefined;
     const ov = cleanOwnVpip(node.ownVpip);
+    const el = cleanEarlyLookActions(node.earlyLookActions);
+    const rs = cleanHorseDecisionRngSeed(c?.rs);
+    const tc = cleanHorseTournamentContextRecord(node.tournamentContext);
     const kh = cleanOpponentRecords(node.knowledgeHeld);
+    const so = cleanSatOutSeats(node.satOutSeats);
     const b = isHorseDecisionBranch(c?.b) ? c.b : undefined;
     const ba = b === undefined ? null : horseDecisionActionKind(c?.ba);
     const inputs = b === undefined ? undefined : cleanInputs(c?.in);
@@ -1117,10 +1241,46 @@ export function horseDecisionRecordEntry(
       ...(b !== undefined ? { b } : {}),
       ...(ba !== null ? { ba } : {}),
       ...(inputs ? { in: inputs } : {}),
+      ...(el !== undefined ? { el } : {}),
+      ...(so !== undefined ? { so } : {}),
+      ...(rs !== undefined ? { rs } : {}),
+      ...(tc !== undefined ? { tc } : {}),
     };
   } catch {
     return null;
   }
+}
+
+/** The widest table seat a sat-out seat can hold (`so` is a bit per seat, 1 to 10). */
+export const HORSE_DECISION_SAT_OUT_SEAT_MAX = 10;
+
+/**
+ * `so` from a list of seats (the table side) or from a stored number: one bit per distinct whole seat
+ * 1..HORSE_DECISION_SAT_OUT_SEAT_MAX; undefined when there is none or anything is malformed.
+ */
+function cleanSatOutSeats(value: unknown): number | undefined {
+  const max = HORSE_DECISION_SAT_OUT_SEAT_MAX;
+  if (typeof value === 'number')
+    return Number.isInteger(value) && value >= 2 && value < 2 ** (max + 1) && value % 2 === 0
+      ? value
+      : undefined;
+  if (!Array.isArray(value) || value.length === 0 || value.length > max) return undefined;
+  let bits = 0;
+  for (const v of value) {
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > max) return undefined;
+    if ((bits >> v) & 1) return undefined;
+    bits |= 1 << v;
+  }
+  return bits;
+}
+
+/** The seats a stored `so` names, ascending ([] for anything that is not one). Pure, total. */
+export function horseDecisionSatOutSeatsOf(so: unknown): number[] {
+  const bits = cleanSatOutSeats(so);
+  if (bits === undefined) return [];
+  const out: number[] = [];
+  for (let s = 1; s <= HORSE_DECISION_SAT_OUT_SEAT_MAX; s++) if ((bits >> s) & 1) out.push(s);
+  return out;
 }
 
 /**
@@ -1255,6 +1415,16 @@ const ENTRY_FIELD_INPUTS: {
   b: toCore('b'),
   ba: toCore('ba'),
   in: toCore('in'),
+  el: (v, into) => {
+    into.node.earlyLookActions = v;
+  },
+  so: (v, into) => {
+    into.node.satOutSeats = v;
+  },
+  rs: toCore('rs'),
+  tc: (v, into) => {
+    into.node.tournamentContext = v;
+  },
 };
 
 /**
@@ -1267,6 +1437,11 @@ const ENTRY_FIELD_INPUTS: {
  *   when_it_applies  carried only when the decision had it (a fallback, a route trail, a receipt, an EV, a HUD
  *                    packet, a stopped evaluation, a governor scale, a skipped shadow stage). Reported, never failed.
  * Mapped over every key of the entry, so a new field does not compile until it is classed here.
+ * `rs` (2026-12-25): every decision a worker made carries it; a table fallback with no worker record has none, so it
+ * is classed when_it_applies and its share is read by the read-back plan of the PR that added it.
+ * `tc` (2026-12-25): tournament decisions only (a cash decision has no tournament context), so when_it_applies; the
+ * read-back judges it on tournament hands alone.
+ * No comment line inside the object: the read-back parses it line by line.
  */
 export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   readonly [K in keyof HorseDecisionRecordEntry]-?: 'always' | 'when_it_applies';
@@ -1292,6 +1467,10 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   b: 'when_it_applies',
   ba: 'when_it_applies',
   in: 'when_it_applies',
+  el: 'when_it_applies',
+  so: 'when_it_applies',
+  rs: 'when_it_applies',
+  tc: 'when_it_applies',
 });
 
 /** Every key a stored entry may carry, in the order they are declared. */
@@ -1352,6 +1531,62 @@ export function horseDecisionRecordsThatFit(
   return kept;
 }
 
+/** `tc` with its block replaced by a reference to the decision that carries it, or by the left-out mark. */
+function tcWithout(
+  tc: HorseDecisionRecordTournamentContext,
+  instead: { r: number } | { x: 1 }
+): HorseDecisionRecordTournamentContext {
+  return { v: 1, ...(tc.f ? { f: tc.f } : {}), ...instead, ...(tc.h ? { h: tc.h } : {}) };
+}
+
+/**
+ * ONE SNAPSHOT OF THE TOURNAMENT CONTEXT IS STORED ONCE A HAND, AND NEVER COSTS A DECISION ITS RECORD (2026-12-25, tc40).
+ *
+ * Every tournament decision's entry arrives with the whole block it read (`tc.k`). The decisions of one hand read one
+ * to three cache snapshots, so the first entry that read a block keeps it and each later entry that read the same one
+ * (the same printed block) carries `tc.r`, that first entry's action ordinal. If the row would then cut a record for
+ * bytes (horseDecisionRecordsThatFit), blocks are left out instead, the last one first, each with every reference to
+ * it marked `tc.x: 1`, until every record fits or no block is left; only then does the ordinary cut apply. So `tc`
+ * can cost a hand a block, counted on each decision that read it, and never a decision. Pure, total; entries are
+ * copied, never changed.
+ */
+export function shareTournamentContextBlocks(
+  entries: readonly HorseDecisionRecordEntry[],
+  cutBefore = 0
+): HorseDecisionRecordEntry[] {
+  try {
+    if (!entries.some((e) => e.tc?.k !== undefined)) return [...entries];
+    const carrier = new Map<string, number>();
+    const out = entries.map((e) => {
+      if (!e.tc?.k) return e;
+      const key = horseTournamentContextBlockKey(e.tc.k);
+      const first = carrier.get(key);
+      if (first === undefined) {
+        carrier.set(key, e.o);
+        return e;
+      }
+      return { ...e, tc: tcWithout(e.tc, { r: first }) };
+    });
+    const fits = (list: readonly HorseDecisionRecordEntry[]): boolean => {
+      const kept = horseDecisionRecordsThatFit(list, cutBefore);
+      const last = kept[kept.length - 1] as { cut?: unknown } | undefined;
+      return (typeof last?.cut === 'number' ? last.cut : 0) <= cutBefore;
+    };
+    const carriers = [...carrier.values()];
+    while (carriers.length > 0 && !fits(out)) {
+      const leave = carriers.pop() as number;
+      for (let i = 0; i < out.length; i++) {
+        const tc = out[i].tc;
+        if (tc && ((tc.k !== undefined && out[i].o === leave) || tc.r === leave))
+          out[i] = { ...out[i], tc: tcWithout(tc, { x: 1 }) };
+      }
+    }
+    return out;
+  } catch {
+    return entries.map((e) => (e.tc?.k ? { ...e, tc: tcWithout(e.tc, { x: 1 }) } : e));
+  }
+}
+
 /**
  * The one row a hand writes, or null. HORSES ONLY: a record is kept only when the roster names its player a Horse
  * (isHorse === true); an unknown roster keeps nothing. Each entry is rebuilt from its closed fields again, every declared
@@ -1396,7 +1631,10 @@ export function horseDecisionRecordRow(
       rebuiltAll.push(rebuilt);
     }
     if (rebuiltAll.length === 0) return null;
-    const decisions = horseDecisionRecordsThatFit(rebuiltAll, cut);
+    const decisions = horseDecisionRecordsThatFit(
+      shareTournamentContextBlocks(rebuiltAll, cut),
+      cut
+    );
     return {
       hand_id: handId,
       played_at: played.toISOString(),

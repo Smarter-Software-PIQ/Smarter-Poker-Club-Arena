@@ -1,4 +1,5 @@
 import { SHARK_CLUB_ID } from '../lib/constants';
+import { resolveClubLogoUrl } from '../utils/clubLogo';
 import { useKingsClubDisplayTotals } from '../hooks/useKingsClubDisplayTotals';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { CASH_TABLE_MIN_BB } from '../config/cashGames';
@@ -85,7 +86,6 @@ interface ClubMember {
   chipBalance: number;
   status: 'active' | 'pending' | 'suspended';
   joinedAt: string;
-  lastActive?: string;
 }
 
 interface ClubTable {
@@ -758,7 +758,7 @@ export default function ClubDetailPage() {
         clubId: clubData.club_id || 0,
         name: clubData.name,
         description: clubData.description || '',
-        avatarUrl: clubData.avatar_url || '',
+        avatarUrl: resolveClubLogoUrl(clubData.avatar_url) ?? '',
         isPublic: clubData.is_public ?? true,
         requiresApproval: clubData.requires_approval ?? false,
         memberCount: clubData.member_count || 0,
@@ -800,7 +800,7 @@ export default function ClubDetailPage() {
             (from, to) =>
               supabase
                 .from('club_members')
-                .select('user_id, role, chip_balance, status, created_at, last_active')
+                .select('user_id, role, chip_balance, status, created_at')
                 .eq('club_id', resolvedId)
                 .order('created_at', { ascending: true })
                 .range(from, to),
@@ -831,7 +831,6 @@ export default function ClubDetailPage() {
           chipBalance: m.chip_balance || 0,
           status: m.status || 'active',
           joinedAt: m.created_at,
-          lastActive: m.last_active,
         }));
         mappedMembers = mappedMembersResult;
         if (getIsMounted && !getIsMounted()) return;

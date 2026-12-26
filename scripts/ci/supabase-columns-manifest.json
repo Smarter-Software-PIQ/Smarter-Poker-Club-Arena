@@ -8942,7 +8942,6 @@
       "period",
       "engine",
       "budget_diamonds",
-      "spent_diamonds",
       "updated_at"
     ],
     "diamond_reward_catalog": [
@@ -9279,7 +9278,6 @@
       "diamond_cost",
       "usage_type",
       "description",
-      "vip_tiers_included",
       "created_at"
     ],
     "feature_purchases": [

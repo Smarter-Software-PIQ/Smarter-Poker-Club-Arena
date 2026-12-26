@@ -98,7 +98,11 @@ describe('COREWIRE: provenance law on every table the core loads', () => {
       const t = JSON.parse(readFileSync(DIR + f, 'utf8')) as Record<string, unknown>;
       const prov = t.provenance;
       const text = typeof prov === 'string' ? prov : JSON.stringify(prov ?? null);
-      if (f === 'publicTables.v4-pooled.json') continue; // per-cell provenance, law in OmahaMathCore.test.ts
+      if (f === 'peopleTables.v1.json') continue; // per-section provenance, law in OmahaMathCore.test.ts
+      // the three pooled tables of lane CORE-POOLED: on disk (their registry is sealed), loaded by no module
+      // since 2026-12-25 (law aMathCorePricesOpponentsOnPeopleCells)
+      if (/^(publicTables\.v4|preflopTables\.v2|playbookTexture\.v2)-pooled\.json$/.test(f))
+        continue;
       if (f === 'preflopRealization.v2-pooled.json') {
         // lead ruling 2026-11-19: the Horses' own cards in their own past hands (own_cards_history), admitted;
         // nothing about any opponent's hidden cards
@@ -110,10 +114,6 @@ describe('COREWIRE: provenance law on every table the core loads', () => {
       }
       if (f === 'preflopStrength.v1.json') {
         expect(text).toMatch(/random holdings only/);
-        continue;
-      }
-      if (f === 'preflopTables.v2-pooled.json') {
-        expect(text).toMatch(/NO hole cards/);
         continue;
       }
       expect(['public_actions', 'showdown_only']).toContain(prov);

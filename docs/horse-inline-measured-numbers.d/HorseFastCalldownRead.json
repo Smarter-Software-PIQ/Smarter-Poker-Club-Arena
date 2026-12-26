@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseFastCalldownRead.ts",
+  "rules": {
+    "FAST_CALLDOWN_NEUTRAL_FOLD": "a published solver width, realization or break-even reference, or a design width built on one",
+    "FAST_CALLDOWN_PRIOR": "a published solver width, realization or break-even reference, or a design width built on one"
+  }
+}

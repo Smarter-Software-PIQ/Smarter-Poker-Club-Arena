@@ -155,20 +155,19 @@ describe('a push holding the clone push lock never waits for a heavy slot', () =
     expect(r.stdout).toContain('second=timeout');
   });
 
-  it('3. agent-push asks for it only after its own wait-acquire succeeded, and never inherits it', () => {
-    const src = readFileSync(AGENT_PUSH, 'utf8');
+  it('3. the admission is never inherited, and agent-push (which takes no lock since 2026-12-25) never asks for it', () => {
+    // The admission stays for checkouts older than 2026-12-25: their agent-push still holds the clone lock.
+    const code = readFileSync(AGENT_PUSH, 'utf8')
+      .split('\n')
+      .filter((l) => !/^\s*#/.test(l))
+      .join('\n');
     const lib = readFileSync(LIB, 'utf8');
-    const acquire = src.indexOf('owned node "$PUSH_LOCK_JS" wait-acquire');
-    const held = src.indexOf('    PUSH_LOCK_HELD=1\n');
-    const slot = src.indexOf('HQ_LOCK_HOLDER=${PUSH_LOCK_HELD:-0} hq_acquire "agent-push $BRANCH"');
-    expect(acquire).toBeGreaterThan(0);
-    expect(held).toBeGreaterThan(src.indexOf('exit 4', acquire)); // after the refusal branch
-    expect(slot).toBeGreaterThan(held);
-    expect(src).toMatch(/^PUSH_LOCK_HELD=$/m); // reset at start, never taken from the environment
-    expect(src).toContain('--stale-seconds "${AGENT_PUSH_LOCK_STALE_SECONDS:-2700}"');
+    expect(code).not.toContain('HQ_LOCK_HOLDER');
+    expect(code).not.toContain('wait-acquire');
     expect(lib).toMatch(/^unset HQ_LOCK_HOLDER/m);
-    // the only hq_acquire in agent-push is the one that passes the flag
-    expect(src.match(/hq_acquire "/g)).toHaveLength(1);
+    expect(lib).toContain('[ "${HQ_LOCK_HOLDER:-}" = 1 ]');
+    // a light acquire is never admitted as the lock holder
+    expect(lib).toContain('if [ "$class" = heavy ] && [ "${HQ_LOCK_HOLDER:-}" = 1 ]');
   });
 
   it('4. a waiter past the stale-hold bound names the holder and how long, and takes nothing', () => {

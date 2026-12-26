@@ -12,4 +12,4 @@ a thin read answers from its own game scope, shrunk
 
 ## Off Status
 
-- Off status: needs a test. A replay with memory on across mixed games. A league table deals one game, where the option is inert by construction.
+- Off status: dead. As one switch it carries three effects at once, and the rates it shrinks toward are refuted: people fold less (docs/horse-fitted-shades.json).

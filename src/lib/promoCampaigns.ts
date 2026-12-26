@@ -167,10 +167,15 @@ export function normaliseCampaigns(raw: unknown): PromoCampaign[] {
 }
 
 export const promoChips = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+const SIX_DAYS_MS = 6 * 86_400_000;
+/** A weekday alone names the wrong week once the day is further off than that. */
 const when = (iso: string | null) =>
   iso
     ? new Date(iso).toLocaleString('en-US', {
         weekday: 'short',
+        ...(Math.abs(Date.parse(iso) - Date.now()) > SIX_DAYS_MS
+          ? { month: 'short', day: 'numeric' }
+          : {}),
         hour: 'numeric',
         minute: '2-digit',
       })
@@ -180,10 +185,13 @@ const when = (iso: string | null) =>
 export const phoneWords = (e164: string) =>
   /^\+1\d{10}$/.test(e164) ? `${e164.slice(2, 5)}-${e164.slice(5, 8)}-${e164.slice(8)}` : e164;
 
-/** Opens the player's own messages app with the request already written. */
-export function depositTextHref(c: PromoCampaign, playerNumber?: string | null): string | null {
+/** Opens the player's own messages app with the request already written.
+ *  The text names the player by Poker Alias, never by player number (Dan,
+ *  2026-12-25: "IT SHOULD SEND THE 'POKER ALIAS' INSTEAD OF THE PLAYER NUMBER"). */
+export function depositTextHref(c: PromoCampaign, pokerAlias?: string | null): string | null {
   if (c.state !== 'deposit' || !c.contactPhone) return null;
-  const who = playerNumber ? ` I Am Player ${playerNumber} On Smarter.Poker.` : '';
+  const alias = pokerAlias?.trim();
+  const who = alias ? ` My Poker Alias Is ${alias} On Smarter.Poker.` : '';
   const words = `Hi, I Would Like To Make ${
     c.kind === 'deposit_match' ? 'My First' : 'A'
   } Deposit And Get The ${promoChips(c.matchPercent)}% ${c.title}.${who}`;
@@ -232,7 +240,7 @@ function standing(c: PromoCampaign): string | null {
     case 'soon':
       return `Opens ${when(c.opensAt)}`;
     case 'waiting':
-      return `Your ${promoChips(c.amount)} Chips Unlock ${when(c.readyAt)}`;
+      return `Your ${promoChips(c.amount)} Chips Are Ready To Claim ${when(c.readyAt)}`;
     case 'open':
       return isDepositKind(c.kind) ? `Your ${promoChips(c.amount)} Bonus Chips Are Ready` : null;
     case 'deposit':
@@ -269,7 +277,7 @@ function standing(c: PromoCampaign): string | null {
 /** What it pays and its terms, always from the campaign's own numbers. */
 function terms(c: PromoCampaign): string | null {
   const through = c.playThrough
-    ? `${promoChips(c.playThrough)}x Play Through${
+    ? `Cash Out After ${promoChips(c.playThrough)}x In Fees${
         c.winningsPlayThrough ? `, ${promoChips(c.winningsPlayThrough)}x On Winnings` : ''
       }`
     : null;
@@ -339,6 +347,14 @@ export const campaignIsAhead = (c: PromoCampaign) =>
   c.state === 'pending' ||
   ['staff', 'setup', 'club_off', 'host_on'].includes(c.reason ?? '');
 export const campaignIsReady = (c: PromoCampaign) => c.kind !== 'micro_task' && c.state === 'open';
+/** Whether a deposit bonus may hold the top of the page: one that can be taken,
+ *  is being paid, or is the host's own to switch on. One this player can never
+ *  or not now take (cashed out unplayed, phone already used, funds spent, this
+ *  week's claimed) still says why, further down, and never as the top promo. */
+export const campaignLeads = (c: PromoCampaign) =>
+  isDepositKind(c.kind) &&
+  (['deposit', 'verify_phone', 'open', 'waiting', 'pending'].includes(c.state) ||
+    ['staff', 'setup', 'club_off', 'host_on'].includes(c.reason ?? ''));
 /** A one-time offer already taken has nothing left to say. */
 export const campaignShows = (c: PromoCampaign) => !(c.state === 'claimed' && c.cadence === 'once');
 

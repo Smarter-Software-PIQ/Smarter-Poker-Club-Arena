@@ -1019,19 +1019,44 @@ describe('promo cashout refusals preserve atomic outcomes and current figures', 
       vi.mocked(readMyPromoPlayThrough).mockResolvedValueOnce({
         cashable: 18.5,
         fee_remaining: 175,
-        profit_fee_remaining: 75,
+        profit_fee_remaining: 225,
       } as never);
       const error = await request().catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(CashoutRefusedError);
       expect(error).toMatchObject({ definitive: true, operationId: ID.operation, token: hint });
       expect(error.message).toContain('Withdrawable Balance: 18.50 Chips');
-      expect(error.message).toContain('Pay 175.00 More In Fees To Cash Out Your Free Chips');
-      expect(error.message).toContain('Pay 75.00 More In Fees To Cash Out Your Promo Winnings');
+      expect(error.message).toContain('Pay 175.00 More In Fees To Cash Out All Your Free Chips.');
+      expect(error.message).toContain('Pay 225.00 More In Fees In All To Cash Out Your Winnings.');
       expect(readMyPromoPlayThrough).toHaveBeenLastCalledWith(ID.club);
       expect(rpc).toHaveBeenCalledTimes(1);
       expect(masterBus.emit).not.toHaveBeenCalled();
     }
   );
+  it.each([
+    // 25 free chips, 100 won: the 2x alone, first beside the 4x, then after it is paid.
+    [
+      100,
+      200,
+      'Pay 100.00 More In Fees To Cash Out All Your Free Chips. Then Pay 200.00 More In Fees To Cash Out Your Winnings.',
+    ],
+    [0, 150, 'Chips. Pay 150.00 More In Fees To Cash Out Your Winnings.'],
+  ])('names each rule by its own fees: %s of the 4x, %s of the 2x', async (four, two, words) => {
+    rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: 'P0001', message: 'x', hint: 'promo_winnings_play_through_locked' },
+    } as never);
+    vi.mocked(readMyPromoPlayThrough).mockResolvedValueOnce({
+      cashable: 18.5,
+      fee_remaining: four,
+      profit_fee_remaining: four + two,
+      winnings_fee_target: 200,
+      winnings_fee_progress: 200 - two,
+      winnings_fee_remaining: two,
+    } as never);
+    const error = await request().catch((caught: unknown) => caught);
+    expect(error.message).toContain(words);
+    expect(error.message).not.toMatch(/ 0\.00|nlock|Locked/);
+  });
   it('keeps unrecognized P0001 and hint lookalikes unknown', async () => {
     for (const hint of ['other_failure', 'promo_play_through_locked_extra', null]) {
       rpc.mockResolvedValueOnce({

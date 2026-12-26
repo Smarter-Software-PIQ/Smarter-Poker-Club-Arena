@@ -1,14 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   EARN_DIAMONDS_FEED_PATH,
-  MICRO_TASK_CATEGORIES,
-  MICRO_TASK_DEVICE_OPTIONS,
-  MICRO_TASK_QUICK_FILTER_OPTIONS,
-  MICRO_TASK_SORT_OPTIONS,
   OFFERWALL_ACTIVITY_PATH,
   OFFERWALL_LAUNCH_PATH,
   OFFERWALL_MISSING_CLAIM_PATH,
   PLAYER_SURVEY_PATH,
+  completedWasPaid,
   dedupeAdjacentOfferArt,
   detectCurrentDevice,
   detectNewlyCompletedOffer,
@@ -20,10 +17,7 @@ import {
   microTaskImageSrcSet,
   microTaskStartPath,
   normalizeEarnOffer,
-  countQuickFilterMatches,
-  offerForYouScore,
   parseEligibilityChecklist,
-  pickBestInProgressTask,
   readEarnDiamondsFeed,
   readEarnFeedBundle,
   readEarnFeedPayload,
@@ -33,7 +27,7 @@ import {
   microTaskTimeLine,
   reportedMicroTaskMinutes,
   savedMicroTasksStorageKey,
-  sortAndFilterMicroTasks,
+  listMicroTasks,
   startMicroTask,
   submitMissingDiamondsClaim,
   toggleSavedMicroTaskId,
@@ -111,7 +105,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club Micro Tasks', () => {
+describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', () => {
   it('pins the featured player survey first on default High-to-Low sort and drops blocked or completed rows', () => {
     const offers = readEarnFeedPayload({
       featured: surveyRaw,
@@ -178,20 +172,9 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
       expect(offer.estimatedMinutes).toBeNull();
       expect(microTaskTimeLine(offer)).toBe(offer.categoryLabel);
       expect(offer.description).not.toMatch(/\bmin/);
-      // Unknown is not "Under 5 Min", nor any other length.
-      for (const timeBucket of ['under_5', '5_15', '15_30', '30_plus'] as const)
-        expect(sortAndFilterMicroTasks([offer], { timeBucket })).toEqual([]);
-      expect(sortAndFilterMicroTasks([offer], { quickFilters: ['quick_wins'] })).toEqual([]);
     }
     expect(reportedMicroTaskMinutes(12.4)).toBe(12);
     expect(reportedMicroTaskMinutes(0)).toBeNull();
-    const known = makeOffer({ id: 'k', title: 'Task k', estimatedMinutes: 40 });
-    const unknown = makeOffer({ id: 'u', title: 'Task u', estimatedMinutes: undefined });
-    for (const sortBy of ['time_asc', 'time_desc', 'rate'] as const)
-      expect(sortAndFilterMicroTasks([unknown, known], { sortBy }).map((o) => o.id)).toEqual([
-        'k',
-        'u',
-      ]);
   });
 
   it('shows stars only from real player ratings', () => {
@@ -210,10 +193,6 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
       playerRatingsCount: 2,
     });
     expect(rated).toMatchObject({ rating: 4.5, ratingCount: 2 });
-    expect(
-      sortAndFilterMicroTasks([seeded, rated], { sortBy: 'rating_desc' }).map((o) => o.id)
-    ).toEqual(['r', 's']);
-    expect(sortAndFilterMicroTasks([seeded], { quickFilters: ['top_rated'] })).toEqual([]);
   });
 
   it('parses rich metadata: devices, rating, conversion, recommended, milestones, completed & merged inProgress', () => {
@@ -295,149 +274,34 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
     expect(bundle.inProgressOffers[1].canClaimMissing).toBe(true);
   });
 
-  it('sorts deterministically across all 9 sort modes and filters by category, device, time, partner & search', () => {
-    expect(MICRO_TASK_SORT_OPTIONS.map((o) => o.id)).toEqual([
-      'reward_desc',
-      'reward_asc',
-      'time_asc',
-      'time_desc',
-      'rating_desc',
-      'rate',
-      'likelihood',
-      'recommended',
-      'for_you',
-    ]);
-    expect(MICRO_TASK_CATEGORIES.map((c) => c.id)).toEqual([
-      'all',
-      'surveys',
-      'games',
-      'app-installs',
-      'videos',
-      'signups',
-      'quizzes',
-      'other',
-    ]);
-
-    const featured = normalizeEarnOffer(surveyRaw)!;
-    const lowFast = makeOffer({
-      id: 'offery:v1',
-      provider: 'offery',
-      title: 'Quick Video Clip',
-      category: 'videos',
-      payoutDiamonds: 60,
-      estimatedMinutes: 2,
-      devices: ['ios'],
-      conversion: 0.92,
-      recommended: false,
+  it('lists each key deterministically, whatever order the feed arrived in', () => {
+    const { offers } = readEarnFeedBundle({
+      featured: { ...surveyRaw, effort: 'easy' },
+      offers: [
+        { id: 'a:quiz', title: 'Quiz', category: 'quizzes', payoutDiamonds: 30, effort: 'easy' },
+        { id: 'a:app', title: 'App', category: 'app-installs', payoutDiamonds: 66, effort: 'easy' },
+        { id: 'a:game', title: 'Game', category: 'games', payoutDiamonds: 480, effort: 'medium' },
+        { id: 'a:saga', title: 'Saga', category: 'games', payoutDiamonds: 9000, effort: 'long' },
+      ].map((raw) => ({ provider: 'a', ...raw })),
     });
-    const midMatched = makeOffer({
-      id: 'admantum:s1',
-      provider: 'admantum',
-      title: 'Poker Opinion Survey',
-      category: 'surveys',
-      payoutDiamonds: 500,
-      estimatedMinutes: 5,
-      devices: ['android'],
-      conversion: 0.65,
-      recommended: true,
-    });
-    const highLong = makeOffer({
-      id: 'offerwallgg:g1',
-      provider: 'offerwallgg',
-      title: 'Royal RPG Marathon',
-      category: 'games',
-      payoutDiamonds: 4500,
-      estimatedMinutes: 45,
-      devices: ['ios', 'android'],
-      conversion: 0.35,
-      recommended: false,
-    });
-    const list = [lowFast, highLong, midMatched, featured];
-
-    // 1. Earn: High To Low (featured #1, then 4500 -> 500 -> 60)
-    expect(sortAndFilterMicroTasks(list, { sortBy: 'reward_desc' }).map((o) => o.id)).toEqual([
-      'smarter:survey',
-      'offerwallgg:g1',
-      'admantum:s1',
-      'offery:v1',
-    ]);
-
-    // 2. Earn: Low To High (featured #1, then 60 -> 500 -> 4500)
-    expect(sortAndFilterMicroTasks(list, { sortBy: 'reward_asc' }).map((o) => o.id)).toEqual([
-      'smarter:survey',
-      'offery:v1',
-      'admantum:s1',
-      'offerwallgg:g1',
-    ]);
-
-    // 3. Time Needed: Low To High (2 -> 5 -> 8 -> 45)
-    expect(sortAndFilterMicroTasks(list, { sortBy: 'time_asc' }).map((o) => o.id)).toEqual([
-      'offery:v1',
-      'admantum:s1',
-      'smarter:survey',
-      'offerwallgg:g1',
-    ]);
-
-    // 4. Time Needed: High To Low (45 -> 8 -> 5 -> 2)
-    expect(sortAndFilterMicroTasks(list, { sortBy: 'time_desc' }).map((o) => o.id)).toEqual([
-      'offerwallgg:g1',
-      'smarter:survey',
-      'admantum:s1',
-      'offery:v1',
-    ]);
-
-    // 5. Best Diamonds / Min (survey=125/m, g1=100/m, s1=100/m [5m < 45m, 500 < 4500 -> g1 then s1], v1=30/m)
-    expect(sortAndFilterMicroTasks(list, { sortBy: 'rate' }).map((o) => o.id)).toEqual([
-      'smarter:survey',
-      'offerwallgg:g1',
-      'admantum:s1',
-      'offery:v1',
-    ]);
-
-    // 6. Highest Success Rate (featured #1, then 0.92 -> 0.65 -> 0.35)
-    expect(sortAndFilterMicroTasks(list, { sortBy: 'likelihood' }).map((o) => o.id)).toEqual([
-      'smarter:survey',
-      'offery:v1',
-      'admantum:s1',
-      'offerwallgg:g1',
-    ]);
-
-    // 7. Matched For You (featured #1, then recommended=true -> rest by payout desc)
-    expect(sortAndFilterMicroTasks(list, { sortBy: 'recommended' }).map((o) => o.id)).toEqual([
-      'smarter:survey',
-      'admantum:s1',
-      'offerwallgg:g1',
-      'offery:v1',
-    ]);
-
-    // Filters: category, device, timeBucket, partner, search query
-    expect(
-      sortAndFilterMicroTasks(list, { category: 'surveys', sortBy: 'reward_desc' }).map((o) => o.id)
-    ).toEqual(['smarter:survey', 'admantum:s1']);
-
-    expect(
-      sortAndFilterMicroTasks(list, {
-        device: 'my_device',
-        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',
-      }).map((o) => o.id)
-    ).toEqual(['smarter:survey', 'offerwallgg:g1', 'offery:v1']);
-
-    expect(sortAndFilterMicroTasks(list, { timeBucket: 'under_5' }).map((o) => o.id)).toEqual([
-      'offery:v1',
-    ]);
-    expect(sortAndFilterMicroTasks(list, { timeBucket: '5_15' }).map((o) => o.id)).toEqual([
-      'smarter:survey',
-      'admantum:s1',
-    ]);
-    expect(sortAndFilterMicroTasks(list, { timeBucket: '30_plus' }).map((o) => o.id)).toEqual([
-      'offerwallgg:g1',
-    ]);
-    expect(sortAndFilterMicroTasks(list, { partner: 'admantum' }).map((o) => o.id)).toEqual([
-      'admantum:s1',
-    ]);
-    expect(sortAndFilterMicroTasks(list, { query: 'marathon' }).map((o) => o.id)).toEqual([
-      'offerwallgg:g1',
-    ]);
+    const ids = (options: Parameters<typeof listMicroTasks>[1], list = offers) =>
+      listMicroTasks(list, options).tasks.map((o) => o.id);
+    for (const list of [offers, [...offers].reverse()]) {
+      // Easy keeps the server's order; Highest Pay is reward alone, the survey included.
+      expect(ids({ key: 'easy' }, list)).toEqual(['smarter:survey', 'a:quiz', 'a:app']);
+      expect(ids({ key: 'top' }, list)).toEqual([
+        'a:saga',
+        'smarter:survey',
+        'a:game',
+        'a:app',
+        'a:quiz',
+      ]);
+      expect(ids({ key: 'games' }, list)).toEqual(['a:game', 'a:saga']);
+      expect(ids({ key: 'surveys' }, list)).toEqual(['smarter:survey']);
+      expect(ids({ key: 'saved', saved: new Set(['a:app']) }, list)).toEqual(['a:app']);
+      // A search looks through every task, whichever key is lit.
+      expect(ids({ key: 'easy', query: 'saga' }, list)).toEqual(['a:saga']);
+    }
   });
 
   it('derives responsive @600.webp srcSet for first-party micro-task art', () => {
@@ -482,7 +346,7 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
     expect(onOpenInPlace).toHaveBeenCalledWith(partnerOffer);
   });
 
-  it('sends full category, claimedMinutes, and listedDiamonds metadata in recordMicroTaskStart and handles /api/offerwall/launch & missing-claim', async () => {
+  it('names the offer and never its reward in recordMicroTaskStart and handles /api/offerwall/launch & missing-claim', async () => {
     const partnerOffer = makeOffer({
       id: 'offerwallgg:install-77',
       provider: 'offerwallgg',
@@ -520,8 +384,6 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
           event: 'start',
           title: 'Puzzle King',
           category: 'app-installs',
-          claimedMinutes: 3,
-          listedDiamonds: 320,
           repeatable: false,
         }),
       })
@@ -539,19 +401,20 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
         encodeURIComponent('https://play.google.com/store/apps/details?id=com.puzzle.king'),
     });
 
-    // Graceful fallback if /api/offerwall/launch returns 404 before World Hub deployment finishes
+    // A start nobody recorded cannot be matched to its payment, so nothing opens (2026-12-25)
     const fallbackFetch = vi.fn(async (input: RequestInfo) => {
       if (String(input).startsWith(OFFERWALL_LAUNCH_PATH)) {
         return { ok: false, status: 404, json: async () => ({}) };
       }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     });
-    const frameOutcome = await launchPartnerMicroTask(partnerOffer, {
+    const unanswered = await launchPartnerMicroTask(partnerOffer, {
       fetchImpl: fallbackFetch as unknown as typeof fetch,
     });
-    expect(frameOutcome).toEqual({
-      mode: 'frame',
-      frameUrl: 'https://offerwall.gg/click/install-77',
+    expect(unanswered).toEqual({
+      mode: 'refused',
+      retry: true,
+      error: 'This Task Could Not Be Opened Safely, So Nothing Was Started. Try Again.',
     });
 
     // Missing claim submission
@@ -712,20 +575,7 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
     expect(offers.every((o) => o.image === sharedImg)).toBe(true);
   });
 
-  it('v4: persists per-user saved bookmarks and supports combinable quick filters & platform detection', () => {
-    expect(MICRO_TASK_QUICK_FILTER_OPTIONS.map((p) => p.label)).toEqual([
-      'Quick Wins < 5 Min',
-      '1,000+ Diamonds',
-      'Top Rated 4.5+',
-      'Saved',
-    ]);
-    expect(MICRO_TASK_DEVICE_OPTIONS.map((d) => d.label)).toEqual([
-      'My Device',
-      'All Devices',
-      'IOS',
-      'Android',
-      'Web',
-    ]);
+  it('v4: persists per-user saved bookmarks and detects the platform', () => {
     expect(detectCurrentDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)')).toBe('ios');
     expect(detectCurrentDevice('Mozilla/5.0 (Linux; Android 14)')).toBe('android');
     expect(detectCurrentDevice('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('web');
@@ -734,30 +584,6 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
     expect(toggleSavedMicroTaskId('u-99', 'offery:quick-1')).toEqual(['offery:quick-1']);
     expect(readSavedMicroTaskIds('u-99')).toEqual(['offery:quick-1']);
     expect(toggleSavedMicroTaskId('u-99', 'offery:quick-1')).toEqual([]);
-
-    const quickHighRated = makeOffer({
-      id: 'offery:quick-1',
-      title: 'Quick High Rated',
-      payoutDiamonds: 1500,
-      estimatedMinutes: 3,
-      rating: 4.9,
-      playerRatingsCount: 4,
-    });
-    const slowLow = makeOffer({
-      id: 'admantum:slow-1',
-      title: 'Slow Low Task',
-      payoutDiamonds: 200,
-      estimatedMinutes: 25,
-      rating: 3.8,
-      playerRatingsCount: 4,
-    });
-    const list = [quickHighRated, slowLow];
-    expect(
-      sortAndFilterMicroTasks(list, {
-        quickFilters: ['quick_wins', 'high_payout', 'top_rated', 'saved'],
-        savedIds: ['offery:quick-1'],
-      }).map((o) => o.id)
-    ).toEqual(['offery:quick-1']);
   });
 
   it('v4: evaluates Fast Credit, milestone Paid state, exact Xh Ym claim countdown, post-credit snapshot, streak & referralProgress', () => {
@@ -825,10 +651,10 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
       offers: [videoRaw],
       streak: { currentDays: 4, bestDays: 9, activeToday: true },
       referralProgress: {
-        completedCount: 3,
-        pendingCount: 2,
-        chipsEarned: 30,
-        totalReferrals: 5,
+        totalInvited: 5,
+        verifiedCount: 3,
+        paidCount: 3,
+        chipsPaid: 30,
       },
     });
     expect(bundle.streak).toEqual({ currentDays: 4, bestDays: 9, activeToday: true });
@@ -841,7 +667,7 @@ describe('Earn Diamonds feed & deterministic sort/filter engine for Kings Club M
   });
 });
 
-describe('v5 feed flags, For You sort, eligibility, quick-filter counts', () => {
+describe('v5 feed flags and eligibility', () => {
   it('parses payoutBoosted, endingSoon, previouslyInstalled, eligibilityPills and clickId only when the feed supplies them', () => {
     const plain = makeOffer({ id: 'p:1', title: 'Plain' });
     expect(plain.payoutBoosted).toBeUndefined();
@@ -868,18 +694,6 @@ describe('v5 feed flags, For You sort, eligibility, quick-filter counts', () => 
     expect(flagged?.clickId).toBe('ck_123');
   });
 
-  it('for_you sort deterministically boosts recommended and flagged offers', () => {
-    const a = makeOffer({ id: 'a', title: 'A', payoutDiamonds: 900 });
-    const b = makeOffer({ id: 'b', title: 'B', payoutDiamonds: 100, recommended: true });
-    const c = makeOffer({ id: 'c', title: 'C', payoutDiamonds: 500, payoutBoosted: true });
-    expect(offerForYouScore(b)).toBeGreaterThan(offerForYouScore(c));
-    const first = sortAndFilterMicroTasks([a, b, c], { sortBy: 'for_you' }).map((o) => o.id);
-    const second = sortAndFilterMicroTasks([c, b, a], { sortBy: 'for_you' }).map((o) => o.id);
-    expect(first).toEqual(['b', 'c', 'a']);
-    expect(second).toEqual(first);
-    expect(MICRO_TASK_SORT_OPTIONS.some((o) => o.id === 'for_you')).toBe(true);
-  });
-
   it('builds the eligibility checklist from feed pills and offer text', () => {
     const offer = makeOffer({
       id: 'e:1',
@@ -896,44 +710,38 @@ describe('v5 feed flags, For You sort, eligibility, quick-filter counts', () => 
     );
   });
 
-  it('counts quick-filter matches on top of the other active filters', () => {
-    const offers = [
-      makeOffer({ id: 'q:1', title: 'Q1', payoutDiamonds: 2000, estimatedMinutes: 2 }),
-      makeOffer({ id: 'q:2', title: 'Q2', payoutDiamonds: 50, estimatedMinutes: 2 }),
-    ];
-    expect(countQuickFilterMatches(offers, {}, 'high_payout')).toBe(1);
-    expect(countQuickFilterMatches(offers, {}, 'quick_wins')).toBe(2);
-    expect(countQuickFilterMatches(offers, { quickFilters: ['high_payout'] }, 'quick_wins')).toBe(
-      1
-    );
-    expect(countQuickFilterMatches(offers, {}, 'saved')).toBe(0);
-  });
+  it('audit law: reads World Hub earnedTodayCount without inventing bestDays, and treats reversed completions as unpaid', () => {
+    const bundle = readEarnFeedBundle({
+      offers: [],
+      streak: { currentDays: 4, earnedTodayCount: 1 },
+    });
+    expect(bundle.streak).toEqual({
+      currentDays: 4,
+      bestDays: 0,
+      activeToday: true,
+    });
 
-  it('picks the furthest-along multi-milestone in-progress task', () => {
-    const base = {
-      offerId: 'x',
-      provider: 'offery',
-      payoutDiamonds: 100,
-      estimatedMinutes: 5,
-      category: 'games' as const,
-      categoryLabel: 'Games',
-      startedAt: '',
-      canClaimMissing: false,
-      claimSubmitted: false,
-      image: '',
-      clickUrl: '',
-      startUrl: '',
-    };
-    const steps = [
-      { id: '1', title: 'a', payoutDiamonds: 1 },
-      { id: '2', title: 'b', payoutDiamonds: 1 },
-      { id: '3', title: 'c', payoutDiamonds: 1 },
-    ];
-    expect(pickBestInProgressTask([{ ...base, id: 'single', milestones: [steps[0]] }])).toBeNull();
-    const best = pickBestInProgressTask([
-      { ...base, id: 'low', milestones: steps, paidMilestones: [] },
-      { ...base, id: 'high', milestones: steps, paidMilestones: ['1', '2'] },
-    ]);
-    expect(best?.id).toBe('high');
+    const inactive = readEarnFeedBundle({
+      offers: [],
+      streak: { currentDays: 2, earnedTodayCount: 0 },
+    });
+    expect(inactive.streak).toEqual({
+      currentDays: 2,
+      bestDays: 0,
+      activeToday: false,
+    });
+
+    expect(
+      completedWasPaid({
+        status: 'reversed',
+        payoutDiamonds: 500,
+      })
+    ).toBe(false);
+    expect(
+      completedWasPaid({
+        status: 'credited',
+        payoutDiamonds: 500,
+      })
+    ).toBe(true);
   });
 });

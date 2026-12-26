@@ -90,6 +90,7 @@ import {
   MEASURED_TABLES_FILE,
   allMeasuredTables,
   declaredMeasuredTables,
+  measuredTablesOfOption,
   parseMeasuredTables,
   staleTablesOfOption,
 } from './horse-measured-tables-lib.mjs';
@@ -373,6 +374,106 @@ export function resolveStaleTables(option, { readFile, queryDb, listDeclared, ac
   return { rows: staleTablesOfOption(option, { tables, auditNewest, sourceFixes: fixes }), ack };
 }
 
+/** check 11e: the tables this option prices on whose pooling is refuted and not replaced (docs/horse-fitted-shades.json). */
+export function resolveRefutedPooling(option, { readFile }) {
+  try {
+    const open = JSON.parse(readFile('docs/horse-fitted-shades.json')).openRefutations;
+    if (!open || typeof open !== 'object') throw new Error('no openRefutations');
+    return {
+      rows: Object.entries(open).flatMap(([table, r]) =>
+        r.options.includes(option)
+          ? r.pools.map((x) => ({ table, what: x.what, found: r.found, closes: r.closes }))
+          : []
+      ),
+    };
+  } catch (e) {
+    return {
+      rows: [],
+      unreadable: `the refuted poolings could not be read (${String(e?.message ?? e).slice(0, 120)})`,
+    };
+  }
+}
+
+/**
+ * check 11f: the tables this option prices on that are fitted on Horse and people rows together and that the data
+ * refute against people (docs/horse-fitted-shades.json populationPoolings.refuted; law F of
+ * aFittedShadeDeclaresWhatItPools). An option reads a table when the refutation names it OR when a measured-table
+ * record (the frozen registry or any option declaration) lists it: a reader the refutation forgot is still held.
+ * A curve built into engine code that pools the two and was never tested for it (builtInCurves) is a row too, marked
+ * `untested`.
+ * An option a refutation names under readButNotHeld gets NO row (pooled42, 2026-12-25): it was on, or prices another
+ * game, when the number was refuted, and its reason and replay stand in the record. Nothing here touches it, warns
+ * about it or keeps it from being switched off or back on.
+ * { rows: [{ table, what, found, closes, accepted, untested? }] } with `accepted` the recorded reason an option is on over the
+ * refutation (null: none), or { unreadable } when a record could not be read.
+ */
+export function resolveRefutedPopulations(option, { readFile, listDeclared }) {
+  try {
+    const refuted = JSON.parse(readFile('docs/horse-fitted-shades.json')).populationPoolings
+      ?.refuted;
+    if (!refuted || typeof refuted !== 'object') throw new Error('no populationPoolings.refuted');
+    const read = new Set(
+      measuredTablesOfOption(
+        option,
+        allMeasuredTables(
+          parseMeasuredTables(readFile(MEASURED_TABLES_FILE)),
+          declaredMeasuredTables(listDeclared())
+        )
+      ).map((x) => x.table)
+    );
+    // a curve written into engine code that pools people and Horses and was never shown to hold for people (sweepB,
+    // 2026-12-25): no table file carries it, so no table record could name its readers; the entry names them
+    const curves = JSON.parse(readFile('docs/horse-fitted-shades.json')).populationPoolings
+      .builtInCurves;
+    if (!curves || typeof curves !== 'object')
+      throw new Error('no populationPoolings.builtInCurves');
+    const untested = Object.entries(curves).flatMap(([curve, r]) => {
+      if (!Array.isArray(r.options) || r.options.length === 0 || !r.untested || !r.closes)
+        throw new Error(
+          `${curve}: a built-in curve names its options, why it is untested and what closes it`
+        );
+      return r.options.includes(option)
+        ? [
+            {
+              table: curve,
+              what: r.what,
+              found: r.untested,
+              closes: r.closes,
+              accepted: null,
+              untested: true,
+            },
+          ]
+        : [];
+    });
+    return {
+      rows: Object.entries(refuted)
+        .flatMap(([table, r]) => {
+          if (!Array.isArray(r.options) || !Array.isArray(r.pools) || r.pools.length === 0)
+            throw new Error(`${table}: the refutation names no options or no pools`);
+          if (!r.options.includes(option) && !read.has(table)) return [];
+          const reason = r.acceptedOn?.[option];
+          return [
+            {
+              table,
+              what: r.pools.map((x) => x.what).join('; '),
+              found: r.found,
+              closes: r.closes,
+              accepted: typeof reason === 'string' && reason.trim().length > 80 ? reason : null,
+              // a number nobody measured, which people's play refutes (pooled42, 2026-12-25)
+              stated: r.pools.every((x) => typeof x.stated === 'number'),
+            },
+          ];
+        })
+        .concat(untested),
+    };
+  } catch (e) {
+    return {
+      rows: [],
+      unreadable: `the refuted poolings of people and Horses could not be read (${String(e?.message ?? e).slice(0, 120)})`,
+    };
+  }
+}
+
 function defaultListDeclared() {
   const dir = 'server/src/engine/horseOptions/declared';
   return readdirSync(resolve(REPO_ROOT, dir))
@@ -623,6 +724,15 @@ async function runPreflightCore(option, targetState, flags, deps) {
             queryDb: deps.queryDb,
             listDeclared: deps.listDeclared ?? defaultListDeclared,
             ack: flags.ackStaleTable ?? [],
+          }),
+    refutedPooling:
+      safeState === 'off' ? null : resolveRefutedPooling(safeOpt, { readFile: deps.readFile }),
+    refutedPopulations:
+      safeState === 'off'
+        ? null
+        : resolveRefutedPopulations(safeOpt, {
+            readFile: deps.readFile,
+            listDeclared: deps.listDeclared ?? defaultListDeclared,
           }),
     preemption: resolvePreemption(safeOpt, safeState, {
       isRollback: flags.rollback,

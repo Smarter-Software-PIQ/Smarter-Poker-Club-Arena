@@ -135,7 +135,7 @@ describe('the admin player search', () => {
   it('is scoped to the club it was opened from', () => {
     // The prop was declared and never used, so one club's Players tab searched
     // every profile on the platform - email included.
-    expect(PLAYER_SEARCH).toMatch(/club_members!inner\(club_id\)/);
+    expect(PLAYER_SEARCH).toMatch(/club_members!club_members_profiles_fkey!inner\(club_id\)/);
     expect(PLAYER_SEARCH).toMatch(/\.eq\('club_members\.club_id', clubId\)/);
   });
 

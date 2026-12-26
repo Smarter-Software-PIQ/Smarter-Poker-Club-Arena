@@ -27,6 +27,11 @@ let retentionReplies: Array<{ data: unknown; error: unknown } | Error> = [];
 const receiptWrites: { rows: Record<string, unknown>[]; options: unknown }[] = [];
 let receiptWriteReply: { error: unknown } | Error | 'hang' = { error: null };
 
+const { playerHudHands } = vi.hoisted(() => ({ playerHudHands: [] as unknown[][] }));
+vi.mock('../playerHud/PlayerHudFormatStore.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../playerHud/PlayerHudFormatStore.js')>()),
+  playerHudOnAcceptedHand: (...args: unknown[]) => void playerHudHands.push(args),
+}));
 vi.mock('./client.js', () => ({
   supabase: {
     from: (table: string) => {
@@ -2685,6 +2690,76 @@ describe('logHandHistory - a hand logged without its public memory domain is cou
     expect(missingDelta(missing)).toEqual({ 'tournament|false|absent': 1 });
   });
 
+  it('the lifetime profile writer is handed a TOURNAMENT hand with what the showdown revealed, unmucked only (rejam38)', async () => {
+    // Requirement (e) of the shown re-jam record: at the moment the profile writer runs (opponentHudOnAcceptedHand,
+    // after the authoritative commit) the accepted row of a tournament hand carries the showdown list and the
+    // revealed holdings, and the record's one card input (ShowdownReveal) reads the unmucked entry and no other.
+    const { setOpponentHudStoreForTest } = await import('../OpponentHudStore.js');
+    const { showdownRevealOf } = await import('../../engine/opponentRecord/ShowdownReveal.js');
+    const tournamentId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const handed: Record<string, unknown>[] = [];
+    setOpponentHudStoreForTest({
+      onAcceptedHand: (row: unknown) => {
+        handed.push(row as Record<string, unknown>);
+        return 0;
+      },
+    } as never);
+    try {
+      atomicRpcResults = [
+        {
+          data: {
+            success: true,
+            atomic_hand_commit: true,
+            history_id: historyId,
+            written: { u1: 118, u2: 80 },
+            tournament_id: tournamentId,
+            tournament_players_synced: true,
+            tournament_player_count: 2,
+            tournament_player_user_ids: ['u1', 'u2'],
+            tournament_player_chips: [
+              { user_id: 'u1', chips: 118 },
+              { user_id: 'u2', chips: 80 },
+            ],
+          },
+          error: null,
+        },
+      ];
+      await logHandHistory({
+        ...identityParams(),
+        tournamentId,
+        publicMemoryDomain: null,
+        showdownResults: [
+          {
+            userId: 'u1',
+            handRanking: 1,
+            handName: 'Pair',
+            kickers: [],
+            holeCards: [
+              { rank: '7', suit: 'hearts' },
+              { rank: '2', suit: 'clubs' },
+            ],
+          },
+        ],
+        showdownReveal: [
+          { user_id: 'u1', seat: 1, reveal_order: 0, mucked: false, hand_name: 'Pair' },
+          { user_id: 'u2', seat: 2, reveal_order: 1, mucked: true },
+        ],
+      });
+      expect(handed).toHaveLength(1);
+      const row = handed[0]!;
+      expect(row.tournament_id).toBe(tournamentId);
+      expect(row.id).toBe(historyId);
+      const reveal = showdownRevealOf(row);
+      expect([...reveal.keys()]).toEqual(['u1']);
+      expect(reveal.get('u1')).toEqual([
+        { rank: '7', suit: 'hearts' },
+        { rank: '2', suit: 'clubs' },
+      ]);
+    } finally {
+      setOpponentHudStoreForTest(null);
+    }
+  });
+
   it('a tournament hand names the serving engine build too (aHandNamesTheEngineBuildThatDealtIt)', async () => {
     const sha = 'fe09'.repeat(10);
     const tournamentId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
@@ -2849,6 +2924,9 @@ describe('resumeRetainedHandSubmission - a retained hand this call committed is 
   const settle = async () => {
     for (let turn = 0; turn < 5; turn++) await Promise.resolve();
   };
+  beforeEach(() => {
+    playerHudHands.length = 0;
+  });
   const resume = async () => {
     const out = await resumeRetainedHandSubmission(TABLE, 'successor', 'successor-lease');
     await settle();
@@ -2884,6 +2962,27 @@ describe('resumeRetainedHandSubmission - a retained hand this call committed is 
     expect(calls.map((c) => c.table)).not.toContain('hand_history');
     expect(total(handMemoryDomainLoggedTotal) - loggedAll).toBe(1);
     expect(total(handMemoryDomainMissingTotal) - missingAll).toBe(1);
+  });
+
+  it('feeds the hand it handed off to the lifetime profiles and the player HUD once, as stored', async () => {
+    terminalRead = { data: null, error: null };
+    const stored = { id: historyId, game_variant: 'nlh', ended_at: '2026-12-24T04:13:21.983Z' };
+    storedHandRead = { data: stored, error: null };
+    const { setOpponentHudStoreForTest } = await import('../OpponentHudStore.js');
+    const lifetimeHands: unknown[] = [];
+    setOpponentHudStoreForTest({
+      onAcceptedHand: (row: unknown) => lifetimeHands.push(row),
+    } as never);
+    try {
+      for (const handoff of [true, false, undefined]) {
+        resumeReply = { data: receipt(handoff), error: null };
+        await resume();
+      }
+    } finally {
+      setOpponentHudStoreForTest(null);
+    }
+    expect(lifetimeHands).toEqual([stored]);
+    expect(playerHudHands).toEqual([[stored, historyId]]);
   });
 
   it('files a handed-off tournament hand with its valid domain under tournament, with no omission', async () => {

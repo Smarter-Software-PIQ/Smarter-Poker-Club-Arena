@@ -19,11 +19,13 @@
         {
           "receipts": [
             "holdem_river_people_bluff_bet",
+            "holdem_opening_bluff_bet",
             "holdem_cash_adaptation_parity_turn_bluff_bet",
             "holdem_turn_people_bluff_bet"
           ],
           "options": [
             "holdemRiverBluffIsPricedOnPeople",
+            "holdemOpeningBluffIsPriced",
             "holdemCashAdaptationParityIsPriced",
             "holdemTurnBluffIsPricedOnPeople"
           ]
@@ -102,6 +104,7 @@
           "receipts": [
             "horse_tournament_utility_work_budget_decided",
             "own_public_history_as_of_read_decided",
+            "tournament_break_memory_kept_decided",
             "style_evidence_floor_read",
             "style_evidence_floor_differs",
             "entry_floor_read_seeding",
@@ -121,6 +124,7 @@
           "options": [
             "horseTournamentUtilityBudgetIsWork",
             "ownPublicHistoryIsAsOfItsRead",
+            "aTournamentBreakKeepsTheHorsesMemory",
             "styleEvidenceIsTheSameOnEveryWorker",
             "observerEntryReadsTheFloorRecordWindowed",
             "horseHoldsOneMemoryOfAnOpponent",
@@ -306,6 +310,10 @@
         {
           "receipts": ["omaha_river_bet_priced_on_who_continues_checked"],
           "options": ["omahaRiverOpeningBetIsPricedOnWhoContinues"]
+        },
+        {
+          "receipts": ["omaha_river_bet_priced_by_pot_checked"],
+          "options": ["omahaRiverOpeningBetIsPricedOnWhoContinuesByPot"]
         },
         {
           "receipts": ["omaha_four_bet_fold_priced_call"],
@@ -500,9 +508,10 @@
       "order": [
         "holdemRiverBluffIsPricedOnPeople",
         "holdemCashAdaptationParityIsPriced",
-        "holdemTurnBluffIsPricedOnPeople"
+        "holdemTurnBluffIsPricedOnPeople",
+        "holdemOpeningBluffIsPriced"
       ],
-      "why": "holdemOpeningPriced: the river branch (holdemRiverBluffIsPricedOnPeople) and the turn branch (holdemTurnBluffIsPricedOnPeople, with the cash parity leg inside it) are different streets of one function, so on one decision only one street's branch runs; source order."
+      "why": "holdemOpeningPriced: the river branch (holdemRiverBluffIsPricedOnPeople) and the turn branch (holdemTurnBluffIsPricedOnPeople, with the cash parity leg inside it) are different streets of one function, so on one decision only one street's branch runs; source order. holdemOpeningBluffIsPriced is last on both: the river branch is its only while the people river option is off, and the turn only in the lines the people turn option does not own (after a flop wager)."
     },
     "server/src/engine/HorseLogic.ts#holdem_tournament_rejam_precomputed_call@holdem_tournament_rejam_precomputed_call": {
       "order": [
@@ -537,6 +546,7 @@
       "order": [
         "horseTournamentUtilityBudgetIsWork",
         "ownPublicHistoryIsAsOfItsRead",
+        "aTournamentBreakKeepsTheHorsesMemory",
         "styleEvidenceIsTheSameOnEveryWorker",
         "observerEntryReadsTheFloorRecordWindowed",
         "horseHoldsOneMemoryOfAnOpponent",

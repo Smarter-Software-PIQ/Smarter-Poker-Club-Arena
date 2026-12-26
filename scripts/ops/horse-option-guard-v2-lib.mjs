@@ -33,6 +33,13 @@ import {
   sizeBucket,
   walkHand,
 } from './horse-option-guard-price-lib.mjs';
+import {
+  CALIBRATION_VERSION,
+  DIFFERENCE_HIDES_MAX_POT,
+  OUTCOMES,
+  differenceHides,
+  judgeCalibration,
+} from './horse-calibration-lib.mjs';
 import { FLAG_SE, MIN_N, WATCH_SE, parseReceipt, streetHint } from './horse-option-guard-lib.mjs';
 
 export const VERDICTS_V2 = Object.freeze(['NOT JUDGEABLE', 'OK', 'WATCH', 'ROLLBACK-CANDIDATE']);
@@ -219,7 +226,7 @@ export function valueHand(hand, ctx) {
       freq: sourceFor(ctx, hand.id, hand.at).freq,
       handId: hand.id,
     };
-    const spot = { fam: /^plo/.test(String(hand.gv)) ? 'plo' : 'nlh', ...spotOf(walked, loc.j, board), band: strengthBand(tableStrength(table) ?? 0) };
+    const spot = { gv: hand.gv, ...spotOf(walked, loc.j, board), band: strengthBand(tableStrength(table) ?? 0) };
     // SYMMETRIC: both arms are valued by the same estimator (the live arm is no longer its realised result against an
     // estimated OFF arm: verify19, Dec 11, found the estimate of aggressive lines biased up, so realised-vs-estimated
     // read every raise the option removed as a loss)
@@ -255,41 +262,33 @@ export function valueHand(hand, ctx) {
         continue;
       }
     }
-    // the calibration gate: an estimate of a line type that does not reproduce what really happened is not used
-    const gate = ctx.calibration ? [rc.from, onLine].filter((l) => l !== 'fold').map((l) => [l, ctx.calibration.get(lineTypeOf(l, e.street))]) : [];
-    let failed = gate.find(([, c]) => !c || !c.ok);
-    // a change of size only: both sizes must be calibrated on their own (by the size bucket of each wager)
-    if (!failed && ctx.calibration && rc.from === onLine && ['bet', 'raise', 'all_in'].includes(onLine) && e.street !== 'preflop') {
-      const c = ctx.calibration.get(lineTypeOf(onLine, e.street));
-      const bOff = sizeBucket((A - C) / Math.max(P + C, 1e-9));
-      const bOn = sizeBucket((e.added - C) / Math.max(P + C, 1e-9));
-      // per street and size bucket (lead-19, Dec 11): where Horses really bet or raised that size on that street
-      const bad = [bOff, bOn].find((b) => !c?.bySize?.[`${e.street} ${b}`]?.ok);
-      if (bad) {
-        const z = c?.bySize?.[`${e.street} ${bad}`];
-        out.push({
-          ...row,
-          value: null,
-          onSide: onV,
-          why: `size change: the estimator is not calibrated for a ${e.street} ${onLine} of ${bad} of the pot${z ? ` (predicted minus realised ${fmtCal(z)})` : ' (no known decisions)'}`,
-        });
-        continue;
-      }
+    // the calibration gate: a line is used only where its own cell (game, street, line, the Horse's strength) is calibrated.
+    // "Cannot be told" is not a pass, and no calibration at all is "cannot be told"
+    const sizeOnly = rc.from === onLine && ['bet', 'raise', 'all_in'].includes(onLine) && e.street !== 'preflop';
+    const cellKeys = [rc.from, onLine].map((l, i) => {
+      if (l === 'fold') return null;
+      if (!sizeOnly) return calibrationKey(hand.gv, e.street, l, spot.band);
+      // a change of size only: each size on its own, where Horses really bet or raised that size on that street
+      return calibrationKey(hand.gv, e.street, l, `size ${sizeBucket(((i ? e.added : A) - C) / Math.max(P + C, 1e-9))}`);
+    });
+    const judged = cellKeys.map((k) => (k === null ? null : (ctx.calibration?.get(k) ?? { outcome: 'cannot be told', why: 'no known decisions' })));
+    const bad = judged.findIndex((c) => c && c.outcome !== 'calibrated');
+    if (bad >= 0) {
+      const c = judged[bad];
+      out.push({ ...row, value: null, onSide: onV, uncalibrated: c.outcome, why: `${c.outcome}: ${cellKeys[bad].replace(/\|/g, ' ')}: ${c.why}` });
+      continue;
     }
-    if (failed) {
-      const c = failed[1];
-      out.push({
-        ...row,
-        value: null,
-        onSide: onV,
-        why: `estimator uncalibrated for ${lineTypeOf(failed[0], e.street)}${c ? ` (predicted minus realised ${fmtCal(c)})` : ' (no calibration sample)'}`,
-      });
+    const [cOff, cOn] = judged;
+    const hidesPot = differenceHides(cOff ?? cOn, cOff && cOn ? cOn : null);
+    if (hidesPot > DIFFERENCE_HIDES_MAX_POT) {
+      out.push({ ...row, value: null, onSide: onV, uncalibrated: 'cannot be told', why: `cannot be told: ON minus OFF can hide ${hidesPot.toFixed(2)} pot (limit ${DIFFERENCE_HIDES_MAX_POT})` });
       continue;
     }
     out.push({
       ...row,
       value: (lvOn.value - lv.value) / bb,
       var: ((lv.var ?? 0) + (lvOn.var ?? 0)) / (bb * bb),
+      hides: (hidesPot * (P + C)) / bb,
       onSide: lvOn.value / bb,
       onRealised: onV,
       spot,
@@ -350,9 +349,20 @@ export function judgeOption(option, hands, decs, hashKey, { fullSe = null } = {}
   if (all.n === 0 && withoutTop.n === 0) verdict = 'NOT JUDGEABLE';
   // the calibration gate at the option: when most of its changed decisions need a line the estimator does not
   // reproduce, what is left is not the option, so it is NOT JUDGEABLE; when any do, it is never a rollback candidate
-  const uncalibrated = decs.filter((d) => d.value === null && /^estimator uncalibrated/.test(d.why ?? '')).length;
-  if (uncalibrated * 2 > decs.length) verdict = 'NOT JUDGEABLE';
-  else if (uncalibrated && verdict === 'ROLLBACK-CANDIDATE') verdict = 'WATCH';
+  const uncalibrated = decs.filter((d) => d.value === null && d.uncalibrated).length;
+  const biased = decs.filter((d) => d.value === null && d.uncalibrated === 'biased').length;
+  let njWhy = null;
+  if (uncalibrated * 2 > decs.length) {
+    verdict = 'NOT JUDGEABLE';
+    njWhy = `the estimate of ${uncalibrated} of its ${decs.length} changed decisions is not calibrated (${biased} biased, ${uncalibrated - biased} cannot be told)`;
+  } else if (uncalibrated && verdict === 'ROLLBACK-CANDIDATE') verdict = 'WATCH';
+  // an effect smaller than what the estimates behind it can hide is neither a loss nor a pass: it cannot be told
+  const pvd = people.filter((d) => d.value !== null);
+  const hides = pvd.length ? pvd.reduce((s, d) => s + (d.hides ?? 0), 0) / pvd.length : 0;
+  if (verdict !== 'NOT JUDGEABLE' && hides > 0 && Math.abs(all.mean) <= hides) {
+    njWhy = `cannot be told: ${msV(all)} is within the ${hides.toFixed(1)} bb its estimates can hide`;
+    verdict = 'NOT JUDGEABLE';
+  }
   const z = (s) => (s && s.n >= 2 && s.se ? s.mean / s.se : null);
   const zs = [z(all), z(withoutTop)].filter((x) => x !== null);
   // a rollback candidate either has the arm without the top person agreeing in sign over >= 10, or says plainly that
@@ -379,6 +389,9 @@ export function judgeOption(option, hands, decs, hashKey, { fullSe = null } = {}
     onCompare,
     fullSeDraws: fullSe?.draws ?? 0,
     uncalibrated,
+    biased,
+    hides,
+    ...(njWhy ? { njWhy } : {}),
     notJudgeable: verdict === 'NOT JUDGEABLE' ? decs.length : 0,
     reasons,
     nearZ: zs.length ? Math.min(...zs) : null,
@@ -431,11 +444,12 @@ export function guardReportV2(hands, options, ctx, hashKey) {
     // the full SE is bootstrapped for an option the decisions-only SE makes a rollback candidate (the full SE is the
     // larger one, so no other option can become one)
     // a candidate must be calibrated in its own spots (and against the dominant person when he holds >= 50%)
-    if (row.verdict === 'ROLLBACK-CANDIDATE' && ctx.knownGround) {
+    // (one whose values are all realised results rests on no estimate, so there is nothing to calibrate)
+    if (row.verdict === 'ROLLBACK-CANDIDATE' && decs.some((d) => d.value !== null && d.spot)) {
       const sc = spotCalibration(decs, ctx, { topU: top, topShare: row.people.top.share });
       row = { ...row, spotCalibration: sc };
       if (!sc.ok) {
-        const njWhy = `spot uncalibrated (it was a rollback candidate on the pooled calibration: ${msV(row.people.all)}): ${sc.words}`;
+        const njWhy = `spot not calibrated (it was a rollback candidate on its cells: ${msV(row.people.all)}): ${sc.words}`;
         row = { ...row, verdict: 'NOT JUDGEABLE', njWhy, note: njWhy };
       }
     }
@@ -498,9 +512,8 @@ export function combineLayers(rec, rp) {
 
 /** The calibration line type of a line on a street: preflop is kept apart from the streets after the flop. */
 export const lineTypeOf = (line, street) => `${line === 'allin' ? 'all_in' : line}${street === 'preflop' ? ' preflop' : ''}`;
-const fmtCal = (c) => `${c.mean >= 0 ? '+' : ''}${c.mean.toFixed(1)} +/- ${c.se === null ? '-' : c.se.toFixed(1)} bb (n ${c.n})`;
-export const CALIBRATION_SE = 1;
-export const CALIBRATION_MIN_N = 30;
+/** The cell a line is calibrated in: game, street, line and the Horse's strength band (or `size <bucket>`). */
+export const calibrationKey = (gv, street, line, cls) => `${gv}|${street}|${line === 'allin' ? 'all_in' : line}|${cls}`;
 
 /**
  * THE PLAY AFTER THE LINE, MEASURED (lead-19 order, Dec 11 5:20 PM). lineValue prices a line as if nothing were bet
@@ -508,11 +521,13 @@ export const CALIBRATION_MIN_N = 30;
  * answering them) is measured on known ground: every Horse decision against one person that really took a line, in
  * the replay's base hands. The continuation term of a state is the mean of (realised - no-further-betting estimate)
  * per pot big blind (a ratio of sums), in cells of game family (Hold'em / Omaha), street, line and the Horse's strength on that board (its
- * equity against a random holding, four bands). It is CROSS-FITTED: hands are split in two halves by their id, and a
- * hand is always valued with the half it is not in, so the calibration below is measured out of sample. A state with
- * fewer than 30 known decisions in its cell (and in its coarser cell without the strength band) has no measured
- * continuation and is not valued: the guard never extrapolates the play after a line into states the Horse never
- * reached with it.
+ * equity against a random holding, four bands).
+ * FORWARD (sweepD, 2026-12-25): a decision is valued with what was measured on EARLIER UTC days only. Until then the
+ * hands were split in two halves, each valued with the other, and the two were pooled: predicted minus realised is then
+ * zero by arithmetic whatever the estimate was, so the calibration could not fail
+ * (docs/horse-root-causes.d/the-guards-calibration-could-not-fail.md). A state with fewer than 30 earlier known decisions in
+ * its cell (and in its coarser cell without the strength band) has no measured continuation and is not valued: the guard
+ * never extrapolates the play after a line into states the Horse never reached with it.
  */
 export const CONTINUATION_MIN_N = 30;
 export const strengthBand = (s) => (s < 0.35 ? 's<35' : s < 0.5 ? 's35-50' : s < 0.65 ? 's50-65' : 's>=65');
@@ -522,8 +537,35 @@ const contKeys = (gv, street, line, strength) => {
   const base = `${fam}|${street}|${line === 'allin' ? 'all_in' : line}`;
   return [`${base}|${strengthBand(strength)}`, base];
 };
-/** The response rates and shown ranges a hand is priced with: those of the other date block when they were built. */
-export const sourceFor = (ctx, id, at) => (ctx.folds ? ctx.folds[1 - foldOf(id, at)] : ctx);
+const DAY_MS = 86_400_000;
+/** The UTC day of an instant (a whole number), or null when the time is not known. */
+export const dayOf = (at) => {
+  const t = typeof at === 'number' ? at : Date.parse(at ?? '');
+  return Number.isFinite(t) ? Math.floor(t / DAY_MS) : null;
+};
+const NOTHING = { store: newCellStore(), freq: buildFrequencies([]) };
+/**
+ * The response rates and shown ranges of EARLIER days, for any decision time. store: the time-tagged shown cells
+ * (buildCells); freqDays: [[UTC day 'YYYY-MM-DD' or number, frequencyRowsOfHands of that day]].
+ * -> { store, freqDays, at(time) -> { store, freq } }. A decision whose time is unknown reads nothing.
+ */
+export function forwardSources(store, freqDays) {
+  const days = (freqDays ?? []).map(([d, rows]) => [typeof d === 'number' ? d : dayOf(`${d}T00:00:00Z`), rows]).sort((a, b) => a[0] - b[0]);
+  const memo = new Map();
+  const at = (time) => {
+    const day = dayOf(time);
+    if (day === null) return NOTHING;
+    if (!memo.has(day))
+      memo.set(day, {
+        store: { ...store, before: day * DAY_MS },
+        freq: buildFrequencies(days.filter(([d]) => d !== null && d < day).flatMap(([, rows]) => rows)),
+      });
+    return memo.get(day);
+  };
+  return { store, freqDays: days, at };
+}
+/** What a hand is priced with: earlier days only when the context holds them by day. */
+export const sourceFor = (ctx, id, at) => (ctx.forward ? ctx.forward.at(at) : ctx);
 /** The spot of a decision for stratified calibration: board texture (paired, three of a suit) and position. */
 export function spotOf(walked, j, board) {
   const e = walked[j];
@@ -537,51 +579,57 @@ export function spotOf(walked, j, board) {
   if (e.street !== 'preflop') pos = walked.slice(0, j).some((d) => d.street === e.street && !d.forced && d.seat !== e.seat) ? 'ip' : 'oop';
   return { tex: `${paired ? 'paired' : 'unpaired'}${flushy ? '+3suit' : ''}`, pos };
 }
-/** Which half of the known ground a hand is in (by its date block, else its id). */
-export const FOLD_BLOCK_DAYS = 3;
-export function foldOf(id, at = null) {
-  // by DATE BLOCK when the time is known (lead-19, Dec 11 6:50 PM): a hand is valued with what was measured on the
-  // other blocks of days, never with its own days (alternate 3-day blocks of UTC days)
-  const t = at ? Date.parse(at) : NaN;
-  if (Number.isFinite(t)) return Math.floor(t / (FOLD_BLOCK_DAYS * 86_400_000)) % 2;
-  let h = 0;
-  for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return h % 2;
-}
-/** Fit the continuation cells of each half: { folds: [ { key: { n, m } }, { ... } ] }, m = mean residual per pot bb. */
+/**
+ * Fit the continuation cells: { version, cells: { key: [[day, n, residual, pot, residual^2, residual x pot, pot^2,
+ * estimate], ...] } }, running sums to the end of each UTC day. rows: knownGround's. A row whose time is not known is left out.
+ */
 export function fitContinuation(rows) {
-  const folds = [{}, {}];
+  const by = new Map();
   for (const r of rows) {
-    const f = folds[r.fold];
+    const day = dayOf(r.at);
+    if (day === null) continue;
+    const d = r.realised - r.pred;
+    const p = r.potBb;
+    const add = [1, d, p, d * d, d * p, p * p, r.pred];
     for (const k of contKeys(r.gv, r.street, r.line, r.strength)) {
-      const c = (f[k] ??= { n: 0, s: 0, p: 0, rows: [] });
-      c.n += 1;
-      c.s += r.realised - r.pred;
-      c.p += r.potBb;
-      c.rows.push([r.realised - r.pred, r.potBb]);
+      if (!by.has(k)) by.set(k, new Map());
+      const c = by.get(k);
+      const had = c.get(day);
+      if (had) add.forEach((x, i) => (had[i] += x));
+      else c.set(day, add.slice());
     }
   }
-  // the term per pot bb is a ratio of sums (what was lost or won after the line over the pots it was played in), so
-  // that, applied pot by pot, it returns the cell's mean in big blinds
-  // v: the variance of the ratio (linearised): sum((resid - m x pot)^2) / (sum pot)^2, so the term's own uncertainty
-  // enters each decision's standard error
-  for (const f of folds)
-    for (const c of Object.values(f)) {
-      c.m = c.p > 0 ? c.s / c.p : 0;
-      c.v = c.p > 0 ? c.rows.reduce((a, [d, pb]) => a + (d - c.m * pb) ** 2, 0) / (c.p * c.p) : 0;
-      delete c.s;
-      delete c.p;
-      delete c.rows;
-    }
-  return { folds };
+  const cells = {};
+  for (const [k, c] of by) {
+    const run = [0, 0, 0, 0, 0, 0, 0];
+    cells[k] = [...c.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([day, xs]) => {
+        xs.forEach((x, i) => (run[i] += x));
+        return [day, ...run];
+      });
+  }
+  return { version: CALIBRATION_VERSION, cells };
 }
-/** The measured continuation (bb) for a decision of hand `id`, from the half it is not in; null when unmeasured. */
-export function continuationFor(model, { id, at = null, gv, street, line, strength, potBb }) {
-  if (!model || !(potBb > 0) || strength === null) return null;
-  const f = model.folds[1 - foldOf(id, at)];
+/**
+ * The measured continuation (bb) of a decision, from the UTC days before it; null when unmeasured. The term per pot bb is a
+ * ratio of sums (what was lost or won after the line over the pots it was played in); v is its linearised variance, so the
+ * term's own uncertainty enters each decision's standard error. meanPred: the cell's average estimate per pot bb.
+ */
+export function continuationFor(model, { at = null, gv, street, line, strength, potBb }) {
+  const day = dayOf(at);
+  if (!model || model.version !== CALIBRATION_VERSION || day === null || !(potBb > 0) || strength === null) return null;
   for (const k of contKeys(gv, street, line, strength)) {
-    const c = f[k];
-    if (c && c.n >= CONTINUATION_MIN_N) return { bb: c.m * potBb, varBb: (c.v ?? 0) * potBb * potBb, n: c.n, key: k };
+    let c = null;
+    for (const x of model.cells[k] ?? []) {
+      if (x[0] >= day) break;
+      c = x;
+    }
+    if (!c || c[1] < CONTINUATION_MIN_N || !(c[3] > 0)) continue;
+    const [, n, s, p, dd, dp, pp, q] = c;
+    const m = s / p;
+    const v = Math.max(0, dd - 2 * m * dp + m * m * pp) / (p * p);
+    return { bb: m * potBb, varBb: v * potBb * potBb, n, key: k, meanPred: q / p };
   }
   return null;
 }
@@ -638,7 +686,6 @@ export function knownGround(hands, ctx) {
       const row = {
         id: h.id,
         at: h.ca ?? null,
-        fold: foldOf(h.id, h.ca),
         ...spotOf(walked, j, board),
         oppU: ow.opp.u,
         gv: h.gv,
@@ -676,19 +723,26 @@ export function knownGround(hands, ctx) {
   return rows;
 }
 
-const statOf = (xs) => {
-  const n = xs.length;
-  const mean = n ? xs.reduce((a, b) => a + b, 0) / n : null;
-  const se = n > 1 ? Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1) / n) : null;
-  return { n, mean, se };
-};
-
+/** The known-ground row as the judge reads it (horse-calibration-lib.mjs), with the measured play after the line. */
+function groundOf(r, model) {
+  const c = continuationFor(model, r);
+  if (!c) return null;
+  return {
+    id: r.id,
+    who: r.oppU,
+    pot: r.potBb,
+    pred: r.pred + c.bb,
+    real: r.realised,
+    // beyond the cell's average estimate, and the cell's average result: both from earlier days, per pot
+    info: r.pred - c.meanPred * r.potBb,
+    base: c.meanPred * r.potBb + c.bb,
+  };
+}
 /**
- * Calibration on known ground, per line type and by street: predicted minus realised, BEFORE (no further betting)
- * and AFTER the measured continuation (cross-fitted). A line type is calibrated when its AFTER mean is within 1 SE of
- * zero over >= 30 decisions (decisions with no measured continuation are counted apart and never enter it). Sets
- * ctx.continuation (the fitted halves) for the valuation. -> Map(lineType -> { n, mean, se, ok, byStreet, before,
- * beforeByStreet, unmeasured })
+ * Calibration on known ground, cell by cell (game, street, line and the Horse's strength band; after the flop also each
+ * size of a wager): the outcome of horse-calibration-lib.mjs judgeCalibration on every decision, each predicted from earlier
+ * days. The context must price by earlier days too (ctx.forward): otherwise no cell can be told. Sets ctx.continuation and
+ * ctx.knownGround (rows, with `ground` as judged). -> Map(calibrationKey -> judged cell + { unmeasured })
  */
 export function calibrationTable(hands, ctx, { rows = null } = {}) {
   const kg = rows ?? knownGround(hands, ctx);
@@ -697,57 +751,45 @@ export function calibrationTable(hands, ctx, { rows = null } = {}) {
   Object.defineProperty(ctx, 'knownGround', { value: kg, enumerable: false, configurable: true, writable: true });
   const by = new Map();
   for (const r of kg) {
-    const t = r.type;
-    if (!by.has(t)) by.set(t, { before: [], after: [], bs: {}, as: {}, sz: {}, unmeasured: 0 });
-    const g = by.get(t);
-    const d0 = r.pred - r.realised;
-    g.before.push(d0);
-    (g.bs[r.street] ??= []).push(d0);
-    const c = continuationFor(model, r);
-    if (!c) {
-      g.unmeasured += 1;
-      continue;
+    const g = groundOf(r, model);
+    Object.defineProperty(r, 'ground', { value: g, enumerable: false, writable: true, configurable: true });
+    const keys = [calibrationKey(r.gv, r.street, r.line, strengthBand(r.strength ?? 0))];
+    if (r.bucket) keys.push(calibrationKey(r.gv, r.street, r.line, `size ${r.bucket}`));
+    for (const k of keys) {
+      if (!by.has(k)) by.set(k, { ground: [], unmeasured: 0 });
+      if (g) by.get(k).ground.push(g);
+      else by.get(k).unmeasured += 1;
     }
-    const d1 = r.pred + c.bb - r.realised;
-    Object.defineProperty(r, 'diff', { value: d1, enumerable: false, writable: true, configurable: true });
-    g.after.push(d1);
-    (g.as[r.street] ??= []).push(d1);
-    if (r.bucket) (g.sz[`${r.street} ${r.bucket}`] ??= []).push(d1);
   }
   const out = new Map();
-  for (const [t, g] of by) {
-    const st = statOf(g.after);
-    const ok = st.n >= CALIBRATION_MIN_N && st.se !== null && Math.abs(st.mean) <= CALIBRATION_SE * st.se;
-    const byStreet = Object.fromEntries(Object.entries(g.as).map(([k, xs]) => [k, statOf(xs)]));
-    const beforeByStreet = Object.fromEntries(Object.entries(g.bs).map(([k, xs]) => [k, statOf(xs)]));
-    // by size of the wager: a change of size only is judged on these (the mean over all sizes says nothing of the
-    // difference between two sizes)
-    const bySize = Object.fromEntries(
-      Object.entries(g.sz).map(([k, xs]) => {
-        const z = statOf(xs);
-        return [k, { ...z, ok: z.n >= CALIBRATION_MIN_N && z.se !== null && Math.abs(z.mean) <= CALIBRATION_SE * z.se }];
-      })
-    );
-    out.set(t, { ...st, ok, byStreet, bySize, before: statOf(g.before), beforeByStreet, unmeasured: g.unmeasured });
+  for (const [k, c] of by) {
+    const j = judgeCalibration(c.ground);
+    if (!ctx.forward && j.outcome === 'calibrated')
+      Object.assign(j, { outcome: 'cannot be told', why: 'priced with hands of its own and later days (no history by day)' });
+    out.set(k, { ...j, unmeasured: c.unmeasured });
   }
   return out;
 }
 
-/** The calibration table as text lines (one per line type, worst first). */
+/** The calibration as text: how many cells came out each way, then every cell that is calibrated or biased. */
 export function formatCalibration(cal) {
-  const rows = [...(cal ?? new Map()).entries()].sort((a, b) => Number(a[1].ok) - Number(b[1].ok) || b[1].n - a[1].n);
-  const x = (v) => (v && v.n ? `${v.mean >= 0 ? '+' : ''}${v.mean.toFixed(1)} +/- ${v.se === null ? '-' : v.se.toFixed(1)} (n ${v.n})` : 'n 0');
-  const streets = (o) => Object.entries(o ?? {}).map(([st, v]) => `${st} ${x(v)}`).join('; ');
+  const rows = [...(cal ?? new Map()).entries()];
+  const count = (o) => rows.filter(([, c]) => c.outcome === o).length;
+  const x = (c) => (c.error === null ? '-' : `${c.error >= 0 ? '+' : ''}${c.error.toFixed(3)} +/- ${Number.isFinite(c.se) ? c.se.toFixed(3) : '-'}`);
   const lines = [
-    'Estimator calibration (known ground: Horse decisions against one person that really took the line; predicted minus realised, bb per decision; calibrated when the AFTER mean is within 1 SE of zero over >= 30). BEFORE = no betting after the line; AFTER = with the measured play after the line (cross-fitted: each hand valued with the half of the known ground it is not in):',
+    `Estimator calibration (known ground: Horse decisions against one person that really took the line, each predicted from earlier days only; predicted minus realised, per pot). ${rows.length} cells: ${OUTCOMES.map((o) => `${o} ${count(o)}`).join(', ')}. A changed decision is valued only when every estimated line of it is calibrated in its own cell; "cannot be told" is not a pass and not an alarm.`,
     '',
-    '| Line type | Before | After | Calibrated | After, by street | After, by size of the wager | Before, by street | No measured continuation |',
-    '|---|---|---|---|---|---|---|---|',
+    '| Cell | Outcome | Error | Can hide | n | People | Why |',
+    '|---|---|---|---|---|---|---|',
   ];
-  for (const [t, c] of rows)
-    lines.push(
-      `| ${t} | ${x(c.before)} | ${x(c)} | ${c.ok ? 'yes' : 'NO: decisions whose arm is this line are NOT JUDGEABLE'} | ${streets(c.byStreet)} | ${Object.entries(c.bySize ?? {}).map(([b, v]) => `${b} ${x(v)}${v.ok ? '' : ' NO'}`).join('; ') || '-'} | ${streets(c.beforeByStreet)} | ${c.unmeasured ?? 0} |`
-    );
+  const told = rows.filter(([, c]) => c.outcome !== 'cannot be told');
+  const near = rows
+    .filter(([, c]) => c.outcome === 'cannot be told' && c.hides !== null && c.n >= CONTINUATION_MIN_N)
+    .sort((a, b) => a[1].hides - b[1].hides)
+    .slice(0, 10);
+  for (const [k, c] of told.sort((a, b) => OUTCOMES.indexOf(b[1].outcome) - OUTCOMES.indexOf(a[1].outcome) || b[1].n - a[1].n).concat(near))
+    lines.push(`| ${k.replace(/\|/g, ' ')} | ${c.outcome} | ${x(c)} | ${Number.isFinite(c.hides) ? c.hides.toFixed(2) : '-'} | ${c.n} | ${c.people} | ${c.why} |`);
+  if (count('cannot be told') > near.length) lines.push('', `${count('cannot be told') - near.length} more cells cannot be told.`);
   return lines.join('\n');
 }
 
@@ -797,21 +839,24 @@ function poissonN(n, rnd) {
 /** The pricing context of bootstrap draw d (ranges, response rates and continuation refitted). */
 export function bootContext(ctx, d) {
   const boot = ctx.boot;
-  const resample = (src, tag) => {
+  const resampleStore = (from) => {
     const store = newCellStore();
-    for (const [k, list] of src.store.cells) {
+    for (const [k, list] of from.cells) {
       const [u, st, line, b] = k.split('|');
-      const isHorse = src.store.group.get(u);
-      for (const x of list) for (let i = weightOf(d, x.id); i > 0; i--) store.add(u, isHorse, st, line, b, x.id, x.p);
+      const isHorse = from.group.get(u);
+      for (const x of list) for (let i = weightOf(d, x.id); i > 0; i--) store.add(u, isHorse, st, line, b, x.id, x.p, x.t);
     }
-    const rnd = rng(`boot|${d}|freq|${tag}`);
-    const freq = buildFrequencies((src.freqRows ?? []).map((r) => [r[0], r[1], r[2], r[3], r[4], r[5], poissonN(Number(r[6]), rnd)]));
-    return { store, freq };
+    return store;
   };
-  // the date-block sources are resampled each on its own (a hand is still priced with the other block's)
-  const folds = ctx.folds ? ctx.folds.map((f, i) => resample(f, i)) : null;
-  const one = folds ? null : resample(ctx, 'all');
-  const src = (id, at) => (folds ? folds[1 - foldOf(id, at)] : one);
+  const resampleRows = (rows, tag) => {
+    const rnd = rng(`boot|${d}|freq|${tag}`);
+    return (rows ?? []).map((r) => [r[0], r[1], r[2], r[3], r[4], r[5], poissonN(Number(r[6]), rnd)]);
+  };
+  const forward = ctx.forward
+    ? forwardSources(resampleStore(ctx.forward.store), ctx.forward.freqDays.map(([day, rows]) => [day, resampleRows(rows, day)]))
+    : null;
+  const one = forward ? null : { store: resampleStore(ctx.store), freq: buildFrequencies(resampleRows(ctx.freqRows, 'all')) };
+  const src = (id, at) => (forward ? forward.at(at) : one);
   if (ctx.continuation && !boot.models[d]) {
     const rows = [];
     for (const r of boot.kgRows) {
@@ -825,7 +870,7 @@ export function bootContext(ctx, d) {
     boot.models[d] = fitContinuation(rows);
   }
   return {
-    ...(folds ? { folds } : one),
+    ...(forward ? { forward } : one),
     continuation: ctx.continuation ? boot.models[d] : undefined,
     calibration: ctx.calibration,
   };
@@ -867,58 +912,53 @@ export function bootstrapOption(hands, top, ctx) {
 /**
  * STRATIFIED CALIBRATION FOR A FLAG (lead-19, Dec 11 6:50 PM). Before an option can be a rollback candidate, the
  * estimator must reproduce what really happened in the option's own spots: for each estimated arm (OFF and ON), the
- * known-ground decisions of the same game family, street, line, Horse strength band, position and board texture
+ * known-ground decisions of the same game, street, line, Horse strength band, position and board texture
  * (and, when one person supplies >= 50% of the changes, against him), weighted as the option's changes are spread over
- * those strata. Each arm's weighted predicted minus realised must be within 1 SE of zero, and every stratum it uses
- * must hold >= 30 known decisions. Otherwise the option is NOT JUDGEABLE (spot uncalibrated).
+ * those strata. Each arm is judged by the same judge as the cells (horse-calibration-lib.mjs) and every stratum it uses must
+ * hold >= 30 known decisions. Otherwise the option is NOT JUDGEABLE (spot not calibrated).
  */
 export function spotCalibration(decs, ctx, { topU = null, topShare = 0 } = {}) {
   const kg = ctx.knownGround ?? [];
   const against = topU && topShare >= 0.5 ? topU : null;
-  const key = (fam, street, line, band, pos, tex) => `${fam}|${street}|${line === 'allin' ? 'all_in' : line}|${band}|${pos}|${tex}`;
+  const key = (gv, street, line, band, pos, tex) => `${calibrationKey(gv, street, line, band)}|${pos}|${tex}`;
   const idx = new Map();
   for (const r of kg) {
-    if (r.diff === undefined) continue;
+    if (!r.ground) continue;
     if (against && r.oppU !== against) continue;
-    const k = key(/^plo/.test(String(r.gv)) ? 'plo' : 'nlh', r.street, r.line, strengthBand(r.strength ?? 0), r.pos, r.tex);
+    const k = key(r.gv, r.street, r.line, strengthBand(r.strength ?? 0), r.pos, r.tex);
     if (!idx.has(k)) idx.set(k, []);
-    idx.get(k).push(r.diff);
+    idx.get(k).push(r.ground);
   }
   const arms = {};
   for (const d of decs) {
     if (d.group !== 'person' || d.value === null || !d.spot) continue;
     for (const [arm, line] of [['OFF', d.offLine], ['ON', d.onLine]]) {
       if (!line || line === 'fold') continue;
-      const k = key(d.spot.fam, d.street, line, d.spot.band, d.spot.pos, d.spot.tex);
+      const k = key(d.spot.gv, d.street, line, d.spot.band, d.spot.pos, d.spot.tex);
       (arms[arm] ??= new Map()).set(k, (arms[arm].get(k) ?? 0) + 1);
     }
   }
-  const out = { ok: true, against: !!against, arms: {} };
+  const out = { ok: Object.keys(arms).length > 0, against: !!against, arms: {} };
   for (const [arm, ws] of Object.entries(arms)) {
-    const tot = [...ws.values()].reduce((a, b) => a + b, 0);
-    let mean = 0;
-    let v = 0;
     const thin = [];
+    const rows = [];
     for (const [k, w] of ws) {
       const xs = idx.get(k) ?? [];
-      const st = statOf(xs);
-      if (st.n < CALIBRATION_MIN_N || st.se === null) {
-        thin.push(`${k} n ${st.n}`);
-        continue;
-      }
-      mean += (w / tot) * st.mean;
-      v += (w / tot) ** 2 * st.se ** 2;
+      if (xs.length < CONTINUATION_MIN_N) thin.push(`${k} n ${xs.length}`);
+      for (const x of xs) rows.push({ ...x, w: w / xs.length });
     }
-    const se = Math.sqrt(v);
-    const ok = thin.length === 0 && Math.abs(mean) <= CALIBRATION_SE * se;
-    out.arms[arm] = { strata: ws.size, thin, mean: thin.length ? null : mean, se: thin.length ? null : se, ok };
+    const judged = judgeCalibration(rows, { onePerson: !!against });
+    if (!ctx.forward && judged.outcome === 'calibrated')
+      Object.assign(judged, { outcome: 'cannot be told', why: 'priced with hands of its own and later days (no history by day)' });
+    const ok = thin.length === 0 && judged.outcome === 'calibrated';
+    out.arms[arm] = { strata: ws.size, thin, ...judged, ok };
     if (!ok) out.ok = false;
   }
   const words = Object.entries(out.arms)
     .map(([arm, a]) =>
       a.thin.length
-        ? `${arm} arm: ${a.thin.length} of ${a.strata} strata have fewer than ${CALIBRATION_MIN_N} known decisions${against ? ' against the dominant person' : ''} (e.g. ${a.thin[0]})`
-        : `${arm} arm: predicted minus realised ${a.mean >= 0 ? '+' : ''}${a.mean.toFixed(1)} +/- ${a.se.toFixed(1)} bb over ${a.strata} strata${a.ok ? '' : ' (outside 1 SE)'}`
+        ? `${arm} arm: ${a.thin.length} of ${a.strata} strata have fewer than ${CONTINUATION_MIN_N} known decisions${against ? ' against the dominant person' : ''} (e.g. ${a.thin[0]})`
+        : `${arm} arm: ${a.outcome} over ${a.strata} strata: ${a.why}`
     )
     .join('; ');
   out.words = words || 'no estimated arm';
@@ -1001,7 +1041,7 @@ SELECT jsonb_build_object(
 export function buildHistoryDaySql(dayIso) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dayIso)) throw new Error('day must be YYYY-MM-DD');
   return `SELECT coalesce(jsonb_agg(jsonb_build_object('id', h.id, 'gv', h.game_variant, 'bb', h.big_blind, 'cc', to_jsonb(h.community_cards),
-   'shown', CASE WHEN jsonb_typeof(h.showdown) = 'array' AND jsonb_array_length(h.showdown) > 0 THEN
+   'ca', h.created_at, 'shown', CASE WHEN jsonb_typeof(h.showdown) = 'array' AND jsonb_array_length(h.showdown) > 0 THEN
               (SELECT coalesce(jsonb_object_agg(sd->>'user_id', h.hole_cards->(sd->>'user_id')), '{}'::jsonb) FROM jsonb_array_elements(h.showdown) sd
                 WHERE (sd->>'mucked')::boolean IS NOT TRUE AND h.hole_cards ? (sd->>'user_id')) ELSE '{}'::jsonb END,
    'pl', (SELECT jsonb_agg(jsonb_build_object('s', (p->>'seat')::int, 'u', p->>'userId', 'h', coalesce((SELECT pr.is_horse FROM public.profiles pr WHERE pr.id = CASE WHEN p->>'userId' ~ '^[0-9a-f-]{36}$' THEN (p->>'userId')::uuid END), false)))

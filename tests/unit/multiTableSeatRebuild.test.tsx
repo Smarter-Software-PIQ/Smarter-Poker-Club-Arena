@@ -824,6 +824,36 @@ describe('Rendered MultiTable authoritative seat rebuild', () => {
     expect(screen.queryByTestId('felt-A')).toBeNull();
   });
 
+  /** What the table really sends when a player leaves: both, in one tick. */
+  const leave = (tableId: string, seat: number) =>
+    act(async () => {
+      masterBus.emit('TABLE_LEFT', { tableId, seat });
+      masterBus.emit('TABLE_MENU_ACTION', { tableId, action: 'CLOSE_TABLE_TAB' });
+    });
+
+  it('a table really left does not flash back while its seat is being released', async () => {
+    await seatA();
+    await act(async () => masterBus.emit('TABLE_SEATED', { tableId: 'B', userId: 'account-a' }));
+    for (const read of state.reads.filter((r) => !r.settled)) await settle(read, ['A', 'B']);
+    vi.useFakeTimers();
+    await leave('B', 3);
+    for (let second = 1; second <= 9; second++) {
+      await act(async () => {
+        for (const read of state.reads.filter((r) => !r.settled))
+          read.resolve({ data: [{ table_id: 'A' }, { table_id: 'B' }], error: null });
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(screen.queryByTestId('felt-B'), `second ${second}`).toBeNull();
+    }
+  });
+
+  it('leaving the last table goes to the lobby with no spare Lobby tab', async () => {
+    await seatA();
+    await leave('A', 3);
+    expect(screen.queryAllByTestId('tabs')).toHaveLength(0);
+    expect(screen.getByTestId('location').textContent).toBe('/');
+  });
+
   it('a finished game does not come back because its seat row lingers', async () => {
     await seatA();
     vi.useFakeTimers();
@@ -863,6 +893,114 @@ describe('Rendered MultiTable authoritative seat rebuild', () => {
     before = state.reads.length;
     await answerNextRead(before, [{ table_id: 'A' }, { table_id: 'B' }], 3_100);
     expect(screen.getAllByTestId('tabs')[0].textContent).toBe('A,B');
+  });
+
+  it('a seat read that keeps failing is asked for until the server answers', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    await act(async () => fireEvent.click(screen.getByText('Go To Lobby')));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    for (let failure = 1; failure <= 6; failure++) {
+      const before = state.reads.length;
+      await act(async () => state.reads.at(-1)!.resolve({ data: null, error: { message: 'x' } }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000 * failure + 50);
+      });
+      expect(state.reads.length).toBe(before + 1);
+    }
+    await act(async () => state.reads.at(-1)!.resolve({ data: [{ table_id: 'B' }], error: null }));
+    expect(screen.getByTestId('felt-B')).toBeTruthy();
+    const answered = state.reads.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    expect(state.reads.length).toBe(answered);
+  });
+
+  it('a live seat whose table details failed to load is asked for again', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    await act(async () => fireEvent.click(screen.getByText('Go To Lobby')));
+    state.metadataResults.push({ data: null, error: { message: 'x' } });
+    await answerNextRead(state.reads.length, [{ table_id: 'A' }, { table_id: 'B' }], 200);
+    expect(screen.queryByTestId('felt-B')).toBeNull();
+    await answerNextRead(state.reads.length, [{ table_id: 'A' }, { table_id: 'B' }], 3_100);
+    expect(screen.getByTestId('felt-B')).toBeTruthy();
+  });
+
+  it('a page the browser restores from its cache asks for live seats', async () => {
+    await seatA();
+    vi.useFakeTimers();
+    const before = state.reads.length;
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'));
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(state.reads.length).toBe(before + 1);
+  });
+
+  describe('one game with three pages open still has room for a game', () => {
+    async function oneGameThreePages() {
+      await seatA();
+      for (const path of ['/hub/social-media', '/hub/training', '/hub/trivia'])
+        await act(async () => masterBus.emit('OPEN_HUB_TAB', { path, requestedBy: 'account-a' }));
+      expect(screen.getAllByTestId('tabs')[0].textContent!.split(',')).toHaveLength(4);
+    }
+
+    it('a tournament seat opens, with no false full-table popup', async () => {
+      await oneGameThreePages();
+      const blocked = vi.fn();
+      state.listeners.set('TABLE_CAP_BLOCKED', new Set([blocked]));
+      await act(async () =>
+        masterBus.emit('TABLE_SEATED', { tableId: 'B', userId: 'account-a', tournamentId: 't' })
+      );
+      expect(screen.getByTestId('felt-B')).toBeTruthy();
+      expect(blocked).not.toHaveBeenCalled();
+      expect(state.toast.warning).not.toHaveBeenCalled();
+    });
+
+    it('a waiting-list seat opens instead of being put off', async () => {
+      await oneGameThreePages();
+      const deferred = vi.fn();
+      state.listeners.set('WAITLIST_SEAT_DEFERRED', new Set([deferred]));
+      await act(async () =>
+        masterBus.emit('OPEN_WAITLIST_SEAT_TAB', {
+          tableId: 'B',
+          offer: { holdExpiresAt: new Date(Date.now() + 60_000).toISOString() },
+        } as never)
+      );
+      expect(screen.getByTestId('felt-B')).toBeTruthy();
+      expect(deferred).not.toHaveBeenCalled();
+    });
+
+    it('a table to watch opens', async () => {
+      await oneGameThreePages();
+      await act(async () => masterBus.emit('OPEN_OBSERVE_TABLE', { tableId: 'B' }));
+      expect(screen.getByTestId('felt-B')).toBeTruthy();
+      expect(state.toast.warning).not.toHaveBeenCalled();
+    });
+  });
+
+  it('four games still refuse a fifth seat out loud', async () => {
+    await seatA();
+    for (const tableId of ['B', 'C', 'D'])
+      await act(async () => masterBus.emit('TABLE_SEATED', { tableId, userId: 'account-a' }));
+    const blocked = vi.fn();
+    state.listeners.set('TABLE_CAP_BLOCKED', new Set([blocked]));
+    await act(async () => masterBus.emit('TABLE_SEATED', { tableId: 'E', userId: 'account-a' }));
+    expect(screen.queryByTestId('felt-E')).toBeNull();
+    expect(blocked).toHaveBeenCalled();
+  });
+
+  it('"+" opens the lobby when pages, not games, fill the bar', async () => {
+    await seatA();
+    for (const path of ['/hub/social-media', '/hub/training', '/hub/trivia'])
+      await act(async () => masterBus.emit('OPEN_HUB_TAB', { path, requestedBy: 'account-a' }));
+    fireEvent.click(screen.getAllByText('Plus')[0]);
+    expect(screen.getAllByTestId('tabs')[0].getAttribute('data-active')).toContain('lobby:');
+    expect(state.toast.warning).not.toHaveBeenCalled();
   });
 
   it('open pages never keep a live seat out of the action bar', async () => {
@@ -1098,6 +1236,72 @@ it('a failed Lightning ownership read recovers from the original room-opened eve
   );
   await waitFor(() => expect(state.reads).toHaveLength(2));
   await settle(state.reads[1], [LIGHTNING_ANCHOR]);
+  expect(screen.getByTestId('felt-' + LIGHTNING_ROOM)).toBeTruthy();
+});
+
+it('one unreadable Lightning game never hides the other live seats, and is asked for again', async () => {
+  vi.useFakeTimers();
+  const both = () =>
+    state.metadataResults.push({
+      data: [
+        { id: LIGHTNING_ANCHOR, cluster_id: LIGHTNING_CLUSTER, name: 'L', tournament_id: null },
+        { id: 'A', cluster_id: null, name: 'Table A', tournament_id: null },
+      ],
+      error: null,
+    });
+  both();
+  state.lightningSession.mockResolvedValueOnce({ data: null, error: { message: 'offline' } });
+  render(
+    <MemoryRouter initialEntries={['/clubs']}>
+      <MultiTablePage />
+    </MemoryRouter>
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(200));
+  await settle(state.reads.at(-1)!, [LIGHTNING_ANCHOR, 'A']);
+  expect(screen.getByTestId('felt-A')).toBeTruthy();
+  expect(screen.queryByTestId('felt-' + LIGHTNING_ANCHOR)).toBeNull();
+  both();
+  state.lightningSession.mockResolvedValue(lightningAnswer());
+  const before = state.reads.length;
+  await act(async () => vi.advanceTimersByTimeAsync(3_100));
+  expect(state.reads.length).toBe(before + 1);
+  await settle(state.reads.at(-1)!, [LIGHTNING_ANCHOR, 'A']);
+  expect(screen.getByTestId('felt-' + LIGHTNING_ROOM)).toBeTruthy();
+});
+
+it('an open Lightning room is not closed because its game could not be read', async () => {
+  lightningMetadata();
+  state.lightningSession.mockResolvedValue(lightningAnswer());
+  mount();
+  await waitFor(() => expect(state.reads).toHaveLength(1));
+  await settle(state.reads[0], [LIGHTNING_ANCHOR]);
+  expect(screen.getByTestId('felt-' + LIGHTNING_ROOM)).toBeTruthy();
+  lightningMetadata();
+  state.lightningSession.mockResolvedValue({ data: null, error: { message: 'offline' } });
+  await settle(await reconnect(), [LIGHTNING_ANCHOR]);
+  expect(screen.getByTestId('felt-' + LIGHTNING_ROOM)).toBeTruthy();
+});
+
+it('a Lightning game really left does not come back as its room or its anchor table', async () => {
+  lightningMetadata();
+  state.lightningSession.mockResolvedValue(lightningAnswer());
+  mount();
+  await waitFor(() => expect(state.reads).toHaveLength(1));
+  await settle(state.reads[0], [LIGHTNING_ANCHOR]);
+  await act(async () => {
+    masterBus.emit('TABLE_LEFT', { tableId: LIGHTNING_ROOM, seat: 3 });
+    masterBus.emit('TABLE_MENU_ACTION', { tableId: LIGHTNING_ROOM, action: 'CLOSE_TABLE_TAB' });
+  });
+  lightningMetadata();
+  for (const read of state.reads.filter((r) => !r.settled)) await settle(read, [LIGHTNING_ANCHOR]);
+  expect(screen.queryByTestId('felt-' + LIGHTNING_ROOM)).toBeNull();
+  expect(screen.queryByTestId('felt-' + LIGHTNING_ANCHOR)).toBeNull();
+  // Going back in is the player's choice and wins at once.
+  lightningMetadata();
+  await act(async () =>
+    masterBus.emit('LIGHTNING_ROOM_OPENED', { userId: 'account-a', clusterId: LIGHTNING_CLUSTER })
+  );
+  for (const read of state.reads.filter((r) => !r.settled)) await settle(read, [LIGHTNING_ANCHOR]);
   expect(screen.getByTestId('felt-' + LIGHTNING_ROOM)).toBeTruthy();
 });
 

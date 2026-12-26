@@ -1,17 +1,41 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DiamondBustPrompt from '../../src/components/games/DiamondBustPrompt';
+import type { FirstDepositOffer } from '../../src/hooks/useFirstDepositOffer';
+import type { PromoCampaign } from '../../src/lib/promoCampaigns';
 
 const state = vi.hoisted(() => ({
   user: { id: 'player-a' },
-  entry: null as null | { bust_prompt: boolean; member_chips: number | null; diamonds: number },
+  entry: null as null | {
+    bust_prompt: boolean;
+    out_of_chips?: boolean;
+    member_chips: number | null;
+    diamonds: number;
+  },
+  deposit: { settled: true, offer: null as FirstDepositOffer | null },
+  wanted: vi.fn(),
   navigate: vi.fn(),
+  request: vi.fn(),
   retainExit: false,
+  feed: vi.fn(),
 }));
+vi.mock('../../src/lib/earnDiamondsFeed', async (original) => ({
+  ...(await original<typeof import('../../src/lib/earnDiamondsFeed')>()),
+  readPlayerTasks: state.feed,
+  easyTaskNow: (feed: { starters?: object[] }) => feed.starters?.[0] ?? null,
+}));
+vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
 vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: state.user }) }));
 vi.mock('../../src/hooks/useDiamondGamesEntry', () => ({
   useDiamondGamesEntry: () => ({ entry: state.entry }),
 }));
+vi.mock('../../src/hooks/useFirstDepositOffer', () => ({
+  useFirstDepositOffer: (_club: string, _user: string, wanted: boolean) => {
+    state.wanted(wanted);
+    return wanted ? state.deposit : { settled: false, offer: null };
+  },
+}));
+vi.mock('../../src/lib/clubPromoReady', () => ({ recordDepositRequest: state.request }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => state.navigate }));
 vi.mock('framer-motion', async () => {
   const actual = await vi.importActual<typeof import('framer-motion')>('framer-motion');
@@ -27,12 +51,22 @@ vi.mock('framer-motion', async () => {
     },
   };
 });
+// The popup loads the task code on demand. Two first loads at once can hand one
+// test the real module while the stand-in is still being made.
+beforeAll(async () => {
+  await import('../../src/lib/earnDiamondsFeed');
+});
 beforeEach(() => {
   sessionStorage.clear();
   state.user = { id: 'player-a' };
   state.entry = null;
+  state.deposit = { settled: true, offer: null };
+  state.wanted.mockClear();
   state.navigate.mockClear();
+  state.request.mockClear();
   state.retainExit = false;
+  state.feed.mockReset();
+  state.feed.mockResolvedValue({ starters: [] });
 });
 
 describe('Diamond Spins bust invitation', () => {
@@ -148,5 +182,129 @@ describe('Diamond Spins bust invitation', () => {
     view.rerender(<DiamondBustPrompt clubId="club-a" />);
     fireEvent.click(screen.getByRole('button', { name: 'Play Diamond Spins' }));
     expect(state.navigate).toHaveBeenCalledWith('/clubs/club-a/wheel');
+  });
+});
+
+describe('the first deposit bonus leads when the club offers one', () => {
+  const funded = { bust_prompt: false, member_chips: 100, diamonds: 25 };
+  const campaign = {
+    id: 'dep',
+    title: 'First Deposit Bonus',
+    matchPercent: 25,
+    maxBonus: 250,
+    contactPhone: '+17085551234',
+  } as PromoCampaign;
+  const offer = { campaign, textHref: 'sms:+17085551234?&body=Hi' };
+  function bust(entry: NonNullable<typeof state.entry>) {
+    state.entry = funded;
+    const view = render(<DiamondBustPrompt clubId="club-a" />);
+    expect(state.wanted).toHaveBeenLastCalledWith(false);
+    state.entry = entry;
+    view.rerender(<DiamondBustPrompt clubId="club-a" />);
+    return view;
+  }
+
+  it('tells the host who asked, as the Promotions page does', () => {
+    state.deposit = { settled: true, offer };
+    bust({ bust_prompt: true, member_chips: 0, diamonds: 40 });
+    fireEvent.click(screen.getByRole('link', { name: 'Text To Deposit' }));
+    expect(state.request).toHaveBeenCalledExactlyOnceWith('club-a', 'dep');
+  });
+
+  it('opens the written text and keeps Diamond Spins as the second choice', () => {
+    state.deposit = { settled: true, offer };
+    bust({ bust_prompt: true, member_chips: 0, diamonds: 40 });
+    const dialog = screen.getByRole('dialog', { name: 'You Are Out Of Chips' });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(dialog).toHaveTextContent('Deposit Now And Get 25% More Chips, Up To 250 Bonus Chips.');
+    expect(dialog).toHaveTextContent('Your Text To 708-555-1234 Is Already Written.');
+    expect(screen.getByRole('link', { name: 'Text To Deposit' })).toHaveAttribute(
+      'href',
+      offer.textHref
+    );
+    expect(state.navigate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Play Diamond Spins' }));
+    expect(state.navigate).toHaveBeenCalledWith('/clubs/club-a/wheel');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('closes from the X and stays closed', () => {
+    state.deposit = { settled: true, offer };
+    const view = bust({ bust_prompt: true, member_chips: 0, diamonds: 40 });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    view.rerender(<DiamondBustPrompt clubId="club-a" />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('reaches a player without diamonds once the server says he is out of chips', () => {
+    state.deposit = { settled: true, offer };
+    bust({ bust_prompt: false, out_of_chips: true, member_chips: 0, diamonds: 3 });
+    expect(screen.getByRole('dialog', { name: 'You Are Out Of Chips' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Play Diamond Spins' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Not Now' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows nothing without an offer or the diamonds to spin', () => {
+    bust({ bust_prompt: false, out_of_chips: true, member_chips: 0, diamonds: 3 });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('waits for the answer instead of changing under a thumb', () => {
+    state.deposit = { settled: false, offer: null };
+    const view = bust({ bust_prompt: true, member_chips: 0, diamonds: 25 });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    state.deposit = { settled: true, offer };
+    view.rerender(<DiamondBustPrompt clubId="club-a" />);
+    expect(screen.getByRole('dialog', { name: 'You Are Out Of Chips' })).toBeInTheDocument();
+  });
+
+  it('without a bonus, Diamond Spins also offers the chip request at the cashier', () => {
+    bust({ bust_prompt: true, member_chips: 0, diamonds: 25 });
+    fireEvent.click(screen.getByRole('button', { name: 'Request Chips From Your Agent' }));
+    expect(state.navigate).toHaveBeenCalledWith('/clubs/club-a/cashier');
+  });
+
+  it('offers a quick task to a player who cannot afford a spin, reading the tasks only once shown', async () => {
+    state.feed.mockResolvedValue({
+      starters: [{ id: 'ogads:1', title: 'Weather', payoutDiamonds: 38, estimatedMinutes: null }],
+    });
+    state.deposit = { settled: false, offer: null };
+    const view = bust({ bust_prompt: false, out_of_chips: true, member_chips: 0, diamonds: 3 });
+    expect(state.feed).not.toHaveBeenCalled();
+    state.deposit = { settled: true, offer };
+    view.rerender(<DiamondBustPrompt clubId="club-a" />);
+    // Its place is kept from the start, so nothing moves under a thumb.
+    expect(document.querySelector('.easy-task')).toBeTruthy();
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Earn 38 Diamonds With An Easy Task/ })
+    );
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/clubs/club-a/promotions?view=micro&task=ogads%3A1'
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('reads no tasks for a popup that closed before the task code arrived', async () => {
+    state.deposit = { settled: true, offer };
+    bust({ bust_prompt: false, out_of_chips: true, member_chips: 0, diamonds: 3 });
+    expect(document.querySelector('.easy-task')).toBeTruthy();
+    cleanup();
+    await import('../../src/lib/earnDiamondsFeed');
+    await act(async () => undefined);
+    expect(state.feed).not.toHaveBeenCalled();
+  });
+
+  it('offers no quick task when there is none, or to a player who can spin', async () => {
+    state.deposit = { settled: true, offer };
+    bust({ bust_prompt: false, out_of_chips: true, member_chips: 0, diamonds: 3 });
+    await waitFor(() => expect(state.feed).toHaveBeenCalledTimes(1));
+    await act(async () => undefined);
+    expect(screen.queryByText(/With An Easy Task/)).not.toBeInTheDocument();
+    cleanup();
+    sessionStorage.clear();
+    bust({ bust_prompt: true, member_chips: 0, diamonds: 40 });
+    await act(async () => undefined);
+    expect(state.feed).toHaveBeenCalledTimes(1);
   });
 });
