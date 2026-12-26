@@ -23,6 +23,17 @@ refused batch is not sent again. A lost connection still is. Pinned in `tests/un
 outline. The check still wanted the chrome-case art and failed after each release. It now asks for the outline, and its law
 reads the outline's width and color from the page's own tokens.
 
+**One owner's tabs re-read his wallet all day.** Since December 21 (#13925) the database pushes a wallet's new figures to
+its owner's browser. Every tab put them on screen, then announced "balance changed" to itself and to every other tab, and
+each announcement re-read balances, statements and totals. A club owner's wallet moves with nearly every hand: his browser
+sent 18 requests a second and logged 343,000 events in a day. Each tab now tells only itself, at once and then at most
+every 5 seconds, and a hidden tab waits until it is looked at. The event itself is no longer logged: nothing read it.
+Pinned in `tests/unit/walletPushPace.test.ts`.
+
+**The event log's clean-up could not keep up.** It deletes events older than 7 days, once a day, by reading the whole table.
+After the flood above it timed out two days running and deleted nothing. It now has an index and runs twice an hour. Pinned
+in `tests/the-browser-event-log-keeps-seven-days.law.test.ts`.
+
 Looked at and left alone: the tournament, cashier and permission refusals in the log are the hourly self-tests; "Could Not
 Read Recorded Table Funding" is the same test table every hour; the one player refused at 4:24 PM ("Leave Your Games
 First") was sitting with exactly those promo chips.

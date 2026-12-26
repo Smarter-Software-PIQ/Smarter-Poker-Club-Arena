@@ -21,13 +21,9 @@ interface LogEntry {
   created_at: string;
 }
 
-const CRITICAL_EVENTS: BusEventType[] = [
-  'BALANCE_UPDATED',
-  'CLUB_JOINED',
-  'CLUB_LEFT',
-  'TABLE_SEATED',
-  'TABLE_LEFT',
-];
+// Not BALANCE_UPDATED: it is a request to re-read, it says no amount, and nothing ever read it.
+// It was 373,097 of the 373,629 rows of December 26. The chip ledger is the record of balances.
+const CRITICAL_EVENTS: BusEventType[] = ['CLUB_JOINED', 'CLUB_LEFT', 'TABLE_SEATED', 'TABLE_LEFT'];
 
 const BATCH_FLUSH_INTERVAL = 10_000; // 10 seconds
 const MAX_BATCH_SIZE = 20;
