@@ -508,6 +508,9 @@ while read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
       # Warns, never blocks; an unreadable store prints a note and moves on.
       node "$CA_TREE_TOP/scripts/agents/claim-branch.mjs" check --warn-only \
         --branch "${REMOTE_REF#refs/heads/}" --remote "$REMOTE" || true
+      # Other lanes with unlanded changes to the same files (docs/BRANCH-CLAIMS.md).
+      [ ! -f "$CA_TREE_TOP/scripts/agents/who-else.mjs" ] || node "$CA_TREE_TOP/scripts/agents/who-else.mjs" \
+        --branch "${REMOTE_REF#refs/heads/}" || true
       ;;
   esac
 
