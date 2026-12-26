@@ -34,8 +34,7 @@ type Load =
   | { phase: 'ready'; value: MoneyFreeze }
   | { phase: 'failed'; message: string; notOwner?: boolean };
 
-const RESTARTS =
-  'Buy-Ins, Payouts And Cashiers Start Again At Once. These Chips Are Not Counted Again. New Ones Are.';
+const RESTARTS = 'Buy-Ins, Payouts And Cashiers Start Again At Once.';
 
 const chips = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 0 });
 const count = (n: number, one: string, many: string) =>
@@ -172,14 +171,14 @@ export default function MoneyFreezePage() {
               now.evidence.knownRoutine.matches
                 ? 'This Matches A Known Routine.'
                 : 'This Is Not A Known Routine.'
-            } ${RESTARTS}`
+            } ${RESTARTS} These Chips Are Not Counted Again. New Ones Are.`
           : RESTARTS,
         confirmText: 'Unfreeze',
         cancelText: 'Keep Frozen',
         variant: 'danger',
       });
       if (!sure || !mountedRef.current) return;
-      const answer = await clearMoneyFreeze(reason);
+      const answer = await clearMoneyFreeze(freeze.id, reason);
       if (!mountedRef.current) return;
       if (answer.ok) setReason('');
       say(

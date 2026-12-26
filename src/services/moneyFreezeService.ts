@@ -2,7 +2,7 @@
  * THE EMERGENCY MONEY FREEZE, AS THE OWNER READS AND CLEARS IT (2026-12-24).
  *
  * `fn_ca_emergency_money_freeze_evidence` says why every chip stopped and moves nothing.
- * `fn_ca_emergency_money_freeze_clear` ends the freeze: the database checks the owner, the live
+ * `fn_ca_emergency_money_freeze_clear_one` ends the freeze that was read, and no other: the database checks the owner, the live
  * session, the second factor and the reason, and records who cleared it and why. This file is the
  * only caller of the clear in the app, and only the Money Freeze desk calls this file.
  */
@@ -104,6 +104,7 @@ const REFUSED: Record<string, string> = {
   not_owner:
     'Only The Owner Account Can Read Or End A Freeze. Sign Out, Then Sign In With The Owner Account',
   reason_too_short: `Write A Reason Of At Least ${FREEZE_REASON_MIN_CHARS} Characters`,
+  another_freeze: 'A New Freeze Opened. Read Its Evidence First',
   not_open: 'Nothing Is Frozen. The Freeze Was Already Cleared',
 };
 const FAILED = 'The Server Did Not Answer. Try Again';
@@ -124,9 +125,13 @@ export async function fetchMoneyFreeze(): Promise<FreezeAnswer<MoneyFreeze>> {
   }
 }
 
-export async function clearMoneyFreeze(reason: string): Promise<FreezeAnswer<{ id: string }>> {
+export async function clearMoneyFreeze(
+  freezeId: string,
+  reason: string
+): Promise<FreezeAnswer<{ id: string }>> {
   try {
-    const { data, error } = await supabase.rpc('fn_ca_emergency_money_freeze_clear', {
+    const { data, error } = await supabase.rpc('fn_ca_emergency_money_freeze_clear_one', {
+      p_freeze_id: freezeId,
       p_reason: reason.trim(),
     });
     if (error) return { ok: false, message: 'Not Cleared. Chip Moves Are Still Stopped' };

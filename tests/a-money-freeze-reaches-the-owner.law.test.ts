@@ -60,8 +60,10 @@ describe('a money freeze reaches the owner by name', () => {
 describe('a clear decides what the money alarm counts', () => {
   const tripwire = newest('public.fn_ca_money_tripwire');
 
-  it('reads outflow from the last clear on, and has no cooldown to be blind in', () => {
-    expect(tripwire).toMatch(/SELECT max\(f\.cleared_at\) INTO v_reset/);
+  it('reads outflow from the trip a person cleared, and has no cooldown to be blind in', () => {
+    // From the clear on, whatever left during the freeze would never be counted or shown.
+    expect(tripwire).toMatch(/SELECT max\(t\.tripped_at\) INTO v_reset/);
+    expect(tripwire).toMatch(/WHERE f\.cleared_at <= v_at;/);
     expect(tripwire.match(/l\.created_at >= v_from/g)).toHaveLength(3);
     expect(tripwire).not.toMatch(/cooldown/i);
   });
@@ -74,6 +76,16 @@ describe('a clear decides what the money alarm counts', () => {
       'coalesce(v_trip.evidence,'
     );
     expect(files.join('\n')).not.toMatch(/UPDATE smarter_private\.ca_money_tripwire_freeze_trips/);
+  });
+
+  it('a migration that alters what the alarm locks takes the alarm lock first', () => {
+    const lock = "SELECT pg_advisory_xact_lock(hashtext('ca-money-tripwire'));";
+    for (const sql of files.filter((text) =>
+      /ALTER TABLE smarter_private\.ca_money_tripwire_/.test(text)
+    ))
+      expect(sql.indexOf(lock)).toBeGreaterThan(-1);
+    for (const sql of files.filter((text) => text.includes(lock)))
+      expect(sql.indexOf(lock)).toBeLessThan(sql.search(/\b(CREATE|ALTER) (TABLE|FUNCTION|OR)/));
   });
 
   it('the 24 hour line alerts and never freezes', () => {

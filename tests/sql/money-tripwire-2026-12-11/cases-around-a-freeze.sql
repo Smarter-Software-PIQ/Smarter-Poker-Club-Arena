@@ -32,6 +32,10 @@ CREATE FUNCTION t.told(p_type text) RETURNS text LANGUAGE sql AS $$
 CREATE FUNCTION t.evidence() RETURNS jsonb LANGUAGE plpgsql AS $$ DECLARE r jsonb; BEGIN
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', t.u('around-owner'), 'role', 'authenticated')::text, false);
   r := public.fn_ca_emergency_money_freeze_evidence(); PERFORM set_config('request.jwt.claims', '{}', false); RETURN r; END $$;
+-- Before the migration the only clear ends whatever is open.
+CREATE FUNCTION t.clear_one(p_id uuid, p_reason text) RETURNS jsonb LANGUAGE plpgsql AS $$ DECLARE r jsonb; BEGIN
+  IF to_regprocedure('public.fn_ca_emergency_money_freeze_clear_one(uuid,text)') IS NULL THEN RETURN public.fn_ca_emergency_money_freeze_clear(p_reason); END IF;
+  EXECUTE 'SELECT public.fn_ca_emergency_money_freeze_clear_one($1, $2)' INTO r USING p_id, p_reason; RETURN r; END $$;
 UPDATE public.profiles SET role = 'player' WHERE role = 'god'; -- production allows one
 INSERT INTO public.profiles (id, role) VALUES (t.u('around-owner'), 'god'), (t.u('around-senior'), 'admin'), (t.u('around-staff'), 'admin'), (t.u('around-past'), 'admin');
 INSERT INTO public.ca_incident_recipients VALUES (t.u('around-senior'), 'platform', true, true), (t.u('around-staff'), 'platform', true, false),
@@ -84,6 +88,41 @@ SELECT t.expect('CLEAR and it is a second notice, not a repeat of the first',
 SELECT t.clear_at('2026-11-10 13:45+00');
 SELECT public.fn_ca_money_tripwire('2026-11-10 13:46+00', false);
 SELECT t.expect('CLEAR the second clear holds too', t.freezes(), '2/0');
+-- 2.5 million leave through a door the freeze does not hold, before the clear.
+BEGIN;
+SELECT t.pay('2026-11-10 13:42+00', 'd4-', 'club_bank_send', 1000, 2500, '2 minutes');
+SELECT public.fn_ca_money_tripwire('2026-11-10 13:47+00', false);
+SELECT t.freezes() || '/' || (SELECT (observed)::numeric::bigint FROM smarter_private.ca_money_tripwire_incidents WHERE resolved_at IS NULL AND signal = 'platform_outflow') AS during \gset
+ROLLBACK;
+SELECT t.expect('CLEAR chips that left while the freeze was open are counted after it, and only they', :'during', '3/1/2500000');
+
+-- ---- A freeze opened by hand, and the alarm trips in it ---------------------------
+BEGIN;
+SELECT public.fn_ca_emergency_money_freeze_open('opened by hand before the alarm saw it');
+SELECT t.pay('2026-11-12 12:00+00', 'd5-', 'club_bank_send', 1000, 2500, '10 minutes');
+SELECT t.pay('2026-11-12 12:00+00', 'd5-', 'agent_send', 1000, 1000, '10 minutes');
+SELECT public.fn_ca_money_tripwire('2026-11-12 12:11+00', false);
+SELECT public.fn_ca_money_tripwire('2026-11-12 12:16+00', false);
+SELECT concat_ws('/', (SELECT count(*) || ' of ' || count(DISTINCT user_id) FROM public.notifications WHERE title = 'The Money Alarm Tripped During A Freeze' AND message LIKE '%3,500,000 Chips%'),
+  r -> 'freeze' ->> 'automatic', (r -> 'evidence' ->> 'amount')::numeric::bigint, r -> 'evidence' ->> 'recipients') AS byhand FROM t.evidence() r \gset
+SELECT concat_ws('/', t.clear_one(t.u('another'), 'the owner read an older freeze') ->> 'refused_reason', t.freezes(),
+  t.clear_one((SELECT id FROM public.ca_emergency_money_freeze WHERE cleared_at IS NULL), 'the owner read this freeze') ->> 'ok') AS exact \gset
+SELECT t.freezes() AS after_exact \gset
+ROLLBACK;
+SELECT t.expect('ALARM in a freeze opened by hand it is told once to each, shown, and one account on two routes is one recipient', :'byhand', '2 of 2/false/3500000/1000');
+SELECT t.expect('UNFREEZE ends the freeze that was read and refuses any other', :'exact' || '/' || :'after_exact', 'another_freeze/3/1/true/3/0');
+BEGIN;
+CREATE FUNCTION t.refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the bell is broken'; END $$;
+SELECT public.fn_ca_emergency_money_freeze_open('opened by hand and left for two days');
+UPDATE public.ca_emergency_money_freeze SET opened_at = clock_timestamp() - interval '2 days' WHERE cleared_at IS NULL;
+CREATE TRIGGER refuse BEFORE INSERT ON public.messenger_sent FOR EACH ROW EXECUTE FUNCTION t.refuse();
+SELECT public.fn_ca_emergency_money_freeze_clear('cleared while Messenger was down');
+DROP TRIGGER refuse ON public.messenger_sent;
+SELECT count(*) AS before_retry FROM public.messenger_sent \gset
+SELECT public.fn_ca_money_tripwire('2026-11-11 23:00+00', false);
+SELECT count(*) - :before_retry AS late FROM public.messenger_sent \gset
+ROLLBACK;
+SELECT t.expect('NOTICE the end of a freeze that lasted two days is still told again', :'late', '1');
 
 -- ---- A notice can fail, and never costs the freeze ------------------------------
 BEGIN;

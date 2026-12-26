@@ -18,8 +18,10 @@ The alarm was written for one trip. Its cooldown stopped a false alarm from repe
 ## What changed
 
 - The freeze row tells the owner account, every senior platform recipient and the owner's Messenger, once when it opens and once when it ends. A failed, slow or cancelled delivery never costs the freeze, and the next run repeats it.
-- Outflow is counted from the clear on. The cleared chips cannot freeze twice, new ones can, and the cooldown setting is gone.
-- The trip keeps what the alarm saw, and the Money Freeze screen shows that.
+- Once a person clears a freeze, outflow is counted from the moment the alarm tripped. The chips they were shown cannot freeze twice. Chips that left later can, those that left while the freeze was open included. The cooldown setting is gone.
+- An alarm that trips inside a freeze opened by hand is told by itself and shown on the screen.
+- Unfreeze names the freeze that was read. If another one has opened since, it stays.
+- The trip keeps what the alarm saw, with one account counted once however many routes paid it, and the Money Freeze screen shows that.
 - The screen says what is stopped, what continues, and that the owner account is the one that can end a freeze. Who can end one is unchanged.
 - 1,500,000 chips out in 24 hours raises one fleet alert for the agents and never freezes or messages the owner. The largest 24 hours in 35 days, without Horse top-ups, was 474,417.
 

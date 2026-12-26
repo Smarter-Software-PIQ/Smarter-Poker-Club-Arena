@@ -20,9 +20,10 @@
 --   2. After a freeze the alarm could not freeze again for 24 hours, and its
 --      incident stayed open, so new outflow raised nothing. The cooldown
 --      existed so one false alarm could not repeat on the same chips. Now those
---      chips are not counted again: outflow is read from the moment a person
---      cleared the freeze, and the clear closes the incident. New chips can
---      freeze; the same chips cannot.
+--      chips are not counted again: once a person clears the freeze, outflow is
+--      read from the moment the alarm tripped, and the clear closes the
+--      incident. Chips that left later, during the freeze included, are new
+--      and can freeze; the same chips cannot.
 --   3. The evidence followed the sliding hour, so an owner who looked an hour
 --      later saw an almost empty list. The trip keeps what the alarm saw.
 --   4. A drain under 1,000,000 chips an hour never raised anything, all day. A
@@ -45,6 +46,9 @@
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10s';
+-- The five-minute alarm run takes this lock first and then its tables. Taking it
+-- here in the same order means the two wait for each other and never deadlock.
+SELECT pg_advisory_xact_lock(hashtext('ca-money-tripwire'));
 
 CREATE TABLE smarter_private.ca_money_owner_notices (
   notice_key text NOT NULL,
@@ -151,6 +155,8 @@ AS $function$
 DECLARE
   c_link constant text := '/hub/club-arena/money-freeze';
   v_out  text := substring(p_freeze.reason FROM '^money-tripwire automatic freeze: ([0-9]+)');
+  v_seen text;
+  v_missing integer := 0;
 BEGIN
   IF p_freeze.cleared_at IS NOT NULL THEN
     RETURN smarter_private.fn_ca_money_owner_notice('freeze:' || p_freeze.id || ':ended', 'money_freeze',
@@ -159,7 +165,19 @@ BEGIN
         greatest(round(extract(epoch FROM p_freeze.cleared_at - p_freeze.opened_at) / 60), 1),
         left(p_freeze.clear_reason, 200)), c_link);
   END IF;
-  RETURN smarter_private.fn_ca_money_owner_notice('freeze:' || p_freeze.id || ':opened', 'money_freeze',
+  -- The alarm can trip while a freeze is already open. That opens nothing, so
+  -- it is said by itself: the person about to unfreeze has to know.
+  SELECT substring(t.reason FROM '^money-tripwire automatic freeze: ([0-9]+)') INTO v_seen
+    FROM smarter_private.ca_money_tripwire_freeze_trips t
+   WHERE t.result ->> 'freeze_id' = p_freeze.id::text AND NOT t.opened
+   ORDER BY t.tripped_at LIMIT 1;
+  IF FOUND THEN
+    v_missing := smarter_private.fn_ca_money_owner_notice('freeze:' || p_freeze.id || ':alarm', 'money_freeze',
+      'The Money Alarm Tripped During A Freeze',
+      format('Chip Moves Were Already Stopped When The Alarm Saw %s Chips Leave The House In An Hour. Read What It Saw Before Unfreezing.',
+        to_char(v_seen::numeric, 'FM999,999,999,999')), c_link);
+  END IF;
+  RETURN v_missing + smarter_private.fn_ca_money_owner_notice('freeze:' || p_freeze.id || ':opened', 'money_freeze',
     'Money Freeze: Chip Moves Are Stopped',
     CASE WHEN v_out IS NOT NULL
          THEN format('The Money Alarm Stopped Chip Moves At %s Chicago Time After %s Chips Left The House In An Hour.',
@@ -237,6 +255,8 @@ DECLARE
   v_fr      jsonb;
   v_out_sum numeric;
   v_out_n   bigint;
+  v_out_who bigint;
+  v_all_who bigint;
   v_warn    numeric;
   v_stop    numeric;
   v_hf_sum  numeric;
@@ -271,10 +291,11 @@ BEGIN
   v_cap := (s ->> 'max_hits_per_signal')::integer;
   v_out_win := coalesce((s ->> 'outflow_window_minutes')::integer, 60);
 
-  -- A freeze the alarm caused and a person cleared: that person has judged the
-  -- chips that left before the clear. Outflow is counted from the clear on, so
-  -- the same chips never freeze twice and the next chips always can.
-  SELECT max(f.cleared_at) INTO v_reset
+  -- A freeze the alarm tripped in and a person cleared: that person was shown
+  -- the chips the alarm had counted. Outflow is counted from that trip on, so
+  -- the same chips never freeze twice and the next chips always can, those that
+  -- left while the freeze was open included: nobody was shown them.
+  SELECT max(t.tripped_at) INTO v_reset
     FROM smarter_private.ca_money_tripwire_freeze_trips t
     JOIN public.ca_emergency_money_freeze f ON f.id = (t.result ->> 'freeze_id')::uuid
    WHERE f.cleared_at <= v_at;
@@ -338,8 +359,9 @@ BEGIN
   --    Horse, is counted
   --    for the alert and never for the freeze.
   SELECT coalesce(sum(l.amount) FILTER (WHERE NOT x.fund), 0), count(*) FILTER (WHERE NOT x.fund),
-         coalesce(sum(l.amount), 0), count(*)
-    INTO v_out_sum, v_out_n, v_all_sum, v_all_n
+         coalesce(sum(l.amount), 0), count(*),
+         count(DISTINCT l.to_entity_id) FILTER (WHERE NOT x.fund), count(DISTINCT l.to_entity_id)
+    INTO v_out_sum, v_out_n, v_all_sum, v_all_n, v_out_who, v_all_who
     FROM public.chip_ledger l
     CROSS JOIN LATERAL (SELECT l.from_type = 'club_treasury' AND l.to_type = 'player_wallet'
                                AND EXISTS (SELECT 1 FROM smarter_private.ca_money_tripwire_excluded_categories ex
@@ -408,6 +430,7 @@ BEGIN
       'threshold', CASE WHEN v_out_sum > v_stop THEN v_stop ELSE v_warn END,
       'evidence', jsonb_build_object(
         'legs', CASE WHEN v_out_sum > v_stop THEN v_out_n ELSE v_all_n END,
+        'recipients', CASE WHEN v_out_sum > v_stop THEN v_out_who ELSE v_all_who END,
         'horse_funding_total', v_all_sum - v_out_sum,
         'warn_threshold', v_warn,
         'freeze_threshold', v_stop,
@@ -640,9 +663,11 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- A freeze whose notice did not get through is told again.
+  -- A freeze whose notice did not get through is told again, for a day after it
+  -- ended and for as long as it is open.
   PERFORM smarter_private.fn_ca_money_freeze_notices(f)
-     FROM public.ca_emergency_money_freeze f WHERE f.opened_at > v_t0 - interval '24 hours';
+     FROM public.ca_emergency_money_freeze f
+    WHERE f.cleared_at IS NULL OR f.cleared_at > v_t0 - interval '24 hours';
 
   -- A run that no longer sees an episode resolves it and its alert.
   WITH closed AS (
@@ -700,8 +725,9 @@ BEGIN
    ORDER BY (f.cleared_at IS NULL) DESC, f.opened_at DESC LIMIT 1;
   IF FOUND THEN
     SELECT t.* INTO v_trip FROM smarter_private.ca_money_tripwire_freeze_trips t
-     WHERE t.result ->> 'freeze_id' = v_row.id::text AND t.opened
-     ORDER BY t.tripped_at DESC LIMIT 1;
+     WHERE t.result ->> 'freeze_id' = v_row.id::text
+     -- The trip that opened it, or what the alarm saw in one opened by hand.
+     ORDER BY t.opened DESC, t.tripped_at DESC LIMIT 1;
     SELECT i.* INTO v_inc FROM smarter_private.ca_money_tripwire_incidents i WHERE i.id = v_trip.incident_id;
     IF v_inc.id IS NOT NULL THEN
       -- What the alarm saw when it froze, not what is left of that hour now.
@@ -726,7 +752,10 @@ BEGIN
         'tripped_at', v_trip.tripped_at, 'amount', v_seen -> 'observed', 'threshold', v_seen -> 'threshold',
         'window_minutes', v_seen -> 'window_minutes', 'movements', v_seen -> 'legs',
         'top_categories', v_cats, 'routes', v_routes,
-        'recipients', (SELECT coalesce(sum((r ->> 'recipients')::bigint), 0) FROM jsonb_array_elements(v_routes) r),
+        -- One account paid on two routes is one recipient. Evidence written
+        -- before 20261226034839 kept only the count of each route.
+        'recipients', coalesce((v_seen ->> 'recipients')::bigint,
+          (SELECT coalesce(sum((r ->> 'recipients')::bigint), 0) FROM jsonb_array_elements(v_routes) r)),
         'known_routine', jsonb_build_object(
           'matches', v_total > 0 AND v_known >= 0.95 * v_total,
           'share_percent', CASE WHEN v_total > 0 THEN round(100 * v_known / v_total, 1) ELSE 0 END,
@@ -737,13 +766,41 @@ BEGIN
     'open', v_row.id IS NOT NULL AND v_row.cleared_at IS NULL,
     'freeze', CASE WHEN v_row.id IS NULL THEN NULL ELSE jsonb_build_object(
       'id', v_row.id, 'opened_at', v_row.opened_at, 'reason', v_row.reason,
-      'automatic', v_inc.id IS NOT NULL, 'cleared_at', v_row.cleared_at, 'clear_reason', v_row.clear_reason) END,
+      'automatic', coalesce(v_trip.opened, false), 'cleared_at', v_row.cleared_at, 'clear_reason', v_row.clear_reason) END,
     'evidence', v_evidence,
     'history', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'opened_at', f.opened_at, 'cleared_at', f.cleared_at,
                          'reason', f.reason, 'clear_reason', f.clear_reason) ORDER BY f.opened_at DESC), '[]'::jsonb)
                   FROM (SELECT * FROM public.ca_emergency_money_freeze ORDER BY opened_at DESC LIMIT 10) f));
 END;
 $function$;
+
+-- The screen ends the freeze its reader was shown. Between the reading and the
+-- key another owner may clear it and the alarm may open a new one; the plain
+-- clear would end that one unread. Everything else is the plain clear's.
+CREATE FUNCTION public.fn_ca_emergency_money_freeze_clear_one(p_freeze_id uuid, p_reason text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+BEGIN
+  IF NOT public.fn_caller_session_is_live() THEN
+    RAISE EXCEPTION 'SESSION_REVOKED: this session is signed out - sign in again' USING ERRCODE = '28000';
+  END IF;
+  IF public.fn_ca_emergency_money_freeze_caller() IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'refused_reason', 'not_owner');
+  END IF;
+  -- The lock an open and a clear take, so the answer holds until this commits.
+  PERFORM pg_catalog.pg_advisory_xact_lock(hashtext('ca_emergency_money_freeze'));
+  IF EXISTS (SELECT 1 FROM public.ca_emergency_money_freeze f
+              WHERE f.cleared_at IS NULL AND f.id IS DISTINCT FROM p_freeze_id) THEN
+    RETURN jsonb_build_object('ok', false, 'refused_reason', 'another_freeze');
+  END IF;
+  RETURN public.fn_ca_emergency_money_freeze_clear(p_reason);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.fn_ca_emergency_money_freeze_clear_one(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_ca_emergency_money_freeze_clear_one(uuid, text) TO authenticated, service_role;
 
 REVOKE ALL ON FUNCTION public.fn_ca_money_tripwire(timestamptz, boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_money_tripwire(timestamptz, boolean) TO service_role;
@@ -789,6 +846,7 @@ END $probe$;
 -- here, to prove it runs; the gate below reads this minute.
 -- @probe-for: public.fn_ca_money_tripwire
 -- @probe-for: public.fn_ca_emergency_money_freeze_evidence
+-- @probe-for: public.fn_ca_emergency_money_freeze_clear_one
 DO $probe$
 DECLARE
   v_res jsonb;
@@ -800,6 +858,11 @@ BEGIN
   v_res := public.fn_ca_emergency_money_freeze_evidence();
   IF (v_res ->> 'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION 'freeze evidence probe: %', v_res;
+  END IF;
+  -- No freeze has this id: an open one stays open, and with none there is nothing to end.
+  v_res := public.fn_ca_emergency_money_freeze_clear_one('00000000-0000-4000-8000-00000000f7ee', 'the install probe ends nothing');
+  IF coalesce(v_res ->> 'refused_reason', '') NOT IN ('another_freeze', 'not_open') THEN
+    RAISE EXCEPTION 'freeze clear probe: %', v_res;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN

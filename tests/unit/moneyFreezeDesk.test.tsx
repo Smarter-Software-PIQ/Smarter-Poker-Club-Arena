@@ -17,7 +17,7 @@ vi.mock('../../src/components/common/confirmDialog', () => ({ confirmDialog }));
 const rpc = vi.mocked(supabase.rpc);
 const originalRpc = rpc.getMockImplementation();
 const EVIDENCE = 'fn_ca_emergency_money_freeze_evidence';
-const CLEAR = 'fn_ca_emergency_money_freeze_clear';
+const CLEAR = 'fn_ca_emergency_money_freeze_clear_one';
 
 const frozen = (id = 'f1', category = 'horse_funding') => ({
   ok: true,
@@ -157,7 +157,7 @@ describe('the Money Freeze desk', () => {
     fireEvent.click(await key());
     fireEvent.click(screen.getByRole('button', { name: /Unfreeze|Checking/ }));
     expect(await screen.findByText(/Unfrozen\. Chips Can Move Again/)).toBeInTheDocument();
-    expect(clears).toEqual([{ p_reason: 'Checked: Horse top-up' }]);
+    expect(clears).toEqual([{ p_freeze_id: 'f1', p_reason: 'Checked: Horse top-up' }]);
     expect(screen.queryByRole('button', { name: 'Unfreeze' })).toBeNull();
   });
 
@@ -172,6 +172,20 @@ describe('the Money Freeze desk', () => {
     ).toBeGreaterThan(0);
     expect(confirmDialog).not.toHaveBeenCalled();
     expect(clears).toEqual([]);
+  });
+
+  it('promises nothing about counted chips when the alarm counted none', async () => {
+    const byHand = frozen();
+    byHand.freeze.automatic = false;
+    answers = [{ ...byHand, evidence: null }];
+    open();
+    await key();
+    writeReason('Checked: Horse top-up');
+    fireEvent.click(await key());
+    await waitFor(() => expect(confirmDialog).toHaveBeenCalledTimes(1));
+    expect(confirmDialog.mock.calls[0]![0].message).toBe(
+      'Buy-Ins, Payouts And Cashiers Start Again At Once.'
+    );
   });
 
   it('tells anyone but the owner so, and offers no Unfreeze', async () => {
