@@ -99,6 +99,17 @@ INSERT INTO public.accounting_tournament_fee_batches SELECT r.id, CASE WHEN t.n%
   FROM public.rake_records r JOIN (SELECT id, row_number() OVER (ORDER BY id) n FROM public.tournaments) t ON t.id=r.tournament_id WHERE t.n%4<>0 OR random()<0.95;
 ANALYZE;
 """
+# Some questions read the clock themselves, in whole minutes, and the old answers and the new ones are read minutes
+# apart on a slow runner. Those start from the same ages, half a minute from the nearest boundary. A question asked
+# at a fixed instant keeps the fixed dates.
+DATES = """
+ALTER TABLE public.tournaments ADD COLUMN was timestamptz, ADD COLUMN age interval;
+UPDATE public.tournaments SET was = updated_at, age = date_trunc('minute', now() - updated_at + interval '30 seconds') + interval '30 seconds';
+ALTER TABLE public.tables ADD COLUMN was timestamptz, ADD COLUMN age interval;
+UPDATE public.tables SET was = last_human_seen_at, age = date_trunc('minute', now() - last_human_seen_at + interval '30 seconds') + interval '30 seconds';
+"""
+FIXED_DATES = 'UPDATE public.tournaments SET updated_at = was; UPDATE public.tables SET last_human_seen_at = was;'
+SAME_AGES = 'UPDATE public.tournaments SET updated_at = now() - age; UPDATE public.tables SET last_human_seen_at = now() - age;'
 AT = 'public.games g CROSS JOIN public.instants i'
 # The clock is asked for every game at every instant. What only passes its answer on is asked for every game and
 # every instant, but not every pair: the old body costs 11 ms a call on Linux, as it did in production.
@@ -147,11 +158,13 @@ def main():
         try:
             c.start()
             c.psql(FIXTURE)
+            c.psql(DATES)
             for version, name, body_md5 in BEFORE:
                 c.psql(old_source(version, name, body_md5))
             answers, timed, distinct = {}, {}, {}
             for phase in ('before', 'after'):
                 for name, (call, rows, order) in ASKED.items():
+                    c.psql(FIXED_DATES if 'i.at' in call else SAME_AGES)
                     answers[phase, name], distinct[name] = c.val(
                         "SELECT md5(string_agg(coalesce(a.v,'-'),',' ORDER BY a.o))||' '||count(DISTINCT a.v) FROM (SELECT (%s)::text AS v, row_number() OVER (ORDER BY %s) AS o FROM %s OFFSET 0) a"
                         % (call, order, rows)).split()
