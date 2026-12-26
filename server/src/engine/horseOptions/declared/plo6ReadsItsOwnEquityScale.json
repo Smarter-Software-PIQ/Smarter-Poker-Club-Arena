@@ -1,0 +1,49 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "plo6ReadsItsOwnEquityScale",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "sweepF 2026-12-25 (owner rule: PLO6 is its own game and never reads another game's numbers). PLO6 only, cash and tournaments, default off (read === true); every other game untouched. The multiway value-bet bars (multiwayValueBar: 0.80, 0.62, 0.52 heads-up) keep their percentile on PLO6's own equity scale (20,000 dealt PLO6 flops, HorsePlo6EquityScale.ts), not on the Hold'em / PLO4 average. Structural: no value against people has been shown",
+    "since": "PLO6 lane",
+    "receipts": [
+      {
+        "key": "plo6_own_equity_scale_read",
+        "consumer": "HorseLogic.decide (HorsePlo6EquityScale, plo6ReadsItsOwnEquityScale)",
+        "note": "default-off plo6ReadsItsOwnEquityScale: per-hand rule receipt, a multiway PLO6 decision set its value bars on PLO6's own equity scale (before none: a read, not a change; a change is only seen by replay)",
+        "since": "PLO6 lane"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["plo6_own_equity_scale_read"]
+  },
+  "omahaBasis": {
+    "kind": "exempt",
+    "exemption": "other_game",
+    "why": "PLO6: outside PLO4/PLO5 cash (which equity scale the PLO6 value bars read; it adds no rule)"
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "PLO6 (its multiway value bars read an equity scale dealt from PLO6 hands; default off)"
+  },
+  "costLaw": "engine/aPlo6ValueBarKeepsItsShareOfPlo6HandsIsFast.law.test.ts",
+  "actedReceipts": {
+    "prefixes": ["plo6_own_equity_scale_"]
+  },
+  "league": [
+    {
+      "name": "plo6_reads_its_own_equity_scale_6max",
+      "variant": "plo6",
+      "seats": 6,
+      "pairs": 3000,
+      "productionStyles": true,
+      "a": {
+        "plo6ReadsItsOwnEquityScale": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorsePlo6EquityScale.ts": "the equity scale of the multiway PLO6 value bars (dealt PLO6 flops) for the default-off plo6ReadsItsOwnEquityScale (sweepF, 2026-12-25); off never read"
+  }
+}

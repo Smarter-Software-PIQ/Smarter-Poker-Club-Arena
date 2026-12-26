@@ -77,7 +77,7 @@ function opponentCountBars(source: string): string[] {
 }
 
 const onTheScale = (bar: string): boolean =>
-  /multiwayValueBar\([^)]*\b(oppCount|opponents\.length)\)/.test(bar) ||
+  /multiwayValueBar\([^)]*\b(oppCount|opponents\.length)(, equityScale)?\)/.test(bar) ||
   /multiwayRiverAirBar\(/.test(bar);
 
 describe('a multiway betting bar never rises with the number of opponents', () => {
