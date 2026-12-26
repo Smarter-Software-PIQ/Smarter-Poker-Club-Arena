@@ -80,7 +80,7 @@ PY
 }
 
 play() { # image, label
-  local image="$1" label="$2" address key deadline fault=''
+  local image="$1" label="$2" address key deadline lost fault=''
   wait_for_a_clear_quarter
   log "$label engine: $image"
   stop_play
@@ -130,7 +130,11 @@ play() { # image, label
       sleep 5
     done
   fi
-  db -At < "$HERE/measure.sql" | jq -c --arg fault "$fault" 'if $fault == "" then . else . + {harnessError: $fault} end' > "$OUT/$label.json"
+  # Calls the engine made to the database that never answered. Reported, never judged; null when it could not be read.
+  lost="$(curl -fsS -m 5 "http://127.0.0.1:$ENGINE_PORT/metrics" 2>/dev/null \
+    | awk '/^poker_db_lost_replies_total[{ ]/ { n += $NF; seen = 1 } END { if (seen) print n; else print "null" }')" || lost=null
+  db -At < "$HERE/measure.sql" | jq -c --arg fault "$fault" --argjson lost "${lost:-null}" \
+    '. + {lostReplies: $lost} | if $fault == "" then . else . + {harnessError: $fault} end' > "$OUT/$label.json"
   docker logs "$ENGINE" > "$OUT/$label-engine.log" 2>&1 || true
   log "$label: $(cat "$OUT/$label.json")"
   stop_play

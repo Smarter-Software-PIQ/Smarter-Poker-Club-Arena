@@ -47,6 +47,7 @@ export function summaryOf(result, candidate, serving) {
     row('Hands over 250 ms late', 'lateHands'),
     row('Add-on break served in', 'addOnSeconds', ' s'),
     row('Horses who missed the add-on', 'addOnUnserved'),
+    row('Lost database replies', 'lostReplies'),
     '',
   ].join('\n');
 }
