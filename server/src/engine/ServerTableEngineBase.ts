@@ -7748,10 +7748,9 @@ export abstract class ServerTableEngineBase {
     // Hold reconciliation above still sees the complete list.
     const unanswered = this.unansweredSeatMoves(pending);
     const unansweredIds = new Set(unanswered.map((m) => m.move_id));
-    const movable = [
-      ...pending.filter((m) => !this.heldDepartures?.has(m.source_occupancy_id)),
-      ...unanswered,
-    ];
+    const movable = [...pending, ...unanswered].filter(
+      (m) => !this.heldDepartures?.has(m.source_occupancy_id)
+    );
     // Enforce the single shared runnability predicate (`isSeatMoveRunnableNow`)
     // across both `announcePendingSeatMoves()` and `executePendingSeatMoves()`.
     const runOpts: ExecuteSeatMovesOptions = {

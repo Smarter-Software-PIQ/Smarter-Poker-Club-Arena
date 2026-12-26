@@ -192,6 +192,15 @@ describe.each([
     expect(sent).toHaveLength(3);
   });
 
+  it('is never asked again to move once the player has asked to leave', async () => {
+    const { e, mover, move } = table(isHorse);
+    answers(lost, lost);
+    await expect(e.executePendingSeatMoves({ announcedOnly: true }, [move])).rejects.toThrow();
+    e.heldDepartures = new Map([[mover.occupancy_id, {}]]);
+    await e.executePendingSeatMoves({ announcedOnly: true }, []);
+    expect(sent).toHaveLength(2);
+  });
+
   it('never holds the next deal when the receipt cannot be read either', async () => {
     const { e, seats, move } = table(isHorse);
     answers(lost, lost, lost, lost);
