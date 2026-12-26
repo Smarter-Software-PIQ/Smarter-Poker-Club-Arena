@@ -78,8 +78,7 @@
    club lobby, where it is the club's own door and stands on its own; the
    cashier, where a player arrives having run out; and inside a buy-in, rebuy or
    add-on modal, where it follows the balance row and needs only the gap.
-   Nothing is drawn here - the shell is painted - so this is placement and
-   nothing else. */
+   Layout is shared and appearance is scoped to the entry button. */
 .diamonds-to-chips,
 .lobby-diamond-games,
 .promotions-diamond-games,
@@ -750,6 +749,120 @@
     color: var(--club-blue-bright);
     text-shadow: 0 0 10px rgba(22, 143, 255, 0.6);
   }
+}
+
+/* Diamond Spins uses a panoramic header in Promotions and the same gem on compact entry controls. */
+.cb-action.diamond-spins-entry {
+  container-type: inline-size;
+  grid-template-columns: 18% minmax(0, 1fr) auto;
+  gap: 3%;
+  padding: 10px 4%;
+  aspect-ratio: auto;
+  min-width: 0;
+  border: 1px solid #488bc4;
+  border-radius: 10px;
+  background: radial-gradient(ellipse at left, #144574, #03132c 70%);
+  overflow: hidden;
+}
+.diamond-spins-entry::before {
+  display: none;
+}
+.diamond-spins-entry .cb-action__icon {
+  background: url('/rewards/daily-v2/diamonds.webp') center / contain no-repeat;
+  aspect-ratio: 1;
+}
+.diamond-spins-entry .cb-action__icon svg {
+  display: none;
+}
+.diamond-spins-entry .cb-action__copy {
+  justify-items: start;
+  text-align: left;
+  gap: 4px;
+}
+.diamond-spins-entry .cb-action__label {
+  font:
+    italic 800 clamp(14px, 5.3cqw, 23px)/1.12 Inter,
+    system-ui,
+    sans-serif;
+  white-space: normal;
+  letter-spacing: 0;
+  text-transform: none;
+  overflow: visible;
+}
+.diamond-spins-entry .cb-action__sublabel {
+  display: block;
+  font:
+    650 clamp(11px, 3.55cqw, 15px)/1.2 Inter,
+    system-ui,
+    sans-serif;
+  color: #b6dfff;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.diamond-spins-entry .cb-action__indicator {
+  background: linear-gradient(#1584f4, #004ec3 55%, #033d98);
+  border-radius: 20px;
+  border: 1px solid #368ef9;
+  font:
+    800 21px/1 Inter,
+    system-ui,
+    sans-serif;
+  padding: 3px 12px;
+}
+.promotions-diamond-games .diamond-spins-entry {
+  display: block;
+  padding: 0;
+}
+.promotions-diamond-games .diamond-spins-entry .cb-action__icon {
+  position: absolute;
+  inset: 0 0 auto;
+  height: clamp(69px, 19cqw, 100px);
+  aspect-ratio: auto;
+  background:
+    url('/rewards/daily-v2/diamonds.webp') 94% center / auto 84% no-repeat,
+    radial-gradient(ellipse at 82% 85%, #1355a1, transparent 55%),
+    linear-gradient(105deg, #021128, #083260);
+}
+.promotions-diamond-games .diamond-spins-entry .cb-action__copy {
+  position: relative;
+  display: block;
+}
+.promotions-diamond-games .diamond-spins-entry .cb-action__label {
+  display: flex;
+  align-items: center;
+  height: clamp(69px, 19cqw, 100px);
+  padding: 0 32% 0 5%;
+  text-transform: uppercase;
+  font-size: clamp(18px, 6.2cqw, 28px);
+}
+.promotions-diamond-games .diamond-spins-entry .cb-action__sublabel {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  text-wrap: balance;
+  padding: 6px 86px 6px 5%;
+  border-top: 1px solid #3976aa;
+  background: linear-gradient(98deg, #0a2546, #03132c 70%);
+}
+.promotions-diamond-games .diamond-spins-entry .cb-action__indicator {
+  position: absolute;
+  right: 3%;
+  bottom: 9px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.promotions-diamond-games .diamond-spins-entry .cb-action__indicator::before {
+  content: 'Play';
+  font:
+    italic 800 14px/1 Inter,
+    system-ui,
+    sans-serif;
+}
+
+/* The full balance already appears in the entry explanation at every width. */
+.diamond-spins-entry .cb-action__value {
+  display: none;
 }
 
 @media (max-width: 430px) {
