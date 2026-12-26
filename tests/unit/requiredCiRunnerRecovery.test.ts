@@ -2054,7 +2054,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       native_qualification_image:
         'bfa42b6b249314ab3191e5a4c8b5bc09ed3da27edbfdd25cf0669bc71a453c9a',
       // Added 2026-11-28 (Wave A-1): builds server/Dockerfile and runs offline hist215 native smoke on server PRs.
-      server_dockerfile_smoke: 'db784a0eb43d883ca49baf0c049062b7333ff9530d992acf27d007f5f6853fed',
+      // Moved 2026-12-26: it also compiles the engine inside its release image's memory.
+      server_dockerfile_smoke: '6a89e5baea5ac0ffcc28e878f43aa002ef295fef392c6666111d37cd7be909b8',
       // Moved 2026-11-19: `server` also requires native_qualification_image.
       // Moved 2026-11-28 (Wave A-1): `server` also requires server_dockerfile_smoke.
       server: '3d1cadfba58f2dc07ea65dd32117e76d626efaf2a0309b6fc53a3a0696e751c2',
