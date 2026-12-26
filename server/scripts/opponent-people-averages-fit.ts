@@ -28,6 +28,7 @@ import {
   type ExploitStat,
 } from '../src/engine/HorseOpponentExploit.js';
 import { readScopeOf } from '../src/engine/HorseMind.js';
+// @ts-expect-error untyped pure ops library
 import { sameMean } from '../../scripts/ops/holdem-tournament-raise-defence-people-fit.mjs';
 
 export const GATES = Object.freeze({ minN: 40, minPeople: 8, personShareMax: 0.2 });
