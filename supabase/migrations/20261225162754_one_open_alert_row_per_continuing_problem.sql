@@ -158,7 +158,10 @@ $o$;
           THEN operational_alert_events.severity
 $o$;
 BEGIN
-  IF md5(v_def) IS DISTINCT FROM '3ebe2e112990d38012f1e41c8e01bc3c' THEN
+  -- 3ebe2e11 is live: World Hub's 20261221202350 replaced the body this
+  -- repository last installed (42d7a1af, 20261015183650). The anchors below and
+  -- the post-image after the edit admit only the live one.
+  IF md5(v_def) NOT IN ('3ebe2e112990d38012f1e41c8e01bc3c', '42d7a1af30b4f8e83c40ad9dd21de11c') THEN
     RAISE EXCEPTION 'one-row-per-problem-20261225: writer pre-image drift: got %', md5(v_def);
   END IF;
   IF (length(v_def) - length(replace(v_def, v_start, ''))) / length(v_start) <> 1
@@ -289,6 +292,18 @@ BEGIN
   PERFORM set_config('app.in_operational_alert_twin_close', '', true);
 END
 $link$;
+DO $post$ BEGIN
+  IF md5(pg_get_functiondef('public.fn_record_operational_alert(text,text,text,text,text,jsonb)'::regprocedure)) IS DISTINCT FROM 'c0a77cce37f8a05acc9facc335ac646e' THEN
+    RAISE EXCEPTION 'post-image drift: public.fn_record_operational_alert';
+  END IF;
+END $post$;
+
+DO $post$ BEGIN
+  IF md5(pg_get_functiondef('smarter_private.host_heartbeat_check()'::regprocedure)) IS DISTINCT FROM '676c5446c56e163cfa5aaf1f97c65c86' THEN
+    RAISE EXCEPTION 'post-image drift: smarter_private.host_heartbeat_check';
+  END IF;
+END $post$;
+
 -- Runs the body installed above once and undoes it.
 -- @probe-for: smarter_private.fn_record_operational_condition
 DO $probe$

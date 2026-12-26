@@ -24,7 +24,8 @@ DECLARE
   v_status constant text := $o$    v_status := CASE WHEN n->'data'->>'green'='true' OR $o$;
   v_severity constant text := $o$        THEN n->'data'->>'severity' ELSE 'warning' END;
 $o$;
-  v_kind constant text := $o$         AND e.id < v_id AND e.alertname LIKE 'financial_attestation:%';$o$;
+  v_kind constant text := $o$       WHERE e.source IN ('owner-operational-notifications', 'owner-operational-push') AND e.status = 'firing'
+         AND e.id < v_id AND e.alertname LIKE 'financial_attestation:%';$o$;
 BEGIN
   IF md5(v_def) IS DISTINCT FROM '1d82b3e152b5acdba36f368f11d40fd0' THEN
     RAISE EXCEPTION 'green-attestation-20261226: pre-image drift: got %', md5(v_def);
@@ -38,7 +39,8 @@ BEGIN
   v_def := replace(v_def, v_severity, v_severity || $n$    -- A GREEN ATTESTATION NEVER OPENS (20261226): resolved above, and info here.
     IF n->>'type'='financial_attestation' AND v_status='resolved' THEN v_severity := 'info'; END IF;
 $n$);
-  v_def := replace(v_def, v_kind, $n$         AND e.id < v_id AND e.alertname LIKE 'financial_attestation:%'
+  v_def := replace(v_def, v_kind, $n$       WHERE e.source IN ('owner-operational-notifications', 'owner-operational-push') AND e.status = 'firing'
+         AND e.id < v_id AND e.alertname LIKE 'financial_attestation:%'
          -- Its own kind only: the burn-in gate and chip integrity are two measurements.
          AND coalesce((e.payload#>'{original_notification,data}') ? 'gate', false) = coalesce((n->'data') ? 'gate', false);$n$);
   EXECUTE v_def;
@@ -56,6 +58,12 @@ UPDATE public.operational_alert_events e
  WHERE e.source = 'owner-operational-notifications' AND e.status = 'firing'
    AND e.alertname LIKE 'financial_attestation:%'
    AND e.payload#>>'{original_notification,data,gate}' = 'green';
+DO $post$ BEGIN
+  IF md5(pg_get_functiondef('public.fn_try_record_owner_notification(uuid)'::regprocedure)) IS DISTINCT FROM 'da73ce7beb6376d04761897a3715589b' THEN
+    RAISE EXCEPTION 'post-image drift: public.fn_try_record_owner_notification';
+  END IF;
+END $post$;
+
 -- Runs the body installed above once and undoes it.
 -- @probe-for: public.fn_try_record_owner_notification
 DO $probe$
