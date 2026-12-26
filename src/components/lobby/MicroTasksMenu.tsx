@@ -1016,6 +1016,22 @@ export default function MicroTasksMenu({
                   </div>
                 )}
 
+                {modal.outcome?.mode === 'store' && (
+                  <div className="micro-task-modal__notice">
+                    <p>
+                      Install Only If Free. Stop If Asked To Pay. Return Here To Check Your
+                      Diamonds.
+                    </p>
+                    <a
+                      className="micro-task-modal__cta"
+                      href={modal.outcome.storeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open {modal.outcome.storeName}
+                    </a>
+                  </div>
+                )}
                 {(modal.outcome?.mode === 'frame' || modal.outcome?.mode === 'internal') && (
                   <TaskFrame
                     title={taskWords(modal.offer.title)}

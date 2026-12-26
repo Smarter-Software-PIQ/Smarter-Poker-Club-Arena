@@ -315,7 +315,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     unmount();
   });
 
-  it('keeps the survey and web tasks in the drawer and refuses store exits', async () => {
+  it('keeps the survey and web tasks in the drawer and offers only an explicit store link after a successful start', async () => {
     const survey = buildOffer({
       id: 'smarter:survey',
       provider: 'smarterpoker',
@@ -421,8 +421,11 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     fireEvent.click(cards[1] as HTMLElement);
     const storeDialog = await screen.findByRole('dialog', { name: 'Install Poker Companion' });
     fireEvent.click(within(storeDialog).getByRole('button', { name: 'Launch Task' }));
-    expect(await within(storeDialog).findByText(/Cannot Open Inside/)).toBeTruthy();
-    expect(storeDialog.querySelector('a,iframe')).toBeNull();
+    const link = await within(storeDialog).findByRole('link', { name: 'Open Apple App Store' });
+    expect(link.getAttribute('href')).toBe('https://apps.apple.com/us/app/id999999');
+    expect(link.getAttribute('rel')).toContain('noopener');
+    expect(storeDialog.querySelector('iframe')).toBeNull();
+    expect(onAssignOut).not.toHaveBeenCalled();
     fireEvent.click(within(storeDialog).getByRole('button', { name: 'Close Task Drawer' }));
     fireEvent.click(cards[2] as HTMLElement);
     const webDialog = await screen.findByRole('dialog', { name: 'Opinion Web Survey' });

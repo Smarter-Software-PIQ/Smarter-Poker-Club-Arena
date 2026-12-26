@@ -280,6 +280,7 @@ export type EarnFeedState = {
 };
 
 export type PartnerLaunchOutcome =
+  | { mode: 'store'; storeUrl: string; storeName: 'Apple App Store' | 'Google Play' }
   | { mode: 'internal'; path: string }
   | { mode: 'frame'; frameUrl: string }
   /** `retry`: nothing was opened or started, and the same press may work next time. */
@@ -432,6 +433,31 @@ export function allowedStoreUrl(raw: string): string | null {
     const host = url.hostname.toLowerCase();
     if (host && !APPLE_STORE_HOSTS.has(host)) return null;
     return url.toString();
+  }
+  return null;
+}
+
+// A recognized store host alone can also serve search, account and redirect
+// pages. Only the partner launch response may supply an app listing.
+function appListing(raw: unknown): Extract<PartnerLaunchOutcome, { mode: 'store' }> | null {
+  if (typeof raw !== 'string' || raw.length > 2048) return null;
+  const safe = httpsUrl(raw);
+  if (!safe) return null;
+  const url = new URL(safe);
+  if (
+    url.origin === 'https://apps.apple.com' &&
+    /^\/(?:[a-z]{2}\/)?app\/(?:[\w.%-]+\/)?id[1-9]\d*\/?$/i.test(url.pathname)
+  ) {
+    return { mode: 'store', storeName: 'Apple App Store', storeUrl: safe };
+  }
+  const ids = url.searchParams.getAll('id');
+  if (
+    url.origin === 'https://play.google.com' &&
+    url.pathname === '/store/apps/details' &&
+    ids.length === 1 &&
+    /^[a-z]\w*(?:\.[a-z]\w*)+$/i.test(ids[0])
+  ) {
+    return { mode: 'store', storeName: 'Google Play', storeUrl: safe };
   }
   return null;
 }
@@ -2087,6 +2113,11 @@ export async function launchPartnerMicroTask(
     return stopped ?? { mode: 'internal', path: PLAYER_SURVEY_PATH };
   }
   const targetUrl = text(offer.clickUrl || offer.startUrl);
+  if (
+    offer.moneyTask ||
+    offer.warnings?.some((w) => OFFER_WARNINGS.has(w) && w !== 'New Users Only')
+  )
+    return refused('Do Not Pay To Earn Diamonds. Choose Another Task.', false);
   if (needsPhone(offer) || allowedStoreUrl(targetUrl) || sameOriginPath(targetUrl))
     return unavailable();
   if (!targetUrl) {
@@ -2113,12 +2144,13 @@ export async function launchPartnerMicroTask(
     // 502: the partner's own page is gone, so asking again changes nothing.
     if (!response.ok) return refused(text(body.error), response.status !== 502);
 
-    if (body.mode !== 'store' && body.mode !== 'frame') return refused('');
-    if (
-      body.mode !== 'frame' ||
-      body.frameBlocked === true ||
-      (body.openIn && body.openIn !== 'frame')
-    )
+    if (body.mode === 'store') {
+      const listing = appListing(body.storeUrl);
+      if (!listing || body.ok === false) return unavailable();
+      return (await start()) ?? listing;
+    }
+    if (body.mode !== 'frame') return refused('');
+    if (body.frameBlocked === true || (body.openIn && body.openIn !== 'frame'))
       return unavailable();
     const frameUrl = httpsUrl(body.frameUrl || targetUrl);
     if (
