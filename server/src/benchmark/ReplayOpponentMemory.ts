@@ -36,7 +36,7 @@ import {
   type HorseMindDecisionEffect,
   type HorseMindSandbox,
 } from '../engine/HorseMind.js';
-import { seedFastRandom } from '../engine/HorseEval.js';
+import { restoreFastRandom, seedFastRandom } from '../engine/HorseEval.js';
 import { harnessStreamSeedFor } from '../engine/harnessStreamSeed.js';
 import {
   drainFires,
@@ -71,6 +71,7 @@ import {
   type ReplayProfile,
   replayNodeKey,
   type stateAt,
+  isLiveDrawSeed,
 } from '../engine/HorseComplaintReplay.js';
 
 /** One retained hand as the pull writes it (hand_history, public columns only), parsed. */
@@ -450,7 +451,9 @@ export function replayAtWithMemory(
   seeds: readonly number[],
   opts: Record<string, unknown> = {},
   /** receives each seed's captured intent effects, in seed order (ReplayHandPlans carries them to the next street) */
-  onEffects?: (effects: readonly HorseMindDecisionEffect[]) => void
+  onEffects?: (effects: readonly HorseMindDecisionEffect[]) => void,
+  /** the live decision's own draw seed (record `rs`); the decision is replayed once more on it into `exact` */
+  exactSeed?: number
 ): ProfileReplay {
   if (!telemetryArmed) {
     enableBrainTelemetry();
@@ -467,8 +470,7 @@ export function replayAtWithMemory(
     reproduced: 0,
   };
   const nodeKey = replayNodeKey(st);
-  for (const seed of seeds) {
-    seedFastRandom(harnessStreamSeedFor(seeds, nodeKey, seed));
+  const decideOnce = () => {
     drainFires();
     let branchNote: ReturnType<typeof decisionBranchSoFar>;
     const scoped = withDecisionFireScope(() => {
@@ -491,6 +493,11 @@ export function replayAtWithMemory(
       branchNote = decisionBranchSoFar();
       return ran;
     });
+    return { scoped, branchNote };
+  };
+  for (const seed of seeds) {
+    seedFastRandom(harnessStreamSeedFor(seeds, nodeKey, seed));
+    const { scoped, branchNote } = decideOnce();
     const captured = scoped.value;
     (out.handReceipts ??= []).push(
       [
@@ -507,6 +514,17 @@ export function replayAtWithMemory(
     const amountBb = replayWagerBb(k, d.amount, st.pn);
     if (amountBb !== null) out.sizesBb.push(amountBb);
     out.decisions.push({ kind: k, amountBb, ...(branchNote ? { branch: branchNote } : {}) });
+  }
+  // THE LIVE DRAW (replay35, 2026-12-25): once more on the live decision's own seed (record `rs`), exactly as the worker
+  // starts a decision (the stream restored to that value, then the brain). Kept apart: no count, receipt or effect of
+  // the seeded replay reads it.
+  if (isLiveDrawSeed(exactSeed)) {
+    restoreFastRandom(exactSeed);
+    const { scoped } = decideOnce();
+    drainFires();
+    const d = scoped.value.value;
+    const k = actionKind(d.action, d.amount, st.pn);
+    out.exact = { kind: k, amountBb: replayWagerBb(k, d.amount, st.pn) };
   }
   return out;
 }

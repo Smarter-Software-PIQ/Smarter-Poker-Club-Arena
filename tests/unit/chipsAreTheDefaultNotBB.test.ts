@@ -48,12 +48,7 @@ describe('chips are the default, in every settings object', () => {
   it('user_table_settings defaults to chips', async () => {
     const { DEFAULT_USER_TABLE_SETTINGS } = await import('../../src/hooks/useUserTableSettings');
     expect(DEFAULT_USER_TABLE_SETTINGS.show_stack_in_bb).toBe(false);
-  });
-
-  it('the panel-facing settings object defaults to chips', () => {
-    // Read as source: importing SettingsPanel drags in the whole table CSS graph.
-    const src = stripComments(read('src/components/table/SettingsPanel.tsx'));
-    expect(src).toMatch(/showStackInBB:\s*false/);
+    expect(DEFAULT_USER_TABLE_SETTINGS.show_stack_in_bb_tournament).toBe(false);
   });
 
   it('the action panel and the seats default to chips when told nothing', () => {
@@ -97,10 +92,16 @@ describe('a supplied setting value is applied, never toggled', () => {
     ).toEqual([]);
   });
 
-  it('TablePage compares against the current value before toggling BB', () => {
-    const src = stripComments(read('src/pages/TablePage.tsx'));
-    expect(src).toMatch(
-      /settingsUpdate\.showStackInBB\s*!==\s*undefined\s*&&[\s\S]{0,120}settingsUpdate\.showStackInBB\s*!==\s*v8Settings\.show_stack_in_bb/
+  it('the table settings panel carries no chips / BB value at all', () => {
+    // Its switches are TableSettingsPanel's, one per kind of game. A copy here
+    // had one answer for both kinds and a reset nothing ever sent.
+    for (const file of [
+      'src/components/table/SettingsPanel.tsx',
+      'src/components/table/TableModalsLayer.tsx',
+    ])
+      expect(stripComments(read(file)), file).not.toMatch(/showStackInBB/);
+    expect(stripComments(read('src/pages/TablePage.tsx'))).not.toMatch(
+      /settingsUpdate\.showStackInBB/
     );
   });
 

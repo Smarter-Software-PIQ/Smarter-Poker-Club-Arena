@@ -31,7 +31,7 @@ describe('completed mint receipts and explicit investigation', () => {
     expect(migration).not.toMatch(/cron\.(schedule|alter_job)/);
   });
   it('runs real PostgreSQL regression on relevant shared inputs', () => {
-    const workflow = read('.github/workflows/informational-alert-state.yml');
+    const workflow = read('.github/workflows/migration-pg17-proofs.yml');
     expect(workflow).toContain('supabase/migrations/**');
     expect(workflow).toContain('run: python3 scripts/ci/test-alert-ledger-roots.py');
     expect(read('scripts/ci/test-alert-ledger-roots.py')).toContain('preimage reproduced');

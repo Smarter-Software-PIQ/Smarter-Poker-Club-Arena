@@ -250,148 +250,165 @@ describe('push-lock.mjs wait-acquire takes, waits, and never steals', () => {
     const ok = lockWorld({ tree: { 300: 1 }, alive: [300] });
     expect(runPushLock(waitAcquire(300, ['--gate-script', 'g.py']), ok.deps)).toBe(0);
   });
+
+  it('wait-gate (what agent-push runs since 2026-12-25) is the same gate check with no lock: busy is never clear', () => {
+    const waitGate = [
+      'wait-gate',
+      '--gate-script',
+      'g.py',
+      '--wait-seconds',
+      '30',
+      '--poll-seconds',
+      '10',
+    ];
+    for (const state of ['running', 'unreadable']) {
+      const w = lockWorld({ gate: () => ({ state, output: state }) });
+      expect(runPushLock(waitGate, w.deps)).toBe(1);
+      expect(w.paths.has(LOCK)).toBe(false);
+      expect(w.files.size).toBe(0);
+      expect(w.out.join('\n')).toMatch(
+        state === 'running' ? /core gate is running/ : /treated as busy/
+      );
+    }
+    // It clears the moment the gate ends, and still takes nothing.
+    let n = 0;
+    const w = lockWorld({
+      gate: () => (++n < 3 ? { state: 'running', output: 'r' } : { state: 'clear', output: 'c' }),
+    });
+    expect(runPushLock(waitGate, w.deps)).toBe(0);
+    expect(w.sleeps()).toBe(2);
+    expect(w.paths.has(LOCK)).toBe(false);
+    expect(w.files.size).toBe(0);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------
 // scripts/agent-push.sh end to end, against a local bare repository that the clone reaches through a
-// github.com URL (url.<bare>.insteadOf), so the helper takes the lock exactly as it does for a lane push.
-// Runs where the old SSD1 lock folder is absent and the fixture is off /Volumes (CI): on the shared Mac the
-// real SSD1 lock would be touched, and a clone under /Volumes cannot carry the lock by design.
+// github.com URL (url.<bare>.insteadOf), so the helper treats the push exactly as it does a lane push.
+// Since 2026-12-25 the helper takes NO clone push lock (the width-one lock held 18 pushes in line; see
+// docs/ops/push-gate-width.md and tests/a-light-push-never-waits-for-a-heavy-one.law.test.ts).
+// Runs where the old SSD1 lock folder is absent and the fixture is off /Volumes (CI).
 // ---------------------------------------------------------------------------------------------------------
-const onIsolatedHost =
-  !existsSync(LEGACY_PUSH_LOCK_PARENT) && !resolve(tmpdir()).startsWith('/Volumes/');
+const onIsolatedHost = !existsSync(LEGACY_PUSH_LOCK_PARENT);
 
-describe.skipIf(!onIsolatedHost)(
-  'scripts/agent-push.sh holds the clone push lock for git push',
-  () => {
-    const helper = resolve(ROOT, 'scripts/agent-push.sh');
-    const FAKE_URL = 'https://github.com/example-org/push-lock-fixture.git';
-    let fixture: string;
-    let bare: string;
-    let clone: string;
-    let tree: string;
-    let hookLog: string;
-    let lockDir: string;
-    let hookExit: string;
-    const children: ChildProcess[] = [];
-    const env = () => gitFixtureEnvironment();
-    const git = (cwd: string, ...args: string[]) => {
-      const r = spawnSync(
-        'git',
-        [
-          '-c',
-          'user.name=F',
-          '-c',
-          'user.email=f@example.invalid',
-          '-c',
-          'commit.gpgsign=false',
-          ...args,
-        ],
-        { cwd, env: env(), encoding: 'utf8' }
-      );
-      if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
-      return r.stdout.trim();
-    };
-    const push = (extra: NodeJS.ProcessEnv = {}) =>
-      spawnSync('bash', [helper], {
-        cwd: tree,
-        env: { ...env(), AGENT_PUSH_LOAD_WAIT_SECONDS: '0', ...extra },
+describe.skipIf(!onIsolatedHost)('scripts/agent-push.sh pushes without the clone push lock', () => {
+  const helper = resolve(ROOT, 'scripts/agent-push.sh');
+  const FAKE_URL = 'https://github.com/example-org/push-lock-fixture.git';
+  let fixture: string;
+  let bare: string;
+  let clone: string;
+  let tree: string;
+  let hookLog: string;
+  let lockDir: string;
+  let hookExit: string;
+  const children: ChildProcess[] = [];
+  const env = () => gitFixtureEnvironment();
+  const git = (cwd: string, ...args: string[]) => {
+    const r = spawnSync(
+      'git',
+      [
+        '-c',
+        'user.name=F',
+        '-c',
+        'user.email=f@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { cwd, env: env(), encoding: 'utf8' }
+    );
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const push = (extra: NodeJS.ProcessEnv = {}) =>
+    spawnSync('bash', [helper], {
+      cwd: tree,
+      env: {
+        ...env(),
+        AGENT_PUSH_LOAD_WAIT_SECONDS: '0',
+        // A private folder for the push lines: the fixture never stands in the Mac's real ones.
+        CA_HEAVY_QUEUE_DIR: join(fixture, 'queue'),
+        HQ_HELD_TICKET: '',
+        ...extra,
+      },
+      encoding: 'utf8',
+    });
+  const remoteRef = () =>
+    spawnSync(
+      'git',
+      ['--git-dir', bare, 'rev-parse', '--verify', '--quiet', 'refs/heads/agent/feature'],
+      {
+        env: env(),
         encoding: 'utf8',
-      });
-    const remoteRef = () =>
-      spawnSync(
-        'git',
-        ['--git-dir', bare, 'rev-parse', '--verify', '--quiet', 'refs/heads/agent/feature'],
-        {
-          env: env(),
-          encoding: 'utf8',
-        }
-      ).stdout.trim();
+      }
+    ).stdout.trim();
 
-    beforeEach(() => {
-      fixture = mkdtempSync(join(tmpdir(), 'push-line-'));
-      bare = join(fixture, 'origin.git');
-      clone = join(fixture, 'clone');
-      tree = join(fixture, 'tree');
-      hookLog = join(fixture, 'hook.log');
-      hookExit = join(fixture, 'hook.exit');
-      writeFileSync(hookExit, '0');
-      spawnSync('git', ['init', '--bare', '--initial-branch=main', bare], { env: env() });
-      git(fixture, 'clone', bare, clone);
-      git(clone, 'commit', '--allow-empty', '-m', 'base');
-      git(clone, 'push', 'origin', 'HEAD:refs/heads/main');
-      git(clone, 'config', 'remote.origin.url', FAKE_URL);
-      git(clone, 'config', `url.${bare}.insteadOf`, FAKE_URL);
-      lockDir = join(clone, '.git', 'ca-push-lock');
-      const hooks = join(fixture, 'hooks');
-      mkdirSync(hooks);
-      // The stub pre-push records who held the clone lock while git was pushing, then passes or fails.
-      writeFileSync(
-        join(hooks, 'pre-push'),
-        `#!/usr/bin/env bash\n{ cat "${lockDir}/owner" 2>/dev/null || echo NO-LOCK; } >> "${hookLog}"\nexit "$(cat "${hookExit}")"\n`
-      );
-      chmodSync(join(hooks, 'pre-push'), 0o755);
-      git(clone, 'config', 'core.hooksPath', hooks);
-      git(clone, 'worktree', 'add', '-b', 'agent/feature', tree);
-      git(tree, 'commit', '--allow-empty', '-m', 'feature work');
-    });
-    afterEach(() => {
-      for (const c of children.splice(0)) c.kill('SIGKILL');
-      rmSync(fixture, { recursive: true, force: true });
-    });
+  beforeEach(() => {
+    fixture = mkdtempSync(join(tmpdir(), 'push-line-'));
+    bare = join(fixture, 'origin.git');
+    clone = join(fixture, 'clone');
+    tree = join(fixture, 'tree');
+    hookLog = join(fixture, 'hook.log');
+    hookExit = join(fixture, 'hook.exit');
+    writeFileSync(hookExit, '0');
+    spawnSync('git', ['init', '--bare', '--initial-branch=main', bare], { env: env() });
+    git(fixture, 'clone', bare, clone);
+    git(clone, 'commit', '--allow-empty', '-m', 'base');
+    git(clone, 'push', 'origin', 'HEAD:refs/heads/main');
+    git(clone, 'config', 'remote.origin.url', FAKE_URL);
+    git(clone, 'config', `url.${bare}.insteadOf`, FAKE_URL);
+    lockDir = join(clone, '.git', 'ca-push-lock');
+    const hooks = join(fixture, 'hooks');
+    mkdirSync(hooks);
+    // The stub pre-push records who held the clone lock while git was pushing, then passes or fails.
+    writeFileSync(
+      join(hooks, 'pre-push'),
+      `#!/usr/bin/env bash\n{ cat "${lockDir}/owner" 2>/dev/null || echo NO-LOCK; } >> "${hookLog}"\nexit "$(cat "${hookExit}")"\n`
+    );
+    chmodSync(join(hooks, 'pre-push'), 0o755);
+    git(clone, 'config', 'core.hooksPath', hooks);
+    git(clone, 'worktree', 'add', '-b', 'agent/feature', tree);
+    git(tree, 'commit', '--allow-empty', '-m', 'feature work');
+  });
+  afterEach(() => {
+    for (const c of children.splice(0)) c.kill('SIGKILL');
+    rmSync(fixture, { recursive: true, force: true });
+  });
 
-    it('acquires the lock for git push and releases it when the push is done', () => {
-      const r = push();
-      expect(r.status, r.stderr).toBe(0);
-      expect(remoteRef()).toBe(git(tree, 'rev-parse', 'HEAD'));
-      const seen = readFileSync(hookLog, 'utf8');
-      expect(seen).toContain('agent-push.sh push of agent/feature');
-      expect(seen).not.toContain('NO-LOCK');
-      expect(existsSync(lockDir)).toBe(false);
-    });
+  it('takes no lock for git push and leaves none behind', () => {
+    const r = push();
+    expect(r.status, r.stderr).toBe(0);
+    expect(remoteRef()).toBe(git(tree, 'rev-parse', 'HEAD'));
+    expect(readFileSync(hookLog, 'utf8')).toContain('NO-LOCK');
+    expect(existsSync(lockDir)).toBe(false);
+    expect(existsSync(join(clone, '.git', 'ca-push-queue'))).toBe(false);
+  });
 
-    it('releases the lock when the push fails', () => {
-      writeFileSync(hookExit, '1');
-      const r = push();
-      expect(r.status).not.toBe(0);
-      expect(readFileSync(hookLog, 'utf8')).toContain('agent-push.sh push of agent/feature');
-      expect(existsSync(lockDir)).toBe(false);
-      expect(remoteRef()).toBe('');
-    });
+  it('a failed push leaves no lock either', () => {
+    writeFileSync(hookExit, '1');
+    const r = push();
+    expect(r.status).not.toBe(0);
+    expect(existsSync(lockDir)).toBe(false);
+    expect(remoteRef()).toBe('');
+  });
 
-    it('is re-entrant when an ancestor (the calling wrapper) holds the lock, and leaves it held', () => {
-      mkdirSync(lockDir);
-      const wrapperLine = formatLockOwner({
-        owner: 'wrapper push',
-        pid: process.pid,
-        nowIso: 'now',
-      });
-      writeFileSync(join(lockDir, 'owner'), wrapperLine);
-      const r = push();
-      expect(r.status, r.stderr).toBe(0);
-      expect(readFileSync(hookLog, 'utf8')).toContain('wrapper push');
-      expect(readFileSync(join(lockDir, 'owner'), 'utf8')).toBe(wrapperLine);
+  it('a lock held by a wrapper or by an older checkout is neither waited for nor touched', () => {
+    const other = spawn('sleep', ['120'], { stdio: 'ignore' });
+    children.push(other);
+    mkdirSync(lockDir);
+    const otherLine = formatLockOwner({
+      owner: 'lane-b push',
+      pid: other.pid as number,
+      nowIso: 'now',
     });
-
-    it('waits for another push and never steals its lock; gives up with exit 4 and nothing pushed', () => {
-      const other = spawn('sleep', ['120'], { stdio: 'ignore' });
-      children.push(other);
-      mkdirSync(lockDir);
-      const otherLine = formatLockOwner({
-        owner: 'lane-b push',
-        pid: other.pid as number,
-        nowIso: 'now',
-      });
-      writeFileSync(join(lockDir, 'owner'), otherLine);
-      const r = push({ AGENT_PUSH_LOCK_WAIT_SECONDS: '1' });
-      expect(r.status, r.stderr).toBe(4);
-      expect(`${r.stdout}\n${r.stderr}`).toContain('lane-b push');
-      expect(readFileSync(join(lockDir, 'owner'), 'utf8')).toBe(otherLine);
-      expect(existsSync(hookLog)).toBe(false);
-      expect(remoteRef()).toBe('');
-    });
-  }
-);
+    writeFileSync(join(lockDir, 'owner'), otherLine);
+    const r = push({ AGENT_PUSH_LOCK_WAIT_SECONDS: '1' });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(join(lockDir, 'owner'), 'utf8')).toBe(otherLine);
+    expect(readFileSync(hookLog, 'utf8')).toContain('lane-b push');
+    expect(remoteRef()).toBe(git(tree, 'rev-parse', 'HEAD'));
+  });
+});
 
 describe('hardening: the gaps cannot reopen', () => {
   const BARE_PRUNE = /\bgit\b[^\n|;&]*\bworktree\s+prune\b/;
@@ -474,22 +491,27 @@ describe('hardening: the gaps cannot reopen', () => {
     }
   });
 
-  it('(b) agent-push.sh never runs git push without the clone push lock, and releases it on every way out', () => {
+  it('(b) agent-push.sh never runs git push before the PLO core gate is confirmed clear, and takes no lock', () => {
     const lines = code(read('scripts/agent-push.sh')).map(({ line }) => line);
     const pushAt = lines.findIndex((l) => /owned "\$\{REMOTE_GIT\[@\]\}" push /.test(l));
-    const acquireAt = lines.findIndex((l) => /owned node "\$PUSH_LOCK_JS" wait-acquire/.test(l));
+    const gateAt = lines.findIndex((l) => /owned node "\$PUSH_LOCK_JS" wait-gate/.test(l));
     expect(pushAt).toBeGreaterThan(0);
-    expect(acquireAt).toBeGreaterThan(0);
-    expect(acquireAt).toBeLessThan(pushAt);
+    expect(gateAt).toBeGreaterThan(0);
+    expect(gateAt).toBeLessThan(pushAt);
     expect(lines.filter((l) => /\bpush -u\b/.test(l))).toHaveLength(1);
-    expect(lines[pushAt + 2]).toMatch(/^\s*release_push_lock\s*$/);
-    const text = read('scripts/agent-push.sh');
-    expect(text).toMatch(/trap '[^']*release_push_lock[^']*' EXIT/);
+    const text = lines.join('\n');
+    expect(text).not.toMatch(/wait-acquire|release_push_lock/);
     expect(text).toContain('PUSH_LOCK_JS="$SCRIPT_DIR/ops/push-lock.mjs"');
-    expect(text).toMatch(/--pid "\$MAIN_PID"/);
-    // A missing helper refuses the push; it never falls through to an unlocked push.
-    expect(text).toMatch(/if \[ ! -f "\$PUSH_LOCK_JS" \]; then\n[^\n]*REFUSED[^\n]*\n\s+exit 4/);
-    expect(lines.join('\n')).not.toMatch(/--no-verify/);
+    expect(text).toContain('CORE_GATE_SCRIPT="$SCRIPT_DIR/ops/core-gate-running.py"');
+    // A missing helper or gate script refuses the push; it never falls through to an unchecked push.
+    expect(text).toMatch(
+      /if \[ ! -f "\$PUSH_LOCK_JS" \] \|\| \[ ! -f "\$CORE_GATE_SCRIPT" \]; then\n[^\n]*REFUSED[^\n]*\n\s+exit 4/
+    );
+    // So does a gate that is running, unreadable or could not be evaluated.
+    expect(text).toMatch(
+      /wait-gate[\s\S]{0,300}?if \[ "\$rc" -ne 0 \]; then\n[^\n]*REFUSED[^\n]*\n\s+exit 4/
+    );
+    expect(text).not.toMatch(/--no-verify/);
   });
 
   it('(c) no repository script reads core-gate-running.py from the SSD1 lock folder', () => {
@@ -517,7 +539,7 @@ describe('hardening: the gaps cannot reopen', () => {
     expect(offenders).toEqual([]);
     expect(DEFAULT_CORE_GATE_SCRIPT).toBe(join(ROOT, 'scripts/ops/core-gate-running.py'));
     expect(read('scripts/agent-push.sh')).toContain(
-      '--gate-script "$SCRIPT_DIR/ops/core-gate-running.py"'
+      'CORE_GATE_SCRIPT="$SCRIPT_DIR/ops/core-gate-running.py"'
     );
   });
 });

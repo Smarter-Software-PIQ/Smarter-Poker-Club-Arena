@@ -29,6 +29,7 @@
  * the other table can be told.
  */
 
+import { recordEndedOccupancy } from './endedOccupancies.js';
 import { supabase } from './client.js';
 import { reportError } from '../errorReporter.js';
 import type { LeavePendingOperation } from '../../observability/LeavePendingDiagnostic.js';
@@ -207,6 +208,14 @@ export interface ExecuteSeatMovesOptions {
   /** A move that is not due at this boundary whatever else is true; it stays
    *  pending (HorseVarietyFirst: a Horse's feeder start behind a game with no table). */
   waits?: (move: PendingSeatMove) => boolean;
+  /**
+   * The move was sent and nothing readable came back: it may have committed, or
+   * may still commit. Until the same move is answered its player may not be
+   * dealt here (2026-12-25), exactly as for a cash-out whose reply was lost.
+   */
+  onOutcomeUnknown?: (move: PendingSeatMove) => void;
+  /** The database answered for this exact move: landed, held or refused. */
+  onOutcomeKnown?: (move: PendingSeatMove) => void;
 }
 
 /** Select execution without discarding the full durable list used for swap holds. */
@@ -235,7 +244,7 @@ export async function executePendingSeatMoves(
   const done: ExecutedSeatMove[] = [];
   const held: SeatMoveOutcome['held'] = [];
   const refused: SeatMoveOutcome['refused'] = [];
-  const executeSingleMove = async (m: PendingSeatMove): Promise<void> => {
+  const settleSingleMove = async (m: PendingSeatMove): Promise<void> => {
     diagnostic?.beginMove(m.move_id);
     let data: unknown;
     let failure: unknown;
@@ -324,6 +333,10 @@ export async function executePendingSeatMoves(
         throw new Error('Seat move outcome does not prove the original transfer');
       }
       diagnostic?.phase('move_outcome_processing');
+      // The chair left here is a finished stay, and so is a swap partner's at
+      // the other table: neither may be dealt from a roster read before this.
+      recordEndedOccupancy(res.source_occupancy_id!);
+      if (res.partner) recordEndedOccupancy(res.partner.source_occupancy_id);
       done.push({
         source_occupancy_id: res.source_occupancy_id!,
         destination_occupancy_id: res.destination_occupancy_id!,
@@ -379,6 +392,17 @@ export async function executePendingSeatMoves(
         refused.push({ move_id: m.move_id, player_id: m.player_id, reason: res.reason });
       }
     }
+  };
+
+  // Every throw above means the outcome of a sent move could not be read.
+  const executeSingleMove = async (m: PendingSeatMove): Promise<void> => {
+    try {
+      await settleSingleMove(m);
+    } catch (error) {
+      opts.onOutcomeUnknown?.(m);
+      throw error;
+    }
+    opts.onOutcomeKnown?.(m);
   };
 
   // Group due moves by destination table: moves targeting distinct destination tables

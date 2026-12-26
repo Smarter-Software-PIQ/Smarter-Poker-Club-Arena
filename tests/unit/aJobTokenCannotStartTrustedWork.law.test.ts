@@ -418,6 +418,28 @@ describe('a job token cannot start trusted work', () => {
       const perms = (job.permissions ?? {}) as Record<string, string>;
       const writes = Object.entries(perms).filter(([, v]) => v === 'write');
       if (!writes.length) continue;
+      // The jobs that end their own failed run (2026-12-25) check out nothing,
+      // use no action, read no output of another job, and make one request.
+      if (name.startsWith('stop_on_')) {
+        expect(perms, name).toEqual({ actions: 'write' });
+        expect(String(job.if), name).toContain("github.event_name == 'pull_request'");
+        expect(String(job.if), name).toContain(
+          'github.event.pull_request.head.repo.full_name == github.repository'
+        );
+        expect(job.steps, name).toHaveLength(1);
+        const [step] = job.steps!;
+        expect(step.uses, name).toBeUndefined();
+        expect(JSON.stringify(step), name).not.toMatch(/needs\.|secrets\.|github\.event/);
+        expect(
+          String(step.run)
+            .split('\n')
+            .filter((line) => /\bgh\b|\bcurl\b|\bnode\b/.test(line)),
+          name
+        ).toEqual([
+          'gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" ||',
+        ]);
+        continue;
+      }
       expect(name).toBe('retire_superseded');
       expect(String(job.if)).toContain("github.event_name == 'pull_request'");
       const checkout = (job.steps ?? []).find((s) =>

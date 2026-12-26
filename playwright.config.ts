@@ -3,14 +3,6 @@ import { cpus } from 'node:os';
 import { installStaticOriginDirect } from './tests/e2e/support/staticOriginDirect';
 
 const isCI = !!process.env.CI;
-// CSS Beat general shard 6 runs the image-heavy observer geometry cases.
-// Both attempts of run 49145976804 exhausted their existing 60s case budgets
-// at four workers. Bound this shard's concurrency without changing coverage.
-// Shard 9 mounts the real table repeatedly. With four workers, WebKit
-// reported visible pages waiting over ten seconds per frame (50616427179).
-const cssBeatImageShard =
-  process.env.CSS_BEAT_GREP?.startsWith('^(?!') &&
-  (process.argv.includes('--shard=6/10') || process.argv.includes('--shard=9/10'));
 /**
  * Club Arena is served under a BASE PATH (/hub/club-arena/), so specs navigate
  * with RELATIVE paths — goto('cashier'), not goto('/cashier'). An absolute path
@@ -61,11 +53,9 @@ export default defineConfig({
    */
   workers: process.env.PLAYWRIGHT_WORKERS
     ? Number(process.env.PLAYWRIGHT_WORKERS)
-    : isCI && cssBeatImageShard
-      ? 2
-      : isCI
-        ? Math.max(4, Math.floor(cpus().length / 2))
-        : undefined,
+    : isCI
+      ? Math.max(4, Math.floor(cpus().length / 2))
+      : undefined,
   reporter: 'html',
   /**
    * Optional authenticated session. tests/e2e/global-setup.ts logs in when
@@ -110,7 +100,7 @@ export default defineConfig({
          iPhone, and stacking, clamp() and aspect-ratio are the engine's own
          answer. The spec sets each viewport itself. */
       testMatch:
-        /(?:footer-(?:visual-regression|route)|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows)\.spec\.ts$/,
+        /(?:footer-(?:visual-regression|route)|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows|a-click-reaches-every-chip-amount)\.spec\.ts$/,
       use: { ...devices['iPhone 13'] },
     },
     {

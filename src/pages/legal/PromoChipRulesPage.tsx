@@ -9,15 +9,14 @@ const EXAMPLES = [10, 25, 50, 100];
 function PromoExample() {
   const [chips, setChips] = useState(25);
   const chipTarget = chips * 4;
-  const quarter = chips / 4;
   return (
     <section className="arena-case" aria-labelledby="promo-example">
       <h2 className="arena-section-title" id="promo-example">
         How Promo Chips Work
       </h2>
       <p>
-        Promo Chips Are Free Chips To Play With. They Unlock In Four Equal Parts As You Pay Rake And
-        Tournament Fees. The Total Is Four Times The Free Chips You Got.
+        You Get All Your Free Chips Right Away And Can Play With Every One Of Them. To Cash Them
+        Out, Pay Four Times Their Amount In Rake And Tournament Fees.
       </p>
       <h3 id="promo-amount">How Many Free Chips Did You Get?</h3>
       <div className="arena-switch" role="group" aria-labelledby="promo-amount">
@@ -39,30 +38,31 @@ function PromoExample() {
             <span>Your {chips} Free Chips Are Ready To Play.</span>
           </li>
           <li>
-            <b>
-              Every {chips} In Fees Unlocks {quarter}
-            </b>
+            <b>Pay {chipTarget} In Fees</b>
             <span>
-              Four Times In All. At {chipTarget} In Fees, All {chips} Free Chips Are Yours.
+              That Is 4 Times {chips}. Then You Can Cash Out All {chips} Free Chips.
             </span>
           </li>
           <li>
             <b>Then Your Winnings</b>
             <span>
-              After {chipTarget} In Fees, Pay 2 In Fees For Every 1 You Won. Then All Your Winnings
-              Unlock Together.
+              After {chipTarget} In Fees, Pay 2 In Fees For Every 1 You Won. Then You Can Cash Out
+              All Your Winnings.
             </span>
+          </li>
+          <li>
+            <b>Wait 14 Days</b>
+            <span>Cashouts Open 14 Days After You Signed Up.</span>
           </li>
         </ol>
         <p className="promo-total">
-          <strong>{chips} In Fees</strong> Unlocks Your First <strong>{quarter} Chips</strong>. What
-          Is Unlocked Never Locks Again.
+          <strong>{chipTarget} In Fees</strong> Lets You Cash Out All{' '}
+          <strong>{chips} Free Chips</strong>.
         </p>
         <h3>Example</h3>
         <p>
-          You Get {chips} Free Chips And Win 100. Pay {chips} In Fees And {quarter} Of The Free
-          Chips Unlock. At {chipTarget} In Fees All {chips} Are Unlocked. Pay 200 More And The 100
-          You Won Unlocks Too.
+          You Get {chips} Free Chips And Win 100. Pay {chipTarget} In Fees And You Can Cash Out The{' '}
+          {chips} Free Chips. Pay 200 More And You Can Cash Out The 100 You Won Too.
         </p>
       </div>
     </section>
@@ -88,8 +88,8 @@ export default function PromoChipRulesPage() {
             target: '#promo-amount',
           },
           {
-            title: 'Read The Three Steps',
-            body: 'Play Right Away. Each Quarter Of The Fees Unlocks A Quarter Of The Free Chips. After That, Twice Your Winnings In Fees Unlocks What You Won.',
+            title: 'Read The Steps',
+            body: 'Play Right Away. Pay 4 Times Your Free Chips In Fees To Cash Them Out, Then Twice Your Winnings In Fees To Cash Out What You Won.',
             target: '.promo-steps',
           },
           {

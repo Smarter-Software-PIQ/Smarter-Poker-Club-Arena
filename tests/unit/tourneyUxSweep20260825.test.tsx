@@ -424,9 +424,7 @@ describe('Item 7 - amounts default to actual totals, never BB', () => {
 
   it('the table passes the real user setting through', () => {
     const page = code(read(TABLE_PAGE));
-    expect(page).toMatch(
-      /const effectiveShowStackInBB = v8Settings\.show_stack_in_bb && seatBigBlind > 0/
-    );
+    expect(page).toMatch(/const effectiveShowStackInBB = showStacksInBB && seatBigBlind > 0/);
     expect(page).toMatch(/showStackInBB=\{effectiveShowStackInBB\}/);
   });
 

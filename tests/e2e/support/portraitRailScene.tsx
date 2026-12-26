@@ -36,11 +36,18 @@ export function Review({
   tournamentDockCollapsed,
   pageRootRef,
   desktopFit,
+  chipDisplay,
 }: {
   tournamentDock?: React.ReactNode;
   tournamentDockCollapsed?: boolean;
   pageRootRef?: React.RefObject<HTMLDivElement | null>;
   desktopFit?: UseDesktopTableFitResult;
+  /** The live chips / BB switch, wired the way TablePage wires it. */
+  chipDisplay?: {
+    showBB: boolean;
+    handlers: React.HTMLAttributes<HTMLElement>;
+    toggle: () => void;
+  };
 } = {}) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 300, h: 650 });
@@ -180,6 +187,7 @@ export function Review({
         <div className="multi-table-page__table-slot multi-table-page__table-slot--active">
           <div
             ref={pageRootRef}
+            {...chipDisplay?.handlers}
             className={`${
               tournament
                 ? 'table-page table-page--embedded table-page--tournament'
@@ -338,7 +346,17 @@ export function Review({
                     </div>
                   </div>
                   <div className="pot-area">
-                    <PotDisplay mainPot={82.01} bigBlind={2} />
+                    {chipDisplay ? (
+                      <PotDisplay
+                        mainPot={82.01}
+                        sidePots={[{ id: 'side', amount: 40, eligiblePlayers: ['a', 'b'] }]}
+                        bigBlind={2}
+                        displayMode={chipDisplay.showBB ? 'bb' : 'chips'}
+                        onToggleDisplayMode={chipDisplay.toggle}
+                      />
+                    ) : (
+                      <PotDisplay mainPot={82.01} bigBlind={2} />
+                    )}
                   </div>
                   {seats.map((p, i) => {
                     const pod = seatPodPx(width, i === 0, size.w, {
@@ -467,7 +485,10 @@ export function Review({
                               ? Number(document.documentElement.dataset.bigBlind)
                               : 2
                           }
-                          showStackInBB={document.documentElement.dataset.showStackInBb === 'true'}
+                          showStackInBB={
+                            chipDisplay?.showBB ??
+                            document.documentElement.dataset.showStackInBb === 'true'
+                          }
                           bountyValue={
                             document.documentElement.dataset.bounty
                               ? Number(document.documentElement.dataset.bounty)

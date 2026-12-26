@@ -8,12 +8,14 @@ export function RecordedChips({
   offset,
   playing,
   rate,
+  bigBlind,
 }: {
   chips: SharedChip[];
   scaler: RefObject<HTMLDivElement | null>;
   offset: number;
   playing: boolean;
   rate: number;
+  bigBlind: number;
 }) {
   const [active, setActive] = useState<ChipAnimationEvent[]>([]);
   const cursor = useRef(offset);
@@ -51,6 +53,11 @@ export function RecordedChips({
     []
   );
   return (
-    <ChipAnimationManager animations={active} playbackRate={rate} onAnimationComplete={remove} />
+    <ChipAnimationManager
+      animations={active}
+      bigBlind={bigBlind}
+      playbackRate={rate}
+      onAnimationComplete={remove}
+    />
   );
 }

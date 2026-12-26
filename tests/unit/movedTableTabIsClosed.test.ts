@@ -56,7 +56,9 @@ describe('the seat rebuild prunes, not just adds', () => {
     // The merge used to be purely additive: `[...prev, ...additions]`. Right
     // for an observer tab, wrong for one asserting `seated: true` about a seat
     // that no longer exists.
-    expect(CODE).toMatch(/const liveSeatIds = new Set\(\[\.\.\.ids, \.\.\.retainedReportTabs\]\)/);
+    expect(CODE).toMatch(
+      /const liveSeatIds = new Set\(\[\.\.\.ids, \.\.\.retainedReportTabs, \.\.\.unknownRooms\]\)/
+    );
     expect(CODE).toContain('await reportRemovedTournamentSeats(');
     expect(CODE.indexOf('await reportRemovedTournamentSeats(')).toBeLessThan(
       CODE.indexOf('pruneStaleSeatedTabs(followed.tabs, liveSeatIds)')
@@ -143,7 +145,7 @@ describe('the rebuild runs again on reconnect', () => {
   });
 
   it('and the effect actually depends on that token', () => {
-    expect(CODE).toMatch(/\[user\?\.id, seatResyncToken, requestSeatResync\]/);
+    expect(CODE).toMatch(/\[user\?\.id, seatResyncToken, requestSeatResync, askForSeatsAgain\]/);
   });
 
   it('an unreadable seat list prunes nothing', () => {

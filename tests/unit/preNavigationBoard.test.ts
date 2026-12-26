@@ -3,6 +3,7 @@ import {
   endedBeforeNextHand,
   refreshPreNavigationSelection,
   nextHandAdvanced,
+  replacementOwedItsOwnTime,
   retirePausedPreNavigationSubjects,
 } from '../e2e/support/preNavigationBoard';
 import { createProgressSilenceGuard } from '../e2e/support/progressSilence';
@@ -179,4 +180,17 @@ it('executes terminal-subject reselection without certifying readmission or rese
   expect(await refreshPreNavigationSelection(state, reader, discover)).toBe(false);
   expect(state.excluded.has('new')).toBe(false);
   expect(discoveries).toBe(1);
+});
+
+describe('a replacement gets its own time (run 51745178803, 2026-12-25)', () => {
+  const late = { endedDuringPoll: 1, waiting: 1, failed: 0, retired: 0 };
+  it('is owed when the watched match ended and its replacement is still waiting', () => {
+    expect(replacementOwedItsOwnTime(late)).toBe(true);
+  });
+  it('is never owed to a board that stopped dealing, was parked, or was watched all along', () => {
+    expect(replacementOwedItsOwnTime({ ...late, failed: 1 })).toBe(false);
+    expect(replacementOwedItsOwnTime({ ...late, retired: 1 })).toBe(false);
+    expect(replacementOwedItsOwnTime({ ...late, endedDuringPoll: 0 })).toBe(false);
+    expect(replacementOwedItsOwnTime({ ...late, waiting: 0 })).toBe(false);
+  });
 });

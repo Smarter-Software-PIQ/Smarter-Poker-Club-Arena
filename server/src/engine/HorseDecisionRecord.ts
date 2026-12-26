@@ -234,6 +234,17 @@ export interface HorseDecisionRecordCore {
   readonly gs?: number;
   readonly sk?: 1;
   readonly om?: HorseDecisionRecordView;
+  /**
+   * THE DRAW SEED THE DECISION RAN ON (2026-12-25, PLO lead-26 worker replay35). RECORD ONLY. The decision worker
+   * restores its random stream to one unsigned 32-bit value before every decision (workerRuntime `rngBefore`: a hash of
+   * the request's sampling key, so it is already a function of the decision's own inputs and adds no input) and every
+   * roll and every Monte Carlo sample of the decision reads that stream. The stored record never carried it, so a
+   * replay could only draw its own seeds and compare RATES: whether one live decision is reproduced was unknowable
+   * (docs/horse-root-causes.d/the-live-draw-seed-was-in-no-record.md). `rs` is that value; a replay that restores it
+   * takes the live decision's own draws, and any difference left is an input the replay does not hold. The second
+   * look runs on the same value (its request carries the fast look's). Absent when the worker did not hand one.
+   */
+  readonly rs?: number;
 }
 
 /**
@@ -357,6 +368,33 @@ export interface HorseDecisionRecordEntry {
    * that cannot must not count the node. Absent on every decision taken on its turn. No decision reads it.
    */
   readonly el?: number;
+  /**
+   * RECORD ONLY (2026-12-25, PLO lead-26 worker seat37): THE OPPONENTS THE ENGINE WAS ACTING FOR. The seats of the
+   * opponents still in the hand that were sat out with chips behind and not all in when the decision was asked
+   * (HorseEveryOpponentSatOut.satOutOpponentSeats of the snapshot's game state), ascending. Such a seat is dealt in
+   * and the engine checks and folds for it; since #14409 the record's `or` counts it like any opponent, so nothing
+   * else in the record says the Horse was facing a seat that folds to any bet (the grade of
+   * horseBetsWhenEveryOpponentIsSatOut and the refit of HorseSatOutSeatFoldShare.json read it). Public state of the
+   * hand, by seat, never by a person id. Absent when there is none. No decision reads it.
+   * STORED AS ONE NUMBER, a bit per seat (seat 3 and seat 5 = 2^3 + 2^5 = 40; `(so >> seat) & 1` reads a seat), so the
+   * largest record keeps the sixteen decisions a row holds whole (a list of ten seats cost one of them).
+   */
+  readonly so?: number;
+  /** THE DRAW SEED THE DECISION RAN ON (2026-12-25, replay35), record only: see HorseDecisionRecordCore `rs`. */
+  readonly rs?: number;
+}
+
+/** The largest draw seed a record may hold: the worker's stream state is one unsigned 32-bit value, never 0. */
+export const HORSE_DECISION_RNG_SEED_MAX = 0xffffffff;
+
+/** A draw seed as the record may hold it (an integer 1..2^32-1), or undefined. Pure, total. */
+export function cleanHorseDecisionRngSeed(value: unknown): number | undefined {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= HORSE_DECISION_RNG_SEED_MAX
+    ? value
+    : undefined;
 }
 
 /** The most actions an early look's snapshot may have held (a hand's own action list is far shorter). */
@@ -774,6 +812,8 @@ export function buildHorseDecisionRecordCore(
     governorScale?: unknown;
     /** RECORD ONLY: the acted decision's compute time, ms */
     computeMs?: unknown;
+    /** RECORD ONLY: the value the worker restored its random stream to before this decision (`rngBefore`) */
+    rngSeed?: unknown;
   } = {}
 ): HorseDecisionRecordCore {
   try {
@@ -885,6 +925,7 @@ export function buildHorseDecisionRecordCore(
       typeof scope.computeMs === 'number' &&
       Number.isFinite(scope.computeMs) &&
       scope.computeMs > HORSE_DECISION_SHADOW_ACTED_BUDGET_MS;
+    const rs = cleanHorseDecisionRngSeed(scope.rngSeed);
     return {
       r,
       ...(rt.length > 0 ? { rt } : {}),
@@ -895,6 +936,7 @@ export function buildHorseDecisionRecordCore(
       ...(gs !== undefined ? { gs } : {}),
       ...(sk ? { sk: 1 as const } : {}),
       ...(om ? { om } : {}),
+      ...(rs !== undefined ? { rs } : {}),
     };
   } catch {
     return { r: 'unrecorded' };
@@ -1111,6 +1153,8 @@ export function horseDecisionRecordEntry(
     earlyLookActions?: unknown;
     /** RECORD ONLY: OpponentHudStore opponentKnowledgeHeldBySeat of this decision's snapshot, kept beside it */
     knowledgeHeld?: unknown;
+    /** RECORD ONLY: the sat-out opponents still in the hand (HorseEveryOpponentSatOut.satOutOpponentSeats) */
+    satOutSeats?: unknown;
   }
 ): HorseDecisionRecordEntry | null {
   try {
@@ -1153,7 +1197,9 @@ export function horseDecisionRecordEntry(
         : undefined;
     const ov = cleanOwnVpip(node.ownVpip);
     const el = cleanEarlyLookActions(node.earlyLookActions);
+    const rs = cleanHorseDecisionRngSeed(c?.rs);
     const kh = cleanOpponentRecords(node.knowledgeHeld);
+    const so = cleanSatOutSeats(node.satOutSeats);
     const b = isHorseDecisionBranch(c?.b) ? c.b : undefined;
     const ba = b === undefined ? null : horseDecisionActionKind(c?.ba);
     const inputs = b === undefined ? undefined : cleanInputs(c?.in);
@@ -1180,10 +1226,44 @@ export function horseDecisionRecordEntry(
       ...(ba !== null ? { ba } : {}),
       ...(inputs ? { in: inputs } : {}),
       ...(el !== undefined ? { el } : {}),
+      ...(so !== undefined ? { so } : {}),
+      ...(rs !== undefined ? { rs } : {}),
     };
   } catch {
     return null;
   }
+}
+
+/** The widest table seat a sat-out seat can hold (`so` is a bit per seat, 1 to 10). */
+export const HORSE_DECISION_SAT_OUT_SEAT_MAX = 10;
+
+/**
+ * `so` from a list of seats (the table side) or from a stored number: one bit per distinct whole seat
+ * 1..HORSE_DECISION_SAT_OUT_SEAT_MAX; undefined when there is none or anything is malformed.
+ */
+function cleanSatOutSeats(value: unknown): number | undefined {
+  const max = HORSE_DECISION_SAT_OUT_SEAT_MAX;
+  if (typeof value === 'number')
+    return Number.isInteger(value) && value >= 2 && value < 2 ** (max + 1) && value % 2 === 0
+      ? value
+      : undefined;
+  if (!Array.isArray(value) || value.length === 0 || value.length > max) return undefined;
+  let bits = 0;
+  for (const v of value) {
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > max) return undefined;
+    if ((bits >> v) & 1) return undefined;
+    bits |= 1 << v;
+  }
+  return bits;
+}
+
+/** The seats a stored `so` names, ascending ([] for anything that is not one). Pure, total. */
+export function horseDecisionSatOutSeatsOf(so: unknown): number[] {
+  const bits = cleanSatOutSeats(so);
+  if (bits === undefined) return [];
+  const out: number[] = [];
+  for (let s = 1; s <= HORSE_DECISION_SAT_OUT_SEAT_MAX; s++) if ((bits >> s) & 1) out.push(s);
+  return out;
 }
 
 /**
@@ -1321,6 +1401,10 @@ const ENTRY_FIELD_INPUTS: {
   el: (v, into) => {
     into.node.earlyLookActions = v;
   },
+  so: (v, into) => {
+    into.node.satOutSeats = v;
+  },
+  rs: toCore('rs'),
 };
 
 /**
@@ -1333,6 +1417,9 @@ const ENTRY_FIELD_INPUTS: {
  *   when_it_applies  carried only when the decision had it (a fallback, a route trail, a receipt, an EV, a HUD
  *                    packet, a stopped evaluation, a governor scale, a skipped shadow stage). Reported, never failed.
  * Mapped over every key of the entry, so a new field does not compile until it is classed here.
+ * `rs` (2026-12-25): every decision a worker made carries it; a table fallback with no worker record has none, so it
+ * is classed when_it_applies and its share is read by the read-back plan of the PR that added it.
+ * No comment line inside the object: the read-back parses it line by line.
  */
 export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   readonly [K in keyof HorseDecisionRecordEntry]-?: 'always' | 'when_it_applies';
@@ -1359,6 +1446,8 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   ba: 'when_it_applies',
   in: 'when_it_applies',
   el: 'when_it_applies',
+  so: 'when_it_applies',
+  rs: 'when_it_applies',
 });
 
 /** Every key a stored entry may carry, in the order they are declared. */

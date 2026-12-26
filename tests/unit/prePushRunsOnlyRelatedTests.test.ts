@@ -99,6 +99,29 @@ describe('the local pre-push gate runs only directly related tests', () => {
     expect(scopeOf('src/App.tsx')).toContain('SCOPE=related');
   });
 
+  it('an engine push that also touches a workflow leaves the widely read names to the hosted client job', () => {
+    const out = select('server/src/GameServer.ts .github/workflows/ci.yml');
+    expect(out).toContain('SCOPE=full');
+    expect(out).toMatch(
+      /ci\.yml is named by \d+ tests: left to the required hosted Client Unit Tests job\./
+    );
+    // 629 to 674 on December 24 and 25, 2026, for four such pushes.
+    const count = Number(/COUNT=(\d+)/.exec(out)?.[1]);
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThanOrEqual(200);
+    // The changed engine source is still traced through its importers.
+    expect(out).toContain('SRC=[ server/src/GameServer.ts]');
+  });
+
+  it('leaves no name out when the hosted client job is not proven to run', () => {
+    const guard = '[ "${CA_HOSTED_CLIENT:-no}" = yes ] && [ -n "$CONTRACT_BASENAMES" ]';
+    expect(hook).toContain(guard);
+    expect(hook).toContain('CA_HOSTED_CLIENT=no\n');
+    // A Node contract is not in that job, so its names are never dropped.
+    expect(hook).toContain('NODE_CONTRACT_BASENAMES=$CONTRACT_BASENAMES\n');
+    expect(hook).toContain(`-F "\${NODE_CONTRACT_PATTERNS[@]}" tests/`);
+  });
+
   it('the local scope is decided once, before it is announced, and never reassigned', () => {
     const announced = hook.indexOf(SCOPE_ANNOUNCE);
     expect(announced).toBeGreaterThan(0);
@@ -110,7 +133,17 @@ describe('the local pre-push gate runs only directly related tests', () => {
   });
 
   it('the helper waits on machine load only for a heavy local stage', () => {
-    expect(helper).toContain('if [ "$(uname -s)" = Darwin ] && ! heavy_local_stage; then');
+    // Moved 2026-12-25 with the push gate: the class is decided once, and the load wait exists only on the
+    // heavy side of it (a light push takes a slot in its own line, which has no load ceiling).
+    expect(helper).toContain(
+      'if [ "$PUSH_QUEUES" = 1 ] && heavy_local_stage; then PUSH_CLASS=heavy; fi'
+    );
+    const light = helper.indexOf('if [ "$PUSH_QUEUES" = 1 ] && [ "$PUSH_CLASS" = light ]; then');
+    const heavy = helper.indexOf('elif [ "$PUSH_QUEUES" = 1 ]; then', light);
+    expect(light).toBeGreaterThan(0);
+    expect(heavy).toBeGreaterThan(light);
+    expect(helper.slice(light, heavy)).not.toMatch(/AGENT_PUSH_LOAD_WAIT_SECONDS/);
+    expect(helper.slice(heavy)).toMatch(/AGENT_PUSH_LOAD_WAIT_SECONDS/);
     expect(helper).toMatch(
       /heavy_local_stage\(\) \{[\s\S]*?\|\| return 0[\s\S]*?grep -qE "\$CA_HEAVY_PATHS"\n\}/
     );

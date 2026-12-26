@@ -73,6 +73,7 @@ vi.mock('../../src/components/agent/ChipTransferModal', () => ({
   default: ({ isOpen, onTransferComplete }: { isOpen: boolean; onTransferComplete: () => void }) =>
     isOpen ? <button onClick={onTransferComplete}>Complete Transfer</button> : null,
 }));
+vi.mock('../../src/components/agent/AgentFollowUpCase', () => ({ AgentFollowUpCase: () => null }));
 vi.mock('../../src/components/agent/AgentReferralCases', () => ({
   AgentReferralCases: () => null,
 }));

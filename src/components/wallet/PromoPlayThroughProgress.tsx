@@ -83,13 +83,11 @@ function PromoFeeBar({
   paid,
   target,
   left,
-  next,
 }: {
   label: string;
   paid: number;
   target: number;
   left: number;
-  next?: string | null;
 }) {
   const percent = feeBarPercent(paid, target, left);
   return (
@@ -114,18 +112,8 @@ function PromoFeeBar({
         </span>
         <span>{left > 0 ? `${formatWalletChips(left)} Chips Left` : 'Met'}</span>
       </div>
-      {next && <div className="promo-bar__next">{next}</div>}
     </div>
   );
-}
-
-/** The next quarter, in the server's own figures; silent when it sends none. */
-function nextUnlockWords(summary: PromoPlayThroughSummary): string | null {
-  const fees = summary.next_unlock_fees ?? 0;
-  const chips = summary.next_unlock_chips ?? 0;
-  return fees > 0 && chips > 0
-    ? `${formatWalletChips(fees)} More In Fees Unlocks ${formatWalletChips(chips)} Chips`
-    : null;
 }
 
 /** The cashout page's two rules, each with its own bar. The wallet and roster keep the ring. */
@@ -145,7 +133,6 @@ export function PromoFeeBars({ summary }: { summary: PromoPlayThroughSummary }) 
           paid={summary.fee_progress}
           target={summary.fee_target}
           left={summary.fee_remaining}
-          next={nextUnlockWords(summary)}
         />
       )}
       {profit && (
@@ -176,13 +163,13 @@ function PromoPlayThroughDetails({
       {!compact && (
         <>
           <p>
-            Pay Rake And Tournament Fees To Unlock Your Free Chips. The Total Is 4x The Free Chips
-            You Got, And Each Quarter You Pay Unlocks A Quarter Of Them. Players With Less Than 25
-            Chips Deposited Collect Approved Cashouts On The 15th Of Every Month.
+            You Can Play With All Your Free Chips Right Away. To Cash Them Out, Pay 4x Their Amount
+            In Rake And Tournament Fees. Cashouts Open 14 Days After Signup. Players With Less Than
+            25 Chips Deposited Collect Approved Cashouts On The 15th Of Every Month.
           </p>
           <p>
-            Your Own Chips Need No Fees And Are Used First. Winnings From Free Chips Unlock After
-            All The Free Chips Are Paid For, Plus 2x Those Winnings In Fees.
+            Your Own Chips Need No Fees And Are Used First. To Cash Out What You Win With Free
+            Chips, Pay The 4x And Then 2x Those Winnings In Fees.
           </p>
         </>
       )}
@@ -193,19 +180,10 @@ function PromoPlayThroughDetails({
             Paid {formatWalletChips(summary.fee_progress)} Of{' '}
             {formatWalletChips(summary.fee_target)} Chips In Fees
           </span>
-          {(summary.next_unlock_chips ?? 0) > 0 && (
-            <strong className="promo-progress__next" data-testid="promo-next-unlock">
-              {formatWalletChips(summary.next_unlock_fees ?? 0)} More In Fees Unlocks Your Next{' '}
-              {formatWalletChips(summary.next_unlock_chips ?? 0)}
-            </strong>
-          )}
           <span>
-            {formatWalletChips(summary.fee_remaining)} More Unlocks All{' '}
-            {formatWalletChips(summary.locked)}
+            Pay {formatWalletChips(summary.fee_remaining)} More In Fees To Cash Out Your{' '}
+            {formatWalletChips(summary.locked)} Free Chips
           </span>
-          {(summary.unlocked_so_far ?? 0) > 0 && (
-            <span>{formatWalletChips(summary.unlocked_so_far ?? 0)} Unlocked So Far</span>
-          )}
         </>
       )}
       {hasActivePromoProfit(summary) && (
@@ -217,8 +195,8 @@ function PromoPlayThroughDetails({
             {formatWalletChips(summary.profit_fee_target ?? 0)} Chips In Fees
           </span>
           <span>
-            {formatWalletChips(summary.profit_fee_remaining ?? 0)} Chips In Fees Left To Unlock Your
-            Winnings
+            {formatWalletChips(summary.profit_fee_remaining ?? 0)} Chips In Fees Left To Cash Out
+            Your Winnings
           </span>
         </>
       )}
@@ -540,10 +518,10 @@ export function PromoPlayThroughProgress({
       {hasPromoRestrictionDetails(summary) ? (
         <>
           <PromoPlayThroughFigure summary={summary} />
-          {(summary.next_unlock_chips ?? 0) > 0 && (
-            <p className="promo-progress__next-line" data-testid="promo-next-unlock-line">
-              <strong>{formatWalletChips(summary.next_unlock_fees ?? 0)}</strong> More In Fees
-              Unlocks <strong>{formatWalletChips(summary.next_unlock_chips ?? 0)}</strong>
+          {hasActivePromoPlayThrough(summary) && (
+            <p className="promo-progress__next-line" data-testid="promo-cash-out-line">
+              Pay <strong>{formatWalletChips(summary.fee_remaining)}</strong> More In Fees To Cash
+              Out Your <strong>{formatWalletChips(summary.locked)}</strong> Free Chips
             </p>
           )}
         </>
