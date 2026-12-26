@@ -42,6 +42,14 @@ describe('the money tripwire replays its history before it changes', () => {
     expect(later.map((f) => [f.name, refusal(f.sql)]).filter(([, why]) => why)).toEqual([]);
   });
 
+  it('its install probe reads an empty hour: the gate and one transaction share 12 seconds', () => {
+    for (const f of files.filter(
+      (file) => file.name > GATE_VERSION && REPLACES.test(strip(file.sql))
+    ))
+      for (const [, args] of strip(f.sql).matchAll(/:= public\.fn_ca_money_tripwire\(([^)]*)\)/g))
+        expect([f.name, args]).toEqual([f.name, "'1970-01-02 00:00:00+00', true"]);
+  });
+
   it('the check itself catches a missing gate, a commented gate and a gate after COMMIT', () => {
     const rule =
       'BEGIN;\nCREATE OR REPLACE FUNCTION public.fn_ca_money_tripwire(p timestamptz) ...;\n';

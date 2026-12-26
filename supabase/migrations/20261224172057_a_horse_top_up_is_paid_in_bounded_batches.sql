@@ -124,10 +124,12 @@ BEGIN
     SELECT coalesce(chip_treasury, 0) INTO v_before FROM public.clubs WHERE id = v_run.club_id FOR NO KEY UPDATE;
     SELECT coalesce(sum(amount), 0) INTO v_hour FROM smarter_private.horse_top_up_items
      WHERE status = 'paid' AND settled_at > clock_timestamp() - interval '60 minutes';
-    -- A horse no longer in the club is owed nothing by it.
+    -- A horse no longer in the club is owed nothing by it, and neither is an
+    -- account that stopped being a Horse after the request was written.
     UPDATE smarter_private.horse_top_up_items i SET status = 'left_club', settled_at = clock_timestamp()
      WHERE i.run_id = p_run_id AND i.status = 'owed'
-       AND NOT EXISTS (SELECT 1 FROM public.club_members cm WHERE cm.club_id = v_run.club_id AND cm.user_id = i.user_id
+       AND NOT EXISTS (SELECT 1 FROM public.club_members cm JOIN public.profiles p ON p.id = cm.user_id AND p.is_horse
+                        WHERE cm.club_id = v_run.club_id AND cm.user_id = i.user_id
                          AND coalesce(cm.membership_lifecycle_status, 'active') = 'active');
     -- The first horse is taken even above the batch size when nothing was paid
     -- this hour, or one large amount would wait for ever.

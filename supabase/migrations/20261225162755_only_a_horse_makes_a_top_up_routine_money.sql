@@ -450,7 +450,8 @@ DO $probe$
 DECLARE
   v_res jsonb;
 BEGIN
-  v_res := public.fn_ca_money_tripwire(clock_timestamp(), true);
+  -- An empty hour: this proves the body runs. The gate below reads real hours.
+  v_res := public.fn_ca_money_tripwire('1970-01-02 00:00:00+00', true);
   IF (v_res ->> 'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION 'money tripwire probe: %', v_res;
   END IF;
