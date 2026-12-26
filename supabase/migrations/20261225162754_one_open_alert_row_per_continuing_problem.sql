@@ -289,4 +289,46 @@ BEGIN
   PERFORM set_config('app.in_operational_alert_twin_close', '', true);
 END
 $link$;
+-- Runs the body installed above once and undoes it.
+-- @probe-for: smarter_private.fn_record_operational_condition
+DO $probe$
+DECLARE
+  a bigint;
+  b bigint;
+BEGIN
+  a := smarter_private.fn_record_operational_condition('probe-20261225', 'probe', 'Probe', 'firing', 'info', '{"n":1}');
+  b := smarter_private.fn_record_operational_condition('probe-20261225', 'probe', 'Probe', 'firing', 'info', '{"n":2}');
+  IF a IS DISTINCT FROM b THEN RAISE EXCEPTION 'one-row-per-problem-20261225: a repeat opened a second row'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- Runs the body installed above once and undoes it.
+-- @probe-for: public.fn_record_operational_alert
+DO $probe$
+DECLARE
+  a bigint;
+  b bigint;
+BEGIN
+  a := public.fn_record_operational_alert('probe-20261225', 'day1', 'Probe', 'firing', 'info', '{"problem_key":"p","n":1}');
+  b := public.fn_record_operational_alert('probe-20261225', 'day2', 'Probe', 'firing', 'info', '{"problem_key":"p","n":2}');
+  IF a IS NULL OR a IS DISTINCT FROM b THEN RAISE EXCEPTION 'one-row-per-problem-20261225: the store did not use the problem key'; END IF;
+  a := public.fn_record_operational_alert('probe-20261225', 'plain', 'Probe', 'firing', 'info', '{"n":1}');
+  IF a IS NULL OR a = b THEN RAISE EXCEPTION 'one-row-per-problem-20261225: an alert without a problem key was not stored'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- Runs the body installed above once and undoes it.
+-- @probe-for: smarter_private.host_heartbeat_check
+DO $probe$
+BEGIN
+  PERFORM smarter_private.host_heartbeat_check();
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;

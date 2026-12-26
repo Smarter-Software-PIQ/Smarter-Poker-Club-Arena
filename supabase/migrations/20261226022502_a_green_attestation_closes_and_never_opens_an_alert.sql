@@ -56,4 +56,25 @@ UPDATE public.operational_alert_events e
  WHERE e.source = 'owner-operational-notifications' AND e.status = 'firing'
    AND e.alertname LIKE 'financial_attestation:%'
    AND e.payload#>>'{original_notification,data,gate}' = 'green';
+-- Runs the body installed above once and undoes it.
+-- @probe-for: public.fn_try_record_owner_notification
+DO $probe$
+DECLARE
+  v_n uuid := gen_random_uuid();
+  v_owner constant uuid := '47965354-0e56-43ef-931c-ddaab82af765';
+  v_row bigint;
+BEGIN
+  INSERT INTO public.operational_notification_destinations (notification_id, recipient_user_id, original_notification)
+  VALUES (v_n, v_owner, jsonb_build_object('id', v_n, 'user_id', v_owner, 'type', 'financial_attestation',
+    'title', 'Probe', 'data', jsonb_build_object('gate', 'green')));
+  v_row := public.fn_try_record_owner_notification(v_n);
+  IF NOT EXISTS (SELECT 1 FROM public.operational_alert_events e
+                  WHERE e.id = v_row AND e.status = 'resolved' AND e.severity = 'info') THEN
+    RAISE EXCEPTION 'green-attestation-20261226: a green gate was not recorded resolved and info';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;

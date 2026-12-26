@@ -114,4 +114,17 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION smarter_private.fn_release_incident_key(text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION smarter_private.fn_release_incident_key(text, text) TO service_role;
+-- Runs the body installed above once and undoes it.
+-- @probe-for: smarter_private.fn_claim_incident_key
+DO $probe$
+BEGIN
+  IF (smarter_private.fn_claim_incident_key('probe-20261225', 'one', '', '', interval '1 hour')->>'claimed')::boolean IS NOT TRUE
+     OR (smarter_private.fn_claim_incident_key('probe-20261225', 'two', '', '', interval '1 hour')->>'claimed')::boolean IS NOT FALSE THEN
+    RAISE EXCEPTION 'incident-key-20261225: a held key was claimed twice';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
