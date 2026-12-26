@@ -1037,6 +1037,29 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     const CREDENTIAL_GATE_FINGERPRINT =
       '38167ab0e7888d2716adf97d5d9e9763ca908feb0c7a231af3f850daf48e3e17';
     const normalized = structuredClone(ci);
+    // 2026-12-25: complete checkouts start from the packs a publication kept. The steps are the
+    // publisher's own (tests/a-ci-checkout-starts-from-kept-packs.law.test.ts); take exactly those
+    // out, so every fingerprint below still proves that nothing else in these jobs moved.
+    {
+      const publisher = unpinUses(
+        parse(readFileSync('.github/workflows/publish-club-arena-client.yml', 'utf8'))
+      ).jobs['client-tests'].steps.slice(0, 2);
+      const starting = Object.entries(normalized.jobs as Record<string, { steps?: any[] }>).filter(
+        ([, job]) => {
+          const index = (job.steps ?? []).findIndex((step) => step.id === 'source-packs');
+          if (index < 0) return false;
+          expect(job.steps!.splice(index, 2)).toStrictEqual(publisher);
+          return true;
+        }
+      );
+      expect(starting.map(([name]) => name)).toEqual([
+        'typecheck_compile',
+        'typecheck_chip_journal',
+        'typecheck_fleet_throughput',
+        'unit_shards',
+        'live-e2e',
+      ]);
+    }
     {
       // Added 2026-12-25 (a failed run ends at once): every checkout has a time
       // limit, git gives up on a silent connection, seven jobs cancel their own

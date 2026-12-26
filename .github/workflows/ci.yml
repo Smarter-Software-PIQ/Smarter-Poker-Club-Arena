@@ -506,6 +506,39 @@ jobs:
       CA_GATE_BASE: ${{ github.event.merge_group.base_sha }}
 
     steps:
+      # Starts from the packs a publication kept, with the publisher's own two steps
+      # (publish-club-arena-client.yml says why). The checkout below is unchanged.
+      # Law: tests/a-ci-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: source-packs-v1-newest
+          restore-keys: source-packs-v1-
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
+
       - name: Checkout
         timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -1483,6 +1516,39 @@ jobs:
     env:
       CA_GATE_BASE: ${{ github.event.merge_group.base_sha }}
     steps:
+      # Starts from the packs a publication kept, with the publisher's own two steps
+      # (publish-club-arena-client.yml says why). The checkout below is unchanged.
+      # Law: tests/a-ci-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: source-packs-v1-newest
+          restore-keys: source-packs-v1-
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
+
       - name: Checkout
         timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -1541,6 +1607,39 @@ jobs:
     env:
       CA_GATE_BASE: ${{ github.event.merge_group.base_sha }}
     steps:
+      # Starts from the packs a publication kept, with the publisher's own two steps
+      # (publish-club-arena-client.yml says why). The checkout below is unchanged.
+      # Law: tests/a-ci-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: source-packs-v1-newest
+          restore-keys: source-packs-v1-
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
+
       - name: Checkout
         timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -1664,6 +1763,39 @@ jobs:
         shard: ${{ fromJSON(needs.changes.outputs.unit_shards || '[1,2,3,4,5,6,7,8]') }}
 
     steps:
+      # Starts from the packs a publication kept, with the publisher's own two steps
+      # (publish-club-arena-client.yml says why). The checkout below is unchanged.
+      # Law: tests/a-ci-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: source-packs-v1-newest
+          restore-keys: source-packs-v1-
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
+
       - name: Checkout
         timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -5462,6 +5594,39 @@ jobs:
     timeout-minutes: 50
 
     steps:
+      # Starts from the packs a publication kept, with the publisher's own two steps
+      # (publish-club-arena-client.yml says why). The checkout below is unchanged.
+      # Law: tests/a-ci-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: source-packs-v1-newest
+          restore-keys: source-packs-v1-
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
+
       - name: Checkout
         timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
