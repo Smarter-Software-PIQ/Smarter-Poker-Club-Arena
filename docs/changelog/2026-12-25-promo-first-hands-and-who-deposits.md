@@ -1,6 +1,6 @@
 # Promo Chips Nobody Plays Go Back, And Owners See Who Deposits
 
-2026-12-25. Migration `20261225175741`. Stacked on `20261225162013`.
+2026-12-25. Migration `20261226012415`. Stacked on `20261225162013`.
 
 **Why.** 98 of 260 free players never played a hand and nobody wrote to them. Sitting down and standing up counted as playing. One fee figure for everybody hid that 46 depositors paid 14,583 and 260 free players 1,278. A refused top-up said "Insufficient wallet balance" to players whose wallet was full.
 

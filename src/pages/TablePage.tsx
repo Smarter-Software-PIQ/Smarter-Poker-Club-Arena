@@ -61,7 +61,7 @@ import {
 } from '../hooks/usePreActionBoundary';
 import { winnerViewportPoint, potViewportPoint } from '../lib/chipAwardGeometry';
 import { observeDealPresentationTiming } from '../utils/dealPresentationTiming';
-import { formatPrizeAtUnit, formatWalletChips } from '../utils/format';
+import { formatBigBlinds, formatPrizeAtUnit, formatWalletChips } from '../utils/format';
 import {
   getTournamentFormatKind,
   getTournamentEntryCapacity,
@@ -795,11 +795,7 @@ import SpectatorBadge from '../components/table/SpectatorBadge';
 // FIX 194: HandStrengthIndicator REMOVED — not allowed for live online gameplay
 // import HandStrengthIndicator from '../components/table/HandStrengthIndicator';
 import { horseBugReporter } from '../services/HorseBugReporter';
-import {
-  STACK_DISPLAY_KEYS,
-  stackDisplayKey,
-  useUserTableSettings,
-} from '../hooks/useUserTableSettings';
+import { stackDisplayKey, useUserTableSettings } from '../hooks/useUserTableSettings';
 import {
   NATIVE_PAUSE_EVENT,
   NATIVE_RESUME_EVENT,
@@ -1617,6 +1613,8 @@ interface TablePageProps {
     turnStartMs?: number;
     actionContext?: string;
     pot?: number;
+    /** The big blind this table prints its figures against, 0 when it prints chips. */
+    shownBigBlind?: number;
     handNumber?: number;
     buttonTheme?: string;
     isAutoRebuyEnabled?: boolean;
@@ -4857,7 +4855,15 @@ function LiveTablePage({
   // rides pot -> seat with the chip fan, then rises and fades as "+N" above
   // the winner's avatar.
   const [potWinFloats, setPotWinFloats] = useState<
-    Array<{ id: number; fromX: number; fromY: number; toX: number; toY: number; label: string }>
+    Array<{
+      id: number;
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+      label: string;
+      chips?: number;
+    }>
   >([]);
   const potWinFloatIdRef = useRef(0);
   const potWinFloatTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
@@ -4881,7 +4887,15 @@ function LiveTablePage({
   feltUnitCentsRef.current = feltUnitCents;
 
   const spawnPotWinFloat = useCallback(
-    (fromX: number, fromY: number, toX: number, toY: number, amount: number) => {
+    (
+      fromX: number,
+      fromY: number,
+      toX: number,
+      toY: number,
+      amount: number,
+      /** Chips won from a pot read in the table's unit; a bounty or a payout is money. */
+      unit: 'chips' | 'money'
+    ) => {
       if (!(amount > 0)) return;
       // EXACT TO THE CENT (knockout audit 2026-09-04). This used to be
       // Math.round() for anything >= 1, so a 7.50 bounty floated up as "+8"
@@ -4892,7 +4906,10 @@ function LiveTablePage({
          cannot contain. */
       const label = formatAwardAtUnit(amount, feltUnitCentsRef.current);
       const id = ++potWinFloatIdRef.current;
-      setPotWinFloats((prev) => [...prev, { id, fromX, fromY, toX, toY, label }]);
+      setPotWinFloats((prev) => [
+        ...prev,
+        { id, fromX, fromY, toX, toY, label, ...(unit === 'chips' ? { chips: amount } : null) },
+      ]);
       // Self-clean after the CSS animation (2.2s) has fully played out.
       // REVIEW FIX 2026-08-21: timers tracked so unmount clears them — no
       // setState on a dead page during rapid table hops.
@@ -25435,7 +25452,7 @@ function LiveTablePage({
               // frame as their chip fan so the number travels WITH the pot.
               for (const plan of g.floats) {
                 const target = winnerViewportPoint(root, plan.userId, { x: plan.toX, y: plan.toY });
-                spawnPotWinFloat(source.x, source.y, target.x, target.y, plan.amount);
+                spawnPotWinFloat(source.x, source.y, target.x, target.y, plan.amount, 'chips');
               }
               /**
                * THE STACK RISES WITH THIS FAN, NOT AT THE END OF THE HAND.
@@ -26715,8 +26732,11 @@ function LiveTablePage({
       tableScalerRef.current,
       isDesktopLandscapeActiveRef.current ? { x: POT_ANCHOR_PCT.x, y: 28 } : POT_ANCHOR_PCT
     );
-    setChipAnimations((prev) => [...prev, ...createPotToWinnerEvent(potPos, seatPos, amount)]);
-    spawnPotWinFloat(potPos.x, potPos.y, seatPos.x, seatPos.y, amount);
+    setChipAnimations((prev) => [
+      ...prev,
+      ...createPotToWinnerEvent(potPos, seatPos, amount).map((e) => ({ ...e, isMoney: true })),
+    ]);
+    spawnPotWinFloat(potPos.x, potPos.y, seatPos.x, seatPos.y, amount, 'money');
     haptic.medium();
   }, [insurancePayoutFly, seatPositions, spawnPotWinFloat]);
 
@@ -26847,13 +26867,17 @@ function LiveTablePage({
 
     const perStream = amount / sources.length;
     const events = sources.flatMap((pct) =>
-      createPotToWinnerEvent(seatPctToViewportPx(tableScalerRef.current, pct), toPos, perStream)
+      createPotToWinnerEvent(
+        seatPctToViewportPx(tableScalerRef.current, pct),
+        toPos,
+        perStream
+      ).map((e) => ({ ...e, isMoney: true }))
     );
     setChipAnimations((prev) => [...prev, ...events]);
 
     // ONE float, carrying the TOTAL, from the first stream's origin.
     const fromPos = seatPctToViewportPx(tableScalerRef.current, sources[0]);
-    spawnPotWinFloat(fromPos.x, fromPos.y, toPos.x, toPos.y, amount);
+    spawnPotWinFloat(fromPos.x, fromPos.y, toPos.x, toPos.y, amount, 'money');
 
     if (isHero && ambientSoundsAllowedRef.current) {
       try {
@@ -26887,6 +26911,13 @@ function LiveTablePage({
     safeBB(tableState.blinds, 0)
   );
   const effectiveShowStackInBB = showStacksInBB && seatBigBlind > 0;
+  /* The same answer as one number, for every figure this page does not draw on
+     a seat or the pot itself: chips in flight, run it twice, the refused-bet
+     hint, and the tab and grid tile outside this page. 0 prints chips. */
+  const shownBigBlind = effectiveShowStackInBB ? seatBigBlind : 0;
+  useEffect(() => {
+    onTableInfoUpdate?.({ shownBigBlind });
+  }, [shownBigBlind, onTableInfoUpdate]);
   useChipDisplayTip({
     userId: userId !== 'guest' ? userId : null,
     showBB: showStacksInBB,
@@ -30646,7 +30677,7 @@ function LiveTablePage({
       setTurnLiveAnnouncement(
         toCall <= 0
           ? `Your Turn At ${label}, Check Or Bet`
-          : `Your Turn At ${label}, Call ${toCall.toLocaleString('en-US')} Or Raise`
+          : `Your Turn At ${label}, Call ${formatBigBlinds(toCall, shownBigBlind) ?? toCall.toLocaleString('en-US')} Or Raise`
       );
     } else if (!isHeroTurnActiveNow && wasHeroTurnActiveRef.current) {
       setTurnLiveAnnouncement('');
@@ -30654,6 +30685,7 @@ function LiveTablePage({
     wasHeroTurnActiveRef.current = isHeroTurnActiveNow;
   }, [
     isHeroTurnActiveNow,
+    shownBigBlind,
     tableState.tableName,
     tableState.currentBet,
     tableState.heroSeat,
@@ -33609,7 +33641,9 @@ function LiveTablePage({
                       {board.revealed && (
                         <span className="community-area__run-equity">
                           {board.sharePct}%
-                          {board.shareAmount > 0 ? ` (${board.shareAmount.toLocaleString()})` : ''}
+                          {board.shareAmount > 0
+                            ? ` (${formatBigBlinds(board.shareAmount, shownBigBlind) ?? board.shareAmount.toLocaleString()})`
+                            : ''}
                         </span>
                       )}
                     </div>
@@ -35039,6 +35073,7 @@ function LiveTablePage({
             still hides with the table in multi-table mode. */}
         <ChipAnimationManager
           animations={chipAnimations}
+          bigBlind={shownBigBlind}
           onPaint={observeChipFlights}
           floats={potWinFloats}
           onAnimationComplete={handleAnimationComplete}
@@ -36983,6 +37018,7 @@ function LiveTablePage({
       <ActionErrorToast
         active={isActive}
         errorData={actionErrorData}
+        bigBlind={shownBigBlind}
         onClear={() => setActionErrorData(null)}
         onApplyHint={(action, amount) => {
           // Map server hint actions to handleActionPanelAction's signature.
@@ -37621,6 +37657,7 @@ function LiveTablePage({
         ritBoardCards={ritPanelBoardCards}
         ritPanelPlayers={ritPanelPlayers}
         ritPotAmount={ritPotAmount}
+        shownBigBlind={shownBigBlind}
         ritTotalSeconds={ritTotalSeconds}
         ritHeroAccepted={ritHeroAccepted}
         ritCurrency=""
@@ -38053,37 +38090,6 @@ function LiveTablePage({
                   ? 0.5
                   : 1
             );
-          }
-          /**
-           * SET IT, DO NOT TOGGLE IT (fixed 2026-08-26).
-           *
-           * Dan 2026-08-25 (binding): "tournaments and cash games should ALWAYS
-           * be defaulted to actual totals unless the user changes the setting to
-           * BB." The control that promises to restore defaults was doing the
-           * opposite.
-           *
-           * `SettingsPanel`'s per-row toggle emits ONLY the key that changed
-           * (`{ [key]: !settings[key] }`), so a blind `toggleV8Setting` happened
-           * to be right there. Its Reset button emits the WHOLE
-           * `DEFAULT_TABLE_SETTINGS` object, in which `showStackInBB` is present
-           * and `false`. `!== undefined` is true for `false`, so Reset toggled:
-           * a player sitting on the correct chips default who tapped "Reset To
-           * Defaults" got big blinds turned ON across every seat, the pot and
-           * the raise panel, and it was persisted.
-           *
-           * Every sibling line in this handler passes the VALUE
-           * (`updateSetting('showPotOdds', settingsUpdate.showPotOdds)`); this
-           * was the only one that inverted instead. Compare against the current
-           * value so an idempotent update stays idempotent.
-           */
-          // Only Reset To Defaults sends this, and it resets both choices.
-          for (const key of STACK_DISPLAY_KEYS) {
-            if (
-              settingsUpdate.showStackInBB !== undefined &&
-              settingsUpdate.showStackInBB !== v8Settings[key]
-            ) {
-              toggleV8Setting(key);
-            }
           }
           if (settingsUpdate.sitOutNextHand !== undefined && !sitOutRequestInFlightRef.current) {
             const wanted = settingsUpdate.sitOutNextHand;

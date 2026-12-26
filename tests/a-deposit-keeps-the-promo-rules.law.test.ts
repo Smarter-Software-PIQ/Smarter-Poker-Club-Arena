@@ -8,6 +8,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  installWhole4x,
   PROMO_EVENTS,
   PROMO_NEIGHBOURS,
   PROMO_RULES,
@@ -38,6 +39,7 @@ beforeAll(() => {
   for (const story of [old, now]) {
     story.play(PROMO_EVENTS + PROMO_WORLD + WORLD);
     for (const step of BEFORE) story.migrate(step);
+    installWhole4x(story);
   }
   now.migrate(RULE);
 }, 240_000);

@@ -39,7 +39,6 @@ export interface TableSettings {
   animationSpeed: 'slow' | 'normal' | 'fast';
   fourColorDeck: boolean;
   colorBlindDeck?: boolean;
-  showStackInBB: boolean;
   showBetSizePresets: boolean;
   confirmAllIn: boolean;
   sitOutNextHand: boolean;
@@ -79,7 +78,6 @@ export const DEFAULT_TABLE_SETTINGS: TableSettings = {
   animationSpeed: 'normal',
   fourColorDeck: true,
   colorBlindDeck: false,
-  showStackInBB: false,
   showBetSizePresets: true,
   confirmAllIn: true,
   sitOutNextHand: false,

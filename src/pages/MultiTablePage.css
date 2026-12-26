@@ -523,6 +523,12 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   pointer-events: none;
 }
 
+/* The pot turns its own clicks back on, so on a tile a tap on it switched
+   chips / BB there. A tap anywhere on a tile opens that table. */
+.multi-table-grid__cell:not(.multi-table-grid__cell--interactive) .pot-display * {
+  pointer-events: none;
+}
+
 /* Desktop interactive side-by-side multi-tabling (2026-12-11):
    1x2 for two tables, 1x3 on >= 1500px monitors, 2x2 for 3–4 tables. Each
    pane keeps direct pointer interactivity and scales cleanly via TablePage's

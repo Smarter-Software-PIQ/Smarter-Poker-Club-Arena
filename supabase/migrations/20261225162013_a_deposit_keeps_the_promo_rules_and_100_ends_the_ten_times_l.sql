@@ -9,7 +9,7 @@
 --   10x limit           10 times the promo plus his deposits, until 100 deposited
 --   owner and the 15th  only when a request reaches into unlocked promo money
 --   idle expiry         locked winnings go back after 30 idle days, deposit or not
--- The December 26 Terms say so; 20261225175741 accepts them before any screen asks.
+-- The December 27 Terms say so; 20261226012415 accepts them before any screen asks.
 -- His own deposits are always free to cash out. Unlocks before that day are not
 -- counted. Every cash table payment passes one check, so no door can miss it.
 --
@@ -32,7 +32,7 @@ SET LOCAL statement_timeout = '8s';
 
 ALTER TABLE public.ca_promo_only_policy
   ADD COLUMN promo_cap_lifts_at_deposit numeric NOT NULL DEFAULT 100 CHECK (promo_cap_lifts_at_deposit > 0),
-  ADD COLUMN deposit_keeps_rules_from timestamptz NOT NULL DEFAULT '2026-12-27 00:00:00 America/Chicago';
+  ADD COLUMN deposit_keeps_rules_from timestamptz NOT NULL DEFAULT '2026-12-28 00:00:00 America/Chicago';
 
 -- The day a deposit stops switching promo rules off, published in the Terms.
 CREATE FUNCTION public.fn_ca_promo_rules_follow_chips()

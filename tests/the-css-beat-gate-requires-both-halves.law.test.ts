@@ -44,7 +44,12 @@ describe('the CSS Beat gate requires both halves', () => {
   });
 
   it('waits for both halves and the change classifier', () => {
-    expect(gate.needs).toEqual(['changes', 'css-beats-e2e', 'diamond-playfield-e2e']);
+    expect(gate.needs).toEqual([
+      'changes',
+      'css-beats-e2e',
+      'css-beats-components',
+      'diamond-playfield-e2e',
+    ]);
   });
 
   it('evaluates even when a half failed, so a failure can never skip it green', () => {
@@ -67,6 +72,7 @@ describe('the CSS Beat gate requires both halves', () => {
         " && needs.changes.outputs.listed_client_only != 'true'"
     );
     expect(admission(ci.jobs['css-beats-e2e'].if, '!cancelled() && ')).toBe(own);
+    expect(admission(ci.jobs['css-beats-components'].if, '!cancelled() && ')).toBe(own);
     expect(admission(ci.jobs['diamond-playfield-e2e'].if, '!cancelled() && ')).toBe(own);
     // The fail-closed admission css-beats-e2e has always had.
     expect(squash(gate.if)).toContain("needs.changes.result != 'success'");
@@ -75,8 +81,10 @@ describe('the CSS Beat gate requires both halves', () => {
   it('fails unless both results are exactly success', () => {
     const step = gate.steps!.find((s) => s.name === 'Both halves passed')!;
     expect(step.env!.BEATS_RESULT).toBe('${{ needs.css-beats-e2e.result }}');
+    expect(step.env!.COMPONENTS_RESULT).toBe('${{ needs.css-beats-components.result }}');
     expect(step.env!.PLAYFIELD_RESULT).toBe('${{ needs.diamond-playfield-e2e.result }}');
     expect(step.run).toContain('[ "$BEATS_RESULT" != "success" ]');
+    expect(step.run).toContain('[ "$COMPONENTS_RESULT" != "success" ]');
     expect(step.run).toContain('[ "$PLAYFIELD_RESULT" != "success" ]');
     expect(step.run).toContain('exit 1');
   });
