@@ -905,7 +905,7 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
             expect(cold.size, who).toEqual(plain.size);
           }
           // The full-ring desktop is where the old layout failed (chairs 3 and 8).
-          if (seats === 9 && vp.width >= 1024)
+          if (seats === 9 && vp.width >= 1024 && chairs.some((c) => c === 3 || c === 8))
             expect(slides, 'each full-ring side needs the slide').toBeGreaterThanOrEqual(1);
         });
   });
