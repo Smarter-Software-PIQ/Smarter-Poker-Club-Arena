@@ -192,14 +192,14 @@ async function openPackCards(page: Page, view: 'top-up' | 'vault', buyer: keyof 
   await page.waitForLoadState('networkidle');
 }
 
-/** Every rendered line of the pack copy, against the flat black plate of the shell raster (1105 x 1133). */
+/** Every rendered line of the pack copy, against the content area inside the slim chrome (1105 x 1133). */
 const strayCopy = (page: Page) =>
   page.evaluate(() => {
     const stray: string[] = [];
     const cards = [...document.querySelectorAll('.diamond-package')];
     for (const card of cards) {
       const shell = [card, ...card.querySelectorAll('*')].find((node) =>
-        getComputedStyle(node).backgroundImage.includes('club-utility-shell')
+        getComputedStyle(node).borderImageSource.includes('chrome-stat.webp')
       )!;
       const box = shell.getBoundingClientRect();
       const badge = card.querySelector('.diamond-package__badge')?.getBoundingClientRect();

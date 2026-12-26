@@ -1617,17 +1617,7 @@ arrow says the direction in force. */
   min-height: 44px;
 }
 
-/* ── The money dialogs' painted rows (Dan 2026-10-15) ────────────────────
-   "IT SHOULD SHOW THE PLAYER NAME LARGER, IT SHOULD HAVE A PROFILE IMAGE ...
-   THEIR CURRENT BALANCE SHOULD BE LARGER ... AN ACTUAL ENTRY FIELD ... AND
-   SHOULD ALWAYS SHOW THE SENDERS BALANCE." Each row prints live text into
-   zones measured on an approved shell at its native ratio; nothing here draws
-   a frame. Zones are master pixels over the shell's own width and height.
-
-     action-primary-shell.png  1280 x 315  ring x103-250 y75-225,
-                                           plate x269-1181 y70-250
-     wallet-row-shell.png      1280 x 274  slot x97-224 y69-197,
-                                           plate x287-1188 y62-202 */
+/* Keep the existing portrait, balance and input proportions inside the Arena rims. */
 .console .playerCard,
 .console .walletRow,
 .console .entryRow {
@@ -1642,15 +1632,17 @@ arrow says the direction in force. */
 
 .console .playerCard {
   aspect-ratio: 1280 / 315;
-  background-image: url('/assets/club-buttons/action-primary-shell.webp');
+  background: #03131d;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp') 11 / 6px
+    stretch;
 }
 
 .console .walletRow,
 .console .entryRow {
   aspect-ratio: 1280 / 274;
-  background-image: url('/assets/club-buttons/wallet-row-shell.png');
-  /* The approved frame ends at row 265. Orphan pixels below it are not chrome. */
-  clip-path: inset(0 0 calc(9 / 274 * 100%) 0);
+  background: #03131d;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+    stretch;
 }
 
 .console .playerCardAvatar {

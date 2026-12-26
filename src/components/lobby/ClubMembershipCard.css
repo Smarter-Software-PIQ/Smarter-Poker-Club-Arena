@@ -231,7 +231,11 @@
   outline-offset: -3px;
 }
 [data-membership] .lobby-top .lobby-bbj {
-  background: url('./console-art/jackpot-strip.webp') center/100% 100% no-repeat;
+  background:
+    url('/assets/promotions/promo-icon-bad-beat-jackpot-v1.webp') 3% center / auto 92% no-repeat,
+    linear-gradient(110deg, #103966, #03132c 70%);
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px #3586c9;
   flex: none;
   width: 100%;
   aspect-ratio: 10;

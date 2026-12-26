@@ -62,6 +62,7 @@ export default function ClubWalletPreviewPage() {
             aria-label={`${label}: ${formatValue(baseValue + pulse * 0.01, decimals)}`}
           >
             <ClubWalletShell kind={kind} />
+            <span className="dw__row-label">{label}</span>
             <span className="dw__row-value">{formatValue(baseValue + pulse * 0.01, decimals)}</span>
           </article>
         ))}
