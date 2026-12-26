@@ -50,6 +50,8 @@ const PROOFS = [
   'python3 scripts/ci/test-cashier-value-tickets.py',
   'python3 scripts/ci/test-satellite-entry-prices.py',
   'python3 -B scripts/ci/test-satellite-projection-postgres.py',
+  // The sixteenth, moved here the day this law landed.
+  'bash tests/sql/money-tripwire-2026-12-11/run.sh',
 ];
 /** Their triggers, less each file's own name. */
 const PATHS = [
@@ -96,6 +98,7 @@ const PATHS = [
   'server/src/services/satelliteEntryValue*',
   'tests/sql/satellite-projection-*.sql',
   'scripts/ci/test-satellite-projection-postgres.py',
+  'tests/sql/money-tripwire-2026-12-11/**',
 ];
 
 describe('1. every proof still runs, by the same command', () => {

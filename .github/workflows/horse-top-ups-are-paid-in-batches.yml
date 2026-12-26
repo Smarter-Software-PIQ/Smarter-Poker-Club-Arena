@@ -1,0 +1,35 @@
+name: Horse top-ups are paid in batches
+
+# fn_seed_horses_to_floor and its batches (20261224172057), run on production's
+# own tables, triggers and money guards in a throwaway PostgreSQL 17 cluster:
+# the 2026-12-23 top-up of 660 Horses, killed batches, eight callers at once,
+# the hourly limit. No timer (CLAUDE.md 10.85): pull_request only.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - supabase/migrations/*horse*.sql
+      - scripts/ci/test-horse-top-up-batches-postgres.py
+      - scripts/ci/fixtures/rakeback-cascade-real-guards/**
+      - .github/workflows/horse-top-ups-are-paid-in-batches.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: horse-top-ups-are-paid-in-batches-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  horse-top-ups-are-paid-in-batches:
+    name: Horse top-ups are paid in batches
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install PostgreSQL 17 from the signed PGDG source only
+        uses: ./.github/actions/install-postgres-17
+      - name: The 2026-12-23 top-up in batches
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-horse-top-up-batches-postgres.py --pg-bin "$PG_BIN" --scratch "$RUNNER_TEMP"

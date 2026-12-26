@@ -61,6 +61,7 @@ import {
   eventDatabaseBulkhead,
   runWithEventDbPriority,
 } from '../services/supabase/eventDatabaseBulkhead.js';
+import { runAsATablesOwnLoop } from '../services/supabase/lateReplyAskAgain.js';
 import { cashAndServiceDbMetrics } from '../services/supabase/cashAndServiceDbMetrics.js';
 import { CooperativeHandPause } from './CooperativeHandPause.js';
 import { CooperativeHandTimers } from './CooperativeHandTimers.js';
@@ -6276,7 +6277,7 @@ export abstract class ServerTableEngineBase {
       // discovery never replaces it. Result: a table that is permanently dead
       // with funded seats. Attaching a catch that marks the engine dead turns
       // that permanent freeze into a <5s automatic rebuild.
-      const dealingLoop = this.dealingLoop().catch((err) => {
+      const dealingLoop = runAsATablesOwnLoop(() => this.dealingLoop()).catch((err) => {
         reportError(err, 'ServerTableEngine.' + this.tableId + '.dealingLoop_died');
         this.killForRestart('dealing_loop_threw');
         throw err;

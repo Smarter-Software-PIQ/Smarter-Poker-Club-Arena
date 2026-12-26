@@ -27,6 +27,7 @@ import {
   lateReplyTotals,
   mayAskAgain,
   resetLateReplyTotalsForTests,
+  runAsATablesOwnLoop,
 } from './lateReplyAskAgain.js';
 
 const REST = 'https://example.test/rest/v1';
@@ -38,6 +39,29 @@ const EVENT = {
 };
 const FIRST = LATE_REPLY_ASK_AGAIN_AT_MS[0];
 const SECOND = LATE_REPLY_ASK_AGAIN_AT_MS[1];
+
+/** The newest full definition of a function in the migrations, comments removed. */
+function newestBody(schema: string, fn: string): string {
+  const dir = new URL('../../../../supabase/migrations/', import.meta.url);
+  const head = new RegExp(
+    `CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+(?:${schema}\\.)${schema === 'public' ? '?' : ''}${fn}\\s*\\(`,
+    'gi'
+  );
+  let body = '';
+  for (const file of readdirSync(dir).sort()) {
+    if (!file.endsWith('.sql')) continue;
+    const text = readFileSync(new URL(file, dir), 'utf8');
+    if (!text.includes(fn)) continue;
+    for (const found of text.matchAll(head)) {
+      const rest = text.slice(found.index);
+      const tag = /\bAS\s+(\$\w*\$)/i.exec(rest);
+      if (!tag) continue;
+      const from = tag.index + tag[0].length;
+      body = rest.slice(from, rest.indexOf(tag[1], from));
+    }
+  }
+  return body.replace(/--.*$/gm, '');
+}
 
 type Sent = { signal: AbortSignal; answer: (response: Response) => void; fail: (e: Error) => void };
 let sent: Sent[] = [];
@@ -138,6 +162,37 @@ describe('a lost reply costs a table one second, not the whole deadline', () => 
     expect(seen.value).toBe('200 []');
   });
 
+  // December 25, 9:49:50 PM CST: a cash table waited 17.0 s on fn_nit_status, another 13.5 s on its hand number.
+  it.each([
+    ['fn_nit_status', 'POST'],
+    ['fn_cash_seat_moves_pending', 'POST'],
+    ['fn_next_hand_number', 'POST'],
+    ['', 'GET'],
+  ])("a cash table's own loop asks again (%s %s), with no scope named", async (rpc, method) => {
+    const url = rpc === '' ? ROSTER : `${REST}/rpc/${rpc}`;
+    const seen = outcomeOf(
+      runAsATablesOwnLoop(async () => {
+        await Promise.resolve();
+        return engineFetch(url, { method });
+      })
+    );
+    await vi.advanceTimersByTimeAsync(FIRST);
+    expect(sent).toHaveLength(2);
+    sent[1].answer(new Response('[]'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.value).toBe('200 []');
+  });
+
+  it('every table starts its dealing loop as a table that waits', () => {
+    const base = readFileSync(
+      new URL('../../engine/ServerTableEngineBase.ts', import.meta.url),
+      'utf8'
+    );
+    const starts = [...base.matchAll(/this\.dealingLoop\(\)/g)];
+    expect(starts).toHaveLength(1);
+    expect(base).toContain('runAsATablesOwnLoop(() => this.dealingLoop())');
+  });
+
   it('two replies lost in a row: the second copy answers', async () => {
     const seen = outcomeOf(inEvent(() => engineFetch(ROSTER)));
     await vi.advanceTimersByTimeAsync(SECOND);
@@ -230,42 +285,122 @@ describe('what a copy can never do', () => {
   });
 });
 
+// December 25, 9:49:50 PM CST: 8 of the 20 late tournament hands waited on their own save.
+describe('a lost hand save is asked again, and only "saved" ends the wait', () => {
+  const COMMIT = `${REST}/rpc/fn_ca_commit_hand_submission`;
+  const RETAIN = `${REST}/rpc/fn_ca_retain_hand_submission`;
+  const SAVED = '{"success":true,"atomic_hand_commit":true,"replay":true}';
+  const REFUSED = '{"success":false,"atomic_hand_commit":false,"reason":"hand_lease_stale"}';
+  const save = (url = COMMIT) => outcomeOf(engineFetch(url, { method: 'POST', body: '{}' }));
+  const tick = () => vi.advanceTimersByTimeAsync(0);
+
+  it.each([
+    [COMMIT, SAVED],
+    [RETAIN, '{"retained":true,"replay":true}'],
+  ])('%s: the copy says saved', async (url, body) => {
+    const seen = save(url);
+    await vi.advanceTimersByTimeAsync(FIRST);
+    expect(sent).toHaveLength(2);
+    sent[1].answer(new Response(body));
+    await tick();
+    expect(seen.value).toBe(`200 ${body}`);
+    expect(sent[0].signal.aborted).toBe(true);
+  });
+
+  it('a save on time is sent once, and an early refusal is heard at once', async () => {
+    const seen = save();
+    sent[0].answer(new Response(REFUSED));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(seen.value).toBe(`200 ${REFUSED}`);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("a copy's refusal inside a 200 is not the answer", async () => {
+    const seen = save();
+    await vi.advanceTimersByTimeAsync(FIRST);
+    sent[1].answer(new Response(REFUSED));
+    await tick();
+    expect(seen.value).toBe('waiting');
+    sent[0].answer(new Response(SAVED));
+    await tick();
+    expect(seen.value).toBe(`200 ${SAVED}`);
+  });
+
+  it.each([200, 409])(
+    "the original's own refusal (%i) waits for the copy that may have saved it",
+    async (status) => {
+      const seen = save();
+      await vi.advanceTimersByTimeAsync(FIRST);
+      sent[0].answer(new Response(REFUSED, { status }));
+      await tick();
+      expect(seen.value).toBe('waiting');
+      sent[1].answer(new Response(SAVED));
+      await tick();
+      expect(seen.value).toBe(`200 ${SAVED}`);
+    }
+  );
+
+  it("everyone refused: the original's refusal is the answer", async () => {
+    const seen = save();
+    await vi.advanceTimersByTimeAsync(FIRST);
+    sent[0].answer(new Response(REFUSED));
+    sent[1].answer(new Response('{"code":"55P03"}', { status: 409 }));
+    await tick();
+    expect(seen.value).toBe(`200 ${REFUSED}`);
+  });
+
+  it('a refusal beside a copy that died is an unknown outcome, so the caller sends the save again', async () => {
+    const seen = save();
+    await vi.advanceTimersByTimeAsync(FIRST);
+    sent[0].answer(new Response(REFUSED));
+    sent[1].fail(new TypeError('fetch failed'));
+    await tick();
+    expect(seen.value).toBe('fetch failed');
+  });
+
+  it('a refusal beside a copy that never answers ends at the same deadline, unknown', async () => {
+    const seen = save();
+    await vi.advanceTimersByTimeAsync(SECOND);
+    sent[0].answer(new Response(REFUSED));
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(seen.value).toBe('supabase_timeout');
+  });
+
+  it('the database still serialises two copies of one save before anything else', () => {
+    const lock = newestBody('smarter_private', 'assert_retained_hand_submission');
+    expect(lock).toMatch(
+      /^\s*DECLARE[^;]*;[^;]*;\s*BEGIN\s+PERFORM pg_advisory_xact_lock\(hashtextextended\('hand:submission:'/
+    );
+    const retain = newestBody('public', 'fn_ca_retain_hand_submission');
+    expect(retain.indexOf('assert_retained_hand_submission(')).toBeGreaterThan(0);
+    expect(retain.indexOf('assert_retained_hand_submission(')).toBeLessThan(
+      retain.search(/INSERT INTO/i)
+    );
+    expect(retain).toContain("'replay',true");
+    const settle = newestBody('public', 'fn_ca_commit_hand_settlement');
+    expect(settle.indexOf('assert_retained_hand_submission(')).toBeGreaterThan(0);
+    expect(settle.indexOf('assert_retained_hand_submission(')).toBeLessThan(
+      settle.indexOf('fn_ca_commit_hand_settlement_exact_before_obligations(')
+    );
+  });
+});
+
 describe('only a request that is safe to send twice', () => {
   it.each(['fn_ca_operator_floor_state', 'fn_cash_seat_moves_pending', 'fn_nit_status'])(
     'the newest %s in the migrations only reads',
     (rpc) => {
-      const dir = new URL('../../../../supabase/migrations/', import.meta.url);
-      let body = '';
-      for (const file of readdirSync(dir).sort()) {
-        if (!file.endsWith('.sql')) continue;
-        const text = readFileSync(new URL(file, dir), 'utf8');
-        if (!text.includes(rpc)) continue;
-        for (const found of text.matchAll(
-          new RegExp(
-            `CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+(?:public\\.)?${rpc}\\s*\\(`,
-            'gi'
-          )
-        )) {
-          const rest = text.slice(found.index);
-          const tag = /\bAS\s+(\$\w*\$)/i.exec(rest);
-          if (!tag) continue;
-          const from = tag.index + tag[0].length;
-          body = rest.slice(from, rest.indexOf(tag[1], from));
-        }
-      }
+      const body = newestBody('public', rpc);
       expect(body).toMatch(/\bselect\b/i);
-      expect(body.replace(/--.*$/gm, '')).not.toMatch(
+      expect(body).not.toMatch(
         /\b(insert|update|delete|merge|nextval|set_config|perform|execute)\b|pg_(try_)?advisory/i
       );
     }
   );
 
   it.each([
-    'fn_ca_commit_hand_submission',
-    'fn_ca_retain_hand_submission',
+    'fn_ca_commit_hand_settlement',
     'process_tournament_rebuy',
     'fn_eliminate_tournament_player_atomic',
-    'fn_next_hand_number',
     'atomic_table_buyin',
   ])('%s is never repeated', async (rpc) => {
     const seen = outcomeOf(inEvent(() => engineFetch(`${REST}/rpc/${rpc}`, { method: 'POST' })));

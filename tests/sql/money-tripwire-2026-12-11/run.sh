@@ -14,7 +14,10 @@
 #   4. prints the plans and timings of one run over a full 24-hour window.
 # The tripwire is installed as production runs it: 20261211213707, then
 # 20261223203638, 20261223231017 and 20261224035139. cases-horse-funding.sql runs
-# before the last two and after them.
+# before the last two and after them. Every later migration that replaces the
+# tripwire is found by its CREATE and installed in order, so the next rule is
+# proven here without editing this file. 20261224171347 then installs the replay
+# gate, and cases-replay.sql runs on a copy of its own.
 #
 # SEED=0 skips the eight days of traffic and part 4 (about ten seconds in all).
 # CI runs that; the traffic only feeds the NORMAL cases and the timings.
@@ -34,6 +37,7 @@ OURS="$MIG/20261211213707_a_money_drain_trips_the_wire_while_it_happens.sql"
 EXCLUDES="$MIG/20261223203638_money_tripwire_excludes_horse_funding_from_platform_outflow.sql"
 ALERTS="$MIG/20261223231017_horse_funding_raises_an_alert_and_never_freezes.sql"
 REGISTRY="$MIG/20261224035139_money_tripwire_category_registry_horse_velocity_and_top5.sql"
+REPLAY="$MIG/20261224171347_the_money_tripwire_replays_its_history_before_it_changes.sql"
 SEED=${SEED:-1}
 FREEZE_NAME=20261211141935_an_owner_can_freeze_every_chip_and_seat_movement_on_demand.sql
 WORK=$(mktemp -d /tmp/money-tripwire-proof.XXXXXX); chmod 755 "$WORK"
@@ -104,6 +108,17 @@ echo "installed: $(basename "$EXCLUDES")"
 echo "installed: $(basename "$ALERTS")"
 "${P[@]}" -d d -f "$REGISTRY"
 echo "installed: $(basename "$REGISTRY")"
+"${P[@]}" -d d -f "$HERE/session-stub.sql"
+"${P[@]}" -d d -f "$REPLAY" 2>"$WORK/replay.err" || { cat "$WORK/replay.err"; exit 1; }
+echo "installed: $(basename "$REPLAY")"
+while IFS= read -r later; do
+  [[ "$(basename "$later")" > "$(basename "$REGISTRY")" ]] || continue
+  "${P[@]}" -d d -f "$later"
+  echo "installed: $(basename "$later")"
+done < <(grep -lE 'FUNCTION public\.fn_ca_money_tripwire\(' "$MIG"/2026122[4-9]*.sql "$MIG"/202612[3-9]*.sql "$MIG"/202[7-9]*.sql 2>/dev/null \
+  | xargs grep -lE 'CREATE OR REPLACE FUNCTION public\.fn_ca_money_tripwire\(' 2>/dev/null | sort)
+"${P[@]}" -d postgres -c "CREATE DATABASE dreplay TEMPLATE d"
+"${P[@]}" -d dreplay -c "TRUNCATE public.chip_ledger" -f "$HERE/cases-replay.sql" >/dev/null
 "${P[@]}" -d d -Atc "SELECT jobname || ' ' || schedule FROM cron.job"
 s0=$(date +%s); "${P[@]}" -d d -v phase=after -f "$HERE/cases.sql" -f "$HERE/cases-horse-funding.sql" >/dev/null; echo "after cases ran in $(( $(date +%s) - s0 ))s"
 
@@ -128,6 +143,8 @@ echo "--- results ---"
 "${R[@]}" -d d -c "CREATE TABLE t.before (name text, got text, want text, ok boolean)" -c "\copy t.before FROM '$WORK/before.tsv'" >/dev/null
 "${R[@]}" -d dexcludes -c "\copy (SELECT name, got, want, ok FROM t.results) TO '$WORK/excludes.tsv'" >/dev/null
 "${R[@]}" -d d -c "\copy t.before FROM '$WORK/excludes.tsv'" >/dev/null
+"${R[@]}" -d dreplay -c "\copy t.results TO '$WORK/replay.tsv'" >/dev/null
+"${R[@]}" -d d -c "\copy t.results FROM '$WORK/replay.tsv'" >/dev/null
 "${R[@]}" -d d -c "SELECT a.name, CASE WHEN b.ok THEN 'pass' ELSE 'FAIL' END AS before, CASE WHEN a.ok THEN 'pass' ELSE 'FAIL' END AS after,
   CASE WHEN a.ok THEN '' ELSE 'got ' || a.got || ' want ' || a.want END AS detail
   FROM t.results a LEFT JOIN t.before b USING (name) WHERE a.phase = 'after' ORDER BY a.name"

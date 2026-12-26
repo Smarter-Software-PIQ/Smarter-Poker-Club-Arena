@@ -181,7 +181,7 @@
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "donkLead",
-      "text": "(vulnerable && wetness >= 0.5 && fastRandom() < 0.2) || (equity >= multiwayValueBar(0.8, oppCount) + mw &&",
+      "text": "(vulnerable && wetness >= 0.5 && fastRandom() < 0.2) || (equity >= multiwayValueBar(0.8, oppCount, equityScale) + mw &&",
       "cls": "value-class",
       "note": "a value / protection / trap mix of a hand that is not a bluff (value-class roll of the R audit) | RANDVAL lead-13 2026-12-03 (l13-randval/out/census-plo.md, census-nlh.md; memory-ON replay, people-present Nov 24 - Dec 1, NLH Nov 22-29; decisions/day reached / went the rolled way): V1 value leads: PLO5 13.5 / 4.0, PLO4 2.4 / 0.7, NLH 2.0 / 0.6. Heads-up PLO4/PLO5 cash: priced by omahaValueRollIsPriced (default OFF; HorseOmahaValueRollIsPriced.ts): no roll where the option acts. Multiway: still a roll (follow-up after the multiway value price)."
     },

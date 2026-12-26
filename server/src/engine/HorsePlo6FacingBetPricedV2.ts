@@ -24,9 +24,7 @@
  *    - Six-card non-value / bluff priors are calibrated for C(6,2) = 15-pair games
  *      and scaled down across ALL streets for multiway pots, all-in jams, paired
  *      boards, and 3-bet/4-bet pots.
- *    - Multiway callers on all three streets (including river) use six-card
- *      concentrated shares (6/15 of the 4-card pool share), never blown up via
- *      `plo6ValueShareAtSameStrength`.
+ *    - Multiway pots are refused (see below).
  *    - Paired-board fold discipline (`ploPairedBoardMustFold`) is preserved unless
  *      the call clears positive EV AND genuine value-range equity (bluff priors
  *      alone can never override `pairedBoardFold`).
@@ -34,16 +32,29 @@
  *      (`evCall < -margin`) so flop/turn upgrades `fold -> call` when priced
  *      while river operates two-way (`fold <-> call` and value `raise`).
  *
+ * PLO6 IS PRICED ON PLO6 ONLY (sweepF, 2026-12-25; docs/horse-root-causes.d/plo6-v2-borrowed-plo45-numbers.md).
+ * Until then this module multiplied a six-card share by numbers measured on PLO4 / PLO5 hands: the flop realization
+ * fit, the turn realization cells, the rate a player still to act continues at, the stab factor and the re-raise
+ * share. None has a PLO6 measurement that counts: people's PLO6 continue cells have one person on 40% to 46% of the
+ * answers, and a call's realization needs people's unshown cards. So the module now REFUSES (null: today's decision
+ * stands) wherever one of them was read:
+ *  - a flop or turn call with betting left (no PLO6 realization);
+ *  - a player still to act (no PLO6 rate at which he continues);
+ *  - a flop bet into the preflop aggressor (a lead), or made after he checked (a stab): PLO4 / PLO5 rates;
+ *  - a river raise that can be raised again (only the all-in raise is priced);
+ *  - a pot with a third player in it, by a call or all in: what a PLO6 caller holds was two assumed shares (0.55 / 0.45 /
+ *    0.35 and 0.5 of four-card holdings, cut by 6/15), measured on no game, so they are gone and the pot is not priced.
+ * What is left is heads-up, and it still rests on assumed play: the bettor's value and bluff shares below (on record as
+ * assumed), the shared line factors, and the pot-type factors inside plo6V2Spot. None is measured on PLO6.
+ * Law: aPlo6DecisionReadsNoPlo45Number.law.test.ts follows the numbers through every import.
+ *
  * Pure: no telemetry, no opponent memory, no brain RNG.
  */
 import type { Card, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
-import { omahaDrawQuality, scoreOmahaHiPartial } from './HorseEval.js';
+import { scoreOmahaHiPartial } from './HorseEval.js';
 import { v81StreetWager } from './HorseOmahaBigBetCalls.js';
-import { omahaComboStraightOuts } from './HorseOmahaBigDrawAggression.js';
 import {
-  OMAHA_EV_ALL_IN_SHARE,
-  OMAHA_EV_CALLER_SHARE,
   OMAHA_EV_LINE_AGGRESSOR,
   OMAHA_EV_LINE_CALLER,
   OMAHA_FACING_BET_EV_TRIVIAL_BEHIND,
@@ -52,50 +63,25 @@ import {
   omahaEvHandCountsSixCardTurn,
   type OmahaBetSizeBucket,
 } from './HorseOmahaFacingBetEv.js';
-import {
-  OMAHA_SHOWN_FIELD_MAX,
-  OMAHA_SHOWN_TURN_REALIZATION,
-  omahaShownTurnClass,
-} from './HorseOmahaFacingBetEvShownField.js';
-import { omahaFlopDefenceTreeEv, omahaFlopDefenceTreeInputs } from './HorseOmahaFlopDefenceTree.js';
-import {
-  OMAHA_FLOP_EV_CALLER_SHARE,
-  OMAHA_FLOP_EV_LEAD,
-  OMAHA_FLOP_EV_REALIZATION_FIT,
-  OMAHA_FLOP_EV_REALIZATION_FULL_BEHIND,
-  OMAHA_FLOP_EV_REALIZATION_PRIOR_CALLS,
-  OMAHA_FLOP_EV_STAB,
-  omahaFlopEvBehindContinue,
-  omahaFlopEvCounts,
-  omahaFlopFittedRealization,
-  omahaFlopHandClass,
-  omahaFlopRunoutRealization,
-  type OmahaFlopHandClass,
-} from './HorseOmahaFlopFacingBetEv.js';
+import { omahaFlopEvCounts } from './HorseOmahaFlopFacingBetEv.js';
 import { OMAHA_PRICED_MODE_OFF, withOmahaPricedMode } from './HorseOmahaPricedMode.js';
 import {
   OMAHA_PRICED_RAISE_MARGIN,
   OMAHA_PRICED_RAISE_STEPS,
-  OMAHA_PRICED_RERAISE_SHARE,
   omahaPricedRaiseAloneEv,
 } from './HorseOmahaPricedRules.js';
 import { omahaStrategyConstant } from './HorseOmahaStrategyGame.js';
 import { omahaIsTournamentMode } from './HorseOmahaTournamentScope.js';
-import { plo6MultiwayTurnJoint } from './HorsePlo6MultiwayTurnField.js';
 import { plo6BoardFlushPossible, plo6BoardPaired } from './HorsePlo6PricingPort.js';
 import { plo6RiverCurrentNutsCallSpot } from './HorsePlo6RiverDefence.js';
 import { ploPairedBoardMustFold } from './HorsePloPairedBoardFold.js';
 import { hasRiverNuts } from './HorseRiverNuts.js';
-import { RANK_VALUES } from './PokerEngine.js';
-import { realizationFactor } from './GtoFacingDefenseV32.js';
-import { omahaFieldDraws } from './HorseOmahaFieldDraws.js';
 
 export type Plo6V2Street = 'flop' | 'turn' | 'river';
 
 const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K', 'A'] as const;
 const SUITS = ['clubs', 'diamonds', 'hearts', 'spades'] as const;
 const key = (c: Card): string => `${c.rank}:${c.suit}`;
-const WALK = 0.6180339887498949;
 
 const clamp = (x: number, lo: number, hi: number): number => (x <= lo ? lo : x >= hi ? hi : x);
 const clamp01 = (x: number): number => clamp(x, 0, 1);
@@ -127,14 +113,8 @@ export const PLO6_V2_PRIOR_BLUFF: Readonly<
   river: Object.freeze({ under40: 0.1, mid: 0.11, big: 0.12, over: 0.12, raise: 0.03 }),
 });
 
-export const PLO6_V2_FLOP_TREE_INPUTS = Object.freeze(omahaFlopDefenceTreeInputs(null, null));
-const PLO6_V2_MW_RIVER_POOL = 640;
-const PLO6_V2_MW_RIVER_SETS = 360;
-
 export interface Plo6FacingBetPricedV2Inputs {
   rake: number;
-  inPosition: boolean;
-  realization: number;
 }
 
 export interface Plo6V2Spot {
@@ -156,13 +136,10 @@ export interface Plo6V2Spot {
   callers: number;
   allIns: number;
   behind: number;
-  behindCall: number;
   paid: number;
   winnable: number;
   allIn: boolean;
   final: boolean;
-  later: number;
-  bettorCanBarrelRiver: boolean;
   valueShare: number;
   priorBluff: number;
 }
@@ -191,56 +168,6 @@ export interface Plo6FacingBetPricedV2Verdict {
   riverFoldGuardStands: boolean;
   currentRiverNutsFloor: boolean;
   privateRiverNuts: boolean;
-}
-
-function stream(seed: number): () => number {
-  let a = seed >>> 0 || 1;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function seedOf(hole: Card[], board: Card[], dead: Card[]): number {
-  let h = 0x811c9dc5;
-  for (const g of [hole, board, dead]) {
-    for (const k of g.map(key).sort())
-      for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 0x01000193);
-    h = Math.imul(h ^ 124, 0x01000193);
-  }
-  return h >>> 0 || 1;
-}
-
-function binom(n: number, k: number): number {
-  let r = 1;
-  for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i;
-  return r;
-}
-
-function hasNutQualityMultiwayDraw(
-  hole: readonly Card[],
-  board: readonly Card[],
-  dead: readonly Card[]
-): boolean {
-  const bySuit = new Map<string, Card[]>();
-  for (const c of board) {
-    const arr = bySuit.get(c.suit) ?? [];
-    arr.push(c);
-    bySuit.set(c.suit, arr);
-  }
-  for (const [suit, bCards] of bySuit) {
-    if (bCards.length !== 2) continue;
-    const hCards = hole.filter((c) => c.suit === suit);
-    if (hCards.length < 2) continue;
-    const boardRanks = new Set(bCards.map((c) => RANK_VALUES[c.rank]));
-    let topUnseen = 14;
-    while (topUnseen >= 2 && boardRanks.has(topUnseen)) topUnseen--;
-    if (hCards.some((c) => RANK_VALUES[c.rank] === topUnseen)) return true;
-  }
-  return omahaComboStraightOuts(hole, board, dead) >= 12;
 }
 
 function heroHasLiveBoatOutsOnPairedBoard(hole: Card[], board: Card[], dead: Card[]): boolean {
@@ -447,7 +374,6 @@ export function plo6V2Spot(player: SeatPlayer, gs: HorseGameStateV2): Plo6V2Spot
     let callers = 0;
     let allIns = 0;
     let behind = 0;
-    let behindCalls = 0;
     let uncovered = 0;
     let canStillBet = 0;
     const heroTotal = player.bet + paid;
@@ -461,8 +387,6 @@ export function plo6V2Spot(player: SeatPlayer, gs: HorseGameStateV2): Plo6V2Spot
       else if (p.is_all_in || bet + 0.011 >= gs.currentBet) callers++;
       else {
         behind++;
-        const stack = fin(p.stack) ? Math.max(0, p.stack) : 0;
-        behindCalls += Math.max(0, Math.min(bet + stack, gs.currentBet, heroTotal) - bet);
       }
     }
     const winnable = gs.pot - uncovered;
@@ -474,16 +398,6 @@ export function plo6V2Spot(player: SeatPlayer, gs: HorseGameStateV2): Plo6V2Spot
       allIn ||
       canStillBet === 0 ||
       (street === 'turn' && leftBehind <= OMAHA_FACING_BET_EV_TRIVIAL_BEHIND * (winnable + paid));
-    const later =
-      street === 'flop' && !final
-        ? clamp01(leftBehind / (OMAHA_FLOP_EV_REALIZATION_FULL_BEHIND * (winnable + paid)))
-        : 0;
-    const bettorCanBarrelRiver =
-      street === 'turn' &&
-      !bettorAllIn &&
-      fin(bettor.stack) &&
-      bettor.stack > 0.25 * (winnable + paid);
-
     const isAllInJam = bettorAllIn || allIn || (street !== 'river' && final);
     const boardPaired = plo6BoardPaired(board);
     const others = callers + allIns + behind;
@@ -514,10 +428,7 @@ export function plo6V2Spot(player: SeatPlayer, gs: HorseGameStateV2): Plo6V2Spot
       ? PLO6_V2_VALUE_SHARE.river.raise * OMAHA_EV_LINE_AGGRESSOR ** callerStreets
       : PLO6_V2_VALUE_SHARE[street][bucket];
 
-    if (street === 'flop') {
-      const flopLine = lead ? OMAHA_FLOP_EV_LEAD : stab ? OMAHA_FLOP_EV_STAB : 1;
-      valueShare *= flopLine;
-    } else if (!pairedRiverDonkIntoAggressor) {
+    if (street !== 'flop' && !pairedRiverDonkIntoAggressor) {
       valueShare *=
         OMAHA_EV_LINE_AGGRESSOR ** aggressorStreets * OMAHA_EV_LINE_CALLER ** callerStreets;
     }
@@ -530,10 +441,7 @@ export function plo6V2Spot(player: SeatPlayer, gs: HorseGameStateV2): Plo6V2Spot
     let priorBluff = pairedRiverDonkIntoAggressor
       ? PLO6_V2_PRIOR_BLUFF.river.raise
       : PLO6_V2_PRIOR_BLUFF[street][bucket];
-    if (street === 'flop') {
-      const flopLine = lead ? OMAHA_FLOP_EV_LEAD : stab ? OMAHA_FLOP_EV_STAB : 1;
-      priorBluff *= flopLine;
-    } else if (aggressorStreets >= 1) {
+    if (street !== 'flop' && aggressorStreets >= 1) {
       priorBluff *= 0.9 ** aggressorStreets;
     }
     if (earlierRaisedBigRiverBarrel)
@@ -568,13 +476,10 @@ export function plo6V2Spot(player: SeatPlayer, gs: HorseGameStateV2): Plo6V2Spot
       callers,
       allIns,
       behind,
-      behindCall: behind > 0 ? behindCalls / behind : 0,
       paid,
       winnable,
       allIn,
       final,
-      later,
-      bettorCanBarrelRiver,
       valueShare,
       priorBluff,
     };
@@ -583,12 +488,29 @@ export function plo6V2Spot(player: SeatPlayer, gs: HorseGameStateV2): Plo6V2Spot
   }
 }
 
+/** Why a spot has no PLO6 price: the number it needs is not measured on PLO6 hands. Null: it is priced (heads-up). */
+export function plo6V2Refusal(
+  spot: Plo6V2Spot
+):
+  | 'no_plo6_realization'
+  | 'no_plo6_continue_rate'
+  | 'no_plo6_caller_range'
+  | 'no_plo6_lead_rate'
+  | 'no_plo6_stab_rate'
+  | null {
+  if (!spot.final) return 'no_plo6_realization';
+  if (spot.behind > 0) return 'no_plo6_continue_rate';
+  if (spot.callers > 0 || spot.allIns > 0) return 'no_plo6_caller_range';
+  if (spot.lead) return 'no_plo6_lead_rate';
+  if (spot.stab) return 'no_plo6_stab_rate';
+  return null;
+}
+
 function evalFlopV2(
   player: SeatPlayer,
   gs: HorseGameStateV2,
   spot: Plo6V2Spot,
-  rake: number,
-  inPosition: boolean
+  rake: number
 ): {
   ev: number;
   margin: number;
@@ -600,102 +522,28 @@ function evalFlopV2(
   const hole: Card[] = player.cards ?? [];
   const board: Card[] = gs.communityCards ?? [];
   const dead: Card[] = player.knownDeadCards ?? [];
-  const baseCaller =
-    spot.potFrac < 0.25
-      ? 1 - (1 - OMAHA_FLOP_EV_CALLER_SHARE) * (spot.potFrac / 0.25)
-      : OMAHA_FLOP_EV_CALLER_SHARE;
-  const callerShareSix =
-    spot.callers + spot.behind > 0 ? clamp(baseCaller * (6 / 15), 0.15, 0.5) : baseCaller;
-  const allInShareSix = spot.allIns > 0 ? clamp(OMAHA_EV_ALL_IN_SHARE * (6 / 15), 0.15, 0.45) : 0.2;
-  const always: number[] = [];
-  for (let i = 0; i < spot.callers; i++) always.push(callerShareSix);
-  for (let i = 0; i < spot.allIns; i++) always.push(allInShareSix);
-
   const counted = omahaFlopEvCounts(
     hole,
     board,
     dead,
     spot.valueShare,
-    { always, behind: spot.behind, behindShare: callerShareSix },
+    { always: [], behind: 0, behindShare: 1 }, // heads-up: every other field is refused
     0,
     undefined,
     true
   );
   if (!counted) return null;
 
-  const rawKlass = omahaFlopHandClass(hole, board, dead);
   const q = clamp01(spot.priorBluff);
-  const isMultiway = spot.callers + spot.allIns + spot.behind > 0;
-  const klass: OmahaFlopHandClass =
-    isMultiway && rawKlass === 'draw' && !hasNutQualityMultiwayDraw(hole, board, dead)
-      ? 'pair'
-      : rawKlass;
-  let realization = 1;
-  if (!spot.final) {
-    const r = omahaFlopRunoutRealization(counted.rows, counted.turnOf, q, inPosition);
-    if (!r) return null;
-    realization = omahaFlopFittedRealization(
-      r.realization,
-      klass,
-      inPosition,
-      spot.later
-    ).realization;
-    if (isMultiway && klass === 'pair') {
-      const mwOpps = spot.callers + spot.allIns + spot.behind;
-      realization = 1 + (realization / (1 + 0.35 * mwOpps) - 1) * clamp01(spot.later);
-    }
-  }
-
-  const B = spot.behind;
-  const c = B > 0 ? clamp01(omahaFlopEvBehindContinue(spot.potFrac)) : 0;
-  let ev = 0;
-  let pWin = 0;
-  let pTie = 0;
-  let vsValue = 0;
-  for (let j = 0; j <= B; j++) {
-    const w = B > 0 ? binom(B, j) * c ** j * (1 - c) ** (B - j) : 1;
-    if (!(w > 0)) continue;
-    const jv = counted.jointValue[j];
-    const jo = counted.jointOther[j];
-    const win = Math.min(1, realization * (q * jo.win + (1 - q) * jv.win));
-    const tie = Math.min(1 - win, realization * (q * jo.tie + (1 - q) * jv.tie));
-    const tieShare = Math.min(tie, realization * (q * jo.tieShare + (1 - q) * jv.tieShare));
-    const pot = (spot.winnable + j * spot.behindCall) * (1 - rake);
-    ev +=
-      w *
-      (win * pot + tieShare * (pot + spot.paid) - tie * spot.paid - (1 - win - tie) * spot.paid);
-    pWin += w * win;
-    pTie += w * tie;
-    vsValue += w * realization * (jv.win + jv.tieShare);
-  }
-
-  // Heads-up first flop bet with chips behind: also require survival through fitted two-street tree.
-  if (
-    !spot.final &&
-    !spot.isRaise &&
-    spot.callers === 0 &&
-    spot.allIns === 0 &&
-    spot.behind === 0 &&
-    gs.bettingStructure !== 'fixed_limit'
-  ) {
-    const bettor = (gs.players ?? []).find((p) => p.seat === spot.bettorSeat);
-    const stack = fin(player.stack) ? Math.max(0, player.stack) : 0;
-    const his = bettor && fin(bettor.stack) ? Math.max(0, bettor.stack) : Infinity;
-    const left = Math.min(Math.max(0, stack - spot.paid), his);
-    const tree = omahaFlopDefenceTreeEv(
-      counted.rows,
-      counted.turnOf,
-      { paid: spot.paid, winnable: spot.winnable, left, rake, bluffShare: q },
-      PLO6_V2_FLOP_TREE_INPUTS
-    );
-    if (tree) {
-      const fitCell = OMAHA_FLOP_EV_REALIZATION_FIT[klass][inPosition ? 'ip' : 'oop'];
-      const fitWeight = fitCell.n / (fitCell.n + OMAHA_FLOP_EV_REALIZATION_PRIOR_CALLS);
-      const fitMul = 1 + (fitCell.ratio - 1) * fitWeight * clamp01(spot.later);
-      const fittedTreeEv = (tree.ev + spot.paid) * fitMul - spot.paid;
-      ev = Math.min(ev, fittedTreeEv);
-    }
-  }
+  const jv = counted.jointValue[0];
+  const jo = counted.jointOther[0];
+  const pWin = Math.min(1, q * jo.win + (1 - q) * jv.win);
+  const pTie = Math.min(1 - pWin, q * jo.tie + (1 - q) * jv.tie);
+  const tieShare = Math.min(pTie, q * jo.tieShare + (1 - q) * jv.tieShare);
+  const pot = spot.winnable * (1 - rake);
+  const ev =
+    pWin * pot + tieShare * (pot + spot.paid) - pTie * spot.paid - (1 - pWin - pTie) * spot.paid;
+  const vsValue = jv.win + jv.tieShare;
 
   const baseMargin =
     omahaStrategyConstant('facingBetEvMargin', { gameVariant: 'plo6' }) *
@@ -709,9 +557,7 @@ function evalTurnV2(
   player: SeatPlayer,
   gs: HorseGameStateV2,
   spot: Plo6V2Spot,
-  rake: number,
-  inPosition: boolean,
-  huRealization: number
+  rake: number
 ): {
   ev: number;
   margin: number;
@@ -725,287 +571,22 @@ function evalTurnV2(
   const board: Card[] = gs.communityCards ?? [];
   const dead: Card[] = player.knownDeadCards ?? [];
   const q = clamp01(spot.priorBluff);
-  const others = spot.callers + spot.allIns + spot.behind;
-
   const baseMargin =
     omahaStrategyConstant('facingBetEvMargin', { gameVariant: 'plo6' }) *
     (spot.winnable + spot.paid);
   const margin = spot.potFrac < 0.1 ? Math.min(baseMargin, 0.5 * spot.paid) : baseMargin;
   const price = spot.paid / (spot.winnable + spot.paid);
 
-  if (others > 0) {
-    const baseCaller =
-      spot.potFrac < 0.25
-        ? 1 - (1 - OMAHA_EV_CALLER_SHARE.turn) * (spot.potFrac / 0.25)
-        : OMAHA_EV_CALLER_SHARE.turn;
-    const callerShareSix = clamp(baseCaller * (6 / 15), 0.12, 0.45);
-    const allInShareSix = clamp(OMAHA_EV_ALL_IN_SHARE * (6 / 15), 0.15, 0.45);
-    const always: number[] = [];
-    for (let i = 0; i < spot.callers; i++) always.push(callerShareSix);
-    for (let i = 0; i < spot.allIns; i++) always.push(allInShareSix);
-
-    const joint = plo6MultiwayTurnJoint(
-      hole,
-      board,
-      dead,
-      spot.valueShare,
-      always,
-      spot.behind,
-      callerShareSix
-    );
-    if (!joint) return null;
-
-    const klass = omahaShownTurnClass(hole, board, dead);
-    let R = 1;
-    if (!spot.final) {
-      R = OMAHA_SHOWN_TURN_REALIZATION[klass][inPosition ? 'ip' : 'oop'].r;
-      if (
-        spot.sizingFrac >= 0.4 &&
-        spot.bettorCanBarrelRiver &&
-        spot.boardPaired &&
-        scoreOmahaHiPartial(hole, board) < 7 * 0x100000 &&
-        !heroHasLiveBoatOutsOnPairedBoard(hole, board, dead)
-      ) {
-        R = Math.min(R, 0.42);
-      }
-    }
-
-    const B = spot.behind;
-    const c = B > 0 ? clamp01(omahaFlopEvBehindContinue(spot.potFrac)) : 0;
-    let ev = 0;
-    let equity = 0;
-    let vsValue = 0;
-    for (let j = 0; j <= B; j++) {
-      const w = B > 0 ? binom(B, j) * c ** j * (1 - c) ** (B - j) : 1;
-      const e = q * joint.other[j] + (1 - q) * joint.value[j];
-      const T = (spot.winnable + j * spot.behindCall) * (1 - rake) + spot.paid;
-      ev += w * (R * e * T - spot.paid);
-      equity += w * e;
-      vsValue += w * R * joint.value[j];
-    }
-    return {
-      ev,
-      margin,
-      pWin: Math.min(1, R * equity),
-      pTie: 0,
-      vsValue,
-      price,
-      source: 'sampled',
-    };
-  }
-
   // Heads-up exact six-card turn count across all 42 unseen river cards.
   const counted = omahaEvHandCountsSixCardTurn(hole, board, dead, spot.valueShare);
   if (!counted) return null;
-  let R = spot.final ? 1 : clamp(fin(huRealization) ? huRealization : 0.85, 0.5, 1);
-  if (!spot.final && spot.bettorCanBarrelRiver) {
-    if (
-      spot.sizingFrac >= 0.4 &&
-      spot.boardPaired &&
-      scoreOmahaHiPartial(hole, board) < 7 * 0x100000 &&
-      !heroHasLiveBoatOutsOnPairedBoard(hole, board, dead)
-    ) {
-      R = Math.min(R, 0.42);
-    }
-    if (
-      spot.sizingFrac >= 0.7 &&
-      spot.aggressorStreets >= 1 &&
-      scoreOmahaHiPartial(hole, board) < 4 * 0x100000
-    ) {
-      const draw = omahaDrawQuality(hole, board, false);
-      if (!draw.nutFlushDraw && draw.nutStraightOuts === 0 && draw.straightOuts < 8) {
-        R = Math.min(R, 0.65);
-      }
-    }
-  }
-  const pWin = Math.min(1, R * (q * counted.other.win + (1 - q) * counted.value.win));
-  const pTie = Math.min(1 - pWin, R * (q * counted.other.tie + (1 - q) * counted.value.tie));
+  const pWin = Math.min(1, q * counted.other.win + (1 - q) * counted.value.win);
+  const pTie = Math.min(1 - pWin, q * counted.other.tie + (1 - q) * counted.value.tie);
   const winPot = spot.winnable * (1 - rake);
   const pLose = Math.max(0, 1 - pWin - pTie);
   const ev = pWin * winPot + pTie * ((winPot - spot.paid) / 2) - pLose * spot.paid;
-  const vsValue = R * (counted.value.win + 0.5 * counted.value.tie);
+  const vsValue = counted.value.win + 0.5 * counted.value.tie;
   return { ev, margin, pWin, pTie, vsValue, price, source: 'exact' };
-}
-
-function evalMultiwayRiverV2(
-  player: SeatPlayer,
-  gs: HorseGameStateV2,
-  spot: Plo6V2Spot,
-  rake: number
-): { ev: number; pWin: number; vsValue: number } | null {
-  const B = spot.behind;
-  const others = spot.callers + spot.allIns + B;
-  if (others < 1 || others > OMAHA_SHOWN_FIELD_MAX) return null;
-  const hole: Card[] = player.cards ?? [];
-  const board: Card[] = gs.communityCards ?? [];
-  const dead: Card[] = player.knownDeadCards ?? [];
-  if (new Set([...hole, ...board].map(key)).size !== 11) return null;
-
-  const removed = new Set([...hole, ...board, ...dead].map(key));
-  const unseen: Card[] = [];
-  for (const s of SUITS)
-    for (const r of RANKS) {
-      const c = { rank: r, suit: s } as Card;
-      if (!removed.has(key(c))) unseen.push(c);
-    }
-  const m = unseen.length;
-  const maxDisjointOthers = Math.min(others, Math.floor((m - 6) / 6));
-  if (maxDisjointOthers < 1) return null;
-
-  // Native six-card caller / all-in shares (6/15 concentration, NO 4-card blowup).
-  const baseCaller =
-    spot.potFrac < 0.25
-      ? 1 - (1 - OMAHA_EV_CALLER_SHARE.river) * (spot.potFrac / 0.25)
-      : OMAHA_EV_CALLER_SHARE.river;
-  const callerShareSix = clamp(baseCaller * (6 / 15), 0.1, 0.4);
-  const allInShareSix = clamp(OMAHA_EV_ALL_IN_SHARE * (6 / 15), 0.12, 0.4);
-  const always: number[] = [];
-  for (let i = 0; i < spot.callers; i++) always.push(callerShareSix);
-  for (let i = 0; i < spot.allIns; i++) always.push(allInShareSix);
-
-  const pairScores = new Float64Array(m * m);
-  const two: Card[] = [unseen[0], unseen[0]];
-  for (let i = 0; i < m; i++) {
-    two[0] = unseen[i];
-    for (let j = i + 1; j < m; j++) {
-      two[1] = unseen[j];
-      const sc = scoreOmahaHiPartial(two, board);
-      pairScores[i * m + j] = sc;
-      pairScores[j * m + i] = sc;
-    }
-  }
-
-  const seed = seedOf(hole, board, dead);
-  const rnd = stream(seed);
-  const P = PLO6_V2_MW_RIVER_POOL;
-  const n = 6;
-  const cards = new Int8Array(P * n);
-  const strength = new Float64Array(P);
-  const deck = new Int8Array(m);
-  for (let p = 0; p < P; p++) {
-    for (let i = 0; i < m; i++) deck[i] = i;
-    for (let k = 0; k < n; k++) {
-      const j = k + Math.floor(rnd() * (m - k));
-      const t = deck[k];
-      deck[k] = deck[j];
-      deck[j] = t;
-      cards[p * n + k] = deck[k];
-    }
-    let best = 0;
-    for (let a = 0; a < n; a++)
-      for (let b = a + 1; b < n; b++) {
-        const sc = pairScores[cards[p * n + a] * m + cards[p * n + b]];
-        if (sc > best) best = sc;
-      }
-    strength[p] = best;
-  }
-
-  const order = Array.from({ length: P }, (_, p) => p).sort(
-    (a, b) => strength[b] - strength[a] || a - b
-  );
-  const clampShare = (s: number): number => clamp(fin(s) ? s : 1, 0.02, 1);
-  const vc = Math.max(1, Math.min(P - 1, Math.round(clampShare(spot.valueShare) * P)));
-  const A = always.length;
-  const fieldCount = Array.from({ length: others }, (_, f) =>
-    Math.max(1, Math.min(P, Math.round(clampShare(f < A ? always[f] : callerShareSix) * P)))
-  );
-  // The bettor's two walks (value region, other holdings). Every other player draws from his own seeded
-  // stream, one draw per showdown set (HorseOmahaFieldDraws): never on a walk locked to the bettor's.
-  const walks = [rnd(), rnd()];
-  const fieldDraws = omahaFieldDraws('plo6V2River', seed, others, A);
-  const used = new Uint8Array(m);
-  const draw = (w: number, from: number, count: number): number => {
-    const at = walks[w];
-    walks[w] = (walks[w] + WALK) % 1;
-    return pickAt(at, from, count);
-  };
-  const pickAt = (at: number, from: number, count: number): number => {
-    const i = Math.floor(at * count);
-    const tries = Math.min(count, 320);
-    for (let t = 0; t < tries; t++) {
-      const p = order[from + ((i + t) % count)];
-      let ok = true;
-      for (let k = 0; k < n; k++)
-        if (used[cards[p * n + k]]) {
-          ok = false;
-          break;
-        }
-      if (ok) return p;
-    }
-    return -1;
-  };
-  const mark = (p: number, v: number): void => {
-    for (let k = 0; k < n; k++) used[cards[p * n + k]] = v;
-  };
-
-  const hero = scoreOmahaHiPartial(hole, board);
-  const accV = new Float64Array(B + 1);
-  const accO = new Float64Array(B + 1);
-  let nV = 0;
-  let nO = 0;
-  const fieldScore = new Float64Array(others);
-  const picked = new Int32Array(others + 1);
-
-  for (let s = 0; s < PLO6_V2_MW_RIVER_SETS; s++) {
-    const isValue = s % 2 === 0;
-    fieldDraws.next(walks[isValue ? 0 : 1], isValue);
-    const p = isValue ? draw(0, 0, vc) : draw(1, vc, P - vc);
-    if (p < 0) continue;
-    mark(p, 1);
-    picked[0] = p;
-    let drawn = 0;
-    let whole = true;
-    for (let k = 0; k < others; k++) {
-      const g = pickAt(fieldDraws.unit[k], 0, fieldCount[k]);
-      if (g < 0) {
-        whole = false;
-        break;
-      }
-      if (k < maxDisjointOthers) {
-        mark(g, 1);
-        picked[++drawn] = g;
-      }
-      fieldScore[k] = strength[g];
-    }
-    for (let u = 1; u <= drawn; u++) mark(picked[u], 0);
-    mark(p, 0);
-    if (!whole) continue;
-    const bettor = strength[p];
-    let best = bettor;
-    let tied = hero === bettor ? 1 : 0;
-    for (let f = 0; f < A; f++) {
-      if (fieldScore[f] > best) best = fieldScore[f];
-      if (fieldScore[f] === hero) tied++;
-    }
-    const acc = isValue ? accV : accO;
-    for (let j = 0; j <= B; j++) {
-      if (j > 0) {
-        const x = fieldScore[A + j - 1];
-        if (x > best) best = x;
-        if (x === hero) tied++;
-      }
-      if (hero > best) acc[j] += 1;
-      else if (hero === best) acc[j] += 1 / (1 + tied);
-    }
-    if (isValue) nV++;
-    else nO++;
-  }
-  if (!(nV > 0) || !(nO > 0)) return null;
-
-  const q = clamp01(spot.priorBluff);
-  const c = B > 0 ? clamp01(omahaFlopEvBehindContinue(spot.potFrac)) : 0;
-  let ev = 0;
-  let equity = 0;
-  let vsValue = 0;
-  for (let j = 0; j <= B; j++) {
-    const w = B > 0 ? binom(B, j) * c ** j * (1 - c) ** (B - j) : 1;
-    const e = q * (accO[j] / nO) + (1 - q) * (accV[j] / nV);
-    const T = (spot.winnable + j * spot.behindCall) * (1 - rake) + spot.paid;
-    ev += w * (e * T - spot.paid);
-    equity += w * e;
-    vsValue += w * (accV[j] / nV);
-  }
-  return { ev, pWin: Math.min(1, equity), vsValue };
 }
 
 function evalRiverRaiseV2(
@@ -1061,32 +642,21 @@ function evalRiverRaiseV2(
     }
     return r;
   };
-  const holds = (share: number): number => {
-    const s = counts.top(share);
-    return s.win + s.tie * 0.5;
-  };
-  const callerShareSix = clamp(OMAHA_EV_CALLER_SHARE.river * (6 / 15), 0.1, 0.4);
-  const allInField =
-    spot.allIns > 0 ? holds(clamp(OMAHA_EV_ALL_IN_SHARE * (6 / 15), 0.12, 0.4)) ** spot.allIns : 1;
-
   let best: { action: 'raise' | 'all_in'; raiseTo: number; evRaise: number } | null = null;
   for (const to of sizes) {
     const put = to - heroBet;
     const his = Math.min(to - cur, bettor.stack);
     if (!(his > 0.005) || !(put > toCall + 0.005)) continue;
     const allIn = to >= heroAll - 0.005;
+    // A raise he can raise again needs PLO6's own re-raise share: none is measured, so only the all-in raise is priced.
+    if (!allIn && bettor.stack - his > 0.005) continue;
     const price = (win + toCall) / (win + toCall + his);
     const folds = clamp(1 - price, 0.03, 0.95);
     const keep = clamp(1 - folds, 0.03, 0.97);
     const continues = Math.min(1 - q, keep);
     const region = clamp((counts.valueShare * continues) / Math.max(1e-9, 1 - q), 0.001, 0.95);
     const top = topOf(region);
-    const again = allIn ? 0 : Math.min(OMAHA_PRICED_RERAISE_SHARE, continues);
-    const at =
-      again > 1e-6
-        ? topOf(clamp((counts.valueShare * again) / Math.max(1e-9, 1 - q), 0.001, 0.95))
-        : null;
-    const alone = omahaPricedRaiseAloneEv({
+    const ev = omahaPricedRaiseAloneEv({
       win,
       his,
       put,
@@ -1094,19 +664,9 @@ function evalRiverRaiseV2(
       real: 1,
       continues,
       continuing: top,
-      again,
-      reraisers: at,
+      again: 0,
+      reraisers: null,
     });
-    let field = allInField;
-    if (spot.callers > 0) {
-      const callerKeep = clamp(1 - price, 0.05, 1);
-      field *= (1 - callerKeep + callerKeep * holds(callerShareSix * callerKeep)) ** spot.callers;
-    }
-    if (spot.behind > 0) {
-      const behindShare = clamp(callerShareSix * 0.6, 0.06, 0.25);
-      field *= (1 - behindShare + behindShare * holds(behindShare)) ** spot.behind;
-    }
-    const ev = alone * field - (1 - field) * put;
     if (!best || ev > best.evRaise) {
       best = { action: allIn ? 'all_in' : 'raise', raiseTo: to, evRaise: ev };
     }
@@ -1128,10 +688,12 @@ export function plo6FacingBetPricedV2(
 ): Plo6FacingBetPricedV2Verdict | null {
   const spot = plo6V2Spot(player, gs);
   if (!spot) return null;
+  // The held nuts need no range: they are called whatever PLO6 number is missing.
+  const refused = plo6V2Refusal(spot);
+  if (refused !== null && plo6RiverCurrentNutsCallSpot(player, gs) === null) return null;
   try {
     return withOmahaPricedMode(OMAHA_PRICED_MODE_OFF, () => {
       const rake = clamp(fin(inputs.rake) ? inputs.rake : 0, 0, 0.2);
-      const inPosition = inputs.inPosition === true;
       const hole: Card[] = player.cards ?? [];
       const board: Card[] = gs.communityCards ?? [];
       const dead: Card[] = player.knownDeadCards ?? [];
@@ -1150,7 +712,7 @@ export function plo6FacingBetPricedV2(
       });
 
       if (spot.street === 'flop') {
-        const fl = evalFlopV2(player, gs, spot, rake, inPosition);
+        const fl = evalFlopV2(player, gs, spot, rake);
         if (!fl) return null;
         const pairedGuardStands =
           mustFoldPaired &&
@@ -1190,7 +752,7 @@ export function plo6FacingBetPricedV2(
       }
 
       if (spot.street === 'turn') {
-        const tn = evalTurnV2(player, gs, spot, rake, inPosition, inputs.realization);
+        const tn = evalTurnV2(player, gs, spot, rake);
         if (!tn) return null;
         const pairedGuardStands =
           mustFoldPaired &&
@@ -1199,9 +761,8 @@ export function plo6FacingBetPricedV2(
             heroHasLiveBoatOutsOnPairedBoard(hole, board, dead) &&
             tn.vsValue >= tn.price * 0.75
           );
-        const turnOthers = spot.callers + spot.allIns + spot.behind;
         const callPriced = !pairedGuardStands && tn.ev > tn.margin;
-        const foldBar = turnOthers > 0 ? -tn.margin : -tn.margin * 2.5;
+        const foldBar = -tn.margin * 2.5;
         const foldPriced = pairedGuardStands || tn.ev < foldBar;
         return {
           street: 'turn',
@@ -1230,7 +791,7 @@ export function plo6FacingBetPricedV2(
         };
       }
 
-      // RIVER: exact six-card counts against native six-card valueShare + multiway disjoint river.
+      // RIVER: exact six-card counts against native six-card valueShare.
       const nutsSpot = plo6RiverCurrentNutsCallSpot(player, gs);
       const counts = omahaEvHandCounts(hole, board, dead, spot.valueShare);
       const baseMargin =
@@ -1275,20 +836,13 @@ export function plo6FacingBetPricedV2(
       const privateRiverNuts =
         hasRiverNuts(player, gs, true) || (beaten <= 0.02 && huVsValue >= 0.75);
 
-      const others = spot.callers + spot.allIns + spot.behind;
-      const mwRiver = others > 0 ? evalMultiwayRiverV2(player, gs, spot, rake) : null;
-
       const q = clamp01(spot.priorBluff);
-      const huPWin = q * counts.other.win + (1 - q) * counts.value.win;
-      const huPTie = q * counts.other.tie + (1 - q) * counts.value.tie;
+      const pWin = q * counts.other.win + (1 - q) * counts.value.win;
+      const pTie = q * counts.other.tie + (1 - q) * counts.value.tie;
       const winPot = spot.winnable * (1 - rake);
-      const huPLose = Math.max(0, 1 - huPWin - huPTie);
-      const huEv = huPWin * winPot + huPTie * ((winPot - spot.paid) / 2) - huPLose * spot.paid;
-
-      const evRaw = mwRiver !== null ? mwRiver.ev : huEv;
-      const pWin = mwRiver !== null ? mwRiver.pWin : huPWin;
-      const pTie = mwRiver !== null ? 0 : huPTie;
-      const vsValue = mwRiver !== null ? mwRiver.vsValue : huVsValue;
+      const pLose = Math.max(0, 1 - pWin - pTie);
+      const evRaw = pWin * winPot + pTie * ((winPot - spot.paid) / 2) - pLose * spot.paid;
+      const vsValue = huVsValue;
 
       // Native six-card river value-domination fold guard (evaluated on native valueShare).
       let riverGuardStands = false;
@@ -1311,11 +865,11 @@ export function plo6FacingBetPricedV2(
 
       const guardBlocks = riverGuardStands || pairedGuardStands;
       const callPriced = nutsSpot !== null ? true : !guardBlocks && evRaw > margin;
-      const riverFoldBar = mwRiver !== null ? -margin : -margin * 1.5;
-      const foldPriced = nutsSpot === null && (guardBlocks || evRaw < riverFoldBar);
+      const foldPriced = nutsSpot === null && (guardBlocks || evRaw < -margin * 1.5);
 
       const raiseVerdict =
-        !guardBlocks && (mwRiver === null || callPriced || privateRiverNuts)
+        // refused and still here: the held nuts, which are called; a raise into that field has no PLO6 price
+        refused === null && !guardBlocks
           ? evalRiverRaiseV2(player, gs, spot, counts, evRaw, vsValue, rake)
           : null;
 
@@ -1347,7 +901,7 @@ export function plo6FacingBetPricedV2(
         priorBluff: spot.priorBluff,
         isAllInJam: spot.isAllInJam,
         preRaises: spot.preRaises,
-        source: mwRiver !== null ? 'sampled' : 'exact',
+        source: 'exact',
         pairedBoardGuardStands: pairedGuardStands,
         riverFoldGuardStands: riverGuardStands,
         currentRiverNutsFloor: nutsSpot !== null,
@@ -1360,7 +914,7 @@ export function plo6FacingBetPricedV2(
 }
 
 /**
- * Receipt validator admission helper for V2 (request-pure, no rake, either position).
+ * Receipt validator admission helper for V2 (request-pure, no rake).
  */
 export function plo6FacingBetPricedV2AdmitsCall(
   player: SeatPlayer,
@@ -1370,17 +924,9 @@ export function plo6FacingBetPricedV2AdmitsCall(
   try {
     if (typeof amount !== 'number' || !Number.isFinite(amount)) return false;
     if (plo6FacingBetPricedV2Scope(player, gs) === null) return false;
-    for (const inPosition of [true, false]) {
-      const v = plo6FacingBetPricedV2(player, gs, {
-        rake: 0,
-        inPosition,
-        realization: realizationFactor({ street: 'turn', inPosition }),
-      });
-      if (!v) return false;
-      if (v.allInCall || Math.abs(v.paid - amount) > 0.005) return false;
-      if (v.callPriced) return true;
-    }
-    return false;
+    const v = plo6FacingBetPricedV2(player, gs, { rake: 0 });
+    if (!v || v.allInCall || Math.abs(v.paid - amount) > 0.005) return false;
+    return v.callPriced;
   } catch {
     return false;
   }

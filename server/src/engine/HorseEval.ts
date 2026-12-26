@@ -4154,7 +4154,7 @@ export function pineapplePreflopStrength(cards: Card[], shortDeck: boolean): num
  * they agree within a few points, so one table serves every variant - the
  * dilution is a property of counting opponents, not of the game).
  */
-const EQ_DECILES: Record<number, number[]> = {
+const EQ_DECILES: Readonly<Record<number, readonly number[]>> = {
   1: [0.112, 0.258, 0.323, 0.378, 0.428, 0.483, 0.543, 0.596, 0.668, 0.776, 0.974],
   2: [0.038, 0.124, 0.163, 0.2, 0.244, 0.291, 0.344, 0.398, 0.479, 0.607, 0.929],
   3: [0.009, 0.075, 0.101, 0.129, 0.165, 0.202, 0.241, 0.291, 0.37, 0.502, 0.907],
@@ -4162,7 +4162,7 @@ const EQ_DECILES: Record<number, number[]> = {
 };
 
 /** Quantile of `v` within a sorted decile table, linearly interpolated. */
-function quantileOf(table: number[], v: number): number {
+function quantileOf(table: readonly number[], v: number): number {
   if (v <= table[0]) return 0;
   if (v >= table[table.length - 1]) return 1;
   for (let i = 1; i < table.length; i++) {
@@ -4176,7 +4176,7 @@ function quantileOf(table: number[], v: number): number {
 }
 
 /** The value at quantile `q` in a decile table, linearly interpolated. */
-function valueAtQuantile(table: number[], q: number): number {
+function valueAtQuantile(table: readonly number[], q: number): number {
   const x = clamp01(q) * (table.length - 1);
   const lo = Math.floor(x);
   const hi = Math.min(table.length - 1, lo + 1);
@@ -4189,12 +4189,19 @@ function valueAtQuantile(table: number[], q: number): number {
  * strength the bar was calibrated to mean.
  *
  * Heads-up it returns the bar unchanged, so nothing about HU play moves.
+ *
+ * `scale`: a game that has its own measured equity scale passes it (PLO6: PLO6_EQUITY_SCALE); the shared table is
+ * then not read. Any even grid of quantiles, one row per opponent count.
  */
-export function multiwayValueBar(headsUpBar: number, oppCount: number): number {
+export function multiwayValueBar(
+  headsUpBar: number,
+  oppCount: number,
+  scale: Readonly<Record<number, readonly number[]>> = EQ_DECILES
+): number {
   const n = Math.max(1, Math.min(4, Math.floor(oppCount)));
   if (n === 1) return headsUpBar;
-  const q = quantileOf(EQ_DECILES[1], headsUpBar);
-  return valueAtQuantile(EQ_DECILES[n], q);
+  const q = quantileOf(scale[1], headsUpBar);
+  return valueAtQuantile(scale[n], q);
 }
 
 /**

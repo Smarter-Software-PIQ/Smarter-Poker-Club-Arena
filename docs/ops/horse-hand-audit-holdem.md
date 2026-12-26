@@ -110,6 +110,31 @@ For each decision of a Horse whose cards were shown:
    steal, short-stack push/fold error (chip-EV against measured ranges), fold to a non-all-in raise at a short stack).
    A correct decision's gain = EV(taken) - EV(fold or check), when positive.
 5. Hindsight (labelled, never mixed in): the same pricing against the opponents' SHOWN cards (exact enumeration).
+6. Rake (2026-12-26). A cash pot that reaches a flop pays rake and the jackpot fee, measured per stake on the audited
+   hands; the price charges them on every pot won after the flop and on a preflop pot that is called. A pot taken before
+   the flop and a tournament pot pay none. A short stack wins only what it can match (already so).
+7. **What the audit may say (2026-12-26).** The shares R above are assumptions. The price was compared once with what
+   each action really earned (`horse-hand-audit-holdem-judge.mjs`, rule `horse-calibration-lib.mjs`), cell by cell: a
+   person live in the pot or not, cash or tournament, street, action. `horse-hand-audit-holdem-judge.json` holds the
+   outcome of every cell: calibrated, biased or cannot be told. A verdict needs the taken action's cell and at least
+   one other option to be calibrated (folding is worth 0 and needs none); after the flop it also needs calling to be
+   calibrated on the flop, the turn and the river in that format (cash: against Horses; tournaments: against people).
+   Everything else reads **CANNOT BE TOLD**: no cost, no leak, no hindsight verdict, and decisions.csv names why in
+   `not_judged`. The street table has a "No verdict" column and the daily report counts these decisions.
+   **Read once, Dec 25 to 26 2026 (9,006 hands with a person, Nov 20 to Dec 14, and 5,000 Horse-only cash hands, Dec 4 to 14).**
+   Calibrated: tournament calls and raises before the flop, with or without a person in the pot (0.01 to 0.02 pot off,
+   1,194 to 4,012 decisions a cell), and tournament checks against people after the flop. Shown WRONG against Horses in cash
+   games: flop and turn calls priced 0.10 to 0.11 pot (4 to 8 bb) too high, checks 0.06 to 0.15 too high, river bets 0.12 too
+   high, river calls 0.06 too low. Out of position a flop call got back 0.54 of its equity's share of the pot and a turn
+   call 0.57 where the price assumes 0.85 (in position 1.01 and 0.92 where it assumes 0.92). Every other cell cannot be told,
+   mostly for lack of hands. Calling is calibrated after the flop in neither format, so **today the audit gives a verdict only
+   before the flop in tournaments**; every cash decision and every decision after the flop reads CANNOT BE TOLD.
+   A leak node (range tier) keeps its counts and is still compared with the earlier windows, but puts chips on its
+   frequency only before the flop and on the river, and only where the cell is calibrated: on the flop and turn the
+   fold-against-call price charges nothing for the streets to come.
+   To check the price again after a change of the shares or the ranges: `node scripts/ops/horse-hand-audit-holdem-judge.mjs
+--in <rows,...> --out scripts/ops/horse-hand-audit-holdem-judge.json` on hands with the Horses' own cards
+   (`--horse-own-cards`); a law refuses a table made with other shares than the audit uses.
 
 ### Tournament jams (equilibrium push/fold, 2026-11-24 correction)
 

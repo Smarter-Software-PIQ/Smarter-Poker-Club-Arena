@@ -69,7 +69,7 @@ describe('every cash door honours human wait, pool packing and first-three-table
       'scripts/ci/test-cash-doors-honour-dwell-pool-and-rank-postgres.py'
     );
     const proof = read('scripts/ci/test-cash-doors-honour-dwell-pool-and-rank-postgres.py');
-    expect(proof).toContain('if c < 11:');
+    expect(proof).toContain('pin_cash_cap_hour(q)\n    c = cap()');
     expect(proof).toContain('check(c >= 11,');
   });
 });

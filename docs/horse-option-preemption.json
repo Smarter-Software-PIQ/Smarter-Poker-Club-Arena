@@ -3,6 +3,24 @@
   "generatedBy": "chains: server/scripts/gen-horse-option-preemption.ts from the engine source (never edit by hand); sameStepOrder and preemptions: declared by hand, checked by the law",
   "chains": [
     {
+      "id": "server/src/engine/HorseLogic.ts#holdem_cash_opponent_people_averages_decided",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "holdem_cash_opponent_people_averages_decided",
+            "holdem_tournament_opponent_people_averages_decided",
+            "omaha_opponent_people_averages_decided"
+          ],
+          "options": [
+            "holdemCashOpponentAveragesComeFromPeople",
+            "holdemTournamentOpponentAveragesComeFromPeople",
+            "omahaOpponentAveragesComeFromPeople"
+          ]
+        }
+      ]
+    },
+    {
       "id": "server/src/engine/HorseLogic.ts#holdem_flop_first_bet_priced_bet",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
@@ -459,6 +477,7 @@
         {
           "receipts": [
             "plo6_equity_budget_measured",
+            "plo6_own_equity_scale_read",
             "omaha_token_call_equity_node_keyed",
             "omaha_flop_turn_line_priced_decided",
             "omaha_river_bluff_roll_priced_decided",
@@ -467,6 +486,7 @@
           ],
           "options": [
             "plo6EquityBudgetIsMeasured",
+            "plo6ReadsItsOwnEquityScale",
             "omahaCheapCallEquityIsNodeKeyed",
             "omahaFlopTurnBluffIsLinePriced",
             "omahaRiverBluffRollIsPriced",
@@ -644,6 +664,7 @@
     "server/src/engine/HorseLogic.ts#plo6_equity_budget_measured@plo6_equity_budget_measured": {
       "order": [
         "plo6EquityBudgetIsMeasured",
+        "plo6ReadsItsOwnEquityScale",
         "omahaCheapCallEquityIsNodeKeyed",
         "omahaFlopTurnBluffIsLinePriced",
         "omahaRiverBluffRollIsPriced",
@@ -664,6 +685,14 @@
     "server/src/engine/HorseLogic.ts#omaha_bet_raise_reply_at_size_call@omaha_bet_raise_reply_at_size_call": {
       "order": ["omahaBetRaiseReplyReadsRateAtBetSize", "omahaSmallBetRaiseReplyReadsRaiseRate"],
       "why": "omahaSmallBetRaiseReplyAfterRules: one step, one price, two reads of the raiser's record. The successor (the rate at the bet's own size, weighed by how people differ) takes the step when it is on; the first option's small-cell read runs only when the successor is off."
+    },
+    "server/src/engine/HorseLogic.ts#holdem_cash_opponent_people_averages_decided@holdem_cash_opponent_people_averages_decided": {
+      "why": "never two on one decision: each is its own game (Hold'em cash after the flop, Hold'em tournaments, PLO4 and PLO5; HorseOpponentPeopleAverages.peopleAveragesModeOf), so the order says nothing and none pre-empts another. They change what a read is priced beside, before any rule acts",
+      "order": [
+        "holdemCashOpponentAveragesComeFromPeople",
+        "holdemTournamentOpponentAveragesComeFromPeople",
+        "omahaOpponentAveragesComeFromPeople"
+      ]
     }
   },
   "preemptions": [
