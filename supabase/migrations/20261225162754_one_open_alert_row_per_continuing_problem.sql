@@ -311,10 +311,10 @@ DECLARE
   a bigint;
   b bigint;
 BEGIN
-  a := public.fn_record_operational_alert('probe-20261225', 'day1', 'Probe', 'firing', 'info', '{"problem_key":"p","n":1}');
-  b := public.fn_record_operational_alert('probe-20261225', 'day2', 'Probe', 'firing', 'info', '{"problem_key":"p","n":2}');
+  a := public.fn_record_operational_alert('host-heartbeat', 'day1', 'Probe', 'firing', 'info', '{"problem_key":"p","n":1}');
+  b := public.fn_record_operational_alert('host-heartbeat', 'day2', 'Probe', 'firing', 'info', '{"problem_key":"p","n":2}');
   IF a IS NULL OR a IS DISTINCT FROM b THEN RAISE EXCEPTION 'one-row-per-problem-20261225: the store did not use the problem key'; END IF;
-  a := public.fn_record_operational_alert('probe-20261225', 'plain', 'Probe', 'firing', 'info', '{"n":1}');
+  a := public.fn_record_operational_alert('host-heartbeat', 'plain', 'Probe', 'firing', 'info', '{"n":1}');
   IF a IS NULL OR a = b THEN RAISE EXCEPTION 'one-row-per-problem-20261225: an alert without a problem key was not stored'; END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
