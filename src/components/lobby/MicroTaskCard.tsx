@@ -3,6 +3,7 @@ import { promoBannerUrl, showFallbackArt } from '../../lib/promoArt';
 import {
   EFFORT_LABELS,
   holdLine,
+  taskWords,
   microTaskImageSrcSet,
   microTaskTimeLine,
   needsPhone,
@@ -67,14 +68,14 @@ export function EffortLabel({ offer }: { offer: EarnOffer }) {
  *  steps for says the partner's whole description instead. */
 export function TaskSteps({ offer }: { offer: EarnOffer }) {
   if (!offer.toDo) {
-    return <p className="micro-steps__words">{offer.details || offer.description}</p>;
+    return <p className="micro-steps__words">{taskWords(offer.details || offer.description)}</p>;
   }
   return (
     <div className="micro-steps">
       <b>What You Do</b>
       <ol>
         {offer.toDo.map((step) => (
-          <li key={step}>{step}</li>
+          <li key={step}>{taskWords(step)}</li>
         ))}
       </ol>
     </div>
@@ -89,6 +90,9 @@ export function OfferFacts({ offer }: { offer: EarnOffer }) {
       <span className="micro-facts__pay">{payLine(offer)}</span>
       {hold && <span>{hold}</span>}
       {offer.paidBefore && <span>Players Have Been Paid For This</span>}
+      {!offer.featured && !offer.moneyTask && (
+        <span>Check Partner Terms For Any Costs Before You Start</span>
+      )}
       {offer.warnings && (
         <span className="micro-facts__warnings">
           {offer.warnings.map((warning) => (
@@ -98,11 +102,6 @@ export function OfferFacts({ offer }: { offer: EarnOffer }) {
       )}
     </div>
   );
-}
-
-/** What the reward is enough for, by the reward. Nothing when the server did not say. */
-export function BuysLine({ offer }: { offer: EarnOffer }) {
-  return offer.buys ? <span className="micro-buys">{offer.buys}</span> : null;
 }
 
 /** THE TASK'S PICTURE. The app's own when the partner sent one, on a plain panel so a
@@ -227,13 +226,14 @@ export default function MicroTaskCard({
 
       <div className="micro-task-card__body">
         <div className="micro-task-card__title" id={`${id}-title`}>
-          {offer.title}
+          {taskWords(offer.title)}
         </div>
         <div className="micro-task-card__meta">
           <b className="micro-task-card__diamonds" id={`${id}-pay`}>
+            {offer.milestones.length > 1 && 'Up To '}
             {offer.payoutDiamonds.toLocaleString('en-US')} Diamonds
           </b>
-          <BuysLine offer={offer} />
+
           <EffortLabel offer={offer} />
           <span>{microTaskTimeLine(offer)}</span>
           <OfferFlagBadges offer={offer} />
@@ -244,7 +244,7 @@ export default function MicroTaskCard({
           {toPhone && <span className="micro-runs-on">{phoneLine(offer)}</span>}
         </div>
         <span className="micro-task-card__go" id={`${id}-go`}>
-          {toPhone ? 'Send To My Phone' : 'Start'}
+          {toPhone ? 'View Requirements' : 'Start'}
         </span>
       </div>
     </div>
@@ -259,7 +259,9 @@ export default function MicroTaskCard({
         className={
           saved ? 'micro-task-card__save micro-task-card__save--saved' : 'micro-task-card__save'
         }
-        aria-label={saved ? `Remove ${offer.title} From Saved` : `Save ${offer.title}`}
+        aria-label={
+          saved ? `Remove ${taskWords(offer.title)} From Saved` : `Save ${taskWords(offer.title)}`
+        }
         aria-pressed={saved}
         onClick={() => onToggleSave(offer.id)}
       >

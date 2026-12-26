@@ -120,13 +120,15 @@ concurrency:
 # Run 51824541460, accounting shard 4: `git fetch` sent its request at 17:51:16
 # and received nothing until a person cancelled the run at 18:30:25. git waits
 # for ever on a connection that is open and silent. With these two variables it
-# gives up on a transfer that has moved less than one byte a second for two
+# gives up on a transfer that has moved less than 1,024 bytes a second for two
 # minutes, and actions/checkout, which retries a failed fetch twice, asks
-# again. Every checkout below also carries its own time limit, so no fetch can
+# again. The floor was 1 byte until 2026-12-26 and never ended anything: while
+# it prepares an answer the server sends a 5-byte "still here" packet every five
+# seconds, which is 1 byte a second. Four checkouts hung for ten minutes with it. Every checkout below also carries its own time limit, so no fetch can
 # hold a job for longer whatever the reason. A normal checkout takes 25 to 90
 # seconds. tests/a-failed-run-ends-at-once.law.test.ts.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_LIMIT: '1024'
   GIT_HTTP_LOW_SPEED_TIME: '120'
 
 jobs:
@@ -157,7 +159,7 @@ jobs:
   changes:
     name: What changed
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 18
     if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     # MERGE QUEUE TOKEN CAP (2026-11-11): this job checks out and runs the
     # queued or pull request head's own classifier, so its token is read-only.
@@ -182,8 +184,11 @@ jobs:
       unit_shards: ${{ steps.f.outputs.unit_shards }}
       head_current: ${{ steps.head.outputs.head_current }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        timeout-minutes: 10
+      - name: Check out the code
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           fetch-depth: 0
@@ -196,6 +201,19 @@ jobs:
           filter: tree:0
           # Classify Git paths without hydrating the full artwork/source tree.
           # Cone mode also retains root package and Playwright configuration files.
+          sparse-checkout: |
+            scripts
+            .github
+          persist-credentials: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+          fetch-depth: 0
+          filter: tree:0
           sparse-checkout: |
             scripts
             .github
@@ -265,15 +283,28 @@ jobs:
   retire_superseded:
     name: Retire superseded CI attempts
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 18
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
       pull-requests: read
       actions: write
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        timeout-minutes: 10
+      - name: Check out the code
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: |
+            scripts/ci
+          persist-credentials: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: |
@@ -311,7 +342,14 @@ jobs:
     timeout-minutes: 12
     steps:
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -357,7 +395,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: No bare stubs — TODO and FIXME must have issue references
@@ -402,13 +447,31 @@ jobs:
   credential_gate:
     name: No live credential in the change
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 13
     if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        timeout-minutes: 10
+      - name: Check out the code
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/live-credential-scan.mjs
+            /scripts/ci/gitleaks-pr-scan.sh
+            /.gitleaks.toml
+          persist-credentials: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           fetch-depth: 0
@@ -450,12 +513,27 @@ jobs:
       ]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 12
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        timeout-minutes: 10
+      - name: Check out the code
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/fixture-native-gate.mjs
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           persist-credentials: false
@@ -540,11 +618,21 @@ jobs:
           fi
 
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The new-migration gate diffs this branch against its base, so it
           # needs more than the single commit a default checkout brings.
+          fetch-depth: 0
+          filter: blob:none
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
           fetch-depth: 0
           filter: blob:none
 
@@ -1550,7 +1638,17 @@ jobs:
           fi
 
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -1641,7 +1739,17 @@ jobs:
           fi
 
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -1797,7 +1905,17 @@ jobs:
           fi
 
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -2027,7 +2145,14 @@ jobs:
       actions: read
     steps:
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Setup Node 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -2514,7 +2639,7 @@ jobs:
       # shard; it gets the 6 GB #12130 gave the engine promise lint
       # (tests/a-full-server-typecheck-gets-the-heap-it-needs.law.test.ts).
       - name: Durable variant-scoped opponent memory PostgreSQL regression
-        if: matrix.shard == 2
+        if: matrix.shard == 6
         working-directory: server
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
@@ -3054,7 +3179,7 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: bash scripts/dev/test-credit-invoice-payment.sh
       - name: Agent statements isolate clubs and use posted evidence
-        if: matrix.shard == 9
+        if: matrix.shard == 7
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: bash scripts/dev/test-agent-accounting-statements.sh
@@ -3252,12 +3377,12 @@ jobs:
         run: python3 scripts/ci/test-tournament-creation-rules.py --output artifacts/tournament-creation-rules
       - name: Concurrent hands preserve shared F06 custody lanes
         id: f06_hand_authority
-        if: matrix.shard == 2
+        if: matrix.shard == 6
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-f06-shared-hand-lane.py
       - name: Retain F06 hand and generation disposition proof
-        if: always() && matrix.shard == 2 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.f06_hand_authority.outcome)
+        if: always() && matrix.shard == 6 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.f06_hand_authority.outcome)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: f06-hand-authority-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4117,13 +4242,13 @@ jobs:
 
       - name: Spin expiry lock order and committed refund contracts
         id: spin_expiry_postgres
-        if: matrix.shard == 8
+        if: matrix.shard == 7
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-spin-expiry-postgres.py
 
       - name: Retain Spin expiry PostgreSQL evidence
-        if: always() && matrix.shard == 8 && steps.spin_expiry_postgres.outcome != 'skipped'
+        if: always() && matrix.shard == 7 && steps.spin_expiry_postgres.outcome != 'skipped'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: spin-expiry-postgres-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4504,11 +4629,20 @@ jobs:
 
     steps:
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The retained-original qualification compiles one exact historical
           # engine and verifies its observed source bytes before any admission.
+          fetch-depth: 0
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
           fetch-depth: 0
 
       - name: Setup Node 22
@@ -4675,19 +4809,31 @@ jobs:
       needs.changes.outputs.server == 'true' &&
       needs.changes.outputs.engine == 'false' &&
       needs.changes.outputs.listed_client_only != 'true'
-    name: Engine tests that read the repository ${{ matrix.shard }}/2
+    name: Engine tests that read the repository ${{ matrix.shard }}/5
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        # Five since 2026-12-26: two took 22 and 15 minutes, the longest wait of a
+        # database or test change. The fixed drivers stay on the first two.
+        shard: [1, 2, 3, 4, 5]
     steps:
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Some of these tests read a file as an older commit had it.
+          fetch-depth: 0
+          persist-credentials: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
           fetch-depth: 0
           persist-credentials: false
 
@@ -4745,12 +4891,12 @@ jobs:
           SERVER_TEST_SCOPE: repository-readers
           SERVER_TEST_SHARD: ${{ matrix.shard }}
         run: |
-          [[ "$SERVER_TEST_SHARD" =~ ^[12]$ ]]
+          [[ "$SERVER_TEST_SHARD" =~ ^[1-5]$ ]]
           # Timing laws first and alone, then the rest, as the shards do.
           export SERVER_TIMING_LAWS=alone
-          npm test -- --shard="$SERVER_TEST_SHARD/2" --passWithNoTests
+          npm test -- --shard="$SERVER_TEST_SHARD/5" --passWithNoTests
           export SERVER_TIMING_LAWS=apart
-          npm test -- --shard="$SERVER_TEST_SHARD/2" --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --exclude src/maintenance/legacyCensusNativeQualification.test.ts
+          npm test -- --shard="$SERVER_TEST_SHARD/5" --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --exclude src/maintenance/legacyCensusNativeQualification.test.ts
 
   # A LISTED CLIENT FILE RUNS THE SERVER TESTS THAT READ IT (2026-12-25).
   #
@@ -4786,7 +4932,16 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -4844,8 +4999,18 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        timeout-minutes: 10
+      - name: Check out the code
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Setup Node 22
@@ -4880,10 +5045,44 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        timeout-minutes: 10
+      - name: Check out the code
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # The release image compiles the engine under a fixed heap. Until 2026-12-26 only
+      # engine-build-resource-proof.yml measured it, which no merge waits for, and
+      # #14572 merged with it red. This is its eleven-second part, inside a required check.
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Restore server node_modules
+        id: nm-server-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: server/node_modules
+          key: nm-server-${{ runner.os }}-node22-${{ hashFiles('server/package-lock.json') }}
+      - name: Install server dependencies
+        if: steps.nm-server-cache.outputs.cache-hit != 'true'
+        working-directory: server
+        run: npm ci --no-audit --no-fund
+      - name: The engine compiles inside the memory its release image has
+        timeout-minutes: 3
+        run: |
+          node --test scripts/ci/engine-emit-heap-headroom.test.mjs
+          node scripts/ci/engine-emit-heap-headroom.mjs
       - name: Restore BuildKit cache for server/Dockerfile
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -5054,12 +5253,23 @@ jobs:
   verdict:
     name: What this run verified
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 12
     if: always()
     needs: [changes, stub_gate, typecheck, typecheck_compile, fixture_native, unit, server]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        timeout-minutes: 10
+      - name: Check out the code
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: docs/agent-policy
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: docs/agent-policy
           sparse-checkout-cone-mode: false
@@ -5166,7 +5376,9 @@ jobs:
 
     steps:
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Validate this event's exact merge/base/head with full ancestry.
@@ -5176,6 +5388,20 @@ jobs:
           # Commits only (2026-12-24): this job asks about ancestry, never an old file.
           filter: tree:0
           # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: tree:0
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
@@ -5634,7 +5860,17 @@ jobs:
           fi
 
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -5890,7 +6126,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Validate this event's exact merge/base/head with full ancestry.
@@ -5900,6 +6138,20 @@ jobs:
           # Commits only (2026-12-24): this job asks about ancestry, never an old file.
           filter: tree:0
           # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: tree:0
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
@@ -6117,7 +6369,9 @@ jobs:
           df -h /
 
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Validate this event's exact merge/base/head with full ancestry.
@@ -6127,6 +6381,20 @@ jobs:
           # Commits only (2026-12-24): this job asks about ancestry, never an old file.
           filter: tree:0
           # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: tree:0
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
@@ -6534,7 +6802,9 @@ jobs:
           df -h /
 
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Validate this event's exact merge/base/head with full ancestry.
@@ -6544,6 +6814,20 @@ jobs:
           # Commits only (2026-12-24): this job asks about ancestry, never an old file.
           filter: tree:0
           # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: tree:0
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
@@ -6765,10 +7049,24 @@ jobs:
 
     steps:
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # No browser job reads these folders: half the files of the tree (2026-12-25).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/evidence/
+            !/server/release-evidence/
+            !/art-source/
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
@@ -6919,7 +7217,16 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        timeout-minutes: 10
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false

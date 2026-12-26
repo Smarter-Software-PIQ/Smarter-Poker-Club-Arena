@@ -2,7 +2,27 @@
 // resolved through the authenticated workspace API before content is mounted.
 export const DOCK_STORAGE_PREFIX = 'sp-messenger-dock-v1:';
 export const DOCK_MAX_CHATS = 8;
+export const OFFICIAL_MESSENGER_IDS = Object.freeze([
+  '2d1cd6c3-5700-4af9-a271-d4863fdab20d', // Smarter.Poker Official (@smarterpoker)
+  '7f5b582a-b07e-40c6-81cc-35fbfd74b885', // Smarter.Poker Support
+]);
+const OFFICIAL_MESSENGER_ID_SET = new Set(OFFICIAL_MESSENGER_IDS);
+const OFFICIAL_MESSENGER_USERNAMES = new Set(['smarterpoker', 'smarterpokerofficial']);
 export const dockId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+export function isOfficialMessengerAccount(target) {
+  if (!target || typeof target !== 'object') return false;
+  if (target.is_group || target.isAccounting) return false;
+  const peer = target.otherUser && typeof target.otherUser === 'object' ? target.otherUser : target;
+  if (peer.is_club_identity) return false;
+  const peerId = typeof peer.id === 'string' ? peer.id.trim().toLowerCase() : '';
+  if (peerId && OFFICIAL_MESSENGER_ID_SET.has(peerId)) return true;
+  for (const candidate of [peer.username, peer.alias, target.pokerAlias]) {
+    if (typeof candidate !== 'string') continue;
+    const normalized = candidate.trim().replace(/^@/, '').toLowerCase();
+    if (normalized && OFFICIAL_MESSENGER_USERNAMES.has(normalized)) return true;
+  }
+  return false;
+}
 export const dockName = conversation => conversation?.title || conversation?.otherUser?.display_name || conversation?.otherUser?.full_name || conversation?.otherUser?.username || 'Conversation';
 // Only the verified viewer may render the staff field. Keep the public
 // dockName for notifications, call controls and message previews.
@@ -17,8 +37,11 @@ export function dockAccount(conversation, viewerId, fallback = dockName(conversa
   const label = { name, alias: distinct ? '@' + alias : null };
   // A link is only an entry point. Both destination screens verify access
   // independently. Never reuse a previous viewer's or peer's routing hint.
+  // Platform service identities (Smarter.Poker Official / Support) are never
+  // club player cashier targets.
   const playerId = conversation.otherUser?.id;
-  if (alias && viewerId && conversation.kingsManager?.viewerId === viewerId &&
+  if (!isOfficialMessengerAccount(conversation) && alias && viewerId &&
+      conversation.kingsManager?.viewerId === viewerId &&
       dockId(playerId) && conversation.kingsManager.playerId === playerId) {
     return { ...label, adminPath: '/hub/club-arena/clubs/kings-club/members/' + playerId };
   }

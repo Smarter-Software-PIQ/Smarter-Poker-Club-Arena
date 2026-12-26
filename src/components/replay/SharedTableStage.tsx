@@ -1,4 +1,5 @@
 import { clearSeatWagers } from '../table/wagerClearance';
+import { clearDealerButton } from '../table/dealerButtonClearance';
 import { RecordedChips } from './RecordedChips';
 import { RecordedDeal } from './RecordedDeal';
 import { TableScene } from '../table/TableScene';
@@ -196,7 +197,9 @@ export default function SharedTableStage({
   }, []);
   // A recorded chair position does not include the rendered wager width.
   useLayoutEffect(() => {
-    if (scaler.current) clearSeatWagers(scaler.current);
+    if (!scaler.current) return;
+    clearSeatWagers(scaler.current);
+    clearDealerButton(scaler.current);
   });
   const animationSpeed =
     appearance?.animationSpeed == null ? undefined : appearance.animationSpeed / rate;

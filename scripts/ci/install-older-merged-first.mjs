@@ -21,6 +21,18 @@
  *   each exactly once through the same applier (apply-recorded-migration.mjs),
  *   and only then V.
  *
+ * A REFUSED FILE HOLDS ONLY WHAT MAY DEPEND ON IT (2026-12-26). One refused
+ * file, 20261226012415, held every newer merged file for about three hours. So
+ * when this run's own send of an older file is REFUSED, and production's
+ * history then proves it is not installed, a newer file may still be sent if
+ * migration-independence.mjs shows from both texts that they name no object in
+ * common. A dependent file, and one that check cannot read, waits exactly as
+ * before, and so does every file that is not independent of a waiting one. An
+ * UNKNOWN outcome, or a failure not proven uninstalled, still stops the run.
+ * The refused file installs later, out of version order, when it is repaired:
+ * the applier asks only whether its own version is recorded.
+ * tests/a-refused-migration-holds-only-its-dependents.law.test.ts.
+ *
  * Because the applier runs are already serialized (the queue step), whichever
  * run reaches the database first installs the older file before the newer one.
  * The older file's own run later answers ALREADY-APPLIED and sends nothing.
@@ -52,10 +64,12 @@
  * the window, superseded, or already paging.
  *
  * OUTCOMES (CLAUDE.md 10.86 rule 1), the applier's own codes:
- *   0  every older file APPLIED or ALREADY-APPLIED (or none was pending);
+ *   0  every older file APPLIED or ALREADY-APPLIED (or none was pending), or
+ *      V is independent of each one that was refused or is waiting;
  *      the workflow then installs V.
- *   1  REFUSED: an older file was refused, or production's history could not
- *      be read, or the backlog outlasted this run's budget (the oldest files
+ *   1  REFUSED: an older file was refused and V is not provably independent
+ *      of it, or a failed older file is not proven uninstalled, or
+ *      production's history could not be read, or the backlog outlasted this run's budget (the oldest files
  *      are then installed and the next run goes on). V is NOT sent: sending
  *      it would be exactly the inversion this exists to prevent. The fix for a
  *      refused older file is the file (fix it in place, or mark it SUPERSEDED BY
@@ -69,6 +83,7 @@
  * usage: DATABASE_URL=... node scripts/ci/install-older-merged-first.mjs \
  *          --migration <file> --ssl-root-cert <path> [--dry-run]
  */
+import { independence } from './migration-independence.mjs';
 import { committedVersions, isHeld } from './recorded-as-this-file.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -100,21 +115,66 @@ export const ORDER_FLOOR = '20261110000000';
 export const MAX_OLDER = 5;
 export const BATCH_BUDGET_MS = 180_000;
 
+/** What `send` answers. NOT_PROVEN: it failed, and that it is not installed was not shown. */
+export const INSTALLED = 0;
+export const REFUSED = 1;
+export const NOT_PROVEN = 2;
+export const UNKNOWN = 3;
+
+/**
+ * Why `file` must wait behind the merged files that are not installed
+ * (`waiting`, oldest first), or null when it is independent of every one.
+ */
+function waitsFor(file, waiting, readSql) {
+  for (const w of waiting) {
+    const { verdict, why } = independence({
+      older: w.file,
+      olderSql: readSql(w.file),
+      newer: file,
+      newerSql: readSql(file),
+    });
+    if (verdict !== 'independent') return { ...w, verdict, why };
+  }
+  return null;
+}
+
 /**
  * Send `files` once each, in order, until the batch is spent or one does not
- * install. {sent, code}: code is the first non-zero answer, else 0.
+ * install for a reason that is not a proven refusal. After a proven refusal,
+ * only files independent of every waiting one are sent, and only while the
+ * batch budget lasts. `waiting` gains each file that did not install, with the
+ * refused file it waits for as `root`.
  */
-function sendInOrder({ files, send, log, tag, clock }) {
+async function sendInOrder({ files, send, log, tag, clock, readSql, waiting = [] }) {
   const started = clock();
   let sent = 0;
+  let tried = 0;
+  let refused = null;
   for (const f of files) {
-    if (sent >= MAX_OLDER && clock() - started >= BATCH_BUDGET_MS) break;
+    if ((tried >= MAX_OLDER || refused) && clock() - started >= BATCH_BUDGET_MS) break;
+    tried += 1;
+    const held = waitsFor(f, waiting, readSql);
+    if (held) {
+      log(
+        `${tag} ${f} waits for ${held.root}, not installed (${held.verdict} on ${held.file}: ${held.why}) ---`
+      );
+      waiting.push({ file: f, root: held.root });
+      continue;
+    }
     log(`${tag} ${f} ---`);
-    const code = send(f);
-    if (code !== 0) return { sent, code, stopped: f };
+    const code = await send(f);
+    if (code === REFUSED) {
+      refused ??= f;
+      waiting.push({ file: f, root: f });
+      continue;
+    }
+    if (code !== INSTALLED) return { sent, tried, code, stopped: f, refused, waiting };
     sent += 1;
   }
-  return { sent, code: 0, stopped: null };
+  // A refusal can come at the end of a long wait for the database to admit DDL.
+  // Another such wait would outlast the job, so nothing more is sent this run.
+  const spent = refused !== null && clock() - started >= BATCH_BUDGET_MS;
+  return { sent, tried, code: INSTALLED, stopped: null, refused, waiting, spent };
 }
 const FILE = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 
@@ -161,10 +221,17 @@ export function pendingOlderFiles({ target, files, readSql, installed }) {
 
 /**
  * Send each older pending file once, oldest first, through `send` (the
- * applier); stop at the first that does not install. Returns the run's code:
- * 0 means the target may be sent next, anything else means it must not be.
+ * applier). Returns the run's code: 0 means the target may be sent next,
+ * anything else means it must not be.
  */
-export function installOlderFirst({ target, plan, send, log, clock = Date.now }) {
+export async function installOlderFirst({
+  target,
+  plan,
+  send,
+  log,
+  readSql = () => null,
+  clock = Date.now,
+}) {
   if (plan.install.length === 0) {
     log(`[order] no older ordinary migration is pending; installing ${target}.`);
     return 0;
@@ -172,28 +239,46 @@ export function installOlderFirst({ target, plan, send, log, clock = Date.now })
   log(
     `[order] ${plan.install.length} older migration(s) pending; installing them first, oldest first: ${plan.install.join(', ')}`
   );
-  const { sent, code, stopped } = sendInOrder({
+  const { sent, tried, code, stopped, refused, waiting, spent } = await sendInOrder({
     files: plan.install,
     send,
     log,
     clock,
+    readSql,
     tag: '[order] --- older',
   });
-  if (code !== 0) {
-    const verdict = code === 1 ? 'REFUSED' : 'UNKNOWN';
+  if (code !== INSTALLED) {
+    const notProven = code === NOT_PROVEN;
     log(
-      `[order] ${verdict}: older ${stopped} did not install (exit ${code}), so ${target} was NOT sent: installing it over a missing older file is the inversion this order prevents. Fix ${stopped} in place or mark it SUPERSEDED BY its successor; its fix's run then installs both in order.`
+      `[order] ${notProven ? 'REFUSED' : 'UNKNOWN'}: older ${stopped} did not install (${notProven ? 'it failed, and that it is not installed is not proven' : `exit ${code}`}), so ${target} was NOT sent, nor anything else. Read schema_migrations for ${stopped} before another dispatch.`
     );
-    return code === 1 ? 1 : 3;
+    return notProven ? 1 : 3;
   }
-  const left = plan.install.slice(sent);
+  const left = plan.install.slice(tried);
   if (left.length > 0) {
     log(
       `[order] REFUSED: this run installed the ${sent} oldest and had no time left for ${left.length} more (${left.join(', ')}), so ${target} was NOT sent. The next run goes on from ${left[0]}; dispatching ${target} again is enough.`
     );
     return 1;
   }
-  log(`[order] every older pending migration is installed; installing ${target}.`);
+  if (spent) {
+    log(
+      `[order] REFUSED: older ${refused} did not install (exit 1) and took this run's time, so ${target} was NOT sent. Fix ${refused}, or dispatch ${target} again.`
+    );
+    return 1;
+  }
+  const held = waitsFor(target, waiting, readSql);
+  if (held) {
+    log(
+      `[order] REFUSED: older ${held.root} did not install (exit 1), so ${target} was NOT sent: it is not provably independent (${held.verdict} on ${held.file}: ${held.why}), and installing it over a missing older file is the inversion this order prevents. Fix ${held.root} in place or mark it SUPERSEDED BY its successor; its fix's run then installs both in order.`
+    );
+    return 1;
+  }
+  log(
+    waiting.length > 0
+      ? `[order] ${target} is independent of every older file not installed (${waiting.map((w) => w.file).join(', ')}): each was read completely and names no object in common with it. Installing ${target}; they stay pending.`
+      : `[order] every older pending migration is installed; installing ${target}.`
+  );
   return 0;
 }
 
@@ -286,8 +371,18 @@ export function pendingNewerDrainFiles({
 /**
  * Drain stranded newer pending migrations after `target` succeeded, oldest
  * first, within the run's batch budget so the job timeout always holds.
+ * `olderPending` is what is still not installed below the target, which passed
+ * it as independent: a newer file is held to the same test.
  */
-export function drainNewerBlocked({ target, plan, send, log, clock = Date.now }) {
+export async function drainNewerBlocked({
+  target,
+  plan,
+  send,
+  log,
+  olderPending = [],
+  readSql = () => null,
+  clock = Date.now,
+}) {
   if (plan.heldByFreeze) {
     log(
       `[drain] nightly release schema freeze is active; leaving any newer pending migrations after ${target} for the post-freeze window.`
@@ -307,24 +402,33 @@ export function drainNewerBlocked({ target, plan, send, log, clock = Date.now })
   log(
     `[drain] ${plan.install.length} stranded newer ordinary migration(s) pending after ${target}; draining oldest first: ${plan.install.join(', ')}`
   );
-  const { sent, code, stopped } = sendInOrder({
+  const { sent, tried, code, stopped, refused, waiting } = await sendInOrder({
     files: plan.install,
     send,
     log,
     clock,
+    readSql,
+    waiting: olderPending.map((file) => ({ file, root: file })),
     tag: '[drain] --- newer',
   });
-  if (code !== 0) {
-    const verdict = code === 1 ? 'REFUSED' : 'UNKNOWN';
+  if (code !== INSTALLED) {
+    const notProven = code === NOT_PROVEN;
     log(
-      `[drain] ${verdict}: newer ${stopped} did not install (exit ${code}); stopping drain so later migrations stay in version order.`
+      `[drain] ${notProven ? 'REFUSED' : 'UNKNOWN'}: newer ${stopped} did not install (${notProven ? 'it failed, and that it is not installed is not proven' : `exit ${code}`}); stopping drain so later migrations stay in version order.`
     );
-    return code === 1 ? 1 : 3;
+    return notProven ? 1 : 3;
   }
-  const left = plan.install.length - sent;
+  const left = plan.install.slice(tried);
+  const held = waiting.slice(olderPending.length).filter((w) => w.file !== w.root);
   log(
-    `[drain] drained ${sent} stranded newer migration(s) after ${target}${left > 0 ? `; ${left} more left for the next run, from ${plan.install[sent]}` : ''}.`
+    `[drain] drained ${sent} stranded newer migration(s) after ${target}${held.length > 0 ? `; ${held.length} wait(s) for a file not installed: ${held.map((w) => w.file).join(', ')}` : ''}${left.length > 0 ? `; ${left.length} more left for the next run, from ${left[0]}` : ''}.`
   );
+  if (refused) {
+    log(
+      `[drain] REFUSED: newer ${refused} did not install (exit 1); only files independent of it were drained past it.`
+    );
+    return 1;
+  }
   return 0;
 }
 
@@ -349,6 +453,26 @@ async function readInstalled() {
     return rows;
   } finally {
     await client.end().catch(() => {});
+  }
+}
+
+/** Every refusal the applier states begins a line with this; a crash states none. */
+const STATED_REFUSAL = /^\[apply\] REFUSED\b/m;
+
+/**
+ * What an applier exit means here. Exit 1 alone is not proof: a crash also
+ * exits 1, and so does a file that COMMITTED and then failed its live proof.
+ * REFUSED needs the applier's own REFUSED line and production's history, read
+ * again after it, without the file. Anything else is NOT_PROVEN or UNKNOWN.
+ */
+export async function outcomeOf({ file, status, stderr, files, readHistory }) {
+  if (status === 0) return INSTALLED;
+  if (status !== 1) return UNKNOWN;
+  if (!STATED_REFUSAL.test(stderr ?? '')) return NOT_PROVEN;
+  try {
+    return isHeld(file, await readHistory(), committedVersions(files)) ? NOT_PROVEN : REFUSED;
+  } catch {
+    return NOT_PROVEN;
   }
 }
 
@@ -380,7 +504,8 @@ async function main() {
     return 1;
   }
   const files = readdirSync(DIR);
-  const sendFile = (f) => {
+  const readSql = (f) => readFileSync(join(DIR, f), 'utf8');
+  const sendFile = async (f) => {
     const r = spawnSync(
       process.execPath,
       [
@@ -392,15 +517,23 @@ async function main() {
         ...(dryRun ? ['--dry-run'] : []),
         ...(override ? ['--release-freeze-override', override] : []),
       ],
-      { stdio: 'inherit' }
+      // stderr is read for the applier's own verdict, then printed.
+      { stdio: ['inherit', 'inherit', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
     );
-    return r.status === null ? 3 : r.status;
+    process.stderr.write(r.stderr ?? '');
+    return outcomeOf({
+      file: f,
+      status: r.status,
+      stderr: r.stderr,
+      files,
+      readHistory: readInstalled,
+    });
   };
   if (drainNewer) {
     const plan = pendingNewerDrainFiles({
       target,
       files,
-      readSql: (f) => readFileSync(join(DIR, f), 'utf8'),
+      readSql,
       installed,
       override,
     });
@@ -411,6 +544,8 @@ async function main() {
     return drainNewerBlocked({
       target,
       plan,
+      olderPending: pendingOlderFiles({ target, files, readSql, installed }).install,
+      readSql,
       log: (m) => console.log(m),
       send: sendFile,
     });
@@ -418,7 +553,7 @@ async function main() {
   const plan = pendingOlderFiles({
     target,
     files,
-    readSql: (f) => readFileSync(join(DIR, f), 'utf8'),
+    readSql,
     installed,
   });
   for (const f of plan.windowQueued)
@@ -428,6 +563,7 @@ async function main() {
   return installOlderFirst({
     target,
     plan,
+    readSql,
     log: (m) => console.log(m),
     send: sendFile,
   });

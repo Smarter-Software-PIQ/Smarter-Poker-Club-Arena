@@ -277,6 +277,13 @@ describe('authenticated cutover spectator', () => {
       body.indexOf('const { tableId, initial')
     );
     expect(body).toMatch(/await notObserved\([^)]*\);\s+return;/);
+    // A table that closed while it waited is replaced before the break, and is never read as a
+    // silent engine after it. Only a row that says closed excuses the silence.
+    expect(body).toContain("!row.error && row.data?.status === 'closed'");
+    expect(body.indexOf('await keepAnOpenTable(')).toBeLessThan(
+      body.indexOf('const { tableId, initial')
+    );
+    expect(body).toContain('if (!(await tableClosed(tableId))) throw error;');
   });
 });
 

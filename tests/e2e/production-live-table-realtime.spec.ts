@@ -118,7 +118,9 @@ import {
 } from '../../scripts/ci/cutover-spectator-admission.mjs';
 import {
   classifyCutoverPollState,
+  keepAnOpenTable,
   keptServingNotObservedRecord,
+  spectatorMayChooseAgain,
   type CutoverHealthSnapshot,
 } from './support/cutoverSpectatorEarlyExit';
 import { admitMttReplacementBudget, MTT_MAX_SUBJECT_MS } from './support/mttSubjectBudget';
@@ -2472,7 +2474,7 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
          not a red that reads like a production defect (CLAUDE.md 10.86). */
       const admit = (health: unknown) =>
         classifySpectatorAdmission(health, { target, predecessor: EXPECTED_ENGINE_SHA });
-      const notObserved = async (reason: string, health: unknown): Promise<void> => {
+      const notObserved = async (reason: string, health: unknown, why = 'late'): Promise<void> => {
         const record = notObservedRecord({
           runId: `${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`,
           target,
@@ -2482,7 +2484,7 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
         });
         writeFileSync(SPECTATOR_NOT_OBSERVED_FILE, JSON.stringify(record));
         const description = await recordNonVerdict(testInfo, {
-          title: 'NOT OBSERVED (late)',
+          title: `NOT OBSERVED (${why})`,
           detail: `${reason}. Spectator continuity for this release is unverified; no witness was written`,
           evidence: record,
           tag: 'cutover-spectator-not-observed',
@@ -2566,19 +2568,49 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
         expect(before.instanceId).toMatch(/^[1-9][0-9]*-[0-9a-f]{8}$/);
         return { tableId, initial, before, armedPhase: admission.phase, armedAt: Date.now() };
       };
-      let armed: Awaited<ReturnType<typeof arm>> = null;
-      try {
-        armed = await arm();
-      } catch (error) {
-        // The freeze can begin while the table is still opening. Only a fresh
-        // read that itself says "late" reclassifies; anything else stays red.
-        const now = await identity().catch(() => null);
-        const verdict = now ? admit(now) : null;
-        if (verdict?.outcome !== SPECTATOR_NOT_OBSERVED_LATE) throw error;
-        late = {
-          reason: `${verdict.reason} (while opening: ${error instanceof Error ? error.message.split('\n')[0] : String(error)})`,
-          health: now,
-        };
+      let armed = null as Awaited<ReturnType<typeof arm>>;
+      const openTable = async () => {
+        try {
+          armed = await arm();
+        } catch (error) {
+          // The freeze can begin while the table is still opening. Only a fresh
+          // read that itself says "late" reclassifies; anything else stays red.
+          armed = null;
+          const now = await identity().catch(() => null);
+          const verdict = now ? admit(now) : null;
+          if (verdict?.outcome !== SPECTATOR_NOT_OBSERVED_LATE) throw error;
+          late = {
+            reason: `${verdict.reason} (while opening: ${error instanceof Error ? error.message.split('\n')[0] : String(error)})`,
+            health: now,
+          };
+        }
+      };
+      const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      /* A CASH TABLE CAN CLOSE WHILE THE SPECTATOR WAITS (2026-12-26). It attaches
+         about 25 minutes before the swap, and fn_cash_hourly_table_close retires
+         Horse-only tables all day. In 5 of 16 releases it sat on a table that had
+         closed and then reported 45 seconds of silence as a broken engine. Only a
+         row that says closed counts; an unreadable one is an open table. */
+      const tableClosed = async (id: string) => {
+        const row = await db.from('tables').select('status').eq('id', id).maybeSingle();
+        return !row.error && row.data?.status === 'closed';
+      };
+      await openTable();
+      if (armed) {
+        // While the predecessor still deals, a table that closed is swapped for an open one.
+        await keepAnOpenTable({
+          tableId: () => armed?.tableId ?? null,
+          stillWaiting: async () => {
+            const health = await identity().catch(() => null);
+            return !health || spectatorMayChooseAgain(health, EXPECTED_ENGINE_SHA);
+          },
+          tableClosed,
+          reopen: openTable,
+          pause: () => page.waitForTimeout(5000),
+          deadline: Date.now() + 39 * 60_000,
+        });
       }
       if (!armed) {
         const arrivedLate = late as { reason: string; health: unknown } | null;
@@ -2650,13 +2682,24 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
       expect(after.instanceId).not.toBe(before.instanceId);
       await expect.poll(() => journal.areTransportsClosed([initial.socketId])).toBe(true);
       const since = Date.now();
-      const cycle = await journal.waitForCausalHandCycle(
-        tableId,
-        since,
-        240_000,
-        MAX_GAMEPLAY_SILENCE_MS,
-        'No natural post-replacement hand boundary'
-      );
+      let cycle: Awaited<ReturnType<typeof journal.waitForCausalHandCycle>>;
+      try {
+        cycle = await journal.waitForCausalHandCycle(
+          tableId,
+          since,
+          240_000,
+          MAX_GAMEPLAY_SILENCE_MS,
+          'No natural post-replacement hand boundary'
+        );
+      } catch (error) {
+        if (!(await tableClosed(tableId))) throw error;
+        await notObserved(
+          `the watched cash table ${tableId} closed during or after the break, so it had no next hand to show`,
+          after,
+          'table closed'
+        );
+        return;
+      }
       const [socket] = journal.transportIdsOpenAt(Date.now());
       expect(journal.openTransportCount()).toBe(1);
       expect(socket).not.toBe(initial.socketId);
@@ -2677,9 +2720,6 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
       expect(await subject()).toBe(fixture.id);
       expect(mutations).toEqual([]);
       expect(journal.matchingFrames({ direction: 'sent', tableId, type: 'ACTION' })).toEqual([]);
-      const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
       const hand = await db
         .from('hand_history')
         .select('created_at')

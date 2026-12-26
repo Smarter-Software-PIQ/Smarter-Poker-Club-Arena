@@ -31,10 +31,12 @@ import { measureLightningFoldFetch } from '../../lightning/LightningFoldTiming.j
 import { recordDbAttemptFailure, recordDbResponseStatus } from './dbReplyMetrics.js';
 import {
   askAgainWhenTheReplyIsLate,
-  handSaveAnswer,
+  askAgainAtMs,
   isATablesOwnLoop,
   mayAskAgain,
+  savedAnswer,
 } from './lateReplyAskAgain.js';
+import { askTheMoneyLane, moneyLaneTakes } from './moneyLane.js';
 import { recordDbRpcAttempt } from '../../observability/engineInstruments.js';
 import {
   classifyEventDbConcurrencyLane,
@@ -662,7 +664,7 @@ function createBoundedServiceClient(
               cashServiceAttempt = cashAndServiceDbMetrics.onStart();
             }
             sentAt = performance.now();
-            const send = (signal: AbortSignal) =>
+            const sendThroughTheGateway = (signal: AbortSignal) =>
               measureLightningFoldFetch(async (timing) => {
                 const requestHeaders =
                   typeof Request !== 'undefined' && attemptInput instanceof Request
@@ -811,6 +813,20 @@ function createBoundedServiceClient(
                   response
                 );
               });
+            /* MONEY HAS ITS OWN WAY IN (2026-12-26, moneyLane.ts). A hand save or
+               a purchase that names its receipt goes first over the engine's
+               own warm connections. The gateway is asked when the lane sent
+               nothing or cannot say what happened, and for every later copy. */
+            const saved = bounded ? savedAnswer(attemptInput, init.body) : undefined;
+            let laneAsked = saved === undefined;
+            const send = (signal: AbortSignal): Promise<Response> => {
+              if (laneAsked || !moneyLaneTakes(attemptInput)) return sendThroughTheGateway(signal);
+              laneAsked = true;
+              return askTheMoneyLane(attemptInput, init.body).then((answered) => {
+                signal.throwIfAborted();
+                return answered ?? sendThroughTheGateway(signal);
+              });
+            };
             /* A LATE REPLY IS ASKED FOR AGAIN (2026-12-25, lateReplyAskAgain.ts).
                One reply the gateway lost used to hold a table for this whole
                deadline. The copy runs inside this attempt: same deadline, same
@@ -822,9 +838,15 @@ function createBoundedServiceClient(
                 init.method,
                 eventKey !== null ||
                   isCashCriticalDbScope() ||
-                  (backgroundSource === null && isATablesOwnLoop())
+                  (backgroundSource === null && isATablesOwnLoop()),
+                init.body
               )
-                ? askAgainWhenTheReplyIsLate(send, ctl.signal, handSaveAnswer(attemptInput))
+                ? askAgainWhenTheReplyIsLate(
+                    send,
+                    ctl.signal,
+                    saved,
+                    askAgainAtMs(attemptInput, init.body)
+                  )
                 : send(ctl.signal).then((response) => ({ response }));
             // Abort is cooperative; reject independently if transport stalls.
             // The race observes late failures without replaying ambiguous writes.

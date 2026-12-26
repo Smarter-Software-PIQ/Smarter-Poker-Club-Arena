@@ -408,10 +408,7 @@ const CASHIER_SEND_OUT_REASON = 'Cashier Send Out';
 //  CLUB ARENA AVATAR, THEIR CURRENT BALANCE SHOULD BE LARGER ... A VERY SIMPLE
 //  SCREEN WITH NAME, PLAYER ID, AND AN ACTUAL ENTRY FIELD ... AND SHOULD ALWAYS
 //  SHOW THE SENDERS BALANCE". Send Out, Claim Back and Send Ticket share these
-//  three rows, printed into zones measured on approved shells:
-//    the player   action-primary-shell.png  1280 x 315, portrait ring + plate
-//    a wallet     wallet-row-shell.png      1280 x 274, square slot + plate
-//    the entry    wallet-row-shell.png      the same shell, the field in the plate
+//  three rows. Keep their portrait, balance and input zones inside the slim Arena rims.
 
 /** The player a dialog acts on: portrait in the ring, name, number and wallet. */
 function CashierPlayerCard({

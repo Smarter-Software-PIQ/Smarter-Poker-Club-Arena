@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { resolve, join, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { parse } from 'yaml';
+import { checkedOutOnce } from '../support/checkoutTwice';
 import {
   classifyChangedPaths,
   classifyGitChanges,
@@ -35,7 +36,7 @@ const root = resolve(__dirname, '../..');
 // tests/ci-tells-the-truth-faster.law.test.ts). A suite step's only condition
 // is the one shard that runs it: never a bypass, never a failure suppression.
 const ONLY_ITS_SHARD = /^matrix\.shard == [1-9]$/;
-const ci = parse(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'));
+const ci = checkedOutOnce(parse(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')));
 const native = parse(
   readFileSync(join(root, '.github/workflows/component-fixture-native-smoke.yml'), 'utf8')
 );

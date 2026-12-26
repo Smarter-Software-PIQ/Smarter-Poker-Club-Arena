@@ -675,6 +675,28 @@ ACL_SQL
     return { head: head.trim(), created: created.trim().split('\n').filter(Boolean), logged };
   };
 
+  it('finds a line in a long list every time, and never through a pipe that ends early', () => {
+    // `printf list | grep -q` stops at the first match; the writer then dies of SIGPIPE and
+    // pipefail turns "found" into "missing". A list longer than the pipe shows it every time.
+    const result = standbyShell(`
+      list=$(printf 'authenticated\\n'; seq 1 200000)
+      has_line "$list" authenticated && echo found-first
+      has_line "$list" 200000 && echo found-last
+      has_line "$list" authentic || echo part-is-not-a-line
+      has_line "$list" '*' || echo star-is-a-star
+      has_line '' authenticated || echo empty-list
+    `);
+    expect(result.stdout.trim().split('\n'), result.stderr).toEqual([
+      'found-first',
+      'found-last',
+      'part-is-not-a-line',
+      'star-is-a-star',
+      'empty-list',
+    ]);
+    const script = readFileSync(root(STANDBY), 'utf8').replace(/^\s*#.*$/gm, '');
+    expect(script).not.toMatch(/printf '%s(\\n)?' "\$\w+" \| *grep -\w*q/);
+  });
+
   it('creates every role the archive grants to, without login or attributes, and names the unlisted ones', () => {
     const result = standbyShell(
       roleRestore(

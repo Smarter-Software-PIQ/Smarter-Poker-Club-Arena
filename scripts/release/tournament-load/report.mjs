@@ -18,8 +18,10 @@ export function statusOf(result, serving) {
   const state = STATES[result?.verdict] ?? 'error';
   const words = WORDS[result?.verdict] ?? WORDS.could_not_tell;
   const { candidate: c, serving: s } = result ?? {};
-  const detail =
-    result?.verdict === 'pass' || result?.verdict === 'slow'
+  const froze = result?.reasons?.find((reason) => reason.includes('tables froze'));
+  const detail = froze
+    ? froze
+    : result?.verdict === 'pass' || result?.verdict === 'slow'
       ? `delay ${c?.typicalDelayMs} ms (${s?.typicalDelayMs}), add-on ${c?.addOnSeconds} s (${s?.addOnSeconds}), missed ${c?.addOnUnserved} (${s?.addOnUnserved})`
       : String(result?.reasons?.[0] ?? 'no verdict was written');
   return {
@@ -35,6 +37,7 @@ export function summaryOf(result, candidate, serving) {
     `### Tournament load check: ${WORDS[result.verdict] ?? result.verdict}`,
     '',
     ...result.reasons.map((reason) => `- ${reason}`),
+    ...(result.notRead ?? []).map((what) => `- not read: ${what}`),
     ...(result.firstReading
       ? [`- first reading, played again: ${result.firstReading.join('; ')}`]
       : []),
@@ -47,6 +50,8 @@ export function summaryOf(result, candidate, serving) {
     row('Hands over 250 ms late', 'lateHands'),
     row('Add-on break served in', 'addOnSeconds', ' s'),
     row('Horses who missed the add-on', 'addOnUnserved'),
+    row('Tables that froze when answers were lost', 'stallFrozen'),
+    row('Longest wait through that stall', 'stallLongestWaitMs', ' ms'),
     '',
   ].join('\n');
 }

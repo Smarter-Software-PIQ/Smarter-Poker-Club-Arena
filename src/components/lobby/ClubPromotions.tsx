@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
 import { IS_NATIVE_BUILD } from '../../lib/appBase';
-import { useInTabLobby } from '../../context/InTabLobbyContext';
 import { useVipMenuOffer } from '../../hooks/useVipMenuOffer';
 import { vipDollarOfferOpen, vipSignupRowCopy, vipSignupRowVisible } from '../../lib/vipMenuOffer';
 import {
@@ -50,11 +49,9 @@ import { freeBuyBanner, promoBannerUrl, promoIconUrl, showFallbackArt } from '..
 import {
   NO_TASKS,
   newerTasks,
-  PLAYER_SURVEY_PATH,
+  taskWords,
   isFeaturedPlayerSurvey,
-  microTaskStartPath,
   readPlayerTasks,
-  recordMicroTaskStart,
   type EarnFeedState,
   type EarnOffer,
 } from '../../lib/earnDiamondsFeed';
@@ -143,10 +140,10 @@ export default function ClubPromotions({
   announced = [],
 }: Props) {
   const navigate = useNavigate();
-  const inTabLobby = useInTabLobby();
   const { offer, localVip } = useVipMenuOffer(userId, true);
   const native = usesInAppStorefront();
   const [data, setData] = useState<Loaded | null>(null);
+  const [selectedSurvey, setSelectedSurvey] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [claiming, setClaiming] = useState(false);
   const [round, setRound] = useState(1);
@@ -381,23 +378,10 @@ export default function ClubPromotions({
   );
   /* Our own survey, while the feed still offers it: a finished one is not listed. */
   const survey = feedOffers.find((o) => o.featured && isFeaturedPlayerSurvey(o)) ?? null;
+
   const openSurvey = (task: EarnOffer) => {
-    recordOfferTap(clubId, 'micro_task');
-    void supabase.auth
-      .getSession()
-      .then(({ data: auth, error }) => {
-        const token = error ? undefined : auth.session?.access_token;
-        if (token) void recordMicroTaskStart(task, token);
-      })
-      .catch(() => undefined);
-    const to = microTaskStartPath(task);
-    const hubPath = to && to.startsWith('/hub/') ? to : PLAYER_SURVEY_PATH;
-    if (inTabLobby?.openHub(hubPath)) return;
-    if (Number(document.body?.getAttribute('data-ca-live-tables') ?? '0') > 0) {
-      masterBus.emit?.('OPEN_HUB_TAB', { path: hubPath, requestedBy: userId });
-      return;
-    }
-    window.location.assign(hubPath);
+    setSelectedSurvey(task.id);
+    onView?.('micro');
   };
   /* UNDER THE DEPOSIT BONUS, IN THIS ORDER (Dan, 2026-12-25): Verify Your
      Phone, then the $1 VIP, then Refer A Friend, then the Smarter.Poker survey.
@@ -663,7 +647,7 @@ export default function ClubPromotions({
     ...tasks.map((c) => ({ id: c.id, name: campaignName(c), kind: 'Task' as const })),
     ...feed.offers
       .filter((o) => o !== survey)
-      .map((o) => ({ id: o.id, name: o.title, kind: 'Task' as const })),
+      .map((o) => ({ id: o.id, name: taskWords(o.title), kind: 'Task' as const })),
   ];
   const typed = query.trim().toLowerCase();
   /* EACH PILL COUNTS THE CARDS IT SHOWS. Active counted only what could be
@@ -873,8 +857,11 @@ export default function ClubPromotions({
             onRetry={() => void reload()}
             onOfferTap={() => recordOfferTap(clubId, 'micro_task')}
             onRefresh={reloadTasks}
-            openOfferId={openTask}
-            onOpenedOffer={onOpenedTask}
+            openOfferId={selectedSurvey ?? openTask}
+            onOpenedOffer={() => {
+              setSelectedSurvey(null);
+              onOpenedTask?.();
+            }}
             search={{ query, onQuery: setQuery }}
           >
             {tasks.filter((c) => !typed || campaignName(c).toLowerCase().includes(typed)).map(card)}

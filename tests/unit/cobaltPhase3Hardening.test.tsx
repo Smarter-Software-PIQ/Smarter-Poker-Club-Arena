@@ -112,8 +112,10 @@ describe('Cobalt Phase 3 hardening — sprites, FitText pause, preload, formatti
     );
     expect(container.querySelectorAll('svg').length).toBe(0);
     const sprites = container.querySelectorAll<HTMLElement>('.tournament-cobalt__art');
-    // 8 + 8 + 9 + 8 + 3 = 36 sprite elements sharing one approved WebP URL
-    expect(sprites.length).toBe(36);
+    // Only the wordmark and close glyph use the sprite. Each frame is a single hairline.
+    expect(container.querySelectorAll('.tournament-cobalt__chrome:empty')).toHaveLength(4);
+    expect(container.querySelectorAll('.tournament-cobalt__slice')).toHaveLength(0);
+    expect(sprites.length).toBe(2);
     for (const sprite of Array.from(sprites)) {
       expect(sprite.style.backgroundImage).toContain('approved-reference.webp');
       expect(sprite.style.backgroundSize).toContain('%');

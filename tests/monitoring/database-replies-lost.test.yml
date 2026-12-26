@@ -110,3 +110,75 @@ tests:
       - alertname: DatabaseWriteRetriesExhausted
         eval_time: 14m
         exp_alerts: []
+
+  - name: the ordinary trickle of copies stays quiet
+    interval: 15s
+    # 6 in two minutes, the most the live engine sent in 12 hours.
+    input_series:
+      - series: 'poker_db_late_reply_total{job="engine_game_server",outcome="asked"}'
+        values: '0+0.75x80'
+      - series: 'poker_db_late_reply_total{job="engine_game_server",outcome="capped"}'
+        values: '0x80'
+    alert_rule_test:
+      - alertname: DatabaseRepliesLate
+        eval_time: 10m
+        exp_alerts: []
+
+  - name: a stall that tables ride out on their second answers still warns
+    interval: 15s
+    input_series:
+      - series: 'poker_db_late_reply_total{job="engine_game_server",outcome="asked"}'
+        values: '0x7 5+5x7 40x60'
+      - series: 'poker_db_late_reply_total{job="engine_game_server",outcome="capped"}'
+        values: '0x75'
+    alert_rule_test:
+      - alertname: DatabaseRepliesLate
+        eval_time: 1m45s
+        exp_alerts: []
+      - alertname: DatabaseRepliesLate
+        eval_time: 4m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: database
+            exp_annotations:
+              summary: 'Database replies are arriving late (35 in two minutes)'
+              description: |
+                The game server is sending requests again because their replies are
+                late. Tables are still dealing on the second answer. If this keeps
+                up, hands start late. Compare poker_db_late_reply_total asked and
+                copy_won, then follow the runbook.
+              runbook: 'docs/runbooks/database-replies-lost.md'
+      - alertname: DatabaseRepliesLate
+        eval_time: 17m
+        exp_alerts: []
+
+  # 2026-12-24, 7:12 PM Central: the tournament lane closed for 168 minutes.
+  - name: a lane that stays closed is named, a swap is not
+    interval: 1m
+    input_series:
+      - series: 'poker_f06_lane_ready{job="engine_game_server"}'
+        values: '1x10 0x1 1x10 0x30'
+      - series: 'poker_lightning_lane_ready{job="engine_game_server"}'
+        values: '1x60'
+      - series: 'poker_money_lane_ready{job="engine_game_server"}'
+        values: '1x60'
+    alert_rule_test:
+      - alertname: DatabaseLaneClosed
+        eval_time: 18m
+        exp_alerts: []
+      - alertname: DatabaseLaneClosed
+        eval_time: 32m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: database
+              job: engine_game_server
+              lane: tournament hands
+            exp_annotations:
+              summary: 'The database lane for tournament hands is closed'
+              description: |
+                The game server's own database connections for tournament hands
+                are not in use, so those calls go through the gateway. Tables still
+                play. Expect slower hand starts or purchases until it reopens.
+              runbook: 'docs/runbooks/database-replies-lost.md'

@@ -21,6 +21,16 @@ node scripts/agents/claim-branch.mjs release --branch claude/my-fix
 - `release` is for the holder. Anyone may clear an expired claim.
 - Exit codes: 0 done, 2 usage, 3 refused, 4 the store could not be read or kept moving.
 
+## Who Else Is In These Files
+
+Two sessions rarely give one piece of work the same name. Before you start, name the files you expect to change:
+
+```bash
+node scripts/agents/who-else.mjs server/src/tournament/TournamentManagerBase.ts
+```
+
+It lists every other lane's branch, pushed in the last day, that holds unlanded changes to them. The pre-push hook asks the same question for the files you push. It advises and never blocks.
+
 ## Where Claims Live
 
 The `agent-claims` branch on origin. It shares no history with main and holds only `README.md` and `claims/<branch, with / written as __>.json`. Each claim, renewal, takeover or release is one commit pushed without force, so two sessions racing for the same branch cannot both win: the slower push is not a fast-forward, is refused, and the script decides again against the winner's claim. The branch's history is the record of every claim; nothing is deleted from it.

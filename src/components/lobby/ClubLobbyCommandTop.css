@@ -232,10 +232,9 @@
   min-height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 0;
-  background: url('/assets/club-buttons/lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp')
-    center / contain no-repeat;
-  box-shadow: none;
+  border-radius: 8px;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
+  box-shadow: inset 0 0 0 1px #3586c9;
   color: #e4e7ec;
   --lobby-key-font: 15.84px;
 }
@@ -2593,9 +2592,8 @@
     z-index: -1;
     opacity: 1;
     border: 0;
-    box-shadow: none;
-    background: url('/assets/club-buttons/game-cards/nlh/spade-nlh-premium-v1/buttons/view-plate-10e21c24e5d6.png')
-      center / 100% 100% no-repeat;
+    box-shadow: inset 0 0 0 1px #3586c9;
+    background: linear-gradient(155deg, #103a68, #051935 70%);
     clip-path: polygon(12% 10%, 88% 10%, 96% 24%, 96% 77%, 88% 90%, 12% 90%, 4% 77%, 4% 24%);
   }
   .club-home.club-home--unified-mobile
@@ -2670,8 +2668,9 @@
     grid-column: auto;
     height: 44px;
     --lobby-key-font: 8cqw;
-    background: url('/assets/club-buttons/club-nav-shell-d45f56465bad-opt-v1.webp') center / contain
-      no-repeat;
+    background: #03131d;
+    border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+      stretch;
   }
   .club-home.club-home--unified-mobile
     .club-lobby-command-top
@@ -2682,8 +2681,9 @@
     width: 100%;
     height: 44px;
     --lobby-key-font: 8cqw;
-    background: url('/assets/club-buttons/club-nav-shell-d45f56465bad-opt-v1.webp') center / contain
-      no-repeat;
+    background: #03131d;
+    border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+      stretch;
   }
   .club-home.club-home--unified-mobile
     .club-lobby-command-top
@@ -2773,10 +2773,9 @@
   aspect-ratio: auto;
   padding: 0;
   border: 0;
-  border-radius: 0;
-  background: url('/assets/club-buttons/lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp')
-    center / contain no-repeat;
-  box-shadow: none;
+  border-radius: 8px;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
+  box-shadow: inset 0 0 0 1px #3586c9;
   color: #e4e7ec;
   filter: none;
   --lobby-key-font: clamp(12px, 12cqw, 15.84px);
@@ -2861,10 +2860,9 @@
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 0;
-  background: url('/assets/club-buttons/lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp')
-    center / contain no-repeat;
-  box-shadow: none;
+  border-radius: 8px;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
+  box-shadow: inset 0 0 0 1px #3586c9;
   color: #e4e7ec;
   filter: none;
   --lobby-key-font: clamp(12px, 12cqw, 15.84px);

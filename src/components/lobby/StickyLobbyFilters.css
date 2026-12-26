@@ -25,10 +25,9 @@
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 0;
-  background: url('/assets/club-buttons/lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp')
-    center / contain no-repeat;
-  box-shadow: none;
+  border-radius: 8px;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
+  box-shadow: inset 0 0 0 1px #3586c9;
   color: #e4e7ec;
   --lobby-key-font: clamp(12px, 12cqw, 15.84px);
 }
