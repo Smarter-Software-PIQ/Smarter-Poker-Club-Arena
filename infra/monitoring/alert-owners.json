@@ -895,6 +895,15 @@
       "verificationCommand": "npx vitest run tests/fleet-floor-honours-designed-cash-cap.law.test.ts tests/horse-fleet-alerts-honour-designed-floor.law.test.ts",
       "incidentClass": "lease_authority"
     },
+    "LeaseHeartbeatSessionNotConfigured": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/leaseHeartbeatSession.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/an-alert-that-names-a-metric-has-something-that-emits-it.law.test.ts",
+      "incidentClass": "lease_authority"
+    },
     "HorseDecisionFallbacks": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
@@ -1336,6 +1345,25 @@
         "server/src/services/TournamentMetrics.ts",
         "server/src/services/ScheduledTournamentService.ts",
         "infra/monitoring/tournament-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "tournament_lifecycle"
+    },
+    "TournamentAddOnBreakSlow": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/tournament/TournamentManagerBase.ts",
+        "infra/monitoring/tournament-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "tournament_lifecycle"
+    },
+    "TournamentAddOnPeopleMissed": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "src/services/addOnNotServed.ts",
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml"
       ],
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "tournament_lifecycle"

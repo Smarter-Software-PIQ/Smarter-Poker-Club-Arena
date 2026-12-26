@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
@@ -40,6 +40,7 @@ import PromoDepositSetup from './PromoDepositSetup';
 import {
   campaignIsReady,
   campaignLeads,
+  campaignName,
   campaignShows,
   claimWords,
   phoneWords,
@@ -47,15 +48,18 @@ import {
 } from '../../lib/promoCampaigns';
 import { freeBuyBanner, promoBannerUrl, promoIconUrl, showFallbackArt } from '../../lib/promoArt';
 import {
+  NO_TASKS,
   PLAYER_SURVEY_PATH,
   isFeaturedPlayerSurvey,
   microTaskStartPath,
-  readEarnDiamondsFeed,
+  readPlayerTasks,
   recordMicroTaskStart,
   type EarnFeedState,
   type EarnOffer,
 } from '../../lib/earnDiamondsFeed';
-import MicroTasksMenu from './MicroTasksMenu';
+import MicroTasksDoor from './MicroTasksDoor';
+import MicroTasksSection from './MicroTasksSection';
+import PromoSearch, { type PromoFind } from './PromoSearch';
 import ClubBBJModal from '../bbj/ClubBBJModal';
 import { useClubPromoNumbers, type PromoNumbers } from '../../hooks/useClubPromoNumbers';
 import './ClubPromotions.css';
@@ -74,6 +78,11 @@ interface Props {
   view?: PromoView;
   /** Lights another pill: the Micro Tasks door opens the Micro Tasks view. */
   onView?: (view: PromoView) => void;
+  /** One task the address asked for, by its offer id. */
+  openTask?: string | null;
+  onOpenedTask?: () => void;
+  /** The club's announced offers listed under these, so the page's search finds them too. */
+  announced?: readonly { id: string; title: string }[];
   /** The player's Poker Alias, written into the text they send to make a deposit. */
   pokerAlias?: string | null;
 }
@@ -127,7 +136,10 @@ export default function ClubPromotions({
   onSummary,
   view = 'all',
   onView,
+  openTask = null,
+  onOpenedTask,
   pokerAlias,
+  announced = [],
 }: Props) {
   const navigate = useNavigate();
   const inTabLobby = useInTabLobby();
@@ -155,6 +167,9 @@ export default function ClubPromotions({
   const [tools, setTools] = useState(false);
   const hasTools = allowed.host || allowed.engine || allowed.referral;
   const showTools = tools && hasTools;
+  const [query, setQuery] = useState('');
+  /** The card a search result was pressed for, until it is on screen. */
+  const [sought, setSought] = useState<string | null>(null);
   const hostSwitch = useRef<HTMLElement>(null);
   const busy = useRef(false);
   const latest = useRef(0);
@@ -168,7 +183,7 @@ export default function ClubPromotions({
     const [ready, events, feed] = await Promise.allSettled([
       readClubPromoReady(clubId, userId, { fresh: true }),
       freerolls(clubId),
-      readEarnDiamondsFeed({ expectedUserId: userId }),
+      readPlayerTasks(userId),
     ]);
     if (request !== latest.current) return;
     setData((held) => ({
@@ -195,9 +210,10 @@ export default function ClubPromotions({
   /* A task being waited on asks every minute, so it re-reads the tasks alone. */
   const reloadTasks = useCallback(async () => {
     const request = latest.current;
-    const feed = await readEarnDiamondsFeed({ expectedUserId: userId });
+    // Not read this time: the tasks on screen stay.
+    const feed = await readPlayerTasks(userId).catch(() => null);
     // A full reload that started since then has the newer answer.
-    if (feed.status === 'error' || request !== latest.current) return;
+    if (!feed || feed.status === 'error' || request !== latest.current) return;
     setData((held) => (held ? { ...held, feed } : held));
   }, [userId]);
   useVisibilityRefresh(reload);
@@ -209,6 +225,29 @@ export default function ClubPromotions({
       latest.current += 1;
     };
   }, [clubId, reload]);
+
+  // What was typed belongs to the view it was typed in.
+  const viewSeen = useRef(view);
+  useEffect(() => {
+    if (viewSeen.current === 'micro' && view !== 'micro') setQuery('');
+    viewSeen.current = view;
+  }, [view]);
+  /* A result goes to its card: in this view if it is here, in All Offers if not. */
+  useEffect(() => {
+    if (!sought) return;
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[data-find]')).find(
+      (el) => el.dataset.find === sought
+    );
+    if (!found && view !== 'all' && onView) {
+      onView('all');
+      return;
+    }
+    setSought(null);
+    if (!found) return;
+    found.scrollIntoView?.({ block: 'center' });
+    const press = found.matches('a, button') ? found : found.querySelector('a, button');
+    (press as HTMLElement | null)?.focus({ preventScroll: true });
+  }, [sought, view, onView]);
 
   async function claim(id: string) {
     if (busy.current) return;
@@ -299,13 +338,7 @@ export default function ClubPromotions({
     .filter((c) => c.kind !== 'micro_task' || !IS_NATIVE_BUILD);
   const lead = campaigns.filter(campaignLeads);
   const tasks = campaigns.filter((c) => c.kind === 'micro_task');
-  const feed = data?.feed ?? {
-    status: 'loading' as const,
-    offers: [] as EarnOffer[],
-    inProgressOffers: [],
-    completedOffers: [],
-    error: '',
-  };
+  const feed = data?.feed ?? NO_TASKS;
   const feedOffers = feed.offers;
   const microCount = tasks.length + feedOffers.length;
   const others = campaigns.filter((c) => !lead.includes(c) && !tasks.includes(c));
@@ -371,6 +404,7 @@ export default function ClubPromotions({
     waiting.includes('verify_phone') && (
       <a
         key="verify_phone"
+        data-find="verify_phone"
         className="promo-card promo-card--strip"
         data-action="Verify"
         href={
@@ -387,6 +421,7 @@ export default function ClubPromotions({
     copy && offer && (
       <button
         key="vip"
+        data-find="vip"
         type="button"
         className="promo-card"
         data-action="View"
@@ -404,6 +439,7 @@ export default function ClubPromotions({
     tracked && referral?.offered && (
       <button
         key="refer"
+        data-find="refer"
         type="button"
         className="promo-card"
         data-action="Invite"
@@ -420,6 +456,7 @@ export default function ClubPromotions({
     survey && (
       <button
         key="survey"
+        data-find="survey"
         type="button"
         className="promo-card"
         data-action="Start"
@@ -460,6 +497,7 @@ export default function ClubPromotions({
     triviaHref && (
       <a
         key="trivia"
+        data-find="trivia"
         className="promo-card"
         data-action="Play"
         href={triviaHref}
@@ -472,6 +510,7 @@ export default function ClubPromotions({
     ),
     <button
       key="daily_bonus"
+      data-find="daily_bonus"
       type="button"
       className="promo-card"
       data-action="Check In"
@@ -485,6 +524,7 @@ export default function ClubPromotions({
     </button>,
     <button
       key="challenges"
+      data-find="challenges"
       type="button"
       className="promo-card"
       data-action="Open"
@@ -500,6 +540,7 @@ export default function ClubPromotions({
     ready?.bankrollChallenge && (
       <button
         key="bankroll_challenge"
+        data-find="bankroll_challenge"
         type="button"
         className="promo-card"
         data-action="Open"
@@ -520,6 +561,7 @@ export default function ClubPromotions({
     ),
     <button
       key="jackpot"
+      data-find="jackpot"
       type="button"
       className="promo-card"
       data-action="View"
@@ -537,6 +579,7 @@ export default function ClubPromotions({
     </button>,
     <button
       key="rakeback"
+      data-find="rakeback"
       type="button"
       className="promo-card"
       data-action="View"
@@ -551,6 +594,7 @@ export default function ClubPromotions({
     </button>,
     <button
       key="achievements"
+      data-find="achievements"
       type="button"
       className="promo-card"
       data-action="Open"
@@ -562,6 +606,7 @@ export default function ClubPromotions({
     </button>,
     <button
       key="leaderboards"
+      data-find="leaderboards"
       type="button"
       className="promo-card"
       data-action="Open"
@@ -575,6 +620,50 @@ export default function ClubPromotions({
       </small>
     </button>,
   ].filter(Boolean);
+  /* THE ONE SEARCH BOX knows every card by the name printed on it. */
+  const cardNames: Record<string, string> = {
+    verify_phone: 'Verify Your Phone',
+    vip: copy?.label ?? '',
+    refer: 'Refer A Friend',
+    survey: 'Smarter.Poker Player Survey',
+    trivia: 'Club Trivia Freerolls',
+    daily_bonus: 'Daily Check-In',
+    challenges: 'Daily Challenges',
+    bankroll_challenge: `${BANKROLL_CHALLENGE.startAmount} To 1K Bankroll Challenge`,
+    jackpot: 'Bad Beat Jackpot',
+    rakeback: 'Weekly Rakeback',
+    achievements: 'Achievements & Badges',
+    leaderboards: 'Leaderboards',
+    claim: `Claim ${amount} Chips`,
+    welcome_spin: 'Free Diamond Spin',
+    bonus_spin: 'Free Bonus Spin',
+    verify_email: 'Verify Your Email',
+  };
+  const shownCards = [
+    ...[...first, ...standing].map((el) => String((el as ReactElement).key)),
+    ...waiting.filter((id) => id !== 'verify_phone'),
+  ]
+    // In the Micro Tasks view the survey is already in the list under the box.
+    .filter((id) => cardNames[id] && !(view === 'micro' && id === 'survey'));
+  const finds: PromoFind[] = [
+    ...[...lead, ...claimable, ...openNow, ...opening].map((c) => ({
+      id: c.id,
+      name: campaignName(c),
+      kind: 'Promo' as const,
+    })),
+    ...shownCards.map((id) => ({ id, name: cardNames[id], kind: 'Promo' as const })),
+    ...announced.map((p) => ({ id: p.id, name: p.title, kind: 'Promo' as const })),
+    ...(data?.events ?? []).map((t) => ({
+      id: t.id,
+      name: titleCase(t.name),
+      kind: 'Free Event' as const,
+    })),
+    ...tasks.map((c) => ({ id: c.id, name: campaignName(c), kind: 'Task' as const })),
+    ...feed.offers
+      .filter((o) => o !== survey)
+      .map((o) => ({ id: o.id, name: o.title, kind: 'Task' as const })),
+  ];
+  const typed = query.trim().toLowerCase();
   /* EACH PILL COUNTS THE CARDS IT SHOWS. Active counted only what could be
      claimed this minute, so a page full of offers read 0 Active, 5 All Offers. */
   const active =
@@ -629,6 +718,25 @@ export default function ClubPromotions({
         />
       </div>
       <div hidden={showTools}>
+        {data && (
+          <PromoSearch
+            query={query}
+            onQuery={setQuery}
+            finds={finds}
+            tasksBelow={view === 'micro'}
+            onAllTasks={() => onView?.('micro')}
+            onPick={(find) => {
+              if (find.kind === 'Task') {
+                // The task list is long: its own name brings it to the top.
+                setQuery(find.name);
+                onView?.('micro');
+                return;
+              }
+              setQuery('');
+              setSought(find.id);
+            }}
+          />
+        )}
         {/* A REAL DEPOSIT IS THE TOP PROMO (Dan, 2026-12-22 and again 2026-12-25:
             "A REAL DEPOSIT NEEDS TO BE THE TOP PROMO, 25% DEPOSIT BONUS, BUT ITS
             ONLY ALLOWED TO BE USED ONCE, THEN DISAPPEARS"). The server pays the
@@ -666,6 +774,7 @@ export default function ClubPromotions({
                 className="promo-card"
                 data-action="Claim"
                 disabled={claiming}
+                data-find="claim"
                 onClick={() => referral.claim && void claim(referral.claim)}
               >
                 <PromoArt banner="refer-a-friend" icon="claim-reward" />
@@ -678,6 +787,7 @@ export default function ClubPromotions({
                 type="button"
                 className="promo-card"
                 data-action="Spin"
+                data-find="welcome_spin"
                 onClick={go('welcome_spin', path + '/wheel')}
               >
                 <PromoArt banner="welcome-back" icon="welcome-back" />
@@ -690,6 +800,7 @@ export default function ClubPromotions({
                 type="button"
                 className="promo-card promo-card--strip"
                 data-action="Spin"
+                data-find="bonus_spin"
                 onClick={go('bonus_spin', path + '/wheel?spin=daily-bonus')}
               >
                 <PromoArt banner="fallback" icon="welcome-back" />
@@ -717,6 +828,7 @@ export default function ClubPromotions({
                   <button
                     type="button"
                     key={t.id}
+                    data-find={t.id}
                     className="promo-card"
                     data-action="Register"
                     onClick={() => {
@@ -731,21 +843,7 @@ export default function ClubPromotions({
                 ))}
               {showNow && standing}
               {view === 'all' && microCount > 0 && (
-                <button
-                  type="button"
-                  className="promo-card"
-                  data-action="See All"
-                  onClick={() => onView?.('micro')}
-                >
-                  <PromoArt banner="micro-tasks" icon="claim-reward" />
-                  <span className="promo-card__name">Micro Tasks</span>
-                  <small>
-                    <b className="promo-card__live">
-                      {microCount.toLocaleString('en-US')} Tasks And Surveys Open Now
-                    </b>
-                    Finish One On A Partner Site And Earn Diamonds
-                  </small>
-                </button>
+                <MicroTasksDoor count={microCount} onOpen={() => onView?.('micro')} />
               )}
             </div>
             {showNow && referral && <ReferralProgress referral={referral} />}
@@ -766,48 +864,19 @@ export default function ClubPromotions({
         )}
         {showNow && <RecentPayouts clubId={clubId} round={round} />}
         {view === 'micro' && (
-          <section
-            className="arena-case arena-ops-case club-offers-list"
-            aria-label="Micro Tasks"
-            aria-busy={feed.status === 'loading' || undefined}
+          <MicroTasksSection
+            userId={userId}
+            feed={feed}
+            count={microCount}
+            onRetry={() => void reload()}
+            onOfferTap={() => recordOfferTap(clubId, 'micro_task')}
+            onRefresh={reloadTasks}
+            openOfferId={openTask}
+            onOpenedOffer={onOpenedTask}
+            search={{ query, onQuery: setQuery }}
           >
-            <h2 className="arena-section-title">
-              Micro Tasks
-              {feed.status !== 'loading' && <small>{microCount}</small>}
-            </h2>
-            {feed.status === 'loading' && !data && <div role="status">Reading Micro Tasks</div>}
-            {feed.status === 'signed_out' && <div role="status">Sign In To See Micro Tasks</div>}
-            {feed.status === 'error' && (
-              <div className="club-offers-retry">
-                {feed.error || 'Micro Tasks Could Not Be Loaded'}
-                <button type="button" onClick={() => void reload()}>
-                  Try Again
-                </button>
-              </div>
-            )}
-            {feed.status !== 'loading' &&
-              feed.status !== 'signed_out' &&
-              feed.status !== 'error' &&
-              microCount === 0 &&
-              feed.inProgressOffers.length === 0 &&
-              feed.completedOffers.length === 0 && (
-                <div role="status">No Micro Tasks Available Yet</div>
-              )}
-            {feed.status !== 'signed_out' &&
-              feed.status !== 'error' &&
-              (feedOffers.length > 0 ||
-                feed.inProgressOffers.length > 0 ||
-                feed.completedOffers.length > 0) && (
-                <MicroTasksMenu
-                  userId={userId}
-                  feed={feed}
-                  extraCount={tasks.length}
-                  onOfferTap={() => recordOfferTap(clubId, 'micro_task')}
-                  onRefresh={reloadTasks}
-                />
-              )}
-            {tasks.map(card)}
-          </section>
+            {tasks.filter((c) => !typed || campaignName(c).toLowerCase().includes(typed)).map(card)}
+          </MicroTasksSection>
         )}
       </div>
       <ClubBBJModal

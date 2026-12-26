@@ -77,3 +77,5 @@ Old and new copies together stay bounded: an old copy's heavy push holds a ticke
 bash scripts/heavy-queue.sh status                      # both lines: running, waiting, stale
 ls "$(git rev-parse --git-common-dir)/ca-push-queue"    # the old line (only older checkouts stand in it)
 ```
+
+The first evening (2026-12-25): the old line went from 27 to 0 between 1:25 PM and 6:25 PM Chicago as worktrees merged main, light pushes took 1.5 to 2.5 minutes without waiting, and three heavy pushes ran together when the load allowed it. The whole day is in [`why-publishing-was-slow-2026-12-25.md`](why-publishing-was-slow-2026-12-25.md).

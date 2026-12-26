@@ -1,0 +1,15 @@
+{
+  "source": "src/engine/HorseOmahaCbetRaisePriced.ts",
+  "measured": {
+    "OMAHA_CBET_RAISE_RANGE_WIDTH": {
+      "whose": "pooled",
+      "measures": "W: raising range width over rho (ML fit on measured raising hands by flop-strength percentile).",
+      "populations": "untested"
+    },
+    "OMAHA_CBET_RAISE_SHARE_POP": {
+      "whose": "pooled",
+      "measures": "POPULATION: share of c-bets raised by the first player facing them, public PLO4/PLO5 cash hands, every opponent together",
+      "populations": "untested"
+    }
+  }
+}

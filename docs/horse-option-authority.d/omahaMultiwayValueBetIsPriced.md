@@ -34,4 +34,4 @@ Offline replay of the root-cause report's PLO4/PLO5 cash state set (`plo-overfol
 
 ## Off Status
 
-- Off status: needs a test. Its cost has to come down first (slowest multiway decisions 2.04 to 2.08 times, bar 2), then bet against check on fresh multiway PLO hands with a person.
+- Off status: needs a test. Bet against check on fresh multiway PLO hands with a person, once its off-only hold is lifted (the replay refuses an option held off-only). The hold was for cost: 2.04 to 2.08 times on 2026-12-11, before the verdict stopped being priced twice; since 2026-12-25 `aMultiwayValueBetDrawsNoSampleItCannotUse.law.test.ts` holds it to the staged bars on every run (1.35 on the lane's Mac, bar 2) with every decision unchanged.

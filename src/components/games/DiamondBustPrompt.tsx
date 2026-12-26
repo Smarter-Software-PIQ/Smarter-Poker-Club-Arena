@@ -9,6 +9,7 @@ import { titleCase } from '../../utils/titleCase';
 import { useAutomaticArenaMembership } from '../arena/arenaAccess';
 import { Modal } from '../common/Modal';
 import { SpadeConsole } from '../console/SpadeConsole';
+import EasyTaskOffer from '../lobby/EasyTaskOffer';
 import LowChipTextsChoice from '../wallet/LowChipTextsChoice';
 import './DiamondBustPrompt.css';
 
@@ -125,6 +126,9 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
             <p className="sc-copy">
               Your Text To {phoneWords(campaign.contactPhone)} Is Already Written. Just Press Send.
             </p>
+          )}
+          {user?.id && (entry?.diamonds ?? 0) < 25 && (
+            <EasyTaskOffer userId={user.id} clubId={clubId} onOpen={goTo} />
           )}
         </SpadeConsole>
         <LowChipTextsChoice place="popup" />

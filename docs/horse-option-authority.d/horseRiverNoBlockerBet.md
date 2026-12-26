@@ -1,5 +1,7 @@
 # horseRiverNoBlockerBet: authority for the live switch
 
+**State: OFF.** No switch row.
+
 Built 2026-11-19 by lane RIVER-BLOCK (helper of the PLO/WooWoo successor, lead session_01TLQer8xSzdhPzuDRJXTPag). Default OFF (read as `=== true`). Status: **OFF in source, Evidence NOT MET for statistical league gain.** Real-hand replay across HVH48 cash sets (D, B, A; 9,777 replayed nodes on the 67-row / 51-ON production switch snapshot `prod-switch-20261122T0336Z.json`) is net positive (`4 fixed / 1 newlyWrong`, `3:1` on NLH HVH48-D, `1/0` on PLO5 Lightning HVH48-A, `0/0` plus `25` PLO4/5 sub-40% river bets resized up to >=40% pot, `0` illegal, `0` refused, `0` errors), while 3-seed NLH league runs (`nlh_horse_river_no_blocker_bet` mirror `+0.02 +/- 0.12 bb/100, z = +0.16`, `human_nlh_horse_river_no_blocker_bet` human field `-0.33 +/- 0.25 bb/100, z = -1.31`, `0` illegal/truncated/corrected/fallbacks) are both `not resolved` (neither statistically harmful nor a proven league gain; PLO4/PLO5 league cards and latency remain unmeasured). Any live switch-on rests on the explicit owner order below and lead/owner sign-off once the serving build contains this option and authority file; until then no option-switch row may name it.
 
 ## The owner's order it rests on (verbatim)
@@ -10,7 +12,7 @@ Built 2026-11-19 by lane RIVER-BLOCK (helper of the PLO/WooWoo successor, lead s
 
 Hold'em (NLH) and PLO4/PLO5 cash (table cash and Lightning; **PLO6 is explicitly excluded in source** at `HorseRiverNoBlockerBet.ts` via `[4, 5].includes(vi.holeCount)` per owner ruling 2026-11-19 8:26 PM Chicago), one board, high only, not fixed limit, not All-In-Or-Fold, not a bomb pot; tournaments excluded. On the river, with nothing to call, when the Horse's final decision of the wager_rules node is a bet smaller than the threshold share of the pot (`RIVER_NO_BLOCKER_BET_MIN_SHARE` in `server/src/engine/HorseRiverNoBlockerBet.ts`: PLO 40%, hold'em 25%), the bet becomes:
 
-- priced (PLO4/PLO5 heads-up inside the card-impact scope, `HorseOmahaCardImpact.ts`): the check against the cheapest legal bet at or over the threshold, on the card-impact model with the measured response of his kind (`omahaSmallBetCurve`, where the variant is measured); the higher expected value wins and a tie checks;
+- priced (PLO4/PLO5 heads-up inside the card-impact scope, `HorseOmahaCardImpact.ts`): the check against the cheapest legal bet at or over the threshold, on the card-impact model with people's measured response, the same curve for every opponent (`omahaSmallBetCurve`, where the variant is measured; since 2026-12-25 the opponent's person / Horse label is never read: `docs/horse-root-causes.d/the-river-no-blocker-bet-chose-its-price-by-who-is-a-person.md`); the higher expected value wins and a tie checks;
 - not priceable (hold'em, multiway, PLO outside the card-impact scope): the check, except a hand holding the river nuts by a hole card (`hasRiverNuts` with private value), which bets the threshold size.
 
 Never the turn or an earlier street, never an all-in, never a bet already at or over the threshold. Off or unset: byte-identical (same decision, same random draws, no receipt).
@@ -85,4 +87,4 @@ If enabled, run `horse-option-switch.mjs set horseRiverNoBlockerBet off --rollba
 
 ## Off Status
 
-- Off status: needs a test. A count of today's Horse river bets under 40% of the pot, then small bet, larger bet and check priced on fresh hands with a person. It was built for the owner's order of 2026-11-19 16:47 against river blocker bets, and only omahaSmallBetIsPriced was switched off for it.
+- Off status: needs a test. Small bet, larger bet and check priced on fresh hands with a person (grade job sweep41/B/horseRiverNoBlockerBet; its priced PLO verdict read the opponent's person / Horse label until 2026-12-25, so no earlier read counts). Count of 2026-12-11 to 2026-12-25 in cash hands with a person: 71 of 585 PLO4/PLO5 Horse river first bets were under 40% of the pot, 89 of 1,407 hold'em ones under 25%. It was built for the owner's order of 2026-11-19 16:47 against river blocker bets, and only omahaSmallBetIsPriced was switched off for it.

@@ -20,7 +20,7 @@
 # the replay unchanged: the live learner learns them since each boot in both arms, and each boot's 72 h go to the
 # every-hand layer that option omahaBettorRecordCoversRaisesAndEveryHand reads. Without it the replay is as before.
 #
-# Steps, each SELECT-only behind `SET default_transaction_read_only = on`:
+# Steps, each SELECT-only inside BEGIN READ ONLY (q below; the server refuses a write):
 #   1. the live switch rows, with <option> forced OFF: the replay's `off` arm is production without
 #      the option, its `on` arm adds it (so the same run serves an option that is live ON or OFF). When <option> is
 #      declared to pre-empt ON options (docs/horse-option-preemption.json) they are off in `off` too and an arm
@@ -99,7 +99,9 @@ trap 'rc=$?; if [ -e "$GUARD_DB_UNREACHABLE_MARK" ]; then echo "DATABASE UNREACH
 [ -n "$CACHE" ] && mkdir -p $CACHE/hist-whole $CACHE/betread-whole
 # an empty answer is an answer (a week with no hand): grep's exit 1 on no line must not end the run under pipefail; a
 # failed read still does (pipefail keeps psql's own code, and the bounded reader's mark makes it 76)
-q() { $GUARD_PSQL -X -q -At -v ON_ERROR_STOP=1 -c "SET default_transaction_read_only = on; SET statement_timeout = '300s'; $1" | { grep -v '^SET$' || true; }; }
+# Each read is its own read-only transaction, opened by a string of its own. A default for LATER transactions, set in the
+# same string as the read, protected nothing: that string was already one read-write transaction (2026-12-25).
+q() { $GUARD_PSQL -X -q -At -v ON_ERROR_STOP=1 -c "BEGIN READ ONLY" -c "SET LOCAL statement_timeout = '300s'" -c "$1" -c "ROLLBACK" | { grep -v '^SET$' || true; }; }
 days() { python3 - "$1" "$2" <<'PY'
 import datetime as d, sys
 s = d.datetime.fromisoformat(sys.argv[1].replace('Z', '+00:00')).astimezone(d.timezone.utc).date() - d.timedelta(int(sys.argv[2]))
@@ -252,7 +254,7 @@ echo "job hands $(gzip -dc $R/ext/people.jsonl.gz | wc -l | tr -d ' ')"
 #     INSIDE a value, so `ov: {h: 0, v: null}` (a Horse with no judged hand yet) reached the replay as `{h: 0}`, which the
 #     pin refuses: 195 of 17,232 nodes replayed with no own figure (PLO6 preflop excess +49% +/- 9, n 32).
 q "select jsonb_build_object('h', r.hand_id, 'd', (select coalesce(jsonb_agg((select jsonb_object_agg(kv.key, kv.value) from jsonb_each(e) kv
-     where kv.key in ('o', 's', 'a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op', 'el', 'rs'))), '[]'::jsonb) from jsonb_array_elements(r.decisions) e where e ? 'o'))
+     where kv.key in ('o', 's', 'a', 'or', 'ov', 'w', 'hi', 'om', 'r', 'b', 'op', 'tc', 'el', 'rs'))), '[]'::jsonb) from jsonb_array_elements(r.decisions) e where e ? 'o'))
    from ca_horse_decision_records r join hand_history h on h.id = r.hand_id
    where h.has_human and $TSQL and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE'" | gzip > $R/ext/records.jsonl.gz
 echo "job hands with a live decision record $(gzip -dc $R/ext/records.jsonl.gz | wc -l | tr -d ' ')"
@@ -381,6 +383,8 @@ echo "replay $(grep '^done' $log)"
 
 # 7. valuation (the legacy figures; guard v2 values the same decisions with horse-option-guard.mjs --replay-dir)
 # Exit 75 from the valuation = UNKNOWN (the replay does not reproduce the option's live receipts): passed on.
+# Exit 10 = a PART verdict (some of the option's cells judged, the others named NOT JUDGEABLE): the report is written, its
+# figures are the judged cells' alone (ops exit legend: 10 = report written, flags to watch). Exit 0 = every cell judged.
 set +e
 nice -n 10 python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" value --replay $R --full $OUT/full --option "$OPTION" \
   --since "$SINCE" --mix-since "$MS" --json $OUT/guard.json > $OUT/guard.txt; vrc=$?

@@ -1036,11 +1036,59 @@
         "from": "2026-11-07T06:00:00.000Z",
         "to": "2026-12-25T06:00:00.000Z"
       },
-      "windowHow": "the window the table was pulled on by its own pull kind (nlh-shown, 192 six-hour pages, Nov 7 00:00 to Dec 25 00:00 Chicago: the pages of lane nlh32, re-read by lane jamrole36 2026-12-25); the table's source field holds the first and last hand read and the counts (44,943 tournament hands, 52,250 answers by people, 407,946 by the Horses beside them)",
-      "storedSha256": "cc1f115083f14677e17767b309a3833a26daa060238b7a7c034e27f92847544b",
+      "windowHow": "the window the table was pulled on by its own pull kind (nlh-shown, 192 six-hour pages, Nov 7 00:00 to Dec 25 00:00 Chicago: the pages of lane nlh32, re-read by lane jamrole36 and refitted by pooled42 2026-12-25, a seat the clock folded taken out); the table's source field holds the first and last hand read and the counts (44,943 tournament hands, 52,264 answers by people, 410,440 by the Horses beside them)",
+      "storedSha256": "6f8db39838350840edc1ff329e2d2f568fef6cdbfc02efe4486f3cc9016d250d",
       "status": "reproduced",
       "cells": 103,
       "equal": 103,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
+    },
+    "src/engine/HorseSatOutSeatFoldShare.json": {
+      "fit": "sat-out-seat-fold-share",
+      "generator": "scripts/ops/sat-out-seat-fold-share-fit.mjs",
+      "window": {
+        "from": "2026-12-23T14:00:00.000Z",
+        "to": "2026-12-25T10:00:00.000Z"
+      },
+      "windowHow": "the window the table was pulled on by its own pull kind (nlh-tournament-sat-out-seat, 11 four-hour pages, Dec 23 8:00 AM to Dec 25 4:00 AM Chicago; lane seat37 LOG 2026-12-25); the table's fitWindow field holds the same instants and its source field the counts (5,193 hands, 1,375 seat-hands, 33 people; 426 at All-In-Or-Fold tables, 949 at other tables)",
+      "storedSha256": "a146b83dffc523ff208fe4af0cdeb142a511d260b1bb1bd9f04a67b694f1e05f",
+      "status": "reproduced",
+      "cells": 1,
+      "equal": 1,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
+    },
+    "src/engine/omahaMathCore/peopleTables.v1.json": {
+      "fit": "omaha-math-core-people",
+      "generator": "server/scripts/omaha-math-core-people-fit.ts",
+      "window": {
+        "from": "2026-11-01T06:00:00.000Z",
+        "to": "2026-12-11T06:00:00.000Z"
+      },
+      "windowHow": "declared before any number was read (lane record sweep41/H/DEFS-POP.md): Nov 1 00:00 to Dec 10 end, Chicago; reproduced with --reproduce on the 80 twelve-hour pages of kind plo-raw (30,239 hands with a person seated: 9,408 PLO4, 20,831 PLO5; 57 people)",
+      "storedSha256": "258775fac163979727da50379764d2264aa194770d5a41a17a4310292f344caa",
+      "status": "reproduced",
+      "cells": 329,
+      "equal": 329,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
+    },
+    "src/engine/HorseHoldemTournamentPeopleOpenAnswers.json": {
+      "fit": "holdem-tournament-people-open-answers",
+      "generator": "scripts/ops/holdem-tournament-people-open-answer-fit.mjs",
+      "window": {
+        "from": "2026-11-07T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "the pages of its own pull kind (nlh-shown, 180 six-hour pages of lane nlh32, Nov 7 00:00 to Dec 22 00:00 Chicago); the table's source field holds the first and last hand read and the counts (21,329 hands, 8,646 answers by people)",
+      "storedSha256": "5688d4f6640f6a2a2e56505bc0f12ffb43862be21b1f0f9d8014cf0cb686ac87",
+      "status": "reproduced",
+      "cells": 31,
+      "equal": 31,
       "differ": 0,
       "notProduced": 0,
       "onlyInRefit": 0

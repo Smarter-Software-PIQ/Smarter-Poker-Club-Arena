@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 // merged with the browser job SKIPPED - its own regression never ran in CI.
 //
 // So the job is read instead of restated: every tests/e2e spec named in the
-// css-beats-e2e block of ci.yml, plus the spec each `npm run test:e2e:*` there
+// css-beats-e2e and css-beats-components blocks of ci.yml, plus the spec each `npm run test:e2e:*` there
 // selects through every statically chained npm script and Playwright config, plus the
 // directories those specs read at run time. Adding a spec to the job admits it
 // here with no second list to forget.
@@ -31,11 +31,17 @@ export function cssBeatJobInputs(root = REPO_ROOT) {
   const read = (file) => readFileSync(resolve(root, file), 'utf8');
   try {
     const workflow = read('.github/workflows/ci.yml');
-    const start = workflow.search(/^  css-beats-e2e:\s*$/m);
-    if (start < 0) return null;
-    const rest = workflow.slice(start + 1);
-    const next = rest.search(/^  [A-Za-z0-9_-]+:\s*$/m);
-    const block = next < 0 ? rest : rest.slice(0, next);
+    const jobBlock = (name) => {
+      const start = workflow.search(new RegExp(`^  ${name}:\\s*$`, 'm'));
+      if (start < 0) return null;
+      const rest = workflow.slice(start + 1);
+      const next = rest.search(/^  [A-Za-z0-9_-]+:\s*$/m);
+      return next < 0 ? rest : rest.slice(0, next);
+    };
+    const builtClient = jobBlock('css-beats-e2e');
+    if (builtClient === null) return null;
+    // The specs that need no built client run in their own job (2026-12-25).
+    const block = `${builtClient}\n${jobBlock('css-beats-components') ?? ''}`;
     const specs = new Set(block.match(/tests\/[A-Za-z0-9_./-]+\.(?:spec|pw)\.ts/g) || []);
     const matchers = [];
     const scripts = JSON.parse(read('package.json')).scripts || {};
@@ -308,6 +314,11 @@ export function engineSuiteChanged(paths) {
 // so a change to any of the three runs the eight shards and the client suite.
 const LISTED_CLIENT_ROUTING =
   /^scripts\/ci\/(?:server-tests-client-inputs\.(?:json|mjs)|run-listed-client-server-tests\.mjs)$/;
+// What deals the browser cases to the machines, and judges their report
+// (2026-12-25): a change runs the browser suite it deals and the client suite
+// that holds its law.
+const CSS_BEAT_DEAL =
+  /^scripts\/ci\/(?:css-beat-(?:shards\.mjs|weights\.json)|playwright-flaky-summary\.mjs)$/;
 const wide =
   /^(package(-lock)?\.json|vite\.config|vitest\.config|tsconfig|\.npmrc|\.nvmrc|\.node-version|\.github\/workflows\/|scripts\/ci\/(classify-ci-changes|fixture-native-gate|ui-test-selection|publisher-ui-selection-base)\.mjs)/;
 // A WORKFLOW THAT IS NOT ci.yml DOES NOT ADMIT THE BROWSER (2026-11-07).
@@ -836,6 +847,7 @@ function classifyPaths(paths, serverReadsClientPath) {
       broadClient ||
       cashLobbyBrowser ||
       paths.some(cssBeatInput) ||
+      matches(CSS_BEAT_DEAL) ||
       buildProvenance ||
       buildGate ||
       matches(/^src\//),
@@ -925,6 +937,7 @@ function classifyPaths(paths, serverReadsClientPath) {
       matches(certificationPlayerIndex),
     tests:
       matches(LISTED_CLIENT_ROUTING) ||
+      matches(CSS_BEAT_DEAL) ||
       // The existing Horse study wrapper discovers these Python regressions.
       // Source-only edits must execute it, not merely a skipped unit gate.
       matches(/^scripts\/ops\/(?:(?:test_)?horse[-_][^/]+|(?:test_)?omaha_reference)\.py$/) ||
@@ -1005,6 +1018,55 @@ function classifyPaths(paths, serverReadsClientPath) {
   };
 }
 
+/**
+ * THE MAIN COMMIT A PULL REQUEST WAS TESTED AGAINST (2026-12-25).
+ *
+ * The event's `pull_request.base.sha` can be hours old, while the commit
+ * GitHub checks out (`github.sha`) merges the pull request into main as it is
+ * now. Comparing the two counted everything other agents had merged since as
+ * this pull request's own: run 51864996402 read 511 changed files where the
+ * pull request had 7, and spent 13 minutes on simulations it could not affect.
+ *
+ * GitHub's test merge has two parents, main first and the pull request head
+ * second. Its first parent is the right side of the comparison. That is only
+ * believed when the second parent IS the pull request's head: a branch that
+ * merged main into itself also ends in a merge commit, and its first parent is
+ * the branch's own history, which would hide the branch's files.
+ *
+ * Anything that does not fit returns the event's base, which reads more files
+ * and runs more checks, never fewer.
+ */
+export function testedBase(git, base, prHead) {
+  const sha = /^[0-9a-f]{40}$/;
+  try {
+    if (!sha.test(base || '') || !sha.test(prHead || '')) return base;
+    const read = (...args) =>
+      git(...args)
+        .toString()
+        .trim();
+    const current = read('rev-parse', 'HEAD');
+    if (current === prHead) return base;
+    const parents = read('show', '-s', '--format=%P', current).split(' ');
+    if (parents.length !== 2 || parents[1] !== prHead) return base;
+    // Exits 1, and so throws, when the event's base is not in this main.
+    git('merge-base', '--is-ancestor', base, parents[0]);
+    return parents[0];
+  } catch {
+    return base;
+  }
+}
+
+/** testedBase for a CI step: the event's base and the pull request head from its environment. */
+export function testedBaseOfStep(cwd, env = process.env) {
+  const git = (...args) =>
+    execFileSync('git', args, {
+      cwd,
+      env: gitEnvironmentForCwd(),
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  return testedBase(git, env.CI_BASE_SHA, env.CI_PR_HEAD_SHA);
+}
+
 export function classifyGitChanges({ cwd, base, head }) {
   const uncertain = () => ({
     complete: false,
@@ -1049,7 +1111,7 @@ export function classifyGitChanges({ cwd, base, head }) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const result = classifyGitChanges({
     cwd: process.cwd(),
-    base: process.env.CI_BASE_SHA,
+    base: testedBaseOfStep(process.cwd()),
     head: process.env.CI_HEAD_SHA,
   });
   if (!result.complete)

@@ -1,0 +1,21 @@
+{
+  "source": "src/engine/HorseOmahaStrongHandCheckRange.ts",
+  "measured": {
+    "OMAHA_STRONG_HAND_CHECK_PEOPLE": {
+      "whose": "people",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    },
+    "OMAHA_STRONG_HAND_CHECK_PEOPLE_FOLD": {
+      "whose": "people",
+      "measures": "T7. people's fold share in the lifetime fold record's own definition (first answer to a street's first wager, heads-up when made; small = at most 0.7 pot, big = above), and the record's prior answers"
+    },
+    "OMAHA_STRONG_HAND_CHECK_PEOPLE_FOLD_PRIOR": {
+      "whose": "people",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    },
+    "OMAHA_STRONG_HAND_CHECK_RECORD_PRIOR_OPPS": {
+      "whose": "people",
+      "measures": "the own record's prior opportunities"
+    }
+  }
+}

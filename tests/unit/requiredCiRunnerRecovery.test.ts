@@ -58,11 +58,12 @@ const normalizeServer8ShardExpansion = (job: {
   steps: Array<Record<string, unknown>>;
 }) => {
   // Wave B-1 (2026-11-28): Server Engine expands from 4 -> 8 shards in lockstep
-  // with engine-release-prequalification.yml; normalize only the shard count back
+  // with engine-release-prequalification.yml, and on 2026-12-25 from 8 -> 14 on pull requests
+  // only; normalize only the shard count back
   // to 4 so every other server_shards field stays fingerprinted.
-  expect(job.name).toBe('Server Engine shard ${{ matrix.shard }}/8');
-  expect(job.strategy?.['max-parallel']).toBe(8);
-  expect(job.strategy?.matrix?.shard).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(job.name).toBe('Server Engine shard ${{ matrix.shard }}/14');
+  expect(job.strategy?.['max-parallel']).toBe(14);
+  expect(job.strategy?.matrix?.shard).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
   job.name = 'Server Engine shard ${{ matrix.shard }}/4';
   job.strategy!['max-parallel'] = 4;
   job.strategy!.matrix!.shard = [1, 2, 3, 4];
@@ -78,7 +79,7 @@ const normalizeRetainedOwnerScheduling = (job: { steps: Array<Record<string, unk
   // Pin the exact isolated HUD run and exclusion before retaining every
   // historical job fingerprint. The executable HUD law also checks failure.
   expect(full.run).toBe(
-    `[[ "$SERVER_TEST_SHARD" =~ ^[1-8]$ ]]\n` +
+    `[[ "$SERVER_TEST_SHARD" =~ ^([1-9]|1[0-4])$ ]]\n` +
       '# Match release qualification: measure all HUD CPU and payload budgets\n' +
       '# before the shared suite starts competing workers on this runner.\n' +
       'if [ "$SERVER_TEST_SHARD" = 8 ]; then\n' +
@@ -89,9 +90,9 @@ const normalizeRetainedOwnerScheduling = (job: { steps: Array<Record<string, unk
       "# Match release qualification: this shard's timing laws (server/src/testing/timingLaws.ts) are\n" +
       '# measured first, one file at a time in one worker, and left out of the parallel run that follows.\n' +
       'export SERVER_TIMING_LAWS=alone\n' +
-      'npm test -- --shard="$SERVER_TEST_SHARD/8"\n' +
+      'npm test -- --shard="$SERVER_TEST_SHARD/14"\n' +
       'export SERVER_TIMING_LAWS=apart\n' +
-      `npm test -- --exclude ${retainedWrapper} --shard="$SERVER_TEST_SHARD/8" --exclude ${censusWrapper} --exclude ${hudWrapper}\n`
+      `npm test -- --exclude ${retainedWrapper} --shard="$SERVER_TEST_SHARD/14" --exclude ${censusWrapper} --exclude ${hudWrapper}\n`
   );
   full.run = '[[ "$SERVER_TEST_SHARD" =~ ^[1-4]$ ]]\nnpm test -- --shard="$SERVER_TEST_SHARD/4"\n';
   job.steps.splice(index - 1, 2);
@@ -442,14 +443,14 @@ const normalizeTournamentCreateRequest = (job: { steps: Array<Record<string, unk
 
 const cashDecisionGate = {
   name: 'Cash street decision and board image gate',
-  if: "matrix.partition == 'general' && matrix.shard == 1",
+  if: 'matrix.shard == 3',
   env: { LIVE_TURN_DIST: 'dist' },
   run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/cash-street-decision.pw.ts',
 };
 
 const lightningHeroCardsGate = {
   name: 'Lightning hero cards gate',
-  if: "matrix.partition == 'general' && matrix.shard == 1",
+  if: 'matrix.shard == 1',
   env: { LIVE_TURN_DIST: 'dist' },
   run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/lightning-hero-cards.pw.ts',
 };
@@ -467,7 +468,7 @@ const normalizeLightningHeroCardsAddition = (job: { steps: Array<Record<string, 
 
 const tournamentRebuyHeroCardsGate = {
   name: 'Tournament rebuy hero cards gate',
-  if: "matrix.partition == 'general' && matrix.shard == 1",
+  if: 'matrix.shard == 1',
   env: { LIVE_TURN_DIST: 'dist' },
   run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/tournament-rebuy-hero-cards.pw.ts --project=chromium',
 };
@@ -489,7 +490,7 @@ const normalizeTournamentRebuyHeroCardsAddition = (job: {
 
 const phoneTableLayoutGate = {
   name: 'Phone table bottom row, hero seat and notch gate',
-  if: "matrix.partition == 'general' && matrix.shard == 3",
+  if: 'matrix.shard == 3',
   env: { LIVE_TURN_DIST: 'dist' },
   run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium',
 };
@@ -508,7 +509,7 @@ const normalizePhoneTableLayoutAddition = (job: { steps: Array<Record<string, un
 
 const movedSeatGate = {
   name: 'Moved seat never flashes gate',
-  if: "matrix.partition == 'general' && matrix.shard == 2",
+  if: 'matrix.shard == 2',
   env: { LIVE_TURN_DIST: 'dist' },
   run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/moved-seat.pw.ts tests/live-turn/arriving-at-a-table.pw.ts --project=chromium',
 };
@@ -1037,6 +1038,89 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     const CREDENTIAL_GATE_FINGERPRINT =
       '38167ab0e7888d2716adf97d5d9e9763ca908feb0c7a231af3f850daf48e3e17';
     const normalized = structuredClone(ci);
+    // 2026-12-25: complete checkouts start from the packs a publication kept. The steps are the
+    // publisher's own (tests/a-ci-checkout-starts-from-kept-packs.law.test.ts); take exactly those
+    // out, so every fingerprint below still proves that nothing else in these jobs moved.
+    {
+      const publisher = unpinUses(
+        parse(readFileSync('.github/workflows/publish-club-arena-client.yml', 'utf8'))
+      ).jobs['client-tests'].steps.slice(0, 2);
+      const starting = Object.entries(normalized.jobs as Record<string, { steps?: any[] }>).filter(
+        ([, job]) => {
+          const index = (job.steps ?? []).findIndex((step) => step.id === 'source-packs');
+          if (index < 0) return false;
+          expect(job.steps!.splice(index, 2)).toStrictEqual(publisher);
+          return true;
+        }
+      );
+      expect(starting.map(([name]) => name)).toEqual([
+        'typecheck_compile',
+        'typecheck_chip_journal',
+        'typecheck_fleet_throughput',
+        'unit_shards',
+        'live-e2e',
+      ]);
+    }
+    {
+      // Added 2026-12-25 (a failed run ends at once): every checkout has a time
+      // limit, git gives up on a silent connection, seven jobs cancel their own
+      // run when the job they wait for failed, and the client build runs on
+      // !cancelled() with its required name carried by build_gate. Pin their
+      // exact shape, then normalize them away so every prior fingerprint below
+      // stays as reviewed. tests/a-failed-run-ends-at-once.law.test.ts.
+      expect(normalized.env).toEqual({
+        GIT_HTTP_LOW_SPEED_LIMIT: '1',
+        GIT_HTTP_LOW_SPEED_TIME: '120',
+      });
+      delete normalized.env;
+      for (const job of Object.values(normalized.jobs) as any[])
+        for (const step of job.steps ?? [])
+          if (String(step.uses ?? '').startsWith('actions/checkout@')) {
+            expect(step['timeout-minutes']).toBe(10);
+            delete step['timeout-minutes'];
+          }
+      // 2026-12-25: the five browser jobs leave out three folders none of them reads.
+      for (const name of [
+        'build',
+        'css-beats-build',
+        'css-beats-e2e',
+        'css-beats-components',
+        'diamond-playfield-e2e',
+      ]) {
+        const checkout = normalized.jobs[name].steps.find((step: { uses?: string }) =>
+          String(step.uses ?? '').startsWith('actions/checkout@')
+        );
+        expect(checkout.with['sparse-checkout-cone-mode'], name).toBe(false);
+        expect(checkout.with['sparse-checkout'], name).toBe(
+          '/*\n!/docs/evidence/\n!/server/release-evidence/\n!/art-source/\n'
+        );
+        delete checkout.with['sparse-checkout-cone-mode'];
+        delete checkout.with['sparse-checkout'];
+        if (!Object.keys(checkout.with).length) delete checkout.with;
+      }
+      const added = Object.keys(normalized.jobs).filter(
+        (name) => name === 'build_gate' || name.startsWith('stop_on_')
+      );
+      expect(added).toEqual([
+        'build_gate',
+        'stop_on_compilation',
+        'stop_on_credential',
+        'stop_on_chip_journal',
+        'stop_on_fleet_throughput',
+        'stop_on_native_fixture',
+        'stop_on_unit',
+        'stop_on_build',
+      ]);
+      expect(
+        fingerprint(Object.fromEntries(added.map((name) => [name, normalized.jobs[name]])))
+      ).toBe('a540c43afbba54f10d8cc2c220fb36c27a9cb4170be3f5a224234f0b547c16fe');
+      for (const name of added) delete normalized.jobs[name];
+      const { build } = normalized.jobs;
+      expect(build.name).toBe('Client build, bundle and performance checks');
+      build.name = 'Production Build';
+      expect(build.if).toMatch(/^!cancelled\(\) && /);
+      build.if = build.if.replace('!cancelled()', 'always()');
+    }
     {
       // Added 2026-12-11 (security lane X2): two dependency-free guardrail
       // steps before any install. Pin their exact shape, then normalize them
@@ -1054,7 +1138,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
           'node scripts/ci/check-lockfile-integrity.mjs\n' +
           'node --test tests/operations/supply-chain-and-sensitive-paths.test.mjs\n',
       });
-      expect(steps[at + 1]).toStrictEqual({
+      // Moved 2026-12-25: the description is judged last, after the code checks.
+      expect(steps[steps.length - 1]).toStrictEqual({
         name: 'sensitive-paths-reviewed',
         if: "github.event_name == 'pull_request'",
         env: {
@@ -1066,7 +1151,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
         },
         run: 'node scripts/ci/check-sensitive-paths-reviewed.mjs',
       });
-      steps.splice(at, 2);
+      steps.pop();
+      steps.splice(at, 1);
     }
     {
       // 2026-12-24: the browser jobs keep the Android SDK from 40 GiB free (it
@@ -1644,6 +1730,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
           CI_BASE_SHA:
             '${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}',
           CI_HEAD_SHA: '${{ github.sha }}',
+          CI_PR_HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
         },
         run: 'node scripts/ci/graded-code-touch.mjs',
       };
@@ -1654,6 +1741,37 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       expect(steps[index - 1].name).toBe('A docs change runs the tests that read it');
       steps.splice(index, 1);
     }
+    // 2026-12-25: a change is judged by its own files (testedBase). Take out exactly the
+    // head each comparison names and the engine lint's base, so every fingerprint below
+    // still proves that nothing else in these three jobs moved.
+    {
+      const head = '${{ github.event.pull_request.head.sha }}';
+      const named = [
+        'typecheck_compile',
+        'typecheck_chip_journal',
+        'typecheck_fleet_throughput',
+      ].map((job) => {
+        const steps = normalized.jobs[job].steps.filter(
+          (step: { env?: Record<string, string> }) => step.env && 'CI_PR_HEAD_SHA' in step.env
+        );
+        for (const step of steps) {
+          expect(step.env.CI_PR_HEAD_SHA).toBe(head);
+          delete step.env.CI_PR_HEAD_SHA;
+        }
+        return steps.length;
+      });
+      expect(named).toEqual([3, 1, 1]);
+      const lint = normalized.jobs.typecheck_compile.steps.find(
+        (step: { name: string }) => step.name === 'Engine promises are never dropped by accident'
+      );
+      const base =
+        'base=$(node scripts/ci/tested-base.mjs)\nif [ -n "$base" ] && git diff --quiet "$base" HEAD';
+      expect(lint.run.startsWith(base)).toBe(true);
+      lint.run = lint.run.replace(
+        base,
+        'if [ -n "$CI_BASE_SHA" ] && git diff --quiet "$CI_BASE_SHA" HEAD'
+      );
+    }
     // Pin the entire reviewed producer and transfer pair before reconstructing
     // the former browser shape. The historical job hash still protects every
     // original build command, browser assertion, timeout and step ordering.
@@ -1662,25 +1780,37 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     // Require the added Report regression exactly once, preserving every
     // historical command and gate fingerprint after this single addition.
     const reportBeat = browserJob.steps.find((step: { id?: string }) => step.id === 'css-beats');
-    expect(reportBeat.env.PLAYWRIGHT_WORKERS).toBe(
-      "${{ matrix.partition == 'general' && matrix.shard == 7 && '2' || '' }}"
+    expect(reportBeat.env.PLAYWRIGHT_WORKERS).toBeUndefined();
+    // 2026-12-25: the specs that need no built client, this one among them, and
+    // the reload probe run in css-beats-components. Its whole job is pinned
+    // below; the probe keeps its own reviewed pin here.
+    const componentsJob = normalized.jobs['css-beats-components'];
+    const componentsBeat = componentsJob.steps.find(
+      (step: { id?: string }) => step.id === 'css-beats'
     );
-    delete reportBeat.env.PLAYWRIGHT_WORKERS;
     const reportSpec = 'tests/e2e/css/club-data-report.spec.ts ';
-    expect(reportBeat.run.split(reportSpec)).toHaveLength(2);
-    reportBeat.run = reportBeat.run.replace(reportSpec, '');
+    expect(componentsBeat.run.split(reportSpec)).toHaveLength(2);
+    expect(reportBeat.run).not.toContain(reportSpec);
     // Preserve the historical gate fingerprint after checking this exact addition.
-    const install = browserJob.steps.findIndex(
+    const install = componentsJob.steps.findIndex(
       (step: { name: string }) => step.name === 'Install Chromium and WebKit'
     );
-    const reloadProbe = browserJob.steps[install + 1];
+    const reloadProbe = componentsJob.steps[install + 1];
     expect(reloadProbe.name).toBe('Verify bounded table reloads in Linux WebKit');
     // Repinned 2026-12-17: the probe now qualifies main's worker on the daily
     // run, which has no base to compare (tests/the-css-beat-runs-on-main-daily.law.test.ts).
-    expect(createHash('sha256').update(JSON.stringify(reloadProbe)).digest('hex')).toBe(
-      '5cafa0ce62a7e31478f2cbffb620b8d5760363388be02579f596e71852892ef1'
-    );
-    browserJob.steps.splice(install + 1, 1);
+    // 2026-12-25: its shard is the first of the components job; every other byte keeps its pin.
+    expect(reloadProbe.if).toBe('matrix.shard == 1');
+    expect(
+      createHash('sha256')
+        .update(
+          JSON.stringify({
+            ...reloadProbe,
+            if: "matrix.partition == 'general' && matrix.shard == 1",
+          })
+        )
+        .digest('hex')
+    ).toBe('5cafa0ce62a7e31478f2cbffb620b8d5760363388be02579f596e71852892ef1');
     normalizeMovedSeatAddition(browserJob);
     normalizePhoneTableLayoutAddition(browserJob);
     normalizeTournamentRebuyHeroCardsAddition(browserJob);
@@ -1914,7 +2044,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // `server` requires this job instead. No command, budget or permission changed in any
       // of them (tests/a-listed-client-file-runs-only-the-server-tests-that-read-it.law.test.ts).
       server_listed_client_tests:
-        '5183aaef65b3f5ce23185a434eb15f6b97180d788dca67a61de4eab5a41d510f',
+        'd41f669073cb9bde95480484273488707c47230bb48d7cf4024d17f0eec30565',
       // Added 2026-11-19: builds native qualification image when its inputs change.
       native_qualification_image:
         'bfa42b6b249314ab3191e5a4c8b5bc09ed3da27edbfdd25cf0669bc71a453c9a',
@@ -1923,7 +2053,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // Moved 2026-11-19: `server` also requires native_qualification_image.
       // Moved 2026-11-28 (Wave A-1): `server` also requires server_dockerfile_smoke.
       server: '3d1cadfba58f2dc07ea65dd32117e76d626efaf2a0309b6fc53a3a0696e751c2',
-      verdict: '51ff5df41add022dc51ea5bcacb648971c4db7b63fd03990b47a99ece3a5c529',
+      verdict: 'e04b81f40a6383c62a505c09420fda6d9f0c90456392438655fd26abb1cbfc1b',
       // Moved 2026-11-19: browser installs route through scripts/ci/ubuntu-apt.sh.
       build: '3c2abbcf04d04b9197d74684eeba3ad1822d0b309eb700b3de015ce849140b60',
       'live-e2e': '507be6a583b15b98f631644534cb71419537dfeaea290a3a0d77bf7a747b666d',
@@ -1936,9 +2066,12 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // run (tests/the-css-beat-runs-on-main-daily.law.test.ts).
       // 2026-12-25: and the real clicks on every chip amount
       // (tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts).
-      'css-beats-e2e': '2f59534576a33f466e06f595d5bd170114f33a37cab9239d6540813829f594d8',
+      'css-beats-e2e': 'ab84a304f053201629de15aca22d0cf7e7d859aa9b8511155cc08501c96962a7',
+      // Added 2026-12-25: the 24 specs that need no built client, dealt to eight machines by
+      // measured time; css-beats-e2e keeps the nine that open it, and the step gates, on four.
+      'css-beats-components': '5ab3af8f6a55e9e8dfcac320510bb74ef436cd4b21920db5061a7a01552e2373',
       'diamond-playfield-e2e': '4d1eeb6aebdceca8f411a52fa68c12aae92cedbeffc46a5beac0d5e46a32f5f8',
-      'css-beats-gate': 'ded3b11970310b8ecfe70d649b4cf93cfcb07643477aeba682b7e8d790556d57',
+      'css-beats-gate': 'c5e87c58fa61b72a244e3b9d187d2871d7257479e5b2f092cc1a928a9bd7ff09',
       // 2026-11-19 (browser cache): build, live-e2e, css-beats-e2e and
       // diamond-playfield-e2e restore the Playwright browsers and Ubuntu
       // packages this scheduled job saves on main; install commands unchanged.
@@ -1960,7 +2093,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
         [steps[start - 1], steps[start]] = [steps[start], steps[start - 1]];
       },
       (steps: Array<Record<string, unknown>>, start: number) => {
-        steps[start].if = "matrix.partition == 'portrait' && matrix.shard == 1";
+        steps[start].if = 'matrix.shard == 1';
       },
       (steps: Array<Record<string, unknown>>, start: number) => {
         steps[start].env = { LIVE_TURN_DIST: 'other-dist' };

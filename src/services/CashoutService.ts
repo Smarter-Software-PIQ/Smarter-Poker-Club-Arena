@@ -192,7 +192,9 @@ function definitiveCashoutRefusal(
       error.hint === 'promo_winnings_play_through_locked')
   ) {
     return new CashoutRefusedError(
-      'This Cashout Includes Locked Promo Chips. They Unlock In Equal Steps As You Pay 4x In Fees.',
+      error.hint === 'promo_winnings_play_through_locked'
+        ? 'This Cashout Includes Winnings From Promo Chips. Pay The 4x On Your Free Chips, Then 2x Those Winnings In Fees, To Cash Them Out.'
+        : 'This Cashout Includes Promo Chips You Cannot Cash Out Yet. Pay 4x Their Amount In Fees To Cash Them Out.',
       code,
       error.hint,
       context
@@ -705,18 +707,21 @@ async function mutateCashout(
         // cashout gate. A later change cannot approve or resubmit this intent.
         try {
           const { readMyPromoPlayThrough } = await import('./PromoPlayThroughService');
+          const { promoWinningsFees } = await import('../utils/promoPlayThroughVisibility');
           assertCashoutCurrent(context);
           const summary = await readMyPromoPlayThrough(context.clubId);
           assertCashoutCurrent(context);
-          refused.message =
-            `This Cashout Includes Locked Promo Chips. Withdrawable Balance: ${formatWalletChips(summary.cashable)} Chips. ` +
-            ((summary.next_unlock_chips ?? 0) > 0
-              ? `${formatWalletChips(summary.next_unlock_fees ?? 0)} More In Fees Unlocks Your Next ${formatWalletChips(summary.next_unlock_chips ?? 0)}. `
-              : '') +
-            `${formatWalletChips(summary.fee_remaining)} More In Fees Unlocks All Your Free Chips.` +
-            ((summary.profit_fee_remaining ?? 0) > 0
-              ? ` Your Winnings Unlock At ${formatWalletChips(summary.profit_fee_remaining ?? 0)} More.`
-              : '');
+          const winnings = promoWinningsFees(summary);
+          const freeLeft = summary.fee_remaining > 0;
+          refused.message = [
+            `This Cashout Includes Promo Chips You Cannot Cash Out Yet. Withdrawable Balance: ${formatWalletChips(summary.cashable)} Chips.`,
+            freeLeft &&
+              `Pay ${formatWalletChips(summary.fee_remaining)} More In Fees To Cash Out All Your Free Chips.`,
+            winnings.remaining > 0 &&
+              `${freeLeft && winnings.separate ? 'Then Pay' : 'Pay'} ${formatWalletChips(winnings.remaining)} More In Fees${freeLeft && !winnings.separate ? ' In All' : ''} To Cash Out Your Winnings.`,
+          ]
+            .filter(Boolean)
+            .join(' ');
         } catch (readError) {
           assertCashoutCurrent(context);
           reportError(readError, 'CashoutService.PromoRefusalDetails');

@@ -1,5 +1,9 @@
 import { verifiedSavedPresence } from './savedProfilePresence.js';
 import { clearDecisionHud, installDecisionHud } from '../opponentHud/OpponentHud.js';
+import {
+  clearDecisionShownJams,
+  installDecisionShownJams,
+} from '../opponentHud/ShownJamDecision.js';
 import { opponentRecordSizesBySeat } from './opponentRecordSizes.js';
 import { OpponentMemoryContinuity } from './opponentMemoryContinuity.js';
 /** record only (`or`); one reader shared with the replay (opponentRecordSizes.ts) */
@@ -4006,6 +4010,7 @@ export class HorseDecisionWorkerRuntime {
     // (journaled with it); absent installs nothing, so every read answers as before.
     installDecisionHud(request.opponentHud);
     installDecisionRecord(request.opponentRecord);
+    installDecisionShownJams(request.shownJams);
     installOmahaTurn4bHudProviders();
     try {
       let rangeCapture: HorseRangeConsumptionCapture | undefined;
@@ -4907,6 +4912,7 @@ export class HorseDecisionWorkerRuntime {
     } finally {
       clearDecisionRecord();
       clearDecisionHud();
+      clearDecisionShownJams();
     }
   }
 
@@ -5732,6 +5738,7 @@ export class HorseDecisionWorkerRuntime {
       // deferred staged re-decisions never drift against ambient HorseMind state.
       installDecisionHud(task.request.opponentHud);
       installDecisionRecord(task.request.opponentRecord);
+      installDecisionShownJams(task.request.shownJams);
       installOmahaTurn4bHudProviders();
       try {
         // RARE-SPOT ADMISSION (2026-12-01): a held eligible pick re-decided after other jobs ran reads its decision's
@@ -5870,6 +5877,7 @@ export class HorseDecisionWorkerRuntime {
       } finally {
         clearDecisionRecord();
         clearDecisionHud();
+        clearDecisionShownJams();
       }
     }
   }
@@ -5981,6 +5989,7 @@ export class HorseDecisionWorkerRuntime {
   private executeDeep(request: DeepHorseDecisionRequest): HorseLifecycleOutcome {
     installDecisionHud((request as { opponentHud?: unknown }).opponentHud);
     installDecisionRecord((request as { opponentRecord?: unknown }).opponentRecord);
+    installDecisionShownJams((request as { shownJams?: unknown }).shownJams);
     installOmahaTurn4bHudProviders();
     try {
       let rangeCapture: HorseRangeConsumptionCapture | undefined;
@@ -6387,6 +6396,7 @@ export class HorseDecisionWorkerRuntime {
     } finally {
       clearDecisionRecord();
       clearDecisionHud();
+      clearDecisionShownJams();
     }
   }
 
