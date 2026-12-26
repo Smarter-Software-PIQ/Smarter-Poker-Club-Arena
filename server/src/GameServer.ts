@@ -281,10 +281,14 @@ import {
 import {
   f06LaneSnapshot,
   f06LaneToPrometheus,
+  moneyLaneSnapshot,
+  moneyLaneToPrometheus,
   lightningLaneToPrometheus,
   startF06LaneSession,
+  startMoneyLaneSession,
   startLightningLaneSession,
   stopF06LaneSession,
+  stopMoneyLaneSession,
   stopLightningLaneSession,
 } from './services/lightningLaneSession.js';
 import { warmSupabaseKeepAlivePool } from './services/supabase/client.js';
@@ -5499,6 +5503,7 @@ export class GameServer {
     // is ready those calls use PostgREST exactly as before.
     void startLightningLaneSession();
     void startF06LaneSession();
+    void startMoneyLaneSession();
     // E2E test mode — when set, MAINTENANCE_MODE still applies (no auto-spawn,
     // no recurring tournaments, no horse fleet) but a single table engine is
     // booted for this exact tableId so a tester can sit down and play hands
@@ -6742,6 +6747,7 @@ export class GameServer {
     await stopLightningFoldSession();
     await stopLightningLaneSession();
     await stopF06LaneSession();
+    await stopMoneyLaneSession();
     markShutdownStep('leadership-release');
 
     // Phase 1.1 PR-5: no Supabase Realtime channels to clean up — engine
@@ -7220,6 +7226,7 @@ export class GameServer {
       serviceDbBulkhead: serviceReadBulkhead.snapshot(),
       cashAndServiceDb: cashAndServiceDbMetrics.snapshot(),
       f06Lane: f06LaneSnapshot(),
+      moneyLane: moneyLaneSnapshot(),
       supabaseKeepAlive: getSupabaseKeepAliveStats(),
       // Deploy drain gate reads this. A restart voids in-flight hands, so a
       // routine server/ push waits (or is explicitly forced) while real people
@@ -7911,6 +7918,7 @@ export class GameServer {
       ...lightningFoldSessionToPrometheus(),
       ...lightningLaneToPrometheus(),
       ...f06LaneToPrometheus(),
+      ...moneyLaneToPrometheus(),
       ...this.handOutboxMetrics.toPrometheus(),
       // ── IS ANYBODY ACTUALLY PLAYING? (2026-09-04) ────────────────────
       //
