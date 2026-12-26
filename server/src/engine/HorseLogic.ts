@@ -1881,6 +1881,10 @@ import {
   type TournamentUtilityWorkMeter,
 } from './HorseTournamentUtilityWorkBudget.js';
 import { takeOwnHistoryAsOfReadHydrated } from './horseDecision/ownHistoryAsOfReadReceipt.js';
+import {
+  everyOpponentSatOutVerdict,
+  SAT_OUT_FOLD_SHARE_NLH_TOURNAMENT,
+} from './HorseEveryOpponentSatOut.js';
 import { takeTournamentBreakMemoryKept } from './horseDecision/tournamentBreakMemoryReceipt.js';
 import { takeStyleEvidenceFloorRead } from './horseDecision/styleEvidenceFloor.js';
 import { takeEntryFloorRead } from './horseDecision/entryReadFloorReceipt.js';
@@ -17895,6 +17899,85 @@ function holdemCashPreflopAllInFinal(
   return out;
 }
 
+/**
+ * horseBetsWhenEveryOpponentIsSatOut (default OFF; HorseEveryOpponentSatOut.ts; seat37, 2026-12-25): the LAST step of
+ * the decision, after every rule, arbiter and final step has answered. No Limit Hold'em tournaments: when every opponent
+ * still in the hand is a seat the engine is acting for (sat out, chips behind, not all in) and the answer handed in is
+ * a fold, a check or a call, the answer is the smallest legal bet or raise, priced on the measured share of such seats
+ * that fold to it. It reads each seat's public sit-out state this hand, never who a player is and never a card.
+ * Where the only wager offered is the all-in it stands down. Everywhere else the handed answer passes through untouched.
+ *
+ * horseAllInOrFoldJamsWhenEveryOpponentIsSatOut (default OFF and HELD OFF-ONLY: the owner's hold on All-In-Or-Fold,
+ * OFF_ONLY_PATTERNS in HorseOptionSwitch.ts) is the same rule at an All-In-Or-Fold table, where the one wager is the
+ * all-in: the fold becomes the all-in under the same price. One owner per decision: a table is All-In-Or-Fold or it
+ * is not, so the two never answer the same decision. Both off: the decision it was given, the same object.
+ */
+function everyOpponentSatOutFinal(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  const aofTable = gs.allInOrFold === true;
+  const on = aofTable
+    ? opts.horseAllInOrFoldJamsWhenEveryOpponentIsSatOut === true
+    : opts.horseBetsWhenEveryOpponentIsSatOut === true;
+  if (!on) return decision;
+  if (String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' || !isTournamentMode(gs))
+    return decision;
+  const verdict = everyOpponentSatOutVerdict({
+    players: gs.players,
+    heroId: player.user_id,
+    dealtSeatIds: gs.dealtSeatIds,
+    action: String(decision.action),
+    legalActions: gs.legalActions,
+    minRaiseTo: gs.minRaiseTo,
+    maxRaiseTo: gs.maxRaiseTo,
+    toCall: Number.isFinite(gs.toCall) ? Math.max(0, gs.toCall as number) : 0,
+    pot: gs.pot,
+    heroBet: player.bet,
+    heroStack: player.stack,
+    foldShare: SAT_OUT_FOLD_SHARE_NLH_TOURNAMENT,
+    allowAllIn: aofTable,
+  });
+  if (verdict.kind === 'not_the_spot') return decision;
+  const tele = telemetryOn(opts);
+  // Literal keys: the ledger contract finds each receipt by its noteFire call.
+  if (aofTable) {
+    if (tele) noteFire('all_in_or_fold_every_opponent_sat_out_seen');
+    // at an All-In-Or-Fold table the one wager is the all-in; anything else is left as it was handed in
+    if (verdict.kind !== 'wager' || verdict.action !== 'all_in') {
+      if (tele) noteFire('all_in_or_fold_every_opponent_sat_out_kept');
+      return decision;
+    }
+    const jam: HorseDecision = { ...decision, action: 'all_in', amount: undefined };
+    // a held (off-only) option names no change per hand: the counter is its only receipt until the hold is lifted
+    if (tele) noteFire('all_in_or_fold_every_opponent_sat_out_jam');
+    return jam;
+  }
+  if (tele) noteFire('every_opponent_sat_out_seen');
+  if (verdict.kind === 'kept') {
+    if (tele) {
+      if (verdict.why === 'already_wagers') noteFire('every_opponent_sat_out_already_wagers');
+      else if (verdict.why === 'no_legal_wager') noteFire('every_opponent_sat_out_no_legal_wager');
+      else if (verdict.why === 'all_in_only') noteFire('every_opponent_sat_out_all_in_only');
+      else if (verdict.why === 'priced_out') noteFire('every_opponent_sat_out_priced_out');
+      else noteFire('every_opponent_sat_out_unmeasured');
+    }
+    return decision;
+  }
+  const out: HorseDecision = { ...decision, action: verdict.action, amount: verdict.amount };
+  if (tele) {
+    noteFire('every_opponent_sat_out_bet');
+    noteDecisionRuleReceipt(
+      'every_opponent_sat_out_bet',
+      { action: decision.action, amount: decision.amount ?? null },
+      { action: out.action, amount: out.amount ?? null }
+    );
+  }
+  return out;
+}
+
 /** The outer safety net for the hold'em premium rule (#8122), as below; then the out-of-position re-raise range
  *  stage in the same slot as inside wager_rules (it returns its input outside a routed decision). */
 function holdemPremiumAggressionOutsideGraph(
@@ -32042,8 +32125,13 @@ export class HorseLogic {
             ),
             opts
           );
-          return holdemCashPreflopAllInFinal(
-            holdemOpenerReraiseFinal(depthDecided, player, gameState, opts),
+          return everyOpponentSatOutFinal(
+            holdemCashPreflopAllInFinal(
+              holdemOpenerReraiseFinal(depthDecided, player, gameState, opts),
+              player,
+              gameState,
+              opts
+            ),
             player,
             gameState,
             opts
@@ -32091,8 +32179,13 @@ export class HorseLogic {
         ),
         opts
       );
-      return holdemCashPreflopAllInFinal(
-        holdemOpenerReraiseFinal(plainDecided, player, gameState, opts),
+      return everyOpponentSatOutFinal(
+        holdemCashPreflopAllInFinal(
+          holdemOpenerReraiseFinal(plainDecided, player, gameState, opts),
+          player,
+          gameState,
+          opts
+        ),
         player,
         gameState,
         opts
