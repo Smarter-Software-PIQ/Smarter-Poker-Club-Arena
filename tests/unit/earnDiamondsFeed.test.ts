@@ -5,6 +5,7 @@ import {
   OFFERWALL_LAUNCH_PATH,
   OFFERWALL_MISSING_CLAIM_PATH,
   PLAYER_SURVEY_PATH,
+  completedWasPaid,
   dedupeAdjacentOfferArt,
   detectCurrentDevice,
   detectNewlyCompletedOffer,
@@ -707,5 +708,40 @@ describe('v5 feed flags and eligibility', () => {
     expect(list).toEqual(
       expect.arrayContaining(['New Users Only', 'First-Time Install', 'Device Match'])
     );
+  });
+
+  it('audit law: reads World Hub earnedTodayCount without inventing bestDays, and treats reversed completions as unpaid', () => {
+    const bundle = readEarnFeedBundle({
+      offers: [],
+      streak: { currentDays: 4, earnedTodayCount: 1 },
+    });
+    expect(bundle.streak).toEqual({
+      currentDays: 4,
+      bestDays: 0,
+      activeToday: true,
+    });
+
+    const inactive = readEarnFeedBundle({
+      offers: [],
+      streak: { currentDays: 2, earnedTodayCount: 0 },
+    });
+    expect(inactive.streak).toEqual({
+      currentDays: 2,
+      bestDays: 0,
+      activeToday: false,
+    });
+
+    expect(
+      completedWasPaid({
+        status: 'reversed',
+        payoutDiamonds: 500,
+      })
+    ).toBe(false);
+    expect(
+      completedWasPaid({
+        status: 'credited',
+        payoutDiamonds: 500,
+      })
+    ).toBe(true);
   });
 });

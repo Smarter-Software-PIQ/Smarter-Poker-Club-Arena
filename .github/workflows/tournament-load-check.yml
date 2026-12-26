@@ -63,7 +63,7 @@ env:
 
 jobs:
   compare:
-    name: The candidate deals a tournament as fast as the serving engine
+    name: Full-size tournament, candidate beside serving engine
     # A job-token dispatch or re-run is refused; a workflow_run is bound to this
     # repository's own two sender files and their runs of main.
     if: >-
@@ -217,3 +217,12 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/statuses/$CANDIDATE" -f state="$STATE" -f context="$STATUS_CONTEXT" \
             -f description="$DESCRIPTION" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
+      - name: Not a green run when it could not tell
+        # The status above says nothing about the engine; this is for the reader
+        # of red runs on main, so a check that has gone blind is seen.
+        if: steps.play.outcome == 'success' && steps.play.outputs.state == 'error'
+        env:
+          DESCRIPTION: ${{ steps.play.outputs.description }}
+        run: |
+          echo "::error::$DESCRIPTION"
+          exit 1

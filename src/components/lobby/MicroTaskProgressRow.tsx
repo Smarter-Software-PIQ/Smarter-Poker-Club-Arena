@@ -251,7 +251,14 @@ export function CompletedRow({ item }: { item: EarnCompletedOffer }) {
         <h3>{item.title}</h3>
         <p>
           {item.categoryLabel}
-          {!item.stage && ` · ${item.status === 'screened_out' ? 'Screen-Out Paid' : 'Credited'}`}
+          {!item.stage &&
+            ` · ${
+              item.status === 'screened_out'
+                ? 'Screen-Out Paid'
+                : item.status === 'reversed'
+                  ? 'Reversed'
+                  : 'Credited'
+            }`}
         </p>
         {item.payoutDiamonds > 0 && (
           <p>

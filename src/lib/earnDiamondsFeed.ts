@@ -663,6 +663,9 @@ export function completedWasPaid(
   if (item.stage) {
     return item.stage === 'paid' || (item.stage === 'screened_out' && item.payoutDiamonds > 0);
   }
+  if (/^reversed$/i.test(String(item.status || ''))) {
+    return false;
+  }
   return true;
 }
 
@@ -1733,10 +1736,15 @@ function normalizeStreak(input: unknown): EarnFeedStreak | null {
   const currentDays = finiteNumber(raw.currentDays ?? raw.current_days);
   const bestDays = finiteNumber(raw.bestDays ?? raw.best_days);
   if (currentDays === null && bestDays === null) return null;
+  const earnedToday = finiteNumber(raw.earnedTodayCount ?? raw.earned_today_count);
+  const explicitActive = raw.activeToday ?? raw.active_today;
   return {
     currentDays: Math.max(0, Math.floor(currentDays ?? 0)),
-    bestDays: Math.max(0, Math.floor(bestDays ?? currentDays ?? 0)),
-    activeToday: Boolean(raw.activeToday ?? raw.active_today),
+    bestDays: bestDays !== null ? Math.max(0, Math.floor(bestDays)) : 0,
+    activeToday:
+      explicitActive !== undefined && explicitActive !== null
+        ? Boolean(explicitActive)
+        : (earnedToday ?? 0) > 0,
   };
 }
 
