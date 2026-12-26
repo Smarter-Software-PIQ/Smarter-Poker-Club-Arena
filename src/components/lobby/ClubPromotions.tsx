@@ -78,6 +78,9 @@ interface Props {
   view?: PromoView;
   /** Lights another pill: the Micro Tasks door opens the Micro Tasks view. */
   onView?: (view: PromoView) => void;
+  /** One task the address asked for, by its offer id. */
+  openTask?: string | null;
+  onOpenedTask?: () => void;
   /** The club's announced offers listed under these, so the page's search finds them too. */
   announced?: readonly { id: string; title: string }[];
   /** The player's Poker Alias, written into the text they send to make a deposit. */
@@ -133,6 +136,8 @@ export default function ClubPromotions({
   onSummary,
   view = 'all',
   onView,
+  openTask = null,
+  onOpenedTask,
   pokerAlias,
   announced = [],
 }: Props) {
@@ -205,9 +210,10 @@ export default function ClubPromotions({
   /* A task being waited on asks every minute, so it re-reads the tasks alone. */
   const reloadTasks = useCallback(async () => {
     const request = latest.current;
-    const feed = await readPlayerTasks(userId);
+    // Not read this time: the tasks on screen stay.
+    const feed = await readPlayerTasks(userId).catch(() => null);
     // A full reload that started since then has the newer answer.
-    if (feed.status === 'error' || request !== latest.current) return;
+    if (!feed || feed.status === 'error' || request !== latest.current) return;
     setData((held) => (held ? { ...held, feed } : held));
   }, [userId]);
   useVisibilityRefresh(reload);
@@ -865,6 +871,8 @@ export default function ClubPromotions({
             onRetry={() => void reload()}
             onOfferTap={() => recordOfferTap(clubId, 'micro_task')}
             onRefresh={reloadTasks}
+            openOfferId={openTask}
+            onOpenedOffer={onOpenedTask}
             search={{ query, onQuery: setQuery }}
           >
             {tasks.filter((c) => !typed || campaignName(c).toLowerCase().includes(typed)).map(card)}

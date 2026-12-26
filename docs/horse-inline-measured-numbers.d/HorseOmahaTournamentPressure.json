@@ -1,0 +1,12 @@
+{
+  "source": "src/engine/HorseOmahaTournamentPressure.ts",
+  "measured": {
+    "OMAHA_EQUITY_SLOPE": {
+      "whose": "cards",
+      "measures": "Equity per unit of preflop strength, by Omaha hole count (candidate calibration)."
+    }
+  },
+  "assumed": {
+    "NEXT_STREET_BET_SHARE": "Share of the next street's pot-limit bet a non-committing action expects to put in."
+  }
+}

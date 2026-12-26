@@ -88,5 +88,21 @@
   },
   "handReceipts": {
     "ruleReceipts": ["horse_preflop_priced_never_rolled_decided"]
+  },
+  "measuredTables": {
+    "src/engine/HorseHoldemTournamentPeopleOpenAnswers.json": {
+      "options": [],
+      "whose": "people",
+      "measures": "no-limit hold'em tournaments (not All-In-Or-Fold, no satellite), on hands with a person seated: what PEOPLE do (fold, call, raise) with a first-in raise that is not all in, by seat, effective stack and the raise's size; nobody holds more than a fifth of a cell, answers the clock made are left out, a thin cell reads a broader people cell and never a Horse's. Held out before it was written (3,839 answers by 55 people from Dec 8): squared error 0.031 +/- 0.008 lower than the pooled table's. No option reads it yet",
+      "fitWindow": {
+        "from": "2026-11-07",
+        "to": "2026-12-21",
+        "recorded": "its source field: first hand 2026-11-07T14:22Z, last 2026-12-22T05:43Z (Nov 7 00:00 to Dec 22 00:00 Chicago, pull kind nlh-shown); 8646 answers by 91 people"
+      },
+      "horseShare": 0,
+      "horseShareRecorded": "only people's answers are in a cell; the Horses at the same nodes are counted in pools, beside the table",
+      "playChangedBy": ["^(holdem|nlh|style|vpip|huBb|icm|tournament|horse)"],
+      "fit": "holdem-tournament-people-open-answers"
+    }
   }
 }

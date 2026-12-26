@@ -895,6 +895,15 @@
       "verificationCommand": "npx vitest run tests/fleet-floor-honours-designed-cash-cap.law.test.ts tests/horse-fleet-alerts-honour-designed-floor.law.test.ts",
       "incidentClass": "lease_authority"
     },
+    "LeaseHeartbeatSessionNotConfigured": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/services/leaseHeartbeatSession.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/an-alert-that-names-a-metric-has-something-that-emits-it.law.test.ts",
+      "incidentClass": "lease_authority"
+    },
     "HorseDecisionFallbacks": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [

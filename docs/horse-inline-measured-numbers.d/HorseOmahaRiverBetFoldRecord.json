@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseOmahaRiverBetFoldRecord.ts",
+  "measured": {
+    "OMAHA_PEOPLE_UNOPENED_BET_PRIOR_OPPS": {
+      "whose": "people",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    }
+  }
+}

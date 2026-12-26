@@ -48,7 +48,7 @@ function replaceExtensionWithWebp(name: string): string {
   return `${trimmed.slice(0, dot)}.webp`;
 }
 
-async function decodeRaster(blob: Blob): Promise<DecodedRaster | null> {
+export async function decodeRaster(blob: Blob): Promise<DecodedRaster | null> {
   if (typeof createImageBitmap === 'function') {
     try {
       const bitmap = await createImageBitmap(blob);

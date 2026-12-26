@@ -541,6 +541,16 @@ export function useDailyMissionActions({
           settledIds.has(challenge.id) ? { ...challenge, claimed: true } : challenge
         )
       );
+      // Diamonds paid is a claim that worked, even when the day's cap paid only
+      // part of one reward and finished none (Post-Deploy E2E 51870854606).
+      if (paid.claimedIds.length > 0 || paid.diamondsCredited > 0) {
+        recordDailyMissionOperation({
+          userId,
+          event: 'claim_all_succeeded',
+          durationMs: performance.now() - startedAt,
+          itemCount: paid.claimedIds.length,
+        });
+      }
       if (paid.claimedIds.length > 0) {
         capture('daily_mission_claimed', {
           tier: 'vault',
@@ -548,12 +558,6 @@ export function useDailyMissionActions({
           challenge_diamonds: paid.challengeDiamonds,
           milestone_diamonds: paid.milestoneDiamonds,
           claim_count: paid.claimedIds.length,
-        });
-        recordDailyMissionOperation({
-          userId,
-          event: 'claim_all_succeeded',
-          durationMs: performance.now() - startedAt,
-          itemCount: paid.claimedIds.length,
         });
         const newlyClaimedIds = new Set(paid.claimedIds);
         triggerHaptic('success');

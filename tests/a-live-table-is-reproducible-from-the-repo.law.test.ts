@@ -95,10 +95,7 @@ const FROZEN_WITHOUT_FIT = [
   'src/engine/HorsePreflopPricedNeverRolled.data.ts',
   'src/engine/HorseTournamentDueAddOns.data.ts',
   'src/engine/HorseTournamentFinalAddOnShare.data.ts',
-  'src/engine/omahaMathCore/playbookTexture.v2-pooled.json',
   'src/engine/omahaMathCore/preflopRealization.v2-pooled.json',
-  'src/engine/omahaMathCore/preflopTables.v2-pooled.json',
-  'src/engine/omahaMathCore/publicTables.v4-pooled.json',
   'src/engine/opponentRecord/OpponentWagerReadConstants.json',
 ];
 /** The frozen list as sealed on 2026-12-21 (FROZEN_WITHOUT_FIT_SEAL). Never edited: FROZEN_WITHOUT_FIT shrinks instead. */

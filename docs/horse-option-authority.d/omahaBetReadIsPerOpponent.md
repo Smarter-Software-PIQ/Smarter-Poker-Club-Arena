@@ -22,4 +22,4 @@ Machine-read (README.md, "The Replay row").
 
 ## Off Status
 
-- Off status: needs a test. A replay with memory on, on fresh PLO4/PLO5 hands with a person, fold and call priced at shown cards without the most frequent player.
+- Off status: dead. omahaFacingBetPriorIsPeopleMeasured (on) prices the same bets after it: 0 of 41,743 counted Omaha cash decisions changed (Dec 7 to 22, 2026). It stays only as the parent of omahaBetReadIsModeSplit.

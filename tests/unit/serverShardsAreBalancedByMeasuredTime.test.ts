@@ -212,11 +212,11 @@ describe('the server shards are balanced by measured time', () => {
     expect(checkedIn['7']).toBeGreaterThanOrEqual(700000);
     expect(checkedIn).toEqual(expected);
 
-    // SERVER_TEST_SHARD[2] is also calibrated from solo Vitest + non-Vitest solo steps (~1,700,000 ms since the
-    // 2026-12-11 refresh: 506,030 ms of solo work).
+    // SERVER_TEST_SHARD[2] is also calibrated from solo Vitest + non-Vitest solo steps (~1,685,000 ms since the
+    // 2026-12-25 refresh: 501,700 ms of solo work).
     const checkedInServer = preloadFor(text, { SERVER_TEST_SHARD: '2' });
     const expectedServer = calibrateServerPreload(durations, checkedInServer).preload;
-    expect(checkedInServer['2']).toBeGreaterThanOrEqual(1700000);
+    expect(checkedInServer['2']).toBeGreaterThanOrEqual(1680000);
     expect(checkedInServer).toEqual(expectedServer);
     expect(calibrateServerPreload({}, { '2': 1800000 }).preload).toEqual({ '2': 1800000 });
   });

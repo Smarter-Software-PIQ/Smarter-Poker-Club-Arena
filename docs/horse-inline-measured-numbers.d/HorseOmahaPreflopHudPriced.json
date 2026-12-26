@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseOmahaPreflopHudPriced.ts",
+  "assumed": {
+    "HUD_PF_BVO_PRIOR": "Population prior for blind facing a single open/iso raise (`pf.bvo`, six-max PLO4/PLO5 cash).",
+    "HUD_PF_LR_PRIOR": "Population prior for limper facing an isolation raise (`pf.lr`, six-max PLO4/PLO5 cash)."
+  },
+  "rules": {
+    "HUD_PF_LR_ANCHOR": "a published solver width, realization or break-even reference, or a design width built on one"
+  }
+}

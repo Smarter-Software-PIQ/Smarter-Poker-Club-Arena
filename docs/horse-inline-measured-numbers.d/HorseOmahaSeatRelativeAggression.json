@@ -1,0 +1,12 @@
+{
+  "source": "src/engine/HorseOmahaSeatRelativeAggression.ts",
+  "assumed": {
+    "OMAHA_SEAT_REL_PRIOR_3BET": "a rate about how players act that a decision reads, with no measurement on record",
+    "OMAHA_SEAT_REL_PRIOR_FLOP_RAISE": "a rate about how players act that a decision reads, with no measurement on record",
+    "OMAHA_SEAT_REL_PRIOR_FLOP_STAB": "a rate about how players act that a decision reads, with no measurement on record"
+  },
+  "rules": {
+    "OMAHA_SEAT_REL_MAX_OOP_CALL_BUMP": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_SEAT_REL_MAX_REALIZATION_DROP": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

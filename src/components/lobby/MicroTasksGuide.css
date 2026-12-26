@@ -55,6 +55,10 @@
 .arena-workspace .promo-search__box input {
   padding-right: 68px;
 }
+/* The clear key is there only once something is typed. */
+.arena-workspace .promo-search__box input:placeholder-shown {
+  padding-right: 8px;
+}
 .promo-search__box button {
   position: absolute;
   top: 0;
@@ -121,7 +125,7 @@
   margin: 2px 0 0;
   color: #9fbacc;
   font:
-    500 12px/1.3 Inter,
+    500 13px/1.3 Inter,
     sans-serif;
 }
 
@@ -129,14 +133,15 @@
 .arena-workspace .club-offers-list > .micro-head {
   display: flex;
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
-  height: 34px;
+  min-height: 34px;
   padding: 0;
   border: 0;
   border-bottom: 1px solid #253e57;
 }
 .arena-workspace .micro-head > .arena-section-title {
-  flex: 1;
+  flex: 1 1 auto;
   align-items: baseline;
   justify-content: flex-start;
   gap: 8px;
@@ -183,15 +188,29 @@
 .arena-workspace .micro-tasks-search {
   margin-top: 6px;
 }
-/* Four equal keys, five once something is saved, always one row. */
+/* Every other key in the view, and the count by its name, at a size that can be read. */
+.arena-workspace .micro-tasks-menu .arena-switch > button {
+  min-width: min-content;
+  font-size: 14px;
+  line-height: 1.15;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+/* Text at twice its size takes a second row before it breaks a word. */
+.arena-workspace .micro-tasks-menu .arena-switch {
+  flex-wrap: wrap;
+}
+.arena-workspace .micro-head > .arena-section-title > small {
+  font-size: 13px;
+}
+/* Four equal keys, five once something is saved, in one row at the usual text size. */
 .arena-workspace .arena-switch.micro-tasks-keys {
   margin: 4px 0 8px;
 }
-.arena-workspace .micro-tasks-keys > button {
+.arena-workspace .arena-switch.micro-tasks-keys > button {
   flex: 1 1 0;
-  min-width: 0;
   padding: 6px 2px;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.1;
 }
 
@@ -249,7 +268,7 @@
   background: #0b1a2a;
   color: #dce5ef;
   font:
-    800 12px/1.2 Inter,
+    800 13px/1.2 Inter,
     sans-serif;
   white-space: nowrap;
 }
@@ -279,7 +298,55 @@
   padding: 2px 7px;
   border: 1px solid #476079;
   color: #dce5ef;
-  font-size: 12px;
+  font-size: 13px;
+}
+
+.micro-task-card__says {
+  display: grid;
+  gap: 8px;
+}
+.micro-buys {
+  flex: 1 1 100%;
+  color: #c8ffd2;
+  font:
+    700 14px/1.25 Inter,
+    sans-serif;
+}
+.micro-runs-on {
+  color: #f1f5fc;
+  font:
+    700 14px/1.3 Inter,
+    sans-serif;
+}
+/* The save key lies over the picture's corner, beside the card and not inside it. */
+.micro-task-slot {
+  position: relative;
+}
+/* An app's own icon is whole, on a plain panel. A wide picture fills the box. */
+.micro-app-picture {
+  box-sizing: border-box;
+  padding: 10px;
+  background:
+    radial-gradient(ellipse at 90% -40%, #1e3853, transparent 63%),
+    linear-gradient(145deg, #091727, #030b14 74%);
+  object-fit: contain;
+}
+.micro-app-picture[data-wide] {
+  padding: 0;
+  object-fit: cover;
+}
+.micro-because {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.micro-subhead {
+  margin: 4px 3px 0;
+  color: #f1f5fc;
+  font:
+    800 16px/1.25 Inter,
+    sans-serif;
+  overflow-wrap: anywhere;
 }
 
 /* ── The open task: everything scrolls but the picture and the next press ── */
@@ -287,6 +354,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .micro-task-modal__act {
   flex: 0 0 auto;
@@ -299,6 +367,19 @@
 }
 .micro-task-modal__act .micro-task-modal__cta {
   width: 100%;
+}
+.micro-task-modal__act a.micro-task-modal__cta {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+}
+.micro-task-modal__act > .micro-to-phone {
+  align-items: center;
+  text-align: center;
+}
+.micro-to-phone svg {
+  max-width: 100%;
 }
 .micro-task-modal__titles {
   display: grid;
@@ -318,7 +399,7 @@
   gap: 4px;
   min-width: 0;
 }
-.micro-progress h4 {
+.micro-progress h3 {
   margin: 0;
   color: #f1f5fc;
   font:
@@ -336,7 +417,6 @@
 .micro-progress p b {
   color: #74dfff;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 .arena-workspace .micro-progress__keys,
 .micro-progress > :is(.micro-help, .micro-help__said) {
@@ -364,7 +444,7 @@
   border: 1px solid #476079;
   color: #dce5ef;
   font:
-    800 12px/1.25 Inter,
+    800 13px/1.25 Inter,
     sans-serif;
 }
 .micro-stage:is([data-stage='held'], [data-stage='waiting'], [data-stage='started']) b {
@@ -393,4 +473,28 @@
 }
 .arena-workspace .micro-help__said {
   color: #c8ffd2;
+}
+.micro-help__proof {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.micro-help__proof img {
+  max-width: 96px;
+  max-height: 130px;
+  border: 1px solid #476079;
+  object-fit: contain;
+}
+.micro-help__proof button {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid #476079;
+  background: #0b1a2a;
+  color: #dce5ef;
+  font:
+    700 13px/1.2 Inter,
+    sans-serif;
+  cursor: pointer;
 }

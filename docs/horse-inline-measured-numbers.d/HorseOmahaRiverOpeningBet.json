@@ -1,0 +1,12 @@
+{
+  "source": "src/engine/HorseOmahaRiverOpeningBet.ts",
+  "measured": {
+    "OMAHA_RIVER_RAISE_PEOPLE_RATE": {
+      "whose": "people",
+      "measures": "PEOPLE-ONLY HEADS-UP RIVER RAISE-FACING-BET RATES (omahaRiverOpeningIsRecencyAndRaisePriced, default OFF; 2026-12-06)"
+    }
+  },
+  "rules": {
+    "OMAHA_RIVER_OPENING_EQ_FOLD": "a published solver width, realization or break-even reference, or a design width built on one"
+  }
+}

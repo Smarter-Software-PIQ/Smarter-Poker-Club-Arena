@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOmahaMultiwayPricedInTournaments.ts",
+  "assumed": {
+    "OMAHA_MW_TOURNEY_WIDTH": "Preflop range widths by an opponent's most aggressive action this hand (share of all holdings, by the engine's preflop percentile)"
+  }
+}

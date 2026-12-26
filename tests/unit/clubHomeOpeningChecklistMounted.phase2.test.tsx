@@ -151,7 +151,7 @@ const newClub = () => ({
   union_id: null,
   is_union: false,
   opening_checklist_started_at: '2026-09-20T10:00:00Z',
-  logo_url: '/hub/club-arena/club-logos/preset-09.webp',
+  logo_url: '/hub/club-arena/club-logos/preset-19.webp',
   avatar_url: null,
   tagline: null,
   chip_treasury: 100000,

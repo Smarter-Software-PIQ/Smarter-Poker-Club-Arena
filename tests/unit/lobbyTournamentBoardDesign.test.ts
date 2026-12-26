@@ -31,7 +31,7 @@ describe('Club Arena Tournament Board lobby design', () => {
     expect(layout).toContain('{showGlobalHeader && <GlobalHeader />}');
     expect(page).toContain('<ClubIdentityCard');
     expect(page).toContain('className="lobby-top__identity"');
-    expect(page).toContain('club.logo_url || club.avatar_url');
+    expect(page).toContain('resolveClubLogoUrl(club.logo_url, club.avatar_url)');
     /* WAS a pin on `currentUser?.display_name || currentUser?.username ||
        'Player'` - which recorded the DEFECT. `display_name` is exactly
        `full_name` on 264 of 1,308 production rows, so that chain printed the

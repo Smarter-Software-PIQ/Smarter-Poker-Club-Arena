@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseOmahaAcesCommittedReraise.ts",
+  "measured": {
+    "OMAHA_ACES_EQUITY_FLOOR": {
+      "whose": "people",
+      "measures": "omahaAcesFoldReraisesWhenCommitted (default OFF; PLO-OWNER lead-11 lane ACES-FOLDS, 2026-11-29)"
+    }
+  }
+}

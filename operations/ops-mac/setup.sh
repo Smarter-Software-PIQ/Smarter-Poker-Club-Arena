@@ -11,6 +11,7 @@ O=~/.smarter-poker/ops; LA=~/Library/LaunchAgents
 mkdir -p $O/work $O/supabase/.temp $O/scripts/ci/certificates ~/.smarter-poker/install-queue/{pending,running,done,failed} ~/.smarter-poker/logs
 cp $SRC/heartbeat_snapshot.py $O/
 cp $SRC/env_credentials.py $O/
+cp $SRC/credential_watch.py $O/
 cp $SRC/{db.sh,install-queue.sh,install-driver.sh,own_run.py,submit-install.sh,heartbeat.sh,disk_report.py,infra_metrics.py,readback.py,solver-host.sh,hetzner_network_watch.py,README.md} $O/
 cp $SRC/direct-db.py $O/work/direct-db.py
 cp $CHECKOUT/supabase/.temp/pooler-url $O/supabase/.temp/pooler-url && chmod 600 $O/supabase/.temp/pooler-url

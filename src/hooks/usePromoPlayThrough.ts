@@ -43,14 +43,11 @@ export function usePromoPlayThrough(
     };
   }, [shouldAutoLoad, reload]);
 
-  const summary = result?.value ?? null;
   return {
-    summary,
+    summary: result?.value ?? null,
     requested: result !== null,
     loading: result?.loading ?? false,
     error: result?.error ?? false,
-    refreshedLive: summary?.refreshed_live ?? false,
-    computedAt: summary?.computed_at ?? null,
     reload,
   };
 }

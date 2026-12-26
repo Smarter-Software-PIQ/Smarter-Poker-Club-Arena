@@ -47,7 +47,10 @@ const suffixOf = (item: ClubOperationItem) => item.path.replace(`/clubs/${CLUB}/
  * itself gates. They are deliberately open at the route level, and the list is
  * pinned so widening it is a decision somebody has to make on purpose.
  */
-const MEMBER_VISIBLE = ['announcements', 'cashier', 'promo-vault', 'promotions', 'rules'];
+// 'data' owns its own gate too: ClubDataGuard asks fn_ca_club_data_scope, so a
+// sub agent (no staff role) reaches Agent Data and a manager does not (Dan
+// 2026-12-24). The whole-club /data/advanced report stays 'control'.
+const MEMBER_VISIBLE = ['announcements', 'cashier', 'data', 'promo-vault', 'promotions', 'rules'];
 
 describe('every advertised operations tool is a recognised operations route', () => {
   it('collects the whole inventory, so the assertions below are not vacuous', () => {

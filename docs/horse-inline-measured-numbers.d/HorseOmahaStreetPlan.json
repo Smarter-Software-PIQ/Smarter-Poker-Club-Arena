@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorseOmahaStreetPlan.ts",
+  "assumed": {
+    "OMAHA_FLOP_PLAN_PRIOR": "Flop priors (population; measured tendencies scale them as on the turn).",
+    "OMAHA_STREET_PLAN_PRIOR": "Population priors (FALLBACK until the shared range model supplies shares)."
+  },
+  "rules": {
+    "OMAHA_FLOP_PLAN_MARGIN_POT_SHARE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_STREET_PLAN_COMMIT_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OMAHA_STREET_PLAN_CONTINUE_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OMAHA_STREET_PLAN_MARGIN_POT_SHARE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

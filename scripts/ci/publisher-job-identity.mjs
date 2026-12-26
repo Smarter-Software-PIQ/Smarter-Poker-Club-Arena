@@ -60,3 +60,41 @@ export function endedForNewerPublication(jobs, conclusion) {
     )
   );
 }
+
+const UNDO_JOB = 'Put players back on the last good client';
+const undoJobs = (jobs) =>
+  jobs.filter((job) => job?.name === UNDO_JOB || job?.name === `production / ${UNDO_JOB}`);
+
+/**
+ * A REHEARSED CLIENT UNDO CHANGES NOTHING (2026-12-25). Its one working job
+ * proves an older client could be served, reads both addresses still serving
+ * the current one, and records the rehearsal (publisher 51885235081,
+ * certificate 51885468795). Every step must say so, and nothing else may run.
+ */
+export function rehearsedClientUndo(jobs, conclusion) {
+  const [undo, ...others] = undoJobs(jobs);
+  if (conclusion !== 'success' || !undo || others.length > 0) return false;
+  const step = (name, result) =>
+    (undo.steps ?? []).filter((s) => s.name === name && s.conclusion === result).length === 1;
+  return (
+    undo.conclusion === 'success' &&
+    step('Verify what players are served', 'success') &&
+    step('Record the rehearsal', 'success') &&
+    step('Record who is undoing the client and why', 'skipped') &&
+    jobs.every(
+      (job) =>
+        job.status === 'completed' &&
+        (job === undo ||
+          (job.name === 'publish-needed' && job.conclusion === 'success') ||
+          (job.conclusion === 'skipped' && (job.steps ?? []).length === 0))
+    )
+  );
+}
+
+/** Any other undo that ran is not a publication this certificate can speak for. */
+export function refuseUnprovedClientUndo(jobs) {
+  if (undoJobs(jobs).some((job) => job.conclusion !== 'skipped'))
+    throw new Error(
+      'Players were moved to an older client, or the undo did not finish. No browser check here covers it.'
+    );
+}

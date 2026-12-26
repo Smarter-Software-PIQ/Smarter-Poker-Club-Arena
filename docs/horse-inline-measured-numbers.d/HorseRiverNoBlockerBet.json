@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseRiverNoBlockerBet.ts",
+  "measured": {
+    "RIVER_NO_BLOCKER_BET_MIN_SHARE": {
+      "whose": "horses",
+      "measures": "The smallest river first bet, as a share of the pot, that is not a blocker bet"
+    }
+  }
+}

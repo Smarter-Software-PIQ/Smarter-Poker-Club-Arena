@@ -33,7 +33,7 @@ const REASON: Record<FollowUpKind, (p: FollowUpPlayer) => string> = {
   expiring: (p) =>
     `${fmtChips(p.chips)} Promo Chips Expire${p.expiresAt ? ` ${day(p.expiresAt)}` : ' Soon'}`,
   close: (p) =>
-    `${fmtChips(p.fees)} More In Fees To Cash Out Their Last ${fmtChips(p.chips)} Free Chips`,
+    `${fmtChips(p.fees)} More In Fees To Cash Out Their ${fmtChips(p.chips)} Free Chips`,
   out: () => 'Out Of Chips',
   low: (p) => `Very Low, ${fmtChips(p.chips)} Chips Left`,
   unplayed: (p) => `Got ${fmtChips(p.chips)} Promo Chips, Not Played Yet`,

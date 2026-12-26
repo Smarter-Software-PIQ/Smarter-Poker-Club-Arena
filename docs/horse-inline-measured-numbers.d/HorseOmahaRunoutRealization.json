@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseOmahaRunoutRealization.ts",
+  "rules": {
+    "OMAHA_RUNOUT_FOLDS_AT": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_RUNOUT_REALIZATION_MIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

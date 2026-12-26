@@ -1,5 +1,6 @@
 import { clubDataReportPath } from '../../utils/clubDataReportPath';
 import { Link, useSearchParams, useParams } from 'react-router-dom';
+import { useClubDataScope } from '../../hooks/useClubDataScope';
 import { readClubDataRange } from '../../lib/clubDataRange';
 import { accountingDay, clubDataCalendarLabel } from '../../lib/clubDataDay';
 import styles from './ClubDataReconciliation.module.css';
@@ -10,6 +11,7 @@ export default function ClubDataReturnLink() {
   const { clubId } = useParams();
   const range = readClubDataRange(params, accountingDay());
   const source = params.get('dataClub') || clubId;
+  const { scope } = useClubDataScope(source);
   if (!range?.start || !source || !/^[a-zA-Z0-9-]+$/.test(source)) return null;
   const query = new URLSearchParams();
   for (const key of [
@@ -32,7 +34,7 @@ export default function ClubDataReturnLink() {
   return (
     <p className={styles.note}>
       <Link className={styles.action} to={returnPath}>
-        Return To Club Data
+        {scope === 'downline' ? 'Return To Agent Data' : 'Return To Club Data'}
       </Link>{' '}
       {clubDataCalendarLabel(range.start, range.end, 'pacific')}. Member Ledger Figures Retain Their
       Stated Chicago Basis.

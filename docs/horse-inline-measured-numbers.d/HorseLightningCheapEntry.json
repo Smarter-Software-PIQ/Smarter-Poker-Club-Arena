@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseLightningCheapEntry.ts",
+  "measured": {
+    "LIGHTNING_CHEAP_ENTRY_EQUITY": {
+      "whose": "cards",
+      "measures": "Per variant, 40 bins of equal hand share in the brain's own preflop order (strongest first)"
+    }
+  }
+}

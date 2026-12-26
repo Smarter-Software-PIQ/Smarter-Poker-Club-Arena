@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseSlowplayPriced.ts",
+  "measured": {
+    "SLOWPLAY_MEASURED_STAB_POT_FRAC": {
+      "whose": "pooled",
+      "measures": "Measured mean opponent stab size, as a fraction of the current pot, when checked to (pooled mean, see `SLOWPLAY_PRICED_PROVENANCE`).",
+      "populations": "untested"
+    }
+  }
+}

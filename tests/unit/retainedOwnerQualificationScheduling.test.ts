@@ -68,7 +68,10 @@ it('executes the declared CI and receiver commands with exact-once historical co
     expect(release['continue-on-error']).toBeUndefined();
     for (const mode of ['ci', 'receiver']) {
       writeFileSync(log, '');
-      for (const shard of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      // Pull requests run fourteen shards since 2026-12-25; the release qualification keeps eight.
+      const count = mode === 'ci' ? 14 : 8;
+      const shards = Array.from({ length: count }, (_, i) => i + 1);
+      for (const shard of shards) {
         if (mode === 'ci' && shard === 2) {
           expect(run(censusPreparation.run, shard).status).toBe(0);
           expect(run(preparation.run, shard).status).toBe(0);
@@ -81,14 +84,14 @@ it('executes the declared CI and receiver commands with exact-once historical co
         .filter((line) => line.startsWith('test '));
       const retainedShard = mode === 'ci' ? 2 : 7;
       const censusShard = mode === 'ci' ? 2 : 5;
-      const expected = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((shard) => [
+      const expected = shards.flatMap((shard) => [
         ...(shard === censusShard ? [`test -- ${census}`] : []),
         ...(shard === retainedShard ? [`test -- ${wrapper}`] : []),
         ...(shard === 8 ? [`test -- ${hud}`] : []),
         // 2026-12-11: the shard's timing laws alone, then the rest
         // (tests/a-timing-law-is-measured-alone.law.test.ts checks the switch on each).
-        `test -- --shard=${shard}/8`,
-        `test -- --exclude ${wrapper} --shard=${shard}/8 --exclude ${census} --exclude ${hud}`,
+        `test -- --shard=${shard}/${count}`,
+        `test -- --exclude ${wrapper} --shard=${shard}/${count} --exclude ${census} --exclude ${hud}`,
       ]);
       expect(calls).toEqual(expected);
     }

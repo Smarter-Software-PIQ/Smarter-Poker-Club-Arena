@@ -41,6 +41,11 @@ import type {
   DecisionRuleReceipt,
   DecisionTournamentNote,
 } from './BrainTelemetry.js';
+import {
+  cleanHorseTournamentContextRecord,
+  horseTournamentContextBlockKey,
+  type HorseDecisionRecordTournamentContext,
+} from './HorseTournamentContextRecord.js';
 
 export const HORSE_DECISION_RECORDS_TABLE = 'ca_horse_decision_records';
 /** One hand keeps at most this many decision records (a hand has far fewer Horse decisions). */
@@ -382,6 +387,14 @@ export interface HorseDecisionRecordEntry {
   readonly so?: number;
   /** THE DRAW SEED THE DECISION RAN ON (2026-12-25, replay35), record only: see HorseDecisionRecordCore `rs`. */
   readonly rs?: number;
+  /**
+   * THE TOURNAMENT CONTEXT THE DECISION READ (2026-12-25, PLO lead-26 worker tc40). RECORD ONLY; tournament decisions
+   * only. The projection the table engine handed the decision (payout curve, field stacks, feed stacks, average stack,
+   * next blinds, level clock, pools, status and issues) in the form of HorseTournamentContextRecord.ts: the block `k`
+   * once per distinct snapshot of the hand, `r` (the action ordinal of the decision that carries the same block) on the
+   * others, `x: 1` when the block was left out so that every record fits the row. No decision reads it.
+   */
+  readonly tc?: HorseDecisionRecordTournamentContext;
 }
 
 /** The largest draw seed a record may hold: the worker's stream state is one unsigned 32-bit value, never 0. */
@@ -1155,6 +1168,8 @@ export function horseDecisionRecordEntry(
     knowledgeHeld?: unknown;
     /** RECORD ONLY: the sat-out opponents still in the hand (HorseEveryOpponentSatOut.satOutOpponentSeats) */
     satOutSeats?: unknown;
+    /** RECORD ONLY: the tournament context this decision read (horseTournamentContextRecordOf of its game state) */
+    tournamentContext?: unknown;
   }
 ): HorseDecisionRecordEntry | null {
   try {
@@ -1198,6 +1213,7 @@ export function horseDecisionRecordEntry(
     const ov = cleanOwnVpip(node.ownVpip);
     const el = cleanEarlyLookActions(node.earlyLookActions);
     const rs = cleanHorseDecisionRngSeed(c?.rs);
+    const tc = cleanHorseTournamentContextRecord(node.tournamentContext);
     const kh = cleanOpponentRecords(node.knowledgeHeld);
     const so = cleanSatOutSeats(node.satOutSeats);
     const b = isHorseDecisionBranch(c?.b) ? c.b : undefined;
@@ -1228,6 +1244,7 @@ export function horseDecisionRecordEntry(
       ...(el !== undefined ? { el } : {}),
       ...(so !== undefined ? { so } : {}),
       ...(rs !== undefined ? { rs } : {}),
+      ...(tc !== undefined ? { tc } : {}),
     };
   } catch {
     return null;
@@ -1405,6 +1422,9 @@ const ENTRY_FIELD_INPUTS: {
     into.node.satOutSeats = v;
   },
   rs: toCore('rs'),
+  tc: (v, into) => {
+    into.node.tournamentContext = v;
+  },
 };
 
 /**
@@ -1419,6 +1439,8 @@ const ENTRY_FIELD_INPUTS: {
  * Mapped over every key of the entry, so a new field does not compile until it is classed here.
  * `rs` (2026-12-25): every decision a worker made carries it; a table fallback with no worker record has none, so it
  * is classed when_it_applies and its share is read by the read-back plan of the PR that added it.
+ * `tc` (2026-12-25): tournament decisions only (a cash decision has no tournament context), so when_it_applies; the
+ * read-back judges it on tournament hands alone.
  * No comment line inside the object: the read-back parses it line by line.
  */
 export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
@@ -1448,6 +1470,7 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   el: 'when_it_applies',
   so: 'when_it_applies',
   rs: 'when_it_applies',
+  tc: 'when_it_applies',
 });
 
 /** Every key a stored entry may carry, in the order they are declared. */
@@ -1508,6 +1531,62 @@ export function horseDecisionRecordsThatFit(
   return kept;
 }
 
+/** `tc` with its block replaced by a reference to the decision that carries it, or by the left-out mark. */
+function tcWithout(
+  tc: HorseDecisionRecordTournamentContext,
+  instead: { r: number } | { x: 1 }
+): HorseDecisionRecordTournamentContext {
+  return { v: 1, ...(tc.f ? { f: tc.f } : {}), ...instead, ...(tc.h ? { h: tc.h } : {}) };
+}
+
+/**
+ * ONE SNAPSHOT OF THE TOURNAMENT CONTEXT IS STORED ONCE A HAND, AND NEVER COSTS A DECISION ITS RECORD (2026-12-25, tc40).
+ *
+ * Every tournament decision's entry arrives with the whole block it read (`tc.k`). The decisions of one hand read one
+ * to three cache snapshots, so the first entry that read a block keeps it and each later entry that read the same one
+ * (the same printed block) carries `tc.r`, that first entry's action ordinal. If the row would then cut a record for
+ * bytes (horseDecisionRecordsThatFit), blocks are left out instead, the last one first, each with every reference to
+ * it marked `tc.x: 1`, until every record fits or no block is left; only then does the ordinary cut apply. So `tc`
+ * can cost a hand a block, counted on each decision that read it, and never a decision. Pure, total; entries are
+ * copied, never changed.
+ */
+export function shareTournamentContextBlocks(
+  entries: readonly HorseDecisionRecordEntry[],
+  cutBefore = 0
+): HorseDecisionRecordEntry[] {
+  try {
+    if (!entries.some((e) => e.tc?.k !== undefined)) return [...entries];
+    const carrier = new Map<string, number>();
+    const out = entries.map((e) => {
+      if (!e.tc?.k) return e;
+      const key = horseTournamentContextBlockKey(e.tc.k);
+      const first = carrier.get(key);
+      if (first === undefined) {
+        carrier.set(key, e.o);
+        return e;
+      }
+      return { ...e, tc: tcWithout(e.tc, { r: first }) };
+    });
+    const fits = (list: readonly HorseDecisionRecordEntry[]): boolean => {
+      const kept = horseDecisionRecordsThatFit(list, cutBefore);
+      const last = kept[kept.length - 1] as { cut?: unknown } | undefined;
+      return (typeof last?.cut === 'number' ? last.cut : 0) <= cutBefore;
+    };
+    const carriers = [...carrier.values()];
+    while (carriers.length > 0 && !fits(out)) {
+      const leave = carriers.pop() as number;
+      for (let i = 0; i < out.length; i++) {
+        const tc = out[i].tc;
+        if (tc && ((tc.k !== undefined && out[i].o === leave) || tc.r === leave))
+          out[i] = { ...out[i], tc: tcWithout(tc, { x: 1 }) };
+      }
+    }
+    return out;
+  } catch {
+    return entries.map((e) => (e.tc?.k ? { ...e, tc: tcWithout(e.tc, { x: 1 }) } : e));
+  }
+}
+
 /**
  * The one row a hand writes, or null. HORSES ONLY: a record is kept only when the roster names its player a Horse
  * (isHorse === true); an unknown roster keeps nothing. Each entry is rebuilt from its closed fields again, every declared
@@ -1552,7 +1631,10 @@ export function horseDecisionRecordRow(
       rebuiltAll.push(rebuilt);
     }
     if (rebuiltAll.length === 0) return null;
-    const decisions = horseDecisionRecordsThatFit(rebuiltAll, cut);
+    const decisions = horseDecisionRecordsThatFit(
+      shareTournamentContextBlocks(rebuiltAll, cut),
+      cut
+    );
     return {
       hand_id: handId,
       played_at: played.toISOString(),

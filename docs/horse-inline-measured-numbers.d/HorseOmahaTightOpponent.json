@@ -1,0 +1,8 @@
+{
+  "source": "src/engine/HorseOmahaTightOpponent.ts",
+  "rules": {
+    "OMAHA_TIGHT_OPENER_VALUE_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OMAHA_TIGHT_RAISE_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OMAHA_TIGHT_VPIP_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

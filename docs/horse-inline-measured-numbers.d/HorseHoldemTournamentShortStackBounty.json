@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseHoldemTournamentShortStackBounty.ts",
+  "rules": {
+    "LIGHT_THREE_BET_MAX_RISK_STACK_SHARE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "LIGHT_THREE_BET_MIN_EXCESS_FOLD": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

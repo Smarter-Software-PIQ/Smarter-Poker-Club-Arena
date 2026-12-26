@@ -31,6 +31,15 @@ describe('a re-measured condition supersedes its earlier alerts', () => {
     expect(sql).toContain('A NEWER CHIP-INTEGRITY ATTESTATION SUPERSEDES');
     expect(sql).toMatch(/e\.id < v_id/);
   });
+  it('a green attestation is resolved and info, and supersedes only its own measurement', () => {
+    // 2026-12-26 (464015): a passed burn-in gate says data.gate, stood as a firing
+    // warning, and would have closed an open chip-integrity attention.
+    // scripts/ci/test-one-open-alert-row.py proves the behaviour.
+    const sql = newest('fn_try_record_owner_notification');
+    expect(sql).toContain("n->'data'->>'gate'='green'");
+    expect(sql).toContain("v_severity := 'info'");
+    expect(sql).toContain("coalesce((n->'data') ? 'gate', false)");
+  });
   it('a newer digest evaluation supersedes an earlier day, except stuck_tournament', () => {
     const sql = newest('fn_sp_dispatch_attention');
     expect(sql).toContain('A NEWER DIGEST EVALUATION SUPERSEDES');

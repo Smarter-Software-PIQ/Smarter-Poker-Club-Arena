@@ -377,7 +377,6 @@ const REGISTERED_ON_CAPABLE_BEFORE_PER_HAND_RECEIPTS: readonly string[] = Object
   'holdemMultiwayOpeningValueBetIsPriced',
   'holdemOopReraiseRangeHoldsVsReraise',
   'holdemOopReraiseRangeReadsOpenerRecord',
-  'holdemOpeningBluffIsPriced',
   'holdemOpeningValueBetIsPriced',
   'holdemOwnRecordReadsLongWindow',
   'holdemPersonaPostflop',

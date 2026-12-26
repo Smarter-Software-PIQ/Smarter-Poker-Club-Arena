@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseSatelliteSeatEquity.ts",
+  "rules": {
+    "SATELLITE_SEAT_EQUITY_NOISE": "a numerical tolerance, normal quantile, sampling step or simulation error, not play anybody was counted at"
+  }
+}

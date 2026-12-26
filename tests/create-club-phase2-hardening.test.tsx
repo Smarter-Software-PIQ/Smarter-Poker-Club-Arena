@@ -221,6 +221,9 @@ describe('the unsaved-changes guard is the kit confirm, not a native dialog', ()
     await user.type(screen.getByLabelText('Club Name'), 'Alpha Room');
     await user.keyboard('{Escape}');
 
+    // Escape is heard on the document, outside React's own events, so the guard is drawn a
+    // moment after the key returns; a slow machine looked before it was there (2026-12-25).
+    await waitFor(() => expect(guardDialog()).toBeInTheDocument());
     const guard = guardDialog() as HTMLElement;
     expect(guard).toBeVisible();
     expect(guard.textContent).toContain('Stay Saved As A Draft On This Device');
@@ -234,7 +237,7 @@ describe('the unsaved-changes guard is the kit confirm, not a native dialog', ()
 
     // Escape answers the guard the way it answered the native dialog: cancel.
     await user.keyboard('{Escape}');
-    expect(guardDialog()).not.toBeInTheDocument();
+    await waitFor(() => expect(guardDialog()).not.toBeInTheDocument());
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Club Name')).toHaveValue('Alpha Room');
 
@@ -273,7 +276,7 @@ describe('the unsaved-changes guard is the kit confirm, not a native dialog', ()
     const onClose = vi.fn();
     renderCreate(<CreateClubModal isOpen onClose={onClose} />);
     await user.keyboard('{Escape}');
-    expect(guardDialog()).not.toBeInTheDocument();
+    await waitFor(() => expect(guardDialog()).not.toBeInTheDocument());
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -292,7 +295,7 @@ describe('the unsaved-changes guard is the kit confirm, not a native dialog', ()
 
     await waitFor(() => expect(closePlate()).toBeDisabled());
     await user.keyboard('{Escape}');
-    expect(guardDialog()).not.toBeInTheDocument();
+    await waitFor(() => expect(guardDialog()).not.toBeInTheDocument());
     expect(onClose).not.toHaveBeenCalled();
     expect(state.create).toHaveBeenCalledTimes(1);
 

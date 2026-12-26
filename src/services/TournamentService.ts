@@ -83,7 +83,7 @@ import { readCommittedTournamentBlinds } from '../utils/committedTournamentBlind
 import type { Tournament, TournamentPlayer } from '../types/database.types';
 import type { TournamentGameVariant } from '../config/tournamentVariants';
 import { reportError } from '../utils/errorReporter';
-import { addOnNotServedCode } from './addOnNotServed';
+import { addOnNotServedCode, addOnUnanswered } from './addOnNotServed';
 import { FLIGHT_REFUSAL_MESSAGES, flightRefusalMessage } from '../utils/multiFlightSchedule';
 import { computePlacePrize } from '../lib/payoutMath';
 import {
@@ -2993,11 +2993,22 @@ class TournamentService {
         // A deadline leaves the saved payload pending. A later explicit action
         // reads the same receipt; it must never create another purchase.
         try {
-          const { data, error } = await runWithRequestDeadline((signal) =>
-            supabase.rpc('process_tournament_rebuy', request).abortSignal(signal)
-          );
-          if (error) throw error;
-          return confirmedTournamentPurchaseStack(data, 'addon');
+          const ask = async () => {
+            const { data, error } = await runWithRequestDeadline((signal) =>
+              supabase.rpc('process_tournament_rebuy', request).abortSignal(signal)
+            );
+            if (error) throw error;
+            return confirmedTournamentPurchaseStack(data, 'addon');
+          };
+          // No answer is not a refusal. The database may still be holding this
+          // purchase in the event's line (its own limit is 30 seconds, this
+          // page's is 12), or have made it and lost the reply. Its receipt is
+          // keyed to the event and the player, so asking once more returns the
+          // purchase already made and can never make a second one.
+          return await ask().catch((error) => {
+            if (!addOnUnanswered(error)) throw error;
+            return ask();
+          });
         } catch (error) {
           const code = addOnNotServedCode(error, clickedAtMs, addOnEndsAt);
           reportError(error, 'TournamentService.Addon_RPC_outcome_unconfirmed', {

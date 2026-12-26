@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/opponentKnowledge/thinViewBandRead.ts",
+  "measured": {
+    "THIN_VIEW_BAND_PRIORS": {
+      "whose": "people",
+      "measures": "The population rate of each statistic by format"
+    }
+  }
+}

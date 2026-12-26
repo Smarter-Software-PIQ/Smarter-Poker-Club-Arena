@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseHoldemTournamentBigBlindCallReplicated.ts",
+  "measured": {
+    "BIG_BLIND_CALL_A_OFF_SHAPE_TERM": {
+      "whose": "horses",
+      "measures": "The one hand-shape term kept"
+    }
+  }
+}

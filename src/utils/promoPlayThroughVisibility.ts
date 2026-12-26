@@ -13,6 +13,9 @@ type VisibilitySummary = Pick<
   profit_fee_target?: number;
   profit_fee_progress?: number;
   profit_fee_remaining?: number;
+  winnings_fee_target?: number | null;
+  winnings_fee_progress?: number | null;
+  winnings_fee_remaining?: number | null;
   integrity_held?: number;
   agent_integrity_held?: number;
   integrity_total_held?: number;
@@ -53,16 +56,37 @@ export function hasActivePromoProfit(summary: VisibilitySummary): boolean {
   );
 }
 
+/**
+ * The fees for winnings. `separate` is the 2x alone, from the winnings_* fields.
+ * The profit_* fields count the 4x of the free chips in the same total; they
+ * answer only for a database that does not send the others yet.
+ */
+export function promoWinningsFees(summary: VisibilitySummary): {
+  target: number;
+  progress: number;
+  remaining: number;
+  separate: boolean;
+} {
+  const {
+    winnings_fee_target: target,
+    winnings_fee_progress: progress,
+    winnings_fee_remaining: remaining,
+  } = summary;
+  if (target != null && progress != null && remaining != null)
+    return { target, progress, remaining, separate: true };
+  return {
+    target: summary.profit_fee_target ?? 0,
+    progress: summary.profit_fee_progress ?? 0,
+    remaining: summary.profit_fee_remaining ?? 0,
+    separate: false,
+  };
+}
+
 export function activePromoProfitPercent(summary: VisibilitySummary): number {
   if (!hasActivePromoProfit(summary)) return 0;
-  return Math.min(
-    99.99,
-    Math.max(
-      0,
-      Math.floor(((summary.profit_fee_progress ?? 0) / (summary.profit_fee_target ?? 1)) * 10000) /
-        100
-    )
-  );
+  const { progress, target } = promoWinningsFees(summary);
+  if (target <= 0) return 0;
+  return Math.min(99.99, Math.max(0, Math.floor((progress / target) * 10000) / 100));
 }
 
 export function sourceReviewHeld(summary: VisibilitySummary): number {

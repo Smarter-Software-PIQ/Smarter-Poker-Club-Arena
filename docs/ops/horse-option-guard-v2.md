@@ -66,6 +66,8 @@ on the streets to come, and the Horse's own policy answering them.
 
 ## Calibration gate
 
+Until 2026-12-25 the gate asked for an error within one standard error, so it said how likely a bias is, not how large one could be: a noisy estimator passes easily. On PLO4 / PLO5 hands of 2026-12-08 to 2026-12-21 the preflop lines passed at +1.8 +/- 4.5 bb (raise, n 504) and -3.4 +/- 4.4 bb (call, n 582), which still leaves room for 17.8 bb between a raise and a call (the difference of the two errors plus two standard errors of it). A preflop gain smaller than that figure was not shown by that page, whatever its own standard error (sweepC, 2026-12-25). `scripts/ops/horse-hidable-bias.py check <finished grade>` makes that comparison per game, street, change and hand class; a MET that does not pass it is watch-only at most.
+
 Before any verdict, the estimator (with the measured play after the line) is checked on known ground: every Horse decision
 against one person that really took a line, in the replay's base file of people hands. Each is predicted from earlier days
 only. The judge is `scripts/ops/horse-calibration-lib.mjs`, cell by cell: game, street, line and the Horse's strength band.

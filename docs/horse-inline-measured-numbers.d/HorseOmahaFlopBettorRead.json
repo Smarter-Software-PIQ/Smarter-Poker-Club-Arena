@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorseOmahaFlopBettorRead.ts",
+  "measured": {
+    "HORSE": {
+      "whose": "horses",
+      "measures": "HORSES. Rates. the sum of the Horses' own production street records (the street record column of their exact profiles, PLO4/PLO5 cash, full and short tables, 1,104 rows, read 2026-11-19T18:19Z)"
+    },
+    "PERSON": {
+      "whose": "people",
+      "measures": "PERSONS. Rates. the street-read reducer (streetReadHandIncrements) run over 16,952 PLO4/PLO5 cash hands with a flop and a person seated, 2026-10-15 to 2026-11-18 (46 persons), each person's opportunit"
+    }
+  }
+}

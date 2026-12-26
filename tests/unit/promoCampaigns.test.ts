@@ -41,7 +41,7 @@ it('says what the bonus pays and its terms from the campaign own numbers', () =>
     'Up To 250 Promo Chips',
     'First Deposit Only',
     'Claim Before You Cash Out',
-    '4x Play Through',
+    'Cash Out After 4x In Fees',
   ])
     expect(line).toContain(words);
   expect(campaignLine(one({ max_bonus: 100 }))).toContain('Up To 100 ');
@@ -148,7 +148,7 @@ it('opens a page of the club the player is in', () => {
 
 it('says both play through numbers, and only the ones the server sent', () => {
   expect(campaignLine(one({ winnings_play_through: 2 }))).toContain(
-    '4x Play Through, 2x On Winnings'
+    'Cash Out After 4x In Fees, 2x On Winnings'
   );
   expect(campaignLine(one({}))).not.toContain('On Winnings');
   expect(campaignLine(one({ play_through: null, winnings_play_through: null }))).not.toContain(

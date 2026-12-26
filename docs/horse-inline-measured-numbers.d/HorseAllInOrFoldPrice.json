@@ -1,0 +1,12 @@
+{
+  "source": "src/engine/HorseAllInOrFoldPrice.ts",
+  "measured": {
+    "ALL_IN_OR_FOLD_ENTRY_LOSS_WEIGHT": {
+      "whose": "horses",
+      "measures": "What a lost chip weighs against a won one while rebuys or entry are open"
+    }
+  },
+  "rules": {
+    "ALL_IN_OR_FOLD_CLOSE_BB": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

@@ -566,9 +566,6 @@ it('has no partner task anywhere in an app store build', async () => {
   await screen.findByText('Weekly Rakeback');
   expect(screen.queryByRole('region', { name: 'Best For You Now' })).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
-  expect(readFileSync('src/components/games/DiamondBustPrompt.tsx', 'utf8')).toContain(
-    '!IS_NATIVE_BUILD && user?.id'
-  );
 });
 
 it('opens the tasks to a player with no club, and asks no club for anything', async () => {

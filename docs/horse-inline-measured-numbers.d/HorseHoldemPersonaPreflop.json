@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseHoldemPersonaPreflop.ts",
+  "rules": {
+    "HOLDEM_PERSONA_RANGE_SHIFT": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents"
+  }
+}

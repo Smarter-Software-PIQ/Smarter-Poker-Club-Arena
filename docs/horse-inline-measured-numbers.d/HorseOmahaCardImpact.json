@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseOmahaCardImpact.ts",
+  "assumed": {
+    "OMAHA_CARD_IMPACT_PRIOR": "Population priors, used when the opponent is not measured."
+  },
+  "rules": {
+    "OMAHA_CARD_IMPACT_AIR_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OMAHA_CARD_IMPACT_BLUFF_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

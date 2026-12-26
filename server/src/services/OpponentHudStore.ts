@@ -179,6 +179,8 @@ export const HUD_LIVE_SNAPSHOT_FAMILIES: readonly HudFamily[] = ['plo4', 'plo5']
  */
 export const HUD_NLH_RIVER_CONSUMERS: readonly string[] = [
   'holdemRiverBluffIsPricedOnPeople',
+  // sweep41 2026-12-25 (default off): the opening bluff reads the same sized river record
+  'holdemOpeningBluffIsPriced',
   'holdemFacingBetIsTwoSidedAndRecencyPriced',
   // holdem-honest-v2 2026-12-08: the facing bet priced on his own evidence (HUD honesty/value shift)
   'holdemFacingBetIsPlannedOnOwnEvidence',
@@ -193,6 +195,8 @@ export const HUD_NLH_RIVER_CONSUMERS: readonly string[] = [
  */
 export const HUD_NLH_TURN_CONSUMERS: readonly string[] = [
   'holdemTurnBluffIsPricedOnPeople',
+  // sweep41 2026-12-25 (default off): the opening bluff reads the same sized turn record
+  'holdemOpeningBluffIsPriced',
   'holdemFacingBetIsTwoSidedAndRecencyPriced',
   // holdem-honest-v2 2026-12-08: the facing bet priced on his own evidence (HUD honesty/value shift)
   'holdemFacingBetIsPlannedOnOwnEvidence',
@@ -341,6 +345,9 @@ export interface OpponentHudStoreDeps {
   /** Production Alerts (engine_alerts -> operational_alert_events; never a phone page): raise or resolve one named
    *  condition. Optional; absent, conditions are counted only. */
   alert?(name: HudAlertName, firing: boolean, summary: string): void;
+  /** Is the condition open in Production Alerts now, whichever process raised it? Optional; absent, only this
+   *  process's own raises are known. */
+  alertIsOpen?(name: HudAlertName): boolean;
   now(): number;
   warn?(message: string): void;
   /** pause used by the catch-up rate limit (tests inject a recorder); absent, a real unref'd timer */
@@ -1899,8 +1906,17 @@ export class OpponentHudStore {
     this.alertTimer = null;
   }
 
+  /** An earlier process raised it and stopped before its condition cleared: this one must still resolve it. */
+  private leftOpen(name: HudAlertName): boolean {
+    try {
+      return this.deps.alertIsOpen?.(name) === true;
+    } catch {
+      return false;
+    }
+  }
+
   private setAlert(name: HudAlertName, firing: boolean, summary: string): void {
-    if (firing === this.alerting.has(name)) return;
+    if (firing === this.alerting.has(name) && (firing || !this.leftOpen(name))) return;
     if (firing) this.alerting.add(name);
     else this.alerting.delete(name);
     noteFire(firing ? 'opponent_hud_alert_raised' : 'opponent_hud_alert_resolved');
@@ -2251,9 +2267,14 @@ let lastOmahaOptOn = false;
 let lastTrialOption: string | null = null;
 type HudAlertSink = (name: HudAlertName, firing: boolean, summary: string) => void;
 let alertSink: HudAlertSink | null = null;
+let alertOpenReader: ((name: HudAlertName) => boolean) | null = null;
 /** index.ts wires the Production Alerts route (engine_alerts, page false) here, in the main process. */
-export function setOpponentHudAlertSink(sink: HudAlertSink | null): void {
+export function setOpponentHudAlertSink(
+  sink: HudAlertSink | null,
+  isOpen: ((name: HudAlertName) => boolean) | null = null
+): void {
   alertSink = sink;
+  alertOpenReader = isOpen;
 }
 /** the family a DECISION reads this game under (plo4, plo5, nlh), or null: every decision-facing field goes by it */
 const familyOf = (variant: unknown): HudReadFamily | null => familyForVariant(variant);
@@ -2888,6 +2909,7 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
       // through the engine wiring, never imports an alert module (HorseDecisionClosure.test.ts).
       alertSink?.(name, firing, summary);
     },
+    alertIsOpen: (name) => alertOpenReader?.(name) === true,
     upsert: bindToProcessRootPreservingBackgroundLane(async (rows, signal) =>
       inHudBackgroundLane(async () => {
         const { data, error } = await (await client())

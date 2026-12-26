@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseHoldemPremiumAggression.ts",
+  "rules": {
+    "POSTFLOP_JAM_STACK_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

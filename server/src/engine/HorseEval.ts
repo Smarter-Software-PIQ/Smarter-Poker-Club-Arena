@@ -1,10 +1,10 @@
 import type { HorseRangeSampleUse } from './HorseRangeConsumptionReceipt.js';
 import { noteFire } from './BrainTelemetry.js';
 /**
- * ═══════════════════════════════════════════════════════════════════════════════
- * HORSE EVAL — Hand Evaluators, Monte Carlo Equity, Preflop Scores (V7 split)
- * ═══════════════════════════════════════════════════════════════════════════════
- * Extracted verbatim from HorseLogic.ts (V7 — 2026-07-24) purely to keep each
+ * ===============================================================================
+ * HORSE EVAL - Hand Evaluators, Monte Carlo Equity, Preflop Scores (V7 split)
+ * ===============================================================================
+ * Extracted verbatim from HorseLogic.ts (V7 - 2026-07-24) purely to keep each
  * module a reviewable size; ZERO behavior change. Contains:
  *  - the fast xorshift PRNG shared by decision mixing and MC deals
  *  - variant helpers (hole counts, Omaha/pot-limit flags, deck selection)
@@ -21,7 +21,7 @@ import { noteFire } from './BrainTelemetry.js';
  *    direct out-enumeration (lazy, semi-bluff band only)
  *  - A23 counterfeit backup bonus in the O8 preflop score
  *
- * NEVER refer to the horses as "bots" — they are HORSES only.
+ * NEVER refer to the horses as "bots" - they are HORSES only.
  */
 
 import type { Card } from '../types.js';
@@ -51,22 +51,22 @@ import { isPlo45High } from './HorsePlo45High.js';
 
 /**
  * V13's precision floor for banded multiway Omaha. It applies at FULL
- * precision only — see the note at its use site: it is a way to spend headroom
+ * precision only - see the note at its use site: it is a way to spend headroom
  * the engine has, never a way to overrule the governor when it has none.
  */
 export const BANDED_OMAHA_FLOOR_ITERATIONS = 120;
 
 const clamp01 = (n: number): number => Math.max(0, Math.min(1, n));
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// FAST PRNG — strategy mixing does not need crypto randomness, it needs speed.
+// ===============================================================================
+// FAST PRNG - strategy mixing does not need crypto randomness, it needs speed.
 // (Card dealing uses CryptoRandom; this is only for decision mixing + MC deals.)
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 
 /**
  * Seed selection.
  *
- * This was `Date.now() ^ 0x9e3779b9`, unconditionally — and it was the real
+ * This was `Date.now() ^ 0x9e3779b9`, unconditionally - and it was the real
  * source of the long-standing `HorseLogic V10` test flakiness. Seeding
  * Math.random in the test file did nothing for it, because the V10 A/B blocks
  * drive simulateEquity, which draws from HERE. Every run got a different stream,
@@ -83,7 +83,7 @@ const clamp01 = (n: number): number => Math.max(0, Math.min(1, n));
 const FAST_RNG_SEED =
   Number(process.env.HORSE_FUZZ_SEED) || (process.env.VITEST ? 0x5eed1e : Date.now() ^ 0x9e3779b9);
 
-// xorshift32 is a fixed point at 0 — a zero state emits zeros forever — so the
+// xorshift32 is a fixed point at 0 - a zero state emits zeros forever - so the
 // seed is forced non-zero here and in seedFastRandom.
 let rngState = FAST_RNG_SEED >>> 0 || 1;
 
@@ -104,12 +104,12 @@ export function seedFastRandom(seed: number): void {
 /**
  * V12.3: snapshot / restore the stream position.
  *
- * `rngState` is a MODULE GLOBAL shared by every live decision — bluff dice,
+ * `rngState` is a MODULE GLOBAL shared by every live decision - bluff dice,
  * sizing jitter, Monte Carlo sampling. The self-play league seeds it once per
  * synthetic hand, which silently rewinds the live stream to a value derived
  * entirely from the run date (see HorseLeague.runMatchup, which now brackets
  * every matchup with these two calls). Without the bracket, live decisions
- * made after a league run draw from a publicly predictable stream — the exact
+ * made after a league run draw from a publicly predictable stream - the exact
  * property the boot-time seed at the top of this file exists to prevent.
  */
 export function saveFastRandom(): number {
@@ -155,7 +155,7 @@ export function restoreFastRandom(state: number): void {
 }
 
 /**
- * ═══ SEEDED ESTIMATES (horseEstimatesAreSeededPerNode, default OFF; PLO-OWNER lead-14 lane MCSEED, 2026-12-04) ═══
+ * === SEEDED ESTIMATES (horseEstimatesAreSeededPerNode, default OFF; PLO-OWNER lead-14 lane MCSEED, 2026-12-04) ===
  * Owner 2026-12-03: "the same spot must be decided the same way every time". `rngState` above is ONE stream shared
  * by the class-A dice and the Monte Carlo estimates, time-seeded per process: the same node priced its equity on a
  * different sample on every run, so even a fully priced decision could flip near its threshold.
@@ -400,7 +400,7 @@ export function estimateStreamFor(site: number, parts: readonly unknown[]): (() 
 }
 
 export function fastRandom(): number {
-  // xorshift32 — ~4x faster than Math.random in tight MC loops and good enough
+  // xorshift32 - ~4x faster than Math.random in tight MC loops and good enough
   rngState ^= rngState << 13;
   rngState ^= rngState >>> 17;
   rngState ^= rngState << 5;
@@ -409,7 +409,7 @@ export function fastRandom(): number {
   // every non-zero state, so rngState hits 0xffffffff exactly once per period
   // and this returned EXACTLY 1.0. Every consumer here is
   // `Math.floor(fastRandom() * (n - i))`, which then yields `n - i`, so the
-  // partial Fisher-Yates swapped in `deck[n]` — undefined — and extended the
+  // partial Fisher-Yates swapped in `deck[n]` - undefined - and extended the
   // array, corrupting the rest of that simulation. The undefined card reaches
   // scoreHoldem, throws on `.rank`, and HorseLogic.decide's safety net turns
   // it into a FOLD. Roughly one silent, unexplained fold of an arbitrary hand
@@ -417,9 +417,9 @@ export function fastRandom(): number {
   return rngState / 0x100000000;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 // VARIANT HELPERS
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 
 export type VariantInfo = {
   holeCount: number;
@@ -427,7 +427,7 @@ export type VariantInfo = {
   isHiLo: boolean;
   isShortDeck: boolean;
   isPotLimit: boolean;
-  /** V35: fixed-limit betting (flh, flo8) — the brain plays a different game. */
+  /** V35: fixed-limit betting (flh, flo8) - the brain plays a different game. */
   isFixedLimit: boolean;
   /** MC iterations per street decision (budgeted for <15ms total) */
   iterations: number;
@@ -436,7 +436,7 @@ export type VariantInfo = {
 export function variantInfo(gameVariant: string): VariantInfo {
   const v = (gameVariant || 'nlh').toLowerCase();
   // 2026-08-23: every field here was its own substring test, and `flo8` failed
-  // all of them — the horses would have read Fixed Limit Omaha Hi-Lo as a
+  // all of them - the horses would have read Fixed Limit Omaha Hi-Lo as a
   // two-card Hold'em board and priced every decision off the wrong hand.
   // `isPotLimit` was `isOmaha`, which is now doubly wrong: flo8 is an Omaha
   // game that is NOT pot-limit, so ask BettingStructure rather than inferring.
@@ -451,7 +451,7 @@ export function variantInfo(gameVariant: string): VariantInfo {
     isFixedLimit: isFixedLimitVariant(v),
     // V28 AUDIT FIX (2026-08-29): hi-lo tested AFTER the plo5/plo6 literals
     // (so a future plo5/plo6 hi-lo string takes the right branch), and raised
-    // from 140 to 220 — each hi-lo iteration returns hi*0.5 + lo*0.5 with
+    // from 140 to 220 - each hi-lo iteration returns hi*0.5 + lo*0.5 with
     // quarter/scoop atoms, the WIDEST per-iteration variance in the engine,
     // and it had the second-smallest sample while scoop/quarter frequencies
     // were read as discrete strategy triggers at ~4pp standard error.
@@ -478,11 +478,11 @@ const SHORT_DECK_CARDS: Card[] = FULL_DECK.filter((c) => !SHORT_DECK_REMOVED.has
 
 const cardKey = (c: Card): string => `${c.rank}${c.suit[0]}`;
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// FAST HAND EVALUATOR — allocation-free, used ONLY inside the Monte Carlo loop.
+// ===============================================================================
+// FAST HAND EVALUATOR - allocation-free, used ONLY inside the Monte Carlo loop.
 // Produces a single comparable number per hand. Mirrors PokerEngine rankings
 // including Short Deck rules (flush > full house, A-6-7-8-9 wheel).
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 
 // Scratch buffers reused across evaluations (single-threaded server).
 const evRankCount = new Int32Array(15);
@@ -1112,7 +1112,7 @@ export function scoreHoldemReference(cards: Card[], count: number, shortDeck: bo
     return CAT_FULLHOUSE * 0x100000 + trips * 16 + fhPair;
   }
 
-  // Flush — top 5 ranks of the flush suit
+  // Flush - top 5 ranks of the flush suit
   if (flushSuit >= 0) {
     let tb = 0;
     let found = 0;
@@ -1168,7 +1168,7 @@ export function scoreHoldemReference(cards: Card[], count: number, shortDeck: bo
     return 2 * 0x100000 + tb;
   }
 
-  // High card — top 5 ranks
+  // High card - top 5 ranks
   let tb = 0;
   let found = 0;
   for (let r = 14; r >= 2 && found < 5; r--) {
@@ -1439,10 +1439,10 @@ export function scoreOmahaHiOfIdsOnRun(
 
 /** Omaha high: exactly 2 hole + 3 board. Bigger = better. */
 /**
- * ═══ V35 PINEAPPLE (2026-09-02): THREE CARDS, TWO PLAY ═══════════════════
+ * === V35 PINEAPPLE (2026-09-02): THREE CARDS, TWO PLAY ===================
  *
  * simulateEquity used to score a pineapple hand as hole + board, best five of
- * EIGHT — all three hole cards live to the river. They are not: one is thrown
+ * EIGHT - all three hole cards live to the river. They are not: one is thrown
  * away before the turn, so the truth is the best TWO-card keep, and the
  * eight-card read overstated every three-card combination (a three-card
  * flush draw that "makes" a flush with all three, a 3-card straight draw
@@ -1472,7 +1472,7 @@ export function scoreBestTwoOfThree(hole: Card[], board: Card[], shortDeck: bool
 }
 
 /**
- * ═══ V39 NEXT-STREET OUTLOOK (Dan 2026-09-03) ═══════════════════════════
+ * === V39 NEXT-STREET OUTLOOK (Dan 2026-09-03) ===========================
  * "AFTER THEY MAKE A PLAY, THEY SHOULD ALREADY BE STARTING TO THINK ABOUT
  *  WHAT PLAY THEY WILL MAKE IF THEY GET CALLED OR RAISED, OR WHAT ARE 'GOOD
  *  CARDS' OR 'BAD CARDS' ON THE NEXT STREET."
@@ -1486,7 +1486,7 @@ export function scoreBestTwoOfThree(hole: Card[], board: Card[], shortDeck: bool
  * that actually came against it (HorseMind street plans).
  *
  * Cost: one category evaluation per unseen card (<= 47), only when a bluff
- * or semi-bluff bet fires — the value hands do not need to know.
+ * or semi-bluff bet fires - the value hands do not need to know.
  */
 export interface NextCardOutlook {
   /** card keys (e.g. "Ah") that improve hero's made hand */
@@ -1648,7 +1648,7 @@ export function nextCardOutlook(
   return out;
 }
 
-// ── Precomputed 5-card board-triple prime & suit cache (Wave 2 #4) ───────────
+// -- Precomputed 5-card board-triple prime & suit cache (Wave 2 #4) -----------
 // For one 5-card trial board, the 10 C(5,3) board triples are invariant across
 // hero and every opponent (up to 6 players x 15 hole pairs = 900 five-card
 // evaluations in 6-max PLO6!). Precomputing the 10 triple prime products and
@@ -1976,7 +1976,7 @@ export function scoreOmahaLow(hole: Card[], board: Card[]): number {
         cnt++;
       }
       if (cnt !== 5) continue;
-      // Encode highest-card-first — lexicographic compare, smaller = better low
+      // Encode highest-card-first - lexicographic compare, smaller = better low
       let v = 0;
       for (let r = 8; r >= 1; r--) {
         if (mask & (1 << r)) v = v * 16 + r;
@@ -1988,7 +1988,7 @@ export function scoreOmahaLow(hole: Card[], board: Card[]): number {
 }
 
 /**
- * Omaha 8-or-better low on a 3–5 card partial board (2 hole + 3 board, five
+ * Omaha 8-or-better low on a 3-5 card partial board (2 hole + 3 board, five
  * distinct ranks <= 8). Smaller = better low; Infinity when no low qualifies.
  */
 export function scoreOmahaLowPartial(hole: Card[], board: Card[]): number {
@@ -2024,7 +2024,7 @@ export function scoreOmahaLowPartial(hole: Card[], board: Card[]): number {
 }
 
 /**
- * Best possible 8-or-better low achievable by ANY two hole cards on a 3–5 card
+ * Best possible 8-or-better low achievable by ANY two hole cards on a 3-5 card
  * board (smaller = better; Infinity if fewer than 3 distinct low ranks on board).
  */
 export function boardNutLowPartial(board: Card[]): number {
@@ -2062,14 +2062,14 @@ export function boardNutLowPartial(board: Card[]): number {
   return best;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// V8 OMAHA DRAW QUALITY — nut draws vs dominated draws, wraps
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
+// V8 OMAHA DRAW QUALITY - nut draws vs dominated draws, wraps
+// ===============================================================================
 
 export interface OmahaDrawInfo {
   /** flush draw holding the highest suited rank that is not already on board */
   nutFlushDraw: boolean;
-  /** flush draw that is NOT to the nuts — the classic PLO trap hand */
+  /** flush draw that is NOT to the nuts - the classic PLO trap hand */
   dominatedFlushDraw: boolean;
   /** deck cards that improve hero to a straight or straight flush */
   straightOuts: number;
@@ -2099,7 +2099,7 @@ const NO_DRAW_INFO: OmahaDrawInfo = {
 
 /**
  * Classify hero's Omaha draws on a 3-4 card board. The engine's biggest
- * historical PLO leak was treating every flush draw alike — pros punish
+ * historical PLO leak was treating every flush draw alike - pros punish
  * dominated flush draws relentlessly. Straight outs are counted by direct
  * enumeration (each unseen card, does it make hero a straight or better
  * straight-family hand). Called lazily and only in the semi-bluff decision
@@ -2108,7 +2108,7 @@ const NO_DRAW_INFO: OmahaDrawInfo = {
 export function omahaDrawQuality(
   hole: Card[],
   board: Card[],
-  /** V16 plo8: also grade the NUT-LOW draw — the hi-lo half the old grader
+  /** V16 plo8: also grade the NUT-LOW draw - the hi-lo half the old grader
    *  was blind to. */
   isHiLo: boolean = false
 ): OmahaDrawInfo {
@@ -2138,7 +2138,7 @@ export function omahaDrawQuality(
       }
     }
 
-    // Straight outs by enumeration (straight family only: 5, 9, 10 — flushes
+    // Straight outs by enumeration (straight family only: 5, 9, 10 - flushes
     // and boats are tracked separately and would double-count otherwise).
     let straightOuts = 0;
     let nutStraightOuts = 0;
@@ -2167,7 +2167,7 @@ export function omahaDrawQuality(
 
     // V16 plo8: a NUT-LOW draw (the two lowest un-boarded low ranks in hand,
     // two distinct low board cards, one more low card needed) is half the pot
-    // with the best possible low — including A-3 when 2 is on board or 2-3
+    // with the best possible low - including A-3 when 2 is on board or 2-3
     // when A is on board! On a flop, bare A-2 without 3/4 counterfeit protection
     // requires at least nut-flush or straight backup before counting as nutty.
     let nutLowDraw = false;
@@ -2217,12 +2217,12 @@ export function omahaDrawQuality(
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 // V15 OMAHA MADE-HAND NUT STATUS (Dan 2026-08-26)
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 //
 // The made-hand classifier stops at CATEGORY: a 9-high flush and the nut flush
-// are both "6". In Omaha that distinction is most of the game — when a bet gets
+// are both "6". In Omaha that distinction is most of the game - when a bet gets
 // raised on a three-flush board, the raiser has a flush too, and the only
 // question that matters is WHOSE IS BIGGER. This answers it directly:
 // for a made flush, how many ranks of the flush suit that beat hero's best
@@ -2310,9 +2310,9 @@ export function omahaNutStatus(hole: Card[], board: Card[]): OmahaNutStatus {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 // V21 NLH MADE-HAND NUT STATUS (Dan 2026-08-27, Phase 2)
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 //
 // The Omaha nut status above answered "whose flush is bigger" and it killed the
 // small-flush stack-offs. NLH had NOTHING equivalent, and the review table
@@ -2430,9 +2430,9 @@ export function omahaBoatPosition(hole: Card[], board: Card[]): OmahaBoatPositio
 export interface NlhNutStatus {
   /** made category of hero's best five (0 = unknown) */
   cat: number;
-  /** the board carries three or more of one suit — a flush is possible */
+  /** the board carries three or more of one suit - a flush is possible */
   flushPossible: boolean;
-  /** four or more of one suit on the board — every single card of the suit plays */
+  /** four or more of one suit on the board - every single card of the suit plays */
   fourFlushBoard: boolean;
   /** hero makes a flush: rank of hero's best card of the flush suit (0 = none) */
   heroFlushHigh: number;
@@ -2484,7 +2484,7 @@ export function nlhNutStatus(hole: Card[], board: Card[], shortDeck: boolean): N
       // NLH plays any five: board 3 needs two suited hole cards, board 4+ one.
       const heroMakesFlush = heroSuited.length >= Math.max(1, 5 - flushSuitN);
       // V28 AUDIT FIX (2026-08-29): on a MONOTONE FIVE-CARD board a hero with
-      // ZERO cards of the suit plays the board flush — scoreHoldem says cat 6,
+      // ZERO cards of the suit plays the board flush - scoreHoldem says cat 6,
       // but this block skipped him, leaving higherFlushRanks at its default 0,
       // which every consumer reads as "NUT flush". A hand that can do no
       // better than chop was classified undominated and left the stack-off
@@ -2514,7 +2514,7 @@ export function nlhNutStatus(hole: Card[], board: Card[], shortDeck: boolean): N
         for (let r = heroTop + 1; r <= 14; r++) if (!seen.has(r)) higher++;
         // V28: a dead short-deck "correction" deleted here. It looped
         // r = heroTop+1 .. min(5,14), but in short deck heroTop >= 6 always,
-        // so the body never executed — and the counting loop above starts at
+        // so the body never executed - and the counting loop above starts at
         // heroTop+1 walking UP, so ranks 2-5 could never be counted anyway.
         // A correction that looks live and is not is a trap for the next
         // editor; the upward walk is already short-deck-safe by construction.
@@ -2547,7 +2547,7 @@ export function nlhNutStatus(hole: Card[], board: Card[], shortDeck: boolean): N
     // Underfull: hero boat whose trips rank sits under a board pair.
     if (cat === 7 || (shortDeck && cat === 6)) {
       // hero's boat trips rank = top 4 bits of the tiebreak by construction is
-      // fragile across encodings — recompute from counts instead.
+      // fragile across encodings - recompute from counts instead.
       const count = new Map<number, number>();
       for (const c of all) {
         const r = RANK_VALUES[c.rank];
@@ -2576,7 +2576,7 @@ export function nlhNutStatus(hole: Card[], board: Card[], shortDeck: boolean): N
 }
 
 /**
- * V15: cheap Omaha board-contact test for the MC sampler — no hand scoring.
+ * V15: cheap Omaha board-contact test for the MC sampler - no hand scoring.
  * Pair-or-better contact (a hole rank on the board, or a pocket pair), a
  * two-card flush holding in a two-suited/monotone board suit, or two hole
  * cards coordinating with the board's straight window.
@@ -2610,14 +2610,14 @@ export function omahaConnectsBoard(hole: Card[], board: Card[]): boolean {
   return near >= 2;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// MONTE CARLO EQUITY — variant-aware, opponent-count-aware, draw-aware
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
+// MONTE CARLO EQUITY - variant-aware, opponent-count-aware, draw-aware
+// ===============================================================================
 
 /**
  * V8 hi-lo decomposition of a plo8 equity estimate. Filled by simulateEquity
  * when passed as `splitOut` so the caller can tell a SCOOP (whole pot both
- * ways) from a nut-low-only hand that is about to be QUARTERED — the single
+ * ways) from a nut-low-only hand that is about to be QUARTERED - the single
  * most important strategic distinction in O8.
  */
 export interface HiLoSplit {
@@ -2642,7 +2642,7 @@ export interface HiLoSplit {
 export interface OppPostflopRead {
   aggrW: number;
   checked: number;
-  /** V16: fired a big (>= 20bb) bet on the newest street — sampled toward
+  /** V16: fired a big (>= 20bb) bet on the newest street - sampled toward
    *  two-pair-plus contact, not just any contact. */
   bigBet?: boolean;
   /** V40: postflop streets on which this opponent bet or raised (1 = a
@@ -2699,9 +2699,9 @@ export interface OppPostflopRead {
   raiseValueHeavy?: boolean;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 // V66 FLOP/TURN RAISE STRATUM (2026-10-31)
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 //
 // The contact sampler asks whether a flop or turn aggressor CONNECTS with the
 // board, and a raise over a bet was read exactly like a bet: ninety percent
@@ -2775,9 +2775,9 @@ export function styleValueRaiseTargetClass(street: 0 | 1, r1: number, r2: number
   return 1;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 // V62 RIVER BETTOR POLARITY (2026-10-30)
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 //
 // The V12/V16 contact sampler asks whether a river bettor's hand CONNECTS
 // with the board; the river asks a different question - whether they would
@@ -3105,9 +3105,9 @@ function placeV62ComboFast(
   return false;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 // V40 OMAHA MADE-HAND CLASS (Dan 2026-09-04)
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 //
 // "HORSES ARE PLAYING PLO4, PLO5, PLO6 AND PLO8 LIKE IT'S HOLDEM. This horse
 //  check-called a pot sized bet on the flop, turn and river with naked aces."
@@ -3138,7 +3138,7 @@ export interface OmahaMadeInfo {
   /** three or more board cards of one suit (a flush is live) */
   flushPossible: boolean;
   /** hero holds a pocket pair, or two hole ranks pair the board: the class is
-   *  "weak" for this board — a made hand that a pot-sized line beats. */
+   *  "weak" for this board - a made hand that a pot-sized line beats. */
   weak: boolean;
 }
 
@@ -3561,7 +3561,7 @@ const connBoardBitsScratch: HoldemBoardBits = {
   count: 0,
 };
 
-/** Does this NLH-family hand connect with the CURRENT board — a pair or
+/** Does this NLH-family hand connect with the CURRENT board - a pair or
  *  better using it, a flush draw, or an open straight draw? */
 export function connectsBoard(hole: Card[], board: Card[], shortDeck: boolean): number {
   // Fast zero-allocation path for standard 2-card NLH/Short Deck hands on 0..5 card boards.
@@ -3642,18 +3642,18 @@ export function connectsBoard(hole: Card[], board: Card[], shortDeck: boolean): 
  * the board every iteration.
  */
 
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 // V13 EXACT BAND SAMPLING (2026-08-23)
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 // The band sampler used REJECTION sampling: redraw uniformly up to `tries`
 // times and, if nothing landed in the band, keep the CLOSEST MISS at full
 // weight. For a tight read that is a disaster, because the tighter the band the
-// lower the per-draw hit rate and so the more often the fallback fires — and
+// lower the per-draw hit rate and so the more often the fallback fires - and
 // the fallback's expected value is the best of ~15 draws that all FAILED the
 // band, i.e. a hand just under it.
 //
 // Measured, hero AQs on A-K-7 against a [0.85, 1.0] read (27 legal combos, 2.5%
-// of the deck): true equity 55.4%, sampler 72.4% — SEVENTEEN POINTS too high,
+// of the deck): true equity 55.4%, sampler 72.4% - SEVENTEEN POINTS too high,
 // systematically, in hero's favour. A horse facing a 4-bet priced its hand as a
 // crush and called off.
 //
@@ -3662,7 +3662,7 @@ export function connectsBoard(hole: Card[], board: Card[], shortDeck: boolean): 
 // preflop percentile; a band is then a CONTIGUOUS SLICE found by binary search,
 // and sampling is one uniform draw from that slice plus a collision check
 // against the cards already dealt. Exact, and cheaper than the loop it replaces.
-// Omaha keeps the old path — its combo space is far too large to enumerate.
+// Omaha keeps the old path - its combo space is far too large to enumerate.
 
 type ComboTable = {
   scores: Float64Array;
@@ -3745,7 +3745,7 @@ function lowerBound(a: Float64Array, v: number): number {
   return lo;
 }
 
-/** Availability scratch, indexed by card id — reused, never allocated. */
+/** Availability scratch, indexed by card id - reused, never allocated. */
 const cardAvail = new Uint8Array(64);
 const cardId = (c: Card): number => ((RANK_VALUES[c.rank] - 2) << 2) | (SUIT_INDEX[c.suit] ?? 0);
 const CARD_BY_ID: Card[] = new Array(52);
@@ -3839,15 +3839,15 @@ function placeBandComboFast(
   return false;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 // V16 OMAHA RESERVOIR BAND SAMPLING (2026-08-26)
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 // The V13 exact-combo fix reached only NLH: an Omaha combo space cannot be
-// enumerated, so Omaha bands kept REJECTION sampling — and its fallback keeps
+// enumerated, so Omaha bands kept REJECTION sampling - and its fallback keeps
 // the CLOSEST MISS at full weight. For a tight band nearly every uniform draw
 // scores far BELOW it, so the fallback hand is systematically weaker than the
 // read and hero's equity is overstated in exactly the pots where reads matter
-// most (PLO 3-bet and 4-bet pots) — the same bias family measured at +17
+// most (PLO 3-bet and 4-bet pots) - the same bias family measured at +17
 // equity points in NLH before V13.
 //
 // The space cannot be enumerated, but it does not need to be: a large SORTED
@@ -3926,10 +3926,10 @@ function buildOmahaReservoir(holeCount: number, isHiLo: boolean): OmahaReservoir
 /**
  * Exported for the ground-truth test.
  *
- * BAND SEMANTICS — the discovery that made this fix bigger than a sampler
+ * BAND SEMANTICS - the discovery that made this fix bigger than a sampler
  * swap: HorseMind's bands are PERCENTILE-INTENT ("this line means a top-15%
  * hand"), and the NLH combo table delivers that because holdemPreflopScore
- * is percentile-style. omahaPreflopScore is NOT — its distribution is
+ * is percentile-style. omahaPreflopScore is NOT - its distribution is
  * compressed (median 0.24, p99 0.59), so matching band VALUES against Omaha
  * SCORES selects almost nothing: a [0.85, 1.0] "3-bettor" read is beyond
  * p99.9, the rejection sampler never once found an in-band hand, and every
@@ -3939,17 +3939,17 @@ function buildOmahaReservoir(holeCount: number, isHiLo: boolean): OmahaReservoir
  */
 
 /**
- * ═══════════════════════════════════════════════════════════════════════════
- * OMAHA PREFLOP PERCENTILE — the same CDF correction, for the DECISION
+ * ===========================================================================
+ * OMAHA PREFLOP PERCENTILE - the same CDF correction, for the DECISION
  * thresholds (Dan 2026-08-30, after a live PLO spin)
- * ═══════════════════════════════════════════════════════════════════════════
+ * ===========================================================================
  *
  * The comment above records that omahaPreflopScore is NOT percentile-style
  * and that matching percentile-intent BANDS against it selects almost
  * nothing. The reservoir fixed that for HorseMind's reads. It was never
  * applied to the place it matters most: the preflop decision itself.
  *
- * decidePreflopV7's thresholds are percentile-intent — they are calibrated
+ * decidePreflopV7's thresholds are percentile-intent - they are calibrated
  * against holdemPreflopScore, which IS percentile-style. HorseLogic fed them
  * the raw Omaha score, whose distribution is compressed:
  *
@@ -3966,7 +3966,7 @@ function buildOmahaReservoir(holeCount: number, isHiLo: boolean): OmahaReservoir
  * THE FIX: map the score through its own empirical CDF, so the median PLO
  * hand becomes 0.5 and the existing thresholds mean what they say. Ties take
  * the MID-rank so a common score does not slam to the bottom of its block.
- * Same reservoir, same private RNG, cached per (holeCount, isHiLo) — one
+ * Same reservoir, same private RNG, cached per (holeCount, isHiLo) - one
  * binary search per decision, no I/O, and the postflop path is untouched
  * because it already uses real Monte Carlo equity.
  */
@@ -3975,7 +3975,7 @@ function buildOmahaReservoir(holeCount: number, isHiLo: boolean): OmahaReservoir
  * and sorted once. Used to quantile-match Omaha onto the scale the preflop
  * thresholds were actually tuned against.
  *
- * WHY QUANTILE-MATCHING AND NOT A PLAIN PERCENTILE — measured, because the
+ * WHY QUANTILE-MATCHING AND NOT A PLAIN PERCENTILE - measured, because the
  * obvious answer is wrong. Hold'em's own score is NOT uniform either:
  *
  *     holdem    median 0.236   p75 0.410   p99 1.000   max 1.000
@@ -3983,14 +3983,14 @@ function buildOmahaReservoir(holeCount: number, isHiLo: boolean): OmahaReservoir
  *
  * The medians nearly agree; the TOP END does not. Hold'em's best hands
  * saturate at 1.0, so a 3-bet bar at t(0.74) is cleared by a real slice of
- * its range. Omaha never gets there at all — p99 is 0.64 — so the same bar
+ * its range. Omaha never gets there at all - p99 is 0.64 - so the same bar
  * selects essentially nothing, which is why the fleet 3-bet 0.3% of the
  * time. Mapping Omaha to a FLAT percentile would fix the sticking but
  * overshoot the other way: every threshold would suddenly admit far more of
  * the range than the same threshold admits in hold'em. Matching quantiles
  * makes a 90th-percentile PLO hand score exactly what a 90th-percentile
  * hold'em hand scores, so every bar in decidePreflopV7 means the same thing
- * in both games — which is what "percentile-intent" claimed all along.
+ * in both games - which is what "percentile-intent" claimed all along.
  */
 let holdemScoreCdf: Float64Array | null = null;
 function holdemCdf(): Float64Array {
@@ -4008,9 +4008,9 @@ function holdemCdf(): Float64Array {
 }
 
 /**
- * ═══════════════════════════════════════════════════════════════════════════
+ * ===========================================================================
  * THE SAME CORRECTION FOR SHORT DECK AND PINEAPPLE (Dan 2026-08-30)
- * ═══════════════════════════════════════════════════════════════════════════
+ * ===========================================================================
  *
  * The PLO fix exposed the same defect running the OTHER way. Sweeping every
  * live variant's preflop strength against the identical spot showed:
@@ -4021,7 +4021,7 @@ function holdemCdf(): Float64Array {
  *     pineapple    0.493   0.713  |  51%  | fold 15%
  *
  * Short deck deals from 36 cards and pineapple deals three, so in both games
- * every hand is genuinely better in ABSOLUTE terms — and both score
+ * every hand is genuinely better in ABSOLUTE terms - and both score
  * functions faithfully say so. But decidePreflopV7's bars are
  * PERCENTILE-INTENT: "open the top ~20%" is a statement about rank, not
  * about an absolute number. Feeding an inflated score against a fixed bar
@@ -4035,8 +4035,8 @@ function holdemCdf(): Float64Array {
  * quantile, and any deliberate widening is a separate, reviewable decision
  * rather than an artifact of a scoring range.
  *
- * Both CDFs are EXACT, not sampled — 630 two-card combos from the 36-card
- * deck, 22,100 three-card combos from 52 — built once and cached.
+ * Both CDFs are EXACT, not sampled - 630 two-card combos from the 36-card
+ * deck, 22,100 three-card combos from 52 - built once and cached.
  */
 let shortDeckCdf: Float64Array | null = null;
 function shortDeckScoreCdf(): Float64Array {
@@ -4117,10 +4117,10 @@ export function pineapplePreflopStrength(cards: Card[], shortDeck: boolean): num
 }
 
 /**
- * ═══════════════════════════════════════════════════════════════════════════
- * MULTIWAY VALUE BARS — the same scale bug, on the opponent-count axis
+ * ===========================================================================
+ * MULTIWAY VALUE BARS - the same scale bug, on the opponent-count axis
  * (Dan 2026-08-30)
- * ═══════════════════════════════════════════════════════════════════════════
+ * ===========================================================================
  *
  * decidePostflop's VALUE-BET bars are written as absolute equity numbers
  * (`equity >= 0.8 + mw`, `0.62 + mw`, `0.52 + mw`). They were calibrated
@@ -4134,7 +4134,7 @@ export function pineapplePreflopStrength(cards: Card[], shortDeck: boolean): num
  *      4     0.154      0%     0.09       0.89             0%
  *
  * So the bar meant "top ~9% of hands" heads-up and "literally nothing" four
- * ways — and `mw` pushed it UP on a distribution that had already collapsed
+ * ways - and `mw` pushed it UP on a distribution that had already collapsed
  * DOWN, compounding instead of conserving. Live consequence, measured
  * through decide() before this fix: a preflop raiser c-bet 71% heads-up,
  * 24% three-handed and 2% five-handed, in EVERY variant. A fleet that never
@@ -4147,11 +4147,11 @@ export function pineapplePreflopStrength(cards: Card[], shortDeck: boolean): num
  * what it was for.
  *
  * ONLY the value-BET bars use this. The calling side compares equity to POT
- * ODDS — a true probability against a true probability — and must keep raw
+ * ODDS - a true probability against a true probability - and must keep raw
  * equity. Normalising that would misprice every call.
  *
  * Deciles measured over 600 random flops per cell (nlh and plo4 averaged;
- * they agree within a few points, so one table serves every variant — the
+ * they agree within a few points, so one table serves every variant - the
  * dilution is a property of counting opponents, not of the game).
  */
 const EQ_DECILES: Record<number, number[]> = {
@@ -4198,7 +4198,7 @@ export function multiwayValueBar(headsUpBar: number, oppCount: number): number {
 }
 
 /**
- * Omaha preflop strength ON THE HOLD'EM SCALE — what decidePreflopV7's
+ * Omaha preflop strength ON THE HOLD'EM SCALE - what decidePreflopV7's
  * thresholds have always assumed they were being handed. Percentile first
  * (through the Omaha reservoir), then the hold'em score at that same
  * quantile. See omahaPreflopPercentile and holdemCdf for the measurements.
@@ -4544,7 +4544,7 @@ export function placeOmahaBandCombo(
       }
     }
     if (!ok) continue;
-    // Swap by CARD ID, not object identity — the deck's card objects are not
+    // Swap by CARD ID, not object identity - the deck's card objects are not
     // guaranteed to be the reservoir's references, and an identity mismatch
     // here would silently leave the uniform window in place while reporting
     // success (the exact shape of silent failure this codebase hunts).
@@ -4682,7 +4682,7 @@ export function placeOmahaPressureCombo(
 }
 
 /**
- * ═══ V44 SECOND LOOK (2026-09-05) ═══ the equity depth multiplier.
+ * === V44 SECOND LOOK (2026-09-05) === the equity depth multiplier.
  *
  * Every live decision runs its Monte Carlo at 120-450 iterations to stay
  * under the 15 ms budget, then the horse sits for 0.7-8 s of think time
@@ -5409,14 +5409,14 @@ export function simulateEquity(
   iterations: number,
   // V3: optional per-opponent preflop-strength bands (from HorseMind range
   // reads). When provided, opponent hole cards are REJECTION-SAMPLED from the
-  // band instead of dealt uniformly — equity vs their actual range, not vs
+  // band instead of dealt uniformly - equity vs their actual range, not vs
   // random. null entries fall back to uniform sampling.
   oppBands?: Array<[number, number] | null>,
-  // V7: adaptive early exit — stop sampling once the estimate is far from
+  // V7: adaptive early exit - stop sampling once the estimate is far from
   // every decision threshold (3 standard errors). Cuts typical latency 2-3x
   // and banks the headroom for the decisions that are actually close.
   adaptive?: boolean,
-  // V8: hi-lo decomposition accumulator (plo8 only) — filled in the SAME
+  // V8: hi-lo decomposition accumulator (plo8 only) - filled in the SAME
   // loop, so the scoop/quarter read costs nothing extra.
   splitOut?: HiLoSplit,
   // V12: board-contact conditioning per opponent (NLH family only).
@@ -5477,7 +5477,7 @@ export function simulateEquity(
   if (!preflopCanonicalBudget) iterations = governedIterations(iterations, govScale);
   if (oppBands && vi.isOmaha) {
     // V13: the trim was HALVING the sample in exactly the spots that matter
-    // most — multiway banded pots — and the measured cost was severe. Run to
+    // most - multiway banded pots - and the measured cost was severe. Run to
     // run, a banded 4-opponent PLO estimate moved by 2sd = 6.5 to 10.4
     // percentage points, against strategy tiers only 10 to 12 points apart:
     // a PLO decision could land in a different tier from the RNG alone, and
@@ -5486,9 +5486,9 @@ export function simulateEquity(
     // budget, so the trim was buying headroom the engine did not need.
     // Softened to a light trim for the widest multiway case only.
     //
-    // ── THE FLOOR BELOW USED TO OUTRANK THE GOVERNOR (fixed 2026-09-07) ────
+    // -- THE FLOOR BELOW USED TO OUTRANK THE GOVERNOR (fixed 2026-09-07) ----
     // `Math.max(120, ...)` runs AFTER governedIterations, so on a saturated
-    // loop it RAISED the banded-Omaha sample back to 120 — double the
+    // loop it RAISED the banded-Omaha sample back to 120 - double the
     // governor's own floor of 60. The comment fourteen lines up says "the
     // governor's floor is the governor's floor", and for the single most
     // expensive path in the profile it was not: `scoreOmahaHi` (12.4%),
@@ -5497,7 +5497,7 @@ export function simulateEquity(
     // the fleet's hands on the day this was measured. The V13 floor exists to
     // buy PRECISION out of headroom the engine has; when the governor says
     // there is no headroom, there is none to spend. So the floor still applies
-    // at full precision and the trim still trims — it simply may no longer
+    // at full precision and the trim still trims - it simply may no longer
     // raise the count above what the governor just allowed.
     const bandFloor =
       govScale >= 1
@@ -5539,7 +5539,7 @@ export function simulateEquity(
 
   const boardNeeded = 5 - boardCards.length;
   // Opponents hold as many cards as the hero currently does (pineapple horses
-  // hold 3 preflop but 2 after the discard — opponents mirror that).
+  // hold 3 preflop but 2 after the discard - opponents mirror that).
   const oppHole = vi.isOmaha ? vi.holeCount : holeCards.length;
   const cardsNeeded = boardNeeded + numOpponents * oppHole;
   if (deck.length < cardsNeeded || holeCards.length < 2) {
@@ -5602,11 +5602,11 @@ export function simulateEquity(
   // V7 adaptive checkpoints: evaluate the running estimate at 40%/65%/85% of
   // the budget and stop when it is >3.5 standard errors from every threshold
   // the postflop strategy actually compares against. TUNED (duplicate-deal
-  // ablation): later checkpoints + stricter margin than the first cut — keeps
+  // ablation): later checkpoints + stricter margin than the first cut - keeps
   // nearly all the latency win with no measurable equity-precision cost.
   const V7_THRESHOLDS = [0.18, 0.3, 0.42, 0.52, 0.62, 0.8];
   // V13: the floor used to be Math.max(60, ...), which for a trimmed Omaha
-  // budget of 60 made checkpoint[0] EQUAL the whole budget — a no-op — and left
+  // budget of 60 made checkpoint[0] EQUAL the whole budget - a no-op - and left
   // the other two out of order. The adaptive early exit was therefore dead for
   // every Omaha variant, while the iteration counts had been cut on the
   // assumption that it was live. Sorted, with a floor that can actually be
@@ -5751,7 +5751,7 @@ export function simulateEquity(
           s < band[0] ? band[0] - s : s > band[1] ? s - band[1] : 0;
 
         // V13: NLH-family two-card ranges are sampled EXACTLY from the
-        // enumerated combo table — no rejection, no closest-miss fallback.
+        // enumerated combo table - no rejection, no closest-miss fallback.
         // Measured bias of the old path on a [0.85,1.0] read: +17 equity
         // points in hero's favour. Omaha keeps rejection sampling because its
         // combo space cannot be enumerated.
@@ -5761,7 +5761,7 @@ export function simulateEquity(
             oppCards[1] = deck[windowStart + 1];
           }
           // If the band has nothing left that avoids the dealt cards, the
-          // uniform draw already in the window stands — the same fail-safe
+          // uniform draw already in the window stands - the same fail-safe
           // the old code had, but now it is the rare case rather than the
           // majority one.
         } else if (
@@ -5776,7 +5776,7 @@ export function simulateEquity(
             heroMemo ? cardIdOwn : cardId
           )
         ) {
-          // V16: sampled exactly from the reservoir slice — no rejection, no
+          // V16: sampled exactly from the reservoir slice - no rejection, no
           // closest-miss fallback. Collisions with dealt cards fall through
           // to the legacy path below.
           for (let i = 0; i < oppHole; i++) oppCards[i] = deck[windowStart + i];
@@ -5803,7 +5803,7 @@ export function simulateEquity(
               if (d < bestDist) {
                 bestDist = d;
                 if (d === 0) {
-                  bestKeys = null; // current window is in-band — done
+                  bestKeys = null; // current window is in-band - done
                 } else {
                   bestKeys = [];
                   for (let i = 0; i < oppHole; i++) bestKeys.push(cardKey(oppCards[i]));
@@ -5834,28 +5834,28 @@ export function simulateEquity(
         } // end Omaha rejection-sampling branch (V13)
       }
 
-      // ═══ V12 BOARD-CONTACT CONDITIONING (NLH family, flop+) ═══
+      // === V12 BOARD-CONTACT CONDITIONING (NLH family, flop+) ===
       // The preflop band says which hands an opponent STARTED with; it says
       // nothing about which of those hands bet this board. An aggressor's
       // sampled hands are pushed toward board CONTACT (pairs, draws) with a
       // probability scaled by how hard they have been betting; a passive
       // checked line gets its monsters down-sampled (capped stays capped).
       const read = oppReads ? oppReads[o] : null;
-      // ═══ V15 OMAHA BOARD-CONTACT CONDITIONING (Dan 2026-08-26) ═══
+      // === V15 OMAHA BOARD-CONTACT CONDITIONING (Dan 2026-08-26) ===
       // The V12 conditioning below was NLH-only, so a PLO opponent RAISING on
-      // a three-flush board was still sampled from his preflop band — mostly
-      // hands with no flush — and a 9-high flush priced itself as a 75-85%
+      // a three-flush board was still sampled from his preflop band - mostly
+      // hands with no flush - and a 9-high flush priced itself as a 75-85%
       // favourite against a range that in reality is full of bigger flushes.
       // This is the equity overstatement behind every "called off with the
       // small flush" hand. Omaha aggressors are now pushed toward hands that
       // CONTACT the board, using a cheap structural test (no scoring) and at
       // most two redraws so the MC budget is untouched. Tight bands skip it:
       // the Omaha band redraw cannot re-test the band (the V13 NLH collapse),
-      // so conditioning there would trade one bias for another — the explicit
+      // so conditioning there would trade one bias for another - the explicit
       // nut-discipline penalty in HorseLogic covers those pots instead.
       if (read && vi.isOmaha && boardCards.length >= 3 && (read.aggrW > 0 || read.raised)) {
         const bandWidth = band ? band[1] - band[0] : 1;
-        // ═══ V40 TIERED OMAHA AGGRESSOR SAMPLING (Dan 2026-09-04) ═══
+        // === V40 TIERED OMAHA AGGRESSOR SAMPLING (Dan 2026-09-04) ===
         // The V15 contact test above accepted almost every Omaha hand, so a
         // pot-pot-pot line was priced against the preflop band. The
         // aggressor's sampled hand must now reach a MADE CATEGORY that
@@ -5961,7 +5961,7 @@ export function simulateEquity(
         // V13: the redraw must STAY IN THE READ. It used to draw uniformly
         // from the whole remaining deck and never re-test the band, so any
         // in-band hand that failed to connect was replaced by an
-        // unconditioned random one — the intersection "in band AND
+        // unconditioned random one - the intersection "in band AND
         // connecting" was never sampled and the model collapsed to "anything
         // that connects". A 3-bettor's c-betting range acquired bottom two
         // pair and 72o, inflating villain equity and folding the horse's top
@@ -5993,7 +5993,7 @@ export function simulateEquity(
             rangeUse.bigBetMask |= 1 << o;
           }
           // V16: a BIG bet is sampled toward REAL strength (two pair+), not
-          // just any contact — an overbettor's range is not middle pair.
+          // just any contact - an overbettor's range is not middle pair.
           // SPEC-FL-01 (opt-in mark): a full fixed-limit river wager takes
           // the model's own ceiling (0.9 contact, four draws); a fixed-limit
           // raise is sampled toward two pair or better, as a big bet is.
@@ -6256,7 +6256,7 @@ export function preflopEquity(
   }
   const cached = preflopEquityCache.get(key);
   if (cached !== undefined) return cached;
-  // Higher iteration count preflop — it is cached, so the cost amortizes to ~0.
+  // Higher iteration count preflop - it is cached, so the cost amortizes to ~0.
   const iters = vi.isOmaha ? 220 : 500;
   const eq = simulateEquity(holeCards, [], opps, vi, iters);
   if (preflopEquityCache.size >= PREFLOP_CACHE_MAX) preflopEquityCache.clear();
@@ -6264,13 +6264,13 @@ export function preflopEquity(
   return eq;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// PREFLOP HAND CLASSIFICATION (NLHE family) — tiered 169-combo strength 0..1
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
+// PREFLOP HAND CLASSIFICATION (NLHE family) - tiered 169-combo strength 0..1
+// ===============================================================================
 
 /**
  * Returns a percentile-style strength score (0..1) for a 2-card holdem hand.
- * Hand-tuned tiers — NOT equity vs random (which overrates small pairs and
+ * Hand-tuned tiers - NOT equity vs random (which overrates small pairs and
  * underrates AK-type hands for raise/3-bet decisions).
  */
 export function holdemPreflopScore(c1: Card, c2: Card, shortDeck: boolean): number {
@@ -6315,7 +6315,7 @@ export function holdemPreflopScore(c1: Card, c2: Card, shortDeck: boolean): numb
     else if (suited)
       // V28 AUDIT FIX: wheel-ace suits (A2s-A5s) were the lowest-scored
       // suited aces (0.520-0.544), which put every one of them BELOW the
-      // 0.55 3-bet-bluff floor in HorsePreflop — the canonical ace-blocker
+      // 0.55 3-bet-bluff floor in HorsePreflop - the canonical ace-blocker
       // bluffs were unplayable as bluffs, while KTo/QJo (0.56-0.58) bluffed
       // instead. A5s>A4s>A3s>A2s for the straight, and all four sit above
       // A6s (the true bottom of the suited-ace ladder, no wheel, no
@@ -6345,13 +6345,13 @@ export function holdemPreflopScore(c1: Card, c2: Card, shortDeck: boolean): numb
     if (lo === 10)
       score = suited ? 0.64 : 0.5; // JT
     else if (lo === 9)
-      // V28 AUDIT FIX: J9 was 0.55s/0.38o — scored ABOVE K9s (0.45) and
+      // V28 AUDIT FIX: J9 was 0.55s/0.38o - scored ABOVE K9s (0.45) and
       // Q9s (0.41), both of which dominate it. Connectivity is worth
       // something; domination is worth more.
       score = suited ? 0.44 : 0.27; // J9
     else
       // V28: Jx low was 0.30+(lo-2)*0.01, which put J8s (0.36) BELOW T8s
-      // (0.40) — a strictly dominated ordering. Lifted so Jx >= the same-gap
+      // (0.40) - a strictly dominated ordering. Lifted so Jx >= the same-gap
       // Tx hand.
       score = suited ? 0.33 + (lo - 2) * 0.012 : 0.13 + (lo - 2) * 0.011;
   } else {
@@ -6383,7 +6383,7 @@ export function holdemPreflopScore(c1: Card, c2: Card, shortDeck: boolean): numb
     if (pair && hi <= 9) score -= 0.04;
     if (hi === 14 && lo === 13) score += 0.02;
     // V28 AUDIT FIX: the A-6-7-8-9 wheel was not modelled at all. In short
-    // deck the ace plays low in that straight, so A6-A9 are connectors —
+    // deck the ace plays low in that straight, so A6-A9 are connectors -
     // the code computed gap = 14-lo and gave them nothing. A6s was scored
     // below A9s exactly as in the full deck, which is the wrong game.
     if (!pair && hi === 14 && lo >= 6 && lo <= 9) score += 0.035;
@@ -6413,7 +6413,7 @@ function omahaScoreSuitIndex(suit: string): number {
 }
 
 /**
- * Omaha starting-hand quality 0..1 — Hutchison-style: high pairs, double-suited
+ * Omaha starting-hand quality 0..1 - Hutchison-style: high pairs, double-suited
  * to big cards, connected rundowns, penalize danglers. Works for 4/5/6 cards.
  */
 export function omahaPreflopScore(cards: Card[], isHiLo: boolean): number {
@@ -6575,7 +6575,7 @@ function omahaPreflopScoreOfScratch(n: number, isHiLo: boolean): number {
     }
   }
 
-  // Suit points — suited to the ace is the big one; double-suited best (whole numbers)
+  // Suit points - suited to the ace is the big one; double-suited best (whole numbers)
   let suitedGroups = 0;
   for (let si = 0; si < 5; si++) {
     const count = suitCount[si];
@@ -6587,7 +6587,7 @@ function omahaPreflopScoreOfScratch(n: number, isHiLo: boolean): number {
   }
   if (suitedGroups >= 2) pts += 2; // double-suited bonus
 
-  // Connectivity — count distinct ranks forming tight rundowns (from the top rank down, as before)
+  // Connectivity - count distinct ranks forming tight rundowns (from the top rank down, as before)
   let prev = 0;
   for (let i = 0; i < n; i++) {
     const r = ranks[i];
@@ -6628,7 +6628,7 @@ function omahaPreflopScoreOfScratch(n: number, isHiLo: boolean): number {
   // (more pairs, more suits, more connections exist in 5 and 6 cards), and a
   // single /30 divisor let that growth masquerade as hand strength. Measured
   // over 200k random hands per variant: the MEDIAN plo6 hand scored 0.53 and
-  // the median plo5 hand 0.40 against plo4's 0.24 — above the facing-a-raise
+  // the median plo5 hand 0.40 against plo4's 0.24 - above the facing-a-raise
   // call threshold (0.52) on a completely average holding, which is why the
   // plo5/plo6 fleets played far too many hands far too hard. Subtracting the
   // measured median shift aligns the distributions almost exactly (p85 within
@@ -6879,9 +6879,9 @@ function publicPhysicalNutHigh(board: Card[]): number {
   return best;
 }
 
-// ─────────────────────────────────────────────────────────────────────────
+// -------------------------------------------------------------------------
 // PLO6 RIVER: HOW MANY HOLDINGS BEAT THIS HAND (2026-10-25)
-// ─────────────────────────────────────────────────────────────────────────
+// -------------------------------------------------------------------------
 /** Best Omaha score: exactly two hole cards and three board cards. */
 function omahaBestScore(hole: Card[], board: Card[]): number {
   let best = -1;
@@ -7182,9 +7182,9 @@ export function estimateRiverRangeComposition(
 }
 
 /**
- * ═══════════════════════════════════════════════════════════════════════════
+ * ===========================================================================
  * CORRELATED MULTI-BOARD BOMB-POT EQUITY EVALUATOR (Wave 2 Enhancement #3)
- * ═══════════════════════════════════════════════════════════════════════════
+ * ===========================================================================
  *
  * Evaluates 2-board or 3-board pots (`communityCards`, `communityCards2`,
  * `communityCards3`) on the **SAME** sampled opponent hand(s) and **SAME**

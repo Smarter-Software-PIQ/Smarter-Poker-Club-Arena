@@ -33,6 +33,7 @@ jobs:
       superseded: ${{ steps.newer.outputs.superseded }}
     steps:
       - name: Checkout the exact selected protected client source
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
@@ -145,10 +146,25 @@ jobs:
           fi
 
       - name: Checkout Club Arena at the publish target
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
           # Compare every unpublished commit, including financial predecessors.
+          fetch-depth: 0
+          filter: blob:none
+
+      # A download that hangs or drops gets one fresh try (2026-12-25: one held the
+      # production lock for its whole 25 minutes). A second failure stops the job.
+      # Law: tests/a-hung-checkout-never-holds-publishing.law.test.ts
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.target_sha }}
           fetch-depth: 0
           filter: blob:none
 
@@ -230,6 +246,9 @@ jobs:
       # in publish-needed. The bundle this job builds IS what production gets,
       # so this checkout is the one that decides whether a queued commit ships.
       - name: Checkout Club Arena at the publish target
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}
@@ -241,6 +260,18 @@ jobs:
           # reads a historical file version - they ask merge-base, rev-list, log and
           # cat-file -e, which are all commit-graph work - so those blobs were paid
           # for on every run and never read.
+          filter: blob:none
+
+      # A download that hangs or drops gets one fresh try (2026-12-25: one held the
+      # production lock for its whole 25 minutes). A second failure stops the job.
+      # Law: tests/a-hung-checkout-never-holds-publishing.law.test.ts
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.target_sha }}
+          fetch-depth: 0
           filter: blob:none
 
       # STAGE MARKERS REMOVED (2026-08-21).
@@ -546,6 +577,7 @@ jobs:
           fi
 
       - name: Checkout exact selected protected source
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_sha }}

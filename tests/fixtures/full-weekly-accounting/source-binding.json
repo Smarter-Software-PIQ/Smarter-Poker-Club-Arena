@@ -15,6 +15,22 @@
       }
     ]
   },
+  "promoCashOutWordsAudit20261225": {
+    "reason": "Owner request 2026-12-25 (docs/changelog/2026-12-25-promo-screens-say-what-they-know.md): the promo cashout refusal says what cashes the chips out, not what unlocks. Both tests change the expected sentences; the mocked figures are unchanged. CashoutService adds two cases for the separate 2x figures. No amount, refusal code or cashout step changes.",
+    "verification": "Each diff was read in full and both files pass on these bytes. Source identity only, not financial execution or production proof.",
+    "changes": [
+      {
+        "path": "tests/unit/CashoutRequestModal.test.tsx",
+        "previousSHA256": "ec32af3d9a46abae298a6465a5bb46180b25e4b7d00ee3e955388d3b6624c0a8",
+        "currentSHA256": "c5bfeea247e6afc1a8fde42e77b212ac9b46689cb0b2fe6f805a241fd95793ec"
+      },
+      {
+        "path": "tests/unit/CashoutService.test.ts",
+        "previousSHA256": "ea90461ce9017b5898f93d122aeba13fa63a4a52051735ef62643bcbed011dc7",
+        "currentSHA256": "5e87e60a8e5e5afaf67179d7648dc8dcb5119ea4f15135ebd3377f2cec6ef54c"
+      }
+    ]
+  },
   "promoQuarterWordsAudit20261224": {
     "reason": "Owner request 2026-12-24 (docs/changelog/2026-12-24-promo-screens-say-the-new-rules.md): the promo cashout refusal says the quarter unlock rule. The two tests change only the expected sentences. In CashoutService the mocked winnings figure is 225 instead of 75, because that field now counts from today, so it includes the 175 still owed on the chips. No refusal code, retry, receipt, escrow or idempotency assertion changed.",
     "verification": "Each diff was read in full and both files pass on these bytes. Source identity only, not financial execution or production proof.",
@@ -422,7 +438,7 @@
     "tests/unit/CreditRequestLegacyCaller.test.ts": "ef6f8458a54ce3b5e646d831c176f279456e8f59598616e20dbb3a9dbc7f2e7b",
     "tests/unit/CreditRequestService.test.ts": "47bc48d13b54901999a6a58b36a93edb79e4f2d057427a4a6d622ff009d7c0c3",
     "tests/components/agent-cashout-scope.test.tsx": "484ae14aa62097510dc63f5c65f837ce764c7bb20adc053e55d3db533d11755a",
-    "tests/unit/CashoutService.test.ts": "ea90461ce9017b5898f93d122aeba13fa63a4a52051735ef62643bcbed011dc7",
+    "tests/unit/CashoutService.test.ts": "5e87e60a8e5e5afaf67179d7648dc8dcb5119ea4f15135ebd3377f2cec6ef54c",
     "tests/config/roleScopedCashier.test.ts": "4c1261902ba3556b08f1857474fc0030cd4612cdb50c86120a5dbdb0b6aaf074",
     "tests/cashout-escrow-flow.test.ts": "82cf6befded61d5d6d1d4cc5163373983d14900e8c3679a1378c0f2924318eaf",
     "tests/fixtures/cashier-document-authority/captured-legacy-route-catalog.json": "edef6d6318f142277069de1fead9cbfe8ea732cc5d774987d8f4894bdc06807f",
@@ -433,7 +449,7 @@
     "tests/fixtures/cashier-document-authority/captured-manual-writers.json": "70645c393822b197621f4f8ff7313deb99578c33b21c76850fe9422ef5d4c484",
     "tests/helpers/cashoutV2Receipt.ts": "db760aae934fbae5c3b14c5e1bd5ca2011bf9a1dd7d0f294d90684e9ff18d20a",
     "tests/components/agent-dashboard-durable-transfers.test.tsx": "35f382304dd09c6df83fedd8f70a9ba2f125a35253b408a69c0aae572270fe97",
-    "tests/unit/CashoutRequestModal.test.tsx": "ec32af3d9a46abae298a6465a5bb46180b25e4b7d00ee3e955388d3b6624c0a8",
+    "tests/unit/CashoutRequestModal.test.tsx": "c5bfeea247e6afc1a8fde42e77b212ac9b46689cb0b2fe6f805a241fd95793ec",
     "tests/fixtures/cashier-document-authority/README.md": "fe65d50c5ed2aa2507e0ed8cc1149c4c9dbcc12d55cca1822352c4aa05ec8580",
     "tests/fixtures/cashier-document-authority/captured-cashier-catalog.json": "4037cbccb52b206a4f1a1b158b055cb7cc8819cd14241d0becb74127819328c2",
     "tests/unit/CashoutOperation.test.ts": "ae28da4c627e0ecf78a3d8308f0ce0316d8f34be31efa2d486f86abd989957ea",

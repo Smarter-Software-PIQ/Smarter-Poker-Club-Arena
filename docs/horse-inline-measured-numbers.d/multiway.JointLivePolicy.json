@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/multiway/JointLivePolicy.ts",
+  "rules": {
+    "minSizedPostflopBet": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

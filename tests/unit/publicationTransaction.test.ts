@@ -144,6 +144,24 @@ describe('one publication transaction follows parallel preparation', () => {
       const job = caller.jobs[key] ?? client.jobs[key] ?? transaction.jobs[key];
       expect(job).toBeDefined();
       const body = { ...job };
+      // 2026-12-25: every checkout has a limit of its own, and the ones on the way to players get
+      // one fresh try. Exercised by tests/a-hung-checkout-never-holds-publishing.law.test.ts;
+      // taken out here so every other byte still answers to its reviewed fingerprint.
+      const checkouts = (body.steps ?? []).filter((step: any) =>
+        /^actions\/checkout@/.test(step.uses ?? '')
+      );
+      for (const step of checkouts) expect(step['timeout-minutes']).toBeLessThanOrEqual(5);
+      const again = 'Check out once more when the first try did not finish';
+      body.steps = (body.steps ?? [])
+        .filter((step: any) => step.name !== again)
+        .map((step: any) => {
+          if (!checkouts.includes(step)) return step;
+          const { 'timeout-minutes': _limit, ...plain } = step;
+          if (checkouts.length === 1) return plain;
+          const { id, 'continue-on-error': forgiven, ...first } = plain;
+          expect([id, forgiven]).toEqual(['source', true]);
+          return first;
+        });
       if (key === 'client-tests' || key === 'build-and-store') {
         const prior = key === 'client-tests' ? 20 : 30;
         expect(body['timeout-minutes']).toBe(prior * 2);
@@ -337,15 +355,17 @@ describe('one publication transaction follows parallel preparation', () => {
         });
       }
 
-      if (key === 'client-tests' || key === 'build-and-store') {
+      if (key === 'publish-needed' || key === 'client-tests' || key === 'build-and-store') {
         // Added 2026-12-25: the packs an earlier publication kept go in place
         // before the unchanged checkout. Independently exercised by
         // tests/a-publish-checkout-starts-from-kept-packs.law.test.ts.
-        expect(body.steps.slice(0, 2).map((step: any) => step.name)).toEqual([
+        // publish-needed resolves the tip of main first.
+        const at = key === 'publish-needed' ? 1 : 0;
+        expect(body.steps.slice(at, at + 2).map((step: any) => step.name)).toEqual([
           'Restore the packs an earlier publication kept',
           'Start the checkout from them',
         ]);
-        body.steps = body.steps.slice(2);
+        body.steps.splice(at, 2);
       }
 
       if (key === 'build-and-store') {
@@ -365,6 +385,21 @@ describe('one publication transaction follows parallel preparation', () => {
       }
 
       if (key === 'publish-to-origin') {
+        // 2026-12-25: this job checks out only what it reads and the origin is sent only
+        // what changed. Both are exercised for real by
+        // tests/a-publish-sends-only-what-changed.law.test.ts; every other byte keeps its pin.
+        const [checkout] = body.steps;
+        expect(checkout.with['sparse-checkout-cone-mode']).toBe(false);
+        delete checkout.with['sparse-checkout-cone-mode'];
+        delete checkout.with['sparse-checkout'];
+        const send = body.steps.find((step: any) => step.id === 'immutable_publish');
+        const [before, after] = send.run.split(
+          /#\n# WHAT DID NOT CHANGE IS NOT SENT AGAIN[\s\S]*?its ETag\.\n/
+        );
+        expect(after.startsWith('timeout 240s rsync -rlpz --checksum --delete --fsync ')).toBe(
+          true
+        );
+        send.run = before + after.replace('rsync -rlpz --checksum', 'rsync -az');
         // Independently exercised by mttPayoutPublication.test.ts; the original
         // transaction snapshot must remain identical after this narrow addition.
         const additions = [

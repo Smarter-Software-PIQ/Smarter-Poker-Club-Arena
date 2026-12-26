@@ -96,21 +96,25 @@ describe('Club Arena information architecture', () => {
       isClubStaff: false,
       canViewFinance: false,
       canControlClub: false,
+      dataScope: null,
     });
     expect(getClubNavigationCapabilities('agent')).toEqual({
       isClubStaff: true,
       canViewFinance: false,
       canControlClub: false,
+      dataScope: 'downline',
     });
     expect(getClubNavigationCapabilities('super_agent')).toEqual({
       isClubStaff: true,
       canViewFinance: true,
       canControlClub: false,
+      dataScope: 'downline',
     });
     expect(getClubNavigationCapabilities('owner')).toEqual({
       isClubStaff: true,
       canViewFinance: true,
       canControlClub: true,
+      dataScope: 'club',
     });
   });
 
