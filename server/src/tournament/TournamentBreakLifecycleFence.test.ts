@@ -749,6 +749,7 @@ describe('a launch starts off its break (4522f699, 2026-12-26)', () => {
 
   it('keeps the bounded release retry when the row cannot be cleared', async () => {
     vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-26T10:18:00Z'));
     const store = stubBreakPersistence(Promise.resolve({ error: { message: 'timeout' } }));
     const manager = launching('RUNNING');
     const lifecycle = (manager as any).captureLifecycleToken();

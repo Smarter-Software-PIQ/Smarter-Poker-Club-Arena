@@ -1,6 +1,6 @@
 # A launch starts off its break
 
-**Seen.** Satellite Into Sunday 200 Deep Stack (4522f699, 20 entries) finally launched at 4:18 AM on December 26, after #14513 let it start, and then dealt nothing. Its blind clock asked for level 1 every few seconds and the database answered "paused" each time. `MttBreakDidNotEnd` and `CriticalPage.stuck_tournament` fired.
+**Seen.** Satellite Into Sunday 200 Deep Stack (4522f699, 20 entries) finally launched at 4:18 AM on December 26, after #14513 let it start. It dealt hands, but its blinds never moved. Its blind clock asked for level 1 every few seconds and the database answered "paused" each time. `MttBreakDidNotEnd` and `CriticalPage.stuck_tournament` fired. It stayed on its first level until the 4:55 AM break was taken and ended by the running event, just after 5:01.
 
 **Why.** Two gaps met.
 
