@@ -20,7 +20,6 @@ const RETIRED = /unlock|\bquarter|\d+% at a time|little at a time|every \S+ in f
 
 /** Whole files a player never reads as an offer or a balance, or that move with another record. */
 const ALLOWED_FILES: Record<string, string> = {
-  'src/components/legal/promoPlayThroughTerms.ts': 'Terms: its words move with TERMS_REVISION',
   'src/components/club/MemberPromoPlayThrough.tsx': 'operator: the owner override',
   'src/components/promo/OperatorPromoHealthCard.tsx': 'operator: the club promo report',
 };
