@@ -30,13 +30,36 @@ to merge, because they run the PostgreSQL 17 and engine suites they can affect.
 | A test that failed one hosted run in ten              | The hosted machines' new `mkdir` can tell two callers they both won a lock. It failed a client publish at 5:06 PM                                               | #14482                                                                      | `tests/a-lock-has-one-winner.law.test.ts`                                                                          |
 | Nobody could see it getting slower                    | No step's time was kept                                                                                                                                         | #14459: `node scripts/push-to-live.mjs` prints each step against its budget | `tests/push-to-live-is-measured.law.test.ts`                                                                       |
 
+## Finished later the same night
+
+| Change                                                                       | Pull request                               |
+| ---------------------------------------------------------------------------- | ------------------------------------------ |
+| A publish's first and last jobs start from kept packs and send only changes  | #14507                                     |
+| Every complete CI checkout starts from kept packs                            | #14511                                     |
+| A client test that needs no browser page builds none                         | #14510                                     |
+| Engine tests run on fourteen machines                                        | #14521                                     |
+| A hung checkout is stopped and tried once more                               | #14514                                     |
+| The chip-amount browser case is timed by its work (it failed #14497, #14504) | in `a-click-reaches-every-chip-amount.spec.ts` |
+
+Publishes with all of it in, 10:24 to 11:20 PM: 481, 539, 411, 430, 449 and 460
+seconds, median 455. Before: 577 to 678.
+
+**Read the 25 minutes above with this.** `scripts/push-to-live.mjs` recorded eight
+client changes between 7:15 and 11:15 PM. The three that took one clean pass went
+live in 24 to 30 minutes. The other five took 37 to 56: two were run twice by the
+chip-amount case, two touched money inputs (`BonusSetup.tsx`,
+`source-binding.json`) and ran the money suites, as they should, and one changed
+the CI classifier itself.
+
 ## Not done
 
-- `publish-needed` and `publish-to-origin` still fetch from nothing, about 85
-  seconds of a publish. Their file belongs to #14438, which is open.
-- The client tests end last in a publish. About 2,215 of 5,562 test files appear
-  to need no browser page; running them without one is worth about 10%. It needs
-  a design that cannot skip a file by accident.
+- An engine-only merge can report a failed publish when a newer client goes live
+  while it waits (run 51899837026, 1 of the last 12 failed publishes). Nothing is
+  wrong with the site. `finalize` in `scripts/ci/client-runtime-retention.mjs`
+  needs a "newer release won" verdict, and three workflows read that receipt.
+- When a merge window releases many pull requests at once, each different main
+  commit still builds and tests on its own. At 10:11 PM seven merges made four full
+  publishes, which waited up to ten minutes for machines and took 14 to 17.
 
 ## Looked at and left alone
 
