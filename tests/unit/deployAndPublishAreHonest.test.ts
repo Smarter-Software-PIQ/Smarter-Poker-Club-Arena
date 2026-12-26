@@ -574,7 +574,7 @@ describe('the Club Arena bundle publishes directly to its Hetzner origin', () =>
     const flushes = [...origin.matchAll(/sync -f "\$ROOT"/g)].map((match) => match.index!);
     expect(flushes.some((index) => index < swap)).toBe(true);
     expect(flushes.some((index) => index > swap)).toBe(true);
-    expect(origin).toContain('rsync -az --delete --fsync');
+    expect(origin).toContain('rsync -rlpz --checksum --delete --fsync');
   });
 
   it('serializes the additive pool with activation and gives mutable fonts one pointer', () => {
