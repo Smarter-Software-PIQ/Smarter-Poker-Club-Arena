@@ -54,8 +54,9 @@ function entries(body: string): string[] {
  * first (a comma inside a comment is not an entry).
  */
 export function tournamentProjectionKeys(source: string): { keys: string[]; unread: string[] } {
+  // lines end where the language ends them, so a `//` comment cannot hide an entry behind a lone CR or U+2028/2029
   const text = source
-    .split('\n')
+    .split(/\r\n|[\r\n\u2028\u2029]/)
     .filter((l) => !l.trim().startsWith('//'))
     .join('\n');
   const head = PROJECTION_HEAD.exec(text);

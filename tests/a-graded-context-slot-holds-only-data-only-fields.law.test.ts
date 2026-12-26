@@ -27,13 +27,17 @@
  * the allowed shape. The same reading is applied before the first region and after the last one. And a name the
  * interface already has is refused here, not left to the compiler.
  *
+ * AND WHERE A LINE ENDS (review29 round 2). A `//` comment ends at a lone carriage return and at U+2028 / U+2029 as
+ * well as at a line feed; this law split on line feeds only, so `// note<CR>...({ playersLeft: 1 }),` was one comment
+ * line here and code to the compiler (N11, N12, N13). Lines are split as the language splits them.
+ *
  * Registry: docs/laws.d/tests-a-graded-context-slot-holds-only-data-only-fields.md
  */
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseAuthorityDocEvidence } from '../scripts/ops/horse-option-switch-lib.mjs';
-import { parseGradedCode } from '../scripts/ops/horse-option-graded-code-lib.mjs';
+import { parseGradedCode, splitSourceLines } from '../scripts/ops/horse-option-graded-code-lib.mjs';
 
 const ROOT = resolve(__dirname, '..');
 const FILE = 'server/src/services/TournamentBrainContext.ts';
@@ -101,7 +105,8 @@ export function gradedSlotProblems(
   regions: readonly string[],
   inherited: ReadonlySet<string> = new Set()
 ): string[] {
-  const lines = text.split('\n');
+  // lines end where the language ends them (CR LF, CR, LF, U+2028, U+2029): a `//` comment stops at any of them
+  const lines: string[] = splitSourceLines(text);
   const at = (marker: string) => {
     const hits = lines.flatMap((l, i) => (l.trim() === marker ? [i] : []));
     return hits.length === 1 ? hits[0] : -1;
@@ -162,12 +167,14 @@ export function gradedSlotProblems(
 describe('a graded context slot holds only data-only fields', () => {
   const text = readFileSync(join(ROOT, FILE), 'utf8');
   const doc = readFileSync(join(ROOT, 'docs/horse-option-authority.d', `${OPTION}.md`), 'utf8');
-  const inherited = memberNames(readFileSync(join(ROOT, PARENT_FILE), 'utf8').split('\n'));
+  const inherited = memberNames(splitSourceLines(readFileSync(join(ROOT, PARENT_FILE), 'utf8')));
 
   it('the tournament context file: nothing outside its graded regions but data-only fields', () => {
     // the interface extends exactly the one parent whose members this law reads
     expect(
-      text.split('\n').filter((l) => l.startsWith('export interface TournamentBrainContext '))
+      splitSourceLines(text).filter((l: string) =>
+        l.startsWith('export interface TournamentBrainContext ')
+      )
     ).toEqual([INTERFACE_HEAD]);
     expect(inherited.has('prizeUnitCents')).toBe(true);
     expect(gradedSlotProblems(text, REGIONS, inherited)).toEqual([]);
@@ -292,6 +299,26 @@ describe('a graded context slot holds only data-only fields', () => {
       // a `*` line that no block comment holds is code, and a comment left open swallows nothing silently
       expect(bad(T, [...V, '    * (playersLeft = 0),'])).not.toEqual([]);
       expect(bad(T, [...V, '    /* never closed'])).not.toEqual([]);
+    });
+
+    it('review29 round 2, N11, N12, N13, N23: a line comment ends at a lone CR, U+2028 and U+2029', () => {
+      for (const end of ['\r', '\u2028', '\u2029']) {
+        // N11 / N12: a guarded overwrite behind a line comment in the value slot
+        expect(
+          bad(T, [...V, `    // note${end}...(pending >= 0 ? { playersLeft: 1 } : {}),`]),
+          JSON.stringify(end)
+        ).not.toEqual([]);
+        // N13: an index signature behind a line comment in the type slot
+        expect(bad([...T, `  // note${end}[k: string]: unknown;`], V)).not.toEqual([]);
+        // N23: code behind a line comment after the last region, and before the first
+        expect(bad(T, V, `// note${end}export const y = 1;`)).not.toEqual([]);
+        expect(
+          gradedSlotProblems(`// note${end}import './evil.js';\n${file(T, V)}`, R)
+        ).not.toEqual([]);
+        expect(linesHoldingCode(splitSourceLines(`// a${end}x = 1;`))).toEqual(['x = 1;']);
+      }
+      // CR LF line ends change nothing (N09)
+      expect(gradedSlotProblems(file(T, V).replace(/\n/g, '\r\n'), R, INHERITED)).toEqual([]);
     });
 
     it('missing or reordered markers are never a pass', () => {

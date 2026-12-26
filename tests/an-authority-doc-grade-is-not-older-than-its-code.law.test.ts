@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { parseAuthorityDocEvidence } from '../scripts/ops/horse-option-switch-lib.mjs';
 import {
   GRADED_CODE_UNPINNED_FILE,
+  UNUSUAL_LINE_END,
   gradedCodeHash,
   gradedCodeStatus,
   gradedItemText,
@@ -89,6 +90,35 @@ describe('an authority doc grade is not older than its code', () => {
     for (const [option, reason] of Object.entries(unpinned.unpinned))
       expect(String(reason).length, option).toBeGreaterThan(20);
     expect(names.length).toBeLessThanOrEqual(UNPINNED_CEILING);
+  });
+
+  it('no file named on a Graded-Code line holds a lone carriage return, U+2028 or U+2029', () => {
+    // The language ends a line (and a `//` comment) at each of them; an editor and a diff show none of them as a line
+    // end. The hash splits lines the way the language does; this keeps the question from arising at all. Every line
+    // is read, whether or not its doc still claims the grade. A file a stale line names and the tree no longer has is
+    // not this law's subject.
+    const found: string[] = [];
+    const files = new Set<string>();
+    for (const text of Object.values(docs))
+      for (const item of parseGradedCode(text)?.items ?? []) files.add(item.split('#')[0]);
+    expect(files.size).toBeGreaterThan(20);
+    for (const file of [...files].sort()) {
+      let source: string;
+      try {
+        source = read(file);
+      } catch {
+        continue;
+      }
+      const at = UNUSUAL_LINE_END.exec(source);
+      if (at)
+        found.push(
+          `${file}: U+${at[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')} at character ${at.index}`
+        );
+    }
+    expect(
+      found,
+      'a graded file holds a line end that is not LF or CR LF: replace it with a line feed (a comment could end there unseen)'
+    ).toEqual([]);
   });
 
   describe('the check itself', () => {
@@ -181,6 +211,42 @@ describe('an authority doc grade is not older than its code', () => {
       // nothing the old rule hashed is dropped by the new one: prose inside a block comment that does not start
       // with a star was hashed before and still is (every earlier Graded-Code line recomputes to the same sha256)
       expect(normaliseGradedSource('/*\nprose line\n*/\nx')).toBe('prose line\nx');
+    });
+
+    it('a line comment ends at a lone CR, U+2028 and U+2029: code behind one stales the grade (review29 N06, N07)', () => {
+      const text = `# o\n\nEvidence MET.\n\n${lineFor(['a.ts'])}\n`;
+      const status = (source: string) =>
+        gradedCodeStatus({ evidence: 'met', text, read: reader({ 'a.ts': source }) }).status;
+      const regionText = `# o\n\nEvidence MET.\n\n${lineFor(['a.ts#site'])}\n`;
+      for (const end of ['\r', '\u2028', '\u2029']) {
+        expect(UNUSUAL_LINE_END.test(`a${end}b`)).toBe(true);
+        expect(
+          status(
+            files['a.ts'].replace(
+              'export const y = 2;',
+              `// note${end}playersLeft = 1;\nexport const y = 2;`
+            )
+          ),
+          JSON.stringify(end)
+        ).toBe('stale');
+        // inside a region too
+        expect(
+          gradedCodeStatus({
+            evidence: 'met',
+            text: regionText,
+            read: reader({
+              'a.ts': files['a.ts'].replace(
+                '  if (opts.o === true) act();',
+                `  // n${end}  x();\n  if (opts.o === true) act();`
+              ),
+            }),
+          }).status
+        ).toBe('stale');
+      }
+      // CR LF line ends are the same source (N09): no code changed, nothing is stale
+      expect(status(files['a.ts'].replace(/\n/g, '\r\n'))).toBe('pinned');
+      expect(UNUSUAL_LINE_END.test('a\r\nb\nc')).toBe(false);
+      expect(normaliseGradedSource('a\r\n// c\rb\u2028// d\u2029e')).toBe('a\nb\ne');
     });
 
     it('a deleted file, a malformed line and a missing line are never a pass', () => {

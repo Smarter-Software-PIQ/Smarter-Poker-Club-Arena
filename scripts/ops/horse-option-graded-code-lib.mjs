@@ -53,6 +53,24 @@ export function hasGradedCodeLine(text) {
  * What this does not see: a block comment opened in the MIDDLE of a code line (the following `*` lines then count as
  * code: a comment edit there stales a grade, which is the safe side), and text inside a template literal.
  */
+/**
+ * A LINE ENDS WHERE JAVASCRIPT SAYS IT ENDS (review29 round 2 / sat29, 2026-12-26).
+ *
+ * The source was split on "\n" only. ECMAScript ends a line, and with it a `//` comment, at a carriage return alone
+ * and at U+2028 and U+2029 too. So `// note<CR>playersLeft = 1;` was ONE comment line to the hash and two lines, the
+ * second of them code, to the compiler: it passed the hash, the law and the slot law, and changed what deriveContext
+ * returned (the reviewer's N06, N07, N11, N12, N13, N23). None existed: 0 such characters in the 46 graded files.
+ * Lines are now split exactly as the language's LineTerminator does: CR LF, CR, LF, U+2028, U+2029.
+ * tests/an-authority-doc-grade-is-not-older-than-its-code.law.test.ts also refuses any of the three unusual ones in a
+ * file named on a Graded-Code line, so the two readings cannot differ again.
+ */
+export const SOURCE_LINE_END = /\r\n|[\r\n\u2028\u2029]/;
+/** A carriage return that no line feed follows, U+2028 or U+2029: a line end an editor does not show as one. */
+export const UNUSUAL_LINE_END = /\r(?!\n)|[\u2028\u2029]/;
+export function splitSourceLines(text) {
+  return String(text).split(SOURCE_LINE_END);
+}
+
 function codeAfterComments(rest, state) {
   let s = rest.trim();
   for (;;) {
@@ -70,7 +88,7 @@ function codeAfterComments(rest, state) {
 export function normaliseGradedSource(text) {
   const state = { open: false };
   const kept = [];
-  for (const raw of String(text).split('\n')) {
+  for (const raw of splitSourceLines(text)) {
     const l = raw.trim();
     if (l === '') continue;
     const comment = /^(\/\/|\/\*|\*\/|\*)/.test(l);
@@ -102,7 +120,7 @@ export function gradedItemText(item, read) {
   if (region === undefined) return normaliseGradedSource(text);
   const begin = `// graded-region:${region}:begin`;
   const end = `// graded-region:${region}:end`;
-  const lines = text.split('\n');
+  const lines = splitSourceLines(text);
   const a = lines.findIndex((l) => l.trim() === begin);
   const b = lines.findIndex((l) => l.trim() === end);
   if (a < 0 || b < 0 || b <= a)
