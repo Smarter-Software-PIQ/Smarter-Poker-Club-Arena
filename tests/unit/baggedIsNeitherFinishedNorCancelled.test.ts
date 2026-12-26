@@ -81,7 +81,9 @@ describe('the lobby board', () => {
   it('stays listed on the club lobby and the tournament lobby, sorted with events under way', () => {
     const club = read('src/pages/ClubHomePage.tsx');
     expect(club).toMatch(/LOBBY_TOURNAMENT_STATUSES = \[[^\]]*'BAGGED'/);
-    expect(club).toMatch(/u === 'RUNNING' \|\| u === 'IN_PROGRESS' \|\| u === 'BAGGED'\) return 1/);
+    expect(club).toMatch(
+      /key === 'running' \|\| key === 'waitlist' \|\| key === 'full'\) return 2/
+    );
     const lobby = read('src/pages/tournament/TournamentLobbyPage.tsx');
     expect(lobby).toMatch(
       /\.in\('status', \['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'\]\)/

@@ -1,0 +1,153 @@
+#!/usr/bin/env node
+/**
+ * Who else is changing these files right now?
+ *
+ *   node scripts/agents/who-else.mjs                 the files this branch changes
+ *   node scripts/agents/who-else.mjs <path> [...]    before you start: these files
+ *        [--hours 24] [--branch <mine>] [--no-fetch]
+ *
+ * WHY (2026-12-26). Two chats built the same tournament fix on December 25. A
+ * claim (docs/BRANCH-CLAIMS.md) catches that only when both type the same
+ * feature name, and nobody has to claim. The files cannot be worded two ways.
+ *
+ * A branch is named when it was pushed in the last day and still differs from
+ * main in one of the files. Work that has landed does not: main then holds the
+ * same bytes, squashed or not. Your own lane (agent/<lane>/) is left out.
+ * Advice only: exit 0 whatever it finds, 4 when the branches cannot be read.
+ */
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+
+/** Files everybody adds a line to. Meeting there says nothing about the work. */
+export const SHARED_FILES = [
+  /^docs\/(changelog|laws\.d|history)\//,
+  /^(package(-lock)?\.json|server\/package(-lock)?\.json|CLAUDE\.md|\.github\/)/,
+  /(^|\/)(manifest|registry|ownership|allowlist)[^/]*\.(json|md)$/,
+];
+export const isShared = (path) => SHARED_FILES.some((p) => p.test(path));
+export const laneOf = (branch) => /^(agent\/[^/]+)\//.exec(branch)?.[1] ?? branch;
+
+/** Where the other branches are kept: out of sight of every branch list, and only this script writes it. */
+export const OTHERS = 'refs/who-else';
+const FETCH = [
+  'fetch',
+  '-q',
+  '--no-tags',
+  '--prune',
+  'origin',
+  '+refs/heads/main:refs/remotes/origin/main',
+  ...['agent', 'claude', 'codex'].map((p) => `+refs/heads/${p}/*:${OTHERS}/${p}/*`),
+];
+
+const git = (cwd, args) =>
+  execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
+const lines = (text) => (text ? text.split('\n') : []);
+
+/** path -> blob for what `ref` holds at `paths`; a missing path is absent. */
+function blobs(cwd, ref, paths) {
+  const found = new Map();
+  for (const row of lines(git(cwd, ['ls-tree', ref, '--', ...paths]))) {
+    const [meta, path] = row.split('\t');
+    found.set(path, meta.split(' ')[2]);
+  }
+  return found;
+}
+
+export function changedFiles(cwd, ref, main = 'origin/main') {
+  const base = git(cwd, ['merge-base', main, ref]);
+  return lines(git(cwd, ['diff', '--name-only', '--no-renames', base, ref])).filter(
+    (f) => !isShared(f)
+  );
+}
+
+/** Branches of other lanes that hold unlanded changes to `files`. */
+export function whoElse({
+  cwd,
+  files,
+  branch,
+  hours = 24,
+  now = Date.now(),
+  main = 'origin/main',
+}) {
+  const wanted = files.filter((f) => !isShared(f));
+  if (wanted.length === 0) return [];
+  const onMain = blobs(cwd, main, wanted);
+  const found = [];
+  const refs = lines(
+    git(cwd, ['for-each-ref', '--format=%(committerdate:unix) %(refname)', OTHERS])
+  );
+  for (const row of refs) {
+    const [at, ref] = row.split(' ');
+    const name = ref.replace(`${OTHERS}/`, '');
+    if (Number(at) * 1000 < now - hours * 3_600_000) continue;
+    if (/^(HEAD|main|agent-claims)$/.test(name) || laneOf(name) === laneOf(branch)) continue;
+    try {
+      const theirs = blobs(cwd, ref, wanted);
+      const differs = wanted.filter((f) => theirs.get(f) !== onMain.get(f));
+      if (differs.length === 0) continue;
+      const base = blobs(cwd, git(cwd, ['merge-base', main, ref]), differs);
+      // Behind main is not a change: the branch must have moved the file itself.
+      const own = differs.filter((f) => theirs.get(f) !== base.get(f));
+      if (own.length > 0) found.push({ branch: name, at: Number(at) * 1000, files: own });
+    } catch {
+      /* a branch that cannot be read is not evidence of anything */
+    }
+  }
+  return found.sort((a, b) => b.files.length - a.files.length || b.at - a.at);
+}
+
+function main(argv) {
+  const cwd = process.cwd();
+  const say = (s) => console.log(`[who-else] ${s}`);
+  const paths = [];
+  const opts = { hours: 24, fetch: true };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--no-fetch') opts.fetch = false;
+    else if (argv[i] === '--hours') opts.hours = Number(argv[++i]);
+    else if (argv[i] === '--branch') opts.branch = argv[++i];
+    else paths.push(argv[i]);
+  }
+  try {
+    if (opts.fetch) {
+      try {
+        execFileSync('git', FETCH, { cwd, stdio: 'ignore', timeout: 60_000 });
+      } catch {
+        say('could not fetch; answering from the branches this clone already knows.');
+      }
+    }
+    const branch = opts.branch ?? git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    const files = paths.length > 0 ? paths : changedFiles(cwd, 'HEAD');
+    const others = whoElse({ cwd, files, branch, hours: opts.hours });
+    if (others.length === 0) {
+      say(
+        `nobody else has unlanded changes to ${files.length === 1 ? files[0] : `these ${files.length} files`}.`
+      );
+      return 0;
+    }
+    for (const o of others.slice(0, 5)) {
+      const ago = Math.max(1, Math.round((Date.now() - o.at) / 60_000));
+      say(
+        `${o.branch} (pushed ${ago < 120 ? `${ago} min` : `${Math.round(ago / 60)} h`} ago) is changing:`
+      );
+      for (const f of o.files.slice(0, 6)) say(`    ${f}`);
+      if (o.files.length > 6) say(`    and ${o.files.length - 6} more`);
+    }
+    if (others.length > 5) say(`and ${others.length - 5} more branches.`);
+    say(
+      'Read its pull request before you go on. If it is the same work, stop and coordinate there.'
+    );
+    return 0;
+  } catch (error) {
+    say(`could not tell: ${error.message.split('\n')[0]}`);
+    return 4;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = main(process.argv.slice(2));
+}

@@ -529,7 +529,7 @@
   color: #dce5ef;
   background: linear-gradient(#152639, #06111e 65%);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--sd-body-radius, 6px);
   box-shadow: none;
   text-align: center;
   font:
@@ -945,6 +945,9 @@
     sans-serif;
 }
 .arena-workspace.club-members-page .members-search {
+  border-radius: var(--sd-body-radius) !important;
+  outline: var(--sd-body-outline);
+  outline-offset: var(--sd-body-offset);
   display: flex;
   align-items: center;
   min-height: 40px;
