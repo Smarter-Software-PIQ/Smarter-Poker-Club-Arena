@@ -30,6 +30,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --include=dev --no-audit --no-fund
 
 COPY tsconfig.json tsconfig.runtime.json tsconfig.emit.json ./
+COPY scripts/emit-engine.mjs ./scripts/
 COPY src/ ./src/
 
 # Exact-source release preflight performs the full typecheck and tests in CI.
@@ -54,7 +55,11 @@ COPY src/ ./src/
 # the 1024 MiB heap had 98 MiB left. 1152 MiB restores the room, still inside
 # the 2048 MiB no-swap builder (scripts/build-engine-image.sh); the fixed
 # ceiling in scripts/ci/engine-emit-heap-headroom.mjs moves to 1024 with it.
-RUN ulimit -c 0 && node --max-old-space-size=1152 ./node_modules/typescript/bin/tsc --project tsconfig.emit.json
+# 2026-12-25: the emit runs in batches of files (scripts/emit-engine.mjs: the
+# same compiler and project, the same bytes out). One program of every file had
+# grown to about 1,020 MiB; the need is now the largest batch, under 200 MiB,
+# and no longer grows with the engine. The bounds above are left as they are.
+RUN ulimit -c 0 && node --max-old-space-size=1152 ./scripts/emit-engine.mjs --project tsconfig.emit.json
 
 FROM node:22-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5
 
