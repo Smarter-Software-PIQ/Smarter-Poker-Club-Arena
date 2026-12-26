@@ -110,9 +110,9 @@ export default function StatsWorkspaceHeader({
       {shared ? (
         mast
       ) : (
-        <div className="stats-wolf">
+        <div className="stats-mast">
           {mast}
-          <div className="stats-wolf-meta">
+          <div className="stats-mast-meta">
             <b title={alias}>{alias}</b>
             <span>
               {tournament ? 'Tournaments' : 'Cash Games'} · {rangeLabel}

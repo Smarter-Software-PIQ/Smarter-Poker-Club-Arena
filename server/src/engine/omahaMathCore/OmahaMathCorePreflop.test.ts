@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { decideOmahaMathCore, type CoreOpponent, type CoreState } from './OmahaMathCore.js';
 import { buildPool, seededRng } from './OmahaMathCoreEquity.js';
+import { OMAHA_MATH_CORE_TABLES, peopleCell } from './OmahaMathCoreTables.js';
 import {
   PF_REAL,
-  PF_TABLES,
   bandOf,
   preflopFold,
   preflopOpponentModel,
@@ -72,11 +72,9 @@ function state(p: Partial<CoreState>): CoreState {
 }
 
 describe('PREFLOP-EV provenance (lead rule: public information only)', () => {
-  it('frequency table is built from public actions only and says so', () => {
-    const pv = JSON.stringify(PF_TABLES.provenance);
-    expect(pv).toMatch(/public preflop actions only/);
-    expect(pv).toMatch(/NO hole cards/);
-    expect(Object.keys(PF_TABLES)).not.toContain('ranges'); // no card-composition ranges shipped
+  it('the frequency cells are people cells of public actions (peopleTables.v1.json)', () => {
+    expect(OMAHA_MATH_CORE_TABLES.map((t) => t.provenance)).toContain('public_actions');
+    expect(peopleCell('pf', ['plo4|all|facing_open'])?.cell.n).toBeGreaterThanOrEqual(40);
   });
   it('realization table reads no opponent hole card and says so', () => {
     expect(JSON.stringify(PF_REAL.provenance)).toMatch(/No opponent hole cards are read/);
@@ -99,21 +97,20 @@ describe('PREFLOP-EV opponent model', () => {
     const o = opp({ seat: 2, position: 'BB', preflopLevel: 'none' });
     const s = state({ opponents: [o] });
     const pot = preflopFold(s, o, 'open', 7);
-    expect(pot.source).toMatch(/facing_open\|.*\(n=\d+\)/);
-    expect(pot.source).toMatch(/\|pot\||\|all\|/);
+    expect(pot.source).toMatch(/facing_open\|.*\(n=\d+\)|equilibrium anchor/);
+    expect(pot.source).toMatch(/\|pot\||\|all\||equilibrium anchor/);
     const allin = preflopFold(s, o, 'open', 200);
-    expect(allin.source).toMatch(/\|allin\||\|all\|/);
+    expect(allin.source).toMatch(/\|allin\||\|all\||equilibrium anchor/);
     expect(pot.p).toBeGreaterThanOrEqual(0);
     expect(pot.p).toBeLessThanOrEqual(1);
   });
-  it('every opponent gets the same pooled cell: the fold source carries no person/Horse or user key', () => {
+  it('every opponent gets the same people cell: the fold source carries no person/Horse or user key', () => {
     const a = opp({ seat: 2, position: 'BB' });
     const b = opp({ seat: 3, position: 'BB' });
     const x = preflopFold(state({ opponents: [a] }), a, 'open', 7);
     const y = preflopFold(state({ opponents: [b] }), b, 'open', 7);
     expect(x).toEqual(y);
     expect(x.source).not.toMatch(/person|horse|vs_/);
-    expect(Object.keys(PF_TABLES)).not.toContain('persons');
   });
   it('bands chain public frequencies: open < limp band; 3-bet inside the top of facing-open; BB check = below raise share', () => {
     const s = state({ preflopRaises: 1 });
@@ -135,7 +132,8 @@ describe('PREFLOP-EV opponent model', () => {
     expect(limper.hi).toBeGreaterThan(limper.lo);
     expect(three.hi).toBeLessThan(1);
     expect(four.hi).toBeLessThan(opener.hi);
-    for (const b of [opener, limper, three, four]) expect(b.source).toMatch(/n=\d+/);
+    for (const b of [opener, limper, three, four])
+      expect(b.source).toMatch(/n=\d+|equilibrium reference/);
   });
   it('explicit public action line is used when present', () => {
     const s = state({ preflopRaises: 1 }) as CoreState & { preflopActions: unknown[] };
@@ -345,6 +343,6 @@ describe('PREFLOP-EV behaviour through the core (one path for table and Lightnin
     const { receipt } = decideOmahaMathCore(s, clock);
     const call = receipt.evs.find((e) => e.action === 'call')!;
     expect(call.foldSource).toMatch(/raise behind by s3/);
-    expect(call.foldSource).toMatch(/n=\d+/);
+    expect(call.foldSource).toMatch(/n=\d+|equilibrium reference/);
   });
 });

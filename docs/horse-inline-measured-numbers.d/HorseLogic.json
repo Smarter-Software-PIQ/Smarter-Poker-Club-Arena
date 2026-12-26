@@ -1,0 +1,51 @@
+{
+  "source": "src/engine/HorseLogic.ts",
+  "measured": {
+    "PLO6_RIVER_FOLD_BEAT_PROB": {
+      "whose": "pooled",
+      "measures": "V58 PLO6 RIVER NUT DISCIPLINE (2026-10-25)  Dan",
+      "populations": "untested"
+    },
+    "PLO6_RIVER_UNPAIRED_FOLD_BEAT_PROB": {
+      "whose": "pooled",
+      "measures": "V59. a board with no pair",
+      "populations": "untested"
+    },
+    "V79_CAP": {
+      "whose": "horses",
+      "measures": "(net + chips already invested at the node, in bb), not a win rate, so chops carry their fractional pot return and turn calls include all later betting"
+    },
+    "continueBase": {
+      "whose": "league",
+      "measures": "TUNED (duplicate-deal ablation)"
+    }
+  },
+  "assumed": {
+    "V54_PRIOR_VALUE_SHARE": "Value-to-air ratio assumed when the public ranges cannot be sampled.",
+    "hudStat ${sk}.fRaise = 0.52": "the prior handed to the lifetime read: how often players do this, typed at the call with no measurement named",
+    "hudStat ${sk}.rBet.hu = 0.09": "the prior handed to the lifetime read: how often players do this, typed at the call with no measurement named",
+    "hudStat pf.4bet = 0.08": "the prior handed to the lifetime read: how often players do this, typed at the call with no measurement named",
+    "hudStat pf.f3bet = 0.5": "the prior handed to the lifetime read: how often players do this, typed at the call with no measurement named",
+    "hudStat r.betCk = 0.34": "the prior handed to the lifetime read: how often players do this, typed at the call with no measurement named",
+    "hudStat sd.strong.${sk} = 0.22": "the prior handed to the lifetime read: how often players do this, typed at the call with no measurement named",
+    "hudStat sd.wsd = 0.5": "the prior handed to the lifetime read: how often players do this, typed at the call with no measurement named",
+    "hudStat vs.${sk}.lead.${sizeKey} = 0.22": "the prior handed to the lifetime read: how often players do this, typed at the call with no measurement named",
+    "hudStat vs.${sk}.raise.${sizeKey} = 0.22": "the prior handed to the lifetime read: how often players do this, typed at the call with no measurement named",
+    "hudStat vs.${sk}.stab.${sizeKey} = 0.22": "the prior handed to the lifetime read: how often players do this, typed at the call with no measurement named"
+  },
+  "rules": {
+    "COLD_CALL_BEHIND_RATE_MARGIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_BIG_BET_POT_SHARE": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate",
+    "SATELLITE_SEAT_PRICE_EQUITY_NOISE": "a numerical tolerance, normal quantile, sampling step or simulation error, not play anybody was counted at",
+    "V88_COMMITMENT_MAX_PRICE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "VPIP_CALLDOWN_MAX_STACK_SHARE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "VPIP_FLOOR_MARGIN_SIGMAS": "a numerical tolerance, normal quantile, sampling step or simulation error, not play anybody was counted at",
+    "actionBehind38": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "cap80": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "holdemRiverBoatLead": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "hwBb": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "limpBehind": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "posEdge": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "riverNoNearLock15": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

@@ -1,10 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
-import {
-  PromoPlayThroughFigure,
-  PromoPlayThroughInline,
-} from '../../src/components/wallet/PromoPlayThroughProgress';
+import { PromoPlayThroughFigure } from '../../src/components/wallet/PromoPlayThroughProgress';
 import { parsePromoPlayThrough } from '../../src/services/PromoPlayThroughService';
 const summary = parsePromoPlayThrough({
   success: true,
@@ -23,7 +20,7 @@ afterEach(cleanup);
 it('opens the same details outside clipping ancestors and closes with Escape or an outside tap', async () => {
   const view = render(
     <div style={{ overflow: 'hidden', height: 24 }}>
-      <PromoPlayThroughInline summary={summary} />
+      <PromoPlayThroughFigure summary={summary} />
     </div>
   );
   const help = screen.getByLabelText('Promo Play Through Details');
@@ -72,5 +69,5 @@ it('removes the open help when the final restricted chips complete or bust', asy
     />
   );
   expect(screen.queryByLabelText('Promo Play Through Details')).toBeNull();
-  expect(screen.queryByText(/Pay Rake And Tournament Fees To Unlock/)).toBeNull();
+  expect(screen.queryByText(/You Can Play With All Your Free Chips Right Away/)).toBeNull();
 });

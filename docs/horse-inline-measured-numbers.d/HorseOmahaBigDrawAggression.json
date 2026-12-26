@@ -1,0 +1,16 @@
+{
+  "source": "src/engine/HorseOmahaBigDrawAggression.ts",
+  "measured": {
+    "OMAHA_BIG_DRAW_PRIOR_FOLD_TO_BET": {
+      "whose": "people",
+      "measures": "Fold to a bet when no read exists"
+    },
+    "OMAHA_BIG_DRAW_RAISE_FOLD_SCALE": {
+      "whose": "people",
+      "measures": "A bettor facing a raise folds this share as often as a checker facing a bet"
+    }
+  },
+  "rules": {
+    "OMAHA_BIG_DRAW_NUT_END_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

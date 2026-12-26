@@ -13,6 +13,25 @@ export const ADD_ON_NOT_SERVED = 'ADDON_NOT_SERVED';
 
 const PLATFORM_CODES = new Set(['57014', '55P03', '40001', '40P01', '53300', 'PGRST003']);
 
+/**
+ * The purchase had no answer: this page stopped waiting, or the connection
+ * dropped. The database may have made it (Nightly 35K, 2026-12-25: a player's
+ * add-on was bought in time and the page still said he had missed it). An
+ * answer from the database, refusal or not, always carries its code.
+ */
+export function addOnUnanswered(error: unknown): boolean {
+  const { code, name, message } = (error ?? {}) as {
+    code?: unknown;
+    name?: unknown;
+    message?: unknown;
+  };
+  if (code) return false;
+  return (
+    ['RequestDeadlineError', 'TimeoutError'].includes(String(name ?? '')) ||
+    /Failed to fetch|NetworkError|Load failed/i.test(String(message ?? ''))
+  );
+}
+
 export function addOnNotServedCode(
   error: unknown,
   clickedAtMs: number,

@@ -1,0 +1,12 @@
+{
+  "source": "src/engine/HorseOmahaValueSizeBand.ts",
+  "measured": {
+    "OMAHA_VALUE_SIZE_FULL_POT_KEEP": {
+      "whose": "horses",
+      "measures": "Measured keep shares by street (header; A/repairs/NUT-SIZE/MEASUREMENT.md, a2.out)."
+    }
+  },
+  "rules": {
+    "OMAHA_VALUE_SIZE_FULL_POT_FROM": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

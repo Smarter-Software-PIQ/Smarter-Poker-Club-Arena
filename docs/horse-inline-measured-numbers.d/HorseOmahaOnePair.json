@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseOmahaOnePair.ts",
+  "rules": {
+    "ONE_PAIR_RIVER_FOLD_MIN_POT_FRAC": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate",
+    "ONE_PAIR_STACK_OFF_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

@@ -11,6 +11,7 @@ import type { ComplaintAction, ExtractedHand } from '../engine/HorseComplaintRep
 import { AsOfOpponentMemory, type HistoryHand } from './ReplayOpponentMemory.js';
 import {
   AsOfBetRead,
+  armDecisionOpts,
   memoryModeOf,
   productionBetReadHandOf,
   replayJob,
@@ -287,5 +288,26 @@ describe('the replay refuses to grade with memory off unless asked by name, and 
     );
     expect(lines[0]!.error).toMatch(/needs the decision time/);
     expect(lines[0]!.arms).toBeUndefined();
+  });
+});
+
+describe('an arm can turn an option of the production set off (-name)', () => {
+  const rows = [{ option: 'omahaBareOverpairOopFlopCheck', state: 'on' }];
+  it('the arm decides with that option off, the off arm still with it on, and `name` still turns one on', () => {
+    const of = armDecisionOpts(rows as never, {
+      no: ['-omahaBareOverpairOopFlopCheck'],
+      yes: ['omahaNoCategoricalRules'],
+    });
+    expect(of('off', uuid(1)).omahaBareOverpairOopFlopCheck).toBe(true);
+    expect(of('no', uuid(1)).omahaBareOverpairOopFlopCheck).toBe(false);
+    expect(of('yes', uuid(1))).toMatchObject({
+      omahaBareOverpairOopFlopCheck: true,
+      omahaNoCategoricalRules: true,
+    });
+  });
+  it('a name that is not a registered option is refused', () => {
+    expect(() => armDecisionOpts(rows as never, { no: ['-noSuchOption'] })).toThrow(
+      /not a registered option/
+    );
   });
 });
