@@ -46,6 +46,8 @@ export interface TournamentHudSummary {
   hero_added_on: boolean;
   hero: TournamentHudSummaryHero | null;
   top_players: TournamentHudSummaryTopPlayer[];
+  /** Optional server-computed top-10% stack cutoff (exact even above 500 active players). */
+  top_10_pct_cutoff?: number | null;
 }
 
 export interface ReadTournamentHudSummaryOptions {
@@ -225,6 +227,7 @@ function parseSummaryPayload(raw: unknown): TournamentHudSummary | null {
     });
   }
 
+  const top10Cutoff = toNullableFiniteNumber(r.top_10_pct_cutoff);
   return {
     active_count: Math.max(0, Math.trunc(activeCount)),
     total_count: Math.max(0, Math.trunc(totalCount)),
@@ -236,6 +239,9 @@ function parseSummaryPayload(raw: unknown): TournamentHudSummary | null {
     hero_added_on: r.hero_added_on === true,
     hero,
     top_players: topPlayers,
+    ...(top10Cutoff !== null && top10Cutoff > 0
+      ? { top_10_pct_cutoff: Math.trunc(top10Cutoff) }
+      : {}),
   };
 }
 

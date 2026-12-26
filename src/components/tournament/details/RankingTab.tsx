@@ -1526,6 +1526,10 @@ function RankingTabForTournament({
             <span className="rk-meter-legend__tick" />
             Avg Marker
           </span>
+          <span className="rk-meter-legend__item">
+            <span className="rk-meter-legend__swatch rk-meter-legend__swatch--top-ten" />
+            Top 10% Stack
+          </span>
         </div>
       )}
 

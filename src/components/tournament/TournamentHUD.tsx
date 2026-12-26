@@ -374,12 +374,20 @@ export function computeTopTenPercentStackCutoffFromSummary(summary: {
   largest_stack: number;
   smallest_stack: number;
   top_players?: ReadonlyArray<{ chips: number }>;
+  top_10_pct_cutoff?: number | null;
 }): number | null {
   const activeCount = summary.active_count;
   if (!Number.isFinite(activeCount) || activeCount < 2) return null;
   if (!Number.isFinite(summary.largest_stack) || summary.largest_stack <= 0) return null;
   if (Number.isFinite(summary.smallest_stack) && summary.largest_stack <= summary.smallest_stack) {
     return null;
+  }
+  if (
+    summary.top_10_pct_cutoff != null &&
+    Number.isFinite(summary.top_10_pct_cutoff) &&
+    summary.top_10_pct_cutoff > 0
+  ) {
+    return Math.trunc(summary.top_10_pct_cutoff);
   }
   const topPlayers = summary.top_players;
   if (!Array.isArray(topPlayers) || topPlayers.length === 0) return null;
@@ -1048,6 +1056,7 @@ function areEngineHudSnapshotsEqual(
     a.isClockPaused === b.isClockPaused &&
     a.playersRemaining === b.playersRemaining &&
     a.averageStack === b.averageStack &&
+    a.topTenPercentStackCutoff === b.topTenPercentStackCutoff &&
     a.prizePool === b.prizePool &&
     a.prizePoolFinalized === b.prizePoolFinalized &&
     a.handForHand === b.handForHand &&
@@ -2375,6 +2384,10 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   lastBoundarySigRef.current = row
     ? `${resolvedLevelIndex ?? -1}|${effectivePause.kind}|${pauseEndKey}|${isBreak}|${maintenanceClockFrozen()}|${lastRebuyLevel}|${addOnOpenNow}|${nextBreakMinBucket ?? ''}`
     : '';
+  const shownTopTenCutoff =
+    freshEngineHud?.topTenPercentStackCutoff !== undefined
+      ? freshEngineHud.topTenPercentStackCutoff
+      : (fieldNow?.topTenPercentStackCutoff ?? null);
   const snapshotSig = row
     ? JSON.stringify([
         scopeKey,
@@ -2394,7 +2407,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
         handForHand ?? null,
         fieldNow?.heroBountiesWon ?? null,
         fieldNow?.heroBountyEarnings ?? null,
-        fieldNow?.topTenPercentStackCutoff ?? null,
+        shownTopTenCutoff,
         row.status === 'RUNNING',
         snapshotEndsAtMs !== null,
       ])
@@ -2442,7 +2455,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       isRunning: row.status === 'RUNNING',
       heroBountiesWon: fieldNow?.heroBountiesWon ?? null,
       heroBountyEarnings: fieldNow?.heroBountyEarnings ?? null,
-      topTenPercentStackCutoff: fieldNow?.topTenPercentStackCutoff ?? null,
+      topTenPercentStackCutoff: shownTopTenCutoff,
     });
   }, [
     hidden,
@@ -2461,7 +2474,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     shownRank,
     fieldNow?.heroBountiesWon,
     fieldNow?.heroBountyEarnings,
-    fieldNow?.topTenPercentStackCutoff,
+    shownTopTenCutoff,
     cur?.smallBlind,
     cur?.bigBlind,
     cur?.ante,

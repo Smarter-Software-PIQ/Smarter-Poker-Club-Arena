@@ -96,6 +96,8 @@ export interface TournamentEngineHudSnapshot {
   /** The engine says playersRemaining is the recorded field, not a count of chairs. */
   playersRecorded?: boolean;
   averageStack?: number;
+  /** Optional top-10% active stack cutoff pushed by the engine for instant cross-table highlights. */
+  topTenPercentStackCutoff?: number | null;
   prizePool?: number;
   prizePoolFinalized?: boolean;
   handForHand?: boolean;
@@ -189,6 +191,12 @@ export function extractTournamentEngineHudSnapshot(
   if (bool(raw.playersRecorded ?? raw.players_recorded) === true) out.playersRecorded = true;
   const averageStack = num(raw.averageStack ?? raw.average_stack);
   if (averageStack !== undefined) out.averageStack = Math.max(0, Math.trunc(averageStack));
+  const topTenCutoff = num(raw.topTenPercentStackCutoff ?? raw.top_ten_percent_stack_cutoff);
+  if (topTenCutoff !== undefined && topTenCutoff > 0) {
+    out.topTenPercentStackCutoff = Math.trunc(topTenCutoff);
+  } else if (raw.topTenPercentStackCutoff === null || raw.top_ten_percent_stack_cutoff === null) {
+    out.topTenPercentStackCutoff = null;
+  }
   const prizePool = num(raw.prizePool ?? raw.prize_pool);
   if (prizePool !== undefined && prizePool >= 0) out.prizePool = prizePool;
   const prizePoolFinalized = bool(raw.prizePoolFinalized ?? raw.prize_pool_finalized);
