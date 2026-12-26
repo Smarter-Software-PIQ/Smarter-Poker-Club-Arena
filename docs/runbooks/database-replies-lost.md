@@ -31,7 +31,7 @@ the write stops dealing on that hand
 Both alerts stay firing for ten minutes after the last lost reply, so a
 choppy link is one episode, and then resolve on their own.
 
-## `EngineIsAskingTheDatabaseAgain`
+## `DatabaseRepliesLate`
 
 A warning that comes before the other two. A table that waits on a late reply
 sends the request again after one second and uses whichever answer arrives first

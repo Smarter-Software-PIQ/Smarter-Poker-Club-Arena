@@ -165,7 +165,7 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "database_health"
     },
-    "EngineIsAskingTheDatabaseAgain": {
+    "DatabaseRepliesLate": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
         "server/src/services/supabase/lateReplyAskAgain.ts",

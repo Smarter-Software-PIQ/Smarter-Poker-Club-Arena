@@ -47,7 +47,7 @@ describe('the lost-database-reply alarm', () => {
   });
 
   it('warns while tables still ride out late replies on their second answer', () => {
-    const asking = rule('EngineIsAskingTheDatabaseAgain');
+    const asking = rule('DatabaseRepliesLate');
     expect(asking.expr).toContain('poker_db_late_reply_total{outcome="asked"}[2m])) >= 15');
     expect(asking.expr).toContain('poker_db_late_reply_total{outcome="capped"}[2m])) > 0');
     expect(asking.labels).toMatchObject({ severity: 'warning', component: 'database' });

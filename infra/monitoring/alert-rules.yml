@@ -661,7 +661,7 @@ groups:
       # 6 in two minutes. Fifteen is a link going bad while players still see
       # nothing. A capped copy means more replies were late at once than the
       # engine may ask for again, so tables are waiting.
-      - alert: EngineIsAskingTheDatabaseAgain
+      - alert: DatabaseRepliesLate
         expr: |
           sum(increase(poker_db_late_reply_total{outcome="asked"}[2m])) >= 15
           or
