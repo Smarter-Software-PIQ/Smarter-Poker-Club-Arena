@@ -1056,6 +1056,17 @@ export function testedBase(git, base, prHead) {
   }
 }
 
+/** testedBase for a CI step: the event's base and the pull request head from its environment. */
+export function testedBaseOfStep(cwd, env = process.env) {
+  const git = (...args) =>
+    execFileSync('git', args, {
+      cwd,
+      env: gitEnvironmentForCwd(),
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  return testedBase(git, env.CI_BASE_SHA, env.CI_PR_HEAD_SHA);
+}
+
 export function classifyGitChanges({ cwd, base, head }) {
   const uncertain = () => ({
     complete: false,
@@ -1100,15 +1111,7 @@ export function classifyGitChanges({ cwd, base, head }) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const result = classifyGitChanges({
     cwd: process.cwd(),
-    base: testedBase(
-      (...args) =>
-        execFileSync('git', args, {
-          env: gitEnvironmentForCwd(),
-          stdio: ['ignore', 'pipe', 'ignore'],
-        }),
-      process.env.CI_BASE_SHA,
-      process.env.CI_PR_HEAD_SHA
-    ),
+    base: testedBaseOfStep(process.cwd()),
     head: process.env.CI_HEAD_SHA,
   });
   if (!result.complete)

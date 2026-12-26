@@ -162,6 +162,12 @@ describe('a change is judged by its own files', () => {
       expect(lines[i + 1].trim(), `ci.yml:${i + 1}`).toBe(
         'CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}'
       );
+    // The scripts those steps run read it, and none compares with the event's base directly.
+    for (const file of ['classify-ci-changes', 'graded-code-touch', 'run-docs-readers']) {
+      const source = readFileSync(resolve(`scripts/ci/${file}.mjs`), 'utf8');
+      expect(source, file).toMatch(/base: testedBaseOfStep\(/);
+      expect(source, file).not.toMatch(/base: process\.env\.CI_BASE_SHA/);
+    }
     expect(lines.join('\n')).toContain('base=$(node scripts/ci/tested-base.mjs)');
   });
 });
