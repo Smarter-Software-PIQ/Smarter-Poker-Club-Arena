@@ -42,4 +42,4 @@ Not graded. How rare it is: on Dec 22 to 24 raise respect fired in 11 of 2,501,6
 
 ## Off Status
 
-- Off status: bars set 2026-12-25, grade days from 2026-12-27, not booked yet: the lane lead books it. Too rare to matter much (2 actions in three days).
+- Off status: needs a test. Bars set 2026-12-25, grade days from 2026-12-27; the lane lead books it. It acts rarely (the live read changed 2 actions in three days).
