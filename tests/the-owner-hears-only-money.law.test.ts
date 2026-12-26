@@ -36,17 +36,16 @@ function latest(fn: string): { file: string; body: string } {
     `CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+${fn.replace(/\./g, '\\.')}\\s*\\(`,
     'i'
   );
-  let found: { file: string; body: string } | undefined;
-  for (const file of files) {
+  for (let i = files.length - 1; i >= 0; i -= 1) {
+    const file = files[i];
     const sql = readFileSync(join(DIR, file), 'utf8');
     const m = head.exec(sql);
     if (!m) continue;
     const rest = sql.slice(m.index);
     const end = rest.search(/\$(function|fn)\$;/);
-    found = { file, body: end > 0 ? rest.slice(0, end) : rest };
+    return { file, body: end > 0 ? rest.slice(0, end) : rest };
   }
-  if (!found) throw new Error(`no definition of ${fn}`);
-  return found;
+  throw new Error(`no definition of ${fn}`);
 }
 
 describe('the owner hears only money', () => {

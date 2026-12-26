@@ -2222,7 +2222,13 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           this.requestUrgentEliminationSweepAfter(TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS);
           return;
         }
-        if (satelliteFinish === 'continue') {
+        // When a cohort satellite is still entry_open (prize_pool_finalized = false),
+        // checkSatelliteQualifierCompletion answers 'continue' so tables keep dealing
+        // normally while > 1 players remain - EXCEPT when the entire field has busted
+        // down to <= 1 survivor before the entry/rebuy/add-on window expires, in which
+        // case finishStage must run the remainingCount <= 1 check below so
+        // finishTournament atomically closes, funds, and settles the decided satellite.
+        if (satelliteFinish === 'continue' && !this.lastSatelliteQualifierEntryOpen) {
           if (completedStage(3)) return;
           break finishStage;
         }
@@ -2307,6 +2313,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           );
           this.requestUrgentEliminationSweepAfter(TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS);
         } else if (remainingCount > 1) {
+          if (satelliteFinish === 'continue') {
+            if (completedStage(3)) return;
+            break finishStage;
+          }
           // A hand may complete while this read is in flight. A closed field
           // cannot grow; never overwrite a newer synchronous bust hint upward.
           this.mysteryPlayersRemainingHint = this.prizePoolFinalized
@@ -7420,9 +7430,13 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     return false;
   }
 
+  /** True when the most recent checkSatelliteQualifierCompletion read answered entry_open. */
+  protected lastSatelliteQualifierEntryOpen = false;
+
   private async checkSatelliteQualifierCompletion(): Promise<
     'legacy' | 'continue' | 'pending' | 'complete'
   > {
+    this.lastSatelliteQualifierEntryOpen = false;
     if (!this.isCohortSatellite()) return 'legacy';
     // Every 'pending' names its reason. A boundary held past its bound pages
     // that reason (noteSatelliteBoundaryPending); nothing else reads it.
@@ -7456,6 +7470,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // subtracted again even if the answer already excludes it (runs low).
       bustsAtRead = this.satelliteBustsReported;
       const answer = await readSatelliteQualifierState(this.tournamentId);
+      this.lastSatelliteQualifierEntryOpen = answer.state === 'entry_open';
       // Record the watermark whenever the authority already proves the
       // boundary is unneeded (matches satelliteBoundaryIsUnneeded):
       //  - 'entry_open' while prize_pool_finalized is still false (bounded by
@@ -7876,6 +7891,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // An unreadable state can neither select winners nor release a bust
       // boundary. The existing manager continuation retains its work.
       // Nor can it vouch for the field: every bust holds until a fresh read.
+      this.lastSatelliteQualifierEntryOpen = false;
       this.satelliteFieldWatermark = null;
       reportError(error, 'Tournament.satellite_qualifiers_state_unavailable');
       return pending(`qualifier_state_unreadable: ${describeError(error).slice(0, 160)}`);

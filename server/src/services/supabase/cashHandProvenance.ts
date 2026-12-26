@@ -1,4 +1,5 @@
 import { supabase } from './client.js';
+import { recordEndedOccupancy } from './endedOccupancies.js';
 import type { HandSeatGeneration } from '../../engine/handSeatGeneration.js';
 
 export interface CashManifestParticipant {
@@ -8,6 +9,59 @@ export interface CashManifestParticipant {
   occupancy_id: string;
   stack_before: number;
   is_horse: boolean;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Raised when `fn_cash_capture_hand_manifest` proves under `FOR SHARE` that one
+ * or more candidate participant seats have already been vacated (`left_at IS NOT NULL`)
+ * or replaced before a card is dealt. Each vacated occupancy is recorded in
+ * `endedOccupancies` immediately so neither this hand nor any stale pre-warmed
+ * roster can deal the departed stay.
+ */
+export class CashManifestSeatVacatedError extends Error {
+  readonly manifestId: string;
+  readonly vacatedOccupancies: readonly string[];
+
+  constructor(manifestId: string, vacatedOccupancies: readonly string[]) {
+    super(
+      `Cash hand manifest refused pre-deal: ${vacatedOccupancies.length} participant seat(s) already vacated (${vacatedOccupancies.join(', ')})`
+    );
+    this.name = 'CashManifestSeatVacatedError';
+    this.manifestId = manifestId;
+    this.vacatedOccupancies = Object.freeze([...vacatedOccupancies]);
+  }
+}
+
+function extractVacatedOccupancies(
+  data: Record<string, unknown>,
+  roster: readonly CashManifestParticipant[]
+): string[] {
+  const vacated = new Set<string>();
+  if (Array.isArray(data.vacated_occupancies)) {
+    for (const raw of data.vacated_occupancies) {
+      if (typeof raw === 'string' && UUID_RE.test(raw)) {
+        vacated.add(raw);
+      }
+    }
+  }
+  if (Array.isArray(data.issues)) {
+    for (const issue of data.issues) {
+      if (!issue || typeof issue !== 'object') continue;
+      const rec = issue as Record<string, unknown>;
+      if (rec.seat_vacated !== true) continue;
+      if (typeof rec.occupancy_id === 'string' && UUID_RE.test(rec.occupancy_id)) {
+        vacated.add(rec.occupancy_id);
+        continue;
+      }
+      if (typeof rec.user_id === 'string') {
+        const match = roster.find((p) => p.user_id === rec.user_id);
+        if (match?.occupancy_id) vacated.add(match.occupancy_id);
+      }
+    }
+  }
+  return [...vacated];
 }
 
 const CAPTURE_ATTEMPTS = 3;
@@ -49,9 +103,16 @@ export async function captureCashHandProvenance(
   if (
     data?.version !== 1 ||
     typeof data.manifest_id !== 'string' ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.manifest_id)
+    !UUID_RE.test(data.manifest_id)
   ) {
     throw new Error('Cash provenance capture returned an invalid receipt');
+  }
+  const vacatedOccupancies = extractVacatedOccupancies(data as Record<string, unknown>, roster);
+  if (vacatedOccupancies.length > 0) {
+    for (const occupancyId of vacatedOccupancies) {
+      recordEndedOccupancy(occupancyId);
+    }
+    throw new CashManifestSeatVacatedError(data.manifest_id, vacatedOccupancies);
   }
   return data.manifest_id;
 }

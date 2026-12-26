@@ -45,6 +45,7 @@ import { captureHandSeatGenerations } from './handSeatGeneration.js';
 import {
   bindCashHandManifest,
   captureCashHandProvenance,
+  CashManifestSeatVacatedError,
   type CashManifestParticipant,
 } from '../services/supabase/cashHandProvenance.js';
 import { INSTANCE_ID } from '../services/tableLease.js';
@@ -3617,7 +3618,16 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       participants,
       INSTANCE_ID,
       lease.generation
-    ).catch(() => null);
+    ).catch((err) => {
+      if (err instanceof CashManifestSeatVacatedError) {
+        this.seatedPlayers = this.withoutCashedOutStays(this.seatedPlayers);
+        this.preparedLoadSeats = null;
+        if (this.preparedHandNumberValue?.n === n) {
+          this.preparedHandNumberValue = null;
+        }
+      }
+      return null;
+    });
     this.preparedCashManifest = { n, key, id, players };
     // Capture this attempt's release. A stale response cannot open a later pass.
     const release = this.releaseManifestExits;
@@ -3653,6 +3663,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     ) {
       const id = await prepared.id;
       if (id !== null) return id;
+      const vacatedFromPrepared = participants
+        .map((p) => p.occupancy_id)
+        .filter((occId) => isOccupancyCashedOut(occId));
+      if (vacatedFromPrepared.length > 0) {
+        throw new CashManifestSeatVacatedError(
+          '00000000-0000-0000-0000-000000000000',
+          vacatedFromPrepared
+        );
+      }
       // The prepared call failed or lost its reply. The identical request is
       // answered with the stored manifest, so asking again is the same retry
       // captureCashHandProvenance already makes.
@@ -4376,14 +4395,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             (current.leave_pending !== true ||
               (!this.isTournamentTable() && this.isBlindedOff(current.user_id)))
         ) &&
+        // Paid or moved and gone, whatever an older roster read says (2026-12-25).
+        !isOccupancyCashedOut(p.occupancy_id) &&
         (this.isTournamentTable() ||
           ((!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
             this.isBlindedOff(p.user_id)) &&
             !this.waitingForBB.has(p.user_id) &&
             !this.isHeldForSwap(p.user_id) &&
-            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id) &&
-            // Paid and gone, whatever an older roster read says (2026-12-25).
-            !isOccupancyCashedOut(p.occupancy_id)))
+            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)))
     );
   }
 
@@ -5672,6 +5691,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           if (this.loopPhase === 'deal_manifest') {
             this.setLoopPhase?.('dealing');
             this.cashBreachSpan?.enter('dealing');
+          }
+          if (error instanceof CashManifestSeatVacatedError) {
+            this.seatedPlayers = this.withoutCashedOutStays(this.seatedPlayers);
+            this.preparedLoadSeats = null;
+            unstartedCause = 'manifest_seat_vacated_before_deal';
+            return;
           }
           reportError(error, 'Accounting.original_cash_manifest');
         }

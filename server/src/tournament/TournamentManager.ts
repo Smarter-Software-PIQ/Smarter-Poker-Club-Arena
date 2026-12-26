@@ -100,6 +100,7 @@ import type { TableBreakPolicy } from '../engine/TableBalancer.js';
 import { satelliteTargetIdOf, tableBreakPolicyFor } from './tableBreakPolicy.js';
 import { announceSeatArrival, settleSeatArrival } from '../cluster/seatBoundarySignals.js';
 import { noteTournamentPlayerMoved } from '../observability/movedPlayerWait.js';
+import { recordEndedOccupancy } from '../services/supabase/endedOccupancies.js';
 
 /** Lease owns the implementation and the actual global registry. */
 interface BreakRetirementBinding {
@@ -7455,8 +7456,22 @@ export class TournamentManager extends TournamentManagerEliminations {
     receipt: { sourceSeatNumber: number; destinationSeatNumber: number }
   ): void {
     // Every certified landing, whoever made it: a board read before it no
-    // longer shows that chair free (doorChairFromPlanBoard).
+    // longer shows that chair free (doorChairFromPlanBoard), and the vacated
+    // source stay can never be dealt again on a stale pre-warmed roster.
     this.seatLandedAt.set(toTableId, { atMs: Date.now(), batch: this.currentSeatMoveBatch });
+    try {
+      const sourceEngine =
+        this.tableEngines?.get?.(fromTableId) ?? this.gameServer?.getTableEngine?.(fromTableId);
+      const sourceOccupancyId = sourceEngine?.getSeatedOccupancyId?.(
+        userId,
+        receipt.sourceSeatNumber
+      );
+      if (sourceOccupancyId) {
+        recordEndedOccupancy(sourceOccupancyId);
+      }
+    } catch {
+      /* optional test doubles need not implement table lookup */
+    }
     try {
       tableStateHub.emitEvent(fromTableId, {
         type: 'seat_moved',
