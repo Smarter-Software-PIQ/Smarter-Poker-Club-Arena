@@ -19,6 +19,17 @@ BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
 
+-- A horse-only game never holds Lightning up (#12640). The drive reads that answer and does not derive it, so this file
+-- installs only over a state reader that still asks for it.
+DO $asks_for_people$
+BEGIN
+  IF position('fn_cash_cluster_human_demand' IN
+       (SELECT prosrc FROM pg_proc WHERE oid = 'public.fn_cash_cluster_lightning_state(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'LIGHTNING_STATE_NO_LONGER_ASKS_FOR_PEOPLE';
+  END IF;
+END
+$asks_for_people$;
+
 CREATE OR REPLACE FUNCTION public.fn_cash_cluster_lightning_drive(p_game_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -339,6 +350,23 @@ AS $function$
                         AND c.lifecycle_status = 'retired')
    ORDER BY g.created_at;
 $function$;
+
+-- @probe-for: public.fn_cash_cluster_lightning_drive
+-- An empty game, which the new block answers without a write; none on file is answered "not_found".
+DO $probe$
+BEGIN
+  PERFORM public.fn_cash_cluster_lightning_drive(coalesce((
+    SELECT g.id FROM public.cash_games g
+     WHERE g.cluster_mode = 'must_move' AND g.lightning_on_condition_since IS NULL
+       AND (g.ruleset_snapshot #> '{lightning,always_on}') IS DISTINCT FROM 'true'::jsonb
+       AND NOT EXISTS (SELECT 1 FROM public.lightning_cluster_drain d WHERE d.cluster_id = g.id AND d.completed_at IS NULL)
+       AND NOT EXISTS (SELECT 1 FROM public.tables t WHERE t.cluster_id = g.id AND coalesce(t.lifecycle, '') <> 'closed')
+       AND (public.fn_cash_cluster_lightning_thresholds(g.id) ->> 'on')::integer > 0
+     LIMIT 1), gen_random_uuid()));
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 REVOKE ALL ON FUNCTION public.fn_cash_cluster_lightning_drive(uuid), public.fn_cash_clusters_to_tick() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_cash_cluster_lightning_drive(uuid), public.fn_cash_clusters_to_tick() TO service_role;

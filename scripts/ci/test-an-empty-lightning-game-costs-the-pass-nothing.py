@@ -63,10 +63,11 @@ CREATE FUNCTION public.fn_cash_cluster_live_eligible(p uuid, p_now timestamptz D
 CREATE FUNCTION public.fn_cash_cluster_lightning_thresholds(p uuid) RETURNS jsonb LANGUAGE sql STABLE AS
  $$ SELECT jsonb_build_object('on', coalesce((ruleset_snapshot#>>'{lightning,on}')::integer,4), 'off', 2) FROM public.cash_games WHERE id=p $$;
 -- The part of production's reading that the drive uses; the person check is the slow one.
+CREATE FUNCTION public.fn_cash_cluster_human_demand(p uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT EXISTS(SELECT 1 FROM public.people WHERE cluster_id=p) $$;
 CREATE FUNCTION public.fn_cash_cluster_lightning_state(p uuid) RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE g record; v integer; th jsonb; here boolean; BEGIN
  SELECT * INTO g FROM public.cash_games WHERE id=p; v:=public.fn_cash_cluster_live_eligible(p); th:=public.fn_cash_cluster_lightning_thresholds(p);
- here:=EXISTS(SELECT 1 FROM public.people WHERE cluster_id=p); PERFORM pg_sleep(0.004);
+ here:=public.fn_cash_cluster_human_demand(p); PERFORM pg_sleep(0.004);
  RETURN jsonb_build_object('thresholds',th,'verdict',jsonb_build_object(
   'would_turn_on', g.lightning_enabled AND g.cluster_mode IN ('must_move','pending_on') AND g.enabled AND v>=(th->>'on')::integer AND here,
   'would_turn_off', g.cluster_mode IN ('lightning','pending_off') AND (v<=(th->>'off')::integer OR NOT here),
