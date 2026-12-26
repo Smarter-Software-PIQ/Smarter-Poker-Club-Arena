@@ -218,8 +218,20 @@ export function clearSeatWagers(scaler: HTMLElement) {
         target = overRail;
       if (target) break;
     }
-    // No such spot: settleTable, which every pass ends with, finds the nearest.
-    target ??= overRail ?? rest;
+    // No such spot either (a short window leaves the top chair a few pixels
+    // between its plate and the pot): beside its own chair box, clear of
+    // everything. Asked the same way before and after a puck joins, so the stack
+    // already there does not shift. What is still wrong settleTable corrects.
+    target ??= overRail;
+    target ??= clearWagerPosition(
+      rest,
+      [...plates, ...details, ...settled],
+      [...blockers, ...peers],
+      canvas,
+      3 * scale,
+      owner?.element.getBoundingClientRect(),
+      chairs.map((c) => c.element.getBoundingClientRect())
+    );
     const chips = wager.querySelector('[data-wager-kind="chips"]');
     if (chips) {
       const box = chips.getBoundingClientRect();

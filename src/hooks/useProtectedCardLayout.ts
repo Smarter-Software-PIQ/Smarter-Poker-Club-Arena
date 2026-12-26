@@ -3198,7 +3198,12 @@ export function useProtectedCardLayout(
           );
       }
       if (!phoneMarkers) placeRows(true);
-      if (!phoneMarkers) clearSeatWagers(scaler);
+      if (!phoneMarkers) {
+        // Settled before the baseline below is taken: a marker recorded in its
+        // row and painted beside it pulled its landed stack along.
+        clearSeatWagers(scaler);
+        settleTable(scaler);
+      }
       // Once the original finite allocation is complete, later actions place
       // their own cards/chips around the chairs instead of moving a player.
       artwork.lock();
