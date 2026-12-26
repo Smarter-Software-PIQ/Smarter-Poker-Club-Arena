@@ -1797,12 +1797,12 @@ describe('per-game evidence (2026-12-01): MET only for the games named, checked 
         .games
     ).toEqual([5]);
   });
-  it('the real omahaFlopRaiseIsPriced file reads MET for PLO5 only', () => {
+  it('the real omahaFlopRaiseIsPriced file no longer reads MET: its evidence is not shown (2026-12-25)', () => {
     const real = readFileSync(
       resolve(__dirname, '../../docs/horse-option-authority.d/omahaFlopRaiseIsPriced.md'),
       'utf8'
     );
-    expect(parseAuthorityDocEvidenceGames(real)).toEqual({ evidence: 'met', games: [5] });
+    expect(parseAuthorityDocEvidenceGames(real).evidence).toBe('not_met');
   });
 });
 

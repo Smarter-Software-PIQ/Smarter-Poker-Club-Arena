@@ -301,6 +301,10 @@ function launchCashierAction(
 }
 
 async function openSendOut(amount: string, picks: number) {
+  // After a send the roster re-sorts, and a click on a row that is still moving is
+  // dropped by design. Wait for the final order, as a person who sees it would.
+  if (!state.sortKeysReply)
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
   for (let index = 0; index < picks; index += 1) {
     fireEvent.click(
       await screen.findByRole('checkbox', { name: new RegExp(`Player ${index + 1}`) })

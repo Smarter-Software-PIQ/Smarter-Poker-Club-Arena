@@ -15,6 +15,11 @@
  * So the client is compared with the recorded membership here, on the pull
  * request, in both directions: a new subscription needs a published table, and
  * a dropped table needs no subscriber left in the source.
+ *
+ * A filter on a column its table does not have is worse: the database refuses
+ * the join, so every other listener on that channel is dead too. The parked
+ * flash pool page filtered on a club_id that flash_pools never had, on every
+ * visit, until the same day.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -47,11 +52,19 @@ function sources(dir: string): string[] {
   });
 }
 
+const COLUMNS = (
+  JSON.parse(read('scripts/ci/supabase-columns-manifest.json')) as {
+    columns: Record<string, string[]>;
+  }
+).columns;
+
+type Subscription = { table: string; at: string; filters: string[] };
+
 /** Every table a Postgres Changes listener names, with where it is named. */
-function subscriptions(name: string, text: string): { table: string; at: string }[] {
+function subscriptions(name: string, text: string): Subscription[] {
   if (!/postgres_changes|useMasterBusChannel/.test(text)) return [];
   const file = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true);
-  const found: { table: string; at: string }[] = [];
+  const found: Subscription[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node)) {
       const hook = node.expression.getText(file) === 'useMasterBusChannel';
@@ -68,7 +81,15 @@ function subscriptions(name: string, text: string): { table: string; at: string 
                 ts.isStringLiteralLike(property.initializer)
               ) {
                 const { line } = file.getLineAndCharacterOfPosition(property.getStart(file));
-                found.push({ table: property.initializer.text, at: `${name}:${line + 1}` });
+                // Written as a value, a template, a conditional or a spread.
+                const filters = [
+                  ...arg.getText(file).matchAll(/[`'"]([a-z_]+)=(?:eq|neq|gt|gte|lt|lte|in)\./g),
+                ].map((m) => m[1]);
+                found.push({
+                  table: property.initializer.text,
+                  at: `${name}:${line + 1}`,
+                  filters,
+                });
               }
     }
     ts.forEachChild(node, visit);
@@ -85,7 +106,15 @@ describe('every live feed can fire', () => {
     expect(measuredOut.size).toBeGreaterThanOrEqual(11);
     expect(
       subscriptions('x.ts', "ch.on('postgres_changes', { event: '*', table: 'nope' }, f)")
-    ).toEqual([{ table: 'nope', at: 'x.ts:1' }]);
+    ).toEqual([{ table: 'nope', at: 'x.ts:1', filters: [] }]);
+    // The shape the flash pool page used.
+    expect(
+      subscriptions(
+        'x.ts',
+        "ch.on('postgres_changes', { table: 'flash_pools', ...(c ? { filter: `club_id=eq.${c}` } : {}) }, f)"
+      )[0].filters
+    ).toEqual(['club_id']);
+    expect(all.filter(({ filters }) => filters.length).length).toBeGreaterThan(25);
   });
 
   it('every table a page listens to is published, or was measured out and says so', () => {
@@ -95,6 +124,15 @@ describe('every live feed can fire', () => {
       dead.map(({ table, at }) => `${at} listens to ${table}, which is not published`),
       'Use a broadcast signal, a visible-tab read, or publish the table in the same change.'
     ).toEqual([]);
+  });
+
+  it('every filter names a column its table has', () => {
+    const refused = all.flatMap(({ table, at, filters }) =>
+      filters
+        .filter((column) => COLUMNS[table] && !COLUMNS[table].includes(column))
+        .map((column) => `${at} filters ${table} on ${column}, which it does not have`)
+    );
+    expect(refused, 'The database refuses the whole channel, not just the filter.').toEqual([]);
   });
 
   it('a migration that changes the publication changes the record with it', () => {

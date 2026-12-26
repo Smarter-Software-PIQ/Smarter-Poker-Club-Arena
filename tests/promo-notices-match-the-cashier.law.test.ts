@@ -63,6 +63,7 @@ beforeAll(() => {
     now.play(pick(whole, name));
   now.migrate('_promo_notices_say_what_the_cashier_will_do.sql');
   now.migrate('_a_crumb_never_holds_up_an_expiry_warning.sql');
+  now.migrate('_a_horses_promo_notice_is_not_written.sql');
   now.play(`
     CREATE FUNCTION side(l text, a numeric) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
       BEGIN
@@ -232,6 +233,37 @@ it('the 2x is reported on its own, and starts only when the 4x is paid', () => {
   });
   now.play(`select l_fee('x', 41); select l_settle('x');`);
   expect(bar()).toMatchObject({ winnings_fee_progress: 40, winnings_fee_remaining: 60 });
+});
+
+it('a Horse is never written a notice, so no charge waits for its words; a person still is', () => {
+  // WHY THIS BROKE (2026-12-25): the words read the player's whole chip history. For a Horse that took up to
+  // 6 s inside a tournament purchase, and the finished text was thrown away because a Horse has no inbox.
+  now.play(`CREATE TABLE words_asked(who uuid);
+    ALTER FUNCTION smarter_private.promo_rule_words(text,uuid,uuid,uuid[],text,numeric,numeric) RENAME TO promo_rule_words_real;
+    CREATE FUNCTION smarter_private.promo_rule_words(m text, c uuid, u uuid, g uuid[], f text, a numeric, b numeric)
+      RETURNS text LANGUAGE plpgsql AS $$ BEGIN INSERT INTO public.words_asked VALUES (u);
+        RETURN smarter_private.promo_rule_words_real(m, c, u, g, f, a, b); END $$;
+    select l_new('horse'); update profiles set is_horse = true where id = lu('horse'); select l_new('person');`);
+  for (const who of ['horse', 'person'])
+    now.play(`select l_promo('${who}', 20); select l_fee('${who}', 80); select l_settle('${who}');
+      -- What production's trigger on the closed promo calls.
+      select fn_ca_promo_emit_notice(id, 'unlocked', 20, fee_target, fee_target)
+        from ca_promo_play_through_grants where user_id = lu('${who}') and close_reason = 'met';`);
+  const asked = (who: string) =>
+    Number(now.play(`select count(*) from words_asked where who = lu('${who}')`));
+  const unlocked = (who: string) =>
+    now.play(`select count(*) || ' ' || count(m.notification_id) from ca_promo_notice_milestones m
+      join ca_promo_play_through_grants g on g.id = m.grant_id
+     where g.user_id = lu('${who}') and m.milestone = 'unlocked' and g.close_reason = 'met'`);
+  expect(asked('horse')).toBe(0);
+  expect(unlocked('horse')).toBe('1 0');
+  expect(asked('person')).toBeGreaterThan(0);
+  expect(unlocked('person')).toBe('1 1');
+  expect(
+    now.play(
+      `select message from notifications where user_id = lu('person') and data->>'milestone' = 'unlocked'`
+    )
+  ).toMatch(/^You Paid The Fees On 20 Free Chips\./);
 });
 
 it('no notice says unlock, and the owner report counts what was freed', () => {

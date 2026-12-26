@@ -49,24 +49,35 @@ export const LATE_REPLY_ASK_AGAIN_AT_MS: readonly number[] = [1_000, 2_500];
 export const LATE_REPLY_MAX_COPIES_IN_FLIGHT = 8;
 
 /**
- * The immutable envelope of one committed hand, applied under its row lock and
- * receipt. A repeat answers already_completed, and the F06 'accepted' finish
- * answers the same receipt again. The settlement loop already repeats the call
- * whenever it fails.
+ * Doors a table always waits on, whatever scope sent the request.
+ *
+ * The post-commit pair apply the immutable envelope of one committed hand
+ * under its row lock and receipt. A repeat answers already_completed, and the
+ * F06 'accepted' finish answers the same receipt again. The settlement loop
+ * already repeats the call whenever it fails.
+ *
+ * The operator floor is one SELECT, read before every hand. It was missing
+ * here until December 26: on December 25 at 9:49:57 PM CST a gateway stall
+ * held table 1e15eefa 18 s on this read. Its caller's own second ask
+ * (readOperatorFloor) is sent only while the rest still has time left.
  */
-const POST_COMMIT_DOORS: ReadonlySet<string> = new Set([
+const DOORS_A_TABLE_ALWAYS_WAITS_ON: ReadonlySet<string> = new Set([
   'fn_ca_hand_post_commit_with_f06_receipt',
   'fn_ca_process_hand_post_commit_obligations',
+  'fn_ca_operator_floor_state',
 ]);
 
 export const ASK_AGAIN_SAFE_RPCS: ReadonlySet<string> = new Set([
-  ...POST_COMMIT_DOORS,
+  ...DOORS_A_TABLE_ALWAYS_WAITS_ON,
   // Answers whether a satellite's field has reached its tickets; it settles
   // nothing. While its answer is missing every table of the event is parked.
   'fn_get_satellite_qualifier_state',
   // Pure reads of the elimination and balance sweep.
   'fn_ca_tournament_rebuy_window',
   'fn_ca_read_tournament_balancer_board',
+  // Pure reads of the cash hand boundary.
+  'fn_cash_seat_moves_pending',
+  'fn_nit_status',
 ]);
 
 const RPC_PATH = /^\/rest\/v1\/rpc\/([A-Za-z0-9_]+)$/;
@@ -84,8 +95,8 @@ function pathOf(input: unknown): string | null {
 
 /**
  * May this request be sent twice? `tableIsWaiting` is true when it runs under
- * an event's authority or a cash table's critical scope. A post-commit door is
- * always waited on by the table that sent it.
+ * an event's authority or a cash table's critical scope. Some doors are
+ * always waited on by the table that sent them.
  */
 export function mayAskAgain(
   input: unknown,
@@ -96,7 +107,9 @@ export function mayAskAgain(
   if (path === null || !path.startsWith('/rest/v1/')) return false;
   const rpc = RPC_PATH.exec(path)?.[1];
   if (rpc !== undefined)
-    return POST_COMMIT_DOORS.has(rpc) || (tableIsWaiting && ASK_AGAIN_SAFE_RPCS.has(rpc));
+    return (
+      DOORS_A_TABLE_ALWAYS_WAITS_ON.has(rpc) || (tableIsWaiting && ASK_AGAIN_SAFE_RPCS.has(rpc))
+    );
   const verb = (method ?? 'GET').toUpperCase();
   return tableIsWaiting && (verb === 'GET' || verb === 'HEAD');
 }
