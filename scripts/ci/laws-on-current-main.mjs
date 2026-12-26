@@ -50,6 +50,15 @@
 // after #14199 and #14226 merged 12 minutes after #14228; each was green alone
 // and main was red for three hours.
 //
+// THE CHECKS OF EVERY PULL REQUEST ARE READ IN ONE QUERY (2026-12-26). Every
+// job token of this repository shares about 1,000 REST requests an hour. A law
+// starts a run for each ready pull request, and each run read the checks of
+// every OTHER ready one, two to four requests apiece: twenty runs, some 1,500
+// requests. At 2:48 AM Chicago GitHub began answering 403, 22 runs died and
+// every pull request they were for stayed "Checking". `checksPass` asks for all
+// of them at once, so a run costs the same however many are open. Each job's
+// last line says what it used and what is left.
+//
 // `merge` and `run` are the only modes that touch pull request code; they hold
 // no token. Statuses, and starting this same workflow again, are the only
 // writes. Every rule below is driven with a fake GitHub by
@@ -89,6 +98,8 @@ export const RUN_LOST_MINUTES = 60;
 
 /** How many open pull requests one push to main compares at the same time. */
 export const RECONCILED_AT_ONCE = 8;
+/** How many commits' checks one GraphQL query asks for. */
+export const HEADS_PER_QUERY = 25;
 /** At most this many other ready pull requests are merged beside the one checked. */
 export const MAX_COMPANIONS = 12;
 
@@ -261,6 +272,30 @@ export function isReady({ required, checkRuns, statuses }) {
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
+/** What this process has asked GitHub's REST API, and what GitHub says is left. */
+const spent = { calls: 0, left: null, resets: null };
+
+const central = (seconds) =>
+  new Date(seconds * 1000).toLocaleTimeString('en-US', {
+    timeZone: 'America/Chicago',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+
+/** The line every job ends with. */
+export function spentLine({ calls, left, resets }) {
+  if (left === null) return `${calls} GitHub requests`;
+  return `${calls} GitHub requests; ${left} left until ${central(resets)} Central`;
+}
+
+/** What a refusal means: a used-up hour is named, so nobody looks for a missing permission. */
+export function refusal(method, path, status, headers) {
+  const what = `GitHub ${method} ${path.split('?')[0]} answered ${status}`;
+  if (![403, 429].includes(status) || headers.get('x-ratelimit-remaining') !== '0') return what;
+  const resets = Number(headers.get('x-ratelimit-reset'));
+  return `${what}: this repository's hourly request limit is used up${resets ? ` until ${central(resets)} Central` : ''}`;
+}
+
 /** One GitHub call. A 5xx or a throttle is asked again twice; every write here is safe to repeat. */
 export async function githubApi(path, { method = 'GET', body } = {}) {
   for (let attempt = 1; ; attempt++) {
@@ -283,6 +318,14 @@ export async function githubApi(path, { method = 'GET', body } = {}) {
       }
       throw error;
     }
+    if (path !== 'graphql') {
+      spent.calls++;
+      const left = response.headers.get('x-ratelimit-remaining');
+      if (left !== null) {
+        spent.left = Number(left);
+        spent.resets = Number(response.headers.get('x-ratelimit-reset'));
+      }
+    }
     if (response.ok) {
       const text = await response.text();
       return text ? JSON.parse(text) : null;
@@ -290,7 +333,7 @@ export async function githubApi(path, { method = 'GET', body } = {}) {
     const wait = Number(response.headers.get('retry-after')) || 0;
     const again = response.status >= 500 || response.status === 429 || wait > 0;
     if (!again || attempt >= 3 || wait > 60)
-      throw new Error(`GitHub ${method} ${path.split('?')[0]} answered ${response.status}`);
+      throw new Error(refusal(method, path, response.status, response.headers));
     await sleep(Math.max(wait * 1000, attempt * 2000));
   }
 }
@@ -307,6 +350,18 @@ const OPEN_PULLS = `query($owner:String!,$name:String!,$after:String){
     }
   }
 }`;
+
+/** The checks and statuses of several commits, each from its own cursor. */
+function checksQuery(asked) {
+  const one = ({ sha, after }, i) => `h${i}: object(oid:"${sha}"){ ... on Commit {
+    statusCheckRollup{ contexts(first:100${after ? `,after:${JSON.stringify(after)}` : ''}){
+      pageInfo{hasNextPage endCursor}
+      nodes{ __typename
+        ... on CheckRun{databaseId name conclusion checkSuite{app{databaseId}}}
+        ... on StatusContext{context state} } } } } }`;
+  return `query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){
+    ${asked.map(one).join('\n')} } }`;
+}
 
 /** Everything that talks to GitHub, over one injected `api(path, {method, body})`. */
 export function lawsStatus({
@@ -436,7 +491,14 @@ export function lawsStatus({
   }
 
   let requiredChecks;
-  async function ready(sha) {
+  /**
+   * Has every other required check passed, for each of these heads? One query
+   * for all of them. A head GitHub will not read is absent from the answer.
+   */
+  async function checksPass(heads) {
+    const answers = new Map();
+    const seen = new Map([...new Set(heads)].map((sha) => [sha, { checkRuns: [], statuses: [] }]));
+    if (!seen.size) return answers;
     requiredChecks ??= api(`${repo}/rules/branches/main`).then((rules) => {
       const found = rules
         .filter((rule) => rule.type === 'required_status_checks')
@@ -445,16 +507,37 @@ export function lawsStatus({
       return found;
     });
     const required = await requiredChecks;
-    const checkRuns = [];
-    for (let page = 1; ; page++) {
-      const batch = await api(
-        `${repo}/commits/${sha}/check-runs?filter=latest&per_page=100&page=${page}`
-      );
-      checkRuns.push(...batch.check_runs);
-      if (batch.check_runs.length < 100) break;
+    const [owner, name] = repository.split('/');
+    const queue = [...seen.keys()].map((sha) => ({ sha, after: null }));
+    while (queue.length) {
+      const asked = queue.splice(0, HEADS_PER_QUERY);
+      const answer = await api('graphql', {
+        method: 'POST',
+        body: { query: checksQuery(asked), variables: { owner, name } },
+      });
+      const commits = answer?.data?.repository;
+      if (!commits) throw new Error('the checks could not be read');
+      asked.forEach(({ sha }, i) => {
+        const commit = commits[`h${i}`];
+        // Null is "could not read it"; a commit without a rollup has no checks.
+        if (commit?.statusCheckRollup === undefined) return;
+        const { nodes = [], pageInfo } = commit.statusCheckRollup?.contexts ?? {};
+        const { checkRuns, statuses } = seen.get(sha);
+        for (const node of nodes) {
+          if (node.__typename === 'CheckRun')
+            checkRuns.push({
+              id: node.databaseId,
+              name: node.name,
+              conclusion: node.conclusion?.toLowerCase() ?? null,
+              app: { id: node.checkSuite?.app?.databaseId },
+            });
+          else statuses.push({ context: node.context, state: node.state.toLowerCase() });
+        }
+        if (pageInfo?.hasNextPage) queue.push({ sha, after: pageInfo.endCursor });
+        else answers.set(sha, isReady({ required, checkRuns, statuses }));
+      });
     }
-    const { statuses } = await api(`${repo}/commits/${sha}/status?per_page=100`);
-    return isReady({ required, checkRuns, statuses });
+    return answers;
   }
 
   /**
@@ -476,9 +559,9 @@ export function lawsStatus({
       })
       .sort((a, b) => Boolean(b.autoMergeRequest) - Boolean(a.autoMergeRequest))
       .slice(0, 4 * MAX_COMPANIONS);
-    const able = await Promise.all(candidates.map((p) => ready(p.headRefOid).catch(() => false)));
+    const able = await checksPass(candidates.map((p) => p.headRefOid));
     return candidates
-      .filter((_, i) => able[i])
+      .filter((p) => able.get(p.headRefOid))
       .slice(0, MAX_COMPANIONS)
       .map((p) => ({ number: p.number, head: p.headRefOid }))
       .sort((a, b) => a.number - b.number);
@@ -492,7 +575,7 @@ export function lawsStatus({
   }
 
   /** One pull request event or hand run: may the verify job run, and on which head? */
-  async function decide({ number, head = null, action = null }) {
+  async function decide({ number, head = null, action = null, saidChecking = false }) {
     const pull = await api(`${repo}/pulls/${number}`);
     const none = (why) => {
       log(`PR #${number}: ${why}`);
@@ -520,7 +603,8 @@ export function lawsStatus({
     // else (none, pending, idle, an error, a stale one) is checked now.
     if (action === ARMED && (await covers(await statusOn(sha), main)))
       return none('set to auto-merge; its verdict already covers current main');
-    await checking(sha, main);
+    // `startRun` wrote it already when this workflow started itself.
+    if (!saidChecking) await checking(sha, main);
     const companions = await companionsOf(number).catch((error) => {
       log(`PR #${number}: checked alone; the others could not be read (${error.message})`);
       return [];
@@ -631,9 +715,28 @@ export function lawsStatus({
     const count = { keep: 0, renew: 0, reopen: 0, park: 0, refuse: 0, unreadable: 0 };
     // Several at a time, newest first: one by one, 403 open pull requests took
     // 200 seconds on 2026-12-24, and the next push to main waits for this run.
-    const queue = [...pulls];
-    const bringOneUpToDate = async (pull) => {
-      try {
+    const eachOf = async (list, act) => {
+      const queue = [...list];
+      const one = async (item) => {
+        try {
+          await act(item);
+        } catch (error) {
+          count.unreadable++;
+          log(
+            `PR #${item.pull.number}: could not tell (${error.message}); the next push to main asks again`
+          );
+        }
+      };
+      await Promise.all(
+        Array.from({ length: RECONCILED_AT_ONCE }, async () => {
+          while (queue.length) await one(queue.shift());
+        })
+      );
+    };
+    const due = [];
+    await eachOf(
+      pulls.map((pull) => ({ pull })),
+      async ({ pull }) => {
         const contexts = pull.commits?.nodes?.[0]?.commit?.status?.contexts ?? [];
         const status = readStatus(contexts.find((c) => c.context === CONTEXT));
         if (pull.isCrossRepository) {
@@ -652,39 +755,39 @@ export function lawsStatus({
           conflicting: pull.mergeable === 'CONFLICTING',
           now: now(),
         };
-        // Reading the checks costs calls, so ask only when the answer matters.
+        // Read the checks only where the answer matters.
         const wanted = !pull.isDraft && nextStep({ ...facts, ready: true }) === 'renew';
-        const isReady = wanted && (await ready(pull.headRefOid));
-        if (isReady && !['MERGEABLE', 'CONFLICTING'].includes(pull.mergeable))
-          facts.conflicting = await conflictsAfterAll(pull.number);
-        const step = nextStep({ ...facts, ready: isReady });
-        if (step === 'renew') await startRun(pull.number, pull.headRefOid, main);
-        if (step === 'reopen')
-          await post(pull.headRefOid, {
-            state: 'pending',
-            description: `Main ${short(main)} has new laws; renews itself when the other required checks pass`,
-          });
-        if (step === 'park')
-          await post(pull.headRefOid, { state: 'pending', description: IDLE_DESCRIPTION });
-        if (step === 'refuse')
-          await post(
-            pull.headRefOid,
-            finalStatus({ verdict: { main, conflict: true, failing: [], mainFails: [] } })
-          );
-        if (step !== 'keep') log(`PR #${pull.number}: ${step}`);
-        count[step]++;
-      } catch (error) {
-        count.unreadable++;
-        log(
-          `PR #${pull.number}: could not tell (${error.message}); the next push to main asks again`
-        );
+        due.push({ pull, facts, wanted });
       }
-    };
-    await Promise.all(
-      Array.from({ length: RECONCILED_AT_ONCE }, async () => {
-        while (queue.length) await bringOneUpToDate(queue.shift());
-      })
     );
+    // Unread checks leave each of those "could not tell"; parking and refusing go on.
+    const wantedHeads = due.filter((d) => d.wanted).map((d) => d.pull.headRefOid);
+    const passed = await checksPass(wantedHeads).catch((error) => {
+      log(`The checks could not be read: ${error.message}`);
+      return new Map();
+    });
+    await eachOf(due, async ({ pull, facts, wanted }) => {
+      const isReady = wanted && passed.get(pull.headRefOid);
+      if (isReady === undefined) throw new Error('its checks could not be read');
+      if (isReady && !['MERGEABLE', 'CONFLICTING'].includes(pull.mergeable))
+        facts.conflicting = await conflictsAfterAll(pull.number);
+      const step = nextStep({ ...facts, ready: isReady });
+      if (step === 'renew') await startRun(pull.number, pull.headRefOid, main);
+      if (step === 'reopen')
+        await post(pull.headRefOid, {
+          state: 'pending',
+          description: `Main ${short(main)} has new laws; renews itself when the other required checks pass`,
+        });
+      if (step === 'park')
+        await post(pull.headRefOid, { state: 'pending', description: IDLE_DESCRIPTION });
+      if (step === 'refuse')
+        await post(
+          pull.headRefOid,
+          finalStatus({ verdict: { main, conflict: true, failing: [], mainFails: [] } })
+        );
+      if (step !== 'keep') log(`PR #${pull.number}: ${step}`);
+      count[step]++;
+    });
     log(
       `main ${short(main)}: ${pulls.length} open pull requests; ${count.renew} started, ` +
         `${count.reopen} set back to pending, ${count.park} idle, ` +
@@ -990,7 +1093,12 @@ async function main(mode, env) {
     runUrl: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`,
   });
   if (mode === 'decide') {
-    const answer = await status.decide({ number, head, action: env.EVENT_ACTION || null });
+    const answer = await status.decide({
+      number,
+      head,
+      action: env.EVENT_ACTION || null,
+      saidChecking: env.SAID_CHECKING === 'true',
+    });
     output({
       run: answer.run,
       number: answer.number ?? '',
@@ -1019,7 +1127,10 @@ async function main(mode, env) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
   main(process.argv[2], process.env).then(
-    (code) => (process.exitCode = code),
+    (code) => {
+      if (spent.calls) console.log(spentLine(spent));
+      process.exitCode = code;
+    },
     (error) => {
       console.log(`COULD NOT TELL: ${error?.message ?? error}`);
       process.exitCode = OUTCOME.UNKNOWN;

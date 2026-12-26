@@ -82,6 +82,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      checks: read
       statuses: write
     outputs:
       run: ${{ steps.decide.outputs.run }}
@@ -103,6 +104,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT_ACTION: ${{ github.event.action }}
+          # This workflow starts itself with the job token, and says "Checking" first.
+          SAID_CHECKING: ${{ github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]' }}
         run: node scripts/ci/laws-on-current-main.mjs decide
 
   check:
