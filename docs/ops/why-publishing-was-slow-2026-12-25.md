@@ -51,17 +51,27 @@ chip-amount case, two touched money inputs (`BonusSetup.tsx`,
 `source-binding.json`) and ran the money suites, as they should, and one changed
 the CI classifier itself.
 
-## Not done
+## Finished on December 26
 
-- An engine-only merge can report a failed publish when a newer client goes live
-  while it waits (run 51899837026, 1 of the last 12 failed publishes). Nothing is
-  wrong with the site. `finalize` in `scripts/ci/client-runtime-retention.mjs`
-  needs a "newer release won" verdict, and three workflows read that receipt.
-- When a merge window releases many pull requests at once, each different main
-  commit still builds and tests on its own. At 10:11 PM seven merges made four full
-  publishes, which waited up to ten minutes for machines and took 14 to 17.
+| Cause                                                                    | How it got that way                                                                                                                                                                                                          | Fix                                                 | Guard                                                                                                          |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| A merge that ships no client still started sixteen client test machines | Keeping the current client was added as a shorter path through the same workflow; the build was dropped and the tests stayed. 11 of the last 50 push runs did it, and three in nine minutes held up the next client publish | #14557                                              | `tests/a-run-that-ships-nothing-tests-nothing.law.test.ts`                                                     |
+| A publish overtaken by a newer client reported a failure                 | `finalize` had no verdict for it                                                                                                                                                                                             | #14543 (another session)                            | `tests/operations/an-overtaken-publish-is-not-a-failure.test.mjs`                                              |
+| World Hub pull requests waited for one long browser part                 | Each new browser check was added where a server was already running                                                                                                                                                          | World Hub #4825, #4840                              | `the-required-browser-gates-always-report.law`                                                                 |
+| World Hub browser checks failed by chance                                | Three were real faults of the site that needed the right moment                                                                                                                                                              | World Hub #4842 (Trivia), #4843 (Home Games forms) | `a-trivia-reminder-never-moves-the-page.law`, `a-form-keeps-what-you-typed.law` |
 
 ## Looked at and left alone
+
+**The PostgreSQL accounting suite for an engine-only change.** It took 1,503 of
+4,480 CI machine minutes in one hour (11:40 PM to 12:40 AM, December 25), mostly
+for Horse strategy changes. It cannot be skipped: 70 of its 269 steps read files
+under `server/`, on all ten machines, and the engine files they start import the
+Horse brain. Only a split of those steps by what they read could make it smaller.
+
+**More World Hub browser parts.** The pool runs about 60 machines at once. The
+split took a run from 64 to 75 machine minutes and the slowest tenth of waits
+from 57 to 90 seconds, for a longest check of 10 minutes instead of 13. Another
+split would cost more waiting than it saves.
 
 Shard balance (perfect balance saves about 1.5 seconds), dependency install (a
 cache hit already skips it), superseded publish runs (ending them would strand
