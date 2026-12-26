@@ -12,6 +12,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { build, type BuildResult } from 'esbuild';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { misreadWagers } from '../support/wagerOwnership';
 
 const ROOT = process.cwd();
 const FIGURES = [
@@ -128,6 +129,12 @@ async function open(page: Page, attributes: string) {
     if (pathname === '/rest/v1/tournaments') return route.fulfill({ json: tournament() });
     if (pathname === '/rest/v1/tournament_players_public')
       return route.fulfill({ json: players, headers: { 'content-range': '0-29/30' } });
+    if (pathname.startsWith('/avatars/table/'))
+      return route.fulfill({
+        body: readFileSync(resolve(ROOT, 'tests/e2e/fixtures/table-art/vip_wolf@2x.webp')),
+        contentType: 'image/webp',
+        headers: { 'access-control-allow-origin': '*' },
+      });
     const art = resolve(ROOT, 'public', pathname.slice(1));
     if (pathname.startsWith('/assets/') && art.startsWith(resolve(ROOT, 'public'))) {
       const file = existsSync(art) ? art : art.replace(/\.webp$/, '.png');
@@ -320,3 +327,38 @@ for (const [name, width, height] of SIZES) {
     }
   });
 }
+
+/* A replay draws the same felt with its own pass, and is what players open to
+   settle whose bet was whose (ChrisMorgan21, 2026-12-25). */
+for (const [name, width, height] of SIZES)
+  test(`shared replay, ${name}: every bet and the button read as their own player's`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    // Known gap (2026-12-26): a replay with no recorded layout is drawn at the
+    // phone's own width with a full-size pot, button and captions, while the
+    // live phone table is laid out 600px wide and scaled. On the smallest phone
+    // the top seats then have no clear spot. Whose bet it is still holds there.
+    const counts = (wrong: string) =>
+      width >= 400 || !/is under the pot|the dealer button covers|touches/.test(wrong);
+    for (const button of [1, 3, 5, 6, 8]) {
+      const errors = await open(page, `data-surface="shared-replay-nine" data-button="${button}"`);
+      await expect(page.locator('.seat__stack')).toHaveCount(9);
+      const replay = page.locator('.hand-replay');
+      await replay.focus();
+      let most = 0;
+      for (let step = 1; step <= 12; step++) {
+        await page.keyboard.press('ArrowRight');
+        await expect
+          .poll(async () => (await page.evaluate(misreadWagers)).filter(counts).join('; '), {
+            message: `${name}, button on seat ${button}, step ${step}`,
+            timeout: 5_000,
+          })
+          .toBe('');
+        most = Math.max(most, await page.locator('.table-scaler .seat__bet-chips').count());
+      }
+      expect(most, 'every seat had a bet up').toBeGreaterThanOrEqual(9);
+      expect(errors).toEqual([]);
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    }
+  });

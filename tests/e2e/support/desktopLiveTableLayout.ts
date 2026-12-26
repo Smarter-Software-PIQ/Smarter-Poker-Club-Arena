@@ -1,6 +1,7 @@
 import { livePortraitSources, type PortraitSource } from './livePortraitSources';
 import { TABLE_ART_MAX_COVER_MS } from '../../../src/hooks/useTableArt';
 import { expect, type Page, type TestInfo } from '@playwright/test';
+import { watchWagers } from './wagerOwnership';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
@@ -30,6 +31,10 @@ import { dirname } from 'node:path';
  *   portraitOverPlate an opponent's opaque portrait pixels over another
  *                   player's plate.
  *   offScreen       a plate painted outside the window.
+ *
+ * Then it watches the live bets at each size (watchWagers): a bet, an ALL IN
+ * puck or the dealer button that reads as another player's, or a button over a
+ * bet's figure, and stays so, is red (ChrisMorgan21, 2026-12-25).
  *
  * These are exactly the Cobalt assertions (keep them in step: the law
  * tests/desktop-live-table-layout-after-every-publish.law.test.ts names both
@@ -297,6 +302,7 @@ export async function certifyDesktopLiveTableLayout(
     timeout: TABLE_ART_MAX_COVER_MS + 5_000,
   });
   await expect(table).toHaveAttribute('data-seats', String(options.expectedSeats));
+  let looksWithBets = 0;
   const results: { size: string; layout: DesktopTableLayout; violations: string[] }[] = [];
   for (const size of DESKTOP_LIVE_TABLE_SIZES) {
     const label = `${size.width}x${size.height}`;
@@ -317,6 +323,12 @@ export async function certifyDesktopLiveTableLayout(
         }
       )
       .toEqual([]);
+    const bets = await watchWagers(page);
+    looksWithBets += bets.looksWithBets;
+    expect(
+      bets.standing,
+      `${options.expectedSeats}-seat live table ${options.tableId} at ${label}: every bet and the dealer button read as their own player's`
+    ).toEqual([]);
     const layout = last as DesktopTableLayout | null;
     results.push({ size: label, layout: layout!, violations: [] });
     await attachDesktopProof(
@@ -338,6 +350,7 @@ export async function certifyDesktopLiveTableLayout(
       tableId: options.tableId,
       seats: options.expectedSeats,
       sizes: results.length,
+      looksWithBets,
     })
   );
 }
