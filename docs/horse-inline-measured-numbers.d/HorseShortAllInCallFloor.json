@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseShortAllInCallFloor.ts",
+  "rules": {
+    "PAIRED_BOARD_STACK_OFF_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "SHORT_ALL_IN_DEAD_EQUITY": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

@@ -1,0 +1,3 @@
+# server/src/engine/aRiverNoBlockerBetNeverKeysOnPersonVsHorse.law.test.ts
+
+`horseRiverNoBlockerBet` (default OFF) gives the same verdict against a person and against a Horse: on six recorded PLO5 river spots at four blocker sizes the action, the amount and both expected values are equal whichever the one opponent is marked, and some of those verdicts are priced; `HorseRiverNoBlockerBet.ts` reads no `is_horse`, `humanUserIds` or `omahaOpponentKindOf`; and no engine file outside `HorseOmaha*` and `HorseLogic.ts` (which `anOmahaRuleNeverKeysOnPersonVsHorse` already bounds) that prices on the small-bet response curve or the card-impact model reads one.
