@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router-dom';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { LoadingState, PermissionState } from '../common/EmptyState';
 import { fetchClubDataScope, type ClubDataScope } from '../../hooks/useClubDataScope';
@@ -14,7 +14,6 @@ export default function ClubDataGuard({
 }) {
   const { clubId } = useParams<{ clubId: string }>();
   const { user, isHydrating } = useAuthUser();
-  const navigate = useNavigate();
   const key = JSON.stringify([user?.id, clubId, wholeClub]);
   const [verdict, setVerdict] = useState<{ key: string; scope: ClubDataScope } | null>(null);
 
@@ -37,10 +36,7 @@ export default function ClubDataGuard({
   }
   if (!user?.id || !clubId) {
     return (
-      <PermissionState
-        description="Only Owners, CO-Owners, Admins And Agents Can Open Data. Agents Can See Only Themselves And Their Downline."
-        onBack={() => navigate(-1)}
-      />
+      <PermissionState description="Only Owners, CO-Owners, Admins And Agents Can Open Data. Agents Can See Only Themselves And Their Downline." />
     );
   }
   if (!verdict || verdict.key !== key) {
@@ -48,10 +44,7 @@ export default function ClubDataGuard({
   }
   if (!verdict.scope) {
     return (
-      <PermissionState
-        description="Only Owners, CO-Owners, Admins And Agents Can Open Data. Agents Can See Only Themselves And Their Downline."
-        onBack={() => navigate(-1)}
-      />
+      <PermissionState description="Only Owners, CO-Owners, Admins And Agents Can Open Data. Agents Can See Only Themselves And Their Downline." />
     );
   }
   if (wholeClub && verdict.scope === 'downline') {

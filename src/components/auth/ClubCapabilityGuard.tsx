@@ -69,7 +69,10 @@ export default function ClubCapabilityGuard({ children }: { children: ReactNode 
     <PermissionState
       title="This Tool Is Restricted"
       description={`Your Current Club Role Does Not Include ${required} Access. The Club Has Not Been Changed.`}
-      onBack={() => navigate(destination, { replace: true })}
+      action={{
+        label: workspace.isClubStaff ? 'Club Operations' : 'Game Lobby',
+        onClick: () => navigate(destination, { replace: true }),
+      }}
     />
   );
 }

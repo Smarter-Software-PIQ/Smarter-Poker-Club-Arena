@@ -138,7 +138,7 @@ export default function ClubActivityChart({ data, height = 240, handsLabel }: Pr
             yAxisId="rake"
             dataKey="rake"
             name="Rake"
-            fill="#ffd700"
+            fill="#d5e5f3"
             opacity={0.75}
             radius={[3, 3, 0, 0]}
           />
