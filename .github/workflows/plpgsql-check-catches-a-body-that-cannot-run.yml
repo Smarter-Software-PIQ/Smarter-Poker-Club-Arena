@@ -133,3 +133,35 @@ jobs:
           judge plc_nobase 20261214000000_widen_with_the_gift_guard_repaired.sql 1 no-baseline
           grep -q 'ERROR.*ca_fixture_gift_legacy_note()' "$RUNNER_TEMP/plc_nobase.log" \
             || { echo "::error::without a baseline the old finding was not counted"; exit 1; }
+      # 2026-12-23 (Club Commander checkouts refused since 2026-05-13): a dropped
+      # function re-checks the bodies that call it. The drop alone must name the
+      # trigger and the SQL report; the drop with its callers, and a drop that is
+      # recreated, must pass.
+      - name: A dropped function re-checks the bodies that call it
+        run: |
+          set -uo pipefail
+          D=scripts/ci/fixtures/plpgsql-check/dropped-function
+          PSQL_ADMIN="docker exec -i -e PGPASSWORD=plc-only plc-db psql -U supabase_admin"
+          judge() { # db  file  expected-exit
+            $PSQL_ADMIN -d postgres -qc "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null
+            $PSQL_ADMIN -d "$1" -v ON_ERROR_STOP=1 -qc 'CREATE EXTENSION IF NOT EXISTS plpgsql_check' >/dev/null
+            $PSQL_ADMIN -d "$1" -v ON_ERROR_STOP=1 -q < "$D/00_a_checkout_trigger_calls_its_comps.sql" \
+              || { echo "::error::$1: the base fixture did not install"; exit 1; }
+            echo "$D/$2" > "$RUNNER_TEMP/$1.changed"
+            export REHEARSAL_PSQL="$PSQL_ADMIN -d $1" MIG_DIR="$D" CHANGED="$RUNNER_TEMP/$1.changed"
+            BASELINE_OUT="$RUNNER_TEMP/$1.base" bash scripts/ci/plpgsql-check-changed.sh \
+              || { echo "::error::$1: the baseline run failed"; exit 1; }
+            [ ! -s "$RUNNER_TEMP/$1.base" ] || { echo "::error::$1: the baseline found an error before the drop"; exit 1; }
+            $PSQL_ADMIN -d "$1" -v ON_ERROR_STOP=1 -q < "$D/$2" || { echo "::error::$1: $2 did not install"; exit 1; }
+            rc=0
+            BASELINE="$RUNNER_TEMP/$1.base" bash scripts/ci/plpgsql-check-changed.sh 2> "$RUNNER_TEMP/$1.log" || rc=$?
+            cat "$RUNNER_TEMP/$1.log"
+            [ "$rc" -eq "$3" ] || { echo "::error::$1: $2 exited $rc, expected $3"; exit 1; }
+          }
+          judge plc_drop 20260513134044_drop_an_unused_function.sql 1
+          for caller in 'ca_fixture_visit_closed()' 'ca_fixture_visit_report()'; do
+            grep -F "$caller" "$RUNNER_TEMP/plc_drop.log" | grep -q 'ERROR.*42883' \
+              || { echo "::error::the drop did not name $caller"; exit 1; }
+          done
+          judge plc_dropall 20261223143000_drop_with_its_callers.sql 0
+          judge plc_recreate 20261223143100_drop_and_recreate.sql 0
