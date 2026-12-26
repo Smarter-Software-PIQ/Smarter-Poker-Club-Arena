@@ -1122,7 +1122,9 @@ export default function TournamentPage() {
                     toastRef.current.info(
                       data?.rebuysOpen === true
                         ? 'Late Registration Closed. Rebuys Are Still Open'
-                        : 'Late registration closed'
+                        : data?.rebuysClosed === true
+                          ? 'Rebuys Are Now Closed'
+                          : 'Late registration closed'
                     );
                   setSelectedTournament((current) =>
                     current?.id === selectedTournament.id ? updated : current
