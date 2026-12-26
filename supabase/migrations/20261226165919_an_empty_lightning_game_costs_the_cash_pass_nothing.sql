@@ -368,6 +368,7 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
-REVOKE ALL ON FUNCTION public.fn_cash_cluster_lightning_drive(uuid), public.fn_cash_clusters_to_tick() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_cash_cluster_lightning_drive(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_cash_clusters_to_tick() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_cash_cluster_lightning_drive(uuid), public.fn_cash_clusters_to_tick() TO service_role;
 COMMIT;
