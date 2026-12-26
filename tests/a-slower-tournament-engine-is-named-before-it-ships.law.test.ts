@@ -297,6 +297,19 @@ describe('the practice stall', () => {
     expect(judge(through(6), through(6)).verdict).toBe('pass');
   });
 
+  it('does not take a long hand for a stopped table', () => {
+    // Live, 2.3 of 138 healthy tables have finished no hand in 100 seconds; 0.03 in 220.
+    const seconds = [
+      ...readFileSync(`${DIR}/stall.sql`, 'utf8').matchAll(/now\(\) - interval '(\d+) seconds'/g),
+    ];
+    expect(seconds.length).toBeGreaterThan(0);
+    for (const [, n] of seconds) expect(Number(n)).toBeGreaterThanOrEqual(220);
+    const wait = /practice_a_stall\(\)[\s\S]*?sleep (\d+)/.exec(
+      readFileSync(`${DIR}/check.sh`, 'utf8')
+    );
+    expect(Number(wait![1])).toBeGreaterThanOrEqual(12 + 220);
+  });
+
   it('says when it was not read, and an unread stall refuses nothing', () => {
     for (const unread of [healthy, through(0, 0), { ...through(0), stallFrozen: null }]) {
       const result = judge(through(0), unread);

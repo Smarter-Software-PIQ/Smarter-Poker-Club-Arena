@@ -64,7 +64,7 @@ db_ready() { for _ in $(seq 1 90); do db -Atc 'select 1' >/dev/null 2>&1 && retu
 # time. A play that would meet one waits for it to pass.
 wait_for_a_clear_quarter() {
   local wait
-  wait=$(python3 - "$((BOOT_SECONDS / 2 + PLAY_SECONDS + 140))" <<'PY'
+  wait=$(python3 - "$((BOOT_SECONDS / 2 + PLAY_SECONDS + 260))" <<'PY'
 import sys, time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -81,19 +81,19 @@ PY
 }
 
 # After the event is measured: lose a third of the database's answers for twelve
-# seconds, wait two minutes, and count the tables that stopped dealing. An engine
+# seconds, wait four minutes, and count the tables that stopped dealing. An engine
 # that freezes tables when answers are lost does not ship (judge.mjs).
 practice_a_stall() { # label
   local label="$1" stalled_at reading table
   stalled_at="$(date +%s)"
   kill -USR2 "$LINK_PID" 2>/dev/null || return 0
-  sleep 132
+  sleep 240
   reading="$(db -At -v stalled_at="$stalled_at" < "$HERE/stall.sql" 2>/dev/null)" || return 0
   jq -e . >/dev/null 2>&1 <<< "$reading" || return 0
   # What the engine said about each table that stopped, at most five of them.
   for table in $(jq -r '.stallFrozenTables[:5][].id' <<< "$reading"); do
     log "$label: table $table stopped: $(jq -c --arg id "$table" '.stallFrozenTables[] | select(.id == $id)' <<< "$reading")"
-    { docker logs --since "$((stalled_at - 100))" "$ENGINE" 2>&1 || true; } | { grep -F -e "$table" -e "${table:0:8}" || true; } | cut -c1-400 | tail -40
+    { docker logs --since "$((stalled_at - 60))" "$ENGINE" 2>&1 || true; } | { grep -F -e "$table" -e "${table:0:8}" || true; } | cut -c1-400 | tail -40
   done
   reading="$(jq -c 'del(.stallFrozenTables)' <<< "$reading")"
   jq -c --argjson stall "$reading" '. + $stall' "$OUT/$label.json" > "$OUT/$label.next" && mv "$OUT/$label.next" "$OUT/$label.json"
