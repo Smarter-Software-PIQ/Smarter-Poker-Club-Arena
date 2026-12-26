@@ -70,6 +70,7 @@ on:
       - server/src/services/satelliteEntryValue*
       - tests/sql/satellite-projection-*.sql
       - scripts/ci/test-satellite-projection-postgres.py
+      - scripts/ci/test-lightning-clock-is-planned-once.py
       - .github/workflows/migration-pg17-proofs.yml
 
 permissions:
@@ -274,3 +275,13 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-satellite-projection-postgres.py
+
+      # ── lightning-clock-is-planned-once ──
+      # The Lightning clock and the Horse fleet reading answer as the bodies they replaced, and faster.
+      - name: The Lightning clock answers the same and is planned once
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-lightning-clock-is-planned-once.py
