@@ -341,14 +341,14 @@
   filter: hue-rotate(265deg);
 }
 .action-panel[data-controller-color] .raise-preset,
-.action-panel[data-controller-color] .raise-adjust {
-  position: relative;
-}
-.action-panel[data-controller-color] :is(.raise-preset, .raise-adjust, .raise-confirm) {
+.action-panel[data-controller-color] .raise-adjust,
+.action-panel[data-controller-color] .raise-confirm {
   position: relative;
   isolation: isolate;
 }
-.action-panel[data-controller-color] :is(.raise-preset, .raise-adjust, .raise-confirm)::before {
+.action-panel[data-controller-color] .raise-preset::before,
+.action-panel[data-controller-color] .raise-adjust::before,
+.action-panel[data-controller-color] .raise-confirm::before {
   content: '';
   position: absolute;
   inset: 0;
