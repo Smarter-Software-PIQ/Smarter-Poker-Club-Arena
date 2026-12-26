@@ -302,6 +302,18 @@ describe('when a player may be asked', () => {
     });
   });
 
+  it('asks a brand-new account after its first hand, not on arrival (2026-12-26)', () => {
+    const accountCreatedAt = new Date(NOW - 10 * 60_000).toISOString();
+    expect(decide({ moment: 'first_run', accountCreatedAt })).toMatchObject({
+      reason: 'waits_for_first_hand',
+    });
+    expect(decide({ moment: 'first_hand', accountCreatedAt }).show).toBe(true);
+    expect(decide({ moment: 'first_run', accountCreatedAt, now: NOW + 2 * 60 * 60_000 }).show).toBe(
+      true
+    );
+    expect(decide({ moment: 'first_run' }).show).toBe(true);
+  });
+
   it('asks at most once a day and runs the first-visit ask once', () => {
     const shown = recordShown(EMPTY, NOW);
     expect(decide({ ledger: shown, moment: 'rakeback_receipt', now: NOW + DAY - 1 })).toMatchObject(
