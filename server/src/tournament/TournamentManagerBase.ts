@@ -1201,7 +1201,6 @@ export abstract class TournamentManagerBase {
     const engines = [...(this.tableEngines?.values() ?? [])];
     const toRefresh: ServerTableEngine[] = [];
     for (const engine of engines) {
-      engine.invalidateOperatorFloorCache?.();
       if (!alreadyRefreshed || !alreadyRefreshed.has(engine)) {
         alreadyRefreshed?.add(engine);
         toRefresh.push(engine);
@@ -2547,7 +2546,7 @@ export abstract class TournamentManagerBase {
    * (a replacement or an expansion table that was fenced after the record);
    * a dealer we no longer own is left alone.
    */
-  protected releaseSatelliteQualifierBoundary(generation: number): boolean {
+  protected releaseSatelliteQualifierBoundary(generation: number, wasNeeded: boolean): boolean {
     if (generation !== this.satelliteQualifierBoundaryGeneration || !this.isRunning()) return false;
     this.satelliteQualifierBoundaryPending = false;
     this.satelliteQualifierBoundaryHeldSinceMs = 0;
@@ -2562,6 +2561,9 @@ export abstract class TournamentManagerBase {
       if (!engine.isRunning()) return;
       released.add(engine);
       try {
+        // The bubble's own stop is owed to the field like hand-for-hand. A stop
+        // the authority did not need is the engine's wait, and is graded so.
+        engine.setCloseoutHoldKind?.(wasNeeded ? 'hand_for_hand' : 'balance_park');
         engine.releaseTerminalCloseoutPause();
       } catch (error) {
         reportError(error, 'Tournament.satellite_qualifier_boundary_release_failed', {
