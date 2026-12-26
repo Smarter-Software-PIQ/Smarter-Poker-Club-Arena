@@ -1,3 +1,4 @@
+import './DynamicWallet.css';
 import { WalletIcon } from '../icons/LobbyIcons';
 
 export type ClubWalletArtworkKind =
