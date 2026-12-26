@@ -138,7 +138,7 @@ export type EarnGoal = {
   offerIds: string[];
 };
 
-/** Up to three tasks like the one that paid last. */
+/** Up to three tasks like the one that paid last. `title` is the server's whole heading. */
 export type EarnBecause = { title: string; offerIds: string[] };
 
 export type EarnRecentPayout = { name: string; diamonds: number; at: string };
@@ -770,9 +770,9 @@ function normalizeGoal(input: unknown): EarnGoal | null {
 function normalizeBecause(input: unknown): EarnBecause | null {
   if (!input || typeof input !== 'object') return null;
   const raw = input as Record<string, unknown>;
-  const title = cleanMicroTaskTitle(text(raw.title));
+  const title = text(raw.title);
   const offerIds = asList(raw.offerIds).map(text).filter(Boolean);
-  return text(raw.title) && offerIds.length > 0 ? { title, offerIds } : null;
+  return title && offerIds.length > 0 ? { title, offerIds } : null;
 }
 
 /** Our own art route and nothing else: a picture never loads from a partner's site. */

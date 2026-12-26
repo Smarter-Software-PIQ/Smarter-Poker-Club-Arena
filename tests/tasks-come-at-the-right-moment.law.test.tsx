@@ -236,12 +236,14 @@ it('puts it where a Diamond game says how many more Diamonds are needed, never i
 // 2. Because You Finished.
 it('puts up to three like the last paid task over the Easy list only, never twice', () => {
   const because = {
-    title: 'Sky Forecast',
+    title: 'Because You Finished Sky Forecast',
     offerIds: ['ogads:merge', 'ogads:gone', 'ogads:phone', 'ogads:quiz'],
   };
   menu(state({ because }));
   const group = screen.getByRole('region', { name: 'Because You Finished Sky Forecast' });
   expect(within(group).getByRole('heading', { level: 3, name: /^Because/ })).toBeTruthy();
+  // The server sends the whole heading, so it is shown as it came and said once.
+  expect(within(group).getByRole('heading', { name: /^Because/ }).textContent).toBe(because.title);
   // Ended tasks and another device's tasks are not picks.
   expect(titles()).toEqual(['Harbor Merge', 'Quick Quiz', 'Weather Now']);
   key('Highest Pay');
@@ -567,7 +569,9 @@ it('offers a paid player one like the last paid task, else the first easy one wi
   const paid = { id: 'ogads:old', provider: 'ogads', title: 'Old', diamonds: 5, stage: 'paid' };
   const now = (more: object) => easyTaskNow(state({ completed: [paid], ...more }))?.id ?? null;
   expect(easyTaskNow(state())?.id).toBe('ogads:weather');
-  expect(now({ because: { title: 'Old', offerIds: ['ogads:quiz'] } })).toBe('ogads:quiz');
+  expect(now({ because: { title: 'Because You Finished Old', offerIds: ['ogads:quiz'] } })).toBe(
+    'ogads:quiz'
+  );
   expect(now({})).toBe('ogads:weather');
   const started = {
     offerId: 'ogads:weather',

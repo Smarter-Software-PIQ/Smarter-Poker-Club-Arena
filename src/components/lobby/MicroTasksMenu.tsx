@@ -791,8 +791,8 @@ export default function MicroTasksMenu({
           )}
 
           {picks.length > 0 && because && (
-            <section className="micro-because" aria-label={`Because You Finished ${because.title}`}>
-              <h3 className="micro-subhead">Because You Finished {because.title}</h3>
+            <section className="micro-because" aria-label={because.title}>
+              <h3 className="micro-subhead">{because.title}</h3>
               <div className="micro-tasks-list--cards">{picks.map(card)}</div>
               {shownOffers.length > 0 && <h3 className="micro-subhead">More Easy Tasks</h3>}
             </section>
