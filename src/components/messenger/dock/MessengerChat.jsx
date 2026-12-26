@@ -3,11 +3,21 @@ import { PokerAlias } from './PokerAlias';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Minus, X, Maximize2, Send, ImagePlus, Reply, Smile, ThumbsUp } from './DockIcons';
 import {
+  SMARTER_POKER_SUPPORT_ID,
   dockFailureText,
   dockName,
   dockAccount,
   dockAccountLabel,
+  formatBugReportHandoff,
+  isOfficialBroadcastAccount,
   isOfficialMessengerAccount,
+  officialBugReportControls,
+  parseOfficialBugReport,
+  readReliabilityIncidentOnce,
+  reliabilityHandoffText,
+  reliabilityIncidentBadge,
+  reliabilityIncidentControls,
+  reliabilityMessageParts,
 } from './messengerDock.mjs';
 import { visibleMessageBoundary, isMessageId, CONTINUITY_PREFIX } from './messengerContinuity.mjs';
 import {
@@ -503,6 +513,188 @@ function DockMedia({ media, dimensions = null, replyQuote, owner }) {
     </>
   );
 }
+async function copyDockText(value) {
+  const textValue = typeof value === 'string' ? value : '';
+  if (!textValue) return false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(textValue);
+      return true;
+    }
+  } catch {
+    /* fallback below */
+  }
+  if (typeof document === 'undefined') return false;
+  const area = document.createElement('textarea');
+  area.value = textValue;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(area);
+  return ok;
+}
+function DockOfficialCard({ message, supabaseClient, onOpenPath }) {
+  const incident = reliabilityIncidentControls(message);
+  const bug = !incident ? officialBugReportControls(message) : null;
+  const parsedBug = bug ? parseOfficialBugReport(message) : null;
+  const content = message.content || message.text || '';
+  const parts = reliabilityMessageParts(content);
+  const [incidentResult, setIncidentResult] = useState(null);
+  const [copiedKey, setCopiedKey] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const [canShare, setCanShare] = useState(false);
+  const copyTimer = useRef(null);
+
+  useEffect(() => {
+    setCanShare(typeof navigator !== 'undefined' && typeof navigator.share === 'function');
+    return () => clearTimeout(copyTimer.current);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    setIncidentResult(null);
+    if (incident?.incidentId && supabaseClient) {
+      readReliabilityIncidentOnce(supabaseClient, incident.incidentId).then((res) => {
+        if (alive) setIncidentResult(res);
+      });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [incident?.incidentId, supabaseClient]);
+
+  if (!incident && !bug) return null;
+
+  const badge = incident
+    ? reliabilityIncidentBadge(incidentResult)
+    : {
+        state: parsedBug?.resolved ? 'resolved' : 'open',
+        label: parsedBug?.resolved ? 'Resolved' : 'Open',
+      };
+  const bodyText = parsedBug ? parsedBug.description || parts.body : parts.body;
+  const lines = bodyText ? bodyText.split('\n') : [];
+  const autoCollapsed = Boolean(incident && badge?.state === 'resolved' && !expanded);
+  const clamped = !autoCollapsed && !expanded && lines.length > 16;
+  const shownBody = clamped ? lines.slice(0, 16).join('\n') : bodyText;
+
+  const triggerCopy = async (key, textValue) => {
+    const ok = await copyDockText(textValue);
+    if (ok) {
+      setCopiedKey(key);
+      clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopiedKey(''), 3000);
+    }
+  };
+
+  const handoffPayload = () =>
+    incident ? reliabilityHandoffText(incidentResult, content) : formatBugReportHandoff(message);
+
+  const openHref = incident?.href || bug?.queueHref || null;
+
+  return (
+    <div
+      className="dock-official-card"
+      data-testid={incident ? 'dock-incident-card' : 'dock-bug-card'}
+    >
+      <div className="dock-official-card-head">
+        <strong>
+          {parsedBug?.subject && parsedBug.subject !== 'No Subject'
+            ? parsedBug.subject
+            : parts.label}
+        </strong>
+        {badge && (
+          <span className={`dock-official-pill dock-official-pill-${badge.state}`}>
+            {badge.label}
+          </span>
+        )}
+      </div>
+      {parsedBug && (parsedBug.reference || parsedBug.priority || parsedBug.page) && (
+        <div className="dock-official-meta">
+          {parsedBug.priority && <span>{parsedBug.priority.toUpperCase()}</span>}
+          {parsedBug.reference && <span>{parsedBug.reference}</span>}
+          {parsedBug.page && <span>{parsedBug.page}</span>}
+        </div>
+      )}
+      <div className="dock-official-actions">
+        {openHref && (
+          <a
+            href={openHref}
+            className="dock-official-btn"
+            onClick={(event) => {
+              if (typeof onOpenPath === 'function') {
+                event.preventDefault();
+                onOpenPath(openHref);
+              }
+            }}
+          >
+            {incident ? 'Open Incident' : 'Open Queue'}
+          </a>
+        )}
+        <button
+          type="button"
+          className="dock-official-btn"
+          onClick={() => void triggerCopy('handoff', handoffPayload())}
+        >
+          {copiedKey === 'handoff'
+            ? 'Handoff Copied'
+            : incident
+              ? 'Copy Agent Handoff'
+              : 'Copy AI Handoff'}
+        </button>
+        {bug && (
+          <button
+            type="button"
+            className="dock-official-btn"
+            onClick={() => void triggerCopy('raw', content)}
+          >
+            {copiedKey === 'raw' ? 'Report Copied' : 'Copy Report'}
+          </button>
+        )}
+        {canShare && (
+          <button
+            type="button"
+            className="dock-official-btn"
+            onClick={() => {
+              const payload = handoffPayload();
+              if (payload)
+                void navigator
+                  .share({ title: 'Smarter.Poker Alert', text: payload })
+                  .catch(() => {});
+            }}
+          >
+            Share
+          </button>
+        )}
+      </div>
+      {autoCollapsed ? (
+        <button type="button" className="dock-official-toggle" onClick={() => setExpanded(true)}>
+          Resolved Incident · Show Full Details
+        </button>
+      ) : (
+        <>
+          {shownBody && <div className="dock-official-body">{shownBody}</div>}
+          {(lines.length > 16 || (incident && badge?.state === 'resolved')) && (
+            <button
+              type="button"
+              className="dock-official-toggle"
+              onClick={() => setExpanded((v) => !v)}
+            >
+              {expanded ? 'Collapse Report' : `Show Full Report (${lines.length} Lines)`}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 export default function MessengerChat({
   actorId,
   identity,
@@ -941,6 +1133,13 @@ export default function MessengerChat({
       // The acknowledged read still refreshes badges if this panel was
       // minimized while the request was in flight. No unmounted UI write.
       services.broadcastSync('smarter_poker_unread_sync', 'refresh_unread');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('sp:messenger-read-updated', {
+            detail: { conversationId: id, throughMessageId: boundary.last },
+          })
+        );
+      }
       if (!mounted.current) return;
       readThrough.current = boundary.last;
       confirmed = true;
@@ -1171,6 +1370,12 @@ export default function MessengerChat({
   const name = dockName(conversation);
   const account = dockAccount(conversation, actorId);
   const official = isOfficialMessengerAccount(conversation);
+  const officialBroadcaster = isOfficialBroadcastAccount(conversation);
+  const openSupport = () => {
+    const supportPath = `/hub/messenger?compose=true&uid=${SMARTER_POKER_SUPPORT_ID}`;
+    if (typeof services.openHubPath === 'function') services.openHubPath(supportPath);
+    else services.openMessenger();
+  };
   return (
     <div
       className={`dock-chat ${dragOver ? 'dock-chat-dragover' : ''}`}
@@ -1178,6 +1383,7 @@ export default function MessengerChat({
       onFocusCapture={() => setEngaged(true)}
       onPointerDown={() => setEngaged(true)}
       onDragOver={(event) => {
+        if (officialBroadcaster) return;
         if (Array.from(event.dataTransfer?.types || []).includes('Files')) {
           event.preventDefault();
           setDragOver(true);
@@ -1187,6 +1393,7 @@ export default function MessengerChat({
         if (!event.currentTarget.contains(event.relatedTarget)) setDragOver(false);
       }}
       onDrop={(event) => {
+        if (officialBroadcaster) return;
         event.preventDefault();
         setDragOver(false);
         const dropped = Array.from(event.dataTransfer?.files || []).find((f) =>
@@ -1365,14 +1572,17 @@ export default function MessengerChat({
             !message.is_deleted &&
             message.message_type === 'invoice' &&
             isPayableInvoiceMessage(message.media_metadata);
+          const structuredOfficial =
+            !message.is_deleted &&
+            Boolean(reliabilityIncidentControls(message) || officialBugReportControls(message));
           return (
             <div
               key={message.id}
               data-message-id={message.id}
-              className={`dock-message ${own ? 'dock-own' : ''}`}
+              className={`dock-message ${own ? 'dock-own' : ''} ${officialBroadcaster || structuredOfficial ? 'dock-official-message' : ''}`}
             >
               <div
-                className={`dock-message-bubble ${visualMedia ? 'dock-media-bubble' : ''} ${payableInvoice ? 'dock-invoice-bubble' : ''}`}
+                className={`dock-message-bubble ${visualMedia ? 'dock-media-bubble' : ''} ${payableInvoice ? 'dock-invoice-bubble' : ''} ${structuredOfficial ? 'dock-official-bubble' : ''}`}
                 data-media-frame={visualMedia ? media.kind : undefined}
                 title={new Date(message.created_at).toLocaleString()}
               >
@@ -1403,6 +1613,12 @@ export default function MessengerChat({
                     {replyQuote && <div className="dock-reply-quote">{replyQuote}</div>}
                     <DockAudio url={media.url} owner={mediaOwner} />
                   </>
+                ) : structuredOfficial ? (
+                  <DockOfficialCard
+                    message={message}
+                    supabaseClient={services.supabase}
+                    onOpenPath={services.openHubPath}
+                  />
                 ) : (
                   <>
                     {replyQuote && <div className="dock-reply-quote">{replyQuote}</div>}
@@ -1431,7 +1647,7 @@ export default function MessengerChat({
                   )}
                 </small>
               )}
-              {!message.is_deleted && isMessageId(message.id) && (
+              {!officialBroadcaster && !message.is_deleted && isMessageId(message.id) && (
                 <button
                   type="button"
                   className="dock-reply"
@@ -1466,150 +1682,161 @@ export default function MessengerChat({
             void load();
           }}
         >
-          New Messages
+          {officialBroadcaster ? 'New Alert Below' : 'New Messages'}
         </button>
       )}
-      {draft.replyToId && (
-        <div className="dock-reply-banner">
-          Replying To Message{' '}
-          <button
-            type="button"
-            aria-label="Cancel Reply"
-            onClick={() => {
-              continuity.edit(id, 'draft', { text: draft.text, replyToId: null });
-              void continuity.write(id, 'draft');
-            }}
-          >
-            <X size={14} />
+      {officialBroadcaster ? (
+        <div className="dock-official-readonly" data-testid="dock-official-readonly">
+          <span>Automated System Alerts</span>
+          <button type="button" onClick={openSupport}>
+            Message Support
           </button>
         </div>
-      )}
-      {emojis && (
-        <div className="dock-emojis">
-          {[
-            '\u{1f600}',
-            '\u{1f602}',
-            '\u{2764}\u{fe0f}',
-            '\u{1f44d}',
-            '\u{1f389}',
-            '\u{1f60e}',
-          ].map((emoji) => (
-            <button
-              key={emoji}
-              type="button"
-              aria-label={`Insert ${emoji}`}
-              onClick={() => {
-                editDraft((draft.text + emoji).slice(0, 2000));
-                setEmojis(false);
-                composer.current?.focus();
-              }}
-            >
-              {emoji}
-            </button>
-          ))}
-        </div>
-      )}
-      {uploading && (
-        <div className="dock-upload-progress" role="status">
-          <span>{uploadProgress != null ? `Uploading ${uploadProgress}%` : 'Uploading...'}</span>
-          <div className="dock-upload-bar">
-            <div style={{ width: `${Math.max(5, uploadProgress ?? 15)}%` }} />
-          </div>
-          <button
-            type="button"
-            aria-label="Cancel Upload"
-            onClick={() => {
-              try {
-                uploadAbort.current?.abort();
-              } catch {
-                /* ignore */
-              }
-            }}
-          >
-            Cancel
-          </button>
-        </div>
-      )}
-      {pendingMedia && !uploading && (
-        <div className="dock-media-preview" data-attachment-preview>
-          {pendingMedia.kind === 'video' ? (
-            <video src={pendingMedia.previewUrl} muted playsInline preload="metadata" />
-          ) : (
-            <img src={pendingMedia.previewUrl} alt="Attachment Preview" />
+      ) : (
+        <>
+          {draft.replyToId && (
+            <div className="dock-reply-banner">
+              Replying To Message{' '}
+              <button
+                type="button"
+                aria-label="Cancel Reply"
+                onClick={() => {
+                  continuity.edit(id, 'draft', { text: draft.text, replyToId: null });
+                  void continuity.write(id, 'draft');
+                }}
+              >
+                <X size={14} />
+              </button>
+            </div>
           )}
-          <span>
-            <strong>{pendingMedia.kind === 'video' ? 'Video Ready' : 'Photo Ready'}</strong>
-            <small>{pendingMedia.name}</small>
-          </span>
-          <button type="button" aria-label="Remove Attachment" onClick={clearPendingMedia}>
-            <X size={14} />
-          </button>
-        </div>
-      )}
-      <form
-        className="dock-composer"
-        onSubmit={(event) => {
-          event.preventDefault();
-          handleSubmit();
-        }}
-      >
-        <input ref={file} type="file" accept="image/*,video/*" hidden onChange={upload} />
-        <button
-          type="button"
-          aria-label="Attach Photo Or Video"
-          disabled={uploading}
-          onClick={() => file.current?.click()}
-        >
-          <ImagePlus size={21} />
-        </button>
-        <textarea
-          ref={composer}
-          aria-label={`Message ${name}`}
-          placeholder={uploading ? 'Uploading...' : pendingMedia ? 'Add A Caption...' : 'Aa'}
-          rows={1}
-          maxLength={2000}
-          value={draft.text}
-          onPaste={handlePaste}
-          onChange={(event) => {
-            editDraft(event.target.value);
-            if (Date.now() - typingSent.current > 1500) {
-              typingSent.current = Date.now();
-              void channel.current?.send({
-                type: 'broadcast',
-                event: 'typing',
-                payload: { userId: actorId },
-              });
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+          {emojis && (
+            <div className="dock-emojis">
+              {[
+                '\u{1f600}',
+                '\u{1f602}',
+                '\u{2764}\u{fe0f}',
+                '\u{1f44d}',
+                '\u{1f389}',
+                '\u{1f60e}',
+              ].map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  aria-label={`Insert ${emoji}`}
+                  onClick={() => {
+                    editDraft((draft.text + emoji).slice(0, 2000));
+                    setEmojis(false);
+                    composer.current?.focus();
+                  }}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+          {uploading && (
+            <div className="dock-upload-progress" role="status">
+              <span>{uploadProgress != null ? `Uploading ${uploadProgress}%` : 'Uploading...'}</span>
+              <div className="dock-upload-bar">
+                <div style={{ width: `${Math.max(5, uploadProgress ?? 15)}%` }} />
+              </div>
+              <button
+                type="button"
+                aria-label="Cancel Upload"
+                onClick={() => {
+                  try {
+                    uploadAbort.current?.abort();
+                  } catch {
+                    /* ignore */
+                  }
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+          {pendingMedia && !uploading && (
+            <div className="dock-media-preview" data-attachment-preview>
+              {pendingMedia.kind === 'video' ? (
+                <video src={pendingMedia.previewUrl} muted playsInline preload="metadata" />
+              ) : (
+                <img src={pendingMedia.previewUrl} alt="Attachment Preview" />
+              )}
+              <span>
+                <strong>{pendingMedia.kind === 'video' ? 'Video Ready' : 'Photo Ready'}</strong>
+                <small>{pendingMedia.name}</small>
+              </span>
+              <button type="button" aria-label="Remove Attachment" onClick={clearPendingMedia}>
+                <X size={14} />
+              </button>
+            </div>
+          )}
+          <form
+            className="dock-composer"
+            onSubmit={(event) => {
               event.preventDefault();
               handleSubmit();
-            }
-          }}
-        />
-        <button
-          type="button"
-          aria-label="Choose Emoji"
-          aria-expanded={emojis}
-          onClick={() => setEmojis((value) => !value)}
-        >
-          <Smile size={21} />
-        </button>
-        {draft.text.trim() || pendingMedia ? (
-          <button
-            type="submit"
-            disabled={uploading}
-            aria-label={pendingMedia ? 'Send Attachment' : 'Send Message'}
+            }}
           >
-            <Send size={21} />
-          </button>
-        ) : (
-          <button type="button" aria-label="Send Like" onClick={() => send('\u{1f44d}', false)}>
-            <ThumbsUp size={21} />
-          </button>
-        )}
-      </form>
+            <input ref={file} type="file" accept="image/*,video/*" hidden onChange={upload} />
+            <button
+              type="button"
+              aria-label="Attach Photo Or Video"
+              disabled={uploading}
+              onClick={() => file.current?.click()}
+            >
+              <ImagePlus size={21} />
+            </button>
+            <textarea
+              ref={composer}
+              aria-label={`Message ${name}`}
+              placeholder={uploading ? 'Uploading...' : pendingMedia ? 'Add A Caption...' : 'Aa'}
+              rows={1}
+              maxLength={2000}
+              value={draft.text}
+              onPaste={handlePaste}
+              onChange={(event) => {
+                editDraft(event.target.value);
+                if (Date.now() - typingSent.current > 1500) {
+                  typingSent.current = Date.now();
+                  void channel.current?.send({
+                    type: 'broadcast',
+                    event: 'typing',
+                    payload: { userId: actorId },
+                  });
+                }
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  handleSubmit();
+                }
+              }}
+            />
+            <button
+              type="button"
+              aria-label="Choose Emoji"
+              aria-expanded={emojis}
+              onClick={() => setEmojis((value) => !value)}
+            >
+              <Smile size={21} />
+            </button>
+            {draft.text.trim() || pendingMedia ? (
+              <button
+                type="submit"
+                disabled={uploading}
+                aria-label={pendingMedia ? 'Send Attachment' : 'Send Message'}
+              >
+                <Send size={21} />
+              </button>
+            ) : (
+              <button type="button" aria-label="Send Like" onClick={() => send('\u{1f44d}', false)}>
+                <ThumbsUp size={21} />
+              </button>
+            )}
+          </form>
+        </>
+      )}
     </div>
   );
 }
