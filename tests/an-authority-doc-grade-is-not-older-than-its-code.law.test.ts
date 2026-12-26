@@ -16,13 +16,16 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import * as preflight from '../scripts/ops/horse-option-preflight-lib.mjs';
 import { parseAuthorityDocEvidence } from '../scripts/ops/horse-option-switch-lib.mjs';
 import {
   GRADED_CODE_UNPINNED_FILE,
   UNUSUAL_LINE_END,
   gradedCodeHash,
   gradedCodeStatus,
+  gradedCodeLineCount,
   gradedItemText,
+  gradedSourceLines,
   normaliseGradedSource,
   parseGradedCode,
   repoReader,
@@ -208,9 +211,9 @@ describe('an authority doc grade is not older than its code', () => {
       expect(normaliseGradedSource('a\n/**/ b\n/* c */\n/* d\n * e\n */ f\n* g\n// h')).toBe(
         'a\n/**/ b\n*/ f\n* g'
       );
-      // nothing the old rule hashed is dropped by the new one: prose inside a block comment that does not start
-      // with a star was hashed before and still is (every earlier Graded-Code line recomputes to the same sha256)
-      expect(normaliseGradedSource('/*\nprose line\n*/\nx')).toBe('prose line\nx');
+      // everything inside a block comment is comment, whatever a line starts with (changed 2026-12-26, n08: until
+      // then prose without a leading star was hashed, which is what let graded code be commented out unseen)
+      expect(normaliseGradedSource('/*\nprose line\n*/\nx')).toBe('x');
     });
 
     it('a line comment ends at a lone CR, U+2028 and U+2029: code behind one stales the grade (review29 N06, N07)', () => {
@@ -247,6 +250,207 @@ describe('an authority doc grade is not older than its code', () => {
       expect(status(files['a.ts'].replace(/\n/g, '\r\n'))).toBe('pinned');
       expect(UNUSUAL_LINE_END.test('a\r\nb\nc')).toBe(false);
       expect(normaliseGradedSource('a\r\n// c\rb\u2028// d\u2029e')).toBe('a\nb\ne');
+    });
+
+    describe('the hash covers what the compiler treats as code (n08, 2026-12-26)', () => {
+      const graded = [
+        'export function derive(n: number, pending: number) {',
+        '  let playersLeft = n;',
+        '  const settled = playersLeft - pending;',
+        '  if (pending > 0) playersLeft = settled;',
+        '  /**',
+        '   * what the label does',
+        '   */',
+        '  const label = `players',
+        '  left`;',
+        '  return { playersLeft, label };',
+        '}',
+        '',
+      ].join('\n');
+      const text = (items = ['g.ts']) =>
+        `# o\n\nEvidence MET.\n\n- Graded-Code: sha256 ${gradedCodeHash(items, (p: string) => {
+          if (p !== 'g.ts') throw new Error(`no such file ${p}`);
+          return graded;
+        })}; files ${items.join(', ')}; graded 2026-12-26 on 0123456789ab\n`;
+      const statusOf = (source: string) =>
+        gradedCodeStatus({ evidence: 'met', text: text(), read: () => source }).status;
+      const LOWERS = '  if (pending > 0) playersLeft = settled;\n';
+
+      it('the control: the graded source is pinned, and so is a comment edit', () => {
+        expect(statusOf(graded)).toBe('pinned');
+        expect(statusOf(graded.replace('what the label does', 'what the label really does'))).toBe(
+          'pinned'
+        );
+        expect(statusOf(graded.replace(LOWERS, `  // a note\n${LOWERS}  /* another */\n`))).toBe(
+          'pinned'
+        );
+      });
+
+      it('graded code that is commented out stales the grade (review29 N08, review31 V1, V2, V3)', () => {
+        const commentedOut: Record<string, string> = {
+          'N08 a bare /* line before and a bare */ line after': graded.replace(
+            LOWERS,
+            `  /*\n${LOWERS}  */\n`
+          ),
+          'V1 an opener with words and a closer with words': graded.replace(
+            LOWERS,
+            `  /* TODO lead-27: revisit\n${LOWERS}  */ // end\n`
+          ),
+          'V2 ONE added line, no closer: the next JSDoc block closes it': graded.replace(
+            LOWERS,
+            `  /* TODO lead-27: revisit\n${LOWERS}`
+          ),
+          'V3 ONE added line that looks like a JSDoc opener': graded.replace(
+            LOWERS,
+            `  /**\n${LOWERS}`
+          ),
+          'a block opened at the end of the code line before': graded.replace(
+            '  const settled = playersLeft - pending;\n' + LOWERS,
+            `  const settled = playersLeft - pending; /*\n${LOWERS}  */\n`
+          ),
+        };
+        for (const [name, source] of Object.entries(commentedOut)) {
+          // each of them still compiles: the line is gone from the program, not broken
+          expect(() => gradedSourceLines(source, 'g.ts'), name).not.toThrow();
+          expect(statusOf(source), name).toBe('stale');
+        }
+      });
+
+      it('a // line added inside a template literal changes the string, and stales the grade', () => {
+        const source = graded.replace('`players\n  left`', '`players\n// not a comment\n  left`');
+        expect(statusOf(source)).toBe('stale');
+        // white space inside the literal is part of the string too: a continued line is hashed as written
+        expect(statusOf(graded.replace('`players\n  left`', '`players\n      left`'))).toBe(
+          'stale'
+        );
+        expect(statusOf(graded.replace('`players\n  left`', '`players\n\n  left`'))).toBe('stale');
+        expect(normaliseGradedSource('const s = `a\n  // b\n\n  c`;\nd();')).toBe(
+          'const s = `a\n  // b\n\n  c`;\nd();'
+        );
+      });
+
+      it('code between two comments on a line inside a block that opened mid-line stales the grade', () => {
+        // `// */ playersLeft = 0; /*` looks like a line comment; the block that opened on the line before makes
+        // `playersLeft = 0;` the only code on it
+        const source = graded.replace(
+          LOWERS,
+          `${LOWERS}  const settledAgain = settled; /* note\n  // */ playersLeft = 0; /*\n  end of note */\n`
+        );
+        expect(() => gradedSourceLines(source, 'g.ts')).not.toThrow();
+        const without = graded.replace(LOWERS, `${LOWERS}  const settledAgain = settled;\n`);
+        expect(normaliseGradedSource(source, 'g.ts')).not.toBe(
+          normaliseGradedSource(without, 'g.ts')
+        );
+        expect(normaliseGradedSource(source, 'g.ts')).toContain('// */ playersLeft = 0; /*');
+      });
+
+      it('a regular expression, a string and a template that hold comment tokens are code, and open no comment', () => {
+        expect(
+          normaliseGradedSource(
+            [
+              'const re = /[/*]/;',
+              'x = 1;',
+              "const s = '/*';",
+              'y = 2;',
+              'const t = `/*`;',
+              'z = 3;',
+              'const u = a /b/ 2; // a division, then a comment',
+              '/* a real comment',
+              ' x = 9;',
+              '*/',
+            ].join('\n')
+          )
+        ).toBe(
+          [
+            'const re = /[/*]/;',
+            'x = 1;',
+            "const s = '/*';",
+            'y = 2;',
+            'const t = `/*`;',
+            'z = 3;',
+            'const u = a /b/ 2; // a division, then a comment',
+          ].join('\n')
+        );
+      });
+
+      it('a file the compiler refuses, or of a type the hash cannot read, is never pinned', () => {
+        expect(statusOf(`${graded}\n*/ playersLeft = 1;\n`)).toBe('stale');
+        expect(statusOf(graded.replace('return {', 'return {{'))).toBe('stale');
+        expect(() => normaliseGradedSource('x = 1;', 'a.sql')).toThrow(/only TypeScript/);
+        expect(() => normaliseGradedSource('{ "a": 1 }', 'a.json')).not.toThrow();
+        expect(normaliseGradedSource('{\n  "a": 1,\n\n  "b": [2]\n}', 'a.json')).toBe(
+          '{\n"a": 1,\n"b": [2]\n}'
+        );
+        expect(() => normaliseGradedSource('{ "a": }', 'a.json')).toThrow(/does not parse/);
+      });
+
+      it('a region marker is a line comment of its own: not a line of a block comment, not text in a string', () => {
+        const marked = [
+          'export const before = 1;',
+          '// graded-region:site:begin',
+          'export const priced = 2;',
+          '// graded-region:site:end',
+          'export const after = 3;',
+          '',
+        ].join('\n');
+        const reader2 = (source: string) => () => source;
+        expect(gradedItemText('m.ts#site', reader2(marked))).toBe('export const priced = 2;');
+        // the real end marker swallowed by a block comment, and a decoy end marker placed earlier inside it
+        const swallowed = marked.replace(
+          '// graded-region:site:end',
+          '/*\n// graded-region:site:end\n*/'
+        );
+        expect(() => gradedItemText('m.ts#site', reader2(swallowed))).toThrow(/not found/);
+        const inString = marked.replace(
+          '// graded-region:site:end',
+          'const s = `\n// graded-region:site:end\n`;'
+        );
+        expect(() => gradedItemText('m.ts#site', reader2(inString))).toThrow(/not found/);
+        // commenting out the code of a region is a change inside the region
+        const emptied = marked.replace(
+          'export const priced = 2;',
+          '/*\nexport const priced = 2;\n*/'
+        );
+        expect(() => gradedItemText('m.ts#site', reader2(emptied))).toThrow(/holds no code/);
+      });
+
+      it('a doc with two Graded-Code lines has no readable line: MET over it is stale (review31)', () => {
+        const one = text();
+        const second =
+          '- Graded-Code: sha256 ' +
+          'f'.repeat(64) +
+          '; files other.ts; graded 2026-12-26 on 0123456789ab';
+        for (const two of [
+          `${one}${second}\n`,
+          `# o\n\nEvidence MET.\n\n${second}\n${one.split('\n\n').pop()}`,
+        ]) {
+          expect(gradedCodeLineCount(two)).toBe(2);
+          expect(parseGradedCode(two)).toBeNull();
+          const verdict = gradedCodeStatus({ evidence: 'met', text: two, read: () => graded });
+          expect(verdict.status).toBe('stale');
+          expect((verdict as { why: string }).why).toContain('2 Graded-Code lines');
+        }
+        // the same line twice is two lines as well
+        expect(
+          gradedCodeStatus({
+            evidence: 'met',
+            text: `${one}${one.split('\n\n').pop()}`,
+            read: () => graded,
+          }).status
+        ).toBe('stale');
+        expect(gradedCodeLineCount(one)).toBe(1);
+      });
+
+      it('the option preflight reads a grade with the same function, not a copy of an older rule', () => {
+        const read = (source: string) => (p: string) => (p === 'g.ts' ? source : null);
+        const recorded = preflight.gradedCodeHash(['g.ts'], read(graded));
+        expect(recorded).toBe(gradedCodeHash(['g.ts'], () => graded));
+        expect(
+          preflight.gradedCodeHash(['g.ts'], read(graded.replace(LOWERS, `  /*\n${LOWERS}  */\n`)))
+        ).not.toBe(recorded);
+        expect(() => preflight.gradedCodeHash(['gone.ts'], read(graded))).toThrow(/does not exist/);
+        expect(preflight.normaliseGradedSource).toBe(normaliseGradedSource);
+      });
     });
 
     it('a deleted file, a malformed line and a missing line are never a pass', () => {
