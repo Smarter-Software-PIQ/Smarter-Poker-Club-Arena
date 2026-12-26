@@ -14,6 +14,15 @@ test('preview preserves legacy gates and reports clean/dirty independently', () 
   });
   const plan = executionPlan({ root, classification: { complete: true, flags: { server: true }, paths: ['supabase/migrations/a.sql'] } });
   assert.equal(plan.mode, 'shadow');
+  assert.equal(plan.readiness.trackedClean, true);
+  writeFileSync(join(root, 'tracked.txt'), 'pending');
+  execFileSync('git', ['-C', root, 'add', 'tracked.txt'], {
+    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+  });
+  const dirty = executionPlan({ root, classification: { complete: true, flags: {}, paths: [] } });
+  assert.equal(dirty.readiness.trackedClean, false);
+  const adapter = readFileSync(new URL('../../scripts/ci/agent-execution.mjs', import.meta.url), 'utf8');
+  assert.match(adapter, /timeout: args\[0\] === 'status' \? 600_000 : 30_000/);
   assert.equal(executionPlan({ root, classification: { complete: false, flags: { server: true } } }).engineActivationRequired, null);
   assert.equal(plan.checks.find(c => c.id === 'accounting-postgres').selected, true);
   assert.equal(plan.engineActivationRequired, false);

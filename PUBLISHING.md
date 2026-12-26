@@ -276,7 +276,15 @@ On the owner's Mac, also read /Users/smarter.poker/Documents/AGENTS.md and /User
 
 Follow the operating law's failure classification immediately. Repair build/test/preflight failures without waiting for a maintenance hour; reattach to an unknown owning operation; verify or recover missing proof without restarting a healthy deployed version. A cutover needs the existing durable maintenance certificate and full proof/rollback budget. Record failure, fix-ready, retry submission, admission and verification times separately. The additional certified engine recovery opportunity is a required implementation improvement, not a capability supplied by these Markdown changes. Do not extend a freeze or reduce safety reserves to force a retry.
 
+## Describe the change in the commit message
+
+A pushed branch gets its pull request from the Agent Open PR automation, with the commit messages as its description. For a sensitive path (`.github/CODEOWNERS`) write a `Security review:` section in the commit message. Without one the automation waits four minutes for you to open the pull request yourself.
+
+A change to a pinned source, `ci.yml` included, moves its pins: read the diff, then run `python3 scripts/ci/restamp-source-bindings.py --key <name> --reason "<what differs, and what does not>"`.
+
 ## When two publications wait
+
+Merges publish in two lanes, taken in turn. Each lane runs one publication and keeps the newest one waiting; an older waiting one is ended before it uses a machine and shows as cancelled. Nothing is lost: a publication ships main as it is when it starts, so it carries every commit whose run was ended. Do not rerun a cancelled one.
 
 Every publication ships the whole of main, so a newer one contains the older one. A waiting publication ends early, green, when a newer one that carries it is already proven: its client tests passed, its bundle is built and it still holds its place (`scripts/ci/publish-superseded-by-newer.mjs`). It looks before its tests and build, and again before it asks for the production lock. A newer one that is still testing, that failed, or that changes something the origin's own gates read ends nobody, so good work is never stranded behind a broken newest. Nothing is cancelled, and a publication already uploading always finishes.
 

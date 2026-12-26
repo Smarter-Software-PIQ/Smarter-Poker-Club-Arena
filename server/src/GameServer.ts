@@ -215,7 +215,11 @@ import {
   LightningOperatorEvents,
   operatorEventsDatabaseFallbackFrom,
 } from './lightning/LightningOperatorEvents.js';
-import { EngineChangeFeed, type FeedRealtimeClient } from './services/supabase/engineChangeFeed.js';
+import {
+  ENGINE_CHANGE_FEED_CHANNELS,
+  EngineChangeFeed,
+  type FeedRealtimeClient,
+} from './services/supabase/engineChangeFeed.js';
 import { LightningSupervisor } from './lightning/LightningSupervisor.js';
 import type { PresenceTableReport } from './lightning/LightningPresence.js';
 import { LightningHosting, LightningRegistry } from './lightning/LightningRegistry.js';
@@ -277,10 +281,14 @@ import {
 import {
   f06LaneSnapshot,
   f06LaneToPrometheus,
+  moneyLaneSnapshot,
+  moneyLaneToPrometheus,
   lightningLaneToPrometheus,
   startF06LaneSession,
+  startMoneyLaneSession,
   startLightningLaneSession,
   stopF06LaneSession,
+  stopMoneyLaneSession,
   stopLightningLaneSession,
 } from './services/lightningLaneSession.js';
 import { warmSupabaseKeepAlivePool } from './services/supabase/client.js';
@@ -4591,6 +4599,16 @@ export class GameServer {
       if (error) throw error;
       return count ?? 0;
     },
+    newlyOpenedTables: async (gameId) => {
+      const { data, error } = await supabase
+        .from('tables')
+        .select('id')
+        .eq('cluster_id', gameId)
+        .in('lifecycle', ['opening', 'live'])
+        .gte('created_at', new Date(Date.now() - 60_000).toISOString());
+      if (error) throw error;
+      return (data ?? []).map((row) => row.id as string);
+    },
   });
   /**
    * Lightning 2.0 (2026-09-25): the shadow-mode matcher workers. Leader-only,
@@ -4660,6 +4678,7 @@ export class GameServer {
    * postgres_changes is a fallback behind the runtime setting
    * lightning.operatorEventsDatabaseFallback (compiled off, 2026-12-07).
    */
+  private stopWaitlistWake: (() => void) | null = null;
   private engineChangeFeed = new EngineChangeFeed({
     client: supabase as unknown as FeedRealtimeClient,
     onError: (error, site) => reportError(error, `GameServer.${site}`),
@@ -5484,6 +5503,7 @@ export class GameServer {
     // is ready those calls use PostgREST exactly as before.
     void startLightningLaneSession();
     void startF06LaneSession();
+    void startMoneyLaneSession();
     // E2E test mode — when set, MAINTENANCE_MODE still applies (no auto-spawn,
     // no recurring tournaments, no horse fleet) but a single table engine is
     // booted for this exact tableId so a tester can sit down and play hands
@@ -5885,6 +5905,15 @@ export class GameServer {
 
       // Slice 6: the cluster lifecycle, beside the fleet, on the leader only.
       this.clusterController.start();
+      // Somebody joined a waiting list: tick that game now, not on the next pass.
+      this.stopWaitlistWake?.();
+      this.stopWaitlistWake = this.engineChangeFeed.on(
+        ENGINE_CHANGE_FEED_CHANNELS.cashGameWaitlistJoined,
+        (row) => {
+          if (typeof row.game_id === 'string')
+            this.clusterController.wake(row.game_id, { now: true });
+        }
+      );
       // Lightning 2.0: the shadow matcher workers, beside the Cluster
       // controller, behind the same leader gate. Dark until a Cluster qualifies.
       this.lightningSupervisor.start();
@@ -6718,6 +6747,7 @@ export class GameServer {
     await stopLightningFoldSession();
     await stopLightningLaneSession();
     await stopF06LaneSession();
+    await stopMoneyLaneSession();
     markShutdownStep('leadership-release');
 
     // Phase 1.1 PR-5: no Supabase Realtime channels to clean up — engine
@@ -7196,6 +7226,7 @@ export class GameServer {
       serviceDbBulkhead: serviceReadBulkhead.snapshot(),
       cashAndServiceDb: cashAndServiceDbMetrics.snapshot(),
       f06Lane: f06LaneSnapshot(),
+      moneyLane: moneyLaneSnapshot(),
       supabaseKeepAlive: getSupabaseKeepAliveStats(),
       // Deploy drain gate reads this. A restart voids in-flight hands, so a
       // routine server/ push waits (or is explicitly forced) while real people
@@ -7887,6 +7918,7 @@ export class GameServer {
       ...lightningFoldSessionToPrometheus(),
       ...lightningLaneToPrometheus(),
       ...f06LaneToPrometheus(),
+      ...moneyLaneToPrometheus(),
       ...this.handOutboxMetrics.toPrometheus(),
       // ── IS ANYBODY ACTUALLY PLAYING? (2026-09-04) ────────────────────
       //

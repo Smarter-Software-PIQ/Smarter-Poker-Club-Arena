@@ -52,6 +52,16 @@ describe('server/Dockerfile shift-left build and hist215 native smoke check', ()
     expect(smokeStep, 'server-dockerfile-smoke.sh step missing').toBeTruthy();
     expect(smokeStep['continue-on-error']).toBeUndefined();
 
+    // The engine must compile inside its image's memory BEFORE it merges (2026-12-26):
+    // #14572 merged with only engine-build-resource-proof.yml red, which nothing waits for.
+    const memory = job.steps.find((step: { run?: string }) =>
+      step.run?.includes('node scripts/ci/engine-emit-heap-headroom.mjs')
+    );
+    expect(memory, 'the engine memory check is not in a required job').toBeTruthy();
+    expect(memory.if).toBeUndefined();
+    expect(memory['continue-on-error']).toBeUndefined();
+    expect(memory.run).not.toContain('||');
+
     // Required Server Engine rollup must depend on server_dockerfile_smoke and fail closed.
     expect(ci.jobs.server.needs).toContain('server_dockerfile_smoke');
     const gate = ci.jobs.server.steps.find(
@@ -80,7 +90,12 @@ describe('server/Dockerfile shift-left build and hist215 native smoke check', ()
 
     // Builder stage owns devDependencies + TypeScript emit.
     expect(builderStage).toContain('npm ci --include=dev');
-    expect(builderStage).toContain('tsc --project tsconfig.emit.json');
+    // in batches (2026-12-25): one tsc program of every file needed the whole builder heap
+    expect(builderStage).toContain('COPY scripts/emit-engine.mjs ./scripts/');
+    expect(builderStage).toMatch(
+      /^RUN .*\.\/scripts\/emit-engine\.mjs --project tsconfig\.emit\.json$/m
+    );
+    expect(builderStage).not.toMatch(/^RUN .*typescript\/bin\/tsc/m);
 
     // Final runtime stage installs production deps directly, never devDependencies,
     // restores the committed lockfile after prune, copies dist + native addons +

@@ -87,6 +87,10 @@ later = sorted(p for p in (ROOT / 'supabase/migrations').glob('*.sql') if p.name
 # order, on top of the snapshot, so the proof reads the source of truth.
 LATER = [p for p in later if any(re.search(r'FUNCTION\s+(public\.)?"?' + n + r'"?\s*\(', p.read_text(errors='replace'))
                                  for n in reader_names)]
+CREATOR_MASK_MIGRATION = '20261225163307_club_data_downline_masks_non_downline_creator_name.sql'
+require(any(p.name == CREATOR_MASK_MIGRATION for p in LATER),
+        f'creator-mask migration {CREATOR_MASK_MIGRATION} is discovered and queued over the snapshot',
+        [p.name for p in LATER])
 print('Later migrations applied over the snapshot: ' + (', '.join(p.name for p in LATER) or 'none'), flush=True)
 
 # ---------------------------------------------------------------------------
@@ -379,6 +383,35 @@ try:
             found = {i['user_id'] for i in ps['items']}
             require(found == {U[x] for x in seen}, f'{who}: player search finds exactly the scope',
                     sorted(next((n for n, v in U.items() if v == g), g) for g in found))
+            # 6b. Creator masking: upline admin M ('dscope_m') is never exposed to downline agents
+            # in screen, player totals, or player search, and never matches creator search;
+            # owner O (whole-club scope) still sees 'dscope_m'.
+            upline_name = NAME['M']
+            ms = as_viewer(k, f"public.ca_club_data_screen({q(club)},{q(start)}::date,{q(today)}::date,'ALL','ALL',{q(upline_name)})")
+            mt = as_viewer(k, f"public.ca_club_data_player_totals({q(club)},{q(start)}::date,{q(today)}::date,'ALL','ALL',{q(upline_name)})")
+            mp = as_viewer(k, f"public.ca_club_data_player_search({q(club)},{q(upline_name)},20)")
+            if k in DOWNLINE:
+                require(upline_name not in json.dumps(r), f'{who}: plain screen never leaks {upline_name}', r['rows'])
+                require(upline_name not in json.dumps(sr), f'{who}: filtered screen never leaks {upline_name}', sr['rows'])
+                require(upline_name not in json.dumps(t), f'{who}: player totals never leaks {upline_name}', t['players'])
+                require(upline_name not in json.dumps(ps), f'{who}: player search never leaks {upline_name}', ps['items'])
+                require(ms['rows'] == [] and int(ms['summary']['games']) == 0,
+                        f'{who}: screen search for upline creator {upline_name} matches nothing', ms)
+                require(mt['players'] == [],
+                        f'{who}: player totals search for upline creator {upline_name} matches nothing', mt)
+                require(mp['items'] == [],
+                        f'{who}: player search for upline {upline_name} matches nothing', mp)
+            elif k == 'O':
+                require(upline_name in json.dumps(r), f'{who}: plain screen still exposes {upline_name} in club scope', r['rows'])
+                require(upline_name in json.dumps(sr), f'{who}: filtered screen still exposes {upline_name} in club scope', sr['rows'])
+                require(upline_name in json.dumps(t), f'{who}: player totals still exposes {upline_name} in club scope', t['players'])
+                require(upline_name in json.dumps(ps), f'{who}: player search still exposes {upline_name} in club scope', ps['items'])
+                require({row['id'] for row in ms['rows']} == {gid(club, 'g1'), gid(club, 'g2')},
+                        f'{who}: screen search for creator {upline_name} still finds cash tables in club scope', ms['rows'])
+                require(len(mt['players']) > 0,
+                        f'{who}: player totals search for creator {upline_name} still matches in club scope', mt['players'])
+                require(any(i['user_id'] == U['M'] for i in mp['items']),
+                        f'{who}: player search for {upline_name} still finds M in club scope', mp['items'])
 
         # 7. Players get nothing.
         for k in ('P', 'Q'):

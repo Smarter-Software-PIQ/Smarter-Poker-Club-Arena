@@ -127,11 +127,12 @@ describe("the welcome back push and the day's one promo message", () => {
 
   it("the fixture is production's own limit", () => {
     const md5 = (f: string) => psql(`SELECT md5(pg_get_functiondef('public.${f}'::regprocedure));`);
-    expect(md5('fn_promo_told_today(uuid,uuid)')).toBe('99b8eba073a0268f4ff5170b15e23689');
+    expect(md5('fn_promo_told_today(uuid,uuid)')).toBe('06fa5415ed446cd346c52f2fde658de0');
     expect(md5('fn_promo_message_claim(uuid,text,text,text,boolean,uuid)')).toBe(
-      'f0f94affaee4a1047983fe140b856690'
+      '75d3a09af2e1dd884e248d5fb7198907'
     );
     expect(md5('fn_promo_message_finish(uuid,text,text)')).toBe('94d82327903e2874ef71f583dd79e23c');
+    expect(md5('fn_promo_texts_used_up(uuid,uuid)')).toBe('0e07823d8568dbf211815d47203499a4');
   });
 
   it('the function production held pushed to a player told an hour before', () => {
@@ -167,6 +168,12 @@ describe("the welcome back push and the day's one promo message", () => {
         psql('SELECT play_nudge_notified_at IS NULL FROM public.sp_signup_welcome_back_awards;')
       ).toBe('t');
       psql("UPDATE public.low_chip_notices SET created_at = now() - interval '25 hours';");
+      expect(run().play_nudge_count).toBe(1);
+      expect(pushes()).toBe('1');
+    });
+
+    it('goes out on the day his chips arrived: news does not take the day', () => {
+      told('welcome_back_chips', 1);
       expect(run().play_nudge_count).toBe(1);
       expect(pushes()).toBe('1');
     });

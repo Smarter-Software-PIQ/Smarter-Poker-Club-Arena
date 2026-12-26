@@ -8,12 +8,8 @@
  * diamonds to chips. there also needs to be a button for this inside the club
  * lobby."
  *
- * One button, four places: the club lobby, the cash buy-in, the tournament
- * rebuy and add-on, and the sign-up dialog. It is the painted action shell
- * (#SmarterCasinoRealism), never a CSS button, and it says what the player
- * actually holds - the diamonds and what they are worth in chips at the
- * bridge rate - because "play diamonds to chips" means nothing to somebody
- * who does not know they have any.
+ * Shared by Promotions, wallet and table prompts. The Promotions card
+ * uses a larger header. All sizes use the same eligibility and balance.
  *
  * IT ONLY APPEARS WHEN IT IS TRUE. The host must have a game open, the player
  * must be a member, and in the prompt places they must hold enough diamonds to
@@ -76,6 +72,7 @@ export default function DiamondsToChipsButton({
   return (
     <ClubButtonsSurface className={className ?? 'diamonds-to-chips'}>
       <ArenaActionButton
+        className="diamond-spins-entry"
         icon="diamond"
         label={entry?.welcome_spin_ready ? 'Welcome Spin Ready' : label}
         sublabel={entrySublabel(entry)}

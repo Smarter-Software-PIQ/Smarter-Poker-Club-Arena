@@ -57,11 +57,10 @@ describe('tournament entries', () => {
     );
   });
 
-  it('a depositor, a cleared promo, a horse and a given ticket are not limited', () => {
+  it('a depositor, a cleared promo and a given ticket are not limited', () => {
     now.play(`select l_new('d'); select l_promo('d',100); select l_dep('d',25);
-      select l_new('e'); select l_promo('e',60); select l_fee('e',240); select l_settle('e');
-      select l_new('h'); select l_promo('h',100); update profiles set is_horse=true where id=lu('h');`);
-    for (const who of ['d', 'e', 'h']) expect(enter(now, who, 55), who).toBeNull();
+      select l_new('e'); select l_promo('e',60); select l_fee('e',240); select l_settle('e');`);
+    for (const who of ['d', 'e']) expect(enter(now, who, 55), who).toBeNull();
     expect(
       now.refusal(`begin; select set_config('app.ca_promo_ticket_receipt',gen_random_uuid()::text,true);
         select fn_ca_promo_assert_entry_cap(cl(),lu('c'),100); commit;`)

@@ -1,18 +1,26 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { masterBus } from '../../src/core/MasterBus';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import FirstRunPushPrompt from '../../src/components/notifications/FirstRunPushPrompt';
 import { requestPushNudge } from '../../src/lib/pushNudgePolicy';
 
-const auth = vi.hoisted(() => ({ id: 'player-1', phoneVerified: true, createdAt: new Date().toISOString() }));
+const auth = vi.hoisted(() => ({
+  id: 'player-1',
+  phoneVerified: true,
+  createdAt: new Date().toISOString(),
+}));
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     from: () => {
       const q: any = {
         select: () => q,
         eq: () => q,
-        maybeSingle: async () => ({ data: { phone_verified: auth.phoneVerified, created_at: auth.createdAt }, error: null }),
+        maybeSingle: async () => ({
+          data: { phone_verified: auth.phoneVerified, created_at: auth.createdAt },
+          error: null,
+        }),
       };
       return q;
     },
@@ -47,7 +55,8 @@ describe('FirstRunPushPrompt', () => {
     pushMocks.isOptedOut.mockReset().mockReturnValue(false);
     auth.id = 'player-1';
     auth.phoneVerified = true;
-    auth.createdAt = new Date().toISOString();
+    // Past the two-hour wait for a first hand, still inside the first day.
+    auth.createdAt = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
     sessionStorage.clear();
     // happy-dom reports navigator.webdriver = true, i.e. an automated browser,
     // which the prompt never asks. These tests model a person's browser.
@@ -92,6 +101,44 @@ describe('FirstRunPushPrompt', () => {
     await settle(0);
     await settle(20_000);
     expect(dialog()).toBeInTheDocument();
+  });
+
+  it('asks a brand-new player after their first hand, once they leave the table', async () => {
+    auth.createdAt = new Date().toISOString();
+    const Leave = () => {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate('/clubs/club-1')}>Leave Table</button>;
+    };
+    render(
+      <MemoryRouter initialEntries={['/table/t1']}>
+        <Leave />
+        <FirstRunPushPrompt />
+      </MemoryRouter>
+    );
+    await settle(0);
+    await settle(0);
+    // The suite's bus is a mock, so the hand is delivered to what the prompt subscribed.
+    const heard = vi
+      .mocked(masterBus.subscribe)
+      .mock.calls.filter(([event]) => event === 'HAND_COMPLETED');
+    expect(heard.length).toBeGreaterThan(0);
+    act(() => heard[heard.length - 1][1]({} as never));
+    await settle(25_000);
+    expect(dialog()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Leave Table'));
+    await settle(0);
+    await settle(2_600);
+    expect(dialog()).toHaveAttribute('data-push-nudge', 'first_hand');
+  });
+
+  it('does not ask a brand-new player who only looked around', async () => {
+    auth.createdAt = new Date().toISOString();
+    renderPrompt('/clubs/club-1');
+    await settle(0);
+    await settle(0);
+    await settle(25_000);
+    expect(dialog()).not.toBeInTheDocument();
+    expect(localStorage.getItem('sp_push_nudge_v1_player-1')).toBeNull();
   });
 
   it('does not block the app when browser notifications are already denied', async () => {

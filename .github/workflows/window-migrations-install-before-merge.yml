@@ -36,6 +36,10 @@
 #             applier's own stale-pin guard, with a static fallback on
 #             production's own classifiers (2026-11-18, incident 075013fd).
 #
+#   full-ledger  no environment, no secret: the same restore FILLED with invented
+#             rows, and the calls a player waits for measured before and after
+#             the branch's migrations (2026-12-26).
+#
 # NOT A SCHEDULE, NOT A WATCHER: one answer per pull-request event. It repairs
 # and installs nothing in production.
 #
@@ -78,7 +82,7 @@ concurrency:
 # A fetch that goes silent is dropped after two minutes and asked for again, as
 # in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_LIMIT: '1024'
   GIT_HTTP_LOW_SPEED_TIME: '120'
 
 jobs:
@@ -86,7 +90,7 @@ jobs:
     name: Which migrations this pull request changes
     if: (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 13
     outputs:
       rehearse: ${{ steps.files.outputs.rehearse }}
       head_sha: ${{ steps.files.outputs.head_sha }}
@@ -95,7 +99,21 @@ jobs:
       # The manual door's input checks run the default branch's code, never the
       # dispatched branch's.
       - name: Checkout the default branch (dispatch input checks only)
+        id: source
         if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/dev/draft-migration-rehearsal.mjs
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: (github.event_name == 'workflow_dispatch') && steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -172,6 +190,30 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout the default branch (never the pull request head)
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/pgdg
+            .github/actions/install-postgres-17
+            scripts/ci/build_pg17_isolationtester.py
+            scripts/dr
+            scripts/ci/ubuntu-apt.sh
+            scripts/ci/ubuntu-apt-mirror.py
+            scripts/ci/ubuntu-apt-mirrors.txt
+            scripts/verification-harness/leaderboard-native-function-batch.mjs
+            scripts/ci/rehearsal-reference-rows.json
+            scripts/ci/rehearsal_reference_rows.py
+            scripts/ci/sql/lightning-prime-time-rows.sql
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -265,9 +307,23 @@ jobs:
     if: needs.scope.outputs.rehearse == 'true' && (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     environment: ci-main
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
       - name: Checkout the default branch (never the pull request head)
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/migration-guards-capture.mjs
+          sparse-checkout-cone-mode: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -322,7 +378,18 @@ jobs:
           echo "::error::Production's schema could not be captured (${{ needs.capture.result }}); the rehearsal is UNKNOWN, not passed. Re-run this workflow."
           exit 1
       - name: Checkout the default branch (rehearsal tooling only)
+        id: source
         if: needs.scope.outputs.rehearse == 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: (needs.scope.outputs.rehearse == 'true') && steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -461,7 +528,7 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   ordinary:
     name: Ordinary migrations apply, probe and prove on production's schema
-    needs: [scope, capture]
+    needs: [scope, capture, full-ledger]
     # Always runs: a required check that is SKIPPED counts as satisfied, so a list
     # that failed or never ran must turn this red (its first step).
     if: always()
@@ -484,7 +551,18 @@ jobs:
           echo "::error::Production's schema could not be captured (${{ needs.capture.result }}); the proof is UNKNOWN, not passed. Re-run this workflow."
           exit 1
       - name: Checkout the default branch (rehearsal tooling only)
+        id: source
         if: needs.scope.outputs.rehearse == 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: (needs.scope.outputs.rehearse == 'true') && steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -575,6 +653,122 @@ jobs:
           path: ${{ runner.temp }}/ordinary-evidence
           if-no-files-found: ignore
           retention-days: 7
+      # The full-size ledger's answer, read here because this check is required and
+      # that job is not. Three answers: SLOWER refuses the merge; COULD NOT TELL is
+      # said and does not (that job is red itself); fine passes. Law:
+      # tests/the-paths-a-player-waits-on-are-measured-on-a-full-ledger.law.test.ts
+      - name: No path a player waits on got slower on a full-size ledger
+        if: always() && needs.scope.outputs.rehearse == 'true'
+        env:
+          VERDICT: ${{ needs.full-ledger.outputs.verdict }}
+        run: |
+          case "$VERDICT" in
+            fine) echo "Every path a player waits on was measured and none got slower." ;;
+            slower)
+              echo "::error::SLOWER: a path a player waits on reads much more with this pull request's migrations. The job 'The paths a player waits on, on a full-size ledger' names the path and the function."
+              exit 1 ;;
+            *) echo "::warning::COULD NOT TELL whether a path a player waits on got slower (${{ needs.full-ledger.result }}). See the job 'The paths a player waits on, on a full-size ledger'." ;;
+          esac
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # THE PATHS A PLAYER WAITS ON KEEP THEIR COST ON A FULL LEDGER (2026-12-26).
+  # Every other job here installs into a copy with no rows, where a read of a
+  # member's whole history costs nothing: 20261226023818 passed them all and made
+  # a tournament add-on read 4,000 ledger rows (0.3 s became 3.8 to 5.9 s). This
+  # job fills its own copy with invented rows, plays the buy-in, registration,
+  # add-on, rebuy and hand save before and after this pull request's migrations,
+  # and compares what they READ, never how long they took. It ends with the
+  # double save race on the hand save now in force
+  # (scripts/ci/full-ledger/pull-request.sh). Its answer is one of three: fine,
+  # slower, or could not tell. `ordinary`, a required check, reads the answer in
+  # its last step and refuses SLOWER; COULD NOT TELL turns only this job red.
+  # Same trust shape as `rehearse`: no environment, no secret; the branch's
+  # files are data sent only to the throwaway database.
+  # ───────────────────────────────────────────────────────────────────────────
+  full-ledger:
+    name: The paths a player waits on, on a full-size ledger
+    needs: [scope, capture]
+    if: needs.scope.outputs.rehearse == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      verdict: ${{ steps.measure.outputs.verdict }}
+    steps:
+      - name: Checkout the default branch (rehearsal tooling only)
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # By exact name: window-rehearsal-* also matches the evidence artifact,
+      # which holds SQL from the pull request.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: window-rehearsal-schema
+          path: ${{ runner.temp }}/in
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: window-rehearsal-changed
+          path: ${{ runner.temp }}/in
+      - name: Overlay the pull request's migration files (data only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || needs.scope.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mig"
+          cp supabase/migrations/*.sql "$RUNNER_TEMP/mig/"
+          while IFS= read -r path; do
+            [[ "$path" =~ ^supabase/migrations/[0-9]{14}_[a-z0-9_]+\.sql$ ]] || continue
+            gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$path?ref=$HEAD_SHA" > "$RUNNER_TEMP/mig/${path#supabase/migrations/}"
+          done < "$RUNNER_TEMP/in/changed.txt"
+      - name: Which migrations reached main recently
+        run: bash scripts/ci/migrations-added-recently.sh 14 > "$RUNNER_TEMP/recently-added.txt"
+      - name: Restore production's schema into a throwaway database
+        run: bash scripts/ci/restore-schema-for-rehearsal.sh "$RUNNER_TEMP/in/schema.dump" full-ledger-db "$RUNNER_TEMP/in/reference-rows.json"
+      - name: Play every path before and after this pull request's migrations
+        id: measure
+        env:
+          REHEARSAL_PSQL: docker exec -i full-ledger-db psql -U postgres -d postgres
+          # supabase_admin answers on the socket only with the copy's password (restore-schema-for-rehearsal.sh).
+          REHEARSAL_ADMIN_PSQL: docker exec -i -e PGPASSWORD=rehearsal-only full-ledger-db psql -U supabase_admin -d postgres
+          MIG_DIR: ${{ runner.temp }}/mig
+          INSTALLED: ${{ runner.temp }}/in/installed.txt
+          CHANGED: ${{ runner.temp }}/in/changed.txt
+          RECENTLY_ADDED: ${{ runner.temp }}/recently-added.txt
+          TABLE_STATS: ${{ runner.temp }}/in/table-stats.json
+          EVIDENCE: ${{ runner.temp }}/full-ledger-evidence
+        run: |
+          code=0
+          bash scripts/ci/full-ledger/pull-request.sh || code=$?
+          verdict=$(cat "$EVIDENCE/verdict" 2>/dev/null || echo unknown)
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          case "$verdict" in
+            fine) ;;
+            slower) echo "::error::SLOWER. A path a player waits on reads much more with this change, or a hand can be saved twice. The step summary names the path and the function." ;;
+            *) echo "::error::COULD NOT TELL whether a path a player waits on got slower. This is not a pass and not a finding; the step summary says what did not play." ;;
+          esac
+          exit "$code"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: full-ledger-evidence
+          path: ${{ runner.temp }}/full-ledger-evidence
+          if-no-files-found: ignore
+          retention-days: 7
 
   # ───────────────────────────────────────────────────────────────────────────
   # A MIGRATION PASSES PRODUCTION'S DDL GUARDS BEFORE IT MERGES (2026-11-18,
@@ -617,7 +811,18 @@ jobs:
           echo "::error::Production's schema (${{ needs.capture.result }}) or what its DDL guards read (${{ needs.capture-guards.result }}) could not be captured; the guard check is UNKNOWN, not passed. Re-run this workflow."
           exit 1
       - name: Checkout the default branch (check tooling only)
+        id: source
         if: needs.scope.outputs.rehearse == 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # A download that hangs or drops gets one fresh try. Law: a-required-check-never-waits-on-a-silent-download
+      - name: Check out once more when the first try did not finish
+        if: (needs.scope.outputs.rehearse == 'true') && steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}

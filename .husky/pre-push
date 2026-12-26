@@ -508,6 +508,9 @@ while read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
       # Warns, never blocks; an unreadable store prints a note and moves on.
       node "$CA_TREE_TOP/scripts/agents/claim-branch.mjs" check --warn-only \
         --branch "${REMOTE_REF#refs/heads/}" --remote "$REMOTE" || true
+      # Other lanes with unlanded changes to the same files (docs/BRANCH-CLAIMS.md).
+      [ ! -f "$CA_TREE_TOP/scripts/agents/who-else.mjs" ] || node "$CA_TREE_TOP/scripts/agents/who-else.mjs" \
+        --branch "${REMOTE_REF#refs/heads/}" || true
       ;;
   esac
 
@@ -854,7 +857,7 @@ $FILES"
       FAIL=1
     elif [ -x "$TSC" ]; then
       echo "[club-arena pre-push] type-checking src/ ..."
-      if ! NODE_OPTIONS="$(ca_tsc_node_options)" "$TSC" --noEmit; then
+      if ! NODE_OPTIONS="$(ca_tsc_node_options)" $(declare -F ca_tsc_in_line) "$TSC" --noEmit; then
         echo ""
         echo "[club-arena pre-push] BLOCKED: src/ does not type-check."
         echo "                      Fix the errors above. CI's TypeScript Check"
@@ -1525,7 +1528,7 @@ if echo "$FILES" | grep -qE '^server/(src/.*\.ts|tsconfig[^/]*\.json|package(-lo
     echo "[club-arena pre-push] BLOCKED: the required local server compiler is unavailable."
     echo "  remedy: (cd \"$CA_TREE_TOP/server\" && npm ci --ignore-scripts --no-audit --no-fund)"
     FAIL=1
-  elif ! (cd server && NODE_OPTIONS="$(ca_tsc_node_options)" "$SERVER_TSC" --noEmit); then
+  elif ! (cd server && NODE_OPTIONS="$(ca_tsc_node_options)" $(declare -F ca_tsc_in_line) "$SERVER_TSC" --noEmit); then
     echo "[club-arena pre-push] BLOCKED: the server does not type-check."
     FAIL=1
   fi

@@ -13,6 +13,7 @@ import {
   loadCashier,
   sendChips,
 } from './messengerChipTransfer.mjs';
+import { isOfficialMessengerAccount } from './messengerDock.mjs';
 
 const blue = {
   minHeight: 44,
@@ -50,6 +51,7 @@ export default function MessengerChips({ db, viewer, conversation, account }) {
     conversation.is_group ||
     conversation.isAccounting ||
     conversation.otherUser.is_club_identity ||
+    isOfficialMessengerAccount(conversation) ||
     !viewer ||
     viewer === recipient ||
     conversation.isJarvis ||

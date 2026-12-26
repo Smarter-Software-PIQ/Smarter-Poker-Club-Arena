@@ -97,8 +97,9 @@
   background: transparent;
 }
 .messenger-dock .dock-conversation strong:has(a) {
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .messenger-dock .dock-chat-person small:has(a) {
   color: #0861cd;
@@ -345,7 +346,9 @@
 }
 .dock-chat-person small {
   display: block;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   line-height: 1.3;
   color: #65676b;
   font-size: 11px;
@@ -354,8 +357,12 @@
 .dock-chat-messages {
   min-height: 0;
   flex: 1;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
   padding: 12px 10px;
   scrollbar-width: thin;
 }

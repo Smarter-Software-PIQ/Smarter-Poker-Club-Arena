@@ -48,6 +48,7 @@ RUNTIME_PATH_EXACT = frozenset(
         "server/package.json",
         "server/package-lock.json",
         "server/scripts/build-public-hist215-native.mjs",
+        "server/scripts/emit-engine.mjs",
     }
 )
 

@@ -1,0 +1,91 @@
+name: Full Ledger Self-Test
+
+# DOES THE FULL-SIZE LEDGER CHECK STILL SEE WHAT IT WAS BUILT TO SEE? (2026-12-26)
+#
+# window-migrations-install-before-merge.yml is pull_request_target, so it always
+# runs MAIN's copy of scripts/ci/full-ledger: a change to the world, the paths,
+# the limit or the race is never exercised by its own pull request. This runs the
+# BRANCH's copy (no environment, no secret, read-only token) on the schema-only
+# capture that main's trusted job last took (artifact window-rehearsal-schema):
+#   sees    selftest.sh: quiet on an unchanged copy; December 26 without its
+#           indexes is slower and names fn_ca_net_deposits; an invented trigger and
+#           an invented install are slower; a path that stops playing is could not
+#           tell; the double save race passes, and fails without the per-hand lock.
+#   runner  pull-request.sh end to end with an invented migration that costs
+#           nothing and one that reads a whole history: fine, then slower.
+# It reads nothing from production. A path the newest schema refuses fails here
+# and is fixed in scripts/ci/full-ledger/world.sql or paths.json. Its reader is
+# the pull request that changes these files; it is not a required check.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - scripts/ci/full-ledger/**
+      - scripts/ci/restore-schema-for-rehearsal.sh
+      - .github/workflows/full-ledger-self-test.yml
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: full-ledger-self-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  self-test:
+    name: The full-size ledger check sees a slow path (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [sees, runner]
+    env:
+      REHEARSAL_PSQL: docker exec -i full-ledger-db psql -U postgres -d postgres
+      # supabase_admin answers on the socket only with the copy's password (restore-schema-for-rehearsal.sh).
+      REHEARSAL_ADMIN_PSQL: docker exec -i -e PGPASSWORD=rehearsal-only full-ledger-db psql -U supabase_admin -d postgres
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Fetch the newest capture of production's schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$REPO/actions/artifacts?name=window-rehearsal-schema&per_page=30" \
+                 --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .id // empty')
+          if [ -z "$id" ]; then
+            echo "::error::COULD NOT TELL: no unexpired window-rehearsal-schema artifact exists"; exit 3
+          fi
+          mkdir -p "$RUNNER_TEMP/in"
+          gh api "repos/$REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/in/capture.zip"
+          unzip -q -o "$RUNNER_TEMP/in/capture.zip" -d "$RUNNER_TEMP/in"
+          test -s "$RUNNER_TEMP/in/schema.dump"
+          echo "capture artifact $id"
+      - name: Restore production's schema into a throwaway database
+        run: bash scripts/ci/restore-schema-for-rehearsal.sh "$RUNNER_TEMP/in/schema.dump" full-ledger-db "$RUNNER_TEMP/in/reference-rows.json"
+      - name: It sees a slow path, and is quiet when nothing changed
+        if: matrix.part == 'sees'
+        env:
+          TABLE_STATS: ${{ runner.temp }}/in/table-stats.json
+          OUT: ${{ runner.temp }}/evidence
+        run: bash scripts/ci/full-ledger/selftest.sh
+      - name: The runner answers slower for a migration that reads a whole history
+        if: matrix.part == 'runner'
+        env:
+          TABLE_STATS: ${{ runner.temp }}/in/table-stats.json
+          EVIDENCE: ${{ runner.temp }}/evidence
+          MIG_DIR: ${{ runner.temp }}/mig
+          INSTALLED: ${{ runner.temp }}/in/installed.txt
+          CHANGED: ${{ runner.temp }}/changed.txt
+        run: bash scripts/ci/full-ledger/test-pull-request.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: full-ledger-self-test-${{ matrix.part }}
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+          retention-days: 7
