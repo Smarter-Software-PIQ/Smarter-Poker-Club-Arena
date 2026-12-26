@@ -44,6 +44,9 @@
 -- image (read 2026-12-25 18:2x UTC).
 BEGIN;
 
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
+
 DO $preimage$ BEGIN
   IF md5(pg_get_functiondef('public.trg_capture_satellite_economics_on_start()'::regprocedure))
        IS DISTINCT FROM '9a39bb425387ade0232c76f78267d598' THEN
