@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({
 vi.mock('../../src/lib/earnDiamondsFeed', async (original) => ({
   ...(await original<typeof import('../../src/lib/earnDiamondsFeed')>()),
   readPlayerTasks: state.feed,
-  visibleStarters: (feed: { starters?: object[] }) => feed.starters ?? [],
+  easyTaskNow: (feed: { starters?: object[] }) => feed.starters?.[0] ?? null,
 }));
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
 vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: state.user }) }));

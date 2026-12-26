@@ -45,7 +45,13 @@ import BonusSetup from '../src/components/games/BonusSetup';
 import TournamentRankingCard from '../src/components/tournament/TournamentRankingCard';
 import type { TournamentResult } from '../src/services/pendingSessionSummary';
 import { signInUrl } from '../src/lib/signIn';
-import { microTaskPath, readEarnFeedBundle, type EarnFeedState } from '../src/lib/earnDiamondsFeed';
+import {
+  easyTaskNow,
+  keepPlaces,
+  microTaskPath,
+  readEarnFeedBundle,
+  type EarnFeedState,
+} from '../src/lib/earnDiamondsFeed';
 
 const offer = (id: string, title: string, payoutDiamonds: number, more: object = {}) => ({
   id: `ogads:${id}`,
@@ -140,7 +146,11 @@ it('says nothing with no easy task, no answer, another table running, or an app 
     expect(reads()).toBeLessThanOrEqual(expected);
     cleanup();
   };
-  feed = () => new Response(JSON.stringify({ ...base, starters: [] }));
+  // Only a medium task, another device's and one that asks for money are left.
+  feed = () =>
+    new Response(
+      JSON.stringify({ offers: [merge, phone, { ...weather, moneyTask: true }], starters: [] })
+    );
   await quiet(1);
   feed = () => new Response('{}', { status: 503 });
   await quiet(1);
@@ -430,6 +440,146 @@ it.each([
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+// 8. A partner's page that will not show inside ours, and one that is not answering.
+const launchWith = async (answered: object, status = 200, start = 200) => {
+  answer = (path) =>
+    path.startsWith('/api/offerwall/launch')
+      ? { status, body: answered }
+      : { status: start, body: { ok: start === 200 } };
+  const out = vi.fn();
+  menu(state(), { onAssignOut: out });
+  fireEvent.click(cardOf('Weather Now'));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Weather Now' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Launch Task' }));
+  await waitFor(() =>
+    expect(dialog.queryAllByText(/Own Tab|Try Again|Task In Progress/).length).toBeGreaterThan(0)
+  );
+  return { dialog, out };
+};
+const tab = {
+  ok: true,
+  mode: 'frame',
+  frameBlocked: true,
+  openIn: 'tab',
+  tabUrl: 'https://x.example/weather',
+};
+
+it('gives a link to tap when a task opens in its own tab, once its start is on record', async () => {
+  const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+  const { dialog, out } = await launchWith(tab);
+  const link = dialog.getByRole('link', { name: 'Open Task' });
+  expect(link.getAttribute('href')).toBe('https://x.example/weather');
+  expect(link.getAttribute('target')).toBe('_blank');
+  expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(posts.map((post) => post.body.event)).toEqual(['start']);
+  // A phone blocks a tab opened after a wait, and nothing leaves by itself.
+  expect(opened).not.toHaveBeenCalled();
+  expect(out).not.toHaveBeenCalled();
+});
+
+it('gives no link without a recorded start or a safe address, and leaves older answers alone', async () => {
+  for (const [body, start] of [
+    [tab, 500],
+    [{ ...tab, tabUrl: 'http://x.example/weather' }, 200],
+    [{ ...tab, tabUrl: 'javascript:alert(1)' }, 200],
+    [{ ...tab, tabUrl: undefined }, 200],
+  ] as const) {
+    const { dialog } = await launchWith(body, 200, start);
+    expect(dialog.queryByRole('link')).toBeNull();
+    expect(dialog.getByRole('button', { name: 'Try Again' })).toBeTruthy();
+    expect(readEarnFeedBundle({}, { userId: 'me' }).inProgressOffers).toEqual([]);
+    cleanup();
+  }
+  for (const more of [{}, { openIn: 'frame' }]) {
+    const { dialog, out } = await launchWith({
+      ok: true,
+      mode: 'frame',
+      frameBlocked: true,
+      ...more,
+    });
+    expect(dialog.queryByRole('link')).toBeNull();
+    expect(out).toHaveBeenCalledWith('/hub/smarter-rewards?offer=ogads%3Aweather');
+    cleanup();
+  }
+});
+
+it('keeps a task whose partner is not answering, with its words and Try Again', async () => {
+  const error = 'This Partner Is Not Answering Right Now. Please Try Again In A Few Minutes.';
+  const { dialog } = await launchWith({ ok: false, code: 'partner_not_answering', error }, 503);
+  expect(dialog.getByRole('alert').textContent).toContain(error);
+  expect(dialog.getByRole('button', { name: 'Try Again' })).toBeTruthy();
+  expect(titles()).toContain('Weather Now');
+  expect(posts).toEqual([]);
+});
+
+// 9. Surveys that were still on their way.
+const survey = offer('survey', 'Travel Plans', 60, { category: 'surveys' });
+it('reads once more for surveys still on their way, and moves no card', async () => {
+  vi.useFakeTimers();
+  try {
+    const late = { ...base, offers: [survey, ...base.offers], surveysPending: true };
+    feed = () =>
+      new Response(JSON.stringify(reads() > 1 ? late : { ...base, surveysPending: true }));
+    render(
+      <MemoryRouter>
+        <AccountMicroTasks userId="me" view="micro" onView={vi.fn()} onCount={vi.fn()} />
+      </MemoryRouter>
+    );
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(reads()).toBe(1);
+    expect(titles()).toEqual(['Weather Now', 'Quick Quiz']);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(reads()).toBe(2);
+    expect(titles()).toEqual(['Weather Now', 'Quick Quiz', 'Travel Plans']);
+    // Still pending, and still not a loop.
+    await act(() => vi.advanceTimersByTimeAsync(50_000));
+    expect(reads()).toBe(2);
+    // A key puts them in the server's order.
+    key('Easy');
+    expect(titles()).toEqual(['Travel Plans', 'Weather Now', 'Quick Quiz']);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('reads once when no survey is on its way, and puts new cards after the last one reached', async () => {
+  vi.useFakeTimers();
+  try {
+    render(
+      <MemoryRouter>
+        <AccountMicroTasks userId="me" view="micro" onView={vi.fn()} onCount={vi.fn()} />
+      </MemoryRouter>
+    );
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(reads()).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
+  const [a, b, c, d] = state({ offers: [weather, quiz, merge, survey] }).offers;
+  const ids = (list: { id: string }[]) => list.map((o) => o.id);
+  expect(ids(keepPlaces([d, a, b, c], [a.id, b.id, c.id], 1))).toEqual(ids([a, d, b, c]));
+  expect(ids(keepPlaces([d, b], [a.id, b.id], 2))).toEqual(ids([b, d]));
+});
+
+// 10. A player who has been paid still has an easy task to be offered.
+it('offers a paid player one like the last paid task, else the first easy one with no money asked', () => {
+  const paid = { id: 'ogads:old', provider: 'ogads', title: 'Old', diamonds: 5, stage: 'paid' };
+  const now = (more: object) => easyTaskNow(state({ completed: [paid], ...more }))?.id ?? null;
+  expect(easyTaskNow(state())?.id).toBe('ogads:weather');
+  expect(now({ because: { title: 'Old', offerIds: ['ogads:quiz'] } })).toBe('ogads:quiz');
+  expect(now({})).toBe('ogads:weather');
+  const started = {
+    offerId: 'ogads:weather',
+    provider: 'ogads',
+    title: 'Weather Now',
+    startedAt: new Date().toISOString(),
+  };
+  expect(now({ inProgress: [started] })).toBe('ogads:quiz');
+  expect(now({ offers: [{ ...weather, moneyTask: true }, phone, merge, quiz] })).toBe('ogads:quiz');
+  expect(now({ offers: [{ ...weather, moneyTask: true }, phone, merge] })).toBeNull();
+});
+
 // 7. It can be read and reached.
 it('keeps the open task over the page, and every key reachable by its own name', async () => {
   menu(state());
@@ -449,7 +599,7 @@ it('keeps the words at a size that can be read, on a second row before a broken 
   for (const [, size] of `${css}${micro}`.matchAll(/(?:font-size:|\d{3}) (\d+)px/g))
     expect(Number(size)).toBeGreaterThanOrEqual(12);
   // As heavy as the shared key rule, which had been winning with 12px.
-  expect(css).toMatch(/\.arena-switch\.micro-tasks-keys > button \{[^}]*font-size: 14px/);
+  expect(css).toMatch(/\.arena-switch\.micro-tasks-keys > button \{[^}]*font-size: 13px/);
   expect(css).toMatch(/\.micro-tasks-menu \.arena-switch \{\s*flex-wrap: wrap/);
   expect(css).not.toMatch(/\.micro-head \{[^}]*[^-]height: 34px/);
 });

@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { IS_NATIVE_BUILD } from '../../lib/appBase';
 import { readLocalSession } from '../../lib/authUtils';
 import {
+  easyTaskNow,
   microTaskPath,
   readPlayerTasks,
-  visibleStarters,
   type EarnOffer,
 } from '../../lib/earnDiamondsFeed';
 import './EasyTaskOffer.css';
@@ -37,7 +37,7 @@ export default function EasyTaskOffer({
     if (!player || IS_NATIVE_BUILD) return;
     let current = true;
     readPlayerTasks(player).then(
-      (feed) => current && setTask(visibleStarters(feed)[0] ?? null),
+      (feed) => current && setTask(easyTaskNow(feed)),
       () => undefined
     );
     return () => {
@@ -53,7 +53,9 @@ export default function EasyTaskOffer({
             Earn {task.payoutDiamonds.toLocaleString('en-US')}{' '}
             {task.payoutDiamonds === 1 ? 'Diamond' : 'Diamonds'}{' '}
             {task.estimatedMinutes === null
-              ? 'With An Easy Task'
+              ? task.effort === 'medium' || task.effort === 'long'
+                ? 'With This Task'
+                : 'With An Easy Task'
               : `In About ${task.estimatedMinutes} ${task.estimatedMinutes === 1 ? 'Minute' : 'Minutes'}`}
           </b>
           <span>{task.title}</span>

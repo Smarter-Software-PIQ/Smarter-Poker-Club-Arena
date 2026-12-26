@@ -17,6 +17,7 @@ import {
   detectNewlyCompletedOffer,
   isFastCreditOffer,
   isMilestonePaid,
+  keepPlaces,
   launchPartnerMicroTask,
   mergeSavedMicroTasks,
   microTaskStartPath,
@@ -351,16 +352,36 @@ export default function MicroTasksMenu({
     () => listMicroTasks(feed.offers, { key: lit, query, saved: savedIdSet, allDevices }),
     [feed.offers, lit, query, savedIdSet, allDevices]
   );
+  /* A CARD BEING READ NEVER MOVES. A newer answer puts what is new after the cards the
+     player has reached, and the picks on top change only when a key is pressed. */
+  const [because, setBecause] = useState(feed.because);
+  const cards = useRef<HTMLDivElement | null>(null);
+  // Every press asks again, the lit key's too.
+  const [turn, setTurn] = useState(0);
+  const asked = `${turn}|${lit}|${query}|${allDevices}`;
+  const held = useRef<{ asked: string; ids: string[] }>({ asked, ids: [] });
   // Over the easy tasks only, and never twice on one page.
   const picks = useMemo(
-    () => (lit === 'easy' && !searching ? becausePicks(feed) : []),
-    [feed, lit, searching]
+    () => (lit === 'easy' && !searching ? becausePicks({ ...feed, because }) : []),
+    [feed, because, lit, searching]
   );
-  const shownOffers = useMemo(
-    () => dedupeAdjacentOfferArt(listed.filter((offer) => !picks.includes(offer))),
-    [listed, picks]
-  );
+  const shownOffers = useMemo(() => {
+    const next = listed.filter((offer) => !picks.includes(offer));
+    // ref-read-in-memo: what was on screen when this newer list arrived
+    if (held.current.asked !== asked) return dedupeAdjacentOfferArt(next);
+    // ref-read-in-memo: what was on screen when this newer list arrived
+    const reached = Array.from(cards.current?.children ?? []).filter(
+      (card) => card.getBoundingClientRect().top < window.innerHeight
+    ).length;
+    // ref-read-in-memo: what was on screen when this newer list arrived
+    return dedupeAdjacentOfferArt(keepPlaces(next, held.current.ids, reached));
+  }, [listed, picks, asked]);
+  useEffect(() => {
+    held.current = { asked, ids: shownOffers.map((offer) => offer.id) };
+  }, [asked, shownOffers]);
   const pressKey = (key: MicroTaskKey) => {
+    setTurn((n) => n + 1);
+    setBecause(feed.because);
     setGone(false);
     setPressed(key);
     setQuery('');
@@ -769,12 +790,9 @@ export default function MicroTasksMenu({
             </p>
           )}
 
-          {picks.length > 0 && feed.because && (
-            <section
-              className="micro-because"
-              aria-label={`Because You Finished ${feed.because.title}`}
-            >
-              <h3 className="micro-subhead">Because You Finished {feed.because.title}</h3>
+          {picks.length > 0 && because && (
+            <section className="micro-because" aria-label={`Because You Finished ${because.title}`}>
+              <h3 className="micro-subhead">Because You Finished {because.title}</h3>
               <div className="micro-tasks-list--cards">{picks.map(card)}</div>
               {shownOffers.length > 0 && <h3 className="micro-subhead">More Easy Tasks</h3>}
             </section>
@@ -795,7 +813,9 @@ export default function MicroTasksMenu({
             </div>
           )}
 
-          <div className="micro-tasks-list--cards">{pagedOffers.map(card)}</div>
+          <div className="micro-tasks-list--cards" ref={cards}>
+            {pagedOffers.map(card)}
+          </div>
 
           {hasMore && (
             <div ref={sentinelRef} className="micro-tasks-more">
@@ -1129,6 +1149,21 @@ export default function MicroTasksMenu({
                       </button>
                     </div>
                   )}
+
+                {/* A link the player taps: a phone blocks a tab opened after a wait. */}
+                {!modal.launching && modal.outcome?.mode === 'tab' && (
+                  <div className="micro-task-modal__notice" role="status">
+                    <p>This Task Opens In Its Own Tab. Your Diamonds Come Back Here.</p>
+                    <a
+                      className="micro-task-modal__cta"
+                      href={modal.outcome.tabUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open Task
+                    </a>
+                  </div>
+                )}
 
                 {!modal.launching && modal.outcome?.mode === 'refused' && (
                   <div className="micro-task-modal__notice" role="alert">

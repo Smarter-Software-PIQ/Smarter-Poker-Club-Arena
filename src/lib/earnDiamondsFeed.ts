@@ -274,6 +274,8 @@ export type EarnFeedState = {
   recentPayouts?: EarnRecentPayout[];
   /** Saved on the account. Absent when the server does not keep saves. */
   saved?: string[];
+  /** The player's own surveys were still being fetched: one more read has them. */
+  surveysPending?: boolean;
   error: string;
 };
 
@@ -281,6 +283,8 @@ export type PartnerLaunchOutcome =
   | { mode: 'internal'; path: string }
   | { mode: 'store'; storeOutPath: string; storeUrl: string }
   | { mode: 'frame'; frameUrl: string }
+  /** The partner's page will not show inside ours: the player taps a link to it. */
+  | { mode: 'tab'; tabUrl: string }
   | { mode: 'blocked'; fallbackPath: string }
   /** `retry`: nothing was opened or started, and the same press may work next time. */
   /** `ended`: ended, or closed in the player's country, so it leaves the list. */
@@ -689,6 +693,40 @@ export function becausePicks(feed: EarnFeedState): EarnOffer[] {
         offer !== undefined && worksHere(offer) && !started.has(offer.id)
     )
     .slice(0, 3);
+}
+
+/**
+ * The one easy task for a player who needs Diamonds now. A first win while there is
+ * none; after that one like the task that paid last, or the first easy one that asks
+ * for no money. Null when this device has none left to do.
+ */
+export function easyTaskNow(feed: EarnFeedState): EarnOffer | null {
+  const taken = new Set([...feed.inProgressOffers, ...feed.completedOffers].map((item) => item.id));
+  const open = (offer: EarnOffer) => !offer.moneyTask && !taken.has(offer.id);
+  return (
+    visibleStarters(feed)[0] ??
+    becausePicks(feed).find(open) ??
+    listMicroTasks(feed.offers, { key: 'easy' }).tasks.find(
+      (offer) => offer.effort === 'easy' && open(offer)
+    ) ??
+    null
+  );
+}
+
+/**
+ * A newer list in the places the player already sees. The first `reached` cards stay
+ * as they are, and what is new comes after them, so a late answer never moves a card
+ * that is being read. What is gone is gone.
+ */
+export function keepPlaces(
+  next: readonly EarnOffer[],
+  held: readonly string[],
+  reached: number
+): EarnOffer[] {
+  const byId = new Map(next.map((offer) => [offer.id, offer]));
+  const seen = held.slice(0, reached).flatMap((id) => byId.get(id) ?? []);
+  const kept = new Set(seen);
+  return [...seen, ...next.filter((offer) => !kept.has(offer))];
 }
 
 /** "You Are 15 Diamonds From A Diamond Spin". */
@@ -1736,6 +1774,7 @@ export function readEarnFeedBundle(
   because?: EarnBecause | null;
   recentPayouts?: EarnRecentPayout[];
   saved?: string[];
+  surveysPending?: boolean;
 } {
   const source = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
   const done = completedIds(source);
@@ -1806,6 +1845,7 @@ export function readEarnFeedBundle(
     ...(goal ? { goal } : {}),
     ...(because ? { because } : {}),
     ...(recentPayouts.length > 0 ? { recentPayouts } : {}),
+    ...(source.surveysPending === true ? { surveysPending: true } : {}),
     // An account whose saves could not be read has not said it has none.
     ...(Array.isArray(source.saved) && source.savedKnown !== false
       ? { saved: source.saved.map(text).filter(Boolean) }
@@ -1948,6 +1988,15 @@ export async function recordMicroTaskStart(
   }
 }
 
+function httpsUrl(value: unknown): string | null {
+  try {
+    const url = new URL(text(value));
+    return url.protocol === 'https:' && !url.username && !url.password ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 const NOT_OPENED = 'This Task Could Not Be Opened Safely, So Nothing Was Started. Try Again.';
 
 /**
@@ -2032,6 +2081,9 @@ export async function launchPartnerMicroTask(
 
     const store = body.mode === 'store' ? allowedStoreUrl(text(body.storeUrl)) : null;
     if (!store && body.mode !== 'frame') return refused('');
+    // Read before frameBlocked, which an older page takes to mean something else.
+    const tabUrl = !store && body.openIn === 'tab' ? httpsUrl(body.tabUrl) : null;
+    if (!store && body.openIn === 'tab' && !tabUrl) return refused('');
     const stopped = await start();
     if (stopped) return stopped;
     if (store) {
@@ -2041,6 +2093,7 @@ export async function launchPartnerMicroTask(
         storeUrl: store,
       };
     }
+    if (tabUrl) return { mode: 'tab', tabUrl };
     if (body.frameBlocked === true) {
       return { mode: 'blocked', fallbackPath: buildFrameBlockedFallbackPath(offer) };
     }
