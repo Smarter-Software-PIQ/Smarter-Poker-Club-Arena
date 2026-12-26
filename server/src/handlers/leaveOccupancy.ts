@@ -7,7 +7,9 @@ import {
   getSeatCashoutReceipt,
   requestLightningRoomDeparture,
   legacyLightningLeaveRequiresReload,
+  requestSeatDeparture,
 } from '../services/supabase/seats.js';
+import { tableHeldByRetainedHand } from '../engine/retainedHandHolds.js';
 
 export interface LeaveOccupancyDeps {
   gameServer: {
@@ -150,6 +152,29 @@ export async function handleLeaveOccupancy(
         error: 'Refresh the table before leaving so your current Lightning room can be verified.',
       });
     const engine = deps.gameServer.getTableEngine(tableId);
+    /* A HELD TABLE STILL LETS ITS PLAYERS LEAVE (2026-12-25). While a refused
+       hand holds a cash table there is no engine to run the leave, and this
+       answered 503 for as long as the hold lasted. The request is recorded on
+       the exact stay instead, as a mid-hand leave is: the seat is not dealt
+       again, and the engine that takes the table over cashes it out. No chips
+       move here, and neither the resume door nor the disposer reads anything
+       this writes (they read the seat id, player, joined_at, left_at, stack). */
+    if (!engine && !scopedLightning && tableHeldByRetainedHand(tableId)) {
+      try {
+        await requestSeatDeparture(auth.userId, tableId, seatNumber, occupancyId, 'voluntary');
+      } catch (error) {
+        if (/CASHOUT_STALE_OCCUPANCY/.test(error instanceof Error ? error.message : ''))
+          return sendJSON(res, 409, {
+            ...envelope,
+            success: false,
+            immediate: false,
+            code: 'STALE_OCCUPANCY',
+            error: 'This Request Belongs To A Previous Seat.',
+          });
+        throw error;
+      }
+      return sendJSON(res, 200, { ...envelope, success: true, immediate: false, cashout: null });
+    }
     if (!engine)
       return sendJSON(res, 503, {
         ...envelope,

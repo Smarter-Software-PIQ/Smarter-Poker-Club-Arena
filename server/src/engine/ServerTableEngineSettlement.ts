@@ -21,6 +21,7 @@ import {
   type RiverValueAuditInput,
 } from './HorseRiverValueAudit.js';
 import { publishSettledTournamentHand } from './settledTournamentStandings.js';
+import { isVoidedCashHand } from './voidedCashHand.js';
 import { assertDiamondAcceptedHand } from '../domain/DiamondCashBoundary.js';
 import { diamondCashJackpotVerdict } from './diamondCashJackpot.js';
 import { diamondCashRakeFactsFor } from './diamondCashRakeFacts.js';
@@ -2398,9 +2399,11 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
               `postHandTasks.${stepName}_failed`,
               `Post-hand step ${stepName} threw for hand #${snap.handNumber}` +
                 (attempts > 1 ? ` after ${attempts} attempts` : '') +
-                (movesChips
-                  ? '; later steps continued'
-                  : '; later steps continued. No chips moved and none can be lost on this path: every pending departure stays leave_pending with its stack and is re-read at the next hand boundary'),
+                (stepName === 'hand_history'
+                  ? '; the hand was not accepted here, so no later step ran and this engine generation stopped. The next one settles or disposes this exact hand before it deals'
+                  : movesChips
+                    ? '; later steps continued'
+                    : '; later steps continued. No chips moved and none can be lost on this path: every pending departure stays leave_pending with its stack and is re-read at the next hand boundary'),
               {
                 table_id: this.tableId,
                 hand_number: snap.handNumber,
@@ -3267,6 +3270,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             table_id: this.tableId,
             hand_number: snap.handNumber,
             reason: semantic ? 'settlement_refused' : 'settlement_delayed',
+            // Only a hand that can never be committed later is called void.
+            ...(isVoidedCashHand(message, this.isTournamentTable()) ? { voided: true } : {}),
             timestamp: Date.now(),
           });
           // logHandHistory already performs the bounded identical-response-loss
@@ -3276,9 +3281,14 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           this.killForRestart(
             semantic ? 'authoritative_hand_semantic_refusal' : 'authoritative_hand_unreachable'
           );
+          /* ONE REFUSAL, ONE CRITICAL (2026-12-25). runStep raises this hand's
+             critical a moment later (postHandTasks.hand_history_failed), and
+             that is the row that opens the incident. This row stays because
+             the refusal rate (fn_ca_hand_commit_refusals), the F06 abort door
+             and both alert resolvers read it by source, never by severity. */
           try {
             await raiseFinancialAlert(
-              'critical',
+              'warning',
               alertCode,
               semantic
                 ? `Table ${this.tableId} hand #${snap.handNumber} was refused by the atomic settlement contract; this engine generation was terminated before every downstream money step`

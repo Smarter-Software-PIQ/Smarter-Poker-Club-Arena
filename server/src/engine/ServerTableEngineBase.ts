@@ -220,6 +220,15 @@ import {
   type PendingSeatMove,
   type SeatMoveOutcome,
 } from '../services/supabase/seatMoves.js';
+import {
+  holdOccupancyInDoubt,
+  holdSeatMoveInDoubt,
+  isOccupancyInDoubt,
+  reconcileOccupanciesInDoubt,
+  releaseOccupancyInDoubt,
+  seatMovesInDoubtAt,
+  settleSeatMoveInDoubt,
+} from '../services/supabase/endedOccupancies.js';
 import { HAND_COMPLETION } from '../config/handCompletionSpec.js';
 import { isMaintenanceFrozen, onMaintenanceThaw } from '../maintenance/freezeState.js';
 import { feederStartWaitsForVariety } from '../services/HorseVarietyFirst.js';
@@ -3491,7 +3500,6 @@ export abstract class ServerTableEngineBase {
    * source without ever mutating wallet/seat state speculatively.
    */
   protected static readonly UNCONFIRMED_CASHOUT_QUARANTINE_MS = 35_000;
-  protected unconfirmedCashoutOccupancies: Map<string, number> = new Map();
   protected pendingEvictionSeatNumbers: Set<number> = new Set();
   private evictionCashoutsInFlight?: Map<string, Promise<void>>;
 
@@ -3511,18 +3519,19 @@ export abstract class ServerTableEngineBase {
     nowMs = Date.now()
   ): void {
     if (!occupancyId) return;
-    if (!this.unconfirmedCashoutOccupancies) {
-      this.unconfirmedCashoutOccupancies = new Map();
-    }
-    this.unconfirmedCashoutOccupancies.set(
+    // Kept by the process, not by this engine: a replacement engine for this
+    // table must not deal the stay either. See endedOccupancies.ts.
+    holdOccupancyInDoubt(
+      this.tableId,
       occupancyId,
-      nowMs + ServerTableEngineBase.UNCONFIRMED_CASHOUT_QUARANTINE_MS
+      nowMs + ServerTableEngineBase.UNCONFIRMED_CASHOUT_QUARANTINE_MS,
+      nowMs
     );
   }
 
   protected clearCashoutOutcomeUnconfirmed(occupancyId: string | null | undefined): void {
-    if (!occupancyId || !this.unconfirmedCashoutOccupancies) return;
-    this.unconfirmedCashoutOccupancies.delete(occupancyId);
+    if (!occupancyId) return;
+    releaseOccupancyInDoubt(occupancyId);
   }
 
   protected isCashoutOutcomeUnconfirmed(
@@ -3539,14 +3548,7 @@ export abstract class ServerTableEngineBase {
     ) {
       return true;
     }
-    if (!this.unconfirmedCashoutOccupancies) return false;
-    const expiresAt = this.unconfirmedCashoutOccupancies.get(occupancyId);
-    if (expiresAt === undefined) return false;
-    if (nowMs >= expiresAt) {
-      this.unconfirmedCashoutOccupancies.delete(occupancyId);
-      return false;
-    }
-    return true;
+    return isOccupancyInDoubt(occupancyId, nowMs);
   }
 
   /**
@@ -3618,17 +3620,11 @@ export abstract class ServerTableEngineBase {
     loadedSeats: ReadonlyArray<Pick<SeatedPlayer, 'occupancy_id'>>,
     nowMs = Date.now()
   ): void {
-    if (!this.unconfirmedCashoutOccupancies || this.unconfirmedCashoutOccupancies.size === 0)
-      return;
     const activeOccupancies = new Set<string>();
     for (const seat of loadedSeats) {
       if (seat.occupancy_id) activeOccupancies.add(seat.occupancy_id);
     }
-    for (const [occupancyId, expiresAt] of this.unconfirmedCashoutOccupancies) {
-      if (!activeOccupancies.has(occupancyId) || nowMs >= expiresAt) {
-        this.unconfirmedCashoutOccupancies.delete(occupancyId);
-      }
-    }
+    reconcileOccupanciesInDoubt(this.tableId, activeOccupancies, nowMs);
   }
   /**
    * A tournament seat move owns the source felt until its one atomic receipt
@@ -6701,7 +6697,6 @@ export abstract class ServerTableEngineBase {
     // only game-state transport. TableStateHub.dropTable is called by the
     // discovery / tournament-break paths elsewhere.
     // Bible V8 §3.1: Table FSM — closing → closed (cleanup complete)
-    this.unconfirmedCashoutOccupancies?.clear();
     this.tableFSM.transition('closed');
 
     console.log(
@@ -6760,7 +6755,6 @@ export abstract class ServerTableEngineBase {
     this.currentHandContributions.clear();
     this.currentHandReturnedUncalled.clear();
     this.currentHandCashoutRedirects.clear();
-    this.unconfirmedCashoutOccupancies?.clear();
     this.currentHandActions.length = 0;
     this.currentHandWinners.length = 0;
     this.currentHandWinnersByBoard.length = 0;
@@ -7416,6 +7410,9 @@ export abstract class ServerTableEngineBase {
         )
       )
         return false;
+    } else {
+      await this.askAfterUnansweredSeatMoves(pending);
+      if (!this.lifecycleCanMutate()) return false;
     }
     const skipAnnounce = (m: PendingSeatMove) =>
       refusedMoveIds.has(m.move_id) || !this.isSeatMoveRunnableNow(m);
@@ -7670,20 +7667,47 @@ export abstract class ServerTableEngineBase {
    * is dealt. Dealing that chair makes a hand the database must refuse whole
    * ("exact seat generation missing or replaced"), the same way a cash-out with
    * a lost reply did on 2026-12-15 (tables f80ea913 and 1b4a33bc). So the stay
-   * gets the same quarantine. An answer for the SAME move ends it: the database
-   * takes the move's row lock, so a second answer proves the first request is
-   * over. Another move's answer proves nothing about this one.
+   * gets the same quarantine. An answer that DECIDES the same move ends it: the
+   * database takes the move's row lock to decide it, so the first request is
+   * over. `platform_frozen` is said before any lock and decides nothing, and
+   * another move's answer proves nothing about this one.
    */
-  private seatMovesInDoubt?: Set<string>;
-
   private noteSeatMoveInDoubt(move: PendingSeatMove): void {
-    (this.seatMovesInDoubt ??= new Set()).add(move.move_id);
+    holdSeatMoveInDoubt(this.tableId, move);
     this.markCashoutOutcomeUnconfirmed(move.source_occupancy_id);
   }
 
   private noteSeatMoveAnswered(move: PendingSeatMove): void {
-    if (this.seatMovesInDoubt?.delete(move.move_id))
+    if (settleSeatMoveInDoubt(move.move_id))
       this.clearCashoutOutcomeUnconfirmed(move.source_occupancy_id);
+  }
+
+  /** Moves sent from here without an answer that the pending list has dropped. */
+  private unansweredSeatMoves(pending: readonly PendingSeatMove[]): PendingSeatMove[] {
+    const listed = new Set(pending.map((m) => m.move_id));
+    return seatMovesInDoubtAt(this.tableId).filter((m) => !listed.has(m.move_id));
+  }
+
+  /**
+   * A MOVE THAT LANDED WITHOUT ITS REPLY IS STILL ANNOUNCED (2026-12-25).
+   *
+   * A landed move leaves the pending list, so nothing asked for it again and
+   * the player was never sent `seat_moved`: their screen stayed on a table
+   * they no longer sat at. The executor stores the receipt, so it is asked
+   * once more before the next deal. The deal never waits on a failure here:
+   * the player is already out of it.
+   */
+  private async askAfterUnansweredSeatMoves(pending: readonly PendingSeatMove[]): Promise<void> {
+    if (this.unansweredSeatMoves(pending).length === 0) return;
+    const release = await this.acquireSeatBoundary();
+    try {
+      if (!this.lifecycleCanMutate()) return;
+      await this.executePendingSeatMoves({ announcedOnly: true, mustMoveOnly: true }, pending);
+    } catch (err) {
+      reportError(err, 'ServerTableEngine.' + this.tableId + '.unanswered_seat_move');
+    } finally {
+      release();
+    }
   }
 
   protected async executePendingSeatMoves(
@@ -7722,12 +7746,18 @@ export abstract class ServerTableEngineBase {
     // 2026-11-15: a seat held back for its pot push asked to leave; it is
     // cashed out by the next-hand sweep and is never moved to another table.
     // Hold reconciliation above still sees the complete list.
-    const movable = pending.filter((m) => !this.heldDepartures?.has(m.source_occupancy_id));
+    const unanswered = this.unansweredSeatMoves(pending);
+    const unansweredIds = new Set(unanswered.map((m) => m.move_id));
+    const movable = [
+      ...pending.filter((m) => !this.heldDepartures?.has(m.source_occupancy_id)),
+      ...unanswered,
+    ];
     // Enforce the single shared runnability predicate (`isSeatMoveRunnableNow`)
     // across both `announcePendingSeatMoves()` and `executePendingSeatMoves()`.
     const runOpts: ExecuteSeatMovesOptions = {
       ...opts,
       waits: (move) => !this.isSeatMoveRunnableNow(move),
+      unanswered: unansweredIds,
     };
     // Stage the hand-boundary state BEFORE the transaction. The destination
     // may observe its committed seat before this RPC response returns, including
@@ -7797,6 +7827,15 @@ export abstract class ServerTableEngineBase {
       }
       this.announcedSeatMoves.delete(r.move_id);
       this.heldForSwap.delete(r.player_id);
+      // "You keep your chair" is said only to a player who still has it.
+      if (
+        unansweredIds.has(r.move_id) &&
+        !this.seatedPlayers.some(
+          (p) =>
+            p.occupancy_id === unanswered.find((m) => m.move_id === r.move_id)?.source_occupancy_id
+        )
+      )
+        continue;
       this.hub?.emitEvent(this.tableId, {
         type: 'seat_move_cancelled',
         table_id: this.tableId,
@@ -7870,6 +7909,8 @@ export abstract class ServerTableEngineBase {
         reason: m.reason,
         timestamp: Date.now(),
         replay_until: Date.now() + 60_000,
+        // A late receipt: the client checks the seat is still theirs first.
+        ...(unansweredIds.has(m.move_id) ? { replayed: true } : {}),
       });
       console.log(
         `[ServerTableEngine:${this.tableId}] ${m.player_id} moved to ${m.to_table_id} seat ${m.to_seat_number} with ${m.stack} (${m.reason})`

@@ -214,12 +214,16 @@ export interface ExecuteSeatMovesOptions {
    * dealt here (2026-12-25), exactly as for a cash-out whose reply was lost.
    */
   onOutcomeUnknown?: (move: PendingSeatMove) => void;
-  /** The database answered for this exact move: landed, held or refused. */
+  /** The database decided this exact move: landed, held or refused for good. */
   onOutcomeKnown?: (move: PendingSeatMove) => void;
+  /** Moves already sent once and never answered. They are asked again whatever
+   *  else is due: the executor returns the stored receipt of one that landed. */
+  unanswered?: ReadonlySet<string>;
 }
 
 /** Select execution without discarding the full durable list used for swap holds. */
 export function seatMoveIsDue(move: PendingSeatMove, opts: ExecuteSeatMovesOptions): boolean {
+  if (opts.unanswered?.has(move.move_id)) return true;
   if (opts.waits?.(move)) return false;
   const feedsMain = move.reason === 'must_move' && move.swap_move_id == null;
   if (opts.mustMoveOnly) return feedsMain;
@@ -244,10 +248,14 @@ export async function executePendingSeatMoves(
   const done: ExecutedSeatMove[] = [];
   const held: SeatMoveOutcome['held'] = [];
   const refused: SeatMoveOutcome['refused'] = [];
-  const settleSingleMove = async (m: PendingSeatMove): Promise<void> => {
+  /** 'unknown' only when a reply was lost and the answer after it decided nothing. */
+  const settleSingleMove = async (
+    m: PendingSeatMove
+  ): Promise<'decided' | 'undecided' | 'unknown'> => {
     diagnostic?.beginMove(m.move_id);
     let data: unknown;
     let failure: unknown;
+    let replyLost = false;
     // A lost response retries only this immutable move, never another current seat.
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt > 0 && opts.shouldContinue?.() === false) break;
@@ -265,6 +273,7 @@ export async function executePendingSeatMoves(
       } catch (error) {
         diagnostic?.rpcFailed(error);
         failure = error;
+        replyLost = true;
       }
     }
     if (failure) throw failure;
@@ -390,19 +399,28 @@ export async function executePendingSeatMoves(
       );
       if (!SEAT_MOVE_NON_TERMINAL_REASONS.has(res.reason)) {
         refused.push({ move_id: m.move_id, player_id: m.player_id, reason: res.reason });
+      } else if (res.reason !== 'done') {
+        /* NOT NOW IS NOT AN ANSWER ABOUT THE FIRST REQUEST (2026-12-25). The
+           executor says `platform_frozen` before it takes any lock, so it can
+           say it while an earlier request for the same move, whose reply was
+           lost, is still committing. */
+        return replyLost ? 'unknown' : 'undecided';
       }
     }
+    return 'decided';
   };
 
   // Every throw above means the outcome of a sent move could not be read.
   const executeSingleMove = async (m: PendingSeatMove): Promise<void> => {
+    let outcome: 'decided' | 'undecided' | 'unknown';
     try {
-      await settleSingleMove(m);
+      outcome = await settleSingleMove(m);
     } catch (error) {
       opts.onOutcomeUnknown?.(m);
       throw error;
     }
-    opts.onOutcomeKnown?.(m);
+    if (outcome === 'unknown') opts.onOutcomeUnknown?.(m);
+    else if (outcome === 'decided') opts.onOutcomeKnown?.(m);
   };
 
   // Group due moves by destination table: moves targeting distinct destination tables

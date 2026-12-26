@@ -6,6 +6,7 @@ vi.mock('../services/supabase/seats.js', () => ({
   getSeatCashoutReceipt: vi.fn(),
   legacyLightningLeaveRequiresReload: vi.fn(),
   requestLightningRoomDeparture: vi.fn(),
+  requestSeatDeparture: vi.fn(),
 }));
 import { authenticateRequest } from '../http/auth.js';
 import { readBody } from '../http/body.js';
@@ -13,7 +14,9 @@ import {
   getSeatCashoutReceipt,
   legacyLightningLeaveRequiresReload,
   requestLightningRoomDeparture,
+  requestSeatDeparture,
 } from '../services/supabase/seats.js';
+import { markRetainedHandHold, __resetRetainedHandHolds } from '../engine/retainedHandHolds.js';
 import { handleLeaveOccupancy } from './leaveOccupancy.js';
 import { mockReq, mockRes, parseJson } from './_testHelpers.js';
 const tableId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
@@ -117,6 +120,54 @@ describe('occupancy leave protocol', () => {
       status: 409,
       body: { success: false, code: 'STALE_OCCUPANCY' },
     });
+  });
+});
+
+describe('a table held by a refused hand has no engine, and its players may still leave', () => {
+  beforeEach(() => {
+    __resetRetainedHandHolds();
+    getTableEngine.mockReturnValue(null);
+    vi.mocked(requestSeatDeparture).mockResolvedValue(undefined);
+  });
+
+  it('records the leave on the exact stay and says it is queued', async () => {
+    markRetainedHandHold(tableId);
+    expect(await request()).toMatchObject({
+      status: 200,
+      body: { success: true, immediate: false, occupancyId, seatNumber: 2, cashout: null },
+    });
+    expect(requestSeatDeparture).toHaveBeenCalledWith(
+      'owner',
+      tableId,
+      2,
+      occupancyId,
+      'voluntary'
+    );
+  });
+
+  it('writes nothing for a table that is only starting', async () => {
+    markRetainedHandHold('99999999-9999-4999-8999-999999999999');
+    expect((await request()).status).toBe(503);
+    expect(requestSeatDeparture).not.toHaveBeenCalled();
+  });
+
+  it('never claims a leave the database did not confirm', async () => {
+    markRetainedHandHold(tableId);
+    vi.mocked(requestSeatDeparture).mockRejectedValue(new Error('connection lost'));
+    expect(await request()).toMatchObject({ status: 503, body: { success: false } });
+    vi.mocked(requestSeatDeparture).mockRejectedValue(new Error('CASHOUT_STALE_OCCUPANCY'));
+    expect(await request()).toMatchObject({
+      status: 409,
+      body: { success: false, code: 'STALE_OCCUPANCY' },
+    });
+  });
+
+  it('uses the engine as soon as there is one', async () => {
+    markRetainedHandHold(tableId);
+    getTableEngine.mockReturnValue({ leaveTable });
+    expect((await request()).status).toBe(200);
+    expect(leaveTable).toHaveBeenCalledTimes(1);
+    expect(requestSeatDeparture).not.toHaveBeenCalled();
   });
 });
 
