@@ -1750,12 +1750,14 @@ groups:
       # Threshold measured, not guessed: the last hand of the 40 Chip Bounty
       # Freezeout ended 25-55 s after :55 at the 02:55, 03:55 and 04:55 UTC
       # breaks of 2026-11-07, and a hand dealt at :54:59 runs up to ~70 s in
-      # hand_history; 120 s is a hand that sat on a time bank or a table that
-      # never parked. The gauge holds its value until the next break, so this
+      # hand_history. That sample was too small (2026-12-26): of 46,293 tournament
+      # hands in one day 179 ran past 120 s, 8 past 180 and none past 206, all of
+      # them ordinary hands played to the river. 240 s is past any of them: a
+      # table that never parked. The gauge holds its value until the next break, so this
       # reports once per slow break; -1 (no break yet) never matches.
       - alert: TournamentBreakStartedSlow
         expr: |
-          max(poker_tournament_break_last_hand_wait_seconds) > 120
+          max(poker_tournament_break_last_hand_wait_seconds) > 240
         for: 0m
         labels:
           severity: warning
@@ -1764,7 +1766,7 @@ groups:
           summary: 'A tournament took {{ $value }}s to finish its last hand before the break'
           description: |
             The slowest tournament of the most recent synchronized break waited
-            more than two minutes between the last-hand call and its countdown.
+            more than four minutes between the last-hand call and its countdown.
             Its players watched "Waiting On N Tables" for that long. Read
             /health breakLastHandWait for the break, then the engine log line
             "synchronized break still waiting on" for the tournament ids, and
@@ -2472,12 +2474,16 @@ groups:
         # (a) Every engine cutover leaves the policy unreadable for one scrape
         # and stable_30m then needs 30 whole minutes again; 45m is longer than
         # that gap. (b) Lightning is closed 04:30-09:35 Chicago every day, so
-        # there is no history to warm and nothing now to compare. A changed
+        # there is no history to warm and nothing now to compare. (c) 2026-12-26:
+        # it opens at 09:35 and the 10:00 cutover starts the 30 minutes again, so
+        # no baseline can exist before 10:31 and this fired at 10:19 every
+        # morning; the clock starts an hour after Lightning opens. A changed
         # definition warms for up to three days and still says so.
         expr: |
           sp:lightning_admission_policy:readable == 1
           unless on() sp:lightning_hands:same_hour_mean_6d
           and on() sum(rate(poker_lightning_hands_total{outcome="settled"}[30m])) > 0
+          and on() sum(rate(poker_lightning_hands_total{outcome="settled"}[30m] offset 1h)) > 0
         for: 45m
         labels:
           severity: warning

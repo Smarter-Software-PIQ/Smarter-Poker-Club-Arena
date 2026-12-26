@@ -54,6 +54,7 @@ async function run(
     tournamentId: 'event',
     tournamentEntryCloseAnnounced: true,
     prizePoolFinalized: false,
+    askingToClosePool: (ask: () => unknown) => ask(),
     // The one door that marks a pool final (theEntryCloseThatFreezesTheSeatsHoldsTheDeal).
     markPrizePoolFinalized(this: { prizePoolFinalized: boolean }) {
       this.prizePoolFinalized = true;
@@ -166,6 +167,7 @@ describe('registration closes before the pool when rebuys run longer (owner law 
       tournamentRebuysOutlastEntryAnnounced: false,
       tournamentEntryWindowClosed: false,
       prizePoolFinalized: false,
+      askingToClosePool: (ask: () => unknown) => ask(),
       markPrizePoolFinalized(this: { prizePoolFinalized: boolean }) {
         this.prizePoolFinalized = true;
       },

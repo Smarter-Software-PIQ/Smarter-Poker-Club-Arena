@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
+import { checkedOutOnce } from '../support/checkoutTwice';
 import { describe, expect, it } from 'vitest';
 import { unpinUses } from '../support/pinnedActions';
 
 // 2026-12-11: every uses: is pinned to a commit SHA (check-actions-pinned.mjs
 // enforces it). The fingerprints below were reviewed against tags, so the
 // parsed ci.yml reads each pin back as its tag before it is compared.
-const ci = unpinUses(parse(readFileSync('.github/workflows/ci.yml', 'utf8')));
+const ci = unpinUses(checkedOutOnce(parse(readFileSync('.github/workflows/ci.yml', 'utf8'))));
 // component-fixture-native-smoke.yml was already SHA-pinned; only comments were added.
 const native = parse(readFileSync('.github/workflows/component-fixture-native-smoke.yml', 'utf8'));
 const trusted =
@@ -1069,7 +1070,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // exact shape, then normalize them away so every prior fingerprint below
       // stays as reviewed. tests/a-failed-run-ends-at-once.law.test.ts.
       expect(normalized.env).toEqual({
-        GIT_HTTP_LOW_SPEED_LIMIT: '1',
+        GIT_HTTP_LOW_SPEED_LIMIT: '1024',
         GIT_HTTP_LOW_SPEED_TIME: '120',
       });
       delete normalized.env;

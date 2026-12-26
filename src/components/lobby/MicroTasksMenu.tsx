@@ -1,16 +1,12 @@
+import { TaskFrame } from '../table/HubFrame';
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
-import { useInTabLobby } from '../../context/InTabLobbyContext';
-import { reportError } from '../../utils/errorReporter';
-import { QRCodeSVG } from 'qrcode.react';
 import {
   MICRO_TASK_KEY_LABELS,
   MICRO_TASK_PAGE_SIZE,
   TASK_ENDED,
   becausePicks,
-  buildFrameBlockedFallbackPath,
   completedWasPaid,
   parseEligibilityChecklist,
   dedupeAdjacentOfferArt,
@@ -19,17 +15,15 @@ import {
   isMilestonePaid,
   keepPlaces,
   launchPartnerMicroTask,
-  mergeSavedMicroTasks,
-  microTaskStartPath,
-  microTaskTimeLine,
+  taskWords,
   needsPhone,
   phoneLine,
+  mergeSavedMicroTasks,
+  microTaskTimeLine,
   partnerLabel,
   queueSavedMicroTask,
   readSavedMicroTaskIds,
-  recordMicroTaskStart,
   sendPendingSaves,
-  sendTaskToPhone,
   submitMicroTaskRating,
   submitMissingDiamondsClaim,
   toggleSavedMicroTaskId,
@@ -39,13 +33,11 @@ import {
   type EarnOffer,
   type MicroTaskStatusTab,
   type PartnerLaunchOutcome,
-  type SendToPhoneAnswer,
   effortIsKnown,
   listMicroTasks,
   type MicroTaskKey,
 } from '../../lib/earnDiamondsFeed';
 import MicroTaskCard, {
-  BuysLine,
   EffortLabel,
   OfferFacts,
   OfferFlagBadges,
@@ -53,7 +45,6 @@ import MicroTaskCard, {
   TaskSteps,
 } from './MicroTaskCard';
 import { CompletedRow, InProgressRow } from './MicroTaskProgressRow';
-import { SlimLines } from './MicroTasksGuide';
 import RewardsOverlayPortal from '../rewards/RewardsOverlayPortal';
 import './ClubPromotions.css';
 import './MicroTasksGuide.css';
@@ -79,9 +70,6 @@ type ModalState = {
   launching: boolean;
   outcome: PartnerLaunchOutcome | null;
   inProgressItem: EarnInProgressOffer | null;
-  /** What happened when a phone's task was sent to the player's phone. */
-  phone?: SendToPhoneAnswer | null;
-  showCode?: boolean;
 };
 
 /** How often the player's own payments are read while a task is open. */
@@ -129,28 +117,16 @@ function CheckSvg() {
   );
 }
 
-function StreakFlameSvg() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M12 2c.7 3.2-1.8 5.4-3.2 7.3C7.5 11.1 7 12.7 7 14.5A5 5 0 0 0 12 19.5a5 5 0 0 0 5-5c0-3.3-2.1-6.1-3.3-8.1-.3 1.4-1.1 2.2-1.9 2.6.8-2.2.9-4.7.2-7z" />
-    </svg>
-  );
-}
-
 export default function MicroTasksMenu({
   userId,
   feed: read,
   onOfferTap,
   onRefresh,
-  onAssignOut,
   search,
   openOfferId = null,
   onOpenedOffer,
   surveysComing = false,
 }: MicroTasksMenuProps) {
-  const navigate = useNavigate();
-  const inTabLobby = useInTabLobby();
-
   /* A task its partner has ended leaves the list at once, before the next read. */
   const [endedIds, setEndedIds] = useState<readonly string[]>([]);
   const feed = useMemo(
@@ -195,31 +171,6 @@ export default function MicroTasksMenu({
   const modalTriggerRef = useRef<HTMLElement | null>(null);
   const onRefreshRef = useRef(onRefresh);
   onRefreshRef.current = onRefresh;
-
-  const assignOut = useCallback(
-    (href: string) => {
-      if (onAssignOut) {
-        onAssignOut(href);
-        return;
-      }
-      window.location.assign(href);
-    },
-    [onAssignOut]
-  );
-
-  // Sanctioned Club Arena -> World Hub navigation seam (HubFrame is the single app iframe).
-  const openHubDestination = useCallback(
-    (targetPath: string) => {
-      if (inTabLobby?.openHub(targetPath)) return;
-      const liveTables = Number(document.body?.getAttribute('data-ca-live-tables') ?? '0');
-      if (liveTables > 0) {
-        masterBus.emit?.('OPEN_HUB_TAB', { path: targetPath, requestedBy: userId });
-        return;
-      }
-      assignOut(targetPath);
-    },
-    [assignOut, inTabLobby, userId]
-  );
 
   /* SAVED ON EVERY DEVICE. The account's list wins, with this device's unsent
      presses on top. What could not be sent goes with the next read. */
@@ -366,15 +317,32 @@ export default function MicroTasksMenu({
   const cards = useRef<HTMLDivElement | null>(null);
   // Every press asks again, the lit key's too.
   const [turn, setTurn] = useState(0);
-  const asked = `${turn}|${lit}|${query}|${allDevices}`;
+  const [orders, setOrders] = useState<Partial<Record<MicroTaskKey, string>>>({});
+  const order = orders[lit] ?? 'default';
+  const asked = `${turn}|${lit}|${query}|${allDevices}|${order}`;
   const held = useRef<{ asked: string; ids: string[] }>({ asked, ids: [] });
   // Over the easy tasks only, and never twice on one page.
   const picks = useMemo(
-    () => (lit === 'easy' && !searching ? becausePicks({ ...feed, because }) : []),
-    [feed, because, lit, searching]
+    () =>
+      lit === 'easy' && !searching && order === 'default' ? becausePicks({ ...feed, because }) : [],
+    [feed, because, lit, searching, order]
   );
   const shownOffers = useMemo(() => {
     const next = listed.filter((offer) => !picks.includes(offer));
+    if (order !== 'default')
+      return dedupeAdjacentOfferArt(
+        next.sort((a, b) => {
+          if (order === 'name') return a.title.localeCompare(b.title);
+          if (order === 'time')
+            return (a.estimatedMinutes ?? Infinity) - (b.estimatedMinutes ?? Infinity);
+          if (order === 'effort')
+            return (
+              ['easy', 'medium', 'long', 'unknown'].indexOf(a.effort ?? 'unknown') -
+              ['easy', 'medium', 'long', 'unknown'].indexOf(b.effort ?? 'unknown')
+            );
+          return b.payoutDiamonds - a.payoutDiamonds;
+        })
+      );
     // ref-read-in-memo: what was on screen when this newer list arrived
     if (held.current.asked !== asked) return dedupeAdjacentOfferArt(next);
     // ref-read-in-memo: what was on screen when this newer list arrived
@@ -383,7 +351,7 @@ export default function MicroTasksMenu({
     ).length;
     // ref-read-in-memo: what was on screen when this newer list arrived
     return dedupeAdjacentOfferArt(keepPlaces(next, held.current.ids, reached));
-  }, [listed, picks, asked]);
+  }, [listed, picks, asked, order]);
   useEffect(() => {
     held.current = { asked, ids: shownOffers.map((offer) => offer.id) };
   }, [asked, shownOffers]);
@@ -430,26 +398,6 @@ export default function MicroTasksMenu({
     async (offer: EarnOffer) => {
       onOfferTap?.();
 
-      // Internal first-party Smarter.Poker Player Survey opens directly via Club Arena's Hub tab seam.
-      const directPath = microTaskStartPath(offer);
-      if (directPath && !directPath.startsWith('/api/offerwall/out')) {
-        const {
-          data: { session },
-          error: sessionError,
-        } = await supabase.auth.getSession();
-        if (sessionError) {
-          reportError(sessionError, 'MicroTasksMenu.startInternal_session');
-        }
-        const token = sessionError ? undefined : session?.access_token;
-        if (token) void recordMicroTaskStart(offer, token);
-        if (directPath.startsWith('/hub/')) {
-          openHubDestination(directPath);
-        } else {
-          navigate(directPath);
-        }
-        return;
-      }
-
       const matchingInProgress =
         feed.inProgressOffers.find((row) => row.id === offer.id || row.offerId === offer.id) ??
         null;
@@ -463,22 +411,7 @@ export default function MicroTasksMenu({
         inProgressItem: matchingInProgress,
       });
     },
-    [feed.inProgressOffers, navigate, onOfferTap, openHubDestination]
-  );
-
-  const handleSendToPhone = useCallback(
-    async (offer: EarnOffer) => {
-      const here = (next: Partial<ModalState>) =>
-        setModal((current) =>
-          current && current.offer.id === offer.id ? { ...current, ...next } : current
-        );
-      here({ launching: true, phone: null, showCode: false });
-      const phone = await sendTaskToPhone(offer);
-      if (!phone.ended) return here({ launching: false, phone });
-      here({ launching: false, outcome: { mode: 'refused', error: phone.words, ended: true } });
-      drop(offer.id);
-    },
-    [drop]
+    [feed.inProgressOffers, onOfferTap]
   );
 
   const handleLaunchFromModal = useCallback(
@@ -500,20 +433,9 @@ export default function MicroTasksMenu({
       });
 
       if (outcome.mode === 'refused' && outcome.ended) drop(offer.id);
-      if (outcome.mode === 'store') {
-        assignOut(outcome.storeOutPath);
-      } else if (outcome.mode === 'internal') {
-        if (outcome.path.startsWith('/hub/')) {
-          openHubDestination(outcome.path);
-        } else {
-          navigate(outcome.path);
-        }
-      } else if (outcome.mode === 'frame' || outcome.mode === 'blocked') {
-        openHubDestination(buildFrameBlockedFallbackPath(offer));
-      }
       void onRefreshRef.current();
     },
-    [assignOut, drop, navigate, openHubDestination, userId]
+    [drop, userId]
   );
 
   const handleRateOffer = useCallback(async (offer: EarnOffer, stars: number) => {
@@ -641,7 +563,6 @@ export default function MicroTasksMenu({
   }, [openOfferId, feed.offers, surveysComing]);
 
   // A caution is shown as a caution, never as a tick.
-  const toPhone = modal !== null && needsPhone(modal.offer);
   const eligibilityChecklist = modal
     ? parseEligibilityChecklist(modal.offer).filter((pill) => !modal.offer.warnings?.includes(pill))
     : [];
@@ -653,10 +574,7 @@ export default function MicroTasksMenu({
       onToggleSave={handleToggleSave}
       onStart={(item) => {
         setRatingFeedback('');
-        // Its key says Send To My Phone, so one press sends it.
-        void handleSelectOffer(item).then(() => {
-          if (needsPhone(item)) void handleSendToPhone(item);
-        });
+        void handleSelectOffer(item);
       }}
     />
   );
@@ -672,7 +590,7 @@ export default function MicroTasksMenu({
           <div className="micro-task-post-credit-toast__head">
             <div>
               <strong>
-                Credited: {postCreditToast.offer.title} (+
+                Credited: {taskWords(postCreditToast.offer.title)} (+
                 {postCreditToast.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds)
               </strong>
               <span>Rate Your Experience &amp; Jump Into Your Next Task</span>
@@ -690,7 +608,7 @@ export default function MicroTasksMenu({
             <div
               className="micro-task-modal__rating-stars"
               role="group"
-              aria-label={`Rate ${postCreditToast.offer.title}`}
+              aria-label={`Rate ${taskWords(postCreditToast.offer.title)}`}
             >
               {[1, 2, 3, 4, 5].map((star) => (
                 <button
@@ -728,27 +646,6 @@ export default function MicroTasksMenu({
       )}
 
       <div className="micro-tasks-menu__header">
-        {feed.streak && feed.streak.currentDays > 0 && (
-          <span
-            className="micro-tasks-streak-pill"
-            aria-label={`Daily Streak ${feed.streak.currentDays} Days`}
-          >
-            <StreakFlameSvg />
-            <b>
-              Daily Streak: {feed.streak.currentDays}{' '}
-              {feed.streak.currentDays === 1 ? 'Day' : 'Days'}
-            </b>
-            {feed.streak.bestDays > 0 && (
-              <small>
-                Best {feed.streak.bestDays} {feed.streak.bestDays === 1 ? 'Day' : 'Days'}
-              </small>
-            )}
-            {feed.streak.activeToday && (
-              <span className="micro-tasks-streak-pill__today">Active</span>
-            )}
-          </span>
-        )}
-        <SlimLines goal={feed.goal} payouts={feed.recentPayouts} />
         {/* Nothing started means nothing to look for: a new player sees tasks, not tabs. */}
         {started && (
           <div className="arena-switch" role="tablist" aria-label="Where Are My Diamonds?">
@@ -799,6 +696,22 @@ export default function MicroTasksMenu({
             ))}
           </div>
 
+          <label className="micro-order">
+            Sort By
+            <select
+              value={order}
+              onChange={(e) => {
+                setOrders({ ...orders, [lit]: e.target.value });
+                setVisibleCount(MICRO_TASK_PAGE_SIZE);
+              }}
+            >
+              <option value="default">Recommended</option>
+              <option value="pay">Highest Pay</option>
+              <option value="time">Shortest Time</option>
+              <option value="effort">Easiest First</option>
+              <option value="name">A To Z</option>
+            </select>
+          </label>
           {gone && (
             <p className="micro-line micro-line--goal" role="status">
               {TASK_ENDED}
@@ -932,9 +845,15 @@ export default function MicroTasksMenu({
             className="micro-task-modal-backdrop"
             role="dialog"
             aria-modal="true"
-            aria-label={modal.offer.title}
+            aria-label={taskWords(modal.offer.title)}
           >
-            <div className="micro-task-modal" ref={modalRef}>
+            <div
+              className="micro-task-modal"
+              ref={modalRef}
+              data-running={
+                modal.outcome?.mode === 'frame' || modal.outcome?.mode === 'internal' || undefined
+              }
+            >
               <div className="micro-task-modal__hero">
                 <TaskPicture offer={modal.offer} className="micro-task-modal__banner" />
                 <button
@@ -950,12 +869,12 @@ export default function MicroTasksMenu({
               <div className="micro-task-modal__scroll">
                 <div className="micro-task-modal__header">
                   <div className="micro-task-modal__titles">
-                    <h2>{modal.offer.title}</h2>
+                    <h2>{taskWords(modal.offer.title)}</h2>
                     <p>
+                      {modal.offer.milestones.length > 1 && 'Up To '}
                       {modal.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds ·{' '}
                       {microTaskTimeLine(modal.offer)} · {partnerLabel(modal.offer.provider)}
                     </p>
-                    <BuysLine offer={modal.offer} />
                     {isFastCreditOffer(modal.offer) && (
                       <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
                         Fast Credit
@@ -1055,7 +974,7 @@ export default function MicroTasksMenu({
                                   <span>Paid</span>
                                 </span>
                               )}
-                              <span>{step.title}</span>
+                              <span>{taskWords(step.title)}</span>
                             </span>
                             <b>+{step.payoutDiamonds.toLocaleString('en-US')} Diamonds</b>
                           </li>
@@ -1068,7 +987,7 @@ export default function MicroTasksMenu({
                 <div className="micro-task-modal__body">
                   {(modal.offer.details || modal.offer.description) && (
                     <div className="micro-task-modal__notice">
-                      <p>{modal.offer.details || modal.offer.description}</p>
+                      <p>{taskWords(modal.offer.details || modal.offer.description)}</p>
                     </div>
                   )}
                 </div>
@@ -1078,49 +997,14 @@ export default function MicroTasksMenu({
               <div className="micro-task-modal__act">
                 {modal.launching && (
                   <div className="micro-task-modal__notice" role="status">
-                    {toPhone ? 'Sending To Your Phone...' : 'Preparing Task Launch...'}
+                    Preparing Task Launch...
                   </div>
                 )}
 
-                {!modal.launching && !modal.outcome && toPhone && !modal.phone && (
-                  <div className="micro-task-modal__notice">
-                    <p>{phoneLine(modal.offer)}</p>
-                    <button
-                      type="button"
-                      className="micro-task-modal__cta"
-                      onClick={() => void handleSendToPhone(modal.offer)}
-                    >
-                      Send To My Phone
-                    </button>
-                  </div>
+                {needsPhone(modal.offer) && (
+                  <p>{phoneLine(modal.offer)}. Open Micro Tasks On That Device.</p>
                 )}
-
-                {!modal.launching && modal.phone && (
-                  <div className="micro-task-modal__notice micro-to-phone" role="status">
-                    <p>{modal.phone.words}</p>
-                    {modal.phone.sent && !modal.showCode ? (
-                      <button
-                        type="button"
-                        className="micro-task-modal__cta"
-                        onClick={() =>
-                          setModal((current) => current && { ...current, showCode: true })
-                        }
-                      >
-                        No Notification? Show A Code To Scan
-                      </button>
-                    ) : (
-                      <QRCodeSVG
-                        value={modal.phone.link}
-                        size={176}
-                        level="M"
-                        marginSize={3}
-                        title="Code That Opens This Task On Your Phone"
-                      />
-                    )}
-                  </div>
-                )}
-
-                {!modal.launching && !modal.outcome && !toPhone && (
+                {!needsPhone(modal.offer) && !modal.launching && !modal.outcome && (
                   <div className="micro-task-modal__notice">
                     <button
                       type="button"
@@ -1132,59 +1016,16 @@ export default function MicroTasksMenu({
                   </div>
                 )}
 
-                {!modal.launching && modal.outcome?.mode === 'store' && (
-                  <div className="micro-task-modal__notice" role="status">
-                    <p>
-                      Task In Progress: Complete The App Install And Objectives Above To Receive
-                      Your {modal.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds
-                      Automatically.
-                    </p>
-                    <button
-                      type="button"
-                      className="micro-task-modal__cta"
-                      onClick={() =>
-                        modal.outcome?.mode === 'store' && assignOut(modal.outcome.storeOutPath)
-                      }
-                    >
-                      Open App Store Install
-                    </button>
-                  </div>
+                {(modal.outcome?.mode === 'frame' || modal.outcome?.mode === 'internal') && (
+                  <TaskFrame
+                    title={taskWords(modal.offer.title)}
+                    src={
+                      modal.outcome.mode === 'internal'
+                        ? modal.outcome.path
+                        : modal.outcome.frameUrl
+                    }
+                  />
                 )}
-
-                {!modal.launching &&
-                  (modal.outcome?.mode === 'frame' || modal.outcome?.mode === 'blocked') && (
-                    <div className="micro-task-modal__notice" role="status">
-                      <p>
-                        Task In Progress: Complete The Task To Receive Your{' '}
-                        {modal.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds Automatically.
-                      </p>
-                      <button
-                        type="button"
-                        className="micro-task-modal__cta"
-                        onClick={() =>
-                          openHubDestination(buildFrameBlockedFallbackPath(modal.offer))
-                        }
-                      >
-                        Open Task Tab Again
-                      </button>
-                    </div>
-                  )}
-
-                {/* A link the player taps: a phone blocks a tab opened after a wait. */}
-                {!modal.launching && modal.outcome?.mode === 'tab' && (
-                  <div className="micro-task-modal__notice" role="status">
-                    <p>This Task Opens In Its Own Tab. Your Diamonds Come Back Here.</p>
-                    <a
-                      className="micro-task-modal__cta"
-                      href={modal.outcome.tabUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Open Task
-                    </a>
-                  </div>
-                )}
-
                 {!modal.launching && modal.outcome?.mode === 'refused' && (
                   <div className="micro-task-modal__notice" role="alert">
                     <p>{modal.outcome.error}</p>
@@ -1210,25 +1051,28 @@ export default function MicroTasksMenu({
                 )}
               </div>
 
-              {modal.inProgressItem?.canClaimMissing && (
-                <div className="micro-task-modal__footer">
-                  {claimFeedback && <span role="status">{claimFeedback}</span>}
-                  {!modal.inProgressItem.claimSubmitted && !claimedIds[modal.inProgressItem.id] && (
-                    <button
-                      type="button"
-                      className="micro-task-history-btn micro-task-history-btn--claim"
-                      disabled={claimingId === modal.inProgressItem.id}
-                      onClick={() =>
-                        modal.inProgressItem && void handleMissingClaim(modal.inProgressItem)
-                      }
-                    >
-                      {claimingId === modal.inProgressItem.id
-                        ? 'Sending...'
-                        : 'Report Missing Diamonds'}
-                    </button>
-                  )}
-                </div>
-              )}
+              {modal.outcome?.mode !== 'frame' &&
+                modal.outcome?.mode !== 'internal' &&
+                modal.inProgressItem?.canClaimMissing && (
+                  <div className="micro-task-modal__footer">
+                    {claimFeedback && <span role="status">{claimFeedback}</span>}
+                    {!modal.inProgressItem.claimSubmitted &&
+                      !claimedIds[modal.inProgressItem.id] && (
+                        <button
+                          type="button"
+                          className="micro-task-history-btn micro-task-history-btn--claim"
+                          disabled={claimingId === modal.inProgressItem.id}
+                          onClick={() =>
+                            modal.inProgressItem && void handleMissingClaim(modal.inProgressItem)
+                          }
+                        >
+                          {claimingId === modal.inProgressItem.id
+                            ? 'Sending...'
+                            : 'Report Missing Diamonds'}
+                        </button>
+                      )}
+                  </div>
+                )}
             </div>
           </div>
         </RewardsOverlayPortal>
