@@ -100,6 +100,8 @@ def main(argv):
             log(f"reached={r['reached']} ms={r['elapsed_ms']} error={r.get('error') or '-'} db_rc={rc} {answer}")
             last = state
         if '--once' in argv:
+            if rc != 0:
+                print(f'not delivered: rc={rc} {answer}', file=sys.stderr)
             return 0 if rc == 0 else 1
         time.sleep(max(1.0, EVERY_S - (time.monotonic() - began)))
 

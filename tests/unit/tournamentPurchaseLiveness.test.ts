@@ -156,11 +156,11 @@ describe('tournament financial requests preserve their identity after a hung res
   );
 });
 
-describe('an add-on whose answer is late is asked about before anybody is told it was missed', () => {
-  const buy = async (id: string) => {
-    vi.spyOn(tournamentService, 'getTournament').mockResolvedValue(tournament('addon', id));
+describe('a tournament purchase whose answer is late is asked about before anybody is told it failed', () => {
+  const buy = async (kind: 'rebuy' | 'reentry' | 'addon', id: string) => {
+    vi.spyOn(tournamentService, 'getTournament').mockResolvedValue(tournament(kind, id));
     vi.spyOn(tournamentService, 'getCurrentLevelState').mockReturnValue({ levelIndex: 3 } as never);
-    const outcome = call('addon', id).then(
+    const outcome = call(kind, id).then(
       (value) => value,
       (error) => error
     );
@@ -168,26 +168,36 @@ describe('an add-on whose answer is late is asked about before anybody is told i
     return outcome;
   };
 
-  it('returns the purchase already made, once, with nothing reported', async () => {
-    rpc
-      .mockImplementationOnce(() => new Promise(() => {}))
-      .mockImplementationOnce((_name, request) => receipt('addon', request));
-    expect(await buy('late-answer')).toEqual({ success: true, newStack: 1000 });
-    expect(rpc).toHaveBeenCalledTimes(2);
-    expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[0]);
-    expect(emit).toHaveBeenCalledTimes(1);
-    expect(reportError).not.toHaveBeenCalled();
-  });
+  it.each(['rebuy', 'reentry', 'addon'] as const)(
+    '%s returns the purchase already made, once, with nothing reported',
+    async (kind) => {
+      rpc
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockImplementationOnce((_name, request) => receipt(kind, request));
+      const expected =
+        kind === 'addon'
+          ? { success: true, newStack: 1000 }
+          : { success: true, newStack: 1000, tableId: 'table', seatNumber: 1 };
+      expect(await buy(kind, 'late-answer-' + kind)).toEqual(expected);
+      expect(rpc).toHaveBeenCalledTimes(2);
+      expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[0]);
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(reportError).not.toHaveBeenCalled();
+    }
+  );
 
-  it('takes a refusal as the answer and does not ask again', async () => {
-    rpc.mockResolvedValue({
-      data: null,
-      error: { code: '55000', message: 'Add-On Period Is Closed' },
-    });
-    expect(await buy('refused')).toMatchObject({ code: '55000' });
-    expect(rpc).toHaveBeenCalledTimes(1);
-    expect(reportError).toHaveBeenCalledTimes(1);
-  });
+  it.each(['rebuy', 'reentry', 'addon'] as const)(
+    '%s takes a refusal as the answer and does not ask again',
+    async (kind) => {
+      rpc.mockResolvedValue({
+        data: null,
+        error: { code: '55000', message: 'Purchase Period Is Closed' },
+      });
+      expect(await buy(kind, 'refused-' + kind)).toMatchObject({ code: '55000' });
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(reportError).toHaveBeenCalledTimes(1);
+    }
+  );
 });
 
 describe('purchase payload preparation has a bounded read', () => {

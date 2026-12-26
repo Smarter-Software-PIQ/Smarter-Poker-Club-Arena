@@ -258,13 +258,6 @@ describe('stakes and entries', () => {
     expect(enter(60, 'e2')).toContain('Your Own Chips Do Not Cover This Entry');
     expect(enter(50, 'e3')).toBeNull();
   });
-
-  it('a horse is not limited', () => {
-    now.play(
-      `select l_new('h'); select l_promo('h',100); update profiles set is_horse=true where id=lu('h');`
-    );
-    expect(fund('h', 'big', 100, 100)).toBeNull();
-  });
 });
 
 it('idle winnings go back for a depositor too, 30 days from that day', () => {

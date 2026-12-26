@@ -14,6 +14,29 @@ describe('pr-metadata-advisory', () => {
     expect(res.lines.some((l) => l.includes('## Security review:'))).toBe(true);
   });
 
+  it('asks for the section on every path the required check asks it for', () => {
+    // On 2026-12-26 it told the author of two migrations that no gate applied; the check failed.
+    for (const file of [
+      'supabase/migrations/20261226012415_x.sql',
+      'src/services/CashoutService.ts',
+      'server/src/http/auth.ts',
+      '.github/workflows/ci.yml',
+    ]) {
+      const res = analyzePrMetadata([file]);
+      expect(res.sensitiveHits, file).toEqual([file]);
+      expect(
+        res.lines.some((l) => l.includes('--auto')),
+        file
+      ).toBe(false);
+    }
+  });
+
+  it('says it could not tell when the register is missing', () => {
+    const res = analyzePrMetadata(['src/components/LobbyBanner.tsx'], { rootDir: '/nonexistent' });
+    expect(res.lines.join()).toContain('Could not read .github/CODEOWNERS');
+    expect(res.lines.join()).not.toContain('--auto');
+  });
+
   it('gives clean auto-merge hint for ordinary client-only changes', () => {
     const res = analyzePrMetadata(['src/components/LobbyBanner.tsx']);
     expect(res.requiredLanes).toEqual([]);
