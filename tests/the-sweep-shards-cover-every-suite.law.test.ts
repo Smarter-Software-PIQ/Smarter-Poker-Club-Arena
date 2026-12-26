@@ -33,6 +33,7 @@ const SWEEP = [
   'tests/e2e/smoke.spec.ts',
   'tests/e2e/production-mobile-lobby-chrome.spec.ts',
   'tests/e2e/production-row-channel-owners.spec.ts',
+  'tests/e2e/production-live-seat-returns.spec.ts',
   'tests/e2e/mobile-fit-audit.spec.ts',
   'tests/e2e/mobile-tap-targets.spec.ts',
   'tests/e2e/mobile-input-zoom.spec.ts',

@@ -21,11 +21,18 @@
  *     `populations`: the test that people and Horses play alike there (p >= 0.05). The pooled tables on main before
  *     this clause are a frozen list that may only shrink; a table the data refute is on record with the options that
  *     read it, and none of those is switched on unless it is named with the reason (a list that may only shrink).
+ *     A `mixed` table (people's and Horses' play in separate parts of one file) DECLARES ITS PARTS (pooled39,
+ *     2026-12-25; lead ruling): only a part that holds both in the same cells (`pooled`) pools two populations and
+ *     needs the test. A mixed table with no pooled part names the line of its fit that keeps the two apart
+ *     (keptApartBy), and this law reads that line in the fit. A mixed table that declares no parts is still counted
+ *     as pooled: four Omaha tables sat on the untested list although no cell of theirs holds both.
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error a plain ops module without types
+import { measuredPartsProblems } from '../../../scripts/ops/horse-measured-tables-lib.mjs';
 
 const ENGINE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(ENGINE, '../../..');
@@ -61,7 +68,6 @@ const OPEN_REFUTATIONS = ['src/engine/HorseOmahaRiverWhoContinuesTables.json'];
 /** On main before clause F: fitted on Horse and people rows together, never tested for it. By name; only shrinks. */
 const POPULATION_UNTESTED = [
   'src/engine/HorseAllInOrFoldRanges.data.ts',
-  'src/engine/HorseHoldemTournamentAllInAnswers.data.ts',
   'src/engine/HorseHoldemTournamentBigBlindCall.data.ts',
   'src/engine/HorseHoldemTournamentColdCallBehind.data.ts',
   'src/engine/HorseHoldemTournamentOpenerFoldToJam.data.ts',
@@ -70,14 +76,8 @@ const POPULATION_UNTESTED = [
   'src/engine/HorseHoldemTournamentReraisedOpener.data.ts',
   'src/engine/HorseHoldemTournamentReraisedOpenerByClass.data.ts',
   'src/engine/HorseHoldemTournamentShortStackReshove.data.ts',
-  'src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts',
-  'src/engine/HorseOmahaDefendPrior.data.ts',
   'src/engine/HorseOmahaFacingBetRangeTables.json',
-  'src/engine/HorseOmahaOpeningBluffRangeTables.json',
-  'src/engine/HorseOmahaRiverOpeningRangeTables.json',
-  'src/engine/HorseOmahaRiverWhoContinuesByPotTables.json',
   'src/engine/HorseOmahaRiverWhoContinuesTables.json',
-  'src/engine/HorseOmahaShownDefence.data.ts',
   'src/engine/HorsePlo6RiverShownRangeTables.json',
   'src/engine/HorsePreflopPricedNeverRolled.data.ts',
   'src/engine/HorseSatelliteSeatPrice.data.ts',
@@ -92,6 +92,11 @@ const POPULATION_UNTESTED = [
 const POPULATION_REFUTED = [
   'src/engine/HorseHoldemTournamentJamByRole.data.ts',
   'src/engine/HorseHoldemTournamentRaiseDefencePriors.data.ts',
+  // pooled39, 2026-12-25: tested the day it merged, before its option's grade window; off the untested list above
+  'src/engine/HorseOmahaRiverWhoContinuesByPotTables.json',
+  // pooled39, 2026-12-25: tested in their own keys before their options' grades are read
+  'src/engine/HorseHoldemTournamentAllInAnswers.data.ts',
+  'src/engine/HorseHoldemTournamentShortStackReshoveOverCalls.data.ts',
 ];
 /** Options that are on while they read a refuted table, each with its reason on record. Only shrinks. */
 const POPULATION_ACCEPTED_ON = ['holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole'];
@@ -184,6 +189,8 @@ const registry = JSON.parse(readFileSync(join(ROOT, 'docs/horse-fitted-shades.js
   };
 };
 interface TableRecord {
+  parts?: { what?: string; whose?: string }[];
+  keptApartBy?: { file?: string; pattern?: string };
   whose?: string;
   options?: string[];
   notMeasured?: string;
@@ -207,8 +214,37 @@ function measuredTableRecords(): Record<string, TableRecord> {
   }
   return out;
 }
-const poolsTwoPopulations = (rec: TableRecord): boolean =>
+/** The rule before the parts: every mixed table counted as pooled. Kept to show what the parts change. */
+const pooledBeforeParts = (rec: TableRecord): boolean =>
   !rec.notMeasured && (rec.whose === 'pooled' || rec.whose === 'mixed');
+/** A table pools two populations when it is pooled, or mixed with a pooled part, or mixed and silent about its parts. */
+const poolsTwoPopulations = (rec: TableRecord): boolean =>
+  !rec.notMeasured &&
+  (rec.whose === 'pooled' ||
+    (rec.whose === 'mixed' &&
+      (!Array.isArray(rec.parts) || rec.parts.some((x) => x?.whose === 'pooled'))));
+/**
+ * What is wrong with the parts a table declares: their shape (the registry's own rule), and for a table that says
+ * no part pools the two, the line of its fit that keeps them apart: the file exists and holds the pattern.
+ */
+function partsProblems(
+  path: string,
+  rec: TableRecord,
+  readSource: (file: string) => string | null = (file) =>
+    existsSync(join(ROOT, file)) ? readFileSync(join(ROOT, file), 'utf8') : null
+): string[] {
+  if (rec.notMeasured || (rec.parts === undefined && rec.keptApartBy === undefined)) return [];
+  const shape = measuredPartsProblems(path, rec) as string[];
+  if (shape.length > 0 || poolsTwoPopulations(rec)) return shape;
+  const src = readSource(rec.keptApartBy!.file!);
+  if (src === null)
+    return [`${path}: keptApartBy.file ${rec.keptApartBy!.file} is not in the repository`];
+  return new RegExp(rec.keptApartBy!.pattern!).test(src)
+    ? []
+    : [
+        `${path}: its fit ${rec.keptApartBy!.file} no longer holds the line that keeps people and Horses apart`,
+      ];
+}
 const namesBoth = (x: Pool): boolean =>
   Array.isArray(x.groups) &&
   x.groups.some((g) => /^people\b/i.test(g.name)) &&
@@ -354,12 +390,94 @@ describe('LAW: a fitted shade declares what it pools', () => {
         path.endsWith('.json') && existsSync(file)
           ? (JSON.parse(readFileSync(file, 'utf8')) as { populations?: unknown }).populations
           : undefined;
-      return populationProblems(path, rec, lists, inTable ?? rec.populations, options);
+      return [
+        ...partsProblems(path, rec),
+        ...populationProblems(path, rec, lists, inTable ?? rec.populations, options),
+      ];
     });
     expect(problems).toEqual([]);
     expect(pooled).toBeGreaterThanOrEqual(lists.refuted.length + 1);
     // the two tables that started the clause are bound by it
     for (const t of POPULATION_REFUTED) expect(poolsTwoPopulations(tables[t]!), t).toBe(true);
+  });
+
+  it('F: a mixed table declares its parts, and only a pooled part needs the test', () => {
+    const tables = measuredTableRecords();
+    const none = { untested: [], refuted: [] };
+    const apart = Object.entries(tables).filter(
+      ([, rec]) => rec.whose === 'mixed' && !rec.notMeasured && !poolsTwoPopulations(rec)
+    );
+    // the four Omaha tables: counted as pooled by the rule before, bound to nothing now, and off the untested list
+    expect(apart.map(([path]) => path).sort()).toEqual(
+      [
+        'src/engine/HorseOmahaDefendPrior.data.ts',
+        'src/engine/HorseOmahaOpeningBluffRangeTables.json',
+        'src/engine/HorseOmahaRiverOpeningRangeTables.json',
+        'src/engine/HorseOmahaShownDefence.data.ts',
+      ].sort()
+    );
+    for (const [path, rec] of apart) {
+      expect(pooledBeforeParts(rec), path).toBe(true);
+      expect(partsProblems(path, rec), path).toEqual([]);
+      expect(populationProblems(path, rec, none, undefined, options), path).toEqual([]);
+      expect(registry.populationPoolings.untestedFrozen, path).not.toContain(path);
+      expect(POPULATION_UNTESTED, path).not.toContain(path);
+      // the old behaviour: with its parts taken away the same record is a pooled table with no test
+      const silent = { ...rec, parts: undefined, keptApartBy: undefined };
+      expect(populationProblems(path, silent, none, undefined, options), path).toHaveLength(1);
+      // a part that pools the two binds the table again
+      const pooledPart = {
+        ...rec,
+        keptApartBy: undefined,
+        parts: [
+          ...rec.parts!,
+          { what: 'answers of every player in the same cells', whose: 'pooled' },
+        ],
+      };
+      expect(partsProblems(path, pooledPart), path).toEqual([]);
+      expect(populationProblems(path, pooledPart, none, undefined, options), path).toHaveLength(1);
+      // the claim is read in the fit: a line that is not there, or a fit that is gone, is a problem
+      expect(
+        partsProblems(path, {
+          ...rec,
+          keptApartBy: { ...rec.keptApartBy, pattern: 'everyone is counted alike' },
+        })
+      ).toHaveLength(1);
+      expect(partsProblems(path, rec, () => null)).toHaveLength(1);
+      expect(partsProblems(path, { ...rec, keptApartBy: undefined }).length).toBeGreaterThanOrEqual(
+        1
+      );
+    }
+    // parts are a mixed table's; one part is not a table of parts; a people part and a Horse part, or a pooled one
+    const people = { what: 'cells: the answers of people only', whose: 'people' };
+    const horses = { what: 'heroCells: the Horses own shown hands', whose: 'horses' };
+    const by = {
+      file: 'scripts/ops/omaha-river-opening-range-fit.mjs',
+      pattern: 'families\\.people',
+    };
+    const mixed = { whose: 'mixed', options: [] };
+    expect(partsProblems('x', { ...mixed, parts: [people, horses], keptApartBy: by })).toEqual([]);
+    expect(
+      partsProblems('x', { ...mixed, whose: 'pooled', parts: [people, horses], keptApartBy: by })
+        .length
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      partsProblems('x', { ...mixed, parts: [people], keptApartBy: by }).length
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      partsProblems('x', { ...mixed, parts: [people, people], keptApartBy: by }).length
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      partsProblems('x', {
+        ...mixed,
+        parts: [people, { ...horses, whose: 'mixed' }],
+        keptApartBy: by,
+      }).length
+    ).toBeGreaterThanOrEqual(1);
+    expect(partsProblems('x', { ...mixed, keptApartBy: by }).length).toBeGreaterThanOrEqual(1);
+    // a mixed table that says nothing of its parts stays where it was: pooled until it says otherwise
+    expect(poolsTwoPopulations(mixed)).toBe(true);
+    expect(populationProblems('x', mixed, none, undefined, options)).toHaveLength(1);
   });
 
   it('F: a refuted pooling of people and Horses is on record, and its options are not switched on', () => {

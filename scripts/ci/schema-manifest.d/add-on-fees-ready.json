@@ -1,0 +1,5 @@
+{
+  "_owner": "agent/addon-instant/fix/add-ons-near-instant2",
+  "_comment": "Migration 20261225055423: the add-on field's promo fee totals are brought current before the break.",
+  "functions": ["fn_ca_ready_tournament_addon_fees"]
+}

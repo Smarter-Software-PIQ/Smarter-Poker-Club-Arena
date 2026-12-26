@@ -12,4 +12,4 @@ PLO4 / PLO5 price opponent folds with the exploit bluff multiplier, as before #1
 
 ## Off Status
 
-- Off status: needs a test. Bet against check on the same PLO4/PLO5 flop decisions with a person. evfold27 (2026-12-23) found that correcting the fold rate alone gains nothing, so the fold and the called branch have to be priced together first.
+- Off status: dead. Measured without gain: the fold rate alone (evfold27, 2026-12-23) and fold and called value priced together (hupair31, 2026-12-25: PLO4 +0.037 +/- 0.153 pot, PLO5 -0.152 +/- 0.260); as fitted it would stop 744 PLO5 bets that earn.

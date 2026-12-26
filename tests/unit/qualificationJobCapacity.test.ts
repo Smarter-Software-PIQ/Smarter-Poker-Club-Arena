@@ -19,6 +19,7 @@ it('doubles only the declared qualification envelopes and preserves production o
       'live-e2e': 50,
       'css-beats-build': 30,
       'css-beats-e2e': 60,
+      'css-beats-components': 45,
       'diamond-playfield-e2e': 50,
     },
     // prestage: 45m build/transfer + 40m margin for the single-pass <= 2165s blackout wait (E1)

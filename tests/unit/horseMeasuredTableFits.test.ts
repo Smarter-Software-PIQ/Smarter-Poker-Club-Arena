@@ -228,9 +228,11 @@ describe('the fits and the refit proposal', () => {
     // + the rolling recent people prior (holdemfb24)
     // + the All-In-Or-Fold ranges (aof24)
     // + the closing raise (raisefold24)
+    // + what an all-in 4-bet holds at 25 to 40 big blinds in tournaments (nlh32)
     // + the PLO4 river who-continues table by pot size (riverbet31)
     // + the raise-defence priors measured on people only (jamrole36)
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(35);
+    // + the fold share of a sat-out seat facing a bet (seat37)
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(37);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();

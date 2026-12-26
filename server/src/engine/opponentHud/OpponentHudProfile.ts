@@ -44,6 +44,7 @@ import {
   type RecordSpeed,
 } from '../opponentRecord/OpponentRecordSections.js';
 import { recordBetRowsOfHand, type RecordBetRows } from '../opponentRecord/RecordBetRead.js';
+import { addShownJam, shownJamCellsOfHand } from './ShownJamRecord.js';
 
 /**
  * THE ONE OPPONENT RECORD (option opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN 2026-12-05). While the
@@ -222,7 +223,12 @@ export interface HudHandRecord {
   /** the hand's speed from its public memory domain; read only while the one-record sections are on */
   speed?: RecordSpeed;
   /** the one record's derived bet-read rows per player (RecordBetRead; counts only, no card); only while on */
-  br?: Record<string, RecordBetRows>;
+  br?: Record<string, RecordBetRows>; /**
+   * THE SHOWN RE-JAM RECORD (ShownJamRecord; record only): per player who SHOWED a preflop re-jam or a jam over a 3-bet
+   * in this Hold'em tournament hand, the record cell it falls in (role x depth band x tier of the stored table). A
+   * derived index: no card. Absent on every other hand.
+   */
+  sj?: Record<string, number>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -379,7 +385,14 @@ function handRecordOfFamily(
     ...(tournament ? { tournament: true as const } : {}),
     ...(recordSectionsOn ? speedOf(r.public_memory_domain) : {}),
     ...(recordSectionsOn ? betRowsOf(row) : {}),
+    ...shownJamsOf(row, tournament),
   };
+}
+/** The shown re-jam cells of a Hold'em tournament hand (ShownJamRecord: its one card input is the showdown reveal). */
+function shownJamsOf(row: unknown, tournament: boolean): { sj?: Record<string, number> } {
+  if (!tournament) return {};
+  const sj = shownJamCellsOfHand(row);
+  return sj ? { sj } : {};
 }
 /** The one record's derived bet-read rows of the hand (RecordBetRead: its one card input is the showdown reveal). */
 function betRowsOf(row: unknown): { br?: Record<string, RecordBetRows> } {
@@ -639,7 +652,15 @@ export interface OpponentHudProfile {
    *  before they existed: it then reads as null, never as zeros. */
   xc?: Record<string, number>;
   /** THE ONE OPPONENT RECORD's per-context sections (OpponentRecordSections); absent while the option is off */
-  orec?: OpponentRecordSections;
+  orec?: OpponentRecordSections; /**
+   * THE SHOWN RE-JAM RECORD (ShownJamRecord.ts; record only, no decision reads it): SHOWN_JAM_FIELDS integer counts of
+   * his preflop re-jams and jams over a 3-bet that were SHOWN at showdown in Hold'em tournament hands, by role, depth
+   * band and tier of the stored jam table. Absent until his first such hand. It is NOT part of the hand digest, the
+   * day sums or validHudProfile: a profile is never refused, read as empty or rebuilt because of this field, and an
+   * engine that does not know the field carries it through a save unchanged (law aProfileFieldAnEngineDoesNotKnow...).
+   * Typed unknown on purpose: a shape this engine does not recognise is left exactly as stored.
+   */
+  sj?: unknown;
 }
 
 /**
@@ -1493,6 +1514,12 @@ export function applyHudHand(
     if (!STAT_SET.has(stat)) continue;
     bump(profile.life, stat, c, 1);
     bump(profile.rec, stat, c, w);
+  }
+  // the shown re-jam record: one integer count, outside the digest (ShownJamRecord)
+  const shownJam = rec.sj?.[profile.user];
+  if (shownJam !== undefined) {
+    const next = addShownJam(profile.sj, shownJam);
+    if (next !== undefined) profile.sj = next;
   }
   // exact counters: only into a profile that has held them since its first hand
   if (profile.xc && d.xc)

@@ -21,6 +21,8 @@ Transition from the old lock (`.../shared-capacity/hs-locks-01UxDLnM4/shepherd.l
 
 ### Every Push Holds It (2026-11-26)
 
+**Superseded on 2026-12-25.** `scripts/agent-push.sh` no longer takes this lock: held for the whole of every push it let one push through at a time, and 18 stood in line. Pushes are now admitted by the heavy-job queue and the light line beside it, and the core gate check is `push-lock.mjs wait-gate`. See `docs/ops/push-gate-width.md`. What follows describes the helper as older checkouts still run it; `acquire`, `wait-acquire` and `release` are unchanged for them and for lane wrappers.
+
 Until 2026-11-26 only the lanes whose private wrapper called the helper held the clone lock. The other wrappers took only the SSD1 `shepherd.lock`, and a push launched without any wrapper took nothing, so two pre-push gates could still run at once, and with SSD1 gone nothing was held at all. The one entry point every push already runs, `scripts/agent-push.sh`, now holds the clone lock itself for the length of `git push`, through:
 
 ```bash

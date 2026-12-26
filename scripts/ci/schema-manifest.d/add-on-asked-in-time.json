@@ -1,0 +1,6 @@
+{
+  "_owner": "agent/addon-honored/fix/an-add-on-asked-in-time-is-served",
+  "_comment": "Migration 20261225165451: an add-on asked for before the break ends is served.",
+  "tables": ["tournament_addon_orders"],
+  "functions": ["fn_ca_addon_was_asked_in_time", "fn_ca_order_tournament_horse_addons"]
+}

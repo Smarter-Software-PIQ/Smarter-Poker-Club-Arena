@@ -115,6 +115,9 @@ describe('every Horse decision keeps its record: the table', () => {
       // the option guard replay's pull of the job hands' records (2026-12-21, inputs24): READ ONLY, through the bounded
       // read-only reader (`SET default_transaction_read_only = on`), seats and counts only
       'scripts/ops/horse-option-guard-replay.sh',
+      // the fit pull of the sat-out seat fold share (2026-12-25, seat37): READ ONLY, one SELECT a page through the
+      // measured-table pull's read-only session (horse-measured-table-pull.mjs); seats, counts and public actions only
+      'scripts/ops/sat-out-seat-fold-share-fit.mjs',
       // the definition (the table name constant)
       'server/src/engine/HorseDecisionRecord.ts',
       // the one writer (comment; it writes through the constant)

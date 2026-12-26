@@ -47,6 +47,9 @@
 #                                 (scripts/agent-push.sh): admitted at once, see
 #                                 "THE CLONE PUSH LOCK HOLDER NEVER WAITS FOR A SLOT"
 #   CA_HEAVY_QUEUE_LOCK_HOLDER_BYPASS=off  queue the lock holder like any job (tests)
+#   HQ_CLASS=light                set ONLY per call (HQ_CLASS=light hq_acquire ...): the
+#                                 LIGHT LINE, see "THE LIGHT LINE" below
+#   CA_LIGHT_QUEUE_SLOTS=<n>      concurrent light pushes (default: cores / 4, min 2)
 #   HQ_HELD_TICKET                set while a slot is held; a nested acquire in a
 #                                 child (the pre-push hook under agent-push) is a
 #                                 no-op, so one push never takes two slots.
@@ -54,6 +57,34 @@
 
 # The lock-holder admission is asked for per call (HQ_LOCK_HOLDER=1 hq_acquire ...), never inherited.
 unset HQ_LOCK_HOLDER 2>/dev/null || true
+# So is the class: a hook or a test run under a light push still queues as heavy.
+unset HQ_CLASS 2>/dev/null || true
+
+# THE LIGHT LINE (2026-12-25). Until this date every push to GitHub held the
+# one clone push lock (scripts/ops/push-lock.mjs) for the whole of `git push`,
+# hook included, so the 28-core Mac admitted ONE push at a time: 6 to 8 an
+# hour against about 17 an hour arriving. At 1:25 PM Chicago 18 pushes stood
+# in line, the head had waited 66 minutes, and pushes were being refused at
+# the 3600 s budget (exit 4). A push that changed one stylesheet waited behind
+# pushes running the engine suite. The lock protected nothing but CPU, and
+# this queue already bounds CPU, so scripts/agent-push.sh no longer takes it:
+#   - a HEAVY push (engine, database or dependency paths) takes a slot here,
+#     exactly as before: slots = cores / 7, FIFO, load and memory guards;
+#   - a LIGHT push (static guards and directly related tests) takes a slot in
+#     a second line of its own, the folder `light` inside the queue directory:
+#     slots = cores / 4 (seven on the Mac), FIFO, the same reaping of dead,
+#     worktree-less and over-age tickets, the memory guard, and no load
+#     ceiling (its hook is short; holding it for load bought nothing, see "ONLY
+#     A HEAVY LOCAL STAGE IS WORTH WAITING FOR" in scripts/agent-push.sh).
+# The two lines never read each other's tickets, so A LIGHT PUSH NEVER WAITS
+# FOR A HEAVY ONE. A light ticket is not exported as HQ_HELD_TICKET: when the
+# hook under it decides it must run a full suite after all, the hook still
+# takes its own heavy slot. Pinned by
+# tests/a-light-push-never-waits-for-a-heavy-one.law.test.ts; the record is
+# docs/ops/push-gate-width.md.
+hq_class() {
+  case "${HQ_CLASS:-}" in light) echo light ;; *) echo heavy ;; esac
+}
 
 hq_say() { printf '[heavy-queue] %s\n' "$*" >&2; }
 
@@ -100,13 +131,15 @@ hq_dir_writable() {
 # CA_HEAVY_QUEUE_DIR still overrides it (tests).
 HQ_STABLE_DIR="${HOME:-/tmp}/.cache/club-arena-heavy-queue"
 hq_dir() {
-  if [ -n "${CA_HEAVY_QUEUE_DIR:-}" ]; then
-    hq_dir_writable "$CA_HEAVY_QUEUE_DIR" || return 1
-    printf '%s\n' "$CA_HEAVY_QUEUE_DIR"
-    return 0
+  local base=${CA_HEAVY_QUEUE_DIR:-$HQ_STABLE_DIR}
+  hq_dir_writable "$base" || return 1
+  if [ "$(hq_class)" = light ]; then
+    # The light line lives inside the heavy queue's folder: one place on the
+    # boot disk, and a tickets folder of its own that the heavy line never reads.
+    base="$base/light"
+    hq_dir_writable "$base" || return 1
   fi
-  hq_dir_writable "$HQ_STABLE_DIR" || return 1
-  printf '%s\n' "$HQ_STABLE_DIR"
+  printf '%s\n' "$base"
 }
 
 # The queue folders the code before 2026-11-20 used (SSD1 shared work area,
@@ -127,6 +160,8 @@ hq_legacy_dirs() {
 
 hq_legacy_running() {
   local d t n=0
+  # The light line began on 2026-12-25: no older folder ever held its tickets.
+  if [ "$(hq_class)" = light ]; then echo 0; return 0; fi
   while IFS= read -r d; do
     [ -n "$d" ] && [ "$d" != "${HQ_STABLE_DIR:-}" ] || continue
     for t in "$d"/tickets/*; do
@@ -151,6 +186,16 @@ hq_cores() {
 # 28-core Mac Studio, never fewer than two.
 hq_slots() {
   local s=${CA_HEAVY_QUEUE_SLOTS:-}
+  if [ "$(hq_class)" = light ]; then
+    # A light push is one tsc and a handful of tests, about four cores at its
+    # widest: cores / 4, seven on the 28-core Mac Studio, never fewer than two.
+    s=${CA_LIGHT_QUEUE_SLOTS:-}
+    case "$s" in '' | *[!0-9]*) s=$(( $(hq_cores) / 4 )) ;; esac
+    [ "$s" -ge 1 ] 2>/dev/null || s=1
+    if [ -z "${CA_LIGHT_QUEUE_SLOTS:-}" ] && [ "$s" -lt 2 ]; then s=2; fi
+    printf '%s\n' "$s"
+    return 0
+  fi
   case "$s" in '' | *[!0-9]*) s=$(( $(hq_cores) / 7 )) ;; esac
   [ "$s" -ge 1 ] 2>/dev/null || s=1
   if [ -z "${CA_HEAVY_QUEUE_SLOTS:-}" ] && [ "$s" -lt 2 ]; then s=2; fi
@@ -176,6 +221,8 @@ hq_load1() {
 # 30-second harness timeout; slots alone cannot see the load other work adds.
 hq_load_ceiling() {
   local c=${CA_HEAVY_QUEUE_LOAD_CEILING:-}
+  # The light line has no load ceiling (see "THE LIGHT LINE").
+  if [ "$(hq_class)" = light ]; then echo 0; return 0; fi
   case "$c" in '' | *[!0-9]*) c=$(hq_cores) ;; esac
   printf '%s\n' "$c"
 }
@@ -342,8 +389,28 @@ hq_eta_note() {
   printf ', about %s min (a heavy job typically runs %s min)' "$(( (typ * waves + 59) / 60 ))" "$(( (typ + 59) / 60 ))"
 }
 
+# When process $1 started, as something that never changes while it lives.
+# On Linux that is the kernel's own counter (field 22 of /proc/<pid>/stat,
+# ticks since boot). `ps -o lstart` there is the wall clock worked out again at
+# every call from the boot time, so a clock correction moves it: a live holder
+# read one second "later" was taken for a new process, declared dead and lost
+# its slot (2026-12-25). macOS stores the wall-clock start with the process.
 hq_pid_start() {
+  local stat
+  if stat=$(cat "/proc/$1/stat" 2>/dev/null) && [ -n "$stat" ]; then
+    # The command name (field 2) may hold spaces and parentheses: read after it.
+    printf '%s\n' "${stat##*) }" | awk '{ print "ticks " $20 }'
+    return 0
+  fi
+  hq_pid_lstart "$1"
+}
+hq_pid_lstart() {
   ps -o lstart= -p "$1" 2>/dev/null | awk '{ $1 = $1; print }'
+}
+
+# The start of process $1 in the form recorded start $2 was written in.
+hq_pid_start_like() {
+  case "$2" in 'ticks '*) hq_pid_start "$1" ;; *) hq_pid_lstart "$1" ;; esac
 }
 
 hq_field() {
@@ -362,7 +429,7 @@ hq_ticket_alive() {
     # EPERM (another user's live process) is alive; ESRCH is gone.
     ps -p "$pid" >/dev/null 2>&1 || return 1
   }
-  now=$(hq_pid_start "$pid")
+  now=$(hq_pid_start_like "$pid" "$start")
   if [ -n "$start" ] && [ -n "$now" ] && [ "$now" != "$start" ]; then return 1; fi
   return 0
 }
@@ -389,7 +456,7 @@ hq_is_queue_job() {
   start=$(hq_field "$t" start)
   case "$pid" in '' | *[!0-9]*) return 1 ;; esac
   [ -n "$start" ] || return 1
-  now=$(hq_pid_start "$pid")
+  now=$(hq_pid_start_like "$pid" "$start")
   [ -n "$now" ] && [ "$now" = "$start" ] || return 1
   hq_is_self_or_ancestor "$pid" && return 1
   cmd=$(ps -o command= -p "$pid" 2>/dev/null | awk '{ $1 = $1; print }')
@@ -453,17 +520,23 @@ hq_reap() {
   rm -f "$t" "$t.run" 2>/dev/null
 }
 
-# A short mutex around the ticket counter (mkdir is atomic). A mutex older
-# than 30 seconds belongs to a holder that died inside the critical section.
+# A short mutex around the ticket counter. A mutex older than 30 seconds
+# belongs to a holder that died inside the critical section.
+# MKDIR DOES NOT NAME THE WINNER (2026-12-25). Ubuntu 26.04 ships the Rust
+# coreutils, whose mkdir answers 0 to several callers that race for one folder
+# (23 of 400 tries of four callers; GNU and macOS 0). Two pushes then took the
+# same ticket. The winner is whoever creates mutex/owner under noclobber,
+# which is open(O_EXCL) in the kernel. The folder stays: checkouts from before
+# this change wait on it.
 hq_lock() {
   local q=$1 tries=0 age
-  while ! mkdir "$q/mutex" 2>/dev/null; do
+  while ! { mkdir "$q/mutex" 2>/dev/null && (set -C; : > "$q/mutex/owner") 2>/dev/null; }; do
     if [ -d "$q/mutex" ]; then
       age=$(stat -c %Y "$q/mutex" 2>/dev/null || stat -f %m "$q/mutex" 2>/dev/null)
       case "$age" in '' | *[!0-9]*) age=$(date +%s) ;; esac
       age=$(( $(date +%s) - age ))
       if [ "$age" -gt 30 ]; then
-        rmdir "$q/mutex" 2>/dev/null
+        hq_unlock "$q"
         continue
       fi
     elif ! [ -d "$q" ] || ! [ -w "$q" ]; then
@@ -479,7 +552,10 @@ hq_lock() {
   return 0
 }
 
-hq_unlock() { rmdir "$1/mutex" 2>/dev/null; }
+hq_unlock() {
+  rm -f "$1/mutex/owner" 2>/dev/null
+  rmdir "$1/mutex" 2>/dev/null
+}
 
 hq_failopen() {
   hq_say "WARNING: the heavy-job queue is unavailable ($1); running now without it, exactly as before the queue existed. No check is skipped."
@@ -519,7 +595,10 @@ hq_live_lockholder() { # $1 queue dir, $2 own ticket: is another live ticket adm
 }
 
 hq_acquire() {
-  local label=${1:-heavy job} q seq slots t other ahead running legacy pos waited=0 last_note=-1 max poll began maxage why idle
+  local label=${1:-heavy job} q seq slots t other ahead running legacy pos waited=0 last_note=-1 max poll began maxage why idle class noun
+  class=$(hq_class)
+  noun=heavy-job
+  [ "$class" = light ] && noun=light-push
   HQ_STATE=
   HQ_TICKET=
   if [ "${CA_HEAVY_QUEUE:-on}" = off ]; then
@@ -554,7 +633,7 @@ hq_acquire() {
   fi
   hq_unlock "$q"
   HQ_TICKET=$t
-  if [ "${HQ_LOCK_HOLDER:-}" = 1 ] && [ "${CA_HEAVY_QUEUE_LOCK_HOLDER_BYPASS:-on}" != off ] && ! hq_live_lockholder "$q" "$t"; then
+  if [ "$class" = heavy ] && [ "${HQ_LOCK_HOLDER:-}" = 1 ] && [ "${CA_HEAVY_QUEUE_LOCK_HOLDER_BYPASS:-on}" != off ] && ! hq_live_lockholder "$q" "$t"; then
     printf 'lockholder=1\n' >> "$t" 2>/dev/null
     date +%s > "$t.run" 2>/dev/null
     HQ_STATE=admitted
@@ -605,27 +684,31 @@ hq_acquire() {
     if [ "$ahead" -lt "$slots" ] && { [ "$running" -eq 0 ] || { hq_load_ok && hq_memory_ok; }; }; then
       date +%s > "$t.run" 2>/dev/null
       HQ_STATE=admitted
-      HQ_HELD_TICKET=$t
-      export HQ_HELD_TICKET
+      if [ "$class" = heavy ]; then
+        HQ_HELD_TICKET=$t
+        export HQ_HELD_TICKET
+      fi
       [ "$waited" -gt 0 ] && hq_say "admitted $label after ${waited}s."
       return 0
     fi
     if [ "$waited" -ge "$max" ]; then
       date +%s > "$t.run" 2>/dev/null
       HQ_STATE=timeout
-      HQ_HELD_TICKET=$t
-      export HQ_HELD_TICKET
+      if [ "$class" = heavy ]; then
+        HQ_HELD_TICKET=$t
+        export HQ_HELD_TICKET
+      fi
       hq_say "WARNING: waited ${waited}s (CA_HEAVY_QUEUE_MAX_WAIT) for a slot; running $label now. No check is skipped."
       return 0
     fi
     if [ "$last_note" -lt 0 ] || [ $((waited - last_note)) -ge 60 ]; then
       if [ "$ahead" -lt "$slots" ] && ! hq_memory_ok; then
-        hq_say "a slot is free for $label, but macOS reports $(hq_pressure_name) memory pressure while $running heavy job(s) run; holding until the pressure is normal or one finishes (CA_HEAVY_QUEUE_MEMORY_GUARD)."
+        hq_say "a slot is free for $label, but macOS reports $(hq_pressure_name) memory pressure while $running $noun(s) run; holding until the pressure is normal or one finishes (CA_HEAVY_QUEUE_MEMORY_GUARD)."
       elif [ "$ahead" -lt "$slots" ]; then
         hq_say "a slot is free for $label, but the 1-minute load $(hq_load1 2>/dev/null || echo '?') is above the ceiling $(hq_load_ceiling) while $running heavy job(s) run; holding until the load drops or one finishes (CA_HEAVY_QUEUE_LOAD_CEILING)."
       else
         pos=$((ahead - slots + 1))
-        hq_say "waiting for a heavy-job slot for $label: $ahead live jobs ahead of it, $slots run at once; place $pos in the waiting line$(hq_eta_note "$q" "$pos" "$slots") (bash scripts/heavy-queue.sh status)."
+        hq_say "waiting for a $noun slot for $label: $ahead live jobs ahead of it, $slots run at once; place $pos in the waiting line$(hq_eta_note "$q" "$pos" "$slots") (bash scripts/heavy-queue.sh status)."
       fi
       last_note=$waited
     fi

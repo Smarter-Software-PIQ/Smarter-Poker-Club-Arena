@@ -9,13 +9,13 @@ import { formatWalletChips } from '../../utils/format';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import './PromoExpiryBanner.css';
 
-function dismissKey(clubId: string, earliestExpiresAt: string | null): string {
-  return `ca:promo-expiry-dismissed:${clubId}:${earliestExpiresAt ?? '48h'}`;
+function dismissKey(userId: string): string {
+  return `ca:promo-expiry-dismissed:${userId}`;
 }
 
 function readDismissed(key: string): boolean {
   try {
-    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(key) === '1';
+    return typeof localStorage !== 'undefined' && localStorage.getItem(key) === '1';
   } catch {
     return false;
   }
@@ -23,8 +23,8 @@ function readDismissed(key: string): boolean {
 
 function writeDismissed(key: string): void {
   try {
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(key, '1');
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, '1');
     }
   } catch {
     // Ignore storage quota or privacy-mode restrictions.
@@ -66,8 +66,16 @@ export function PromoExpiryBanner({ clubId, onPlayNow }: PromoExpiryBannerProps)
 
   useEffect(() => {
     setSummary(null);
+    if (!clubId || !user?.id) {
+      setDismissedKey(null);
+      return;
+    }
+    const key = dismissKey(user.id);
+    if (readDismissed(key)) {
+      setDismissedKey(key);
+      return;
+    }
     setDismissedKey(null);
-    if (!clubId || !user?.id) return;
     const controller = new AbortController();
     let active = true;
     void refreshMyPromoPlayThrough(clubId, controller.signal)
@@ -88,7 +96,7 @@ export function PromoExpiryBanner({ clubId, onPlayNow }: PromoExpiryBannerProps)
   const expiring = summary.expiring_soon_48h;
   if (!expiring.hasExpiring || !(expiring.amount > 0)) return null;
 
-  const key = dismissKey(clubId, expiring.earliestExpiresAt);
+  const key = dismissKey(user.id);
   if (dismissedKey === key || readDismissed(key)) return null;
 
   const countdown = formatHoursRemaining(expiring.hoursRemaining, expiring.earliestExpiresAt);

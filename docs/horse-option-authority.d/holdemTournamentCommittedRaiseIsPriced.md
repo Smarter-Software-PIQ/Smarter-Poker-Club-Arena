@@ -97,4 +97,4 @@ Off (absent or false) is main: no line of the price runs, the all-in call price 
 
 ## Off Status
 
-- Off status: dead. Its real-hand grade failed: -0.294 +/- 0.181 bb a change (n 688), 210 fixed and 274 newly wrong.
+- Off status: dead. Its real-hand grade failed: -0.294 +/- 0.181 bb a change (n 688), 210 fixed and 274 newly wrong. Read the pooled priors; a successor reads the people table under a new name.
