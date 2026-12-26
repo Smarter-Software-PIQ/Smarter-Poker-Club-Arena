@@ -118,7 +118,7 @@ test('under the ceiling both slots run at once', async () => {
   writeFileSync(load, '5\n');
   const log = join(q, 'log');
   const extra = { CA_HEAVY_QUEUE_SLOTS: '2', CA_HEAVY_QUEUE_LOAD_CEILING: '10', CA_HEAVY_QUEUE_LOAD_FILE: load };
-  const a = job(q, 'A', 1.2, log, extra);
+  const a = job(q, 'A', 3.0, log, extra);
   await waitForLine(log, 'A start admitted');
   const b = job(q, 'B', 0.1, log, extra);
   await Promise.all([a, b]);
@@ -152,7 +152,7 @@ test('warn pressure holds as well; normal or unknown pressure never holds', asyn
     writeFileSync(pressure, level + '\n');
     const log = join(q, 'log');
     const extra = { CA_HEAVY_QUEUE_SLOTS: '2', CA_HEAVY_QUEUE_MEMORY_GUARD: 'on', CA_HEAVY_QUEUE_PRESSURE_FILE: pressure };
-    const a = job(q, 'A', 1.2, log, extra);
+    const a = job(q, 'A', 3.0, log, extra);
     await waitForLine(log, 'A start admitted');
     const b = job(q, 'B', 0.1, log, extra);
     await Promise.all([a, b]);
@@ -230,7 +230,7 @@ test('swap usage above the ceiling holds a free slot while another job runs; bel
       CA_HEAVY_QUEUE_SWAP_CEILING_MB: '24576',
       CA_HEAVY_QUEUE_SWAP_FILE: swap,
     };
-    const a = job(q, 'A', 1.2, log, extra);
+    const a = job(q, 'A', 3.0, log, extra);
     await waitForLine(log, 'A start admitted');
     const b = job(q, 'B', 0.1, log, extra);
     const [, rb] = await Promise.all([a, b]);
