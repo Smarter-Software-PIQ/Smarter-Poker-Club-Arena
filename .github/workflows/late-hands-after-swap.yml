@@ -1,0 +1,56 @@
+# LATE HANDS AFTER EVERY ENGINE SWAP (2026-12-26)
+#
+# Forty minutes after a new engine deals its first hand, this reads the late hands
+# production itself recorded on the new build and on the one before it, and adds
+# them to the engine cutover log (issue #11599). Red when the new build is
+# clearly worse. Reading only: it never dispatches, retries or withdraws a
+# release. Its reader is the cutover log, and check-main-is-green for a red run.
+name: Late Hands After Swap
+
+on:
+  workflow_run:
+    workflows: ['Auto-Deploy Hetzner Engine (on server/ changes)']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: late-hands-after-swap
+  cancel-in-progress: true
+
+jobs:
+  read:
+    name: Late hands on the new engine beside the last one
+    if: >-
+      !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'repository_dispatch' &&
+      github.event.workflow_run.path == '.github/workflows/auto-deploy-hetzner.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.display_title, 'Engine Release ')
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Read the late hands once the new engine has dealt for forty minutes
+        id: read
+        env:
+          PGDATABASE: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          sha="$(curl -fsS --max-time 15 https://engine.smarter.poker/health | jq -er .releaseSha)"
+          node scripts/operations/late-hands-after-swap.mjs "$sha"
+      - name: Add it to the engine cutover log
+        if: always() && steps.read.outputs.text != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEXT: ${{ steps.read.outputs.text }}
+        run: gh api "repos/$GITHUB_REPOSITORY/issues/11599/comments" -f body="$TEXT" --jq .html_url

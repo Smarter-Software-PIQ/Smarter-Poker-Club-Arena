@@ -31,6 +31,15 @@ the write stops dealing on that hand
 Both alerts stay firing for ten minutes after the last lost reply, so a
 choppy link is one episode, and then resolve on their own.
 
+## `DatabaseRepliesLate`
+
+A warning that comes before the other two. A table that waits on a late reply
+sends the request again after one second and uses whichever answer arrives first
+(`poker_db_late_reply_total{outcome}`: `asked`, `copy_won`, `capped`). It fires at
+15 copies in two minutes, or at any `capped`. The ordinary peak is 6. Follow the
+same steps. Many `asked` with few `copy_won` means the database itself is slow,
+not the gateway.
+
 ## What to look at
 
 1. Which kind: in Prometheus,

@@ -653,6 +653,33 @@ groups:
             poker_db_lost_replies_total by kind to see which.
           runbook: 'docs/runbooks/database-replies-lost.md'
 
+      # A table that waits on a late reply sends the request again after one
+      # second (server/src/services/supabase/lateReplyAskAgain.ts). That keeps it
+      # dealing, so a stall no longer shows as lost replies until the 15 s
+      # deadline passes. Measured on the live engine over the 12 hours to 10:55 AM
+      # Central on December 26: 35 copies sent, 14 answered first, never more than
+      # 6 in two minutes. Fifteen is a link going bad while players still see
+      # nothing. A capped copy means more replies were late at once than the
+      # engine may ask for again, so tables are waiting.
+      - alert: DatabaseRepliesLate
+        expr: |
+          sum(increase(poker_db_late_reply_total{outcome="asked"}[2m])) >= 15
+          or
+          sum(increase(poker_db_late_reply_total{outcome="capped"}[2m])) > 0
+        for: 0m
+        keep_firing_for: 10m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: 'Database replies are arriving late ({{ $value | printf "%.0f" }} in two minutes)'
+          description: |
+            The game server is sending requests again because their replies are
+            late. Tables are still dealing on the second answer. If this keeps
+            up, hands start late. Compare poker_db_late_reply_total asked and
+            copy_won, then follow the runbook.
+          runbook: 'docs/runbooks/database-replies-lost.md'
+
       - alert: DatabaseWriteRetriesExhausted
         expr: |
           sum by (rpc) (increase(poker_db_rpc_retries_total{outcome="exhausted"}[1m])) > 0

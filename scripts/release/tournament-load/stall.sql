@@ -1,0 +1,24 @@
+-- Two minutes after replies were lost: is every table that can deal dealing?
+-- A table can deal while it is open with two funded chairs. It is frozen when no
+-- hand has finished there in the last 100 seconds, longer than any hand of this
+-- event's Horses takes. One the event closed meanwhile is not in the count.
+WITH open_table AS (
+  SELECT tb.id
+    FROM public.tables tb
+   WHERE tb.tournament_id = :tournament
+     AND lower(coalesce(tb.status, '')) <> 'closed' AND NOT coalesce(tb.is_deleted, false)
+     AND (SELECT count(*) FROM public.table_seats s
+           WHERE s.table_id = tb.id AND s.left_at IS NULL AND s.stack > 0) >= 2
+), hand AS (
+  SELECT h.table_id, h.created_at,
+         h.started_at - lag(h.ended_at) OVER (PARTITION BY h.table_id ORDER BY h.created_at) AS wait
+    FROM public.hand_history h
+   WHERE h.tournament_id = :tournament AND h.created_at > to_timestamp(:stalled_at) - interval '3 minutes'
+)
+SELECT json_build_object(
+  'stallTables', (SELECT count(*) FROM open_table),
+  'stallFrozen', (SELECT count(*) FROM open_table t
+                   WHERE NOT EXISTS (SELECT 1 FROM hand h
+                                      WHERE h.table_id = t.id AND h.created_at > now() - interval '100 seconds')),
+  'stallLongestWaitMs', (SELECT round(extract(epoch FROM max(wait)) * 1000) FROM hand
+                          WHERE created_at > to_timestamp(:stalled_at)));
