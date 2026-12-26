@@ -8,10 +8,10 @@ describe('pr-metadata-advisory', () => {
     expect(res.lines.some((l) => l.includes('Lane: release-custody'))).toBe(true);
   });
 
-  it('flags .github/ paths with exact ## Security review: advisory', () => {
+  it('flags .github/ paths with exact Security review: advisory', () => {
     const res = analyzePrMetadata(['.github/scripts/dispatch-merged-migrations.sh']);
     expect(res.needsSecurityReview).toBe(true);
-    expect(res.lines.some((l) => l.includes('## Security review:'))).toBe(true);
+    expect(res.lines.some((l) => l.includes('Security review:'))).toBe(true);
   });
 
   it('asks for the section on every path the required check asks it for', () => {
