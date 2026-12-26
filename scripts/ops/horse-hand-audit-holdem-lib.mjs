@@ -46,6 +46,15 @@ import {
   strengthVector,
 } from './horse-hand-audit-holdem-eval.mjs';
 
+import {
+  CANNOT_BE_TOLD,
+  RAKE_DEFAULT,
+  isJudged,
+  measureRake,
+  rakeOf,
+  verdictOf,
+} from './horse-hand-audit-omaha-lib/judge.mjs';
+
 export const EXIT_OK = 0;
 export const EXIT_WORSE = 1;
 export const EXIT_TOO_FEW = 2;
@@ -68,7 +77,11 @@ export const STREETS = ['preflop', 'flop', 'turn', 'river'];
 /** Grading tolerance: an action within max(0.5 bb, 5% of the pot) of the best priced action is CORRECT. */
 export const TOL_BB = 0.5;
 export const TOL_POT = 0.05;
-/** Realisation of equity on a non-final street (the share of raw equity a call or check is credited with). */
+/**
+ * Realisation of equity on a non-final street (the share of raw equity a call or check is credited with). ASSUMED: the check
+ * of 2026-12-25 is in horse-hand-audit-holdem-judge.json and docs/ops/horse-hand-audit-holdem.md. No verdict rests on it
+ * where that check does not pass.
+ */
 export const REALISATION = {
   preflop: { ip: 0.9, oop: 0.8 },
   flop: { ip: 0.92, oop: 0.85 },
@@ -837,8 +850,54 @@ export function bluffShareOf(B, { tour, who, street, line, s }) {
 // Range model (per hand, public actions only) and exact-tier grading
 // ---------------------------------------------------------------------------------------------------
 /** Context of the preflop matrix and strength (shared by every hand). */
-export function makeModel({ matrix, freqs, bluffs = null, nash = null }) {
+/** Rake and fee a cash stake really paid (public amounts of the hands). */
+export const measureStakeRake = (hands) =>
+  measureRake(
+    hands
+      .filter((H) => !H.tour)
+      .map((H) => ({
+        bb: H.bb,
+        rake: H.rake,
+        bbj: H.bbj,
+        board: H.board,
+        pot: [...H.win.values()].reduce((a, b) => a + b, 0) + H.rake + H.bbj,
+      }))
+  );
+/**
+ * The calibration cell of an option: who is in the pot, format, street, what is done. Folding is worth 0 and has none.
+ * A verdict, its cost and a node's chips come from calibrated cells only (horse-calibration-lib.mjs).
+ */
+export const judgeCell = (field, fc, street, a) =>
+  a === 'fold' ? null : `${field}|${fc}|${street}|${a}`;
+export const fieldOf = (H, d) =>
+  d.opp.some((o) => !H.seats.get(o.seat)?.horse) ? 'people' : 'horses';
+/**
+ * May a format's cells judge after the flop at all? Calling must be calibrated on all three streets in the field with the
+ * most hands (cash: Horses only; tournaments: people).
+ */
+export const mayJudgeFormat = (calibrated, fc) =>
+  ['flop', 'turn', 'river'].every(
+    (s) =>
+      calibrated?.[judgeCell(fc === 'cash' ? 'horses' : 'people', fc, s, 'call')]?.outcome ===
+      'calibrated'
+  );
+/** The cells a verdict may use. Without a judge table: none. */
+export function judgedCells(judge, fc, street) {
+  if (!judge?.calibrated) return {};
+  return street === 'preflop' || mayJudgeFormat(judge.calibrated, fc) ? judge.calibrated : {};
+}
+
+export function makeModel({
+  matrix,
+  freqs,
+  bluffs = null,
+  nash = null,
+  rake = null,
+  judge = null,
+}) {
   return {
+    rake,
+    judge,
     M: matrix,
     preS: preflopStrength(matrix),
     F: freqs,
@@ -1087,6 +1146,9 @@ export function priceDecision(model, H, d, ctx) {
   const bb = H.bb;
   const final = d.street === 'river';
   const R0 = final ? 1 : REALISATION[d.street][d.ip ? 'ip' : 'oop'];
+  // what the winner is paid: a cash pot that reaches a flop pays rake and the jackpot fee (2026-12-25; never charged before)
+  const rk = model.rake?.get(bb) ?? RAKE_DEFAULT;
+  const net = (q) => (H.tour ? q : q - rakeOf(q / bb, rk) * bb);
   const opps = d.opp;
   const eqAll = multiwayEquity(opps.map((o) => eqOf(o)));
   // an opponent still to act who has not matched the current bet folds with f, else continues with his top 1 - f
@@ -1120,7 +1182,7 @@ export function priceDecision(model, H, d, ctx) {
   const heroMax = d.stack + d.streetBet;
   const options = [];
   const allOppAllIn = opps.every((o) => o.allIn);
-  if (d.C <= 0) options.push({ a: 'check', ev: R0 * eqAll * d.P });
+  if (d.C <= 0) options.push({ a: 'check', ev: R0 * eqAll * net(d.P) });
   else {
     options.push({ a: 'fold', ev: 0 });
     const callInc = Math.min(d.C, d.stack);
@@ -1136,7 +1198,7 @@ export function priceDecision(model, H, d, ctx) {
       (d.street === 'preflop' && H.tour && facingJam(d))
         ? 1
         : R0;
-    options.push({ a: 'call', ev: R * eqVsField * (d.P - excess + callInc) - callInc });
+    options.push({ a: 'call', ev: R * eqVsField * net(d.P - excess + callInc) - callInc });
   }
   // wager sizes ("raise to" street totals)
   const tos = new Set();
@@ -1206,7 +1268,8 @@ export function priceDecision(model, H, d, ctx) {
       }
       if (p <= 0) continue;
       if (callers === 0) {
-        ev += p * potBefore;
+        // everybody folds: no flop, no rake
+        ev += p * (d.street === 'preflop' ? potBefore : net(potBefore));
         continue;
       }
       const risk = Math.min(A, maxReach - d.streetBet);
@@ -1220,7 +1283,7 @@ export function priceDecision(model, H, d, ctx) {
       const allDone =
         jam || resp.every((r, i) => !((mask >> i) & 1) || r.o.allIn || r.need >= r.o.stack - 1e-9);
       const R = final || allDone ? 1 : R0;
-      ev += p * (R * multiwayEquity(eqs) * (potBefore + risk + add) - risk);
+      ev += p * (R * multiwayEquity(eqs) * net(potBefore + risk + add) - risk);
     }
     options.push({
       a: d.C > 0 || d.CB > 0 ? 'raise' : 'bet',
@@ -1434,10 +1497,8 @@ export function gradeExactHand(model, H) {
       }
       const taken = takenOption(d, priced.options);
       if (taken) {
-        const best = priced.options.reduce((a, b) => (b.ev > a.ev ? b : a));
         const potBb = d.P / H.bb;
         const tol = Math.max(TOL_BB, TOL_POT * potBb);
-        const gap = (best.ev - taken.ev) / H.bb;
         const passive = priced.options.find((o) => o.a === (d.C > 0 ? 'fold' : 'check'));
         const boardNow = H.board.slice(0, { preflop: 0, flop: 3, turn: 4, river: 5 }[d.street]);
         const cls = d.street === 'preflop' ? null : handClass(hole, boardNow);
@@ -1463,18 +1524,27 @@ export function gradeExactHand(model, H) {
               (x) => x.street === d.street && x.i > d.i && (x.kind === 'bet' || x.kind === 'raise')
             ),
         };
-        // a size-only difference (both wagers) is model-sensitive: it needs max(1 bb, 15% of the pot)
-        const sizeOnly =
-          (taken.a === 'bet' || taken.a === 'raise') && (best.a === 'bet' || best.a === 'raise');
-        // preflop call-versus-raise (both continue) is priced without postflop play: it needs max(2 bb, 20% of the pot)
-        const pfContinue =
-          d.street === 'preflop' && taken.a !== 'fold' && best.a !== 'fold' && taken.a !== best.a;
-        const tolUsed = pfContinue
-          ? Math.max(2, 0.2 * potBb)
-          : sizeOnly
-            ? Math.max(1, 0.15 * potBb)
-            : tol;
-        let verdict = gap <= tolUsed ? 'CORRECT' : 'MISTAKE';
+        const tolFor = (best) => {
+          // a size-only difference (both wagers) is model-sensitive: it needs max(1 bb, 15% of the pot)
+          const sizeOnly =
+            (taken.a === 'bet' || taken.a === 'raise') && (best.a === 'bet' || best.a === 'raise');
+          // preflop call-versus-raise (both continue) is priced without postflop play: it needs max(2 bb, 20% of the pot)
+          const pfContinue =
+            d.street === 'preflop' && taken.a !== 'fold' && best.a !== 'fold' && taken.a !== best.a;
+          return pfContinue ? Math.max(2, 0.2 * potBb) : sizeOnly ? Math.max(1, 0.15 * potBb) : tol;
+        };
+        const fc = fmtClass(H.fmt);
+        const said = verdictOf({
+          options: priced.options.map((o) => ({ ...o, ev: o.ev / H.bb, of: o })),
+          taken: { ...taken, ev: taken.ev / H.bb, of: taken },
+          pot: potBb + Math.min(d.C, d.stack) / H.bb,
+          tol: tolFor,
+          calibrated: judgedCells(model.judge, fc, d.street),
+          cellFor: (o) => judgeCell(fieldOf(H, d), fc, d.street, o.a),
+        });
+        const best = said.best.of;
+        const gap = said.cost;
+        const { verdict } = said;
         let mtype = verdict === 'MISTAKE' ? mistakeType(H, d, taken, best, info) : '';
         let hv = '';
         let hc = 0;
@@ -1482,7 +1552,7 @@ export function gradeExactHand(model, H) {
           const ht = takenOption(d, hind.options);
           const hb = hind.options.reduce((a, b) => (b.ev > a.ev ? b : a));
           hc = ht ? (hb.ev - ht.ev) / H.bb : 0;
-          hv = hc <= tol ? 'CORRECT' : 'MISTAKE';
+          hv = verdict === CANNOT_BE_TOLD ? '' : hc <= tol ? 'CORRECT' : 'MISTAKE';
         }
         rows.push({
           hand: H.id,
@@ -1494,6 +1564,7 @@ export function gradeExactHand(model, H) {
           verdict,
           type: mtype,
           cost: verdict === 'MISTAKE' ? gap : 0,
+          notJudged: verdict === CANNOT_BE_TOLD ? said.why : said.left.join(';'),
           gain: verdict === 'CORRECT' && passive ? Math.max(0, (taken.ev - passive.ev) / H.bb) : 0,
           evTaken: taken.ev / H.bb,
           evBest: best.ev / H.bb,
@@ -1661,7 +1732,7 @@ export function collectNodes(hands, exactByDecision, model = null, kappa = null)
       }
     }
   }
-  for (const v of nodes.values()) gradeNode(v, model, kappa);
+  for (const v of nodes.values()) holdNode(gradeNode(v, model, kappa), model);
   return nodes;
 }
 
@@ -1868,6 +1939,33 @@ export function gradeNode(v, model = null, kappa = null) {
 // ---------------------------------------------------------------------------------------------------
 // The whole audit
 // ---------------------------------------------------------------------------------------------------
+/**
+ * A node's verdict puts chips on a frequency. Those chips are a price: after the flop they compare folding with calling and
+ * charge nothing for the streets to come, before the flop they use the assumed realisation. So they stand on the river and
+ * before the flop only, and only where calling (betting, for a node of bets) is calibrated for that field and format. The
+ * frequencies themselves, and what they said before (`watch`), stay: the comparison with earlier windows reads counts.
+ */
+export function holdNode(v, model) {
+  v.watch = v.verdict;
+  const n0 = v.n0 || {};
+  if (!v.leakAction && v.verdict !== 'bets print') return v;
+  const bet = v.leakAction === 'bet' || v.verdict === 'bets print';
+  const cell = judgeCell(
+    n0.opp === 'person' ? 'people' : 'horses',
+    n0.fc,
+    n0.street,
+    bet ? 'bet' : 'call'
+  );
+  const priced = n0.street === 'river' || n0.street === 'preflop';
+  if (priced && isJudged(judgedCells(model?.judge, n0.fc, n0.street), cell)) return v;
+  return Object.assign(v, {
+    verdict: CANNOT_BE_TOLD,
+    edge: 0,
+    perDecisionCost: 0,
+    perDecisionGain: 0,
+    leakAction: null,
+  });
+}
 export function dayOf(ts) {
   // America/Chicago, UTC-6 in late November (no DST change inside the audit ranges this tool targets)
   return new Date(ts - 6 * 3600_000).toISOString().slice(0, 10);
@@ -1897,7 +1995,7 @@ export function audit(rawHands, { model, window = null, onProgress = null } = {}
   const kc = new Map();
   const byId = new Map(hands.map((x) => [x.id, x]));
   for (const r of exact) {
-    if (r.d.kind !== 'call' || r.d.C <= 0) continue;
+    if (r.d.kind !== 'call' || r.d.C <= 0 || r.verdict === CANNOT_BE_TOLD) continue;
     const H = byId.get(r.hand);
     const k = `${fmtClass(H.fmt)}|${r.d.street}`;
     const v = kc.get(k) || [0, 0];
@@ -1939,7 +2037,11 @@ export function audit(rawHands, { model, window = null, onProgress = null } = {}
         horse: me.name,
         d,
         tier: 'range',
-        verdict: leaky ? v.verdict : v.verdict === 'insufficient' ? 'insufficient' : 'fine',
+        verdict: leaky
+          ? v.verdict
+          : v.verdict === 'insufficient' || v.verdict === CANNOT_BE_TOLD
+            ? v.verdict
+            : 'fine',
         type: leaky ? v.verdict : '',
         cost: leaky ? v.perDecisionCost : 0,
         theory: v.perDecisionTheory && act === 'fold' ? v.perDecisionTheory : 0,
