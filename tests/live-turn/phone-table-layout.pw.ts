@@ -1888,13 +1888,82 @@ test.describe('a bet reads as the player who made it', () => {
     ['nine players, a phone browser with its bars showing', 390, 700, 9],
     ['nine players, a tall installed app', 430, 932, 9],
     ['six players, a small phone', 375, 667, 6],
+    // 2026-12-26: a D over the figure. Every desktop table did it, and a phone
+    // squeezed as far as the tournament panel squeezes one.
+    ['nine players, the shortest phone felt', 390, 560, 9],
+    ['nine players, a desktop', 1440, 900, 9],
+    ['six players, a laptop', 1280, 800, 6],
+    ['nine players, a tablet on its side', 1024, 768, 9],
+    ['nine players, a tablet upright', 820, 1180, 9],
   ] as const)
     test.describe(label, () => {
       test.use({
         viewport: { width, height },
-        isMobile: true,
-        hasTouch: true,
-        deviceScaleFactor: SHOT_DPR,
+        isMobile: width < 600,
+        hasTouch: width < 600,
+        deviceScaleFactor: width < 600 ? SHOT_DPR : 1,
+      });
+      test('the dealer button never hides a bet, and never hops when one lands', async ({
+        page,
+      }) => {
+        test.setTimeout(240_000);
+        const engine = await openTable(page, {
+          name: label,
+          width,
+          height,
+          seats,
+          art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+        });
+        const clear = (what: string) =>
+          expect
+            .poll(async () => (await page.evaluate(misreadWagers)).join('; '), {
+              message: `${label}: ${what}`,
+              timeout: 12_000,
+              intervals: [500],
+            })
+            .toBe('');
+        // Where it comes to rest: its glide between seats takes 0.6s, and longer on a busy runner.
+        const button = async () => {
+          let last = (await page.locator('.dealer-button').boundingBox())!;
+          for (let still = 0, looks = 0; still < 3 && looks < 60; looks++) {
+            await page.waitForTimeout(150);
+            const next = (await page.locator('.dealer-button').boundingBox())!;
+            still = Math.hypot(next.x - last.x, next.y - last.y) < 0.1 ? still + 1 : 0;
+            last = next;
+          }
+          return last;
+        };
+        try {
+          for (let dealer = 1; dealer <= seats; dealer++) {
+            engine.freshHand(dealer);
+            await expect(page.locator('.seat__bet-chips')).toHaveCount(0);
+            // Let the glide begin before asking where it ends.
+            await page.waitForTimeout(1_000);
+            const before = await button();
+            engine.street({ [dealer]: { bet: 25 } }, dealer);
+            await expect(page.locator('.seat__bet-chips')).toHaveCount(1);
+            await page.waitForTimeout(700);
+            await clear(`seat ${dealer} bets on the button`);
+            const after = await button();
+            if (width >= 600)
+              expect(
+                Math.hypot(after.x - before.x, after.y - before.y),
+                `${label}: the button hopped when seat ${dealer} bet`
+              ).toBeLessThan(2);
+            engine.street({ [dealer]: { bet: 1_000, allIn: true } }, dealer);
+            await expect(page.locator('.seat__allin-puck')).toHaveCount(1);
+            await page.waitForTimeout(700);
+            await clear(`seat ${dealer} raises all in on the button`);
+            engine.freshHand(dealer);
+            await expect(page.locator('.seat__bet-chips')).toHaveCount(0);
+            engine.street({ [dealer]: { bet: 1_000, allIn: true } }, dealer);
+            await expect(page.locator('.seat__allin-puck')).toHaveCount(1);
+            await page.waitForTimeout(700);
+            await clear(`seat ${dealer} open shoves on the button`);
+          }
+        } finally {
+          engine.dispose();
+        }
       });
       test('blinds, then each player in turn all in', async ({ page }) => {
         test.setTimeout(240_000);

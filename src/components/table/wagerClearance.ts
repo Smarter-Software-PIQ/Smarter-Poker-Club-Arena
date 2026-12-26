@@ -1,6 +1,6 @@
 import type { CardBox } from '../../lib/protectedCardPlacement';
 import { restingAvatarBox, tableRenderScale } from './avatarCrownBounds';
-import { chairBody } from '../../lib/seatOwnership';
+import { boxCentre, chairBody } from '../../lib/seatOwnership';
 import { clearWagerPosition } from '../../lib/protectedWagerPlacement';
 
 const names = ['--bet-offset-x', '--bet-offset-y', '--collect-dx', '--collect-dy'];
@@ -16,6 +16,23 @@ export function resetSeatWagers(scaler: HTMLElement) {
       .querySelector<HTMLElement>('[data-wager-kind="all-in"]')
       ?.style.removeProperty('transform');
   }
+}
+
+const covers = (a: CardBox, b: CardBox) =>
+  a.left < b.left + b.width &&
+  a.left + a.width > b.left &&
+  a.top < b.top + b.height &&
+  a.top + a.height > b.top;
+
+/** Is `piece` nearer its owner than any other chair? */
+function readsAs(piece: CardBox, owner: CardBox | undefined, chairs: CardBox[]) {
+  if (!owner) return true;
+  const centre = boxCentre(piece);
+  const away = (box: CardBox) => {
+    const chair = boxCentre(box);
+    return Math.hypot(centre.x - chair.x, centre.y - chair.y);
+  };
+  return chairs.every((chair) => away(owner) <= away(chair));
 }
 
 /** Wide tables assemble an all-in puck and contribution side by side.
@@ -94,7 +111,9 @@ export function clearSeatWagers(scaler: HTMLElement) {
           return Math.hypot(x, y) > radius;
         })()));
   const details = boxes('.seat__position-badge,.seat__cards .seat__card,.pot-display__pile');
-  const blockers = boxes('.seat__bounty,.dealer-button,.seat__avatar-wrap');
+  // Not the dealer button: a bet keeps its place and the button gives way to it
+  // (dealerButtonClearance.ts, which runs after this).
+  const blockers = boxes('.seat__bounty,.seat__avatar-wrap');
   const positions = new Map<HTMLElement, CardBox>(
     Array.from(placed, (w) => [w, w.getBoundingClientRect()] as const)
   );
@@ -113,52 +132,89 @@ export function clearSeatWagers(scaler: HTMLElement) {
     };
     const peers = Array.from(positions.values()).filter((other) => other !== live);
     const owner = chairs.find((c) => c.element.contains(wager));
-    let target = clearWagerPosition(
+    const chairBoxes = chairs.map((c) => c.box);
+    const back = { x: rest.left - live.left, y: rest.top - live.top };
+    // Each piece of a side-by-side row, where the row rests.
+    const parts = Array.from(wager.querySelectorAll('.seat__bet-chips'), (piece) => {
+      const box = piece.getBoundingClientRect();
+      return {
+        left: box.left + back.x,
+        top: box.top + back.y,
+        width: box.width,
+        height: box.height,
+      };
+    }).filter((box) => box.width && box.height);
+    if (!parts.length) parts.push(rest);
+    const loose = [...blockers, ...details, ...peers];
+    /** Roomiest first. The last lets the pot pill's own padding give way. */
+    const roomiest = [
+      [[...plates, ...details, ...settled], [...blockers, ...peers], 3 * scale],
+      // Under large text the decorative pile can consume the last gap.
+      // Keep stacks, actions, board and pot amounts protected even there.
+      [[...plates, ...settled], loose, scale],
+      [[...tightPlates, ...settled], loose, scale],
+    ] as const;
+    /** `box` clear of everything, on the felt, every piece reading as its owner's. */
+    let overRail: CardBox | null = null;
+    const inFrontOf = (box: CardBox, pieces: CardBox[]): CardBox | null => {
+      for (const [keepOuts, soft, air] of roomiest) {
+        const spot = clearWagerPosition(
+          box,
+          [...keepOuts],
+          [...soft],
+          canvas,
+          air,
+          owner?.box,
+          chairBoxes,
+          pieces
+        );
+        if (spot !== box && !offFelt(spot)) return spot;
+        // Clear and his, but partly over the rail: better than on a stack.
+        if (spot !== box && box === rest) overRail ??= spot;
+        // Unmoved is the answer only when it was already clear.
+        if (
+          spot === box &&
+          !keepOuts.some((other) => covers(box, other)) &&
+          pieces.every((piece) => readsAs(piece, owner?.box, chairBoxes))
+        )
+          return box;
+      }
+      return null;
+    };
+    let target = inFrontOf(rest, parts);
+    if (!target && parts.length > 1) {
+      // The row does not fit in front of its player as one: the stack takes the
+      // spot, and the ALL IN marker finds its own beside it (below).
+      const stack = wager.querySelector('[data-wager-kind="chips"]')?.getBoundingClientRect();
+      if (stack?.width) {
+        const box = {
+          left: stack.left + back.x,
+          top: stack.top + back.y,
+          width: stack.width,
+          height: stack.height,
+        };
+        const spot = inFrontOf(box, [box]);
+        if (spot)
+          target = {
+            ...rest,
+            left: rest.left + spot.left - box.left,
+            top: rest.top + spot.top - box.top,
+          };
+      }
+    }
+    // No such spot either (a short window leaves the top chair a few pixels
+    // between its plate and the pot): beside its own chair box, clear of
+    // everything. A stack is never hidden behind chips.
+    target ??= overRail;
+    target ??= clearWagerPosition(
       rest,
       [...plates, ...details, ...settled],
       [...blockers, ...peers],
       canvas,
       3 * scale,
-      owner?.box,
-      chairs.map((c) => c.box)
+      owner?.element.getBoundingClientRect(),
+      chairs.map((c) => c.element.getBoundingClientRect())
     );
-    // Under large text the decorative pile can consume the last gap.
-    // Keep stacks, actions, board and pot amounts protected even there.
-    if (target === rest)
-      target = clearWagerPosition(
-        rest,
-        [...plates, ...settled],
-        [...blockers, ...details, ...peers],
-        canvas,
-        scale,
-        owner?.box,
-        chairs.map((c) => c.box)
-      );
-    if (target === rest || offFelt(target)) {
-      const inFront = clearWagerPosition(
-        rest,
-        [...tightPlates, ...settled],
-        [...blockers, ...details, ...peers],
-        canvas,
-        scale,
-        owner?.box,
-        chairs.map((c) => c.box)
-      );
-      if (inFront !== rest && !offFelt(inFront)) target = inFront;
-      // No such spot either (a short window leaves the top chair a few pixels
-      // between its plate and the pot): beside its own chair box, clear of
-      // everything. A stack is never hidden behind chips.
-      else if (target === rest)
-        target = clearWagerPosition(
-          rest,
-          [...plates, ...details, ...settled],
-          [...blockers, ...peers],
-          canvas,
-          3 * scale,
-          owner?.element.getBoundingClientRect(),
-          chairs.map((c) => c.element.getBoundingClientRect())
-        );
-    }
     const chips = wager.querySelector('[data-wager-kind="chips"]');
     if (chips) {
       const box = chips.getBoundingClientRect();
@@ -194,7 +250,8 @@ export function clearSeatWagers(scaler: HTMLElement) {
       canvas,
       scale,
       chairs.find((c) => c.element.contains(marker))?.box,
-      chairs.map((c) => c.box)
+      chairs.map((c) => c.box),
+      [box]
     );
     if (target !== box)
       marker.style.transform = `translate(${(target.left - box.left) / scale}px,${(target.top - box.top) / scale}px)`;
