@@ -71,6 +71,15 @@ type SettledCardRow = { translate: string; width: string; step: string };
 /** Clocks count down for a whole turn and move nothing else. */
 const CLOCKS = '.seat__timer-ring, .seat__timer-wipe, .seat__timer-ink';
 
+/**
+ * Hard wall-clock cap on the synchronous wager-owner shift trial search inside
+ * one requestAnimationFrame pass (2026-12-26). Without a time budget, nested
+ * tryShiftOwnerForWager trials (affected x 32 shifts x 16 rival proposals)
+ * executed thousands of forced synchronous full-page layouts on mobile devices,
+ * blocking the main thread for 1.4s-7.7s and starving EngineStateClient.
+ */
+export const WAGER_SHIFT_SEARCH_BUDGET_MS = 24;
+
 export function useProtectedCardLayout(
   root: RefObject<HTMLDivElement | null>,
   revision: string,
@@ -2922,7 +2931,11 @@ export function useProtectedCardLayout(
               0
             );
           let moved = false;
+          const searchDeadline = performance.now() + WAGER_SHIFT_SEARCH_BUDGET_MS;
+          const searchTimedOut = () => performance.now() >= searchDeadline;
+          const proposalObstacleSelector = `.community-area,.table-brand,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`;
           for (const entry of affected) {
+            if (searchTimedOut()) break;
             const owner = entry.bet.closest<HTMLElement>('.seat:not(.seat--hero)');
             const image = owner?.querySelector<HTMLImageElement>('.seat__avatar-img');
             const origin = owner && origins.get(owner);
@@ -2977,7 +2990,7 @@ export function useProtectedCardLayout(
               }
             }
             const evaluate = (ownerShift: number) => {
-              if (!withinBudget()) return false;
+              if (searchTimedOut() || !withinBudget()) return false;
               const fresh = entry;
               const mine = chairAt(chair);
               if (!mine) return false;
@@ -2986,11 +2999,7 @@ export function useProtectedCardLayout(
                 HTMLElement,
                 Map<number, { shift: number; candidate: CardBox }>
               >();
-              const proposalObstacles = Array.from(
-                page.querySelectorAll(
-                  `.community-area,.table-brand,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
-                )
-              )
+              const proposalObstacles = Array.from(page.querySelectorAll(proposalObstacleSelector))
                 .filter((element) => !compactNine || !element.matches('.table-brand'))
                 .map(visibleBox)
                 .filter((r): r is CardBox => r !== null)
@@ -3079,17 +3088,14 @@ export function useProtectedCardLayout(
                 .sort((a, b) => Math.abs(a.shift) - Math.abs(b.shift));
               for (const proposal of diverse(ranked, 16, (a, b) =>
                 a.seat === b.seat ? Math.abs(a.shift - b.shift) : Infinity
-              ).sort((a, b) => Math.abs(a.shift) - Math.abs(b.shift)))
+              ).sort((a, b) => Math.abs(a.shift) - Math.abs(b.shift))) {
+                if (searchTimedOut()) break;
                 artwork.tryShiftOwnerForWager(proposal.seat, proposal.shift, () => {
-                  if (!withinBudget()) return false;
+                  if (searchTimedOut() || !withinBudget()) return false;
                   const actual = chairAt(chair);
                   if (!actual || !standsWithOwner(boxCentre(proposal.candidate), actual, centres()))
                     return false;
-                  const keepouts = Array.from(
-                    page.querySelectorAll(
-                      `.community-area,.table-brand,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
-                    )
-                  )
+                  const keepouts = Array.from(page.querySelectorAll(proposalObstacleSelector))
                     .filter((element) => !compactNine || !element.matches('.table-brand'))
                     .map(visibleBox)
                     .filter((r): r is CardBox => r !== null)
@@ -3105,6 +3111,7 @@ export function useProtectedCardLayout(
                   });
                   return false;
                 });
+              }
               return false;
             };
             for (const shift of diverse(
@@ -3112,6 +3119,7 @@ export function useProtectedCardLayout(
               32,
               (a, b) => Math.abs(a - b)
             ).sort((a, b) => Math.abs(a) - Math.abs(b) || a - b)) {
+              if (searchTimedOut()) break;
               if (Math.abs(shift) < 0.0001) evaluate(shift);
               else artwork.tryShiftOwnerForWager(owner, shift, () => evaluate(shift));
             }
@@ -3138,6 +3146,7 @@ export function useProtectedCardLayout(
                 ? Math.hypot(a.ownerShift - b.ownerShift, a.rivalShift - b.rivalShift)
                 : Infinity
           ).sort((a, b) => a.cost - b.cost)) {
+            if (searchTimedOut()) break;
             const accept = () =>
               plan.rival && Math.abs(plan.rivalShift) > 0.0001
                 ? artwork.tryShiftOwnerForWager(plan.rival, plan.rivalShift, complete)
