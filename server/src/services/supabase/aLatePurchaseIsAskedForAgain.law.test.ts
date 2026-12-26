@@ -36,7 +36,10 @@ const KEYED: Record<string, object> = {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 describe('a late purchase is asked for again', () => {
-  beforeEach(() => void vi.useFakeTimers());
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-05T18:00:00Z'));
+  });
   afterEach(() => void vi.useRealTimers());
 
   it('covers exactly the doors that write their own receipt', () => {
