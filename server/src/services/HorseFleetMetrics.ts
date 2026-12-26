@@ -211,32 +211,44 @@ export class HorseFleetMetrics {
    */
   toPrometheus(now: number = Date.now()): string[] {
     const s = this.snapshot;
-    const staleSeconds =
-      s.collectedAt === 0 ? 86_400 : Math.max(0, Math.round((now - s.collectedAt) / 1000));
+    const snapshotKnown = s.collectedAt !== 0;
+    const staleSeconds = snapshotKnown
+      ? Math.max(0, Math.round((now - s.collectedAt) / 1000))
+      : 86_400;
     return [
       `# HELP poker_tournaments_decided_unfinished RUNNING tournaments with at most one player still playing for over ${DECIDED_MINUTES}m: the cards are done and nothing has finished them. The database half; poker_tournaments_owned is what this engine holds.`,
       '# TYPE poker_tournaments_decided_unfinished gauge',
-      `poker_tournaments_decided_unfinished ${s.decidedOverMinutes}`,
+      ...(snapshotKnown ? [`poker_tournaments_decided_unfinished ${s.decidedOverMinutes}`] : []),
       '# HELP poker_tournaments_decided_unfinished_oldest_minutes Age in minutes of the oldest decided RUNNING tournament, so late and abandoned read differently.',
       '# TYPE poker_tournaments_decided_unfinished_oldest_minutes gauge',
-      `poker_tournaments_decided_unfinished_oldest_minutes ${s.oldestDecidedMinutes}`,
+      ...(snapshotKnown
+        ? [`poker_tournaments_decided_unfinished_oldest_minutes ${s.oldestDecidedMinutes}`]
+        : []),
       '# HELP poker_horses_in_decided_games Seated horses at tables whose tournament is decided; each is a horse committed to a game nothing can happen in.',
       '# TYPE poker_horses_in_decided_games gauge',
-      `poker_horses_in_decided_games ${s.horsesInDecided}`,
+      ...(snapshotKnown ? [`poker_horses_in_decided_games ${s.horsesInDecided}`] : []),
       '# HELP poker_horses_seated_in_database Horses the database seats right now (left_at IS NULL). The database half of poker_horses_seated.',
       '# TYPE poker_horses_seated_in_database gauge',
-      `poker_horses_seated_in_database ${s.horsesSeated}`,
+      ...(snapshotKnown ? [`poker_horses_seated_in_database ${s.horsesSeated}`] : []),
       '# HELP poker_tournaments_unbatched_fee_running RUNNING tournaments holding a positive entry fee with no captured accounting batch. fn_accounting_tournament_fee_net_plan refuses their finish until the fee is reconciled.',
       '# TYPE poker_tournaments_unbatched_fee_running gauge',
-      `poker_tournaments_unbatched_fee_running ${s.unbatchedFeeRunning}`,
+      ...(snapshotKnown
+        ? [`poker_tournaments_unbatched_fee_running ${s.unbatchedFeeRunning}`]
+        : []),
       '# HELP poker_settlement_lane_waiters Backends waiting on a settlement advisory lane at the moment of the sample (label: lane=G|F|B).',
       '# TYPE poker_settlement_lane_waiters gauge',
-      `poker_settlement_lane_waiters{lane="G"} ${s.laneGWaiters}`,
-      `poker_settlement_lane_waiters{lane="F"} ${s.laneFWaiters}`,
-      `poker_settlement_lane_waiters{lane="B"} ${s.laneBWaiters}`,
+      ...(snapshotKnown
+        ? [
+            `poker_settlement_lane_waiters{lane="G"} ${s.laneGWaiters}`,
+            `poker_settlement_lane_waiters{lane="F"} ${s.laneFWaiters}`,
+            `poker_settlement_lane_waiters{lane="B"} ${s.laneBWaiters}`,
+          ]
+        : []),
       '# HELP poker_settlement_lane_waiters_oldest_ms Longest current wait on any settlement lane at the moment of the sample.',
       '# TYPE poker_settlement_lane_waiters_oldest_ms gauge',
-      `poker_settlement_lane_waiters_oldest_ms ${s.laneWaitersOldestMs}`,
+      ...(snapshotKnown
+        ? [`poker_settlement_lane_waiters_oldest_ms ${s.laneWaitersOldestMs}`]
+        : []),
       // The database's counter, not the process's: an engine restart does not
       // reset pg_stat_database.deadlocks, so a 0 published before the first
       // read is a reset to Prometheus, and increase() counts the whole
