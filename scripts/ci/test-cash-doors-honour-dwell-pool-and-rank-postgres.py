@@ -30,6 +30,7 @@ from 20261201054411, 20261201152918, and 20261201153659), and proves:
 No production connection is made.
 """
 import pathlib, re, textwrap
+from cash_cap_fixed_hour import pin_cash_cap_hour
 
 P = pathlib.Path
 ROOT = P(__file__).resolve().parents[2]
@@ -124,22 +125,10 @@ try:
         got = q(f"SELECT md5(pg_get_functiondef('public.{sig}'::regprocedure));")
         check(got == digest, f'preimage digest matches installed {sig}')
 
+    # This fixture seeds 10 tables (3 Lightning + 3 DEEP_HI + 4 DEEP_LO) plus at
+    # least one MID game, so it needs a cap of 11: one midday hour for the run.
+    pin_cash_cap_hour(q)
     c = cap()
-    if c < 11:
-        # Quiet overnight Chicago hours (04:00-07:59 CT) have table_cap 7-10,
-        # while this fixture seeds 10 tables (3 Lightning + 3 DEEP_HI + 4 DEEP_LO)
-        # plus at least 1 MID game (line 262 checks feeder_ok('MID1')). Pin the
-        # disposable DB's range function to a daytime cap when running during
-        # quiet night hours so the proof is deterministic 24 hours a day.
-        q("""
-            CREATE OR REPLACE FUNCTION public.fn_cash_hourly_table_range(
-                p_at timestamptz DEFAULT clock_timestamp()
-            ) RETURNS TABLE(local_hour integer, target_min integer, table_cap integer)
-            LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $f$
-              SELECT 10, 12, 16;
-            $f$;
-        """)
-        c = cap()
     check(c >= 11, f'the hour has a cap of at least eleven tables ({c})')
 
     horse = uid('probe-horse')
