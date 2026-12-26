@@ -20,10 +20,19 @@ const files = readdirSync(MIGRATIONS)
 const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 
+const migCache = new Map<string, string>();
+const readMig = (file: string): string => {
+  const hit = migCache.get(file);
+  if (hit !== undefined) return hit;
+  const text = readFileSync(join(MIGRATIONS, file), 'utf8');
+  migCache.set(file, text);
+  return text;
+};
+
 function latestDefinition(name: string): { file: string; body: string } {
   const pattern = new RegExp(`CREATE OR REPLACE FUNCTION public\\.${name}\\(`, 'i');
   for (const file of [...files].reverse()) {
-    const text = readFileSync(join(MIGRATIONS, file), 'utf8');
+    const text = readMig(file);
     const at = text.search(pattern);
     if (at < 0) continue;
     const end = text.indexOf('$function$;', text.indexOf('AS $function$', at));
