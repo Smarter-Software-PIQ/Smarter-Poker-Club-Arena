@@ -226,6 +226,13 @@ describe('the check itself', () => {
   });
 });
 
+it('refuses a slower build, not only names it', () => {
+  // On since December 25, 2026, after correct answers on real candidates.
+  expect(JSON.parse(readFileSync('scripts/ci/tournament-load-policy.json', 'utf8')).slower).toBe(
+    'refuse'
+  );
+});
+
 describe('the workflow', () => {
   const text = readFileSync('.github/workflows/tournament-load-check.yml', 'utf8');
   const steps = (parse(text) as any).jobs.compare.steps as Array<Record<string, any>>;
@@ -244,12 +251,18 @@ describe('the workflow', () => {
     expect(text).toContain('/var/lib/club-arena-standby/bundle.tgz" "$RUNNER_TEMP');
   });
 
-  it('writes its verdict and never fails a run for an engine it could not read', () => {
+  it('writes its verdict, and is red to a person only when it could not tell', () => {
     const play = steps.find((step) => step.id === 'play')!;
     expect(play.run).toContain('|| true');
     expect(play.run).toContain('could_not_tell');
-    const publish = steps.at(-1)!;
+    const publish = steps.at(-2)!;
     expect(publish.run).toContain('context="$STATUS_CONTEXT"');
     expect(text).toContain('STATUS_CONTEXT: tournament-load/compared');
+    // Five runs from main were green under "as fast as the serving engine" on
+    // December 25 while every one of them had answered "could not tell".
+    const blind = steps.at(-1)!;
+    expect(blind.if).toBe("steps.play.outcome == 'success' && steps.play.outputs.state == 'error'");
+    expect(blind.run).toContain('exit 1');
+    expect((parse(text) as any).jobs.compare.name).not.toMatch(/as fast/);
   });
 });
