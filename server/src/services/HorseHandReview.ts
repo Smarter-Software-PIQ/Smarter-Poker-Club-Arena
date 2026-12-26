@@ -1277,8 +1277,15 @@ export function detectLeaks(row: {
       if (tripRank !== undefined) {
         const kicker = r1 === tripRank ? rr2 : r1;
         const kickerFillsBoat = (boardCount.get(kicker) ?? 0) >= 1;
-        // An ace kicker cannot be out-kicked; anything below it can.
-        if (!kickerFillsBoat && kicker < 14) {
+        // Out-kicked only by a higher rank that is neither the trip rank nor
+        // on the board (that rank would be a full house, not a kicker). An ace
+        // is safe, and so is a king when the trips are aces: review 4363993
+        // (2026-12-25), AK on A-T-2-9-A, was tagged weak (2026-12-26).
+        let canBeOutKicked = false;
+        for (let r = kicker + 1; r <= 14; r++) {
+          if (r !== tripRank && !boardCount.has(r)) canBeOutKicked = true;
+        }
+        if (!kickerFillsBoat && canBeOutKicked) {
           flag('weak_kicker_trips_stackoff');
         }
       } else if (r1 !== rr2) {
