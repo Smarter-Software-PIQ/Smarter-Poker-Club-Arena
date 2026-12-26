@@ -8,6 +8,7 @@
 -- @replaces-md5: public.fn_ca_horse_option_trial_set(text, text, integer, integer, text, text, numeric, integer, numeric, text)=8083c18b3bacd9cd2dae9f0a09e1270b
 -- @replaces-md5: public.fn_ca_horse_option_trial_stop_reason(uuid)=ff3ca9171bacae3b7c6535c2f205ab70
 -- @replaces-md5: public.fn_ca_horse_option_trial_effective()=c3ec0628d16d213b1fac3871310ec83b
+-- @n-minus-1-safe: the four NOT NULL receipt columns: no serving engine can insert a receipt. It writes one only in a running trial; none exists or ever has (the guard block below refuses otherwise), and no trial can be set until every serving release reports option_trial_harm_capable_seen, whose rows carry all four. An older engine reads a running trial as none.
 -- @live-proof: to_regprocedure('public.fn_ca_horse_option_trial_set(text, text, text, text, text)') IS NOT NULL
 --
 -- A HORSE OPTION TRIAL CATCHES HARM (2026-12-25, PLO lead-26 worker sweepD; lead ruling 2026-12-25: trials are for
@@ -67,7 +68,7 @@ ALTER TABLE public.ca_horse_option_trial_admission
   DROP CONSTRAINT ca_horse_option_trial_admission_replaces_bars_check,
   ALTER COLUMN replaces_bars SET DEFAULT '{}',
   ADD COLUMN terms jsonb NOT NULL,
-  ADD CONSTRAINT ca_horse_option_trial_admission_game_check CHECK (game IN ('plo4', 'plo5', 'plo45', 'nlh_cash'));
+  ADD CONSTRAINT ca_horse_option_trial_admission_game_check CHECK (game IN ('plo4', 'plo5', 'plo45', 'nlh_cash')) NOT VALID;
 
 ALTER TABLE public.ca_horse_option_trial
   DROP CONSTRAINT ca_horse_option_trial_game_check,
@@ -84,20 +85,20 @@ ALTER TABLE public.ca_horse_option_trial
   ADD COLUMN trips jsonb NOT NULL DEFAULT '{}',
   ADD COLUMN harm_check_failures integer NOT NULL DEFAULT 0,
   ADD COLUMN receipts_deleted_at timestamptz,
-  ADD CONSTRAINT ca_horse_option_trial_game_check CHECK (game IN ('plo4', 'plo5', 'plo45', 'nlh_cash')),
+  ADD CONSTRAINT ca_horse_option_trial_game_check CHECK (game IN ('plo4', 'plo5', 'plo45', 'nlh_cash')) NOT VALID,
   -- 20% and 21 days; 50% and 42 days only on a row its admission approved
   ADD CONSTRAINT ca_horse_option_trial_share_bp_check CHECK (
-    share_bp BETWEEN 1 AND CASE WHEN extended THEN 5000 ELSE 2000 END),
+    share_bp BETWEEN 1 AND CASE WHEN extended THEN 5000 ELSE 2000 END) NOT VALID,
   ADD CONSTRAINT ca_horse_option_trial_horizon CHECK (
     expires_at > starts_at
-    AND expires_at <= starts_at + CASE WHEN extended THEN interval '42 days' ELSE interval '21 days' END),
+    AND expires_at <= starts_at + CASE WHEN extended THEN interval '42 days' ELSE interval '21 days' END) NOT VALID,
   -- the harm line: 2.5 to 4 standard errors at the planned sample, further out before it
-  ADD CONSTRAINT ca_horse_option_trial_harm_z_check CHECK (harm_z BETWEEN -4.0 AND -2.5),
+  ADD CONSTRAINT ca_horse_option_trial_harm_z_check CHECK (harm_z BETWEEN -4.0 AND -2.5) NOT VALID,
   ADD CONSTRAINT ca_horse_option_trial_streets_check CHECK (
     cardinality(streets) BETWEEN 1 AND 4
     AND streets <@ ARRAY['preflop', 'flop', 'turn', 'river']::text[]
     -- the owner's hold: no Hold'em cash preflop decision is ever in a trial
-    AND NOT (game = 'nlh_cash' AND 'preflop' = ANY (streets)));
+    AND NOT (game = 'nlh_cash' AND 'preflop' = ANY (streets))) NOT VALID;
 
 ALTER TABLE public.ca_horse_trial_receipts
   DROP CONSTRAINT ca_horse_trial_receipts_pkey,
@@ -109,7 +110,19 @@ ALTER TABLE public.ca_horse_trial_receipts
   ADD CONSTRAINT ca_horse_trial_receipts_pkey PRIMARY KEY (hand_id, trial_id),
   -- a row is a changed decision: the only kind a trial can say anything about
   ADD CONSTRAINT ca_horse_trial_receipts_is_a_change CHECK (
-    NOT unread AND (verdict_before <> verdict_after OR size_changed));
+    NOT unread AND (verdict_before <> verdict_after OR size_changed)) NOT VALID;
+
+-- Two phases, as every CHECK on an existing table: added NOT VALID above, validated here (over no row).
+ALTER TABLE public.ca_horse_option_trial_admission
+  VALIDATE CONSTRAINT ca_horse_option_trial_admission_game_check;
+ALTER TABLE public.ca_horse_option_trial
+  VALIDATE CONSTRAINT ca_horse_option_trial_game_check,
+  VALIDATE CONSTRAINT ca_horse_option_trial_share_bp_check,
+  VALIDATE CONSTRAINT ca_horse_option_trial_horizon,
+  VALIDATE CONSTRAINT ca_horse_option_trial_harm_z_check,
+  VALIDATE CONSTRAINT ca_horse_option_trial_streets_check;
+ALTER TABLE public.ca_horse_trial_receipts
+  VALIDATE CONSTRAINT ca_horse_trial_receipts_is_a_change;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_horse_option_trial_terms_are_fixed()
 RETURNS trigger
