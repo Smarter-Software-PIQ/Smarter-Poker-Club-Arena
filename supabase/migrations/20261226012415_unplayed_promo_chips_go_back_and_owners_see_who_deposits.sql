@@ -55,12 +55,17 @@ CREATE FUNCTION public.fn_ca_promo_last_play(p_club_id uuid, p_user_id uuid)
 AS $function$
   -- A chip won or lost in a hand, or an event entered. Sitting down and standing
   -- up moves chips too, and is not play.
-  SELECT GREATEST(
-    (SELECT t.played_at FROM public.ca_hand_transfers t WHERE t.winner_id = p_user_id ORDER BY t.played_at DESC LIMIT 1),
-    (SELECT t.played_at FROM public.ca_hand_transfers t WHERE t.loser_id = p_user_id ORDER BY t.played_at DESC LIMIT 1),
+  -- The ledger is read only after his last hand: for a regular that is a few rows,
+  -- not his whole history (measured on production: 7.3 seconds for 688 promos, now 0.08).
+  SELECT GREATEST(h.at,
     (SELECT l.created_at FROM public.chip_ledger l
       WHERE l.club_id = p_club_id AND l.from_entity_id = p_user_id AND l.from_type = 'player_wallet'
-        AND l.to_type = 'prize_liability' ORDER BY l.created_at DESC LIMIT 1))
+        AND l.to_type = 'prize_liability' AND l.created_at > COALESCE(h.at, '-infinity')
+      ORDER BY l.created_at DESC LIMIT 1))
+    FROM (SELECT GREATEST(
+      (SELECT t.played_at FROM public.ca_hand_transfers t WHERE t.winner_id = p_user_id ORDER BY t.played_at DESC LIMIT 1),
+      (SELECT t.played_at FROM public.ca_hand_transfers t WHERE t.loser_id = p_user_id ORDER BY t.played_at DESC LIMIT 1)) AS at
+      OFFSET 0) h
 $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_last_play(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_last_play(uuid, uuid) TO service_role;
@@ -138,7 +143,7 @@ BEGIN
         JOIN people p ON p.id = g.user_id
        WHERE g.closed_at > v_now - interval '1 day' AND g.close_reason = 'returned' AND g.close_note LIKE '%: unplayed:%'
        GROUP BY 1, 2, 3
-    ), unlocked AS (
+    ), unlocked AS MATERIALIZED (
       SELECT g.club_id, g.user_id, sum(u.chips) AS amount
         FROM public.ca_promo_unlock_receipts u
         JOIN public.ca_promo_play_through_grants g ON g.id = u.grant_id
@@ -149,13 +154,19 @@ BEGIN
       SELECT g.club_id, g.user_id, sum(g.amount) AS promo
         FROM public.ca_promo_play_through_grants g JOIN people p ON p.id = g.user_id
        GROUP BY 1, 2
-    ), near AS (
-      SELECT x.club_id, x.user_id, c.cap, GREATEST(c.cap - c.used, 0) AS amount
+    ), rich AS MATERIALIZED (
+      -- MATERIALIZED, like the lists above: each deposit question reads a player's ledger, so it
+      -- is asked only of the few this leaves, never of every player or every Horse.
+      SELECT x.club_id, x.user_id, m.chip_balance
         FROM granted x
         JOIN public.club_members m ON m.club_id = x.club_id AND m.user_id = x.user_id AND m.chip_balance >= x.promo * 4
+       WHERE v_lift > 0
+    ), near AS (
+      SELECT x.club_id, x.user_id, c.cap, GREATEST(c.cap - c.used, 0) AS amount
+        FROM rich x
         CROSS JOIN LATERAL public.fn_ca_promo_cap_state(x.user_id) c
-       WHERE v_lift > 0 AND public.fn_ca_promo_is_capped(x.club_id, x.user_id)
-         AND c.cap > 0 AND m.chip_balance + c.used >= c.cap * 0.8
+       WHERE public.fn_ca_promo_is_capped(x.club_id, x.user_id)
+         AND c.cap > 0 AND x.chip_balance + c.used >= c.cap * 0.8
     ), said AS (
       SELECT 'first_hand_2d' AS kind,
              w.club_id || ':' || w.user_id || ':' || w.due_day AS subject, w.club_id, w.user_id, w.amount, w.due_at FROM waiting w
