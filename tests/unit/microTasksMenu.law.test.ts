@@ -123,8 +123,12 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     // Zero <iframe> tags in MicroTasksMenu (HubFrame is the single sanctioned iframe in src/)
     expect(menuSrc).not.toMatch(/<iframe\b/i);
     expect(menuSrc).toContain('<TaskFrame');
-    expect(menuSrc).not.toMatch(
-      /window\.open|location\.assign|target="_blank"|OPEN_HUB_TAB|sendTaskToPhone/
+    // The only external link must be a player-selected, validated store listing.
+    const storeLink =
+      /<a\s+className="micro-task-modal__cta"\s+href=\{modal\.outcome\.storeUrl\}\s+target="_blank"\s+rel="noopener noreferrer"\s*>/;
+    expect(menuSrc).toMatch(storeLink);
+    expect(menuSrc.replace(storeLink, '')).not.toMatch(
+      /<a\s|window\.open|location\.assign|target="_blank"|OPEN_HUB_TAB|sendTaskToPhone/
     );
     // Neither payment table is published to Realtime, so listening to one is a promise nobody keeps.
     expect(menuSrc).not.toContain('postgres_changes');
