@@ -81,6 +81,14 @@ Every value is one row of `smarter_private.ca_money_tripwire_settings`
   reaches the owner's phone or the owner's daily money summary.
 - Every run is a row in `smarter_private.ca_money_tripwire_runs`.
 
+## The 24 hour line
+
+`outflow_day` adds up the same house-to-holder chips over 24 hours, without
+top-ups paid to Horses. Above `outflow_day_warn_floor` (1,500,000) it raises one
+fleet alert for the agents. It never freezes and never messages the owner. The largest 24 hours in
+the 35 days to 2026-12-25 was 474,417 chips, a rakeback Monday. Without this line
+a drain of 900,000 chips an hour raised nothing.
+
 ## The automatic emergency freeze
 
 Only `platform_outflow` at its freeze tier calls
@@ -92,10 +100,19 @@ for holder wallets in 60 minutes, above the freeze threshold <threshold>
 - `auto_freeze_enabled` is installed as 1. One statement switches it off and
   keeps the alert:
   `UPDATE smarter_private.ca_money_tripwire_settings SET value = 0, evidence = '<why>' WHERE key = 'auto_freeze_enabled';`
-- At most one automatic trip per `auto_freeze_cooldown_hours` (24), counted
-  from `smarter_private.ca_money_tripwire_freeze_trips` whether or not a person
-  cleared the freeze since, and at most one per incident (unique). A false
-  positive cannot freeze twice or flap.
+- At most one automatic trip per incident (unique). There is no cooldown since 20261226034839. When a person clears a freeze the alarm caused, the next run closes
+  its incident, and outflow is counted from the clear on. The chips that person
+  judged never freeze twice; the next 2,000,000 do, the same day if need be.
+- The freeze row itself tells the owner account (`profiles.role = 'god'`), every
+  senior platform recipient and the owner's Messenger: once when it opens, once
+  when it ends, linking to `/hub/club-arena/money-freeze`. A delivery that fails
+  never costs the freeze and is repeated by the next run
+  (`smarter_private.ca_money_owner_notices` holds one row per delivery).
+- The trip keeps the evidence as the alarm saw it
+  (`ca_money_tripwire_freeze_trips.evidence`), and that is what the owner reads.
+- A freeze stops chip moves by players, clubs and agents. The service role still
+  writes, so hands in progress and the engine's settlement continue
+  (docs/security/INCIDENT-RUNBOOK.md, step A, "Limit").
 - The tripwire never clears a freeze. A person does, with
   `fn_ca_emergency_money_freeze_clear('<reason>')`
   (docs/security/INCIDENT-RUNBOOK.md, step A), or from Financial Admin, Money

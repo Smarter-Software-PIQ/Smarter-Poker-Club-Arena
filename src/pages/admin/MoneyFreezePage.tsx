@@ -32,7 +32,10 @@ import {
 type Load =
   | { phase: 'loading' }
   | { phase: 'ready'; value: MoneyFreeze }
-  | { phase: 'failed'; message: string };
+  | { phase: 'failed'; message: string; notOwner?: boolean };
+
+const RESTARTS =
+  'Buy-Ins, Payouts And Cashiers Start Again At Once. These Chips Are Not Counted Again. New Ones Are.';
 
 const chips = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 0 });
 const count = (n: number, one: string, many: string) =>
@@ -81,7 +84,13 @@ function Evidence({ evidence }: { evidence: FreezeEvidence }) {
       <ArenaReadings
         label="What Tripped The Alarm"
         readings={[
-          { id: 'amount', label: 'Chips Out', value: chips(evidence.amount), tone: 'danger' },
+          {
+            id: 'amount',
+            label: 'Chips Out',
+            value: chips(evidence.amount),
+            tone: 'danger',
+            sub: evidence.trippedAt ? `As Of ${when(evidence.trippedAt)}` : undefined,
+          },
           { id: 'line', label: 'Freeze Line', value: chips(evidence.threshold) },
           { id: 'recipients', label: 'Recipients', value: chips(evidence.recipients) },
           {
@@ -124,7 +133,7 @@ export default function MoneyFreezePage() {
     setLoad(
       answer.ok
         ? { phase: 'ready', value: answer.value }
-        : { phase: 'failed', message: answer.message }
+        : { phase: 'failed', message: answer.message, notOwner: answer.notOwner }
     );
     return answer.ok ? answer.value : null;
   }, [mountedRef]);
@@ -157,14 +166,14 @@ export default function MoneyFreezePage() {
         return say('A New Freeze Opened. Read Its Evidence First', true);
       }
       const sure = await confirmDialog({
-        title: 'Unfreeze Every Chip?',
+        title: 'Unfreeze Chip Moves?',
         message: now.evidence
           ? `${chips(now.evidence.amount)} Chips Went To ${count(now.evidence.recipients, 'Account', 'Accounts')}. ${
               now.evidence.knownRoutine.matches
                 ? 'This Matches A Known Routine.'
                 : 'This Is Not A Known Routine.'
-            } Play, Payouts And Cashiers Start Again At Once.`
-          : 'Play, Payouts And Cashiers Start Again At Once.',
+            } ${RESTARTS}`
+          : RESTARTS,
         confirmText: 'Unfreeze',
         cancelText: 'Keep Frozen',
         variant: 'danger',
@@ -189,15 +198,15 @@ export default function MoneyFreezePage() {
       <ArenaWorkspaceHeader
         area="finance"
         title="Money Freeze"
-        context="Owner Only"
+        context="Owner Account Only"
         subtitle={
           load.phase !== 'ready'
-            ? 'Why Every Chip Stopped, And Unfreeze'
+            ? 'What Stopped Chip Moves, And Unfreeze'
             : open
-              ? `Every Chip Is Frozen Since ${when(freeze?.openedAt ?? null)}`
+              ? `Chip Moves Are Stopped Since ${when(freeze?.openedAt ?? null)}. Hands In Progress Continue`
               : 'Nothing Is Frozen. Chips Are Moving'
         }
-        summary="The Money Alarm Stops Every Chip When Too Much Leaves The House In An Hour. Read What Tripped It Here, Then Unfreeze With A Written Reason. Nothing Unfreezes On Its Own."
+        summary="A Freeze Stops Buy-Ins, Payouts, Transfers And Cashier Moves By Players, Clubs And Agents. Hands In Progress And The Game Engine's Own Settlement Continue. Read What Tripped It, Then Unfreeze With A Written Reason. Nothing Unfreezes On Its Own."
       />
 
       {status && (
@@ -214,7 +223,7 @@ export default function MoneyFreezePage() {
       {load.phase === 'failed' && (
         <ArenaState
           tone="error"
-          title="Could Not Read The Freeze"
+          title={load.notOwner ? 'Owner Account Needed' : 'Could Not Read The Freeze'}
           message={load.message}
           actions={
             <button type="button" onClick={() => void read()}>
