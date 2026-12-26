@@ -7,7 +7,8 @@
  * seconds in one file, the longest single thing in an engine pull request, and no number of shards could finish
  * before it. Its cases do not depend on each other, so they are dealt to TAIL_PARTS files. A new staged option lands
  * in one of them by itself; the law's own file proves that every option is in exactly one part and that every part
- * has its file. When a part grows past a few minutes, raise TAIL_PARTS and add the file.
+ * has its file. The pre-push guard ends a run that is silent for four minutes, and a file only speaks when it is done:
+ * when a part grows past two minutes, raise TAIL_PARTS and add the file.
  */
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -100,7 +101,7 @@ export const STAGED = Object.entries(OPTION_SHADOW_STAGE)
 export const decide = (n: TailNode, opts: Record<string, unknown>) =>
   barrelPlanRollDecide(n, opts, 1, n.plan, false, false);
 
-export const TAIL_PARTS = 4;
+export const TAIL_PARTS = 8;
 
 /** The options of one part (1-based): every TAIL_PARTS-th, so each part gets the same mix as the list grows. */
 export const tailPart = <T>(options: readonly T[], part: number): T[] =>

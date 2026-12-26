@@ -17,7 +17,7 @@ deal was not wrong, there were three other causes.
 **What changed.**
 
 - Fourteen engine shards instead of eight. No command changed.
-- The slow-tail law is four files with the same nodes, bars and measurement. The
+- The slow-tail law is eight files with the same nodes, bars and measurement. The
   187 timed cases listed before and after are identical.
 - The table is refreshed from five runs, and the refresh script now reads pull
   request runs as well as release qualification runs. The release qualification
@@ -38,3 +38,7 @@ The engine checkout (50 to 104 seconds) still fetches everything. The publisher'
 kept packs hold only the newest files, and the historical checkpoint proof runs with
 fetching forbidden, so it needs every old file present
 (`tests/legacyEngineCheckpointAdmission.test.ts`).
+
+The size of a part also matters for pushing. The pre-push guard ends a run that has
+been silent for four minutes, and a test file is silent until it is done, so a push
+that selected the old file could not pass at all.
