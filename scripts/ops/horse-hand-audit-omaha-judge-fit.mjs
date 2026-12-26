@@ -34,6 +34,7 @@ import {
   calibrationCell,
   callerKeys,
   depthOf,
+  foldKeys,
   equityCalled,
   equityNow,
   finest,
@@ -41,6 +42,7 @@ import {
   mayJudge,
   measureRake,
   priceDecision,
+  rakeOf,
   rangeKeys,
   reach,
   realiseKeys,
@@ -154,8 +156,8 @@ const count = (counts, keys, bin) =>
  * has to be right about), pulled toward "the range equity is right" (0, 1, 0) by EQUITY_PRIOR decisions.
  */
 export const EQUITY_PRIOR = 20;
-export function logitLine(rows) {
-  const at = [0, 1, 0];
+export function logitLine(rows, prior = EQUITY_PRIOR, { slope = null } = {}) {
+  const at = [0, slope ?? 1, 0];
   const mean = rows.reduce((s, r) => s + r.pot, 0) / rows.length;
   const xs = rows.map((r) => {
     const p = Math.min(0.995, Math.max(0.005, r.x));
@@ -163,8 +165,8 @@ export function logitLine(rows) {
   });
   const l = at.slice();
   for (let it = 0; it < 50; it++) {
-    const g = at.map((a, i) => EQUITY_PRIOR * 0.25 * (a - l[i]));
-    const h = at.map((_, i) => at.map((__, j) => (i === j ? EQUITY_PRIOR * 0.25 : 0)));
+    const g = at.map((a, i) => prior * 0.25 * (a - l[i]));
+    const h = at.map((_, i) => at.map((__, j) => (i === j ? prior * 0.25 : 0)));
     rows.forEach((r, n) => {
       const x = xs[n];
       const m = 1 / (1 + Math.exp(-(l[0] * x[0] + l[1] * x[1] + l[2] * x[2])));
@@ -174,6 +176,11 @@ export function logitLine(rows) {
         for (let j = 0; j < 3; j++) h[i][j] += w * m * (1 - m) * x[i] * x[j];
       }
     });
+    if (slope !== null) {
+      // the slope is given, not fitted: only the level and the pot term move
+      g[1] = 0;
+      for (let i = 0; i < 3; i++) h[1][i] = h[i][1] = i === 1 ? 1 : 0;
+    }
     const d = solve3(h, g);
     for (let i = 0; i < 3; i++) l[i] += Math.max(-2, Math.min(2, d[i]));
     if (Math.abs(d[0]) + Math.abs(d[1]) + Math.abs(d[2]) < 1e-8) break;
@@ -200,7 +207,7 @@ function solve3(h, g) {
  * Share of the pot got back = a + b x equity + c x equity^2 (weights: the root of the pot). A cell is pulled toward its parent's
  * curve by k decisions spread like the parent's own, so a handful of hands cannot bend it.
  */
-export function realiseCurves(rows, k) {
+export function realiseCurves(rows, k, root = [0, 1, 0]) {
   const cells = new Map();
   for (const r of rows)
     r.keys.forEach((key, i) => {
@@ -214,7 +221,7 @@ export function realiseCurves(rows, k) {
   );
   for (const key of keys) {
     const { rows: rs, parent } = cells.get(key);
-    const p = parent ? out[parent] : [0, 1, 0];
+    const p = parent ? out[parent] : root;
     const mean = rs.reduce((s, r) => s + r.q, 0) / rs.length;
     const h = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (i === j ? 1e-3 : 0)));
     const g = [0, 0, 0];
@@ -239,10 +246,76 @@ export function realiseCurves(rows, k) {
   return out;
 }
 
-export function fitJudge(ground, { version, opts = FIT_OPTS, log = () => {} }) {
-  const known = ground.filter((g) => g.cards);
+/** share of a Horse's wagers everybody folded to; a cell shrunk toward the one before it, the first toward a third */
+function foldShares(cells, k) {
+  const out = {};
+  const by = (a, b) => a.split('|').length - b.split('|').length || (a < b ? -1 : 1);
+  for (const key of [...cells.keys()].sort(by)) {
+    const { n, k: folded, parent } = cells.get(key);
+    out[key] = { p: (folded + k * (parent ? out[parent].p : 1 / 3)) / (n + k), n };
+  }
+  return out;
+}
+/** Decisions of the Horses' line behind a people's line. */
+export const PEOPLE_PRIOR = 50;
+/**
+ * What a person in the pot changes, from results alone: each action a Horse took against people, priced as against Horses,
+ * beside what it got back. No person's cards are read.
+ */
+export function fitPeople(ground, tables, rakes, opts) {
+  const over = new Map();
+  const later = [];
+  for (const g of ground) {
+    if (g.v.rt !== 'p' || g.taken.a === 'fold' || (g.goOn && !g.goOn.length)) continue;
+    const role = g.taken.a;
+    const r = reach(g.v, role, g.taken.add ?? 0);
+    const ranges = makeRanges(g.v, { ...opts, seed: g.seed });
+    const eq = g.goOn
+      ? equityCalled(g.v, role, r.paid, ranges, tables)
+      : equityNow(g.v, ranges, tables);
+    if (eq === null) continue;
+    const back = g.real + r.paid;
+    if (r.over) {
+      const key = `${g.v.street}|${role}`;
+      if (!over.has(key)) over.set(key, []);
+      const won = back / (r.q - rakeOf(r.q, rakes.get(g.bb) ?? RAKE_DEFAULT));
+      over.get(key).push({ x: eq, y: Math.min(1, Math.max(0, won)), pot: r.q });
+    } else {
+      const l = finest(tables.realise, realiseKeys(g.v, role, depthOf(r.behind, r.q)));
+      const horses = (l[0] + l[1] * eq + l[2] * eq * eq) * r.q;
+      later.push({
+        keys: realiseKeys(g.v, role, '-').slice(0, 2),
+        q: r.q,
+        back: back - horses,
+        eq,
+      });
+    }
+  }
+  // A person shifts the odds (he bets weaker or stronger hands than a Horse does); he does not make a sure hand unsure.
+  // So the slope stays 1 and only the level and the pot term are fitted: a free slope came out 0.36 on river calls and
+  // priced a royal flush at 0.83 of the pot.
+  for (const [key, rows] of over)
+    tables.people.equity[key] = logitLine(rows, PEOPLE_PRIOR, { slope: 1 });
+  tables.people.realise = realiseCurves(later, SHRINK_REALISE, [0, 0, 0]);
+  return tables;
+}
+
+export function fitJudge(ground, { version, rakes = new Map(), opts = FIT_OPTS, log = () => {} }) {
+  // the cards of a hand are read only where every live player is a Horse
+  const known = ground.filter((g) => g.cards && g.v.rt === 'h');
   const nRange = new Map();
   const nCaller = new Map();
+  const nFold = new Map();
+  for (const g of ground)
+    if (g.goOn) {
+      const keys = foldKeys(g.v, g.taken.a, g.taken.add / Math.max(g.v.pot, 1e-9));
+      keys.forEach((key, i) => {
+        const x = nFold.get(key) ?? { n: 0, k: 0, parent: keys[i - 1] ?? null };
+        x.n++;
+        if (!g.goOn.length) x.k++;
+        nFold.set(key, x);
+      });
+    }
   for (const g of known) {
     const r = rng(g.seed);
     const pool = holdingPool([...g.v.hero, ...g.v.board], g.v.hero.length, 500, r);
@@ -281,8 +354,10 @@ export function fitJudge(ground, { version, opts = FIT_OPTS, log = () => {} }) {
     },
     ranges: shrunk(nRange, SHRINK_RANGE),
     caller: shrunk(nCaller, SHRINK_RANGE),
+    folds: foldShares(nFold, SHRINK_RANGE),
     equity: {},
     realise: {},
+    people: { equity: {}, realise: {} },
     calibrated: {},
     judges: false,
     // the audit's own preflop price, judged beside it (nothing of it is fitted)
@@ -323,15 +398,16 @@ export function fitJudge(ground, { version, opts = FIT_OPTS, log = () => {} }) {
     });
   }
   tables.realise = realiseCurves(back, SHRINK_REALISE);
+  fitPeople(ground, tables, rakes, opts);
   return tables;
 }
 
 /** Each action really taken: its price by the audit's own function, and what it earned. */
-export function priceGround(ground, tables, pop, rakes, opts = FIT_OPTS) {
+export function priceGround(ground, tables, rakes, opts = FIT_OPTS) {
   const out = [];
   for (const g of ground) {
     if (g.taken.a === 'fold') continue;
-    const p = priceDecision(g.v, tables, pop, {
+    const p = priceDecision(g.v, tables, {
       taken: g.taken,
       rake: rakes.get(g.bb) ?? RAKE_DEFAULT,
       ...opts,
@@ -451,7 +527,11 @@ export function runCli(argv, { log = console.log } = {}) {
   }
   const hands = readHands(files);
   if (cmd === 'fit') {
-    const t = fitJudge(groundOf(hands), { version: arg(argv, 'version') ?? 'unnamed', log });
+    const t = fitJudge(groundOf(hands), {
+      version: arg(argv, 'version') ?? 'unnamed',
+      rakes: measureRake(hands),
+      log,
+    });
     writeFileSync(
       arg(argv, 'out'),
       `${JSON.stringify(t, (k, x) => (typeof x === 'number' ? +x.toFixed(5) : x))}\n`
@@ -469,9 +549,7 @@ export function runCli(argv, { log = console.log } = {}) {
     );
     return 65;
   }
-  const cells = judgeCells(
-    priceGround(groundOf(hands), tables, measurePopulation(hands), measureRake(hands))
-  );
+  const cells = judgeCells(priceGround(groundOf(hands), tables, measureRake(hands)));
   for (const [c, x] of Object.entries(cells))
     log(`${c.padEnd(22)} ${x.outcome.padEnd(15)} n ${x.n}  ${x.why}`);
   if (argv.includes('--write')) {

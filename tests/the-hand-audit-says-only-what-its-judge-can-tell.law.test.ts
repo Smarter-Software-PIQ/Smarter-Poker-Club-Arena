@@ -8,6 +8,8 @@ import { parseHand } from '../scripts/ops/horse-hand-audit-omaha-lib/hand.mjs';
 import { parseCard } from '../scripts/ops/horse-hand-audit-omaha-lib/omaha.mjs';
 import {
   CANNOT_BE_TOLD,
+  foldKeys,
+  jammed,
   mayJudge,
   priceDecision,
   rakeOf,
@@ -15,7 +17,13 @@ import {
   verdictOf,
   viewOf,
 } from '../scripts/ops/horse-hand-audit-omaha-lib/judge.mjs';
-import { capTop, judgeCells, runCli } from '../scripts/ops/horse-hand-audit-omaha-judge-fit.mjs';
+import {
+  capTop,
+  fitJudge,
+  groundOf,
+  judgeCells,
+  runCli,
+} from '../scripts/ops/horse-hand-audit-omaha-judge-fit.mjs';
 import { parsePlacedPrices, placedPriceOf } from '../server/src/benchmark/AuditedDecisionReplay';
 import { pricesAt } from '../scripts/ops/horse-hand-audit-omaha-place-nodes.mjs';
 import {
@@ -144,7 +152,7 @@ describe('known hands have known prices', () => {
     ...o,
   });
   const price = (v: object, taken = { a: 'call' }) =>
-    priceDecision(v, tables.judge.plo4, new Map(), { taken, rake: RAKE, ...FAST });
+    priceDecision(v, tables.judge.plo4, { taken, rake: RAKE, ...FAST });
   // the equity line never says certain: the most a certain winner is written down is this share
   const sure = 0.93;
   it('the royal flush on a river call gets the pot back less the rake', () => {
@@ -168,7 +176,7 @@ describe('known hands have known prices', () => {
     expect(price(v('r', 'A2')).eq).toBeLessThan(price(v('bunder40', 'N')).eq);
     const broken = { ...tables.judge.plo4, ranges: { 'plo4|river|bmid': { hist: null, n: 1 } } };
     expect(() =>
-      priceDecision(view({}), broken, new Map(), { taken: { a: 'call' }, rake: RAKE, ...FAST })
+      priceDecision(view({}), broken, { taken: { a: 'call' }, rake: RAKE, ...FAST })
     ).toThrow();
   });
   it('rake: a tenth, capped, plus the fee, and never more than the pot', () => {
@@ -362,7 +370,9 @@ describe('the committed tables', () => {
         hides: number;
       },
     ][];
-    expect(cells.length).toBeGreaterThan(10);
+    // version 2 of the measured price has not been read on new hands (sweep41/C/v2): its postflop cells are empty until
+    // it has, the preflop cells are the audit's own price and stay
+    expect(cells.length).toBeGreaterThanOrEqual(6);
     for (const [cell, c] of cells) {
       if (c.outcome !== 'calibrated') continue;
       expect(c.n, cell).toBeGreaterThanOrEqual(CELL_MIN_N);
@@ -399,5 +409,119 @@ describe('the committed tables', () => {
       ['facing', 'stack', 'state', 'u'],
       ['facing', 'stack', 'state', 'u'],
     ]);
+  });
+});
+
+// Version 2 of the measured price (2026-12-25): the three things version 1's one reading showed it had wrong.
+describe('version 2: the folds of a Horse wager, the jam, and the person in the pot', () => {
+  const j = tables.judge.plo4;
+  const cards = (xs: string[]) => xs.map((c) => parseCard(card(c)));
+  const view = (o: object) => ({
+    gv: 'plo4',
+    street: 'river',
+    hero: cards(['Kh', '8c', '9c', '3d']),
+    board: cards(['As', '8d', '6c', '2h', 'Kd']),
+    pot: 60,
+    C: 20,
+    toCall: 20,
+    stack: 100,
+    mine: 0,
+    level: 20,
+    pos: 'ip',
+    into: 'hu',
+    pt: 'sr',
+    rt: 'p',
+    opps: [{ u: P, stack: 100, state: { now: 'bmid', before: 'A1' }, facing: true }],
+    ...o,
+  });
+  const price = (v: object, t: object, taken: object = { a: 'call' }) =>
+    priceDecision(v, t, { taken, rake: RAKE, ...FAST });
+  const bet = view({
+    C: 0,
+    toCall: 0,
+    level: 0,
+    opps: [{ ...view({}).opps[0], state: { now: 'x', before: 'N' } }],
+  });
+  const allFold = (p: number) => ({
+    ...j,
+    folds: Object.fromEntries(Object.keys(j.folds).map((k) => [k, { p, n: 999 }])),
+  });
+  it('a bet is priced with the fold share measured on Horses own wagers: more folds, more pot', () => {
+    const taken = { a: 'bet', add: 40 };
+    const never = price(bet, allFold(0), taken).taken.ev;
+    const always = price(bet, allFold(1), taken).taken.ev;
+    // everybody folds every time: the pot as it stands, less rake and fee
+    expect(always).toBeCloseTo(60 - rakeOf(60, RAKE), 6);
+    expect(never).toBeLessThan(always);
+    expect(Object.keys(j.folds).length).toBeGreaterThan(20);
+    for (const k of Object.keys(j.folds)) expect(k[0] === 'p' || k[0] === 'h', k).toBe(true);
+  });
+  it('no fold share, no price: nothing falls back to another population', () => {
+    expect(price(bet, { ...j, folds: {} }, { a: 'bet', add: 40 })?.taken ?? null).toBeNull();
+    expect(foldKeys(bet, 'bet', 0.66)[0]).toBe('p|river|bet');
+    expect(foldKeys({ ...bet, rt: 'h' }, 'raise', 1)[0]).toBe('h|river|raise');
+  });
+  it('a player who bet or raised his last chip has range cells of his own', () => {
+    expect(jammed({ now: 'bmid', before: 'N' }, 0).now).toBe('bJ');
+    expect(jammed({ now: 'r', before: 'A1' }, 0).now).toBe('rJ');
+    expect(jammed({ now: 'bmid', before: 'N' }, 12).now).toBe('bmid');
+    expect(jammed({ now: 'cmid', before: 'N' }, 0).now).toBe('cmid');
+    expect(jammed({ now: 'x', before: 'N' }, 0).now).toBe('x');
+    // the person bets everything on the flop: the Horse that answers sees a jam
+    const h = parseHand(
+      flopSpot(500, 200, [2, 'flop', 'call', 200, 'horse_policy'], { stacks: [0, 500, 990] })
+    );
+    const v = viewOf(h, last(h), null);
+    expect(v.opps.find((o: { u: string }) => o.u === P).state.now).toBe('bJ');
+    expect(Object.keys(j.ranges).some((k) => /\|[br]J(\||$)/.test(k))).toBe(true);
+  });
+  it('a person in the pot has a line of his own, and it is used only there', () => {
+    const tilted = { ...j, people: { equity: { 'river|call': [1.5, 1, 0] }, realise: {} } };
+    const flat = { ...j, people: { equity: {}, realise: {} } };
+    expect(price(view({}), tilted).taken.ev).toBeGreaterThan(price(view({}), flat).taken.ev + 1);
+    const horses = view({ rt: 'h' });
+    expect(price(horses, tilted).taken.ev).toBeCloseTo(price(horses, flat).taken.ev, 9);
+    expect(Object.keys(j.people.equity).length).toBeGreaterThan(0);
+    // a person shifts the odds, he does not make a sure hand unsure: a fitted slope of 0.36 once priced a royal flush
+    // on a river call at 0.83 of the pot
+    for (const l of Object.values(j.people.equity) as number[][]) expect(l[1]).toBe(1);
+  });
+  it('the people line is fitted from results alone: no card of a pot with a person is read', () => {
+    const withPerson = [
+      flopSpot(500, 20, [2, 'flop', 'call', 20, 'horse_policy']),
+      flopSpot(500, 30, [2, 'flop', 'raise', 90, 'horse_policy']),
+    ];
+    // the same spot with three Horses, every hand known: the only kind of pot whose cards the fit may read
+    const base = flopSpot(500, 20, [2, 'flop', 'call', 20, 'horse_policy']);
+    const horsesOnly = {
+      ...base,
+      hh: false,
+      pl: base.pl.map((x) => [x[0], x[1], x[2], x[3], true]),
+      sd: [
+        [1, P, false],
+        [2, H, false],
+        [3, Q, false],
+      ],
+      hc: {
+        ...base.hc,
+        [P]: ['Ah', 'Ad', 'Qc', 'Jc'].map(card),
+        [Q]: ['9h', '9d', '8c', '7c'].map(card),
+      },
+    };
+    const rows = [...withPerson, horsesOnly].map((r, i) =>
+      parseHand({ ...r, id: `00000000-0000-4000-8000-00000000077${i}` })
+    );
+    const ground = groundOf(rows);
+    const person = ground.filter((g: { v: { rt: string } }) => g.v.rt === 'p');
+    expect(person.length).toBeGreaterThan(0);
+    expect(ground.length).toBeGreaterThan(person.length);
+    for (const g of person) expect(g.cards).toBeNull();
+    const fit = (gs: object[]) =>
+      JSON.stringify(fitJudge(gs, { version: 't', opts: { M: 60, N: 60 } }));
+    // even if somebody handed the fit the cards of such a pot, it would not read them
+    const leaked = ground.map((g: { v: { rt: string; opps: object[] } }) =>
+      g.v.rt === 'p' ? { ...g, cards: g.v.opps.map(() => cards(['Ah', 'Ad', 'Qc', 'Jc'])) } : g
+    );
+    expect(fit(leaked)).toBe(fit(ground));
   });
 });
