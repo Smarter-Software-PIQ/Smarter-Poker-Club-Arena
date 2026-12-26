@@ -29,8 +29,8 @@ BEGIN
 END
 $check$;
 
-ALTER FUNCTION public.trg_fn_close_session_when_seat_vacated() SECURITY DEFINER;
-ALTER FUNCTION public.trg_fn_close_session_when_seat_vacated() SET search_path TO 'public', 'pg_temp';
+ALTER FUNCTION public.trg_fn_close_session_when_seat_vacated() SECURITY DEFINER
+  SET search_path TO 'public', 'pg_temp';
 REVOKE ALL ON FUNCTION public.trg_fn_close_session_when_seat_vacated() FROM PUBLIC, anon, authenticated;
 
 COMMIT;
