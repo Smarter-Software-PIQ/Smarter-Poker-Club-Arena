@@ -113,6 +113,7 @@ const state = vi.hoisted(() => ({
   chipRequests: [] as Array<Record<string, unknown>>,
   recentMoves: [] as Array<Record<string, unknown>>,
   lastTransactionAt: {} as Record<string, string>,
+  sortKeysReply: null as null | Promise<unknown>,
   pendingHead: 0,
   reversible: null as null | ((clubId: string) => Promise<unknown>),
   batch: null as null | ((args: Record<string, unknown>) => Promise<unknown>),
@@ -334,6 +335,7 @@ beforeEach(async () => {
   state.chipRequests = [];
   state.recentMoves = [];
   state.lastTransactionAt = {};
+  state.sortKeysReply = null;
   state.pendingHead = 0;
   state.reversible = null;
   state.batch = null;
@@ -520,6 +522,8 @@ beforeEach(async () => {
         error: null,
       }) as never;
     }
+    if (name === 'fn_cashier_roster_sort_keys' && state.sortKeysReply)
+      return state.sortKeysReply as never;
     if (name === 'fn_cashier_roster_sort_keys')
       return Promise.resolve({
         data: state.roster.map((row) => ({
@@ -2836,6 +2840,51 @@ it('defaults to last transaction, then sorts by player wallet both ways', async 
   await waitFor(() =>
     expect(order()).toEqual(['Include Player 2', 'Include Player 3', 'Include Player 1'])
   );
+});
+
+/* A MEMBER IS PICKED WHERE THEY STAND (2026-12-25, Cashier proof 51836076910).
+   The rows were tappable before their sort keys arrived; the keys then moved
+   them, and one pick became two members, one of them never tapped. */
+describe('a member is picked where they stand', () => {
+  const boxes = () => screen.getAllByRole('checkbox', { name: /^Include Player/ });
+  const names = () => boxes().map((box) => box.getAttribute('aria-label'));
+
+  it('picks nobody until the order is final, then picks the member under the finger', async () => {
+    let answer!: (value: unknown) => void;
+    state.sortKeysReply = new Promise((resolve) => {
+      answer = resolve;
+    });
+    state.roster = [player(0, 9000), player(1, 5)];
+    mountCashier();
+    await synchronized();
+    const before = names();
+    expect(before).toHaveLength(2);
+    for (const box of boxes()) expect(box).toBeDisabled();
+    // The row is a target too, not only its checkbox.
+    fireEvent.click(boxes()[0].closest('div') as HTMLElement);
+    for (const box of boxes()) expect(box).not.toBeChecked();
+
+    const last = PLAYER_IDS[before[0] === 'Include Player 1' ? 1 : 0];
+    await act(async () =>
+      answer({
+        data: [{ user_id: last, player_wallet: 1, last_transaction_at: '2026-12-25T00:00:00Z' }],
+        error: null,
+      })
+    );
+    await waitFor(() => expect(names()).toEqual([...before].reverse()));
+    for (const box of boxes()) expect(box).toBeEnabled();
+    fireEvent.click(boxes()[0]);
+    expect(boxes().filter((box) => (box as HTMLInputElement).checked)).toHaveLength(1);
+    expect(boxes()[0]).toBeChecked();
+  });
+
+  it('a sort key read that fails leaves the order it has, and the rows can be picked', async () => {
+    state.sortKeysReply = Promise.resolve({ data: null, error: { message: 'offline' } });
+    state.roster = [player(0, 9000), player(1, 5)];
+    mountCashier();
+    await synchronized();
+    await waitFor(() => expect(boxes()[0]).toBeEnabled());
+  });
 });
 
 it('background balance events and browser wake preserve a typed transfer', async () => {
