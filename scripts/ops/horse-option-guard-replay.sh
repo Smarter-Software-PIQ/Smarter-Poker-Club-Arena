@@ -20,7 +20,7 @@
 # the replay unchanged: the live learner learns them since each boot in both arms, and each boot's 72 h go to the
 # every-hand layer that option omahaBettorRecordCoversRaisesAndEveryHand reads. Without it the replay is as before.
 #
-# Steps, each SELECT-only behind `SET default_transaction_read_only = on`:
+# Steps, each SELECT-only inside BEGIN READ ONLY (q below; the server refuses a write):
 #   1. the live switch rows, with <option> forced OFF: the replay's `off` arm is production without
 #      the option, its `on` arm adds it (so the same run serves an option that is live ON or OFF). When <option> is
 #      declared to pre-empt ON options (docs/horse-option-preemption.json) they are off in `off` too and an arm
@@ -99,7 +99,9 @@ trap 'rc=$?; if [ -e "$GUARD_DB_UNREACHABLE_MARK" ]; then echo "DATABASE UNREACH
 [ -n "$CACHE" ] && mkdir -p $CACHE/hist-whole $CACHE/betread-whole
 # an empty answer is an answer (a week with no hand): grep's exit 1 on no line must not end the run under pipefail; a
 # failed read still does (pipefail keeps psql's own code, and the bounded reader's mark makes it 76)
-q() { $GUARD_PSQL -X -q -At -v ON_ERROR_STOP=1 -c "SET default_transaction_read_only = on; SET statement_timeout = '300s'; $1" | { grep -v '^SET$' || true; }; }
+# Each read is its own read-only transaction, opened by a string of its own. A default for LATER transactions, set in the
+# same string as the read, protected nothing: that string was already one read-write transaction (2026-12-25).
+q() { $GUARD_PSQL -X -q -At -v ON_ERROR_STOP=1 -c "BEGIN READ ONLY" -c "SET LOCAL statement_timeout = '300s'" -c "$1" -c "ROLLBACK" | { grep -v '^SET$' || true; }; }
 days() { python3 - "$1" "$2" <<'PY'
 import datetime as d, sys
 s = d.datetime.fromisoformat(sys.argv[1].replace('Z', '+00:00')).astimezone(d.timezone.utc).date() - d.timedelta(int(sys.argv[2]))
