@@ -1013,15 +1013,35 @@ jobs:
             payload.jobs.every(entry => entry.status === 'completed' && (
               (preparationNames.has(entry.name) && ['success', 'failure', 'cancelled', 'skipped'].includes(entry.conclusion)) ||
               productionNeverStarted(entry)));
+          // A REHEARSED CLIENT UNDO CHANGES NOTHING (2026-12-25). Its one working
+          // job proves an older client could be served, reads both addresses
+          // still serving the current one, and records the rehearsal (publisher
+          // 51885235081, certificate 51885468795). Every step must say so. An
+          // undo that did move players is not this case and still throws below:
+          // no browser here has checked the older client.
+          const undo = payload.jobs.filter((entry) => publisherJob(entry, 'Put players back on the last good client'));
+          const undoStep = (name, conclusion) =>
+            (undo[0]?.steps ?? []).filter((entry) => entry.name === name && entry.conclusion === conclusion).length === 1;
+          const rehearsedUndo = process.env.SOURCE_CONCLUSION === 'success' && uniqueNames &&
+            undo.length === 1 && undo[0].conclusion === 'success' &&
+            undoStep('Verify what players are served', 'success') &&
+            undoStep('Record the rehearsal', 'success') &&
+            undoStep('Record who is undoing the client and why', 'skipped') &&
+            payload.jobs.every((entry) => entry.status === 'completed' && (
+              entry === undo[0] || (entry.name === 'publish-needed' && entry.conclusion === 'success') ||
+              (entry.conclusion === 'skipped' && (entry.steps ?? []).length === 0)));
           const superseded =
             (jobs.length === 0 && payload.jobs.every(inconclusive)) || cancelledBeforeOrigin || cancelledBeforeTransaction ||
-            noPublishNeeded || failedBeforeTransaction || endedForNewerPublication(payload.jobs, process.env.SOURCE_CONCLUSION);
+            noPublishNeeded || failedBeforeTransaction || rehearsedUndo || endedForNewerPublication(payload.jobs, process.env.SOURCE_CONCLUSION);
           if (superseded) {
             console.log(
               'Nothing reached the origin (the publisher was superseded, had nothing to publish, or failed before production); ' +
                 'nothing was published, so this run has nothing to certify.'
             );
           } else {
+          if (undo.some((entry) => entry.conclusion !== 'skipped')) {
+            throw new Error('Players were moved to an older client, or the undo did not finish. No browser check here covers it.');
+          }
           if (jobs.length !== 1) {
             throw new Error(`Expected one latest publish-to-origin job, received ${jobs.length}.`);
           }
