@@ -1898,6 +1898,7 @@ import {
   armThinViewBandRead,
   takeThinViewBandRead,
 } from './opponentKnowledge/thinViewBandReadReceipt.js';
+import { peopleAveragesModeOf, withPeopleAverages } from './HorseOpponentPeopleAverages.js';
 import { liveHorsePhase8Safety } from './HorsePhase8Safety.js';
 import { performance } from 'node:perf_hooks';
 import { chipStepFor, nlhOpenRaiseTo, nlhOpenSeat } from './HorseNlhOpenSize.js';
@@ -4966,6 +4967,59 @@ function withIcmClocksSharedDecision(
         null,
         decided
       );
+  }
+  return decided;
+}
+
+/**
+ * The three OpponentAveragesComeFromPeople options (default OFF; pooled42, 2026-12-25; HorseOpponentPeopleAverages): for the
+ * length of this decision the population averages behind every read of an opponent are people's. Hold'em cash before the flop
+ * is never in it. Off, the off mode is installed, so a decision asked inside another never inherits its averages. The
+ * receipts say a people average was read, and by what decision; they decide nothing.
+ */
+function decideOnPeopleAverages(
+  opts: HorseDecideOpts,
+  gs: HorseGameStateV2,
+  opponentPrizeEquity: boolean,
+  decide: () => HorseDecision
+): HorseDecision {
+  const averages = peopleAveragesModeOf(
+    {
+      holdemCashOpponentAveragesComeFromPeople:
+        opts.holdemCashOpponentAveragesComeFromPeople === true,
+      holdemTournamentOpponentAveragesComeFromPeople:
+        opts.holdemTournamentOpponentAveragesComeFromPeople === true,
+      omahaOpponentAveragesComeFromPeople: opts.omahaOpponentAveragesComeFromPeople === true,
+    },
+    gs
+  );
+  let read = false;
+  const decided = withPeopleAverages(
+    averages,
+    () => withOpponentPrizeEquity(opponentPrizeEquity, decide),
+    () => {
+      read = true;
+    }
+  );
+  if (read && telemetryOn(opts)) {
+    const recorded = decisionRecordIdentity() !== null;
+    if (averages.game === 'holdem_cash') {
+      noteFire('holdem_cash_opponent_people_averages_read');
+      if (recorded)
+        noteDecisionRuleReceipt('holdem_cash_opponent_people_averages_decided', null, decided);
+    } else if (averages.game === 'holdem_tournament') {
+      noteFire('holdem_tournament_opponent_people_averages_read');
+      if (recorded)
+        noteDecisionRuleReceipt(
+          'holdem_tournament_opponent_people_averages_decided',
+          null,
+          decided
+        );
+    } else {
+      noteFire('omaha_opponent_people_averages_read');
+      if (recorded)
+        noteDecisionRuleReceipt('omaha_opponent_people_averages_decided', null, decided);
+    }
   }
   return decided;
 }
@@ -31988,7 +32042,10 @@ export class HorseLogic {
     // Receipt only (2026-11-18): the third argument fires icm_bust_pays_place_factor_changed_seen once per live
     // decision in which the paid-bust valuation moved a bubble factor (IcmModel counts; nothing decides on it).
     // holdemTournamentAllInIsPricedOnOpponentPrizeEquity (default OFF): the opponent prize equity read, for this decision only
-    return withOpponentPrizeEquity(
+    // the three OpponentAveragesComeFromPeople options (default OFF): what this decision guesses about a player it does not know
+    return decideOnPeopleAverages(
+      opts,
+      gameState,
       opts.holdemTournamentAllInIsPricedOnOpponentPrizeEquity === true,
       () =>
         withIcmScopesOfDecision(opts, gameState, () =>

@@ -1092,6 +1092,38 @@
       "differ": 0,
       "notProduced": 0,
       "onlyInRefit": 0
+    },
+    "src/engine/HorseOpponentPeopleAveragesHoldem.json": {
+      "fit": "opponent-people-averages-holdem",
+      "generator": "server/scripts/opponent-people-averages-fit.ts",
+      "window": {
+        "from": "2026-11-07T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "the pages of its own pull kind (nlh-shown), Nov 7 00:00 to Dec 22 00:00 Chicago; the table's source field holds the first and last hand read and the counts (53,368 hands, 227 people)",
+      "storedSha256": "60fc258416741dbeb9091760c2e73e939a57be4d16bc9e365232be6ad9fc8746",
+      "status": "reproduced",
+      "cells": 48,
+      "equal": 48,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
+    },
+    "src/engine/HorseOpponentPeopleAveragesOmaha.json": {
+      "fit": "opponent-people-averages-omaha",
+      "generator": "server/scripts/opponent-people-averages-fit.ts",
+      "window": {
+        "from": "2026-11-07T06:00:00.000Z",
+        "to": "2026-12-22T06:00:00.000Z"
+      },
+      "windowHow": "the pages of its own pull kind (plo-raw), Nov 7 00:00 to Dec 22 00:00 Chicago; the table's source field holds the first and last hand read and the counts (31,219 hands, 66 people)",
+      "storedSha256": "3190e832cd5af6889fb79bebeb6198ea83a1ba658fdc52d4ea745c06472d4368",
+      "status": "reproduced",
+      "cells": 48,
+      "equal": 48,
+      "differ": 0,
+      "notProduced": 0,
+      "onlyInRefit": 0
     }
   }
 }
