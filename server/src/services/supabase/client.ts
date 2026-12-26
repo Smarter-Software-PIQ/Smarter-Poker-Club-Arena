@@ -31,9 +31,10 @@ import { measureLightningFoldFetch } from '../../lightning/LightningFoldTiming.j
 import { recordDbAttemptFailure, recordDbResponseStatus } from './dbReplyMetrics.js';
 import {
   askAgainWhenTheReplyIsLate,
-  handSaveAnswer,
+  askAgainAtMs,
   isATablesOwnLoop,
   mayAskAgain,
+  savedAnswer,
 } from './lateReplyAskAgain.js';
 import { recordDbRpcAttempt } from '../../observability/engineInstruments.js';
 import {
@@ -822,9 +823,15 @@ function createBoundedServiceClient(
                 init.method,
                 eventKey !== null ||
                   isCashCriticalDbScope() ||
-                  (backgroundSource === null && isATablesOwnLoop())
+                  (backgroundSource === null && isATablesOwnLoop()),
+                init.body
               )
-                ? askAgainWhenTheReplyIsLate(send, ctl.signal, handSaveAnswer(attemptInput))
+                ? askAgainWhenTheReplyIsLate(
+                    send,
+                    ctl.signal,
+                    savedAnswer(attemptInput, init.body),
+                    askAgainAtMs(attemptInput, init.body)
+                  )
                 : send(ctl.signal).then((response) => ({ response }));
             // Abort is cooperative; reject independently if transport stalls.
             // The race observes late failures without replaying ambiguous writes.
