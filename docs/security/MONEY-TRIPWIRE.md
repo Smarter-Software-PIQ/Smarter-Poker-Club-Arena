@@ -101,8 +101,9 @@ for holder wallets in 60 minutes, above the freeze threshold <threshold>
   keeps the alert:
   `UPDATE smarter_private.ca_money_tripwire_settings SET value = 0, evidence = '<why>' WHERE key = 'auto_freeze_enabled';`
 - At most one automatic trip per incident (unique). There is no cooldown since 20261226034839. When a person clears a freeze the alarm caused, the next run closes
-  its incident, and outflow is counted from the clear on. The chips that person
-  judged never freeze twice; the next 2,000,000 do, the same day if need be.
+  its incident, and outflow is counted from the moment the alarm tripped. The chips that
+  person was shown never freeze twice; the next 2,000,000 do, the same day if need be,
+  chips that left during the freeze included.
 - The freeze row itself tells the owner account (`profiles.role = 'god'`), every
   senior platform recipient and the owner's Messenger: once when it opens, once
   when it ends, linking to `/hub/club-arena/money-freeze`. A delivery that fails
