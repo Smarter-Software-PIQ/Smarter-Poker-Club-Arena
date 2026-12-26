@@ -1,0 +1,98 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-25 PLO/NLH lane worker rejam38 (lead-26 rulings Dec 25). A Horse facing a re-jam, or a jam over its 3-bet, in a hold'em tournament prices the jammer on one stored table for every player (HorseHoldemTournamentJamByRole, about 95% Horse play). Some players jam far wider and no public frequency tells them apart (jamrole36); the hands a player SHOWED when such a jam was called do, and the lifetime profile now keeps them (ShownJamRecord: 18 counts, unmucked showdown entries only). Measured with definitions and bars hashed before the prices: the 23 people with 8 or more shown re-jams show the stored cell's strong / middle / weak thirds at 16 / 20 / 64% (Horses 35 / 34 / 31%); a read of that record turns recorded folds into calls worth +5.10 +/- 1.24 bb each on Dec 1-24 (n 20, 8 people) and +4.49 +/- 1.26 on Nov 7-30 (n 7, 5 people, fresh, no look-ahead), pooled +4.94 +/- 1.03 (n 27, 9 people); against Horse jammers the read's fold-to-call changes are +0.12 +/- 0.28 (n 470, real cards). Every value against a person is modelled (a jam folded to is never shown). Default off (read === true): at that one node (the standing answer is a fold, one opponent all in, nobody else live; his re-jam over the Horse's open or his jam over its 3-bet) and only where the decision carries his record with 8 or more shown jams, the fold is priced on the stored cell reweighted by his record (32 pseudo-jams at the stored cell) by the engine's own all-in call price and becomes the call where it says call. It only adds calls, never raises, never folds, reads no identity. No departure gate. Not graded: its grade reads the recorded folds of Chicago days 2026-12-26 on (rejam38 BARS-OPTION.md, hashed before the option code).",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_jammers_shown_jams_seen",
+        "consumer": "HorseLogic.holdemJammersShownJamsReference (holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams)",
+        "note": "default-off: a fold to a lone re-jam or jam over the Horse's 3-bet was priced on the jammer's own shown jams (his record passed the gate); occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_jammers_shown_jams_call",
+        "consumer": "HorseLogic.holdemJammersShownJamsReference (holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams)",
+        "note": "per-hand rule receipt: the jammer's own shown jams turned the standing fold into the call (before: fold, after: the call)",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "opponent_hud_shown_jams_attached",
+        "consumer": "OpponentHudStore.shownJamsSnapshotField (holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams)",
+        "note": "occurrence counter: while the option is not off, a hold'em tournament preflop decision facing one all-in opponent carried that opponent's 18 shown re-jam counts",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_tournament_jammers_shown_jams_call"]
+  },
+  "costLaw": "engine/aFoldToAJamIsPricedOnTheJammersOwnShownJamsIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "league": [
+    {
+      "name": "mtt6_fold_to_a_jam_is_priced_on_the_jammers_own_shown_jams_20bb",
+      "seats": 6,
+      "stackBB": 20,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 40,
+          "medianStackChips": 40,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentAllInCallIsPriced": true,
+        "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams": true
+      },
+      "b": {
+        "holdemTournamentAllInCallIsPriced": true
+      }
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentJammersShownJams.ts": "the default-off price of a fold to a lone re-jam or a jam over the Horse's 3-bet on the jammer's own shown jams (PLO/NLH lane rejam38, 2026-12-25, holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams): gate 8, shrink 32, the stored jam cell reweighted by tier, the Horse's exact equity, the engine's own all-in call price",
+    "src/engine/opponentHud/ShownJamDecision.ts": "the decision-scoped install of the one all-in opponent's shown re-jam record from the request (holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams, default off): absent installs nothing"
+  },
+  "secondLookIsNotLive": {
+    "outside": {
+      "holdemJammersShownJamsReference(stepIn, player, gs, vi, opts, tele, phase6Reference)": [
+        1,
+        "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams: the step is handed the telemetry flag only so it can note its receipts; its price and its answer never read the flag"
+      ],
+      "tele: boolean,": [
+        1,
+        "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams: the telemetry flag parameter of holdemJammersShownJamsReference, read only to gate receipts"
+      ]
+    }
+  }
+}

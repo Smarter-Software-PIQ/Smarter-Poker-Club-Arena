@@ -6,6 +6,7 @@ import {
   opponentKnowledgeHeldBySeat,
   opponentHudSnapshotField,
   opponentRecordSnapshotField,
+  shownJamsSnapshotField,
 } from '../services/OpponentHudStore.js';
 import { publicMemoryDomainFromRules } from './HorsePublicMemoryDomain.js';
 import { horseFeatureAcceptanceUsable } from './HorseFeatureAuthority.js';
@@ -115,6 +116,8 @@ import {
   noteHandOptionReceiptPointers,
 } from './HorseHandOptionReceipts.js';
 import { horseDecisionOwnVpipOf, noteHorseDecisionRecord } from './HorseDecisionRecord.js';
+import { satOutOpponentSeats } from './HorseEveryOpponentSatOut.js';
+import { horseTournamentContextRecordOf } from './HorseTournamentContextRecord.js';
 import { horsesInvested, noteHandTrialReceipt } from './HorseTrialHandReceipts.js';
 import { ServerTableEngineSeating } from './ServerTableEngineSeating.js';
 // Static watchdog thresholds live on the Base class (single source of truth).
@@ -4508,7 +4511,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // RECORD ONLY (2026-12-21, inputs24): the Horse's own judged VPIP this turn's decision read at a floored table (`ov`).
     // Read from the snapshot's game state after the key is built; never a decision input.
     let pendingOwnVpip: unknown;
+    let pendingSatOutSeats: unknown;
     let pendingKnowledgeHeld: unknown;
+    let pendingTournamentContext: unknown;
     // THE TRIAL (2026-12-03, HorseTrialHandReceipts): the fast reply's trial receipt; kept with its node on accept.
     let pendingTrialReceipt: unknown;
 
@@ -4936,6 +4941,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       // public profile while armed for PLO4/PLO5 cash; {} otherwise (the snapshot and its key are unchanged).
       ...opponentHudSnapshotField(gameState, decisionPlayer.user_id, Date.now()),
       ...opponentRecordSnapshotField(gameState, decisionPlayer.user_id),
+      // THE JAMMER'S SHOWN RE-JAM RECORD (holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams, default off): the
+      // one all-in opponent's 18 counts at that option's node; {} otherwise (the snapshot and its key are unchanged).
+      ...shownJamsSnapshotField(gameState, decisionPlayer.user_id),
     };
     decisionSnapshot.decisionKey = buildHorseDecisionKey(decisionSnapshot);
     // After the key is built, and outside the snapshot: record only.
@@ -4945,8 +4953,16 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       (decisionSnapshot as { opponentHud?: unknown }).opponentHud !== undefined
     );
     pendingOwnVpip = horseDecisionOwnVpipOf(gameState);
+    // RECORD ONLY (2026-12-25, seat37): the sat-out opponents still in the hand (`so`); never a decision input.
+    pendingSatOutSeats = satOutOpponentSeats(
+      gameState.players,
+      decisionPlayer.user_id,
+      gameState.dealtSeatIds
+    );
     // RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`); never a decision input.
     pendingKnowledgeHeld = opponentKnowledgeHeldBySeat(gameState, decisionPlayer.user_id);
+    // RECORD ONLY (2026-12-25, tc40): the tournament context this decision is handed (`tc`); never a decision input.
+    pendingTournamentContext = horseTournamentContextRecordOf(gameState, decisionPlayer.user_id);
     try {
       const laneWorkers = (getLiveHorseDecisionWorker() as { workerCount?: unknown }).workerCount;
       pendingWorkerShard =
@@ -6411,6 +6427,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     workerShard: pendingWorkerShard,
                     ownVpip: pendingOwnVpip,
                     knowledgeHeld: pendingKnowledgeHeld,
+                    satOutSeats: pendingSatOutSeats,
+                    tournamentContext: pendingTournamentContext,
                     // a table decision is asked on its turn: never an early look (Lightning only; record `el`)
                     earlyLookActions: undefined,
                   }

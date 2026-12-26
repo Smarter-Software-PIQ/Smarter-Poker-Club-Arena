@@ -4,11 +4,12 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  * Provides two options for club logos:
  * 1. Upload custom logo (JPEG, PNG, GIF, WebP)
- * 2. Select from 25 pre-made animated GIF logos
+ * 2. Select from the pre-made club badge logos (no animals, Dan 2026-12-24)
  */
 
 import { useState, useRef, useEffect, ChangeEvent } from 'react';
 import { uploadClubLogo } from '@/services/ClubsService';
+import { resolveClubLogoUrl } from '../utils/clubLogo';
 import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { useToast } from './common/Toast';
 import './ClubLogoSelector.css';
@@ -19,7 +20,8 @@ interface ClubLogoSelectorProps {
   onLogoChange: (logoUrl: string) => void;
 }
 
-// 25 Pre-made metal club badge logos
+// Pre-made metal club badge logos. The wolf, lion, eagle, dragon, phoenix and
+// chess-knight crests (presets 09-12, 14, 15) were animals and are retired.
 const PRESET_LOGOS = [
   { id: 1, name: 'Spade Badge', file: '/club-logos/preset-01.webp' },
   { id: 2, name: 'Heart Badge', file: '/club-logos/preset-02.webp' },
@@ -29,13 +31,7 @@ const PRESET_LOGOS = [
   { id: 6, name: 'Royal Crown', file: '/club-logos/preset-06.webp' },
   { id: 7, name: 'Ace Medal', file: '/club-logos/preset-07.webp' },
   { id: 8, name: 'Shield Crest', file: '/club-logos/preset-08.webp' },
-  { id: 9, name: 'Wolf Emblem', file: '/club-logos/preset-09.webp' },
-  { id: 10, name: 'Lion Emblem', file: '/club-logos/preset-10.webp' },
-  { id: 11, name: 'Eagle Emblem', file: '/club-logos/preset-11.webp' },
-  { id: 12, name: 'Dragon Emblem', file: '/club-logos/preset-12.webp' },
   { id: 13, name: 'Skull Badge', file: '/club-logos/preset-13.webp' },
-  { id: 14, name: 'Phoenix Badge', file: '/club-logos/preset-14.webp' },
-  { id: 15, name: 'Knight Chess', file: '/club-logos/preset-15.webp' },
   { id: 16, name: 'Trophy Cup', file: '/club-logos/preset-16.webp' },
   { id: 17, name: 'Star Badge', file: '/club-logos/preset-17.webp' },
   { id: 18, name: 'Dice Badge', file: '/club-logos/preset-18.webp' },
@@ -58,21 +54,24 @@ export default function ClubLogoSelector({
   /**
    * AUDIT 2026-08-25: seeded from `currentLogo`, not from null. A club already
    * using preset-07 opened this picker with NOTHING highlighted, so the only
-   * way to find out which badge was in use was to remember. The 25 presets are
+   * way to find out which badge was in use was to remember. The presets are
    * real, distinct artwork; the picker just refused to admit which one was on.
+   * A retired animal crest is shown as no logo.
    */
   const [selectedPreset, setSelectedPreset] = useState<string | null>(
-    currentLogo && currentLogo.startsWith('/club-logos/') ? currentLogo : null
+    currentLogo && currentLogo.startsWith('/club-logos/') ? resolveClubLogoUrl(currentLogo) : null
   );
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<string | null>(currentLogo || null);
+  const [preview, setPreview] = useState<string | null>(resolveClubLogoUrl(currentLogo));
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   /** Follow the club's stored logo when the parent loads or replaces it. */
   useEffect(() => {
-    setPreview(currentLogo || null);
-    setSelectedPreset(currentLogo && currentLogo.startsWith('/club-logos/') ? currentLogo : null);
+    setPreview(resolveClubLogoUrl(currentLogo));
+    setSelectedPreset(
+      currentLogo && currentLogo.startsWith('/club-logos/') ? resolveClubLogoUrl(currentLogo) : null
+    );
   }, [currentLogo]);
 
   const handleFileSelect = async (e: ChangeEvent<HTMLInputElement>) => {

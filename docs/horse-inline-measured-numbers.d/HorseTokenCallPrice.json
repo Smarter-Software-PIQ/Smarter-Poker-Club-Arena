@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseTokenCallPrice.ts",
+  "rules": {
+    "TOKEN_CALL_COUNTED_PRICE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "TOKEN_CALL_RANGE_DISCOUNT": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

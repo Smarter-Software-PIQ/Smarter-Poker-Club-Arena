@@ -1,21 +1,26 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import {
   refreshMyPromoPlayThrough,
   type PromoPlayThroughSummary,
 } from '../../services/PromoPlayThroughService';
+import { withClubContext } from '../../utils/clubScopedPath';
 import { formatWalletChips } from '../../utils/format';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import './PromoExpiryBanner.css';
 
-function dismissKey(clubId: string, earliestExpiresAt: string | null): string {
-  return `ca:promo-expiry-dismissed:${clubId}:${earliestExpiresAt ?? '48h'}`;
+/**
+ * One dismissal is for good, for the warning it was tapped on: this club and
+ * this expiry day. By the day, because maintenance moves an expiry by minutes.
+ */
+function dismissKey(userId: string, clubId: string, expiresAt: string | null): string {
+  return `ca:promo-expiry-dismissed:${userId}:${clubId}:${expiresAt?.slice(0, 10) ?? 'unknown'}`;
 }
 
 function readDismissed(key: string): boolean {
   try {
-    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(key) === '1';
+    return typeof localStorage !== 'undefined' && localStorage.getItem(key) === '1';
   } catch {
     return false;
   }
@@ -23,8 +28,8 @@ function readDismissed(key: string): boolean {
 
 function writeDismissed(key: string): void {
   try {
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(key, '1');
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, '1');
     }
   } catch {
     // Ignore storage quota or privacy-mode restrictions.
@@ -88,7 +93,7 @@ export function PromoExpiryBanner({ clubId, onPlayNow }: PromoExpiryBannerProps)
   const expiring = summary.expiring_soon_48h;
   if (!expiring.hasExpiring || !(expiring.amount > 0)) return null;
 
-  const key = dismissKey(clubId, expiring.earliestExpiresAt);
+  const key = dismissKey(user.id, clubId, expiring.earliestExpiresAt);
   if (dismissedKey === key || readDismissed(key)) return null;
 
   const countdown = formatHoursRemaining(expiring.hoursRemaining, expiring.earliestExpiresAt);
@@ -115,9 +120,14 @@ export function PromoExpiryBanner({ clubId, onPlayNow }: PromoExpiryBannerProps)
         <span className="promo-expiry-banner__eyebrow">Promo Expiring In {countdown}</span>
         <p className="promo-expiry-banner__copy">
           <strong>{formatWalletChips(expiring.amount)} Promo Chips</strong> Expire Soon.{' '}
-          {summary.fee_remaining > 0
-            ? `Pay ${formatWalletChips(summary.fee_remaining)} More In Fees To Cash Them Out.`
-            : 'Play Now To Keep Your Progress Active.'}{' '}
+          {/* The figure covers every open promo, so it is theirs only when there is one. */}
+          {summary.open_grants === 1 && summary.fee_remaining > 0 ? (
+            `Pay ${formatWalletChips(summary.fee_remaining)} More In Fees To Cash Them Out.`
+          ) : (
+            <Link to={withClubContext('/wallet', clubId)} className="promo-expiry-banner__link">
+              See What Is Left In Your Wallet
+            </Link>
+          )}{' '}
           <PromoRulesInlineLink label="Promo Rules" className="promo-expiry-banner__link" />
         </p>
       </div>

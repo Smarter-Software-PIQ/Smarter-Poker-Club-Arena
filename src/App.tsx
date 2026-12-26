@@ -1592,8 +1592,8 @@ function FullApp() {
                   path="data"
                   element={
                     <AuthGuard>
-                      <PageErrorBoundary pageName="Club Data">
-                        <LegacyClubToolRedirect destination="data" toolName="Club Data" />
+                      <PageErrorBoundary pageName="Data">
+                        <LegacyClubToolRedirect destination="data" toolName="Data" />
                       </PageErrorBoundary>
                     </AuthGuard>
                   }
@@ -1603,7 +1603,7 @@ function FullApp() {
                   element={
                     <AuthGuard>
                       <ClubMemberGuard>
-                        <PageErrorBoundary pageName="Club Data">
+                        <PageErrorBoundary pageName="Data">
                           <ClubDataGuard>
                             {(scope) => <ClubDataSimplePage authorizedScope={scope} />}
                           </ClubDataGuard>

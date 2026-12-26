@@ -5,8 +5,8 @@
  * A replay line: { hand, seat, street, k, arms: { <arm>: { perSeed: [{ seed, action, amount, notes: { <getter>: <note> } }] } } }.
  */
 // The reading is the one of testing/optionPairPerSeed.ts (pairViolationsPerSeed, #14224), written here again in a few
-// lines: this module is compiled into the runtime build, which never includes src/testing (tsconfig.runtime.json), so
-// it cannot import it. The law beside this file holds the two readings equal on the same rows.
+// lines, from when this module was compiled into the runtime build, which never includes src/testing. Since 2026-12-25
+// tsconfig.runtime.json leaves it out too: only server/scripts/option-pair-bar.ts reads it, run from source. The law beside this file holds the two readings equal on the same rows.
 
 export type PairAnswer = readonly [action: string, amount: number | null];
 export interface PairSeedRow {

@@ -240,7 +240,7 @@ function standing(c: PromoCampaign): string | null {
     case 'soon':
       return `Opens ${when(c.opensAt)}`;
     case 'waiting':
-      return `Your ${promoChips(c.amount)} Chips Unlock ${when(c.readyAt)}`;
+      return `Your ${promoChips(c.amount)} Chips Are Ready To Claim ${when(c.readyAt)}`;
     case 'open':
       return isDepositKind(c.kind) ? `Your ${promoChips(c.amount)} Bonus Chips Are Ready` : null;
     case 'deposit':
@@ -277,7 +277,7 @@ function standing(c: PromoCampaign): string | null {
 /** What it pays and its terms, always from the campaign's own numbers. */
 function terms(c: PromoCampaign): string | null {
   const through = c.playThrough
-    ? `${promoChips(c.playThrough)}x Play Through${
+    ? `Cash Out After ${promoChips(c.playThrough)}x In Fees${
         c.winningsPlayThrough ? `, ${promoChips(c.winningsPlayThrough)}x On Winnings` : ''
       }`
     : null;
