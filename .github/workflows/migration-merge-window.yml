@@ -66,6 +66,7 @@ on:
         options: [sweep, keep]
 
 permissions:
+  checks: read # a pull request whose required check failed holds no turn
   contents: read
   pull-requests: read
   statuses: write
