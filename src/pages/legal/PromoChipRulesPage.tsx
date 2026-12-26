@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { withClubContext } from '../../utils/clubScopedPath';
+import { PROMO_CASHOUT_LIMIT_TIMES } from '../../components/legal/promoPlayThroughTerms';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import './PromoChipRulesPage.css';
 
 const EXAMPLES = [10, 25, 50, 100];
+/** What 25 free chips can cash out, with this much deposited. */
+const exampleLimit = (deposited: number) =>
+  (25 * PROMO_CASHOUT_LIMIT_TIMES + deposited).toLocaleString();
 
 function PromoExample() {
   const [chips, setChips] = useState(25);
@@ -133,7 +137,7 @@ export default function PromoChipRulesPage() {
               <p>
                 Free Chips You Cannot Cash Out Yet Expire After 30 Days. Maintenance Time Does Not
                 Count Against You. Winnings From Them Expire After 30 Days Without Playing, Even If
-                You Have Deposited. Free Chips Your Club Or Agent Sends From December 28 Go Back
+                You Have Deposited. Free Chips Your Club Or Agent Sends From December 26 Go Back
                 After 7 Days If You Do Not Play A Hand Or Event.
               </p>
             </details>
@@ -171,12 +175,13 @@ export default function PromoChipRulesPage() {
             <details>
               <summary className="arena-ledger-row">How Much Can I Cash Out?</summary>
               <p>
-                Up To 10 Times The Free Chips You Were Given, Plus What You Deposited. Once You Have
-                Deposited 100 Chips, That Limit Is Gone.
+                Up To {PROMO_CASHOUT_LIMIT_TIMES} Times The Free Chips You Were Given, Plus What You
+                Deposited. Once You Have Deposited 100 Chips, That Limit Is Gone.
               </p>
               <p>
-                <strong>Example</strong> · You Get 25 Free Chips. You Can Cash Out Up To 250.
-                Deposit 50 And It Is 300. Deposit 100 And There Is No Limit.
+                <strong>Example</strong> · You Get 25 Free Chips. You Can Cash Out Up To{' '}
+                {exampleLimit(0)}. Deposit 50 And It Is {exampleLimit(50)}. Deposit 100 And There Is
+                No Limit.
               </p>
             </details>
             <details>
