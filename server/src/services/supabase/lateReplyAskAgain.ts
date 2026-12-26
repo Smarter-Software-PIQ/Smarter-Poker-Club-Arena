@@ -31,12 +31,39 @@
  * each read on production before it was named. A write that is not in the list
  * is never repeated here: its caller owns the unknown outcome, as before.
  *
+ * THE HAND SAVE (December 26). In the gateway stall of December 25, 9:49:50 PM
+ * CST, 8 of the 20 late tournament hands waited on their own save, up to
+ * 15.8 s. Its caller already sends the identical save again, but only after
+ * the whole deadline. See HAND_SAVE_DOORS for why a copy is safe and how its
+ * answer is judged.
+ *
  * WHAT DOES NOT CHANGE. The deadline, the caller's abort and the bulkhead
  * permit (the copy travels under the permit the request already holds). The
  * original's own answer is final whatever its status; a copy's answer counts
  * only when it is a success, so a copy can never turn a request that worked
- * into a refusal.
+ * into a refusal. The hand save is stricter still (HAND_SAVE_DOORS).
  */
+
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+const tableLoop = new AsyncLocalStorage<true>();
+
+/**
+ * Run a table's own dealing loop. Everything it reads is a read its table
+ * waits on, so no call site can be forgotten.
+ *
+ * A tournament table already says so through its event's authority. A cash
+ * table never did: on December 25 at 9:49:50 PM CST one waited 17.0 s on
+ * fn_nit_status and another 13.5 s on its hand number, and naming fn_nit_status
+ * below did not help, because the name counts only where a table is waiting.
+ */
+export function runAsATablesOwnLoop<T>(work: () => Promise<T>): Promise<T> {
+  return tableLoop.run(true, async () => await work());
+}
+
+export function isATablesOwnLoop(): boolean {
+  return tableLoop.getStore() === true;
+}
 
 /** When a copy is sent, measured from the original. Both land inside the 3.35 s a folded hand is owed. */
 export const LATE_REPLY_ASK_AGAIN_AT_MS: readonly number[] = [1_000, 2_500];
@@ -67,6 +94,41 @@ const DOORS_A_TABLE_ALWAYS_WAITS_ON: ReadonlySet<string> = new Set([
   'fn_ca_operator_floor_state',
 ]);
 
+/**
+ * The two doors that save a finished hand, each with the words that mean "saved".
+ *
+ * Both take one exclusive transaction lock on this table and hand number before
+ * anything else (smarter_private.assert_retained_hand_submission), so two copies
+ * run one after the other and the second is answered from the first one's
+ * record: `replay: true`. Neither can save or pay a hand twice.
+ *
+ * These doors also refuse with HTTP 200 and `success: false`, and two copies
+ * that cross may refuse each other (F06_HAND_DISPATCH_BUSY). A refusal from any
+ * copy, the original included, therefore says nothing while another is open:
+ * the caller treats some refusals as final and stops the table.
+ */
+export const HAND_SAVE_DOORS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['fn_ca_retain_hand_submission', ['retained']],
+  ['fn_ca_commit_hand_submission', ['success', 'atomic_hand_commit']],
+]);
+
+export type SavedAnswer = (response: Response) => Promise<boolean>;
+
+/** For a hand save, tells "saved" from every other answer; undefined for any other request. */
+export function handSaveAnswer(input: unknown): SavedAnswer | undefined {
+  const fields = HAND_SAVE_DOORS.get(RPC_PATH.exec(pathOf(input) ?? '')?.[1] ?? '');
+  if (fields === undefined) return undefined;
+  return async (response) => {
+    if (!response.ok) return false;
+    try {
+      const body = (await response.clone().json()) as Record<string, unknown> | null;
+      return fields.every((field) => body?.[field] === true);
+    } catch {
+      return false;
+    }
+  };
+}
+
 export const ASK_AGAIN_SAFE_RPCS: ReadonlySet<string> = new Set([
   ...DOORS_A_TABLE_ALWAYS_WAITS_ON,
   // Answers whether a satellite's field has reached its tickets; it settles
@@ -78,6 +140,9 @@ export const ASK_AGAIN_SAFE_RPCS: ReadonlySet<string> = new Set([
   // Pure reads of the cash hand boundary.
   'fn_cash_seat_moves_pending',
   'fn_nit_status',
+  // Takes the next number from one platform-wide counter. A second answer only
+  // skips a number, as its caller's own three attempts already do.
+  'fn_next_hand_number',
 ]);
 
 const RPC_PATH = /^\/rest\/v1\/rpc\/([A-Za-z0-9_]+)$/;
@@ -95,7 +160,7 @@ function pathOf(input: unknown): string | null {
 
 /**
  * May this request be sent twice? `tableIsWaiting` is true when it runs under
- * an event's authority or a cash table's critical scope. Some doors are
+ * an event's authority, a cash table's critical scope or a table's own loop. Some doors are
  * always waited on by the table that sent them.
  */
 export function mayAskAgain(
@@ -108,7 +173,9 @@ export function mayAskAgain(
   const rpc = RPC_PATH.exec(path)?.[1];
   if (rpc !== undefined)
     return (
-      DOORS_A_TABLE_ALWAYS_WAITS_ON.has(rpc) || (tableIsWaiting && ASK_AGAIN_SAFE_RPCS.has(rpc))
+      DOORS_A_TABLE_ALWAYS_WAITS_ON.has(rpc) ||
+      HAND_SAVE_DOORS.has(rpc) ||
+      (tableIsWaiting && ASK_AGAIN_SAFE_RPCS.has(rpc))
     );
   const verb = (method ?? 'GET').toUpperCase();
   return tableIsWaiting && (verb === 'GET' || verb === 'HEAD');
@@ -158,16 +225,24 @@ export interface AnsweredRequest {
  * original's answer whatever it is, or with the first copy that succeeds.
  * Rejects only when nothing is left that could answer. Every request still
  * open when this settles is aborted and stops counting as in flight.
+ *
+ * With `saved` (a hand save) the first answer that says "saved" wins, whoever
+ * gave it. A refusal waits for every open copy. If none says "saved", the
+ * original's refusal is the answer only when every copy also answered; when a
+ * copy's outcome is unknown, so is the save's, and the caller sends it again.
  */
 export function askAgainWhenTheReplyIsLate(
   send: (signal: AbortSignal) => Promise<Response>,
-  parent: AbortSignal
+  parent: AbortSignal,
+  saved?: SavedAnswer
 ): Promise<AnsweredRequest> {
   return new Promise<AnsweredRequest>((resolve, reject) => {
     const open = new Map<AbortController, () => void>();
     const timers = new Set<ReturnType<typeof setTimeout>>();
     let settled = false;
     let originalError: unknown;
+    let originalRefusal: AnsweredRequest | undefined;
+    let copyError: unknown;
 
     const settle = (finish: () => void): void => {
       if (settled) return;
@@ -181,6 +256,15 @@ export function askAgainWhenTheReplyIsLate(
       }
     };
     const onParentAbort = (): void => settle(() => reject(parent.reason));
+
+    /** A hand save answered something other than "saved", or one of its copies died. */
+    const settleUnsaved = (): void => {
+      if (open.size > 0) return;
+      const refusal = originalRefusal;
+      if (refusal !== undefined && copyError === undefined) settle(() => resolve(refusal));
+      else
+        settle(() => reject(originalError ?? copyError ?? new Error('hand_save_outcome_unknown')));
+    };
 
     const launch = (isCopy: boolean): void => {
       const controller = new AbortController();
@@ -197,7 +281,23 @@ export function askAgainWhenTheReplyIsLate(
         sent = Promise.reject(error);
       }
       sent.then(
-        (response) => {
+        async (response) => {
+          if (saved !== undefined) {
+            const elapsedMs = performance.now() - startedAt;
+            const isSaved = await saved(response);
+            close();
+            if (settled) return;
+            if (!isSaved) {
+              if (!isCopy) originalRefusal = { response, elapsedMs };
+              settleUnsaved();
+              return;
+            }
+            settle(() => {
+              if (isCopy) count('copy_won');
+              resolve({ response, elapsedMs });
+            });
+            return;
+          }
           close();
           if (isCopy && response.status >= 400) {
             // Only the original may refuse. If it already failed, that failure
@@ -213,6 +313,11 @@ export function askAgainWhenTheReplyIsLate(
         (error: unknown) => {
           close();
           if (!isCopy) originalError = error;
+          else copyError = error;
+          if (saved !== undefined) {
+            settleUnsaved();
+            return;
+          }
           if (open.size === 0) settle(() => reject(originalError ?? error));
         }
       );
