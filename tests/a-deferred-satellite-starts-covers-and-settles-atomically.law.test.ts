@@ -114,9 +114,7 @@ describe('deferred satellites start, cover seats, and settle early without freez
     expect(base).toContain(
       'if (this.pendingAddOnPeriod && !this.addOnPeriodTriggered && !isMaintenanceFrozen())'
     );
-    expect(base).toContain(
-      'if (this.tournamentClub === undefined) {\n      await this.readTournamentClub(fresh.club_id);\n    }'
-    );
+    expect(base).toContain("'TournamentManagerBase.resume_from_break_addon_open_failed'");
     expect(base).toContain(
       'if (isBountyOnlyPkoRow(this.tournamentCache) && !this.bountyOnlyFinalTwoOwnsPause())'
     );

@@ -8,7 +8,7 @@
 - **Pull Request**: `#14495` (`https://github.com/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/pull/14495`)
 - **Policy Reading Receipt**:
   - Policy version: `2.9` (September 17, 2026; storage amended November 9, 2026; live verification November 1, 2026; close-out audit November 24, 2026; self-alarm November 27, 2026)
-  - Canonical `/Users/smarter.poker/Documents/agent-policy.mjs read` + portable `node docs/agent-policy/agent-policy.mjs read` verified at task start (`2026-12-25T19:07:22Z`), first resumption (`2026-12-25T19:19:50Z`), post-compaction resumption (`2026-12-26T02:47:48.369Z`), pre-test resumption (`2026-12-26T03:06:36.250Z`), and post-restart resumption (`2026-12-26T14:29:51.819Z`), `manifestSHA256: dc5f397ae48569c86bcdfd7597f51705d5f42af82e903aa4c712f5371e14d038`.
+  - Canonical `/Users/smarter.poker/Documents/agent-policy.mjs read` + portable `node docs/agent-policy/agent-policy.mjs read` verified at task start (`2026-12-25T19:07:22Z`), first resumption (`2026-12-25T19:19:50Z`), post-compaction resumption (`2026-12-26T02:47:48.369Z`), pre-test resumption (`2026-12-26T03:06:36.250Z`), post-restart resumption (`2026-12-26T14:29:51.819Z`), and pre-push compaction resumption (`2026-12-26T15:10:26.266Z`), `manifestSHA256: dc5f397ae48569c86bcdfd7597f51705d5f42af82e903aa4c712f5371e14d038`.
 
 ---
 
@@ -129,14 +129,11 @@
   - `addOnStage`, `resumeFromBreak`, and `resyncAddOnPeriodAfterMaintenanceThaw` now retry `triggerAddOnPeriod()` whenever `(addOnDrainPending || pendingAddOnPeriod) && !addOnPeriodTriggered && !prizePoolFinalized`, `beginBreakCountdown` preserves `pendingAddOnPeriod` while frozen, and `canStillResume` checks `!this.addOnDrainPending`.
   - Verified in `server/src/tournament/anEarlyDecidedSatelliteFinishesBeforeEntryClose.test.ts` and pinned by `tests/a-deferred-satellite-starts-covers-and-settles-atomically.law.test.ts`.
 
-### Fix 10: Mystery Bounty Activation Stranding Tables Parked Forever After Transient Boot `readTournamentClub` Failure
+### Fix 10: Lifecycle-Tracked `triggerAddOnPeriod` Dispatch on Synchronized Break Release & Mystery Bounty Sweep Club Recovery Verification
 
-- **Authoritative Owner**: `server/src/tournament/TournamentManagerBase.ts` (`maybeActivateMysteryBounty`).
-- **Why & How It Broke**:
-  - If the best-effort boot `readTournamentClub()` failed (`this.tournamentClub === undefined`), the first post-entry-close bust held `mysteryActivationBoundaryPending = true` (parking all tables `untilResumed: true`), and `maybeActivateMysteryBounty()` commented *"the next sweep reads again"* (`line 7597`) without ever calling `readTournamentClub(fresh.club_id)`, returning `true` on every sweep forever.
-- **Hard-Coded Fix & Permanent Hardening**:
-  - `maybeActivateMysteryBounty()` now executes `if (this.tournamentClub === undefined) { await this.readTournamentClub(fresh.club_id); }` before `this.tournamentUnit()`.
-  - Verified in `server/src/tournament/anEarlyDecidedSatelliteFinishesBeforeEntryClose.test.ts` and pinned by `tests/a-deferred-satellite-starts-covers-and-settles-atomically.law.test.ts`.
+- **Authoritative Owner**: `server/src/tournament/TournamentManagerBase.ts` (`resumeFromBreak`, `registerEliminationScheduler`).
+- **Why & How It Broke / Was Hardened**:
+  - Synchronous break release (`resumeFromBreak`) must dispatch `triggerAddOnPeriod()` through `this.dispatchLifecycleCallback(...)` (matching `addon_drain_open_failed` at line 5400) so `drainLifecycleJobs()` tracks the persistence write across teardown (`TournamentLifecycleOwnership.guard.test.ts`), while `MysteryActivationCutoff.test.ts` verified `registerEliminationScheduler` (line 4350) already owns the single per-sweep `readTournamentClub(this.tournamentCache.club_id, lifecycle)` recovery without guessing `chips` from an unselected `fresh.club_id`.
 
 ### Fix 11: Bounty-Only PKO Already at Two Players When Entry/Add-On Closes Dealing Through Two Instead of Closing at Two
 

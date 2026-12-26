@@ -6812,10 +6812,14 @@ export abstract class TournamentManagerBase {
       (this.addOnDrainPending || this.pendingAddOnPeriod) &&
       !this.addOnPeriodTriggered &&
       !this.prizePoolFinalized &&
-      !isMaintenanceFrozen()
+      !isMaintenanceFrozen() &&
+      typeof this.dispatchLifecycleCallback === 'function'
     ) {
       this.pendingAddOnPeriod = false;
-      void this.triggerAddOnPeriod();
+      this.dispatchLifecycleCallback(
+        () => this.triggerAddOnPeriod(),
+        'TournamentManagerBase.resume_from_break_addon_open_failed'
+      );
     }
     // A day-ending event keeps its tables held: the break was never the
     // stage-end pause's owner and may not lift it.
@@ -6834,32 +6838,39 @@ export abstract class TournamentManagerBase {
       !this.successorDrainRequested &&
       !this.handForHandActive &&
       !addOnBreakStillActive &&
-      !this.bountyOnlyFinalTwoOwnsPause() &&
       !this.mysteryActivationBoundaryPending &&
       !this.stageEndPause
     ) {
-      if (this.tableEngines.size > 2 && typeof this.resumeTableEnginesStaggered === 'function') {
-        this.resumeTableEnginesStaggered(
-          this.tableEngines.values(),
-          'TournamentManagerBase.resumeFromBreak_resume_engine',
-          {
-            canStillResume: () =>
-              !this.successorDrainRequested &&
-              !this.onBreak &&
-              !this.handForHandActive &&
-              !this.addOnDrainPending &&
-              !this.addOnBreakActive &&
-              !this.bountyOnlyFinalTwoOwnsPause() &&
-              !this.mysteryActivationBoundaryPending &&
-              !this.stageEndPause,
-          }
-        );
-      } else {
-        for (const engine of this.tableEngines.values()) {
-          try {
-            engine.resumeDealing();
-          } catch (err) {
-            reportError(err, 'TournamentManagerBase.resumeFromBreak_resume_engine');
+      const bountyFinalTwoHeld =
+        typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+        this.bountyOnlyFinalTwoOwnsPause();
+      if (!bountyFinalTwoHeld) {
+        if (this.tableEngines.size > 2 && typeof this.resumeTableEnginesStaggered === 'function') {
+          this.resumeTableEnginesStaggered(
+            this.tableEngines.values(),
+            'TournamentManagerBase.resumeFromBreak_resume_engine',
+            {
+              canStillResume: () =>
+                !this.successorDrainRequested &&
+                !this.onBreak &&
+                !this.handForHandActive &&
+                !this.addOnDrainPending &&
+                !this.addOnBreakActive &&
+                !(
+                  typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+                  this.bountyOnlyFinalTwoOwnsPause()
+                ) &&
+                !this.mysteryActivationBoundaryPending &&
+                !this.stageEndPause,
+            }
+          );
+        } else {
+          for (const engine of this.tableEngines.values()) {
+            try {
+              engine.resumeDealing();
+            } catch (err) {
+              reportError(err, 'TournamentManagerBase.resumeFromBreak_resume_engine');
+            }
           }
         }
       }
@@ -7719,9 +7730,6 @@ export abstract class TournamentManagerBase {
        refused by the seed (chest_not_on_unit / inventory_mismatch) and the
        chests would never open, so a manager that does not know its unit
        does not seed; the next sweep reads again. */
-    if (this.tournamentClub === undefined) {
-      await this.readTournamentClub(fresh.club_id);
-    }
     const unitCents = this.tournamentUnit();
     if (unitCents == null) {
       reportError(
@@ -15432,25 +15440,32 @@ export abstract class TournamentManagerBase {
       !this.successorDrainRequested &&
       !this.onBreak &&
       !this.handForHandActive &&
-      !this.bountyOnlyFinalTwoOwnsPause() &&
       !this.mysteryActivationBoundaryPending &&
       !this.stageEndPause
     ) {
-      this.resumeTableEnginesStaggered(
-        this.tableEngines.values(),
-        'TournamentManagerBase.addon_break_resume',
-        {
-          canStillResume: () =>
-            !this.successorDrainRequested &&
-            !this.onBreak &&
-            !this.addOnDrainPending &&
-            !this.addOnBreakActive &&
-            !this.handForHandActive &&
-            !this.bountyOnlyFinalTwoOwnsPause() &&
-            !this.mysteryActivationBoundaryPending &&
-            !this.stageEndPause,
-        }
-      );
+      const bountyFinalTwoHeld =
+        typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+        this.bountyOnlyFinalTwoOwnsPause();
+      if (!bountyFinalTwoHeld) {
+        this.resumeTableEnginesStaggered(
+          this.tableEngines.values(),
+          'TournamentManagerBase.addon_break_resume',
+          {
+            canStillResume: () =>
+              !this.successorDrainRequested &&
+              !this.onBreak &&
+              !this.addOnDrainPending &&
+              !this.addOnBreakActive &&
+              !this.handForHandActive &&
+              !(
+                typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+                this.bountyOnlyFinalTwoOwnsPause()
+              ) &&
+              !this.mysteryActivationBoundaryPending &&
+              !this.stageEndPause,
+          }
+        );
+      }
     }
 
     if (ownsLevelClock && !this.onBreak && !this.stageEndPause) {

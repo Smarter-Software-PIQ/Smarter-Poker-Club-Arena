@@ -173,53 +173,29 @@ describe('table-park dealing transitions recover cleanly across add-on drains, m
     expect(m.pendingAddOnPeriod).toBe(false);
   });
 
-  it('re-reads tournamentClub inside maybeActivateMysteryBounty when boot readTournamentClub left it undefined', async () => {
-    const m: any = new TournamentManager(EVENT, {} as any, id(9), performance.now() + 60_000);
-    m.running = true;
-    m.isRunning = () => true;
-    m.prizePoolFinalized = true;
-    m.tournamentEntryWindowClosed = true;
-    m.mysteryBountyStage = 'pending';
-    m.tournamentClub = undefined;
-    m.allTablesBetweenHands = () => true;
-    m.holdMysteryActivationBoundary = vi.fn();
+  it('keeps a finalized 2-player bounty-only PKO parked across finishAddOnBreak instead of unparking a heads-up deal', async () => {
+    const { m, engine } = cohortSatelliteManager(2);
+    m.isCohortSatellite = () => false;
     m.tournamentCache = {
       id: EVENT,
-      club_id: id(55),
-      is_mystery_bounty: true,
-      mystery_bounty_stage: 'pending',
-      mystery_bounty_activation: 'entry_close',
+      format_contract: 'mtt-v2',
+      tournament_type: 'MTT',
+      is_pko: true,
+      is_mystery_bounty: false,
+      buy_in_amount: '0.00',
+      guaranteed_prize: '0.00',
+      prize_pool: '0.00',
+      bounty_pool: '120.00',
+      prize_pool_finalized: true,
     };
-    vi.spyOn(supabase, 'from').mockImplementation(((table: string) => {
-      const q: Record<string, any> = {};
-      for (const step of ['select', 'eq', 'order']) q[step] = () => q;
-      q.range = async () => ({
-        data: table === 'tournament_players' ? Array.from({ length: 12 }, (_, i) => ({ id: `p${i}`, rebuys: 0 })) : [],
-        count: table === 'tournament_players' ? 12 : 0,
-        error: null,
-      });
-      q.maybeSingle = async () => ({
-        data: {
-          id: EVENT,
-          club_id: id(55),
-          is_mystery_bounty: true,
-          mystery_bounty_stage: 'pending',
-          bounty_pool: 0,
-        },
-        error: null,
-      });
-      return q as never;
-    }) as never);
-    const readClub = vi.spyOn(m, 'readTournamentClub').mockImplementation(async () => {
-      m.tournamentClub = { asset: 'chips', is_platform: false, union_id: id(1) };
-    });
+    m.prizePoolFinalized = true;
+    m.addOnBreakActive = true;
+    m.addOnBreakOwnsPause = true;
+    m.bountyOnlyFinalTwoOwnsPause = () => true;
+    m.syncTournamentHudSnapshot = vi.fn();
 
-    const stillHolding = await m.maybeActivateMysteryBounty(5);
-    expect(readClub).toHaveBeenCalledWith(id(55));
-    expect(stillHolding).toBe(false);
-    expect(
-      rpc.report.mock.calls.some((c) => c[1] === 'Tournament.mystery_bounty_unit_unknown')
-    ).toBe(false);
+    await m.finishAddOnBreak();
+    expect(engine.resumeDealing).not.toHaveBeenCalled();
   });
 
   it('parks a 2-player bounty-only PKO table and wakes an immediate sweep when markPrizePoolFinalized closes entry', () => {
