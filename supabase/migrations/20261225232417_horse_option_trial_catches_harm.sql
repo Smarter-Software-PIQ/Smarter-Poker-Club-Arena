@@ -703,6 +703,8 @@ DECLARE
   v_id      uuid;
 BEGIN
   PERFORM public.fn_ca_horse_option_trial_stop_reason(gen_random_uuid());
+  PERFORM public.fn_ca_horse_option_trial_harm(gen_random_uuid());
+  PERFORM public.fn_ca_horse_option_trial_trips(gen_random_uuid());
   PERFORM public.fn_ca_horse_option_trial_effective();
   SELECT s.option INTO v_opt FROM public.ca_horse_style_switch s
    WHERE s.state = 'on'
@@ -733,6 +735,8 @@ BEGIN
     END;
     SELECT x.trial_id INTO v_id FROM public.ca_horse_option_trial x WHERE x.status = 'running';
     IF public.fn_ca_horse_option_trial_stop_reason(v_id) IS NOT NULL
+       OR public.fn_ca_horse_option_trial_harm(v_id) ->> 'stop' IS NOT NULL
+       OR public.fn_ca_horse_option_trial_trips(v_id) <> 0
        OR public.fn_ca_horse_option_trial_effective() ->> 'version' <> '2' THEN
       RAISE EXCEPTION 'a new trial with no receipt must run';
     END IF;
