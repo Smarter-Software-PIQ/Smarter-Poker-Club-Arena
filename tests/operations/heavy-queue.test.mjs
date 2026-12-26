@@ -29,6 +29,8 @@ function env(q, extra = {}) {
     CA_HEAVY_QUEUE_LOAD_FILE: '',
     CA_HEAVY_QUEUE_MEMORY_GUARD: 'off',
     CA_HEAVY_QUEUE_PRESSURE_FILE: '',
+    CA_HEAVY_QUEUE_SWAP_CEILING_MB: '0',
+    CA_HEAVY_QUEUE_SWAP_FILE: '',
     CA_HEAVY_QUEUE_LEGACY_DIRS: '',
     HQ_HELD_TICKET: '',
     ...extra,
@@ -199,6 +201,36 @@ test('a waiter is told its place and an ETA from recent run lengths; a release r
   assert.match(rb.err, /place 1 in the waiting line, about 10 min \(a heavy job typically runs 10 min\)/);
   const hist = lines(join(q, 'history'));
   assert.equal(hist.length, 5, 'A and B each recorded a run length');
+});
+
+test('swap usage above the ceiling holds a free slot while another job runs; below ceiling admits', async () => {
+  for (const [swapMb, expected] of [
+    ['30000', ['A start admitted', 'A end', 'B start admitted', 'B end']],
+    ['1024', ['A start admitted', 'B start admitted', 'B end', 'A end']],
+    ['not-a-number', ['A start admitted', 'B start admitted', 'B end', 'A end']],
+  ]) {
+    const q = fresh();
+    const pressure = join(q, 'pressure');
+    const swap = join(q, 'swap');
+    writeFileSync(pressure, '1\n');
+    writeFileSync(swap, swapMb + '\n');
+    const log = join(q, 'log');
+    const extra = {
+      CA_HEAVY_QUEUE_SLOTS: '2',
+      CA_HEAVY_QUEUE_MEMORY_GUARD: 'on',
+      CA_HEAVY_QUEUE_PRESSURE_FILE: pressure,
+      CA_HEAVY_QUEUE_SWAP_CEILING_MB: '24576',
+      CA_HEAVY_QUEUE_SWAP_FILE: swap,
+    };
+    const a = job(q, 'A', 1.2, log, extra);
+    await sleep(400);
+    const b = job(q, 'B', 0.1, log, extra);
+    const [, rb] = await Promise.all([a, b]);
+    assert.deepEqual(lines(log), expected, 'swap MiB ' + swapMb);
+    if (swapMb === '30000') {
+      assert.match(rb.err, /swap=30000MiB>=24576MiB/);
+    }
+  }
 });
 
 test('the queue lives in one fixed place whatever drives are attached', () => {
