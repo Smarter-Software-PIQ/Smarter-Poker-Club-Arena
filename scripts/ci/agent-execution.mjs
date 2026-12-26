@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { declaredContractSelection, nativeContractInventory } from './source-contract-inventory.mjs';
 export { inputFingerprint, reusableEvidence, readProviderEvidence, operationTransition, updateOperation, failureDisposition, summarizeMetrics } from './vendor/agentExecution.mjs';
 const git = (root, ...args) => execFileSync('git', args, {
-  cwd: root, encoding: 'utf8', timeout: 30000, maxBuffer: 64 * 1024 * 1024,
+  cwd: root, encoding: 'utf8', timeout: 120000, maxBuffer: 64 * 1024 * 1024,
   env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
   stdio: ['ignore', 'pipe', 'pipe'],
 }).trim();
