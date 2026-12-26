@@ -2752,6 +2752,20 @@ export function useProtectedCardLayout(
                 ),
             ])
           );
+        // The smallest page (340px, closed hands) can hold no strictly owned spot
+        // for a wager. Moving chairs about to look for one took this layout
+        // 22 seconds in a single pass, and failed. When every wager it was for
+        // has clear felt at its own seat's edge, that is the answer.
+        const standsBeside =
+          window.innerWidth <= 340 &&
+          !compactNine &&
+          entries.every((entry, index) => {
+            const slot = placements?.[index];
+            return (
+              (slot && !obstacles.some((obstacle) => markerTouches(slot, obstacle))) ||
+              entry.edge.length > 0
+            );
+          });
         // An individually clear lane can still be consumed by another wager.
         // On compact rings prove the whole assignment against fresh geometry
         // before committing the smallest local owner/rival spacing transaction.
@@ -2760,6 +2774,7 @@ export function useProtectedCardLayout(
           artwork.canMove() &&
           page.getAttribute('data-seats') === '9' &&
           window.innerWidth <= 480 &&
+          !standsBeside &&
           entries.some(
             (entry, index) =>
               !placements?.[index] ||
@@ -3171,7 +3186,6 @@ export function useProtectedCardLayout(
               ? undefined
               : candidate;
           if (!next) {
-            unresolved = true;
             // No clear spot of its own: it stays at its rest point in front of
             // its player, never in front of somebody else.
             for (const name of ['--bet-offset-x', '--bet-offset-y', '--collect-dx', '--collect-dy'])
@@ -3185,7 +3199,7 @@ export function useProtectedCardLayout(
                 retainedWagerTouches(rest, plate.getBoundingClientRect())
               );
             const beside =
-              hidesStack &&
+              (hidesStack || standsBeside) &&
               entries[i].edge.find(
                 (slot) =>
                   ![...permanentKeepouts, ...placedWagers].some((other) =>
@@ -3194,8 +3208,10 @@ export function useProtectedCardLayout(
               );
             if (beside) {
               commitWager(bet, beside, rest);
+              obstacles.push(beside);
+              hardObstacles.push(beside);
               placedWagers.push(beside);
-            }
+            } else unresolved = true;
             continue;
           }
           commitWager(bet, next, box);

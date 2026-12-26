@@ -38,6 +38,12 @@ button and 26 on the pot.
 Same 198 states after: 0 nearer another player, 0 on the pot, 8 touches, all on
 the shortest table measured and between one player's own markers.
 
+A page laid out at 340px (production phones are laid out at 600) can hold no
+strictly owned spot at all. Main spent 22 seconds in one pass moving chairs to
+look for one; with the stricter rule that search ran to exhaustion in 73. When
+each such wager has clear felt at its own seat's edge it now stands there and
+the search is skipped: the browser case for that page went from 57 s to 13 s.
+
 ## What stops it coming back
 
 - `tests/a-bet-sits-in-front-of-its-own-player.law.test.ts` holds ZoeA's
