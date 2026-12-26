@@ -39,8 +39,11 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Club Data reports one Pacific day; a heartbeat must not become a midnight test.
-vi.hoisted(() => {
-  vi.setSystemTime(new Date('2026-10-23T18:00:00Z'));
+// Set again before every test: useRealTimers() in afterEach gives the wall clock back.
+const MIDDAY = vi.hoisted(() => {
+  const midday = new Date('2026-10-23T18:00:00Z');
+  vi.setSystemTime(midday);
+  return midday;
 });
 
 const ids = vi.hoisted(() => ({
@@ -505,7 +508,7 @@ function defaultRpc(fn: string, args: Record<string, unknown> = {}) {
 const count = (fn: string) => svc.rpc.mock.calls.filter(([name]) => name === fn).length;
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: MIDDAY });
   visibility = 'visible';
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
   harness.tabReturns.clear();
@@ -852,6 +855,10 @@ describe('Club Data (ClubDataPage)', () => {
     expect(ledger() - firstLedger).toBeGreaterThanOrEqual(1);
     expect(statement() - firstStatement).toBeLessThanOrEqual(2);
     expect(cached().length).toBeGreaterThanOrEqual(cachedBefore);
+  });
+
+  it('starts every test at midday, never at the wall clock', () => {
+    expect(Math.abs(Date.now() - MIDDAY.getTime())).toBeLessThan(60_000);
   });
 
   it('reads nothing while the tab is hidden, poll included, and once on return', async () => {

@@ -44,3 +44,7 @@ the read landed, and it refused a click on a row it showed as disabled.
 
 **What keeps it fixed.** The test now also runs with the roster read held back until the next send
 has started. Those two cases fail every time with the old helper and pass with the new one.
+
+## Club Data refresh floor at midnight Pacific
+
+`a-background-refresh-never-blanks-an-operator-page` failed in CI at 1:58 AM Chicago with "expected 3 to be less than or equal to 2". The page rolls its report to the new day at midnight Pacific, which is a correct extra read, and the test's two simulated minutes crossed it. The file already pinned midday, but `useRealTimers()` after the first test gave the wall clock back. The clock is now set before every test, and a case checks it. Starting the old test at 1:58:56, 1:58:58 or 1:59:57 AM Chicago fails it every time.
