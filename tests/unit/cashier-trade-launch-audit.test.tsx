@@ -2887,7 +2887,7 @@ it.each(['player', 'agent', 'owner'])(
     fireEvent.change(note, { target: { value: 'Please Review My Request' } });
     expect(note).toHaveValue('Please Review My Request');
     expect(
-      within(sheet).getByText(/Chips Will Be Locked Until Your Agent Approves/i)
+      within(sheet).getByText(/Chips Will Be Held Until Your Agent Approves/i)
     ).toBeInTheDocument();
     expect(state.rpcCalls.some((call) => call.name === 'fn_cashout_request_v2')).toBe(false);
     // A page, so it replaces the Cashier, and Back returns to it.
