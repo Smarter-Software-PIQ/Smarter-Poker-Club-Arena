@@ -214,4 +214,15 @@ describe("the install watch's hour starts when the dispatcher may send", () => {
       'do NOT hand-dispatch Apply Merged Migration, an install now strands the active cutover certificate'
     );
   });
+
+  it('pages only the oldest head-of-line blocker in version order (20261226144100, alerts 464143..464149)', () => {
+    const corpus = migrationCorpus();
+    const hol = corpus.find(({ name }) =>
+      name.includes('migration_install_watch_pages_only_the_oldest_blocker')
+    );
+    expect(hol, 'head-of-line blocker migration must exist').toBeDefined();
+    expect(hol!.sql).toContain('HEAD-OF-LINE BLOCKER ONLY (20261226144100)');
+    expect(hol!.sql).toContain('CONTINUE WHEN v_pending > 1;');
+    expect(hol!.sql).toContain('newer merged migration(s) are waiting behind it in version order.');
+  });
 });
