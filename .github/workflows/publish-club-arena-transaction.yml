@@ -28,8 +28,10 @@ on:
         type: string
 
 jobs:
-  # Retention qualifies the CURRENT source tests and preserves the already
-  # published immutable bytes. It never writes the origin or fabricates dist.
+  # Retention preserves the already published immutable bytes. It never writes
+  # the origin or fabricates dist. Nothing ships, so the client tests are skipped
+  # (2026-12-26) and this receipt says nothing about them; a run with a failed or
+  # cancelled test still retains nothing.
   retain-runtime:
     if: >-
       github.repository_id == '1132369872' && github.ref == 'refs/heads/main' && github.workflow_ref == format('{0}/.github/workflows/publish-club-arena.yml@refs/heads/main', github.repository) && (github.event_name == 'push' || github.event_name == 'repository_dispatch') &&
@@ -37,8 +39,7 @@ jobs:
       inputs.component == 'client' &&
       inputs.publish == 'false' &&
       (inputs.client_result == 'success' ||
-       (inputs.client_result == 'skipped' &&
-        inputs.tests_proven == 'true'))
+       inputs.client_result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # actions: read lets finalize re-admit against an origin another publisher

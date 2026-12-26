@@ -222,6 +222,9 @@ test('actual lazy shared-server module/watch graph excludes engine-only churn an
     put(cwd, 'scripts/qualification/current.json', '{"qualified":true}');
     put(cwd, 'scripts/ci/schema-manifest.d/current.json', '{}');
     put(cwd, 'scripts/ci/test-native.py', '# corrected native qualification');
+    put(cwd, 'scripts/ops/unknown-tool.mjs', '// a measurement no build runs');
+    put(cwd, 'infra/monitoring/alert-rules.yml', 'groups: []');
+    put(cwd, 'scripts/ci/schema-manifest.d/promo-unlock-steps.json', '{}');
     for (const path of backendToolPaths) put(cwd, path, '// isolated backend tooling');
     put(cwd, '.github/workflows/ci.yml', 'current verification wiring');
     put(cwd, 'supabase/migrations/20261007071300_rule.sql', '-- database delivery');
@@ -237,7 +240,9 @@ test('actual lazy shared-server module/watch graph excludes engine-only churn an
       'package-lock.json',
       'vite.config.ts',
       'scripts/new-build.mjs',
-      'scripts/ops/unknown-tool.mjs',
+      // 2026-12-26: scripts/ops/ left this list. tests/a-tool-is-not-the-client.law.test.ts
+      // now derives what the build and publisher run and refuses a tool among them.
+      'scripts/unknown-tool.mjs',
       'scripts/ci/unknown.json',
       'scripts/ci/fixtures/unseen/package.json',
       'scripts/dev/fixtures/unknown.sql',

@@ -402,6 +402,11 @@ export function getClubArenaNavigation({
           path: '/commerce-desk',
           description: 'Diamond Refunds, Catalog Prices, And Comparison Evidence',
         },
+        {
+          label: 'Money Freeze',
+          path: '/money-freeze',
+          description: 'Why Every Chip Stopped, And The Owner Unfreeze',
+        },
       ],
     });
   }

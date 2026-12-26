@@ -384,6 +384,16 @@ async function retainedProducerBacklog(shardCount) {
           throw Error('immutable source unreadable');
         };
       },
+      // 2026-12-26: a run that ships nothing skips its tests, so GitHub lists one
+      // bare matrix name. It qualifies nothing: the base stays where it was.
+      (i) => {
+        i.shards.splice(0, i.shards.length, {
+          ...i.shards[0],
+          name: 'client-tests',
+          conclusion: 'skipped',
+          steps: [],
+        });
+      },
       (i) => {
         i.shards[0].conclusion = 'skipped';
       },

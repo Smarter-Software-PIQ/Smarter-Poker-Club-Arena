@@ -35,6 +35,8 @@
     "src/engine/HorsePlo6RiverShownRangeTables.json",
     "src/engine/HorseOmahaPairedBoardFoldPriceTables.json",
     "src/engine/HorsePlo6RiverBluffV2Tables.json",
+    "src/engine/HorseOpponentPeopleAveragesHoldem.json",
+    "src/engine/HorseOpponentPeopleAveragesOmaha.json",
     "src/maintenance/maintenanceSchedulePolicy.json",
     "src/services/horseUnionCashPlan.json"
   ],

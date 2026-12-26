@@ -27,6 +27,10 @@ const M1 =
   'supabase/migrations/20261114161610_a_guarantee_moves_no_chips_until_every_entry_window_closes.sql';
 const M2 =
   'supabase/migrations/20261114161611_the_ledger_refuses_overlay_chips_before_entry_close.sql';
+const M_SNAPSHOT =
+  'supabase/migrations/20260908042300_a_satellite_finish_pays_one_frozen_entitlement_plan.sql';
+const M_START =
+  'supabase/migrations/20261225182843_a_satellite_whose_seats_are_funded_at_entry_close_can_start_.sql';
 
 const UNION = 'fade0000-0000-0000-0000-000000000001';
 const CLUB = 'c1000000-0000-0000-0000-000000000001';
@@ -391,6 +395,98 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
     sql(`UPDATE tournaments SET status='RUNNING', started_at=now() WHERE id='${SN}';`);
     expect(legs(SN)).toBe(1);
     expect(Number(one(`SELECT prize_pool FROM tournaments WHERE id='${SN}'`))).toBe(100);
+
+    // 6. The start's own promise check knows the same rule (2026-12-25). The
+    //    seats moved to the close on 2026-11-14, but the snapshot trigger that
+    //    runs last on the start still refused a pool below the promise, so a
+    //    thin satellite could never start. Section 5 passed all that time
+    //    because this trigger was not installed here. Both are installed now.
+    const snapshots = readFileSync(resolve(root, M_SNAPSHOT), 'utf8');
+    const piece = (from: string, to: string) => {
+      const at = snapshots.indexOf(from);
+      const end = snapshots.indexOf(to, at);
+      expect(at, from).toBeGreaterThan(-1);
+      expect(end, to).toBeGreaterThan(at);
+      return snapshots.slice(at, end + to.length);
+    };
+    sql(`CREATE FUNCTION public.fn_managed_game_contract_document(text, jsonb) RETURNS jsonb
+           LANGUAGE sql AS $$ SELECT jsonb_build_object('id', $2->'id', 'seats', $2->'satellite_seats') $$;
+         CREATE FUNCTION public.fn_managed_game_contract_hash(jsonb) RETURNS text
+           LANGUAGE sql AS $$ SELECT encode(sha256(convert_to($1::text, 'UTF8')), 'hex') $$;`);
+    sql(
+      piece('CREATE TABLE IF NOT EXISTS public.tournament_satellite_economic_snapshots (', '\n);')
+    );
+    sql(
+      piece(
+        'CREATE OR REPLACE FUNCTION public.trg_capture_satellite_economics_on_start()',
+        '\n$function$;'
+      )
+    );
+    sql(`CREATE TRIGGER zzzz_capture_satellite_economics_on_start
+           BEFORE INSERT OR UPDATE OF status ON public.tournaments
+           FOR EACH ROW EXECUTE FUNCTION public.trg_capture_satellite_economics_on_start();`);
+    const thin = (id: string, windows: string) =>
+      ev(
+        id,
+        `status, variant, tournament_type, satellite_seats, satellite_target_id, prize_pool, ${windows.split('|')[0]}|'REGISTERING', 'satellite', 'SATELLITE', 3, '${TGT}', 60, ${windows.split('|')[1]}`
+      );
+    const start = (id: string) =>
+      sql(`UPDATE tournaments SET status='RUNNING', started_at=now() WHERE id='${id}';`);
+    const TH = 'f0000000-0000-0000-0000-000000000003';
+    thin(TH, 'late_reg_levels|5');
+    // The fault, reproduced on the installed image.
+    expect(() => start(TH)).toThrow(/funded pool 60\.00 is below advertised seat promise 150\.00/);
+    sql(readFileSync(resolve(root, M_START), 'utf8'));
+    start(TH);
+    expect(one(`SELECT status FROM tournaments WHERE id='${TH}'`)).toBe('RUNNING');
+    expect(legs(TH)).toBe(0);
+    expect(
+      one(
+        `SELECT promised_seat_value || '|' || coalesce(funded_source_pool::text, 'at close')
+           FROM tournament_satellite_economic_snapshots WHERE tournament_id='${TH}'`
+      )
+    ).toBe('150.00|at close');
+    sql(`UPDATE tournaments SET current_level = 5 WHERE id='${TH}';`);
+    expect(
+      JSON.parse(one(`SELECT fn_close_tournament_entry_window('${TH}', 'engine.test')`))
+    ).toMatchObject({ ok: true, entry_closed: true, finalized: true });
+    expect(legs(TH)).toBe(1);
+    expect(Number(one(`SELECT prize_pool FROM tournaments WHERE id='${TH}'`))).toBe(150);
+
+    // Every shape the overlay defers is a shape the start accepts: the two
+    // predicates are proven against each other, one window at a time.
+    const shapes = [
+      'late_reg_levels|5',
+      'rebuy_levels|4',
+      'late_reg_mins|30',
+      'is_rebuy|true',
+      'is_reentry|true',
+      'add_on_available|true',
+    ];
+    shapes.forEach((windows, i) => {
+      const id = `f1000000-0000-0000-0000-00000000000${i}`;
+      thin(id, windows);
+      start(id);
+      expect(legs(id), windows).toBe(0);
+      expect(one(`SELECT status FROM tournaments WHERE id='${id}'`), windows).toBe('RUNNING');
+    });
+
+    // With no entry period after the start, the start still funds the seats,
+    // and still refuses when the banks could not.
+    const NW = 'f2000000-0000-0000-0000-000000000001';
+    thin(NW, 'late_reg_levels, rebuy_levels|0, 4');
+    start(NW);
+    expect(legs(NW)).toBe(1);
+    expect(
+      one(
+        `SELECT funded_source_pool FROM tournament_satellite_economic_snapshots WHERE tournament_id='${NW}'`
+      )
+    ).toBe('150.00');
+    const BR = 'f2000000-0000-0000-0000-000000000002';
+    thin(BR, 'late_reg_levels, rebuy_levels|0, 4');
+    sql(`UPDATE union_wallets SET chip_balance = 0; UPDATE clubs SET chip_treasury = 0;`);
+    expect(() => start(BR)).toThrow(/below advertised seat promise/);
+    expect(one(`SELECT status FROM tournaments WHERE id='${BR}'`)).toBe('REGISTERING');
   } finally {
     if (started) {
       try {

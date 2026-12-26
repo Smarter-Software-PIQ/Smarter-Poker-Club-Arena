@@ -70,7 +70,9 @@ on:
       - server/src/services/satelliteEntryValue*
       - tests/sql/satellite-projection-*.sql
       - scripts/ci/test-satellite-projection-postgres.py
+      - tests/sql/money-tripwire-2026-12-11/**
       - scripts/ci/test-a-hand-that-could-not-settle-keeps-its-result.py
+      - scripts/ci/test-lightning-clock-is-planned-once.py
       - .github/workflows/migration-pg17-proofs.yml
 
 permissions:
@@ -276,6 +278,20 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-satellite-projection-postgres.py
 
+      # ── the-money-tripwire-is-proven ──
+      # fn_ca_money_tripwire and the freeze it opens: each drain trips its own signal, a top-up is
+      # routine only when a Horse receives it, and the replay gate (20261224171347) lets the
+      # 2026-12-23 burst through, stops a rule that would have frozen it and still freezes a real
+      # drain. A file that replaces the tripwire can carry any name, so every migration is proven.
+      - name: The money tripwire answers as written
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          LC_ALL: C.UTF-8
+          SEED: '0'
+        run: bash tests/sql/money-tripwire-2026-12-11/run.sh
+
       # ── a-hand-that-could-not-settle-keeps-its-result ──
       # A finished Lightning hand that could not settle keeps its result privately, and says it is owed.
       - name: A hand that could not settle keeps its result
@@ -285,3 +301,13 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-a-hand-that-could-not-settle-keeps-its-result.py
+
+      # ── lightning-clock-is-planned-once ──
+      # The Lightning clock and the Horse fleet reading answer as the bodies they replaced, and faster.
+      - name: The Lightning clock answers the same and is planned once
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-lightning-clock-is-planned-once.py

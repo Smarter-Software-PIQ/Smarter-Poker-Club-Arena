@@ -624,6 +624,50 @@ const fbppSteps = (ctx) => [
     ...pagesOf(ctx.pages),
   ]),
 ];
+/** The two people-average tables: one script, one game family each; the table records its own per-person errors. */
+const peopleAveragesFit = (game) => ({
+  prepare: (ctx) => writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+  steps: (ctx) => [
+    nodeTsx([
+      'scripts/opponent-people-averages-fit.ts',
+      '--game',
+      game,
+      '--in',
+      join(ctx.work, 'in.ndjson.gz'),
+      '--out',
+      join(ctx.work, 'out.json'),
+      '--version',
+      ctx.version,
+      '--from',
+      ctx.from,
+      '--to',
+      ctx.to,
+    ]),
+  ],
+  output: 'out.json',
+  cells: (t) =>
+    Object.fromEntries(
+      Object.entries(t.cells ?? {}).map(([k, c]) => [k, { value: c.mean, n: Number(c.n) || 0 }])
+    ),
+  recent: (ctx, refit, cells) =>
+    Object.fromEntries(
+      Object.entries(cells).map(([k, c]) => {
+        const r = refit.cells[k];
+        return [
+          k,
+          {
+            n: c.n,
+            players: r.players,
+            value: c.value,
+            se: r.se,
+            topShare: r.topWeight,
+            dominated: r.topWeight > ONE_PLAYER_SHARE_MAX,
+            unit: 'person',
+          },
+        ];
+      })
+    ),
+});
 const ppFile = (live) => live.replace(/\.data\.ts$/, '.perPlayer.data.ts');
 
 /**
@@ -944,6 +988,31 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     output: 'out.json',
     cells: (t) => openAnswerCells(t),
     recent: (ctx, refit, cells) => byPersonInTable(cells, refit, (t) => t.se),
+  },
+  // pooled42 (2026-12-25): the first guess about a stranger (the OpponentAveragesComeFromPeople options, default OFF).
+  'opponent-people-averages-holdem': {
+    table: 'src/engine/HorseOpponentPeopleAveragesHoldem.json',
+    kind: 'nlh-shown',
+    unit: 'person (at most a fifth of a cell)',
+    generator: 'server/scripts/opponent-people-averages-fit.ts',
+    originalWindow: {
+      from: '2026-11-07T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'Nov 7 00:00 to Dec 22 00:00 Chicago (BARS-E of lane pooled42, hashed before the option code); source.from / source.to are the first and last hand read',
+    },
+    ...peopleAveragesFit('holdem'),
+  },
+  'opponent-people-averages-omaha': {
+    table: 'src/engine/HorseOpponentPeopleAveragesOmaha.json',
+    kind: 'plo-raw',
+    unit: 'person (at most a fifth of a cell)',
+    generator: 'server/scripts/opponent-people-averages-fit.ts',
+    originalWindow: {
+      from: '2026-11-07T06:00:00Z',
+      to: '2026-12-22T06:00:00Z',
+      how: 'Nov 7 00:00 to Dec 22 00:00 Chicago (BARS-E of lane pooled42, hashed before the option code); source.from / source.to are the first and last hand read',
+    },
+    ...peopleAveragesFit('omaha'),
   },
   'holdem-cash-four-bet-ranges': {
     table: 'src/engine/HorseHoldemCashFourBetRanges.json',

@@ -19,6 +19,7 @@ then verifies:
    fail-closed migration replay rejection. No production connection is made.
 """
 import ast, json, os, pathlib, re, shutil, subprocess, tempfile
+from cash_cap_fixed_hour import pin_cash_cap_hour
 
 P = pathlib.Path
 ROOT = P(__file__).resolve().parents[2]
@@ -221,6 +222,7 @@ try:
     for sig, digest in pinned.items():
         check(digests.get(sig) == digest, f'preimage digest matches installed {sig}')
 
+    pin_cash_cap_hour(q)
     old_cohort = q('SELECT hourly_fingerprint FROM public.fn_lightning_admission_policy();')
     cap = int(q('SELECT table_cap FROM public.fn_cash_hourly_table_range();'))
 

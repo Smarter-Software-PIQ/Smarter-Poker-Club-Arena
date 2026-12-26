@@ -323,7 +323,7 @@ export const isJudged = (calibrated, cell) => cell === null || cellOf(calibrated
  *   CORRECT         no judged option beats it by more than the tolerance (`left` names the options nobody can judge)
  *   CANNOT BE TOLD  the action's own cell is not calibrated, nothing is left to compare it with, or the gap is one the
  *                   cells' own hidden error could make
- * options, taken: { a, ev } in one unit; pot and tol in the same unit; cellFor(option) -> cell key, null for a fold.
+ * options, taken: { a, ev } in one unit; pot and tol in the same unit (tol may be a function of the best option); cellFor(option) -> cell key, null for a fold.
  */
 export function verdictOf({ options, taken, pot, tol, calibrated, cellFor }) {
   const judged = (o) => isJudged(calibrated, cellFor(o));
@@ -343,7 +343,8 @@ export function verdictOf({ options, taken, pot, tol, calibrated, cellFor }) {
   if (!field.length) return no('no other option can be judged');
   const best = [taken, ...field].reduce((a, b) => (b.ev > a.ev ? b : a));
   const cost = best.ev - taken.ev;
-  if (cost <= tol) return { verdict: 'CORRECT', best, cost, left, why: '' };
+  if (cost <= (typeof tol === 'function' ? tol(best) : tol))
+    return { verdict: 'CORRECT', best, cost, left, why: '' };
   const side = (o) => (cellFor(o) === null ? { error: 0, se: 0 } : cellOf(calibrated, cellFor(o)));
   const hides = differenceHides(side(best), side(taken)) * pot;
   if (!(cost > hides))

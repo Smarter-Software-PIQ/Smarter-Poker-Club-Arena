@@ -75,6 +75,12 @@ concurrency:
   group: window-rehearsal-${{ github.event.pull_request.number || format('dispatch-{0}', inputs.ref) }}
   cancel-in-progress: true
 
+# A fetch that goes silent is dropped after two minutes and asked for again, as
+# in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
+
 jobs:
   scope:
     name: Which migrations this pull request changes
