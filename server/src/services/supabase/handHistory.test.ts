@@ -27,14 +27,7 @@ let retentionReplies: Array<{ data: unknown; error: unknown } | Error> = [];
 const receiptWrites: { rows: Record<string, unknown>[]; options: unknown }[] = [];
 let receiptWriteReply: { error: unknown } | Error | 'hang' = { error: null };
 
-const { lifetimeHands, playerHudHands } = vi.hoisted(() => ({
-  lifetimeHands: [] as unknown[],
-  playerHudHands: [] as unknown[][],
-}));
-vi.mock('../OpponentHudStore.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../OpponentHudStore.js')>()),
-  opponentHudOnAcceptedHand: (row: unknown) => void lifetimeHands.push(row),
-}));
+const { playerHudHands } = vi.hoisted(() => ({ playerHudHands: [] as unknown[][] }));
 vi.mock('../playerHud/PlayerHudFormatStore.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../playerHud/PlayerHudFormatStore.js')>()),
   playerHudOnAcceptedHand: (...args: unknown[]) => void playerHudHands.push(args),
@@ -2932,7 +2925,6 @@ describe('resumeRetainedHandSubmission - a retained hand this call committed is 
     for (let turn = 0; turn < 5; turn++) await Promise.resolve();
   };
   beforeEach(() => {
-    lifetimeHands.length = 0;
     playerHudHands.length = 0;
   });
   const resume = async () => {
@@ -2976,9 +2968,18 @@ describe('resumeRetainedHandSubmission - a retained hand this call committed is 
     terminalRead = { data: null, error: null };
     const stored = { id: historyId, game_variant: 'nlh', ended_at: '2026-12-24T04:13:21.983Z' };
     storedHandRead = { data: stored, error: null };
-    for (const handoff of [true, false, undefined]) {
-      resumeReply = { data: receipt(handoff), error: null };
-      await resume();
+    const { setOpponentHudStoreForTest } = await import('../OpponentHudStore.js');
+    const lifetimeHands: unknown[] = [];
+    setOpponentHudStoreForTest({
+      onAcceptedHand: (row: unknown) => lifetimeHands.push(row),
+    } as never);
+    try {
+      for (const handoff of [true, false, undefined]) {
+        resumeReply = { data: receipt(handoff), error: null };
+        await resume();
+      }
+    } finally {
+      setOpponentHudStoreForTest(null);
     }
     expect(lifetimeHands).toEqual([stored]);
     expect(playerHudHands).toEqual([[stored, historyId]]);
