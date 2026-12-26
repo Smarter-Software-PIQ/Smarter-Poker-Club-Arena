@@ -35,6 +35,10 @@ export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[
     line: 'Reach 1,000 Chips In That Club Wallet Within 45 Days To Receive A 2,500 Chip Bonus, Paid Once.',
   },
   {
+    title: 'Cashing Out What You Win',
+    line: 'The Bonus Has No Fees To Pay. Your Cashouts Follow The Promo Chip Rules: Until You Have Deposited 100 Chips, They Can Total 10 Times The Free Chips You Were Given. Deposit After You Finish, Because A Deposit During The Challenge Ends It.',
+  },
+  {
     title: '45-Day Time Limit',
     line: 'The Challenge Is Capped At 45 Days From When Your 25 Signup Chips Are Paid. If You Do Not Reach 1,000 Chips Within 45 Days, Your Challenge Ends And You Are Not Eligible For The 2,500 Chip Bonus.',
   },
