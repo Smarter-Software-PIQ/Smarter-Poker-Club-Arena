@@ -748,6 +748,41 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_money_tripwire(timestamptz, boolean) TO s
 REVOKE ALL ON FUNCTION public.fn_ca_emergency_money_freeze_evidence() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_ca_emergency_money_freeze_evidence() TO authenticated, service_role;
 
+-- Every channel is marked as told first, so this runs both functions to their
+-- end and tells nobody. The marks are undone with the block.
+-- @probe-for: smarter_private.fn_ca_money_owner_notice
+-- @probe-for: smarter_private.fn_ca_money_freeze_notices
+DO $probe$
+DECLARE
+  v_freeze public.ca_emergency_money_freeze;
+  v_id     uuid := '00000000-0000-4000-8000-00000000f7ee';
+  v_ended  boolean;
+BEGIN
+  INSERT INTO smarter_private.ca_money_owner_notices (notice_key, channel)
+  SELECT k.key, c.channel
+    FROM (VALUES ('probe'), ('freeze:' || v_id || ':opened'), ('freeze:' || v_id || ':ended')) k(key)
+   CROSS JOIN (
+    SELECT 'messenger' AS channel
+    UNION SELECT 'bell:' || p.id FROM public.profiles p WHERE p.role = 'god'
+    UNION SELECT 'bell:' || r.user_id FROM public.ca_incident_recipients r
+     WHERE r.scope = 'platform' AND r.active AND r.senior AND r.user_id IS NOT NULL) c;
+  IF smarter_private.fn_ca_money_owner_notice('probe', 'money_freeze', 'Probe', 'Probe', '/hub/club-arena/money-freeze') <> 0 THEN
+    RAISE EXCEPTION 'money owner notice probe: a told channel was tried again';
+  END IF;
+  FOREACH v_ended IN ARRAY ARRAY[false, true] LOOP
+    v_freeze := jsonb_populate_record(NULL::public.ca_emergency_money_freeze, jsonb_build_object(
+      'id', v_id, 'opened_at', now() - interval '5 minutes',
+      'reason', 'money-tripwire automatic freeze: 2500000 chips',
+      'cleared_at', CASE WHEN v_ended THEN now() END, 'clear_reason', CASE WHEN v_ended THEN 'probe' END));
+    IF smarter_private.fn_ca_money_freeze_notices(v_freeze) <> 0 THEN
+      RAISE EXCEPTION 'money freeze notices probe: the notice could not be written';
+    END IF;
+  END LOOP;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 -- The probe opens no freeze and tells nobody. The rule reads a day in 1970
 -- here, to prove it runs; the gate below reads this minute.
 -- @probe-for: public.fn_ca_money_tripwire
