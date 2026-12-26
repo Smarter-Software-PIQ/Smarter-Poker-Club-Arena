@@ -273,8 +273,8 @@
   white-space: nowrap;
 }
 .micro-effort[data-effort='easy'] {
-  border-color: #35d95a;
-  color: #c8ffd2;
+  border-color: #74dfff;
+  color: #74dfff;
 }
 .micro-facts {
   display: grid;
@@ -285,7 +285,7 @@
     sans-serif;
 }
 .micro-facts__pay {
-  color: #c8ffd2;
+  color: #74dfff;
   font-size: 14px;
   text-wrap: balance;
 }
@@ -307,7 +307,7 @@
 }
 .micro-buys {
   flex: 1 1 100%;
-  color: #c8ffd2;
+  color: #74dfff;
   font:
     700 14px/1.25 Inter,
     sans-serif;

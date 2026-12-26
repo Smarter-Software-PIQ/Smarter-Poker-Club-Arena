@@ -109,6 +109,15 @@ def seat(tid, user, joined_ago_min=0, left=False):
       f"{'t' if left else 'NULL'} FROM public.proof_clock;")
 
 
+def rng_now():
+    """(target_min, table_cap) of the rule and of the old schedule, both read at
+    one present instant: an hour that turns mid-run moves both or neither."""
+    a, b, c, d = q("SELECT a.target_min || ',' || a.table_cap || ',' || b.target_min || ',' || b.table_cap "
+                   "FROM (SELECT clock_timestamp() AS t OFFSET 0) n, "
+                   "LATERAL public.fn_cash_hourly_table_range(n.t) a, LATERAL public.fn_range_before(n.t) b;").split(',')
+    return int(a), int(b), int(c), int(d)
+
+
 def same_as_before(label):
     diff = q(f"SELECT count(*) FROM {WEEK} g, LATERAL public.fn_range_before(g) b, "
              f"LATERAL public.fn_cash_hourly_table_range(g) a "
@@ -152,8 +161,8 @@ try:
     q(cand)
     check(q("SELECT enabled || ',' || quiet_tables FROM public.cash_floor_presence_policy WHERE id;") == 'false,2',
           'the rule installs switched OFF with a quiet level of 2')
-    now_before = q("SELECT target_min || ',' || table_cap FROM public.fn_range_before();")
-    ceiling_now = int(now_before.split(',')[1])
+    check(q("SELECT proargdefaults IS NOT NULL AND pg_get_function_arguments(oid) LIKE '%DEFAULT clock_timestamp()' "
+            f"FROM pg_proc WHERE oid = '{RANGE}'::regprocedure;") == 't', 'the range still reads the present when no instant is named')
 
     # 2. OFF SWITCH.
     cash_table(T1, seen_ago_min=600)
@@ -163,10 +172,8 @@ try:
                        ('missing row', "DELETE FROM public.cash_floor_presence_policy;")):
         q(sql)
         same_as_before(f'{state}: the range equals the old schedule at all 672 quarter hours of a week')
-        check(q("SELECT a.target_min || ',' || a.table_cap FROM public.fn_cash_hourly_table_range() a;") == now_before
-              or q("SELECT a.target_min || ',' || a.table_cap FROM public.fn_cash_hourly_table_range() a;")
-              == q("SELECT target_min || ',' || table_cap FROM public.fn_range_before();"),
-              f'{state}: the range at the present moment equals the old schedule')
+        lo, cap, blo, bcap = rng_now()
+        check((lo, cap) == (blo, bcap), f'{state}: the range at the present moment equals the old schedule')
         for c in range(0, 9):
             check(live(c) == (c, c), f'{state}: an empty floor leaves a ceiling of {c} alone')
         seat(T1, HUMAN)
@@ -254,10 +261,6 @@ try:
         check(live(ceiling, 200)[0] == ceiling, f'ceiling {ceiling}: a person sitting down at the quiet floor reads the ceiling at once')
 
     # 8. ALARM MINIMUM at the present moment, through the range itself.
-    def rng_now():
-        a, b, c, d = q("SELECT a.target_min || ',' || a.table_cap || ',' || b.target_min || ',' || b.table_cap "
-                       "FROM public.fn_cash_hourly_table_range() a, public.fn_range_before() b;").split(',')
-        return int(a), int(b), int(c), int(d)
     states = []
     reset(); states.append(('quiet', rng_now()))
     cash_table(T1); seat(T1, HUMAN, joined_ago_min=0); states.append(('just risen', rng_now()))
@@ -269,12 +272,13 @@ try:
               f'{name}: minimum {lo} <= cap {cap} <= schedule {bcap}, minimum never above the schedule minimum {blo}')
         if cap < bcap:
             check(lo == min(blo, cap - 1), f'{name}: lowered cap {cap} carries minimum {lo} (cap - 1)')
-    if states[0][1][3] == 4:
-        want = {'quiet': (1, 2), 'just risen': (1, 4), 'person present': (3, 4), 'first step down': (2, 3), 'second step down': (1, 2)}
-        for name, (lo, cap, blo, bcap) in states:
+    # Each state is judged by the ceiling of the hour it was read in.
+    want = {'quiet': (1, 2), 'just risen': (1, 4), 'person present': (3, 4), 'first step down': (2, 3), 'second step down': (1, 2)}
+    for name, (lo, cap, blo, bcap) in states:
+        if bcap == 4:
             check((lo, cap) == want[name], f'{name} in a 4-table hour: target_min {lo}, table_cap {cap}')
-    else:
-        print(f'NOTE the present Chicago hour has a ceiling of {states[0][1][3]}; the 4-table numbers are proved through the live cap above')
+        else:
+            print(f'NOTE {name} was read in an hour with a ceiling of {bcap}; the 4-table numbers are proved through the live cap above')
     check(states[2][1][:2] == states[2][1][2:], 'a person present for 30 minutes reads exactly the old schedule')
 
     # 9b. A QUIET LEVEL OF 3 (one row update): the floor stops at 3, never below.

@@ -555,6 +555,7 @@ import { topUpCashierPath } from '../utils/topUpCashierPath';
 import { mergeSessionFacts } from '../utils/sessionBuyInTotal';
 import { bustPromptMustWait } from '../utils/bustPromptGate';
 import { bootExplanation, seatCopy, seatUnits } from '../components/table/seatExitCopy';
+import { settlementNotice } from '../utils/settlementNotice';
 import { readTableFundingBalance } from '../services/TableFundingService';
 import { playPlayerActionSound } from '../lib/playerActionSound';
 import { soundService, haptic } from '../services/SoundService';
@@ -11006,7 +11007,7 @@ function LiveTablePage({
   const [cashoutMinBuyIn, setCashoutMinBuyIn] = useState(0);
   const [cashoutMinExpiresAt, setCashoutMinExpiresAt] = useState<number | null>(null);
   const lastLeaveNoticeAtRef = useRef(0);
-  const lastSettlementNoticeHandRef = useRef<number | null>(null);
+  const lastSettlementNoticeRef = useRef('');
   /* CHIP CONTINUITY (2026-09-04): the rejoin floor is re-read every time the
      buy-in sheet opens, and cleared when none applies. It used to be read once
      at mount and only ever raised, so a floor earned at another table of the
@@ -22302,15 +22303,13 @@ function LiveTablePage({
         break;
       }
       case 'SETTLEMENT_STATUS': {
-        const d = evt.data as { reason?: string; hand_number?: number };
-        if (d?.reason !== 'settlement_delayed' && d?.reason !== 'settlement_refused') break;
-        const handNo = Number(d?.hand_number ?? 0);
-        if (handNo > 0 && lastSettlementNoticeHandRef.current === handNo) break;
-        if (handNo > 0) lastSettlementNoticeHandRef.current = handNo;
-        toast.info(
-          `Hand Settlement Is Being Verified. Your ${seatUnits(tableStateRef.current.arenaAsset)} Are Protected.`,
-          { vital: true }
+        const notice = settlementNotice(
+          evt.data as { reason?: string; hand_number?: number; voided?: boolean },
+          seatUnits(tableStateRef.current.arenaAsset)
         );
+        if (!notice || (notice.key && lastSettlementNoticeRef.current === notice.key)) break;
+        lastSettlementNoticeRef.current = notice.key;
+        toast.info(notice.message, { vital: true });
         break;
       }
 

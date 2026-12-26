@@ -26,6 +26,7 @@ import { TERMS_REVISION } from '../../src/components/legal/legalDates';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { verifyLightningStaleCashout } from '../e2e/support/lightningStaleCashout';
 import { verifyLightningPreviousHandReview } from '../e2e/support/lightningPreviousHandReview';
+import { misreadWagers } from '../e2e/support/wagerOwnership';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PLAYER, newBackend, signIn } from '../stale-client/mock-backend';
@@ -417,6 +418,36 @@ class TableEngine {
       action_context: this.state.action_context,
       turn_duration_ms: 15_000,
     });
+  }
+
+  /** What every seat has in front of it, as the engine publishes a street. A
+   *  seat that is not named has bet nothing. */
+  street(
+    wagers: Record<number, { bet: number; allIn?: boolean }>,
+    dealerSeat: number,
+    stage: 'preflop' | 'flop' = 'preflop'
+  ): void {
+    this.seq += 1;
+    this.state = {
+      ...this.state,
+      stage,
+      dealer_seat: dealerSeat,
+      community_cards: stage === 'preflop' ? [] : this.state.community_cards,
+      current_bet: Math.max(0, ...Object.values(wagers).map(({ bet }) => bet)),
+      players: this.state.players.map((p) => ({
+        ...p,
+        bet: wagers[p.seat]?.bet ?? 0,
+        is_all_in: !!wagers[p.seat]?.allIn,
+        stack: wagers[p.seat]?.allIn ? 0 : 1000,
+      })),
+    } as typeof this.state;
+    this.publicHandOnly();
+  }
+
+  /** A new hand: every chip off the felt, nothing kept from the last one. */
+  freshHand(dealerSeat: number): void {
+    this.state = { ...this.state, hand_number: this.state.hand_number + 1 };
+    this.street({}, dealerSeat);
   }
 
   giveHeroTurn(): void {
@@ -1844,4 +1875,76 @@ test.describe('six seated phone chairs', () => {
       await engine.dispose();
     }
   });
+});
+
+/* ChrisMorgan21, 2026-12-25, Nightly 35K Table 63: ZoeA was all in for 6.8 BB
+ * and her chips were drawn beside bluffsh4rk's name plate, on top of his blind.
+ * "I folded here bc I thought he bet 6.8bb and had 54bb behind." Every phone
+ * height matters: the chairs of one column close up as the table gets shorter
+ * (an open tournament panel, a browser's bars), and that is what broke it. */
+test.describe('a bet reads as the player who made it', () => {
+  for (const [label, width, height, seats] of [
+    ['nine players, table squeezed as by the tournament panel', 390, 640, 9],
+    ['nine players, a phone browser with its bars showing', 390, 700, 9],
+    ['nine players, a tall installed app', 430, 932, 9],
+    ['six players, a small phone', 375, 667, 6],
+  ] as const)
+    test.describe(label, () => {
+      test.use({
+        viewport: { width, height },
+        isMobile: true,
+        hasTouch: true,
+        deviceScaleFactor: SHOT_DPR,
+      });
+      test('blinds, then each player in turn all in', async ({ page }) => {
+        test.setTimeout(240_000);
+        const engine = await openTable(page, {
+          name: label,
+          width,
+          height,
+          seats,
+          art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+        });
+        const settled = async (what: string) => {
+          await expect
+            .poll(async () => (await page.evaluate(misreadWagers)).join('; '), {
+              message: `${label}: ${what}`,
+              timeout: 12_000,
+              intervals: [500],
+            })
+            .toBe('');
+        };
+        try {
+          for (let seat = 1; seat <= seats; seat++) {
+            const before = seat === 1 ? seats : seat - 1;
+            engine.freshHand(before);
+            await expect(page.locator('.seat__bet-chips')).toHaveCount(0);
+            engine.street({ [before]: { bet: 5 } }, before);
+            await expect(page.locator('.seat__bet-chips')).toHaveCount(1);
+            engine.street({ [before]: { bet: 5 }, [seat]: { bet: 34, allIn: true } }, before);
+            await expect(page.locator('.seat__allin-puck')).toHaveCount(1);
+            await page.waitForTimeout(700);
+            await settled(`seat ${seat} all in over seat ${before}'s blind`);
+            if (process.env.PHONE_LAYOUT_SHOTS)
+              await page.screenshot({
+                path: resolve(
+                  process.env.PHONE_LAYOUT_SHOTS,
+                  `bets-${width}x${height}-${seat}.png`
+                ),
+              });
+          }
+          engine.freshHand(2);
+          await expect(page.locator('.seat__bet-chips')).toHaveCount(0);
+          const everyone = Object.fromEntries(
+            Array.from({ length: seats }, (_, i) => [i + 1, { bet: 25 }])
+          );
+          engine.street(everyone, 2, 'flop');
+          await expect(page.locator('.seat__bet-chips')).toHaveCount(seats);
+          await page.waitForTimeout(700);
+          await settled('every player in for the same bet');
+        } finally {
+          engine.dispose();
+        }
+      });
+    });
 });

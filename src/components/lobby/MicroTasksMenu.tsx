@@ -70,6 +70,8 @@ export interface MicroTasksMenuProps {
   /** Opens this task as the menu appears: the page's first task, or the one an address named. */
   openOfferId?: string | null;
   onOpenedOffer?: () => void;
+  /** The player's own surveys are still on their way, and the task may be one of them. */
+  surveysComing?: boolean;
 }
 
 type ModalState = {
@@ -144,6 +146,7 @@ export default function MicroTasksMenu({
   search,
   openOfferId = null,
   onOpenedOffer,
+  surveysComing = false,
 }: MicroTasksMenuProps) {
   const navigate = useNavigate();
   const inTabLobby = useInTabLobby();
@@ -222,11 +225,15 @@ export default function MicroTasksMenu({
      presses on top. What could not be sent goes with the next read. */
   const accountSaves = feed.saved;
   const sending = useRef(false);
+  const [saveRefused, setSaveRefused] = useState('');
   const sendSaves = useCallback(async () => {
     if (sending.current) return;
     sending.current = true;
     try {
-      await sendPendingSaves(userId);
+      const refused = await sendPendingSaves(userId);
+      if (!refused) return;
+      setSaveRefused(refused);
+      setSavedIds(readSavedMicroTaskIds(userId));
     } finally {
       sending.current = false;
     }
@@ -242,7 +249,7 @@ export default function MicroTasksMenu({
 
   // Detect newly completed/credited offers against the player's previous localStorage snapshot.
   useEffect(() => {
-    if (!userId || feed.status !== 'ready') return;
+    if (!userId || feed.status !== 'ready' || feed.historyUnread) return;
     const newlyCompleted = detectNewlyCompletedOffer(
       userId,
       feed.completedOffers.filter(completedWasPaid)
@@ -255,7 +262,7 @@ export default function MicroTasksMenu({
         ratingFeedback: '',
       });
     }
-  }, [feed.completedOffers, feed.status, userId]);
+  }, [feed.completedOffers, feed.status, feed.historyUnread, userId]);
 
   // Reset windowed pagination whenever the list changes.
   useEffect(() => {
@@ -328,6 +335,7 @@ export default function MicroTasksMenu({
     (offerId: string) => {
       const next = toggleSavedMicroTaskId(userId, offerId);
       setSavedIds(next);
+      setSaveRefused('');
       queueSavedMicroTask(userId, offerId, next.includes(offerId));
       if (accountSaves) void sendSaves();
     },
@@ -617,17 +625,20 @@ export default function MicroTasksMenu({
   useEffect(() => {
     if (!openOfferId) opened.current = null;
     if (!openOfferId || opened.current === openOfferId) return;
-    opened.current = openOfferId;
     const wanted = feed.offers.find((offer) => offer.id === openOfferId);
     const going = feed.inProgressOffers.find(
       (item) => item.id === openOfferId || item.offerId === openOfferId
     );
-    if (wanted) void handleSelectOffer(wanted);
+    if (!wanted && !going && surveysComing) return;
+    opened.current = openOfferId;
+    // One that came late never replaces a task the player has opened since.
+    if (modal) setGone(false);
+    else if (wanted) void handleSelectOffer(wanted);
     else if (going?.clickUrl) handleOpenInProgressItem(going);
     else setGone(true);
     onOpenedOffer?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openOfferId]);
+  }, [openOfferId, feed.offers, surveysComing]);
 
   // A caution is shown as a caution, never as a tick.
   const toPhone = modal !== null && needsPhone(modal.offer);
@@ -727,7 +738,11 @@ export default function MicroTasksMenu({
               Daily Streak: {feed.streak.currentDays}{' '}
               {feed.streak.currentDays === 1 ? 'Day' : 'Days'}
             </b>
-            {feed.streak.bestDays > 0 && <small>Best {feed.streak.bestDays}d</small>}
+            {feed.streak.bestDays > 0 && (
+              <small>
+                Best {feed.streak.bestDays} {feed.streak.bestDays === 1 ? 'Day' : 'Days'}
+              </small>
+            )}
             {feed.streak.activeToday && (
               <span className="micro-tasks-streak-pill__today">Active</span>
             )}
@@ -789,6 +804,11 @@ export default function MicroTasksMenu({
               {TASK_ENDED}
             </p>
           )}
+          {saveRefused && (
+            <p className="micro-line micro-line--goal" role="status">
+              {saveRefused}
+            </p>
+          )}
 
           {picks.length > 0 && because && (
             <section className="micro-because" aria-label={because.title}>
@@ -798,7 +818,7 @@ export default function MicroTasksMenu({
             </section>
           )}
 
-          {shownOffers.length === 0 && picks.length === 0 && (
+          {shownOffers.length === 0 && picks.length === 0 && !feed.tasksUnread && (
             <div className="micro-tasks-empty" role="status">
               <span>
                 {searching
