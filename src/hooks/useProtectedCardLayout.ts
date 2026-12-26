@@ -376,6 +376,13 @@ export function useProtectedCardLayout(
       const canvas = scaler.getBoundingClientRect();
       const hard = measure('.seat__info,.hud-box,.seat__action,.community-area,.pot-display');
       const plates = measure('.seat__info,.hud-box,.community-area');
+      // The pot pill is drawn over the chips: past its rim it hides a puck.
+      const pot = measure('.pot-display').map((pill) => ({
+        left: pill.left + pill.height / 4,
+        top: pill.top + pill.height / 4,
+        width: pill.width - pill.height / 2,
+        height: pill.height / 2,
+      }));
       // The button never moves for the hero's own bet (#10976), so his
       // bet steps off it. Everyone else's placed chips stay and the button gives
       // way (clearDealerButton, next).
@@ -408,6 +415,16 @@ export function useProtectedCardLayout(
         ).filter((piece) => piece.width > 0 && piece.height > 0);
         const covers = (other: CardBox) =>
           (drawn.length ? drawn : [box]).some((piece) => meets(piece, other));
+        // A placed stack stays where it landed; a puck under the pot steps out.
+        const underPot =
+          puck &&
+          pot.some(
+            (pill) =>
+              Math.min(box.left + box.width, pill.left + pill.width) >
+                Math.max(box.left, pill.left) + 0.5 &&
+              Math.min(box.top + box.height, pill.top + pill.height) >
+                Math.max(box.top, pill.top) + 0.5
+          );
         const from = (body: CardBox) => {
           const a = boxCentre(box);
           const b = boxCentre(body);
@@ -415,7 +432,8 @@ export function useProtectedCardLayout(
         };
         if (
           (smallest || rivals.every((rival) => from(owner) < from(rival) + sliver)) &&
-          !plates.concat(others, button).some(covers)
+          !plates.concat(others, button).some(covers) &&
+          !underPot
         )
           continue;
         soft ??= measure(
@@ -441,7 +459,8 @@ export function useProtectedCardLayout(
         if (button.length && !short(spot)) {
           const wrong =
             rivals.some((rival) => from(owner) >= from(rival)) ||
-            plates.concat(others).some(covers);
+            plates.concat(others).some(covers) ||
+            underPot;
           spot = wrong ? steps(others) : box;
         }
         if (spot === box) continue;

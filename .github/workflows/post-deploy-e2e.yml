@@ -434,6 +434,29 @@ jobs:
       - name: Require at least one measured seat count
         if: steps.live.outputs.ready == 'true' && steps.measure.outcome != 'skipped'
         run: node scripts/ci/assert-e2e-actually-ran.mjs e2e-report/desktop-table-layout.json
+      # The full suite's phone cases are replaced by the next publish; this is not.
+      - name: Watch a live full ring and six-max table on a phone
+        id: phone
+        if: ${{ !cancelled() && steps.live.outputs.ready == 'true' && steps.account.outcome == 'success' && steps.spectator.outcome == 'success' }}
+        env:
+          BASE_URL: https://smarter.poker/hub/club-arena/
+          ARENA_BASE_URL: https://smarter.poker/hub/club-arena
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+          E2E_REQUIRE_AUTH: '1'
+          E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+          E2E_UNION_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
+          PHONE_TABLE_LAYOUT_CERTIFICATION: '1'
+          ENGINE_HEALTH_URL: https://engine.smarter.poker/health
+          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/phone-table-layout.json
+        run: >-
+          npx playwright test tests/e2e/production-phone-table-layout.spec.ts
+          --config=playwright.phone-table-layout.config.ts --workers=1 --retries=0 --reporter=line,json
+          --output=test-results/phone-table-layout
+      - name: Require at least one phone table watched
+        if: ${{ !cancelled() && steps.live.outputs.ready == 'true' && steps.phone.outcome != 'skipped' }}
+        run: node scripts/ci/assert-e2e-actually-ran.mjs e2e-report/phone-table-layout.json
       - name: Hard-delete the isolated production E2E spectator
         if: always() && steps.live.outputs.ready == 'true'
         env:
@@ -448,6 +471,8 @@ jobs:
           path: |
             e2e-report/desktop-table-layout.json
             test-results/desktop-table-layout/
+            e2e-report/phone-table-layout.json
+            test-results/phone-table-layout/
           if-no-files-found: warn
           retention-days: 14
 

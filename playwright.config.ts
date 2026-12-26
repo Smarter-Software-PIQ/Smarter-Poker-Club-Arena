@@ -86,7 +86,7 @@ export default defineConfig({
       // production-desktop-table-layout runs only in its own scoped proof job
       // (playwright.desktop-table-layout.config.ts), never in the sweep.
       testIgnore:
-        /production-(?:live-table-realtime|first-run-iphone|desktop-table-layout)\.spec\.ts$/,
+        /production-(?:live-table-realtime|first-run-iphone|desktop-table-layout|phone-table-layout)\.spec\.ts$/,
       use: { ...devices['Desktop Chrome'] },
     },
     {
