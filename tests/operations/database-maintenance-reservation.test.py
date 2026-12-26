@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -24,6 +25,14 @@ PROMO_HISTORICAL_SOURCE = 'ef1d921b635318263b66445c33fce425a415bae1'
 def historical_promo_source(path):
     return subprocess.check_output(['git', '-C', str(ROOT), 'show',
         PROMO_HISTORICAL_SOURCE + ':' + path])
+
+
+def write_docker(path, answer):
+    """The stand-in answers with a shell builtin. It used to start a second Python
+    to print one line, and on a loaded machine that start alone could outlast the
+    production limit on a docker read, which these cases keep unchanged."""
+    path.write_text("#!/bin/sh\nprintf '%s\\n' " + shlex.quote(json.dumps(answer)) + "\n")
+    path.chmod(0o700)
 
 
 class DatabaseReservation(unittest.TestCase):
@@ -463,9 +472,8 @@ class ControllerLifecycle(unittest.TestCase):
         self.control=self.git('rev-parse','HEAD').strip();self.git('update-ref','refs/remotes/origin/main',self.control)
         self.git('remote','add','origin',str(self.repo))
         fakebin=self.root/'bin';fakebin.mkdir()
-        docker=fakebin/'docker'
-        docker.write_text('#!/usr/bin/env python3\nimport json\nprint(json.dumps('+repr({'running':True,**self.state['desired']})+'))\n')
-        docker.chmod(0o700);os.environ['PATH']=str(fakebin)+os.pathsep+self.environment['PATH']
+        write_docker(fakebin/'docker',{'running':True,**self.state['desired']})
+        os.environ['PATH']=str(fakebin)+os.pathsep+self.environment['PATH']
         self.saved={k:getattr(controller,k,None) for k in ['ROOT','REPO','ENGINE_LOCK','SOURCE_LOCK','REMOTE_SOURCE','health','command','emit','time','select','signal']}
         controller.ROOT=seal.STATE_DIR;controller.REPO=str(self.repo);controller.ENGINE_LOCK=str(self.root/'engine.lock')
         controller.SOURCE_LOCK=str(self.root/'source.lock')
@@ -525,6 +533,12 @@ class ControllerLifecycle(unittest.TestCase):
             env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
         self.assertNotRegex(result.stderr.decode(), r'(?:maintenance run|gc --auto)')
 
+    def test_docker_stand_in_starts_no_interpreter(self):
+        # With nothing on PATH, only a shell builtin can still answer.
+        answer = subprocess.run([str(self.root/'bin/docker'), 'inspect'], env={'PATH': str(self.root/'empty')},
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+        self.assertEqual(json.loads(answer.stdout), {'running': True, **self.state['desired']})
+
     def test_complete_same_instance_and_terminal_receipt(self):
         controller.remote()
         self.assertEqual([m['phase'] for m in self.messages],['reserved','install','terminal'])
@@ -571,8 +585,7 @@ class PairControllerLifecycle(unittest.TestCase):
         import io, time
         self.prepare_pair()
         # The Docker transport fixture must describe the new disposable serving descendant.
-        (self.root/'bin/docker').write_text('#!/usr/bin/env python3\nimport json\nprint(json.dumps('+
-            repr({'running':True,**self.state['desired']})+'))\n')
+        write_docker(self.root/'bin/docker',{'running':True,**self.state['desired']})
         fixed = datetime.fromisoformat('2026-11-01T23:30:00+00:00').timestamp()
         self.clock.now = fixed
         request = {'runId':'100-1','controlSha':self.control,'servingSha':self.serving,

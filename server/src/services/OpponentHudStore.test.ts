@@ -518,6 +518,26 @@ describe('OpponentHudStore', () => {
     ]);
   });
 
+  it('a condition an earlier process raised is resolved by the first clean tick of this one, once', async () => {
+    const alerts: [string, boolean][] = [];
+    const open = new Set(['OpponentHudPersistFailing']);
+    const deps = fakeDeps(new Map());
+    deps.alert = (name, firing) => {
+      alerts.push([name, firing]);
+      if (firing) open.add(name);
+      else open.delete(name);
+    };
+    deps.alertIsOpen = (name) => open.has(name);
+    const store = new OpponentHudStore(deps);
+    store.setArmed(true);
+    await flush();
+    store.tickAlerts();
+    store.tickAlerts();
+    expect(alerts.filter(([n]) => n === 'OpponentHudPersistFailing')).toEqual([
+      ['OpponentHudPersistFailing', false],
+    ]);
+  });
+
   it('nightly verification rebuilds the day from the raw rows and compares; any difference alerts; it never writes a count', async () => {
     const alerts: [string, boolean][] = [];
     const stored = new Map<string, HudStoredRow>();

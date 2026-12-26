@@ -52,6 +52,11 @@ import {
   horsePhase13AdmittedMode,
 } from '../engine/HorsePhase13Authority.js';
 import { isOmahaPolicyVariant } from '../engine/omaha/OmahaVariantPolicyPack.js';
+import { horseTournamentContextFromRecord } from '../engine/HorseTournamentContextRecord.js';
+import {
+  horseFinalizedPrizeLadderDigest,
+  type HorseFinalizedPrizeLadder,
+} from '../engine/HorseTournamentPayoutTerms.js';
 import {
   buildHudPacketOpponent,
   hudPacketMinute,
@@ -325,5 +330,69 @@ export function withLiveChipState<T extends { hero: { user_id: string }; gs: unk
       })),
       contestablePot: calculateContestablePot(gs.players, st.hero.user_id, Number(gs.toCall) || 0),
     },
+  };
+}
+
+/** How a replayed tournament decision got its tournament context. */
+export type ReplayTournamentContext =
+  /** the record's `tc` rebuilt the projection the live decision read, every input exact */
+  | 'recorded'
+  /** rebuilt, with a named part past a cap or not storable (the line carries the reasons) */
+  | 'recorded_inexact'
+  /** the record has a `tc` whose block was left out of the row or could not be resolved */
+  | 'block_missing'
+  /** the decision has a record and it carries no `tc` (an engine older than the field) */
+  | 'none_recorded'
+  /** no live record for the node */
+  | 'no_record';
+
+/**
+ * THE TOURNAMENT CONTEXT THE LIVE DECISION READ, PINNED FROM ITS RECORD (tc40, 2026-12-25). stateAt builds a replayed
+ * tournament context from the stored public stage: counts and flags, and only for a hand whose context was complete.
+ * The live decision read the whole projection (payout curve, field stacks, feed stacks, average stack, next blinds,
+ * level clock, pools, status and issues), which the decision record now carries as `tc`
+ * (engine/HorseTournamentContextRecord.ts). When the node's record holds a block, `gs.tournament` and `gs.format` are
+ * REPLACED by the rebuilt projection (never merged with the stage: one source for one decision), keyed by the ids the
+ * state's seats carry now, so call it after withSeatIds. A cash state, or a node without a block, is returned as it is.
+ */
+export function withRecordedTournamentContext<
+  T extends { hero: { user_id: string; seat: number }; gs: unknown },
+>(
+  st: T,
+  record: { tc?: unknown } | null | undefined,
+  tournamentId: string | null | undefined
+): { st: T; context: ReplayTournamentContext; inexact?: readonly string[] } {
+  if (!record) return { st, context: 'no_record' };
+  if (record.tc === undefined || record.tc === null) return { st, context: 'none_recorded' };
+  const gs = st.gs as Record<string, unknown> & {
+    players: Array<{ seat: number; user_id: string; stack: number }>;
+  };
+  const rebuilt = horseTournamentContextFromRecord(
+    record.tc,
+    gs.players.map((p) => ({
+      seat: p.seat,
+      userId: p.user_id,
+      stack: Math.max(0, Number(p.stack) || 0),
+    })),
+    st.hero.seat,
+    tournamentId || 'replayed-tournament'
+  );
+  if (!rebuilt) return { st, context: 'block_missing' };
+  const ladder = rebuilt.tournament.finalizedPrizeLadder as
+    | Omit<HorseFinalizedPrizeLadder, 'sourceDigest'>
+    | undefined;
+  const tournament = ladder
+    ? {
+        ...rebuilt.tournament,
+        finalizedPrizeLadder: { ...ladder, sourceDigest: horseFinalizedPrizeLadderDigest(ladder) },
+      }
+    : rebuilt.tournament;
+  return {
+    st: {
+      ...st,
+      gs: { ...gs, tournament, ...(rebuilt.format ? { format: rebuilt.format } : {}) },
+    },
+    context: rebuilt.exact ? 'recorded' : 'recorded_inexact',
+    ...(rebuilt.exact ? {} : { inexact: rebuilt.inexact }),
   };
 }

@@ -77,4 +77,4 @@ Graded 2026-11-26 (server/scripts/oop-reraise-range/league.ts, live options, hea
 
 ## Off Status
 
-- Off status: needs a test. A grade of 3-bet against call out of position on fresh NLH cash hands with a person. Only generated states and league probes exist.
+- Off status: owner hold. The owner holds changes to cash preflop ranges. Its grade is prepared and not run (lane sweep41/E); its opener prior is pooled and untested against people, so it could reach watch-only at most.

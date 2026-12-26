@@ -225,6 +225,7 @@ import { readLocalSession } from '../lib/authUtils';
 import { reportError } from '../utils/errorReporter';
 import { reportSlowLoadIfNeeded } from '../utils/slowLoadMonitor';
 import { DIAMOND_ARENA_CLUB_ID, SHARK_CLUB_ID, QUERY_LIMITS } from '../lib/constants';
+import { resolveClubLogoUrl } from '../utils/clubLogo';
 import {
   isRecordedSatelliteTournament,
   matchesAllTabTournamentStatus,
@@ -6371,8 +6372,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               className="lobby-top__identity"
               clubName={club.name}
               logoUrl={
-                club.logo_url || club.avatar_url
-                  ? sizedStorageUrl(club.logo_url || club.avatar_url, 256)
+                resolveClubLogoUrl(club.logo_url, club.avatar_url)
+                  ? sizedStorageUrl(resolveClubLogoUrl(club.logo_url, club.avatar_url) ?? '', 256)
                   : Number(club.club_id) === SHARK_CLUB_ID
                     ? SHARK_CLUB_FALLBACK_LOGO
                     : null

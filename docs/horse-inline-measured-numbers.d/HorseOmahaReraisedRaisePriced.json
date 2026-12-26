@@ -1,0 +1,14 @@
+{
+  "source": "src/engine/HorseOmahaReraisedRaisePriced.ts",
+  "measured": {
+    "RERAISE_RAISE_DEPTH_COST_SE": {
+      "whose": "horses",
+      "measures": "The standard error of the realization's depth cost the bar carries (B3)"
+    },
+    "RERAISE_RESPONSE_PRIOR": {
+      "whose": "pooled",
+      "measures": "The measured population prior (see the module comment for counts and source).",
+      "populations": "untested"
+    }
+  }
+}

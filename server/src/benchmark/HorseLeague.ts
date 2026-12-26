@@ -1,7 +1,7 @@
 /**
- * ═══════════════════════════════════════════════════════════════════════════════
- * HORSE LEAGUE — Nightly Duplicate-Deal Self-Play (V12 — 2026-08-22)
- * ═══════════════════════════════════════════════════════════════════════════════
+ * ===============================================================================
+ * HORSE LEAGUE - Nightly Duplicate-Deal Self-Play (V12 - 2026-08-22)
+ * ===============================================================================
  * Dan: "constantly improving and optimizing their play." Improvements must be
  * MEASURED, not argued. The engine's layers were historically tuned with
  * ad-hoc duplicate-deal ablations run by hand; this module makes that a
@@ -11,7 +11,7 @@
  *    with the seat assignments swapped between passes, so card luck cancels
  *    and the remaining chip difference is pure strategy.
  *  - LIGHTWEIGHT TABLE: a self-contained NLH hand loop (blinds, streets,
- *    betting, side pots, showdown) driving HorseLogic.decide directly — no
+ *    betting, side pots, showdown) driving HorseLogic.decide directly - no
  *    timers, no DB, no sockets. Thousands of hands per second of CPU.
  *  - NIGHTLY RUN: a bounded league fires at 04:30 UTC on the engine host and
  *    writes bb/100 per matchup to horse_league_results. A regression in any
@@ -23,7 +23,7 @@
  * synthetic `league-*` user ids so HorseMind's live opponent memory is never
  * polluted with reads about real players.
  *
- * NEVER refer to the horses as "bots" — they are HORSES only.
+ * NEVER refer to the horses as "bots" - they are HORSES only.
  */
 
 import {
@@ -261,9 +261,9 @@ type LeagueCounters = {
   brainFallback?: number;
 };
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // Types
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 
 export interface LeagueResult {
   matchup: string;
@@ -362,11 +362,11 @@ export interface LeagueMatchup {
    *  that does not set them plays exactly as before. */
   modsA?: HorseProfileMods;
   modsB?: HorseProfileMods;
-  /** V12.3: RETIRED as an opt-in — EVERY matchup is now sandboxed. It was
+  /** V12.3: RETIRED as an opt-in - EVERY matchup is now sandboxed. It was
    *  never safe to run a league hand against live HorseMind state: `mind:false`
    *  suppresses stats and pair writes but NOT barrel plans, so the four
    *  unsandboxed matchups were writing thousands of synthetic plan keys into
-   *  the live map and tripping its 8000-key wipe — clearing the barrel plan of
+   *  the live map and tripping its 8000-key wipe - clearing the barrel plan of
    *  every hand in progress on every live table. Kept only so an existing
    *  config object still type-checks. */
   mind?: 'sandbox';
@@ -1041,9 +1041,9 @@ export function leagueDealtCards(
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // One hand
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 
 interface Seat {
   player: SeatPlayer;
@@ -1195,7 +1195,7 @@ export function settleLeagueShowdown(
 
 /**
  * Play one full NLH hand. `configOf(seatIdx)` maps a seat to its engine
- * config. Returns net chips per seat (sum is always 0) — verified by the
+ * config. Returns net chips per seat (sum is always 0) - verified by the
  * conservation test.
  */
 export function playHand(
@@ -1272,7 +1272,7 @@ export function playHand(
     seats.push({
       contributed: 0,
       dead: 0,
-      // Without a sandbox, league hands are memory-free (mind:false) — they
+      // Without a sandbox, league hands are memory-free (mind:false) - they
       // must never write synthetic reads into the live opponent memory. With
       // one, the mind runs for real against the sandbox's isolated state.
       // A human-field seat never reaches HorseLogic, so its opts are unused.
@@ -1557,7 +1557,7 @@ export function playHand(
       if (action === 'raise' && currentBet === 0) action = 'bet';
       if (action !== recommended) tally.corrected = (tally.corrected ?? 0) + 1;
       // V12.3: validation is UNCONDITIONAL. It used to be gated on `counters`
-      // being passed, so the chip-conservation tests — which pass none — ran a
+      // being passed, so the chip-conservation tests - which pass none - ran a
       // different code path from production and could never catch an illegal
       // sizing. `tally` keeps the counting optional without changing the path.
       if (action === 'bet' || action === 'raise') {
@@ -1670,7 +1670,7 @@ export function playHand(
         const target = Math.min(amount, p.bet + p.stack);
         // V12.3: floor at 0. `target - p.bet` could go negative on a
         // raise-to below the actor's own street bet, and post() would then
-        // ADD chips to the stack and drive `contributed` negative — silent
+        // ADD chips to the stack and drive `contributed` negative - silent
         // chip creation that chip conservation cannot see.
         const inc = post(i, Math.max(0, target - p.bet));
         pot += inc;
@@ -1707,7 +1707,7 @@ export function playHand(
     // V12.3: if we left the loop with players still owing chips, the street
     // was TRUNCATED by MAX_ACTIONS_PER_STREET. Resetting bets here would
     // treat their unpaid debt as matched and let them reach a showdown they
-    // never paid for — chip conservation still holds (settlement uses
+    // never paid for - chip conservation still holds (settlement uses
     // `contributed`), so no test could see it. Fold the debtors and count it.
     if (toActQueue.length > 0) {
       let truncated = false;
@@ -1731,7 +1731,7 @@ export function playHand(
     return live().length < 2;
   };
 
-  // First live seat left of the dealer — evaluated per street, AFTER folds.
+  // First live seat left of the dealer - evaluated per street, AFTER folds.
   const firstPostflop = (): number => {
     for (let k = 1; k <= SEATS; k++) {
       const i = idx(dealerSeat + k);
@@ -1745,7 +1745,7 @@ export function playHand(
   if (!endedByFolds && canAct().length >= 2) endedByFolds = runStreet('turn', firstPostflop());
   if (!endedByFolds && canAct().length >= 2) endedByFolds = runStreet('river', firstPostflop());
 
-  // ── Settlement with proper side pots ──
+  // -- Settlement with proper side pots --
   const winnings = settleLeagueShowdown(
     seats.map((s) => ({ player: s.player, contributed: s.contributed })),
     board,
@@ -1754,7 +1754,7 @@ export function playHand(
     pot
   );
 
-  // ═══ V16 DEEP-READS HARNESS (2026-08-26) ═══
+  // === V16 DEEP-READS HARNESS (2026-08-26) ===
   // Production learns fold-to-c-bet / fold-to-3-bet / sizing tells from
   // COMPLETED hands at settlement. The league sandbox never ran settlement,
   // so those reads stayed empty and the layer was unmeasurable (stated
@@ -1850,7 +1850,7 @@ export function playHand(
       )
         leagueLearnStreetRead(sandbox, history, board, gameVariant, handScope);
     } catch {
-      /* the harness is measurement plumbing — never let it break a deal */
+      /* the harness is measurement plumbing - never let it break a deal */
     }
   }
 
@@ -2064,9 +2064,9 @@ function pressureFieldDecision(
   return d.amount !== undefined ? { action: d.action, amount: d.amount } : { action: d.action };
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // Duplicate-deal matchup
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 
 /**
  * Run `pairs` duplicate deals of config A vs config B. Each pair plays the
@@ -2383,7 +2383,7 @@ export async function runMatchup(
   // passes = 6 player-hands. Dividing by that is what makes the number an
   // actual bb/100; without it every figure ever written to
   // horse_league_results was inflated 6x. Ratios and signs are unchanged, so
-  // historical comparisons still hold — only the scale was wrong.
+  // historical comparisons still hold - only the scale was wrong.
   const A_HANDS_PER_PAIR = (SEATS / 2) * 2;
   const stderr = (sd / Math.sqrt(Math.max(1, n)) / A_HANDS_PER_PAIR) * 100;
   const block = blockStandardError(perPairDiff);
@@ -3161,13 +3161,13 @@ async function runHumanFieldMatchup(
   };
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // Nightly league
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 
 /** The standing card: every strategy layer vs the engine without it. */
 // V12.2: the two `mind: 'sandbox'` matchups run with the full HorseMind live
-// against isolated state (see runInSandbox) — the gap that used to force v12
+// against isolated state (see runInSandbox) - the gap that used to force v12
 // to be validated only by seeded equity-shift tests in HorseEval is closed.
 /**
  * The Horse options production switched on on 2026-11-16 (archive
@@ -4418,15 +4418,15 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   { name: 'v10_strategy', a: {}, b: { v10: false } },
   { name: 'v7_preflop', a: {}, b: { v7Preflop: false } },
   // Full V12 (board-conditioned ranges + river polish) vs the engine without
-  // it, both sides with the mind on — the matchup the 2026-08-22 handoff
+  // it, both sides with the mind on - the matchup the 2026-08-22 handoff
   // deferred for lack of a pollution-free mind mode.
   { name: 'v12_ranges_river', a: {}, b: { v12: false } },
   // V15 Omaha nut discipline, measured where it lives: a plo6 deal. The
   // other matchups deal NLH, where v15 changes nothing by construction.
   { name: 'plo6_v15_discipline', variant: 'plo6', a: {}, b: { v15: false } },
-  // ── V16 (2026-08-26): measure the variants and depths the fleet actually
+  // -- V16 (2026-08-26): measure the variants and depths the fleet actually
   // plays. Exploratory pairs counts keep the whole card inside the budget;
-  // stderr ~4.6 bb/100 at 6000 pairs — enough to catch layer-scale edges. ──
+  // stderr ~4.6 bb/100 at 6000 pairs - enough to catch layer-scale edges. --
   { name: 'plo4_v15_discipline', variant: 'plo4', pairs: 6000, a: {}, b: { v15: false } },
   // 2026-11-13 OMAHA NEUTRAL UNKNOWN (omahaNeutralUnknown, default OFF): a
   // reads an unknown Omaha opponent from their own hands only, b presumes an
@@ -7010,7 +7010,7 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   { name: 'shortdeck_v8_layer', variant: 'short_deck', pairs: 6000, a: {}, b: { v8: false } },
   { name: 'nlh_40bb_preflop', stackBB: 40, pairs: 6000, a: {}, b: { v7Preflop: false } },
   { name: 'hu_mind_layer', seats: 2, pairs: 6000, a: {}, b: { mind: false } },
-  // ── V16 strategy matchups (2026-08-26) ──
+  // -- V16 strategy matchups (2026-08-26) --
   // 2026-10-05: the overlay resolved NEGATIVE here (-0.26 +/- 0.10 pooled
   // over 31 nights) and is default OFF. Same matchup, same sign: arm A is
   // still "overlay on". The 6-max card measures it where it mostly fires, in
@@ -7771,9 +7771,9 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   { name: 'v16_sizecond', pairs: 6000, a: {}, b: { v16SizeCond: false } },
   { name: 'plo4_v16_polarity', variant: 'plo4', pairs: 6000, a: {}, b: { v16PloPolar: false } },
   // Measurable because playHand's sandbox settlement now feeds
-  // observeHandComplete — the reads accumulate inside each pass's sandbox.
+  // observeHandComplete - the reads accumulate inside each pass's sandbox.
   { name: 'v16_deep_reads', pairs: 6000, a: {}, b: { v16Reads: false } },
-  // ── V17 (2026-08-26) ──
+  // -- V17 (2026-08-26) --
   { name: 'v17_positional', pairs: 6000, a: {}, b: { v17Pos: false } },
   // 2026-10-16: the river probe resolved NEGATIVE pooled over the audit's
   // 7-day window (-0.11 +/- 0.04) and is default OFF. Same matchup, same
@@ -7789,9 +7789,9 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { v17ShortDeckIsPriced: true },
     b: {},
   },
-  // ── V18 (2026-08-26) ──
+  // -- V18 (2026-08-26) --
   { name: 'v18_squeeze_response', pairs: 6000, a: {}, b: { v18Squeeze: false } },
-  // ── V29-V33 (2026-09-01) ── THE SOLVER STACK HAD NO ABLATION MATCHUP AT
+  // -- V29-V33 (2026-09-01) -- THE SOLVER STACK HAD NO ABLATION MATCHUP AT
   // ALL. V29/V30/V31/V32 shipped between 08-29 and 08-30, they short-circuit
   // the mature V15-V23 layers on every spot they answer, and nothing on the
   // card could say whether that trade was positive. Their gates need heads-up
@@ -7881,20 +7881,20 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   // against playing without size reads at all - if the repair helps, this
   // matchup should grow relative to its own history.
   { name: 'v19_size_reads', pairs: 6000, a: {}, b: { v7SizeReads: false } },
-  // ── V20 (2026-08-27) ──
+  // -- V20 (2026-08-27) --
   // Multiway discipline lives postflop in every variant; measure it on the
   // standard NLH card where multiway all-in chains actually occur. The
   // M-zone layer only fires in tournament mode, which the league does not
-  // deal (gameMode: 'cash'), so it is validated by scenario tests instead —
+  // deal (gameMode: 'cash'), so it is validated by scenario tests instead -
   // same position V16 real ICM shipped from.
   { name: 'v20_multiway', pairs: 6000, a: {}, b: { v20Multiway: false } },
-  // ── V21 (2026-08-27, Phase 2) ── river endgame: NLH nut status, dominated
+  // -- V21 (2026-08-27, Phase 2) -- river endgame: NLH nut status, dominated
   // caps, the raise-war governor. Measured on the standard NLH card where
   // the -500bb river wars actually happened.
   { name: 'v21_river_endgame', pairs: 6000, a: {}, b: { v21River: false } },
-  // Deep-stack discipline only differs past 120bb — deal it at 250bb.
+  // Deep-stack discipline only differs past 120bb - deal it at 250bb.
   { name: 'v21_deep_250bb', stackBB: 250, pairs: 6000, a: {}, b: { v21Deep: false } },
-  // ── V23 (2026-08-28) ── the cash-measurable slices. The endgame and spin
+  // -- V23 (2026-08-28) -- the cash-measurable slices. The endgame and spin
   // layers only fire in tournament/spin modes the league does not deal;
   // they ship scenario-tested with telemetry, the way V16 real ICM did.
   { name: 'v23_raise_plans', pairs: 6000, a: {}, b: { v23Plan: false } },
@@ -7909,7 +7909,7 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   // matchup, same sign: arm A is still "short-deck polish on".
   { name: 'shortdeck_v23', variant: 'short_deck', pairs: 6000, a: { v23ShortDeck: true }, b: {} },
   { name: 'plo8_v23_lowdraw', variant: 'plo8', pairs: 6000, a: {}, b: { v23Variants: false } },
-  // ── V24 (2026-08-28) ── Dan full-potted 8 PLO hands in a PKO and was never
+  // -- V24 (2026-08-28) -- Dan full-potted 8 PLO hands in a PKO and was never
   // called once. The price defense is measurable on a PLO card; the bounty
   // layer and the tempo floors only exist in tournament/live conditions the
   // league cannot deal, so those ship scenario-tested with telemetry.
@@ -7920,7 +7920,7 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   // is default OFF in PLO6 cash (HorseLogic v24PloDefenseOn). Same matchup, same
   // sign: arm A is still "price defense on"; arm B is today's brain.
   { name: 'plo6_v24_price', variant: 'plo6', pairs: 6000, a: { v24PloDefense: true }, b: {} },
-  // ── V40 (2026-09-04) ── "horses are playing PLO like it's hold'em". The
+  // -- V40 (2026-09-04) -- "horses are playing PLO like it's hold'em". The
   // tiered aggressor sampler, the pair/two-pair/trips pressure cap and the
   // small-ball betting law, measured where the naked-aces call-down
   // happened (plo6) and on the widest-played Omaha card (plo4).
@@ -10321,7 +10321,7 @@ export function refusedLeagueRows(runDate: string): Array<{
 
 // V12.3: the old comment here claimed hour 4 was "the quietest hour on the
 // engine host". Measured over 24h of hand_history it is the SECOND BUSIEST
-// (5354 hands vs 6239 at hour 3) — the fleet plays around the clock and there
+// (5354 hands vs 6239 at hour 3) - the fleet plays around the clock and there
 // is no quiet hour. The league is safe here only because production dispatches
 // every matchup and solver-agreement scan to HorseLeagueComputeWorker. The
 // yield inside runMatchup remains the worker's cancellation/heartbeat edge;
@@ -10347,7 +10347,7 @@ const LEAGUE_CHECK_MS = 10 * 60 * 1000;
 /** Hours after LEAGUE_HOUR_UTC during which a missed run is still picked up. */
 const LEAGUE_CATCHUP_HOURS = 3;
 /** V23 (2026-08-28): a SECOND daily window. One 90-minute budget covers 4-6
- *  matchups against a ~30-matchup card — even staleness-first, a matchup got
+ *  matchups against a ~30-matchup card - even staleness-first, a matchup got
  *  measured every ~5 nights and a new layer waited most of a week for its
  *  first read. The afternoon window doubles throughput: the staleness-first
  *  ordering naturally hands it the matchups the night window did not reach
@@ -10358,7 +10358,7 @@ const LEAGUE_PM_HOUR_UTC = 16;
 /** Settle time before the boot check, so it never competes with table startup. */
 const LEAGUE_BOOT_DELAY_MS = 90 * 1000;
 // V12.3: raised 1500 -> 10000. At 1500 pairs the standard error was ~7 bb/100
-// while real strategy-layer edges are single-digit bb/100 — the instrument
+// while real strategy-layer edges are single-digit bb/100 - the instrument
 // could only ever detect catastrophic regressions, and its own header claimed
 // it would catch a sign flip "within days". 10000 pairs puts the error near
 // 2.8 bb/100. The cost is worker wall clock, not dealer responsiveness:
@@ -10413,7 +10413,7 @@ const lifecycleIsCurrent = (generation: number): boolean =>
   lifecycleActive && lifecycleGeneration === generation;
 
 /**
- * V13.1 — WHY THIS CHECKS AT BOOT, NOT ONLY ON A TIMER.
+ * V13.1 - WHY THIS CHECKS AT BOOT, NOT ONLY ON A TIMER.
  *
  * A setInterval is reset by every process restart, so a job whose interval is
  * longer than the gap between deploys NEVER FIRES. On 2026-08-23 the engine
@@ -10426,20 +10426,20 @@ const lifecycleIsCurrent = (generation: number): boolean =>
  * So the check now runs shortly AFTER BOOT as well. That makes a restart the
  * thing that triggers the run rather than the thing that prevents it.
  *
- * The in-memory `lastLeagueDate` cannot guard that on its own — it is empty
- * again after every restart — so the guard asks the DATABASE whether today's
+ * The in-memory `lastLeagueDate` cannot guard that on its own - it is empty
+ * again after every restart - so the guard asks the DATABASE whether today's
  * run already happened. `horse_league_results` is keyed (run_date, matchup),
  * which makes it the authoritative record of what has been done.
  */
 
 /**
  * V13.1: claim a night's work for exactly one engine instance. Returns true
- * when THIS process won the claim. The INSERT is the lock — a duplicate-key
+ * when THIS process won the claim. The INSERT is the lock - a duplicate-key
  * violation means another instance got there first.
  *
  * Fails CLOSED on an unexpected error: if we cannot tell whether someone else
  * owns tonight, not running is the safe answer, because the other instance
- * almost certainly is. (The date guard below fails OPEN, deliberately — there,
+ * almost certainly is. (The date guard below fails OPEN, deliberately - there,
  * nobody is holding the work and both writers upsert.)
  */
 /**
@@ -10480,7 +10480,7 @@ const CLAIM_STALE_MS = 30 * 60 * 1000;
 /**
  * Where each nightly job leaves its evidence.
  *
- * ── 2026-08-30, found by the daily analysis it was supposed to enable ──
+ * -- 2026-08-30, found by the daily analysis it was supposed to enable --
  * This map used to hold only the two league jobs, with every other job
  * "asked to prove nothing". That sounds conservative. It is the opposite:
  * `claimNightlyJob` treats a null answer as "cannot be judged" and DECLINES
@@ -10518,7 +10518,7 @@ const CLAIM_EVIDENCE: Record<string, { table: string; column: string; dateColumn
 /**
  * Jobs whose output row is PARTIAL progress rather than proof of completion.
  *
- * ── 2026-09-04, found by the daily audit three days running ──
+ * -- 2026-09-04, found by the daily audit three days running --
  * Daily audit has one whole-output row. Self-tuner uses a separate completion
  * receipt after every eligible horse is recorded; an individual tune log is
  * partial progress and cannot close the night. A league row is ONE
@@ -10543,7 +10543,7 @@ const CLAIM_EVIDENCE_IS_PARTIAL: Record<string, { timeColumn: string }> = {
 };
 
 /**
- * ═══ A CLAIM FROM BEFORE THIS PROCESS BOOTED IS A CORPSE (2026-09-06) ═══
+ * === A CLAIM FROM BEFORE THIS PROCESS BOOTED IS A CORPSE (2026-09-06) ===
  *
  * MEASURED, from horse_job_runs and horse_league_results, by the 2026-09-05
  * daily analysis:
@@ -10709,7 +10709,7 @@ async function alreadyRanToday(date: string): Promise<boolean> {
       .limit(LEAGUE_MATCHUPS.length * 2);
     if (error) throw new Error(error.message);
     /*
-     * ── 2026-09-04: "any rows = done" is retired, and this comment with it ──
+     * -- 2026-09-04: "any rows = done" is retired, and this comment with it --
      *
      * The 2026-08-27 note below was right for the platform it was written on.
      * It said: with a rotating card the budget legitimately leaves the tail
@@ -10847,7 +10847,7 @@ async function maybeRunLeague(generation: number): Promise<void> {
     return;
   }
 
-  // V23 PM WINDOW: no alreadyRanToday here — the night run's rows exist by
+  // V23 PM WINDOW: no alreadyRanToday here - the night run's rows exist by
   // design. The claim itself is the dedup (unique on job + run_date), and
   // the staleness-first card ordering serves the matchups the night window
   // left unmeasured.
@@ -10985,7 +10985,7 @@ export async function runLeague(
   let card = LEAGUE_MATCHUPS.slice(rotateBy).concat(LEAGUE_MATCHUPS.slice(0, rotateBy));
   // STALENESS-FIRST (2026-08-27, Phase 2): rotation alone walks the start
   // index by ONE per night while the budget covers ~4-6 matchups, so a new
-  // layer's matchup could wait a week for its first measurement — and the
+  // layer's matchup could wait a week for its first measurement - and the
   // v16_ratio decision needs THREE significant runs. Order the card by how
   // long each matchup has gone unmeasured (never-run first, then oldest),
   // with the rotation order as the deterministic tie-break. The DB is the
@@ -11012,7 +11012,7 @@ export async function runLeague(
         );
     }
   } catch {
-    /* staleness ordering is best-effort — rotation already covers the night */
+    /* staleness ordering is best-effort - rotation already covers the night */
   }
   console.log(
     `[HorseLeague] run ${date} starting: ${card.length} matchups x ` +
@@ -11059,7 +11059,7 @@ export async function runLeague(
     const solverStores = await compute.ready();
     requiresV31Agreement = solverStores.postflopV31 > 0;
     if (!shouldContinue()) return results;
-    // ═══ V47 SOLVER AGREEMENT (2026-09-05) ═══════════════════════════════
+    // === V47 SOLVER AGREEMENT (2026-09-05) ===============================
     // The matchups below measure a DIFFERENCE between two configs. This is
     // the absolute score, against the only reference in the building: the
     // hold'em push/fold charts. It costs a few hundred worker decisions once a
@@ -11367,7 +11367,7 @@ export async function runLeague(
           `${r.hands} hands in ${r.durationMs}ms, illegal=${r.illegalActions}, ` +
           `truncated=${r.truncatedStreets}, divergent=${r.divergentPairs ?? 'n/a'}`
       );
-      // Yield the event loop between matchups — production tables come first.
+      // Yield the event loop between matchups - production tables come first.
       await new Promise((res) => setTimeout(res, 250));
     }
 

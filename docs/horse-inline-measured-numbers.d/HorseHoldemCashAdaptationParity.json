@@ -1,0 +1,16 @@
+{
+  "source": "src/engine/HorseHoldemCashAdaptationParity.ts",
+  "assumed": {
+    "HOLDEM_PREFLOP_SQUEEZE_CALLER_FOLD": "a rate about how players act that a decision reads, with no measurement on record",
+    "HOLDEM_SEAT_REL_PRIOR_3BET": "a rate about how players act that a decision reads, with no measurement on record",
+    "HOLDEM_SEAT_REL_PRIOR_FLOP_RAISE": "a rate about how players act that a decision reads, with no measurement on record",
+    "HOLDEM_SEAT_REL_PRIOR_FLOP_STAB": "a rate about how players act that a decision reads, with no measurement on record"
+  },
+  "rules": {
+    "HOLDEM_DEEP_TURN_MIN_REALIZATION": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "HOLDEM_ELASTICITY_BASE_FOLD": "a published solver width, realization or break-even reference, or a design width built on one",
+    "HOLDEM_SEAT_REL_MAX_REALIZATION_DROP": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "NLH_EQ_FOLD_ANCHOR": "a published solver width, realization or break-even reference, or a design width built on one",
+    "shouldRaise": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

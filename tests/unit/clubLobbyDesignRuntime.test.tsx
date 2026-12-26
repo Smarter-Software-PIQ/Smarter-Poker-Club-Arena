@@ -39,7 +39,7 @@ function game(id: string, game_variant: string, template = 'classic') {
 }
 
 const design = {
-  header: { layout: 'compact', art: 'membership-royal' },
+  header: { layout: 'compact', art: 'membership-skyline' },
   cash: { layout: 'centered', art: 'sit-green' },
   games: {
     'lightning-plo4': { art: 'library-020' },
@@ -104,7 +104,7 @@ describe('club lobby appearance', () => {
     const rows = (id: string) =>
       Array.from(container.querySelectorAll<HTMLElement>(`[data-game-heading="${id}"]`));
     expect(header()).toHaveAttribute('data-header-layout', 'compact');
-    expect(header()).toHaveAttribute('data-header-art', 'membership-royal');
+    expect(header()).toHaveAttribute('data-header-art', 'membership-skyline');
     fireEvent.click(header().querySelector('.club-membership__share')!);
     expect(onShare).toHaveBeenCalledOnce();
     for (const [id, layout, art] of [

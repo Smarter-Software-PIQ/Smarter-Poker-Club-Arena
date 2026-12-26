@@ -1,4 +1,5 @@
 import { SHARK_CLUB_ID } from '../lib/constants';
+import { resolveClubLogoUrl } from '../utils/clubLogo';
 import { NotedPlayerMark } from '../components/common/PlayerNoteMarker';
 import { useKingsClubDisplayTotals } from '../hooks/useKingsClubDisplayTotals';
 import { formatTournamentTitle } from '../utils/formatGameTitle';
@@ -1068,9 +1069,12 @@ export default function SearchPage() {
                             aria-label={`Open ${club.name}`}
                           >
                             <span className={styles.avatar} data-shape="square">
-                              {club.image_url ? (
+                              {resolveClubLogoUrl(club.image_url) ? (
                                 <img
-                                  src={sizedStorageUrl(club.image_url, 56)}
+                                  src={sizedStorageUrl(
+                                    resolveClubLogoUrl(club.image_url) ?? '',
+                                    56
+                                  )}
                                   alt=""
                                   loading="lazy"
                                   decoding="async"

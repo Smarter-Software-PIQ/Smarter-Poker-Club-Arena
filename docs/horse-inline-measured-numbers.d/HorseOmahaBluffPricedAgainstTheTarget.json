@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseOmahaBluffPricedAgainstTheTarget.ts",
+  "measured": {
+    "OMAHA_TARGET_FOLD_REFERENCE_BET_POT": {
+      "whose": "horses",
+      "measures": "The size of the bets behind the measured fold rates, as a share of the pot"
+    }
+  }
+}

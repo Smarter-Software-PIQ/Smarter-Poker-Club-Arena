@@ -82,12 +82,12 @@ it('recovers a failed read and retains unconfirmed edits until an explicit reloa
   launch();
   await screen.findByRole('alert');
   tap('Reload Design');
-  await screen.findByRole('button', { name: 'Royal' });
-  tap('Royal');
+  await screen.findByRole('button', { name: 'Skyline' });
+  tap('Skyline');
   service.saveClubLobbyDesign.mockRejectedValueOnce(Error('conflict'));
   tap('Save Design');
   await screen.findByRole('alert');
-  expect(button('Royal')).toHaveAttribute('aria-pressed', 'true');
+  expect(button('Skyline')).toHaveAttribute('aria-pressed', 'true');
   expect(button('Save Design')).toBeDisabled();
   expect(screen.queryByText('Lobby Design Saved')).toBeNull();
   service.readClubLobbyDesign.mockResolvedValue({
@@ -99,17 +99,16 @@ it('recovers a failed read and retains unconfirmed edits until an explicit reloa
   expect(button('Save Design')).toBeDisabled();
 });
 
-it('previews the ten extra header images and restores the selected image after reopening', async () => {
+/* UPDATED 2026-12-24: the animal plaques (Jade Dragon, Silver Wolf, Golden
+   Eagle and the Royal lion) were removed (Dan: no animals on any page). */
+it('previews the seven extra header images and restores the selected image after reopening', async () => {
   const view = launch();
   await screen.findByRole('button', { name: 'Crown' });
   expect(button('Crown')).toHaveAttribute('aria-pressed', 'true');
   const images = [
     'Obsidian Spade',
-    'Jade Dragon',
     'Neon Palms',
-    'Silver Wolf',
     'Velvet Rose',
-    'Golden Eagle',
     'Midnight Yacht',
     'Violet Diamond',
     'Samurai',

@@ -20,6 +20,7 @@ import {
   DEFAULT_TEARDOWN_TIMEOUT_MS,
   STALL_EXIT_CODE,
   createOutputTracker,
+  injectVisibleReporter,
   injectVitestTimeouts,
   runWithStallGuard,
 } from '../../scripts/ops/vitest-stall-guard.mjs';
@@ -76,6 +77,29 @@ test('injectVitestTimeouts adds bounded --teardownTimeout for vitest binaries wi
 
   // Non-vitest binaries are left unmodified.
   assert.deepEqual(injectVitestTimeouts('/usr/bin/node', ['-e', '1'], { env: {} }), ['-e', '1']);
+});
+
+test('a run an AI agent starts still shows its progress, which is what the guard judges by', async () => {
+  const vitest = join(ROOT, 'node_modules/.bin/vitest');
+  assert.deepEqual(injectVisibleReporter(vitest, ['run', 'a.test.ts']), [
+    'run',
+    'a.test.ts',
+    '--reporter=default',
+  ]);
+  for (const own of [['--reporter=dot'], ['--reporter', 'json']])
+    assert.deepEqual(injectVisibleReporter(vitest, ['run', ...own]), ['run', ...own]);
+  assert.deepEqual(injectVisibleReporter('/usr/bin/node', ['-e', '1']), ['-e', '1']);
+
+  // The real Vitest, as an agent runs it: 2026-12-25 it printed no line for a file that passed.
+  const file = 'tests/oneMovementIsOneLeg.law.test.ts';
+  const env = { ...process.env, AI_AGENT: 'fixture', CLAUDECODE: '1', NO_COLOR: '1' };
+  const run = (args) => {
+    const r = spawnSync(process.execPath, args, { cwd: ROOT, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return r.stdout + r.stderr;
+  };
+  const guard = join(ROOT, 'scripts/ops/vitest-stall-guard.mjs');
+  assert.match(run([guard, '--', vitest, 'run', file]), new RegExp(`✓ ${file}`));
 });
 
 test('createOutputTracker tracks in-flight and completed test files across ANSI Vitest output', () => {

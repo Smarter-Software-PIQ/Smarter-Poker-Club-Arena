@@ -72,4 +72,4 @@ None new: the option changes an input of the priced call, not its path. The exis
 
 ## Off Status
 
-- Off status: needs a test. The committed scorer row for PLO5 only, on fresh hands with a person. PLO4 failed its league mirror (-0.88 +/- 0.34 bb/100).
+- Off status: dead. Its changes came from one person's hands (36 decisions in 14 days, all PLO5) and its own mirror puts its worth in PLO5 at +0.17 +/- 0.21 bb/100 with 82 changed pairs, so no window can show it. PLO4 failed its mirror (-0.88 +/- 0.34 bb/100).
