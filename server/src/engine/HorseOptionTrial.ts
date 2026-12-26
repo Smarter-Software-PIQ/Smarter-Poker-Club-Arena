@@ -19,20 +19,26 @@
  *    the first decision of the hand and the same for every Horse in it (the hand's database UUID is only made at
  *    settlement, so it cannot be the key). No draw at decision time; nothing reads the seat, the Horse, or whether a
  *    person is in the hand.
- *  - SCOPE. The trial's option, game (plo4 / plo5 / nlh_cash) and the option's own shadow-stage streets, tables only
- *    (a Lightning decision is never in a trial: its hand save writes no trial receipts in this version), and only while
- *    the option's switch row is `off`.
+ *  - SCOPE. The trial's option, game (plo4 / plo5 / plo45 = both / nlh_cash), the streets the row names (never Hold'em
+ *    preflop) and the option's own shadow-stage streets, tables only (a Lightning decision is never in a trial: its
+ *    hand save writes no trial receipts in this version), never an All-In Or Fold table, never PLO6 or a tournament.
+ *  - DIRECTION (2026-12-25). `turn_on`: the option's switch row is `off`, a treated hand runs it on. `turn_off`: the row
+ *    is `on`, a treated hand runs it off. Exactly that one option changes: no companion, no other option. The arm on a
+ *    receipt is the OPTION'S STATE in that hand (`on` / `off`), so ON minus OFF is always the option's own effect.
+ *  - WHAT IT IS FOR (lead ruling 2026-12-25): catching HARM. A trial never claims a gain and never passes an option.
  *  - THE VERDICT IN BOTH ARMS. A decision's sampler is already seeded from the request (rngBefore), so a re-decision
  *    with the option flipped, from the same seed, frozen state, effects discarded and RNG restored (the option shadow's
- *    own method), is the option's verdict, identical in both arms. OFF arm: the acted decision is exactly today's; the
- *    verdict with the option on is computed after it. ON arm: both are computed first, the change is screened, and only
- *    then is the option applied. The receipt names arm, before, after and applied (action kinds only).
- *  - CAPS, AGAIN IN THE ENGINE. share_bp 1..2000 (20% ON), a horizon of at most 21 days, ONE trial: a configuration
+ *    own method), is the option's verdict, identical in both arms. An untreated hand: the acted decision is exactly today's;
+ *    the treated verdict is computed after it. A treated hand: both are computed first, the change is screened, and only
+ *    then is the option flipped. The receipt names arm, treated, before (today's verdict), after (the treated one) and
+ *    applied (action kinds only).
+ *  - CAPS, AGAIN IN THE ENGINE. share_bp 1..2000 (20% treated) and a horizon of at most 21 days; 1..5000 and 42 days
+ *    only when the row says the lead's admission approved it (`extended`); ONE trial: a configuration
  *    with more than one trial, a share or horizon over the cap, a trial outside [starts_at, expires_at), or anything
  *    not exactly the documented shape reads as NO trial.
  *  - IMMEDIATE SELF-STOP PER WORKER. A changed decision of a kind the row does not declare, a stack-off change the row
- *    does not declare, or a verdict slower than OPTION_TRIAL_HARD_MS disables the trial in that worker at once (the ON
- *    arm then acts as OFF) and counts option_trial_<option>_tripped_<why>_seen; the database stops the trial for every
+ *    does not declare, or OPTION_TRIAL_SLOW_MAX verdicts slower than OPTION_TRIAL_HARD_MS among the last
+ *    OPTION_TRIAL_SLOW_WINDOW disable the trial in that worker at once (every hand then acts as today) and counts option_trial_<option>_tripped_<why>_seen; the database stops the trial for every
  *    worker once three workers report a trip (fn_ca_horse_option_trial_effective).
  *
  * WHAT IT NEVER DOES. It never runs for an option the main thread's response validation or a main-thread reader gates
@@ -54,15 +60,34 @@ import {
   type OptionSwitchStates,
 } from './HorseOptionSwitch.js';
 
-/** 20% ON: the hard cap, also a CHECK in the database. */
+/** 20% treated: the cap, also a CHECK in the database. */
 export const OPTION_TRIAL_SHARE_BP_MAX = 2000;
 /** The longest horizon a trial may have (also a CHECK in the database). */
 export const OPTION_TRIAL_MAX_MS = 21 * 24 * 60 * 60 * 1000;
-/** The games a trial may run in: cash tables only. */
-export const OPTION_TRIAL_GAMES = Object.freeze(['plo4', 'plo5', 'nlh_cash'] as const);
+/** 50% treated and 42 days: only on a row the lead's admission marked `extended` (also a CHECK in the database). */
+export const OPTION_TRIAL_EXTENDED_SHARE_BP_MAX = 5000;
+export const OPTION_TRIAL_EXTENDED_MAX_MS = 42 * 24 * 60 * 60 * 1000;
+/** What a treated hand does with the option. */
+export const OPTION_TRIAL_DIRECTIONS = Object.freeze(['turn_on', 'turn_off'] as const);
+export type OptionTrialDirection = (typeof OPTION_TRIAL_DIRECTIONS)[number];
+/** The streets a trial may name. */
+export const OPTION_TRIAL_STREETS = Object.freeze(['preflop', 'flop', 'turn', 'river'] as const);
+export type OptionTrialStreet = (typeof OPTION_TRIAL_STREETS)[number];
+/** The games a trial may run in: cash tables only. `plo45` is PLO4 and PLO5 in one trial (never PLO6). */
+export const OPTION_TRIAL_GAMES = Object.freeze(['plo4', 'plo5', 'plo45', 'nlh_cash'] as const);
+/** The game a receipt names: the one the hand was. */
+export const OPTION_TRIAL_HAND_GAMES = Object.freeze(['plo4', 'plo5', 'nlh_cash'] as const);
+export type OptionTrialHandGame = (typeof OPTION_TRIAL_HAND_GAMES)[number];
 export type OptionTrialGame = (typeof OPTION_TRIAL_GAMES)[number];
-/** One verdict (one re-decision) over this disables the trial in this worker. */
+/** One verdict (one re-decision) over this is slow. */
 export const OPTION_TRIAL_HARD_MS = 150;
+/**
+ * This many slow verdicts among the last OPTION_TRIAL_SLOW_WINDOW disable the trial in this worker. One pause of the
+ * process is not the option's cost: a trial of weeks computes hundreds of thousands of verdicts, so a rule that tripped
+ * on the first slow one would end every trial for a reason that has nothing to do with it.
+ */
+export const OPTION_TRIAL_SLOW_MAX = 10;
+export const OPTION_TRIAL_SLOW_WINDOW = 200;
 /** The hash prefix of an arm. A new version of the rule needs a new prefix and a new trial. */
 export const OPTION_TRIAL_HASH_PREFIX = 'horse-trial-v1:';
 /** The action kinds a receipt and a declared change use. */
@@ -132,7 +157,11 @@ export interface OptionTrial {
   readonly trialId: string;
   readonly option: string;
   readonly game: OptionTrialGame;
+  readonly direction: OptionTrialDirection;
+  readonly streets: readonly OptionTrialStreet[];
   readonly shareBp: number;
+  /** The lead's admission approved more than 20% or 21 days. */
+  readonly extended: boolean;
   readonly startsAtMs: number;
   readonly expiresAtMs: number;
   /** `<from>><to>` kinds the row declares (and `stackoff` when declared). Anything else trips. */
@@ -143,15 +172,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const KIND_SET: ReadonlySet<string> = new Set(OPTION_TRIAL_KINDS);
 const DECLARED =
   /^(?:(?:ip|oop):)?(fold|check|call|bet|raise|allin)>(fold|check|call|bet|raise|allin)$/;
-const ENTRY_KEYS = 'declared_changes,expires_at,game,option,share_bp,starts_at,trial_id';
+const ENTRY_KEYS =
+  'declared_changes,direction,expires_at,extended,game,option,share_bp,starts_at,streets,trial_id';
 
-/** True when `option` may be in a trial at all: a registered plain option that takes `on`, not off-only, not refused. */
+/** True when `option` may be in a trial at all: a registered plain option that takes both `on` and `off`, not off-only, not refused. */
 export function optionTrialOptionAdmissible(option: unknown): option is string {
   if (typeof option !== 'string' || !OPTION_SWITCH_PLAIN_NAMES.includes(option)) return false;
   if (OPTION_TRIAL_REFUSED.includes(option)) return false;
   if (optionSwitchOffOnly(option) !== null) return false;
   const states = optionSwitchStatesOf(option);
-  return !!states && states.includes('on') && !states.includes('canary');
+  return !!states && states.includes('on') && states.includes('off') && !states.includes('canary');
 }
 
 const isoMs = (v: unknown): number => {
@@ -161,10 +191,10 @@ const isoMs = (v: unknown): number => {
 };
 
 /**
- * The configuration fn_ca_horse_option_trial_effective answers, { version: 1, trials: [] | [one] }, as the trial in
- * force at `nowMs`, or null. Null for: no trial, more than one trial, any key or value off the documented shape, an
- * option that may not be in a trial, a share outside 1..OPTION_TRIAL_SHARE_BP_MAX, a horizon over
- * OPTION_TRIAL_MAX_MS, or a time outside [starts_at, expires_at). `invalid` is true when the answer was present but
+ * The configuration fn_ca_horse_option_trial_effective answers, { version: 1, trials: [] } with no trial and
+ * { version: 2, trials: [one] } with one (an engine that only knows version 1 reads a running trial as none), as the
+ * trial in force at `nowMs`, or null. Null for: no trial, more than one trial, any key or value off the documented shape, an
+ * option that may not be in a trial, Hold'em preflop, a share or a horizon over the cap the row has, or a time outside [starts_at, expires_at). `invalid` is true when the answer was present but
  * not a usable configuration (the caller counts it). Never throws.
  */
 export function parseOptionTrialConfig(
@@ -175,9 +205,11 @@ export function parseOptionTrialConfig(
   try {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return none(true);
     const r = raw as Record<string, unknown>;
-    if (Object.keys(r).sort().join(',') !== 'trials,version' || r.version !== 1) return none(true);
-    if (!Array.isArray(r.trials)) return none(true);
+    if (Object.keys(r).sort().join(',') !== 'trials,version' || !Array.isArray(r.trials))
+      return none(true);
+    if (r.version !== 1 && r.version !== 2) return none(true);
     if (r.trials.length === 0) return none(false);
+    if (r.version !== 2) return none(true);
     // ONE TRIAL AT A TIME (lead ruling): two rows read as none, never as the first
     if (r.trials.length !== 1) return none(true);
     const e = r.trials[0] as Record<string, unknown> | null;
@@ -186,18 +218,26 @@ export function parseOptionTrialConfig(
     if (typeof e.trial_id !== 'string' || !UUID.test(e.trial_id)) return none(true);
     if (!optionTrialOptionAdmissible(e.option)) return none(true);
     if (!(OPTION_TRIAL_GAMES as readonly unknown[]).includes(e.game)) return none(true);
-    const share = e.share_bp;
+    if (!(OPTION_TRIAL_DIRECTIONS as readonly unknown[]).includes(e.direction)) return none(true);
+    const streets = e.streets;
     if (
-      typeof share !== 'number' ||
-      !Number.isInteger(share) ||
-      share < 1 ||
-      share > OPTION_TRIAL_SHARE_BP_MAX
+      !Array.isArray(streets) ||
+      streets.length === 0 ||
+      new Set(streets).size !== streets.length ||
+      !streets.every((x) => (OPTION_TRIAL_STREETS as readonly unknown[]).includes(x))
     )
+      return none(true);
+    // the owner's hold: no Hold'em cash preflop decision is ever in a trial
+    if (e.game === 'nlh_cash' && streets.includes('preflop')) return none(true);
+    if (typeof e.extended !== 'boolean') return none(true);
+    const shareMax = e.extended ? OPTION_TRIAL_EXTENDED_SHARE_BP_MAX : OPTION_TRIAL_SHARE_BP_MAX;
+    const horizonMax = e.extended ? OPTION_TRIAL_EXTENDED_MAX_MS : OPTION_TRIAL_MAX_MS;
+    const share = e.share_bp;
+    if (typeof share !== 'number' || !Number.isInteger(share) || share < 1 || share > shareMax)
       return none(true);
     const startsAtMs = isoMs(e.starts_at);
     const expiresAtMs = isoMs(e.expires_at);
-    if (!(expiresAtMs > startsAtMs) || expiresAtMs - startsAtMs > OPTION_TRIAL_MAX_MS)
-      return none(true);
+    if (!(expiresAtMs > startsAtMs) || expiresAtMs - startsAtMs > horizonMax) return none(true);
     const declared = e.declared_changes;
     if (
       !Array.isArray(declared) ||
@@ -215,7 +255,10 @@ export function parseOptionTrialConfig(
         trialId: e.trial_id,
         option: e.option,
         game: e.game as OptionTrialGame,
+        direction: e.direction as OptionTrialDirection,
+        streets: Object.freeze([...(streets as OptionTrialStreet[])]),
         shareBp: share,
+        extended: e.extended,
         startsAtMs,
         expiresAtMs,
         declaredChanges: Object.freeze([...(declared as string[])]),
@@ -250,33 +293,39 @@ export function optionTrialHandKeyOf(request: {
   }
 }
 
-/** The arm of one hand. Pure and deterministic; never ON over the cap. */
-export function optionTrialArmOf(trialId: string, handKey: string, shareBp: number): 'on' | 'off' {
+/** Whether one hand is treated. Pure and deterministic; never over the largest cap (the parser holds the row's own). */
+export function optionTrialTreatedOf(trialId: string, handKey: string, shareBp: number): boolean {
   if (
     typeof trialId !== 'string' ||
     typeof handKey !== 'string' ||
     !Number.isInteger(shareBp) ||
     shareBp < 1 ||
-    shareBp > OPTION_TRIAL_SHARE_BP_MAX
+    shareBp > OPTION_TRIAL_EXTENDED_SHARE_BP_MAX
   )
-    return 'off';
+    return false;
   const digest = createHash('sha256')
     .update(`${OPTION_TRIAL_HASH_PREFIX}${trialId}:${handKey}`, 'utf8')
     .digest();
-  return digest.readUInt32BE(0) % 10000 < shareBp ? 'on' : 'off';
+  return digest.readUInt32BE(0) % 10000 < shareBp;
 }
 
 /** A decision inside a running trial. */
 export interface OptionTrialDecision {
   readonly trial: OptionTrial;
+  /** This hand runs with the option flipped (when the change passes the screen). */
+  readonly treated: boolean;
+  /** The option's state this hand is assigned: the switch's own when untreated, the other one when treated. */
   readonly arm: 'on' | 'off';
+  readonly game: OptionTrialHandGame;
   readonly handKey: string;
 }
 
 /**
  * The trial this decision is in, or null (then nothing of the trial runs). In: the trial is in force, the option's
- * switch row is exactly `off`, the decision's game is the trial's, it is a table decision (never Lightning, never an
- * early look), on one of the option's stage streets, with a readable hand key. Never throws.
+ * switch row is exactly the state the trial flips (`off` for turn_on, `on` for turn_off), for turn_on every companion
+ * the option needs is already on (a trial changes one option, never two), the decision's game is the trial's, it is a
+ * table decision (never Lightning, never an early look, never All-In Or Fold), on a street the row names and on one of
+ * the option's stage streets, with a readable hand key. Never throws.
  */
 export function optionTrialDecisionOf(
   trial: OptionTrial | null,
@@ -286,22 +335,38 @@ export function optionTrialDecisionOf(
 ): OptionTrialDecision | null {
   try {
     if (!trial) return null;
-    if (switchStates?.[trial.option] !== 'off') return null;
+    const live = trial.direction === 'turn_off' ? 'on' : 'off';
+    if (switchStates?.[trial.option] !== live) return null;
     const gs = request.gameState as {
       stage?: unknown;
+      allInOrFold?: unknown;
       publicMemoryDomain?: { speed?: unknown } | null;
     } | null;
-    if (gs?.publicMemoryDomain?.speed !== 'table') return null;
-    const game = optionShadowStageGameOf(request.player, request.gameState);
-    if (game === null || optionShadowStageGameCode(game) !== trial.game) return null;
+    if (gs?.publicMemoryDomain?.speed !== 'table' || gs.allInOrFold === true) return null;
+    const read = optionShadowStageGameOf(request.player, request.gameState);
+    const game = read === null ? null : optionShadowStageGameCode(read);
+    if (!(OPTION_TRIAL_HAND_GAMES as readonly unknown[]).includes(game)) return null;
+    if (trial.game === 'plo45' ? game !== 'plo4' && game !== 'plo5' : game !== trial.game)
+      return null;
     const entry = Object.hasOwn(stage, trial.option) ? stage[trial.option] : undefined;
     const street = String(gs?.stage ?? '').toLowerCase();
+    if (!(trial.streets as readonly string[]).includes(street)) return null;
     if (entry?.streets && !entry.streets.includes(street)) return null;
+    if (
+      trial.direction === 'turn_on' &&
+      (entry?.companions ?? []).some(
+        (c) => switchStates[c] !== 'on' && switchStates[c] !== 'on_shadow'
+      )
+    )
+      return null;
     const handKey = optionTrialHandKeyOf(request);
     if (handKey === null) return null;
+    const treated = optionTrialTreatedOf(trial.trialId, handKey, trial.shareBp);
     return Object.freeze({
       trial,
-      arm: optionTrialArmOf(trial.trialId, handKey, trial.shareBp),
+      treated,
+      arm: treated === (live === 'off') ? ('on' as const) : ('off' as const),
+      game: game as OptionTrialHandGame,
       handKey,
     });
   } catch {
@@ -309,16 +374,15 @@ export function optionTrialDecisionOf(
   }
 }
 
-/** The switch states an ON-arm decision runs with: the option (and its stage companions) `on`. */
-export function optionTrialOnStates(
+/** The switch states a treated decision runs with: the trial's one option flipped, every other option untouched. */
+export function optionTrialTreatedStates(
   states: OptionSwitchStates,
-  option: string,
-  stage: OptionShadowStageTable = OPTION_SHADOW_STAGE
+  trial: Pick<OptionTrial, 'option' | 'direction'>
 ): OptionSwitchStates {
-  const out: Record<string, OptionSwitchStates[string]> = { ...states, [option]: 'on' };
-  const companions = Object.hasOwn(stage, option) ? (stage[option]!.companions ?? []) : [];
-  for (const c of companions) if (out[c] !== 'on' && out[c] !== 'on_shadow') out[c] = 'on';
-  return Object.freeze(out);
+  return Object.freeze({
+    ...states,
+    [trial.option]: trial.direction === 'turn_off' ? ('off' as const) : ('on' as const),
+  });
 }
 
 /** An action kind of the receipt vocabulary. */
@@ -332,12 +396,18 @@ export function optionTrialKindOf(action: unknown): OptionTrialKind {
 export interface OptionTrialReceipt {
   readonly trialId: string;
   readonly option: string;
+  /** The option's state this hand is assigned. */
   readonly arm: 'on' | 'off';
+  /** The hand is one the trial flips. */
+  readonly treated: boolean;
+  readonly game: OptionTrialHandGame;
+  /** The verdict without the trial. */
   readonly before: OptionTrialKind;
+  /** The verdict with the option flipped. */
   readonly after: OptionTrialKind;
   /** Same kind, different amount. */
   readonly sizeChanged: boolean;
-  /** The option's verdict was what the Horse acted on (ON arm, screen passed). */
+  /** The flipped verdict was what the Horse acted on (a treated hand, screen passed). */
   readonly applied: boolean;
   /** The verdict could not be computed (a throw, a scale change): before/after are the acted kind. */
   readonly unread: boolean;
@@ -447,7 +517,7 @@ export function optionTrialSideOf(
 }
 
 /**
- * The screen an ON-arm change must pass before it is applied: null when it passes, else the trip reason
+ * The screen a treated change must pass before it is applied: null when it passes, else the trip reason
  * (`undeclared` or `stackoff`). An unchanged verdict always passes.
  *
  * Supports both bare declarations (`call>fold`, matching either side) and side-scoped declarations
@@ -523,6 +593,8 @@ export function optionTrialReceiptOf(
     trialId: d.trial.trialId,
     option: d.trial.option,
     arm: d.arm,
+    treated: d.treated,
+    game: d.game,
     before: b,
     after: a,
     sizeChanged:
@@ -534,9 +606,16 @@ export function optionTrialReceiptOf(
   });
 }
 
+/** The verdict differs between the option's two states: the only decisions a trial can say anything about. */
+export function optionTrialReceiptChanged(
+  r: Pick<OptionTrialReceipt, 'before' | 'after' | 'sizeChanged' | 'unread'>
+): boolean {
+  return !r.unread && (r.before !== r.after || r.sizeChanged);
+}
+
 /** Feature counters of one receipt: option_trial_<option>_<on|off>_<changed|same|unread>_seen. */
 export function optionTrialCounterKeys(r: OptionTrialReceipt): string[] {
-  const what = r.unread ? 'unread' : r.before !== r.after || r.sizeChanged ? 'changed' : 'same';
+  const what = r.unread ? 'unread' : optionTrialReceiptChanged(r) ? 'changed' : 'same';
   return [`option_trial_${r.option}_${r.arm}_${what}_seen`];
 }
 
@@ -554,6 +633,7 @@ export const OPTION_TRIAL_STALE_MS = 120_000;
 
 export class OptionTrialHolder {
   private readonly tripped = new Set<string>();
+  private slow: { trialId: string; recent: boolean[] } = { trialId: '', recent: [] };
   private last: OptionTrial | null = null;
   private capableNotedAtMs = Number.NEGATIVE_INFINITY;
   constructor(
@@ -565,10 +645,11 @@ export class OptionTrialHolder {
   /** The trial in force now, or null. Never throws. */
   current(nowMs: number): OptionTrial | null {
     let trial: OptionTrial | null = null;
-    // E9 (the database's entry check): this build reads trials. At most once a minute per worker.
+    // The database's entry check: this build reads harm trials (version 2). At most once a minute per worker. The
+    // version 1 receipt (option_trial_capable_seen) is not sent any more: this build runs no version 1 trial.
     if (!(nowMs - this.capableNotedAtMs < 60_000) || nowMs < this.capableNotedAtMs) {
       this.capableNotedAtMs = nowMs;
-      this.note('option_trial_capable_seen');
+      this.note('option_trial_harm_capable_seen');
     }
     try {
       const reading = this.source(nowMs);
@@ -593,6 +674,15 @@ export class OptionTrialHolder {
       this.note(trial ? `option_trial_${trial.option}_running_seen` : 'option_trial_none_seen');
     this.last = trial;
     return trial;
+  }
+
+  /** Counts one verdict's time; trips on OPTION_TRIAL_SLOW_MAX slow ones among the last OPTION_TRIAL_SLOW_WINDOW. */
+  noteVerdict(trial: OptionTrial, slow: boolean): void {
+    if (this.slow.trialId !== trial.trialId) this.slow = { trialId: trial.trialId, recent: [] };
+    const recent = this.slow.recent;
+    recent.push(slow);
+    if (recent.length > OPTION_TRIAL_SLOW_WINDOW) recent.shift();
+    if (slow && recent.filter(Boolean).length >= OPTION_TRIAL_SLOW_MAX) this.trip(trial, 'slow');
   }
 
   /** Disables `trial` in this worker for its life. */

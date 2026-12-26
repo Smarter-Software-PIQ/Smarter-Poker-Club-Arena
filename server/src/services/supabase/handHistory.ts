@@ -1516,19 +1516,16 @@ export async function logHandHistory(params: {
       params.roster
     );
 
-  // THE TRIAL (2026-12-03): one row per in-trial decision, only for a committed hand a person was dealt into. Same
-  // fire-and-forget contract as the receipts above; absent on every hand while no trial runs.
-  if (
-    handId &&
-    inserted.settlementCommitted &&
-    rosterHasHuman === true &&
-    params.horseTrialReceipts?.length
-  )
+  // THE TRIAL (2026-12-03): one row for a committed hand in which the option under trial changed a decision, whoever
+  // was dealt in (a Horse-only hand can stop a harmful option, never pass one). Same fire-and-forget contract as the
+  // receipts above; absent on every hand while no trial runs.
+  if (handId && inserted.settlementCommitted && params.horseTrialReceipts?.length)
     void writeHorseTrialReceipts(
       trialReceiptRows(handId, params.horseTrialReceipts, {
         paid: params.winners,
         contributions: params.contributions,
         roster: params.roster,
+        facts: params.atomicCommit.acceptedPostCommitFacts?.stats_facts?.facts,
         bigBlind: params.bigBlind,
       })
     );

@@ -11,7 +11,7 @@
  *    in this worker and the Horse acts as OFF;
  *  - every seat of one hand is in the same arm.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HorseLogic } from '../HorseLogic.js';
 import { HorseMind } from '../HorseMind.js';
 import { equityGovernor } from '../EquityLoadGovernor.js';
@@ -44,14 +44,20 @@ import {
 } from '../HorseOptionShadowStage.js';
 import {
   OptionTrialHolder,
-  optionTrialArmOf,
   optionTrialDecisionOf,
   optionTrialHandKeyOf,
   optionTrialSideOf,
+  optionTrialTreatedOf,
   parseOptionTrialConfig,
   optionTrialOptionAdmissible,
   type OptionTrialReading,
 } from '../HorseOptionTrial.js';
+import { stateAt, type ComplaintFixture } from '../HorseComplaintReplay.js';
+import { calculateContestablePot } from '../PokerEngine.js';
+import { horseVariantRulesFor } from '../VariantRules.js';
+import { omahaCardImpactResetCache } from '../HorseOmahaCardImpact.js';
+import ACES from '../horseComplaints/plo5-aces-up-leads-the-board-pairing-river-into-a-two-street-caller.fixture.json';
+import STRAIGHT from '../horseComplaints/plo5-straight-barrels-the-board-pairing-turn-then-folds-the-river.fixture.json';
 import { currentReplaySolverStores } from './replay/references.js';
 import { stableReceipt } from './replay/HorseDecisionReplay.js';
 import { qualifiedReplayAdmissions } from './replay/qualifiedAuthority.js';
@@ -111,19 +117,22 @@ const trialEntry = (over: Record<string, unknown> = {}) => ({
   trial_id: '11111111-2222-4333-8444-555555555555',
   option: OPTION,
   game: 'nlh_cash',
+  direction: 'turn_on',
+  streets: ['flop', 'turn', 'river'],
+  extended: false,
   share_bp: 2000,
   starts_at: '2026-12-03T00:00:00.000Z',
   expires_at: '2026-12-10T00:00:00.000Z',
   declared_changes: ['call>fold'],
   ...over,
 });
-const config = (...trials: unknown[]) => ({ version: 1, trials });
+const config = (...trials: unknown[]) => ({ version: trials.length ? 2 : 1, trials });
 
-/** A trial id whose arm for `hand` is `arm` (share 2000). */
+/** A trial id that treats `hand` (`on`) or does not (share 2000). */
 function trialIdFor(arm: 'on' | 'off', hand = 1_000_001): string {
   for (let i = 0; i < 10_000; i++) {
     const id = `11111111-2222-4333-8444-${String(i).padStart(12, '0')}`;
-    if (optionTrialArmOf(id, `${TABLE}:${hand}`, 2000) === arm) return id;
+    if (optionTrialTreatedOf(id, `${TABLE}:${hand}`, 2000) === (arm === 'on')) return id;
   }
   throw new Error('no id');
 }
@@ -233,6 +242,7 @@ const present = (raw: unknown) => () => ({ kind: 'present' as const, raw, receiv
 const OFF_ROW: OptionSwitchStates = Object.freeze({ [OPTION]: 'off' });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   HorseMind.setDecisionScope(null);
   HorseMind.reset();
 });
@@ -306,6 +316,39 @@ describe('a trial that is absent, stopped, expired or out of bounds applies noth
         { [OPTION]: 'on' },
       ],
       ['no switch row', present(config(trialEntry({ trial_id: trialIdFor('on') }))), {}],
+      [
+        'a version 1 trial (no direction, no streets)',
+        present({
+          version: 1,
+          trials: [
+            {
+              trial_id: trialIdFor('on'),
+              option: OPTION,
+              game: 'nlh_cash',
+              share_bp: 2000,
+              starts_at: '2026-12-03T00:00:00.000Z',
+              expires_at: '2026-12-10T00:00:00.000Z',
+              declared_changes: ['call>fold'],
+            },
+          ],
+        }),
+        OFF_ROW,
+      ],
+      [
+        "a trial that names Hold'em preflop",
+        present(config(trialEntry({ trial_id: trialIdFor('on'), streets: ['preflop', 'river'] }))),
+        OFF_ROW,
+      ],
+      [
+        'a trial on other streets',
+        present(config(trialEntry({ trial_id: trialIdFor('on'), streets: ['turn'] }))),
+        OFF_ROW,
+      ],
+      [
+        'a trial that turns the option off while its row is off',
+        present(config(trialEntry({ trial_id: trialIdFor('on'), direction: 'turn_off' }))),
+        OFF_ROW,
+      ],
       [
         'another game',
         present(config(trialEntry({ trial_id: trialIdFor('on'), game: 'plo5' }))),
@@ -386,6 +429,8 @@ describe('a running trial: OFF arm receipts, ON arm screens before it applies', 
       trialId: id,
       option: OPTION,
       arm: 'off',
+      treated: false,
+      game: 'nlh_cash',
       before: 'call',
       after: 'fold',
       sizeChanged: false,
@@ -483,5 +528,276 @@ describe('a running trial: OFF arm receipts, ON arm screens before it applies', 
       false
     );
     expect(bad.features).toContain(`option_trial_${OPTION}_tripped_undeclared_seen`);
+  });
+});
+
+describe('no row, however broken, stops the worker or changes a decision', () => {
+  const good = () => trialEntry({ trial_id: trialIdFor('on') });
+  const junk: Array<[string, unknown]> = [
+    ['null', null],
+    ['a string', 'x'],
+    ['an array', []],
+    ['no trials key', { version: 2 }],
+    ['trials null', { version: 2, trials: null }],
+    ['trials an object', { version: 2, trials: {} }],
+    ['a null entry', { version: 2, trials: [null] }],
+    ['an array entry', { version: 2, trials: [[]] }],
+    ['version 3', { version: 3, trials: [good()] }],
+    [
+      'a getter that throws',
+      Object.defineProperty({}, 'version', {
+        enumerable: true,
+        get() {
+          throw new Error('x');
+        },
+      }),
+    ],
+    ...Object.keys(trialEntry()).flatMap(
+      (k): Array<[string, unknown]> => [
+        [
+          `${k} missing`,
+          {
+            version: 2,
+            trials: [Object.fromEntries(Object.entries(good()).filter(([x]) => x !== k))],
+          },
+        ],
+        ...([null, 7.5, '', {}, [], [null], true] as unknown[])
+          // `extended: true` is a value the row may have, and an empty declaration declares nothing
+          .filter(
+            (v) =>
+              !(k === 'extended' && v === true) &&
+              !(k === 'declared_changes' && Array.isArray(v) && v.length === 0)
+          )
+          .map((v): [string, unknown] => [
+            `${k} = ${JSON.stringify(v)}`,
+            { version: 2, trials: [{ ...good(), [k]: v }] },
+          ]),
+      ]
+    ),
+    ['an unknown key', { version: 2, trials: [{ ...good(), surprise: 1 }] }],
+    ['a street twice', { version: 2, trials: [{ ...good(), streets: ['river', 'river'] }] }],
+  ];
+  it(`${junk.length} broken answers: no trial, the same decision, the brain called as often`, async () => {
+    const base = await run([tableRequest()], scripted(CALL, FOLD), OFF_ROW, 'none');
+    for (const [name, raw] of junk) {
+      expect(parseOptionTrialConfig(raw, WALL).trial, name).toBeNull();
+      const got = await run([tableRequest()], scripted(CALL, FOLD), OFF_ROW, present(raw));
+      expect(got.fasts.map(comparable), name).toEqual(base.fasts.map(comparable));
+      expect(got.calls.length, name).toBe(base.calls.length);
+    }
+  }, 120_000);
+});
+
+describe('the reverse trial: an option that is on is turned off in the treated hands only', () => {
+  const ON_ROW: OptionSwitchStates = Object.freeze({ [OPTION]: 'on' });
+  /** Folds with the option on, calls with it off. */
+  const live = scripted(CALL, FOLD);
+  const reverse = (hand: 'on' | 'off', over: Record<string, unknown> = {}) =>
+    present(
+      config(
+        trialEntry({
+          trial_id: trialIdFor(hand),
+          direction: 'turn_off',
+          declared_changes: ['fold>call'],
+          ...over,
+        })
+      )
+    );
+  it('a treated hand acts without the option, and its receipt says the option was off', async () => {
+    const got = await run([tableRequest()], live, ON_ROW, reverse('on'));
+    expect(got.fasts[0]!.decision.action).toBe('call');
+    expect((got.fasts[0] as { trialReceipt?: unknown }).trialReceipt).toMatchObject({
+      arm: 'off',
+      treated: true,
+      before: 'fold',
+      after: 'call',
+      applied: true,
+    });
+    expect(got.calls.map((o) => o[OPTION])).toEqual([true, false, false]);
+  });
+  it('an untreated hand is exactly today, and only its receipt knows what the option did', async () => {
+    const base = await run([tableRequest()], live, ON_ROW, 'none');
+    const got = await run([tableRequest()], live, ON_ROW, reverse('off'));
+    expect(stableReceipt(got.fasts[0]!.decision)).toEqual(stableReceipt(base.fasts[0]!.decision));
+    expect(got.fasts[0]!.rngAfter).toBe(base.fasts[0]!.rngAfter);
+    expect((got.fasts[0] as { trialReceipt?: unknown }).trialReceipt).toMatchObject({
+      arm: 'on',
+      treated: false,
+      before: 'fold',
+      after: 'call',
+      applied: false,
+    });
+  });
+  it('every other option of the decision keeps its value', async () => {
+    const others = Object.fromEntries(
+      OPTION_SWITCH_PLAIN_NAMES.filter((n) => n !== OPTION && optionTrialOptionAdmissible(n)).map(
+        (n, i) => [n, i % 2 ? 'on' : 'off']
+      )
+    ) as OptionSwitchStates;
+    expect(Object.keys(others).length).toBeGreaterThan(20);
+    const got = await run([tableRequest()], live, { ...others, ...ON_ROW }, reverse('on'));
+    const without = (o: Opts) => Object.fromEntries(Object.keys(others).map((n) => [n, o[n]]));
+    expect(got.calls.length).toBe(3);
+    expect(without(got.calls[1]!)).toEqual(without(got.calls[0]!));
+    expect(without(got.calls[2]!)).toEqual(without(got.calls[0]!));
+  });
+  it('an undeclared change trips it and the Horse acts as today', async () => {
+    const got = await run(
+      [tableRequest()],
+      live,
+      ON_ROW,
+      reverse('on', { declared_changes: ['call>fold'] })
+    );
+    expect(got.fasts[0]!.decision.action).toBe('fold');
+    expect(got.features).toContain(`option_trial_${OPTION}_tripped_undeclared_seen`);
+  });
+  it('never an All-In Or Fold table', () => {
+    const trial = parseOptionTrialConfig(reverse('on')().raw, WALL).trial;
+    const r = tableRequest();
+    expect(optionTrialDecisionOf(trial, ON_ROW, r)?.arm).toBe('off');
+    (r.gameState as { allInOrFold?: boolean }).allInOrFold = true;
+    expect(optionTrialDecisionOf(trial, ON_ROW, r)).toBeNull();
+  });
+});
+
+describe('the reverse trial of omahaCardImpact with the production brain, on recorded PLO5 hands', () => {
+  const CI = 'omahaCardImpact';
+  const decide = HorseLogic.decide.bind(HorseLogic) as unknown as Decide;
+  const cards = (spec: string) =>
+    (spec.match(/../g) ?? []).map((x) => ({
+      rank: x[0],
+      suit: { c: 'clubs', d: 'diamonds', h: 'hearts', s: 'spades' }[x[1]!],
+    }));
+  /** The recorded turn (16) and river (18) decisions of seat 5, replayed with other holdings and boards. */
+  const spots = [ACES, STRAIGHT].flatMap((fx) =>
+    ['7c7d4s3h2c', 'KdKc9s8c3d', 'AsQd6c5d2h', 'JsTs9d8c7h', '6d5d4c3s2s', '8s8d7c6c5h'].flatMap(
+      (hole) =>
+        ['Th9h4c2s3s', 'Kd8c3s6h2s', 'QdJh5c5s9d'].flatMap((board) =>
+          [16, 18].map((ord) => ({ fx, hole, board: ord === 16 ? board.slice(0, 8) : board, ord }))
+        )
+    )
+  );
+  const requests = spots.flatMap((s, i) => {
+    // one physical deck
+    const deck = `${s.hole}${s.board}`.match(/../g)!;
+    if (new Set(deck).size !== deck.length) return [];
+    try {
+      const f = structuredClone(s.fx) as unknown as ComplaintFixture;
+      (f.hole as Record<string, unknown>)['5'] = cards(s.hole);
+      const n = f.actions.find((a) => a.ord === s.ord)!;
+      n.publicNode!.boards = [s.board];
+      const st = stateAt(f, n);
+      const base = tableRequest(1_000_001, st.hero.seat);
+      const q = {
+        ...base,
+        requestId: i + 1,
+        player: st.hero,
+        gameState: {
+          ...st.gs,
+          asset: 'chips',
+          chipUnit: 0.01,
+          minRaise: st.gs.bigBlind,
+          fixedBetSize: null,
+          wagersCapped: false,
+          commitmentCapRemaining: null,
+          pots: [
+            {
+              amount: st.gs.pot,
+              eligiblePlayers: st.gs.players.filter((p) => !p.is_folded).map((p) => p.user_id),
+            },
+          ],
+          contestablePot: calculateContestablePot(st.gs.players, st.hero.user_id, 0),
+          rakeConfig: { percent: 0.05, cap: 3, noFlopNoDrop: true },
+          bbjConfig: null,
+          format: 'cash',
+          variantRules: horseVariantRulesFor('plo5'),
+          publicMemoryDomain: { version: 1, speed: 'table', ante: 0 },
+        },
+      } as unknown as FastHorseDecisionRequest;
+      return [{ ...q, decisionKey: buildHorseDecisionKey(q) }];
+    } catch {
+      return [];
+    }
+  });
+  const row = (state: 'on' | 'off'): OptionSwitchStates => ({ [CI]: state });
+  const acted = (r: Run) => r.fasts.map((f) => stableReceipt(f.decision));
+  const reverse = (hand: 'on' | 'off') =>
+    present(
+      config(
+        trialEntry({
+          trial_id: trialIdFor(hand),
+          option: CI,
+          game: 'plo45',
+          direction: 'turn_off',
+          streets: ['turn', 'river'],
+          declared_changes: [
+            ...['check>bet', 'check>allin', 'bet>check', 'bet>bet', 'bet>allin', 'allin>check'],
+            ...['allin>bet', 'stackoff'],
+          ],
+        })
+      )
+    );
+  it('a treated hand is played exactly as with the switch off, an untreated one exactly as with it on', async () => {
+    expect(requests.length).toBeGreaterThan(30);
+    // how fast this machine is right now is not the question here (the slow rule has its own test)
+    vi.spyOn(OptionTrialHolder.prototype, 'noteVerdict').mockImplementation(() => {});
+    const worlds: Record<string, Run> = {};
+    for (const [name, states, trial] of [
+      ['on', row('on'), 'none'],
+      ['off', row('off'), 'none'],
+      ['treated', row('on'), reverse('on')],
+      ['untreated', row('on'), reverse('off')],
+    ] as Array<[string, OptionSwitchStates, (() => OptionTrialReading) | 'none']>) {
+      omahaCardImpactResetCache();
+      worlds[name] = await run(requests, decide, states, trial);
+    }
+    expect(acted(worlds.untreated!)).toEqual(acted(worlds.on!));
+    expect(acted(worlds.treated!)).toEqual(acted(worlds.off!));
+    const receipts = (r: Run) =>
+      r.fasts.map((f) => (f as { trialReceipt?: Record<string, unknown> }).trialReceipt!);
+    const changed = (r: Run) => receipts(r).map((x) => x.before !== x.after || x.sizeChanged);
+    // the option does something here, and both kinds of hand agree on where
+    expect(changed(worlds.treated!).filter(Boolean).length).toBeGreaterThan(0);
+    expect(changed(worlds.treated!)).toEqual(changed(worlds.untreated!));
+    expect(
+      receipts(worlds.treated!).every((x) => x.arm === 'off' && x.applied && x.game === 'plo5')
+    ).toBe(true);
+    expect(receipts(worlds.untreated!).every((x) => x.arm === 'on' && !x.applied)).toBe(true);
+    expect(worlds.treated!.features.filter((k) => k.includes('_tripped_'))).toEqual([]);
+  }, 180_000);
+});
+
+describe('a trial changes one option, never two', () => {
+  it('an option that needs another one on is in no trial until that one is on', () => {
+    const other = OPTION_SWITCH_PLAIN_NAMES.find(
+      (n) => n !== OPTION && optionTrialOptionAdmissible(n)
+    )!;
+    const stage = {
+      [OPTION]: { games: ['nlh_cash'], streets: ['river'], companions: [other] },
+    } as unknown as typeof OPTION_SHADOW_STAGE;
+    const trial = parseOptionTrialConfig(
+      config(trialEntry({ trial_id: trialIdFor('on') })),
+      WALL
+    ).trial;
+    expect(optionTrialDecisionOf(trial, OFF_ROW, tableRequest(), stage)).toBeNull();
+    const ready: OptionSwitchStates = { ...OFF_ROW, [other]: 'on' };
+    expect(optionTrialDecisionOf(trial, ready, tableRequest(), stage)?.treated).toBe(true);
+  });
+});
+
+describe('a slow verdict is counted, not a trip', () => {
+  it('nine slow verdicts among two hundred run on, the tenth trips', () => {
+    const notes: string[] = [];
+    const holder = new OptionTrialHolder(
+      present(config(trialEntry({ trial_id: trialIdFor('on') }))),
+      (k) => notes.push(k),
+      () => WALL
+    );
+    const trial = holder.current(0)!;
+    for (let i = 0; i < 2_000; i++) holder.noteVerdict(trial, i % 25 === 0 && i % 200 !== 0);
+    expect(holder.current(1)).not.toBeNull();
+    for (let i = 0; i < 9; i++) holder.noteVerdict(trial, true);
+    expect(holder.current(2)).toBeNull();
+    expect(notes).toContain(`option_trial_${OPTION}_tripped_slow_seen`);
   });
 });

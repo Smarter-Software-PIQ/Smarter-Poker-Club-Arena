@@ -1,97 +1,108 @@
 import { describe, expect, it } from 'vitest';
 import {
-  clusteredMean,
-  efficacyAllowed,
+  effectOf,
   formatTrialReport,
   splitCheck,
+  trialAnswer,
   trialReport,
 } from '../../scripts/ops/horse-trial-report-lib.mjs';
 import { parseArgs } from '../../scripts/ops/horse-trial-report.mjs';
 
 /**
- * THE TRIAL READER (2026-12-03, PLO-OWNER lead-14 worker TRIAL): it reports by the pre-registered rule and REFUSES to
- * print efficacy before the stopping rule allows (fixed horizon, one read at the end); a stopped trial is NOT MET.
+ * THE TRIAL READER (2026-12-03; a harm check since 2026-12-25): no estimate while the trial runs, and afterwards only
+ * STOPPED FOR HARM, NO HARM SEEN (with the smallest harm it could have seen) or NO ANSWER. It never says that an option
+ * is better or passes, however good the numbers look.
  */
 const trial = (over: Record<string, unknown> = {}) => ({
   trial_id: '11111111-2222-4333-8444-555555555555',
-  option: 'omahaOpenerFacingThreeBetRealisedPrice',
-  game: 'plo5',
-  share_bp: 2000,
-  starts_at: '2026-12-04T00:00:00Z',
-  expires_at: '2026-12-18T00:00:00Z',
+  option: 'omahaCardImpact',
+  game: 'plo45',
+  direction: 'turn_off',
+  streets: ['turn', 'river'],
+  share_bp: 5000,
+  starts_at: '2026-12-27T00:00:00Z',
+  expires_at: '2027-02-07T00:00:00Z',
   status: 'running',
   stop_reason: null,
   bars_sha256: 'b'.repeat(64),
-  replaces_bars: ['B3', 'B6', 'B8'],
+  harm_z: -2.8,
+  sample_person: 1700,
+  sample_horse: 10000,
+  last_check: null,
   ...over,
 });
 let seq = 0;
-const row = (arm: 'on' | 'off', chips: number, changed: boolean, hand?: string) => ({
-  hand_id: hand ?? `h${seq++}`,
+const row = (arm: 'on' | 'off', chips: number, ground: 'person' | 'horse' = 'person') => ({
+  hand_id: `h${seq++}`,
   arm,
-  action_ordinal: seq,
-  verdict_before: 'call',
-  verdict_after: changed ? 'fold' : 'call',
-  size_changed: false,
-  applied: arm === 'on' && changed,
-  unread: false,
-  from_node_chips: chips,
+  game: 'plo4',
+  ground,
+  applied: arm === 'off',
+  luck_free_chips: chips,
+  luck_removed: true,
   big_blind: 2,
 });
+/** The option looks 20 bb better than its absence: the best-looking result a trial can have. */
 const rows = () => {
   const out = [];
-  for (let i = 0; i < 200; i++) out.push(row('on', 40 + (i % 5) * 4, i % 2 === 0));
-  for (let i = 0; i < 800; i++) out.push(row('off', (i % 5) * 4 - 8, i % 2 === 0));
+  for (let i = 0; i < 200; i++) out.push(row('on', 40 + (i % 5) * 4));
+  for (let i = 0; i < 200; i++) out.push(row('off', (i % 5) * 4));
+  for (let i = 0; i < 60; i++) out.push(row(i % 2 ? 'on' : 'off', (i % 7) - 3, 'horse'));
   return out;
 };
-const BEFORE = Date.parse('2026-12-10T00:00:00Z');
-const AFTER = Date.parse('2026-12-18T00:00:01Z');
 
-describe('the reader withholds efficacy until the stopping rule allows', () => {
-  it('a running trial before its horizon prints the split and the counts only', () => {
-    const r = trialReport(trial(), rows(), BEFORE);
-    expect(r.efficacy).toBeNull();
-    expect(r.verdict).toBeUndefined();
+describe('the reader says only what a harm check can say', () => {
+  it('a running trial prints counts and the split, no estimate', () => {
+    const r = trialReport(trial(), rows());
+    expect(r.effects).toBeNull();
     const text = formatTrialReport(r);
-    expect(text).toMatch('EFFICACY WITHHELD');
-    expect(text).not.toMatch(/PRIMARY|SECONDARY|VERDICT/);
-    expect(text).toMatch(/SPLIT hands on 200 \/ off 800/);
+    expect(text).toMatch('NO ESTIMATE');
+    expect(text).not.toMatch(/on minus off|ANSWER/);
+    expect(text).toMatch('person on 200 / off 200 of 1700');
   });
-  it('at the horizon it prints the primary, per hand and per changed decision, and the verdict', () => {
-    const r = trialReport(trial(), rows(), AFTER);
-    expect(r.efficacy?.primary.estimate).toBeGreaterThan(0);
-    expect(r.verdict).toBe('MET');
-    expect(formatTrialReport(r)).toMatch(/PRIMARY .*SECONDARY|VERDICT MET/s);
+  it('however good the numbers look, an ended trial is never a gain and never a pass', () => {
+    for (const stop_reason of ['S4 expiry', 'S6 sample reached']) {
+      const text = formatTrialReport(
+        trialReport(trial({ status: 'expired', stop_reason }), rows())
+      );
+      expect(text).toMatch('ANSWER NO HARM SEEN');
+      expect(text).toMatch(/smallest harm it would catch four times in five: \d/);
+      expect(text).not.toMatch(/\bMET\b|\bpassed\b|better|improv/i);
+    }
   });
-  it('a stopped trial is NOT MET, whatever its numbers', () => {
-    const r = trialReport(trial({ status: 'stopped', stop_reason: 'S1 harm' }), rows(), BEFORE);
-    expect(r.verdict).toBe('NOT MET (stopped: S1 harm)');
+  it('a harm stop names what the database found; any other stop is no answer', () => {
+    const harm = trial({
+      status: 'stopped',
+      stop_reason: 'S1 harm',
+      last_check: { stop: 'S1 harm', ground: 'person', harmful: 'on' },
+    });
+    expect(formatTrialReport(trialReport(harm, rows()))).toMatch(
+      'STOPPED FOR HARM: {"stop":"S1 harm","ground":"person","harmful":"on"}'
+    );
+    expect(trialAnswer(trial({ status: 'stopped', stop_reason: 'S3 chips' }))).toBe(
+      'STOPPED FOR HARM'
+    );
+    for (const stop_reason of ['manual: x', 'S2 split', 'S5 trips', 'S7 switch changed'])
+      expect(trialAnswer(trial({ status: 'stopped', stop_reason }))).toBe('NO ANSWER');
   });
-  it('an expired trial reads at once', () => {
-    expect(efficacyAllowed(trial({ status: 'expired' }), BEFORE).allowed).toBe(true);
-    expect(efficacyAllowed(trial(), BEFORE).allowed).toBe(false);
+  it('the two grounds are never added together', () => {
+    expect(effectOf(rows(), 'person').estimate).toBeCloseTo(20, 6);
+    expect(Math.abs(effectOf(rows(), 'horse').estimate!)).toBeLessThan(1);
   });
-  it('NOT MET when the secondary has the other sign, or the primary is under 2 SE', () => {
-    const mixed = [...rows()];
-    for (const r of mixed)
-      if (r.arm === 'on' && r.verdict_after === 'fold') r.from_node_chips = -400;
-    expect(trialReport(trial(), mixed, AFTER).verdict).toBe('NOT MET');
+  it('no row at all is a report, not a crash', () => {
+    expect(
+      formatTrialReport(trialReport(trial({ status: 'expired', stop_reason: 'S4 expiry' }), []))
+    ).toMatch('n/a');
   });
 });
 
 describe('the statistics', () => {
-  it('the split check: z of the ON hands against the share', () => {
-    expect(splitCheck(rows(), 2000).z).toBeCloseTo(0, 5);
-    expect(Math.abs(splitCheck(rows(), 5000).z!)).toBeGreaterThan(3);
-  });
-  it('clustering by hand: two nodes of one hand are one cluster', () => {
-    const a = clusteredMean([
-      row('on', 10, true, 'x'),
-      row('on', 10, true, 'x'),
-      row('on', -10, true, 'y'),
-    ]);
-    expect(a.hands).toBe(2);
-    expect(a.n).toBe(3);
+  it('the split counts the treated state: off for turn_off, on for turn_on', () => {
+    const r = [...Array(300).keys()].map((i) => row(i < 60 ? 'off' : 'on', 0));
+    expect(splitCheck(r, trial({ share_bp: 2000 })).z).toBeCloseTo(0, 6);
+    expect(
+      Math.abs(splitCheck(r, trial({ share_bp: 2000, direction: 'turn_on' })).z!)
+    ).toBeGreaterThan(4);
   });
   it('arguments', () => {
     expect(parseArgs(['--trial', '11111111-2222-4333-8444-555555555555', '--json']).json).toBe(

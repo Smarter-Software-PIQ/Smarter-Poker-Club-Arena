@@ -89,7 +89,7 @@ const REGISTER = {
   'server/src/engine/HorseTrialHandReceipts.ts': {
     allowed: 1,
     kind: 'IDENTIFICATION',
-    why: 'The randomised split trial of one Horse option (2026-12-03, PLO-OWNER lead-14 worker TRIAL) measures how PEOPLE respond to an option, so its receipts are written for hands a person was dealt into, and its outcome is the chips the Horses of the hand won or lost from the node on. The roster read decides which hands are measured and whose chips are summed; no horse is seated, paid, timed or denied anything by it, and every Horse in a hand is in the same arm and decides by the same rule.',
+    why: 'The randomised split trial of one Horse option (2026-12-03, PLO-OWNER lead-14 worker TRIAL) watches one option for harm, so its one row per hand carries the chips the Horses of the hand won or lost from the decision on. The roster read decides whose chips are summed; no horse is seated, paid, timed or denied anything by it, and every Horse in a hand is in the same arm and decides by the same rule.',
   },
   'server/src/services/StableHand.ts': {
     allowed: 1,
