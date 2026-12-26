@@ -554,6 +554,9 @@ BEGIN
   IF smarter_private.ca_owner_alert_subject('SomethingElse', NULL, NULL) IS NOT NULL THEN
     RAISE EXCEPTION 'an alert with no known subject invented one';
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 DO $post$
