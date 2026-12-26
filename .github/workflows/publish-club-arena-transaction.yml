@@ -66,8 +66,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/client-runtime-retention.mjs finalize retained-runtime.json
+      # Named in scripts/ci/publisher-job-identity.mjs: this step succeeding is the proof.
+      # Law: tests/operations/an-overtaken-publish-is-not-a-failure.test.mjs
+      - name: Stand down because a newer publication already serves this commit
+        if: steps.retained_verified.outputs.superseded == 'true'
+        run: echo 'A newer publication already serves this commit; nothing was retained or published.' >> "$GITHUB_STEP_SUMMARY"
       - name: Record qualified retained runtime
         id: retained_recorded
+        if: steps.retained_verified.outputs.superseded != 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: club-arena-retained-runtime
@@ -76,6 +82,7 @@ jobs:
           retention-days: 7
 
       - name: Preserve original retained runtime verdict evidence
+        if: steps.retained_verified.outputs.superseded != 'true'
         env:
           RECEIPT_SELECTED_SHA: ${{ inputs.target_sha }}
           RECEIPT_VERIFIED_SHA: ''
@@ -87,6 +94,7 @@ jobs:
           export RECEIPT_RUNTIME_SHA
           node scripts/ci/publisher-verdict-receipt.mjs write publisher-verdict.json
       - name: Upload immutable original retained verdict
+        if: steps.retained_verified.outputs.superseded != 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: club-arena-publisher-verdict-retain-runtime-attempt-${{ github.run_attempt }}
