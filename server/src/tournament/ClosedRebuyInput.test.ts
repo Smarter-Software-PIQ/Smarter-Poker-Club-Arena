@@ -115,6 +115,37 @@ describe('the tournament input device reads the authoritative closed window once
     expect([...result.answered]).toEqual(users);
   });
 
+  // 2026-12-25: a Horse that busts on the last hand is not in the field the add-on
+  // break reads. Its rebuy waited out the 20 s retry cadence of a 60 s break.
+  it.each([
+    ['open', 160_000, 0],
+    ['over', 90_000, null],
+  ])('a rebuy taken while the add-on break is %s', async (_state, endsAtMs, dueInMs) => {
+    const manager = setup({ open: true });
+    fixture.rpc.mockImplementation(async (name: string) =>
+      name === 'fn_ca_tournament_rebuy_window'
+        ? { data: { open: true }, error: null }
+        : { data: { success: true }, error: null }
+    );
+    Object.assign(manager, {
+      running: true,
+      addOnPeriodTriggered: true,
+      addOnDrainPending: false,
+      prizePoolFinalized: false,
+      lastAddOnOfferAt: 99_000,
+    });
+    manager.tournamentCache.addon_period_ends_at = new Date(endsAtMs).toISOString();
+    const result = await manager.tryTournamentRebuys(users, bustHands, timings);
+    expect(result.rebought.size).toBe(willingUsers.length);
+    if (dueInMs === null) {
+      expect(manager.lastAddOnOfferAt).toBe(99_000);
+    } else {
+      expect(manager.requestUrgentEliminationSweepAfter).toHaveBeenCalledWith(dueInMs);
+      // The sweep offers again once the last offer is 20 s old: it is now.
+      expect(Date.now() - manager.lastAddOnOfferAt).toBeGreaterThanOrEqual(20_000);
+    }
+  });
+
   it('does not turn a failed read with stale closed data into a closed policy', async () => {
     const manager = setup();
     fixture.rpc.mockImplementation(async (name: string) =>
