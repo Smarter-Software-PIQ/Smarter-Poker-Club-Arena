@@ -4612,6 +4612,8 @@ function satelliteFirstIn(player: SeatPlayer, gs: HorseGameStateV2): boolean {
 let satelliteSeatFrameOpen = false;
 /** omahaBettorRecordCoversRaisesAndEveryHand: its frame is open (the decision it asks is not framed again). */
 let bettorRecordFrameOpen = false;
+/** opponentRaiseReferenceCountsEverySeat: its frame is open (the decision it asks is not framed again). */
+let everySeatFrameOpen = false;
 /** opponentMemoryCountsEveryHand: its frame is open (the decision it asks is not framed again). */
 let everyHandFrameOpen = false;
 /** satelliteSeatEquityReachesEveryStack: the field just built was a stack under the seat line (telemetry only). */
@@ -30809,6 +30811,10 @@ export class HorseLogic {
       ...(opts.opponentMemoryCountsEveryHand === true && opts.mind !== false
         ? { styleReferenceCountsEveryHand: true }
         : {}),
+      // opponentRaiseReferenceCountsEverySeat (2026-12-25): only an explicit true adds the key (HorseMind.styleRead).
+      ...(opts.opponentRaiseReferenceCountsEverySeat === true && opts.mind !== false
+        ? { raiseReferenceCountsEverySeat: true }
+        : {}),
       // PROFILE COMPLETENESS CAP (2026-11-15): only an explicit true adds the key.
       ...(opts.holdemProfileCompletenessCap === true && opts.mind !== false
         ? { holdemProfileCompletenessCap: true }
@@ -31738,6 +31744,59 @@ export class HorseLogic {
         }
       }
       return on;
+    }
+    // opponentRaiseReferenceCountsEverySeat (2026-12-25, default OFF; HorseMind styleReferenceEverySeat): the rate a
+    // player's raise rate is compared with is counted from every seat of every hand learned, never from the seats of one
+    // kind of player. PER-HAND RECEIPT (telemetry armed, and only when a raise signal moved): the same decision again with
+    // the option off on the same RNG position, telemetry suspended and the deep-dive collector detached; it decides
+    // nothing. Off: nothing here runs.
+    if (
+      opts.opponentRaiseReferenceCountsEverySeat === true &&
+      opts.mind !== false &&
+      !everySeatFrameOpen
+    ) {
+      const everySeatRng0 = saveFastRandom();
+      const everySeatDiffered0 = HorseMind.everySeatReferenceDiffered();
+      everySeatFrameOpen = true;
+      try {
+        const on = HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        );
+        if (telemetryOn(opts) && HorseMind.everySeatReferenceDiffered() !== everySeatDiffered0) {
+          noteFire('opponent_every_seat_reference_read');
+          const everySeatRng1 = saveFastRandom();
+          let off: HorseDecision | null = null;
+          try {
+            restoreFastRandom(everySeatRng0);
+            off = withHorseDeepDiveCapture(undefined, false, () =>
+              withBrainTelemetrySuspended(() =>
+                HorseLogic.decide(player, gameState, style, mods, {
+                  ...opts,
+                  opponentRaiseReferenceCountsEverySeat: false,
+                })
+              )
+            );
+          } catch {
+            off = null;
+          } finally {
+            restoreFastRandom(everySeatRng1);
+          }
+          if (off && off.action !== on.action) {
+            noteFire('opponent_every_seat_reference_changed');
+            noteDecisionRuleReceipt('opponent_every_seat_reference_changed', off, on);
+          }
+        }
+        return on;
+      } finally {
+        everySeatFrameOpen = false;
+      }
     }
     // opponentMemoryCountsEveryHand (2026-12-22, default OFF; HorseHoldemBetRead "EVERY HAND OF THE BOOT WINDOW",
     // HorseMind styleReferenceOtherHands): the decision is made with the hands no person was dealt into added to every
