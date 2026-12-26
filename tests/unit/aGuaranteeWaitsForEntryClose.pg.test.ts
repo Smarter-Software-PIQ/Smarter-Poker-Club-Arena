@@ -42,13 +42,19 @@ DO $r$ BEGIN
 END $r$;
 CREATE SCHEMA auth;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT NULL::uuid $$;
+CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT COALESCE(
+    NULLIF(current_setting('request.jwt.claim.role', true), ''),
+    (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role')
+  )::text
+$$;
 CREATE TABLE public.clubs (id uuid PRIMARY KEY, asset text DEFAULT 'chips', chip_treasury numeric DEFAULT 0, updated_at timestamptz);
 CREATE TABLE public.union_wallets (union_id uuid PRIMARY KEY, chip_balance numeric DEFAULT 0, promo_wallet numeric DEFAULT 0, updated_at timestamptz);
 CREATE TABLE public.tournaments (
   id uuid PRIMARY KEY, name text, status text, club_id uuid, union_id uuid, is_private boolean DEFAULT false,
   format_contract text DEFAULT 'mtt-v2', start_time timestamptz DEFAULT now(), current_players integer DEFAULT 0,
   is_bounty boolean DEFAULT false, is_pko boolean DEFAULT false, bounty_amount numeric DEFAULT 0,
-  prize_pool numeric DEFAULT 0, prize_pool_finalized boolean DEFAULT false, guaranteed_prize numeric DEFAULT 0,
+  prize_pool numeric DEFAULT 0, total_rake numeric DEFAULT 0, prize_pool_finalized boolean DEFAULT false, guaranteed_prize numeric DEFAULT 0,
   bounty_pool numeric DEFAULT 0, late_reg_levels integer, rebuy_levels integer, late_reg_mins integer DEFAULT 0,
   current_level integer DEFAULT 0, started_at timestamptz, add_on_available boolean DEFAULT false,
   addon_from_start boolean DEFAULT false, addon_period_started_at timestamptz, addon_period_ends_at timestamptz,
@@ -56,7 +62,7 @@ CREATE TABLE public.tournaments (
   max_players integer, satellite_seats integer DEFAULT 0, variant text, tournament_type text DEFAULT 'MTT',
   satellite_target_id uuid, satellite_target uuid, buy_in_amount numeric DEFAULT 0, buy_in_fee numeric DEFAULT 0,
   payout_structure text, payout_depth_percent numeric, payout_percent numeric, is_mystery_bounty boolean DEFAULT false);
-CREATE TABLE public.tournament_players (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tournament_id uuid, user_id uuid DEFAULT gen_random_uuid(), rebuys integer DEFAULT 0, status text DEFAULT 'playing');
+CREATE TABLE public.tournament_players (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tournament_id uuid, user_id uuid DEFAULT gen_random_uuid(), rebuys integer DEFAULT 0, chips numeric DEFAULT 5000, status text DEFAULT 'playing');
 CREATE TABLE public.tournament_satellite_economic_snapshots (
   tournament_id uuid PRIMARY KEY, target_tournament_id uuid, configured_seats integer NOT NULL CHECK (configured_seats >= 0),
   ticket_value numeric NOT NULL CHECK (ticket_value >= 0), promised_seat_value numeric NOT NULL CHECK (promised_seat_value >= 0),
@@ -64,7 +70,22 @@ CREATE TABLE public.tournament_satellite_economic_snapshots (
   source_started_at timestamptz, capture_source text NOT NULL,
   CONSTRAINT tournament_satellite_economic_snapshots_check2 CHECK ((funded_source_pool IS NULL) OR (funded_source_pool >= promised_seat_value))
 );
-CREATE TABLE public.tournament_satellite_settlements (tournament_id uuid PRIMARY KEY, winner_id uuid);
+CREATE TABLE public.tournament_satellite_settlements (
+  tournament_id uuid PRIMARY KEY, winner_id uuid, receipt_version integer DEFAULT 2, qualifier_ids uuid[]
+);
+CREATE TABLE public.tournament_entry_close_receipts (
+  tournament_id uuid PRIMARY KEY, close_mode text, entry_closed_at timestamptz DEFAULT clock_timestamp(),
+  final_prize_pool numeric NOT NULL
+);
+CREATE TABLE public.tournament_satellite_entitlements (
+  tournament_id uuid NOT NULL, position integer NOT NULL, target_tournament_id uuid,
+  award_kind text NOT NULL, ticket_value numeric NOT NULL, remainder_value numeric NOT NULL,
+  source_pool numeric NOT NULL, entry_closed_at timestamptz NOT NULL,
+  PRIMARY KEY (tournament_id, position)
+);
+CREATE TABLE public.tournament_knockout_candidates (tournament_id uuid, state text);
+CREATE TABLE public.tables (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tournament_id uuid);
+CREATE TABLE public.hand_atomic_commits (table_id uuid, post_commit_completed_at timestamptz);
 CREATE SCHEMA smarter_private;
 CREATE TABLE smarter_private.nov3_tournament_attendance (tournament_id uuid PRIMARY KEY, attendance_floor integer);
 CREATE TABLE public.ca_owner_page_state (
@@ -81,6 +102,7 @@ CREATE UNIQUE INDEX chip_ledger_key ON public.chip_ledger (idempotency_key) WHER
 CREATE TABLE public.alerts (sev text, src text, msg text);
 CREATE TABLE public.ca_declared_money_triggers (table_name text, trigger_name text, note text);
 CREATE TABLE public.ca_money_rpc_registry (proname text PRIMARY KEY, status text, notes text);
+CREATE TABLE public.ca_mtt_admission_contract (singleton boolean PRIMARY KEY, abi text);
 -- The production money-function registry guard (ab_ca_money_rpc_registered),
 -- so the install proves every function that writes a balance is registered.
 CREATE FUNCTION public.fn_ca_money_rpc_balance_columns() RETURNS text[] LANGUAGE sql AS $$
@@ -104,6 +126,35 @@ END $$;
 
 CREATE FUNCTION public.fn_ca_tournament_is_unlimited(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
 CREATE FUNCTION public.fn_ca_read_mtt_admission_contract() RETURNS text LANGUAGE sql AS $$ SELECT 'unlimited-mtt-v2'::text $$;
+CREATE FUNCTION public.fn_ca_lock_mtt_admission_contract() RETURNS text LANGUAGE sql AS $$
+  SELECT COALESCE((SELECT abi FROM public.ca_mtt_admission_contract WHERE singleton), '')::text
+$$;
+CREATE FUNCTION public.fn_ca_lock_satellite_answer_lane(uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
+CREATE FUNCTION public.fn_ca_is_fixed_sng_satellite(jsonb) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+CREATE FUNCTION public.fn_ca_satellite_settlement_receipt(uuid, uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object('ok', true) $$;
+CREATE FUNCTION public.fn_ca_satellite_cohort_receipt(uuid, uuid[]) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object('ok', true) $$;
+CREATE FUNCTION public.fn_poker_diamond_tournament(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+CREATE FUNCTION public.fn_ca_escrow_apply(p_tid uuid, p_note text, p_gross_in numeric DEFAULT 0, p_bounty_in numeric DEFAULT 0, p_overlay_in numeric DEFAULT 0)
+RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO public.tournament_escrow (tournament_id, prize_balance, enforced)
+  VALUES (p_tid, COALESCE(p_gross_in, 0) + COALESCE(p_overlay_in, 0), true)
+  ON CONFLICT (tournament_id) DO UPDATE
+    SET prize_balance = public.tournament_escrow.prize_balance + COALESCE(p_gross_in, 0) + COALESCE(p_overlay_in, 0);
+END $$;
+CREATE FUNCTION public.fn_ca_guarantee_funding(p_tid uuid) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object(
+    'guarantee', round(COALESCE(t.guaranteed_prize, 0), 2),
+    'house_due', GREATEST(
+      0,
+      round(
+        COALESCE(t.guaranteed_prize, 0) - COALESCE(t.prize_pool, 0),
+        2
+      )
+    )
+  )
+  FROM public.tournaments t WHERE t.id = p_tid
+$$;
 CREATE FUNCTION public.fn_tournament_entry_split(numeric, numeric, numeric, boolean)
   RETURNS TABLE(prize_share numeric, bounty_share numeric, fee_share numeric)
   LANGUAGE sql AS $$ SELECT $1, 0::numeric, $2 $$;
@@ -111,11 +162,57 @@ CREATE FUNCTION public.fn_managed_game_contract_document(text, jsonb) RETURNS js
 CREATE FUNCTION public.fn_managed_game_contract_hash(jsonb) RETURNS text LANGUAGE sql AS $$ SELECT md5($1::text) $$;
 CREATE FUNCTION public.fn_ca_lock_settlement_lane_for_tournament(uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
 CREATE FUNCTION public.fn_ca_lock_settlement_lane_for_satellite_finish(uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
+CREATE FUNCTION public.fn_materialize_satellite_entitlements_locked(p_tournament_id uuid)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE
+  v_t public.tournaments%ROWTYPE;
+  v_snap public.tournament_satellite_economic_snapshots%ROWTYPE;
+  v_rc public.tournament_entry_close_receipts%ROWTYPE;
+  v_field integer;
+  v_seats integer := 0;
+  v_rem numeric := 0;
+  v_rem_pos integer;
+  i integer;
+BEGIN
+  SELECT * INTO v_t FROM public.tournaments WHERE id = p_tournament_id FOR UPDATE;
+  SELECT * INTO v_snap FROM public.tournament_satellite_economic_snapshots WHERE tournament_id = p_tournament_id;
+  SELECT * INTO v_rc FROM public.tournament_entry_close_receipts WHERE tournament_id = p_tournament_id;
+  IF NOT FOUND OR NOT COALESCE(v_t.prize_pool_finalized, false) THEN
+    RETURN jsonb_build_object('ok', true, 'is_satellite', true, 'ready', false, 'reason', 'entry_window_not_finalized');
+  END IF;
+  SELECT count(*)::integer INTO v_field FROM public.tournament_players WHERE tournament_id = p_tournament_id;
+  IF v_snap.ticket_value > 0 THEN
+    v_seats := LEAST(v_field, GREATEST(v_snap.configured_seats, floor(v_rc.final_prize_pool / v_snap.ticket_value)::integer));
+  END IF;
+  v_rem := GREATEST(round(v_rc.final_prize_pool - v_seats * v_snap.ticket_value, 2), 0);
+  v_rem_pos := CASE WHEN v_rem > 0 AND v_seats > 0 THEN LEAST(v_seats + 1, v_field) ELSE NULL END;
+  IF NOT EXISTS (SELECT 1 FROM public.tournament_satellite_entitlements WHERE tournament_id = p_tournament_id) THEN
+    FOR i IN 1..v_seats LOOP
+      INSERT INTO public.tournament_satellite_entitlements (
+        tournament_id, position, target_tournament_id, award_kind, ticket_value, remainder_value, source_pool, entry_closed_at
+      ) VALUES (
+        p_tournament_id, i, v_snap.target_tournament_id, 'seat_or_cash', v_snap.ticket_value,
+        CASE WHEN v_rem_pos = i THEN v_rem ELSE 0 END, v_rc.final_prize_pool, v_rc.entry_closed_at
+      );
+    END LOOP;
+    IF v_rem_pos IS NOT NULL AND v_rem_pos > v_seats THEN
+      INSERT INTO public.tournament_satellite_entitlements (
+        tournament_id, position, target_tournament_id, award_kind, ticket_value, remainder_value, source_pool, entry_closed_at
+      ) VALUES (
+        p_tournament_id, v_rem_pos, NULL, 'cash', 0, v_rem, v_rc.final_prize_pool, v_rc.entry_closed_at
+      );
+    END IF;
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'is_satellite', true, 'ready', true, 'ticket_value', v_snap.ticket_value, 'source_pool', v_rc.final_prize_pool);
+END $$;
 CREATE FUNCTION public.fn_settle_satellite_tournament_pre_money_path_gate(p_tournament_id uuid, p_observed_winner_id uuid)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
   v_t public.tournaments%ROWTYPE;
   v_snap public.tournament_satellite_economic_snapshots%ROWTYPE;
+  v_field_size integer;
+  v_ticket_award_count integer := 0;
+  v_remainder numeric := 0;
 BEGIN
   SELECT * INTO v_t FROM public.tournaments WHERE id = p_tournament_id FOR UPDATE;
   IF NOT FOUND THEN
@@ -124,11 +221,24 @@ BEGIN
   IF NOT COALESCE(v_t.prize_pool_finalized, false) THEN
     RAISE EXCEPTION 'satellite % prize pool is not finalized; guarantee funding is not proven', p_tournament_id USING ERRCODE = '55000';
   END IF;
+  SELECT count(*)::integer INTO v_field_size FROM public.tournament_players WHERE tournament_id = p_tournament_id;
   SELECT * INTO v_snap FROM public.tournament_satellite_economic_snapshots WHERE tournament_id = p_tournament_id;
-  IF FOUND AND round(COALESCE(v_t.prize_pool, 0), 2) < v_snap.promised_seat_value THEN
-    RAISE EXCEPTION 'satellite % pool % below promised %', p_tournament_id, v_t.prize_pool, v_snap.promised_seat_value USING ERRCODE = '55000';
+  IF FOUND THEN
+    IF round(COALESCE(v_t.prize_pool, 0), 2) < v_snap.promised_seat_value THEN
+      RAISE EXCEPTION 'satellite % pool % below promised %', p_tournament_id, v_t.prize_pool, v_snap.promised_seat_value USING ERRCODE = '55000';
+    END IF;
+    IF v_snap.ticket_value > 0 THEN
+      v_ticket_award_count := floor(round(COALESCE(v_t.prize_pool, 0), 2) / v_snap.ticket_value)::integer;
+      v_remainder := round(round(COALESCE(v_t.prize_pool, 0), 2) - v_ticket_award_count * v_snap.ticket_value, 2);
+      -- Real 23514 single-winner gate check: receipt_version = 2 does not clamp ticket_award_count to field_size!
+      IF (v_ticket_award_count + CASE WHEN v_remainder > 0 THEN 1 ELSE 0 END) > v_field_size THEN
+        RAISE EXCEPTION 'satellite % pool needs % ticket/remainder finishers but field has %',
+          p_tournament_id, v_ticket_award_count + CASE WHEN v_remainder > 0 THEN 1 ELSE 0 END, v_field_size
+          USING ERRCODE = '23514';
+      END IF;
+    END IF;
   END IF;
-  INSERT INTO public.tournament_satellite_settlements (tournament_id, winner_id) VALUES (p_tournament_id, p_observed_winner_id)
+  INSERT INTO public.tournament_satellite_settlements (tournament_id, winner_id, receipt_version) VALUES (p_tournament_id, p_observed_winner_id, 2)
     ON CONFLICT (tournament_id) DO NOTHING;
   UPDATE public.tournaments SET status = 'COMPLETED' WHERE id = p_tournament_id;
   RETURN jsonb_build_object('ok', true, 'tournament_id', p_tournament_id, 'winner_id', p_observed_winner_id, 'final_prize_pool', v_t.prize_pool);
@@ -142,7 +252,53 @@ CREATE FUNCTION public.fn_ca_guarantee_place_floor(uuid, numeric, numeric, numer
 CREATE FUNCTION public.fn_ca_return_excess_start_overlay_locked(uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT NULL::jsonb $$;
 CREATE FUNCTION public.fn_ca_fund_free_buy_at_cutoff_locked(uuid) RETURNS numeric LANGUAGE sql AS $$ SELECT 0::numeric $$;
 CREATE FUNCTION public.fn_ca_return_excess_guarantee_promo_locked(uuid) RETURNS numeric LANGUAGE sql AS $$ SELECT 0::numeric $$;
-CREATE FUNCTION public.fn_ca_fund_union_guarantee_promo_locked(uuid) RETURNS numeric LANGUAGE sql AS $$ SELECT 0::numeric $$;
+CREATE FUNCTION public.fn_ca_fund_union_guarantee_promo_locked(p_tournament_id uuid)
+RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $fn$
+DECLARE
+  t public.tournaments%ROWTYPE; due numeric; k text;
+  before_bank numeric; after_bank numeric; before_escrow numeric;
+BEGIN
+  PERFORM public.fn_ca_lock_settlement_lane_for_tournament(p_tournament_id);
+  SELECT * INTO t FROM public.tournaments WHERE id = p_tournament_id FOR UPDATE;
+  IF NOT FOUND OR coalesce(t.prize_pool_finalized, false) OR t.union_id IS NULL
+     OR coalesce(t.is_private, false) OR coalesce(t.guaranteed_prize, 0) <= 0
+     OR public.fn_poker_diamond_tournament(p_tournament_id) THEN RETURN 0; END IF;
+  due := round((public.fn_ca_guarantee_funding(p_tournament_id)->>'house_due')::numeric, 2);
+  IF due IS NULL OR due <= 0 THEN RETURN 0; END IF;
+  IF public.fn_tournament_late_registration_open(t.id) THEN
+    RAISE EXCEPTION 'guarantee promo cannot fund before registration closes';
+  END IF;
+  k := 'tourney:' || p_tournament_id::text || ':net_guarantee_promo';
+  IF EXISTS (SELECT 1 FROM public.chip_ledger WHERE idempotency_key = k) THEN
+    RAISE EXCEPTION 'existing guarantee promo receipt conflicts with outstanding shortfall';
+  END IF;
+  PERFORM public.fn_ca_escrow_apply(p_tournament_id, 'Net guarantee promo prelock');
+  SELECT prize_balance INTO STRICT before_escrow FROM public.tournament_escrow WHERE tournament_id = p_tournament_id FOR UPDATE;
+  SELECT promo_wallet INTO STRICT before_bank FROM public.union_wallets WHERE union_id = t.union_id FOR UPDATE;
+  IF before_bank < due THEN RAISE EXCEPTION 'union promo wallet cannot fund guarantee shortfall'; END IF;
+  UPDATE public.union_wallets SET promo_wallet = promo_wallet - due WHERE union_id = t.union_id RETURNING promo_wallet INTO after_bank;
+  INSERT INTO public.chip_ledger (
+    from_type, from_entity_id, from_label, to_type, to_entity_id, to_label,
+    amount, category, club_id, tournament_id, idempotency_key, description
+  ) VALUES (
+    'union_wallet', t.union_id, 'union_wallets.promo_wallet', 'prize_liability', t.id, 'tournament_escrow.prize_balance',
+    due, 'promo_send', t.club_id, t.id, k, 'Union Promo Funds Net Tournament Guarantee At Registration Close'
+  );
+  PERFORM public.fn_ca_escrow_apply(t.id, 'Net guarantee promo', p_gross_in => due);
+  UPDATE public.tournaments SET prize_pool = coalesce(prize_pool, 0) + due WHERE id = t.id;
+  RETURN due;
+END $fn$;
+CREATE FUNCTION public.fn_get_satellite_qualifier_state(p_tournament_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $fn$
+DECLARE t public.tournaments%ROWTYPE;
+BEGIN
+  SELECT * INTO t FROM public.tournaments WHERE id = p_tournament_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'satellite qualifier source format unproven' USING ERRCODE = '55000'; END IF;
+  IF NOT coalesce(t.prize_pool_finalized, false) THEN
+    RETURN jsonb_build_object('ok', true, 'state', 'entry_open', 'tournament_id', p_tournament_id);
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'state', 'continuing', 'tournament_id', p_tournament_id);
+END $fn$;
 -- The guarantee core: fund max(0, G - pool) from the union bank, journal it, finalize.
 CREATE FUNCTION public.fn_ca_apply_prize_guarantee_core(p_tournament_id uuid, p_source text)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -170,6 +326,9 @@ BEGIN
   IF coalesce((r->>'ok')::boolean, false) IS NOT TRUE THEN
     RAISE EXCEPTION 'Entry close could not fund/finalize its prize pool: %', r->>'reason';
   END IF;
+  INSERT INTO public.tournament_entry_close_receipts (tournament_id, close_mode, final_prize_pool)
+  VALUES (p_tournament_id, p_close_mode, (r->>'prize_pool')::numeric)
+  ON CONFLICT (tournament_id) DO NOTHING;
   RETURN r || jsonb_build_object('entry_closed', true, 'finalized', true, 'close_mode', p_close_mode);
 END $$;
 `;
@@ -177,6 +336,7 @@ END $$;
 it('moves no guarantee chips until registration, rebuys and the add-on have all ended', () => {
   const root = resolve(__dirname, '../..');
   const bin = [
+    '/opt/homebrew/opt/postgresql@17/bin',
     '/opt/homebrew/bin',
     '/usr/lib/postgresql/18/bin',
     '/usr/lib/postgresql/17/bin',
@@ -187,7 +347,7 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
     throw new Error('PostgreSQL binaries are required for the guarantee entry-close regression');
   const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
   const serverUser = 'nobody';
-  const cache = asRoot ? tmpdir() : resolve(root, 'node_modules/.cache');
+  const cache = tmpdir();
   mkdirSync(cache, { recursive: true });
   const scratch = mkdtempSync(resolve(cache, 'guarantee-entry-close-'));
   if (asRoot) chmodSync(scratch, 0o777);
@@ -228,7 +388,7 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
     readFileSync(resolve(root, FIX, `installed-${name}.sql`), 'utf8');
   let started = false;
   try {
-    run('initdb', ['-D', data, '-A', 'trust']);
+    run('initdb', ['-D', data, '-A', 'trust', '--no-locale', '-N']);
     showServerLogWhenStartFails(resolve(scratch, 'postgres.log'), () =>
       run('pg_ctl', [
         '-D',
@@ -285,12 +445,14 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
          BEGIN RETURN NULL; END; $function$;`);
     sql(`INSERT INTO ca_money_rpc_registry (proname, status) VALUES
            ('fn_settle_satellite_tournament', 'approved'),
+           ('fn_ca_fund_union_guarantee_promo_locked', 'approved'),
            ('fn_apply_prize_guarantee', 'approved'), ('fn_ca_fund_overlay_on_lock', 'approved'),
            ('fn_ca_apply_prize_guarantee_core', 'approved');
+         INSERT INTO ca_mtt_admission_contract (singleton, abi) VALUES (true, 'unlimited-mtt-v2');
          CREATE EVENT TRIGGER ab_ca_money_rpc_registered ON ddl_command_end
            EXECUTE FUNCTION public.fn_ca_money_rpc_registry_guard();`);
     sql(`INSERT INTO clubs (id, chip_treasury) VALUES ('${CLUB}', 100000);
-         INSERT INTO union_wallets (union_id, chip_balance) VALUES ('${UNION}', 100000);`);
+         INSERT INTO union_wallets (union_id, chip_balance, promo_wallet) VALUES ('${UNION}', 100000, 100000);`);
 
     // The guard refuses an installed image it was not written against.
     const m1 = readFileSync(resolve(root, M1), 'utf8');
@@ -315,16 +477,26 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
     // are attached: an under-subscribed deferred satellite is refused at start!
     const FAIL_TGT = 'f0000000-0000-0000-0000-000000000099';
     const FAIL_SAT = 'f0000000-0000-0000-0000-000000000098';
+    const FAIL_UNION_MTT = 'f0000000-0000-0000-0000-000000000097';
     sql(`INSERT INTO tournaments (id, name, club_id, union_id, status, buy_in_amount, buy_in_fee)
          VALUES ('${FAIL_TGT}', 'Sunday 200', '${CLUB}', '${UNION}', 'REGISTERING', 180, 20);
          INSERT INTO tournaments (id, name, club_id, union_id, status, variant, tournament_type, satellite_seats, satellite_target_id, late_reg_levels, prize_pool)
-         VALUES ('${FAIL_SAT}', 'Satellite Into Sunday 200', '${CLUB}', '${UNION}', 'REGISTERING', 'satellite', 'MTT', 3, '${FAIL_TGT}', 9, 427.50);`);
+         VALUES ('${FAIL_SAT}', 'Satellite Into Sunday 200', '${CLUB}', '${UNION}', 'REGISTERING', 'satellite', 'MTT', 3, '${FAIL_TGT}', 9, 427.50);
+         INSERT INTO tournaments (id, name, club_id, union_id, status, late_reg_levels, current_level, guaranteed_prize, prize_pool, started_at)
+         VALUES ('${FAIL_UNION_MTT}', 'Early Union Guaranteed MTT', '${CLUB}', '${UNION}', 'RUNNING', 9, 3, 300, 100, now());`);
     expect(() =>
       sql(`UPDATE tournaments SET status='RUNNING', started_at=now() WHERE id='${FAIL_SAT}';`)
     ).toThrow(
       /satellite cannot start: funded pool 427\.50 is below advertised seat promise 600\.00/
     );
-    sql(`DELETE FROM tournaments WHERE id IN ('${FAIL_SAT}', '${FAIL_TGT}');`);
+    // Also prove FAIL-BEFORE on early-decided union guaranteed MTT before 20261225192630:
+    // fn_ca_fund_union_guarantee_promo_locked rejected early finish while late registration was open!
+    expect(() =>
+      one(
+        `SELECT fn_apply_prize_guarantee('${FAIL_UNION_MTT}', 'engine.fn_settle_tournament_places')`
+      )
+    ).toThrow(/guarantee promo cannot fund before registration closes/);
+    sql(`DELETE FROM tournaments WHERE id IN ('${FAIL_SAT}', '${FAIL_TGT}', '${FAIL_UNION_MTT}');`);
 
     // Now apply 20261225192630 (re-pointing pre-image MD5s to this harness's scratch definitions).
     const m3Raw = readFileSync(resolve(root, M3), 'utf8');
@@ -342,8 +514,16 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
         md5('public.fn_ca_fund_satellite_seats_at_close_locked(uuid)')
       )
       .replace(
+        '23798a4253ba93f5e540fafb5ca7d43f',
+        md5('public.fn_ca_fund_union_guarantee_promo_locked(uuid)')
+      )
+      .replace(
         '5537ad0729a9a2cd9d14c961de5fcee2',
         md5('public.fn_settle_satellite_tournament(uuid,uuid)')
+      )
+      .replace(
+        '3d7d6152ba1406ba9865fa5450b5505f',
+        md5('public.fn_get_satellite_qualifier_state(uuid)')
       )
       .replace('c67cf06323b076c2daa51c8aec66c7b2', md5('public.fn_overlay_at_risk(uuid)'))
       .replace(
@@ -376,7 +556,7 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
     const BB = 'b0000000-0000-0000-0000-000000000001';
     ev(
       BB,
-      `status, late_reg_levels, rebuy_levels, current_level, is_rebuy, guaranteed_prize, prize_pool, started_at|'RUNNING', 9, 12, 9, true, 1000, 600, now() - interval '2 hours'`
+      `status, is_private, late_reg_levels, rebuy_levels, current_level, is_rebuy, guaranteed_prize, prize_pool, started_at|'RUNNING', true, 9, 12, 9, true, 1000, 600, now() - interval '2 hours'`
     );
     // Level 8: registration is still open; the pool is open for that reason.
     sql(`UPDATE tournaments SET current_level = 8 WHERE id='${BB}';`);
@@ -429,7 +609,7 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
     const AO = 'a0000000-0000-0000-0000-000000000001';
     ev(
       AO,
-      `status, late_reg_levels, rebuy_levels, current_level, is_rebuy, add_on_available, addon_period_triggered, addon_period_started_at, addon_period_ends_at, guaranteed_prize, prize_pool, started_at|'RUNNING', 10, 12, 10, true, true, true, now(), now() + interval '1 minute', 20000, 12000, now() - interval '2 hours'`
+      `status, is_private, late_reg_levels, rebuy_levels, current_level, is_rebuy, add_on_available, addon_period_triggered, addon_period_started_at, addon_period_ends_at, guaranteed_prize, prize_pool, started_at|'RUNNING', true, 10, 12, 10, true, true, true, now(), now() + interval '1 minute', 20000, 12000, now() - interval '2 hours'`
     );
     expect(one(`SELECT fn_ca_guarantee_entry_period_ended('${AO}')`)).toBe('f');
     // Rebuys and late registration stay open through the actual add-on end.
@@ -466,7 +646,7 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
     expect(legs(CP)).toBe(1);
 
     // 4. The settlement authorities close a finished event even when it
-    //    finished inside its late-registration levels.
+    //    finished inside its late-registration levels (funded from union promo_wallet!).
     const EF = 'e0000000-0000-0000-0000-000000000001';
     ev(
       EF,
@@ -479,8 +659,12 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
       )
     ).toMatchObject({
       ok: true,
-      overlay: 200,
+      prize_pool: 300,
+      overlay: 0,
     });
+    expect(
+      one(`SELECT amount FROM chip_ledger WHERE idempotency_key='tourney:${EF}:net_guarantee_promo'`)
+    ).toBe('200.00');
 
     // 5. A satellite with late registration is not funded at its start; its
     //    seats are funded at its close. One with no entry period after the
@@ -547,45 +731,100 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
     sql(`UPDATE union_wallets SET chip_balance = 100000 WHERE union_id = '${UNION}';
          UPDATE clubs SET chip_treasury = 100000 WHERE id = '${CLUB}';`);
 
-    // 7. A deferred satellite that busts down to 1 lone survivor BEFORE its
-    //    entry/rebuy/add-on window closes finalizes and funds its guaranteed seats
-    //    atomically inside fn_settle_satellite_tournament.
+    // 7a. A deferred single-seat / 2-seat satellite (field >= seats) that busts down
+    //     to 1 lone survivor BEFORE its entry/rebuy/add-on window closes finalizes
+    //     and funds its guaranteed seats atomically inside fn_settle_satellite_tournament.
     const SE = 'f0000000-0000-0000-0000-000000000004';
     const WINNER = '11111111-1111-4111-8111-111111111111';
     const BUSTED = '22222222-2222-4222-8222-222222222222';
     ev(
       SE,
-      `status, variant, tournament_type, satellite_seats, satellite_target_id, late_reg_levels, rebuy_levels, current_level, is_rebuy, add_on_available, prize_pool|'REGISTERING', 'satellite', 'MTT', 3, '${TGT}', 9, 12, 3, true, true, 60`
+      `status, format_contract, variant, tournament_type, satellite_seats, satellite_target_id, late_reg_levels, rebuy_levels, current_level, is_rebuy, add_on_available, prize_pool|'REGISTERING', 'mtt-v1', 'satellite', 'MTT', 2, '${TGT}', 9, 12, 3, true, true, 40`
     );
     sql(`UPDATE tournaments SET status='RUNNING', started_at=now() WHERE id='${SE}';`);
     expect(legs(SE)).toBe(0);
-    sql(`INSERT INTO tournament_players (tournament_id, user_id, status) VALUES
-           ('${SE}', '${WINNER}', 'playing'),
-           ('${SE}', '${BUSTED}', 'playing');`);
+    sql(`INSERT INTO tournament_players (tournament_id, user_id, status, chips) VALUES
+           ('${SE}', '${WINNER}', 'playing', 10000),
+           ('${SE}', '${BUSTED}', 'playing', 10000);`);
     // While 2 players are still playing and entry is open, early settlement is refused!
     expect(() => one(`SELECT fn_settle_satellite_tournament('${SE}', '${WINNER}')`)).toThrow(
       /prize pool is not finalized/
     );
     expect(legs(SE)).toBe(0);
     // Once busted down to 1 survivor, fn_settle_satellite_tournament atomically
-    // finalizes + funds the 90.00 seat shortfall and completes the satellite!
+    // finalizes + funds the 60.00 seat shortfall (40 -> 100 for 2 seats * 50) and completes!
     sql(
-      `UPDATE tournament_players SET status = 'eliminated' WHERE tournament_id='${SE}' AND user_id='${BUSTED}';`
+      `UPDATE tournament_players SET status = 'eliminated', chips = 0 WHERE tournament_id='${SE}' AND user_id='${BUSTED}';`
     );
     const settled = JSON.parse(one(`SELECT fn_settle_satellite_tournament('${SE}', '${WINNER}')`));
     expect(settled).toMatchObject({
       ok: true,
       tournament_id: SE,
       winner_id: WINNER,
-      final_prize_pool: 150,
+      final_prize_pool: 100,
     });
     expect(legs(SE)).toBe(1);
     expect(
       one(
         `SELECT amount FROM chip_ledger WHERE idempotency_key='tourney:${SE}:satellite_seat_overlay'`
       )
-    ).toBe('90.00');
+    ).toBe('60.00');
     expect(one(`SELECT status FROM tournaments WHERE id='${SE}'`)).toBe('COMPLETED');
+
+    // 7b. A deferred multi-seat COHORT satellite (mtt-v2, 3 guaranteed seats = 150.00,
+    //     only 2 entrants = 60.00) where 1 busts early CANNOT use receipt_version = 2
+    //     fn_settle_satellite_tournament (which would fail 23514: 3 > 2 field), and
+    //     instead atomically finalizes, funds 90.00 seat overlay, materializes 2 capped
+    //     seat_or_cash entitlements (with 50.00 remainder on slot 2), and answers
+    //     state = 'qualifying' inside fn_get_satellite_qualifier_state!
+    const SC = 'f0000000-0000-0000-0000-000000000005';
+    ev(
+      SC,
+      `status, format_contract, variant, tournament_type, satellite_seats, satellite_target_id, late_reg_levels, rebuy_levels, current_level, is_rebuy, add_on_available, prize_pool|'REGISTERING', 'mtt-v2', 'satellite', 'MTT', 3, '${TGT}', 9, 12, 2, true, true, 60`
+    );
+    sql(`UPDATE tournaments SET status='RUNNING', started_at=now() WHERE id='${SC}';
+         INSERT INTO tournament_players (tournament_id, user_id, status, chips) VALUES
+           ('${SC}', '${WINNER}', 'playing', 10000),
+           ('${SC}', '${BUSTED}', 'playing', 10000);`);
+    // With 2 live players and entry open, fn_get_satellite_qualifier_state stays entry_open:
+    const openState = JSON.parse(
+      one(
+        `SELECT set_config('request.jwt.claim.role', 'service_role', true) IS NOT NULL; SELECT fn_get_satellite_qualifier_state('${SC}');`
+      )
+        .split('\n')
+        .pop()!
+    );
+    expect(openState).toMatchObject({ ok: true, state: 'entry_open', tournament_id: SC });
+    expect(legs(SC)).toBe(0);
+    // Once busted down to 1 survivor, fn_get_satellite_qualifier_state atomically closes,
+    // funds 90.00 -> 150.00, caps seat_or_cash entitlements at field_size = 2, and answers qualifying!
+    sql(
+      `UPDATE tournament_players SET status = 'eliminated', chips = 0 WHERE tournament_id='${SC}' AND user_id='${BUSTED}';`
+    );
+    const qualState = JSON.parse(
+      one(
+        `SELECT set_config('request.jwt.claim.role', 'service_role', true) IS NOT NULL; SELECT fn_get_satellite_qualifier_state('${SC}');`
+      )
+        .split('\n')
+        .pop()!
+    );
+    expect(qualState).toMatchObject({
+      ok: true,
+      state: 'qualifying',
+      tournament_id: SC,
+      full_ticket_count: 2,
+      qualifier_ids: [WINNER],
+    });
+    expect(
+      one(
+        `SELECT amount FROM chip_ledger WHERE idempotency_key='tourney:${SC}:satellite_seat_overlay'`
+      )
+    ).toBe('90.00');
+    expect(one(`SELECT prize_pool_finalized FROM tournaments WHERE id='${SC}'`)).toBe('t');
+    // And prove why receipt_version = 2 fn_settle_satellite_tournament would have crashed 23514 on SC:
+    expect(() => one(`SELECT fn_settle_satellite_tournament('${SC}', '${WINNER}')`)).toThrow(
+      /pool needs 3 ticket\/remainder finishers but field has 2/
+    );
 
     // 8. fn_overlay_at_risk covers MTT guaranteed-seat satellites at buy_in_amount
     //    (4522f699 shape: 3 seats * 200 = 600 promise, 22.50 buy_in => 27 entries_needed, 8 shortfall at 19 players),
@@ -624,4 +863,4 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
     rmSync(scratch, { recursive: true, force: true });
     rmSync(socket, { recursive: true, force: true });
   }
-}, 120_000);
+}, 240_000);
