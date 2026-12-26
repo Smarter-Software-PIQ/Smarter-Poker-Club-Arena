@@ -6,6 +6,7 @@
  * These run the engine's real bounded fetch (client.ts) over a transport that
  * loses a reply, so they fail on the code that shipped before this file.
  */
+import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const captured = vi.hoisted(() => ({ fetches: [] as Array<typeof fetch> }));
@@ -103,6 +104,27 @@ describe('a lost reply costs a table one second, not the whole deadline', () => 
     await vi.advanceTimersByTimeAsync(0);
     expect(seen.value).toBe('200 {}');
   });
+
+  // December 25, 9:49:57 PM CST: table 1e15eefa waited 18 s on this read. It was not on the list.
+  it('the operator floor, read before every hand, is asked again whatever scope sent it', async () => {
+    const seen = outcomeOf(
+      engineFetch(`${REST}/rpc/fn_ca_operator_floor_state`, { method: 'POST', body: '{}' })
+    );
+    await vi.advanceTimersByTimeAsync(FIRST);
+    expect(sent).toHaveLength(2);
+    sent[1].answer(new Response('{"hold":null,"close":null}'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.value).toBe('200 {"hold":null,"close":null}');
+    expect(sent[0].signal.aborted).toBe(true);
+  });
+
+  it.each(['fn_cash_seat_moves_pending', 'fn_nit_status'])(
+    'the cash boundary read %s is asked again while its table waits, and only then',
+    (rpc) => {
+      expect(mayAskAgain(`${REST}/rpc/${rpc}`, 'POST', true)).toBe(true);
+      expect(mayAskAgain(`${REST}/rpc/${rpc}`, 'POST', false)).toBe(false);
+    }
+  );
 
   it.each(['event', 'cash'] as const)('a roster read a table waits on (%s)', async (scope) => {
     const ask = () => engineFetch(ROSTER);
@@ -209,6 +231,35 @@ describe('what a copy can never do', () => {
 });
 
 describe('only a request that is safe to send twice', () => {
+  it.each(['fn_ca_operator_floor_state', 'fn_cash_seat_moves_pending', 'fn_nit_status'])(
+    'the newest %s in the migrations only reads',
+    (rpc) => {
+      const dir = new URL('../../../../supabase/migrations/', import.meta.url);
+      let body = '';
+      for (const file of readdirSync(dir).sort()) {
+        if (!file.endsWith('.sql')) continue;
+        const text = readFileSync(new URL(file, dir), 'utf8');
+        if (!text.includes(rpc)) continue;
+        for (const found of text.matchAll(
+          new RegExp(
+            `CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+(?:public\\.)?${rpc}\\s*\\(`,
+            'gi'
+          )
+        )) {
+          const rest = text.slice(found.index);
+          const tag = /\bAS\s+(\$\w*\$)/i.exec(rest);
+          if (!tag) continue;
+          const from = tag.index + tag[0].length;
+          body = rest.slice(from, rest.indexOf(tag[1], from));
+        }
+      }
+      expect(body).toMatch(/\bselect\b/i);
+      expect(body.replace(/--.*$/gm, '')).not.toMatch(
+        /\b(insert|update|delete|merge|nextval|set_config|perform|execute)\b|pg_(try_)?advisory/i
+      );
+    }
+  );
+
   it.each([
     'fn_ca_commit_hand_submission',
     'fn_ca_retain_hand_submission',

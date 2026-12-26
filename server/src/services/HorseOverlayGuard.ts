@@ -851,7 +851,7 @@ export async function lateRegisterHorsesOnce(
           void raiseFinancialAlert(
             'warning',
             'HorseOverlayGuard.guarantee_tracking_short',
-            `${t.name} is ${missing} entries short of its ${Number(t.guaranteed_prize)} guarantee with under 30 minutes of registration left`,
+            `${t.name} is ${missing} entries short of its ${Number(t.guaranteed_prize)} guarantee with under 10 minutes of registration left, after the Horse rescue began`,
             { tournament_id: t.id, missing_entries: missing, entry_amount: entryAmount },
             `${t.id}:guarantee_tracking_short`,
             t.id

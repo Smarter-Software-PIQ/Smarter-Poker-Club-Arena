@@ -7,6 +7,7 @@ const f1 = (x) =>
         maximumFractionDigits: 1,
       });
 const f0 = (x) => (x === null || x === undefined ? '' : Math.round(x).toLocaleString('en-US'));
+const r2 = (x) => (Number.isFinite(x) ? x.toFixed(2) : '');
 const pc = (x) => (x === null || x === undefined ? '' : (x * 100).toFixed(1));
 const table = (head, rows) =>
   [
@@ -79,6 +80,7 @@ export const DECISION_COLS = [
   'mclass2',
   'options2',
   'realised_bb',
+  'not_judged',
 ];
 export const HAND_COLS = [
   'hand_id',
@@ -191,6 +193,7 @@ export function markdownTables(S, { leakTop = 25, strengthTop = 12, nodeTop = 25
           'Street',
           'Graded',
           'Correct',
+          'No verdict (cell not calibrated)',
           'Mistakes',
           'HARD mistakes',
           'HARD bb lost',
@@ -202,6 +205,7 @@ export function markdownTables(S, { leakTop = 25, strengthTop = 12, nodeTop = 25
           s.street,
           f0(s.n),
           f0(s.correct),
+          f0(s.untold),
           f0(s.mistakes),
           f0(s.hard),
           f1(s.hardBb),
@@ -219,6 +223,7 @@ export function markdownTables(S, { leakTop = 25, strengthTop = 12, nodeTop = 25
           'Action',
           'Graded',
           'Correct',
+          'No verdict',
           'Mistakes',
           'HARD',
           'HARD bb lost',
@@ -230,11 +235,35 @@ export function markdownTables(S, { leakTop = 25, strengthTop = 12, nodeTop = 25
           s.action,
           f0(s.n),
           f0(s.correct),
+          f0(s.untold),
           f0(s.mistakes),
           f0(s.hard),
           f1(s.hardBb),
           f1(s.oppBb),
           f1(s.wonBb),
+        ])
+      )
+  );
+  o.push(
+    '### What this judge may say (scripts/ops/horse-calibration-lib.mjs: later days, 100 decisions, 8 people, error and skill)\n' +
+      table(
+        [
+          'Cell',
+          'Outcome',
+          'Used for verdicts',
+          'Decisions it was checked on',
+          'Error (pots)',
+          'Can hide (pots)',
+          'Why',
+        ],
+        (S.judge ?? []).map((c) => [
+          c.cell,
+          c.outcome,
+          c.used ? 'yes' : 'no',
+          f0(c.n),
+          r2(c.error),
+          r2(c.hides),
+          c.why,
         ])
       )
   );
