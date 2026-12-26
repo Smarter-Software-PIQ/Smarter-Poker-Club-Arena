@@ -74,7 +74,11 @@ import { getAnimationSpeed } from '../../utils/animationSpeed';
 import { soundService } from '../../services/SoundService';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useChipDisplaySwitch } from '../../hooks/useChipDisplaySwitch';
-import { readCachedSettings, saveUserTableSetting } from '../../hooks/useUserTableSettings';
+import {
+  stackDisplayKey,
+  useUserTableSettings,
+  type StackDisplayKey,
+} from '../../hooks/useUserTableSettings';
 import { readDeviceFlag, writeDeviceFlag } from '../../utils/deviceFlag';
 import { reportError } from '../../utils/errorReporter';
 import { fitClipRate, type ClipFit } from '../../lib/clipMode';
@@ -83,10 +87,8 @@ import SharedTableStage from './SharedTableStage';
 import type { SharedTableAppearance } from '../../lib/sharedTableAppearance';
 import './HandReplay.css';
 
-/** The chips / BB choice made in a replay, for the next replay on this device. */
-const REPLAY_BB_KEY = 'ca.replay.showsBB';
-/** Whether a signed-out watcher is still asked before a switch. */
-const GUEST_ASKS_KEY = 'ca.replay.asksBeforeSwitch';
+/** What a signed-out watcher answered, kept on this device. */
+const GUEST_PREFIX = 'ca.replay.';
 
 /**
  * A HAND THIS COMPONENT CAN RENDER, whatever it arrived on.
@@ -122,6 +124,11 @@ export interface ReplaySource {
   reveals?: Record<string, { mucked?: boolean } | null | undefined>;
   /** The viewer's own all-in equity / EV facts, for the rundown (Phase 2). */
   viewerFacts?: HeroHandFacts | null;
+  /**
+   * Authorized integrity review (server-gated via fn_ca_chip_dump_review):
+   * reveals every dealt seat's hole cards face-up across every street.
+   */
+  inspectAllCards?: boolean;
 }
 
 interface HandReplayProps {
@@ -370,6 +377,7 @@ function Felt({
   motion,
   heroId,
   privateOwnerTag,
+  inspectAllCards = false,
   cardBack,
   showBB,
 }: {
@@ -381,6 +389,7 @@ function Felt({
   heroId: string | null;
   /** The tag on the hero's unshown cards: "Yours", or the sender's name on a shared replay. */
   privateOwnerTag: string;
+  inspectAllCards?: boolean;
   cardBack?: string;
   showBB: boolean;
 }) {
@@ -459,14 +468,14 @@ function Felt({
            a player replaying their own hand watched two card backs in their
            seat until the showdown frame. Everyone else's stay face-down until
            the record shows them. */
-        const own = isHero ? (p.hole ?? p.privateHole) : null;
+        const own = inspectAllCards || isHero ? (p.hole ?? p.privateHole) : null;
         const showPrivate = !revealed && !!own && own.length > 0;
         const bet = frame.committed[p.seat] || 0;
         const stack = frame.stacks[p.seat];
         const isWinner = frame.isShowdown && winners.has(p.seat);
         const folding = motion.fold === p.seat;
         // A seat whose cards were already face-up (the viewer's own) has nothing to flip.
-        const flipping = motion.flip.includes(p.seat) && !isHero;
+        const flipping = motion.flip.includes(p.seat) && !isHero && !inspectAllCards;
         const chipsIn = motion.chipsIn === p.seat;
         const deadIn = motion.deadIn === p.seat ? (frame.row?.amount ?? 0) : 0;
         const sweeping = motion.sweep.includes(p.seat) ? (prev?.committed[p.seat] ?? 0) : 0;
@@ -522,7 +531,11 @@ function Felt({
               {isFolded && !isActive && (
                 <span className="hr-seat__act hr-seat__act--fold">Fold</span>
               )}
-              {showPrivate && <span className="hr-seat__private">{privateOwnerTag}</span>}
+              {showPrivate && (!inspectAllCards || !p.hole) && (
+                <span className="hr-seat__private">
+                  {inspectAllCards ? 'Not Shown' : privateOwnerTag}
+                </span>
+              )}
               {isFacing && facing && (
                 <span className="hr-facing" aria-label="What This Seat Was Facing">
                   <span className="hr-facing__call">To Call {money(facing.toCall)}</span>
@@ -753,35 +766,32 @@ export default function HandReplay({
   const frames = useMemo(() => (model ? buildReplayFrames(model) : []), [model]);
   const appearance = source?.sharedTable;
   /* A click on a chip amount switches chips / BB, same as the live table (Dan
-     2026-12-25). A replay opens as it was recorded until the watcher has
-     chosen; after that every replay on this device opens their way. A clip is
-     filmed, so nothing in it is ever switched. */
-  const [chosenBB, setChosenBB] = useState(() => readDeviceFlag(REPLAY_BB_KEY));
-  const showBB = (clipMode ? null : chosenBB) ?? appearance?.showStackInBB ?? false;
+     2026-12-25), and it is the same choice: a player's cash hands replay the
+     way their cash tables read, tournament hands the way their tournaments do.
+     Somebody signed out sees the hand as it was recorded until they choose, and
+     keeps one answer per kind on this device. A clip is filmed, so nothing in
+     it is ever switched. */
+  const account = clipMode ? null : authId;
+  const bbKey = stackDisplayKey(Boolean(model?.tournamentId));
+  const { settings, toggleSetting } = useUserTableSettings(account);
+  const [guest, setGuest] = useState<
+    Partial<Record<StackDisplayKey | 'confirm_bb_switch', boolean>>
+  >({});
+  const guestAnswer = (key: keyof typeof guest) => guest[key] ?? readDeviceFlag(GUEST_PREFIX + key);
+  const answerAsGuest = (key: keyof typeof guest, value: boolean) => {
+    setGuest((prev) => ({ ...prev, [key]: value }));
+    writeDeviceFlag(GUEST_PREFIX + key, value);
+  };
+  const showBB = account
+    ? settings[bbKey]
+    : ((clipMode ? null : guestAnswer(bbKey)) ?? appearance?.showStackInBB ?? false);
   const money = moneyOrBB(model, showBB);
-  /* "Don't Ask Again" is the account's, so it holds at the table too. Somebody
-     watching a shared link signed out keeps it on this device. */
-  const [stoppedAsking, setStoppedAsking] = useState(false);
-  const askFirst = useMemo(
-    () =>
-      !stoppedAsking &&
-      (authId
-        ? readCachedSettings(authId).confirm_bb_switch
-        : (readDeviceFlag(GUEST_ASKS_KEY) ?? true)),
-    [authId, stoppedAsking]
-  );
   const chipDisplaySwitch = useChipDisplaySwitch({
     showBB,
-    askFirst,
-    onSwitch: () => {
-      setChosenBB(!showBB);
-      writeDeviceFlag(REPLAY_BB_KEY, !showBB);
-    },
-    onStopAsking: () => {
-      setStoppedAsking(true);
-      if (authId) saveUserTableSetting(authId, 'confirm_bb_switch', false);
-      else writeDeviceFlag(GUEST_ASKS_KEY, false);
-    },
+    askFirst: account ? settings.confirm_bb_switch : (guestAnswer('confirm_bb_switch') ?? true),
+    onSwitch: () => (account ? void toggleSetting(bbKey) : answerAsGuest(bbKey, !showBB)),
+    onStopAsking: () =>
+      account ? void toggleSetting('confirm_bb_switch') : answerAsGuest('confirm_bb_switch', false),
   });
   /* The caption prints amounts too. Only its words are rebuilt: the frames the
      clock plays through never change under it. */
@@ -1258,6 +1268,7 @@ export default function HandReplay({
             badge={variant}
             viewerFacts={source.viewerFacts}
             privateOwnerTag={privateOwnerTag}
+            inspectAllCards={source.inspectAllCards === true}
             cardBack={propCardBack ?? source.sharedTable?.cardBack}
           />
         </div>
@@ -1283,6 +1294,7 @@ export default function HandReplay({
                   motion={motion}
                   heroId={heroId}
                   privateOwnerTag={privateOwnerTag}
+                  inspectAllCards={source.inspectAllCards === true}
                   appearance={source.sharedTable ?? null}
                   showStackInBB={showBB}
                   playing={isPlaying}
@@ -1302,6 +1314,7 @@ export default function HandReplay({
                   motion={motion}
                   heroId={heroId}
                   privateOwnerTag={privateOwnerTag}
+                  inspectAllCards={source.inspectAllCards === true}
                   cardBack={propCardBack ?? source.sharedTable?.cardBack}
                   showBB={showBB}
                 />

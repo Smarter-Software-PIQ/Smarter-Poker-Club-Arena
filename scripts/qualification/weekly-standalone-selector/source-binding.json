@@ -326,8 +326,8 @@
       "sha256": "aef92500e63a4e1cd6632b8616ec1c1d138f2ff09f464368baeef185ca93fb1b"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 157042,
-      "sha256": "90b61a554d2fb076795f53f6bf8d364659ef1e434797be6d52d9eea433640cbc"
+      "bytes": 157863,
+      "sha256": "bd0aabd56e628e2d267b7471d13335bb7b9c7ce4d2d828634e3d94432fbe048d"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
@@ -3189,6 +3189,21 @@
         "current": "90b61a554d2fb076795f53f6bf8d364659ef1e434797be6d52d9eea433640cbc",
         "previousBytes": 156804,
         "currentBytes": 157042
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aFetchThatGoesSilentIsAskedForAgain_20261225": {
+    "reason": "Reviewed exact diff: the regenerated execution projection differs in three places of ci.yml. The workflow gains two git transfer variables (GIT_HTTP_LOW_SPEED_LIMIT 1, GIT_HTTP_LOW_SPEED_TIME 120) with a comment, so a fetch that receives nothing for two minutes is abandoned and asked for again by actions/checkout; and the checkout steps of the accounting job and of the What changed job each gain timeout-minutes 10. The checked out commit, every accounting command, assertion, matrix, deadline, historical result and certification are unchanged; source identity only, no financial recertification.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "90b61a554d2fb076795f53f6bf8d364659ef1e434797be6d52d9eea433640cbc",
+        "current": "bd0aabd56e628e2d267b7471d13335bb7b9c7ce4d2d828634e3d94432fbe048d",
+        "previousBytes": 157042,
+        "currentBytes": 157863
       }
     ],
     "financialRecertification": false,

@@ -65,6 +65,9 @@ const PAINTED_OVER_SELECTOR = '[role="button"], .tournament-dock__line--toggle';
 const OWN_GESTURE_SELECTOR =
   'button:not(.tournament-dock__line--toggle), input, textarea, select, a[href], [role="slider"], [role="dialog"], .seat__cards--hero';
 
+/** A table drawn as a tile: any press on it opens that table. */
+const TILE_SELECTOR = '.multi-table-grid__cell:not(.multi-table-grid__cell--interactive)';
+
 /** Is there a printed chip figure under this point of the felt? */
 export function chipAmountAt(felt: Element, target: Element, x: number, y: number): boolean {
   // Only a control ON the felt: a replay is itself inside a dialog.
@@ -116,7 +119,7 @@ export function useHoldToSwitchChipDisplay(onSwitch: (press: ChipPress) => void)
     if (alreadyHolding || !e.isPrimary || e.button !== 0) return;
 
     const target = e.target;
-    if (!(target instanceof Element)) return;
+    if (!(target instanceof Element) || target.closest(TILE_SELECTOR)) return;
     // Scoped by DOM, not by React tree: a portalled modal bubbles here too.
     // A shared replay's table takes no pointer events of its own, so there the
     // press lands on the box around it.

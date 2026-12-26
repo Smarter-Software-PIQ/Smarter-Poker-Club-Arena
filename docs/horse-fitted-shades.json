@@ -137,10 +137,11 @@
       "src/engine/HorseHoldemTournamentJamByRole.data.ts": {
         "options": [
           "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+          "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams",
           "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"
         ],
         "found": "2026-12-25 (nlh32, read again by jamrole36 on every NLH tournament re-jam and jam over a 3-bet of Dec 1 to 24 plus people's shown jams from Nov 7): each player once, about 95% of the players a Horse. First-in jams agree (premium share 8.7% stored, 8.3% people)",
-        "closes": "a read of the jammer that separates the two populations on public play with no identity input (none of his recorded re-raise frequency, played share, raise share of played hands or short-stack re-jam frequency does: lane jamrole36 DEFS-A / DEFS-A2), then a new default-off option beside this one; the table and the on option's graded files are never edited in place",
+        "closes": "a read of the jammer that separates the two populations on public play with no identity input (none of his recorded re-raise frequency, played share, raise share of played hands or short-stack re-jam frequency does: lane jamrole36 DEFS-A / DEFS-A2), then a new default-off option beside this one; the table and the on option's graded files are never edited in place. Built 2026-12-25 (rejam38): that read is the jammer's own SHOWN re-jams (the lifetime profile's 18 counts; no public frequency separates the two populations, his shown hands do) and the option beside this one is holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams, default OFF. It reads this table as the shrink target of each jammer's own record (8 or more shown jams, 32 pseudo-jams at the cell), never as people's range, and only adds calls; it is named here as a reader, so it stays off or watch-only until its grade (recorded folds of Chicago days from 2026-12-26) is read and the lead rules. Recorded caveat: a departure gate (read only players whose record departs from the cell) is NOT a read rule: in December the 374 Horses flagged as departing by chance read worse under the record (-0.070 +/- 0.005 log-likelihood)",
         "acceptedOn": {
           "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole": "on since 2026-12-24, graded MET on its own bars; it only adds a call where the price holds at the cell's equity less 2 standard errors, so against a person it adds fewer calls than the people's range would allow and never a losing one from this cause (people's re-jams and jams over a 3-bet are wider than the cell); the cost is calls not made: at most 52 decisions in 24 days at +3.16 +/- 0.52 big blinds each over every tournament (the option acts in bounty events only, 136 of the 406 decisions against people) if people were read apart, which needs identity"
         },
@@ -191,7 +192,7 @@
           }
         ],
         "readers": {
-          "symbols": ["jamByRoleRead", "jamByRoleRange"],
+          "symbols": ["jamByRoleRead", "jamByRoleRange", "jammersShownJamsPrice"],
           "modules": {
             "HorseHoldemTournamentExactHead.ts": [
               "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"
@@ -199,7 +200,13 @@
             "HorseHoldemTournamentAllInCallPrize.ts": [
               "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls"
             ],
-            "HorseLogic.ts": ["holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"]
+            "HorseLogic.ts": [
+              "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams",
+              "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"
+            ],
+            "HorseHoldemTournamentJammersShownJams.ts": [
+              "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams"
+            ]
           }
         }
       },

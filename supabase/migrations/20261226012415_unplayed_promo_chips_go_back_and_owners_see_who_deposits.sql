@@ -27,7 +27,7 @@
 -- @replaces-md5: public.fn_ca_promo_expire_principal(integer)=4629a4a9779abdf1d78742074ae650c8
 -- @replaces-md5: public.fn_ca_promo_send_rule_notices(integer)=185b2b82ee69c4af2946022e8cbbf10e
 -- @replaces-md5: public.fn_ca_promo_expire_inactive_profits(integer)=90e1b0f37ecdf424892379d98a15bae1
--- @replaces-md5: public.fn_ca_accept_terms_revision(uuid,text)=f2a53d85563c750ec199a303a1198490
+-- @replaces-md5: public.fn_ca_accept_terms_revision(uuid,text)=e97d6fd5fdbb6ee23efcb6ae30a6b40b
 -- @live-proof: to_regprocedure('public.fn_ca_promo_who_deposits(text,uuid,integer)') IS NOT NULL AND position('fn_ca_promo_unplayed_due_at' in pg_get_functiondef('public.fn_ca_promo_expire_principal(integer)'::regprocedure)) > 0 AND position('fn_ca_promo_send_play_notices' in pg_get_functiondef('public.fn_ca_promo_send_rule_notices(integer)'::regprocedure)) > 0
 
 BEGIN;
@@ -320,7 +320,7 @@ CREATE OR REPLACE FUNCTION public.fn_ca_accept_terms_revision(p_user_id uuid, p_
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
 DECLARE
-  c_accepted CONSTANT text[] := ARRAY['2026-12-23-18f2aacce0a36ac0', '2026-12-24-8dec828dc0465029', '2026-12-25-b78e4875a8dde5a0', '2026-12-26-0ba5624a4e7db772'];
+  c_accepted CONSTANT text[] := ARRAY['2026-12-23-18f2aacce0a36ac0', '2026-12-24-8dec828dc0465029', '2026-12-25-b78e4875a8dde5a0', '2026-12-26-c88157f0fe748ea6', '2026-12-27-60fbd3867f56fb9c'];
   accepted_at timestamptz;
   revision text;
 BEGIN

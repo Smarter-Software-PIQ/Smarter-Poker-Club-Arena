@@ -205,7 +205,11 @@ describe('cash lobby verification reaches the existing browser gate', () => {
 
 describe('every input the CSS Beat job runs admits that job (2026-10-21)', () => {
   // Read independently of the classifier: the job's own steps, parsed as YAML.
-  const beatSteps: string[] = (ci.jobs['css-beats-e2e'].steps as Array<{ run?: string }>)
+  const beatSteps: string[] = (
+    [...ci.jobs['css-beats-e2e'].steps, ...ci.jobs['css-beats-components'].steps] as Array<{
+      run?: string;
+    }>
+  )
     .map((step) => step.run || '')
     .filter(Boolean);
   const namedSpecs = [

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrationCorpus } from './helpers/migrationCorpus';
 import {
+  installWhole4x,
   PROMO_EVENTS,
   PROMO_NEIGHBOURS,
   PROMO_RULES,
@@ -18,7 +19,7 @@ import {
 } from './helpers/promoRulesInForce';
 import { PromoStory } from './helpers/promoStory';
 
-const RULE = '_promo_chips_nobody_plays_go_back_and_owners_see_who_deposits.sql';
+const RULE = '_unplayed_promo_chips_go_back_and_owners_see_who_deposits.sql';
 const BEFORE = [
   '_promo_only_cashouts_are_approved_from_the_15th.sql',
   '_players_and_owners_hear_before_a_promo_deadline.sql',
@@ -79,6 +80,7 @@ beforeAll(() => {
   now = PromoStory.start(PROMO_RULES, PROMO_NEIGHBOURS);
   now.play(PROMO_EVENTS + PROMO_WORLD + WORLD);
   for (const step of BEFORE) now.migrate(step);
+  installWhole4x(now);
   now.play(readFileSync(join(__dirname, 'fixtures/one-promo-message-a-day/world-hub.sql'), 'utf8'));
   now.play(FOLLOW_UP);
   now.migrate(RULE);
@@ -196,6 +198,12 @@ describe('what a deposit changes is said once', () => {
       `select l_new('ud'); select l_promo('ud',100); select l_dep('ud',50); select l_played('ud', interval '1 hour'); select l_fee('ud',100); select l_settle('ud');`
     );
     job();
+    // A quarter of the 4x is paid: nothing unlocks part way, so nothing is said.
+    expect(told('u')).toEqual([]);
+    now.play(
+      `select l_fee('u',300); select l_settle('u'); select l_fee('ud',300); select l_settle('ud');`
+    );
+    job();
     job();
     expect(told('u')).toEqual(['Your First Free Chips Are Unlocked']);
     expect(told('ud')).toEqual([]);
@@ -277,7 +285,8 @@ it('the database accepts the Terms that say so', () => {
     '2026-12-23-18f2aacce0a36ac0',
     '2026-12-24-8dec828dc0465029',
     '2026-12-25-b78e4875a8dde5a0',
-    '2026-12-26-0ba5624a4e7db772',
+    '2026-12-26-c88157f0fe748ea6',
+    '2026-12-27-60fbd3867f56fb9c',
   ])
     expect(
       now.play(`select fn_ca_accept_terms_revision(lu('t'),'${revision}')->>'termsRevision';`)
