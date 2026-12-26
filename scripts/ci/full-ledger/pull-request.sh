@@ -55,6 +55,14 @@ if [ $(( ${#MINE[@]} + ${#MY_WINDOW[@]} )) -eq 0 ]; then
 fi
 
 python3 "$HERE/measure.py" load "$TABLE_STATS" | tee "$EVIDENCE/load.txt" || unknown "$(tail -1 "$EVIDENCE/load.txt")"
+# A deferred rule runs at COMMIT, after the function that caused it has returned. With the caller's rights it then runs
+# as whoever is connected, and on the engine's own database lane that login may read nothing: on December 26 one such
+# rule rolled back every hand save that emptied a seat (20261226222605). No pull request adds another.
+at_commit() {
+  "${PSQL[@]}" -X -qAt -v ON_ERROR_STOP=1 -c "SELECT t.tgrelid::regclass || '.' || t.tgname FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+    WHERE t.tgdeferrable AND NOT t.tgisinternal AND NOT p.prosecdef ORDER BY 1"
+}
+at_commit > "$EVIDENCE/at-commit-before.txt"
 echo "Before:"
 python3 "$HERE/measure.py" paths "$EVIDENCE/before.json"
 INSTALLS=()
@@ -76,6 +84,12 @@ python3 "$HERE/race.py" > "$EVIDENCE/race.txt" || race=$?
 say ""
 say "The double save race. $(cat "$EVIDENCE/race.txt")"
 say '```'
+at_commit > "$EVIDENCE/at-commit-after.txt"
+added="$(LC_ALL=C comm -13 <(LC_ALL=C sort "$EVIDENCE/at-commit-before.txt") <(LC_ALL=C sort "$EVIDENCE/at-commit-after.txt") | paste -sd' ' -)"
+if [ -n "$added" ]; then
+  say "REFUSED: these rules run at COMMIT with the caller's rights: $added. Make their functions SECURITY DEFINER."
+  finish slower
+fi
 if [ "$answer" = 1 ] || [ "$race" = 1 ]; then finish slower; fi
 if [ "$answer" = 0 ] && [ "$race" = 0 ]; then finish fine; fi
 finish unknown

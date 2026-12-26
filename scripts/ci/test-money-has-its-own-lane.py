@@ -7,6 +7,8 @@ the engine's lane login, and proves:
     through the lane as through the gateway, and sees the same request context;
   * the request hook runs, and its refusal reaches the caller unchanged;
   * a purchase sent both ways at once is charged once;
+  * a rule that runs at COMMIT reads what it needs on the lane, where the login
+    itself may read nothing (20261226222605);
   * every other login, a commit that is not durable, an unknown operation or
     argument, a forged actor and an unnamed purchase are refused before anything
     is called.
@@ -24,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PG = Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/16/bin'))
 MIGRATION = next((ROOT / 'supabase/migrations').glob('20261226172507_*.sql'))
+AT_COMMIT = next((ROOT / 'supabase/migrations').glob('20261226222605_*.sql'))
 U = '00000000-0000-4000-8000-{:012d}'
 SERVICE = {'x-smarter-data-actor': 'service', 'x-smarter-data-protocol': '1'}
 MANAGER = {'x-smarter-data-actor': 'tournament-manager', 'x-smarter-data-protocol': '2',
@@ -186,6 +189,31 @@ try:
     addon = lane('tournament_purchase', {**{k: v for k, v in rebuy.items() if k != 'p_client_token'}, 'p_rebuy_type': 'addon'})
     check('an add-on needs no token: its receipt is its event and player', addon.returncode == 0, addon.stderr)
     check('none of the refused requests charged anybody', psql('SELECT count(*) FROM charges').stdout.strip() == '10')
+
+    # Production's rule that closes a cash session when a seat empties, as it was: deferred, with the caller's rights.
+    psql("""CREATE TABLE clubs(id uuid, asset text); CREATE TABLE tables(id uuid, club_id uuid, tournament_id uuid);
+CREATE TABLE cash_player_session(player_id uuid, scope_type text, scope_id uuid, closed_at timestamptz, closed_reason text);
+CREATE TABLE table_seats(table_id uuid, user_id uuid, stack numeric, left_at timestamptz);
+CREATE FUNCTION public.trg_fn_close_session_when_seat_vacated() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public' AS $$ BEGIN
+ IF EXISTS (SELECT 1 FROM public.tables t JOIN public.clubs c ON c.id=t.club_id WHERE t.id=NEW.table_id AND c.asset='diamonds') THEN RETURN NULL; END IF;
+ IF OLD.left_at IS NULL AND NEW.left_at IS NOT NULL THEN
+  UPDATE public.cash_player_session SET closed_at=now(), closed_reason='seat_vacated' WHERE player_id=NEW.user_id AND scope_id=NEW.table_id AND closed_at IS NULL;
+ END IF; RETURN NULL; END $$;
+CREATE CONSTRAINT TRIGGER zz_close_session_when_seat_vacated AFTER UPDATE OF left_at ON table_seats DEFERRABLE INITIALLY DEFERRED
+ FOR EACH ROW EXECUTE FUNCTION public.trg_fn_close_session_when_seat_vacated();
+CREATE OR REPLACE FUNCTION public.fn_horse_fund_from_treasury(p_table_id uuid, p_user_id uuid, p_amount numeric, p_op_id uuid DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN UPDATE public.table_seats SET left_at=now() WHERE user_id=p_user_id; RETURN '{}'; END $$;
+""" + f"INSERT INTO table_seats VALUES('{U.format(5)}','{U.format(4)}',10,NULL); "
+         f"INSERT INTO cash_player_session VALUES('{U.format(4)}','table','{U.format(5)}',NULL,NULL);")
+    closed = "SELECT (SELECT count(left_at) FROM table_seats)||'|'||(SELECT count(closed_at) FROM cash_player_session)"
+    empties = DOORS['horse_cash_rebuy'][2]
+    before = lane('horse_cash_rebuy', empties)
+    check("a rule at COMMIT with the caller's rights rolls the lane's save back",
+          'permission denied for table' in before.stderr and psql(closed).stdout.strip() == '0|0', before.stderr)
+    psql(AT_COMMIT.read_text())
+    after = lane('horse_cash_rebuy', empties)
+    check("with its owner's rights the seat empties and its session closes, on the lane",
+          after.returncode == 0 and psql(closed).stdout.strip() == '1|1', after.stderr)
     print('ALL PASS')
 finally:
     subprocess.run([*owner, str(PG / 'pg_ctl'), '-D', str(work / 'data'), '-m', 'immediate', 'stop'], capture_output=True, cwd='/')
