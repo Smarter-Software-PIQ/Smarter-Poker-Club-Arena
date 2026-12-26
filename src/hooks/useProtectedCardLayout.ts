@@ -1,4 +1,9 @@
 import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
+import {
+  clearSpot,
+  clearDealerButton,
+  dealerSettledBox,
+} from '../components/table/dealerButtonClearance';
 import { createLayoutPassBudget } from './layoutPassBudget';
 import { createFixedPoint, tablePicture } from './tablePicture';
 import {
@@ -46,7 +51,6 @@ import {
   insideClassicGreen,
   greedyProtectedWagers,
   packProtectedWagers,
-  slideClearOfNoteMarker,
   wagerBoxesOverlap,
 } from '../lib/protectedWagerPlacement';
 import {
@@ -333,6 +337,119 @@ export function useProtectedCardLayout(
         );
       }
     };
+    const phonePortrait = () =>
+      window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
+      window.innerHeight > window.innerWidth;
+    /* THE LAST WORD ON EVERY PHONE BET (2026-12-26). A landed stack keeps its
+       spot, but its figure grows with a raise ("25" to "1,000"), and on a small
+       phone it then lay over its player's own stack or read as the next
+       player's; and on the shortest felt the solver can run out of spots and
+       leave an ALL IN puck on its own chips. Whatever is still wrong once the
+       table is painted steps to the nearest clear spot that reads as its
+       player's. Anything already right does not move. */
+    const settleWagers = () => {
+      const measure = (selector: string) =>
+        Array.from(
+          scaler.querySelectorAll(selector),
+          (element) => element.getBoundingClientRect() as CardBox
+        ).filter((box) => box.width > 0 && box.height > 0);
+      // A pill's empty edge is not its figure: a landed stack stays put for a sliver.
+      const sliver = 4 * tableRenderScale(scaler);
+      const meets = (a: CardBox, b: CardBox) =>
+        Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left) > sliver &&
+        Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top) > sliver;
+      // The smallest page has no strictly owned spot for everyone; the solver
+      // settles there for the nearest chair box (nearestByEdge), and so does this.
+      const smallest = window.innerWidth <= 340;
+      const all = wagers().filter((bet) => bet.getBoundingClientRect().width > 0);
+      if (!all.length) return;
+      const scale = tableRenderScale(scaler);
+      const canvas = scaler.getBoundingClientRect();
+      const hard = measure('.seat__info,.hud-box,.seat__action,.community-area,.pot-display');
+      const plates = measure('.seat__info,.hud-box,.community-area');
+      // The button never moves for the hero's own bet (#10976), so his
+      // bet steps off it. Everyone else's placed chips stay and the button gives
+      // way (clearDealerButton, next).
+      const heroButton = measure('.dealer-button');
+      const chairs = Array.from(scaler.querySelectorAll('.seat-wrapper')).flatMap((chair) => {
+        const body = chairBody(chair);
+        return body ? [{ chair, body }] : [];
+      });
+      let soft: CardBox[] | null = null;
+      // Stacks first: a puck goes where its stack is not.
+      const ordered = [
+        ...all.filter((bet) => wagerKind(bet) !== 'all-in'),
+        ...all.filter((bet) => wagerKind(bet) === 'all-in'),
+      ];
+      for (const bet of ordered) {
+        const puck = wagerKind(bet) === 'all-in';
+        const seat = bet.closest('.seat');
+        const button = seat?.classList.contains('seat--hero') ? heroButton : [];
+        const box = bet.getBoundingClientRect() as CardBox;
+        const owner = chairs.find(({ chair }) => chair.contains(bet))?.body;
+        if (!owner) continue;
+        const rivals = chairs.filter(({ body }) => body !== owner).map(({ body }) => body);
+        const others = all
+          .filter((other) => other !== bet && (puck || other.closest('.seat') !== seat))
+          .map((other) => other.getBoundingClientRect() as CardBox);
+        // What is drawn: a tall tower beside a low figure leaves an empty corner.
+        const drawn = Array.from(
+          bet.querySelectorAll('.cp-chip,.cp-amount'),
+          (piece) => piece.getBoundingClientRect() as CardBox
+        ).filter((piece) => piece.width > 0 && piece.height > 0);
+        const covers = (other: CardBox) =>
+          (drawn.length ? drawn : [box]).some((piece) => meets(piece, other));
+        const from = (body: CardBox) => {
+          const a = boxCentre(box);
+          const b = boxCentre(body);
+          return Math.hypot(a.x - b.x, a.y - b.y);
+        };
+        if (
+          (smallest || rivals.every((rival) => from(owner) < from(rival) + sliver)) &&
+          !plates.concat(others, button).some(covers)
+        )
+          continue;
+        soft ??= measure(
+          '.seat__avatar-img,.seat__cards .seat__card,.seat__bounty,.seat__position-badge,.table-brand'
+        );
+        const steps = (walls: CardBox[]) =>
+          clearSpot(
+            box,
+            [
+              [...walls, ...hard, ...soft!],
+              [...walls, ...hard],
+              [...walls, ...plates],
+            ],
+            canvas,
+            scale / 2,
+            owner,
+            rivals
+          );
+        const short = (to: CardBox) =>
+          to !== box && Math.hypot(to.left - box.left, to.top - box.top) <= box.height * 1.5;
+        let spot = steps([...others, ...button]);
+        // A bet does not cross the felt to spare the button: that one gives way.
+        if (button.length && !short(spot)) {
+          const wrong =
+            rivals.some((rival) => from(owner) >= from(rival)) ||
+            plates.concat(others).some(covers);
+          spot = wrong ? steps(others) : box;
+        }
+        if (spot === box) continue;
+        const css = getComputedStyle(bet);
+        for (const [name, by] of [
+          ['--bet-offset-x', spot.left - box.left],
+          ['--bet-offset-y', spot.top - box.top],
+          // It flies to the pot from where it now stands.
+          ['--collect-dx', box.left - spot.left],
+          ['--collect-dy', box.top - spot.top],
+        ] as const)
+          bet.style.setProperty(
+            name,
+            `${(parseFloat(css.getPropertyValue(name)) || 0) + by / scale}px`
+          );
+      }
+    };
     const wagerKind = (bet: HTMLElement) =>
       bet.dataset.wagerKind ?? (bet.querySelector('.seat__allin-puck') ? 'all-in' : 'chips');
     const sameWager = (bet: HTMLElement, stored: { owner: string | null; kind: string }) =>
@@ -365,69 +482,6 @@ export function useProtectedCardLayout(
         for (const name of ['--bet-offset-x', '--bet-offset-y', '--collect-dx', '--collect-dy'])
           bet.style.removeProperty(name);
       });
-    };
-    /* THE DEALER BUTTON OFF THE PHONE KEEPS CLEAR OF A SMARTER HUD SEAT BOX (2026-12-07) AND OF THE POT. The box stands where
-       a portrait stood but is wider, and a desktop button resting beside a bottom chair can touch it. The
-       button slides clear the shortest straight way that touches no plate, tag, board or wager, from its own
-       rest point on every pass (so it never compounds); with no box near it, nothing moves. */
-    let dealerHudSlide: string | null = null;
-    const clearDealerOfHudBoxes = () => {
-      const dealer = scaler.querySelector<HTMLElement>('.dealer-button');
-      if (!dealer) return;
-      if (dealerHudSlide !== null && dealer.style.translate === dealerHudSlide) {
-        dealer.style.removeProperty('translate');
-      }
-      dealerHudSlide = null;
-      const boxOf = (element: Element) => {
-        const r = element.getBoundingClientRect();
-        return { left: r.left, top: r.top, width: r.width, height: r.height };
-      };
-      const rest = boxOf(dealer);
-      if (!rest.width || !rest.height) return;
-      // And of the pot pill, which is drawn over it: a six-seat top chair's
-      // button rested half under the pot.
-      // An eighth of the pill is empty edge: touching that is not being under it.
-      const inkOf = (element: Element) => {
-        const box = boxOf(element);
-        if (!element.matches('.pot-display')) return box;
-        const edge = box.height / 8;
-        return {
-          left: box.left + edge,
-          top: box.top + edge,
-          width: box.width - 2 * edge,
-          height: box.height - 2 * edge,
-        };
-      };
-      const boxes = Array.from(scaler.querySelectorAll('.hud-box,.pot-display')).map(inkOf);
-      const others = Array.from(
-        page.querySelectorAll(
-          '.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__cards .seat__card,.seat__bet-chips,.community-area,.pot-display,.pot-display__pile,.table-brand,.hud-box'
-        )
-      )
-        .map(inkOf)
-        .filter((box) => box.width > 0 && box.height > 0);
-      const slide = { dx: 0, dy: 0 };
-      for (const target of boxes) {
-        if (!target.width || !target.height) continue;
-        const step = slideClearOfNoteMarker(
-          { ...rest, left: rest.left + slide.dx, top: rest.top + slide.dy },
-          target,
-          others.filter(
-            (other) =>
-              !(
-                other.left === target.left &&
-                other.top === target.top &&
-                other.width === target.width
-              )
-          )
-        );
-        slide.dx += step.dx;
-        slide.dy += step.dy;
-      }
-      if (!slide.dx && !slide.dy) return;
-      const scale = tableRenderScale(scaler);
-      dealerHudSlide = `${(slide.dx / scale).toFixed(1)}px ${(slide.dy / scale).toFixed(1)}px`;
-      dealer.style.translate = dealerHudSlide;
     };
     const hasPendingCardMotion = (rows: HTMLElement[]) => {
       const entering = rows
@@ -3303,15 +3357,9 @@ export function useProtectedCardLayout(
          happens to move. Measured in WebKit (CSS Beat, 2026-12-03): the
          desktop all-in pass returned early and the puck stayed on the note.
          Idempotent: each run starts again from the inherited rest point. */
-      if (
-        isDesktopStage() ||
-        !(
-          window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
-          window.innerHeight > window.innerWidth
-        )
-      ) {
+      if (isDesktopStage() || !phonePortrait()) {
         clearSeatWagers(scaler);
-        clearDealerOfHudBoxes();
+        clearDealerButton(scaler);
       }
       if (
         paintReady &&
@@ -3356,6 +3404,11 @@ export function useProtectedCardLayout(
         carryOverPasses = 0;
       }
       placeCapAllIn();
+      // Last, once every wager stands: nothing covers a bet's figure.
+      if (!isDesktopStage() && phonePortrait()) {
+        settleWagers();
+        clearDealerButton(scaler, true);
+      }
       // The HUD tiles normalize their visible raster frames to the tile size.
       // Move the row and its hit targets together to the hero's card baseline.
       if (
@@ -3584,26 +3637,6 @@ export function useProtectedCardLayout(
     if (previous.handKey !== handKey || previous.revision === revision) return;
     placeRef.current?.();
   }, [revision, handKey]);
-}
-
-/**
- * Where the dealer button will stand once its left/top glide settles, in page
- * pixels, including any translate this hook gave it. Read from the inline
- * percentages rather than the live box, because during the 0.6s glide between
- * seats the live box is somewhere on the way.
- */
-function dealerSettledBox(scaler: HTMLElement, dealer: HTMLElement): CardBox | null {
-  const canvas = scaler.getBoundingClientRect();
-  const left = parseFloat(dealer.style.left);
-  const top = parseFloat(dealer.style.top);
-  if (!Number.isFinite(left) || !Number.isFinite(top) || canvas.width <= 0) return null;
-  const scale = tableRenderScale(scaler);
-  const size = (parseFloat(getComputedStyle(dealer).width) || dealer.offsetWidth || 0) * scale;
-  if (size <= 0) return null;
-  const shift = (dealer.style.translate || '0px 0px').split(/\s+/).map((v) => parseFloat(v) || 0);
-  const x = canvas.left + (left / 100) * canvas.width + (shift[0] || 0) * scale;
-  const y = canvas.top + (top / 100) * canvas.height + (shift[1] || 0) * scale;
-  return { left: x - size / 2, top: y - size / 2, width: size, height: size };
 }
 
 /**
