@@ -498,3 +498,80 @@
     sans-serif;
   cursor: pointer;
 }
+
+.micro-head,
+.micro-head h2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.micro-order {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  color: #d9ecff;
+  font-size: 14px;
+}
+.micro-order select {
+  color: white;
+  background: #102b4b;
+  border: 1px solid #869db7;
+  border-radius: 8px;
+  min-height: 44px;
+  padding: 6px;
+}
+.micro-frame iframe {
+  width: 100%;
+  height: 68dvh;
+  border: 0;
+  background: white;
+}
+.micro-frame p {
+  color: #daeeff;
+  font-size: 14px;
+}
+.micro-guide video {
+  display: block;
+  width: 100%;
+  max-height: 65dvh;
+  margin: auto;
+  background: #06182d;
+  border-radius: 12px;
+}
+.micro-guide h3 {
+  text-align: center;
+  color: #fff;
+  margin: 10px;
+}
+
+.micro-task-modal[data-running] {
+  height: 90dvh;
+}
+.micro-task-modal[data-running] .micro-task-modal__scroll,
+.micro-task-modal[data-running] .micro-task-modal__hero img {
+  display: none;
+}
+.micro-task-modal[data-running] .micro-task-modal__hero {
+  height: 52px;
+  min-height: 52px;
+  flex: none;
+  aspect-ratio: auto;
+}
+.micro-task-modal[data-running] .micro-task-modal__act,
+.micro-frame {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.micro-frame iframe {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
+.micro-frame p {
+  padding: 6px 10px;
+  margin: 0;
+}

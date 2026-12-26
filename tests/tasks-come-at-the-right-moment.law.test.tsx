@@ -283,44 +283,18 @@ it("says what the reward buys, and shows the app's own picture with ours behind 
   expect(shown().getAttribute('src')).toBe(weather.image);
 });
 
-// 4. Send it to my phone.
-const toPhone = async (body: object, status = 200) => {
-  answer = () => ({ status, body });
+it('explains phone requirements without sending the player elsewhere', async () => {
   menu(state());
   key('Easy');
   fireEvent.click(screen.getByRole('button', { name: 'Show 1 Task For Your Phone' }));
   const task = cardOf('Desert Rally');
   expect(task.textContent).toContain('Runs On An Android Phone');
-  expect(within(task).getByText('Send To My Phone')).toBeTruthy();
+  expect(within(task).getByText('View Requirements')).toBeTruthy();
   fireEvent.click(task);
   const dialog = within(await screen.findByRole('dialog', { name: 'Desert Rally' }));
-  await waitFor(() =>
-    expect(posts).toEqual([
-      { path: '/api/offerwall/send-to-phone', body: { offerId: 'ogads:phone' } },
-    ])
-  );
-  return dialog;
-};
-const CODE = 'Code That Opens This Task On Your Phone';
-
-it('sends a phone task to the phone from a computer', async () => {
-  const dialog = await toPhone({ ok: true, sent: true, link: '/hub/club-arena/promotions' });
-  expect(await dialog.findByText('Sent To Your Phone. Open The Notification There.')).toBeTruthy();
-  expect(dialog.queryByTitle(CODE)).toBeNull();
+  expect(dialog.queryByRole('link')).toBeNull();
   expect(dialog.queryByRole('button', { name: 'Launch Task' })).toBeNull();
-  fireEvent.click(dialog.getByRole('button', { name: /Show A Code/ }));
-  expect(dialog.getByTitle(CODE)).toBeTruthy();
-});
-
-it('shows a code to scan when no phone could be reached, even when the send failed', async () => {
-  const none = await toPhone({ ok: true, sent: false, link: '/hub/club-arena/promotions' });
-  expect(await none.findByTitle(CODE)).toBeTruthy();
-  expect(none.getByText('Scan This With Your Phone To Open The Task.')).toBeTruthy();
-  cleanup();
-  posts = [];
-  const failed = await toPhone({ error: 'PUSH_DOWN' }, 500);
-  expect(await failed.findByTitle(CODE)).toBeTruthy();
-  expect(document.body.textContent).not.toContain('PUSH_DOWN');
+  expect(posts).toEqual([]);
 });
 
 it('opens the task its address names, once, and says so when that task is gone', async () => {
@@ -454,7 +428,7 @@ const launchWith = async (answered: object, status = 200, start = 200) => {
   const dialog = within(await screen.findByRole('dialog', { name: 'Weather Now' }));
   fireEvent.click(dialog.getByRole('button', { name: 'Launch Task' }));
   await waitFor(() =>
-    expect(dialog.queryAllByText(/Own Tab|Try Again|Task In Progress/).length).toBeGreaterThan(0)
+    expect(dialog.queryAllByText(/Cannot Open Inside|Try Again/).length).toBeGreaterThan(0)
   );
   return { dialog, out };
 };
@@ -466,14 +440,11 @@ const tab = {
   tabUrl: 'https://x.example/weather',
 };
 
-it('gives a link to tap when a task opens in its own tab, once its start is on record', async () => {
+it('rejects a tab-only destination before recording a start', async () => {
   const opened = vi.spyOn(window, 'open').mockReturnValue(null);
   const { dialog, out } = await launchWith(tab);
-  const link = dialog.getByRole('link', { name: 'Open Task' });
-  expect(link.getAttribute('href')).toBe('https://x.example/weather');
-  expect(link.getAttribute('target')).toBe('_blank');
-  expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-  expect(posts.map((post) => post.body.event)).toEqual(['start']);
+  expect(dialog.queryByRole('link')).toBeNull();
+  expect(posts).toEqual([]);
   // A phone blocks a tab opened after a wait, and nothing leaves by itself.
   expect(opened).not.toHaveBeenCalled();
   expect(out).not.toHaveBeenCalled();
@@ -488,7 +459,7 @@ it('gives no link without a recorded start or a safe address, and leaves older a
   ] as const) {
     const { dialog } = await launchWith(body, 200, start);
     expect(dialog.queryByRole('link')).toBeNull();
-    expect(dialog.getByRole('button', { name: 'Try Again' })).toBeTruthy();
+    expect(dialog.getByRole('alert').textContent).toContain('Cannot Open Inside');
     expect(readEarnFeedBundle({}, { userId: 'me' }).inProgressOffers).toEqual([]);
     cleanup();
   }
@@ -500,7 +471,7 @@ it('gives no link without a recorded start or a safe address, and leaves older a
       ...more,
     });
     expect(dialog.queryByRole('link')).toBeNull();
-    expect(out).toHaveBeenCalledWith('/hub/smarter-rewards?offer=ogads%3Aweather');
+    expect(out).not.toHaveBeenCalled();
     cleanup();
   }
 });

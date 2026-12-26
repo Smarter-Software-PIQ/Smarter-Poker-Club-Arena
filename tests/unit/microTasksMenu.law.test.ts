@@ -65,6 +65,10 @@ function buildOffer(raw: Record<string, unknown>): EarnOffer {
 }
 
 beforeEach(() => {
+  const settings = (
+    window as Window & { happyDOM?: { settings: { disableIframePageLoading: boolean } } }
+  ).happyDOM?.settings;
+  if (settings) settings.disableIframePageLoading = true;
   rtState.busEmit.mockReset();
   document.body?.removeAttribute('data-ca-live-tables');
   if (typeof window !== 'undefined' && window.localStorage) {
@@ -118,8 +122,10 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
 
     // Zero <iframe> tags in MicroTasksMenu (HubFrame is the single sanctioned iframe in src/)
     expect(menuSrc).not.toMatch(/<iframe\b/i);
-    expect(menuSrc).toContain('useInTabLobby');
-    expect(menuSrc).toContain("'OPEN_HUB_TAB'");
+    expect(menuSrc).toContain('<TaskFrame');
+    expect(menuSrc).not.toMatch(
+      /window\.open|location\.assign|target="_blank"|OPEN_HUB_TAB|sendTaskToPhone/
+    );
     // Neither payment table is published to Realtime, so listening to one is a promise nobody keeps.
     expect(menuSrc).not.toContain('postgres_changes');
 
@@ -147,7 +153,8 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
 
   it('has one row of keys and none of the controls it replaced', () => {
     const menuSrc = readFileSync(join(ROOT, 'src/components/lobby/MicroTasksMenu.tsx'), 'utf8');
-    expect(menuSrc).not.toMatch(/<select\b|role="radio"|quickFilter|sortBy|viewMode/);
+    expect(menuSrc).toContain('Sort By');
+    expect(menuSrc).not.toMatch(/role="radio"|quickFilter|sortBy|viewMode/);
   });
 
   it('windows 120+ micro tasks at 48 per page, searches them all, opens the in-place Kings Club Offer Detail Modal', async () => {
@@ -308,7 +315,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     unmount();
   });
 
-  it('launches store installs via /api/offerwall/out keeping In-Progress modal open, and routes Hub tasks through inTabLobby.openHub / OPEN_HUB_TAB / location.assign', async () => {
+  it('keeps the survey and web tasks in the drawer and refuses store exits', async () => {
     const survey = buildOffer({
       id: 'smarter:survey',
       provider: 'smarterpoker',
@@ -403,47 +410,30 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
 
     const cards = document.querySelectorAll('.micro-task-card');
 
-    // 1. When inTabLobby.openHub returns true, Smarter.Poker Player Survey opens inside the in-tab HubFrame
-    openHub.mockReturnValueOnce(true);
     fireEvent.click(cards[0] as HTMLElement);
-    await waitFor(() => expect(openHub).toHaveBeenCalledWith('/hub/player-survey'));
-    expect(onAssignOut).not.toHaveBeenCalled();
-
-    // 2. Store install task opens Kings Club modal, and tapping Launch Task triggers /api/offerwall/out while keeping In-Progress modal open
+    const own = await screen.findByRole('dialog');
+    fireEvent.click(within(own).getByRole('button', { name: 'Launch Task' }));
+    await waitFor(() =>
+      expect(own.querySelector('iframe')?.getAttribute('src')).toBe('/hub/player-survey')
+    );
+    expect(openHub).not.toHaveBeenCalled();
+    fireEvent.click(within(own).getByRole('button', { name: 'Close Task Drawer' }));
     fireEvent.click(cards[1] as HTMLElement);
     const storeDialog = await screen.findByRole('dialog', { name: 'Install Poker Companion' });
     fireEvent.click(within(storeDialog).getByRole('button', { name: 'Launch Task' }));
-    await waitFor(() =>
-      expect(onAssignOut).toHaveBeenCalledWith(
-        '/api/offerwall/out?u=' + encodeURIComponent('https://apps.apple.com/us/app/id999999')
-      )
-    );
-    expect(within(storeDialog).getByText(/Task In Progress:/)).toBeTruthy();
+    expect(await within(storeDialog).findByText(/Cannot Open Inside/)).toBeTruthy();
+    expect(storeDialog.querySelector('a,iframe')).toBeNull();
     fireEvent.click(within(storeDialog).getByRole('button', { name: 'Close Task Drawer' }));
-    onAssignOut.mockClear();
-
-    // 3. With live tables open (data-ca-live-tables > 0) and openHub returning false, web/survey task emits OPEN_HUB_TAB
-    document.body.setAttribute('data-ca-live-tables', '2');
     fireEvent.click(cards[2] as HTMLElement);
     const webDialog = await screen.findByRole('dialog', { name: 'Opinion Web Survey' });
     fireEvent.click(within(webDialog).getByRole('button', { name: 'Launch Task' }));
     await waitFor(() =>
-      expect(rtState.busEmit).toHaveBeenCalledWith('OPEN_HUB_TAB', {
-        path: '/hub/smarter-rewards?offer=' + encodeURIComponent('offery:web-survey'),
-        requestedBy: 'player-42',
-      })
+      expect(webDialog.querySelector('iframe')?.getAttribute('sandbox')).toBe(
+        'allow-forms allow-scripts'
+      )
     );
+    expect(webDialog.querySelector('iframe')?.getAttribute('src')).toBe(webTask.clickUrl);
     expect(onAssignOut).not.toHaveBeenCalled();
-
-    // 4. With 0 live tables and openHub returning false, tapping Open Task Tab Again falls through to location.assign
-    document.body.setAttribute('data-ca-live-tables', '0');
-    const reopenBtn = await within(webDialog).findByRole('button', {
-      name: 'Open Task Tab Again',
-    });
-    fireEvent.click(reopenBtn);
-    expect(onAssignOut).toHaveBeenCalledWith(
-      '/hub/smarter-rewards?offer=' + encodeURIComponent('offery:web-survey')
-    );
   });
 
   it('v4: enforces adjacent art dedupe, per-user Save bookmarks and the Saved key, Fast Credit in the open task + modal parity, In Progress ETA/countdown, post-credit toast, Daily Streak & Referral Progress', async () => {
@@ -562,7 +552,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     );
 
     // 1. Daily Streak pill in header
-    expect(screen.getByText(/Daily Streak: 5 Days/)).toBeTruthy();
+    expect(screen.queryByText(/Daily Streak: 5 Days/)).toBeNull();
 
     // 2. Post-credit "Rate & Next Best Task" toast fires for newly completed offer
     const postToast = screen.getByRole('status', { name: 'Rate And Next Best Task' });
@@ -819,8 +809,8 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     await waitFor(() =>
       expect(localStorage.getItem('sp_micro_tasks_saved_pending_player-42')).toBe('{}')
     );
-    expect(screen.getByRole('button', { name: 'Save Task two' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Remove Task one From Saved' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save Task Two' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove Task One From Saved' })).toBeTruthy();
   });
 
   it('v5 source laws: no Math.random, no iframes, focus trap present', () => {

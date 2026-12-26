@@ -144,6 +144,10 @@ let posts: { path: string; body: Record<string, unknown> }[];
 let answer: (path: string) => { status: number; body: unknown };
 
 beforeEach(() => {
+  const settings = (
+    window as Window & { happyDOM?: { settings: { disableIframePageLoading: boolean } } }
+  ).happyDOM?.settings;
+  if (settings) settings.disableIframePageLoading = true;
   localStorage.clear();
   clearClubPromoReady();
   mock.native = false;
@@ -203,10 +207,15 @@ it('chooses tasks with one row of keys, Easy first, and nothing else', () => {
   expect(titles()).toEqual(['Open A Trading Account', 'Harbor Merge', 'Weather Now', 'Quick Quiz']);
   press('Games');
   expect(titles()).toEqual(['Harbor Merge']);
-  // Every control that stood between a player and the first task is gone, not hidden.
+  const sort = screen.getByRole('combobox', { name: 'Sort By' });
+  fireEvent.change(sort, { target: { value: 'time' } });
+  press('Highest Pay');
+  fireEvent.change(sort, { target: { value: 'name' } });
+  expect(titles()).toEqual(['Harbor Merge', 'Open A Trading Account', 'Quick Quiz', 'Weather Now']);
+  press('Games');
+  expect((sort as HTMLSelectElement).value).toBe('time');
   expect(screen.getAllByRole('searchbox')).toHaveLength(1);
-  for (const role of ['combobox', 'radio', 'tablist'])
-    expect(screen.queryAllByRole(role)).toHaveLength(0);
+  for (const role of ['radio', 'tablist']) expect(screen.queryAllByRole(role)).toHaveLength(0);
   expect(screen.queryByRole('button', { name: /Filter|My Device|Layout|Sort/ })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Start Here' })).toBeNull();
   expect(screen.queryByText(/All Tasks|\d Micro Tasks/)).toBeNull();
@@ -432,6 +441,9 @@ it('explains itself only when asked', async () => {
   const how = await screen.findByRole('button', { name: 'How It Works' });
   expect(screen.queryByRole('region', { name: 'How It Works' })).toBeNull();
   fireEvent.click(how);
+  const guide = screen.getByLabelText('Geeves Explains Micro Tasks');
+  expect(guide.getAttribute('src')).toContain('micro-tasks-geeves.mp4');
+  expect(guide.querySelector('track[kind="captions"]')).toBeTruthy();
   expect(screen.getByRole('region', { name: 'How It Works' }).textContent).toMatch(
     /Pick A Task.*Finish It.*Get Paid/
   );
@@ -439,10 +451,10 @@ it('explains itself only when asked', async () => {
   expect(screen.queryByRole('region', { name: 'How It Works' })).toBeNull();
 });
 
-it('says the next goal and the newest real payout, and nothing when there is none', () => {
+it('hides spin goals and other players’ payouts even with populated data', () => {
   const view = menu(state());
-  expect(screen.getByText('You Are 15 Diamonds From A Diamond Spin')).toBeTruthy();
-  expect(screen.getByText('Ri***t Just Earned 10 Diamonds')).toBeTruthy();
+  expect(screen.queryByText(/Diamond Spin/)).toBeNull();
+  expect(screen.queryByText(/Just Earned/)).toBeNull();
   view.unmount();
   menu(state({ goal: null, recentPayouts: [] }));
   expect(document.body.textContent).not.toContain('You Are');
@@ -507,10 +519,11 @@ it('opens our own survey from its card with its start sent', async () => {
     fireEvent.click(
       await screen.findByText('Smarter.Poker Player Survey', { selector: '.promo-card__name' })
     );
-    expect(masterBus.emit).toHaveBeenCalledWith('OPEN_HUB_TAB', {
-      path: '/hub/player-survey',
-      requestedBy: 'me',
-    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch Task' }));
+    expect(masterBus.emit).not.toHaveBeenCalledWith('OPEN_HUB_TAB', expect.anything());
+    await waitFor(() =>
+      expect(document.querySelector('iframe')?.getAttribute('src')).toBe('/hub/player-survey')
+    );
     await waitFor(() =>
       expect(posts).toContainEqual({
         path: '/api/offerwall/activity',
@@ -677,11 +690,15 @@ it('offers Try Again in the open task, and opens nothing until it works', async 
   vi.stubGlobal(
     'fetch',
     vi.fn(
-      async () => new Response(JSON.stringify({ ok: true, mode: 'frame', frameUrl: 'https://x' }))
+      async () =>
+        new Response(
+          JSON.stringify({ ok: true, mode: 'frame', frameUrl: 'https://x.example/game' })
+        )
     )
   );
   fireEvent.click(again);
-  await waitFor(() => expect(out).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(document.querySelector('iframe')).toBeTruthy());
+  expect(out).not.toHaveBeenCalled();
 });
 
 it("keeps this device's saves when the account could not be read, and sends them later", async () => {
@@ -733,4 +750,32 @@ it('keeps the names the daily phone check presses', async () => {
   const dialog = within(await screen.findByRole('dialog', { name: 'Harbor Merge' }));
   expect(dialog.getByRole('button', { name: 'Launch Task' })).toBeTruthy();
   expect(dialog.getByRole('button', { name: /close/i })).toBeTruthy();
+});
+
+it('shows the possible purchase and the separate reward before launching a gift card task', () => {
+  menu(
+    state({
+      offers: [
+        offer('deal', 'eBay $500 gift card', 1126, {
+          category: 'signups',
+          effort: 'medium',
+          moneyTask: true,
+          warnings: ['Deals May Require A Purchase'],
+          milestones: [
+            { title: 'Register', payoutDiamonds: 11 },
+            { title: 'Landing on Level 1', payoutDiamonds: 111 },
+          ],
+          toDo: ['Register For 11 Diamonds'],
+          buys: 'Enough For 45 Diamond Spins',
+        }),
+      ],
+    })
+  );
+  press('Highest Pay');
+  const card = cardOf('EBay USD 500 Gift Card');
+  expect(card.textContent).toContain('Deals May Require A Purchase');
+  expect(card.textContent).toContain('Register For 11 Diamonds');
+  expect(card.textContent).not.toMatch(/Install The Game|Enough For/);
+  fireEvent.click(card);
+  expect(screen.getByRole('dialog').textContent).toContain('Landing On Level 1');
 });

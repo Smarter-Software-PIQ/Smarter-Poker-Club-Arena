@@ -6,6 +6,7 @@ import {
   completedWasPaid,
   countPaidMilestones,
   formatMissingClaimCountdown,
+  taskWords,
   microTaskImageSrcSet,
   microTaskTimeLine,
   monthDay,
@@ -176,12 +177,16 @@ export function InProgressRow({
   const working = !item.stage || item.stage === 'started' || item.stage === 'waiting';
   const countdown = working && !claimed ? formatMissingClaimCountdown(item) : null;
   return (
-    <article className="micro-progress arena-ledger-row" aria-label={item.title}>
+    <article className="micro-progress arena-ledger-row" aria-label={taskWords(item.title)}>
       <Thumb image={item.image} />
       <div className="micro-progress__body">
-        <h3>{item.title}</h3>
+        <h3>{taskWords(item.title)}</h3>
         <p>
-          {microTaskTimeLine(item)} · <b>{item.payoutDiamonds.toLocaleString('en-US')} Diamonds</b>
+          {microTaskTimeLine(item)} ·{' '}
+          <b>
+            {total > 1 && 'Up To '}
+            {item.payoutDiamonds.toLocaleString('en-US')} Diamonds
+          </b>
         </p>
         <StageLine {...item} />
         {total > 1 && (
@@ -245,10 +250,10 @@ export function CompletedRow({ item }: { item: EarnCompletedOffer }) {
   const [help, setHelp] = useState<'closed' | 'open' | 'sent'>('closed');
   const amount = `${item.payoutDiamonds.toLocaleString('en-US')} Diamonds`;
   return (
-    <article className="micro-progress arena-ledger-row" aria-label={item.title}>
+    <article className="micro-progress arena-ledger-row" aria-label={taskWords(item.title)}>
       <Thumb image={item.image} />
       <div className="micro-progress__body">
-        <h3>{item.title}</h3>
+        <h3>{taskWords(item.title)}</h3>
         <p>
           {item.categoryLabel}
           {!item.stage &&

@@ -5,6 +5,14 @@ import { HowItWorks } from './MicroTasksGuide';
 import './ClubPromotions.css';
 import './MicroTasksGuide.css';
 
+function StreakFlameSvg() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 2c.7 3.2-1.8 5.4-3.2 7.3C7.5 11.1 7 12.7 7 14.5A5 5 0 0 0 12 19.5a5 5 0 0 0 5-5c0-3.3-2.1-6.1-3.3-8.1-.3 1.4-1.1 2.2-1.9 2.6.8-2.2.9-4.7.2-7z" />
+    </svg>
+  );
+}
+
 const SURVEYS_WAIT_MS = 4000;
 
 /** The Micro Tasks view: what the feed said, in words, then the tasks. The tasks
@@ -63,6 +71,23 @@ export default function MicroTasksSection({
           {/* Tasks that could not be read are not zero tasks. */}
           {((read && !feed.tasksUnread) || (count > 0 && feed.status !== 'loading')) && (
             <small>{count}</small>
+          )}
+          {feed.streak && feed.streak.currentDays > 0 && (
+            <span className="micro-tasks-streak-pill">
+              <StreakFlameSvg />
+              <b>
+                Daily Streak: {feed.streak.currentDays}{' '}
+                {feed.streak.currentDays === 1 ? 'Day' : 'Days'}
+              </b>
+              {feed.streak.bestDays > 0 && (
+                <small>
+                  Best {feed.streak.bestDays} {feed.streak.bestDays === 1 ? 'Day' : 'Days'}
+                </small>
+              )}
+              {feed.streak.activeToday && (
+                <span className="micro-tasks-streak-pill__today">Active</span>
+              )}
+            </span>
           )}
         </h2>
         <button type="button" aria-expanded={howOpen} onClick={() => setHowOpen(!howOpen)}>
