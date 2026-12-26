@@ -241,6 +241,15 @@ export interface TournamentBrainContext extends HorseTournamentPayoutTerms {
   // holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole. Only an optional member that no graded line reads
   // goes here (tests/a-graded-context-slot-holds-only-data-only-fields.law.test.ts). Any other change to this file
   // is a change to graded code: scripts/ci/graded-code-touch.mjs names the choices.
+  /**
+   * The busted players whose rebuy prompt has not expired, as the loader counted them (sat29, PLO lead-27,
+   * 2026-12-26). Present only when above 0. In a satellite each of them is counted in `playersLeft` and has no entry in
+   * `stacks`, so `playersLeft - stacks.length` equals this number exactly when the open offers are the whole reason the
+   * field does not count. DATA ONLY: it changes no field above, no issue and no status; read by the recorded stage
+   * (HorsePublicTournamentStage.provisionalStageOf) and, under satellite options that are OFF, by
+   * HorseLogic.satelliteDecisionContext.
+   */
+  pendingRecoveryPlayers?: number;
   // graded-region:knockout-head-context-b:begin
 }
 
@@ -1404,6 +1413,7 @@ export function deriveContext(
     // DATA-ONLY FIELD SLOT (value side). The one place of deriveContext outside the graded regions. Only
     // `...(<name> > 0 ? { <name> } : {}),` for a member declared in the type slot, where <name> is a constant the
     // graded code above already computed. It can add a key; it can never change one (same law).
+    ...(pendingRecoveryPlayers > 0 ? { pendingRecoveryPlayers } : {}),
     // graded-region:knockout-head-context-c:begin
   };
 }

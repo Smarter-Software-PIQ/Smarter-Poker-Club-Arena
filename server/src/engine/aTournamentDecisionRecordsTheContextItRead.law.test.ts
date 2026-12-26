@@ -34,6 +34,10 @@ import type {
 } from './horseDecision/protocol.js';
 import * as tournamentContext from '../services/TournamentBrainContext.js';
 import {
+  buildHorseDecisionKey,
+  validatedHorsePolicySamplingKey,
+} from './horseDecision/protocol.js';
+import {
   horseDecisionRecordEntry,
   horseDecisionRecordRow,
   type HorseDecisionRecordEntry,
@@ -247,6 +251,31 @@ function paused() {
   cached.contextProvenance.issues = [...issues];
   return cached;
 }
+/** `o` without `key` (key order kept). */
+const without = <T extends object>(o: T, key: string): T =>
+  Object.fromEntries(Object.entries(o).filter(([k]) => k !== key)) as T;
+/** A satellite before entry closes with `offers` rebuy offers open: each is counted in the field and has no stack. */
+function openRebuyOffers(offers = 2) {
+  const cached = cachedContext();
+  const c = cached.context!;
+  const issues = [
+    'TOURNAMENT_CONTEXT_INCOMPLETE',
+    'satellite_award_depth_unavailable',
+    'live_field_recovery_pending',
+    'live_field_stack_cardinality_mismatch',
+  ];
+  c.satellite = true;
+  c.satelliteSeats = 2;
+  c.playersLeft = c.stacks.length + offers;
+  c.pendingRecoveryPlayers = offers;
+  c.contextStatus = 'incomplete';
+  c.contextIssues = [...issues];
+  cached.status = 'incomplete';
+  cached.issues = [...issues];
+  cached.contextProvenance.status = 'incomplete';
+  cached.contextProvenance.issues = [...issues];
+  return cached;
+}
 /** A 419-player progressive knockout field: heads at this table and at others, a long payout curve, entry terms. */
 function knockoutField() {
   const cached = cachedContext();
@@ -401,6 +430,7 @@ describe('a tournament decision records the context it read (tc)', () => {
     ['a hand played into a break (incomplete, paused clock)', paused],
     ['a hand one level behind the published level', () => cachedContext(1)],
     ['a 419-player knockout field', knockoutField],
+    ['a satellite with two rebuy offers open', () => openRebuyOffers(2)],
   ] as const)(
     'B: %s: the stored record rebuilds the projection the decision read',
     async (_name, make) => {
@@ -447,6 +477,58 @@ describe('a tournament decision records the context it read (tc)', () => {
     expect(k.ci).toEqual(['TOURNAMENT_CONTEXT_INCOMPLETE', 'level_timing_paused']);
     expect(k.ob).toBe(1);
     for (const clock of ['ns', 'nx', 'na', 'ni']) expect(k[clock]).toBeUndefined();
+  });
+
+  it('B3: the number of open rebuy offers reaches the decision and its record (`pr`); a record without it rebuilds as before', async () => {
+    const request = await captured(openRebuyOffers(2));
+    const t = request.gameState.tournament!;
+    // the table engine hands the context's count through, with the field and the stacks it is read against
+    expect(t.pendingRecoveryPlayers).toBe(2);
+    expect((t.playersLeft ?? 0) - (t.stacks ?? []).length).toBe(2);
+    const { tc, stored } = throughTheRow(request);
+    expect((tc.k as Record<string, unknown>).pr).toBe(2);
+    // a record written before the key existed (the same block without `pr`): everything else rebuilds, and the field
+    // is absent, as it is on a context with no offer open
+    const seats = request.gameState.players.map((p) => ({
+      seat: p.seat,
+      userId: p.user_id,
+      stack: p.stack,
+    }));
+    const withKey = horseTournamentContextFromRecord(
+      stored[0]!.tc,
+      seats,
+      request.player.seat,
+      TID
+    )!;
+    const blockWithoutKey = without(stored[0]!.tc!.k as Record<string, unknown>, 'pr');
+    const old = horseTournamentContextFromRecord(
+      { ...stored[0]!.tc, k: blockWithoutKey },
+      seats,
+      request.player.seat,
+      TID
+    )!;
+    expect(old.exact).toBe(true);
+    expect(old.inexact).toEqual([]);
+    expect(old.tournament).not.toHaveProperty('pendingRecoveryPlayers');
+    const { pendingRecoveryPlayers: count, ...rest } = withKey.tournament;
+    expect(count).toBe(2);
+    expect(old.tournament).toEqual(rest);
+    // the count is newly captured data: the full request key binds it, and it never moves the strategy draw (the
+    // sampling key of a decision with an offer open is the one it had before the field existed)
+    const keyed = { ...request, decisionKey: buildHorseDecisionKey(request) };
+    const before = without(t, 'pendingRecoveryPlayers');
+    const prior = { ...request, gameState: { ...request.gameState, tournament: before } };
+    const priorKeyed = { ...prior, decisionKey: buildHorseDecisionKey(prior) };
+    expect(keyed.decisionKey).not.toBe(priorKeyed.decisionKey);
+    expect(validatedHorsePolicySamplingKey(keyed)).toBe(
+      validatedHorsePolicySamplingKey(priorKeyed)
+    );
+    // no offer open: the projection has no count and the record holds no key
+    const plain = horseTournamentContextRecordOf(
+      { ...request.gameState, tournament: before },
+      request.player.user_id
+    )!;
+    expect(plain.k as object).not.toHaveProperty('pr');
   });
 
   it('C: the table engine takes the record from the state it hands the worker and gives it to the hand list; nothing else reads it', () => {

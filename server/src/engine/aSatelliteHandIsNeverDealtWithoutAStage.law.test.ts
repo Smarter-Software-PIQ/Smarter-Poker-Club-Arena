@@ -13,6 +13,12 @@
  *     `live_field_stack_cardinality_mismatch`, always both. This law used to hand the stage a list with the first
  *     alone, a list no satellite context can carry, so it passed while 777 of 8,336 hands on Dec 25 had no stage.
  *     The companion is declared only as that pair, in a satellite, with fewer stacks than players
+ *  B3 (sat29, PLO lead-27, 2026-12-26) the missing stacks are EXACTLY the open offers. "Fewer stacks than players" is
+ *     also a field with a stack that failed to load: the real deriveContext now carries the loader's count
+ *     (`pendingRecoveryPlayers`), and a gap larger or smaller than it, or a context without it, refuses
+ *  D  (sat29) the decision's own completion (HorseLogic.satelliteDecisionContext, behind satellite options that are all
+ *     OFF) follows the same rule: it never completed a context with an offer open, because it allowed the pending
+ *     answer and not the companion the real context always names with it
  *  C  satelliteContextReadsThePlanThePoolFundsNow: off, the decision reads what it read before; on, it reads a complete
  *     context with no bubble and no seat lock while entry is open, and nothing outside such a satellite changes
  */
@@ -31,6 +37,7 @@ import {
 import { jamSpotOf } from './aSatelliteAllInIsPricedOnSeatEquity.test-support.js';
 import {
   satelliteContextOnTheCurrentPool,
+  satelliteDecisionContext,
   satelliteRead,
   type HorseGameStateV2,
 } from './HorseLogic.js';
@@ -276,6 +283,54 @@ describe('LAW: a satellite hand is never dealt without a stage', () => {
       stageOf({ ...c, stacks: undefined } as unknown as TournamentBrainContext)
     ).not.toHaveProperty('provisional');
   });
+  it('B3: the real context carries the number of open offers, and only when one is open', () => {
+    for (const openOffers of [1, 2, 5]) {
+      const c = realContext(28, 28 - openOffers, openOffers);
+      expect(c.pendingRecoveryPlayers, `${openOffers} open`).toBe(openOffers);
+      expect(c.playersLeft - c.stacks.length).toBe(c.pendingRecoveryPlayers);
+    }
+    expect(realContext(28, 28, 0)).not.toHaveProperty('pendingRecoveryPlayers');
+    expect(realContext(28, 27, 0)).not.toHaveProperty('pendingRecoveryPlayers');
+  });
+  it('B3: a gap larger than the open offers is refused (a stack is missing for another reason)', () => {
+    for (const [stacks, openOffers] of [
+      [26, 1],
+      [25, 1],
+      [20, 5],
+    ] as const) {
+      const c = realContext(28, stacks, openOffers);
+      expect(namedIssues(c)).toEqual([GAP, PENDING, PLAN].sort());
+      expect(c.playersLeft - c.stacks.length).toBeGreaterThan(openOffers);
+      const s = stageOf(c);
+      expect(s.issues).toContain(GAP);
+      expect(s, `${stacks} stacks, ${openOffers} open`).not.toHaveProperty('provisional');
+    }
+  });
+  it('B3: a gap smaller than the open offers is refused (an offer is counted that the field does not hold)', () => {
+    for (const [stacks, openOffers] of [
+      [27, 2],
+      [26, 5],
+    ] as const) {
+      const c = realContext(28, stacks, openOffers);
+      expect(namedIssues(c)).toEqual([GAP, PENDING, PLAN].sort());
+      expect(c.playersLeft - c.stacks.length).toBeLessThan(openOffers);
+      expect(stageOf(c), `${stacks} stacks, ${openOffers} open`).not.toHaveProperty('provisional');
+    }
+  });
+  it('B3: a context without the count, or with a count that is not a whole positive number, is refused', () => {
+    const c = realContext(28, 27, 1);
+    expect(stageOf(c).provisional).toBeDefined();
+    const uncounted = Object.fromEntries(
+      Object.entries(c).filter(([k]) => k !== 'pendingRecoveryPlayers')
+    ) as unknown as TournamentBrainContext;
+    expect(uncounted).not.toHaveProperty('pendingRecoveryPlayers');
+    expect(stageOf(uncounted)).not.toHaveProperty('provisional');
+    for (const count of [0, -1, 1.5, Number.NaN, '1', null])
+      expect(
+        stageOf({ ...c, pendingRecoveryPlayers: count } as unknown as TournamentBrainContext),
+        String(count)
+      ).not.toHaveProperty('provisional');
+  });
   it('B: a hand running through the break declares its stage; any other missing input only names itself', () => {
     const mtt = { satellite: false, satelliteSeats: 0, spotsPaid: 5, satelliteProvisional: null };
     const paused = stageOf(context({ ...mtt, contextIssues: [UMBRELLA, 'level_timing_paused'] }));
@@ -297,6 +352,75 @@ describe('LAW: a satellite hand is never dealt without a stage', () => {
   const open = { ...SATELLITE_BEFORE_CLOSE, registrationOpen: false, lateRegistrationOpen: true };
   const gsOf = (t: object) =>
     buildSpot(callSpotOf('A8o', LOCKED, t)).gs as unknown as HorseGameStateV2;
+  /** The projection the table engine hands a decision for `c` (ServerTableEngineTurns: the fields pass through). */
+  const projected = (c: TournamentBrainContext, over: object = {}) =>
+    gsOf({
+      ...open,
+      rebuyOpen: true,
+      contextIssues: [...c.contextIssues],
+      playersLeft: c.playersLeft,
+      stacks: [...c.stacks],
+      ...(c.pendingRecoveryPlayers ? { pendingRecoveryPlayers: c.pendingRecoveryPlayers } : {}),
+      ...over,
+    });
+  const SEAT_OPTIONS = [
+    'satelliteSeatEquityDecidesBeforeChips',
+    'satelliteSeatEquityDecidesOnce',
+    'satelliteSeatEquityDecidesExactly',
+    'satelliteSeatEquityReachesEveryStack',
+  ] as const;
+  it('D: with an offer open the decision context is completed only when the missing stacks are exactly the open offers', () => {
+    for (const openOffers of [1, 2, 5]) {
+      const c = realContext(28, 28 - openOffers, openOffers);
+      const gs = projected(c);
+      expect(gs.tournament!.contextIssues).toEqual(expect.arrayContaining([GAP, PENDING, PLAN]));
+      for (const option of SEAT_OPTIONS) {
+        const read = satelliteDecisionContext(gs, { [option]: true });
+        expect(read, `${option}, ${openOffers} open`).not.toBe(gs);
+        expect(read.tournament).toMatchObject({
+          contextStatus: 'complete',
+          contextIssues: [],
+          satelliteSeats: 7,
+          spotsPaid: 7,
+          playersLeft: 28,
+        });
+        expect(read.tournament!.stacks).toHaveLength(28 - openOffers);
+      }
+      expect(satelliteContextOnTheCurrentPool(gs).tournament).toMatchObject({
+        contextStatus: 'complete',
+        satelliteEntryStillOpen: true,
+      });
+    }
+  });
+  it('D: a larger gap, a smaller gap, no open offer, no count or a third missing input keep the context closed', () => {
+    const exact = realContext(28, 27, 1);
+    const closed: Array<[string, HorseGameStateV2]> = [
+      ['gap 3, 1 open', projected(realContext(28, 25, 1))],
+      ['gap 1, 2 open', projected(realContext(28, 27, 2))],
+      ['gap 1, none open', projected(realContext(28, 27, 0))],
+      ['more stacks than players', projected(realContext(28, 29, 1))],
+      ['no count on the projection', projected(exact, { pendingRecoveryPlayers: undefined })],
+      ['a count that is not whole', projected(exact, { pendingRecoveryPlayers: 1.5 })],
+      ['not a satellite', projected(exact, { satellite: false })],
+      [
+        'a third missing input',
+        projected(exact, { contextIssues: [...exact.contextIssues, 'level_timing_stale'] }),
+      ],
+    ];
+    for (const [name, gs] of closed) {
+      for (const option of SEAT_OPTIONS)
+        expect(satelliteDecisionContext(gs, { [option]: true }), `${name}: ${option}`).toBe(gs);
+      expect(satelliteContextOnTheCurrentPool(gs), name).toBe(gs);
+    }
+  });
+  it('D: with every satellite option off the context is returned untouched, offer open or not', () => {
+    for (const gs of [projected(realContext(28, 27, 1)), projected(realContext(28, 28, 0))]) {
+      expect(satelliteDecisionContext(gs, {})).toBe(gs);
+      expect(
+        satelliteDecisionContext(gs, Object.fromEntries(SEAT_OPTIONS.map((o) => [o, false])))
+      ).toBe(gs);
+    }
+  });
   it('C: on, the context is complete on the pool so far, with no bubble and no lock while entry is open', () => {
     const gs = gsOf(open);
     const read = satelliteContextOnTheCurrentPool(gs);

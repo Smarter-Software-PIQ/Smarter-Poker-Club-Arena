@@ -266,6 +266,10 @@ export function validatedHorsePolicySamplingKey(
     'bubbleProtection',
     'prizeUnitCents',
     'finalizedPrizeLadder',
+    // The number of open rebuy offers (sat29, 2026-12-26): newly captured data, read only by the satellite context
+    // completion under options that are OFF. Carrying it resamples nothing: every decision of a tournament with an
+    // offer open keeps the strategy draw it had before the field existed. The full request key still binds it.
+    'pendingRecoveryPlayers',
   ];
   const capturedState =
     !tournament ||
