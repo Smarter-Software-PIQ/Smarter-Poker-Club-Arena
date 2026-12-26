@@ -238,3 +238,28 @@ it('no notice says unlock, and the owner report counts what was freed', () => {
     /sum\(c\.freed\), 0\), 2\) AS unlocked/
   );
 });
+
+it('rings nobody at night: the expiry warning waits for 9 AM and is never missed (2026-12-26)', () => {
+  const body = pick(
+    sql('_referral_and_expiry_notices_wait_for_morning'),
+    'public.fn_ca_promo_send_expiry_reminders'
+  );
+  const zone = "AT TIME ZONE 'America/Chicago'";
+  expect(body.split(zone).length).toBe(2);
+  // The same body on a clock that reads the given hour: only the zone differs.
+  const at = (hour: number) => {
+    const utc = Number(now.play(`select extract(hour from now() at time zone 'UTC')::int`));
+    now.play(body.replace(zone, `AT TIME ZONE interval '${hour - utc} hours'`));
+    return now.play(`select fn_ca_promo_send_expiry_reminders(100)`);
+  };
+  now.play(`select l_new('nt'); select l_promo('nt', 5);
+    update ca_promo_play_through_grants set cycle_started_at = now() - interval '29 days', granted_at = now() - interval '29 days',
+      expires_at = now() + interval '20 hours' where user_id = lu('nt');`);
+  for (const hour of [0, 5, 8, 20, 23]) expect(at(hour)).toBe('0');
+  expect(
+    now.play(`select count(*) from ca_promo_expiry_reminders q
+      join ca_promo_play_through_grants g on g.id = q.grant_id where g.user_id = lu('nt')`)
+  ).toBe('0');
+  expect(at(9)).toBe('1');
+  expect(at(19)).toBe('0');
+});

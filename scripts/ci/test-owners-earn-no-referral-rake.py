@@ -18,7 +18,7 @@ PLAYERS = next((ROOT / 'supabase/migrations').glob('*_an_unverified_referral_not
 # The later migration that stops a failed notice undoing a payment, run whole.
 GUARD = next((ROOT / 'supabase/migrations').glob('*_a_referral_notice_never_stops_a_payout.sql'))
 # And the one that keeps the hourly notices out of the night.
-MORNING = next((ROOT / 'supabase/migrations').glob('*_referral_verification_notices_wait_for_morning.sql'))
+MORNING = next((ROOT / 'supabase/migrations').glob('*_referral_and_expiry_notices_wait_for_morning.sql'))
 PG = pathlib.Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin'))
 work = pathlib.Path(tempfile.mkdtemp(prefix='oer-', dir='/tmp'))
 owner = []
@@ -214,6 +214,9 @@ try:
     q('ALTER TABLE notifications DROP CONSTRAINT broken')
     batch()
     friend_of(MEG, 500)
+    # The other notice the file moves; its own law plays it.
+    said = next((ROOT / 'supabase/migrations').glob('*_promo_notices_say_what_the_cashier_will_do.sql')).read_text()
+    q(re.search(r'CREATE OR REPLACE FUNCTION public\.fn_ca_promo_send_expiry_reminders\([\s\S]*?\$function\$[\s\S]*?\$function\$;', said).group(0))
     q(MORNING.read_text())
     body = re.search(r'CREATE OR REPLACE FUNCTION [\s\S]*?\$function\$[\s\S]*?\$function\$;', MORNING.read_text()).group(0)
     zone = "AT TIME ZONE 'America/Chicago'"

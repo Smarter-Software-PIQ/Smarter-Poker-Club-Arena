@@ -92,8 +92,11 @@ it('never lets a notice decide whether a referral payout happens', () => {
   );
 });
 
-it('rings nobody at night: the hourly notices wait for 9 AM (2026-12-26)', () => {
+it('rings nobody at night: the notices a database job raises wait for 9 AM (2026-12-26)', () => {
   expect(latest('smarter_private.notify_unverified_referrals_batch')).toContain(
     "extract(hour FROM now() AT TIME ZONE 'America/Chicago') BETWEEN 9 AND 19"
+  );
+  expect(latest('public.fn_ca_promo_send_expiry_reminders')).toContain(
+    "extract(hour FROM v_now AT TIME ZONE 'America/Chicago') NOT BETWEEN 9 AND 19 THEN RETURN 0"
   );
 });
