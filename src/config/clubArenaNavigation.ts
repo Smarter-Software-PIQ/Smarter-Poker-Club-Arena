@@ -405,7 +405,7 @@ export function getClubArenaNavigation({
         {
           label: 'Money Freeze',
           path: '/money-freeze',
-          description: 'Why Every Chip Stopped, And The Owner Unfreeze',
+          description: 'What Stopped Chip Moves, And The Owner Unfreeze',
         },
       ],
     });

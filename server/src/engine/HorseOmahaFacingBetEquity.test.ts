@@ -200,13 +200,15 @@ describe('omahaFacingBetIsPricedByEquity: the law on recorded spots', () => {
     expect(flips).toBeGreaterThan(0);
   });
 
-  it('a Horse bettor, a tournament or PLO6 is outside the spot', () => {
+  it('a tournament or PLO6 is outside the spot; a Horse bettor is the same spot', () => {
     const r = spots[0];
     const st = personState(r);
     expect(omahaFacingEquitySpot(st.hero, st.gs)).not.toBeNull();
     const horses = structuredClone(st);
     for (const p of horses.gs.players) (p as { is_horse?: boolean }).is_horse = true;
-    expect(omahaFacingEquitySpot(horses.hero, horses.gs)).toBeNull();
+    expect(omahaFacingEquitySpot(horses.hero, horses.gs)).toEqual(
+      omahaFacingEquitySpot(st.hero, st.gs)
+    );
     expect(omahaFacingEquitySpot(st.hero, { ...st.gs, gameVariant: 'plo6' } as never)).toBeNull();
     expect(
       omahaFacingEquitySpot(st.hero, { ...st.gs, gameMode: 'tournament' } as never)

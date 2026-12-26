@@ -75,7 +75,7 @@ import {
 import { omahaCbetRaiseRangeOf } from './HorseOmahaCbetRaisePriced.js';
 import { omahaBareOverpairFlopFacingBetSpot } from './HorseOmahaOopChecks.js';
 import { omahaFlopDefenceTreeInputs } from './HorseOmahaFlopDefenceTree.js';
-import { omahaOpponentKindOf } from './HorseOmahaPricedMode.js';
+import { omahaPeopleReferenceFor } from './HorseOmahaPricedMode.js';
 import { omahaFlopFacingHudRangeFactor } from './HorseOmahaPricedSites.js';
 import { flopTextureOf } from './HorseOmahaStreetRead.js';
 
@@ -177,7 +177,7 @@ export function omahaFlopFacingBetEvAnswer(
         const texture = flopTextureOf(gs.communityCards);
         bettorRead = omahaFlopBettorRead(
           HorseMind.omahaStreetReadOf(bettor.user_id, texture)?.counters ?? null,
-          omahaOpponentKindOf(gs, bettor.user_id),
+          omahaPeopleReferenceFor(bettor.user_id),
           texture,
           spot.isRaise
             ? null
@@ -213,7 +213,7 @@ export function omahaFlopFacingBetEvAnswer(
     const his = bettor && Number.isFinite(bettor.stack) ? Math.max(0, bettor.stack) : Infinity;
     tree = {
       inputs: omahaFlopDefenceTreeInputs(
-        bettor ? omahaOpponentKindOf(gs, bettor.user_id) : null,
+        bettor ? omahaPeopleReferenceFor(bettor.user_id) : null,
         counters
       ),
       left: Math.min(Math.max(0, stack - spot.paid), his),

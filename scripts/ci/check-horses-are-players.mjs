@@ -91,6 +91,11 @@ const REGISTER = {
     kind: 'IDENTIFICATION',
     why: 'eligibleHorseBodies (2026-12-01) counts the population the curve takes its share of: the owner set the night cap as 5% of the HORSE population (2026-09-04), so the count keeps the members who are Horses and passes over the people. It is the one count the Stable Hand planner and the fleet seeder now share; before it the planner counted Horses (1,000) and the seeder counted every member (1,177), so the seeder seated Horses the planner stood up again within a minute. No horse is seated, stood, paid or timed by this line: it returns a number. A person is still counted as a body on the host (bodiesOnHostFrom, uniqueLive) and is never refused by the cap. See docs/changelog/2026-12-01-the-fleet-and-the-stable-hand-count-the-same-horses.md.',
   },
+  'server/src/engine/noDecisionReadsWhoIsAPerson.law.test.ts': {
+    allowed: 3,
+    kind: 'EQUAL OUTCOME',
+    why: 'The law that no Horse decision reads who is a person (2026-12-25). The three lines are planted text, never run: each is a disguised use of the label that the scanner must find. The law exists to keep every opponent priced alike; it seats, pays, times and decides nothing for any horse.',
+  },
   'server/src/engine/HorseHoldemMultiwayOpeningIsPriced.law.test.ts': {
     allowed: 1,
     kind: 'EQUAL OUTCOME',

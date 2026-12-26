@@ -11,7 +11,8 @@
  *    moved are pinned explicitly, among them the raise verdict's three consumers (omahaTurnRiverRaiseIsPriced,
  *    omahaPressureIsPriced, omahaBigBetCallsArePriced) and record 59804454 (fixture :578: call 88 with the
  *    turn/river raise priced);
- *  - with both on, each record is priced2's own recorded answer (priced2 54d47a6a706's fixture).
+ *  - with both on, each record is pinned to the answer of 2026-12-25 (identity44): until then the priors of a Horse
+ *    opponent were a Horse's own table (priced2 54d47a6a706); now people's table prices every opponent.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { HorseMind } from './HorseMind.js';
@@ -34,7 +35,7 @@ const configOf = (tag: string, priced2: boolean): HorseDecideOpts => ({
   omahaRaiseEvCountsLossesOnce: priced2,
 });
 type Act = { a: string; amt: number | null };
-/** [record index, hand, street, tag, main (#11212) answer, priced2 answer] */
+/** [record index, hand, street, tag, main (#11212) answer, answer with both on] */
 const MOVED: ReadonlyArray<readonly [number, number, string, string, Act, Act]> = [
   [
     9,
@@ -42,9 +43,9 @@ const MOVED: ReadonlyArray<readonly [number, number, string, string, Act, Act]> 
     'river',
     'omahaFacingBetRangeIsContinuous',
     { a: 'call', amt: 94 },
-    { a: 'fold', amt: null },
+    { a: 'call', amt: 94 },
   ],
-  [9, 59852691, 'river', 'all', { a: 'call', amt: 94 }, { a: 'fold', amt: null }],
+  [9, 59852691, 'river', 'all', { a: 'call', amt: 94 }, { a: 'call', amt: 94 }],
   [
     13,
     59804454,
@@ -54,9 +55,6 @@ const MOVED: ReadonlyArray<readonly [number, number, string, string, Act, Act]> 
     { a: 'raise', amt: 440 },
   ],
   [13, 59804454, 'river', 'all', { a: 'call', amt: 88 }, { a: 'raise', amt: 440 }],
-  // ROWFIX 2026-11-18: priced2 moved this record only by falling closed (the turn barrel could not be priced,
-  // omaha_priced_oop_turn_barrel_unpriced_kept, and the categorical check decided). No family falls closed
-  // any more, so with both on it is main's answer; kept here as the pin of that change.
   [
     14,
     59852287,
@@ -159,7 +157,7 @@ describe('the priced2 options (omahaPricedPriorsByOpponentKind, omahaRaiseEvCoun
         ).toEqual(main);
       }
   }, 300000);
-  it('both on: every moved record is priced2 own answer', () => {
+  it('both on: every moved record is its pinned answer, the same whoever the opponents are', () => {
     for (const [i, n, street, tag, , priced2] of MOVED) {
       const { decision } = decideRecorded(RECORDS[i], configOf(tag, true), 1);
       expect({ a: decision.action, amt: decision.amount ?? null }, `${n} ${street} ${tag}`).toEqual(

@@ -17,7 +17,7 @@ vi.mock('../../src/components/common/confirmDialog', () => ({ confirmDialog }));
 const rpc = vi.mocked(supabase.rpc);
 const originalRpc = rpc.getMockImplementation();
 const EVIDENCE = 'fn_ca_emergency_money_freeze_evidence';
-const CLEAR = 'fn_ca_emergency_money_freeze_clear';
+const CLEAR = 'fn_ca_emergency_money_freeze_clear_one';
 
 const frozen = (id = 'f1', category = 'horse_funding') => ({
   ok: true,
@@ -102,6 +102,23 @@ describe('the Money Freeze desk', () => {
     expect(screen.getByText('Horse Top-Ups · 660 Recipients')).toBeInTheDocument();
   });
 
+  it('says what is stopped and what continues, and never that every chip is frozen (2026-12-25)', async () => {
+    const now = frozen();
+    Object.assign(now.evidence, { tripped_at: '2026-12-23T17:46:00Z' });
+    answers = [now];
+    const { container } = open();
+    expect(
+      await screen.findByText(/Chip Moves Are Stopped Since .* Hands In Progress Continue/)
+    ).toBeInTheDocument();
+    expect(container.textContent).toMatch(/As Of Dec 23/);
+    // What a freeze stops is behind the page's own "?", as on every workspace.
+    fireEvent.click(screen.getByRole('button', { name: 'Page Help' }));
+    expect(
+      await screen.findByText(/A Freeze Stops Buy-Ins, Payouts, Transfers And Cashier Moves/)
+    ).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/Every Chip/);
+  });
+
   it('says so when the money is not a known routine', async () => {
     answers = [frozen('f1', 'club_bank_send')];
     open();
@@ -140,7 +157,7 @@ describe('the Money Freeze desk', () => {
     fireEvent.click(await key());
     fireEvent.click(screen.getByRole('button', { name: /Unfreeze|Checking/ }));
     expect(await screen.findByText(/Unfrozen\. Chips Can Move Again/)).toBeInTheDocument();
-    expect(clears).toEqual([{ p_reason: 'Checked: Horse top-up' }]);
+    expect(clears).toEqual([{ p_freeze_id: 'f1', p_reason: 'Checked: Horse top-up' }]);
     expect(screen.queryByRole('button', { name: 'Unfreeze' })).toBeNull();
   });
 
@@ -157,10 +174,29 @@ describe('the Money Freeze desk', () => {
     expect(clears).toEqual([]);
   });
 
+  it('promises nothing about counted chips when the alarm counted none', async () => {
+    const byHand = frozen();
+    byHand.freeze.automatic = false;
+    answers = [{ ...byHand, evidence: null }];
+    open();
+    await key();
+    writeReason('Checked: Horse top-up');
+    fireEvent.click(await key());
+    await waitFor(() => expect(confirmDialog).toHaveBeenCalledTimes(1));
+    expect(confirmDialog.mock.calls[0]![0].message).toBe(
+      'Buy-Ins, Payouts And Cashiers Start Again At Once.'
+    );
+  });
+
   it('tells anyone but the owner so, and offers no Unfreeze', async () => {
     answers = [{ ok: false, refused_reason: 'not_owner' }];
     open();
-    expect(await screen.findByText('Only The Owner Can Use This Desk')).toBeInTheDocument();
+    expect(await screen.findByText('Owner Account Needed')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Only The Owner Account Can Read Or End A Freeze. Sign Out, Then Sign In With The Owner Account'
+      )
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Unfreeze' })).toBeNull();
   });
 

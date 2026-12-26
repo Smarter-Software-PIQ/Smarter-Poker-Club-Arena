@@ -477,6 +477,7 @@
         {
           "receipts": [
             "plo6_equity_budget_measured",
+            "plo6_own_equity_scale_read",
             "omaha_token_call_equity_node_keyed",
             "omaha_flop_turn_line_priced_decided",
             "omaha_river_bluff_roll_priced_decided",
@@ -485,6 +486,7 @@
           ],
           "options": [
             "plo6EquityBudgetIsMeasured",
+            "plo6ReadsItsOwnEquityScale",
             "omahaCheapCallEquityIsNodeKeyed",
             "omahaFlopTurnBluffIsLinePriced",
             "omahaRiverBluffRollIsPriced",
@@ -662,6 +664,7 @@
     "server/src/engine/HorseLogic.ts#plo6_equity_budget_measured@plo6_equity_budget_measured": {
       "order": [
         "plo6EquityBudgetIsMeasured",
+        "plo6ReadsItsOwnEquityScale",
         "omahaCheapCallEquityIsNodeKeyed",
         "omahaFlopTurnBluffIsLinePriced",
         "omahaRiverBluffRollIsPriced",

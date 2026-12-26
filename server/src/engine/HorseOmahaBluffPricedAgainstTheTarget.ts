@@ -70,7 +70,7 @@ import {
 } from './HorseOmahaBigDrawAggression.js';
 import { OMAHA_FLOP_BET_PERSON_FOLD_FIT } from './HorseOmahaFlopBetMeasuredFoldShare.js';
 import {
-  omahaOpponentKindOf,
+  omahaPeopleReferenceFor,
   omahaPricedKindPrior,
   type OmahaOpponentKind,
 } from './HorseOmahaPricedMode.js';
@@ -385,7 +385,7 @@ export function omahaBluffBetVerdict(
     const wager = Math.min(raw - num(player.bet), cover - num(player.bet));
     const pot = num(gs.pot);
     if (!(wager > 0) || !(pot > 0)) return { kind: 'unpriced', reason: 'price' };
-    const kind = omahaOpponentKindOf(gs, spot.opponent.user_id);
+    const kind = omahaPeopleReferenceFor(spot.opponent.user_id);
     const read = omahaTargetFoldRead(
       kind,
       spot.street,
@@ -445,7 +445,7 @@ export function omahaBluffRaiseVerdict(
       opponents: spot.live.map((p) => {
         const read = omahaPricedReadOfUser(p.user_id, gs, opts);
         const measured = omahaTargetFoldRead(
-          omahaOpponentKindOf(gs, p.user_id),
+          omahaPeopleReferenceFor(p.user_id),
           spot.street,
           recordOf(p.user_id, spot.street)
         );

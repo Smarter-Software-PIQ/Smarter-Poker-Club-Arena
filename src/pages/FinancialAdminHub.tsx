@@ -164,7 +164,7 @@ const NAV_ITEMS: Array<{
   },
   {
     label: 'Money Freeze',
-    description: 'Why Every Chip Stopped, And The Owner Unfreeze',
+    description: 'What Stopped Chip Moves, And The Owner Unfreeze',
     path: '/money-freeze',
     tone: 'red',
     staffOnly: true,
