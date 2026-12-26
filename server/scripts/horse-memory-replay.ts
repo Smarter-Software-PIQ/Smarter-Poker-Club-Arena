@@ -55,6 +55,13 @@
  * streets and the live phase modes need no input (meta.planCarried).
  * Record: docs/horse-root-causes.d/the-replay-had-no-solver-store-plan-or-horse-profile.md
  *
+ * --trial-hands <exposed-hands file> --trial-treated honour|exclude (2026-12-26, trialsafe31; given together, no default):
+ * the hands a randomised option trial flipped (scripts/ops/horse-trial-exposed-hands.mjs build). `honour` decides the
+ * trial-street nodes of such a hand with the trial's option in the state the hand ran under, on every arm, and refuses a
+ * hand whose state was not recorded; `exclude` refuses every node of every such hand. Lines carry `trial`, the meta line
+ * counts. Without them every hand is decided with the one --switch set and the run line says no list was given.
+ * Record: docs/horse-root-causes.d/a-replay-did-not-know-which-hands-a-trial-had-flipped.md
+ *
  * --bounty-asof: the bounty-event records (src/benchmark/ReplayBountyAsOf.ts) that rebuild, as of each decision, the
  * bounty figures of bounty-event nodes recorded before 2026-12-10 (they carry the flags but not the figures). A node in
  * a bounty event with neither recorded nor rebuilt figures is refused (line.refused 'bounty_figures_missing').
@@ -131,6 +138,7 @@ import {
   type SwitchRow,
 } from '../src/benchmark/MemoryOnRealNodeReplay.js';
 import { trafficBandMapsOf } from '../src/benchmark/ReplayTrafficBand.js';
+import { ReplayTrialHands } from '../src/benchmark/ReplayTrialState.js';
 import { ReplayEntryReadFloor } from '../src/benchmark/ReplayEntryReadFloor.js';
 import { ReplayOneOpponentMemory } from '../src/benchmark/ReplayOneOpponentMemory.js';
 import {
@@ -431,6 +439,17 @@ const storedProfiles = hs
   : null;
 if (storedProfiles) console.error(`stored HUD profiles ${storedProfiles.size}`);
 
+// THE HANDS AN OPTION TRIAL FLIPPED (trialsafe31, 2026-12-26; src/benchmark/ReplayTrialState.ts). The list and the mode
+// are named together; neither has a default, so a job says which of the two its bars need.
+const trialFile = opt('trial-hands');
+const trialMode = opt('trial-treated');
+if ((trialFile === undefined) !== (trialMode === undefined))
+  throw new Error(
+    '--trial-hands <exposed-hands file> and --trial-treated honour|exclude are given together'
+  );
+const trialHands = trialFile
+  ? ReplayTrialHands.from(JSON.parse(readFileSync(trialFile, 'utf8')), trialMode)
+  : null;
 // written as they are made: a control job's lines do not fit in memory (ReplayLineFile)
 const out = new ReplayLineFile(need('out'));
 const settingsFile = opt('runtime-settings');
@@ -453,11 +472,15 @@ const { meta } = replayJob(job, rows, {
     observer,
   },
   bands,
+  trial: trialHands,
   onLine: (line) => out.add(line),
 });
 void out.finish(meta).then(() => {
   console.error(
     `done ${out.lines} nodes; memory ${meta.memory} (arm ${meta.memoryArm}), runtime settings ${meta.runtimeSettings}, bet-read ${meta.betRead}` +
+      (meta.trial
+        ? `; trial hands ${meta.trial.mode}: ${meta.trial.listed} listed, ${meta.trial.handsSeen} in the job, nodes flipped ${meta.trial.nodesFlipped}, refused ${meta.trial.nodesRefused}`
+        : '; trial hands: no list given (a window that overlaps an option trial needs --trial-hands)') +
       (betRead
         ? `; bet-read hands ${betRead.hands}, learned ${betRead.learned} (${betRead.learnedWithoutAShownCard} with no shown card), NLH hands learned ${betRead.nlhLearned}` +
           (betRead.handAsOf
