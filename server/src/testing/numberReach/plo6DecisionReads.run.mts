@@ -10,6 +10,7 @@ const engine = process.env.ENGINE_DIR!;
 const { HorseLogic } = await import(`${engine}/HorseLogic.ts`);
 const { HorseMind } = await import(`${engine}/HorseMind.ts`);
 const { seedFastRandom } = await import(`${engine}/HorseEval.ts`);
+const { harnessStreamSeed } = await import(`${engine}/harnessStreamSeed.ts`);
 const { horseNodes, replayProfiles, stateAt } = await import(`${engine}/HorseComplaintReplay.ts`);
 const { productionDecideOpts } = await import(
   `${engine}/HorseHoldemTournamentRaiseDefence.spots.ts`
@@ -47,7 +48,7 @@ for (const name of readdirSync(dir)
     now = new Set();
     (globalThis as Record<string, unknown>).__numberRead = (id: string) => now.add(id);
     HorseMind.reset();
-    seedFastRandom(7);
+    seedFastRandom(harnessStreamSeed(`${name}:${node.ord}`, 7));
     HorseLogic.decide(st.hero, st.gs, profile.style, profile.mods, opts);
     (globalThis as Record<string, unknown>).__numberRead = () => {};
     decisions++;
