@@ -3665,6 +3665,9 @@ summary.ticketGroupTitle::-webkit-details-marker {
   display: none;
 }
 .page.simple .transfers .searchRow input[type='search'] {
+  border-radius: var(--sd-body-radius) !important;
+  outline: var(--sd-body-outline);
+  outline-offset: var(--sd-body-offset);
   min-width: 0;
   padding: 0 5px 0 34px;
   min-height: 44px;
