@@ -29,6 +29,13 @@ import {
   topChairRest,
 } from '../components/table/topChairRail';
 import { placeProtectedCardRow, type CardBox } from '../lib/protectedCardPlacement';
+import {
+  boxCentre,
+  chairBody,
+  seatPortrait,
+  standsWithOwner,
+  type SeatRival,
+} from '../lib/seatOwnership';
 import { DESKTOP_DISPLAY_REPAIR_EVENT, subscribeMediaQuery } from '../lib/desktopTableFit';
 import {
   assignProtectedWagers,
@@ -37,6 +44,7 @@ import {
   firstWagerOnFelt,
   insideClassicGreen,
   greedyProtectedWagers,
+  packProtectedWagers,
   slideClearOfNoteMarker,
   wagerBoxesOverlap,
 } from '../lib/protectedWagerPlacement';
@@ -88,6 +96,10 @@ export function useProtectedCardLayout(
         kind: string;
         anchor: WagerAnchor;
         landed: boolean;
+        /** Placed over the felt's own lettering: the only lane this player had. */
+        overPrinting?: boolean;
+        /** Placed inside the decorative rail margin, for the same reason. */
+        atRail?: boolean;
         width: number;
         height: number;
         translation?: [number, number];
@@ -282,9 +294,9 @@ export function useProtectedCardLayout(
       const canvas = scaler.getBoundingClientRect(),
         scale = tableRenderScale(scaler);
       const gold = classicGreenSkin();
-      const peers = Array.from(scaler.querySelectorAll('.seat__avatar-img'), (image) => {
-        const r = image.getBoundingClientRect();
-        return { seat: image.closest('.seat'), x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      const peers = Array.from(scaler.querySelectorAll('.seat-wrapper')).flatMap((chair) => {
+        const body = chairBody(chair);
+        return body ? [{ seat: chair.querySelector('.seat'), ...boxCentre(body) }] : [];
       });
       for (const bet of markers) {
         const owner = peers.find((p) => p.seat === bet.closest('.seat'));
@@ -353,7 +365,7 @@ export function useProtectedCardLayout(
           bet.style.removeProperty(name);
       });
     };
-    /* THE DEALER BUTTON OFF THE PHONE KEEPS CLEAR OF A SMARTER HUD SEAT BOX (2026-12-07). The box stands where
+    /* THE DEALER BUTTON OFF THE PHONE KEEPS CLEAR OF A SMARTER HUD SEAT BOX (2026-12-07) AND OF THE POT. The box stands where
        a portrait stood but is wider, and a desktop button resting beside a bottom chair can touch it. The
        button slides clear the shortest straight way that touches no plate, tag, board or wager, from its own
        rest point on every pass (so it never compounds); with no box near it, nothing moves. */
@@ -371,13 +383,27 @@ export function useProtectedCardLayout(
       };
       const rest = boxOf(dealer);
       if (!rest.width || !rest.height) return;
-      const boxes = Array.from(scaler.querySelectorAll('.hud-box')).map(boxOf);
+      // And of the pot pill, which is drawn over it: a six-seat top chair's
+      // button rested half under the pot.
+      // An eighth of the pill is empty edge: touching that is not being under it.
+      const inkOf = (element: Element) => {
+        const box = boxOf(element);
+        if (!element.matches('.pot-display')) return box;
+        const edge = box.height / 8;
+        return {
+          left: box.left + edge,
+          top: box.top + edge,
+          width: box.width - 2 * edge,
+          height: box.height - 2 * edge,
+        };
+      };
+      const boxes = Array.from(scaler.querySelectorAll('.hud-box,.pot-display')).map(inkOf);
       const others = Array.from(
         page.querySelectorAll(
           '.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__cards .seat__card,.seat__bet-chips,.community-area,.pot-display,.pot-display__pile,.table-brand,.hud-box'
         )
       )
-        .map(boxOf)
+        .map(inkOf)
         .filter((box) => box.width > 0 && box.height > 0);
       const slide = { dx: 0, dy: 0 };
       for (const target of boxes) {
@@ -663,32 +689,18 @@ export function useProtectedCardLayout(
             .map(({ box }) => box)
         );
         const others = protectedBoxes.filter((other) => !ownBoxes.has(other));
-        // The hand stands nearer its own player than any other (avatar
-        // centres), whenever any such spot exists.
-        const mineImage = seat?.querySelector<HTMLImageElement>('.seat__avatar-img');
-        const mineAt = mineImage ? restingAvatarBox(mineImage, scale) : null;
-        const centres = Array.from(
-          scaler.querySelectorAll('.seat:not(.seat--empty) .seat__avatar-img')
-        )
-          .map((img) => restingAvatarBox(img as HTMLImageElement, scale))
-          .filter((r) => r.width > 0 && r !== mineAt)
-          .map((r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 }));
-        const ownsIt = (candidate: CardBox) => {
-          if (!mineAt || !mineAt.width) return true;
-          const x = candidate.left + candidate.width / 2;
-          const y = candidate.top + candidate.height / 2;
-          const own = Math.hypot(
-            x - (mineAt.left + mineAt.width / 2),
-            y - (mineAt.top + mineAt.height / 2)
-          );
-          return centres.every(
-            (c) =>
-              Math.hypot(
-                c.x - (mineAt.left + mineAt.width / 2),
-                c.y - (mineAt.top + mineAt.height / 2)
-              ) < 1 || own + 4 < Math.hypot(x - c.x, y - c.y)
-          );
-        };
+        // The hand stands nearer its own player than any other, whenever any
+        // such spot exists (seatOwnership.ts).
+        const chairs = seat
+          ? Array.from(scaler.querySelectorAll('.seat:not(.seat--empty)')).flatMap((chair) => {
+              const body = chairBody(chair, (portrait) => restingAvatarBox(portrait, scale));
+              return body ? [{ chair, ...boxCentre(body), gap: 4 }] : [];
+            })
+          : [];
+        const mineAt = chairs.find(({ chair }) => chair === seat);
+        const rivalChairs = chairs.filter((chair) => chair !== mineAt);
+        const ownsIt = (candidate: CardBox) =>
+          !mineAt || standsWithOwner(boxCentre(candidate), mineAt, rivalChairs);
         // Prefer the owner's lane with zero extra padding before moving a
         // shown hand beside another chair. Rectangles still cannot overlap.
         const place = (candidate: CardBox) =>
@@ -1275,6 +1287,33 @@ export function useProtectedCardLayout(
         });
         return box;
       };
+      /** Where a chair's player stands (seatOwnership.ts), and the few pixels
+       *  the idle portrait breathes: spAvatarBreathe translates 1.5px and grows
+       *  by .008 about the feet. Both players' complete idle envelope plus half
+       *  a layout pixel is reserved, without following each frame. */
+      const chairAt = (chair: Element) => {
+        const portrait = seatPortrait(chair);
+        const art = portrait ? measurePermanentBox(portrait, scale) : null;
+        const body = chairBody(chair, () => art!);
+        if (!body) return null;
+        const { width, height } = art ?? body;
+        return {
+          chair,
+          seat: portrait?.closest<HTMLElement>('.seat') ?? null,
+          ...boxCentre(body),
+          motion: 1.5 * scale + 0.008 * Math.max(width, height) + 0.5 * scale,
+        };
+      };
+      type ChairAt = NonNullable<ReturnType<typeof chairAt>>;
+      const chairsAt = () =>
+        Array.from(page.querySelectorAll('.seat-wrapper'))
+          .map(chairAt)
+          .filter((chair): chair is ChairAt => chair !== null);
+      /** Every other chair, and how much nearer `mine` must be than each. */
+      const rivalsOf = <T extends ChairAt>(mine: ChairAt, chairs: T[]): Array<T & SeatRival> =>
+        chairs
+          .filter((other) => other.chair !== mine.chair)
+          .map((other) => ({ ...other, gap: 1.5 + mine.motion + other.motion }));
       const boxSources = new WeakMap<CardBox, Element>();
       const paintedSources = new WeakMap<CardBox, HTMLImageElement>();
       const paintedTests = new WeakMap<CardBox, (target: CardBox, gap?: number) => boolean>();
@@ -1605,9 +1644,13 @@ export function useProtectedCardLayout(
         const brandBoxes = Array.from(page.querySelectorAll('.table-brand'))
           .map(visibleBox)
           .filter((box): box is CardBox => box !== null);
-        // The nine-seat reference canvas has room beside the masthead. Its
-        // edges must participate in the exact slot search and retained slots.
-        const printing = ninePhoneFelt ? [] : brandBoxes;
+        // The nine-seat reference canvas usually has room beside the masthead,
+        // so its edges take part in the exact slot search and retained slots,
+        // and a chair moves over before a marker covers it (see `blocked`).
+        // A squeezed nine-seat felt (the tournament panel open) can have none:
+        // then the lettering gives way too, never the player. It used to be a
+        // wall there, and the marker was dropped on a plate or on other chips.
+        const printing = brandBoxes;
         const hardObstacles = obstacles.filter(
           (box) =>
             !printing.some(
@@ -1623,8 +1666,8 @@ export function useProtectedCardLayout(
            sitting in front of the other player." The nearest clear felt spot
            can be nearer a neighbour than its owner when the owner's own front
            is crowded, and then the wager reads as the neighbour's. A wager may
-           only stand where its OWN player is the nearest player (avatar
-           centres), on every pool but the last-resort one. */
+           only stand where its OWN player is the nearest player
+           (seatOwnership.ts), on every pool. */
         /* Dan 2026-10-25, with two phone screenshots: "CHIPS ARE STILL
            DISPLAYING IN THE WRONG LOCATIONS INSTEAD OF ALWAYS 100% OF THE TIME
            BEING IN FRONT OF THE USER WHO BET THE CHIPS ... MAKE THE MOBILE
@@ -1641,29 +1684,41 @@ export function useProtectedCardLayout(
                 keeps it, and a wager with no clear spot of its own stays at
                 its rest point in front of its player.
            Pinned by tests/a-bet-sits-in-front-of-its-own-player.law.test.ts. */
-        const initialPlayerCentres = Array.from(page.querySelectorAll('.seat-wrapper'))
-          .map(
-            (wrapper) =>
-              wrapper.querySelector('.seat:not(.seat--empty) .seat__avatar-img') ??
-              wrapper.querySelector('.seat') ??
-              wrapper
+        const initialChairs = chairsAt();
+        /** Every clear spot of one player's own felt for a marker this size, two
+         *  pixels apart and right up to the rail's edge. */
+        const clearOwnFelt = (
+          marker: { width: number; height: number },
+          mine: ChairAt,
+          keepouts: ReadonlyArray<CardBox>,
+          step = 2 * scale
+        ): CardBox[] => {
+          const near = rivalsOf(mine, initialChairs).map((rival) => ({ ...rival, gap: scale }));
+          const { width, height } = marker;
+          const reach = canvas.width / 2;
+          const clear: CardBox[] = [];
+          for (
+            let top = Math.max(canvas.top, mine.y - reach);
+            top + height <= Math.min(canvas.bottom, mine.y + reach);
+            top += step
           )
-          .map((element) => {
-            const r =
-              element instanceof HTMLImageElement
-                ? measurePermanentBox(element, scale)
-                : element.getBoundingClientRect();
-            return {
-              x: r.left + r.width / 2,
-              y: r.top + r.height / 2,
-              w: r.width,
-              // spAvatarBreathe translates 1.5px and grows by .008 about
-              // the feet. Reserve both players' complete idle envelope,
-              // plus half a layout pixel, without following each frame.
-              motion: 1.5 * scale + 0.008 * Math.max(r.width, r.height) + 0.5 * scale,
-            };
-          })
-          .filter((c) => c.w > 0 && Number.isFinite(c.x) && Number.isFinite(c.y));
+            for (
+              let left = Math.max(canvas.left, mine.x - reach);
+              left + width <= Math.min(canvas.right, mine.x + reach);
+              left += step
+            ) {
+              const slot = { left, top, width, height };
+              if (
+                standsWithOwner(boxCentre(slot), mine, near) &&
+                wagerOnFeltWithMargin(slot, 1) &&
+                (!classicGreen || insideClassicGreen(slot, canvas, scale)) &&
+                clearsWagerBoard(slot, board) &&
+                !keepouts.some((other) => markerTouches(slot, other))
+              )
+                clear.push(slot);
+            }
+          return clear;
+        };
         // Reserve the dealer's owned slot before chips compete for that lane.
         // Its retained translation is tried first and remains fixed on runout.
         const retainedWagerBoxes = wagers()
@@ -1675,12 +1730,63 @@ export function useProtectedCardLayout(
         const fixedDealer =
           settled.current.dealer?.owner ===
           `${dealerElement?.dataset.ownerX}:${dealerElement?.dataset.ownerY}`;
+        // The button is put down before its player bets and never moves for chips,
+        // so it leaves room for them: his bet and his ALL IN puck, side by side
+        // or stacked, must still fit on his own felt beside it. In the middle of
+        // a top chair's narrow lane it left room for neither.
+        const leavesOwnersLane = (() => {
+          const chair = Array.from(scaler.querySelectorAll<HTMLElement>('.seat-wrapper')).find(
+            (wrapper) =>
+              Math.abs(
+                parseFloat(wrapper.style.left) - parseFloat(dealerElement?.dataset.ownerX ?? '')
+              ) < 0.01 &&
+              Math.abs(
+                parseFloat(wrapper.style.top) - parseFloat(dealerElement?.dataset.ownerY ?? '')
+              ) < 0.01
+          );
+          const mine = initialChairs.find((other) => other.chair === chair);
+          if (!mine || !dealerElement || !(phoneRefSixNine && mine.seat)) return undefined;
+          let lanes: Array<[CardBox, CardBox]> | null = null;
+          const pairs = () => {
+            if (lanes) return lanes;
+            const puck = dealerElement.offsetWidth * scale;
+            const keepouts = hardObstacles.concat(retainedWagerBoxes);
+            // Evenly sampled: this only asks whether room is left, once a hand.
+            const some = (width: number, height: number) => {
+              const all = clearOwnFelt({ width, height }, mine, keepouts, 4 * scale);
+              const stride = Math.ceil(all.length / 60);
+              return all.filter((_, index) => index % stride === 0);
+            };
+            const pucks = some(puck, puck);
+            lanes = [];
+            for (const chips of some(1.15 * puck + 38 * scale, 1.13 * puck))
+              for (const marker of pucks)
+                if (!wagerBoxesOverlap(chips, marker)) lanes.push([chips, marker]);
+            return lanes;
+          };
+          return (button: CardBox) =>
+            !pairs().length ||
+            pairs().some(
+              ([chips, marker]) =>
+                !wagerBoxesOverlap(button, chips) && !wagerBoxesOverlap(button, marker)
+            );
+        })();
         const reservedDealer =
           fixedDealer && dealerElement
             ? // Preserve the reserved point through wager changes. A portrait
               // can settle after artwork decodes or a reveal changes its pod;
               // recheck ownership without allowing chips to displace the point.
-              placeDealerButton(scaler, canvas, scale, getPoints, obstacles, hardObstacles)
+              // When a tag or a portrait does displace it, it steps clear of the
+              // chips already down instead of onto them.
+              placeDealerButton(
+                scaler,
+                canvas,
+                scale,
+                getPoints,
+                obstacles,
+                hardObstacles,
+                retainedWagerBoxes
+              )
             : placeDealerButton(
                 scaler,
                 canvas,
@@ -1688,7 +1794,8 @@ export function useProtectedCardLayout(
                 getPoints,
                 obstacles.concat(retainedWagerBoxes),
                 hardObstacles.concat(retainedWagerBoxes),
-                retainedWagerBoxes
+                retainedWagerBoxes,
+                leavesOwnersLane
               );
         if (reservedDealer) {
           obstacles.push(reservedDealer);
@@ -1730,6 +1837,8 @@ export function useProtectedCardLayout(
               landed: false,
               width: box.width,
               height: box.height,
+              overPrinting: brandBoxes.some((brand) => wagerBoxesOverlap(next, brand)),
+              atRail: !wagerOnFelt(next),
             });
         };
         const permanentKeepouts = [
@@ -1775,65 +1884,49 @@ export function useProtectedCardLayout(
                   mark.height === box.height
               )
           );
-          const playerCentres = !trial
-            ? initialPlayerCentres
-            : Array.from(page.querySelectorAll('.seat-wrapper')).map((wrapper) => {
-                const image = wrapper.querySelector<HTMLImageElement>('.seat__avatar-img');
-                const r = image
-                  ? measurePermanentBox(image, scale)
-                  : wrapper.getBoundingClientRect();
-                return {
-                  x: r.left + r.width / 2,
-                  y: r.top + r.height / 2,
-                  motion: 1.5 * scale + 0.008 * Math.max(r.width, r.height) + 0.5 * scale,
-                };
-              });
+          const chairs = trial ? chairsAt() : initialChairs;
           return bets
             .flatMap((bet) => {
               let box = visibleBox(bet);
-              const ownerImage = bet
-                .closest('.seat-wrapper')
-                ?.querySelector<HTMLImageElement>('.seat__avatar-img');
-              const owner = ownerImage ? measurePermanentBox(ownerImage, scale) : null;
-              if (!box || !owner) return [];
+              const chair = bet.closest('.seat-wrapper');
+              const desired = chairs.find((other) => other.chair === chair);
+              const portrait = chair && seatPortrait(chair);
+              const owner = portrait ? measurePermanentBox(portrait, scale) : null;
+              if (!box || !owner || !desired) return [];
+              const rivals = rivalsOf(desired, chairs);
               const heroWager = !!bet.closest('.seat--hero') && seatedSixPhone(scaler);
               const aboveHero = (candidate: CardBox) =>
                 !heroWager || candidate.top + candidate.height <= owner.top - 3 * scale;
               const stored = settled.current.wagers.get(bet);
-              const ownerMotion =
-                1.5 * scale + 0.008 * Math.max(owner.width, owner.height) + 0.5 * scale;
-              const ownershipGap = (other: (typeof playerCentres)[number]) =>
-                1.5 + ownerMotion + other.motion;
-              const currentOwner = {
-                x: owner.left + owner.width / 2,
-                y: owner.top + owner.height / 2,
-              };
-              const markerCentre = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-              const ownerDistance = Math.hypot(
-                markerCentre.x - currentOwner.x,
-                markerCentre.y - currentOwner.y
-              );
-              const stillOwned = playerCentres.every(
-                (other) =>
-                  Math.hypot(other.x - currentOwner.x, other.y - currentOwner.y) < 1 ||
-                  ownerDistance + ownershipGap(other) <
-                    Math.hypot(markerCentre.x - other.x, markerCentre.y - other.y)
+              const markerCentre = boxCentre(box);
+              // A slot keeps its player as long as he is still the nearest one;
+              // the wider `rivals` gap is for choosing, not for evicting.
+              const stillOwned = standsWithOwner(
+                markerCentre,
+                desired,
+                rivals.map((rival) => ({ ...rival, gap: 0 }))
               );
               if (
                 !trial &&
                 stored &&
                 sameWager(bet, stored) &&
                 aboveHero(box) &&
-                (!ninePhoneFelt || wagerOnFelt(box)) &&
+                stillOwned &&
+                (!ninePhoneFelt ||
+                  (stored.atRail ? wagerOnFeltWithMargin(box, 0) : wagerOnFelt(box))) &&
                 clearsWagerBoard(box, board) &&
                 (!ninePhoneFelt ||
+                  stored.overPrinting ||
                   !brandBoxes.some((brand) => retainedWagerTouches(box!, brand))) &&
                 (stored.landed ||
-                  (stillOwned &&
-                    Math.abs(stored.width - box.width) < 0.5 &&
+                  (Math.abs(stored.width - box.width) < 0.5 &&
                     Math.abs(stored.height - box.height) < 0.5 &&
                     !fixedWagers.some((other) => wagerBoxesOverlap(box!, other)) &&
-                    !permanentKeepouts.some((other) => retainedWagerTouches(box!, other))))
+                    !permanentKeepouts.some(
+                      (other) =>
+                        !(stored.overPrinting && brandBoxes.includes(other)) &&
+                        retainedWagerTouches(box!, other)
+                    )))
               ) {
                 fixedWagers.push(box);
                 obstacles.push(box);
@@ -1852,7 +1945,6 @@ export function useProtectedCardLayout(
                 box = visibleBox(bet);
                 if (!box) return [];
               }
-              const desired = { x: owner.left + owner.width / 2, y: owner.top + owner.height / 2 };
               // The wager's own rest point, where the seat geometry puts it in
               // front of its player (desktop's spot): the live box less any
               // nudge an earlier pass wrote on the element itself.
@@ -1951,17 +2043,8 @@ export function useProtectedCardLayout(
               // Every pool below keeps this player's own spots only. Ask that
               // first: it is a few distances, and it removes most of the
               // thousands of slots before any is measured against the table.
-              const rivals = playerCentres
-                .filter((other) => Math.hypot(other.x - desired.x, other.y - desired.y) >= 1)
-                .map((other) => ({ x: other.x, y: other.y, gap: ownershipGap(other) }));
-              const ownedBy = (candidate: (typeof placed)[number]): boolean => {
-                const cx0 = candidate.left + candidate.width / 2;
-                const cy0 = candidate.top + candidate.height / 2;
-                const own = Math.hypot(cx0 - desired.x, cy0 - desired.y);
-                return rivals.every(
-                  (other) => own + other.gap < Math.hypot(cx0 - other.x, cy0 - other.y)
-                );
-              };
+              const ownedBy = (candidate: (typeof placed)[number]): boolean =>
+                standsWithOwner(boxCentre(candidate), desired, rivals);
               const ownSlots = placed.filter((slot) => ownedBy(slot) && offered(slot));
               const clearOfTable = ownSlots.filter(
                 (candidate) => !obstacles.some((obstacle) => markerTouches(candidate, obstacle))
@@ -2062,7 +2145,7 @@ export function useProtectedCardLayout(
                     canvas,
                     felt,
                     desired,
-                    playerCentres.filter((c) => Math.hypot(c.x - desired.x, c.y - desired.y) >= 1),
+                    rivals,
                     obstacles,
                     scale,
                     classicGreen
@@ -2089,7 +2172,9 @@ export function useProtectedCardLayout(
               const wide = distinct(owned, 160);
               // A later wager's kept slot must not change what this one was offered.
               const lastResortObstacles = hardObstacles.slice();
+              const placedBox = box;
               let lane: typeof placed | null = null;
+              let ownFelt: CardBox[] | null = null;
               return [
                 {
                   bet,
@@ -2109,6 +2194,31 @@ export function useProtectedCardLayout(
                   wide,
                   any: wide,
                   printing: distinct(overPrinting, 160),
+                  // Every clear spot of this player's own felt, two pixels apart
+                  // and right up to the rail's edge. The pools above sample bands
+                  // and contact edges and keep a decorative margin off the rail,
+                  // so on a squeezed felt they could miss the only clear spot and
+                  // the marker was dropped on the player's own chips, a
+                  // neighbour's or the button. Worked out only when they fail.
+                  get exact(): CardBox[] {
+                    if (ownFelt) return ownFelt;
+                    const kept: CardBox[] = [];
+                    for (const slot of nearestFirst(
+                      clearOwnFelt(placedBox, desired, lastResortObstacles.concat(fixedWagers))
+                    )) {
+                      if (!aboveHero(slot)) continue;
+                      if (
+                        kept.every(
+                          (other) =>
+                            Math.abs(slot.left - other.left) >= 3 * scale ||
+                            Math.abs(slot.top - other.top) >= 3 * scale
+                        )
+                      )
+                        kept.push(slot);
+                      if (kept.length >= 400) break;
+                    }
+                    return (ownFelt = kept);
+                  },
                   // Last resort on the smallest felts: this player's own spots, the
                   // least covered first, so two players' wagers never share one.
                   // Worked out only when every pool above has failed.
@@ -2259,7 +2369,7 @@ export function useProtectedCardLayout(
           const blocked = entries.filter(
             (entry) =>
               !entry.wide.length &&
-              !entry.printing.length &&
+              (ninePhoneFelt || !entry.printing.length) &&
               !settled.current.ownerSpacingTried.has(entry.bet)
           );
           // Each successful movement triggers a fresh bounded placement pass,
@@ -2286,20 +2396,9 @@ export function useProtectedCardLayout(
                 )
               )
                 return false;
-              const mine = measurePermanentBox(image, scale);
-              const centre = { x: mine.left + mine.width / 2, y: mine.top + mine.height / 2 };
-              const motion = 1.5 * scale + 0.008 * Math.max(mine.width, mine.height) + 0.5 * scale;
-              const others = Array.from(page.querySelectorAll('.seat-wrapper')).map((wrapper) => {
-                const art = wrapper.querySelector<HTMLImageElement>('.seat__avatar-img');
-                const r = art ? measurePermanentBox(art, scale) : wrapper.getBoundingClientRect();
-                return {
-                  same: art === image,
-                  seat: art?.closest<HTMLElement>('.seat') ?? null,
-                  x: r.left + r.width / 2,
-                  y: r.top + r.height / 2,
-                  motion: 1.5 * scale + 0.008 * Math.max(r.width, r.height) + 0.5 * scale,
-                };
-              });
+              const mine = chairAt(seat.closest('.seat-wrapper') ?? seat);
+              if (!mine) return false;
+              const others = rivalsOf(mine, chairsAt());
               const keepouts = Array.from(
                 page.querySelectorAll(
                   `.community-area,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed`
@@ -2338,13 +2437,11 @@ export function useProtectedCardLayout(
                   x: candidate.left + candidate.width / 2,
                   y: candidate.top + candidate.height / 2,
                 };
-                const ownDistance = Math.hypot(point.x - centre.x, point.y - centre.y);
+                const ownDistance = Math.hypot(point.x - mine.x, point.y - mine.y);
                 if (factProbe) {
                   const blocked = others.filter(
                     (other) =>
-                      !other.same &&
-                      ownDistance + 1.5 + motion + other.motion >=
-                        Math.hypot(point.x - other.x, point.y - other.y)
+                      ownDistance + other.gap >= Math.hypot(point.x - other.x, point.y - other.y)
                   );
                   // More than one rival can never produce a proposal below.
                   // Reject that same losing candidate before the costly paint test.
@@ -2361,7 +2458,7 @@ export function useProtectedCardLayout(
                     const rival = blocked[0];
                     const origin = rival.seat && origins.get(rival.seat);
                     if (rival.seat && origin) {
-                      const required = ownDistance + 1.5 + motion + rival.motion;
+                      const required = ownDistance + rival.gap;
                       const square = required * required - (point.x - rival.x) ** 2;
                       if (square > 0)
                         for (const direction of [-1, 1]) {
@@ -2381,12 +2478,7 @@ export function useProtectedCardLayout(
                         (window.innerWidth > 480 ? canvas.right : pageBox.right) &&
                       candidate.top >= pageBox.top &&
                       candidate.top + candidate.height <= canvas.bottom) &&
-                  others.every(
-                    (other) =>
-                      other.same ||
-                      ownDistance + 1.5 + motion + other.motion <
-                        Math.hypot(point.x - other.x, point.y - other.y)
-                  ) &&
+                  standsWithOwner(point, mine, others) &&
                   laneKeepouts.every(
                     (other) =>
                       !(factProbe
@@ -2507,24 +2599,20 @@ export function useProtectedCardLayout(
             };
             let opened = trySpacing();
             if (!opened && compactFacts && (entry.hasAllInMarker || compactFullShowdown)) {
-              const mine = measurePermanentBox(image, scale);
-              const cx = mine.left + mine.width / 2,
-                cy = mine.top + mine.height / 2;
-              const motion = 1.5 * scale + 0.008 * Math.max(mine.width, mine.height) + 0.5 * scale;
+              const mine = chairAt(seat.closest('.seat-wrapper') ?? seat);
+              if (!mine) continue;
+              const { x: cx, y: cy } = mine;
+              const rivals = rivalsOf(mine, initialChairs);
               const possibleOwner = (candidate: CardBox) => {
                 const x = candidate.left + candidate.width / 2,
                   y = candidate.top + candidate.height / 2;
                 const closest = Math.hypot(x - cx, Math.max(0, Math.abs(y - cy) - localRadius));
                 if (!compactFullShowdown)
-                  return initialPlayerCentres.every(
-                    (other) =>
-                      Math.hypot(other.x - cx, other.y - cy) < 1 ||
-                      closest + 1.5 + motion + other.motion < Math.hypot(x - other.x, y - other.y)
+                  return rivals.every(
+                    (other) => closest + other.gap < Math.hypot(x - other.x, y - other.y)
                   );
-                const blockers = initialPlayerCentres.filter(
-                  (other) =>
-                    Math.hypot(other.x - cx, other.y - cy) >= 1 &&
-                    closest + 1.5 + motion + other.motion >= Math.hypot(x - other.x, y - other.y)
+                const blockers = rivals.filter(
+                  (other) => closest + other.gap >= Math.hypot(x - other.x, y - other.y)
                 );
                 if (!blockers.length) return true;
                 if (blockers.length !== 1) return false;
@@ -2533,12 +2621,10 @@ export function useProtectedCardLayout(
                 // its original half-pod motion bounds.
                 const other = blockers[0];
                 return [...origins].some(([rival, origin]) => {
-                  const art = rival.querySelector<HTMLImageElement>('.seat__avatar-img');
-                  if (!art) return false;
-                  const rect = measurePermanentBox(art, scale);
-                  const rx = rect.left + rect.width / 2,
-                    ry = rect.top + rect.height / 2;
-                  if (Math.hypot(rx - other.x, ry - other.y) >= 1) return false;
+                  if (rival !== other.seat) return false;
+                  const at = chairAt(other.chair);
+                  if (!at) return false;
+                  const { x: rx, y: ry } = at;
                   const current =
                     (parseFloat(rival.style.getPropertyValue('--sp-opponent-y')) || 0) * scale;
                   const up = origin.y - origin.radius - current;
@@ -2547,7 +2633,7 @@ export function useProtectedCardLayout(
                     Math.hypot(x - rx, y - ry - up),
                     Math.hypot(x - rx, y - ry - down)
                   );
-                  return closest + 1.5 + motion + other.motion < furthest;
+                  return closest + other.gap < furthest;
                 });
               };
               const facts = Array.from(
@@ -2630,8 +2716,10 @@ export function useProtectedCardLayout(
           // The smallest felts: over the felt's own lettering before two
           // players' wagers are stacked in one spot.
           assignProtectedWagers(entries.map((entry) => entry.printing)) ??
+          packProtectedWagers(entries.map((entry) => entry.exact)) ??
           greedyProtectedWagers(
             entries.map((entry) => [
+              ...entry.exact,
               ...entry.wide,
               ...(compactNine ? entry.printing : entry.any),
               ...entry
@@ -2714,23 +2802,14 @@ export function useProtectedCardLayout(
               .concat(reservedDealer ? [reservedDealer] : []);
             const avatars = Array.from(
               page.querySelectorAll<HTMLImageElement>('.seat__avatar-img')
-            ).map((image) => {
-              const rect = measurePermanentBox(image, scale);
-              return {
-                image,
-                rect,
-                motion: 1.5 * scale + 0.008 * Math.max(rect.width, rect.height) + 0.5 * scale,
-                touches: artwork.preparePaintedTouch(image, true),
-              };
-            });
+            ).map((image) => artwork.preparePaintedTouch(image, true));
+            const chairs = chairsAt();
             return retained.filter((bet) => {
               const box = visibleBox(bet),
-                image = bet
-                  .closest('.seat-wrapper')
-                  ?.querySelector<HTMLImageElement>('.seat__avatar-img');
+                mine = chairs.find((other) => other.chair === bet.closest('.seat-wrapper'));
               if (
                 !box ||
-                !image ||
+                !mine ||
                 fixed.some(
                   (other) =>
                     Math.min(box.left + box.width, other.left + other.width) -
@@ -2742,20 +2821,9 @@ export function useProtectedCardLayout(
                 )
               )
                 return false;
-              const own = measurePermanentBox(image, scale),
-                x = box.left + box.width / 2,
-                y = box.top + box.height / 2;
-              const distance = Math.hypot(
-                x - own.left - own.width / 2,
-                y - own.top - own.height / 2
-              );
-              const motion = 1.5 * scale + 0.008 * Math.max(own.width, own.height) + 0.5 * scale;
-              return avatars.every(
-                ({ image: other, rect: r, motion: otherMotion, touches }) =>
-                  (other === image ||
-                    distance + 1.5 + motion + otherMotion <
-                      Math.hypot(x - r.left - r.width / 2, y - r.top - r.height / 2)) &&
-                  !touches(box, 0)
+              return (
+                standsWithOwner(boxCentre(box), mine, rivalsOf(mine, chairs)) &&
+                !avatars.some((touches) => touches(box, 0))
               );
             });
           };
@@ -2822,22 +2890,11 @@ export function useProtectedCardLayout(
             const origin = owner && origins.get(owner);
             if (!owner || !image || !origin) continue;
             const initial = entry;
-            const own = measurePermanentBox(image, scale),
-              ownX = own.left + own.width / 2,
-              ownY = own.top + own.height / 2;
-            const motion = 1.5 * scale + 0.008 * Math.max(own.width, own.height) + 0.5 * scale;
-            const centres = () =>
-              Array.from(page.querySelectorAll<HTMLImageElement>('.seat__avatar-img'))
-                .filter((art) => art !== image)
-                .map((art) => {
-                  const r = measurePermanentBox(art, scale);
-                  return {
-                    seat: art.closest<HTMLElement>('.seat'),
-                    x: r.left + r.width / 2,
-                    y: r.top + r.height / 2,
-                    motion: 1.5 * scale + 0.008 * Math.max(r.width, r.height) + 0.5 * scale,
-                  };
-                });
+            const chair = owner.closest('.seat-wrapper') ?? owner;
+            const own = chairAt(chair);
+            if (!own) continue;
+            const { x: ownX, y: ownY } = own;
+            const centres = () => rivalsOf(own, chairsAt());
             const rivals = centres();
             const shifts = new Map<number, number>();
             const addShift = (value: number) => {
@@ -2863,8 +2920,7 @@ export function useProtectedCardLayout(
                   upper = ownY + origin.radius;
                 for (const rival of rivals) {
                   if (rival === omitted) continue;
-                  const available =
-                    Math.hypot(x - rival.x, y - rival.y) - 1.5 - motion - rival.motion;
+                  const available = Math.hypot(x - rival.x, y - rival.y) - rival.gap;
                   const square = available * available - (x - ownX) * (x - ownX);
                   if (available <= 0 || square <= 0) {
                     lower = Infinity;
@@ -2885,9 +2941,8 @@ export function useProtectedCardLayout(
             const evaluate = (ownerShift: number) => {
               if (!withinBudget()) return false;
               const fresh = entry;
-              const mine = measurePermanentBox(image, scale),
-                cx = mine.left + mine.width / 2,
-                cy = mine.top + mine.height / 2;
+              const mine = chairAt(chair);
+              if (!mine) return false;
               const current = centres();
               const proposals = new Map<
                 HTMLElement,
@@ -2935,10 +2990,9 @@ export function useProtectedCardLayout(
                   candidate.top + candidate.height > canvas.bottom
                 )
                   continue;
-                const distance = Math.hypot(x - cx, y - cy);
+                const distance = Math.hypot(x - mine.x, y - mine.y);
                 const blocked = current.filter(
-                  (rival) =>
-                    distance + 1.5 + motion + rival.motion >= Math.hypot(x - rival.x, y - rival.y)
+                  (rival) => distance + rival.gap >= Math.hypot(x - rival.x, y - rival.y)
                 );
                 if (
                   !blocked.length &&
@@ -2960,7 +3014,7 @@ export function useProtectedCardLayout(
                   )
                 )
                   continue;
-                const required = distance + 1.5 + motion + rival.motion;
+                const required = distance + rival.gap;
                 const square = required * required - (x - rival.x) * (x - rival.x);
                 if (square <= 0) continue;
                 const byShift =
@@ -2990,20 +3044,8 @@ export function useProtectedCardLayout(
               ).sort((a, b) => Math.abs(a.shift) - Math.abs(b.shift)))
                 artwork.tryShiftOwnerForWager(proposal.seat, proposal.shift, () => {
                   if (!withinBudget()) return false;
-                  const actual = measurePermanentBox(image, scale),
-                    px = proposal.candidate.left + proposal.candidate.width / 2,
-                    py = proposal.candidate.top + proposal.candidate.height / 2;
-                  const distance = Math.hypot(
-                    px - actual.left - actual.width / 2,
-                    py - actual.top - actual.height / 2
-                  );
-                  if (
-                    centres().some(
-                      (rival) =>
-                        distance + 1.5 + motion + rival.motion >=
-                        Math.hypot(px - rival.x, py - rival.y)
-                    )
-                  )
+                  const actual = chairAt(chair);
+                  if (!actual || !standsWithOwner(boxCentre(proposal.candidate), actual, centres()))
                     return false;
                   const keepouts = Array.from(
                     page.querySelectorAll(
@@ -3530,7 +3572,8 @@ function placeDealerButton(
   getPoints: () => ReadonlyArray<{ x: number; y: number; depth: number }>,
   obstacles: ReadonlyArray<CardBox>,
   hardObstacles: ReadonlyArray<CardBox> = obstacles,
-  wagers: ReadonlyArray<CardBox> = []
+  wagers: ReadonlyArray<CardBox> = [],
+  leavesOwnersLane: (button: CardBox) => boolean = () => true
 ): CardBox | null {
   const dealer = scaler.querySelector<HTMLElement>('.dealer-button');
   if (!dealer) return null;
@@ -3541,16 +3584,15 @@ function placeDealerButton(
   const ownerX = parseFloat(dealer.dataset.ownerX ?? '');
   const ownerY = parseFloat(dealer.dataset.ownerY ?? '');
   if (!Number.isFinite(ownerX) || !Number.isFinite(ownerY)) return rest;
-  const centreOf = (element: Element | null | undefined) => {
-    const r =
-      element instanceof HTMLImageElement
-        ? restingAvatarBox(element, scale)
-        : element?.getBoundingClientRect();
-    return r && r.width > 0
+  const centreOf = (chair: Element) => {
+    const portrait = seatPortrait(chair);
+    if (!portrait) return null;
+    const art = restingAvatarBox(portrait, scale);
+    const body = chairBody(chair, () => art);
+    return body
       ? {
-          x: r.left + r.width / 2,
-          y: r.top + r.height / 2,
-          motion: 1.5 * scale + 0.008 * Math.max(r.width, r.height) + 0.5 * scale,
+          ...boxCentre(body),
+          motion: 1.5 * scale + 0.008 * Math.max(art.width, art.height) + 0.5 * scale,
         }
       : null;
   };
@@ -3558,7 +3600,7 @@ function placeDealerButton(
   let heroLeft: number | undefined;
   const others: { x: number; y: number; motion: number }[] = [];
   for (const wrapper of Array.from(scaler.querySelectorAll<HTMLElement>('.seat-wrapper'))) {
-    const centre = centreOf(wrapper.querySelector('.seat:not(.seat--empty) .seat__avatar-img'));
+    const centre = centreOf(wrapper);
     if (!centre) continue;
     const mine =
       Math.abs(parseFloat(wrapper.style.left) - ownerX) < 0.01 &&
@@ -3571,6 +3613,7 @@ function placeDealerButton(
   }
   if (!owner) return rest;
   const own = owner;
+  const rivals = others.map((other) => ({ ...other, gap: 1.5 + own.motion + other.motion }));
   const size = rest.width;
   const air = 3 * scale;
   const boxAt = (x: number, y: number): CardBox => ({
@@ -3589,23 +3632,31 @@ function placeDealerButton(
     );
   const owned = (x: number, y: number) => {
     if (heroLeft !== undefined && x + size / 2 + air > heroLeft) return false;
-    const mine = Math.hypot(x - own.x, y - own.y);
-    return others.every((o) => mine + 1.5 + own.motion + o.motion < Math.hypot(x - o.x, y - o.y));
+    return standsWithOwner({ x, y }, own, rivals);
   };
   const restX = rest.left + size / 2;
   const restY = rest.top + size / 2;
   let best: { x: number; y: number } | null = null;
-  if (clearOf(obstacles)(rest) && owned(restX, restY)) best = { x: restX, y: restY };
+  if (clearOf(obstacles)(rest) && owned(restX, restY) && leavesOwnersLane(rest))
+    best = { x: restX, y: restY };
   // Off the felt's printing if possible; over it only when nothing else is
   // this player's (the smallest phones).
-  for (const clear of [clearOf(obstacles), clearOf(hardObstacles)]) {
+  const offChips = clearOf(wagers);
+  const lanes = [
+    (button: CardBox) => offChips(button) && leavesOwnersLane(button),
+    offChips,
+    () => true,
+  ];
+  for (const [clear, keepsLane] of lanes.flatMap((keepsLane) =>
+    [clearOf(obstacles), clearOf(hardObstacles)].map((clear) => [clear, keepsLane] as const)
+  )) {
     if (best) break;
     let cost = Infinity;
     for (const point of getPoints()) {
       if (point.depth < 0) continue; // include the clear rail band before covering protected content
       if (!owned(point.x, point.y) || !clear(boxAt(point.x, point.y))) continue;
       const next = Math.hypot(point.x - own.x, point.y - own.y);
-      if (next < cost) {
+      if (next < cost && keepsLane(boxAt(point.x, point.y))) {
         cost = next;
         best = { x: point.x, y: point.y };
       }
@@ -3629,7 +3680,6 @@ function placeDealerButton(
         0
       );
     // Ownership remains mandatory even in the most crowded printing lane.
-    const offWagers = clearOf(wagers);
     // Printing is negotiable on a compact felt; the community cards are not.
     const offBoard = clearOf(
       Array.from(scaler.querySelectorAll('.community-area')).map((element) =>
@@ -3640,7 +3690,7 @@ function placeDealerButton(
     for (const point of getPoints()) {
       if (point.depth < 10 || !owned(point.x, point.y)) continue;
       const box = boxAt(point.x, point.y);
-      if (!offWagers(box) || !offBoard(box)) continue;
+      if (!offChips(box) || !offBoard(box)) continue;
       const next = covered(box) * 4 + Math.hypot(point.x - own.x, point.y - own.y);
       if (next < cost) {
         cost = next;
