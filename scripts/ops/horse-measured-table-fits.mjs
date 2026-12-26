@@ -29,7 +29,9 @@ import { gzipSync } from 'node:zlib';
 import { jamReferenceCells, jamReferenceRecent } from './holdem-cash-preflop-jam-fit.mjs';
 import { observedCells } from './measured-table-observations.mjs';
 import { fourBetRangeCells } from './holdem-cash-four-bet-range-fit.mjs';
+import { allInFourBetRangeCells } from './holdem-tournament-all-in-four-bet-range-fit.mjs';
 import { raiseDefencePeopleCells } from './holdem-tournament-raise-defence-people-fit.mjs';
+import { satOutFoldShareCells, satOutFoldShareRecent } from './sat-out-seat-fold-share-fit.mjs';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const REPRODUCTIONS_FILE = 'docs/horse-measured-table-reproductions.json';
@@ -862,6 +864,37 @@ export const MEASURED_TABLE_FITS = Object.freeze({
     cells: (t) => fourBetRangeCells(t),
     recent: (ctx, refit, cells) => byHand(cells),
   },
+  // nlh32 (2026-12-25): what a person's all-in 4-bet holds at 25 to 40 big blinds in hold'em tournaments, shown hands
+  // only (the money went in preflop); read by the default-off
+  // holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange. A Horse's 4-bet is counted and never read.
+  'holdem-tournament-all-in-four-bet-range': {
+    table: 'src/engine/HorseHoldemTournamentAllInFourBetRange.json',
+    kind: 'nlh-shown',
+    unit: 'person',
+    generator: 'scripts/ops/holdem-tournament-all-in-four-bet-range-fit.mjs',
+    originalWindow: {
+      from: '2026-11-07T06:00:00Z',
+      to: '2026-12-25T06:00:00Z',
+      how: 'the window the table was pulled on (Nov 7 00:00 to Dec 24 end, Chicago; lane nlh32 LOG 2026-12-25, 192 six-hour pages of kind nlh-shown); source.from / source.to are the first and last hand read',
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      node([
+        'scripts/ops/holdem-tournament-all-in-four-bet-range-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--version',
+        ctx.version,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => allInFourBetRangeCells(t),
+    recent: (ctx, refit, cells) => byPersonInTable(cells, refit, (t) => t.se),
+  },
   'omaha-defend-prior': {
     table: 'src/engine/HorseOmahaDefendPrior.data.ts',
     kind: 'plo-raw',
@@ -1308,6 +1341,36 @@ export const MEASURED_TABLE_FITS = Object.freeze({
       ),
     recent: (ctx, refit, cells) =>
       byPersonInTable(cells, refit.OPENER_REJAM_RATE_DATA, (t) => t.se),
+  },
+  'sat-out-seat-fold-share': {
+    table: 'src/engine/HorseSatOutSeatFoldShare.json',
+    kind: 'nlh-tournament-sat-out-seat',
+    unit: 'person',
+    generator: 'scripts/ops/sat-out-seat-fold-share-fit.mjs',
+    originalWindow: {
+      from: '2026-12-23T14:00:00Z',
+      to: '2026-12-25T10:00:00Z',
+      how: "the window the table was pulled on (Dec 23 8:00 AM to Dec 25 4:00 AM Chicago: from the first build whose decision records name the view to the last hour read before the option's bars were hashed); the table's fitWindow field holds the same two instants",
+    },
+    prepare: (ctx) =>
+      writeFileSync(join(ctx.work, 'in.ndjson.gz'), ndjsonGz(rowsOfPages(ctx.pages))),
+    steps: (ctx) => [
+      node([
+        'scripts/ops/sat-out-seat-fold-share-fit.mjs',
+        'fit',
+        '--in',
+        join(ctx.work, 'in.ndjson.gz'),
+        '--out',
+        join(ctx.work, 'out.json'),
+        '--from',
+        ctx.from,
+        '--to',
+        ctx.to,
+      ]),
+    ],
+    output: 'out.json',
+    cells: (t) => satOutFoldShareCells(t),
+    recent: (ctx, refit, cells) => satOutFoldShareRecent(cells, refit),
   },
   'holdem-cash-preflop-jam-ranges': {
     table: 'src/engine/HorseHoldemCashPreflopJamRanges.json',

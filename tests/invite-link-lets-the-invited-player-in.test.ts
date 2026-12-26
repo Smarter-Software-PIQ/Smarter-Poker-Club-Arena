@@ -238,7 +238,7 @@ describe('the share links themselves point somewhere that exists', () => {
     // `user.id.slice(0, 8).toUpperCase()` is not anybody's code, so redemption
     // could only ever answer 'unknown_inviter'.
     expect(PROMOTIONS).not.toMatch(/slice\(0, 8\)\.toUpperCase\(\)/);
-    expect(PROMOTIONS).toMatch(/select\('player_number'\)/);
+    expect(PROMOTIONS).toMatch(/select\('player_number(?:, \w+)*'\)/);
   });
 
   it('will not report "Copied!" for a link it has not built yet', () => {

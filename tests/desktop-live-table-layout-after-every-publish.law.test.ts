@@ -176,6 +176,16 @@ describe('LAW: the desktop table is measured live after every publish', () => {
     ).toHaveLength(5);
   });
 
+  it('clicks a real stack at a live cash table and a live tournament table (Dan 2026-12-25)', () => {
+    const spec = read(SPEC);
+    expect(spec).toContain("for (const kind of ['cash', 'tournament'] as const)");
+    expect(spec).toContain('switchByClickingAStack(page, other');
+    expect(spec).toContain('switchByClickingAStack(page, before');
+    const click = read('tests/e2e/support/liveChipDisplaySwitch.ts');
+    // A forced or scripted click would pass with something lying over the stack.
+    expect(click).not.toMatch(/force:|dispatchEvent|\.evaluate\(/);
+  });
+
   it('the spectator never takes part in the game it measures', () => {
     const spec = read(SPEC);
     expect(spec).toContain('isSpectatorParticipationMutation(req.method(), req.url())');

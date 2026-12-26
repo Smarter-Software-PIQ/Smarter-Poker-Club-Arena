@@ -33,4 +33,4 @@ Lane real-hand replay 2026-12-09 (PLO lead-17 worker nlh-decisions; bars hashed 
 
 ## Off Status
 
-- Off status: dead. Its real-hand grade failed against people: -0.612 +/- 0.211 bb a change (n 284, 29 people).
+- Off status: dead. Its real-hand grade failed against people: -0.612 +/- 0.211 bb a change (n 284, 29 people). Read the pooled priors; a successor reads the people table under a new name.

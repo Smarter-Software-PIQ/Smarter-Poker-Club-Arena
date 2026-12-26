@@ -805,6 +805,8 @@ def fake_api(path):
                 'head_sha': c, 'conclusion': 'success', 'id': 502, 'run_attempt': 1, 'updated_at': stamp}
     if path.endswith('/actions/runs/502/artifacts?per_page=100'):
         return {'artifacts': [{'id': 102, 'name': f'backup-certificate-{b}-1', 'expired': False, 'size_in_bytes': 1024}]}
+    if path.endswith('/statuses?per_page=100'):
+        return []  # the tournament load check has no answer
     raise AssertionError(f'unexpected api: {path}')
 
 orig_command = mod.command

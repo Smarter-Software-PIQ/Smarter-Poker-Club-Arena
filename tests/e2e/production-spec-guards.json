@@ -97,6 +97,19 @@
             "tests/e2e/mobile-lobby-chrome.spec.ts",
             "tests/desktop-live-table-layout-after-every-publish.law.test.ts"
           ]
+        },
+        {
+          "asserts": "At a live cash table and a live tournament table, a real click on a stack asks Are You Sure, Switch turns every stack to BB, the account keeps it across a reload, and a second click turns every stack back to chips",
+          "sources": [
+            "src/hooks/useChipDisplaySwitch.tsx",
+            "src/hooks/useHoldToSwitchChipDisplay.ts",
+            "src/components/table/ChipDisplayPrompt.tsx",
+            "tests/e2e/support/liveChipDisplaySwitch.ts"
+          ],
+          "guards": [
+            "tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts",
+            "tests/hold-any-chip-amount-switches-the-display.law.test.tsx"
+          ]
         }
       ]
     },
@@ -108,6 +121,22 @@
           "guards": [
             "tests/unit/rosterWorkspaceAccount.test.ts",
             "tests/typed-search-resets-on-page-leave.law.test.tsx"
+          ]
+        }
+      ]
+    },
+    "tests/e2e/production-live-seat-returns.spec.ts": {
+      "contracts": [
+        {
+          "asserts": "In the lobby a failed seat read is asked again, the live seat's pill appears without moving the player, and one tap opens its table",
+          "sources": [
+            "src/pages/MultiTablePage.tsx",
+            "src/lib/liveSeatReturn.ts",
+            "src/components/table/TableTabBar.tsx"
+          ],
+          "guards": [
+            "tests/unit/multiTableSeatRebuild.test.tsx",
+            "tests/the-plus-opens-the-lobby-and-a-live-seat-comes-back.law.test.ts"
           ]
         }
       ]

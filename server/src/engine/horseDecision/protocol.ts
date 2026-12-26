@@ -73,6 +73,10 @@ export interface LiveHorseDecisionSnapshot extends HorseDecisionFence {
   opponentHud?: import('../opponentHud/OpponentHud.js').OpponentHudPacket;
   /** THE ONE OPPONENT RECORD (opponentRecordIsOnePerPlayer): every opponent's read for this context (main thread) */
   opponentRecord?: import('../opponentRecord/OpponentRecordRead.js').OpponentRecordPacket;
+  /** THE JAMMER'S SHOWN RE-JAM RECORD (holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams, default off): the
+   *  18 derived counts of the ONE all-in opponent, attached by the engine only while the option is not off and only
+   *  at its node (services/OpponentHudStore.shownJamsSnapshotField). Absent: the request and its key are as before. */
+  shownJams?: import('../opponentHud/ShownJamDecision.js').ShownJamsField;
 }
 
 type HorseDecisionKeyInput = Pick<
@@ -88,6 +92,7 @@ type HorseDecisionKeyInput = Pick<
   | 'handJournalCoordinate'
   | 'opponentHud'
   | 'opponentRecord'
+  | 'shownJams'
 >;
 
 function formatDecisionPath(segments: readonly (string | number)[]): string {
@@ -218,6 +223,8 @@ export function buildHorseDecisionKey(input: HorseDecisionKeyInput): string {
     ...(input.opponentHud !== undefined ? { opponentHud: input.opponentHud } : {}),
     // THE ONE OPPONENT RECORD: bound only when attached (absent leaves every key byte-identical)
     ...(input.opponentRecord !== undefined ? { opponentRecord: input.opponentRecord } : {}),
+    // THE JAMMER'S SHOWN RE-JAM RECORD: bound only when attached (absent leaves every key byte-identical)
+    ...(input.shownJams !== undefined ? { shownJams: input.shownJams } : {}),
   };
   const writer: CanonicalHashWriter = { hash, chunk: '' };
   streamCanonicalDecisionJson(writer, material, []);
@@ -282,7 +289,8 @@ export function validatedHorsePolicySamplingKey(
     input.handJournalContext === undefined &&
     input.handJournalCoordinate === undefined &&
     input.opponentHud === undefined &&
-    input.opponentRecord === undefined
+    input.opponentRecord === undefined &&
+    input.shownJams === undefined
     ? input.decisionKey
     : buildHorseDecisionKey({
         ...input,
@@ -295,6 +303,8 @@ export function validatedHorsePolicySamplingKey(
         opponentHud: undefined,
         // the one record is read through its accessor, never a source of the strategy draw
         opponentRecord: undefined,
+        // the jammer's shown record is read through its accessor, never a source of the strategy draw
+        shownJams: undefined,
       });
 }
 

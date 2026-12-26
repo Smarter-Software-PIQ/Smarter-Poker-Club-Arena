@@ -1196,6 +1196,7 @@ export function evaluatePreflight(input) {
     sourceFix = null,
     staleTables = null,
     refutedPooling = null,
+    refutedPopulations = null,
     preemption = null,
   } = input;
 
@@ -1395,6 +1396,42 @@ export function evaluatePreflight(input) {
         code: 'TABLE_POOLS_WHAT_DIFFERS',
         reason: `${row.table} pools ${row.what}, and the data refute it (${row.found}). It opens with: ${row.closes}`,
       });
+  }
+
+  // 11f. A TABLE FITTED ON HORSES AND PEOPLE TOGETHER THAT THE DATA REFUTE AGAINST PEOPLE (pooled39, 2026-12-25;
+  // docs/horse-fitted-shades.json populationPoolings.refuted, aFittedShadeDeclaresWhatItPools.law.test.ts F,
+  // docs/horse-root-causes.d/the-switch-tool-let-an-option-on-over-a-table-refuted-against-people.md). Until this
+  // check only that law held such an option off, and it runs in CI and in check 13: after a commit, or not at all on
+  // a rollback. An option that prices on such a table does not ACT (on, on_shadow), a rollback included; watch-only
+  // (shadow) counts and changes no decision, so it is allowed and says so. The one way through is the reason recorded
+  // in the refutation itself (acceptedOn: a list the law keeps from growing); no flag opens it. A record that cannot
+  // be read refuses a switch to an acting state ("could not run" is never "passed"), except a rollback, which is
+  // never held by a file that is missing. Off is always free.
+  if (refutedPopulations && targetState !== 'off') {
+    const acts = EVIDENCE_REQUIRED_STATES.includes(targetState);
+    if (refutedPopulations.unreadable) {
+      const row = { code: 'REFUTED_POPULATIONS_UNREADABLE', reason: refutedPopulations.unreadable };
+      if (acts && !isRollback) failures.push(row);
+      else warnings.push(row);
+    }
+    for (const row of refutedPopulations.rows ?? []) {
+      const said = `${row.table} is fitted on Horses and people together, and the data refute that they play alike there (${row.found})`;
+      if (!acts)
+        warnings.push({
+          code: 'TABLE_REFUTED_AGAINST_PEOPLE_WATCH_ONLY',
+          reason: `${said}. Watch-only changes no decision; what it counts against people is void until: ${row.closes}`,
+        });
+      else if (row.accepted)
+        warnings.push({
+          code: 'TABLE_REFUTED_AGAINST_PEOPLE_ACCEPTED',
+          reason: `${said}. On by its recorded reason: ${row.accepted}`,
+        });
+      else
+        failures.push({
+          code: 'TABLE_REFUTED_AGAINST_PEOPLE',
+          reason: `${said}. The option may be watched (shadow) and may not act. It opens with: ${row.closes}`,
+        });
+    }
   }
 
   // 11d. AN OPTION THAT ACTS BEFORE ANOTHER ON THE SAME DECISION (dead24, 2026-12-21; horse-option-preemption-lib.mjs,

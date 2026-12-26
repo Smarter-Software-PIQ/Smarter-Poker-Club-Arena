@@ -124,6 +124,13 @@ lock_is_stale() {
   [ "$mtime_s" -gt 0 ] && [ $(( now_s - mtime_s )) -ge "$grace" ]
 }
 
+# mkdir does not name the winner: on Ubuntu 26.04 (Rust coreutils) it answers 0
+# to several callers racing for one folder (2026-12-25). The winner is whoever
+# creates <dir>/<file> under noclobber, which is open(O_EXCL) in the kernel.
+claim_dir() {
+  mkdir "$1" 2>/dev/null && (set -C; printf '%s\n' "$$" > "$1/$2") 2>/dev/null
+}
+
 # Reclaim a stale lock dir atomically under a guard dir, double-checking
 # staleness inside the guard so a concurrent live caller that acquired $dir in
 # the meantime is never disturbed.
@@ -131,13 +138,14 @@ reclaim_stale_lock() {
   local dir="$1" grace="$2" guard_mtime now_s reclaimed=1
   local guard="${dir}.reclaim"
   lock_is_stale "$dir" "$grace" || return 1
-  if ! mkdir "$guard" 2>/dev/null; then
+  if ! claim_dir "$guard" owner; then
     now_s=$(date +%s)
     guard_mtime=$(mtime_seconds "$guard")
     if [ "$guard_mtime" -gt 0 ] && [ $(( now_s - guard_mtime )) -ge "$grace" ]; then
+      rm -f "$guard/owner" 2>/dev/null || true
       rmdir "$guard" 2>/dev/null || true
     fi
-    mkdir "$guard" 2>/dev/null || return 1
+    claim_dir "$guard" owner || return 1
   fi
   if lock_is_stale "$dir" "$grace"; then
     rm -f "$dir/pid" "$dir/ts" 2>/dev/null || true
@@ -145,12 +153,13 @@ reclaim_stale_lock() {
       reclaimed=0
     fi
   fi
+  rm -f "$guard/owner" 2>/dev/null || true
   rmdir "$guard" 2>/dev/null || true
   return "$reclaimed"
 }
 
-# A lock so two agents on THIS machine cannot draw in the same instant. The
-# directory form is atomic on every filesystem; flock is not on macOS. Record
+# A lock so two agents on THIS machine cannot draw in the same instant (see
+# claim_dir; flock is not on macOS). Record
 # the holder PID and epoch timestamp inside the lock dir so a crashed or legacy
 # stale lock is recovered automatically without ever evicting a live holder.
 lock="${TMPDIR:-/tmp}/club-arena-migration-version.lock"
@@ -172,9 +181,8 @@ trap 'release_migration_lock; exit 130' INT
 trap 'release_migration_lock; exit 143' TERM
 
 for _ in $(seq 1 50); do
-  if mkdir "$lock" 2>/dev/null; then
+  if claim_dir "$lock" pid; then
     migration_lock_owned=1
-    printf '%s\n' "$$" > "$lock/pid"
     date +%s > "$lock/ts"
     break
   fi

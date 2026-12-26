@@ -289,7 +289,7 @@ describe('committed operational alert wakes native intake', () => {
     expect(readFileSync('scripts/ci/test-alert-ledger-roots.py', 'utf8')).toContain(
       "ROOT/'scripts/ci/test-native-alert-event.py'"
     );
-    expect(readFileSync('.github/workflows/informational-alert-state.yml', 'utf8')).toContain(
+    expect(readFileSync('.github/workflows/migration-pg17-proofs.yml', 'utf8')).toContain(
       'run: python3 scripts/ci/test-alert-ledger-roots.py'
     );
     expect(readFileSync('.github/workflows/component-fixture-native-smoke.yml', 'utf8')).toContain(

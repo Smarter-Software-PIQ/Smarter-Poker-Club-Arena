@@ -23,8 +23,6 @@ export interface PromoPlayThroughSummary {
   profit_fee_progress?: number;
   profit_fee_remaining?: number;
   profit_percent?: number;
-  /** Chips of the open promos already freed. */
-  unlocked_so_far?: number;
   expired_locked?: number;
   integrity_available?: boolean;
   override_available?: boolean;
@@ -32,9 +30,6 @@ export interface PromoPlayThroughSummary {
   integrity_held?: number;
   agent_integrity_held?: number;
   integrity_total_held?: number;
-  /** Fees left to the next quarter and the chips it frees; null when not sent. */
-  next_unlock_fees?: number | null;
-  next_unlock_chips?: number | null;
   open_grants: number;
   fee_target: number;
   fee_progress: number;
@@ -147,9 +142,6 @@ export function parsePromoPlayThrough(raw: unknown): PromoPlayThroughSummary {
     }
     result[key] = Number(value);
   }
-  for (const key of ['next_unlock_fees', 'next_unlock_chips'] as const) {
-    result[key] = parseOptionalFiniteNumber(row[key]);
-  }
   for (const key of ['override_available', 'integrity_review_available'] as const) {
     if (row[key] !== undefined && typeof row[key] !== 'boolean')
       throw new Error('Promo Support Is Unavailable');
@@ -171,7 +163,6 @@ export function parsePromoPlayThrough(raw: unknown): PromoPlayThroughSummary {
     'profit_fee_progress',
     'profit_fee_remaining',
     'profit_percent',
-    'unlocked_so_far',
   ] as const) {
     // Missing position-specific fields never borrow aggregate grant custody.
     const value = row[key] === undefined ? 0 : row[key];

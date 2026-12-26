@@ -376,7 +376,12 @@ function mockDeps(opts: { refusal?: string | null } = {}) {
         },
         liveHorseDecision: { phase: 'ready', upgradeManifest: { sourceRevision: SERVING_SHA } },
       })),
-      readFile: vi.fn(() => JSON.stringify({ version: 1, windows: [] })),
+      readFile: vi.fn((p?: string) =>
+        // the two records check 11f refuses without are the real ones; every other file is the old stub
+        /^docs\/horse-(fitted-shades|measured-tables)\.json$/.test(String(p))
+          ? readFileSync(resolve(String(p)), 'utf8')
+          : JSON.stringify({ version: 1, windows: [] })
+      ),
       // A switch-on needs a cited file whose status paragraph states "Evidence MET".
       readFileBuffer: vi.fn(() =>
         Buffer.from(
