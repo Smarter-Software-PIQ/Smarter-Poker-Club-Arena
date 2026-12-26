@@ -379,6 +379,7 @@
   "moveBy",
   "moveTo",
   "name",
+  "navigator",
   "onabort",
   "onafterprint",
   "onanimationcancel",

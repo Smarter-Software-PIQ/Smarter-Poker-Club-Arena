@@ -92,6 +92,7 @@ describe('a test without a page says so', () => {
       caught: 'let t = 0; try { t = document.title.length; } catch { t = 0; } expect(t).toBe(0);',
       optional: 'expect(globalThis.localStorage?.length ?? 0).toBe(0);',
       replaced: 'expect(typeof fetch).toBe("function");',
+      navigator: 'expect(typeof navigator).not.toBe("string");',
       element: 'expect(typeof HTMLElement).toBe("undefined");',
       source: `await expect(import(${JSON.stringify(app)})).resolves.toBeDefined();`,
       swallowed: `await import(${JSON.stringify(app)}).catch(() => undefined);\n  expect(1).toBe(1);`,
@@ -168,7 +169,16 @@ export default {
       return typeof value === 'function' && String(value) !== plain[key];
     });
     expect(missed).toEqual([]);
-    expect(known.has('window') && known.has('document') && known.has('fetch')).toBe(true);
+    // Newer Node versions have some of these themselves, so the comparison above cannot see them there.
+    for (const key of [
+      'window',
+      'document',
+      'navigator',
+      'localStorage',
+      'sessionStorage',
+      'fetch',
+    ])
+      expect(known.has(key), key).toBe(true);
   });
 
   it('--exclude still leaves a file out of both projects', () => {
