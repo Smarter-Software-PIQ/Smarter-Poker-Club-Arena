@@ -75,6 +75,12 @@ def queue_snapshot(queue_dir):
 PRESSURE_LEVELS = {1: 'normal', 2: 'warn', 4: 'critical'}
 SCRIPT_RE = re.compile(r'[^/\\\s]+\.(?:m?js|cjs|m?ts|cts|tsx|py)$')
 INTERPRETERS = {'node', 'python', 'python3', 'Python', 'bun', 'deno', 'tsx'}
+INTERPRETER_VALUE_FLAGS = {
+    '-r', '--require', '--import', '--loader', '--experimental-loader',
+    '-C', '--conditions', '--env-file', '--redirect-warnings', '--title',
+    '--cpu-prof-dir', '--heap-prof-dir', '--diagnostic-dir', '-m',
+}
+INLINE_CODE_FLAGS = {'-e', '--eval', '-p', '--print', '-c'}
 TOP_FAMILIES = 8
 
 
@@ -98,10 +104,35 @@ def process_family(args):
         return exe
     if exe not in INTERPRETERS:
         return exe[:40]
+    # Rejoin tokens broken by spaces inside mounted volume paths (e.g.
+    # `/Volumes/SmarterWork 1/agent-work/.../vitest.mjs`) before scanning.
+    merged = []
+    for token in tokens[1:]:
+        if (
+            merged
+            and merged[-1].startswith('/')
+            and not token.startswith('-')
+            and not token.startswith('/')
+            and '/' in token
+            and not SCRIPT_RE.fullmatch(os.path.basename(merged[-1]))
+            and not re.search(r'/(?:\.bin|bin)/[^/]+$', merged[-1])
+        ):
+            merged[-1] = merged[-1] + ' ' + token
+        else:
+            merged.append(token)
     # The program is the first argument that is a script file or a path
     # (an extension-less entry point such as node_modules/.bin/vitest); a
     # test file or other script passed to it later never replaces it.
-    for token in tokens[1:]:
+    skip_next = False
+    for token in merged:
+        if skip_next:
+            skip_next = False
+            continue
+        if token in INLINE_CODE_FLAGS:
+            return (exe + ' ' + token)[:60]
+        if token in INTERPRETER_VALUE_FLAGS:
+            skip_next = True
+            continue
         if token.startswith('-'):
             continue
         name = os.path.basename(token)
