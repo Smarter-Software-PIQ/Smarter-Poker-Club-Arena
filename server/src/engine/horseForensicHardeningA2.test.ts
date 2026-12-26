@@ -46,7 +46,7 @@ import {
 import { OPTION_SHADOW_STAGE } from './HorseOptionShadowStage.js';
 import {
   OptionTrialHolder,
-  optionTrialArmOf,
+  optionTrialTreatedOf,
   optionTrialOptionAdmissible,
   optionTrialScreen,
   optionTrialSideOf,
@@ -875,12 +875,15 @@ describe('Builder A2 forensic hardening regression tests', () => {
     function makeTrial(declaredChanges: string[]) {
       return parseOptionTrialConfig(
         {
-          version: 1,
+          version: 2,
           trials: [
             {
               trial_id: '11111111-2222-4333-8444-555555555555',
               option: OPTION,
               game: 'nlh_cash',
+              direction: 'turn_on',
+              streets: ['river'],
+              extended: false,
               share_bp: 2000,
               starts_at: '2026-12-03T00:00:00.000Z',
               expires_at: '2026-12-10T00:00:00.000Z',
@@ -968,7 +971,7 @@ describe('Builder A2 forensic hardening regression tests', () => {
       const trialId = (() => {
         for (let i = 0; i < 10_000; i++) {
           const id = `22222222-2222-4333-8444-${String(i).padStart(12, '0')}`;
-          if (optionTrialArmOf(id, `${TABLE}:${hand}`, 2000) === 'on') return id;
+          if (optionTrialTreatedOf(id, `${TABLE}:${hand}`, 2000)) return id;
         }
         throw new Error('no on-arm id');
       })();
@@ -1006,12 +1009,15 @@ describe('Builder A2 forensic hardening regression tests', () => {
         };
       };
       const trialRaw = {
-        version: 1,
+        version: 2,
         trials: [
           {
             trial_id: trialId,
             option: OPTION,
             game: 'nlh_cash',
+            direction: 'turn_on',
+            streets: ['river'],
+            extended: false,
             share_bp: 2000,
             starts_at: '2026-12-03T00:00:00.000Z',
             expires_at: '2026-12-10T00:00:00.000Z',
