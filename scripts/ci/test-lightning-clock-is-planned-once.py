@@ -29,6 +29,8 @@ BEFORE = [
     ('20261020201951', 'fn_ca_horse_fleet_metrics', '22f30591ff366da1f84446f24cef43e6'),
 ]
 FIXTURE = """
+-- Production runs with jit off; a Linux build of Postgres defaults to on.
+DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET jit = off', current_database()); END $$;
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA smarter_private;
 CREATE TABLE public.cash_games(id uuid PRIMARY KEY, handedness integer, ruleset_snapshot jsonb, enabled boolean, cluster_mode text, lightning_enabled boolean);
 CREATE TABLE public.cash_lightning_prime_time(game_id uuid PRIMARY KEY, tz text, starts_local time, ends_local time, ramp_minutes integer, min_players integer, target_players integer, enabled boolean, peak_starts_local time, peak_ends_local time, peak_target_players integer, taper_minutes integer, weekend_ends_local time);
@@ -89,14 +91,17 @@ INSERT INTO public.accounting_tournament_fee_batches SELECT r.id, CASE WHEN t.n%
 ANALYZE;
 """
 AT = 'public.games g CROSS JOIN public.instants i'
+# The clock is asked for every game at every instant. What only passes its answer on is asked for every game and
+# every instant, but not every pair: the old body costs 11 ms a call on Linux, as it did in production.
+SOME = AT + ' WHERE i.i % 10 = g.n % 10'
 ASKED = {
     'fn_lightning_prime_time_state': ('public.fn_lightning_prime_time_state(g.id, i.at)', AT, 'g.n, i.i'),
-    'fn_lightning_prime_time_active': ('public.fn_lightning_prime_time_active(g.id, i.at)', AT, 'g.n, i.i'),
-    'fn_lightning_prime_time_target': ('public.fn_lightning_prime_time_target(g.id, i.at)', AT, 'g.n, i.i'),
-    'fn_cash_cluster_human_demand': ('public.fn_cash_cluster_human_demand(g.id, i.at)', AT + ' WHERE i.i % 5 = 0', 'g.n, i.i'),
+    'fn_lightning_prime_time_active': ('public.fn_lightning_prime_time_active(g.id, i.at)', SOME, 'g.n, i.i'),
+    'fn_lightning_prime_time_target': ('public.fn_lightning_prime_time_target(g.id, i.at)', SOME, 'g.n, i.i'),
+    'fn_cash_cluster_human_demand': ('public.fn_cash_cluster_human_demand(g.id, i.at)', AT + ' WHERE i.i % 20 = g.n % 20', 'g.n, i.i'),
     'fn_lightning_prime_time_table': ('public.fn_lightning_prime_time_table(t.id)', 'public.tables t', 't.id'),
     'fn_ca_horse_lightning_pool_room': ('(SELECT r FROM public.fn_ca_horse_lightning_pool_room(g.id, p.id) r)',
-                                        'public.games g CROSS JOIN (SELECT id FROM public.profiles ORDER BY id LIMIT 20) p', 'g.n, p.id'),
+                                        'public.games g CROSS JOIN (SELECT id FROM public.profiles ORDER BY id LIMIT 8) p', 'g.n, p.id'),
     'fn_ca_horse_lightning_pool_full': ('public.fn_ca_horse_lightning_pool_full(g.id)', 'public.games g', 'g.n'),
     'fn_ca_lightning_pool_needs_ring': ('public.fn_ca_lightning_pool_needs_ring(g.id)', 'public.games g', 'g.n'),
     'fn_ca_horse_fleet_metrics': ('(SELECT to_jsonb(m) - ARRAY[\'deadlocks_total\'] FROM public.fn_ca_horse_fleet_metrics(k.k) m)', 'generate_series(1,12,5) k(k)', 'k.k'),
