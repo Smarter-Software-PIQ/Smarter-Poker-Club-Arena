@@ -8,13 +8,15 @@
  * ITS ONLY ALLOWED TO BE USED ONCE, THEN DISAPPEARS. (FUTURE DEPOSIT BONUSES,
  * CAN AND WILL APPEAR IN THE FUTURE) BUT ONLY ONE TIME 25%".
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import sharp from 'sharp';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ClubPromotions from '../src/components/lobby/ClubPromotions';
 import { clearClubPromoReady } from '../src/lib/clubPromoReady';
 import { microTaskStartPath, readEarnFeedBundle } from '../src/lib/earnDiamondsFeed';
+import { promoMastUrl } from '../src/lib/promoArt';
 import { vipDollarOfferOpen, type VipMenuOffer } from '../src/lib/vipMenuOffer';
 
 const mock = vi.hoisted(() => ({
@@ -282,9 +284,28 @@ it('wears the promotions painting on the mast, with no status line above the pil
   expect(source).not.toContain('<PageBar');
   expect(source).toContain('panoramaSrc={promoMastUrl()}');
   expect(source).not.toContain('area="control"');
-  expect(existsSync('public/assets/promotions/promo-header-mast-v1.webp')).toBe(true);
   // The pills are the first thing under the mast.
   const afterMast = source.split('<ArenaWorkspaceHeader')[1] ?? '';
   const nextElement = afterMast.match(/\n {6}<[a-z]+[^>]*>/i)?.[0];
   expect(nextElement).toContain('className="promo-view-pills"');
+});
+
+it('keeps the crown, chips and gift clear of the "?" key on a phone', async () => {
+  // On a 390px phone the mast's painting is a 235 x 88 box, 6px in from the
+  // right, filled by a centred cover crop; the help key starts at 340px.
+  const [phone, box, tall, inset, helpKey] = [390, 235, 88, 6, 340];
+  const file = `public/assets/promotions/${promoMastUrl().split('/').pop()}`;
+  const { data, info } = await sharp(file).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const scale = Math.max(box / info.width, tall / info.height);
+  const cropped = (info.width * scale - box) / 2;
+  const underKey = (helpKey - (phone - inset - box) + cropped) / scale;
+  let clear = 0;
+  let covered = 0;
+  data.forEach((light, i) => {
+    if (light <= 150) return;
+    if (i % info.width >= underKey) covered += 1;
+    else if (i % info.width > info.width * 0.45) clear += 1;
+  });
+  expect(clear).toBeGreaterThan(4000);
+  expect(covered / clear).toBeLessThan(0.06);
 });

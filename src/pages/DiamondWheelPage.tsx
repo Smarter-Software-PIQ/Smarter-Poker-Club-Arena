@@ -21,6 +21,7 @@ import {
 import { diamondGameTitle } from '../utils/diamondGameTitles';
 import { useLiveBonusGuard } from '../hooks/useLiveBonusGuard';
 import BonusReplayLibrary from '../components/games/BonusReplayLibrary';
+import EasyTaskOffer from '../components/lobby/EasyTaskOffer';
 import DiamondSpinsTabs from '../components/games/DiamondSpinsTabs';
 /** The player chooses an entry, then watches a committed server result open.
  * Free entries retain their welcome or claimed Daily Bonus identity. */
@@ -1748,7 +1749,12 @@ export default function DiamondWheelPage() {
               {`Spin ${Math.min(autoRun.done + 1, autoRun.total)} Of ${autoRun.total}. Won So Far: ${wheelRunSoFar(autoRun)}`}
             </p>
           ) : blocker ? (
-            <p role="status">{blocker}</p>
+            <>
+              <p role="status">{blocker}</p>
+              {shortOfDiamonds && !holding && !spinning && (
+                <EasyTaskOffer userId={user?.id} clubId={routeClubId} onOpen={navigate} />
+              )}
+            </>
           ) : recovering ? (
             <p role="status">Recovering Your Previous Spin.</p>
           ) : lastResult && !spinning ? (

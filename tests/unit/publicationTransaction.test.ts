@@ -24,6 +24,7 @@ const moved = [
   'retain-runtime',
   'publish-to-app',
   'publish-to-origin',
+  'undo-client',
   'publish-record-gateway',
   'bootstrap-record-gateway',
   'install-record-gateway-credentials',
@@ -260,8 +261,13 @@ describe('one publication transaction follows parallel preparation', () => {
         }
         body.steps = body.steps.map((step: any) => (step === steps[0] ? { ...step, run } : step));
       };
+      // 2026-12-25: client-undo, pinned by
+      // tests/players-can-be-put-back-on-the-last-good-client.law.test.ts.
       if (key === 'publish-needed')
-        withoutReviewedAddition('Resolve the tip of main', [['|private-record-rebind)', ')']]);
+        withoutReviewedAddition('Resolve the tip of main', [
+          ['|private-record-rebind)', ')'],
+          ['in client|client-undo|', 'in client|'],
+        ]);
       if (key === 'inspect-record-gateway-host')
         withoutReviewedAddition('Read fixed gateway host metadata without changing host state', [
           [
@@ -331,15 +337,17 @@ describe('one publication transaction follows parallel preparation', () => {
         });
       }
 
-      if (key === 'client-tests' || key === 'build-and-store') {
+      if (key === 'publish-needed' || key === 'client-tests' || key === 'build-and-store') {
         // Added 2026-12-25: the packs an earlier publication kept go in place
         // before the unchanged checkout. Independently exercised by
         // tests/a-publish-checkout-starts-from-kept-packs.law.test.ts.
-        expect(body.steps.slice(0, 2).map((step: any) => step.name)).toEqual([
+        // publish-needed resolves the tip of main first.
+        const at = key === 'publish-needed' ? 1 : 0;
+        expect(body.steps.slice(at, at + 2).map((step: any) => step.name)).toEqual([
           'Restore the packs an earlier publication kept',
           'Start the checkout from them',
         ]);
-        body.steps = body.steps.slice(2);
+        body.steps.splice(at, 2);
       }
 
       if (key === 'build-and-store') {
@@ -359,6 +367,21 @@ describe('one publication transaction follows parallel preparation', () => {
       }
 
       if (key === 'publish-to-origin') {
+        // 2026-12-25: this job checks out only what it reads and the origin is sent only
+        // what changed. Both are exercised for real by
+        // tests/a-publish-sends-only-what-changed.law.test.ts; every other byte keeps its pin.
+        const [checkout] = body.steps;
+        expect(checkout.with['sparse-checkout-cone-mode']).toBe(false);
+        delete checkout.with['sparse-checkout-cone-mode'];
+        delete checkout.with['sparse-checkout'];
+        const send = body.steps.find((step: any) => step.id === 'immutable_publish');
+        const [before, after] = send.run.split(
+          /#\n# WHAT DID NOT CHANGE IS NOT SENT AGAIN[\s\S]*?its ETag\.\n/
+        );
+        expect(after.startsWith('timeout 240s rsync -rlpz --checksum --delete --fsync ')).toBe(
+          true
+        );
+        send.run = before + after.replace('rsync -rlpz --checksum', 'rsync -az');
         // Independently exercised by mttPayoutPublication.test.ts; the original
         // transaction snapshot must remain identical after this narrow addition.
         const additions = [

@@ -36,7 +36,7 @@
  */
 import { resolve } from 'node:path';
 import { supabaseServerHeaders } from './supabase-auth-headers.mjs';
-import { extractLatestFunctionBody, sqlBodyMd5 } from './verify-alarm-drill-and-cron-watch.mjs';
+import { currentFunctionBody, sqlBodyMd5 } from './verify-alarm-drill-and-cron-watch.mjs';
 
 const args = process.argv.slice(2);
 const AS_JSON = args.includes('--json');
@@ -94,15 +94,22 @@ async function checkWatchedGuardDrift() {
   const migrationsDir = resolve(process.cwd(), 'supabase/migrations');
   const drifts = [];
   for (const row of rows) {
-    const latest = extractLatestFunctionBody(migrationsDir, row.qualified_name);
+    const latest = currentFunctionBody(migrationsDir, row.qualified_name);
     if (!latest) continue;
+    if (latest.unread.length > 0) {
+      const which = latest.unread.map((u) => `${u.file} (${u.why})`).join(', ');
+      throw new Error(
+        `COULD NOT TELL whether ${row.qualified_name} is what main says: ${which}. ` +
+          'Restate the whole function in a migration, or teach currentFunctionBody that edit.'
+      );
+    }
     const expected = sqlBodyMd5(latest.body);
     if (row.normalized_md5 !== expected) {
       drifts.push({
         qualified_name: row.qualified_name,
         live_md5: row.normalized_md5,
         git_md5: expected,
-        git_file: latest.file,
+        git_file: [latest.file, ...latest.edits].join(' + '),
       });
     }
   }
