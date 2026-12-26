@@ -19,10 +19,12 @@ const state = vi.hoisted(() => ({
   retainExit: false,
   feed: vi.fn(),
 }));
-vi.mock('../../src/lib/earnDiamondsFeed', () => ({
-  readEarnDiamondsFeed: state.feed,
-  visibleStarters: (feed: { starters?: string[] }) => feed.starters ?? [],
+vi.mock('../../src/lib/earnDiamondsFeed', async (original) => ({
+  ...(await original<typeof import('../../src/lib/earnDiamondsFeed')>()),
+  readPlayerTasks: state.feed,
+  visibleStarters: (feed: { starters?: object[] }) => feed.starters ?? [],
 }));
+vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
 vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: state.user }) }));
 vi.mock('../../src/hooks/useDiamondGamesEntry', () => ({
   useDiamondGamesEntry: () => ({ entry: state.entry }),
@@ -259,16 +261,22 @@ describe('the first deposit bonus leads when the club offers one', () => {
   });
 
   it('offers a quick task to a player who cannot afford a spin, reading the tasks only once shown', async () => {
-    state.feed.mockResolvedValue({ starters: ['ogads:1'] });
+    state.feed.mockResolvedValue({
+      starters: [{ id: 'ogads:1', title: 'Weather', payoutDiamonds: 38, estimatedMinutes: null }],
+    });
     state.deposit = { settled: false, offer: null };
     const view = bust({ bust_prompt: false, out_of_chips: true, member_chips: 0, diamonds: 3 });
     expect(state.feed).not.toHaveBeenCalled();
     state.deposit = { settled: true, offer };
     view.rerender(<DiamondBustPrompt clubId="club-a" />);
     // Its place is kept from the start, so nothing moves under a thumb.
-    expect(document.querySelector('.diamond-bust-prompt__task')).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: 'Earn Diamonds With A Quick Task' }));
-    expect(state.navigate).toHaveBeenCalledWith('/clubs/club-a/promotions?view=micro');
+    expect(document.querySelector('.easy-task')).toBeTruthy();
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Earn 38 Diamonds With An Easy Task/ })
+    );
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/clubs/club-a/promotions?view=micro&task=ogads%3A1'
+    );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -277,7 +285,7 @@ describe('the first deposit bonus leads when the club offers one', () => {
     bust({ bust_prompt: false, out_of_chips: true, member_chips: 0, diamonds: 3 });
     await act(async () => undefined);
     expect(state.feed).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('Earn Diamonds With A Quick Task')).not.toBeInTheDocument();
+    expect(screen.queryByText(/With An Easy Task/)).not.toBeInTheDocument();
     cleanup();
     sessionStorage.clear();
     bust({ bust_prompt: true, member_chips: 0, diamonds: 40 });

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { promoBannerUrl, showFallbackArt } from '../../lib/promoArt';
 import {
   TASK_STAGES,
@@ -12,6 +12,7 @@ import {
   type EarnCompletedOffer,
   type EarnInProgressOffer,
 } from '../../lib/earnDiamondsFeed';
+import { screenshotProof } from '../../utils/screenshotProof';
 import './ClubPromotions.css';
 import './MicroTasksGuide.css';
 
@@ -64,7 +65,20 @@ function TaskHelp({
   const field = useId();
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [picture, setPicture] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const addKey = useRef<HTMLButtonElement>(null);
   const [answer, setAnswer] = useState<{ ok: boolean; words: string } | null>(null);
+  const choose = async (chosen: File | undefined) => {
+    if (!chosen) return;
+    setReading(true);
+    setAnswer(null);
+    const ready = await screenshotProof(chosen);
+    setReading(false);
+    if (ready) setPicture(ready);
+    else setAnswer({ ok: false, words: 'This Picture Could Not Be Read. Try A Different One.' });
+  };
   if (answer?.ok) {
     return (
       <p className="micro-help__said" role="status">
@@ -77,10 +91,10 @@ function TaskHelp({
       className="micro-help"
       onSubmit={(event) => {
         event.preventDefault();
-        if (busy) return;
+        if (busy || reading) return;
         setBusy(true);
         setAnswer(null);
-        void askForTaskHelp(item, note).then((next) => {
+        void askForTaskHelp(item, note, { picture: picture ?? undefined }).then((next) => {
           setBusy(false);
           setAnswer(next);
           if (next.ok) onSent();
@@ -95,9 +109,46 @@ function TaskHelp({
         maxLength={500}
         onChange={(event) => setNote(event.target.value)}
       />
+      <input
+        ref={file}
+        type="file"
+        accept="image/*"
+        hidden
+        aria-label="Screenshot"
+        onChange={(event) => {
+          void choose(event.target.files?.[0]);
+          // The same file can be chosen again after it was removed.
+          event.target.value = '';
+        }}
+      />
+      {picture && (
+        <div className="micro-help__proof">
+          <img src={picture} alt="Your Screenshot" />
+          <button
+            type="button"
+            onClick={() => {
+              setPicture(null);
+              setAnswer(null);
+              requestAnimationFrame(() => addKey.current?.focus());
+            }}
+          >
+            Remove Screenshot
+          </button>
+        </div>
+      )}
       {answer && <p role="alert">{answer.words}</p>}
       <div className="arena-switch">
-        <button type="submit" disabled={busy}>
+        {!picture && (
+          <button
+            ref={addKey}
+            type="button"
+            disabled={reading || busy}
+            onClick={() => file.current?.click()}
+          >
+            {reading ? 'Reading Picture' : 'Add A Screenshot (Optional)'}
+          </button>
+        )}
+        <button type="submit" className="micro-progress__continue" disabled={busy || reading}>
           {busy ? 'Sending' : 'Send Help Request'}
         </button>
       </div>
@@ -128,7 +179,7 @@ export function InProgressRow({
     <article className="micro-progress arena-ledger-row" aria-label={item.title}>
       <Thumb image={item.image} />
       <div className="micro-progress__body">
-        <h4>{item.title}</h4>
+        <h3>{item.title}</h3>
         <p>
           {microTaskTimeLine(item)} · <b>{item.payoutDiamonds.toLocaleString('en-US')} Diamonds</b>
         </p>
@@ -197,7 +248,7 @@ export function CompletedRow({ item }: { item: EarnCompletedOffer }) {
     <article className="micro-progress arena-ledger-row" aria-label={item.title}>
       <Thumb image={item.image} />
       <div className="micro-progress__body">
-        <h4>{item.title}</h4>
+        <h3>{item.title}</h3>
         <p>
           {item.categoryLabel}
           {!item.stage && ` · ${item.status === 'screened_out' ? 'Screen-Out Paid' : 'Credited'}`}

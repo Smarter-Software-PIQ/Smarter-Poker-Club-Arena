@@ -13,8 +13,9 @@
  */
 
 import { supabase } from './supabase';
-import { IS_NATIVE_BUILD } from './appBase';
+import { IS_NATIVE_BUILD, publicOrigin } from './appBase';
 import { reportError } from '../utils/errorReporter';
+import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { titleCase } from '../utils/titleCase';
 
 export const EARN_DIAMONDS_FEED_PATH = '/api/offerwall/feed';
@@ -25,6 +26,8 @@ export const OFFERWALL_ACTIVITY_PATH = '/api/offerwall/activity';
 export const OFFERWALL_RATE_PATH = '/api/offerwall/rate';
 export const OFFERWALL_SAVED_PATH = '/api/offerwall/saved';
 export const OFFERWALL_HELP_PATH = '/api/offerwall/help';
+export const OFFERWALL_SEND_PATH = '/api/offerwall/send-to-phone';
+export const OFFERWALL_ART_PATH = '/api/offerwall/art';
 export const PLAYER_SURVEY_PATH = '/hub/player-survey';
 export const EARN_DIAMONDS_PAGE_PATH = '/hub/smarter-rewards';
 export const MICRO_TASK_PAGE_SIZE = 48;
@@ -39,6 +42,8 @@ const LOCAL_SAVED_PENDING_PREFIX = 'sp_micro_tasks_saved_pending_';
 const LOCAL_COMPLETED_SNAPSHOT_PREFIX = 'sp_micro_tasks_completed_snapshot_';
 const MISSING_CLAIM_WAIT_MS = 24 * 60 * 60 * 1000;
 const FAST_CREDIT_MAX_MINUTES = 15;
+/** A server that says nothing for this long is treated as one that cannot be reached. */
+const OFFERWALL_WAIT_MS = 20_000;
 
 export type MicroTaskOfferCategory =
   | 'surveys'
@@ -133,6 +138,9 @@ export type EarnGoal = {
   offerIds: string[];
 };
 
+/** Up to three tasks like the one that paid last. */
+export type EarnBecause = { title: string; offerIds: string[] };
+
 export type EarnRecentPayout = { name: string; diamonds: number; at: string };
 
 export type EarnFeedStreak = {
@@ -159,10 +167,14 @@ export type EarnOffer = {
   /** The feed's signature over this offer's reward, handed back when it starts. */
   listingProof?: string;
   image: string;
+  /** The app's own picture, served from our origin. It stands in place of our art. */
+  appImage?: string;
   partnerImage?: string;
   category: MicroTaskOfferCategory;
   categoryLabel: string;
   payoutDiamonds: number;
+  /** What the reward is enough for, in the server's words: "Enough For 2 Diamond Spins". */
+  buys?: string;
   /** Null when no partner said how long it takes. Never a guess. */
   estimatedMinutes: number | null;
   typicalCreditMinutes?: number | null;
@@ -258,6 +270,7 @@ export type EarnFeedState = {
   /** Up to three tasks for a first win. */
   starters?: string[];
   goal?: EarnGoal | null;
+  because?: EarnBecause | null;
   recentPayouts?: EarnRecentPayout[];
   /** Saved on the account. Absent when the server does not keep saves. */
   saved?: string[];
@@ -270,7 +283,8 @@ export type PartnerLaunchOutcome =
   | { mode: 'frame'; frameUrl: string }
   | { mode: 'blocked'; fallbackPath: string }
   /** `retry`: nothing was opened or started, and the same press may work next time. */
-  | { mode: 'refused'; error: string; retry?: boolean };
+  /** `ended`: ended, or closed in the player's country, so it leaves the list. */
+  | { mode: 'refused'; error: string; retry?: boolean; ended?: boolean };
 
 function finiteNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
@@ -665,6 +679,18 @@ export function visibleStarters(feed: EarnFeedState): EarnOffer[] {
     .slice(0, 3);
 }
 
+/** The tasks picked for finishing one like them, still open and doable here. */
+export function becausePicks(feed: EarnFeedState): EarnOffer[] {
+  const started = new Set(feed.inProgressOffers.map((item) => item.id));
+  return (feed.because?.offerIds ?? [])
+    .map((id) => feed.offers.find((offer) => offer.id === id))
+    .filter(
+      (offer): offer is EarnOffer =>
+        offer !== undefined && worksHere(offer) && !started.has(offer.id)
+    )
+    .slice(0, 3);
+}
+
 /** "You Are 15 Diamonds From A Diamond Spin". */
 export function goalLine(goal: EarnGoal): string {
   const what = /^(an?|the|your) /i.test(goal.label)
@@ -701,6 +727,20 @@ function normalizeGoal(input: unknown): EarnGoal | null {
   const need = Math.ceil(finiteNumber(raw.need) ?? 0);
   if (!label || target === null || have === null || need <= 0) return null;
   return { label, target, have, need, offerIds: asList(raw.offerIds).map(text).filter(Boolean) };
+}
+
+function normalizeBecause(input: unknown): EarnBecause | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Record<string, unknown>;
+  const title = cleanMicroTaskTitle(text(raw.title));
+  const offerIds = asList(raw.offerIds).map(text).filter(Boolean);
+  return text(raw.title) && offerIds.length > 0 ? { title, offerIds } : null;
+}
+
+/** Our own art route and nothing else: a picture never loads from a partner's site. */
+function appPicture(value: unknown): string | null {
+  const path = text(value);
+  return path.startsWith(`${OFFERWALL_ART_PATH}?`) ? path : null;
 }
 
 function normalizeRecentPayouts(input: unknown): EarnRecentPayout[] {
@@ -1002,6 +1042,7 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     (typicalCreditMinutes !== null && typicalCreditMinutes <= FAST_CREDIT_MAX_MINUTES);
   const eligibilityPills = normalizeEligibilityPills(raw.eligibilityPills ?? raw.eligibility_pills);
   const clickId = text(raw.clickId || raw.click_id);
+  const appImage = appPicture(raw.appImage);
   const { rating, ratingCount } = realPlayerRating(raw);
   const userRating = normalizeRating(raw.userRating ?? raw.user_rating);
   const description = describeMicroTaskFallback({
@@ -1021,10 +1062,12 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     ...(text(raw.details) ? { details: text(raw.details) } : {}),
     ...(text(raw.listingProof) ? { listingProof: text(raw.listingProof) } : {}),
     image: text(raw.image || raw.imageUrl || raw.image_url),
+    ...(appImage ? { appImage } : {}),
     ...(partnerImg ? { partnerImage: partnerImg } : {}),
     category,
     categoryLabel: categoryLabel(rawCategory),
     payoutDiamonds: effectiveDiamonds,
+    ...(text(raw.buys) ? { buys: text(raw.buys) } : {}),
     estimatedMinutes,
     ...(typicalCreditMinutes !== null ? { typicalCreditMinutes } : {}),
     ...(fastCredit ? { fastCredit: true } : {}),
@@ -1375,28 +1418,47 @@ export async function sendPendingSaves(
   }
 }
 
+/** A request that is never waited on forever, so a slow network ends in Try Again. */
+function waitedFetch(fetchImpl: typeof fetch, path: string, init: RequestInit): Promise<Response> {
+  return runWithRequestDeadline((signal) => fetchImpl(path, { ...init, signal }), {
+    timeoutMs: OFFERWALL_WAIT_MS,
+    signal: init.signal ?? undefined,
+  });
+}
+
+/** This player cannot do it any more: its partner ended it, or it is closed where they are. */
+const taskHasEnded = (response: Response, payload: Record<string, unknown>) =>
+  response.status === 410 ||
+  payload.code === 'task_ended' ||
+  payload.code === 'not_in_your_country';
+
+export const TASK_ENDED = 'This Task Has Ended. Please Pick Another One.';
+
 /** One signed-in POST. `error` is the server's words, never its code. */
 async function postOfferwall(
   path: string,
   body: Record<string, unknown>,
   fetchImpl: typeof fetch = fetch
-): Promise<{ ok: boolean; payload: Record<string, unknown>; error: string }> {
-  const failed = (error: string) => ({ ok: false, payload: {}, error });
+): Promise<{ ok: boolean; ended: boolean; payload: Record<string, unknown>; error: string }> {
+  const failed = (error: string, ended = false) => ({ ok: false, ended, payload: {}, error });
   try {
     const { data, error } = await supabase.auth.getSession();
     if (error) reportError(error, 'earnDiamondsFeed.post_session');
     const token = error ? undefined : data.session?.access_token;
     if (!token) return failed('Sign In Again And Retry.');
-    const response = await fetchImpl(path, {
+    const response = await waitedFetch(fetchImpl, path, {
       method: 'POST',
       credentials: 'same-origin',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    if (response.ok && payload.ok === true) return { ok: true, payload, error: '' };
+    if (response.ok && payload.ok === true) return { ok: true, ended: false, payload, error: '' };
     const said = text(payload.error);
-    return failed(said && !/^[A-Z0-9_]+$/i.test(said) ? titleCase(said) : '');
+    return failed(
+      said && !/^[A-Z0-9_]+$/i.test(said) ? titleCase(said) : '',
+      taskHasEnded(response, payload)
+    );
   } catch {
     return failed('');
   }
@@ -1406,11 +1468,17 @@ async function postOfferwall(
 export async function askForTaskHelp(
   item: Pick<EarnInProgressOffer, 'provider' | 'id'> & { offerId?: string },
   note: string,
-  opts: { fetchImpl?: typeof fetch } = {}
+  /** `picture`: a JPEG data URL from screenshotProof. */
+  opts: { picture?: string; fetchImpl?: typeof fetch } = {}
 ): Promise<{ ok: boolean; words: string }> {
   const answer = await postOfferwall(
     OFFERWALL_HELP_PATH,
-    { provider: item.provider, offerId: item.offerId || item.id, note: note.trim() },
+    {
+      provider: item.provider,
+      offerId: item.offerId || item.id,
+      note: note.trim(),
+      ...(opts.picture ? { proof: { dataUrl: opts.picture } } : {}),
+    },
     opts.fetchImpl
   );
   if (!answer.ok) {
@@ -1420,17 +1488,80 @@ export async function askForTaskHelp(
     };
   }
   const ticket = text(answer.payload.ticket);
+  // Said only when a picture was sent: whether it was kept, in the server's words.
+  const proof = (answer.payload.proof ?? {}) as Record<string, unknown>;
+  const said = opts.picture
+    ? titleCase(text(proof.stored === true ? proof.note : proof.error))
+    : '';
+  const about = said ? ` ${said.replace(/[.!?]*$/, '.')}` : '';
   if (answer.payload.duplicate === true) {
     return {
       ok: true,
-      words: `You Already Have A Request Open For This Task.${ticket ? ` Your Ticket Is ${ticket}.` : ''}`,
+      words: `You Already Have A Request Open For This Task.${ticket ? ` Your Ticket Is ${ticket}.` : ''}${about}`,
     };
   }
   return {
     ok: true,
     words: ticket
-      ? `We Have Your Request. Your Ticket Is ${ticket}.`
-      : 'We Have Your Request. Our Team Will Look Into It.',
+      ? `We Have Your Request. Your Ticket Is ${ticket}.${about}`
+      : `We Have Your Request. Our Team Will Look Into It.${about}`,
+  };
+}
+
+/** The address that opens one task: `/promotions?view=micro&task=<offer id>`, or the
+ *  same under `/clubs/<club>`. PromotionsPage reads it. */
+export function microTaskPath(offerId: string, clubId?: string | null): string {
+  const page = clubId ? `/clubs/${clubId}/promotions` : '/promotions';
+  return `${page}?view=micro&task=${encodeURIComponent(offerId)}`;
+}
+
+/** A task that runs only on a phone, read on a computer. */
+export function needsPhone(offer: EarnOffer): boolean {
+  return (
+    detectCurrentDevice() === 'web' &&
+    !worksHere(offer) &&
+    offer.devices.some((device) => device === 'ios' || device === 'android')
+  );
+}
+
+/** "Runs On An iPhone Or iPad", in the partner's own device list. */
+export function phoneLine(offer: Pick<EarnOffer, 'devices'>): string {
+  const ios = offer.devices.includes('ios');
+  const android = offer.devices.includes('android');
+  if (ios && android) return 'Runs On A Phone';
+  return ios ? 'Runs On An iPhone Or iPad' : 'Runs On An Android Phone';
+}
+
+export type SendToPhoneAnswer = {
+  /** A notification went out to the player's own devices. */
+  sent: boolean;
+  words: string;
+  /** The full address a phone camera can open, whatever the server said. */
+  link: string;
+  ended?: boolean;
+};
+
+/**
+ * Sends one task to the player's own phone. When no notification went out, the
+ * same address is there to scan, so this never ends with nothing to do.
+ */
+export async function sendTaskToPhone(
+  offer: Pick<EarnOffer, 'id'>,
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<SendToPhoneAnswer> {
+  const answer = await postOfferwall(OFFERWALL_SEND_PATH, { offerId: offer.id }, opts.fetchImpl);
+  const path =
+    sameOriginPath(text(answer.payload.link)) ?? `/hub/club-arena${microTaskPath(offer.id)}`;
+  const link = `${publicOrigin()}${path}`;
+  if (answer.ended) return { sent: false, words: answer.error || TASK_ENDED, link, ended: true };
+  if (answer.ok && answer.payload.sent === true)
+    return { sent: true, words: 'Sent To Your Phone. Open The Notification There.', link };
+  const scan = 'Scan This With Your Phone To Open The Task.';
+  if (answer.ok) return { sent: false, words: scan, link };
+  return {
+    sent: false,
+    words: `${(answer.error || 'The Notification Was Not Sent').replace(/[.!?]*$/, '.')} ${scan}`,
+    link,
   };
 }
 
@@ -1529,7 +1660,12 @@ const KEY_SHOWS: Record<MicroTaskKey, (offer: EarnOffer, saved: ReadonlySet<stri
 export function listMicroTasks(
   offers: readonly EarnOffer[],
   options: { key: MicroTaskKey; query?: string; saved?: ReadonlySet<string>; allDevices?: boolean }
-): { tasks: EarnOffer[]; elsewhere: number } {
+): {
+  tasks: EarnOffer[];
+  elsewhere: number;
+  /** Read on a computer, and a phone can do every one of those. */
+  onPhone: boolean;
+} {
   const query = text(options.query);
   const saved = options.saved ?? new Set<string>();
   const wanted = offers.filter((offer) =>
@@ -1539,6 +1675,7 @@ export function listMicroTasks(
   return {
     tasks: [...tasks].sort(options.key === 'top' && !query ? byReward : byServer),
     elsewhere: wanted.length - tasks.length,
+    onPhone: wanted.every((offer) => worksHere(offer) || needsPhone(offer)),
   };
 }
 
@@ -1596,6 +1733,7 @@ export function readEarnFeedBundle(
   referralProgress?: EarnFeedReferralProgress | null;
   starters?: string[];
   goal?: EarnGoal | null;
+  because?: EarnBecause | null;
   recentPayouts?: EarnRecentPayout[];
   saved?: string[];
 } {
@@ -1655,6 +1793,7 @@ export function readEarnFeedBundle(
     .map(text)
     .filter((id) => offerLookup.has(id));
   const goal = normalizeGoal(source.goal);
+  const because = normalizeBecause(source.because);
   const recentPayouts = normalizeRecentPayouts(source.recentPayouts);
 
   return {
@@ -1665,6 +1804,7 @@ export function readEarnFeedBundle(
     ...(referralProgress ? { referralProgress } : {}),
     ...(starters.length > 0 ? { starters } : {}),
     ...(goal ? { goal } : {}),
+    ...(because ? { because } : {}),
     ...(recentPayouts.length > 0 ? { recentPayouts } : {}),
     // An account whose saves could not be read has not said it has none.
     ...(Array.isArray(source.saved) && source.savedKnown !== false
@@ -1719,7 +1859,7 @@ export async function readEarnDiamondsFeed(
   }
 
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const response = await fetchImpl(EARN_DIAMONDS_FEED_PATH, {
+  const response = await waitedFetch(fetchImpl, EARN_DIAMONDS_FEED_PATH, {
     method: 'GET',
     credentials: 'same-origin',
     headers: { Authorization: `Bearer ${token}` },
@@ -1777,9 +1917,9 @@ export async function recordMicroTaskStart(
   offer: EarnOffer,
   token: string,
   fetchImpl: typeof fetch = fetch
-): Promise<boolean> {
+): Promise<{ ok: boolean; ended?: string }> {
   try {
-    const response = await fetchImpl(OFFERWALL_ACTIVITY_PATH, {
+    const response = await waitedFetch(fetchImpl, OFFERWALL_ACTIVITY_PATH, {
       method: 'POST',
       credentials: 'same-origin',
       headers: {
@@ -1797,10 +1937,14 @@ export async function recordMicroTaskStart(
         repeatable: offer.repeatable,
       }),
     });
-    return response.ok;
+    if (response.ok) return { ok: true };
+    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    return taskHasEnded(response, payload)
+      ? { ok: false, ended: text(payload.error) || TASK_ENDED }
+      : { ok: false };
   } catch {
     // Our own survey opens without it. A partner's task does not (launchPartnerMicroTask).
-    return false;
+    return { ok: false };
   }
 }
 
@@ -1836,16 +1980,24 @@ export async function launchPartnerMicroTask(
     error: error && !/^[A-Z0-9_]+$/i.test(error) ? error : NOT_OPENED,
     ...(retry ? { retry } : {}),
   });
-  const started = async () => {
-    if (!token || !(await recordMicroTaskStart(offer, token, fetchImpl))) return false;
+  const ended = (words: string): PartnerLaunchOutcome => ({
+    mode: 'refused',
+    error: words && !/^[A-Z0-9_]+$/i.test(words) ? words : TASK_ENDED,
+    ended: true,
+  });
+  /** Null once the start is on record; otherwise why this task may not open. */
+  const start = async (): Promise<PartnerLaunchOutcome | null> => {
+    const answer = token ? await recordMicroTaskStart(offer, token, fetchImpl) : { ok: false };
+    if ('ended' in answer && answer.ended) return ended(answer.ended);
+    if (!answer.ok) return refused('');
     if (!offer.featured) rememberStartedMicroTask(offer, resolvedUserId);
-    return true;
+    return null;
   };
 
   if (directPath) {
-    const recorded = await started();
+    const stopped = await start();
     if (directPath.startsWith(`${OFFERWALL_OUT_PATH}?`)) {
-      if (!recorded) return refused('');
+      if (stopped) return stopped;
       const storeUrl =
         allowedStoreUrl(offer.startUrl) ?? allowedStoreUrl(offer.clickUrl) ?? offer.clickUrl;
       return { mode: 'store', storeOutPath: directPath, storeUrl };
@@ -1863,7 +2015,7 @@ export async function launchPartnerMicroTask(
 
   if (!token) return refused('');
   try {
-    const response = await fetchImpl(buildOfferLaunchPath(offer), {
+    const response = await waitedFetch(fetchImpl, buildOfferLaunchPath(offer), {
       method: 'GET',
       credentials: 'same-origin',
       headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
@@ -1871,6 +2023,7 @@ export async function launchPartnerMicroTask(
     });
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
 
+    if (taskHasEnded(response, body)) return ended(text(body.error));
     if (response.status === 403) {
       return refused(text(body.error) || 'This Micro Task Is Unavailable For Your Account.', false);
     }
@@ -1879,7 +2032,8 @@ export async function launchPartnerMicroTask(
 
     const store = body.mode === 'store' ? allowedStoreUrl(text(body.storeUrl)) : null;
     if (!store && body.mode !== 'frame') return refused('');
-    if (!(await started())) return refused('');
+    const stopped = await start();
+    if (stopped) return stopped;
     if (store) {
       return {
         mode: 'store',

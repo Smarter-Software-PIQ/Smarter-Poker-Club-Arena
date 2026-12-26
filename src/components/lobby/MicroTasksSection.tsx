@@ -34,7 +34,8 @@ export default function MicroTasksSection({
       <div className="micro-head">
         <h2 className="arena-section-title">
           Micro Tasks
-          {feed.status !== 'loading' && <small>{count}</small>}
+          {/* Tasks that could not be read are not zero tasks. */}
+          {(read || (count > 0 && feed.status !== 'loading')) && <small>{count}</small>}
         </h2>
         <button type="button" aria-expanded={howOpen} onClick={() => setHowOpen(!howOpen)}>
           How It Works
