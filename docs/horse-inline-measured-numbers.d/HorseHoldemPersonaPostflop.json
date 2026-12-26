@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseHoldemPersonaPostflop.ts",
+  "rules": {
+    "HOLDEM_MODEL_MEAN_TRAP_FREQUENCY": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "HOLDEM_PERSONA_CBET_SCALE": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "HOLDEM_PERSONA_STAB_SCALE": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "HOLDEM_PERSONA_TRAP_BASE": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "HOLDEM_PERSONA_TRAP_MAX": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents"
+  }
+}

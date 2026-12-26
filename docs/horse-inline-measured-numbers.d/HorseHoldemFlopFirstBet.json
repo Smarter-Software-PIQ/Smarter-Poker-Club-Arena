@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseHoldemFlopFirstBet.ts",
+  "measured": {
+    "HOLDEM_FLOP_FIRST_BET_PRIOR_OPPS": {
+      "whose": "people",
+      "measures": "Pseudo-answers of every shrink step (the table fit's between-player prior strength)."
+    }
+  }
+}

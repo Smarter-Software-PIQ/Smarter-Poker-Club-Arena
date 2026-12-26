@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseOmahaPresumptionMeasured.ts",
+  "measured": {
+    "OMAHA_PEOPLE_PFR_PER_PLAYER": {
+      "whose": "people",
+      "measures": "People's per-player lifetime preflop raise rate (each player once; opponent_hud_profiles 2026-12-08, 20+ opps)."
+    }
+  }
+}

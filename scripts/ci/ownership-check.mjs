@@ -21,7 +21,10 @@
 //     declaring that area's lane;
 //   - FAILS when an EARLIER open pull request already replaces the same
 //     database function, or already claims ('Claim: <id>') a claimed area this
-//     one changes: money, terms or registration (2026-12-24).
+//     one changes: money, terms or registration (2026-12-24);
+//   - FAILS when an EARLIER open pull request already names the same incident
+//     key ('Incident: <key>', claimed first with fn_claim_incident_key), so two
+//     sessions cannot merge two fixes for one problem (2026-12-25).
 // It posts one sticky comment (updated in place, never duplicated) when there
 // is something to say, writes the findings to the job summary and annotations,
 // and exits 1 only for a locked-area or a blocked finding. Every GitHub read is bounded:
@@ -232,6 +235,19 @@ export function declaredAlerts(body) {
   return out;
 }
 
+// 'Incident: <key>': the key claimed with smarter_private.fn_claim_incident_key
+// before the fix was built. 'Incident class:' is another line and never matches.
+export function declaredIncidents(body) {
+  const out = [];
+  for (const m of String(body || '').matchAll(/^[ \t>*_-]*incident(?:[ \t]+key)?[*_]*\s*:[*_]*[ \t]*(.+)$/gim)) {
+    for (const raw of m[1].split(',')) {
+      const key = raw.replace(/[`*]/g, '').trim().toLowerCase();
+      if (/^[a-z0-9][a-z0-9-]{4,118}[a-z0-9]$/.test(key) && !out.includes(key)) out.push(key);
+    }
+  }
+  return out;
+}
+
 export function declaredIncidentClass(body) {
   const m = /^[ \t>*_-]*incident[ \t]+class[*_]*\s*:[*_]*\s*[`*_]*([a-z0-9_]+)/im.exec(body || '');
   return m ? m[1].toLowerCase() : null;
@@ -240,7 +256,7 @@ export function declaredIncidentClass(body) {
 // The decision, from facts only (no network): testable in isolation.
 //   files: [{ path }]  functions: [name]
 //   otherPrs: [{ number, title, functions: [name], alerts: [alertname],
-//                claims: [id], takesOver: [number], migrations: [path], active }]
+//                claims: [id], incidents: [key], takesOver: [number], migrations: [path], active }]
 //   number: this pull request's own number (null: a local run, never refused)
 export function evaluate({ map, files, functions, body, otherPrs = [], number = null }) {
   const findings = [];
@@ -320,6 +336,15 @@ export function evaluate({ map, files, functions, body, otherPrs = [], number = 
       findings.push({ level: 'warn', kind: 'unowned-incident-class', message: `This pull request names incident class \`${alertClass}\`, which alertOwners.byIncidentClass in ops/ownership.json does not map to a lane.` });
     } else if (lane !== owner) {
       findings.push({ level: 'warn', kind: 'alert-owner', lane: owner, message: `Alerts of incident class \`${alertClass}\` are owned by lane \`${owner}\` (this pull request's lane: \`${lane || 'none'}\`). Only the owning lane fixes the alert; hand what you found to \`${owner}\` unless this is its work.` });
+    }
+  }
+  for (const key of declaredIncidents(body)) {
+    const holders = otherPrs.filter((p) => (p.incidents || []).includes(key));
+    const first = holders.filter(blocks);
+    if (first.length) {
+      findings.push({ level: 'blocked', kind: 'claimed-incident', message: `Incident \`${key}\` is already being fixed by open pull request ${named(first)}, which goes first. Read it, hand over what you found and close this one. If the two of you agree this one carries the fix, add \`Takes over: #${first[0].number}\` to this description.` });
+    } else if (holders.length) {
+      findings.push({ level: 'warn', kind: 'claimed-incident-second', message: `Open pull request ${named(holders)} also names incident \`${key}\`.` });
     }
   }
   const alerts = declaredAlerts(body);
@@ -424,7 +449,8 @@ export async function openPrMigrations(token, repo, self, now = Date.now()) {
         .map((f) => f.path);
       const alerts = declaredAlerts(n.body);
       const claims = declaredClaims(n.body);
-      if (migrations.length || alerts.length || claims.length)
+      const incidents = declaredIncidents(n.body);
+      if (migrations.length || alerts.length || claims.length || incidents.length)
         prs.push({
           number: n.number,
           title: n.title,
@@ -432,6 +458,7 @@ export async function openPrMigrations(token, repo, self, now = Date.now()) {
           migrations,
           alerts,
           claims,
+          incidents,
           takesOver: declaredTakeovers(n.body),
           active: Date.parse(n.updatedAt) >= now - BLOCKING_DAYS * 86_400_000,
         });
@@ -535,7 +562,7 @@ async function main() {
   let otherPrs = [];
   let note = '';
   const touched = claimsTouched(map, files.map((f) => f.path), ownFunctions);
-  if ((ownFunctions.length || touched.length || declaredAlerts(body).length) && token && repo && number) {
+  if ((ownFunctions.length || touched.length || declaredAlerts(body).length || declaredIncidents(body).length) && token && repo && number) {
     try {
       const listed = await openPrMigrations(token, repo, number);
       const { prs, truncated } = await attachFunctions(token, repo, listed);

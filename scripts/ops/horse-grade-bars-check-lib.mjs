@@ -12,17 +12,23 @@
 //   - Bar <id> (value|count|identity|no-harm|report): <the bar>
 //   - Power: bar <id>; effect <true mean of a right option>; se-per-day <one day's standard error>; days <n>;
 //     k <k>; [threshold <t>;] chance <as printed by the tool>; from <where effect and se were measured>
+//   - Hidable: bar <id>; hide <bb>; from <the known ground it was measured on>; checked by scripts/ops/horse-hidable-bias.py
 //
 // and flags: a value bar with no Power line; a Power line whose chance, recomputed here, is under the floor (0.90);
 // a stated chance that is not what the arithmetic gives; a Power line planned on another window than the file's;
 // no Window or no Minimum line; an effect or standard error with no stated source. A file in the older free form
 // (no "- Bar" lines) is read by its bar ids: every id that appears on a line with "SE" needs a Power line.
+// A value bar also states the largest error its instrument can hide (2026-12-25: the option guard could hide 17.8 bb between
+// two preflop lines): no Hidable line, one that does not name the check that is run on a MET, or a planned effect that does
+// not exceed it is flagged.
 // A file it cannot read is never "clean". Arithmetic and text only; nothing else is read.
 import { daysForPower, passProbability, seOfDays } from './horse-grade-bar-power-lib.mjs';
 
 export const BARS_POWER_FLOOR = 0.9;
 export const VALUE_KINDS = Object.freeze(['value']);
 export const BAR_KINDS = Object.freeze(['value', 'count', 'identity', 'no-harm', 'report']);
+
+export const HIDABLE_CHECK = 'horse-hidable-bias';
 
 const num = (s) => (s === undefined || s === null || String(s).trim() === '' ? NaN : Number(s));
 
@@ -45,6 +51,7 @@ export function parseBarsFile(text) {
   const bars = [];
   const power = [];
   const minimums = [];
+  const hidable = [];
   let windowLine = null;
   const malformed = [];
   lines.forEach((raw, i) => {
@@ -72,6 +79,9 @@ export function parseBarsFile(text) {
         from: f.from ?? '',
         line: at,
       });
+    } else if ((m = /^- Hidable:\s*(.*)$/.exec(line))) {
+      const f = fieldsOf(m[1]);
+      hidable.push({ bar: f.bar ?? '', hide: num(f.hide), from: f.from ?? '', line: at });
     } else if ((m = /^- Window:\s*(.*)$/.exec(line))) {
       const f = fieldsOf(m[1]);
       if (windowLine) malformed.push(`line ${at}: a second Window line`);
@@ -89,7 +99,7 @@ export function parseBarsFile(text) {
       const lead = /^\s*(?:[-*]\s*)?(?:\*\*)?(B\d+[a-z]?)\b/.exec(raw);
       if (lead && !freeFormValueBars.includes(lead[1])) freeFormValueBars.push(lead[1]);
     });
-  return { bars, power, minimums, window: windowLine, malformed, freeFormValueBars };
+  return { bars, power, hidable, minimums, window: windowLine, malformed, freeFormValueBars };
 }
 
 /**
@@ -212,6 +222,30 @@ export function checkBarsFile(text, { floor = BARS_POWER_FLOOR } = {}) {
         id,
         `bar ${id} is a value bar (mean and standard error) with no "- Power: bar ${id}; ..." line: its chance of passing a right option at the planned window is not stated`
       );
+  for (const id of valueBars) {
+    const h = p.hidable.find((x) => x.bar === id);
+    if (!h || !(h.hide >= 0) || h.from.length < 10) {
+      flag(
+        'NO_HIDABLE_STATED',
+        id,
+        `bar ${id} does not say how large an error its instrument can hide: "- Hidable: bar ${id}; hide <bb, 0 when both actions are realised or on known cards>; from <the known ground>; checked by scripts/ops/${HIDABLE_CHECK}.py"`
+      );
+      continue;
+    }
+    if (!h.from.includes(HIDABLE_CHECK))
+      flag(
+        'HIDABLE_NOT_CHECKED',
+        id,
+        `line ${h.line}: bar ${id}'s Hidable line does not name scripts/ops/${HIDABLE_CHECK}.py, the check run on a MET before its review`
+      );
+    const w = byBar.get(id);
+    if (w && Number.isFinite(w.effect) && !(w.effect - w.threshold > h.hide))
+      flag(
+        'EFFECT_CAN_BE_HIDDEN',
+        id,
+        `line ${h.line}: bar ${id} plans on a true effect of ${w.effect} and its instrument can hide ${h.hide}: a MET would be "not shown", watch-only at most. Fix the instrument first`
+      );
+  }
   if (p.bars.length)
     for (const w of p.power)
       if (w.bar && !p.bars.some((b) => b.id === w.bar))

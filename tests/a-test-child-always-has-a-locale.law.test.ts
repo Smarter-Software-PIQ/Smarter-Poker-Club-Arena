@@ -42,7 +42,7 @@ describe('every child a test starts has a named locale', () => {
   });
 
   it('the shared setup applies it, so every spawned child inherits it', () => {
-    expect(readFileSync(join(ROOT, 'tests/setup.ts'), 'utf8')).toMatch(
+    expect(readFileSync(join(ROOT, 'tests/setupProcess.ts'), 'utf8')).toMatch(
       /Object\.assign\(process\.env, childLocale\(process\.env, process\.platform\)\)/
     );
     expect(process.env.LC_ALL || process.env.LANG).toBeTruthy();

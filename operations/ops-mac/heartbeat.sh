@@ -32,22 +32,23 @@ echo "$(date -u +%FT%TZ) rc=$rc $J" >> $L
 # Bounded per send and never able to fail this heartbeat (heartbeat_snapshot.py).
 python3 -B "$O/heartbeat_snapshot.py" --memory-alerts "$J" >> $L 2>&1 || true
 # A drive that is not mounted has no free_pct (disk_report.py), so the
-# database's under-5% check cannot see it; say so here, once a day per volume.
+# database's under-5% check cannot see it; say so here. problem_key keeps one
+# open row per volume until it is mounted again (20261225162754).
 for V in $(print -r -- "$J" | python3 -c 'import json,sys; d=json.load(sys.stdin).get("disks",{}); print(" ".join(k for k,v in d.items() if isinstance(v,dict) and v.get("mounted") is False))'); do
-  K="volume-not-mounted:ops-mac-studio:$V:$(TZ=America/Chicago date +%Y%m%d)"
-  echo "SELECT public.fn_record_operational_alert('host-heartbeat', :'k', 'HostVolumeNotMounted', 'firing', 'warning', jsonb_build_object('target_task_id','01a09b86-5ba8-7290-8657-1041f13dd3ca','host','ops-mac-studio','volume',:'v'));" | $O/db.sh -v "k=$K" -v "v=$V" -f - >> $L 2>&1
+  P="volume-not-mounted:ops-mac-studio:$V"
+  echo "SELECT public.fn_record_operational_alert('host-heartbeat', :'k', 'HostVolumeNotMounted', 'firing', 'warning', jsonb_build_object('target_task_id','01a09b86-5ba8-7290-8657-1041f13dd3ca','problem_key',:'p','host','ops-mac-studio','volume',:'v'));" | $O/db.sh -v "k=$P:open" -v "p=$P" -v "v=$V" -f - >> $L 2>&1
 done
 for V in $(print -r -- "$J" | python3 -c 'import json,sys; d=json.load(sys.stdin).get("disks",{}); print(" ".join(k for k,v in d.items() if isinstance(v,dict) and v.get("mounted") is True))'); do
   VP="volume-not-mounted:ops-mac-studio:$V:"
   echo "UPDATE public.operational_alert_events SET status = 'resolved', payload = payload || jsonb_build_object('resolved_at', clock_timestamp(), 'resolution', 'volume mounted at heartbeat') WHERE source = 'host-heartbeat' AND alertname = 'HostVolumeNotMounted' AND status = 'firing' AND left(event_key, length(:'p')) = :'p';" | $O/db.sh -v "p=$VP" -f - >> $L 2>&1
 done
 # The install queue must always be running; launchd restarts it, and if it is
-# down at a heartbeat anyway, restart it and raise one alert per hour.
+# down at a heartbeat anyway, restart it and keep one alert open until it runs.
 if ! pgrep -f 'ops/install-queue.sh' >/dev/null; then
   launchctl print gui/$(id -u)/com.smarter-poker.install-queue >/dev/null 2>&1 || launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.smarter-poker.install-queue.plist >> $L 2>&1
   launchctl kickstart gui/$(id -u)/com.smarter-poker.install-queue >> $L 2>&1
-  K="queue-down:ops-mac-studio:$(date -u +%Y%m%dT%H)"
-  echo "SELECT public.fn_record_operational_alert('install-queue', :'k', 'InstallQueueServiceDown', 'firing', 'critical', jsonb_build_object('target_task_id','01a09b86-5ba8-7290-8657-1041f13dd3ca','host','ops-mac-studio','action','kickstarted by heartbeat'));" | $O/db.sh -v "k=$K" -f - >> $L 2>&1
+  K="queue-down:ops-mac-studio"
+  echo "SELECT public.fn_record_operational_alert('install-queue', :'k', 'InstallQueueServiceDown', 'firing', 'critical', jsonb_build_object('target_task_id','01a09b86-5ba8-7290-8657-1041f13dd3ca','problem_key',:'p','host','ops-mac-studio','action','kickstarted by heartbeat'));" | $O/db.sh -v "k=$K:open" -v "p=$K" -f - >> $L 2>&1
 fi
 if pgrep -f 'ops/install-queue.sh' >/dev/null; then
   echo "SELECT public.fn_resolve_operational_alerts('install-queue', 'queue-down:ops-mac-studio:', 'install queue process running at heartbeat');" | $O/db.sh -f - >> $L 2>&1
@@ -76,7 +77,8 @@ echo "SELECT count(public.fn_resolve_operational_alerts('install-queue', j->>'ke
 # "Unregistered API key") and nothing noticed until an agent's production test
 # failed on it. Once per Chicago day env_credentials.py asks Supabase whether
 # each key is accepted (no value is ever printed). A rejected or missing key
-# raises HostEnvCredentialRejected (one row per variable per day); an accepted
+# raises HostEnvCredentialRejected, one open row per variable while it lasts
+# (problem_key, 20261225162754); an accepted
 # one resolves every earlier row for that variable; "unknown" (network, 5xx)
 # does neither.
 CD=$(TZ=America/Chicago date +%Y%m%d); CM="$O/work/env-credentials-$CD.done"
@@ -90,7 +92,7 @@ for name, v in d.get("checks", {}).items():
       CK="env-credential-rejected:ops-mac-studio:$CN"
       case "$CV" in
         rejected|missing)
-          echo "SELECT public.fn_record_operational_alert('host-heartbeat', :'k', 'HostEnvCredentialRejected', 'firing', 'warning', jsonb_build_object('target_task_id','01a09b86-5ba8-7290-8657-1041f13dd3ca','host','ops-mac-studio','variable',:'n','verdict',:'v','http_status',:'s','file','~/Documents/club-arena/.env','action','replace the value from the Supabase dashboard (Project Settings, API keys); never paste it into chat'));" | $O/db.sh -v "k=$CK:$CD" -v "n=$CN" -v "v=$CV" -v "s=$CS" -f - >> $L 2>&1 ;;
+          echo "SELECT public.fn_record_operational_alert('host-heartbeat', :'k', 'HostEnvCredentialRejected', 'firing', 'warning', jsonb_build_object('target_task_id','01a09b86-5ba8-7290-8657-1041f13dd3ca','problem_key',:'p','host','ops-mac-studio','variable',:'n','verdict',:'v','http_status',:'s','file','~/Documents/club-arena/.env','action','replace the value from the Supabase dashboard (Project Settings, API keys); never paste it into chat'));" | $O/db.sh -v "k=$CK:open" -v "p=$CK" -v "n=$CN" -v "v=$CV" -v "s=$CS" -f - >> $L 2>&1 ;;
         accepted)
           # fn_resolve_operational_alerts accepts only its own two sources, so
           # end exactly this check's firing rows for this variable.
@@ -99,6 +101,14 @@ for name, v in d.get("checks", {}).items():
     done
     touch "$CM"
   fi
+fi
+# EVERY OTHER CREDENTIAL, AND WHO CAN READ THE FILES (2026-12-25). Once per
+# Chicago day: each provider is asked whether it still accepts the .env's
+# credential, 14 days ahead where it says when it ends, and no .env file may be
+# readable by the Mac's other accounts. It keeps its own marker and its own
+# alerts (credential_watch.py), and can never fail this heartbeat.
+if [ -f "$O/credential_watch.py" ]; then
+  python3 -B "$O/credential_watch.py" --record >> $L 2>&1 || true
 fi
 # DATABASE INFRASTRUCTURE SAMPLE (cost review 2026-12-10): CPU, memory, swap,
 # disk operations and space, connections and realtime from the project's

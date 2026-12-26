@@ -10,7 +10,7 @@
  *    much of the remaining range folds (blockers);
  *  - a value bet needs his calling part to lose chips to it (equity against it above one half);
  *  - range advantage is a symmetric probability;
- *  - real audited nodes (the deciding Horse's own cards only): off the brain checks, each option alone bets with its
+ *  - real audited nodes (the deciding Horse's own cards only): off the brain checks, the value option alone bets with its
  *    receipt, the other option alone does not; a tournament copy of the same node is unchanged; draws nothing
  *    from the brain's random stream that the option-off decision does not.
  */
@@ -153,7 +153,24 @@ const OTHER: Record<string, string> = {
 };
 
 describe('the opening side is priced: real audited nodes', () => {
-  for (const n of nodes) {
+  it('the bluff option leaves an unread opponent alone where it used to bet the equilibrium anchor', () => {
+    const rng = saveFastRandom();
+    try {
+      // bet on every seed until 2026-12-25; who it does bet at: anOpeningBluffReadsPeopleAndHisOwnRecord.law
+      const bluffs = nodes.filter((n) => n.option === 'holdemOpeningBluffIsPriced');
+      expect(bluffs.length).toBeGreaterThanOrEqual(1);
+      for (const n of bluffs) {
+        const st = stateAt(n.hand, n.hand.actions.find((a) => a.ord === n.ord) as ComplaintAction);
+        const on = replayAt(st, prof, SEEDS, { ...PROD, [n.option]: true });
+        expect(on.kinds).toEqual({ check: SEEDS.length });
+        expect(on.receipts[n.expect] ?? 0).toBe(0);
+      }
+    } finally {
+      restoreFastRandom(rng);
+    }
+  });
+
+  for (const n of nodes.filter((x) => x.option !== 'holdemOpeningBluffIsPriced')) {
     it(`${n.hand.handId} ${n.street}: off checks, ${n.option} bets with its receipt`, () => {
       const rng = saveFastRandom();
       try {

@@ -1,0 +1,24 @@
+{
+  "source": "src/engine/HorseOopReraiseRangeHolds.ts",
+  "measured": {
+    "HORSE_OOP_THREE_BET_WIDTH": {
+      "whose": "horses",
+      "measures": "The Horse's own out-of-position 3-bet range width facing one open, by game (its own measured 3-bet rate, live 2026-11-17..24, OOP-3BET-FOLD-TRACE.md section 4"
+    },
+    "OOP_RERAISE_BLOCKER_MASS": {
+      "whose": "league",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    },
+    "OPENER_ANSWERS_PRIOR": {
+      "whose": "pooled",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header",
+      "populations": "untested"
+    }
+  },
+  "rules": {
+    "OOP_RERAISE_KEEP_MARGIN": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "OOP_RERAISE_PRIOR_OPEN_BAND": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "RERAISE_FOLD_SHARE_CAP_DEFAULT": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "legal": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseBluffIsPricedNeverRolled.ts",
+  "rules": {
+    "PRICED_BLUFF_FOLDED_SHARE_WON": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "PRICED_BLUFF_MAX_FOLD": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}
