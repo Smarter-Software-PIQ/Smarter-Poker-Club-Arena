@@ -278,8 +278,8 @@
       "sha256": "0e9661dc97f699f25859a37e182744ae980e0949b0fa6194f82180d9e5b3b7ff"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 158106,
-      "sha256": "f52cfd5ef1de7eabcf2cfbd2681a88ad0192a8c37221e70a68a208c8be0a2669"
+      "bytes": 159200,
+      "sha256": "8e2940f9e963bf47a6461112d7b10d57f8b901b454d70ecc00958dbf01500e57"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
@@ -3163,16 +3163,16 @@
     "financialRecertification": false,
     "executionPerformed": false
   },
-  "aSilentDownloadReallyEnds_20261226": {
-    "reason": "Reviewed exact diff: the regenerated execution projection differs in one value and its comment. ci.yml's workflow-level GIT_HTTP_LOW_SPEED_LIMIT goes from 1 to 1024 bytes a second, so a code download that only sends keepalives is dropped and asked for again. No job, step, command, permission, runner, database, fixture or accounting input changes.",
+  "aCheckoutThatDidNotFinishIsAskedForAgain_20261226": {
+    "reason": "Reviewed exact diff: the regenerated execution projection differs only in how ci.yml downloads the code. The workflow-level GIT_HTTP_LOW_SPEED_LIMIT goes from 1 to 1024 bytes a second. Each checkout step gains an id, a three minute limit and continue-on-error, and is followed by one identical checkout that runs only when the first did not finish and whose failure still fails the job. The What changed job's own limit goes from 10 to 18 minutes so both fit. The commit checked out, every accounting command, assertion, matrix, permission, runner, database input and historical result are unchanged; source identity only, no financial recertification.",
     "changes": [
       {
         "path": "scripts/qualification/ci-accounting-inputs.json",
         "kind": "sha256",
         "previous": "bd0aabd56e628e2d267b7471d13335bb7b9c7ce4d2d828634e3d94432fbe048d",
-        "current": "f52cfd5ef1de7eabcf2cfbd2681a88ad0192a8c37221e70a68a208c8be0a2669",
+        "current": "8e2940f9e963bf47a6461112d7b10d57f8b901b454d70ecc00958dbf01500e57",
         "previousBytes": 157863,
-        "currentBytes": 158106
+        "currentBytes": 159200
       }
     ],
     "financialRecertification": false,
