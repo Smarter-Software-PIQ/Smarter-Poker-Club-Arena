@@ -5071,7 +5071,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
           legalActions: boundedActions.legalActions,
         });
         // 2026-11-19 (LIVEGRADE CR-1): the liveness fold of a PLO4/PLO5 cash
-        // seat facing a person's wager is priced first; a call that pays is
+        // seat facing a wager is priced first; a call that pays is
         // taken (HorseOmahaFacingBetEquity.omahaFallbackPricedCall). Where the
         // math core owns the decision (coreRecovered above) COREGUARD's
         // computation decides and this pricing is not asked.

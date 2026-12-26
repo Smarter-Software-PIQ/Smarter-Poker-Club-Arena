@@ -47,7 +47,7 @@ import {
 import {
   withOmahaPricedMode,
   OMAHA_PRICED_MODE_OFF,
-  omahaOpponentKindOf,
+  omahaPeopleReferenceFor,
   omahaPricedModeNow,
 } from './HorseOmahaPricedMode.js';
 import {
@@ -186,9 +186,9 @@ export function omahaPricedReadOfUser(
       pooled,
       env ? { bet: env.betCheckedTo.mean, foldToBet: env.foldToBet.mean } : null,
       omahaPricedStreetRatesOf(userId, gs),
-      // his kind (a person or a Horse): every prior and reference rate is his kind's
-      // (omahaPricedPriorsByOpponentKind on; off: unknown kind, the #11212 read)
-      opts.omahaPricedPriorsByOpponentKind === true ? omahaOpponentKindOf(gs, userId) : null,
+      // omahaPricedPriorsByOpponentKind on: every prior and reference rate is people's, for every opponent
+      // (off: no population named, the #11212 read)
+      opts.omahaPricedPriorsByOpponentKind === true ? omahaPeopleReferenceFor(userId) : null,
       stage === 'flop' || stage === 'turn' || stage === 'river' ? stage : undefined
     );
   } catch {

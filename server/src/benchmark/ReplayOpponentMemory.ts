@@ -37,6 +37,7 @@ import {
   type HorseMindSandbox,
 } from '../engine/HorseMind.js';
 import { restoreFastRandom, seedFastRandom } from '../engine/HorseEval.js';
+import { seedHorseBetSizeRandom } from '../engine/horsePublicBetSize.js';
 import { harnessStreamSeedFor } from '../engine/harnessStreamSeed.js';
 import {
   drainFires,
@@ -543,7 +544,11 @@ export function replayAtWithMemory(
     return { scoped, branchNote };
   };
   for (const seed of seeds) {
-    seedFastRandom(harnessStreamSeedFor(seeds, nodeKey, seed));
+    const stream = harnessStreamSeedFor(seeds, nodeKey, seed);
+    seedFastRandom(stream);
+    // the size stream is the operating system's at load: unseeded, a rule that draws from it (omahaBetSizeByPublicState)
+    // answered the same job differently on every run. Its seed is derived as the cross-build replay derives it.
+    seedHorseBetSizeRandom((stream ^ 0x5bd1e995) >>> 0);
     const { scoped, branchNote } = decideOnce();
     const captured = scoped.value;
     (out.handReceipts ??= []).push(

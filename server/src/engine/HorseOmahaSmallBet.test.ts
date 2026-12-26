@@ -149,21 +149,17 @@ describe('omahaSmallBetIsPriced off', () => {
 
 describe('the response curve', () => {
   const read = omahaCardImpactRead(null);
-  it('is the model level at the reference bet and the measured shape elsewhere, for a person and a Horse apart', () => {
-    for (const street of ['turn', 'river'] as const)
-      for (const horse of [false, true]) {
-        const c = omahaSmallBetCurve('plo5', street, horse, read)!;
-        const ref = omahaCardImpactResponseOf(c, OMAHA_SMALL_BET_READ_REFERENCE_SHARE);
-        expect(ref.cont).toBeCloseTo(1 / (1 + OMAHA_SMALL_BET_READ_REFERENCE_SHARE), 6);
-        expect(c[0]).toMatchObject({ share: 0, cont: 1 });
-        for (const p of c) {
-          expect(p.raise).toBeGreaterThanOrEqual(0);
-          expect(p.raise).toBeLessThanOrEqual(p.cont + 1e-12);
-        }
+  it('is the model level at the reference bet and the measured shape of people elsewhere', () => {
+    for (const street of ['turn', 'river'] as const) {
+      const c = omahaSmallBetCurve('plo5', street, false, read)!;
+      const ref = omahaCardImpactResponseOf(c, OMAHA_SMALL_BET_READ_REFERENCE_SHARE);
+      expect(ref.cont).toBeCloseTo(1 / (1 + OMAHA_SMALL_BET_READ_REFERENCE_SHARE), 6);
+      expect(c[0]).toMatchObject({ share: 0, cont: 1 });
+      for (const p of c) {
+        expect(p.raise).toBeGreaterThanOrEqual(0);
+        expect(p.raise).toBeLessThanOrEqual(p.cont + 1e-12);
       }
-    const person = omahaSmallBetCurve('plo5', 'turn', false, read)!;
-    const horse = omahaSmallBetCurve('plo5', 'turn', true, read)!;
-    expect(JSON.stringify(person)).not.toBe(JSON.stringify(horse));
+    }
   });
   it('moves continuously with his measured continue rate', () => {
     const at = (rate: number) =>

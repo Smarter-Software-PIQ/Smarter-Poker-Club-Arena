@@ -49,7 +49,7 @@ import { HorseMind, readScopeOf } from './HorseMind.js';
 import { exploitEnvelopeFor } from './HorseOpponentExploit.js';
 import { preflopRaiseCount } from './HorseOmahaReraisedPot.js';
 import { omahaIsTournamentMode } from './HorseOmahaTournamentScope.js';
-import { omahaOpponentKindOf, type OmahaOpponentKind } from './HorseOmahaPricedMode.js';
+import { omahaPeopleReferenceFor, type OmahaOpponentKind } from './HorseOmahaPricedMode.js';
 import {
   reraiseResponseNodeOf,
   reraiseResponsePosterior,
@@ -354,10 +354,7 @@ export function omahaPreflopReraiseDefenceAnswer(
     ctx.mind,
     {
       preflopRaises: found.spot.preflopRaises,
-      kind: omahaOpponentKindOf(
-        gs as Parameters<typeof omahaOpponentKindOf>[0],
-        found.raiserUserId
-      ),
+      kind: omahaPeopleReferenceFor(found.raiserUserId),
     }
   );
   const verdict = omahaPreflopDefenceVerdict(
