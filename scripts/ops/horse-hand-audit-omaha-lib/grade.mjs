@@ -368,7 +368,7 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
   let measured = null;
   if (judge) {
     const wagered = actTaken === 'bet' || actTaken === 'raise';
-    measured = priceDecision(view, judge, pop, {
+    measured = priceDecision(view, judge, {
       ...opts,
       seed: ((opts.seed ?? 1) + di * 7919 + hand.id.charCodeAt(0) + 15485863) >>> 0,
       rake: opts.rake?.get(hand.bb) ?? RAKE_DEFAULT,
