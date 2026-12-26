@@ -276,7 +276,7 @@ interface CardFaceProps {
 
 /**
  * How far a drag must travel, as a fraction of the card's own width, to be
- * edge-on (--rs-drag = 1). Under a card width the whole squeeze fits under a
+ * face up (--rs-drag = 1). Under a card width the whole squeeze fits under a
  * thumb without leaving the card, which is what a squeeze feels like.
  */
 export const SQUEEZE_DRAG_TRAVEL = 0.9;
@@ -311,7 +311,13 @@ function CardFace({
      generator on the phones 95% of players are holding. The engine hears
      exactly one thing from all this: releaseHold(), via onRelease. */
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ id: number; x: number; y: number; width: number } | null>(null);
+  const dragRef = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    width: number;
+    moved: boolean;
+  } | null>(null);
   const progressRef = useRef(0);
   const writeDrag = (value: number) => {
     progressRef.current = value;
@@ -353,10 +359,11 @@ function CardFace({
   useEffect(() => detach, []);
   const finishDrag = (cancelled: boolean) => {
     if (!dragRef.current) return;
+    const tap = !dragRef.current.moved;
     dragRef.current = null;
     detach();
     setDragging(false);
-    if (!cancelled && progressRef.current >= SQUEEZE_RELEASE_THRESHOLD) {
+    if (!cancelled && (tap || progressRef.current >= SQUEEZE_RELEASE_THRESHOLD)) {
       releaseRef.current();
       return;
     }
@@ -373,7 +380,7 @@ function CardFace({
     const rect = el.getBoundingClientRect();
     const scaleX = el.offsetWidth > 0 ? rect.width / el.offsetWidth : 1;
     const width = scaleX > 0.05 ? rect.width / scaleX : rect.width;
-    dragRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, width };
+    dragRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, width, moved: false };
     try {
       el.setPointerCapture(e.pointerId);
     } catch {
@@ -382,10 +389,13 @@ function CardFace({
     const move = (ev: PointerEvent) => {
       const d = dragRef.current;
       if (!d || d.id !== ev.pointerId) return;
+      // A short deliberate peel springs back. Only stationary presses open.
+      if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 4) d.moved = true;
       writeDrag(squeezeDragProgress(ev.clientX - d.x, ev.clientY - d.y, d.width));
     };
     const up = (ev: PointerEvent) => {
       if (dragRef.current && dragRef.current.id !== ev.pointerId) return;
+      if (ev.type === 'pointerup') move(ev);
       finishDrag(ev.type === 'pointercancel');
     };
     window.addEventListener('pointermove', move, { passive: true });
@@ -477,6 +487,16 @@ function CardFace({
       data-rs-3d={host ? host['data-rs-3d'] : undefined}
       data-rs-animating={host ? host['data-rs-animating'] : undefined}
       data-rs-hold={host ? host['data-rs-hold'] : undefined}
+      data-motion={host?.['data-motion']}
+      onTouchStart={host && interactiveHold ? (event) => event.stopPropagation() : undefined}
+      onClick={
+        host && interactiveHold
+          ? (event) => {
+              // Assistive technology can activate a button without a pointer.
+              if (event.detail === 0) onRelease();
+            }
+          : undefined
+      }
       onPointerDown={host && interactiveHold ? onPointerDown : undefined}
       onKeyDown={host && interactiveHold ? onKeyDown : undefined}
       role={host && interactiveHold ? 'button' : undefined}
@@ -495,21 +515,28 @@ function CardFace({
            change to the reveal cannot land on the felt and miss the replay.
            Two surfaces on a preserve-3d box, plus the edge spine and the
            shadow layer - see SqueezeCard. */
-        <SqueezeCard
-          back={<CardBack size="lg" style={cardBack} />}
-          face={
-            <CardImage
-              card={card}
-              deckStyle={deckStyle}
-              size="lg"
-              isHighlighted={isHighlighted}
-              /* The board is the most-read thing on the felt and is never
+        <>
+          {interactiveHold && (
+            <span aria-hidden="true" className="card-squeeze__hint">
+              Drag Or Tap
+            </span>
+          )}
+          <SqueezeCard
+            back={<CardBack size="lg" style={cardBack} />}
+            face={
+              <CardImage
+                card={card}
+                deckStyle={deckStyle}
+                size="lg"
+                isHighlighted={isHighlighted}
+                /* The board is the most-read thing on the felt and is never
                  off-screen. See CardImage's `loading` note - lazy cost a beat
                  of empty boxes when a MultiTablePage tab was brought forward. */
-              loading="eager"
-            />
-          }
-        />
+                loading="eager"
+              />
+            }
+          />
+        </>
       ) : isFlopDeal ? (
         /*
          * Dan 2026-08-19, bug list item 5: "flops must deal 3 cards face down
@@ -948,6 +975,7 @@ function CommunityCardsComponent({
           }
           preloadImage(cardBackImageUrl(cardBack));
           windowMs = Math.max(windowMs, Math.round(result.durationMs * speed));
+          if (squeezes && result.profile.interactive) windowMs = result.durationMs;
           // EVERY street registers, so an interrupt can reach a flop too.
           activeSqueezeRef.current = result.key;
           if (squeezes) {
@@ -1009,6 +1037,8 @@ function CommunityCardsComponent({
           Math.round((squeeze.profile.durationMs + MOUNT_WINDOW_MARGIN_MS) * speed)
         );
       }
+      if (squeeze?.profile.interactive)
+        windowMs = squeeze.profile.durationMs + MOUNT_WINDOW_MARGIN_MS;
       const remaining = Math.max(50, dealtAtRef.current + windowMs - Date.now());
       const timer = setTimeout(closeWindow, remaining);
       return () => clearTimeout(timer);
@@ -1262,7 +1292,7 @@ function CommunityCardsComponent({
          The cards inside are aria-hidden, because this label already names
          every one of them: without that the board is announced twice, once as
          a sentence and once card by card. */
-      aria-label={`Community Cards: ${cards.length > 0 ? cardsWords(cards) : 'None Dealt'}${rabbitCount > 0 ? `; Rabbit Hunt: ${cardsWords(rabbitCards)}` : ''}${winningHandName ? ` - ${winningHandName}` : ''}`}
+      aria-label={`Community Cards: ${squeezeHold === 'drag' && squeeze ? cardsWords(cards.slice(0, squeeze.index)) + ', Face Down' : cards.length > 0 ? cardsWords(cards) : 'None Dealt'}${rabbitCount > 0 ? `; Rabbit Hunt: ${cardsWords(rabbitCards)}` : ''}${winningHandName ? ` - ${winningHandName}` : ''}`}
     >
       {/* Bible V8 §5.1: Stage label (FLOP/TURN/RIVER) — fades in briefly when cards are dealt */}
       {stageLabel && (

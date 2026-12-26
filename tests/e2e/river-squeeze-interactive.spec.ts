@@ -259,6 +259,7 @@ test.describe('the river squeeze, with a real mouse', () => {
     ).toBeGreaterThan(10);
     // Past the release threshold and let go: it opens the rest of the way.
     await page.mouse.move(cx + box.width * 1.1, cy, { steps: 8 });
+    expect(Math.abs(await rotationY(page, HOST + ' .card-squeeze'))).toBeGreaterThan(150);
     await page.mouse.up();
     await expect(host).toHaveAttribute('data-rs-hold', 'released', { timeout: 2000 });
     await page.waitForTimeout(700);
@@ -311,5 +312,16 @@ test.describe('the river squeeze, with a real mouse', () => {
     const holds = await page.evaluate(() => (window as unknown as { __holds: string[] }).__holds);
     expect(holds, `hold transitions were ${JSON.stringify(holds)}`).toContain('released');
     expect(await page.locator('.community-cards__card').count()).toBe(5);
+  });
+});
+
+test.describe('touchscreen river', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test('tap opens the card without dragging', async ({ page }) => {
+    await openRiver(page, { manualClock: true });
+    const host = page.locator(HOST);
+    await expect(host.getByText('Drag Or Tap')).toBeVisible();
+    await host.tap();
+    await expect(host).toHaveAttribute('data-rs-hold', 'released');
   });
 });

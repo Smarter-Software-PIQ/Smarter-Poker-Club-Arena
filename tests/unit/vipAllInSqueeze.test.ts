@@ -25,6 +25,7 @@ import { CardPresentationEngine } from '../../src/presentation/cardPresentation/
 import { CARD_PRESENTATION_PROFILES } from '../../src/presentation/cardPresentation/profiles';
 import { resolveCardAnimationProfile } from '../../src/presentation/cardPresentation/resolveProfile';
 import {
+  heroInTabledRunout,
   viewerMaySqueeze,
   boardMaySqueeze,
   ALL_IN_SQUEEZE_VIP_REQUIRED_MESSAGE,
@@ -237,6 +238,15 @@ describe("the engine's hold is the player's (releaseHold)", () => {
     e.dispose();
   });
 
+  it('fast motion never cuts the player input time to a quarter', () => {
+    const e = build(0.25);
+    const r = e.presentCard(river, input);
+    now += 1100;
+    vi.advanceTimersByTime(1100);
+    expect(e.releaseHold(r.key)).toBe(true);
+    e.cancel(r.key, 'test');
+  });
+
   it('a late release changes nothing, and a non-interactive presentation ignores it', () => {
     const e = build();
     const r = e.presentCard(river, input);
@@ -295,12 +305,12 @@ describe('the markup carries the hold, and the pixels follow the hand', () => {
     const css = read('src/presentation/cardPresentation/cardSqueeze.css');
     const drag = css.slice(css.indexOf("[data-rs-hold='drag'] .card-squeeze {"));
     expect(drag).toMatch(
-      /animation: none;\s*transform: rotateY\(calc\(var\(--rs-drag, 0\) \* 90deg\)\)/
+      /animation: none;\s*transform: rotateY\(calc\(var\(--rs-drag, 0\) \* 180deg\)\)/
     );
     expect(css).toContain("[data-rs-hold='released'] .card-squeeze {");
     expect(css).toContain('@keyframes ccCardSqueezeFrom');
     const from = css.slice(css.indexOf('@keyframes ccCardSqueezeFrom'));
-    expect(from).toMatch(/0% \{\s*transform: rotateY\(calc\(var\(--rs-drag, 0\) \* 90deg\)\)/);
+    expect(from).toMatch(/0% \{\s*transform: rotateY\(calc\(var\(--rs-drag, 0\) \* 180deg\)\)/);
     // Still compositor-only.
     expect(from.slice(0, from.indexOf('\n}\n'))).not.toMatch(
       /\b(width|height|top|left|margin|padding|box-shadow)\s*:/
@@ -440,4 +450,18 @@ describe('Animation Law 10.6 is intact', () => {
     const src = read('src/presentation/cardPresentation/resolveProfile.ts');
     expect(src).not.toMatch(/skip_animations|animationsOff/);
   });
+});
+
+it('admits the tabled caller and shover before async equity, never a live side pot', () => {
+  const caller = { status: 'active', holeCards: ['Ah', 'Qh'], showCards: true };
+  const shover = { status: 'all_in', holeCards: ['Ks', 'Kd'], showCards: true };
+  expect(heroInTabledRunout([caller, shover], 1)).toBe(true);
+  expect(heroInTabledRunout([caller, shover], 2)).toBe(true);
+  expect(heroInTabledRunout([caller, shover], 0)).toBe(false);
+  expect(heroInTabledRunout([{ ...caller, status: 'folded' }, shover], 1)).toBe(false);
+  expect(heroInTabledRunout([caller, { ...shover, showCards: false }], 1)).toBe(false);
+  expect(heroInTabledRunout([caller, caller], 1)).toBe(false);
+  const page = read('src/pages/TablePage.tsx');
+  expect(page).toContain('slowReveal={tabledRunout || allInEquities.length > 0}');
+  expect(page).toMatch(/heroInRunout =\s*tabledRunout \|\|/);
 });
