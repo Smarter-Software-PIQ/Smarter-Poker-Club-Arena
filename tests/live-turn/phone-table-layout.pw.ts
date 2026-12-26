@@ -59,6 +59,13 @@ const HERO_CARDS: Card[] = [
   { rank: 'T', suit: 'h' },
   { rank: '4', suit: 'c' },
 ];
+const HERO_SIX: Card[] = [
+  ...HERO_CARDS,
+  { rank: '2', suit: 'd' },
+  { rank: '2', suit: 'h' },
+  { rank: '9', suit: 's' },
+  { rank: 'J', suit: 'd' },
+];
 const villain = (n: number) => `0bb0ffee-0000-4000-8000-0000000000${String(60 + n)}`;
 const NAMES = [
   'KingFish',
@@ -81,6 +88,9 @@ interface Scenario {
   lightning?: boolean;
   plo4?: boolean;
   plo5?: boolean;
+  /** A full ring of another game: Omaha by its card count, a second board (a
+   *  double-board bomb pot), a saved note on every opponent. */
+  game?: { cards: 2 | 4 | 5 | 6; boards?: 2; notes?: true };
   pricedOffTurn?: boolean;
   heroAlias?: string;
   heroStack?: number;
@@ -99,10 +109,20 @@ const PORTRAIT_URL: Record<Portrait, string> = {
   initials: '',
 };
 
+function variantOf(s: Scenario): string {
+  if (s.game && s.game.cards > 2) return `plo${s.game.cards}`;
+  return s.plo5 ? 'plo5' : s.plo4 ? 'plo4' : 'nlh';
+}
+const SECOND_BOARD: Card[] = [
+  { rank: 'Q', suit: 'h' },
+  { rank: '7', suit: 's' },
+  { rank: '3', suit: 'd' },
+];
+
 function snapshot(s: Scenario, heroSeat: number) {
   const id = s.lightning ? ROOM : TABLE;
   const omaha = s.plo4 || s.plo5;
-  const variant = s.plo5 ? 'plo5' : s.plo4 ? 'plo4' : 'nlh';
+  const variant = variantOf(s);
   let v = 0;
   const fullRing = Array.from({ length: s.seats }, (_, i) => {
     const seat = i + 1;
@@ -164,7 +184,7 @@ function snapshot(s: Scenario, heroSeat: number) {
       { rank: '8', suit: 'd' },
       { rank: '2', suit: 'c' },
     ],
-    community_cards2: [],
+    community_cards2: s.game?.boards === 2 ? SECOND_BOARD : [],
     community_cards3: [],
     hand_variant: variant,
     bomb_pot_in: s.bombPot ? 3 : null,
@@ -182,7 +202,7 @@ function snapshot(s: Scenario, heroSeat: number) {
     winners: [],
     min_raise: 5,
     last_raise: 5,
-    betting_structure: s.plo5 ? 'pot_limit' : 'no_limit',
+    betting_structure: s.plo5 || (s.game?.cards ?? 2) > 2 ? 'pot_limit' : 'no_limit',
     action_context: `4a4d0000-0000-4000-8000-000000000101:flop:0:${heroSeat}:0`,
     turn_start_time_ms: now,
     turn_duration_ms: 600_000,
@@ -433,6 +453,7 @@ class TableEngine {
       stage,
       dealer_seat: dealerSeat,
       community_cards: stage === 'preflop' ? [] : this.state.community_cards,
+      community_cards2: stage === 'preflop' ? [] : this.state.community_cards2,
       current_bet: Math.max(0, ...Object.values(wagers).map(({ bet }) => bet)),
       players: this.state.players.map((p) => ({
         ...p,
@@ -504,16 +525,18 @@ class TableEngine {
             user_id: PLAYER,
             seat_number: this.heroSeat,
             hand_number: this.state.hand_number,
-            cards: this.s.plo5
-              ? [
-                  ...HERO_CARDS,
-                  { rank: '2', suit: 'd' },
-                  { rank: '2', suit: 'h' },
-                  { rank: 'Q', suit: 's' },
-                ]
-              : this.s.plo4
-                ? [...HERO_CARDS, { rank: '2', suit: 'd' }, { rank: '2', suit: 'h' }]
-                : HERO_CARDS,
+            cards: this.s.game
+              ? HERO_SIX.slice(0, this.s.game.cards)
+              : this.s.plo5
+                ? [
+                    ...HERO_CARDS,
+                    { rank: '2', suit: 'd' },
+                    { rank: '2', suit: 'h' },
+                    { rank: 'Q', suit: 's' },
+                  ]
+                : this.s.plo4
+                  ? [...HERO_CARDS, { rank: '2', suit: 'd' }, { rank: '2', suit: 'h' }]
+                  : HERO_CARDS,
           },
         },
       })
@@ -633,9 +656,9 @@ function backendFor(s: Scenario, heroSeat: number) {
               arena,
               union_id: null,
               tournament_id: null,
-              name: 'NLH 2/5',
+              name: s.game ? `${variantOf(s).toUpperCase()} 2/5` : 'NLH 2/5',
               ...(s.feeder ? { cluster_id: CLUSTER } : {}),
-              game_variant: 'nlh',
+              game_variant: s.game ? variantOf(s) : 'nlh',
               game_type: 'cash',
               status: 'running',
               small_blind: 2,
@@ -684,6 +707,17 @@ function backendFor(s: Scenario, heroSeat: number) {
         { club_id: CLUB, user_id: PLAYER, role: 'member', status: 'active', chip_balance: 5000 },
       ],
       user_table_settings: [{ user_id: PLAYER, auto_time_bank: false }],
+      ...(s.game?.notes
+        ? {
+            player_notes: Array.from({ length: s.seats - 1 }, (_, i) => ({
+              user_id: PLAYER,
+              target_user_id: villain(i + 1),
+              notes: 'Shoves light',
+              color_label: 'red',
+              tags: [],
+            })),
+          }
+        : {}),
       table_seats: s.lightning
         ? []
         : [
