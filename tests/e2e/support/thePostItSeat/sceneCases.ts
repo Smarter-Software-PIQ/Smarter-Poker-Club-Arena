@@ -779,14 +779,30 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
                   };
                 }
               );
-              const misread = pieces.some(({ r, inRow }) => {
-                const px = inRow.x - delta('x') + r.width / 2;
-                const py = inRow.y - delta('y') + r.height / 2;
-                const away = (p: { x: number; y: number }) => Math.hypot(p.x - px, p.y - py);
-                const mine = away(players.find((p) => p.own)!);
-                return players.some((p) => !p.own && away(p) < mine);
-              });
-              const obstructed = blockers.length > 0 || misread;
+              // By how many px the worst piece is nearer someone else; negative is his.
+              const misreadBy = Math.max(
+                ...pieces.map(({ r, inRow }) => {
+                  const px = inRow.x - delta('x') + r.width / 2;
+                  const py = inRow.y - delta('y') + r.height / 2;
+                  const away = (p: { x: number; y: number }) => Math.hypot(p.x - px, p.y - py);
+                  const mine = away(players.find((p) => p.own)!);
+                  return mine - Math.min(...players.filter((p) => !p.own).map(away));
+                })
+              );
+              const obstructed = blockers.length > 0 || misreadBy > 2;
+              // It must move off what it covers or misreads by. Within a hair of
+              // either (a plate 1px away, two players 0.2px apart: browsers round
+              // those differently, 2026-12-26) staying and moving are both right.
+              const mustMove =
+                misreadBy > 2 ||
+                blockers.some((el) => {
+                  const r = el.getBoundingClientRect();
+                  return (
+                    Math.min(x + w.width, r.right) - Math.max(x, r.left) > 0 &&
+                    Math.min(y + w.height, r.bottom) - Math.max(y, r.top) > 0
+                  );
+                });
+              const mayMove = obstructed || misreadBy > -2;
               // What the unslid wager would touch, and by how much, for the report.
               const blockedBy = blockers.map((el) => {
                 const r = el.getBoundingClientRect();
@@ -853,7 +869,9 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
                   ).slice(0, 12),
                 ],
                 obstructed,
-                misread,
+                misreadBy: Math.round(misreadBy * 10) / 10,
+                mustMove,
+                mayMove,
                 blockedBy,
                 unslid: [x, y, w.width, w.height].map((n) => Math.round(n * 10) / 10),
                 // The row slid, or its puck stepped out of it beside the stack.
@@ -877,9 +895,9 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
             const plain = await measure(chair);
             expect(plain.allIn && plain.puck, `${who}: the scene put the chair all in`).toBe(true);
             expect(
-              plain.slid,
-              `${who}: only a blocked wager moves (wager ${plain.box}, unslid ${plain.unslid}, blocked by ${JSON.stringify(plain.blockedBy)}, misread ${plain.misread})`
-            ).toBe(plain.obstructed);
+              plain.slid ? plain.mayMove : !plain.mustMove,
+              `${who}: only a blocked wager moves (wager ${plain.box}, unslid ${plain.unslid}, blocked by ${JSON.stringify(plain.blockedBy)}, misread by ${plain.misreadBy}px)`
+            ).toBe(true);
             expect(
               plain.others,
               `${who}: no wager over a plate, action or card even without notes`
