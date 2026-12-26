@@ -1911,7 +1911,9 @@ export function useProtectedCardLayout(
                 stored &&
                 sameWager(bet, stored) &&
                 aboveHero(box) &&
-                stillOwned &&
+                // Landed chips never move for a wider amount: whose they are was
+                // settled when they landed, and a chair that moves starts over.
+                (stored.landed || stillOwned) &&
                 (!ninePhoneFelt ||
                   (stored.atRail ? wagerOnFeltWithMargin(box, 0) : wagerOnFelt(box))) &&
                 clearsWagerBoard(box, board) &&
