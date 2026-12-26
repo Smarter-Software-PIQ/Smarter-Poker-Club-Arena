@@ -656,11 +656,27 @@ const RETAINED_HAND_REFUSAL_RECHECK_MS = 10 * 60_000;
  * itself once it is two minutes old (hand_submission_dispose_refused_vacated).
  * The engine first asks a few seconds after the refusal, so a ten-minute hold
  * kept six seated players waiting eight minutes for a hand the door could
- * already have closed (table 3517278a). It is asked once when that disposal is
- * due; the same answer then means something else holds it, and the ten-minute
- * clock above applies.
+ * already have closed (table 3517278a). It is asked when that disposal is due.
+ *
+ * One ask was not enough: the door declines to dispose while another disposal
+ * holds the table, answers the same code, and that single miss cost ten more
+ * minutes. So the same answer is asked again every fifteen seconds for five
+ * minutes after the disposal is due. Past that something else holds the hand,
+ * and the ten-minute clock above applies, as it does to every other code.
  */
 const RETAINED_HAND_DISPOSAL_DUE_MS = 2 * 60_000 + 5_000;
+const RETAINED_HAND_DISPOSAL_RETRY_MS = 15_000;
+const RETAINED_HAND_DISPOSAL_RETRY_WINDOW_MS = 5 * 60_000;
+
+/** How long to hold a table that has had this same answer since `codeSince`. */
+function retainedHandRecheckMs(code: string, codeSince: number, now: number): number {
+  if (code !== 'HAND_SUBMISSION_HANDOFF_STATE_CHANGED') return RETAINED_HAND_REFUSAL_RECHECK_MS;
+  const sinceDue = now - codeSince - RETAINED_HAND_DISPOSAL_DUE_MS;
+  if (sinceDue < 0) return -sinceDue;
+  return sinceDue < RETAINED_HAND_DISPOSAL_RETRY_WINDOW_MS
+    ? RETAINED_HAND_DISPOSAL_RETRY_MS
+    : RETAINED_HAND_REFUSAL_RECHECK_MS;
+}
 /**
  * `stage_resume` (multi-day, 2026-09-24): a BAGGED event whose next stage is
  * due. The manager claims the stage resume receipt, seats every entitlement,
@@ -874,7 +890,10 @@ export class GameServer {
    * durable state: the refusal code and when the table may be asked again.
    * Optional so a bare test server needs no setup; created on first hold.
    */
-  private retainedHandHolds?: Map<string, { code: string; until: number; heldSince?: number }>;
+  private retainedHandHolds?: Map<
+    string,
+    { code: string; until: number; heldSince?: number; codeSince?: number }
+  >;
   /** One caller-selected protocol-2 generation reused by one causal admission retry. */
   private directTableAdmissionLeaseGenerations = new Map<string, string>();
   /** Exact acquired generations whose local proof expired before admission. */
@@ -2105,14 +2124,13 @@ export class GameServer {
     const holds = (this.retainedHandHolds ??= new Map());
     const previous = holds.get(tableId);
     const now = Date.now();
-    const recheckMs =
-      !previous && code === 'HAND_SUBMISSION_HANDOFF_STATE_CHANGED'
-        ? RETAINED_HAND_DISPOSAL_DUE_MS
-        : RETAINED_HAND_REFUSAL_RECHECK_MS;
+    const codeSince = previous?.code === code ? (previous.codeSince ?? now) : now;
+    const recheckMs = retainedHandRecheckMs(code, codeSince, now);
     holds.set(tableId, {
       code,
       until: now + recheckMs,
       heldSince: previous?.heldSince ?? now,
+      codeSince,
     });
     // The horse fleet reads this before it seats anyone (retainedHandHolds.ts).
     markRetainedHandHold(tableId);
@@ -2120,8 +2138,8 @@ export class GameServer {
     reportError(
       new Error(
         `Retained hand refused this cash table's start: ${code}. The table is held, ` +
-          `not rebuilt, asked again in ${Math.round(recheckMs / 1_000)} seconds, then every ` +
-          `${RETAINED_HAND_REFUSAL_RECHECK_MS / 60_000} minutes.`
+          `not rebuilt, asked again in ${Math.round(recheckMs / 1_000)} seconds, and at least ` +
+          `every ${RETAINED_HAND_REFUSAL_RECHECK_MS / 60_000} minutes after that.`
       ),
       'GameServer.retained_hand_refusal_holds_table',
       { tableId, code, previousCode: previous?.code ?? null }

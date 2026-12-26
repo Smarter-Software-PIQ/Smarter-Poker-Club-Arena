@@ -179,11 +179,138 @@ export function assignProtectedWagers(
   return visit(options.length) ? (result as CardBox[]) : null;
 }
 
+/**
+ * The joint answer on a squeezed felt, where the search above runs out of
+ * budget while a solution exists: tankoutlaw's puck, his chips and the next
+ * chair's bet fit side by side only one way. It takes each wager's spots that
+ * get in the others' way LEAST first, which reaches a packing in a handful of
+ * steps, then lets every wager slide back to its nearest spot the packing
+ * still allows. Wagers that can never touch are solved apart, so one crowded
+ * corner cannot spend the whole table's budget. Each list is nearest first.
+ */
+export function packProtectedWagers(
+  options: ReadonlyArray<ReadonlyArray<CardBox>>
+): CardBox[] | null {
+  if (options.some((list) => !list.length)) return null;
+  const reach = options.map((list) => {
+    const left = Math.min(...list.map((b) => b.left));
+    const top = Math.min(...list.map((b) => b.top));
+    return {
+      left,
+      top,
+      width: Math.max(...list.map((b) => b.left + b.width)) - left,
+      height: Math.max(...list.map((b) => b.top + b.height)) - top,
+    };
+  });
+  const result: CardBox[] = new Array(options.length);
+  const waiting = new Set(options.keys());
+  while (waiting.size) {
+    const group = [waiting.values().next().value as number];
+    waiting.delete(group[0]);
+    for (let i = 0; i < group.length; i++)
+      for (const other of [...waiting])
+        if (wagerBoxesOverlap(reach[group[i]], reach[other])) {
+          group.push(other);
+          waiting.delete(other);
+        }
+    const chosen = packGroup(group.map((index) => options[index]));
+    if (!chosen) return null;
+    group.forEach((index, i) => (result[index] = chosen[i]));
+  }
+  return result;
+}
+
+function packGroup(lists: ReadonlyArray<ReadonlyArray<CardBox>>): CardBox[] | null {
+  if (lists.length === 1) return [lists[0][0]];
+  // How much of the others' room each spot takes, sampled evenly.
+  const samples = lists.map((list) => {
+    const stride = Math.max(1, Math.ceil(list.length / 60));
+    return list.filter((_, i) => i % stride === 0);
+  });
+  const ordered = lists.map((list, i) =>
+    list
+      .map((box) => ({
+        box,
+        blocks: samples.reduce(
+          (sum, sample, j) =>
+            j === i
+              ? sum
+              : sum +
+                sample.reduce((n, other) => n + Number(wagerBoxesOverlap(box, other)), 0) /
+                  sample.length,
+          0
+        ),
+      }))
+      .sort((a, b) => a.blocks - b.blocks)
+      .map(({ box }) => box)
+  );
+  const placed: Array<CardBox | undefined> = lists.map(() => undefined);
+  let budget = 600;
+  const visit = (pools: CardBox[][], left: number): boolean => {
+    if (!left) return true;
+    if (--budget < 0) return false;
+    let next = -1;
+    for (let i = 0; i < pools.length; i++) {
+      if (placed[i]) continue;
+      if (!pools[i].length) return false;
+      if (next < 0 || pools[i].length < pools[next].length) next = i;
+    }
+    for (const box of pools[next]) {
+      placed[next] = box;
+      const rest = pools.map((pool, i) =>
+        placed[i] ? pool : pool.filter((other) => !wagerBoxesOverlap(box, other))
+      );
+      if (rest.every((pool, i) => placed[i] || pool.length) && visit(rest, left - 1)) return true;
+      if (budget < 0) break;
+    }
+    placed[next] = undefined;
+    return false;
+  };
+  if (!visit(ordered, lists.length)) return null;
+  const packed = placed as CardBox[];
+  for (let pass = 0; pass < 3; pass++)
+    lists.forEach((list, i) => {
+      packed[i] =
+        list.find((box) => packed.every((other, j) => j === i || !wagerBoxesOverlap(box, other))) ??
+        packed[i];
+    });
+  return packed;
+}
+
+function leastCovering(
+  candidates: ReadonlyArray<CardBox>,
+  placed: ReadonlyArray<CardBox | undefined>
+): CardBox | undefined {
+  let best: CardBox | undefined;
+  let least = Infinity;
+  for (const box of candidates) {
+    let covered = 0;
+    for (const other of placed)
+      if (other)
+        covered +=
+          Math.max(
+            0,
+            Math.min(box.left + box.width, other.left + other.width) -
+              Math.max(box.left, other.left)
+          ) *
+          Math.max(
+            0,
+            Math.min(box.top + box.height, other.top + other.height) - Math.max(box.top, other.top)
+          );
+    if (covered < least) {
+      least = covered;
+      best = box;
+    }
+  }
+  return best;
+}
+
 /** Fallback when no joint assignment exists: most-constrained wager first,
  * each taking its best candidate clear of the wagers already placed. When none
- * is clear of them, its best candidate still clears every player, the board
- * and the pot, which beats staying printed over its own player. A wager with
- * no candidate at all is left where it is (undefined). */
+ * is clear of them, it takes the one that covers least of them: each candidate
+ * still clears every player, the board and the pot, and an ALL IN puck that
+ * touches a chip is readable where one lying on the amount is not. A wager
+ * with no candidate at all is left where it is (undefined). */
 export function greedyProtectedWagers(
   options: ReadonlyArray<ReadonlyArray<CardBox>>
 ): Array<CardBox | undefined> {
@@ -193,7 +320,7 @@ export function greedyProtectedWagers(
     result[index] =
       options[index].find((candidate) =>
         result.every((placed) => !placed || !wagerBoxesOverlap(candidate, placed))
-      ) ?? options[index][0];
+      ) ?? leastCovering(options[index], result);
   }
   return result;
 }

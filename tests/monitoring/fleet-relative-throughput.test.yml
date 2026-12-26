@@ -371,6 +371,72 @@
           ],
       },
       {
+        'name': 'One unreadable minute at an engine cutover is not a warming baseline',
+        'interval': '1m',
+        'input_series':
+          [
+            {
+              'series': 'poker_lightning_hands_total{outcome="settled"}',
+              'values': '0+600x12000',
+            },
+            { 'series': 'poker_lightning_admission_policy_fingerprint', 'values': '1+0x12000' },
+            { 'series': 'poker_lightning_admission_policy_collect_ok', 'values': '1+0x5899 0 1+0x6000' },
+            { 'series': 'poker_lightning_admission_policy_collected_timestamp_seconds', 'values': '0+60x12000' },
+            { 'series': 'poker_maintenance_break_active', 'values': '0+0x12000' },
+          ],
+        'promql_expr_test':
+          [
+            {
+              'expr': 'absent(sp:lightning_hands:same_hour_mean_6d)',
+              'eval_time': '5915m',
+              'exp_samples': [{ 'labels': '{}', 'value': 1 }],
+            },
+            {
+              'expr': 'ALERTS{alertname="HorseFleetThroughputBaselineWarming",alertstate="firing"}',
+              'eval_time': '5925m',
+              'exp_samples': [],
+            },
+            {
+              'expr': 'ALERTS{alertname="HorseFleetThroughputBaselineWarming",alertstate="firing"}',
+              'eval_time': '5935m',
+              'exp_samples': [],
+            },
+            {
+              'expr': 'ALERTS{alertname="HorseFleetThroughputBaselineWarming",alertstate="firing"}',
+              'eval_time': '5960m',
+              'exp_samples': [],
+            },
+          ],
+      },
+      {
+        'name': 'A daily hour with Lightning closed has nothing to warm',
+        'interval': '1m',
+        'input_series':
+          [
+            {
+              'series': 'poker_lightning_hands_total{outcome="settled"}',
+              'values': '_x5700 0+0x300',
+            },
+            { 'series': 'poker_lightning_admission_policy_fingerprint', 'values': '1+0x12000' },
+            { 'series': 'poker_lightning_admission_policy_collect_ok', 'values': '1+0x12000' },
+            { 'series': 'poker_lightning_admission_policy_collected_timestamp_seconds', 'values': '0+60x12000' },
+            { 'series': 'poker_maintenance_break_active', 'values': '0+0x12000' },
+          ],
+        'promql_expr_test':
+          [
+            {
+              'expr': 'absent(sp:lightning_hands:same_hour_mean_6d)',
+              'eval_time': '5900m',
+              'exp_samples': [{ 'labels': '{}', 'value': 1 }],
+            },
+            {
+              'expr': 'ALERTS{alertname="HorseFleetThroughputBaselineWarming",alertstate="firing"}',
+              'eval_time': '5900m',
+              'exp_samples': [],
+            },
+          ],
+      },
+      {
         'name': 'A real collapse still pages once three same-policy days exist',
         'interval': '1m',
         'input_series':

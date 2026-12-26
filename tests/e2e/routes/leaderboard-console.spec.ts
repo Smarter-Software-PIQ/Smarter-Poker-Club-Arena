@@ -361,6 +361,13 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
   };
   await selectProfit();
 
+  // The board opens on the scope this account last chose, so a second run on the
+  // same account opens on Global. Pressing Global there loads nothing, and the
+  // wait below never ended (run 51902151868, 2026-12-25). Start from My Clubs.
+  const myClubs = board.getByRole('button', { name: 'My Clubs', exact: true });
+  await myClubs.click();
+  await expect(myClubs).toHaveAttribute('aria-pressed', 'true');
+
   // Use only this browser context's global weekly record. The reserved E2E
   // browser context is disposable; no server-side data is written or changed.
   const cacheKey = await page.evaluate((key) => {
@@ -466,15 +473,24 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
   });
   await expect(firstRankedName).not.toContainText(cachePaintMarker);
 
-  await page.evaluate(
-    ({ key, ttlMs }) => {
+  expect(
+    await page.evaluate((key) => sessionStorage.getItem(key) !== null, cacheKey),
+    'the warm leaderboard cache record should exist before it is expired'
+  ).toBe(true);
+  // Expired by the NEXT document before the app starts, like the marker above.
+  // Expired in this one, a refresh still in flight could store a fresh record
+  // before the reload, and the board then correctly painted it (51902151868).
+  await page.addInitScript(
+    ({ key, ttlMs, once }) => {
+      if (sessionStorage.getItem(once)) return;
       const raw = sessionStorage.getItem(key);
-      if (!raw) throw new Error('Expected the warm leaderboard cache record');
+      if (!raw) return;
       const record = JSON.parse(raw) as { storedAt: number };
       record.storedAt = Date.now() - ttlMs - 1;
       sessionStorage.setItem(key, JSON.stringify(record));
+      sessionStorage.setItem(once, '1');
     },
-    { key: cacheKey, ttlMs: LEADERBOARD_CACHE_TTL_MS }
+    { key: cacheKey, ttlMs: LEADERBOARD_CACHE_TTL_MS, once: 'e2e_cache_expiry_written' }
   );
 
   const expiredRoutes = new HeldRouteLifecycle();
@@ -495,6 +511,10 @@ test('Leaderboard Cache Paints Before Real Revalidation And Expires Safely', asy
       (key) => sessionStorage.getItem(key) === null,
       cacheKey
     );
+    expect(
+      await page.evaluate(() => sessionStorage.getItem('e2e_cache_expiry_written')),
+      'the reloaded document should have opened on an expired record'
+    ).toBe('1');
     expect(expiredKeyWasRemoved, 'an expired record must be evicted before revalidation').toBe(
       true
     );

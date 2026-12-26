@@ -2016,7 +2016,6 @@
             "HorseOmahaMultiwayDiscipline.ts": ["omahaMultiwayRiverCallNeedsStrength"],
             "HorseOmahaPairedRiverPriced.ts": ["omahaPairedBoardRiverIsPriced"],
             "HorseOmahaPricedRules.ts": ["omahaTurnRiverRaiseIsPriced"],
-            "HorsePlo6FacingBetPricedV2.ts": ["plo6FacingBetIsPricedV2"],
             "HorsePlo6MultiwayTurnField.ts": ["plo6FacingBetIsPriced"],
             "HorsePlo6RiverDefence.ts": ["plo6FacingBetIsPriced"],
             "HorsePlo6StrategyCalibration.ts": ["omahaStrategyInPlo6"]
@@ -2026,8 +2025,7 @@
           "omahaFacingBetEv": "On when the number was refuted, and left as it is. With 0.60 on the river in its place 1 of 8,726 recorded PLO decisions changed in 21 days (Dec 1 to 21), a fold that becomes a call: too few to grade.",
           "omahaTurnRiverRaiseIsPriced": "On when the number was refuted, and left as it is. With 0.60 on the river in its place 1 of 8,726 recorded PLO decisions changed in 21 days (Dec 1 to 21), a fold that becomes a call: too few to grade.",
           "omahaStrategyInPlo6": "PLO6 only. PLO6 is its own game and this number was not tested on PLO6 answers; another lane holds that work.",
-          "plo6FacingBetIsPriced": "PLO6 only. PLO6 is its own game and this number was not tested on PLO6 answers; another lane holds that work.",
-          "plo6FacingBetIsPricedV2": "PLO6 only. PLO6 is its own game and this number was not tested on PLO6 answers; another lane holds that work."
+          "plo6FacingBetIsPriced": "PLO6 only. PLO6 is its own game and this number was not tested on PLO6 answers; another lane holds that work."
         }
       },
       "src/engine/HorseHoldemTournamentAllInCall.ts#OVERCALL_SHARE": {

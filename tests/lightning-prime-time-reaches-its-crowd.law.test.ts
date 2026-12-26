@@ -94,9 +94,11 @@ describe('every door a ruled game grows through reads the same ring need', () =>
       /cg\.cluster_mode IN \('must_move', 'pending_on'\)\s+AND public\.fn_lightning_prime_time_active\(cg\.id\)\s+AND coalesce\(\(SELECT r\.players\s+FROM public\.fn_ca_horse_lightning_pool_room\(p_game_id, p_exclude\) r\), 0\)\s+< public\.fn_lightning_prime_time_target\(p_game_id\)\s+\+ greatest\(2, coalesce\(cg\.handedness, 6\)\)/
     );
     const newest = newestTouching('FUNCTION public.fn_ca_lightning_pool_needs_ring');
-    expect([NAME, '20261221174128_lightning_config_peak_afk_and_ring_expansion.sql']).toContain(
-      newest.name
-    );
+    expect([
+      NAME,
+      '20261221174128_lightning_config_peak_afk_and_ring_expansion.sql',
+      '20261225162410_a_lightning_clock_asked_by_every_cash_check_is_planned_once.sql',
+    ]).toContain(newest.name);
     expect(newest.sql).toMatch(
       /cg\.cluster_mode IN \('must_move', 'pending_on'\)\s+AND public\.fn_lightning_prime_time_active\(cg\.id\)\s+AND coalesce\(\(SELECT r\.players\s+FROM public\.fn_ca_horse_lightning_pool_room\(p_game_id, p_exclude\) r\), 0\)\s+< public\.fn_lightning_prime_time_target\(p_game_id\)\s+\+ greatest\(2, coalesce\(cg\.handedness, 6\)\)/
     );

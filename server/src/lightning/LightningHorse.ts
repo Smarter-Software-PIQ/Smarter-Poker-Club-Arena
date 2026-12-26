@@ -426,7 +426,7 @@ export async function decideLightningHorse(
         omahaMathCore: recovered.omahaMathCore,
       });
     // 2026-11-19 (LIVEGRADE CR-1, hand 60117459): the liveness fold of a
-    // PLO4/PLO5 seat facing a person's wager on its own turn is priced first;
+    // PLO4/PLO5 seat facing a wager on its own turn is priced first;
     // a call that pays is taken. An early look keeps the liveness answer.
     const pricedCall =
       toCall > 0 && !turn.earlyLook && asked !== null

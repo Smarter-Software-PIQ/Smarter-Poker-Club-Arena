@@ -137,7 +137,6 @@ const READ_BUT_NOT_HELD = [
   'omahaStrategyInPlo6',
   'omahaTurnRiverRaiseIsPriced',
   'plo6FacingBetIsPriced',
-  'plo6FacingBetIsPricedV2',
 ];
 /** The tables that price a field total, with their cells as the engine reads them. By name: a third is a ruling. */
 const FIELD_TOTALS: Readonly<Record<string, Readonly<Record<string, { se: number }>>>> = {

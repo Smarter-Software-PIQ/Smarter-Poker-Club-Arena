@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPublisherArtifactSha } from './production-e2e-provenance.mjs';
 import { receiptArtifactId } from './client-runtime-retention.mjs';
+import { retentionOvertaken } from './publisher-job-identity.mjs';
 export function publicationMode(raw, run, trigger, repository) {
   const payload = JSON.parse(String(raw));
   if (!Array.isArray(payload.artifacts) || payload.total_count !== payload.artifacts.length)
@@ -44,6 +45,8 @@ const CLIENT_WRITERS = [
   'production / publish-to-origin',
   'production / retain-runtime',
   'production / Publish the app bundle (Capgo OTA)',
+  // Added to the publisher on 2026-12-25; unnamed here, it turned the next gateway run red (51900539240).
+  'production / Put players back on the last good client',
 ];
 const GATEWAY_JOB =
   /^(?:build-record-gateway|production \/ (?:publish-record-gateway|[a-z]+-record-gateway(?:-[a-z]+)?))$/;
@@ -65,6 +68,8 @@ export function nothingPublished(raw) {
     return false;
   if (new Set(jobs.map((j) => j.name)).size !== jobs.length) return false;
   if (gatewayOnly(jobs)) return true;
+  // The caller asks this only of a publisher run that ended in success.
+  if (retentionOvertaken(jobs, 'success')) return true;
   const productionNeverStarted = (j) =>
     ['production', 'client-publication / production'].includes(j.name) &&
     ['cancelled', 'skipped'].includes(j.conclusion) &&

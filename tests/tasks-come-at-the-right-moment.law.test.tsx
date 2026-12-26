@@ -545,6 +545,54 @@ it('reads once more for surveys still on their way, and moves no card', async ()
   }
 });
 
+it('waits for a survey its address names, and says it ended only after the last read', async () => {
+  vi.useFakeTimers();
+  try {
+    let arrives = true;
+    feed = () =>
+      new Response(
+        JSON.stringify(
+          reads() > 1
+            ? { ...base, offers: arrives ? [survey, ...base.offers] : base.offers }
+            : { ...base, surveysPending: true }
+        )
+      );
+    const opened = vi.fn();
+    const show = () =>
+      render(
+        <MemoryRouter>
+          <AccountMicroTasks
+            userId="me"
+            view="micro"
+            onView={vi.fn()}
+            onCount={vi.fn()}
+            openTask="ogads:survey"
+            onOpenedTask={opened}
+          />
+        </MemoryRouter>
+      );
+    show();
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(titles()).toHaveLength(2);
+    expect(screen.queryByText(/This Task Has Ended/)).toBeNull();
+    expect(opened).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByRole('dialog', { name: 'Travel Plans' })).toBeTruthy();
+    expect(opened).toHaveBeenCalledTimes(1);
+    cleanup();
+    vi.mocked(fetch).mockClear();
+    arrives = false;
+    show();
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(screen.getByText('This Task Has Ended. Please Pick Another One.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('reads once when no survey is on its way, and puts new cards after the last one reached', async () => {
   vi.useFakeTimers();
   try {

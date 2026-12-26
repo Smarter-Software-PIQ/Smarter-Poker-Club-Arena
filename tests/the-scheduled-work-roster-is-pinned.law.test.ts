@@ -192,7 +192,9 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // 20261223173500 (Lightning pools are internal and are never announced to players, Dan 2026-12-23).
 // 2026-12-24: 207 -> 208 active: ca-bulk-read-gives-way-10s, scheduled by migration
 // 20261224151102 (argument in that migration's header).
-const ACTIVE_JOBS = 208;
+// 2026-12-24: 208 -> 209 active: ca-horse-top-up-batches, scheduled by migration
+// 20261224172057 (a Horse top-up is paid in bounded batches), listed in the roster header and body.
+const ACTIVE_JOBS = 209;
 const RETAINED_INACTIVE = 2;
 const TOTAL_JOBS = ACTIVE_JOBS + RETAINED_INACTIVE;
 
@@ -236,8 +238,8 @@ describe('the scheduled-work roster is pinned', () => {
     expect(Number(headerValue('retained-inactive'))).toBe(RETAINED_INACTIVE);
   });
 
-  it('210 total is 208 active plus the two rows cron.job keeps inactive', () => {
-    expect(TOTAL_JOBS).toBe(210);
+  it('211 total is 209 active plus the two rows cron.job keeps inactive', () => {
+    expect(TOTAL_JOBS).toBe(211);
     // The two bust sweeps 20260910073355 restored disabled are both of them
     // again: union-weekly-rakeback-close was the third until 20261003101805
     // re-armed jobid 272, and it is now an ACTIVE row of the body instead.

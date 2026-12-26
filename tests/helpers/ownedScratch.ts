@@ -25,6 +25,11 @@ export function scratchWarning(env: NodeJS.ProcessEnv, platform: NodeJS.Platform
 
 /** vitest globalSetup: one line on stderr, never a failure. */
 export default function setup(): void {
+  // Vitest runs this for each project of vitest.config.ts; one run says it once.
+  const said = Symbol.for('club-arena.owned-scratch-said');
+  const run = process as unknown as Record<symbol, boolean>;
+  if (run[said]) return;
+  run[said] = true;
   const warning = scratchWarning(process.env, process.platform);
   if (warning) process.stderr.write(`${warning}\n`);
 }

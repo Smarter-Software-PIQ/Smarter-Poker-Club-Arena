@@ -57,6 +57,7 @@ import {
   PRESUMPTION_PROOF_MIN_OPPS,
   betaCdf,
   exploitEnvelopeFor,
+  presumptionEnvelopeFor,
   maniacRaiseWidth,
   strengthBarForTopShare,
   type ExploitCounters,
@@ -169,12 +170,9 @@ export function omahaTightRead(
   // no more than the average Horse).
   const s = Math.max(0, Math.min(hands, Number(counters.pfr ?? 0)));
   const k = EXPLOIT_PRIOR_STRENGTH;
+  const horse = (presumptionEnvelopeFor(scope, variant) ?? envelope).pfr.mean; // the owner's line does not move
   const disproved =
-    betaCdf(
-      envelope.pfr.mean,
-      envelope.pfr.mean * k + s,
-      (1 - envelope.pfr.mean) * k + (hands - s)
-    ) >= PRESUMPTION_PROOF_CREDIBILITY;
+    betaCdf(horse, horse * k + s, (1 - horse) * k + (hands - s)) >= PRESUMPTION_PROOF_CREDIBILITY;
   // Never a player any preflop statistic reads as wide.
   const wide =
     maniacRaiseWidth(exploit) !== null ||

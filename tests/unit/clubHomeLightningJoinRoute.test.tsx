@@ -148,7 +148,7 @@ const newClub = () => ({
   union_id: null,
   is_union: false,
   opening_checklist_started_at: '2026-09-20T10:00:00Z',
-  logo_url: '/hub/club-arena/club-logos/preset-09.webp',
+  logo_url: '/hub/club-arena/club-logos/preset-19.webp',
   avatar_url: null,
   tagline: h.tagline,
   chip_treasury: 100000,
@@ -381,6 +381,55 @@ it('applies saved view held for an open card when it closes, and a later tap sav
   await settle();
   expect(h.pushView).toHaveBeenCalled();
   expect(h.pushView.mock.calls.at(-1)?.[1]).toMatchObject({ tab: 'HOLDEM', favoritesOnly: true });
+});
+
+/* ── AN OPEN CARD FOLLOWS ITS GAME (2026-12-26) ─────────────────────────────
+   A must-move game is listed under its front table's id. PLO6 0.10/0.25 moved to
+   a new main table one second after the live browser check opened it, and the
+   card closed itself over a game that was still running (run 51907551533). */
+it('keeps an open must-move card on its game when the front table changes, and closes it when the game ends', async () => {
+  h.setupReads = [DONE];
+  const front = (id: string) => ({
+    ...ordinaryTable(id, 'plo6', 'PLO6 Must Move'),
+    cluster_id: 'cluster',
+    cluster_mode: 'must_move',
+    cluster_must_move: true,
+    cluster_enabled: true,
+    cluster_template: 'classic',
+    cluster_handedness: 6,
+    role: 'main',
+    main_index: 1,
+  });
+  const other = ordinaryTable('other', 'plo6', 'Another Game');
+  const refresh = async (tables: any[]) => {
+    h.tables = tables;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(95_000);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    // The timer and the return to the page can each start a read; answer both.
+    await act(async () =>
+      h.clubReads.forEach((read) => read.resolve({ data: newClub(), error: null }))
+    );
+    await settle();
+  };
+  const game = () =>
+    new URLSearchParams(screen.getByTestId('search').textContent ?? '').get('game');
+  h.tables = [front('old-main'), other];
+  await mountLobby(false);
+  fireEvent.click(document.querySelector('.lt-row[data-id="old-main"]')!);
+  await flush();
+  const card = screen.getByRole('dialog').getAttribute('aria-label');
+  expect(game()).toBe('old-main');
+
+  await refresh([front('new-main'), other]);
+  expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe(card);
+  expect(game()).toBe('new-main');
+
+  // The game itself is gone: the card closes, and never lands on another game.
+  await refresh([other]);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(game()).toBeNull();
 });
 
 /* ── A SHARED ?game=<id> LINK OPENS OFF-TAB GAMES (2026-10-25) ──────────────

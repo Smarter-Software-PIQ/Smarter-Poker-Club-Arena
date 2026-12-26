@@ -88,6 +88,18 @@ describe('Data console PostgreSQL contracts stay in the required CI verdict', ()
     expect(native).toContain('Bomb-pot patch already installed');
   });
 
+  it('proves the Club Data downline scope on the production reader bodies in the required job', () => {
+    expect(wrapper.split('scripts/ci/test-club-data-downline-scope-postgres.py')).toHaveLength(2);
+    const native = read('scripts/ci/test-club-data-downline-scope-postgres.py');
+    expect(native).toContain('supabase/bootstrap/pokeriq-20261203.sql');
+    for (const reader of [
+      'ca_club_data_screen(',
+      'ca_club_data_player_totals(',
+      'ca_club_data_player_search(',
+    ])
+      expect(native).toContain(`public.${reader}`);
+  });
+
   it('executes the roster join-order regression in the required PostgreSQL job', () => {
     expect(wrapper).toContain('bash "$repo/scripts/dev/test-roster-join-sort-postgres.sh"');
     const native = read('scripts/dev/test-roster-join-sort-postgres.sh');
@@ -155,6 +167,7 @@ describe('Data console PostgreSQL contracts stay in the required CI verdict', ()
     'tests/data-console-postgres-contracts-wired.test.ts',
     'scripts/ci/test-hand-player-facts-bomb-pot.sh',
     'tests/fixtures/hand-player-facts-bomb-pot/hands.sql',
+    'scripts/ci/test-club-data-downline-scope-postgres.py',
   ])('routes executable contract input %s to the native server job', (path) => {
     expect(classifyChangedPaths([path])).toMatchObject({ server: true, tests: true });
   });

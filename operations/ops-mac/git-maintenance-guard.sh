@@ -92,8 +92,8 @@ while IFS= read -r repo; do
   packs=$(ls "$repo/.git/objects/pack/"*.pack 2>/dev/null | wc -l | tr -d ' ')
   if [ "$packs" -gt "$PACK_LIMIT" ]; then
     log "$repo: $packs packs exceeds $PACK_LIMIT"
-    record_alert firing warning "pack-backlog:$repo:$day" "Git Maintenance Not Keeping Up" \
-      "$(printf '{"host":"%s","repo":"%s","pack_files":%s,"limit":%s,"action":"git -C <repo> repack -a -d --keep-unreachable; check .git/objects/maintenance.lock"}' "$HOST" "$repo" "$packs" "$PACK_LIMIT")"
+    record_alert firing warning "pack-backlog:$repo:open" "Git Maintenance Not Keeping Up" \
+      "$(printf '{"problem_key":"pack-backlog:%s","host":"%s","repo":"%s","pack_files":%s,"limit":%s,"action":"git -C <repo> repack -a -d --keep-unreachable; check .git/objects/maintenance.lock"}' "$repo" "$HOST" "$repo" "$packs" "$PACK_LIMIT")"
   else
     resolve_alerts "pack-backlog:$repo:" "pack files back at or under $PACK_LIMIT ($packs)"
   fi

@@ -1,6 +1,6 @@
 # omahaRiverBetCheckIsHisRecord: Authority For The Live Switch
 
-**Evidence NOT MET (the audited replay of its increment is 2 fixed / 1 newly wrong, too few changed decisions to meet the 8-to-1 bar on its own; the station probes carry the case). Default OFF, not switched on.** Built 2026-11-26 by PLO-OWNER lead-7 lane river-station (session 01TLQer8) to close the PLO5 calling-station loss that kept omahaRiverFirstToActBetIsPriced / omahaRiverCheckedToBetIsMeasured (with omahaRiverBetFoldIsHisRecord and omahaRiverBetFoldIsPeopleMeasured) out of shadow. Default OFF (read `=== true`), switchable `off / shadow / on_shadow / on`, scopable per game. This file does not authorize switching the option on.
+**Evidence NOT MET (the audited replay of its increment is 2 fixed / 1 newly wrong, too few changed decisions to meet the 8-to-1 bar on its own; the station probes carry the case). Default OFF, not switched on.** Built 2026-11-26 by PLO-OWNER lead-7 lane river-station (session 01TLQer8) to close the PLO5 calling-station loss that kept omahaRiverFirstToActBetIsPriced / omahaRiverCheckedToBetIsMeasured (with omahaRiverBetFoldIsHisRecord and omahaRiverBetFoldIsPeopleMeasured) out of shadow. Default OFF (read `=== true`), switchable `off / shadow / on_shadow / on`, scopable per game. This file does not authorize switching the option on. The audited-replay counts in this file are no evidence either way: the PLO hand audit that judged them was checked on 2026-12-25 against what the decisions earned, and it can judge none of them.
 
 ## Root Cause
 

@@ -1,0 +1,1059 @@
+{
+  "note": "Written by scripts/ops/horse-hand-audit-holdem-judge.mjs (three sets, merged by the test of 2026-12-25). Do not edit: a cell is calibrated only by its own numbers.",
+  "shares": {
+    "preflop": {
+      "ip": 0.9,
+      "oop": 0.8
+    },
+    "flop": {
+      "ip": 0.92,
+      "oop": 0.85
+    },
+    "turn": {
+      "ip": 0.92,
+      "oop": 0.85
+    }
+  },
+  "hands": 14006,
+  "from": "2026-11-20T19:13:16.541Z",
+  "to": "2026-12-14T05:58:58.291Z",
+  "sets": {
+    "people cash": {
+      "hands": 4006,
+      "from": "2026-11-20T19:14:40.242Z",
+      "to": "2026-12-14T02:58:18.955Z"
+    },
+    "people tournaments": {
+      "hands": 5000,
+      "from": "2026-11-20T19:13:16.541Z",
+      "to": "2026-12-14T03:27:32.932Z"
+    },
+    "Horse-only cash": {
+      "hands": 5000,
+      "from": "2026-12-04T20:26:02.015Z",
+      "to": "2026-12-14T05:58:58.291Z"
+    }
+  },
+  "calibrated": {
+    "horses|cash|flop|bet": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.15 pot (limit 0.1; n 2135)",
+      "n": 2135,
+      "people": 268,
+      "top": 0.01827,
+      "error": 0.01418,
+      "se": 0.06735,
+      "hides": 0.14889,
+      "errorBb": 0.24494,
+      "seBb": 1.16328,
+      "skill": {
+        "slope": 1.73309,
+        "se": 0.323
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|flop|call": {
+      "outcome": "biased",
+      "why": "+0.11 +/- 0.04 pot off (n 1374)",
+      "n": 1374,
+      "people": 243,
+      "top": 0.01892,
+      "error": 0.11317,
+      "se": 0.04249,
+      "hides": 0.19814,
+      "errorBb": 4.44647,
+      "seBb": 1.6693,
+      "skill": {
+        "slope": 1.20813,
+        "se": 0.32992
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|flop|check": {
+      "outcome": "biased",
+      "why": "+0.06 +/- 0.03 pot off (n 4069)",
+      "n": 4069,
+      "people": 278,
+      "top": 0.02212,
+      "error": 0.06453,
+      "se": 0.03109,
+      "hides": 0.1267,
+      "errorBb": 1.05756,
+      "seBb": 0.50944,
+      "skill": {
+        "slope": 1.22343,
+        "se": 0.37343
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|flop|raise": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.53 pot (limit 0.1; n 237)",
+      "n": 237,
+      "people": 126,
+      "top": 0.02954,
+      "error": -0.20252,
+      "se": 0.16179,
+      "hides": 0.52609,
+      "errorBb": -7.59902,
+      "seBb": 6.07073,
+      "skill": {
+        "slope": 3.20274,
+        "se": 0.59598
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|preflop|call": {
+      "outcome": "cannot be told",
+      "why": "it does no better than one average for every hand of the cell",
+      "n": 5480,
+      "people": 285,
+      "top": 0.01661,
+      "error": -0.0276,
+      "se": 0.03035,
+      "hides": 0.0883,
+      "errorBb": -0.41317,
+      "seBb": 0.45431,
+      "skill": {
+        "slope": -0.18732,
+        "se": 0.42025
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|preflop|check": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.48 pot (limit 0.1; n 205)",
+      "n": 205,
+      "people": 122,
+      "top": 0.02927,
+      "error": 0.10247,
+      "se": 0.18659,
+      "hides": 0.47566,
+      "errorBb": 0.32385,
+      "seBb": 0.58973,
+      "skill": {
+        "slope": -1.55407,
+        "se": 2.40119
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|preflop|raise": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.22 pot (limit 0.1; n 6898)",
+      "n": 6898,
+      "people": 286,
+      "top": 0.02522,
+      "error": 0.07884,
+      "se": 0.07108,
+      "hides": 0.22101,
+      "errorBb": 0.51634,
+      "seBb": 0.46553,
+      "skill": {
+        "slope": 1.41005,
+        "se": 0.16898
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|river|bet": {
+      "outcome": "biased",
+      "why": "+0.12 +/- 0.04 pot off (n 1050)",
+      "n": 1050,
+      "people": 226,
+      "top": 0.02286,
+      "error": 0.12221,
+      "se": 0.03655,
+      "hides": 0.1953,
+      "errorBb": 6.48773,
+      "seBb": 1.94029,
+      "skill": {
+        "slope": 0.71163,
+        "se": 0.32537
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|river|call": {
+      "outcome": "biased",
+      "why": "-0.06 +/- 0.03 pot off (n 387)",
+      "n": 387,
+      "people": 170,
+      "top": 0.02067,
+      "error": -0.06163,
+      "se": 0.02638,
+      "hides": 0.11439,
+      "errorBb": -9.75409,
+      "seBb": 4.17495,
+      "skill": {
+        "slope": 0.83821,
+        "se": 0.09675
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|river|check": {
+      "outcome": "biased",
+      "why": "+0.15 +/- 0.03 pot off (n 1024)",
+      "n": 1024,
+      "people": 210,
+      "top": 0.03027,
+      "error": 0.1452,
+      "se": 0.03027,
+      "hides": 0.20575,
+      "errorBb": 5.61799,
+      "seBb": 1.17135,
+      "skill": {
+        "slope": 0.94068,
+        "se": 0.28058
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|river|raise": {
+      "outcome": "cannot be told",
+      "why": "68 known decisions, under 100",
+      "n": 68,
+      "people": 55,
+      "top": 0.04412,
+      "error": 0.16602,
+      "se": 0.07211,
+      "hides": 0.31023,
+      "errorBb": 28.12215,
+      "seBb": 12.21483,
+      "skill": {
+        "slope": 1.22998,
+        "se": 0.24459
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|turn|bet": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.15 pot (limit 0.1; n 1658)",
+      "n": 1658,
+      "people": 256,
+      "top": 0.02171,
+      "error": -0.06862,
+      "se": 0.04303,
+      "hides": 0.15467,
+      "errorBb": -2.16168,
+      "seBb": 1.35551,
+      "skill": {
+        "slope": 1.04497,
+        "se": 0.16349
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|turn|call": {
+      "outcome": "biased",
+      "why": "+0.10 +/- 0.03 pot off (n 854)",
+      "n": 854,
+      "people": 214,
+      "top": 0.01874,
+      "error": 0.09781,
+      "se": 0.03064,
+      "hides": 0.15908,
+      "errorBb": 7.86731,
+      "seBb": 2.46406,
+      "skill": {
+        "slope": 0.94092,
+        "se": 0.24031
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|turn|check": {
+      "outcome": "biased",
+      "why": "+0.11 +/- 0.03 pot off (n 2116)",
+      "n": 2116,
+      "people": 252,
+      "top": 0.0241,
+      "error": 0.11275,
+      "se": 0.03032,
+      "hides": 0.1734,
+      "errorBb": 3.07817,
+      "seBb": 0.82785,
+      "skill": {
+        "slope": 0.64631,
+        "se": 0.35607
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|cash|turn|raise": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.18 pot (limit 0.1; n 181)",
+      "n": 181,
+      "people": 115,
+      "top": 0.0221,
+      "error": -0.01519,
+      "se": 0.08211,
+      "hides": 0.17941,
+      "errorBb": -1.61913,
+      "seBb": 8.75476,
+      "skill": {
+        "slope": 0.99763,
+        "se": 0.43681
+      },
+      "set": "Horse-only cash"
+    },
+    "horses|tournament|flop|bet": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.20 pot (limit 0.1; n 374)",
+      "n": 374,
+      "people": 277,
+      "top": 0.01337,
+      "error": -0.06628,
+      "se": 0.06917,
+      "hides": 0.20462,
+      "errorBb": -0.61737,
+      "seBb": 0.6443,
+      "skill": {
+        "slope": 1.0764,
+        "se": 0.28832
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|flop|call": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.21 pot (limit 0.1; n 231)",
+      "n": 231,
+      "people": 173,
+      "top": 0.01732,
+      "error": 0.09548,
+      "se": 0.05564,
+      "hides": 0.20675,
+      "errorBb": 1.8634,
+      "seBb": 1.08577,
+      "skill": {
+        "slope": 0.5182,
+        "se": 0.37526
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|flop|check": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.10 pot (limit 0.1; n 671)",
+      "n": 671,
+      "people": 379,
+      "top": 0.01192,
+      "error": 0.02575,
+      "se": 0.03776,
+      "hides": 0.10128,
+      "errorBb": 0.25008,
+      "seBb": 0.36674,
+      "skill": {
+        "slope": 1.14345,
+        "se": 0.19423
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|flop|raise": {
+      "outcome": "cannot be told",
+      "why": "39 known decisions, under 100",
+      "n": 39,
+      "people": 37,
+      "top": 0.05128,
+      "error": 0.14341,
+      "se": 0.11883,
+      "hides": 0.38107,
+      "errorBb": 3.33074,
+      "seBb": 2.75979,
+      "skill": {
+        "slope": 0.24052,
+        "se": 0.37354
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|preflop|call": {
+      "outcome": "calibrated",
+      "why": "hides at most 0.05 pot (n 1194)",
+      "n": 1194,
+      "people": 581,
+      "top": 0.0067,
+      "error": 0.02314,
+      "se": 0.01539,
+      "hides": 0.05392,
+      "errorBb": 0.35117,
+      "seBb": 0.23352,
+      "skill": {
+        "slope": 0.88198,
+        "se": 0.08858
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|preflop|check": {
+      "outcome": "cannot be told",
+      "why": "7 known decisions, under 100",
+      "n": 7,
+      "people": 7,
+      "top": 0.14286,
+      "error": -0.39452,
+      "se": 0.27885,
+      "hides": 0.95223,
+      "errorBb": -0.95813,
+      "seBb": 0.67722,
+      "skill": {
+        "slope": 4.15128,
+        "se": 4.28
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|preflop|raise": {
+      "outcome": "calibrated",
+      "why": "hides at most 0.07 pot (n 1456)",
+      "n": 1456,
+      "people": 642,
+      "top": 0.0103,
+      "error": 0.01456,
+      "se": 0.02896,
+      "hides": 0.07249,
+      "errorBb": 0.09411,
+      "seBb": 0.1872,
+      "skill": {
+        "slope": 0.92898,
+        "se": 0.12271
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|river|bet": {
+      "outcome": "cannot be told",
+      "why": "98 known decisions, under 100",
+      "n": 98,
+      "people": 92,
+      "top": 0.02041,
+      "error": 0.1214,
+      "se": 0.08921,
+      "hides": 0.29982,
+      "errorBb": 2.63381,
+      "seBb": 1.93544,
+      "skill": {
+        "slope": 0.66745,
+        "se": 0.28208
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|river|call": {
+      "outcome": "cannot be told",
+      "why": "36 known decisions, under 100",
+      "n": 36,
+      "people": 32,
+      "top": 0.05556,
+      "error": 0.07269,
+      "se": 0.06836,
+      "hides": 0.2094,
+      "errorBb": 4.56169,
+      "seBb": 4.28985,
+      "skill": {
+        "slope": 0.84725,
+        "se": 0.29077
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|river|check": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.11 pot (limit 0.1; n 289)",
+      "n": 289,
+      "people": 194,
+      "top": 0.02076,
+      "error": 0.04771,
+      "se": 0.03246,
+      "hides": 0.11264,
+      "errorBb": 0.73552,
+      "seBb": 0.50048,
+      "skill": {
+        "slope": 0.72887,
+        "se": 0.11966
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|river|raise": {
+      "outcome": "cannot be told",
+      "why": "11 known decisions, under 100",
+      "n": 11,
+      "people": 10,
+      "top": 0.18182,
+      "error": 0.20335,
+      "se": 0.10616,
+      "hides": 0.41566,
+      "errorBb": 14.66313,
+      "seBb": 7.65476,
+      "skill": {
+        "slope": 1.64265,
+        "se": 0.27148
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|turn|bet": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.18 pot (limit 0.1; n 254)",
+      "n": 254,
+      "people": 206,
+      "top": 0.01575,
+      "error": -0.05197,
+      "se": 0.06475,
+      "hides": 0.18146,
+      "errorBb": -0.68967,
+      "seBb": 0.8592,
+      "skill": {
+        "slope": 0.95489,
+        "se": 0.18913
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|turn|call": {
+      "outcome": "biased",
+      "why": "+0.12 +/- 0.05 pot off (n 115)",
+      "n": 115,
+      "people": 98,
+      "top": 0.02609,
+      "error": 0.12172,
+      "se": 0.05375,
+      "hides": 0.22922,
+      "errorBb": 3.96787,
+      "seBb": 1.75215,
+      "skill": {
+        "slope": 1.14891,
+        "se": 0.31373
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|turn|check": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.15 pot (limit 0.1; n 397)",
+      "n": 397,
+      "people": 251,
+      "top": 0.01763,
+      "error": 0.06812,
+      "se": 0.04098,
+      "hides": 0.15009,
+      "errorBb": 0.8494,
+      "seBb": 0.511,
+      "skill": {
+        "slope": 0.8479,
+        "se": 0.22197
+      },
+      "set": "people tournaments"
+    },
+    "horses|tournament|turn|raise": {
+      "outcome": "cannot be told",
+      "why": "29 known decisions, under 100",
+      "n": 29,
+      "people": 28,
+      "top": 0.06897,
+      "error": 0.05321,
+      "se": 0.16438,
+      "hides": 0.38196,
+      "errorBb": 1.47081,
+      "seBb": 4.54393,
+      "skill": {
+        "slope": 0.35227,
+        "se": 0.94951
+      },
+      "set": "people tournaments"
+    },
+    "people|cash|flop|bet": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.29 pot (limit 0.1; n 656)",
+      "n": 656,
+      "people": 32,
+      "top": 0.22561,
+      "error": -0.08341,
+      "se": 0.10201,
+      "hides": 0.28743,
+      "errorBb": -1.26425,
+      "seBb": 1.54625,
+      "skill": {
+        "slope": 2.26993,
+        "se": 0.39834
+      },
+      "set": "people cash"
+    },
+    "people|cash|flop|call": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.28 pot (limit 0.1; n 207)",
+      "n": 207,
+      "people": 28,
+      "top": 0.32367,
+      "error": -0.10968,
+      "se": 0.08525,
+      "hides": 0.28018,
+      "errorBb": -4.93831,
+      "seBb": 3.83824,
+      "skill": {
+        "slope": 1.45167,
+        "se": 0.48788
+      },
+      "set": "people cash"
+    },
+    "people|cash|flop|check": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.11 pot (limit 0.1; n 1116)",
+      "n": 1116,
+      "people": 31,
+      "top": 0.21505,
+      "error": -0.01706,
+      "se": 0.04646,
+      "hides": 0.10999,
+      "errorBb": -0.26678,
+      "seBb": 0.72678,
+      "skill": {
+        "slope": 1.21864,
+        "se": 0.55501
+      },
+      "set": "people cash"
+    },
+    "people|cash|flop|raise": {
+      "outcome": "cannot be told",
+      "why": "41 known decisions, under 100",
+      "n": 41,
+      "people": 16,
+      "top": 0.2439,
+      "error": -0.07406,
+      "se": 0.21045,
+      "hides": 0.49497,
+      "errorBb": -2.50704,
+      "seBb": 7.12363,
+      "skill": {
+        "slope": 1.62135,
+        "se": 0.37748
+      },
+      "set": "people cash"
+    },
+    "people|cash|preflop|call": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.19 pot (limit 0.1; n 1391)",
+      "n": 1391,
+      "people": 31,
+      "top": 0.36592,
+      "error": -0.06262,
+      "se": 0.06405,
+      "hides": 0.19072,
+      "errorBb": -0.90343,
+      "seBb": 0.92405,
+      "skill": {
+        "slope": 0.31875,
+        "se": 0.53615
+      },
+      "set": "people cash"
+    },
+    "people|cash|preflop|check": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.31 pot (limit 0.1; n 204)",
+      "n": 204,
+      "people": 27,
+      "top": 0.15196,
+      "error": -0.01991,
+      "se": 0.14653,
+      "hides": 0.31297,
+      "errorBb": -0.05182,
+      "seBb": 0.38126,
+      "skill": {
+        "slope": 0.56054,
+        "se": 1.41925
+      },
+      "set": "people cash"
+    },
+    "people|cash|preflop|raise": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.41 pot (limit 0.1; n 2977)",
+      "n": 2977,
+      "people": 34,
+      "top": 0.29762,
+      "error": -0.20083,
+      "se": 0.10325,
+      "hides": 0.40733,
+      "errorBb": -0.98249,
+      "seBb": 0.50513,
+      "skill": {
+        "slope": 1.50765,
+        "se": 0.46163
+      },
+      "set": "people cash"
+    },
+    "people|cash|river|bet": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.16 pot (limit 0.1; n 208)",
+      "n": 208,
+      "people": 27,
+      "top": 0.15385,
+      "error": -0.03215,
+      "se": 0.06189,
+      "hides": 0.15593,
+      "errorBb": -1.12464,
+      "seBb": 2.16521,
+      "skill": {
+        "slope": 1.06393,
+        "se": 0.26544
+      },
+      "set": "people cash"
+    },
+    "people|cash|river|call": {
+      "outcome": "cannot be told",
+      "why": "62 known decisions, under 100",
+      "n": 62,
+      "people": 22,
+      "top": 0.16129,
+      "error": 0.01933,
+      "se": 0.04963,
+      "hides": 0.11859,
+      "errorBb": 1.72915,
+      "seBb": 4.43942,
+      "skill": {
+        "slope": 1.15409,
+        "se": 0.05784
+      },
+      "set": "people cash"
+    },
+    "people|cash|river|check": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.12 pot (limit 0.1; n 313)",
+      "n": 313,
+      "people": 29,
+      "top": 0.20447,
+      "error": -0.01863,
+      "se": 0.04936,
+      "hides": 0.11734,
+      "errorBb": -0.59148,
+      "seBb": 1.56713,
+      "skill": {
+        "slope": 0.59196,
+        "se": 0.26812
+      },
+      "set": "people cash"
+    },
+    "people|cash|river|raise": {
+      "outcome": "cannot be told",
+      "why": "5 known decisions, under 100",
+      "n": 5,
+      "people": 5,
+      "top": 0.2,
+      "error": 0.2086,
+      "se": 0.21738,
+      "hides": 0.64335,
+      "errorBb": 13.84097,
+      "seBb": 14.42346,
+      "skill": {
+        "slope": -0.69287,
+        "se": 0.73607
+      },
+      "set": "people cash"
+    },
+    "people|cash|turn|bet": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.26 pot (limit 0.1; n 359)",
+      "n": 359,
+      "people": 30,
+      "top": 0.18384,
+      "error": -0.09119,
+      "se": 0.08378,
+      "hides": 0.25875,
+      "errorBb": -2.19036,
+      "seBb": 2.01243,
+      "skill": {
+        "slope": 2.14401,
+        "se": 0.39364
+      },
+      "set": "people cash"
+    },
+    "people|cash|turn|call": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.16 pot (limit 0.1; n 128)",
+      "n": 128,
+      "people": 25,
+      "top": 0.34375,
+      "error": 0.03717,
+      "se": 0.06322,
+      "hides": 0.16361,
+      "errorBb": 2.78373,
+      "seBb": 4.7347,
+      "skill": {
+        "slope": 0.89998,
+        "se": 0.30009
+      },
+      "set": "people cash"
+    },
+    "people|cash|turn|check": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.12 pot (limit 0.1; n 554)",
+      "n": 554,
+      "people": 31,
+      "top": 0.20578,
+      "error": -0.03667,
+      "se": 0.04246,
+      "hides": 0.1216,
+      "errorBb": -0.84986,
+      "seBb": 0.98421,
+      "skill": {
+        "slope": 1.18809,
+        "se": 0.42726
+      },
+      "set": "people cash"
+    },
+    "people|cash|turn|raise": {
+      "outcome": "cannot be told",
+      "why": "27 known decisions, under 100",
+      "n": 27,
+      "people": 14,
+      "top": 0.25926,
+      "error": -0.09353,
+      "se": 0.11058,
+      "hides": 0.31469,
+      "errorBb": -9.85834,
+      "seBb": 11.65565,
+      "skill": {
+        "slope": 1.52581,
+        "se": 0.50393
+      },
+      "set": "people cash"
+    },
+    "people|tournament|flop|bet": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.20 pot (limit 0.1; n 467)",
+      "n": 467,
+      "people": 38,
+      "top": 0.30835,
+      "error": -0.03169,
+      "se": 0.0848,
+      "hides": 0.20128,
+      "errorBb": -0.27099,
+      "seBb": 0.7251,
+      "skill": {
+        "slope": 0.69358,
+        "se": 0.2015
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|flop|call": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.13 pot (limit 0.1; n 191)",
+      "n": 191,
+      "people": 30,
+      "top": 0.3822,
+      "error": 0.00181,
+      "se": 0.06307,
+      "hides": 0.12794,
+      "errorBb": 0.04178,
+      "seBb": 1.45613,
+      "skill": {
+        "slope": 0.95381,
+        "se": 0.22516
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|flop|check": {
+      "outcome": "calibrated",
+      "why": "hides at most 0.08 pot (n 748)",
+      "n": 748,
+      "people": 38,
+      "top": 0.27139,
+      "error": -0.01946,
+      "se": 0.02856,
+      "hides": 0.07658,
+      "errorBb": -0.21246,
+      "seBb": 0.31185,
+      "skill": {
+        "slope": 1.136,
+        "se": 0.30571
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|flop|raise": {
+      "outcome": "cannot be told",
+      "why": "40 known decisions, under 100",
+      "n": 40,
+      "people": 14,
+      "top": 0.425,
+      "error": 0.14962,
+      "se": 0.23494,
+      "hides": 0.61949,
+      "errorBb": 3.52247,
+      "seBb": 5.53097,
+      "skill": {
+        "slope": 0.18117,
+        "se": 0.33497
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|preflop|call": {
+      "outcome": "calibrated",
+      "why": "hides at most 0.06 pot (n 1566)",
+      "n": 1566,
+      "people": 42,
+      "top": 0.22925,
+      "error": -0.02027,
+      "se": 0.0181,
+      "hides": 0.05646,
+      "errorBb": -0.31543,
+      "seBb": 0.28157,
+      "skill": {
+        "slope": 0.86821,
+        "se": 0.28456
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|preflop|check": {
+      "outcome": "cannot be told",
+      "why": "95 known decisions, under 100",
+      "n": 95,
+      "people": 20,
+      "top": 0.31579,
+      "error": -0.08611,
+      "se": 0.18802,
+      "hides": 0.46216,
+      "errorBb": -0.22252,
+      "seBb": 0.48586,
+      "skill": {
+        "slope": 2.03518,
+        "se": 1.51425
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|preflop|raise": {
+      "outcome": "calibrated",
+      "why": "hides at most 0.06 pot (n 4012)",
+      "n": 4012,
+      "people": 46,
+      "top": 0.20813,
+      "error": 0.01212,
+      "se": 0.02503,
+      "hides": 0.06219,
+      "errorBb": 0.05945,
+      "seBb": 0.12285,
+      "skill": {
+        "slope": 0.56517,
+        "se": 0.06279
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|river|bet": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.26 pot (limit 0.1; n 104)",
+      "n": 104,
+      "people": 25,
+      "top": 0.30769,
+      "error": 0.0716,
+      "se": 0.09394,
+      "hides": 0.25948,
+      "errorBb": 1.25164,
+      "seBb": 1.64221,
+      "skill": {
+        "slope": 0.39839,
+        "se": 0.23003
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|river|call": {
+      "outcome": "cannot be told",
+      "why": "39 known decisions, under 100",
+      "n": 39,
+      "people": 18,
+      "top": 0.35897,
+      "error": 0.05428,
+      "se": 0.07037,
+      "hides": 0.19501,
+      "errorBb": 2.47174,
+      "seBb": 3.20444,
+      "skill": {
+        "slope": 0.89225,
+        "se": 0.30017
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|river|check": {
+      "outcome": "calibrated",
+      "why": "hides at most 0.06 pot (n 327)",
+      "n": 327,
+      "people": 31,
+      "top": 0.25076,
+      "error": -0.00827,
+      "se": 0.02467,
+      "hides": 0.05761,
+      "errorBb": -0.13407,
+      "seBb": 0.3997,
+      "skill": {
+        "slope": 1.1147,
+        "se": 0.08095
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|river|raise": {
+      "outcome": "cannot be told",
+      "why": "4 known decisions, under 100",
+      "n": 4,
+      "people": 3,
+      "top": 0.5,
+      "error": -0.2915,
+      "se": 0.2555,
+      "hides": 0.80249,
+      "errorBb": -10.0166,
+      "seBb": 8.77952,
+      "skill": {
+        "slope": 0.0791,
+        "se": 0.43659
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|turn|bet": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.16 pot (limit 0.1; n 262)",
+      "n": 262,
+      "people": 36,
+      "top": 0.30916,
+      "error": 0.00887,
+      "se": 0.07336,
+      "hides": 0.1556,
+      "errorBb": 0.1086,
+      "seBb": 0.89782,
+      "skill": {
+        "slope": 1.14352,
+        "se": 0.24179
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|turn|call": {
+      "outcome": "cannot be told",
+      "why": "it can hide 0.14 pot (limit 0.1; n 118)",
+      "n": 118,
+      "people": 26,
+      "top": 0.31356,
+      "error": 0.01574,
+      "se": 0.06321,
+      "hides": 0.14216,
+      "errorBb": 0.46933,
+      "seBb": 1.8842,
+      "skill": {
+        "slope": 0.43746,
+        "se": 0.21479
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|turn|check": {
+      "outcome": "calibrated",
+      "why": "hides at most 0.10 pot (n 411)",
+      "n": 411,
+      "people": 34,
+      "top": 0.25791,
+      "error": -0.03262,
+      "se": 0.03238,
+      "hides": 0.09737,
+      "errorBb": -0.44342,
+      "seBb": 0.44018,
+      "skill": {
+        "slope": 1.37158,
+        "se": 0.21267
+      },
+      "set": "people tournaments"
+    },
+    "people|tournament|turn|raise": {
+      "outcome": "cannot be told",
+      "why": "22 known decisions, under 100",
+      "n": 22,
+      "people": 10,
+      "top": 0.5,
+      "error": 0.29218,
+      "se": 0.13124,
+      "hides": 0.55466,
+      "errorBb": 11.8564,
+      "seBb": 5.32562,
+      "skill": {
+        "slope": 0.82106,
+        "se": 0.1919
+      },
+      "set": "people tournaments"
+    }
+  }
+}

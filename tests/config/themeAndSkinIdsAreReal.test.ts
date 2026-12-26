@@ -156,10 +156,11 @@ describe('backgrounds and club logos are real and distinct', () => {
     expect(new Set(hashes).size, 'two backgrounds are byte-identical').toBe(files.length);
   });
 
-  it('all 25 club logo presets exist and none is a duplicate', () => {
+  // Updated 2026-12-24: 6 animal presets (09-12, 14, 15) retired (19 remain).
+  it('all 19 club logo presets exist and none is a duplicate', () => {
     const src = read('src/components/ClubLogoSelector.tsx');
     const files = [...src.matchAll(/file: '(\/club-logos\/[a-z0-9-]+\.webp)'/g)].map((m) => m[1]);
-    expect(files.length).toBe(25);
+    expect(files.length).toBe(19);
     const missing = files.filter((f) => !fs.existsSync(path.join(root, 'public', f)));
     expect(missing, `preset logos referenced but not shipped: ${missing.join(', ')}`).toEqual([]);
     const hashes = files.map((f) =>

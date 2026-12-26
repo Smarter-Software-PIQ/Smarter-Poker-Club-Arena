@@ -79,6 +79,8 @@ const SEEDED_ONCE_FROM_A_SPREAD_SEED: Record<string, string> = {
     'xor of Weyl products per decision (first draw KS 0.009 over 10,000)',
   'server/src/testing/lightningStrengthMatrix.ts|seedFastRandom(opts.seed)':
     'once per matrix run; the stream then runs across every hand of the run',
+  'server/src/testing/plo6FlopEquities.ts|seedFastRandom(seed + n)':
+    'once per opponent count of a table run; the stream then runs across every deal and its 1,000 run-outs',
 };
 
 function walk(dir: string, out: string[]): void {

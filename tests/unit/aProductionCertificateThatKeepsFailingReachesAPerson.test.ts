@@ -613,10 +613,25 @@ describe('a retained runtime replaced by a newer main publish stands down as sup
     expect(body).toContain('else await requireCurrentReceipt(receipt);');
     expect(body.match(/await requireCurrentOrSuperseded\(receipt\)/g)?.length).toBe(2);
     // Other workflows that receive or harness a retained runtime keep the strict refusal.
-    for (const file of readdirSync(DIR).filter((f) => f !== 'club-create-certification.yml'))
+    const optedIn = ['club-create-certification.yml', 'post-deploy-e2e.yml'];
+    for (const file of readdirSync(DIR).filter((f) => !optedIn.includes(f)))
       expect(readFileSync(join(DIR, file), 'utf8'), file).not.toContain(
         'RETAINED_RUNTIME_SUPERSEDE'
       );
+  });
+
+  it('post-deploy-e2e.yml opts in at its gate only, which then certifies nothing', () => {
+    const wf = parse(readFileSync(join(DIR, 'post-deploy-e2e.yml'), 'utf8')) as Workflow;
+    const optedIn = Object.entries(wf.jobs || {}).flatMap(([job, body]) =>
+      ((body.steps || []) as (Step & { id?: string })[])
+        .filter((step) => step.env?.RETAINED_RUNTIME_SUPERSEDE)
+        .map((step) => `${job}/${step.id}`)
+    );
+    expect(optedIn).toEqual(['publication-gate/client-target']);
+    const gate = wf.jobs?.['publication-gate'] as unknown as { outputs: Record<string, string> };
+    expect(gate.outputs.should_run).toContain(
+      "steps.client-target.outputs.superseded != 'true' && steps.origin.outputs.should_run"
+    );
   });
 
   it('club-create-certification.yml opts in on Resolve and the wait, and carries a Resolve stand-down', () => {

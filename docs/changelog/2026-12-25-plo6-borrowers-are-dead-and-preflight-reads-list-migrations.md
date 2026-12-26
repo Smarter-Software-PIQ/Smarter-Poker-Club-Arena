@@ -1,0 +1,4 @@
+# The PLO6 options that borrow PLO4 / PLO5 numbers are recorded dead, and the preflight reads the old list migrations
+
+- `plo6FacingBetIsPriced`, `plo6RiverBluffIsPricedOnPeopleFolds`, `plo6RiverBluffIsPricedOnPeopleFoldsV2` and `plo6RiverFacingBetIsCompositionPriced` say in their Off status that they borrow PLO4/PLO5 numbers. `aPlo6DecisionReadsNoPlo45Number.law.test.ts` now requires it. No decision changes: all four are OFF.
+- `plo6FacingBetIsPricedV2` carries its `**State: OFF.**` token and names the migration that registered it (`20261122181616`). It was always registered: until 2026-11-25 an option was registered by a full list between markers, and `horse-option-preflight` looked only for the later register call, so it asked for a second registration that would have changed nothing. It now reads the lists of before that day, inside their markers only.

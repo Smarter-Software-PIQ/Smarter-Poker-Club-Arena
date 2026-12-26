@@ -180,7 +180,7 @@ describe('omahaFacingBetValueIsRangeRelative: the nut flush on a paired river (s
     expect(noEvOn.bytes).toEqual(noEv.bytes);
   });
 
-  it('a Horse bettor keeps the facing-bet verdict (the density is measured on people)', () => {
+  it('a Horse bettor gets the verdict a person gets (the density is measured on people, for everyone)', () => {
     const toHorse = (r: RecordedFacingBet) => {
       r.pl = '1H 2H 3H 4H 5H 6H';
       r.a = r.a
@@ -192,7 +192,7 @@ describe('omahaFacingBetValueIsRangeRelative: the nut flush on a paired river (s
         })
         .join(';');
     };
-    expect(play(ON, toHorse).bytes).toEqual(play(BASE, toHorse).bytes);
+    expect(play(ON, toHorse).bytes).toEqual(play(ON).bytes);
   });
 });
 

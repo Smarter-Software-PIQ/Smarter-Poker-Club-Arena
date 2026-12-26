@@ -173,7 +173,8 @@ describe('an option on a table refuted against people does not act', () => {
     ])
       expect(codes(option, 'on').failures, option).toContain(REFUSED);
     const live = new Set(numbers.flatMap(([, r]) => Object.keys(r.readButNotHeld ?? {})));
-    expect(live.size).toBeGreaterThanOrEqual(8);
+    // 8 until 2026-12-25: plo6FacingBetIsPricedV2 stopped reading OMAHA_EV_CALLER_SHARE (it refuses a third player).
+    expect(live.size).toBeGreaterThanOrEqual(7);
     for (const option of live)
       for (const state of ['on', 'on_shadow', 'shadow', 'off'])
         for (const isRollback of [false, true]) {

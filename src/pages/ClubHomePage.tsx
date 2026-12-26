@@ -152,6 +152,7 @@ import {
   cashStyleKeyOf,
   isCensusTable,
   isClusterFront,
+  entryForOpenCard,
   isHiddenClusterMember,
   tournamentEntry,
   classifyTournament,
@@ -225,6 +226,7 @@ import { readLocalSession } from '../lib/authUtils';
 import { reportError } from '../utils/errorReporter';
 import { reportSlowLoadIfNeeded } from '../utils/slowLoadMonitor';
 import { DIAMOND_ARENA_CLUB_ID, SHARK_CLUB_ID, QUERY_LIMITS } from '../lib/constants';
+import { resolveClubLogoUrl } from '../utils/clubLogo';
 import {
   isRecordedSatelliteTournament,
   matchesAllTabTournamentStatus,
@@ -5622,10 +5624,22 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     });
   }, [loading, currentUserId, lobbyEntries.length, browseScope]);
 
+  // The open card's game, so the card stays with it when its front table changes.
+  const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
   const selectedEntry = useMemo(
-    () => (selectedId ? lobbyEntries.find((e) => e.id === selectedId) || null : null),
-    [selectedId, lobbyEntries]
+    () => entryForOpenCard(lobbyEntries, selectedId, selectedGameId),
+    [selectedId, selectedGameId, lobbyEntries]
   );
+  useEffect(() => {
+    if (!selectedEntry) return;
+    setSelectedGameId(selectedEntry.game?.id ?? null);
+    // Same game, new front table: the address, the row highlight and the felt
+    // warming behind the card move to it together.
+    if (panelOpen && selectedEntry.id !== selectedId) {
+      setSelectedId(selectedEntry.id);
+      warmTable(selectedEntry.id);
+    }
+  }, [panelOpen, selectedEntry, selectedId]);
 
   // A selected row that leaves the list (deleted, filtered out, status change)
   // closes the panel rather than showing a stale game.
@@ -6371,8 +6385,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               className="lobby-top__identity"
               clubName={club.name}
               logoUrl={
-                club.logo_url || club.avatar_url
-                  ? sizedStorageUrl(club.logo_url || club.avatar_url, 256)
+                resolveClubLogoUrl(club.logo_url, club.avatar_url)
+                  ? sizedStorageUrl(resolveClubLogoUrl(club.logo_url, club.avatar_url) ?? '', 256)
                   : Number(club.club_id) === SHARK_CLUB_ID
                     ? SHARK_CLUB_FALLBACK_LOGO
                     : null

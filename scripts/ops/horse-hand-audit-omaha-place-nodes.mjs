@@ -20,10 +20,12 @@
  * No card of anyone is written by this tool: prices are numbers.
  */
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseHand } from './horse-hand-audit-omaha-lib/hand.mjs';
 import { measurePopulation } from './horse-hand-audit-omaha-lib/pop.mjs';
+import { measureRake } from './horse-hand-audit-omaha-lib/judge.mjs';
+import { loadTables } from './horse-hand-audit-omaha.mjs';
 import { gradeDecision, DEFAULTS } from './horse-hand-audit-omaha-lib/grade.mjs';
 
 const VOL = new Set(['fold', 'check', 'call', 'bet', 'raise', 'all_in']);
@@ -95,13 +97,22 @@ export function pricesAt(h, di, tables, pop, opts = DEFAULTS) {
         o[x.a] = r4(x.ev);
     return o;
   };
-  const grid = (pts) =>
-    pts?.length ? pts.map(([a, e1, e2]) => [r6(a), r4(e1), r4(e2)]) : undefined;
-  const p = { tol: r4(g.tol), oneStreet: flat(g.options), twoStreet: flat(g.two.options) };
-  const bet = grid(g.two.grid?.bet);
-  const raise = grid(g.two.grid?.raise);
+  // the scorer reads two price models. Only one price is a calibrated judge, so both hold it (2026-12-25): the two-street
+  // estimate measured 16 to 18 bb too high on calls and may not count a fix or a wrong
+  const grid = (pts) => {
+    const ok = (pts ?? []).filter(([, e]) => Number.isFinite(e));
+    return ok.length ? ok.map(([a, e]) => [r6(a), r4(e), r4(e)]) : undefined;
+  };
+  // only options a calibrated cell can judge carry a price: the scorer reads the others as unpriced, never as a verdict
+  const can = (o) => g.isJudged(o);
+  const flatOf = flat(g.options.filter(can));
+  const p = { tol: r4(g.tol), oneStreet: flatOf, twoStreet: { ...flatOf } };
+  const bet = can({ a: 'bet' }) ? grid(g.two.grid?.bet) : undefined;
+  const raise = can({ a: 'raise' }) ? grid(g.two.grid?.raise) : undefined;
   if (bet) p.bet = bet;
   if (raise) p.raise = raise;
+  // an all-in that is a raise nobody can judge must not be read at the price of the call
+  if (g.options.some((o) => /^(bet|raise)/.test(o.a) && !can(o))) p.wagerNotJudged = true;
   return { prices: p, g };
 }
 
@@ -132,6 +143,7 @@ export function placeNodes({
       parsed.set(h.id, h);
     }
     pop = measurePopulation(hands);
+    opts = { ...opts, rake: opts.rake ?? measureRake(hands) };
   }
   const occ = new Map();
   const bad = {};
@@ -236,13 +248,7 @@ function main(argv) {
     if (!v) throw new Error(`--${n} is required`);
     return v;
   };
-  const here = dirname(fileURLToPath(import.meta.url));
-  const tables = JSON.parse(
-    readFileSync(
-      opt('tables') ?? join(here, 'horse-hand-audit-omaha-lib', 'range-tables.json'),
-      'utf8'
-    )
-  );
+  const tables = loadTables({ games: ['plo4', 'plo5'], tables: opt('tables') });
   const readDir = (d) =>
     readdirSync(d)
       .filter((f) => f.endsWith('.json'))

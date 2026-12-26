@@ -1,3 +1,4 @@
+import { boxCentre, seatBody, standsWithOwner, type SeatCentre } from '../../lib/seatOwnership';
 import { privateCardLane } from './heroPrivateReservations';
 import { crownActionReservation, restingAvatarBox, tableRenderScale } from './avatarCrownBounds';
 import { buttonRadiusWidthPct } from './tableGeometry';
@@ -1225,7 +1226,7 @@ export function enlargeMobileAvatars(
         });
     }
     const centresAt = (scale: number) => {
-      const centres = new Map<Element, [number, number]>();
+      const centres = new Map<Element, SeatCentre>();
       for (const item of prepared) {
         const wrapper = item.e.seat.closest('.seat-wrapper');
         const parts = fixedChoice(
@@ -1235,30 +1236,22 @@ export function enlargeMobileAvatars(
           scale
         ).parts;
         if (!wrapper || !parts.length) continue;
-        centres.set(wrapper, [
-          (Math.min(...parts.map((q) => q.left)) +
-            Math.max(...parts.map((q) => q.left + q.width))) /
-            2,
-          (Math.min(...parts.map((q) => q.top)) + Math.max(...parts.map((q) => q.top + q.height))) /
-            2,
-        ]);
+        // The portrait with its plate: the one definition of where a player
+        // stands (seatOwnership.ts).
+        const body = seatBody(unionPaint(parts), item.e.info.getBoundingClientRect());
+        if (body) centres.set(wrapper, boxCentre(body));
       }
       return centres;
     };
     // A clear margin, so the reading never rests on a pixel.
     const margin = 2 * ratio;
-    const reads = (
-      [box, owner]: (typeof anchors)[number],
-      centres: Map<Element, [number, number]>
-    ) => {
+    const reads = ([box, owner]: (typeof anchors)[number], centres: Map<Element, SeatCentre>) => {
       const own = centres.get(owner);
       if (!own) return true;
-      const x = box.left + box.width / 2,
-        y = box.top + box.height / 2;
-      const mine = Math.hypot(x - own[0], y - own[1]);
-      for (const [wrapper, c] of centres)
-        if (wrapper !== owner && Math.hypot(x - c[0], y - c[1]) < mine + margin) return false;
-      return true;
+      const rivals = [...centres]
+        .filter(([wrapper]) => wrapper !== owner)
+        .map(([, centre]) => ({ ...centre, gap: margin }));
+      return standsWithOwner(boxCentre(box), own, rivals);
     };
     // Growth may not take a button spot away from its player. A spot that
     // already reads as a neighbour's with every portrait at rest is the

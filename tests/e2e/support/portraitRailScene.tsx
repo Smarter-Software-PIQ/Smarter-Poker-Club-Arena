@@ -153,6 +153,17 @@ export function Review({
     outboardSideLanes: outboardTournamentSideLanes,
     portraitTaper: spectator ? 0 : undefined,
   });
+  /* data-wagers='{"7":{"bet":21760,"stack":0,"action":"all_in"}}' describes chairs one by one: the
+   chips in front, the stack behind and the action. A chair it does not name has bet nothing. The
+   page is re-read on every render, so a test can move a hand along with `fixture-runout`. */
+  const wagers = document.documentElement.dataset.wagers
+    ? (JSON.parse(document.documentElement.dataset.wagers) as Record<
+        string,
+        { bet?: number; stack?: number; action?: 'all_in' | 'raise' | 'call' | 'bet' | 'fold' }
+      >)
+    : null;
+  /* data-board="none" is a hand before the flop: the board's lane is reserved, no card is in it. */
+  const boardless = document.documentElement.dataset.board === 'none';
   const cards = [
     { rank: 'K', suit: 'spades' },
     { rank: '4', suit: 'spades' },
@@ -308,7 +319,11 @@ export function Review({
                         ))
                       ) : (
                         <>
-                          <CommunityCards cards={cards} stage="river" playSounds={false} />
+                          <CommunityCards
+                            cards={boardless ? [] : cards}
+                            stage={boardless ? 'preflop' : 'river'}
+                            playSounds={false}
+                          />
                           {secondBoard && (
                             <div className="community-area__board2">
                               <CommunityCards
@@ -419,15 +434,21 @@ export function Review({
                                         ? document.documentElement.dataset.heroAvatar
                                         : `https://smarter.poker/avatars/table/${document.documentElement.dataset.avatarMix === 'true' ? (i % 2 ? 'vip_aztec_warrior@2x.webp' : 'vip_wolf@2x.webp') : document.documentElement.dataset.avatar || 'vip_wolf@2x.webp'}`,
                                   stack:
-                                    document.documentElement.dataset.allIn === 'true' && i % 3 === 0
+                                    wagers?.[i]?.stack ??
+                                    (document.documentElement.dataset.allIn === 'true' &&
+                                    i % 3 === 0
                                       ? 0
                                       : document.documentElement.dataset.stack
                                         ? Number(document.documentElement.dataset.stack)
-                                        : 93.23,
+                                        : 93.23),
                                   status:
-                                    document.documentElement.dataset.allIn === 'true' && i % 3 === 0
+                                    wagers?.[i]?.action === 'all_in' ||
+                                    (document.documentElement.dataset.allIn === 'true' &&
+                                      i % 3 === 0)
                                       ? 'all_in'
-                                      : 'active',
+                                      : wagers?.[i]?.action === 'fold'
+                                        ? 'folded'
+                                        : 'active',
                                   holeCards:
                                     i === 0
                                       ? [...cards, { rank: '10', suit: 'diamonds' }].slice(
@@ -454,31 +475,38 @@ export function Review({
                             i === 0 ? document.documentElement.dataset.handStrength : undefined
                           }
                           lastAction={
-                            document.documentElement.dataset.actionPills === 'none'
-                              ? null
-                              : document.documentElement.dataset.actionCaption
-                                ? (document.documentElement.dataset.actionCaption as
-                                    | 'check'
-                                    | 'fold'
-                                    | 'raise')
-                                : (document.documentElement.dataset.folded || '')
-                                      .split(',')
-                                      .filter(Boolean)
-                                      .map(Number)
-                                      .includes(i)
-                                  ? 'fold'
-                                  : document.documentElement.dataset.actionPills === 'true'
-                                    ? 'raise'
-                                    : revealed && i % 3 === 0
-                                      ? 'all_in'
-                                      : 'call'
+                            wagers
+                              ? (wagers[i]?.action ?? null)
+                              : document.documentElement.dataset.actionPills === 'none'
+                                ? null
+                                : document.documentElement.dataset.actionCaption
+                                  ? (document.documentElement.dataset.actionCaption as
+                                      | 'check'
+                                      | 'fold'
+                                      | 'raise')
+                                  : (document.documentElement.dataset.folded || '')
+                                        .split(',')
+                                        .filter(Boolean)
+                                        .map(Number)
+                                        .includes(i)
+                                    ? 'fold'
+                                    : document.documentElement.dataset.actionPills === 'true'
+                                      ? 'raise'
+                                      : revealed && i % 3 === 0
+                                        ? 'all_in'
+                                        : 'call'
                           }
                           lastBetAmount={
                             /* data-bets="0,3,5" bets only those chairs; absent, every chair bets. */
-                            document.documentElement.dataset.bets === undefined ||
-                            document.documentElement.dataset.bets.split(',').map(Number).includes(i)
-                              ? Number(document.documentElement.dataset.betAmount || 120)
-                              : 0
+                            wagers
+                              ? (wagers[i]?.bet ?? 0)
+                              : document.documentElement.dataset.bets === undefined ||
+                                  document.documentElement.dataset.bets
+                                    .split(',')
+                                    .map(Number)
+                                    .includes(i)
+                                ? Number(document.documentElement.dataset.betAmount || 120)
+                                : 0
                           }
                           bigBlind={
                             document.documentElement.dataset.bigBlind

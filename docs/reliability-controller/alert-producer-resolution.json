@@ -86,9 +86,13 @@
     },
     "engine-crash-alarm": {
       "kind": "twin-event",
-      "via": "fn_ca_engine_crash_watch_step / fn_ca_engine_crash_watch_selfcheck (:resolved twin with payload.resolves)",
-      "resolvers": ["fn_ca_engine_crash_watch_step", "fn_ca_engine_crash_watch_selfcheck"],
-      "condition": "the engine answers /health again (30 seconds after the page), and the 15-second watch runs again"
+      "via": "fn_ca_engine_crash_watch_step / fn_ca_engine_crash_watch_selfcheck (:resolved twin with payload.resolves); the one-path and silent-second-place warnings close through ca_engine_probe_path_alert and fn_ca_engine_second_probe_report",
+      "resolvers": [
+        "fn_ca_engine_crash_watch_step",
+        "fn_ca_engine_crash_watch_selfcheck",
+        "fn_ca_engine_second_probe_report"
+      ],
+      "condition": "the engine answers /health again (30 seconds after the page), and the 15-second watch runs again; the failed path answers again, and the ops Mac reports again"
     },
     "engine-cutover-watch": {
       "kind": "in-function",
@@ -192,6 +196,12 @@
     "migration-install-watch": {
       "kind": "in-function",
       "resolvers": ["fn_ca_merged_migration_install_watch"]
+    },
+    "horse-top-up": {
+      "kind": "in-function",
+      "resolvers": ["fn_horse_top_up_batch", "fn_seed_horses_to_floor"],
+      "since": "20261224172057 (ca-horse-top-up-batches)",
+      "condition": "a later top-up for the same club finishes, or finds no Horse short"
     },
     "money-tripwire": {
       "kind": "in-function",

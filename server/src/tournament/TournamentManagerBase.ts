@@ -5917,6 +5917,16 @@ export abstract class TournamentManagerBase {
       );
       return;
     }
+    // An event that has not finished launching has dealt nothing to rest from,
+    // and a launch that fails leaves nobody to end the break it was given: the
+    // flag then stops the blind clock of the launch that succeeds (4522f699,
+    // 2026-12-26). It is launched off its break instead.
+    if (String(this.tournamentCache?.status ?? '').toUpperCase() === 'REGISTERING') {
+      console.log(
+        `[Tournament:${this.tournamentId.slice(0, 8)}] Break refused - this event has not launched`
+      );
+      return;
+    }
     // A synchronized break is allowed to overlap the durable add-on break.
     // If the add-on already suspended the level clock, preserve that exact
     // remaining time instead of measuring a null timer as a fresh full level;
@@ -8676,6 +8686,36 @@ export abstract class TournamentManagerBase {
   }
 
   /**
+   * A LAUNCH STARTS OFF ITS BREAK (2026-12-26).
+   *
+   * resume() ends a break it finds on the row; a first launch never looked. The
+   * Dec 25 11:15 AM satellite 4522f699 could not launch until 4:18 AM, and the
+   * 3:55 AM break had been written to its row in between. It then launched
+   * with on_break still true: fn_publish_tournament_blind_level answered
+   * "paused" for ever, and nothing was left that would end that break.
+   *
+   * No break can be this field's own, because it has never been dealt a hand.
+   * If the row cannot be cleared now, the event keeps the same bounded retry
+   * every other break release has.
+   */
+  private async clearBreakLeftBeforeLaunch(lifecycle: TournamentLifecycleToken): Promise<void> {
+    const { error } = await supabase
+      .from('tournaments')
+      .update({ on_break: false, break_ends_at: null })
+      .eq('id', this.tournamentId)
+      .eq('status', 'RUNNING')
+      .eq('on_break', true);
+    this.assertLifecycleCurrent(lifecycle);
+    if (!error) return;
+    reportError(error, 'Tournament.launch_break_clear_failed', {
+      tournamentId: this.tournamentId,
+    });
+    this.onBreak = true;
+    this.breakCountdownStarted = true;
+    this.armBreakResumeRetry(lifecycle);
+  }
+
+  /**
    * Seat every accepted entry of a RUNNING unlimited MTT that holds no chair.
    *
    * Two honest states produce one: an entry that committed after the launch
@@ -10411,6 +10451,7 @@ export abstract class TournamentManagerBase {
 
       tournament.status = 'RUNNING';
       tournament.started_at = startedAtIso;
+      if (tournament.on_break === true) await this.clearBreakLeftBeforeLaunch(lifecycle);
 
       // An entry accepted after the launch cohort was captured holds a paid
       // place and no chair. Completion handed it off with a durable

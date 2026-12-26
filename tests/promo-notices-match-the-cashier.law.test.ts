@@ -27,6 +27,16 @@ const pick = (source: string, name: string) => {
 const reloaded = sql('promo_deposits_are_asked_for_reloaded');
 const whole = sql('_promo_chips_cash_out_at_4x_in_one_piece');
 const fix = sql('_promo_notices_say_what_the_cashier_will_do');
+const warnings = pick(
+  sql('_a_crumb_never_holds_up_an_expiry_warning'),
+  'public.fn_ca_promo_send_expiry_reminders'
+);
+/** The warnings in force, on a Chicago clock that reads the given hour. */
+const warningsAt = (hour: number) => {
+  const zone = "AT TIME ZONE 'America/Chicago'";
+  if (warnings.split(zone).length !== 2) throw new Error('one hour check expected');
+  return warnings.replace(zone, `AT TIME ZONE interval '${hour - new Date().getUTCHours()} hours'`);
+};
 
 let now: PromoStory;
 beforeAll(() => {
@@ -62,6 +72,9 @@ beforeAll(() => {
   ])
     now.play(pick(whole, name));
   now.migrate('_promo_notices_say_what_the_cashier_will_do.sql');
+  now.migrate('_a_crumb_never_holds_up_an_expiry_warning.sql');
+  now.play(warningsAt(12));
+  now.migrate('_a_horses_promo_notice_is_not_written.sql');
   now.play(`
     CREATE FUNCTION side(l text, a numeric) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
       BEGIN
@@ -185,6 +198,60 @@ it('forty promos that end together are one warning a day, and crumbs are none', 
   ]);
 });
 
+it('players with a crumb, or warned today, never take a place from one who is due', () => {
+  now.play(`update ca_promo_play_through_grants set expires_at = now() + interval '20 days' where closed_at is null;
+    select l_new('q' || i) from generate_series(1, 3) i; select l_promo('q' || i, 0.3) from generate_series(1, 3) i;
+    select l_new('k'); select l_promo('k', 6); select l_promo('k', 7);
+    select l_new('d'); select l_promo('d', 1);
+    update ca_promo_play_through_grants set cycle_started_at = now() - interval '27 days', granted_at = now() - interval '27 days',
+      expires_at = now() + interval '5 days' where user_id in (lu('q1'), lu('q2'), lu('q3'), lu('k'));
+    update ca_promo_play_through_grants set cycle_started_at = now() - interval '27 days', granted_at = now() - interval '27 days',
+      expires_at = now() + interval '6 days' where user_id = lu('d');
+    insert into ca_promo_expiry_reminders (grant_id, window_kind, notification_id)
+      select id, '7d', gen_random_uuid() from ca_promo_play_through_grants where user_id = lu('k') and amount = 6;`);
+  // Four players stand in front of him, and the run has room for one.
+  expect(now.play(`select fn_ca_promo_send_expiry_reminders(1)`)).toBe('1');
+  expect(
+    now.play(
+      `select message from notifications where user_id = lu('d') and data->>'milestone' = 'expiry_7d'`
+    )
+  ).toBe('1 Free Chip Expires Within 7 Days. Finish Paying The Fees To Keep It.');
+  expect(now.play(`select fn_ca_promo_send_expiry_reminders(1)`)).toBe('0');
+});
+
+it('a warning waits for 9 AM, unless the promo ends before that would help him', () => {
+  now.play(`update ca_promo_play_through_grants set expires_at = now() + interval '20 days' where closed_at is null;
+    select l_new('n1'); select l_promo('n1', 5); select l_new('n2'); select l_promo('n2', 5);
+    update ca_promo_play_through_grants set cycle_started_at = now() - interval '29 days', granted_at = now() - interval '29 days',
+      expires_at = now() + interval '23 hours' where user_id = lu('n1');
+    update ca_promo_play_through_grants set cycle_started_at = now() - interval '29 days', granted_at = now() - interval '29 days',
+      expires_at = now() + interval '13 hours' where user_id = lu('n2');`);
+  const told = (who: string) =>
+    now.play(
+      `select count(*) from notifications where user_id = lu('${who}') and data->>'milestone' = 'expiry_24h'`
+    );
+  for (const hour of [20, 23, 3, 8]) {
+    now.play(`${warningsAt(hour)}; select fn_ca_promo_send_expiry_reminders(100);`);
+    expect([hour, told('n1'), told('n2')]).toEqual([hour, '0', '1']);
+  }
+  now.play(`${warningsAt(9)}; select fn_ca_promo_send_expiry_reminders(100);`);
+  expect([told('n1'), told('n2')]).toEqual(['1', '1']);
+  now.play(warningsAt(12));
+});
+
+it('one chip is one Free Chip', () => {
+  now.play(`select l_new('o');`);
+  expect(now.play(`select said('received', 'o', 1)`)).toMatch(
+    /^You Got 1 Free Chip\. Play With It Right Away\. Pay 4 In Fees To Cash It Out, Then 2x In Fees On What You Win With It\./
+  );
+  expect(now.play(`select said('received', 'o', 1.5)`)).toMatch(
+    /^You Got 1\.5 Free Chips\. Play With All/
+  );
+  expect(now.play(`select said('unlocked', 'o', 1)`)).toMatch(
+    /^You Paid The Fees On 1 Free Chip\./
+  );
+});
+
 it('the 2x is reported on its own, and starts only when the 4x is paid', () => {
   now.play(`select l_new('x'); select l_dep('x', 5); select l_promo('x', 100);
     select l_buy('x','small',55); select l_hand('x','small',55,55); select l_leave('x','small');`);
@@ -197,6 +264,37 @@ it('the 2x is reported on its own, and starts only when the 4x is paid', () => {
   });
   now.play(`select l_fee('x', 41); select l_settle('x');`);
   expect(bar()).toMatchObject({ winnings_fee_progress: 40, winnings_fee_remaining: 60 });
+});
+
+it('a Horse is never written a notice, so no charge waits for its words; a person still is', () => {
+  // WHY THIS BROKE (2026-12-25): the words read the player's whole chip history. For a Horse that took up to
+  // 6 s inside a tournament purchase, and the finished text was thrown away because a Horse has no inbox.
+  now.play(`CREATE TABLE words_asked(who uuid);
+    ALTER FUNCTION smarter_private.promo_rule_words(text,uuid,uuid,uuid[],text,numeric,numeric) RENAME TO promo_rule_words_real;
+    CREATE FUNCTION smarter_private.promo_rule_words(m text, c uuid, u uuid, g uuid[], f text, a numeric, b numeric)
+      RETURNS text LANGUAGE plpgsql AS $$ BEGIN INSERT INTO public.words_asked VALUES (u);
+        RETURN smarter_private.promo_rule_words_real(m, c, u, g, f, a, b); END $$;
+    select l_new('horse'); update profiles set is_horse = true where id = lu('horse'); select l_new('person');`);
+  for (const who of ['horse', 'person'])
+    now.play(`select l_promo('${who}', 20); select l_fee('${who}', 80); select l_settle('${who}');
+      -- What production's trigger on the closed promo calls.
+      select fn_ca_promo_emit_notice(id, 'unlocked', 20, fee_target, fee_target)
+        from ca_promo_play_through_grants where user_id = lu('${who}') and close_reason = 'met';`);
+  const asked = (who: string) =>
+    Number(now.play(`select count(*) from words_asked where who = lu('${who}')`));
+  const unlocked = (who: string) =>
+    now.play(`select count(*) || ' ' || count(m.notification_id) from ca_promo_notice_milestones m
+      join ca_promo_play_through_grants g on g.id = m.grant_id
+     where g.user_id = lu('${who}') and m.milestone = 'unlocked' and g.close_reason = 'met'`);
+  expect(asked('horse')).toBe(0);
+  expect(unlocked('horse')).toBe('1 0');
+  expect(asked('person')).toBeGreaterThan(0);
+  expect(unlocked('person')).toBe('1 1');
+  expect(
+    now.play(
+      `select message from notifications where user_id = lu('person') and data->>'milestone' = 'unlocked'`
+    )
+  ).toMatch(/^You Paid The Fees On 20 Free Chips\./);
 });
 
 it('no notice says unlock, and the owner report counts what was freed', () => {

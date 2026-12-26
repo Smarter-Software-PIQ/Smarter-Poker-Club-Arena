@@ -144,6 +144,24 @@ describe('one publication transaction follows parallel preparation', () => {
       const job = caller.jobs[key] ?? client.jobs[key] ?? transaction.jobs[key];
       expect(job).toBeDefined();
       const body = { ...job };
+      // 2026-12-25: every checkout has a limit of its own, and the ones on the way to players get
+      // one fresh try. Exercised by tests/a-hung-checkout-never-holds-publishing.law.test.ts;
+      // taken out here so every other byte still answers to its reviewed fingerprint.
+      const checkouts = (body.steps ?? []).filter((step: any) =>
+        /^actions\/checkout@/.test(step.uses ?? '')
+      );
+      for (const step of checkouts) expect(step['timeout-minutes']).toBeLessThanOrEqual(5);
+      const again = 'Check out once more when the first try did not finish';
+      body.steps = (body.steps ?? [])
+        .filter((step: any) => step.name !== again)
+        .map((step: any) => {
+          if (!checkouts.includes(step)) return step;
+          const { 'timeout-minutes': _limit, ...plain } = step;
+          if (checkouts.length === 1) return plain;
+          const { id, 'continue-on-error': forgiven, ...first } = plain;
+          expect([id, forgiven]).toEqual(['source', true]);
+          return first;
+        });
       if (key === 'client-tests' || key === 'build-and-store') {
         const prior = key === 'client-tests' ? 20 : 30;
         expect(body['timeout-minutes']).toBe(prior * 2);
@@ -335,6 +353,29 @@ describe('one publication transaction follows parallel preparation', () => {
           const { env: _env, ...rest } = step;
           return rest;
         });
+        // Added 2026-12-25 (publisher run 51899837026): a retention overtaken by a newer
+        // publication that contains it ends with one named step and keeps no evidence.
+        // Independently exercised by
+        // tests/operations/an-overtaken-publish-is-not-a-failure.test.mjs.
+        const standDown = body.steps.filter(
+          (step: any) => step.if === "steps.retained_verified.outputs.superseded == 'true'"
+        );
+        expect(standDown).toHaveLength(1);
+        expect(standDown[0].run).toMatch(/^echo '[^']*' >> "\$GITHUB_STEP_SUMMARY"$/);
+        body.steps = body.steps.filter((step: any) => step !== standDown[0]);
+        const retainedOnly = "steps.retained_verified.outputs.superseded != 'true'";
+        expect(
+          body.steps.filter((step: any) => step.if === retainedOnly).map((step: any) => step.name)
+        ).toEqual([
+          'Record qualified retained runtime',
+          'Preserve original retained runtime verdict evidence',
+          'Upload immutable original retained verdict',
+        ]);
+        body.steps = body.steps.map((step: any) => {
+          if (step.if !== retainedOnly) return step;
+          const { if: _if, ...rest } = step;
+          return rest;
+        });
       }
 
       if (key === 'publish-needed' || key === 'client-tests' || key === 'build-and-store') {
@@ -436,6 +477,13 @@ describe('one publication transaction follows parallel preparation', () => {
       for (const [to, from] of Object.entries(replacements))
         original = original.replaceAll(from, to);
       original = original.replaceAll("needs.publish-needed.result == 'success' &&", '');
+      // 2026-12-26: a run that ships nothing skips the client tests, so a skip
+      // needs no proof here (tests/a-run-that-ships-nothing-tests-nothing.law.test.ts).
+      if (key === 'retain-runtime') {
+        const proof = "(inputs.client_result == 'skipped' &&\n  inputs.tests_proven == 'true')";
+        expect(original).toContain(proof);
+        original = original.replace(proof, "inputs.client_result == 'skipped'");
+      }
       expect(condition.replace(/\s/g, '')).toContain(original.replace(/\s/g, ''));
       expect(condition).toContain("github.repository_id == '1132369872'");
       expect(condition).toContain("github.ref == 'refs/heads/main'");
@@ -452,6 +500,7 @@ describe('one publication transaction follows parallel preparation', () => {
     expect(gate({ superseded: 'true' })).toBe(false);
     expect(gate({ superseded: '' })).toBe(true);
     expect(gate({ client: 'skipped', tests_proven: 'true' })).toBe(true);
+    expect(gate({ client: 'skipped', publish: 'false', build: 'skipped' })).toBe(true);
     for (const status of ['failure', 'cancelled', 'skipped', 'unknown', '']) {
       expect(gate({ client: status })).toBe(false);
       expect(gate({ build: status })).toBe(false);

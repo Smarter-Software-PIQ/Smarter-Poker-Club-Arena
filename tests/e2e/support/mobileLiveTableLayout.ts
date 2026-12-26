@@ -807,8 +807,45 @@ export function readMobileTableLayout(input: Crowns | [Crowns, PortraitSource]) 
   const avatars = Array.from(table.querySelectorAll('.seat__avatar-img')).filter(visible);
   const centre = (element: Element) => {
     const r = box(element);
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    // A player is his portrait WITH the plate under it (src/lib/seatOwnership.ts).
+    // From the portrait alone this check called ZoeA's 6.8 BB hers while it
+    // stood at bluffsh4rk's plate, and no alarm was ever raised (2026-12-25).
+    const plate = element.matches('.seat__avatar-img')
+      ? element.closest('.seat')?.querySelector(':scope > .seat__info')
+      : null;
+    if (!plate || !visible(plate)) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const p = box(plate);
+    return {
+      x: (Math.min(r.left, p.left) + Math.max(r.right, p.right)) / 2,
+      y: (Math.min(r.top, p.top) + Math.max(r.bottom, p.bottom)) / 2,
+    };
   };
+  // The chips as well as the ALL IN puck: only the puck used to be asked. A
+  // stack still sliding in or out has not come to rest and proves nothing.
+  for (const chips of table.querySelectorAll('.seat__bet-chips[data-wager-kind="chips"]')) {
+    if (!visible(chips) || !avatars.length) continue;
+    if (
+      chips
+        .getAnimations?.({ subtree: true })
+        .some(
+          (a) =>
+            a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().iterations)
+        )
+    )
+      continue;
+    const owner = chips.closest('.seat-wrapper');
+    if (!owner?.querySelector('.seat__avatar-img')) continue;
+    const point = centre(chips);
+    const away = (avatar: Element) => {
+      const c = centre(avatar);
+      return Math.hypot(point.x - c.x, point.y - c.y);
+    };
+    const nearest = avatars.reduce((a, b) => (away(b) < away(a) ? b : a));
+    if (nearest.closest('.seat-wrapper') !== owner)
+      violations.push(
+        `Bet Reads As Another Player: owner=${owner.querySelector('.seat__name')?.textContent} nearest=${nearest.closest('.seat')?.querySelector('.seat__name')?.textContent}`
+      );
+  }
   for (const marker of markers) {
     const owner = marker.closest('.seat-wrapper');
     const point = centre(marker);

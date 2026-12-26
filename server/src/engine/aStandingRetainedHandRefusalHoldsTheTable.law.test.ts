@@ -352,7 +352,7 @@ describe('GameServer holds a refused cash table and says so once', () => {
     expect(server.getRetainedHandHolds().has(TABLE)).toBe(false);
   });
 
-  it('a hand whose chair left is asked again when the door may dispose it, then every ten minutes', async () => {
+  it('a hand whose chair left is asked again when the door may dispose it, and one miss costs seconds', async () => {
     starts.push(
       refuse('HAND_SUBMISSION_HANDOFF_STATE_CHANGED'),
       refuse('HAND_SUBMISSION_HANDOFF_STATE_CHANGED'),
@@ -372,13 +372,37 @@ describe('GameServer holds a refused cash table and says so once', () => {
     expect(created).toHaveLength(2);
     expect(reports()).toHaveLength(1);
 
-    // Still refused: the disposal is not the way out, so the slow clock applies.
-    vi.advanceTimersByTime(2 * 60_000 + 5_001);
+    // The door was busy that once (2026-12-25): fifteen seconds, not ten minutes.
+    vi.advanceTimersByTime(14_999);
     await server.ensureCashTableEngineAdmission(TABLE);
     expect(created).toHaveLength(2);
-    vi.advanceTimersByTime(8 * 60_000);
+    vi.advanceTimersByTime(2);
     await expect(server.ensureCashTableEngineAdmission(TABLE)).resolves.toBe('ready');
     expect(server.getRetainedHandHolds().has(TABLE)).toBe(false);
+  });
+
+  it('the quick recheck ends after five minutes, and never applies to another refusal', async () => {
+    const server = bareServer();
+    const hold = () => server.getRetainedHandHolds().get(TABLE).until - Date.now();
+    const again = (code: string) => {
+      server.holdRetainedHandRefusal(TABLE, code);
+      return hold();
+    };
+    const vacated = 'HAND_SUBMISSION_HANDOFF_STATE_CHANGED';
+    expect(again('HAND_SUBMISSION_TABLE_NOT_ADMITTED')).toBe(10 * 60_000);
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(again('HAND_SUBMISSION_TABLE_NOT_ADMITTED')).toBe(10 * 60_000);
+
+    // The clock is the age of THIS answer, whatever was refused before it.
+    expect(again(vacated)).toBe(125_000);
+    vi.advanceTimersByTime(125_000);
+    let asks = 0;
+    for (; again(vacated) === 15_000; asks++) vi.advanceTimersByTime(15_000);
+    expect(asks).toBe(20);
+    expect(hold()).toBe(10 * 60_000);
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(again(vacated)).toBe(10 * 60_000);
+    expect(reports()).toHaveLength(2);
   });
 
   it('discovery neither starts nor spends a budget slot on a held table', () => {

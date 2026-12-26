@@ -276,6 +276,10 @@ export type EarnFeedState = {
   saved?: string[];
   /** The player's own surveys were still being fetched: one more read has them. */
   surveysPending?: boolean;
+  /** What the player started and finished could not be read, which is not none. */
+  historyUnread?: boolean;
+  /** No task is listed because the partners could not be read. */
+  tasksUnread?: boolean;
   error: string;
 };
 
@@ -1140,12 +1144,17 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
   };
 }
 
+/** A payment that named no task, numbered by its place in the list. The place moves. */
+const PLACE_IN_LIST = /:ledger-\d+$/;
+
 function normalizeCompletedOffer(input: unknown): EarnCompletedOffer | null {
   if (!input || typeof input !== 'object') return null;
   const raw = input as Record<string, unknown>;
-  const id = text(raw.id || raw.offerId || raw.offer_id);
-  if (!id) return null;
+  const named = text(raw.id || raw.offerId || raw.offer_id);
+  if (!named) return null;
   const provider = text(raw.provider);
+  const payment = text(raw.transactionId || raw.transaction_id);
+  const id = PLACE_IN_LIST.test(named) && payment ? `${provider}:tx-${payment}` : named;
   const title = text(raw.title) || id;
   const diamonds = finiteNumber(raw.payoutDiamonds ?? raw.diamonds ?? raw.amount);
   const rawCategory = text(raw.category) || 'other';
@@ -1259,7 +1268,8 @@ function normalizeInProgressOffer(
     canClaimMissing: computeCanClaimMissing(raw, startedAt),
     claimSubmitted,
     image: text(raw.image) || matched?.image || '',
-    clickUrl: text(raw.clickUrl) || matched?.clickUrl || '',
+    // The feed sends a started task's address as startUrl.
+    clickUrl: text(raw.clickUrl) || text(raw.startUrl) || matched?.clickUrl || '',
     startUrl: text(raw.startUrl) || matched?.startUrl || '',
     milestones:
       normalizeMilestones(raw).length > 0 ? normalizeMilestones(raw) : (matched?.milestones ?? []),
@@ -1329,11 +1339,15 @@ export function rememberStartedMicroTask(
   return entry;
 }
 
-function completedIds(payload: Record<string, unknown>): Set<string> {
+function completedIds(
+  payload: Record<string, unknown>,
+  counts: (status: string) => boolean = () => true
+): Set<string> {
   const ids = new Set<string>();
   for (const row of asList(payload.completed)) {
     if (!row || typeof row !== 'object') continue;
     const item = row as Record<string, unknown>;
+    if (!counts(text(item.status).toLowerCase())) continue;
     const id = text(item.id || item.offerId || item.offer_id);
     const provider = text(item.provider);
     if (id) {
@@ -1442,21 +1456,34 @@ export function mergeSavedMicroTasks(userId: string, serverSaved: readonly strin
   return ids;
 }
 
-/** Sends the queued saves one at a time. What cannot be sent stays queued. */
+/**
+ * Sends the queued saves one at a time, removals first so they make room. What could
+ * not be sent stays queued. One the server refuses is undone here, and its words come back.
+ */
 export async function sendPendingSaves(
   userId: string,
   opts: { fetchImpl?: typeof fetch } = {}
-): Promise<void> {
-  for (const [offerId, saved] of Object.entries(readPendingSaves(userId) ?? {})) {
+): Promise<string> {
+  let refused = '';
+  const queued = Object.entries(readPendingSaves(userId) ?? {});
+  for (const [offerId, saved] of queued.sort((a, b) => Number(a[1]) - Number(b[1]))) {
     const answer = await postOfferwall(OFFERWALL_SAVED_PATH, { offerId, saved }, opts.fetchImpl);
-    if (!answer.ok) return;
+    const isRefused = answer.status === 400 || answer.status === 409;
+    if (!answer.ok && !isRefused) return refused;
     const now = readPendingSaves(userId) ?? {};
     // Pressed again while this was on its way: the newer choice stays queued.
-    if (now[offerId] === saved) {
-      delete now[offerId];
-      writePendingSaves(userId, now);
+    if (now[offerId] !== saved) continue;
+    delete now[offerId];
+    writePendingSaves(userId, now);
+    if (isRefused && saved) {
+      refused = answer.error || 'This Task Could Not Be Saved.';
+      writeSavedMicroTaskIds(
+        userId,
+        readSavedMicroTaskIds(userId).filter((id) => id !== offerId)
+      );
     }
   }
+  return refused;
 }
 
 /** A request that is never waited on forever, so a slow network ends in Try Again. */
@@ -1480,8 +1507,21 @@ async function postOfferwall(
   path: string,
   body: Record<string, unknown>,
   fetchImpl: typeof fetch = fetch
-): Promise<{ ok: boolean; ended: boolean; payload: Record<string, unknown>; error: string }> {
-  const failed = (error: string, ended = false) => ({ ok: false, ended, payload: {}, error });
+): Promise<{
+  ok: boolean;
+  ended: boolean;
+  /** 0 when nothing answered. */
+  status: number;
+  payload: Record<string, unknown>;
+  error: string;
+}> {
+  const failed = (error: string, status = 0, ended = false) => ({
+    ok: false,
+    ended,
+    status,
+    payload: {},
+    error,
+  });
   try {
     const { data, error } = await supabase.auth.getSession();
     if (error) reportError(error, 'earnDiamondsFeed.post_session');
@@ -1494,10 +1534,14 @@ async function postOfferwall(
       body: JSON.stringify(body),
     });
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    if (response.ok && payload.ok === true) return { ok: true, ended: false, payload, error: '' };
+    if (response.ok && payload.ok === true) {
+      return { ok: true, ended: false, status: response.status, payload, error: '' };
+    }
+    if (response.status === 401) return failed('Sign In Again And Retry.', 401);
     const said = text(payload.error);
     return failed(
       said && !/^[A-Z0-9_]+$/i.test(said) ? titleCase(said) : '',
+      response.status,
       taskHasEnded(response, payload)
     );
   } catch {
@@ -1638,7 +1682,7 @@ export function detectNewlyCompletedOffer(
 
   if (!previousIds) return null;
   for (const item of completedOffers) {
-    if (item.id && !previousIds.has(item.id)) {
+    if (item.id && !PLACE_IN_LIST.test(item.id) && !previousIds.has(item.id)) {
       return item;
     }
   }
@@ -1783,9 +1827,13 @@ export function readEarnFeedBundle(
   recentPayouts?: EarnRecentPayout[];
   saved?: string[];
   surveysPending?: boolean;
+  historyUnread?: boolean;
+  tasksUnread?: boolean;
 } {
   const source = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
   const done = completedIds(source);
+  // The server lists a task again once its payment was taken back.
+  const closed = completedIds(source, (status) => status !== 'reversed');
   const seen = new Set<string>();
   const rawOffers: EarnOffer[] = [];
   const featuredRow = source.featured ? normalizeEarnOffer(source.featured) : null;
@@ -1795,7 +1843,7 @@ export function readEarnFeedBundle(
   ];
   for (const offer of rows) {
     if (!offer || seen.has(offer.id)) continue;
-    if (offer.completed || done.has(offer.id)) continue;
+    if (offer.completed || (!offer.repeatable && closed.has(offer.id))) continue;
     seen.add(offer.id);
     rawOffers.push(offer);
   }
@@ -1854,15 +1902,13 @@ export function readEarnFeedBundle(
     ...(because ? { because } : {}),
     ...(recentPayouts.length > 0 ? { recentPayouts } : {}),
     ...(source.surveysPending === true ? { surveysPending: true } : {}),
+    ...(source.historyKnown === false ? { historyUnread: true } : {}),
+    ...(offers.length === 0 && asList(source.failures).length > 0 ? { tasksUnread: true } : {}),
     // An account whose saves could not be read has not said it has none.
     ...(Array.isArray(source.saved) && source.savedKnown !== false
       ? { saved: source.saved.map(text).filter(Boolean) }
       : {}),
   };
-}
-
-export function readEarnFeedPayload(payload: unknown): EarnOffer[] {
-  return readEarnFeedBundle(payload).offers;
 }
 
 export async function readEarnDiamondsFeed(
@@ -1943,7 +1989,43 @@ export async function readEarnDiamondsFeed(
   });
   const totalItems =
     bundle.offers.length + bundle.inProgressOffers.length + bundle.completedOffers.length;
+  if (totalItems === 0 && bundle.tasksUnread) {
+    return { ...NO_TASKS, status: 'error', error: 'Micro Tasks Could Not Be Loaded' };
+  }
   return { status: totalItems === 0 ? 'empty' : 'ready', ...bundle, error: '' };
+}
+
+/** A newer answer over the one on screen. What the newer one could not read stays as it was. */
+export function newerTasks(held: EarnFeedState | null | undefined, next: EarnFeedState) {
+  if (held?.status !== 'ready' && held?.status !== 'empty') return next;
+  if (next.status === 'error') return held;
+  if (next.status === 'signed_out') return next;
+  let feed = next;
+  if (next.historyUnread) {
+    const finished = new Set(
+      held.completedOffers.filter((item) => item.status !== 'reversed').map((item) => item.id)
+    );
+    feed = {
+      ...next,
+      status: 'ready',
+      offers: next.offers.filter((offer) => offer.repeatable || !finished.has(offer.id)),
+      // One started since is remembered on this device.
+      inProgressOffers: [
+        ...held.inProgressOffers,
+        ...next.inProgressOffers.filter(
+          (item) => !finished.has(item.id) && !held.inProgressOffers.some((h) => h.id === item.id)
+        ),
+      ],
+      completedOffers: held.completedOffers,
+      streak: held.streak,
+      starters: held.starters,
+      because: held.because,
+      historyUnread: held.historyUnread,
+    };
+  }
+  return feed.tasksUnread && held.offers.length > 0
+    ? { ...feed, offers: held.offers, tasksUnread: false }
+    : feed;
 }
 
 /** A player's tasks. The app stores do not allow paid tasks on other sites, so their
@@ -2115,44 +2197,12 @@ export async function submitMissingDiamondsClaim(
   item: Pick<EarnInProgressOffer, 'id' | 'offerId' | 'provider' | 'title'>,
   opts: { fetchImpl?: typeof fetch } = {}
 ): Promise<{ ok: boolean; error: string }> {
-  const {
-    data: { session },
-    error: sessionError,
-  } = await supabase.auth.getSession();
-  if (sessionError) {
-    reportError(sessionError, 'earnDiamondsFeed.missingClaim_session');
-    return { ok: false, error: 'Could Not Verify Sign-In For Missing Diamonds Claim.' };
-  }
-  const token = session?.access_token;
-  if (!token) {
-    return { ok: false, error: 'Sign In Required To Report Missing Diamonds.' };
-  }
-  const fetchImpl = opts.fetchImpl ?? fetch;
-  try {
-    const response = await fetchImpl(OFFERWALL_MISSING_CLAIM_PATH, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        provider: item.provider,
-        offerId: item.offerId || item.id,
-        title: item.title,
-      }),
-    });
-    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!response.ok) {
-      return {
-        ok: false,
-        error: text(payload.error) || 'Could Not Submit Missing Diamonds Claim.',
-      };
-    }
-    return { ok: true, error: '' };
-  } catch {
-    return { ok: false, error: 'Network Error Submitting Missing Diamonds Claim.' };
-  }
+  const { ok, error } = await postOfferwall(
+    OFFERWALL_MISSING_CLAIM_PATH,
+    { provider: item.provider, offerId: item.offerId || item.id, title: item.title },
+    opts.fetchImpl
+  );
+  return { ok, error: ok ? '' : error || 'Your Report Was Not Sent. Please Try Again.' };
 }
 
 export async function submitMicroTaskRating(
@@ -2160,74 +2210,18 @@ export async function submitMicroTaskRating(
   rating: number,
   opts: { fetchImpl?: typeof fetch } = {}
 ): Promise<{ ok: boolean; rating?: number; ratingCount?: number; error: string }> {
-  const {
-    data: { session },
-    error: sessionError,
-  } = await supabase.auth.getSession();
-  if (sessionError) {
-    reportError(sessionError, 'earnDiamondsFeed.submitRating_session');
-    return { ok: false, error: 'Could Not Verify Sign-In To Rate Micro Task.' };
+  const answer = await postOfferwall(
+    OFFERWALL_RATE_PATH,
+    { provider: offer.provider, offerId: offer.id, rating },
+    opts.fetchImpl
+  );
+  if (!answer.ok) {
+    return { ok: false, error: answer.error || 'Your Rating Was Not Saved. Please Try Again.' };
   }
-  const token = session?.access_token;
-  if (!token) {
-    return { ok: false, error: 'Sign In Required To Rate Micro Tasks.' };
-  }
-  const fetchImpl = opts.fetchImpl ?? fetch;
-  try {
-    const response = await fetchImpl(OFFERWALL_RATE_PATH, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        provider: offer.provider,
-        offerId: offer.id,
-        rating,
-      }),
-    });
-    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!response.ok) {
-      return { ok: false, error: text(payload.error) || 'Could Not Save Rating.' };
-    }
-    const next = realPlayerRating(payload);
-    return {
-      ok: true,
-      ...(next.rating !== null ? { rating: next.rating, ratingCount: next.ratingCount } : {}),
-      error: '',
-    };
-  } catch {
-    return { ok: false, error: 'Network Error Saving Rating.' };
-  }
-}
-
-export async function startMicroTask(
-  offer: EarnOffer,
-  opts: {
-    assign?: (href: string) => void;
-    onOpenInPlace?: (offer: EarnOffer) => void;
-    fetchImpl?: typeof fetch;
-  } = {}
-): Promise<boolean> {
-  const path = microTaskStartPath(offer);
-  if (!path) {
-    if (opts.onOpenInPlace) {
-      opts.onOpenInPlace(offer);
-      return true;
-    }
-    return false;
-  }
-  const {
-    data: { session },
-    error: sessionError,
-  } = await supabase.auth.getSession();
-  if (sessionError) {
-    reportError(sessionError, 'earnDiamondsFeed.startMicroTask_session');
-  }
-  const token = sessionError ? undefined : session?.access_token;
-  if (token) await recordMicroTaskStart(offer, token, opts.fetchImpl ?? fetch);
-  const assign = opts.assign ?? ((href: string) => window.location.assign(href));
-  assign(path);
-  return true;
+  const next = realPlayerRating(answer.payload);
+  return {
+    ok: true,
+    ...(next.rating !== null ? { rating: next.rating, ratingCount: next.ratingCount } : {}),
+    error: '',
+  };
 }

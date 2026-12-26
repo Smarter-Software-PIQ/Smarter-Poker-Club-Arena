@@ -102,7 +102,7 @@
  * ({"meta": {"memory": "on" | "off", "betRead": "production" | "none", ...}}). It imports the engine only from this
  * checkout (tests/repo-code-imports-only-inside-the-repository.law.test.ts).
  */
-import { createWriteStream, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import {
@@ -120,6 +120,7 @@ import {
 import type { GtoChartRow } from '../src/engine/GtoCharts.js';
 import type { GtoPostflopRow } from '../src/engine/GtoPostflop.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
+import { ReplayLineFile } from '../src/benchmark/ReplayLineFile.js';
 import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
 import {
   AsOfBetRead,
@@ -428,8 +429,8 @@ const storedProfiles = hs
   : null;
 if (storedProfiles) console.error(`stored HUD profiles ${storedProfiles.size}`);
 
-const out = createWriteStream(need('out'));
-const lines: string[] = [];
+// written as they are made: a control job's lines do not fit in memory (ReplayLineFile)
+const out = new ReplayLineFile(need('out'));
 const settingsFile = opt('runtime-settings');
 const { meta } = replayJob(job, rows, {
   runtimeSettings: settingsFile
@@ -450,13 +451,11 @@ const { meta } = replayJob(job, rows, {
     observer,
   },
   bands,
-  onLine: (line) => lines.push(JSON.stringify(line)),
+  onLine: (line) => out.add(line),
 });
-out.write(`${JSON.stringify({ meta })}\n`);
-for (const l of lines) out.write(`${l}\n`);
-out.end(() => {
+void out.finish(meta).then(() => {
   console.error(
-    `done ${lines.length} nodes; memory ${meta.memory} (arm ${meta.memoryArm}), runtime settings ${meta.runtimeSettings}, bet-read ${meta.betRead}` +
+    `done ${out.lines} nodes; memory ${meta.memory} (arm ${meta.memoryArm}), runtime settings ${meta.runtimeSettings}, bet-read ${meta.betRead}` +
       (betRead
         ? `; bet-read hands ${betRead.hands}, learned ${betRead.learned} (${betRead.learnedWithoutAShownCard} with no shown card), NLH hands learned ${betRead.nlhLearned}` +
           (betRead.handAsOf

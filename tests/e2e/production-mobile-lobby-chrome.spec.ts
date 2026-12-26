@@ -1240,13 +1240,23 @@ test.describe('the mobile lobby chrome on production', () => {
       const minBuyIn = Number(table!.min_buy_in);
       expect(Number.isFinite(minBuyIn)).toBe(true);
       expect(minBuyIn).toBeGreaterThan(0);
+      // The game is the subject, not its table: a must-move game is listed under
+      // its front table, which can change while this runs (run 51907551533).
+      let tableId = table!.id;
       const openDetails = async () => {
-        const row = page.locator(`tr[data-id="${table!.id}"]:visible`);
+        const row = page.locator(`tr[data-id="${tableId}"]:visible`);
         const panel = page.getByRole('dialog').filter({ has: page.locator('.arena-game-card') });
         if (!(await panel.isVisible()))
           await row.getByRole('button', { name: /^Details:/ }).click();
         await expect(panel).toBeVisible();
-        expect(new URL(page.url()).searchParams.get('game')).toBe(table!.id);
+        const shown = new URL(page.url()).searchParams.get('game');
+        expect(shown).toBeTruthy();
+        if (shown !== tableId) {
+          const moved = await client.from('tables').select('cluster_id').eq('id', shown!).limit(1);
+          expect(moved.error).toBeNull();
+          expect(moved.data?.[0]?.cluster_id, 'the card must stay on the chosen game').toBe(gameId);
+          tableId = shown!;
+        }
         return panel;
       };
       const expectUnadmitted = async () => {
@@ -1285,7 +1295,7 @@ test.describe('the mobile lobby chrome on production', () => {
       const view = await openDetails();
       await view.getByRole('button', { name: CASH_SPECTATOR_ACTION }).click();
       await expect(
-        page.locator(`.table-tab-bar:visible [data-tabid="${table!.id}"]`)
+        page.locator(`.table-tab-bar:visible [data-tabid="${tableId}"]`)
       ).toHaveAttribute('aria-current', 'true', { timeout: 20_000 });
       await expect(page.getByTestId('spectator-footer-bar')).toBeVisible({ timeout: 20_000 });
       expect(browserAdmissions).toEqual([]);

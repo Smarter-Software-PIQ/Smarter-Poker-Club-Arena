@@ -1,8 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+/** The journal of open alerts, which outlives the process (engineAlerts.ts). */
+const journal = vi.hoisted(() => new Set<string>());
 vi.mock('./engineAlerts.js', () => ({
-  raiseEngineAlert: vi.fn().mockResolvedValue(undefined),
-  resolveEngineAlert: vi.fn().mockResolvedValue(undefined),
+  raiseEngineAlert: vi.fn(async (a: { alertname: string; component: string }) => {
+    journal.add(`${a.alertname}:${a.component}`);
+  }),
+  resolveEngineAlert: vi.fn(async (name: string, component: string) => {
+    journal.delete(`${name}:${component}`);
+  }),
+  engineAlertIsOpen: (name: string, component: string) => journal.has(`${name}:${component}`),
 }));
 
 vi.mock('./supabase/client.js', () => ({
@@ -142,7 +149,22 @@ describe('a game is stuck only if a table is still owed to it (2026-12-23)', () 
 describe('WaitlistDeliverySlaDegraded production alert', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    journal.clear();
     resetWaitlistDeliverySlaStateForTests();
+  });
+
+  it('a healthy check resolves the alert a process before this one raised, and says nothing when none is open', async () => {
+    const healthy = { totalHumanOffers: 10, expiredUnseen: 0, medianDisplayLatencyMs: 900 };
+    await reportWaitlistDeliverySla(healthy);
+    await reportWaitlistStuckHealth([]);
+    expect(resolveEngineAlert).not.toHaveBeenCalled();
+
+    journal.add(`${WAITLIST_SLA_ALERT_NAME}:${WAITLIST_SLA_COMPONENT}`);
+    journal.add('CashWaitlistStuckOverThreshold:cash-waitlist-autostart');
+    await reportWaitlistDeliverySla(healthy);
+    await reportWaitlistStuckHealth([]);
+    expect(resolveEngineAlert).toHaveBeenCalledTimes(2);
+    expect([...journal]).toEqual([]);
   });
 
   it('does not fire when totalHumanOffers < 5 even if ratios or latency are high', () => {

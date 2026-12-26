@@ -357,7 +357,9 @@ describe('the workspace is still permission aware', () => {
        agent advertised a page on which every panel refuses. */
     expect(screen.queryByText('Anti-Cheat')).toBeNull();
     expect(screen.queryByText('Settings')).toBeNull();
-    expect(screen.getByText('Club Data')).toBeTruthy();
+    // Dan 2026-12-24: an agent's door reads Agent Data, never Club Data.
+    expect(screen.getByText('Agent Data')).toBeTruthy();
+    expect(screen.queryByText('Club Data')).toBeNull();
     expect(screen.queryByText('Blacklist')).toBeNull();
   });
 });

@@ -43,6 +43,58 @@ const separateAgentTools = new Set([
   'docs/agent-policy/HARDENING.md', 'docs/agent-policy/REFERENCE-INDEX.md',
   'docs/agent-policy/policy-manifest.json',
 ]);
+// TOOLS THE CLIENT IS NOT MADE OF (2026-12-26). 64 of 150 merges changed no
+// client file and still rebuilt, retested on sixteen machines and republished
+// an unchanged one, 22 of them for a file in these folders alone: Horse
+// measurement and reports, release certification, monitoring and the Mac's own
+// upkeep. No build or publish step runs or imports any of it, nor the exact CI
+// tools below, and actual Rollup module/watch reads still override this.
+// tests/a-tool-is-not-the-client.law.test.ts derives what those steps run from
+// package.json and the workflows, and fails if one of these joins them.
+export const TOOL_FOLDERS = [
+  'scripts/ops/',
+  'scripts/release/',
+  'scripts/horse-measure/',
+  'infra/monitoring/',
+  'operations/ops-mac/',
+  '.agent/',
+];
+export const CI_ONLY_TOOLS = new Set([
+  '.github/scripts/audit-engine-provenance.sh',
+  'ops/ownership.json',
+  'scripts/agent-workspace.sh',
+  'scripts/heavy-queue.sh',
+  'scripts/lib/heavy-queue.sh',
+  'scripts/push-to-live.mjs',
+  'scripts/reserve-migration-version.sh',
+  'scripts/ci/accounting-harness-reads.mjs',
+  'scripts/ci/check-alert-rules-match.mjs',
+  'scripts/ci/check-cron-health.mjs',
+  'scripts/ci/check-horses-are-players.mjs',
+  'scripts/ci/check-no-orphaned-work.mjs',
+  'scripts/ci/check-open-prs-are-green.mjs',
+  'scripts/ci/check-realtime-publication.mjs',
+  'scripts/ci/daily-engine-provenance.mjs',
+  'scripts/ci/dropped-auto-merge.mjs',
+  'scripts/ci/laws-on-current-main.mjs',
+  'scripts/ci/migration-merge-window.mjs',
+  'scripts/ci/one-merge-at-a-time.mjs',
+  'scripts/ci/ownership-check.mjs',
+  'scripts/ci/ownership-check.test.mjs',
+  'scripts/ci/push-to-live-budgets.mjs',
+  'scripts/ci/push-to-live-record.mjs',
+  'scripts/ci/push-to-live-store.mjs',
+  'scripts/ci/supabase-columns-manifest.json',
+  'scripts/ci/supabase-schema-manifest.json',
+  'scripts/ci/tournament-load-policy.json',
+  'scripts/ci/verify-alarm-drill-and-cron-watch.mjs',
+]);
+/** CI's own python, its shell test runners, and the generated lists they read. */
+const CI_ONLY_SHAPE = /^scripts\/ci\/(?:[^/]+\.py$|test-[^/]+\.sh$|accounting-harness-reads\.d\/)/;
+export const isToolNotClient = (path) =>
+  TOOL_FOLDERS.some((folder) => path.startsWith(folder)) ||
+  CI_ONLY_TOOLS.has(path) ||
+  CI_ONLY_SHAPE.test(path);
 // Build inputs are conservative whole scopes. These exclusions are separately
 // delivered verification/database/engine components, never client inputs by
 // assumption: actual Rollup module/watch reads override EVERY exclusion.
@@ -50,9 +102,12 @@ export function conservativeClientInput(path) {
   if (!safePath(path)) throw new Error('Invalid input path.');
   if (separateAgentTools.has(path)) return false;
   if (
-    /(?:^|\/)(?:package(?:-lock)?\.json|[^/]*lock[^/]*\.(?:json|yaml)|tsconfig[^/]*\.json)$/.test(
-      path
-    )
+    // A lock file ENDS in "lock" (package-lock.json, pnpm-lock.yaml). Until
+    // 2026-12-26 any JSON with those letters counted: promo-unlock-steps,
+    // HorseRiverNoBlockerBet. The engine's own emit and runtime projects are not
+    // the client's either; server/tsconfig.json, which its shared modules use, is.
+    /(?:^|\/)(?:package\.json|(?:[^/]*[-.])?lock\.(?:json|yaml)|tsconfig[^/]*\.json)$/.test(path) &&
+    !/^server\/tsconfig\.(?:emit|runtime)\.json$/.test(path)
   )
     return true;
   if (
@@ -72,7 +127,7 @@ export function conservativeClientInput(path) {
     ].includes(path)
   )
     return true;
-  if (separateBackendTools.has(path)) return false;
+  if (separateBackendTools.has(path) || isToolNotClient(path)) return false;
   if (path.startsWith('scripts/')) {
     return !/^(?:scripts\/verification-harness\/|scripts\/qualification\/|scripts\/ci\/fixtures\/|scripts\/ci\/schema-manifest\.d\/|scripts\/ci\/test[^/]*\.py$)/.test(
       path
@@ -83,7 +138,7 @@ export function conservativeClientInput(path) {
 export function separateComponentPath(path) {
   return (
     safePath(path) &&
-    (separateAgentTools.has(path) || /^(?:docs\/|tests\/|server\/|supabase\/|scripts\/|\.github\/workflows\/)/.test(path))
+    (separateAgentTools.has(path) || isToolNotClient(path) || /^(?:docs\/|tests\/|server\/|supabase\/|scripts\/|\.github\/workflows\/)/.test(path))
   );
 }
 

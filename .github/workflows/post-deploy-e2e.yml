@@ -721,14 +721,18 @@ jobs:
     if: (github.event_name != 'repository_dispatch' || (github.event.action != 'run-stats-pagination-proof' && github.event.action != 'run-private-record-client-proof' && github.event.action != 'run-plo-lightning-lifecycle-proof' && github.event.action != 'run-hero-celebration-proof' && github.event.action != 'run-desktop-table-layout-proof')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.path == '.github/workflows/publish-club-arena.yml' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'repository_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))
     name: Confirm The Hetzner Web Publish Reached Production
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Origins caught mid-move are re-read for up to three minutes.
+    timeout-minutes: 8
     permissions:
       actions: read
       contents: read
     outputs:
       # Nothing downstream runs, checks out or installs a selected revision
-      # unless the last step proved every one is on protected main.
-      should_run: ${{ steps.on-main.outputs.proved == 'true' && steps.origin.outputs.should_run || '' }}
+      # unless the last step proved every one is on protected main. A retained
+      # runtime replaced on both origins by a later main commit that contains it
+      # leaves nothing to certify: the newer publish's own run is the certificate
+      # (51904404271, 2026-12-25), so the gate stands down like any other.
+      should_run: ${{ steps.on-main.outputs.proved == 'true' && steps.client-target.outputs.superseded != 'true' && steps.origin.outputs.should_run || '' }}
       engine_trigger_sha: ${{ steps.origin.outputs.engine_trigger_sha }}
       client_navigation: ${{ steps.origin.outputs.client_navigation }}
       tournament_only: ${{ steps.origin.outputs.tournament_only }}
@@ -868,7 +872,7 @@ jobs:
             "${{ github.repository }}" "$SOURCE_RUN_ID" "$SOURCE_RUN_ATTEMPT" > "$JOBS_JSON"
           node - "$JOBS_JSON" "$GITHUB_OUTPUT" <<'NODE'
           const fs = require('node:fs');
-          const { publisherJobKey, endedForNewerPublication, rehearsedClientUndo, refuseUnprovedClientUndo } = require('./scripts/ci/publisher-job-identity.mjs');
+          const { publisherJobKey, endedForNewerPublication, rehearsedClientUndo, refuseUnprovedClientUndo, retentionOvertaken } = require('./scripts/ci/publisher-job-identity.mjs');
           const [file, output] = process.argv.slice(2);
           const payload = JSON.parse(fs.readFileSync(file, 'utf8'));
           const publisherJob = (entry, key) => publisherJobKey(entry?.name) === key || entry?.name === key || entry?.name === `production / ${key}`;
@@ -967,6 +971,8 @@ jobs:
             'client-publication / Admit The Selected Client Publication Window',
             'client-publication / Validate The Selected Client Publication Source',
             'client-publication / build-and-store',
+            // A skipped matrix never expands: GitHub reports its bare name.
+            'client-publication / client-tests',
             ...Array.from({length:16}, (_, i) => `client-publication / client-tests (${i + 1})`),
           ]);
           const cancelledBeforeTransaction = process.env.SOURCE_CONCLUSION === 'cancelled' &&
@@ -1015,7 +1021,7 @@ jobs:
               productionNeverStarted(entry)));
           const superseded =
             (jobs.length === 0 && payload.jobs.every(inconclusive)) || cancelledBeforeOrigin || cancelledBeforeTransaction ||
-            noPublishNeeded || failedBeforeTransaction || rehearsedClientUndo(payload.jobs, process.env.SOURCE_CONCLUSION) || endedForNewerPublication(payload.jobs, process.env.SOURCE_CONCLUSION);
+            noPublishNeeded || failedBeforeTransaction || rehearsedClientUndo(payload.jobs, process.env.SOURCE_CONCLUSION) || endedForNewerPublication(payload.jobs, process.env.SOURCE_CONCLUSION) || retentionOvertaken(payload.jobs, process.env.SOURCE_CONCLUSION);
           if (superseded) {
             console.log(
               'Nothing reached the origin (the publisher was superseded, had nothing to publish, or failed before production); ' +
@@ -1113,6 +1119,7 @@ jobs:
           SOURCE_TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
           REPOSITORY_ID: ${{ github.repository_id }}
           RETAINED_RUNTIME: ${{ steps.origin.outputs.retained }}
+          RETAINED_RUNTIME_SUPERSEDE: stand-down
         run: |
           set -euo pipefail
           if [ "$RETAINED_RUNTIME" = 'true' ]; then

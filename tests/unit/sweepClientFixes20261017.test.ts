@@ -52,7 +52,7 @@ describe('the 2026-10-17 sweep: client fixes', () => {
       ['src/pages/PlayerStatsPage.tsx', "usePageTitle('Player Stats')"],
       ['src/pages/NotFoundPage.tsx', "usePageTitle('Page Not Found')"],
       ['src/pages/ClubPlayersDoor.tsx', "usePageTitle('Players')"],
-      ['src/pages/club/ClubDataSimplePage.tsx', "usePageTitle('Club Data')"],
+      ['src/pages/club/ClubDataSimplePage.tsx', 'usePageTitle(dataTitle)'],
       ['src/pages/ClubHomePage.tsx', 'usePageTitle(club?.name ?? null)'],
     ] as const) {
       expect(read(file), file).toContain(name);
