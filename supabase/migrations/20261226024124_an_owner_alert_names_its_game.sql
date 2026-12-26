@@ -7,7 +7,7 @@
 -- WHAT HE SAW, three times on December 25: "TABLES HAVE STOPPED DEALING / 1
 -- MTT(s) past their start time and never started", with a link to the lobby. It
 -- was one event, Satellite Into Sunday 200 Deep Stack (4522f699), due 11:15 AM
--- Chicago (its start refusal is fixed by #14437).
+-- Chicago (its start refusal is fixed by #14513).
 --
 -- 1. WHY IT SAID NOTHING. The owner page repeated the metric's own summary. A
 -- metric carries a count and no name, and the title blamed tables for every

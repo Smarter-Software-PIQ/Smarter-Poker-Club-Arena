@@ -1,6 +1,6 @@
 # An owner alert names its game (2026-12-25)
 
-**What the owner saw.** "TABLES HAVE STOPPED DEALING / 1 MTT(s) past their start time and never started", three times in one day, with no name, no reason and a link to the lobby. It was Satellite Into Sunday 200 Deep Stack (`4522f699`); why it could not start is fixed by #14437.
+**What the owner saw.** "TABLES HAVE STOPPED DEALING / 1 MTT(s) past their start time and never started", three times in one day, with no name, no reason and a link to the lobby. It was Satellite Into Sunday 200 Deep Stack (`4522f699`); why it could not start is fixed by #14513.
 
 |             | Why it broke                                                                                                                | Fix                                                                                                                                                           | What keeps it fixed                                                                        |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |

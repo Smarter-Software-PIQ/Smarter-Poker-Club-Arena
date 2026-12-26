@@ -25,7 +25,7 @@ import {
  * "1 MTT(s) past their start time and never started" reached the owner three
  * times in one day about one satellite and never named it. This installs the
  * migration on a scratch server and replays that day: the message, and the repeat
- * after an engine cutover. (Why the satellite could not start: #14437.)
+ * after an engine cutover. (Why the satellite could not start: #14513.)
  */
 const ROOT = resolve(__dirname, '../..');
 const DIR = resolve(ROOT, 'supabase/migrations');
