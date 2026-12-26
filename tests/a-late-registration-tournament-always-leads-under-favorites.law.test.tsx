@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sliceBlockAfter } from './helpers/sourceWindow';
 import LobbyTable from '../src/components/lobby/LobbyTable';
 import {
   isLateRegistrationTournament,
@@ -307,9 +308,7 @@ describe('late registration tournaments always lead the game lobby under favorit
     const table = readFileSync('src/components/lobby/LobbyTable.tsx', 'utf8');
     const order = readFileSync('src/components/lobby/tournamentFavoriteOrder.ts', 'utf8');
 
-    const openFirstIdx = page.indexOf('function tournamentOpenFirst(');
-    expect(openFirstIdx).toBeGreaterThan(-1);
-    const openFirstBody = page.slice(openFirstIdx, openFirstIdx + 900);
+    const openFirstBody = sliceBlockAfter(page, 'function tournamentOpenFirst(');
     expect(openFirstBody).toContain('tournamentStatus(');
     expect(openFirstBody).toContain("if (key === 'late_reg') return 0;");
 
