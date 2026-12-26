@@ -338,6 +338,8 @@
 #   home-view-log-prune             0 3 * * *       -> 11 3 * * *
 # 2026-12-21: active count unchanged at 202. Wave 2 staggered 6 remaining top-of-hour (:00)
 #   daily/weekly jobs via cron.alter_job (migration 20261221124932).
+# 2026-12-26: active count unchanged. sp_prune_hand_history_10m 1-51/10 * * * * -> 1-59 * * * *
+#   via cron.alter_job (migration 20261226143514): 10,800 hands a day could not keep up with 75,000.
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
 bus-event-log-retention-daily	41 6 * * *
@@ -516,7 +518,7 @@ sp-prune-hand-discards	7,37 * * * *
 sp-prune-rabbit-hunt-offers	9,39 * * * *
 sp-relaunch-award-15m	12,27,42,57 * * * *
 sp_prune_ca_settlements_10m	13,43 * * * *
-sp_prune_hand_history_10m	1-51/10 * * * *
+sp_prune_hand_history_10m	1-59 * * * *
 sp_prune_hand_state_snapshots_2m	0-58/2 * * * *
 sp_refresh_pending_families	17 9 * * *
 sp_resolve_settled_prize_alerts_15m	9,24,39 * * * *

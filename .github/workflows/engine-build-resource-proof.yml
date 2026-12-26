@@ -11,6 +11,7 @@ on:
       - server/package-lock.json
       - server/src/**
       - server/scripts/build-engine-image.sh
+      - server/scripts/emit-engine.mjs
       - server/scripts/qualify-equity-memory.mjs
       - server/scripts/qualify-equity-memory.test.mjs
       - server/scripts/engine-image-archive.py

@@ -437,6 +437,40 @@
           ],
       },
       {
+        'name': 'The morning Lightning opens is not a warming baseline until it has dealt for an hour',
+        'interval': '1m',
+        'input_series':
+          [
+            {
+              'series': 'poker_lightning_hands_total{outcome="settled"}',
+              'values': '_x5700 0+60x600',
+            },
+            { 'series': 'poker_lightning_admission_policy_fingerprint', 'values': '1+0x12000' },
+            { 'series': 'poker_lightning_admission_policy_collect_ok', 'values': '1+0x12000' },
+            { 'series': 'poker_lightning_admission_policy_collected_timestamp_seconds', 'values': '0+60x12000' },
+            { 'series': 'poker_maintenance_break_active', 'values': '0+0x12000' },
+          ],
+        'promql_expr_test':
+          [
+            {
+              'expr': 'ALERTS{alertname="HorseFleetThroughputBaselineWarming",alertstate="firing"}',
+              'eval_time': '5760m',
+              'exp_samples': [],
+            },
+            {
+              'expr': 'ALERTS{alertname="HorseFleetThroughputBaselineWarming",alertstate="firing"}',
+              'eval_time': '5830m',
+              'exp_samples':
+                [
+                  {
+                    'labels': 'ALERTS{alertname="HorseFleetThroughputBaselineWarming",alertstate="firing",component="club-arena-engine",severity="warning"}',
+                    'value': 1,
+                  },
+                ],
+            },
+          ],
+      },
+      {
         'name': 'A real collapse still pages once three same-policy days exist',
         'interval': '1m',
         'input_series':

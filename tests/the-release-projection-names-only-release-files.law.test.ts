@@ -88,6 +88,7 @@ const PINNED_RELEASE_SCRIPTS = [
   'server/scripts/build-engine-image.sh',
   'server/scripts/build-public-hist215-native.mjs',
   'server/scripts/collect-monitoring-health.sh',
+  'server/scripts/emit-engine.mjs',
   'server/scripts/engine-crash-drill.sh',
   'server/scripts/engine-drill-database-proof.py',
   'server/scripts/engine-prestage-config-proof.py',

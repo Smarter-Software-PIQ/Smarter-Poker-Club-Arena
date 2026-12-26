@@ -1650,6 +1650,8 @@ export abstract class TournamentManagerBase {
   private tournamentEntryCloseOperation: Promise<boolean> | null = null;
   /** A reconnect may replay the durable close receipt; announce the edge once. */
   private tournamentEntryCloseAnnounced: boolean = false;
+  /** Registration closed while rebuys still run; the pool closes later (owner law 2026-11-14). */
+  private tournamentRebuysOutlastEntryAnnounced: boolean = false;
   /** Local hint; the database receipt remains the crash-safe authority. */
   protected tournamentEntryRepricePending: boolean = false;
   /**
@@ -7314,6 +7316,22 @@ export abstract class TournamentManagerBase {
     if (!result.entry_closed) {
       this.tournamentEntryWindowClosed = false;
       this.tournamentEntryRepricePending = false;
+      /* When rebuy levels outlast late registration, the database closes
+         registration at its own level and keeps the pool open and unfunded
+         (rebuy_window_open). Players are told then, not at the last rebuy
+         level. The pool's own close is still announced below. */
+      if (result.reason === 'rebuy_window_open' && !this.tournamentRebuysOutlastEntryAnnounced) {
+        this.tournamentRebuysOutlastEntryAnnounced = true;
+        try {
+          await this.broadcast('late_reg_closed', {
+            prizePool: Number(result.prize_pool ?? this.tournamentCache?.prize_pool) || 0,
+            rebuysOpen: true,
+          });
+        } catch (err) {
+          reportError(err, 'Tournament.entry_window_close_broadcast_failed');
+        }
+        if (!this.lifecycleIsCurrent(lifecycle)) return false;
+      }
       const retryAfterMs = Number(result.retry_after_ms);
       if (result.window_mode === 'minutes' && Number.isFinite(retryAfterMs) && retryAfterMs >= 0) {
         this.armTournamentEntryCloseTimer(retryAfterMs);
@@ -7331,6 +7349,7 @@ export abstract class TournamentManagerBase {
       try {
         await this.broadcast('late_reg_closed', {
           prizePool: Number(result.prize_pool ?? this.tournamentCache?.prize_pool) || 0,
+          ...(this.tournamentRebuysOutlastEntryAnnounced ? { rebuysClosed: true } : {}),
         });
       } catch (err) {
         reportError(err, 'Tournament.entry_window_close_broadcast_failed');
@@ -9411,6 +9430,7 @@ export abstract class TournamentManagerBase {
       this.tournamentEntryWindowClosed = this.prizePoolFinalized;
       this.recordedHudField?.reset();
       this.tournamentEntryCloseAnnounced = false;
+      this.tournamentRebuysOutlastEntryAnnounced = false;
       this.tournamentEntryRepricePending = false;
       if (await this.resumePlayedMttLaunch(lifecycle, tournament)) return;
       this.assertLifecycleCurrent(lifecycle);
@@ -10986,6 +11006,7 @@ export abstract class TournamentManagerBase {
       this.tournamentEntryWindowClosed = this.prizePoolFinalized;
       this.recordedHudField?.reset();
       this.tournamentEntryCloseAnnounced = false;
+      this.tournamentRebuysOutlastEntryAnnounced = false;
       this.tournamentEntryRepricePending = false;
       // Adopt whatever the row says the mystery phase is. A redeploy
       // mid-tournament must not re-seed an inventory that already exists.

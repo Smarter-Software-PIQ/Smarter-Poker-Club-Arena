@@ -45,7 +45,9 @@ describe('workflow concurrency guards runner capacity without risking production
     const caller = parse(readFileSync(resolve(dir, 'publish-club-arena.yml'), 'utf8'));
     const client = parse(readFileSync(resolve(dir, 'publish-club-arena-client.yml'), 'utf8'));
     const child = parse(readFileSync(resolve(dir, 'publish-club-arena-transaction.yml'), 'utf8'));
-    expect(caller.concurrency).toBeUndefined();
+    // Two preparation lanes, never the production lock (publishing-has-two-lanes.law).
+    expect(caller.concurrency['cancel-in-progress']).toBe(false);
+    expect(caller.concurrency.group).not.toContain('publish-club-arena-production');
     expect(child.concurrency).toBeUndefined();
     expect(child.on).toHaveProperty('workflow_call');
     expect(Object.keys(child.on)).toEqual(['workflow_call']);

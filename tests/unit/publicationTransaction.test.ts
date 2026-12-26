@@ -92,7 +92,8 @@ describe('one publication transaction follows parallel preparation', () => {
   it('has one event entry point and one continuous unchanged production lock', () => {
     expect(Object.keys(transaction.on)).toEqual(['workflow_call']);
     expect(transaction.concurrency).toBeUndefined();
-    expect(caller.concurrency).toBeUndefined();
+    // Preparation has two lanes of its own (publishing-has-two-lanes.law).
+    expect(caller.concurrency.group).not.toContain('publish-club-arena-production');
     expect(caller.jobs.production.concurrency).toEqual({
       group: 'publish-club-arena-production',
       'cancel-in-progress': false,
