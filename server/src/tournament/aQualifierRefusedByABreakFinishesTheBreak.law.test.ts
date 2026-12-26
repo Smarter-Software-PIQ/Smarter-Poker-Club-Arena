@@ -283,7 +283,7 @@ describe('a qualifier settlement refused by a table break finishes the break', (
       source.indexOf('// Check remaining players AFTER all eliminations processed')
     );
     expect(finish).toMatch(
-      /if \(satelliteFinish === 'continue'\) \{\s*if \(completedStage\(3\)\) return;\s*break finishStage;/
+      /if \(satelliteFinish === 'continue'(?: && !this\.lastSatelliteQualifierEntryOpen)?\) \{\s*if \(completedStage\(3\)\) return;\s*break finishStage;/
     );
     const balance = source.indexOf('balanceStage: {');
     expect(balance).toBeGreaterThan(source.indexOf('finishStage: {'));
