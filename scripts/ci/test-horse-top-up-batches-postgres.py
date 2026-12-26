@@ -153,7 +153,7 @@ def killed_mid_batch(db):
     look="SELECT h.legs('A')||' '||h.bank('A')||' '||(SELECT count(*) FROM smarter_private.horse_top_up_items WHERE status='paid');"
     eq(one(db,look),before,'a killed batch leaves no chip, leg or mark behind')
     one(db,"CREATE FUNCTION h.boom() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'fixture crash';END$$;CREATE TRIGGER boom BEFORE UPDATE OF status ON smarter_private.horse_top_up_items FOR EACH ROW WHEN (NEW.status='paid') EXECUTE FUNCTION h.boom();")
-    refused(db,TICK,'fixture crash'); eq(one(db,look),before,'nor does one that fails after the chips moved')
+    eq(json.loads(one(db,TICK))['state'],'error','a batch that cannot be paid says so'); eq(one(db,look),before,'nor does one that fails after the chips moved')
     one(db,'DROP TRIGGER boom ON smarter_private.horse_top_up_items;')
     for _ in range(40): one(db,AGE+TICK)
     eq(one(db,"SELECT h.legs('A');"),f'{A_N}/{A_N}/{A_T}','the next runs pay the rest, once')
@@ -200,6 +200,25 @@ def waits(db):
     one(db,seed('A'))
     for _ in range(40): one(db,AGE+TICK)
     eq(one(db,"SELECT h.legs('A')||' '||(SELECT status FROM public.operational_alert_events);"),f'{A_N}/{A_N}/{A_T} resolved','asking again pays only who is still owed, and the alert resolves')
+
+def one_club_fails(db):
+    one(db,seed('A')); one(db,seed('B'))
+    legs=one(db,"SELECT h.legs('A');")
+    one(db,"CREATE FUNCTION h.boom() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN IF NEW.run_id=(SELECT id FROM smarter_private.horse_top_up_runs WHERE club_id=h.u('A')) THEN RAISE EXCEPTION 'CLUB_RETIRED fixture';END IF;RETURN NEW;END$$;CREATE TRIGGER boom BEFORE UPDATE OF status ON smarter_private.horse_top_up_items FOR EACH ROW WHEN (NEW.status='paid') EXECUTE FUNCTION h.boom();")
+    for _ in range(40): one(db,AGE+TICK)
+    eq(one(db,"SELECT h.legs('B');"),f'{B_N}/{B_N}/{B_T}','the other club is paid in full')
+    eq(one(db,"SELECT h.legs('A')||' '||(SELECT status||' '||waiting_for FROM smarter_private.horse_top_up_runs WHERE club_id=h.u('A'));"),legs+' open an error: CLUB_RETIRED fixture','the failing club keeps its debt and its reason')
+    one(db,'DROP TRIGGER boom ON smarter_private.horse_top_up_items;')
+    for _ in range(40): one(db,AGE+TICK)
+    eq(one(db,"SELECT h.legs('A');"),f'{A_N}/{A_N}/{A_T}','and is paid once it can be')
+
+def one_large_horse(db):
+    # Every Horse of B is short by more than a whole batch while A is being paid.
+    one(db,seed('A')); one(db,seed('B')); one(db,"UPDATE smarter_private.horse_top_up_items SET amount=80000 WHERE status='owed' AND run_id=(SELECT id FROM smarter_private.horse_top_up_runs WHERE club_id=h.u('B'));"); one(db,TICK)
+    big=json.loads(one(db,"SELECT public.fn_horse_top_up_batch((SELECT id FROM smarter_private.horse_top_up_runs WHERE club_id=h.u('B')));"))
+    assert big['horses']==1 and big['chips']==80000,('a large Horse waits for a silent hour',big)
+    for _ in range(20): one(db,"SELECT public.fn_horse_top_up_batch((SELECT id FROM smarter_private.horse_top_up_runs WHERE club_id=h.u('B')));")
+    assert float(one(db,"SELECT sum(amount) FROM smarter_private.horse_top_up_items WHERE status='paid';"))<=900000,'and the hour still holds'
 
 def refuses(db):
     refused(db,seed('A',0),'floor must be positive'); refused(db,"SELECT * FROM public.fn_seed_horses_to_floor(h.u('nowhere'),1);",'not found')
@@ -248,6 +267,8 @@ try:
     case('with no time passing the hourly limit stops the batches',hourly_limit)
     case('a horse that played or left before its batch',wallets_that_move)
     case('a short bank and a platform break wait; a day-old request closes, alerts, and resolves when it is asked again',waits)
+    case('a club whose batch fails never holds up another club',one_club_fails)
+    case('a Horse owed more than a batch is paid inside the hourly limit, not after a silent hour',one_large_horse)
     case('bad requests plan nothing and no browser role can ask',refuses)
     print(json.dumps({'status':'passed','cases':len(passed)}))
 finally:

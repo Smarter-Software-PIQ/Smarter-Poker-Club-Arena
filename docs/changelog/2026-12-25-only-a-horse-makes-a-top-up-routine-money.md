@@ -12,7 +12,9 @@ No such payment has happened. All 660 `horse_funding` payments of the last 60 da
 
 - `20261225162755`: a top-up is left out of the freeze only when the wallet it pays belongs to a Horse. The alert tier is unchanged.
 - Each route in the evidence says whether it went to Horses. The Money Freeze screen shows it as "660 Horses" or "660 People", and a top-up label on a payout to people is "Not A Known Routine".
-- The migration passes the 30-day replay gate before it commits.
+- The migration passes the replay gate before it commits. The gate now reads this minute and the moments the alarm really tripped, and starts nothing after two seconds. Its first version ranked 30 days of the ledger inside the migration, which took over 13 seconds from a cold disk against a 10-second limit, so the install would have failed and held up every later migration.
+- One club whose top-up batch fails no longer stops the other clubs: the reason is written on its run and the next club is paid.
+- A Horse owed more than one 75,000 chip batch is paid as soon as the hourly limit allows, not only after an hour in which nobody was paid.
 
 ## Proof
 

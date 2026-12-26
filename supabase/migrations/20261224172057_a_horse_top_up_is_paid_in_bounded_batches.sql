@@ -137,7 +137,8 @@ BEGIN
              WHERE i.run_id = p_run_id AND i.status = 'owed'
             WINDOW w AS (ORDER BY i.user_id)) q
      WHERE q.rn <= c_batch_horses
-       AND (q.running <= least(c_batch_chips, c_hour_chips - v_hour) OR (q.rn = 1 AND v_hour = 0));
+       AND (q.running <= least(c_batch_chips, c_hour_chips - v_hour)
+            OR (q.rn = 1 AND (v_hour = 0 OR q.amount <= c_hour_chips - v_hour)));
     IF v_ids IS NULL AND EXISTS (SELECT 1 FROM smarter_private.horse_top_up_items WHERE run_id = p_run_id AND status = 'owed') THEN
       v_wait := 'the hourly limit';
     ELSIF v_ids IS NOT NULL AND v_before < v_need THEN
@@ -283,7 +284,15 @@ BEGIN
   END IF;
   -- One paid batch per run. A club that is waiting does not hold up the next.
   FOR v_run IN SELECT id FROM smarter_private.horse_top_up_runs WHERE status = 'open' ORDER BY requested_at, id LOOP
-    v_batch := public.fn_horse_top_up_batch(v_run) || jsonb_build_object('run_id', v_run);
+    -- One club that cannot be paid never holds up the others: its batch is
+    -- undone, the reason is written on its run, and the next club is tried.
+    BEGIN
+      v_batch := public.fn_horse_top_up_batch(v_run) || jsonb_build_object('run_id', v_run);
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE IN ('40P01', '40001', '55P03', '57014') THEN RAISE; END IF;
+      UPDATE smarter_private.horse_top_up_runs SET waiting_for = left('an error: ' || SQLERRM, 300) WHERE id = v_run;
+      v_batch := jsonb_build_object('horses', 0, 'chips', 0, 'state', 'error', 'waiting_for', left(SQLERRM, 300), 'run_id', v_run);
+    END;
     EXIT WHEN (v_batch ->> 'horses')::integer > 0;
   END LOOP;
   RETURN v_batch;

@@ -1,7 +1,7 @@
 -- Replay cases (20261224171347): what the tripwire would have said about money
 -- that has already moved, read by the gate every later rule must pass, and the
 -- evidence the owner reads before clearing a freeze. Run by run.sh on a copy of
--- its own, because the gate always reads the 30 days before now.
+-- its own, because the gate reads the moments the alarm tripped in the 30 days before now.
 \set ON_ERROR_STOP 1
 SET client_min_messages = warning;
 CREATE SCHEMA IF NOT EXISTS t;
@@ -35,6 +35,12 @@ INSERT INTO public.profiles (id, role) VALUES (t.u('replay-owner'), 'god'), (t.u
 CREATE FUNCTION t.h(p_days integer) RETURNS timestamptz LANGUAGE sql STABLE AS
   $$ SELECT date_trunc('hour', now()) - make_interval(days => p_days) $$;
 
+-- A moment the alarm tripped, as the live run records it.
+CREATE FUNCTION t.tripped(p_at timestamptz, p_peak numeric) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO smarter_private.ca_money_tripwire_incidents
+    (signal, subject, episode_key, tier, opened_at, last_seen_at, resolved_at, observed, peak, threshold, evidence)
+  VALUES ('platform_outflow', 'replay-seed', 'replay-seed:' || p_at, 'alert', p_at, p_at, p_at, p_peak, p_peak, 1000000, '{}') $$;
+
 SELECT t.expect('REPLAY-GATE an empty history installs', t.gate(), 'installs, 0 alert, 0 freeze');
 -- A schema-only copy: the alarm is off and no chip has ever moved. Nothing to replay, and it says so.
 BEGIN;
@@ -47,6 +53,7 @@ SELECT t.expect('REPLAY-GATE a copy with no ledger and the alarm off installs, a
 -- The 2026-12-23 burst: one instant per club, 329 and 331 horses, the two real totals.
 SELECT t.batch(t.h(6) + interval '43 minutes', 'burst-a', 'horse_funding', 329, 3728.32);
 SELECT t.batch(t.h(6) + interval '44 minutes 36 seconds', 'burst-b', 'horse_funding', 331, 3409.50);
+SELECT t.tripped(t.h(6) + interval '46 minutes', 2355161.78);
 SELECT t.expect('REPLAY-GATE the 2026-12-23 burst (660 horses, 2.35 million) alerts and would not freeze',
   t.gate(), 'installs, 1 alert, 0 freeze');
 SELECT t.expect('REPLAY-GATE the replay says how large the burst was',
@@ -75,10 +82,11 @@ SELECT t.batch(t.h(7) + interval '20 minutes', 'drain', 'club_bank_send', 1000, 
 SELECT t.expect('REPLAY-GATE a real drain of 2.5 million still freezes in the replay',
   (SELECT (r ->> 'would_freeze') || '/' || (SELECT string_agg(h ->> 'top_category', ',') FROM jsonb_array_elements(r -> 'hits') h WHERE h ->> 'tier' = 'freeze')
      FROM public.fn_ca_money_tripwire_replay() r), '1/club_bank_send');
+SELECT t.tripped(t.h(7) + interval '30 minutes', 2500000);
 SELECT t.expect('REPLAY-GATE the gate stops until the drain is declared',
   t.gate() || '/' || (public.fn_ca_money_tripwire_replay_gate(1) ->> 'would_freeze'), 'MONEY_TRIPWIRE_REPLAY_WOULD_FREEZE/1');
 SELECT t.expect('REPLAY-GATE replaying writes no run, incident, alert or freeze',
-  (SELECT count(*) FROM smarter_private.ca_money_tripwire_runs) || '/' || (SELECT count(*) FROM smarter_private.ca_money_tripwire_incidents)
+  (SELECT count(*) FROM smarter_private.ca_money_tripwire_runs) || '/' || (SELECT count(*) FROM smarter_private.ca_money_tripwire_incidents WHERE subject <> 'replay-seed')
   || '/' || (SELECT count(*) FROM public.operational_alert_events) || '/' || (SELECT count(*) FROM public.ca_emergency_money_freeze), '0/0/0/0');
 SELECT t.expect('REPLAY-GATE no browser role can run either function',
   (has_function_privilege('authenticated', 'public.fn_ca_money_tripwire_replay(timestamptz, integer, integer)', 'EXECUTE')
@@ -86,7 +94,22 @@ SELECT t.expect('REPLAY-GATE no browser role can run either function',
    OR has_function_privilege('authenticated', 'public.fn_ca_money_tripwire_replay_gate(integer)', 'EXECUTE')
    OR has_function_privilege('anon', 'public.fn_ca_money_tripwire_replay_gate(integer)', 'EXECUTE'))::text, 'false');
 
+-- A slow disk: every moment costs 1.2 seconds. The gate still answers, says what
+-- it did not read, and never starts a moment it has no time for.
+BEGIN;
+SELECT t.tripped(t.h(d), d) FROM generate_series(8, 27) d;
+ALTER FUNCTION public.fn_ca_money_tripwire(timestamptz, boolean) RENAME TO fn_ca_money_tripwire_fast;
+CREATE FUNCTION public.fn_ca_money_tripwire(p_at timestamptz, p_dry_run boolean) RETURNS jsonb LANGUAGE plpgsql AS $$
+BEGIN PERFORM pg_sleep(1.2); RETURN public.fn_ca_money_tripwire_fast(p_at, p_dry_run); END $$;
+SELECT clock_timestamp() AS slow_from \gset
+SELECT (r ->> 'moments') || '/' || (r ->> 'moments_not_read') AS slow_read FROM public.fn_ca_money_tripwire_replay_gate(1) r \gset
+SELECT (clock_timestamp() - :'slow_from'::timestamptz < interval '4 seconds')::text AS slow_quick \gset
+ROLLBACK;
+SELECT t.expect('REPLAY-GATE on a slow disk it reads two moments of 23, says so, and answers in time',
+  :'slow_read' || '/' || :'slow_quick', '2/21/true');
+
 -- The evidence behind a freeze.
+DELETE FROM smarter_private.ca_money_tripwire_incidents WHERE subject = 'replay-seed';
 SELECT t.expect('EVIDENCE nothing has frozen: no freeze, no evidence',
   (SELECT (r ->> 'open') || '/' || coalesce(r ->> 'freeze', 'none') || '/' || coalesce(r ->> 'evidence', 'none') FROM t.evidence('replay-owner') r), 'false/none/none');
 SELECT public.fn_ca_money_tripwire(t.h(7) + interval '30 minutes', false);

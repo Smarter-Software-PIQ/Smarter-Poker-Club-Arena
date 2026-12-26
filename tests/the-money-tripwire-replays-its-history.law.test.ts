@@ -2,12 +2,15 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 /**
- * LAW: A NEW MONEY TRIPWIRE RULE IS REPLAYED OVER THE LAST 30 DAYS BEFORE IT INSTALLS (2026-12-24).
+ * LAW: A NEW MONEY TRIPWIRE RULE IS REPLAYED BEFORE IT INSTALLS (2026-12-24).
  *
  * On 2026-12-23 the tripwire froze every chip for 43 minutes over a 2,355,159.70 chip Horse top-up.
  * Nobody had asked what the rule would say about money that really moves here. Since 20261224171347
- * the gate asks: it dry-runs the rule being installed over the busiest hours of the recorded ledger
- * and raises, which rolls the whole migration back, when it would have frozen ordinary business.
+ * the gate asks: it dry-runs the rule being installed now and at each moment of the last 30 days the
+ * alarm really tripped, and raises, which rolls the whole migration back, when it would have frozen.
+ *
+ * The 30-day ranking is never run inside a migration: from a cold disk it took over 13 seconds against
+ * a 10-second statement (2026-12-25), and a migration that cannot install holds up every later one.
  *
  * Proven on PostgreSQL 17 by tests/sql/money-tripwire-2026-12-11/run.sh (cases-replay.sql).
  */
@@ -60,6 +63,27 @@ describe('the money tripwire replays its history before it changes', () => {
       expect(sql).toContain(
         `REVOKE ALL ON FUNCTION public.${fn} FROM PUBLIC, anon, authenticated;`
       );
+  });
+
+  it('the gate is bounded, and no migration runs the 30-day replay before it commits', () => {
+    const sql = files.find((f) => f.name.startsWith(GATE_VERSION))!.sql;
+    const start = sql.indexOf('FUNCTION public.fn_ca_money_tripwire_replay_gate(');
+    const gate = strip(sql.slice(start, sql.indexOf('$function$;', start)));
+    expect(gate).toMatch(/EXIT WHEN v_runs > 0 AND clock_timestamp\(\) - v_t0 > c_start_by/);
+    expect(gate).toMatch(/c_start_by constant interval := interval '2 seconds'/);
+    expect(gate).not.toMatch(/fn_ca_money_tripwire_replay\(/);
+    expect(gate.match(/chip_ledger/g)).toHaveLength(1);
+    // The one call a migration may make reads a day in 1970.
+    for (const f of files) {
+      const calls = strip(f.sql).match(/fn_ca_money_tripwire_replay\([^)]*\)/g) ?? [];
+      const live = calls.filter(
+        (c) =>
+          !/\((timestamptz, integer, integer|\s*p_until[^)]*|'1970-01-02 00:00:00\+00', 1, 1)\)/.test(
+            c
+          )
+      );
+      expect([f.name, live]).toEqual([f.name, []]);
+    }
   });
 
   it('CI looks at every migration and proves the burst, a rule that would freeze it, and a real drain', () => {

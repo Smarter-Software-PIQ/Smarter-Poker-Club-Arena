@@ -140,14 +140,20 @@ PERFORM public.fn_ca_money_tripwire_replay_gate(0);
 
 after the replacement and before `COMMIT` (20261224171347;
 `tests/the-money-tripwire-replays-its-history.law.test.ts` refuses the pull
-request otherwise). The gate runs the NEW rule, dry, over the real ledger: the
-eight busiest hours for chips leaving the house in the last 30 days, one moment
-per clock hour, and one full 24-hour reading every fifth day. It writes nothing
-and names no account. If the rule would have frozen, it raises
+request otherwise). The gate runs the NEW rule, dry, over the real ledger: this
+minute, then each moment of the last 30 days at which the alarm really tripped,
+the largest first. It starts no moment after two seconds and answers how many it
+did not read, because a moment read from a cold disk took up to 6.2 seconds
+(2026-12-25). It writes nothing and names no account. If the rule would have
+frozen, it raises
 `MONEY_TRIPWIRE_REPLAY_WOULD_FREEZE` and the whole migration rolls back. If a
 real drain is in those 30 days, pass the number of freezes expected and say why
-in the migration. To read the same answer at any time:
-`SELECT public.fn_ca_money_tripwire_replay();`
+in the migration.
+
+After the install, run the full replay by itself, never inside a migration:
+`SELECT public.fn_ca_money_tripwire_replay();` It ranks the last 30 days and
+reads the eight busiest hours for chips leaving the house, one moment per clock
+hour, and one full 24-hour reading every fifth day.
 
 Read on 2026-12-24 by running the installed rule every hour from 2026-11-24
 (721 dry runs, none skipped): one alert, `platform_outflow` at 2026-12-23 18:00

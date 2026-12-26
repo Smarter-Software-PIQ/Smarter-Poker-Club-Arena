@@ -17,10 +17,12 @@
 --      in the last 30 days, and one 24-hour reading every fifth day. It says
 --      what each would have raised and whether any would have frozen. It names
 --      no account.
---   2. fn_ca_money_tripwire_replay_gate raises when that replay would have
---      frozen more often than the caller expects. Every later migration that
---      replaces fn_ca_money_tripwire must call it before COMMIT, so a rule
---      that would freeze ordinary business cannot install
+--   2. fn_ca_money_tripwire_replay_gate is the part that fits inside a
+--      migration. It dry-runs the rule now, and at each moment of the last 30
+--      days the alarm really tripped, and raises when that would have frozen
+--      more often than the caller expects. Every later migration that replaces
+--      fn_ca_money_tripwire must call it before COMMIT. It starts no moment
+--      after two seconds, and says how many it did not read
 --      (tests/the-money-tripwire-replays-its-history.law.test.ts).
 --   3. fn_ca_emergency_money_freeze_evidence gives the owner the facts behind
 --      a freeze: how much, over what line, by which route and category, to how
@@ -29,9 +31,13 @@
 --      its own owner, session, second factor and reason checks, still does.
 --
 -- WHY NOT THE WINDOW: three new functions, no table, no trigger, no lock on a
--- money table. The replay reads chip_ledger through idx_chip_ledger_created_at.
--- Measured on production 2026-12-24, read-only: 14 moments and the 30-day ranking
--- take about 4.5 seconds, inside the installer's 12-second budget.
+-- money table.
+-- THE 30-DAY REPLAY NEVER RUNS INSIDE A MIGRATION. Measured on production
+-- 2026-12-25, read-only: from a cold disk eight days of the ranking took 13.3
+-- seconds and a single moment 2.2 to 6.2, against a 10-second statement and a
+-- 12-second installer budget. Warm, the same work took under 5, which is how
+-- the first version of this file came to run it in the probe. Whoever changes
+-- the rule runs fn_ca_money_tripwire_replay() by itself, after the install.
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -117,24 +123,64 @@ SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public'
 AS $function$
 DECLARE
-  v_replay jsonb := public.fn_ca_money_tripwire_replay();
+  -- One moment read from a cold disk took up to 6.2 seconds on production, and
+  -- a migration has 10: no moment starts after this, so two is the worst case.
+  c_start_by constant interval := interval '2 seconds';
+  v_t0      timestamptz := clock_timestamp();
+  v_moments timestamptz[];
+  v_at      timestamptz;
+  v_res     jsonb;
+  v_hits    jsonb := '[]'::jsonb;
+  v_runs    integer := 0;
+  v_freezes integer := 0;
+  v_answer  jsonb;
 BEGIN
-  RAISE NOTICE 'money tripwire replay: %', v_replay;
-  IF (v_replay ->> 'ok')::boolean IS NOT TRUE THEN
-    -- A schema-only copy has no ledger and no switched-on alarm: nothing to replay.
-    -- Anywhere chips have moved, an alarm that is off proves nothing and is refused.
-    IF EXISTS (SELECT 1 FROM public.chip_ledger) THEN
-      RAISE EXCEPTION 'MONEY_TRIPWIRE_REPLAY_ALARM_OFF: the alarm is switched off, so no rule can be proven: %', v_replay
-        USING ERRCODE = '55000';
-    END IF;
-    RETURN v_replay;
+  IF COALESCE(auth.role(), '') NOT IN ('', 'service_role') THEN
+    RAISE EXCEPTION 'fn_ca_money_tripwire_replay_gate is service-only' USING ERRCODE = '42501';
   END IF;
-  IF (v_replay ->> 'would_freeze')::integer > coalesce(p_expected_freezes, 0) THEN
-    RAISE EXCEPTION 'MONEY_TRIPWIRE_REPLAY_WOULD_FREEZE: this rule would have frozen every chip % time(s) in the last % days, % expected: %',
-      v_replay ->> 'would_freeze', v_replay ->> 'days', coalesce(p_expected_freezes, 0), v_replay -> 'hits'
+  PERFORM pg_advisory_xact_lock(hashtext('ca-money-tripwire'));
+  -- This minute first, then every moment of the last 30 days at which the alarm
+  -- really froze or alerted, the largest first. Never a scan of the ledger.
+  SELECT array_agg(m.at ORDER BY m.k, m.peak DESC, m.at DESC) INTO v_moments
+    FROM (SELECT v_t0 AS at, 0 AS k, 0::numeric AS peak
+          UNION ALL
+          SELECT coalesce(t.tripped_at, i.opened_at), CASE WHEN t.tripped_at IS NULL THEN 2 ELSE 1 END, i.peak
+            FROM smarter_private.ca_money_tripwire_incidents i
+            LEFT JOIN smarter_private.ca_money_tripwire_freeze_trips t ON t.incident_id = i.id
+           WHERE i.signal = 'platform_outflow' AND i.opened_at >= v_t0 - interval '30 days' AND i.opened_at < v_t0) m;
+  FOREACH v_at IN ARRAY v_moments LOOP
+    EXIT WHEN v_runs > 0 AND clock_timestamp() - v_t0 > c_start_by;
+    v_res := public.fn_ca_money_tripwire(v_at, true);
+    IF (v_res -> 'enabled') = 'false'::jsonb THEN
+      -- A schema-only copy has no ledger and no switched-on alarm: nothing to replay.
+      -- Anywhere chips have moved, an alarm that is off proves nothing and is refused.
+      IF EXISTS (SELECT 1 FROM public.chip_ledger) THEN
+        RAISE EXCEPTION 'MONEY_TRIPWIRE_REPLAY_ALARM_OFF: the alarm is switched off, so no rule can be proven'
+          USING ERRCODE = '55000';
+      END IF;
+      RETURN jsonb_build_object('ok', false, 'refused_reason', 'alarm_off', 'moments', 0, 'moments_not_read', 0,
+        'would_alert', 0, 'would_freeze', 0, 'hits', '[]'::jsonb);
+    END IF;
+    IF coalesce((v_res ->> 'dry_run')::boolean, false) IS NOT TRUE THEN
+      RAISE EXCEPTION 'MONEY_TRIPWIRE_REPLAY_DID_NOT_RUN: % at %', v_res, v_at;
+    END IF;
+    v_runs := v_runs + 1;
+    SELECT v_hits || coalesce(jsonb_agg(jsonb_build_object('at', v_at, 'signal', h ->> 'signal', 'tier', h ->> 'tier',
+             'observed', h -> 'observed', 'threshold', h -> 'threshold',
+             'top_category', h -> 'evidence' ->> 'top_category')), '[]'::jsonb),
+           v_freezes + (count(*) FILTER (WHERE h ->> 'tier' = 'freeze'))::integer
+      INTO v_hits, v_freezes
+      FROM jsonb_array_elements(coalesce(v_res -> 'hits', '[]'::jsonb)) h;
+  END LOOP;
+  v_answer := jsonb_build_object('ok', true, 'moments', v_runs, 'moments_not_read', cardinality(v_moments) - v_runs,
+    'would_alert', jsonb_array_length(v_hits) - v_freezes, 'would_freeze', v_freezes, 'hits', v_hits);
+  RAISE NOTICE 'money tripwire replay gate: %', v_answer;
+  IF v_freezes > coalesce(p_expected_freezes, 0) THEN
+    RAISE EXCEPTION 'MONEY_TRIPWIRE_REPLAY_WOULD_FREEZE: this rule would have frozen every chip % time(s) in % moments, % expected: %',
+      v_freezes, v_runs, coalesce(p_expected_freezes, 0), v_hits
       USING ERRCODE = '55000';
   END IF;
-  RETURN v_replay;
+  RETURN v_answer;
 END
 $function$;
 
@@ -216,7 +262,7 @@ REVOKE ALL ON FUNCTION public.fn_ca_emergency_money_freeze_evidence() FROM PUBLI
 GRANT EXECUTE ON FUNCTION public.fn_ca_emergency_money_freeze_evidence() TO authenticated, service_role;
 
 COMMENT ON FUNCTION public.fn_ca_money_tripwire_replay_gate(integer) IS
-  'Called before COMMIT by every migration that replaces fn_ca_money_tripwire: refuses a rule that would have frozen ordinary business in the last 30 days.';
+  'Called before COMMIT by every migration that replaces fn_ca_money_tripwire: refuses a rule that would freeze now, or at a moment of the last 30 days the alarm tripped. Bounded in time; fn_ca_money_tripwire_replay reads the whole 30 days.';
 
 -- @probe-for: public.fn_ca_money_tripwire_replay
 -- @probe-for: public.fn_ca_money_tripwire_replay_gate
@@ -227,9 +273,13 @@ DECLARE
 BEGIN
   v_res := public.fn_ca_money_tripwire_replay_gate(0);
   IF (v_res ->> 'ok')::boolean AND (v_res ->> 'moments')::integer < 1 THEN
-    RAISE EXCEPTION 'the replay read no moment: %', v_res;
+    RAISE EXCEPTION 'the gate read no moment: %', v_res;
   END IF;
-  v_res := public.fn_ca_money_tripwire_replay(NULL, 1, 1);
+  IF v_res::text ~ '[0-9a-f]{8}-[0-9a-f]{4}-' THEN
+    RAISE EXCEPTION 'the gate names an account: %', v_res;
+  END IF;
+  -- One day in 1970: the function runs from end to end and reads no chips.
+  v_res := public.fn_ca_money_tripwire_replay('1970-01-02 00:00:00+00', 1, 1);
   IF v_res::text ~ '[0-9a-f]{8}-[0-9a-f]{4}-' THEN
     RAISE EXCEPTION 'the replay names an account: %', v_res;
   END IF;
