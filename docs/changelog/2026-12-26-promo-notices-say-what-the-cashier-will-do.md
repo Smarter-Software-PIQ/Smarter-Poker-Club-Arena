@@ -14,3 +14,6 @@ Found while going back through the whole promo system on December 25, 2026. Migr
 
 No chips moved. Nobody lost chips to any of these: the agent moved his 42.28 back himself, and the
 21 early closings favoured the players.
+
+Also: the welcome back bell, raised inside the database, keeps the 9 AM to 8 PM hours World Hub now keeps
+(migration `20261226025045`).
