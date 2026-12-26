@@ -64,9 +64,9 @@ describe('the lost-database-reply alarm', () => {
     expect(closed.for).toBe('5m');
     expect(closed.labels).toMatchObject({ severity: 'warning', component: 'database' });
     const engine = readFileSync(join(ROOT, 'server/src/services/lightningLaneSession.ts'), 'utf8');
-    for (const lane of ['f06', 'lightning'])
-      expect(engine).toContain(`metricName: 'poker_${lane}_lane'`);
-    expect(engine).toContain("['ready', 'gauge',");
+    for (const lane of lanes)
+      expect(engine).toContain(`readyMetricName: 'poker_${lane}_lane_ready'`);
+    expect(engine).toContain('`${cfg.readyMetricName} ${ready && ');
   });
 
   it('reads series the engine publishes at zero on a cold start', () => {
