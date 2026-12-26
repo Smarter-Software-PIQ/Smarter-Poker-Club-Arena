@@ -1,6 +1,6 @@
 # Tournament Load Check
 
-`.github/workflows/tournament-load-check.yml` plays a full-size tournament on each release candidate and on the engine it would replace, and writes the answer on the candidate commit as the status `tournament-load/compared`. It starts when the candidate's image is prequalified, and again when a Backup certifies a build that has no answer against the live engine.
+`.github/workflows/tournament-load-check.yml` plays a full-size tournament on each release candidate and on the engine it would replace, and writes the answer on the candidate commit as the status `tournament-load/compared`. It starts when the candidate's image is prequalified, and when a Backup finishes. Whatever started it, it first plays the certified build the next cutoff would take, if that has no answer against the live engine.
 
 | Status    | Meaning                                                         | What to do                                                   |
 | --------- | --------------------------------------------------------------- | ------------------------------------------------------------ |
