@@ -26,6 +26,7 @@ executed from that file, so the two can never drift apart), installs
 No production connection is made.
 """
 import pathlib, re, textwrap
+from cash_cap_fixed_hour import pin_cash_cap_hour
 
 P = pathlib.Path
 ROOT = P(__file__).resolve().parents[2]
@@ -70,6 +71,7 @@ try:
     untouched = {sig: q(f"SELECT md5(pg_get_functiondef('public.{sig}'::regprocedure));")
                  for sig in ['fn_cash_hourly_table_excess(uuid)', 'fn_cash_hourly_table_drain_candidate()']}
 
+    pin_cash_cap_hour(q)
     c = cap()
     check(c >= 5, f'the hour has a cap of at least five tables ({c})')
     # The floor at a full cap, every table settled (hours old) except YOUNG:

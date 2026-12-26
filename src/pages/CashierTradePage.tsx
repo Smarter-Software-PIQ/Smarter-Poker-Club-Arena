@@ -107,6 +107,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } fr
 import { roleLabel, roleRank, type ClubRole } from '../types/clubRoles';
 import { Link, Navigate, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { resolveClubLogoUrl } from '../utils/clubLogo';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useCashoutScope, useCashoutScopeKey } from '../hooks/useCashoutScope';
 import {
@@ -904,6 +905,8 @@ function CashierTradeWorkspace() {
   const [rosterSortKeys, setRosterSortKeys] = useState<Map<string, CashierRosterSortKeys>>(
     () => new Map()
   );
+  /** The roster the sort keys were last answered for, or null before any answer. */
+  const [orderedRoster, setOrderedRoster] = useState<DownlineRow[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [visibleCount, setVisibleCount] = useState(25);
 
@@ -1054,7 +1057,7 @@ function CashierTradeWorkspace() {
     if (!claimOpen) setOwnerClaimsAutoExpand(0);
   }, [claimOpen, clubUuid]);
   /** Double tap on a roster row opens Player Management (Dan 2026-10-15). */
-  const lastRowTapRef = useRef<{ userId: string; at: number } | null>(null);
+  const lastRowTapRef = useRef<{ userId: string; at: number; picked: boolean } | null>(null);
   const [reversible, setReversible] = useState<ReversibleSend[]>([]);
   const [reversibleLoading, setReversibleLoading] = useState(false);
   const [reversibleError, setReversibleError] = useState<string | null>(null);
@@ -1343,7 +1346,7 @@ function CashierTradeWorkspace() {
               clubCode: c?.club_id ?? null,
               slug: c?.slug || null,
               name: c?.name || 'Club',
-              logoUrl: c?.logo_url || null,
+              logoUrl: resolveClubLogoUrl(c?.logo_url),
               role: (r.role as string) || 'player',
               chipBalance: Number(r.chip_balance) || 0,
               entityType: c?.is_union === true ? ('union' as const) : ('club' as const),
@@ -1359,7 +1362,7 @@ function CashierTradeWorkspace() {
           clubCode: null,
           slug: union.slug || null,
           name: union.name,
-          logoUrl: union.avatarUrl || null,
+          logoUrl: resolveClubLogoUrl(union.avatarUrl),
           role: 'owner',
           chipBalance: 0,
           entityType: 'union',
@@ -3146,23 +3149,30 @@ function CashierTradeWorkspace() {
     if (downline.length === 0) return;
     let live = true;
     void (async () => {
-      const { data, error } = await supabase.rpc('fn_cashier_roster_sort_keys', {
-        p_club_id: clubUuid,
-      });
-      if (!live) return;
-      if (error || !Array.isArray(data)) {
-        reportError(
-          error ?? new Error('Roster Sort Keys Missing'),
-          'CashierTradePage.rosterSortKeys'
-        );
-        return;
+      try {
+        const { data, error } = await supabase.rpc('fn_cashier_roster_sort_keys', {
+          p_club_id: clubUuid,
+        });
+        if (!live) return;
+        if (error || !Array.isArray(data)) throw error ?? new Error('Roster Sort Keys Missing');
+        setRosterSortKeys(mapCashierRosterSortKeys(data as Array<Record<string, unknown>>));
+      } catch (error) {
+        if (live) reportError(error, 'CashierTradePage.rosterSortKeys');
+      } finally {
+        // Without the keys the rows keep the order they have: that is final too.
+        if (live) setOrderedRoster(downline);
       }
-      setRosterSortKeys(mapCashierRosterSortKeys(data as Array<Record<string, unknown>>));
     })();
     return () => {
       live = false;
     };
   }, [clubUuid, roleResolved, myRole, rosterLoadingMore, downline]);
+
+  /* A MEMBER IS PICKED WHERE THEY STAND (2026-12-25). The rows are on screen
+  while later pages and the sort keys are still arriving, and each arrival
+  re-orders them, so a tap could land on a different member than the one under
+  the finger. No row can be picked until the order it stands in is final. */
+  const rosterOrderFinal = !rosterLoadingMore && orderedRoster === downline;
 
   const [rosterWalletBalances, setRosterWalletBalances] = useState<
     Record<string, Partial<Record<SendDestination, number>>>
@@ -6570,8 +6580,8 @@ function CashierTradeWorkspace() {
                 )}
               </div>
 
-              {/* Downline list */}
-              <div className={styles.list}>
+              {/* Downline list. Busy until its rows stand where they will stay. */}
+              <div className={styles.list} aria-busy={list.length > 0 && !rosterOrderFinal}>
                 {/* isHydrating too: before it was read, a hard refresh briefly ran
                 the whole not-found / empty-club branch below while auth was
                 still settling and `user` was null. */}
@@ -6667,6 +6677,7 @@ function CashierTradeWorkspace() {
                         : formatWalletChips(agentChips);
                     const wideBalance =
                       (agentValue?.length ?? 0) > 8 || (playerValue?.length ?? 0) > 8;
+                    const pickable = selectable && !busy && rosterOrderFinal;
                     const isSelected = selected.has(r.userId);
                     const toggle = () =>
                       setSelected((previous) => {
@@ -6681,12 +6692,12 @@ function CashierTradeWorkspace() {
                       const last = lastRowTapRef.current;
                       if (last && last.userId === r.userId && now - last.at < 350) {
                         lastRowTapRef.current = null;
-                        if (selectable && !busy) toggle();
+                        if (last.picked && pickable) toggle();
                         openRecord();
                         return;
                       }
-                      lastRowTapRef.current = { userId: r.userId, at: now };
-                      if (selectable && !busy) toggle();
+                      lastRowTapRef.current = { userId: r.userId, at: now, picked: pickable };
+                      if (pickable) toggle();
                     };
                     return (
                       <div
@@ -6708,10 +6719,10 @@ function CashierTradeWorkspace() {
                             className={styles.batchPicker}
                             aria-label={`Include ${r.name}`}
                             checked={isSelected}
-                            disabled={!selectable || busy}
+                            disabled={!pickable}
                             onClick={(event) => event.stopPropagation()}
                             onChange={() => {
-                              if (selectable) toggle();
+                              if (pickable) toggle();
                             }}
                           />
                         </label>

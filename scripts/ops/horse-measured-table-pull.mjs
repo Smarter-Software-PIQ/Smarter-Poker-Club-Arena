@@ -23,6 +23,7 @@ import { cashPreflopSql } from './holdem-cash-preflop-jam-fit.mjs';
 import { buildHandsSql } from './horse-hand-audit-holdem-lib.mjs';
 import { horseOwnCardsSql } from './horse-audit-own-cards.mjs';
 import { pullSql as pairedBoardFoldPriceSql } from './omaha-paired-board-fold-price-fit.mjs';
+import { pullSql as satOutSeatSql } from './sat-out-seat-fold-share-fit.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const sqlFile = (p) =>
@@ -169,6 +170,13 @@ export const PULL_KINDS = Object.freeze({
         .replaceAll('__TO__', b),
     rows: unwrap('j'),
     pageHours: 24,
+    cards: 'none',
+  },
+  'nlh-tournament-sat-out-seat': {
+    what: "NLH tournament hands with a person seated and a Horse decision record: who is a person, each Horse decision's ordinal, seat, counted opponents and sat-out opponents, and every public action with the chips it faced and its origin (sat-out-seat-fold-share-fit.mjs pullSql; no card is selected)",
+    sql: (a, b) => satOutSeatSql(a, b),
+    rows: unwrap('j'),
+    pageHours: 4,
     cards: 'none',
   },
   'plo-paired-board-horse-cards': {

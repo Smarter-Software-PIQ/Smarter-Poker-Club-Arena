@@ -60,6 +60,29 @@ const conflicts = (main = M1) => ({
 
 type Any = Record<string, any>;
 
+/** What GitHub answers `checksPass`: one entry per commit the query names. */
+function checksAnswer(query: string, runsOf: (sha: string) => Any[] | null) {
+  const repository: Any = {};
+  for (const [, alias, sha] of query.matchAll(/(h\d+): object\(oid:"(\w+)"\)/g)) {
+    const runs = runsOf(sha);
+    repository[alias] = runs && {
+      statusCheckRollup: {
+        contexts: {
+          pageInfo: { hasNextPage: false },
+          nodes: runs.map((r) => ({
+            __typename: 'CheckRun',
+            databaseId: r.id,
+            name: r.name,
+            conclusion: r.conclusion?.toUpperCase() ?? null,
+            checkSuite: { app: { databaseId: r.app?.id } },
+          })),
+        },
+      },
+    };
+  }
+  return { data: { repository } };
+}
+
 /** A GitHub with a law that landed between M1 and M2, and every other required check green. */
 function fakeGitHub(pulls: Any[], { lawLanded = true } = {}) {
   const all = pulls.map((p, i) => ({
@@ -78,6 +101,11 @@ function fakeGitHub(pulls: Any[], { lawLanded = true } = {}) {
   const looks: string[] = [];
   const api = async (path: string, { method = 'GET', body }: Any = {}) => {
     let m: RegExpExecArray | null;
+    if (path === 'graphql' && body.query.includes('statusCheckRollup'))
+      return checksAnswer(body.query, (sha) => {
+        checksRead.push(sha);
+        return [{ id: 1, name: 'TypeScript Check', conclusion: 'success' }];
+      });
     if (path === 'graphql')
       return {
         data: {
@@ -146,10 +174,6 @@ function fakeGitHub(pulls: Any[], { lawLanded = true } = {}) {
         commits: [],
         total_commits: 1,
       };
-    if ((m = /^repos\/o\/r\/commits\/(\w+)\/check-runs\?/.exec(path))) {
-      checksRead.push(m[1]);
-      return { check_runs: [{ id: 1, name: 'TypeScript Check', conclusion: 'success' }] };
-    }
     if ((m = /^repos\/o\/r\/commits\/(\w+)\/status\?/.exec(path))) {
       const p = all.find((x) => x.head === m![1]);
       return {

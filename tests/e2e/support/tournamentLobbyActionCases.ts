@@ -43,6 +43,36 @@ export function registerTournamentLobbyActionCases() {
     await expect(page.locator('details[open]')).toHaveCount(2);
   });
 
+  test('tournament verification keeps its filter when the account answers late with another', async ({
+    page,
+  }) => {
+    // The real lobby: a saved choice read late replaces the default, unless the
+    // player has chosen since (usePlayerPreference).
+    await page.setContent(`<main data-arena-surface="lobby-board" data-lobby-view="cards">
+      <nav aria-label="Quick Tournament Filters">
+        <button aria-pressed="true">Upcoming</button><button aria-pressed="false">Live Now</button>
+      </nav>
+      <details><summary class="lobby-row">Event</summary><button>Register (20)</button></details>
+    </main>
+    <script>
+      const [upcoming, live] = document.querySelectorAll('nav button');
+      let chosen = false;
+      const show = (on, off) => {
+        on.setAttribute('aria-pressed', 'true');
+        off.setAttribute('aria-pressed', 'false');
+      };
+      upcoming.onclick = () => { chosen = true; show(upcoming, live); };
+      live.onclick = () => { chosen = true; show(live, upcoming); };
+      window.accountAnswers = () => { if (!chosen) show(live, upcoming); };
+    </script>`);
+    expect(await tournamentLobbyAction(page, 'register')).not.toBeNull();
+    await page.evaluate(() => (window as unknown as { accountAnswers(): void }).accountAnswers());
+    await expect(page.getByRole('button', { name: 'Upcoming' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+  });
+
   test('tournament verification distinguishes settled absence from a failed list', async ({
     page,
   }) => {

@@ -145,7 +145,6 @@ function cashTable(ordering: 'today' | 'bounded') {
   engine.heldDepartures = new Map();
   engine.confirmedHeldLeavePending = new Set();
   engine.heldDepartureCashouts = new Map();
-  engine.unconfirmedCashoutOccupancies = new Map();
   engine.settlementInFlight = new Set();
   engine.lightningDeferredLeaves = new Map();
   engine.leaveHeldByClock = new Map();

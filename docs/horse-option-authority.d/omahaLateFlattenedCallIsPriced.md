@@ -27,4 +27,4 @@ Counts only, on decisions replayed with the production switch set of 2026-11-22 
 
 ## Off Status
 
-- Off status: needs a test. Its frequency has to be counted first: the spot arose once in 14,614 replayed states.
+- Off status: dead. Its spot hardly arises and it changes nothing there: a river raise flattened to a call by the boat rule came up 10 times in 27,488 replayed decisions (2026-12-08 to 12-13) and the call was kept every time.

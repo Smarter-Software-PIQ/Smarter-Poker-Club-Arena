@@ -22,8 +22,10 @@ export interface OverlayRescueClock {
 
 /** Owner 2026-11-13: horses jump in within the last twenty minutes (was ten). */
 export const OVERLAY_RESCUE_WINDOW_MS = 20 * 60_000;
-/** A guarantee still short this long before entry closes is reported once. */
-export const OVERLAY_WARNING_WINDOW_MS = 30 * 60_000;
+/** A guarantee still short this long before entry closes is reported once. The rescue has then
+    had ten minutes to fill it. At thirty minutes this spoke ten minutes before the rescue began:
+    47 of 52 warnings in 45 days were covered by entries alone inside twenty minutes. */
+export const OVERLAY_WARNING_WINDOW_MS = 10 * 60_000;
 
 /** The actual open registration door remains authoritative, including pauses. */
 export function horseOverlayRescueDue(

@@ -20,6 +20,7 @@ const file = ({
   b5 = '- Power: bar B5; effect 0.70; se-per-day 0.24; days 3; k 2; chance 0.999; from succ27/b/an3.txt (Dec 16 to Dec 22, 19,014 calls)',
   extra = '',
   minimum = '- Minimum: really played calls at the node 7500; one day gave 2,883',
+  hidable = '- Hidable: bar B5; hide 0.2; from the played calls of Dec 16 to Dec 22; checked by scripts/ops/horse-hidable-bias.py on a MET',
 } = {}) =>
   [
     '# BARS: an option',
@@ -33,6 +34,7 @@ const file = ({
     '## Power',
     b5,
     extra,
+    hidable,
     '',
   ].join('\n');
 const codes = (text: string) => checkBarsFile(text).flags.map((f: { code: string }) => f.code);
@@ -121,6 +123,23 @@ describe('a bars file states the power of its value bars', () => {
       })
     );
     expect(t.flags.map((f: { code: string }) => f.code)).toEqual(['UNDER_POWERED']);
+  });
+
+  it('a value bar states what its instrument can hide, names the check run on a MET, and plans on more than that', () => {
+    expect(codes(file({ hidable: '' }))).toEqual(['NO_HIDABLE_STATED']);
+    expect(codes(file({ hidable: '- Hidable: bar B5; hide 0.2' }))).toEqual(['NO_HIDABLE_STATED']);
+    expect(
+      codes(file({ hidable: '- Hidable: bar B5; hide 0.2; from the played calls of a week' }))
+    ).toEqual(['HIDABLE_NOT_CHECKED']);
+    // the re-raise grade of 2026-12-25: 17.8 bb could hide between two estimated preflop lines
+    const r = checkBarsFile(
+      file({
+        hidable:
+          '- Hidable: bar B5; hide 17.8; from 504 raises and 582 calls really played; checked by scripts/ops/horse-hidable-bias.py on a MET',
+      })
+    );
+    expect(r.flags.map((f: { code: string }) => f.code)).toEqual(['EFFECT_CAN_BE_HIDDEN']);
+    expect(r.flags[0].reason).toContain('watch-only at most');
   });
 
   it('the older free form is read by its bar ids: the bars file of the failed grade is flagged on B5', () => {

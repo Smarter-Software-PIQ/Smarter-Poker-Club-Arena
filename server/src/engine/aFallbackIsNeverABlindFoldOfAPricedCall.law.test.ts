@@ -2,7 +2,7 @@
  * LIVEGRADE CR-1 (2026-11-19, hand 60117459, id only): a Horse action with
  * origin horse_fallback was a fold facing a person's bet at price 0.20 with a
  * strong hand. Law: when no policy answer arrives, a PLO4/PLO5 cash seat
- * facing a person's wager is priced by the pure facing-bet equity verdict and
+ * facing any wager (a person's only until 2026-12-25) is priced by the pure facing-bet equity verdict and
  * the call that pays is the fallback; everywhere else the liveness action
  * stands; PLO6 is untouched. Constructed cards only.
  */
@@ -82,10 +82,13 @@ describe('the liveness fallback is never a blind fold of a priced call', () => {
     expect(omahaFallbackPricedCall(hero, gs)).toBeNull();
   });
 
-  it('outside the measured spot nothing changes: a Horse bettor, nothing owed, a tournament, PLO6', () => {
+  it('a Horse bettor gets the price a person gets; nothing owed, a tournament and PLO6 stay outside', () => {
     const top = cards('KsKd7c6h2c');
     const vsHorse = state('plo5', top, { bettorIsHorse: true });
-    expect(omahaFallbackPricedCall(vsHorse.hero, vsHorse.gs)).toBeNull();
+    const vsPerson = state('plo5', top);
+    const priced = omahaFallbackPricedCall(vsPerson.hero, vsPerson.gs);
+    expect(priced).not.toBeNull();
+    expect(omahaFallbackPricedCall(vsHorse.hero, vsHorse.gs)).toBe(priced);
     const free = state('plo5', top, { bet: 0 });
     expect(omahaFallbackPricedCall(free.hero, free.gs)).toBeNull();
     const tourney = state('plo5', top, { mode: 'tournament' });

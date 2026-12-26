@@ -1,5 +1,9 @@
 import { verifiedSavedPresence } from './savedProfilePresence.js';
 import { clearDecisionHud, installDecisionHud } from '../opponentHud/OpponentHud.js';
+import {
+  clearDecisionShownJams,
+  installDecisionShownJams,
+} from '../opponentHud/ShownJamDecision.js';
 import { opponentRecordSizesBySeat } from './opponentRecordSizes.js';
 import { OpponentMemoryContinuity } from './opponentMemoryContinuity.js';
 /** record only (`or`); one reader shared with the replay (opponentRecordSizes.ts) */
@@ -364,7 +368,7 @@ import {
   OptionTrialHolder,
   optionTrialCounterKeys,
   optionTrialDecisionOf,
-  optionTrialOnStates,
+  optionTrialTreatedStates,
   optionTrialReceiptOf,
   optionTrialScreen,
   optionTrialSideOf,
@@ -4006,6 +4010,7 @@ export class HorseDecisionWorkerRuntime {
     // (journaled with it); absent installs nothing, so every read answers as before.
     installDecisionHud(request.opponentHud);
     installDecisionRecord(request.opponentRecord);
+    installDecisionShownJams(request.shownJams);
     installOmahaTurn4bHudProviders();
     try {
       let rangeCapture: HorseRangeConsumptionCapture | undefined;
@@ -4139,13 +4144,13 @@ export class HorseDecisionWorkerRuntime {
           }
         );
       // THE TRIAL (2026-12-03, HorseOptionTrial.ts): null with no trial row (every decision today), and then nothing
-      // below differs from a build without it. ON arm: the verdicts with the option off and on are computed first, from
-      // this decision's own seed, the change is screened, and only a change that passes is applied (the switched states
-      // then carry the option `on`, so the journaled replay state is the state the decision ran with).
+      // below differs from a build without it. A treated hand: the verdicts with the option as switched and flipped are
+      // computed first, from this decision's own seed, the change is screened, and only a change that passes is applied
+      // (the switched states then carry the flipped option, so the journaled replay state is the state it ran with).
       const trialDecision = this.trialDecisionOf(request, optionStatesRead);
       let trialPre: { before: HorseDecision | null; after: HorseDecision | null } | null = null;
       let trialApplied = false;
-      if (trialDecision?.arm === 'on') {
+      if (trialDecision?.treated) {
         const before = this.trialVerdict(
           request,
           decideOptsFor(optionSwitchDecisionOpts(optionStatesRead), false, false),
@@ -4158,7 +4163,7 @@ export class HorseDecisionWorkerRuntime {
                 request,
                 decideOptsFor(
                   optionSwitchDecisionOpts(
-                    optionTrialOnStates(optionStatesRead, trialDecision.trial.option)
+                    optionTrialTreatedStates(optionStatesRead, trialDecision.trial)
                   ),
                   false,
                   false
@@ -4188,7 +4193,7 @@ export class HorseDecisionWorkerRuntime {
         }
       }
       const optionStates: OptionSwitchStates = trialApplied
-        ? optionTrialOnStates(optionStatesRead, trialDecision!.trial.option)
+        ? optionTrialTreatedStates(optionStatesRead, trialDecision!.trial)
         : optionStatesRead;
       const optionBrainOpts = optionSwitchDecisionOpts(optionStates);
       // the decision's own observation counts with the state this decision journals (process switch, see above)
@@ -4476,13 +4481,13 @@ export class HorseDecisionWorkerRuntime {
             this.deps.noteFeature('option_shadow_inline_self_disabled_seen');
         }
       }
-      // THE TRIAL, OFF ARM (2026-12-03): the acted decision above is exactly a build without the trial; the option's
-      // verdict (on, from the same seed) is computed here, after it, and never acted on. Both arms then name before,
+      // THE TRIAL, UNTREATED HAND (2026-12-03): the acted decision above is exactly a build without the trial; the
+      // verdict with the option flipped (from the same seed) is computed here, after it, and never acted on. Both arms then name before,
       // after and applied in one receipt that rides the reply (action kinds only).
       let trialReceipt: OptionTrialReceipt | undefined;
       if (trialDecision) {
         try {
-          if (trialDecision.arm === 'off') {
+          if (!trialDecision.treated) {
             const after =
               captured.value.policyFallback === 'brain_exception'
                 ? undefined
@@ -4490,7 +4495,7 @@ export class HorseDecisionWorkerRuntime {
                     request,
                     decideOptsFor(
                       optionSwitchDecisionOpts(
-                        optionTrialOnStates(optionStates, trialDecision.trial.option)
+                        optionTrialTreatedStates(optionStates, trialDecision.trial)
                       ),
                       false,
                       false
@@ -4907,6 +4912,7 @@ export class HorseDecisionWorkerRuntime {
     } finally {
       clearDecisionRecord();
       clearDecisionHud();
+      clearDecisionShownJams();
     }
   }
 
@@ -5059,8 +5065,8 @@ export class HorseDecisionWorkerRuntime {
    * THE TRIAL'S VERDICT (2026-12-03): one re-decision with `opts`, from this decision's own seed (rngBefore), by the
    * option shadow's method: committed governor scale, counters suspended, once-per-decision receipts suppressed,
    * observation off, no style shadow list, Horse-memory effects captured and discarded, the RNG and the per-decision
-   * registries restored after. Undefined when it threw; a verdict over OPTION_TRIAL_HARD_MS trips the trial in this
-   * worker (the decision is still answered).
+   * registries restored after. Undefined when it threw; a verdict over OPTION_TRIAL_HARD_MS counts as slow
+   * (OptionTrialHolder.noteVerdict; the decision is still answered).
    */
   private trialVerdict(
     request: FastHorseDecisionRequest,
@@ -5107,7 +5113,7 @@ export class HorseDecisionWorkerRuntime {
       takeStyleReadMs();
       const ms = performance.now() - t0;
       this.deps.noteDecision('option_trial_verdict', ms);
-      if (!(ms <= OPTION_TRIAL_HARD_MS)) this.deps.optionTrial?.trip(trial.trial, 'slow');
+      this.deps.optionTrial?.noteVerdict(trial.trial, !(ms <= OPTION_TRIAL_HARD_MS));
     }
     return out;
   }
@@ -5160,9 +5166,9 @@ export class HorseDecisionWorkerRuntime {
       const ms = performance.now() - t0;
       this.deps.noteDecision('option_trial_verdict', ms);
       if (!(ms <= OPTION_TRIAL_HARD_MS * Math.max(1, request.deepEquity))) {
-        this.deps.optionTrial?.trip(trial.trial, 'slow');
+        this.deps.optionTrial?.noteVerdict(trial.trial, true);
         trippedSlow = true;
-      }
+      } else this.deps.optionTrial?.noteVerdict(trial.trial, false);
     }
     return trippedSlow ? undefined : out;
   }
@@ -5732,6 +5738,7 @@ export class HorseDecisionWorkerRuntime {
       // deferred staged re-decisions never drift against ambient HorseMind state.
       installDecisionHud(task.request.opponentHud);
       installDecisionRecord(task.request.opponentRecord);
+      installDecisionShownJams(task.request.shownJams);
       installOmahaTurn4bHudProviders();
       try {
         // RARE-SPOT ADMISSION (2026-12-01): a held eligible pick re-decided after other jobs ran reads its decision's
@@ -5870,6 +5877,7 @@ export class HorseDecisionWorkerRuntime {
       } finally {
         clearDecisionRecord();
         clearDecisionHud();
+        clearDecisionShownJams();
       }
     }
   }
@@ -5981,6 +5989,7 @@ export class HorseDecisionWorkerRuntime {
   private executeDeep(request: DeepHorseDecisionRequest): HorseLifecycleOutcome {
     installDecisionHud((request as { opponentHud?: unknown }).opponentHud);
     installDecisionRecord((request as { opponentRecord?: unknown }).opponentRecord);
+    installDecisionShownJams((request as { shownJams?: unknown }).shownJams);
     installOmahaTurn4bHudProviders();
     try {
       let rangeCapture: HorseRangeConsumptionCapture | undefined;
@@ -6061,11 +6070,14 @@ export class HorseDecisionWorkerRuntime {
       const deepStyleStates = this.styleSwitch.refresh(performance.now());
       // the second look refreshes and journals the switched non-style options too (same 120 s bound)
       const deepOptionStatesRead = this.optionSwitch.refresh(performance.now());
-      // THE TRIAL (2026-12-03): the second look of an ON-arm hand screens the ON change before applying it,
+      // THE TRIAL (2026-12-25): both verdicts are computed in every hand of the trial, treated or not, so the two kinds
+      // of hand spend the same time here and leave the same receipt; only a treated hand is screened and acts on it.
+      // THE TRIAL (2026-12-03): the second look of a treated hand screens the change before applying it,
       // exactly as the fast look does; an undeclared or stackoff change trips the trial and falls back to OFF.
       const deepTrial = this.trialDecisionOf(request, deepOptionStatesRead);
       let deepTrialApplied = false;
-      if (deepTrial?.arm === 'on') {
+      let deepTrialReceipt: OptionTrialReceipt | undefined;
+      if (deepTrial) {
         const deepOptsWith = (
           deepTrialOptionOpts: ReturnType<typeof optionSwitchDecisionOpts>
         ): NonNullable<Parameters<HorseDecisionWorkerDependencies['decide']>[4]> => ({
@@ -6104,12 +6116,12 @@ export class HorseDecisionWorkerRuntime {
                 readView,
                 deepOptsWith(
                   optionSwitchDecisionOpts(
-                    optionTrialOnStates(deepOptionStatesRead, deepTrial.trial.option)
+                    optionTrialTreatedStates(deepOptionStatesRead, deepTrial.trial)
                   )
                 ),
                 deepTrial
               );
-        if (before && after) {
+        if (deepTrial.treated && before && after) {
           const trialToCall =
             typeof request.gameState.toCall === 'number' &&
             Number.isFinite(request.gameState.toCall)
@@ -6129,9 +6141,19 @@ export class HorseDecisionWorkerRuntime {
           if (why) this.deps.optionTrial?.trip(deepTrial.trial, why);
           else deepTrialApplied = true;
         }
+        try {
+          deepTrialReceipt = optionTrialReceiptOf(
+            deepTrial,
+            before ?? null,
+            after ?? null,
+            deepTrialApplied
+          );
+        } catch {
+          this.deps.noteFeature('option_trial_receipt_failed_seen');
+        }
       }
       const deepOptionStates = deepTrialApplied
-        ? optionTrialOnStates(deepOptionStatesRead, deepTrial!.trial.option)
+        ? optionTrialTreatedStates(deepOptionStatesRead, deepTrial!.trial)
         : deepOptionStatesRead;
       const replayState = horseDecisionReplayState(
         {
@@ -6352,6 +6374,7 @@ export class HorseDecisionWorkerRuntime {
         phase13Authority: this.phase13AuthorityReceipts(),
         phase14Authority: this.phase14AuthorityReceipts(request),
         ...(deepOptionReceipts ? { optionReceipts: deepOptionReceipts } : {}),
+        ...(deepTrialReceipt ? { trialReceipt: deepTrialReceipt } : {}),
         decisionRecord: deepDecisionRecord,
       });
       // SHADOW STAGE SECOND-LOOK MOVE (2026-12-01, PLO-OWNER lead-12 lane aces2): the staged re-decision compares
@@ -6373,6 +6396,7 @@ export class HorseDecisionWorkerRuntime {
     } finally {
       clearDecisionRecord();
       clearDecisionHud();
+      clearDecisionShownJams();
     }
   }
 

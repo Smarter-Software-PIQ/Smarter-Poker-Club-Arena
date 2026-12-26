@@ -49,6 +49,7 @@ import {
 import { freeBuyBanner, promoBannerUrl, promoIconUrl, showFallbackArt } from '../../lib/promoArt';
 import {
   NO_TASKS,
+  newerTasks,
   PLAYER_SURVEY_PATH,
   isFeaturedPlayerSurvey,
   microTaskStartPath,
@@ -71,13 +72,16 @@ interface Props {
   onInvite: () => void;
   tracked: boolean;
   onTournament: (id: string) => void;
-  /** How many cards each view shows: open now, still to open, and micro tasks. */
-  onSummary?: (summary: { active: number; upcoming: number; micro: number }) => void;
+  /** How many cards each view shows: open now, still to open, and micro tasks (null: not read). */
+  onSummary?: (summary: { active: number; upcoming: number; micro: number | null }) => void;
   /** Which pill the page has lit: what can be taken now, the free events still
    *  to start, the micro tasks, or everything. */
   view?: PromoView;
   /** Lights another pill: the Micro Tasks door opens the Micro Tasks view. */
   onView?: (view: PromoView) => void;
+  /** One task the address asked for, by its offer id. */
+  openTask?: string | null;
+  onOpenedTask?: () => void;
   /** The club's announced offers listed under these, so the page's search finds them too. */
   announced?: readonly { id: string; title: string }[];
   /** The player's Poker Alias, written into the text they send to make a deposit. */
@@ -133,6 +137,8 @@ export default function ClubPromotions({
   onSummary,
   view = 'all',
   onView,
+  openTask = null,
+  onOpenedTask,
   pokerAlias,
   announced = [],
 }: Props) {
@@ -185,13 +191,11 @@ export default function ClubPromotions({
       ready: ready.status === 'fulfilled' ? ready.value : (held?.ready ?? null),
       events: events.status === 'fulfilled' ? events.value : (held?.events ?? []),
       feed:
-        feed.status === 'fulfilled' && (feed.value.status !== 'error' || !held?.feed)
-          ? feed.value
+        feed.status === 'fulfilled'
+          ? newerTasks(held?.feed, feed.value)
           : (held?.feed ?? {
+              ...NO_TASKS,
               status: 'error',
-              offers: [],
-              inProgressOffers: [],
-              completedOffers: [],
               error: 'Micro Tasks Could Not Be Loaded',
             }),
       partial:
@@ -199,16 +203,18 @@ export default function ClubPromotions({
         events.status === 'rejected' ||
         (ready.status === 'fulfilled' && ready.value.failed.length > 0) ||
         feed.status === 'rejected' ||
-        (feed.status === 'fulfilled' && feed.value.status === 'error'),
+        (feed.status === 'fulfilled' &&
+          (feed.value.status === 'error' || feed.value.tasksUnread === true)),
     }));
   }, [clubId, userId]);
   /* A task being waited on asks every minute, so it re-reads the tasks alone. */
   const reloadTasks = useCallback(async () => {
     const request = latest.current;
-    const feed = await readPlayerTasks(userId);
+    // Not read this time: the tasks on screen stay.
+    const feed = await readPlayerTasks(userId).catch(() => null);
     // A full reload that started since then has the newer answer.
-    if (feed.status === 'error' || request !== latest.current) return;
-    setData((held) => (held ? { ...held, feed } : held));
+    if (!feed || feed.status === 'error' || request !== latest.current) return;
+    setData((held) => (held ? { ...held, feed: newerTasks(held.feed, feed) } : held));
   }, [userId]);
   useVisibilityRefresh(reload);
   useEffect(() => {
@@ -335,6 +341,8 @@ export default function ClubPromotions({
   const feed = data?.feed ?? NO_TASKS;
   const feedOffers = feed.offers;
   const microCount = tasks.length + feedOffers.length;
+  // Tasks that could not be read are not zero tasks.
+  const tasksUnread = microCount === 0 && (feed.status === 'error' || feed.tasksUnread === true);
   const others = campaigns.filter((c) => !lead.includes(c) && !tasks.includes(c));
   const claimable = others.filter(campaignIsReady);
   const openNow = others.filter((c) => c.state !== 'soon' && !campaignIsReady(c));
@@ -670,9 +678,9 @@ export default function ClubPromotions({
     Number(Boolean(tracked && referral?.offered)) +
     standing.length;
   useEffect(() => {
-    if (data) onSummary?.({ active, upcoming, micro: microCount });
+    if (data) onSummary?.({ active, upcoming, micro: tasksUnread ? null : microCount });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, active, upcoming, microCount]);
+  }, [data, active, upcoming, microCount, tasksUnread]);
 
   return (
     <>
@@ -865,6 +873,8 @@ export default function ClubPromotions({
             onRetry={() => void reload()}
             onOfferTap={() => recordOfferTap(clubId, 'micro_task')}
             onRefresh={reloadTasks}
+            openOfferId={openTask}
+            onOpenedOffer={onOpenedTask}
             search={{ query, onQuery: setQuery }}
           >
             {tasks.filter((c) => !typed || campaignName(c).toLowerCase().includes(typed)).map(card)}

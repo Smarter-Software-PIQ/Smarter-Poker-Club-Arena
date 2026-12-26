@@ -8,9 +8,9 @@
  * on the candidate and on the serving engine and compares them. The figures
  * below named `measured` are what that check read on the engines of that day.
  */
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createServer, request } from 'node:http';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -226,6 +226,13 @@ describe('the check itself', () => {
   });
 });
 
+it('refuses a slower build, not only names it', () => {
+  // On since December 25, 2026, after correct answers on real candidates.
+  expect(JSON.parse(readFileSync('scripts/ci/tournament-load-policy.json', 'utf8')).slower).toBe(
+    'refuse'
+  );
+});
+
 describe('the workflow', () => {
   const text = readFileSync('.github/workflows/tournament-load-check.yml', 'utf8');
   const steps = (parse(text) as any).jobs.compare.steps as Array<Record<string, any>>;
@@ -244,12 +251,113 @@ describe('the workflow', () => {
     expect(text).toContain('/var/lib/club-arena-standby/bundle.tgz" "$RUNNER_TEMP');
   });
 
-  it('writes its verdict and never fails a run for an engine it could not read', () => {
+  it('plays the certified build the next cutoff would take before any newer one', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tournament-load-pair-'));
+    // A push hook names its own repository in GIT_DIR; this must never write there.
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))
+    );
+    try {
+      const git = (...args: string[]) =>
+        execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+          cwd: root,
+          encoding: 'utf8',
+          env,
+        }).trim();
+      git('init', '-q');
+      const [serving, older, certified, head] = [0, 1, 2, 3].map((n) => {
+        git('commit', '-q', '--no-verify', '--allow-empty', '-m', String(n));
+        return git('rev-parse', 'HEAD');
+      });
+      const bin = join(root, 'bin');
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'gh'),
+        `#!/bin/sh\nsha=$(echo "$2" | cut -d/ -f5)\nfor a; do q=$a; done\n[ ! -f "$STATUSES/$sha" ] && s='[]' || s=$(cat "$STATUSES/$sha")\n[ "$s" != broken ] || exit 1\necho "$s" | jq -r "$q"\n`,
+        { mode: 0o755 }
+      );
+      writeFileSync(join(bin, 'curl'), `#!/bin/sh\necho '{"releaseSha":"${serving}"}'\n`, {
+        mode: 0o755,
+      });
+      const pair = steps.find((step) => step.id === 'pair')!;
+      const chosen = (
+        by: string,
+        on: Record<string, Array<[string, string, string]> | 'broken'>
+      ) => {
+        const statuses = mkdtempSync(join(root, 'statuses-'));
+        for (const [sha, list] of Object.entries(on)) {
+          writeFileSync(
+            join(statuses, sha),
+            list === 'broken'
+              ? list
+              : JSON.stringify(
+                  list.map(([context, state, description]) => ({ context, state, description }))
+                )
+          );
+        }
+        const output = join(statuses, 'output');
+        writeFileSync(output, '');
+        const run = spawnSync('bash', ['-c', pair.run], {
+          cwd: root,
+          encoding: 'utf8',
+          env: {
+            ...env,
+            PATH: `${bin}:${process.env.PATH}`,
+            STATUSES: statuses,
+            GITHUB_REPOSITORY: 'o/r',
+            GITHUB_OUTPUT: output,
+            STATUS_CONTEXT: 'tournament-load/compared',
+            INPUT_CANDIDATE: '',
+            INPUT_SERVING: '',
+            BY: by,
+            HEAD: head,
+          },
+        });
+        if (run.status !== 0) return 'failed';
+        return /candidate=(.*)/.exec(readFileSync(output, 'utf8'))?.[1] ?? 'nothing';
+      };
+      const ok: [string, string, string] = ['backup-engine/certified', 'success', 'certified'];
+      const answer = (state: string, engine: string): [string, string, string] => [
+        'tournament-load/compared',
+        state,
+        `words vs ${engine}: detail`,
+      ];
+      const PREQUALIFIED = 'Engine release prequalification';
+      const BACKUP = 'Backup Engine (Clone, Stage, Certify)';
+
+      expect(chosen(PREQUALIFIED, {})).toBe(head);
+      expect(chosen(BACKUP, {})).toBe('nothing');
+      // The certified build whose own run was dropped, before the newer push.
+      expect(chosen(PREQUALIFIED, { [older]: [ok], [certified]: [ok] })).toBe(certified);
+      // Answered against this engine: the push. Against a replaced one: again.
+      const answered = { [certified]: [ok, answer('success', serving)] };
+      expect(chosen(PREQUALIFIED, answered)).toBe(head);
+      expect(chosen(BACKUP, answered)).toBe('nothing');
+      expect(chosen(BACKUP, { [certified]: [ok, answer('success', older)] })).toBe(certified);
+      expect(chosen(BACKUP, { [certified]: [ok, answer('error', serving)] })).toBe(certified);
+      // A slower one is passed over at the cutoff, so the next older is played.
+      expect(chosen(BACKUP, { [certified]: [ok, answer('failure', serving)], [older]: [ok] })).toBe(
+        older
+      );
+      // Statuses it could not read are not "no status".
+      expect(chosen(BACKUP, { [certified]: 'broken' })).toBe('failed');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('writes its verdict, and is red to a person only when it could not tell', () => {
     const play = steps.find((step) => step.id === 'play')!;
     expect(play.run).toContain('|| true');
     expect(play.run).toContain('could_not_tell');
-    const publish = steps.at(-1)!;
+    const publish = steps.at(-2)!;
     expect(publish.run).toContain('context="$STATUS_CONTEXT"');
     expect(text).toContain('STATUS_CONTEXT: tournament-load/compared');
+    // Five runs from main were green under "as fast as the serving engine" on
+    // December 25 while every one of them had answered "could not tell".
+    const blind = steps.at(-1)!;
+    expect(blind.if).toBe("steps.play.outcome == 'success' && steps.play.outputs.state == 'error'");
+    expect(blind.run).toContain('exit 1');
+    expect((parse(text) as any).jobs.compare.name).not.toMatch(/as fast/);
   });
 });

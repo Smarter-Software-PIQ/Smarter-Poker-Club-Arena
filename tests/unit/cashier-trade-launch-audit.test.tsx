@@ -113,6 +113,7 @@ const state = vi.hoisted(() => ({
   chipRequests: [] as Array<Record<string, unknown>>,
   recentMoves: [] as Array<Record<string, unknown>>,
   lastTransactionAt: {} as Record<string, string>,
+  sortKeysReply: null as null | Promise<unknown>,
   pendingHead: 0,
   reversible: null as null | ((clubId: string) => Promise<unknown>),
   batch: null as null | ((args: Record<string, unknown>) => Promise<unknown>),
@@ -270,6 +271,9 @@ async function synchronized() {
   });
   if (advanced && advanced.getAttribute('aria-expanded') === 'false') fireEvent.click(advanced);
   await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
+  // A row can be picked once the roster stands in its final order.
+  if (!state.sortKeysReply)
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
 }
 
 /** Send Ticket is bought into one tournament (Dan 2026-10-15). */
@@ -296,12 +300,27 @@ function launchCashierAction(
   );
 }
 
+/**
+ * Picks one member. A confirmed send reads the roster again in the background,
+ * and a click on a row whose order is not final is dropped by design. The list
+ * is not busy until that read lands, so "not busy" seen before an `await` says
+ * nothing about the click after it. The row is therefore found, proved
+ * pickable, clicked and proved picked in one turn, with no await in between.
+ */
+async function pickMember(name: RegExp) {
+  await waitFor(() => {
+    const box = screen.getByRole('checkbox', { name });
+    if (!(box as HTMLInputElement).checked) {
+      expect(box).toBeEnabled();
+      fireEvent.click(box);
+    }
+    expect(screen.getByRole('checkbox', { name })).toBeChecked();
+  });
+}
+
 async function openSendOut(amount: string, picks: number) {
-  for (let index = 0; index < picks; index += 1) {
-    fireEvent.click(
-      await screen.findByRole('checkbox', { name: new RegExp(`Player ${index + 1}`) })
-    );
-  }
+  for (let index = 0; index < picks; index += 1)
+    await pickMember(new RegExp(`Player ${index + 1}`));
   launchCashierAction('Send Out');
   const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
   fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), {
@@ -334,6 +353,7 @@ beforeEach(async () => {
   state.chipRequests = [];
   state.recentMoves = [];
   state.lastTransactionAt = {};
+  state.sortKeysReply = null;
   state.pendingHead = 0;
   state.reversible = null;
   state.batch = null;
@@ -520,6 +540,8 @@ beforeEach(async () => {
         error: null,
       }) as never;
     }
+    if (name === 'fn_cashier_roster_sort_keys' && state.sortKeysReply)
+      return state.sortKeysReply as never;
     if (name === 'fn_cashier_roster_sort_keys')
       return Promise.resolve({
         data: state.roster.map((row) => ({
@@ -2838,6 +2860,53 @@ it('defaults to last transaction, then sorts by player wallet both ways', async 
   );
 });
 
+/* A MEMBER IS PICKED WHERE THEY STAND (2026-12-25, Cashier proof 51836076910).
+   The rows were tappable before their sort keys arrived; the keys then moved
+   them, and one pick became two members, one of them never tapped. */
+describe('a member is picked where they stand', () => {
+  const boxes = () => screen.getAllByRole('checkbox', { name: /^Include Player/ });
+  const names = () => boxes().map((box) => box.getAttribute('aria-label'));
+
+  it('picks nobody until the order is final, then picks the member under the finger', async () => {
+    let answer!: (value: unknown) => void;
+    state.sortKeysReply = new Promise((resolve) => {
+      answer = resolve;
+    });
+    state.roster = [player(0, 9000), player(1, 5)];
+    mountCashier();
+    await synchronized();
+    const before = names();
+    expect(before).toHaveLength(2);
+    for (const box of boxes()) expect(box).toBeDisabled();
+    expect(boxes()[0].closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true');
+    // The row is a target too, not only its checkbox.
+    fireEvent.click(boxes()[0].closest('div') as HTMLElement);
+    for (const box of boxes()) expect(box).not.toBeChecked();
+
+    const last = PLAYER_IDS[before[0] === 'Include Player 1' ? 1 : 0];
+    await act(async () =>
+      answer({
+        data: [{ user_id: last, player_wallet: 1, last_transaction_at: '2026-12-25T00:00:00Z' }],
+        error: null,
+      })
+    );
+    await waitFor(() => expect(names()).toEqual([...before].reverse()));
+    for (const box of boxes()) expect(box).toBeEnabled();
+    expect(boxes()[0].closest('[aria-busy]')).toHaveAttribute('aria-busy', 'false');
+    fireEvent.click(boxes()[0]);
+    expect(boxes().filter((box) => (box as HTMLInputElement).checked)).toHaveLength(1);
+    expect(boxes()[0]).toBeChecked();
+  });
+
+  it('a sort key read that fails leaves the order it has, and the rows can be picked', async () => {
+    state.sortKeysReply = Promise.resolve({ data: null, error: { message: 'offline' } });
+    state.roster = [player(0, 9000), player(1, 5)];
+    mountCashier();
+    await synchronized();
+    await waitFor(() => expect(boxes()[0]).toBeEnabled());
+  });
+});
+
 it('background balance events and browser wake preserve a typed transfer', async () => {
   mountCashier();
   await synchronized();
@@ -2887,7 +2956,7 @@ it.each(['player', 'agent', 'owner'])(
     fireEvent.change(note, { target: { value: 'Please Review My Request' } });
     expect(note).toHaveValue('Please Review My Request');
     expect(
-      within(sheet).getByText(/Chips Will Be Locked Until Your Agent Approves/i)
+      within(sheet).getByText(/Chips Will Be Held Until Your Agent Approves/i)
     ).toBeInTheDocument();
     expect(state.rpcCalls.some((call) => call.name === 'fn_cashout_request_v2')).toBe(false);
     // A page, so it replaces the Cashier, and Back returns to it.
@@ -3381,9 +3450,31 @@ it.each(
   }
 );
 
-it.each(['send', 'ticket'] as const)(
-  'returns to the cashier start after a confirmed %s, with fresh keys for the next send',
-  async (kind) => {
+/* A confirmed send reads the roster again in the background. In the late cases
+   that read lands just after the next send starts, and its order later still, so
+   the rows stop being pickable in between (the CI failure). */
+it.each([
+  ['send', 'at once'],
+  ['ticket', 'at once'],
+  ['send', 'late'],
+  ['ticket', 'late'],
+] as const)(
+  'returns to the cashier start after a confirmed %s, with fresh keys for the next send, when the roster is read again %s',
+  async (kind, answers) => {
+    const rosterRead = deferred<void>();
+    let holdRosterReads = false;
+    if (answers === 'late') {
+      const backend = vi.mocked(supabase.rpc).getMockImplementation()!;
+      vi.mocked(supabase.rpc).mockImplementation((name, args) => {
+        const reply = backend(name, args);
+        if (!holdRosterReads) return reply;
+        if (name === 'fn_club_cashier_members_page_v3')
+          return rosterRead.promise.then(() => reply) as never;
+        if (name === 'fn_cashier_roster_sort_keys')
+          return new Promise((done) => setTimeout(done, 100)).then(() => reply) as never;
+        return reply;
+      });
+    }
     state.roster = [player(0, 75), player(1, 50)];
     mountCashier();
     await synchronized();
@@ -3396,6 +3487,7 @@ it.each(['send', 'ticket'] as const)(
       dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
       await chooseTournament(dialog);
     }
+    holdRosterReads = true;
     fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('searchbox', { name: /Search .*Members/ })).toHaveValue('');
@@ -3413,7 +3505,9 @@ it.each(['send', 'ticket'] as const)(
     for (const box of screen.getAllByRole('checkbox', { name: /^Include / }))
       expect(box).not.toBeChecked();
     expect(readCashierTransferRecovery(USER_ID, CLUB_A)).toBeNull();
-    const next = await openSendOut('10', 1);
+    const opening = openSendOut('10', 1);
+    rosterRead.resolve();
+    const next = await opening;
     fireEvent.click(within(next).getByRole('button', { name: transferSubmitName }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const calls = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer');
@@ -3509,7 +3603,7 @@ describe('Send Ticket uses the selected Player, Agent or Promo Wallet', () => {
       target: { value: 'promo_wallet' },
     });
     // Dan 2026-11-15: the terms sit behind the "?", never printed on the form.
-    const terms = 'Promo Chips Unlock In Four Equal Parts As Qualifying Fees Are Paid.';
+    const terms = 'All Promo Chips Received Can Be Played Right Away.';
     expect(dialog).not.toHaveTextContent(terms);
     const help = dialog.querySelector<HTMLDetailsElement>('.promo-chip-rules details')!;
     const panel = document.getElementById(

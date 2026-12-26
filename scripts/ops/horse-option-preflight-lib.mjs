@@ -772,6 +772,15 @@ export function checkRegisterMigration(tree, option, facts = registrationFacts(t
     '). Never pick the version by hand.';
   if (facts.releaseDefault === null && !facts.declaration)
     return result('register-migration', T, NOT_RUN, 'the option is not registered in the engine (see registration)');
+  // Before 2026-11-25 (20261125234502, the whitelist became rows) an option was registered by the full list a
+  // migration carried between the registry markers; the seed copied that list, so there is no call to find.
+  const listed = names.filter((n) => {
+    if (n >= '20261125234502' || !n.includes('horse_option')) return false;
+    const t = tree.read(`${PATHS.migrations}/${n}`) ?? '';
+    return [...t.matchAll(/-- registry:([\w-]+):begin\n([\s\S]*?)-- registry:\1:end/g)].some((m) => quoted(option).test(m[2]));
+  });
+  if (hits.length === 0 && listed.length)
+    return result('register-migration', T, PASS, `${listed[0]} (a full-list migration, from before the whitelist was rows)`);
   if (hits.length === 0)
     return result('register-migration', T, FAIL, `no migration in ${PATHS.migrations} registers ${option} (everyUpgradeHasALiveSwitch: whitelist == registry fails)`, remedy, [PATHS.migrations]);
   const issues = [];

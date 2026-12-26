@@ -1,6 +1,15 @@
 # holdemOpeningBluffIsPriced: Authority For The Live Switch
 
-**State: default OFF in source** (registered, never switched). Evidence NOT MET (the committed audited-decision scorer was not run; the lane's grades are below). Lane grade: READY for a live shadow trial only, not for on (it bleeds -10.5 ± 3.7 bb/100 to an always-caller when the opponent has no record; see With No Opponent Record): league mirror +49.7 ± 5.8 bb/100 per seat heads-up (60,000 hands) and +8.2 ± 3.6 six-max (20,000), exploit probes caller +3.5 ± 3.2, over-folder +30.4 ± 6.1, balanced bluffer +18.5 ± 7.4, real-hand audit replay fixed 6 / newly wrong 4 with opponent memory as of each decision (fixed decisions' recorded cost 54 bb, newly wrong 0 bb) but 1 / 2 with no opponent memory.
+**State: default OFF in source** (registered, never switched). **Repaired 2026-12-25 (see the next section): every figure below that section is of the old price, and the repaired code has had no grade.** Evidence NOT MET (the committed audited-decision scorer was not run; the lane's grades are below). Lane grade: READY for a live shadow trial only, not for on (it bleeds -10.5 ± 3.7 bb/100 to an always-caller when the opponent has no record; see With No Opponent Record): league mirror +49.7 ± 5.8 bb/100 per seat heads-up (60,000 hands) and +8.2 ± 3.6 six-max (20,000), exploit probes caller +3.5 ± 3.2, over-folder +30.4 ± 6.1, balanced bluffer +18.5 ± 7.4, real-hand audit replay fixed 6 / newly wrong 4 with opponent memory as of each decision (fixed decisions' recorded cost 54 bb, newly wrong 0 bb) but 1 / 2 with no opponent memory.
+
+## 2026-12-25 Repair (lane sweep41 worker sweepE): One Bluff Price, Read On People And On His Own Record
+
+- Defect: his fold was the bare equilibrium anchor (the bettor's own break-even), his lifetime record of turn and river folds by size was never read, and his raise was not priced. On real turn nodes after a flop wager the option bluffed a player with 0 folds of 60 recorded turn bets. Root cause: `docs/horse-root-causes.d/the-opening-bluff-read-no-people-and-no-sized-record.md`.
+- Now: the anchor branch is deleted. In every line the two live options (`holdemTurnBluffIsPricedOnPeople`, `holdemRiverBluffIsPricedOnPeople`) do not own, this option runs their price: people's measured fold by line and size, then his own sized record, and the bet must clear the check by the error of that fold; on the turn also by the equity people's measured raise share takes away. Blockers or the range advantage are still required. With both live options on, its only spot is the turn after a flop wager.
+- Always-caller with no record ever (heads-up, 100 bb, 6,000 deals, live switch rows of 2026-12-25, same deals): old code -14.32 +/- 6.17 bb/100 (265 bluffs), repaired -3.26 +/- 1.79 (29 bluffs). A bluff at somebody who never folds and has no record always costs something; what is left are the few sizes people measurably over-fold.
+  - The same card with memory on: 0 of 6,000 deals changed. The always-caller's own first answers shut the bluff off.
+- Cost law: 2.91 times the same decisions off (limit 16). Law: `anOpeningBluffReadsPeopleAndHisOwnRecord.law.test.ts` (fails on the old code).
+- The sections below describe the old price where they say "anchor": his fold there is replaced by the reads above.
 
 ## What It Does
 
@@ -23,8 +32,8 @@ Scope: no-limit hold'em cash, table and Lightning (never tournaments, Short Deck
 ## Prior anchor
 
 - Baseline: with no record his fold at the reference price is 0.337, so his fold to any bet equals the bettor's break-even price B / (B + P) (equilibrium minimum defence): a pure bluff with no blockers is worth exactly nothing; his bet share when checked to (line shape only) is anchored at one half.
-- Population weight: zero. No population rate of any kind is read (not the Horse field, not people); the anchor carries 20 pseudo-opportunities and nothing else.
-- Own record: his own decayed counters (river response record on the river, fold to a bet otherwise) dominate as they grow, weight n / (n + 20); with the mind off or no counters the anchor stands.
+- Population weight: since 2026-12-25 the PEOPLE-ONLY fold tables of the two live options (turn by line and size, 746 answers; river by line and size), each cell shrunk to equilibrium by their measured prior strength; never the Horse field.
+- Own record: since 2026-12-25 his lifetime public turn or river answers of that size scale people's cell and dominate as they grow; without one, his decayed counters read the same way; with neither, people's cell stands.
 - No unshown cards: nothing was fitted; his range is read from public actions only and the only hole cards read are the deciding Horse's own.
 
 ## How To Trial It (Live Shadow Stage)
@@ -108,4 +117,4 @@ The gain depends on the opponent's own record, and people rarely have one yet. A
 
 ## Off Status
 
-- Off status: needs a test. Bet against check on fresh NLH cash hands with a person. The league win is large (+49.7 +/- 5.8 heads-up), but it loses 10.5 +/- 3.7 bb/100 to an always-caller with no record, so that has to be fixed first.
+- Off status: needs a test. Repaired 2026-12-25 (it bluffed players who never fold), so the code is new: one grade, bet against check, on NLH cash hands with a person dealt after the repair. The job is ready (lane sweep41/E).

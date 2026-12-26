@@ -43,4 +43,4 @@ Machine-read (README.md, "The Replay row").
 
 ## Off Status
 
-- Off status: needs a test. Re-raise against call of aces on fresh hands with a person, outside the spots the live omahaAcesReraiseWhenCommitted already decides.
+- Off status: needs a test. Most of its changes are made with two or more players still in, which the grading instrument cannot price. A multiway preflop pricer was built and tested on 53,699 recorded calls and raises on 2026-12-25 and failed its own test (sweep41/C/multiway/TEST.md, 6e089866270b): no raise cell could be judged. It changed 13 decisions in 14 days (2026-12-08 to 2026-12-21, 2 people); the live omahaAcesReraiseWhenCommitted takes most aces first.

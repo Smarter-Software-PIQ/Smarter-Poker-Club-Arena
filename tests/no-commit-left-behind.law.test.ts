@@ -47,7 +47,9 @@ describe('no commit left behind means exact, fail-closed release events', () => 
     ].map((match) => match[1]);
     expect(checkoutBlocks.length).toBeGreaterThanOrEqual(2);
     expect(checkoutBlocks[0]).toContain('ref: ${{ steps.target.outputs.sha }}');
-    for (const block of checkoutBlocks.slice(1))
+    // The first job's one fresh try after a hung download (2026-12-25) asks for the very same commit.
+    expect(checkoutBlocks[1].trim()).toBe(checkoutBlocks[0].trim());
+    for (const block of checkoutBlocks.slice(2))
       expect(block).toMatch(
         /ref: \$\{\{ (?:needs\.publish-needed\.outputs\.target_sha|inputs\.target_sha) \}\}/
       );

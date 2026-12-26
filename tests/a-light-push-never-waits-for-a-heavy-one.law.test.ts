@@ -537,6 +537,17 @@ exit 0
       expect(b.log).toMatch(/waiting for a heavy-job slot/);
       expect(remoteRef('h2')).toBe(git(join(dir, 'h2'), 'rev-parse', 'HEAD'));
       expect(tickets(queue)).toEqual([]);
+      // Every push wrote how long it waited (tests/the-wait-on-the-mac-is-measured.law.test.ts).
+      const times = readFileSync(join(clone, '.git', 'agent-push-times.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l));
+      expect(times.map((t) => `${t.class} ${t.outcome}`).sort()).toEqual([
+        'heavy landed',
+        'heavy landed',
+        'light landed',
+      ]);
+      expect(times.every((t) => t.wait_s >= 0 && t.push_s >= 0)).toBe(true);
     });
 
     it('a clone lock held by an older checkout does not hold a push from this one', async () => {

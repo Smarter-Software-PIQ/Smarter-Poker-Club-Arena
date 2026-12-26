@@ -189,3 +189,21 @@
     sans-serif;
   font-variant-numeric: tabular-nums;
 }
+
+.promo-health__names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.promo-health__names button {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #74dfff;
+  font:
+    700 16px/1.2 Arial,
+    sans-serif;
+  cursor: pointer;
+}

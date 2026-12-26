@@ -141,6 +141,7 @@ export function parseHand(h) {
         wageredPrev: prev ? streetRaisers[prev].slice() : null,
         totalInBefore: totalIn(u),
         inSnap: Object.fromEntries(liveUids.map((x) => [x, totalIn(x)])),
+        inAll: pl.map((p) => totalIn(p.uid)),
         nStreetRaises: streetRaisers[stage].length,
         streetFirstSize: streetFirst[stage] ? streetFirst[stage].size : null,
         limpersBefore:
@@ -242,6 +243,13 @@ export function parseHand(h) {
       Object.entries(d.inSnap).map(([x, v]) => [x, Math.max(0, (start.get(x) ?? 0) - v)])
     );
     delete d.inSnap;
+    // The pot this player can win by calling. A call for less than the bet cannot win what others put in above his whole
+    // stack: that goes back to them or into a side pot (2026-12-25: 137 of 143 all-in calls were priced with it, about
+    // 40 bb of chips each that nobody could win).
+    const most = d.totalInBefore + Math.min(d.toCall, d.stackLeft);
+    d.winnable = d.pot;
+    if (d.toCall > d.stackLeft + 1e-9) for (const v of d.inAll) d.winnable -= Math.max(0, v - most);
+    delete d.inAll;
   }
   let board = (h.cc ?? []).map(parseCard);
   if (board.some((c) => c === null)) board = [];

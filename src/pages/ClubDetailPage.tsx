@@ -1,4 +1,5 @@
 import { SHARK_CLUB_ID } from '../lib/constants';
+import { resolveClubLogoUrl } from '../utils/clubLogo';
 import { useKingsClubDisplayTotals } from '../hooks/useKingsClubDisplayTotals';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { CASH_TABLE_MIN_BB } from '../config/cashGames';
@@ -757,7 +758,7 @@ export default function ClubDetailPage() {
         clubId: clubData.club_id || 0,
         name: clubData.name,
         description: clubData.description || '',
-        avatarUrl: clubData.avatar_url || '',
+        avatarUrl: resolveClubLogoUrl(clubData.avatar_url) ?? '',
         isPublic: clubData.is_public ?? true,
         requiresApproval: clubData.requires_approval ?? false,
         memberCount: clubData.member_count || 0,

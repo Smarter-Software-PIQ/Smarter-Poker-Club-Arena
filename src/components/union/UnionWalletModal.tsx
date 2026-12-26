@@ -44,6 +44,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
+import { resolveClubLogoUrl } from '../../utils/clubLogo';
 import { readUnionDirectory } from '../../services/unionDirectory';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useIsMounted } from '../../hooks/useIsMounted';
@@ -372,7 +373,7 @@ export function UnionWalletModal({
           return;
         }
         const row = (Array.isArray(data) ? data[0] : null) as { logo_url?: string | null } | null;
-        setUnionLogo(row?.logo_url || null);
+        setUnionLogo(resolveClubLogoUrl(row?.logo_url));
       });
     return () => {
       live = false;

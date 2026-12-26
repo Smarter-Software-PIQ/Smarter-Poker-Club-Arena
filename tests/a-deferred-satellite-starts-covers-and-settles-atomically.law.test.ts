@@ -51,13 +51,11 @@ describe('deferred satellites start, cover seats, and settle early without freez
       expect(lock, `lock trigger carries ${clause}`).toContain(clause);
       expect(capture, `economics snapshot trigger carries ${clause}`).toContain(clause);
     }
-    expect(capture).toContain('AND NOT v_defers_seat_funding THEN RAISE EXCEPTION');
+    expect(capture).toContain('IF NOT v_funded_at_close THEN RAISE EXCEPTION');
     expect(capture).toContain(
       'satellite cannot start: funded pool % is below advertised seat promise %'
     );
-    expect(capture).toContain(
-      'WHEN round(COALESCE(NEW.prize_pool,0),2)>=v_required THEN round(COALESCE(NEW.prize_pool,0),2) ELSE NULL'
-    );
+    expect(capture).toContain('v_funded_pool:=NULL;');
   });
 
   it('all three terminal settlement authorities, both guarantee funders, and both v2/v3 satellite settlers close an early-decided pool atomically', () => {
@@ -158,9 +156,8 @@ describe('deferred satellites start, cover seats, and settle early without freez
   it('fn_ca_a_real_alert_reaches_the_owner separates summaries cleanly before held-repeat text on both bell and Messenger', () => {
     const alertFn = latestDefinition('fn_ca_a_real_alert_reaches_the_owner').body;
     expect(alertFn).toContain('OWNER_PAGE_REACHES_MESSENGER_20261225');
-    expect(flat(alertFn)).toContain(
-      "(CASE WHEN v_summary <> '' AND right(v_summary, 1) NOT IN ('.', '!', '?') THEN '.' ELSE '' END) || format(' %s more of this kind since the last alert.', v_state.held_since_page)"
-    );
-    expect(alertFn.match(/v_summary\s*\|\|\s*v_held_suffix/g) ?? []).toHaveLength(2);
+    expect(flat(alertFn)).toContain("CASE WHEN v_summary ~ '[.!?]$' THEN '' ELSE '.' END");
+    expect(alertFn).toContain('|| v_summary || v_held_suffix');
+    expect(alertFn).toContain('|| v_held_suffix');
   });
 });

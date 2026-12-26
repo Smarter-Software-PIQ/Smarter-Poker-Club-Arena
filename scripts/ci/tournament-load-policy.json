@@ -1,4 +1,4 @@
 {
   "_doc": "What the engine selection does with a candidate the tournament load check measured slower than the serving engine: report or refuse. Read by scripts/ci/select-daily-engine.py from protected main at the cutoff.",
-  "slower": "report"
+  "slower": "refuse"
 }

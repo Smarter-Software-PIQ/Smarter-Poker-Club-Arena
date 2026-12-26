@@ -65,4 +65,4 @@ Scorer-written row (both arms with plo6EquityBudgetIsMeasured; `gradeB/hvhC/scor
 
 ## Off Status
 
-- Off status: dead. Its one grade failed bars A1, B1 and D1.
+- Off status: dead. Its one grade failed bars A1, B1 and D1. It also borrows PLO4/PLO5 numbers (its shown-hand cells are theirs); superseded by plo6RiverFacingBetIsPricedOnShownHands.

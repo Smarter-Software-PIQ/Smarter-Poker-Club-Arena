@@ -408,6 +408,24 @@ groups:
             large for the break.
           runbook: 'docs/runbooks/addon-break-left-horses-unserved.md'
 
+      # ── The add-on break is running out of room ──────────────────────
+      # The rule above speaks once somebody has gone without. The promo fee
+      # step that caused December 24 had grown a little every day, and nothing
+      # said so. This one speaks while everybody is still being served.
+      - alert: TournamentAddOnBreakSlow
+        expr: sum(increase(poker_tournament_addon_break_slow_total[15m])) > 0
+        labels:
+          severity: warning
+          component: tournament
+        annotations:
+          summary: 'An add-on break needed at least 70 percent of its time to serve the field'
+          description: |
+            Everybody may have been served, but a larger field or a slower
+            database would not be. The engine log line "ADD-ON BREAK:" names
+            the event and ends with the seconds it took. The runbook has the
+            query that splits the time per purchase.
+          runbook: 'docs/runbooks/addon-break-left-horses-unserved.md'
+
   # ═══════════════════════════════════════════════════════════════════════════
   #  THE FLEET REPORTS WHAT IT CANNOT FINISH (2026-09-17, phase 3 of the
   #  horse programme)

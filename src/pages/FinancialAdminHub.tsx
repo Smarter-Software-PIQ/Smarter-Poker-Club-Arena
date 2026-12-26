@@ -163,6 +163,13 @@ const NAV_ITEMS: Array<{
     staffOnly: true,
   },
   {
+    label: 'Money Freeze',
+    description: 'What Stopped Chip Moves, And The Owner Unfreeze',
+    path: '/money-freeze',
+    tone: 'red',
+    staffOnly: true,
+  },
+  {
     label: 'Rabbit Hunt Desk',
     description: 'Correct One Rabbit Hunt Reveal Charge, Audited Under Your Name',
     path: '/rabbit-hunt-desk',

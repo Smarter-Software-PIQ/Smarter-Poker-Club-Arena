@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseHoldemRiverFullHouseValue.ts",
+  "rules": {
+    "HOLDEM_RIVER_BOAT_LEAD_FREQUENCY": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents"
+  }
+}

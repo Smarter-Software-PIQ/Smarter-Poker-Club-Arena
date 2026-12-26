@@ -1,0 +1,12 @@
+{
+  "_owner": "20261226012415, promo chips nobody plays go back and owners see who deposits (Dan 2026-12-25). In the same pull request.",
+  "functions": [
+    "fn_ca_promo_last_play",
+    "fn_ca_promo_unplayed_due_at",
+    "fn_ca_promo_send_play_notices",
+    "fn_ca_promo_who_deposits"
+  ],
+  "columns": {
+    "ca_promo_only_policy": ["promo_unplayed_return_days", "promo_unplayed_counts_from"]
+  }
+}

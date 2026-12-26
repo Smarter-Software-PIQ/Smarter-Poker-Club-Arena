@@ -43,6 +43,8 @@ beforeAll(() => {
     '_promo_only_cashouts_are_approved_from_the_15th.sql',
     '_players_and_owners_hear_before_a_promo_deadline.sql',
     '_one_person_has_one_promo_limit.sql',
+    '_promo_chips_unlock_five_percent_at_a_time.sql',
+    '_promo_chips_cash_out_at_4x_in_one_piece.sql',
   ])
     s.migrate(step);
   s.play(
@@ -80,13 +82,15 @@ describe('one player, from signup to payout', () => {
     expect(s.refusal(`select l_enter('p','main',60,5);`)).toContain('Entries Up To 50 Chips');
   });
 
-  it('plays, pays fees, and unlocks a quarter at a time', () => {
+  it('plays, pays fees, and can cash out only once the whole 4x is paid', () => {
     s.play(
       `select l_buy('p','small',100); select l_hand('p','small',20,0); select l_leave('p','small');`
     );
     s.play(`select l_fee('p',25); select l_settle('p');`);
-    expect(s.wallet('p').cashable).toBe(6.25);
-    s.play(`select l_fee('p',775); select l_settle('p');`);
+    expect(s.wallet('p').cashable).toBe(0);
+    s.play(`select l_fee('p',774.99); select l_settle('p');`);
+    expect(s.wallet('p').cashable).toBe(25);
+    s.play(`select l_fee('p',0.01); select l_settle('p');`);
     expect(s.wallet('p')).toMatchObject({ wallet: 200, promo: 0, wins: 0, cashable: 200 });
   });
 

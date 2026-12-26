@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOmahaRiverMediumBetCalls.ts",
+  "rules": {
+    "OMAHA_RIVER_MEDIUM_BET_MIN_POT_FRAC": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

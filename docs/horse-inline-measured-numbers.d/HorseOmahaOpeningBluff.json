@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOmahaOpeningBluff.ts",
+  "rules": {
+    "OMAHA_TURN_SEMI_BLUFF_PRICE_SHARE": "a published solver width, realization or break-even reference, or a design width built on one"
+  }
+}

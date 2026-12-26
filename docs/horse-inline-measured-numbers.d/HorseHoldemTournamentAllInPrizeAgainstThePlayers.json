@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseHoldemTournamentAllInPrizeAgainstThePlayers.ts",
+  "rules": {
+    "ALL_IN_PRIZE_ZONE_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

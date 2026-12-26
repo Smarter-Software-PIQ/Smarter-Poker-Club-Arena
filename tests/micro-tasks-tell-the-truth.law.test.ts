@@ -41,11 +41,14 @@ describe('LAW: Micro Tasks tell the truth', () => {
 
   it('names no picture file, and a picture that fails shows the club art', () => {
     expect(feed).not.toMatch(/['"`/][\w-]+\.(webp|png|jpg)['"`]/);
-    for (const source of [card, menu]) {
-      const images = source.match(/<img\b[\s\S]*?\/>/g) ?? [];
-      expect(images.length).toBeGreaterThan(0);
-      for (const image of images) expect(image).toContain('onError={showFallbackArt}');
-    }
+    // One component draws a task's picture, on the card and in the open task (2026-12-25).
+    const images = card.match(/<img\b[\s\S]*?\/>/g) ?? [];
+    expect(images).toHaveLength(2);
+    // The app's own picture gives way to ours, and ours to the club art.
+    expect(images[0]).toContain('onError={() => setLost(app)}');
+    expect(images[1]).toContain('onError={showFallbackArt}');
+    expect(menu).not.toContain('<img');
+    expect(menu).toContain('<TaskPicture');
   });
 
   it('promises only what the payer does', () => {

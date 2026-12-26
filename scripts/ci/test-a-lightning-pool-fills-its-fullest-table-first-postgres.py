@@ -24,6 +24,7 @@ md5), and proves:
 No production connection is made.
 """
 import pathlib, re, textwrap
+from cash_cap_fixed_hour import pin_cash_cap_hour
 
 P = pathlib.Path
 ROOT = P(__file__).resolve().parents[2]
@@ -96,6 +97,7 @@ try:
           "the candidate's join anchor is production's table search, byte for byte")
     q(fixture_join(anchor))
 
+    pin_cash_cap_hour(q)
     c = cap()
     check(c >= 5, f'the hour has room for the pool ({c})')
     # Lightning PLO4 0.25/0.50 as production held it: a full Main 1 and two

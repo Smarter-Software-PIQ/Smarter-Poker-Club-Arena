@@ -4,6 +4,7 @@ The injected cashout records calls and value conservation; the existing accounti
 qualification owns that kernel's actual wallet/ledger behavior. No live writes.
 """
 import json, os, pathlib, shutil, subprocess, sys, tempfile
+from cash_cap_fixed_hour import pin_cash_cap_hour
 P=pathlib.Path
 ROOT=P(__file__).resolve().parents[2]
 # 20261129223443: Saturday and Sunday run a third more cash tables (Dan 2026-11-29). Its own disposable PostgreSQL.
@@ -156,6 +157,7 @@ try:
  assert_sql("(SELECT proowner='postgres'::regrole AND prosecdef AND provolatile='s' AND proconfig=ARRAY['search_path=pg_catalog','statement_timeout=5s'] FROM pg_proc WHERE oid='fn_lightning_admission_policy()'::regprocedure)",'producer owner and execution metadata preserved')
  assert q('SELECT fingerprint FROM fn_lightning_admission_policy();')==original_cohort
  assert_sql("(SELECT hourly_contract='cash-hourly-tables/v1' AND hourly_fingerprint>=0 AND hourly_fingerprint<4503599627370496 FROM fn_lightning_admission_policy())",'full catalog producer is readable before activation')
+ pin_cash_cap_hour(q)
  hourly_cohort=q('SELECT hourly_fingerprint FROM fn_lightning_admission_policy();')
  signatures=[
   'fn_cash_hourly_table_range(timestamptz)','fn_cash_hourly_table_census()',

@@ -183,7 +183,7 @@
       "fitWindow": {
         "from": "2026-11-07",
         "to": "2026-12-24",
-        "recorded": "its source field: first hand 2026-11-07T14:22Z, last 2026-12-25T05:17Z (Nov 7 00:00 to Dec 25 00:00 Chicago, pull kind nlh-shown); 44943 hands read, 52250 answers by people"
+        "recorded": "its source field: first hand 2026-11-07T14:22Z, last 2026-12-25T05:17Z (Nov 7 00:00 to Dec 25 00:00 Chicago, pull kind nlh-shown); 44943 hands read, 52264 answers by people"
       },
       "horseShare": 0,
       "horseShareRecorded": "the fit counts a cell on people's decisions only; a Horse's decision at the same node is counted beside it (horses) and never read into p",

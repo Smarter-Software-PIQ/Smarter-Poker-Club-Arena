@@ -1,0 +1,11 @@
+{
+  "source": "src/engine/HorsePreflop.ts",
+  "rules": {
+    "AOF_TIGHTEN_PER_BB": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "BAR_CAP": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "COMMITTED_STACK_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OPEN_THRESH_BUTTON": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "floorMul91": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "ploCommitZone": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

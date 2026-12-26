@@ -1,0 +1,1575 @@
+{
+  "version": "omaha-math-core-people-v1",
+  "schema": "omaha-math-core-people-tables/v1",
+  "fitWindow": {
+    "from": "2026-11-01T06:00:00Z",
+    "to": "2026-12-11T06:00:00Z"
+  },
+  "source": {
+    "pull": "plo-raw",
+    "hands": {
+      "plo5": 20831,
+      "plo4": 9408
+    },
+    "people": 57,
+    "cellsNotMeasured": 631
+  },
+  "rule": {
+    "minN": 40,
+    "minPeople": 8,
+    "maxOnePersonShare": 0.3333333333333333,
+    "read": "a people cell is written only when measured; no Horse decision is counted in any cell"
+  },
+  "provenance": {
+    "resp": "public_actions",
+    "bet": "public_actions",
+    "nv": "showdown_only",
+    "pf": "public_actions",
+    "pfresp": "public_actions",
+    "tex": "public_actions"
+  },
+  "keyFormat": {
+    "resp": "game|street|line|band|players",
+    "bet": "game|street|line|players",
+    "nv": "game|street|line",
+    "pf": "game|position|level",
+    "pfresp": "game|level|band|players",
+    "tex": "game|street|texture|players"
+  },
+  "pools": [
+    {
+      "what": "plo4: the fold share to a postflop wager, people and the Horses at the same tables",
+      "unit": "fold share of first answers to a postflop wager, the answers pooled, standard error clustered by player",
+      "groups": [
+        {
+          "name": "people",
+          "n": 5514,
+          "players": 46,
+          "mean": 0.4097,
+          "se": 0.0181
+        },
+        {
+          "name": "Horses at the same tables",
+          "n": 8297,
+          "players": 497,
+          "mean": 0.5703,
+          "se": 0.0064
+        }
+      ],
+      "pooled": false
+    },
+    {
+      "what": "plo4 people: the fold share to a postflop wager, the two halves of the fit window",
+      "unit": "fold share of first answers to a postflop wager, the answers pooled, standard error clustered by player",
+      "groups": [
+        {
+          "name": "first half of the window",
+          "n": 3569,
+          "players": 33,
+          "mean": 0.4046,
+          "se": 0.0218
+        },
+        {
+          "name": "second half of the window",
+          "n": 1945,
+          "players": 24,
+          "mean": 0.419,
+          "se": 0.0192
+        }
+      ],
+      "pooled": true
+    },
+    {
+      "what": "plo4: the preflop fold share, people and the Horses at the same tables",
+      "unit": "fold share of voluntary preflop decisions, the answers pooled, standard error clustered by player",
+      "groups": [
+        {
+          "name": "people",
+          "n": 10353,
+          "players": 50,
+          "mean": 0.2759,
+          "se": 0.0397
+        },
+        {
+          "name": "Horses at the same tables",
+          "n": 42118,
+          "players": 549,
+          "mean": 0.6733,
+          "se": 0.004
+        }
+      ],
+      "pooled": false
+    },
+    {
+      "what": "plo4 people: the preflop fold share, the two halves of the fit window",
+      "unit": "fold share of voluntary preflop decisions, the answers pooled, standard error clustered by player",
+      "groups": [
+        {
+          "name": "first half of the window",
+          "n": 6716,
+          "players": 35,
+          "mean": 0.2713,
+          "se": 0.0518
+        },
+        {
+          "name": "second half of the window",
+          "n": 3637,
+          "players": 26,
+          "mean": 0.2843,
+          "se": 0.0391
+        }
+      ],
+      "pooled": true
+    }
+  ],
+  "people": {
+    "resp": {
+      "plo4|flop|bet|all|hu": {
+        "n": 1964,
+        "people": 44,
+        "top": 0.1864,
+        "fold": 0.3218,
+        "raise": 0.0845
+      },
+      "plo4|flop|bet|all|mw": {
+        "n": 626,
+        "people": 34,
+        "top": 0.27,
+        "fold": 0.4649,
+        "raise": 0.0639
+      },
+      "plo4|flop|bet|half|hu": {
+        "n": 625,
+        "people": 37,
+        "top": 0.1744,
+        "fold": 0.3136,
+        "raise": 0.1024
+      },
+      "plo4|flop|bet|half|mw": {
+        "n": 255,
+        "people": 30,
+        "top": 0.2431,
+        "fold": 0.4471,
+        "raise": 0.0784
+      },
+      "plo4|flop|bet|pot|hu": {
+        "n": 388,
+        "people": 30,
+        "top": 0.1933,
+        "fold": 0.433,
+        "raise": 0.0464
+      },
+      "plo4|flop|bet|small|hu": {
+        "n": 687,
+        "people": 39,
+        "top": 0.1907,
+        "fold": 0.2227,
+        "raise": 0.0975
+      },
+      "plo4|flop|bet|small|mw": {
+        "n": 163,
+        "people": 25,
+        "top": 0.2331,
+        "fold": 0.362,
+        "raise": 0.0675
+      },
+      "plo4|flop|bet|twothirds|hu": {
+        "n": 259,
+        "people": 30,
+        "top": 0.1931,
+        "fold": 0.444,
+        "raise": 0.0656
+      },
+      "plo4|flop|bet|twothirds|mw": {
+        "n": 125,
+        "people": 23,
+        "top": 0.304,
+        "fold": 0.544,
+        "raise": 0.048
+      },
+      "plo4|flop|cbet|all|hu": {
+        "n": 1388,
+        "people": 41,
+        "top": 0.196,
+        "fold": 0.3256,
+        "raise": 0.0829
+      },
+      "plo4|flop|cbet|all|mw": {
+        "n": 428,
+        "people": 30,
+        "top": 0.2967,
+        "fold": 0.4813,
+        "raise": 0.0607
+      },
+      "plo4|flop|cbet|half|hu": {
+        "n": 416,
+        "people": 34,
+        "top": 0.1947,
+        "fold": 0.3293,
+        "raise": 0.1058
+      },
+      "plo4|flop|cbet|half|mw": {
+        "n": 181,
+        "people": 28,
+        "top": 0.2541,
+        "fold": 0.4586,
+        "raise": 0.0552
+      },
+      "plo4|flop|cbet|pot|hu": {
+        "n": 221,
+        "people": 26,
+        "top": 0.181,
+        "fold": 0.4887,
+        "raise": 0.0407
+      },
+      "plo4|flop|cbet|small|hu": {
+        "n": 586,
+        "people": 38,
+        "top": 0.2014,
+        "fold": 0.2218,
+        "raise": 0.0922
+      },
+      "plo4|flop|cbet|small|mw": {
+        "n": 98,
+        "people": 19,
+        "top": 0.2245,
+        "fold": 0.3571,
+        "raise": 0.0816
+      },
+      "plo4|flop|cbet|twothirds|hu": {
+        "n": 160,
+        "people": 24,
+        "top": 0.2,
+        "fold": 0.4813,
+        "raise": 0.05
+      },
+      "plo4|flop|check_raise|all|hu": {
+        "n": 46,
+        "people": 21,
+        "top": 0.1087,
+        "fold": 0.2391,
+        "raise": 0.1957
+      },
+      "plo4|flop|probe|all|hu": {
+        "n": 75,
+        "people": 21,
+        "top": 0.1867,
+        "fold": 0.3467,
+        "raise": 0.12
+      },
+      "plo4|flop|probe|all|mw": {
+        "n": 116,
+        "people": 23,
+        "top": 0.2155,
+        "fold": 0.4741,
+        "raise": 0.069
+      },
+      "plo4|flop|probe|half|mw": {
+        "n": 52,
+        "people": 20,
+        "top": 0.2115,
+        "fold": 0.4231,
+        "raise": 0.0962
+      },
+      "plo4|flop|raise|all|hu": {
+        "n": 63,
+        "people": 21,
+        "top": 0.1905,
+        "fold": 0.254,
+        "raise": 0.1587
+      },
+      "plo4|flop|reraise|all|hu": {
+        "n": 109,
+        "people": 24,
+        "top": 0.156,
+        "fold": 0.2477,
+        "raise": 0.1743
+      },
+      "plo4|flop|reraise|twothirds|hu": {
+        "n": 53,
+        "people": 17,
+        "top": 0.1698,
+        "fold": 0.3019,
+        "raise": 0.1698
+      },
+      "plo4|flop|stab|all|hu": {
+        "n": 498,
+        "people": 37,
+        "top": 0.1606,
+        "fold": 0.3092,
+        "raise": 0.0843
+      },
+      "plo4|flop|stab|all|mw": {
+        "n": 73,
+        "people": 15,
+        "top": 0.3151,
+        "fold": 0.3288,
+        "raise": 0.0822
+      },
+      "plo4|flop|stab|half|hu": {
+        "n": 190,
+        "people": 26,
+        "top": 0.2053,
+        "fold": 0.2737,
+        "raise": 0.1
+      },
+      "plo4|flop|stab|pot|hu": {
+        "n": 147,
+        "people": 20,
+        "top": 0.2245,
+        "fold": 0.3469,
+        "raise": 0.0408
+      },
+      "plo4|flop|stab|small|hu": {
+        "n": 77,
+        "people": 25,
+        "top": 0.1169,
+        "fold": 0.2468,
+        "raise": 0.1299
+      },
+      "plo4|flop|stab|twothirds|hu": {
+        "n": 84,
+        "people": 24,
+        "top": 0.1667,
+        "fold": 0.381,
+        "raise": 0.0833
+      },
+      "plo4|river|barrel|all|hu": {
+        "n": 429,
+        "people": 31,
+        "top": 0.2354,
+        "fold": 0.5245,
+        "raise": 0.0909
+      },
+      "plo4|river|barrel|half|hu": {
+        "n": 51,
+        "people": 14,
+        "top": 0.2745,
+        "fold": 0.5294,
+        "raise": 0.0784
+      },
+      "plo4|river|barrel|pot|hu": {
+        "n": 200,
+        "people": 24,
+        "top": 0.265,
+        "fold": 0.605,
+        "raise": 0.06
+      },
+      "plo4|river|barrel|small|hu": {
+        "n": 89,
+        "people": 20,
+        "top": 0.2584,
+        "fold": 0.3258,
+        "raise": 0.1461
+      },
+      "plo4|river|barrel|twothirds|hu": {
+        "n": 80,
+        "people": 18,
+        "top": 0.2625,
+        "fold": 0.55,
+        "raise": 0.1125
+      },
+      "plo4|river|bet|all|hu": {
+        "n": 701,
+        "people": 33,
+        "top": 0.2354,
+        "fold": 0.5549,
+        "raise": 0.0956
+      },
+      "plo4|river|bet|all|mw": {
+        "n": 96,
+        "people": 20,
+        "top": 0.2083,
+        "fold": 0.8854,
+        "raise": 0.0208
+      },
+      "plo4|river|bet|half|hu": {
+        "n": 100,
+        "people": 18,
+        "top": 0.26,
+        "fold": 0.55,
+        "raise": 0.09
+      },
+      "plo4|river|bet|pot|hu": {
+        "n": 314,
+        "people": 28,
+        "top": 0.2611,
+        "fold": 0.6561,
+        "raise": 0.0605
+      },
+      "plo4|river|bet|pot|mw": {
+        "n": 47,
+        "people": 13,
+        "top": 0.2128,
+        "fold": 0.9362,
+        "raise": 0
+      },
+      "plo4|river|bet|small|hu": {
+        "n": 148,
+        "people": 23,
+        "top": 0.25,
+        "fold": 0.3446,
+        "raise": 0.1419
+      },
+      "plo4|river|bet|twothirds|hu": {
+        "n": 127,
+        "people": 22,
+        "top": 0.2835,
+        "fold": 0.5512,
+        "raise": 0.1339
+      },
+      "plo4|river|stab|all|hu": {
+        "n": 216,
+        "people": 24,
+        "top": 0.2454,
+        "fold": 0.5972,
+        "raise": 0.1019
+      },
+      "plo4|river|stab|all|mw": {
+        "n": 55,
+        "people": 16,
+        "top": 0.2,
+        "fold": 0.8909,
+        "raise": 0
+      },
+      "plo4|river|stab|half|hu": {
+        "n": 43,
+        "people": 12,
+        "top": 0.2558,
+        "fold": 0.5581,
+        "raise": 0.093
+      },
+      "plo4|river|stab|pot|hu": {
+        "n": 92,
+        "people": 17,
+        "top": 0.2717,
+        "fold": 0.7174,
+        "raise": 0.0652
+      },
+      "plo4|river|stab|small|hu": {
+        "n": 44,
+        "people": 14,
+        "top": 0.2955,
+        "fold": 0.4318,
+        "raise": 0.1136
+      },
+      "plo4|turn|barrel|all|hu": {
+        "n": 908,
+        "people": 33,
+        "top": 0.2192,
+        "fold": 0.348,
+        "raise": 0.0903
+      },
+      "plo4|turn|barrel|all|mw": {
+        "n": 74,
+        "people": 19,
+        "top": 0.2838,
+        "fold": 0.3649,
+        "raise": 0.0811
+      },
+      "plo4|turn|barrel|half|hu": {
+        "n": 228,
+        "people": 25,
+        "top": 0.2325,
+        "fold": 0.2368,
+        "raise": 0.0877
+      },
+      "plo4|turn|barrel|pot|hu": {
+        "n": 349,
+        "people": 27,
+        "top": 0.2235,
+        "fold": 0.4842,
+        "raise": 0.0774
+      },
+      "plo4|turn|barrel|small|hu": {
+        "n": 207,
+        "people": 29,
+        "top": 0.2126,
+        "fold": 0.2464,
+        "raise": 0.1159
+      },
+      "plo4|turn|barrel|twothirds|hu": {
+        "n": 122,
+        "people": 23,
+        "top": 0.2459,
+        "fold": 0.3443,
+        "raise": 0.0902
+      },
+      "plo4|turn|bet|all|hu": {
+        "n": 1461,
+        "people": 37,
+        "top": 0.1944,
+        "fold": 0.3593,
+        "raise": 0.0787
+      },
+      "plo4|turn|bet|all|mw": {
+        "n": 420,
+        "people": 30,
+        "top": 0.2119,
+        "fold": 0.5786,
+        "raise": 0.0619
+      },
+      "plo4|turn|bet|half|hu": {
+        "n": 326,
+        "people": 32,
+        "top": 0.1963,
+        "fold": 0.2761,
+        "raise": 0.0767
+      },
+      "plo4|turn|bet|half|mw": {
+        "n": 123,
+        "people": 25,
+        "top": 0.1626,
+        "fold": 0.5528,
+        "raise": 0.0325
+      },
+      "plo4|turn|bet|pot|hu": {
+        "n": 546,
+        "people": 29,
+        "top": 0.196,
+        "fold": 0.4872,
+        "raise": 0.0733
+      },
+      "plo4|turn|bet|pot|mw": {
+        "n": 110,
+        "people": 22,
+        "top": 0.2455,
+        "fold": 0.6636,
+        "raise": 0.0364
+      },
+      "plo4|turn|bet|small|hu": {
+        "n": 373,
+        "people": 31,
+        "top": 0.2145,
+        "fold": 0.2493,
+        "raise": 0.0912
+      },
+      "plo4|turn|bet|small|mw": {
+        "n": 86,
+        "people": 20,
+        "top": 0.2674,
+        "fold": 0.4651,
+        "raise": 0.0698
+      },
+      "plo4|turn|bet|twothirds|hu": {
+        "n": 214,
+        "people": 27,
+        "top": 0.2103,
+        "fold": 0.3551,
+        "raise": 0.0748
+      },
+      "plo4|turn|bet|twothirds|mw": {
+        "n": 99,
+        "people": 20,
+        "top": 0.2121,
+        "fold": 0.6263,
+        "raise": 0.1212
+      },
+      "plo4|turn|raise|all|hu": {
+        "n": 44,
+        "people": 19,
+        "top": 0.1364,
+        "fold": 0.3636,
+        "raise": 0.0682
+      },
+      "plo4|turn|reraise|all|hu": {
+        "n": 54,
+        "people": 21,
+        "top": 0.2037,
+        "fold": 0.3704,
+        "raise": 0.0556
+      },
+      "plo4|turn|stab|all|hu": {
+        "n": 477,
+        "people": 35,
+        "top": 0.1677,
+        "fold": 0.3816,
+        "raise": 0.0566
+      },
+      "plo4|turn|stab|all|mw": {
+        "n": 324,
+        "people": 30,
+        "top": 0.1883,
+        "fold": 0.6235,
+        "raise": 0.0586
+      },
+      "plo4|turn|stab|half|hu": {
+        "n": 88,
+        "people": 25,
+        "top": 0.2159,
+        "fold": 0.3295,
+        "raise": 0.0568
+      },
+      "plo4|turn|stab|half|mw": {
+        "n": 92,
+        "people": 24,
+        "top": 0.1413,
+        "fold": 0.6087,
+        "raise": 0.0217
+      },
+      "plo4|turn|stab|pot|hu": {
+        "n": 165,
+        "people": 23,
+        "top": 0.1576,
+        "fold": 0.5212,
+        "raise": 0.0485
+      },
+      "plo4|turn|stab|pot|mw": {
+        "n": 91,
+        "people": 21,
+        "top": 0.2198,
+        "fold": 0.7033,
+        "raise": 0.033
+      },
+      "plo4|turn|stab|small|hu": {
+        "n": 149,
+        "people": 26,
+        "top": 0.2081,
+        "fold": 0.2752,
+        "raise": 0.0604
+      },
+      "plo4|turn|stab|small|mw": {
+        "n": 63,
+        "people": 19,
+        "top": 0.254,
+        "fold": 0.4921,
+        "raise": 0.0952
+      },
+      "plo4|turn|stab|twothirds|hu": {
+        "n": 75,
+        "people": 21,
+        "top": 0.1467,
+        "fold": 0.3467,
+        "raise": 0.0667
+      },
+      "plo4|turn|stab|twothirds|mw": {
+        "n": 77,
+        "people": 17,
+        "top": 0.2078,
+        "fold": 0.6623,
+        "raise": 0.1039
+      },
+      "plo5|flop|stab|all|hu": {
+        "n": 123,
+        "people": 17,
+        "top": 0.2846,
+        "fold": 0.3333,
+        "raise": 0.1301
+      },
+      "plo5|flop|stab|small|hu": {
+        "n": 55,
+        "people": 15,
+        "top": 0.2727,
+        "fold": 0.2364,
+        "raise": 0.1273
+      }
+    },
+    "bet": {
+      "plo4|flop|all|hu": {
+        "n": 2668,
+        "people": 44,
+        "top": 0.1555,
+        "b": 0.3175,
+        "bands": {
+          "small": 141,
+          "half": 153,
+          "twothirds": 94,
+          "pot": 436,
+          "allin": 23
+        }
+      },
+      "plo4|flop|all|mw": {
+        "n": 1357,
+        "people": 40,
+        "top": 0.21,
+        "b": 0.2358,
+        "bands": {
+          "small": 56,
+          "half": 58,
+          "twothirds": 43,
+          "pot": 155,
+          "allin": 8
+        }
+      },
+      "plo4|flop|cbet|hu": {
+        "n": 730,
+        "people": 34,
+        "top": 0.1644,
+        "b": 0.574,
+        "bands": {
+          "small": 61,
+          "half": 79,
+          "twothirds": 66,
+          "pot": 193,
+          "allin": 20
+        }
+      },
+      "plo4|flop|cbet|mw": {
+        "n": 205,
+        "people": 25,
+        "top": 0.1951,
+        "b": 0.5366,
+        "bands": {
+          "small": 14,
+          "half": 20,
+          "twothirds": 16,
+          "pot": 57,
+          "allin": 3
+        }
+      },
+      "plo4|flop|donk|hu": {
+        "n": 1076,
+        "people": 40,
+        "top": 0.1719,
+        "b": 0.1431,
+        "bands": {
+          "small": 53,
+          "half": 22,
+          "twothirds": 8,
+          "pot": 69,
+          "allin": 2
+        }
+      },
+      "plo4|flop|donk|mw": {
+        "n": 789,
+        "people": 36,
+        "top": 0.2307,
+        "b": 0.1305,
+        "bands": {
+          "small": 23,
+          "half": 13,
+          "twothirds": 11,
+          "pot": 55,
+          "allin": 1
+        }
+      },
+      "plo4|flop|probe|hu": {
+        "n": 265,
+        "people": 29,
+        "top": 0.1774,
+        "b": 0.3245,
+        "bands": {
+          "small": 11,
+          "half": 16,
+          "twothirds": 10,
+          "pot": 48,
+          "allin": 1
+        }
+      },
+      "plo4|flop|probe|mw": {
+        "n": 242,
+        "people": 32,
+        "top": 0.186,
+        "b": 0.314,
+        "bands": {
+          "small": 16,
+          "half": 16,
+          "twothirds": 14,
+          "pot": 26,
+          "allin": 4
+        }
+      },
+      "plo4|flop|stab|hu": {
+        "n": 597,
+        "people": 37,
+        "top": 0.1591,
+        "b": 0.3149,
+        "bands": {
+          "small": 16,
+          "half": 36,
+          "twothirds": 10,
+          "pot": 126,
+          "allin": 0
+        }
+      },
+      "plo4|river|all|hu": {
+        "n": 1407,
+        "people": 36,
+        "top": 0.1905,
+        "b": 0.3532,
+        "bands": {
+          "small": 120,
+          "half": 103,
+          "twothirds": 70,
+          "pot": 167,
+          "allin": 37
+        }
+      },
+      "plo4|river|all|mw": {
+        "n": 264,
+        "people": 26,
+        "top": 0.2235,
+        "b": 0.2197,
+        "bands": {
+          "small": 18,
+          "half": 11,
+          "twothirds": 3,
+          "pot": 23,
+          "allin": 3
+        }
+      },
+      "plo4|river|barrel|hu": {
+        "n": 289,
+        "people": 31,
+        "top": 0.1557,
+        "b": 0.5952,
+        "bands": {
+          "small": 62,
+          "half": 32,
+          "twothirds": 20,
+          "pot": 41,
+          "allin": 17
+        }
+      },
+      "plo4|river|donk|hu": {
+        "n": 353,
+        "people": 29,
+        "top": 0.2266,
+        "b": 0.1643,
+        "bands": {
+          "small": 8,
+          "half": 5,
+          "twothirds": 7,
+          "pot": 28,
+          "allin": 10
+        }
+      },
+      "plo4|river|probe|hu": {
+        "n": 312,
+        "people": 26,
+        "top": 0.1763,
+        "b": 0.359,
+        "bands": {
+          "small": 20,
+          "half": 31,
+          "twothirds": 18,
+          "pot": 36,
+          "allin": 7
+        }
+      },
+      "plo4|river|stab|hu": {
+        "n": 453,
+        "people": 34,
+        "top": 0.2075,
+        "b": 0.3422,
+        "bands": {
+          "small": 30,
+          "half": 35,
+          "twothirds": 25,
+          "pot": 62,
+          "allin": 3
+        }
+      },
+      "plo4|river|stab|mw": {
+        "n": 202,
+        "people": 25,
+        "top": 0.2376,
+        "b": 0.1733,
+        "bands": {
+          "small": 9,
+          "half": 8,
+          "twothirds": 2,
+          "pot": 16,
+          "allin": 0
+        }
+      },
+      "plo4|turn|all|hu": {
+        "n": 1809,
+        "people": 38,
+        "top": 0.1774,
+        "b": 0.3383,
+        "bands": {
+          "small": 141,
+          "half": 129,
+          "twothirds": 80,
+          "pot": 223,
+          "allin": 39
+        }
+      },
+      "plo4|turn|all|mw": {
+        "n": 590,
+        "people": 34,
+        "top": 0.2051,
+        "b": 0.3356,
+        "bands": {
+          "small": 48,
+          "half": 46,
+          "twothirds": 33,
+          "pot": 63,
+          "allin": 8
+        }
+      },
+      "plo4|turn|barrel|hu": {
+        "n": 402,
+        "people": 33,
+        "top": 0.1791,
+        "b": 0.6343,
+        "bands": {
+          "small": 79,
+          "half": 50,
+          "twothirds": 27,
+          "pot": 65,
+          "allin": 34
+        }
+      },
+      "plo4|turn|donk|hu": {
+        "n": 638,
+        "people": 33,
+        "top": 0.2335,
+        "b": 0.094,
+        "bands": {
+          "small": 18,
+          "half": 10,
+          "twothirds": 10,
+          "pot": 19,
+          "allin": 3
+        }
+      },
+      "plo4|turn|donk|mw": {
+        "n": 79,
+        "people": 20,
+        "top": 0.2658,
+        "b": 0.1139,
+        "bands": {
+          "small": 2,
+          "half": 4,
+          "twothirds": 0,
+          "pot": 2,
+          "allin": 1
+        }
+      },
+      "plo4|turn|probe|hu": {
+        "n": 255,
+        "people": 25,
+        "top": 0.1922,
+        "b": 0.3608,
+        "bands": {
+          "small": 12,
+          "half": 26,
+          "twothirds": 15,
+          "pot": 38,
+          "allin": 1
+        }
+      },
+      "plo4|turn|stab|hu": {
+        "n": 514,
+        "people": 33,
+        "top": 0.2257,
+        "b": 0.3988,
+        "bands": {
+          "small": 32,
+          "half": 43,
+          "twothirds": 28,
+          "pot": 101,
+          "allin": 1
+        }
+      },
+      "plo4|turn|stab|mw": {
+        "n": 439,
+        "people": 34,
+        "top": 0.2005,
+        "b": 0.3303,
+        "bands": {
+          "small": 28,
+          "half": 37,
+          "twothirds": 30,
+          "pot": 48,
+          "allin": 2
+        }
+      }
+    },
+    "nv": {
+      "plo4|flop|all": {
+        "n": 230,
+        "people": 29,
+        "top": 0.1913,
+        "nv": 0.3652
+      },
+      "plo4|flop|cbet": {
+        "n": 114,
+        "people": 25,
+        "top": 0.1667,
+        "nv": 0.3947
+      },
+      "plo4|river|all": {
+        "n": 170,
+        "people": 24,
+        "top": 0.2059,
+        "nv": 0.1588
+      },
+      "plo4|river|barrel": {
+        "n": 68,
+        "people": 18,
+        "top": 0.25,
+        "nv": 0.1618
+      },
+      "plo4|river|stab": {
+        "n": 47,
+        "people": 15,
+        "top": 0.2553,
+        "nv": 0.1489
+      },
+      "plo4|turn|all": {
+        "n": 193,
+        "people": 29,
+        "top": 0.1813,
+        "nv": 0.2383
+      },
+      "plo4|turn|barrel": {
+        "n": 103,
+        "people": 23,
+        "top": 0.2524,
+        "nv": 0.2816
+      },
+      "plo4|turn|stab": {
+        "n": 53,
+        "people": 19,
+        "top": 0.2075,
+        "nv": 0.1698
+      }
+    },
+    "pf": {
+      "plo4|BB|facing_3bet": {
+        "n": 142,
+        "people": 27,
+        "top": 0.169,
+        "fold": 0.669,
+        "call": 0.2817,
+        "raise": 0.0493,
+        "check": 0
+      },
+      "plo4|BB|facing_open": {
+        "n": 1391,
+        "people": 42,
+        "top": 0.1402,
+        "fold": 0.2595,
+        "call": 0.6211,
+        "raise": 0.1193,
+        "check": 0
+      },
+      "plo4|BB|limped": {
+        "n": 195,
+        "people": 34,
+        "top": 0.159,
+        "fold": 0.0103,
+        "call": 0,
+        "raise": 0.3026,
+        "check": 0.6872
+      },
+      "plo4|BTN|facing_3bet": {
+        "n": 142,
+        "people": 23,
+        "top": 0.2254,
+        "fold": 0.2254,
+        "call": 0.662,
+        "raise": 0.1127,
+        "check": 0
+      },
+      "plo4|BTN|facing_open": {
+        "n": 1108,
+        "people": 40,
+        "top": 0.157,
+        "fold": 0.3412,
+        "call": 0.546,
+        "raise": 0.1128,
+        "check": 0
+      },
+      "plo4|BTN|unopened": {
+        "n": 1316,
+        "people": 44,
+        "top": 0.1208,
+        "fold": 0.269,
+        "call": 0.3837,
+        "raise": 0.3473,
+        "check": 0
+      },
+      "plo4|CO|facing_3bet": {
+        "n": 91,
+        "people": 21,
+        "top": 0.2088,
+        "fold": 0.2747,
+        "call": 0.6593,
+        "raise": 0.0659,
+        "check": 0
+      },
+      "plo4|CO|facing_open": {
+        "n": 550,
+        "people": 34,
+        "top": 0.1691,
+        "fold": 0.2618,
+        "call": 0.6891,
+        "raise": 0.0491,
+        "check": 0
+      },
+      "plo4|CO|unopened": {
+        "n": 910,
+        "people": 38,
+        "top": 0.1473,
+        "fold": 0.2967,
+        "call": 0.4352,
+        "raise": 0.2582,
+        "check": 0.0099
+      },
+      "plo4|HJ|facing_3bet": {
+        "n": 72,
+        "people": 18,
+        "top": 0.2361,
+        "fold": 0.2778,
+        "call": 0.6528,
+        "raise": 0.0694,
+        "check": 0
+      },
+      "plo4|HJ|facing_open": {
+        "n": 404,
+        "people": 32,
+        "top": 0.1658,
+        "fold": 0.1733,
+        "call": 0.7847,
+        "raise": 0.0421,
+        "check": 0
+      },
+      "plo4|HJ|unopened": {
+        "n": 857,
+        "people": 37,
+        "top": 0.1762,
+        "fold": 0.2882,
+        "call": 0.4632,
+        "raise": 0.2334,
+        "check": 0.0152
+      },
+      "plo4|SB|facing_3bet": {
+        "n": 118,
+        "people": 24,
+        "top": 0.161,
+        "fold": 0.5085,
+        "call": 0.4153,
+        "raise": 0.0763,
+        "check": 0
+      },
+      "plo4|SB|facing_open": {
+        "n": 1019,
+        "people": 40,
+        "top": 0.1482,
+        "fold": 0.3317,
+        "call": 0.5888,
+        "raise": 0.0795,
+        "check": 0
+      },
+      "plo4|SB|limped": {
+        "n": 96,
+        "people": 17,
+        "top": 0.3229,
+        "fold": 0.1146,
+        "call": 0.625,
+        "raise": 0.2604,
+        "check": 0
+      },
+      "plo4|SB|unopened": {
+        "n": 608,
+        "people": 35,
+        "top": 0.1431,
+        "fold": 0.1711,
+        "call": 0.5872,
+        "raise": 0.2418,
+        "check": 0
+      },
+      "plo4|UTG|facing_3bet": {
+        "n": 79,
+        "people": 20,
+        "top": 0.2152,
+        "fold": 0.3924,
+        "call": 0.519,
+        "raise": 0.0886,
+        "check": 0
+      },
+      "plo4|UTG|facing_open": {
+        "n": 243,
+        "people": 20,
+        "top": 0.214,
+        "fold": 0.0535,
+        "call": 0.9218,
+        "raise": 0.0247,
+        "check": 0
+      },
+      "plo4|UTG|unopened": {
+        "n": 718,
+        "people": 30,
+        "top": 0.2131,
+        "fold": 0.3175,
+        "call": 0.4749,
+        "raise": 0.195,
+        "check": 0.0125
+      },
+      "plo4|all|facing_3bet": {
+        "n": 644,
+        "people": 35,
+        "top": 0.1755,
+        "fold": 0.4084,
+        "call": 0.514,
+        "raise": 0.0776,
+        "check": 0
+      },
+      "plo4|all|facing_4bet+": {
+        "n": 94,
+        "people": 24,
+        "top": 0.2979,
+        "fold": 0.1064,
+        "call": 0.5957,
+        "raise": 0.2979,
+        "check": 0
+      },
+      "plo4|all|facing_open": {
+        "n": 4715,
+        "people": 49,
+        "top": 0.148,
+        "fold": 0.2766,
+        "call": 0.6339,
+        "raise": 0.0895,
+        "check": 0
+      },
+      "plo4|all|limped": {
+        "n": 485,
+        "people": 34,
+        "top": 0.299,
+        "fold": 0.1567,
+        "call": 0.2948,
+        "raise": 0.266,
+        "check": 0.2825
+      },
+      "plo4|all|unopened": {
+        "n": 4415,
+        "people": 49,
+        "top": 0.1418,
+        "fold": 0.2725,
+        "call": 0.4521,
+        "raise": 0.2675,
+        "check": 0.0079
+      }
+    },
+    "pfresp": {
+      "plo4|facing_3bet|all|all": {
+        "n": 644,
+        "people": 35,
+        "top": 0.1755,
+        "fold": 0.4084,
+        "raise": 0.0776
+      },
+      "plo4|facing_3bet|all|hu": {
+        "n": 67,
+        "people": 17,
+        "top": 0.2239,
+        "fold": 0.0448,
+        "raise": 0.1642
+      },
+      "plo4|facing_3bet|all|mw": {
+        "n": 577,
+        "people": 35,
+        "top": 0.1854,
+        "fold": 0.4506,
+        "raise": 0.0676
+      },
+      "plo4|facing_3bet|pot|all": {
+        "n": 625,
+        "people": 35,
+        "top": 0.1664,
+        "fold": 0.4096,
+        "raise": 0.0784
+      },
+      "plo4|facing_3bet|pot|hu": {
+        "n": 66,
+        "people": 16,
+        "top": 0.2273,
+        "fold": 0.0303,
+        "raise": 0.1667
+      },
+      "plo4|facing_3bet|pot|mw": {
+        "n": 559,
+        "people": 35,
+        "top": 0.1753,
+        "fold": 0.4544,
+        "raise": 0.068
+      },
+      "plo4|facing_4bet+|all|all": {
+        "n": 94,
+        "people": 24,
+        "top": 0.2979,
+        "fold": 0.1064,
+        "raise": 0.2979
+      },
+      "plo4|facing_4bet+|all|hu": {
+        "n": 51,
+        "people": 19,
+        "top": 0.2941,
+        "fold": 0,
+        "raise": 0.3529
+      },
+      "plo4|facing_4bet+|all|mw": {
+        "n": 43,
+        "people": 19,
+        "top": 0.3023,
+        "fold": 0.2326,
+        "raise": 0.2326
+      },
+      "plo4|facing_4bet+|pot|all": {
+        "n": 93,
+        "people": 24,
+        "top": 0.3011,
+        "fold": 0.0968,
+        "raise": 0.3011
+      },
+      "plo4|facing_4bet+|pot|hu": {
+        "n": 51,
+        "people": 19,
+        "top": 0.2941,
+        "fold": 0,
+        "raise": 0.3529
+      },
+      "plo4|facing_4bet+|pot|mw": {
+        "n": 42,
+        "people": 19,
+        "top": 0.3095,
+        "fold": 0.2143,
+        "raise": 0.2381
+      },
+      "plo4|facing_open|all|all": {
+        "n": 4715,
+        "people": 49,
+        "top": 0.148,
+        "fold": 0.2766,
+        "raise": 0.0895
+      },
+      "plo4|facing_open|all|hu": {
+        "n": 694,
+        "people": 39,
+        "top": 0.1484,
+        "fold": 0.0879,
+        "raise": 0.0937
+      },
+      "plo4|facing_open|all|mw": {
+        "n": 4021,
+        "people": 45,
+        "top": 0.1527,
+        "fold": 0.3091,
+        "raise": 0.0888
+      },
+      "plo4|facing_open|b50|all": {
+        "n": 90,
+        "people": 19,
+        "top": 0.3,
+        "fold": 0.0556,
+        "raise": 0.1667
+      },
+      "plo4|facing_open|b50|hu": {
+        "n": 90,
+        "people": 19,
+        "top": 0.3,
+        "fold": 0.0556,
+        "raise": 0.1667
+      },
+      "plo4|facing_open|b75|hu": {
+        "n": 56,
+        "people": 15,
+        "top": 0.25,
+        "fold": 0.1071,
+        "raise": 0
+      },
+      "plo4|facing_open|pot|all": {
+        "n": 4124,
+        "people": 45,
+        "top": 0.1426,
+        "fold": 0.283,
+        "raise": 0.0897
+      },
+      "plo4|facing_open|pot|hu": {
+        "n": 548,
+        "people": 34,
+        "top": 0.1387,
+        "fold": 0.0912,
+        "raise": 0.0912
+      },
+      "plo4|facing_open|pot|mw": {
+        "n": 3576,
+        "people": 43,
+        "top": 0.144,
+        "fold": 0.3124,
+        "raise": 0.0895
+      }
+    },
+    "tex": {
+      "plo4|flop|all|hu": {
+        "n": 2073,
+        "people": 44,
+        "top": 0.1804,
+        "fold": 0.3179
+      },
+      "plo4|flop|all|mw": {
+        "n": 658,
+        "people": 35,
+        "top": 0.2705,
+        "fold": 0.4681
+      },
+      "plo4|flop|paired_rainbow|hu": {
+        "n": 172,
+        "people": 31,
+        "top": 0.1919,
+        "fold": 0.436
+      },
+      "plo4|flop|paired_rainbow|mw": {
+        "n": 60,
+        "people": 19,
+        "top": 0.1667,
+        "fold": 0.6667
+      },
+      "plo4|flop|paired_twotone|hu": {
+        "n": 161,
+        "people": 32,
+        "top": 0.1491,
+        "fold": 0.4596
+      },
+      "plo4|flop|paired_twotone|mw": {
+        "n": 52,
+        "people": 14,
+        "top": 0.1923,
+        "fold": 0.5577
+      },
+      "plo4|flop|unpaired_flush3|hu": {
+        "n": 107,
+        "people": 25,
+        "top": 0.2336,
+        "fold": 0.5047
+      },
+      "plo4|flop|unpaired_flush3|mw": {
+        "n": 43,
+        "people": 14,
+        "top": 0.2326,
+        "fold": 0.7209
+      },
+      "plo4|flop|unpaired_rainbow|hu": {
+        "n": 601,
+        "people": 37,
+        "top": 0.1747,
+        "fold": 0.2745
+      },
+      "plo4|flop|unpaired_rainbow|mw": {
+        "n": 189,
+        "people": 30,
+        "top": 0.2698,
+        "fold": 0.4127
+      },
+      "plo4|flop|unpaired_twotone|hu": {
+        "n": 1032,
+        "people": 41,
+        "top": 0.1812,
+        "fold": 0.282
+      },
+      "plo4|flop|unpaired_twotone|mw": {
+        "n": 314,
+        "people": 30,
+        "top": 0.3089,
+        "fold": 0.414
+      },
+      "plo4|river|all|hu": {
+        "n": 722,
+        "people": 33,
+        "top": 0.2368,
+        "fold": 0.554
+      },
+      "plo4|river|all|mw": {
+        "n": 101,
+        "people": 20,
+        "top": 0.2178,
+        "fold": 0.8713
+      },
+      "plo4|river|paired_flush3|hu": {
+        "n": 106,
+        "people": 21,
+        "top": 0.2736,
+        "fold": 0.4906
+      },
+      "plo4|river|paired_twotone|hu": {
+        "n": 227,
+        "people": 27,
+        "top": 0.2555,
+        "fold": 0.5639
+      },
+      "plo4|river|unpaired_flush3|hu": {
+        "n": 177,
+        "people": 24,
+        "top": 0.2147,
+        "fold": 0.5763
+      },
+      "plo4|river|unpaired_twotone|hu": {
+        "n": 212,
+        "people": 28,
+        "top": 0.2217,
+        "fold": 0.5566
+      },
+      "plo4|turn|all|hu": {
+        "n": 1515,
+        "people": 37,
+        "top": 0.1901,
+        "fold": 0.3597
+      },
+      "plo4|turn|all|mw": {
+        "n": 445,
+        "people": 30,
+        "top": 0.2112,
+        "fold": 0.582
+      },
+      "plo4|turn|paired_flush3|hu": {
+        "n": 47,
+        "people": 17,
+        "top": 0.1702,
+        "fold": 0.5106
+      },
+      "plo4|turn|paired_rainbow|hu": {
+        "n": 51,
+        "people": 17,
+        "top": 0.2157,
+        "fold": 0.451
+      },
+      "plo4|turn|paired_twotone|hu": {
+        "n": 338,
+        "people": 31,
+        "top": 0.1834,
+        "fold": 0.3609
+      },
+      "plo4|turn|paired_twotone|mw": {
+        "n": 100,
+        "people": 22,
+        "top": 0.16,
+        "fold": 0.63
+      },
+      "plo4|turn|unpaired_flush3|hu": {
+        "n": 202,
+        "people": 27,
+        "top": 0.2178,
+        "fold": 0.4703
+      },
+      "plo4|turn|unpaired_flush3|mw": {
+        "n": 49,
+        "people": 19,
+        "top": 0.2041,
+        "fold": 0.6735
+      },
+      "plo4|turn|unpaired_rainbow|hu": {
+        "n": 99,
+        "people": 25,
+        "top": 0.1818,
+        "fold": 0.4242
+      },
+      "plo4|turn|unpaired_twotone|hu": {
+        "n": 778,
+        "people": 34,
+        "top": 0.1915,
+        "fold": 0.3072
+      },
+      "plo4|turn|unpaired_twotone|mw": {
+        "n": 230,
+        "people": 25,
+        "top": 0.2522,
+        "fold": 0.5217
+      }
+    }
+  }
+}

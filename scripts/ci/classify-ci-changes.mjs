@@ -385,7 +385,7 @@ const nativeRecovery =
 // wrapper, its wiring test, and every fixture are executable inputs; a change
 // to any one of them must select that job even without a migration beside it.
 const dataConsolePostgres =
-  /^(scripts\/ci\/(?:test-full-session-hands-postgres\.py|test-data-console-postgres-contracts\.sh|test-bug-report-routing\.sh|test-member-jackpot-win-loss\.sh|test-hand-player-facts-bomb-pot\.sh|test-club-data-(?:(?:union-mtt|fact-db|report-db|legacy-pacific)-postgres|pacific-fees)\.py)$|tests\/(?:data-console-postgres-contracts-wired|rake-agent-report-native-contract)\.test\.ts$|tests\/fixtures\/(?:player-throwable-favorites|throw-targets|hand-player-facts-bomb-pot|bug-report-routing|member-jackpot-win-loss|club-data-(?:fact-db|report-db|pacific)|rake-agent-report|financial-admin-revenue|union-ops-financial-admin|union-statement-availability|stats-(?:cash-opportunities|club-scope|evidence-session|exact-cash-sessions|facts-phase2|financial-reports|operational-quality|owner-workspace))\/)/;
+  /^(scripts\/ci\/(?:test-full-session-hands-postgres\.py|test-data-console-postgres-contracts\.sh|test-bug-report-routing\.sh|test-member-jackpot-win-loss\.sh|test-hand-player-facts-bomb-pot\.sh|test-club-data-(?:(?:union-mtt|fact-db|report-db|legacy-pacific|downline-scope)-postgres|pacific-fees)\.py)$|tests\/(?:data-console-postgres-contracts-wired|rake-agent-report-native-contract)\.test\.ts$|tests\/fixtures\/(?:player-throwable-favorites|throw-targets|hand-player-facts-bomb-pot|bug-report-routing|member-jackpot-win-loss|club-data-(?:fact-db|report-db|pacific)|rake-agent-report|financial-admin-revenue|union-ops-financial-admin|union-statement-availability|stats-(?:cash-opportunities|club-scope|evidence-session|exact-cash-sessions|facts-phase2|financial-reports|operational-quality|owner-workspace))\/)/;
 // Every input to the managed-game one-door fixture must select the hosted
 // PostgreSQL job, including a fixture-only correction.
 const managedGameOneDoor =
@@ -1018,6 +1018,55 @@ function classifyPaths(paths, serverReadsClientPath) {
   };
 }
 
+/**
+ * THE MAIN COMMIT A PULL REQUEST WAS TESTED AGAINST (2026-12-25).
+ *
+ * The event's `pull_request.base.sha` can be hours old, while the commit
+ * GitHub checks out (`github.sha`) merges the pull request into main as it is
+ * now. Comparing the two counted everything other agents had merged since as
+ * this pull request's own: run 51864996402 read 511 changed files where the
+ * pull request had 7, and spent 13 minutes on simulations it could not affect.
+ *
+ * GitHub's test merge has two parents, main first and the pull request head
+ * second. Its first parent is the right side of the comparison. That is only
+ * believed when the second parent IS the pull request's head: a branch that
+ * merged main into itself also ends in a merge commit, and its first parent is
+ * the branch's own history, which would hide the branch's files.
+ *
+ * Anything that does not fit returns the event's base, which reads more files
+ * and runs more checks, never fewer.
+ */
+export function testedBase(git, base, prHead) {
+  const sha = /^[0-9a-f]{40}$/;
+  try {
+    if (!sha.test(base || '') || !sha.test(prHead || '')) return base;
+    const read = (...args) =>
+      git(...args)
+        .toString()
+        .trim();
+    const current = read('rev-parse', 'HEAD');
+    if (current === prHead) return base;
+    const parents = read('show', '-s', '--format=%P', current).split(' ');
+    if (parents.length !== 2 || parents[1] !== prHead) return base;
+    // Exits 1, and so throws, when the event's base is not in this main.
+    git('merge-base', '--is-ancestor', base, parents[0]);
+    return parents[0];
+  } catch {
+    return base;
+  }
+}
+
+/** testedBase for a CI step: the event's base and the pull request head from its environment. */
+export function testedBaseOfStep(cwd, env = process.env) {
+  const git = (...args) =>
+    execFileSync('git', args, {
+      cwd,
+      env: gitEnvironmentForCwd(),
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  return testedBase(git, env.CI_BASE_SHA, env.CI_PR_HEAD_SHA);
+}
+
 export function classifyGitChanges({ cwd, base, head }) {
   const uncertain = () => ({
     complete: false,
@@ -1062,7 +1111,7 @@ export function classifyGitChanges({ cwd, base, head }) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const result = classifyGitChanges({
     cwd: process.cwd(),
-    base: process.env.CI_BASE_SHA,
+    base: testedBaseOfStep(process.cwd()),
     head: process.env.CI_HEAD_SHA,
   });
   if (!result.complete)

@@ -1,0 +1,12 @@
+{
+  "source": "src/engine/HorseGtoOpeningRanges.ts",
+  "measured": {
+    "OPEN_TARGET": {
+      "whose": "league",
+      "measures": "Target open shares (percent of 1,326 combos) for a balanced horse at tightness 1.0, before the ICM premium"
+    }
+  },
+  "rules": {
+    "V85_CASH_OPEN_TARGET": "a published solver width, realization or break-even reference, or a design width built on one"
+  }
+}

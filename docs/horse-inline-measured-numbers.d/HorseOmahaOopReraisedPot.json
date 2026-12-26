@@ -1,0 +1,28 @@
+{
+  "source": "src/engine/HorseOmahaOopReraisedPot.ts",
+  "measured": {
+    "RERAISED_PENDING_CONTINUE_PRIOR": {
+      "whose": "pooled",
+      "measures": "omahaReraisedPositionVsEveryoneToAct (PLO lead-7 2026-11-26, default off)",
+      "populations": "untested"
+    },
+    "RERAISE_RANGE_WIDTH_MAX": {
+      "whose": "pooled",
+      "measures": "0.224 -> 0.55 PLO5 people n 414; 0.396 -> 0.49 one PLO5 player n 1,286); - R = 1 - COST x spr / (spr + HALF) - OTHER_IN_COST x others (at most two, faded by min(1, spr))",
+      "populations": "untested"
+    },
+    "RERAISE_RATE_FALLBACK": {
+      "whose": "horses",
+      "measures": "The re-raise rate when neither the player nor the game's envelope gives one (the full-ring PLO5 envelope's mean)."
+    }
+  },
+  "rules": {
+    "IP_REALIZATION_MARGIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OOP_PRIOR_BAND_FOUR_BET": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OOP_PRIOR_BAND_OPEN": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OOP_PRIOR_BAND_THREE_BET": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OOP_REALIZATION_MARGIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "RERAISE_CALL_HEADS_UP_DILUTION": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "RERAISE_CALL_REALIZATION_MIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

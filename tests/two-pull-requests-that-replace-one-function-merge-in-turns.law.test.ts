@@ -8,9 +8,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  failedRequiredChecks,
   keep,
   MERGE_WINDOW_OVERRIDE_LABEL,
   publish,
+  readRedHolds,
   ghRunner,
   sharedFunctionTurns,
   TURN_MINUTES,
@@ -133,6 +135,101 @@ describe('two pull requests that replace one function merge in turns', () => {
     } finally {
       Object.assign(ghRunner, real);
     }
+  });
+
+  it('a red one with an override holds no turn: the green one is opened (2026-12-25, #14495 and #14513)', () => {
+    const red = candidate(14495, ['fn_a'], {
+      labels: { nodes: [{ name: MERGE_WINDOW_OVERRIDE_LABEL }] },
+      body: 'Outage override: a satellite is stuck past its start time',
+    });
+    const green = candidate(14513, ['fn_a']);
+    green.files[0]!.path = green.files[0]!.path.replace('fn_a', 'satellites_can_start');
+    const lone = candidate(14600, ['fn_b']);
+    const real = { ...ghRunner };
+    const state = new Map<string, string>();
+    let conclusion = 'failure';
+    const asked: string[] = [];
+    ghRunner.exec = ((args: string[]) => {
+      const url = args.find((a) => a.startsWith('repos/')) ?? '';
+      if (url.endsWith('/rules/branches/main'))
+        return JSON.stringify([
+          {
+            type: 'required_status_checks',
+            parameters: { required_status_checks: [{ context: 'TypeScript Check' }] },
+          },
+        ]);
+      if (url.includes('/check-runs')) {
+        asked.push(url);
+        const failed = url.includes(red.pr.headRefOid);
+        return JSON.stringify([
+          {
+            check_runs: [
+              { id: 2, name: 'TypeScript Check', conclusion: failed ? conclusion : 'success' },
+            ],
+          },
+        ]);
+      }
+      if (url.includes('/statuses/'))
+        state.set(url.slice(-40), args.find((a) => a.startsWith('state='))!.slice(6));
+      return '{}';
+    }) as typeof ghRunner.exec;
+    const openedOver = (minutes: number) => {
+      const had = new Set<number>();
+      for (let m = 0; m < minutes; m += 1) {
+        const prepared = Object.assign(
+          [red, green, lone].map((p) => ({ ...p })),
+          { baseMigrations: [] as string[] }
+        );
+        readRedHolds('o/r', prepared, { log: () => {} });
+        publish(prepared, {
+          repo: 'o/r',
+          now: () => OPEN + m * MINUTE,
+          cadence: 'three-hourly',
+          log: () => {},
+        });
+        for (const p of [red, green])
+          if (state.get(p.pr.headRefOid) === 'success') had.add(p.pr.number);
+      }
+      return [...had];
+    };
+    try {
+      expect(openedOver(8)).toEqual([14513]);
+      expect(asked.some((url) => url.includes(lone.pr.headRefOid))).toBe(false); // nobody shares its function
+      conclusion = 'success';
+      expect(openedOver(8)).toContain(14495); // green again: back in the turns, and first
+      conclusion = 'failure';
+      ghRunner.exec = (() => {
+        throw new Error('HTTP 403');
+      }) as typeof ghRunner.exec;
+      const unread = [{ ...red }, { ...green }] as { redHold?: string }[];
+      readRedHolds('o/r', unread as never, { log: () => {} });
+      expect(unread.every((p) => p.redHold === undefined)).toBe(true); // not read is not red
+    } finally {
+      Object.assign(ghRunner, real);
+    }
+  });
+
+  it('reads the newest run of a required check only, and a running one is not a failed one', () => {
+    const run = (id: number, name: string, conclusion: string | null) => ({ id, name, conclusion });
+    const required = ['TypeScript Check'];
+    expect(
+      failedRequiredChecks(required, [
+        run(1, 'TypeScript Check', 'failure'),
+        run(2, 'TypeScript Check', 'success'),
+      ])
+    ).toEqual([]);
+    expect(
+      failedRequiredChecks(required, [
+        run(2, 'TypeScript Check', 'failure'),
+        run(1, 'TypeScript Check', 'success'),
+      ])
+    ).toEqual(required);
+    expect(
+      failedRequiredChecks(required, [
+        run(1, 'TypeScript Check', null),
+        run(1, 'ownership', 'failure'),
+      ])
+    ).toEqual([]);
   });
 
   it('a run for one pull request outside a window stays while it takes turns, and is bounded', async () => {

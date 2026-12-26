@@ -808,7 +808,11 @@ test('a complete client diff outside every simulation input omits only the unrel
     const moved = git('rev-parse', 'HEAD');
     git('merge', '-q', '--no-ff', '-m', 'merge', head);
     assert.equal(simulationInputsUntouched(root, moved, head), true);
-    assert.equal(simulationInputsUntouched(root, base, head), false);
+    // The event may name an older main: the merge's own first parent is used (2026-12-25).
+    assert.equal(simulationInputsUntouched(root, base, head), true);
+    // A base that was never part of this main proves nothing.
+    const stranger = git('commit-tree', '-m', 'unrelated', git('rev-parse', `${base}^{tree}`));
+    assert.equal(simulationInputsUntouched(root, stranger, head), false);
     git('checkout', '-q', '--detach', head);
     // Missing, abbreviated or reversed inputs, an empty diff and a dirty or
     // untracked checkout all keep the simulations.

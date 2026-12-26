@@ -96,4 +96,4 @@ Graded 2026-11-26 (server/scripts/oop-reraise-range/league.ts, live options, hea
 
 ## Off Status
 
-- Off status: needs a test. A speed fix, then a grade of 3-bet against call on fresh hands with a person. Its watch-only stage tripped the breaker (33 to 94 ms a decision).
+- Off status: dead. Closed by the lane lead on 2026-12-25 on no gain seen: the 3-bets it takes away were worth -1.9 +/- 10.1 bb a decision to it on development hands (123 decisions, 116 of them against one person), and a window that could show 10 bb is about 240 days. Its speed fix merged in #12034.

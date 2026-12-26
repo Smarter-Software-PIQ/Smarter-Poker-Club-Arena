@@ -22,13 +22,16 @@ import {
   readPromoAuditExport,
   readPromoCashoutsDue,
   readPromoRoiSummary,
+  readPromoWhoDeposits,
   triggerCsvDownload,
   type ExpiringHumanPlayer,
   type PromoCashoutsDue,
   type PromoRoiBucketKey,
   type PromoRoiSummary,
+  type PromoWhoDeposits,
 } from '../../services/PromoOperatorAnalyticsService';
 import PlayerPromoForensicDrawer from './PlayerPromoForensicDrawer';
+import PromoWhoDepositsPanel from './PromoWhoDepositsPanel';
 import '../lobby/ArenaWorkspace.css';
 import './OperatorPromoHealthCard.css';
 
@@ -82,6 +85,7 @@ export default function OperatorPromoHealthCard({
   const [roiOpen, setRoiOpen] = useState(false);
   const [roiLoading, setRoiLoading] = useState(false);
   const [roiSummary, setRoiSummary] = useState<PromoRoiSummary | null>(null);
+  const [whoDeposits, setWhoDeposits] = useState<PromoWhoDeposits | null>(null);
   const [roiDays, setRoiDays] = useState<ReportDays>(30);
   const roiGeneration = useRef(0);
 
@@ -117,6 +121,7 @@ export default function OperatorPromoHealthCard({
     setExpiringPlayers([]);
     setRoiOpen(false);
     setRoiSummary(null);
+    setWhoDeposits(null);
     setForensicTarget(null);
     if (!scopeId) return;
     let cancelled = false;
@@ -155,6 +160,10 @@ export default function OperatorPromoHealthCard({
     const generation = ++roiGeneration.current;
     setRoiDays(days);
     setRoiLoading(true);
+    // Each part stands on its own: one that cannot be read never hides the other.
+    void readPromoWhoDeposits(scopeType, scopeId, days).then((who) => {
+      if (generation === roiGeneration.current) setWhoDeposits(who);
+    });
     const data = await readPromoRoiSummary(scopeType, scopeId, days);
     if (generation !== roiGeneration.current) return;
     setRoiSummary(data);
@@ -439,6 +448,13 @@ export default function OperatorPromoHealthCard({
                   </small>
                 </div>
               </div>
+              {whoDeposits && (
+                <PromoWhoDepositsPanel
+                  figures={whoDeposits}
+                  labels={ROI_BUCKET_LABELS}
+                  onInspect={(clubId, userId) => setForensicTarget({ clubId, userId })}
+                />
+              )}
               {roiSummary.buckets.map((row) => (
                 <div
                   key={row.bucket}

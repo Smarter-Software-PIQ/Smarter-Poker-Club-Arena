@@ -280,6 +280,10 @@ Follow the operating law's failure classification immediately. Repair build/test
 
 Every publication ships the whole of main, so a newer one contains the older one. A waiting publication ends early, green, when a newer one that carries it is already proven: its client tests passed, its bundle is built and it still holds its place (`scripts/ci/publish-superseded-by-newer.mjs`). It looks before its tests and build, and again before it asks for the production lock. A newer one that is still testing, that failed, or that changes something the origin's own gates read ends nobody, so good work is never stranded behind a broken newest. Nothing is cancelled, and a publication already uploading always finishes.
 
+## When the published client locks players out
+
+Put the last good client back with one command, `bash scripts/ops/undo-client.sh --by "<who>" --reason "<why>"`, and follow [docs/runbooks/players-locked-out.md](docs/runbooks/players-locked-out.md). It runs inside this same publisher (component `client-undo`), checks the older client's terms and database calls against the live database first, and holds every other publication until one names its fix under lane `client-undo` in `ops/live-check-fixes.json`.
+
 ## When a live entry check fails
 
 After each publish, Post-Deploy E2E answers three questions on their own: can a player sign in, open tournament registration, and open the cashier. A real failure opens a critical row in Production Alerts (`LiveSignInCheckFailing`, `LiveRegistrationCheckFailing` or `LiveCashierCheckFailing`) and the next client publication is held before it touches the origin. A fault of the test account, a missing fixture, a release that changed mid-check or a failure that passes on a second look does neither.

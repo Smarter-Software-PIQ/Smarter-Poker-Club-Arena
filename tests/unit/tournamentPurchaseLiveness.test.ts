@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_REQUEST_DEADLINE_MS } from '../../src/utils/requestDeadline';
 
-const { rpc, emit, signals } = vi.hoisted(() => ({
+const { rpc, emit, signals, reportError } = vi.hoisted(() => ({
+  reportError: vi.fn(),
   rpc: vi.fn(),
   emit: vi.fn(),
   signals: [] as AbortSignal[],
@@ -23,13 +24,14 @@ vi.mock('../../src/lib/supabase', () => ({
 vi.mock('../../src/core/MasterBus', () => ({
   masterBus: { emit, subscribe: vi.fn(() => vi.fn()) },
 }));
-vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
+vi.mock('../../src/utils/errorReporter', () => ({ reportError }));
 import { tournamentService } from '../../src/services/TournamentService';
 
 beforeEach(() => {
   vi.useFakeTimers();
   rpc.mockReset();
   emit.mockClear();
+  reportError.mockClear();
   signals.length = 0;
   localStorage.clear();
   sessionStorage.clear();
@@ -152,6 +154,40 @@ describe('tournament financial requests preserve their identity after a hung res
       }
     }
   );
+});
+
+describe('an add-on whose answer is late is asked about before anybody is told it was missed', () => {
+  const buy = async (id: string) => {
+    vi.spyOn(tournamentService, 'getTournament').mockResolvedValue(tournament('addon', id));
+    vi.spyOn(tournamentService, 'getCurrentLevelState').mockReturnValue({ levelIndex: 3 } as never);
+    const outcome = call('addon', id).then(
+      (value) => value,
+      (error) => error
+    );
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_DEADLINE_MS + 1);
+    return outcome;
+  };
+
+  it('returns the purchase already made, once, with nothing reported', async () => {
+    rpc
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockImplementationOnce((_name, request) => receipt('addon', request));
+    expect(await buy('late-answer')).toEqual({ success: true, newStack: 1000 });
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[0]);
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('takes a refusal as the answer and does not ask again', async () => {
+    rpc.mockResolvedValue({
+      data: null,
+      error: { code: '55000', message: 'Add-On Period Is Closed' },
+    });
+    expect(await buy('refused')).toMatchObject({ code: '55000' });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(reportError).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('purchase payload preparation has a bounded read', () => {

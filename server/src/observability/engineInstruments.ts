@@ -1342,6 +1342,17 @@ export const tournamentAddOnBreakUnservedTotal: Counter = alwaysOnRegistry.count
 tournamentAddOnBreakUnservedTotal.inc(0);
 
 /**
+ * Add-on breaks whose field took 70% of the break or more to serve. The promo
+ * fee step grew a little every day through December 2026 and the only alarm was
+ * the one that needs a Horse to have missed out. TournamentAddOnBreakSlow.
+ */
+export const tournamentAddOnBreakSlowTotal: Counter = alwaysOnRegistry.counter(
+  'poker_tournament_addon_break_slow_total',
+  'Add-on breaks whose field took at least 70 percent of the break to serve'
+);
+tournamentAddOnBreakSlowTotal.inc(0);
+
+/**
  * Duplicate suppression on `POST /action` (Phase 3 - 2026-09-05). Three
  * series, no table and no user: `stored` is one intent reaching the engine,
  * `replay` is a retry answered from memory instead of moving chips twice, and

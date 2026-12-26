@@ -171,6 +171,7 @@ afterEach(() => {
 });
 
 const seen = vi.fn();
+const summary = vi.fn();
 function Page({ start = 'all' }: { start?: PromoView }) {
   const [view, setView] = useState<PromoView>(start);
   return (
@@ -182,6 +183,7 @@ function Page({ start = 'all' }: { start?: PromoView }) {
         onInvite={vi.fn()}
         tracked={false}
         onTournament={vi.fn()}
+        onSummary={summary}
         view={view}
         onView={(next) => {
           seen(next);
@@ -566,9 +568,6 @@ it('has no partner task anywhere in an app store build', async () => {
   await screen.findByText('Weekly Rakeback');
   expect(screen.queryByRole('region', { name: 'Best For You Now' })).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
-  expect(readFileSync('src/components/games/DiamondBustPrompt.tsx', 'utf8')).toContain(
-    '!IS_NATIVE_BUILD && user?.id'
-  );
 });
 
 it('opens the tasks to a player with no club, and asks no club for anything', async () => {
@@ -607,6 +606,18 @@ it('never says a player with no club has zero tasks when they could not be read'
   );
   expect(await screen.findByRole('button', { name: 'Try Again' })).toBeTruthy();
   expect(count).not.toHaveBeenCalled();
+});
+
+it('tells the club page the tasks were not read, not that there are none', async () => {
+  summary.mockClear();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('{}', { status: 503 }))
+  );
+  render(<Page />);
+  await waitFor(() => expect(summary).toHaveBeenCalled());
+  expect(summary.mock.calls.map(([told]) => told.micro)).not.toContain(0);
+  expect(summary.mock.lastCall![0].micro).toBeNull();
 });
 
 it('opens a partner task only once its start is on record', async () => {

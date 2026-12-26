@@ -1,5 +1,0 @@
-{
-  "_owner": "20261225164854, promo chips unlock five percent at a time (Dan 2026-12-25).",
-  "functions": ["fn_ca_promo_unlock_parts", "fn_ca_promo_unlock_progress"],
-  "tables": []
-}

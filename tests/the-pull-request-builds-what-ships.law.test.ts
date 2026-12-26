@@ -41,13 +41,19 @@ type Job = {
 const heap = (env?: Record<string, string>) =>
   Number(/--max-old-space-size=(\d+)/.exec(env?.NODE_OPTIONS ?? '')?.[1] ?? 0);
 
-/** Commands of a run script, with shell scaffolding dropped and the shard variable's name made neutral. */
+/**
+ * Commands of a run script, with shell scaffolding dropped and the shard variable's name and the shard count made
+ * neutral. The count decides which machine runs a test file, never whether it runs: each side deals every file to
+ * exactly one of its own shards (tests/engine-tests-are-dealt-by-time.law.test.ts for pull requests,
+ * tests/unit/serverShardsAreBalancedByMeasuredTime.test.ts for the release).
+ */
 function commands(run: string): string[] {
   return run
     .split('\n')
     .map((line) => line.replace(/#.*$/, '').trim())
     .filter((line) => line !== '' && !/^(set |\[\[|if |fi$|then$|else$)/.test(line))
-    .map((line) => line.replace(/\$\{?(RELEASE_TEST_SHARD|SERVER_TEST_SHARD)\}?/g, '$SHARD'));
+    .map((line) => line.replace(/\$\{?(RELEASE_TEST_SHARD|SERVER_TEST_SHARD)\}?/g, '$SHARD'))
+    .map((line) => line.replace(/--shard="\$SHARD\/\d+"/, '--shard="$SHARD/N"'));
 }
 
 const prequal = read('.github/workflows/engine-release-prequalification.yml').jobs.qualify as Job;
@@ -108,13 +114,22 @@ describe('the pull request builds what ships', () => {
     expect(Object.keys(build)).not.toContain('continue-on-error');
   });
 
-  it('the shard split is the same on both sides', () => {
-    const shard = (s: string) => /--shard="\$SHARD\/(\d+)"/.exec(s)?.[1];
-    const pre = commands(String(qualifyStep.run)).find((c) => c.includes('--shard='))!;
-    const pr = serverJob.steps
-      .flatMap((s) => commands(String(s.run ?? '')))
-      .find((c) => c.includes('--shard='))!;
-    expect(shard(pre)).toBe(shard(pr));
-    expect(pr).toBe(pre);
+  // Until 2026-12-25 both sides also used the same count. Pull requests took fourteen shards that day.
+  it('the sharded runs are the same on both sides, and each side divides by its own matrix', () => {
+    const sharded = (run: string) => commands(run).filter((c) => c.includes('--shard='));
+    const pre = sharded(String(qualifyStep.run));
+    const pr = serverJob.steps.flatMap((s) => sharded(String(s.run ?? '')));
+    expect(pre).toHaveLength(2);
+    expect(pr).toEqual(pre);
+    for (const job of [prequal, serverJob] as Array<
+      Job & { strategy: { matrix: { shard: number[] } } }
+    >) {
+      const count = job.strategy.matrix.shard.length;
+      expect(job.strategy.matrix.shard).toEqual(Array.from({ length: count }, (_, i) => i + 1));
+      const divided = job.steps.flatMap((s) =>
+        [...String(s.run ?? '').matchAll(/--shard="\$\{?\w+\}?\/(\d+)"/g)].map((m) => Number(m[1]))
+      );
+      expect(divided).toEqual([count, count]);
+    }
   });
 });

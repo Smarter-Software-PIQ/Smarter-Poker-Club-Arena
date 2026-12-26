@@ -102,7 +102,9 @@ describe('browser qualification parallel delivery', () => {
       );
       expect(ci.jobs[job]['continue-on-error']).toBeUndefined();
       expect(ci.jobs[job].strategy.matrix.shard).toEqual(
-        job === 'accounting_postgres' ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : [1, 2, 3, 4, 5, 6, 7, 8]
+        job === 'accounting_postgres'
+          ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] // 2026-12-25: fourteen (tests/engine-tests-are-dealt-by-time.law.test.ts).
+          : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
       );
       expect(ci.jobs[job].strategy['fail-fast']).toBe(false);
     }

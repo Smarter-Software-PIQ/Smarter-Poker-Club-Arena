@@ -35,8 +35,14 @@ export async function tournamentLobbyAction(
   const filter = board
     .getByRole('navigation', { name: 'Quick Tournament Filters' })
     .getByRole('button', { name: live ? 'Live Now' : 'Upcoming', exact: true });
-  if ((await filter.getAttribute('aria-pressed')) !== 'true') await filter.click();
-  await expect(filter).toHaveAttribute('aria-pressed', 'true');
+  // The choice is saved on the account, and every shard shares one account. The
+  // page opens on its default, then shows what another shard saved last. Choosing
+  // claims the filter, even when it already looks chosen (post-deploy 51870854606).
+  await filter.click();
+  await expect(async () => {
+    if ((await filter.getAttribute('aria-pressed')) !== 'true') await filter.click();
+    await expect(filter).toHaveAttribute('aria-pressed', 'true', { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
 
   const summary = page.locator('summary.lobby-row');
   const rows = board.locator('details').filter({ has: summary });

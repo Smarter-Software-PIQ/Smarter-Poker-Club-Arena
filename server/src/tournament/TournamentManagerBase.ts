@@ -181,6 +181,7 @@ import { diamondSpinSettlementProven } from './diamondSpinLaunchProof.js';
 import { raiseFinancialAlert } from '../services/financialAlerts.js';
 import {
   tournamentFinishRefusalAlertsSuppressedTotal,
+  tournamentAddOnBreakSlowTotal,
   tournamentAddOnBreakUnservedTotal,
   eliminationSweepStepMs,
   classifyFinishRefusal,
@@ -432,7 +433,6 @@ export function addOnHorsesOutOfTime(
   }
   return Math.max(0, eligible - answered) + closed;
 }
-
 
 /** What a held bag refusal records beside its reason: the refusal's own facts,
  *  or the rolled-back statement's code and message. Never a credential. */
@@ -1151,6 +1151,15 @@ export abstract class TournamentManagerBase {
    * purchases, about 20 of the 88 seconds of the December 24 Nightly 35K.
    */
   static readonly BATCH_HORSE_ADD_ON_IN_FLIGHT = 2;
+  /**
+   * How long past its end an add-on break keeps serving the Horses it ordered.
+   * Below the database's own 60 s, so the engine always lets go first.
+   */
+  static readonly ADD_ON_ORDER_GRACE_MS = 45_000;
+  /** Share of the break one pass may take before it is reported as slow. */
+  static readonly ADD_ON_BREAK_SLOW_SHARE = 0.7;
+  /** How often a break held for its orders asks whether they are all served. */
+  static readonly ADD_ON_ORDER_RECHECK_MS = 500;
   /** Parallel readers that bring the field's promo fee totals current. */
   static readonly ADD_ON_FEE_READY_PARTS = 3;
   /** Sub-chunk retry size (2 x 6) when a 12-horse batch hits 57014 or transient gateway failure. */
@@ -1164,6 +1173,8 @@ export abstract class TournamentManagerBase {
   private batchHorseAddOnRpcUnavailable = false;
   /** One pass per manager over the field's promo fee totals. See readyAddOnFees. */
   private addOnFeesReady: Promise<void> | null = null;
+  /** A pass is buying add-ons the database recorded as asked for in time. */
+  private addOnOrdersOpenUntilMs = 0;
   private f06BatchAllocatorRpcUnavailable = false;
   private f06FusedBeginRetainRpcUnavailable = false;
   private f06HandNumberPool: bigint[] = [];
@@ -4994,6 +5005,47 @@ export abstract class TournamentManagerBase {
   }
 
   /**
+   * AN ADD-ON ASKED FOR IN TIME IS SERVED (2026-12-25).
+   *
+   * One event's add-ons are bought one at a time, so a large field can still be
+   * in line when the break ends. The database used to judge each buyer when its
+   * turn came, which refused players for the length of the line. It now judges
+   * when they asked: a person's request counts from its arrival, and the Horses
+   * of a pass are recorded together when the pass begins. The deadline itself
+   * does not move, and nobody who asks after it is served.
+   *
+   * Returns when the orders lapse, or 0 when the database recorded none.
+   */
+  private async orderAddOns(horseIds: string[]): Promise<number> {
+    const endMs = Date.parse(String(this.tournamentCache?.addon_period_ends_at ?? ''));
+    try {
+      const { data, error } = await supabase.rpc('fn_ca_order_tournament_horse_addons', {
+        p_tournament_id: this.tournamentId,
+        p_user_ids: horseIds,
+      });
+      if (error) {
+        if (
+          !TournamentManagerBase.isMissingRpcError(error, 'fn_ca_order_tournament_horse_addons')
+        ) {
+          reportError(error, 'TournamentManagerBase.addon_order_failed');
+        }
+        return 0;
+      }
+      return (data as { ok?: boolean } | null)?.ok === true && Number.isFinite(endMs)
+        ? endMs + TournamentManagerBase.ADD_ON_ORDER_GRACE_MS
+        : 0;
+    } catch (error) {
+      reportError(error, 'TournamentManagerBase.addon_order_failed');
+      return 0;
+    }
+  }
+
+  /** The break holds its tables while ordered add-ons are still being bought. */
+  private addOnOrdersAreOpen(nowMs = Date.now()): boolean {
+    return nowMs < this.addOnOrdersOpenUntilMs;
+  }
+
+  /**
    * Offer the add-on to every listed horse through a pool of
    * ADD_ON_BREAK_CONCURRENCY requests, until the list is done or the
    * persisted offer closes or the existing sweep lifetime ends. The captured
@@ -5020,11 +5072,24 @@ export abstract class TournamentManagerBase {
     // No hand of this event is dealt while its field is held, so its rebuy
     // lane in the database bulkhead is as wide as this pool for the pass.
     const releaseFieldHold = eventDatabaseBulkhead.holdFieldForAddOnBreak(this.tournamentId);
-    const mayContinue = () =>
-      Date.now() < passEndsAt &&
-      !isMaintenanceFrozen() &&
-      this.eliminationMutationAllowed() &&
-      this.addOnBreakHoldsTheField(Date.now());
+    // Recorded beside the first purchases, never in front of them.
+    let passIsOver = false;
+    if (this.useBatchHorseAddOns()) {
+      void this.orderAddOns(horseRows.map((h) => h.id))
+        .then((until) => {
+          if (!passIsOver) this.addOnOrdersOpenUntilMs = until;
+        })
+        .catch((error) => reportError(error, 'TournamentManagerBase.addon_order_failed'));
+    }
+    const mayContinue = () => {
+      const nowMs = Date.now();
+      return (
+        !isMaintenanceFrozen() &&
+        this.eliminationMutationAllowed() &&
+        ((nowMs < passEndsAt && this.addOnBreakHoldsTheField(nowMs)) ||
+          (this.addOnOrdersAreOpen(nowMs) && (this.addOnBreakActive || this.onBreak)))
+      );
+    };
     const worker = async () => {
       while (nextIndex < horseRows.length && mayContinue()) {
         const h = horseRows[nextIndex++];
@@ -5203,6 +5268,8 @@ export abstract class TournamentManagerBase {
         );
       }
     } finally {
+      passIsOver = true;
+      this.addOnOrdersOpenUntilMs = 0;
       releaseFieldHold();
       if (!batchWasOpen) this.closeEliminationMutationBatch();
     }
@@ -5217,6 +5284,20 @@ export abstract class TournamentManagerBase {
       this.lastAddOnOfferAt + TournamentManagerBase.ADD_ON_RETRY_MS - Date.now()
     );
     this.requestUrgentEliminationSweepAfter(dueIn);
+  }
+
+  /**
+   * A REBUY TAKEN INSIDE THE ADD-ON BREAK IS OFFERED ITS ADD-ON AT ONCE (2026-12-25).
+   *
+   * A Horse that busts on the last hand holds no chips when the field is read,
+   * so the offer cannot name it. It rebuys seconds later and then waited out
+   * the 20 s retry cadence. In the breaks of December 23 to 25 its add-on came
+   * up to 48 s after the rebuy, and a break that ends first gives it none. Nothing counted that one as unserved, because it was
+   * never listed. A pass still running is not disturbed: the next one is due
+   * the moment it ends.
+   */
+  protected offerAddOnAfterRebuy(): void {
+    if (this.addOnOfferWindowOpen(Date.now())) this.requestAddOnDeadlineRetry(0);
   }
 
   /** Re-drive one failed close through the shared scheduler, never a manager-local poll. */
@@ -5851,6 +5932,16 @@ export abstract class TournamentManagerBase {
     if (!applies) {
       console.log(
         `[Tournament:${this.tournamentId.slice(0, 8)}] Break refused - this format does not take the :55 break`
+      );
+      return;
+    }
+    // An event that has not finished launching has dealt nothing to rest from,
+    // and a launch that fails leaves nobody to end the break it was given: the
+    // flag then stops the blind clock of the launch that succeeds (4522f699,
+    // 2026-12-26). It is launched off its break instead.
+    if (String(this.tournamentCache?.status ?? '').toUpperCase() === 'REGISTERING') {
+      console.log(
+        `[Tournament:${this.tournamentId.slice(0, 8)}] Break refused - this event has not launched`
       );
       return;
     }
@@ -8630,6 +8721,36 @@ export abstract class TournamentManagerBase {
   }
 
   /**
+   * A LAUNCH STARTS OFF ITS BREAK (2026-12-26).
+   *
+   * resume() ends a break it finds on the row; a first launch never looked. The
+   * Dec 25 11:15 AM satellite 4522f699 could not launch until 4:18 AM, and the
+   * 3:55 AM break had been written to its row in between. It then launched
+   * with on_break still true: fn_publish_tournament_blind_level answered
+   * "paused" for ever, and nothing was left that would end that break.
+   *
+   * No break can be this field's own, because it has never been dealt a hand.
+   * If the row cannot be cleared now, the event keeps the same bounded retry
+   * every other break release has.
+   */
+  private async clearBreakLeftBeforeLaunch(lifecycle: TournamentLifecycleToken): Promise<void> {
+    const { error } = await supabase
+      .from('tournaments')
+      .update({ on_break: false, break_ends_at: null })
+      .eq('id', this.tournamentId)
+      .eq('status', 'RUNNING')
+      .eq('on_break', true);
+    this.assertLifecycleCurrent(lifecycle);
+    if (!error) return;
+    reportError(error, 'Tournament.launch_break_clear_failed', {
+      tournamentId: this.tournamentId,
+    });
+    this.onBreak = true;
+    this.breakCountdownStarted = true;
+    this.armBreakResumeRetry(lifecycle);
+  }
+
+  /**
    * Seat every accepted entry of a RUNNING unlimited MTT that holds no chair.
    *
    * Two honest states produce one: an entry that committed after the launch
@@ -10365,6 +10486,7 @@ export abstract class TournamentManagerBase {
 
       tournament.status = 'RUNNING';
       tournament.started_at = startedAtIso;
+      if (tournament.on_break === true) await this.clearBreakLeftBeforeLaunch(lifecycle);
 
       // An entry accepted after the launch cohort was captured holds a paid
       // place and no chair. Completion handed it off with a durable
@@ -11559,7 +11681,11 @@ export abstract class TournamentManagerBase {
    * Needs Attention. Written once per hold; a failed write is reported, never
    * retried on a timer (the in-memory hold stands either way).
    */
-  private recordStageBlockOnce(stageNo: number, reason: string, facts: Record<string, unknown>): void {
+  private recordStageBlockOnce(
+    stageNo: number,
+    reason: string,
+    facts: Record<string, unknown>
+  ): void {
     const generation = this.getTournamentLeaseGeneration();
     if (!generation) return;
     void this.trackLifecycleJob(
@@ -12334,6 +12460,7 @@ export abstract class TournamentManagerBase {
     this.addOnBreakOwnsLevelClock = false;
     this.addOnBreakOwnsPause = false;
     this.addOnDrainHoldsLevelClock = false;
+    this.addOnOrdersOpenUntilMs = 0;
     this.addOnResumeBroadcastRetryAttempts = 0;
     this.addOnFinalTailReplayAttempts = 0;
     // Cleanup hand-for-hand sync
@@ -15259,6 +15386,17 @@ export abstract class TournamentManagerBase {
       // otherwise MaintenanceBreak would resume these tables from under it.
       return;
     }
+    if (this.addOnOrdersAreOpen()) {
+      // Add-ons asked for in time are still being bought. Hold the tables a
+      // moment longer rather than deal over chips that are about to arrive.
+      const holdUntilMs = Date.now() + TournamentManagerBase.ADD_ON_ORDER_RECHECK_MS;
+      this.addOnBreakEndsAtMs = holdUntilMs;
+      for (const engine of this.tableEngines.values()) {
+        engine.holdDealingUntil(holdUntilMs + TournamentManagerBase.ADD_ON_ORDER_RECHECK_MS);
+      }
+      this.armAddOnBreakEnd(holdUntilMs);
+      return;
+    }
 
     const ownsLevelClock = this.addOnBreakOwnsLevelClock;
     this.addOnBreakActive = false;
@@ -15678,6 +15816,12 @@ export abstract class TournamentManagerBase {
         const offeredAt = Date.now();
         const served = await this.offerAddOnsWhileTheFieldIsHeld(rotated, heldPurchaseEndsAt);
         completedOffers += served.completed;
+        // An early word, before anybody is missed: AddOnBreakLeftHorsesUnserved
+        // speaks only once a Horse has gone without.
+        const breakShare = (Date.now() - offeredAt) / this.addOnBreakDurationMs();
+        if (breakShare >= TournamentManagerBase.ADD_ON_BREAK_SLOW_SHARE) {
+          tournamentAddOnBreakSlowTotal.inc(1);
+        }
         const declinedCount = [...served.declined.values()].reduce((sum, n) => sum + n, 0);
         const unservedAtPassEnd = Math.max(0, rotated.length - served.completed);
         if (served.taken > 0 || served.declined.size > 0 || unservedAtPassEnd > 0) {
@@ -16105,6 +16249,11 @@ export abstract class TournamentManagerBase {
       return;
     const lifecycle = this.captureLifecycleToken();
     if (!lifecycle || !this.lifecycleIsCurrent(lifecycle)) return;
+    if (!rebroadcastAfterThaw && this.addOnOrdersAreOpen()) {
+      // The pool closes after the add-ons asked for in time, never before them.
+      this.armAddOnPeriodEndCheck(TournamentManagerBase.ADD_ON_ORDER_RECHECK_MS);
+      return;
+    }
 
     const { data: state, error } = await supabase
       .from('tournaments')

@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorseOmahaFacingBetValueRange.ts",
+  "measured": {
+    "OMAHA_VALUE_RANGE_FIT": {
+      "whose": "people",
+      "measures": "FIT-BEGIN: the full fit of 2026-11-18 (1201 recorded river bets by people, heads-up into a Horse, first bet of the river, cards known from the hand facts; 2026-10-19 to 2026-11-18; by earlier aggresso"
+    },
+    "OMAHA_VALUE_RANGE_RERAISE_RATE": {
+      "whose": "people",
+      "measures": "A person's measured re-raise rate by game, the rate the engine's preflop re-raise defence was fitted on (HorseOmahaPreflopReraiseDefence"
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/HorseOmahaStrongHandSlowplayMix.ts",
+  "rules": {
+    "OMAHA_SLOWPLAY_AGGRESSION_FROM": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
+    "OMAHA_SLOWPLAY_KEEP_FLOOR": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents"
+  }
+}

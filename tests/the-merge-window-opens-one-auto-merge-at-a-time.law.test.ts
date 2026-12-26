@@ -430,7 +430,13 @@ describe('the keeper cannot arm, disarm or merge anything', () => {
     const workflow = parse(
       readFileSync(resolve(__dirname, '../.github/workflows/migration-merge-window.yml'), 'utf8')
     ) as Record<string, any>;
-    const readOnly = { contents: 'read', 'pull-requests': 'read', statuses: 'write' };
+    // checks: read is how a pull request with a failed required check gives up its turn.
+    const readOnly = {
+      checks: 'read',
+      contents: 'read',
+      'pull-requests': 'read',
+      statuses: 'write',
+    };
     expect(workflow.permissions).toEqual(readOnly);
     const keeper = workflow.jobs['merge-window'];
     expect(keeper.permissions ?? readOnly).toEqual(readOnly);

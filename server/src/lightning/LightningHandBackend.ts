@@ -46,6 +46,7 @@ import { loadTable } from '../services/supabase/tables.js';
 import { processHandPostCommitObligations } from '../services/supabase/handProjection.js';
 import { lightningAnchorTimeBanks } from '../services/supabase/lightningAnchor.js';
 import { isUuid } from './LightningRpc.js';
+import { keepUnsettledLightningHand, lightningSettleRequest } from './LightningUnsettledHand.js';
 import { countStoredHandMemoryDomain } from '../services/supabase/handMemoryDomainSignal.js';
 import { opponentHudOnAcceptedHand } from '../services/OpponentHudStore.js';
 import { playerHudOnAcceptedHand } from '../services/playerHud/PlayerHudFormatStore.js';
@@ -159,6 +160,14 @@ export interface LightningHandBackend {
     /** The chips the folder has put in this hand's pot (p_committed). */
     committed: number
   ): Promise<LightningCallOutcome<null>>;
+  /**
+   * A finished hand whose settlement was refused or never answered: its result is stored privately so it can still
+   * be settled exactly (LightningUnsettledHand). Never awaited by the hand.
+   */
+  keepUnsettled?(
+    args: Omit<LightningSettleArgs, 'leaseInstance' | 'leaseGeneration'>,
+    outcome: string
+  ): Promise<boolean>;
   settle(args: LightningSettleArgs): Promise<
     LightningCallOutcome<{
       handHistoryId: string;
@@ -489,17 +498,7 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
         p_host_table_id: a.hostTableId,
         p_lease_instance: a.leaseInstance,
         p_lease_generation: a.leaseGeneration,
-        p_results: a.results.map((r) => ({
-          player_id: r.playerId,
-          stack_after: r.stackAfter,
-          contributed: r.contributed,
-          won: r.won,
-          fold_type: r.foldType,
-          showed: r.showed,
-        })),
-        p_rake: a.rake,
-        p_bbj: a.bbj,
-        p_hand_row: a.handRow,
+        ...lightningSettleRequest(a),
       });
       if (!out.ok) return out;
       const id = out.value.hand_history_id;
@@ -548,6 +547,8 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
         },
       };
     },
+
+    keepUnsettled: (a, outcome) => keepUnsettledLightningHand(a, outcome),
 
     async postCommit(handHistoryId, options) {
       const out = await processHandPostCommitObligations(handHistoryId, options);

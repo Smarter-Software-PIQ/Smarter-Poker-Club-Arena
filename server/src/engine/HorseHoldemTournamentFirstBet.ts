@@ -29,6 +29,9 @@
  */
 import tables from './HorseHoldemTournamentPeopleFoldTables.json' with { type: 'json' };
 
+/** The option's own equity sample (sweep41 2026-12-25, bar T11): fixed, never the load-governed budget, drawn from the node's stream. */
+export const HOLDEM_TOURNEY_FIRST_BET_EQUITY_SAMPLES = 1200;
+
 export type HoldemTourneyStreet = 'flop' | 'turn' | 'river';
 
 interface Cell {

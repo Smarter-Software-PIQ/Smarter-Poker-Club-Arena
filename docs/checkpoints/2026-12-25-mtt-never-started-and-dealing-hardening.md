@@ -8,7 +8,7 @@
 - **Pull Request**: `#14495` (`https://github.com/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/pull/14495`)
 - **Policy Reading Receipt**:
   - Policy version: `2.9` (September 17, 2026; storage amended November 9, 2026; live verification November 1, 2026; close-out audit November 24, 2026; self-alarm November 27, 2026)
-  - Canonical `/Users/smarter.poker/Documents/agent-policy.mjs read` + portable `node docs/agent-policy/agent-policy.mjs read` verified at task start (`2026-12-25T19:07:22Z`), first resumption (`2026-12-25T19:19:50Z`), post-compaction resumption (`2026-12-26T02:47:48.369Z`), and current resumption (`2026-12-26T03:06:36.250Z`), `manifestSHA256: dc5f397ae48569c86bcdfd7597f51705d5f42af82e903aa4c712f5371e14d038`.
+  - Canonical `/Users/smarter.poker/Documents/agent-policy.mjs read` + portable `node docs/agent-policy/agent-policy.mjs read` verified at task start (`2026-12-25T19:07:22Z`), first resumption (`2026-12-25T19:19:50Z`), post-compaction resumption (`2026-12-26T02:47:48.369Z`), pre-test resumption (`2026-12-26T03:06:36.250Z`), and post-restart resumption (`2026-12-26T14:29:51.819Z`), `manifestSHA256: dc5f397ae48569c86bcdfd7597f51705d5f42af82e903aa4c712f5371e14d038`.
 
 ---
 
@@ -149,27 +149,23 @@
 
 ---
 
-## 3. SQL Pre-Image / Post-Image MD5 Receipt (`20261225192630`)
+## 3. SQL Pre-Image / Post-Image MD5 Receipt (`20261226143500`)
 
-| Function Signature                                        | Production Pre-Image MD5           | Verified Post-Image MD5            | ACL                                             |
-| --------------------------------------------------------- | ---------------------------------- | ---------------------------------- | ----------------------------------------------- |
-| `public.trg_capture_satellite_economics_on_start()`       | `9a39bb425387ade0232c76f78267d598` | `2f4ee3c11a63b27665c9fe4a0204bc29` | `{postgres=X/postgres}`                         |
-| `public.fn_apply_prize_guarantee(uuid,text)`              | `e4af2ae76eff01e45cb80729e2e3ac46` | `74a00d8543096a8237be11275148796c` | `{postgres=X/postgres,service_role=X/postgres}` |
-| `public.fn_ca_fund_satellite_seats_at_close_locked(uuid)` | `88abb3b6e51ef1b753e295dd07b24caa` | `424466686bded0bbd7c1d6468f41f204` | `{postgres=X/postgres}`                         |
-| `public.fn_ca_fund_union_guarantee_promo_locked(uuid)`    | `23798a4253ba93f5e540fafb5ca7d43f` | `f6c46bd73753986a14567697b7252a6e` | `{postgres=X/postgres,service_role=X/postgres}` |
-| `public.fn_settle_satellite_tournament(uuid,uuid)`        | `5537ad0729a9a2cd9d14c961de5fcee2` | `a67799d9bfcb8ce412a4ac9c8e57278b` | `{postgres=X/postgres,service_role=X/postgres}` |
-| `public.fn_get_satellite_qualifier_state(uuid)`           | `3d7d6152ba1406ba9865fa5450b5505f` | `2f2263eb3f689c294b8d36a68e70dfe3` | `{postgres=X/postgres,service_role=X/postgres}` |
-| `public.fn_overlay_at_risk(uuid)`                         | `c67cf06323b076c2daa51c8aec66c7b2` | `0241f065accba286d4e2aa0a9301c3df` | `{postgres=X/postgres,service_role=X/postgres}` |
-| `public.fn_ca_a_real_alert_reaches_the_owner()`           | `81ff25ad9fdfe8ea86e5374859fe50c9` | `b6900183df85c5e962387f3fcc0db769` | `{postgres=X/postgres,service_role=X/postgres}` |
+Note: Fixes 1, 2, 7, and 8 (`trg_capture_satellite_economics_on_start`, `fn_apply_prize_guarantee`, `fn_ca_fund_satellite_seats_at_close_locked`, `fn_settle_satellite_tournament`, `fn_overlay_at_risk`, `TournamentMetrics.ts`, and `fn_ca_a_real_alert_reaches_the_owner`) were integrated onto `main` overnight in `#14530` (`084dd8711f0`, crediting `#14495`) and `#14565` (`7465fe6dca4`), after which live event `4522f699` started, finalized (`prize_pool = 1282.5`), and completed (`overdue_start = 0`). Reconciling onto `origin/main` preserves all 6 of those live functions (including `#14530`'s `P0407` bank-shortfall refusal and `#14525`/`#14565`'s `OWNER_ALERT_NAMES_ITS_GAME_20261225`) and ships `20261226143500_early_cohort_satellite_union_promo_and_dealing_hardening.sql` for the remaining 2 unpatched SQL authorities plus the 5 engine dealing/overlay/scheduler fixes (including removing `#14530`'s `lastSatelliteQualifierEntryOpen` `23514` crash path on multi-seat cohort satellites where `field_size < seats`):
+
+| Function Signature                                     | Production Pre-Image MD5           | Verified Post-Image MD5            | ACL                                             |
+| ------------------------------------------------------ | ---------------------------------- | ---------------------------------- | ----------------------------------------------- |
+| `public.fn_ca_fund_union_guarantee_promo_locked(uuid)` | `23798a4253ba93f5e540fafb5ca7d43f` | `f6c46bd73753986a14567697b7252a6e` | `{postgres=X/postgres,service_role=X/postgres}` |
+| `public.fn_get_satellite_qualifier_state(uuid)`        | `3d7d6152ba1406ba9865fa5450b5505f` | `2f2263eb3f689c294b8d36a68e70dfe3` | `{postgres=X/postgres,service_role=X/postgres}` |
 
 ---
 
 ## 4. Delivery & Verification State Tracking
 
-- **Implemented**: Yes (SQL migration `20261225192630` [8 functions] + 5 engine files + 5 test/law files).
-- **Tested & Hardened Locally**: In progress (re-running full candidate prechecks after incorporating all 11 fixes).
-- **Pushed / PR / CI**: PR `#14495` open (`migration-outage-override` labeled, `Migration merge window: success`); pushing updated commit next.
+- **Implemented**: Yes (`20261226143500_early_cohort_satellite_union_promo_and_dealing_hardening.sql` + 4 engine files + 6 test/law files reconciled cleanly onto `origin/main`).
+- **Tested & Hardened Locally**: Verifying reconciled merge tree now before pushing to PR `#14495`.
+- **Pushed / PR / CI**: PR `#14495` open; pushing reconciled merge commit next.
 - **Merged**: Pending.
-- **Database Migration Installed & Read Back Live**: Pending.
-- **Live Incident `4522f699` Started & Dealing Verified**: Pending.
+- **Database Migration Installed & Read Back Live**: Pending (`20261226143500`; `20261225182843` and `20261226045607` already verified live).
+- **Live Incident `4522f699` Started & Dealing Verified**: Verified live (`status = 'COMPLETED'`, `prize_pool = 1282.5`, `prize_pool_finalized = true`, `fn_tournament_metrics` `overdue_start = 0`); final post-install readback of `20261226143500` pending.
 - **Engine Cutover Staged / Activated**: Pending (staged on merge for certified Backup soak & scheduled 3-hourly cutover).

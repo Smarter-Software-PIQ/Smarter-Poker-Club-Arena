@@ -430,9 +430,9 @@ describe('a database that does not answer ends the read, with its own exit code'
     expect(sh).toMatch(
       /if \[ -e "\$GUARD_DB_UNREACHABLE_MARK" \]; then echo "DATABASE UNREACHABLE[^\n]*exit 76; fi; exit \$rc' EXIT/
     );
-    // the read-only session and the statement timeout stay on every read
+    // the read-only transaction and the statement timeout stay on every read
     expect(sh).toMatch(
-      /q\(\) \{ \$GUARD_PSQL .*SET default_transaction_read_only = on; SET statement_timeout = '300s';/
+      /q\(\) \{ \$GUARD_PSQL .*-c "BEGIN READ ONLY" -c "SET LOCAL statement_timeout = '300s'" -c "\$1" -c "ROLLBACK"/
     );
   });
 });

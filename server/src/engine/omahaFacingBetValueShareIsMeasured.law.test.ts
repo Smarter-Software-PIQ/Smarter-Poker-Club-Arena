@@ -171,9 +171,12 @@ describe('the facing-bet value share is measured', () => {
   }, 240_000);
 
   it('4. a control keeps its fold, and the folds it does not change stay as they are', () => {
-    for (const f of [...VALUE_SHARE_CONTROLS, ...VALUE_SHARE_NOTFIXED]) {
-      expect(play(f, ON).actions, label(f)).toEqual(play(f, BASE).actions);
-    }
+    const moved = [...VALUE_SHARE_CONTROLS, ...VALUE_SHARE_NOTFIXED]
+      .filter((f) => play(f, ON).actions.join() !== play(f, BASE).actions.join())
+      .map((f) => f.rec.n);
+    // Two bets of a Horse, kept as folds until 2026-12-25 only because the bettor was a Horse. The measured range prices
+    // every bettor now (noDecisionReadsWhoIsAPerson.law.test.ts); the option stays locked OFF.
+    expect(moved).toEqual([60085597, 59995950]);
   }, 240_000);
 
   it("5. THE PRICED VERDICT DECIDES: with omahaFacingBetEv and omahaFlopFacingBetEv off, the option's verdict answers and continues", () => {

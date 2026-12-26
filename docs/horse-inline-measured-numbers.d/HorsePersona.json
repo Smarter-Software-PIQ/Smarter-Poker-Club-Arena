@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorsePersona.ts",
+  "rules": {
+    "HOLDEM_MODEL_MEAN_NLH_3BET_MIX": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents"
+  }
+}

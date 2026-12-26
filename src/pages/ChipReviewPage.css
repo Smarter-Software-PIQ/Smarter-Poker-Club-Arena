@@ -1,5 +1,5 @@
 .arena-workspace.chip-review {
-  max-width: 760px;
+  max-width: 920px;
 }
 .arena-workspace.chip-review .arena-case {
   padding: clamp(14px, 1.5vw, 18px);
@@ -22,6 +22,13 @@
 .arena-workspace.chip-review strong {
   color: #74dfff;
 }
+.arena-workspace.chip-review .chip-review__assoc-badge {
+  font-weight: 700;
+  color: #9fb3c8;
+}
+.arena-workspace.chip-review .chip-review__assoc-badge--flagged {
+  color: #ffb86c;
+}
 .chip-review__facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -36,6 +43,39 @@
   margin: 2px 0 0;
   color: #f1f5fc;
   font-variant-numeric: tabular-nums;
+}
+.chip-review__hands-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 12px 0 16px;
+}
+.chip-review__hand-box {
+  padding: 10px 12px;
+  border: 1px solid #243449;
+  background: #0c1522;
+}
+.chip-review__hand-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: #9fb3c8;
+  font-size: 13px;
+}
+.chip-review__cards {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.chip-review__replayer-frame {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 8px;
+  color: #f1f5fc;
 }
 .chip-review__others {
   margin: 0;

@@ -66,6 +66,7 @@ on:
         options: [sweep, keep]
 
 permissions:
+  checks: read # a pull request whose required check failed holds no turn
   contents: read
   pull-requests: read
   statuses: write
@@ -81,6 +82,12 @@ permissions:
 concurrency:
   group: migration-merge-window-${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || 'keeper' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+
+# A fetch that goes silent is dropped after two minutes and asked for again, as
+# in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
 
 jobs:
   merge-window:

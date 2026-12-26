@@ -4,8 +4,9 @@
  *
  *   node scripts/ops/refresh-server-test-durations.mjs <run-id> [<run-id> ...]
  *
- * Each id is a completed "Engine release prequalification" run. For every
- * "Qualify exact engine" job the job log is read with `gh api` (read-only) and
+ * Each id is a completed "Engine release prequalification" run, or a pull
+ * request CI run that ran the server shards. For every "Qualify exact engine"
+ * or "Server Engine shard" job the job log is read with `gh api` (read-only) and
  * the per-file line Vitest prints (`✓ src/x.test.ts (3 tests) 1234ms`) is
  * parsed. The table keeps the median per file, for files of one second or
  * more, and recalibrates both `preload.RELEASE_TEST_SHARD` and
@@ -25,12 +26,12 @@ import { fileURLToPath } from 'node:url';
 export const MINIMUM_RECORDED_MS = 1000;
 /** Solo files run ahead of sharded Vitest in `engine-release-prequalification.yml`. */
 export const RELEASE_SOLO_SHARD_FILES = Object.freeze({
-  '5': 'src/maintenance/legacyCensusNativeQualification.test.ts',
-  '7': 'src/engine/RetainedHistoricalCheckpointQualification.test.ts',
+  5: 'src/maintenance/legacyCensusNativeQualification.test.ts',
+  7: 'src/engine/RetainedHistoricalCheckpointQualification.test.ts',
 });
 /** Solo Vitest files run ahead of sharded Vitest on Shard 2 of `ci.yml` `server_shards`. */
 export const SERVER_SOLO_SHARD_FILES = Object.freeze({
-  '2': Object.freeze([
+  2: Object.freeze([
     'src/maintenance/legacyCensusNativeQualification.test.ts',
     'src/engine/RetainedHistoricalCheckpointQualification.test.ts',
   ]),
@@ -59,6 +60,26 @@ export function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = sorted.length >> 1;
   return sorted.length % 2 ? sorted[middle] : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
+}
+
+/**
+ * The job ids of one run's whole shard set, from `id<TAB>conclusion<TAB>name` lines. A run that is missing a shard,
+ * or whose shard did not pass, is refused: half a run would record half the files. The shard count is read from the
+ * job names, so it follows the workflow.
+ */
+export function completeShardJobs(listing, run = '') {
+  const shards = new Map();
+  let count = 0;
+  for (const line of String(listing).split('\n')) {
+    const [id, conclusion, name = ''] = line.split('\t');
+    const match = /^(?:Qualify exact engine \(|Server Engine shard )(\d+)\/(\d+)\)?$/.exec(name);
+    if (!match) continue;
+    count = Number(match[2]);
+    if (conclusion === 'success') shards.set(Number(match[1]), id);
+  }
+  if (count === 0 || shards.size !== count)
+    throw new Error(`run ${run}: expected ${count || 'all'} passing shards, found ${shards.size}`);
+  return [...shards.values()];
 }
 
 /** The table's `files` block from several runs' per-file durations. */
@@ -154,13 +175,9 @@ function main(argv) {
     const merged = {};
     const jobs = gh(
       `repos/${repo}/actions/runs/${run}/jobs?per_page=100`,
-      '.jobs[] | select(.name | startswith("Qualify exact engine")) | select(.conclusion == "success") | .id'
-    )
-      .split('\n')
-      .filter(Boolean);
-    if (jobs.length !== 8)
-      throw new Error(`run ${run}: expected 8 passing shards, found ${jobs.length}`);
-    for (const job of jobs)
+      '.jobs[] | [.id, .conclusion, .name] | @tsv'
+    );
+    for (const job of completeShardJobs(jobs, run))
       Object.assign(merged, parseVitestFileDurations(gh(`repos/${repo}/actions/jobs/${job}/logs`)));
     perRun.push(merged);
   }
@@ -172,7 +189,7 @@ function main(argv) {
   const files = recordedDurations(perRun);
   if (Object.keys(files).length < 100)
     throw new Error('too few measurements; the table is unchanged');
-  table.source = `Engine release prequalification runs ${runs.join(', ')}: median milliseconds per file, files of one second or more. Refresh with scripts/ops/refresh-server-test-durations.mjs.`;
+  table.source = `GitHub runs ${runs.join(', ')}: median milliseconds per file, files of one second or more. Refresh with scripts/ops/refresh-server-test-durations.mjs.`;
   table.files = files;
   const calibrated = calibrateReleasePreload(files, table.preload?.RELEASE_TEST_SHARD ?? {});
   const calibratedServer = calibrateServerPreload(files, table.preload?.SERVER_TEST_SHARD ?? {});

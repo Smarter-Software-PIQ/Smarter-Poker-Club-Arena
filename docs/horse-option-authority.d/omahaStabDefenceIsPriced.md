@@ -16,4 +16,4 @@ Archive woowoo-48h-audit-01BNteGYgf repairs/EMERG/STAB-DEFENCE.md, STAB-DEFENCE-
 
 ## Off Status
 
-- Off status: needs a test. Proof that the live workers install its lifetime record provider (it was a dead no-op when rolled back 2026-11-22), then a replay on fresh turn and river bets by people.
+- Off status: dead. Superseded by omahaFacingBetPriorIsPeopleMeasured (on), whose people-measured share replaces this one wherever both price a bet. Its lifetime record provider is installed in the live workers (workerRuntime.ts, since 2026-11-22); in 27,488 replayed decisions (2026-12-08 to 12-13) it fired on 1,888 and changed 0. It prices on a table that pools every player and was never tested on people.

@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/omahaMathCore/OmahaDraws.ts",
+  "measured": {
+    "OMAHA_DRAW_PAYOFF": {
+      "whose": "horses",
+      "measures": "Measured later-street net per next-card outcome, in next-street starting pots (PLO4+PLO5 cash; Horse's own cards + public chips; hands where the Horse held a draw below trips with 4+ outs and reached"
+    }
+  }
+}

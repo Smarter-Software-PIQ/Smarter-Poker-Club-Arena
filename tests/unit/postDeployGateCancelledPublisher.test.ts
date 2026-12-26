@@ -391,6 +391,21 @@ describe('superseded preparation never certifies a release', () => {
       expect(runGate([...nested, extra], 'cancelled').error).not.toBeNull();
     expect(runGate(nested, 'success').error).not.toBeNull();
   });
+  it('knows a run that ships nothing, whose skipped tests carry the bare matrix name (2026-12-26)', () => {
+    const waiting = [
+      job('publish-needed', 'success'),
+      job('build-record-gateway', 'skipped'),
+      job('production', 'skipped'),
+      job('client-publication / admit', 'success'),
+      job('client-publication / Validate The Selected Client Publication Source', 'success'),
+      job('client-publication / client-tests', 'skipped'),
+      job('client-publication / build-and-store', 'skipped'),
+      job('client-publication / production', 'cancelled'),
+    ];
+    const result = runGate(waiting, 'cancelled');
+    expect(result.error).toBeNull();
+    expect(result.output).not.toContain('should_run=true');
+  });
 });
 
 describe('a publisher that ended early for a newer proven one', () => {
@@ -424,5 +439,56 @@ describe('a publisher that ended early for a newer proven one', () => {
     const jobs = prep([ended('success')]);
     jobs[5] = job('client-publication / client-tests (3)', 'failure', 5);
     expect(runGate(jobs, 'success').error).not.toBeNull();
+  });
+});
+
+describe('the publication gate and a client undo (publisher 51885235081)', () => {
+  const step = (name: string, conclusion: string) => ({ name, status: 'completed', conclusion });
+  const undo = (mode: 'rehearse' | 'apply', verified = 'success') => [
+    job('publish-needed', 'success', 9),
+    {
+      ...job('production / Put players back on the last good client', verified),
+      steps: [
+        step('Record who is undoing the client and why', mode === 'apply' ? 'success' : 'skipped'),
+        step('Prove the older client and serve it', 'success'),
+        step('Verify what players are served', verified),
+        step('Record the rehearsal', mode === 'rehearse' ? verified : 'skipped'),
+      ],
+    },
+    job('build-record-gateway', 'skipped'),
+    job('client-publication', 'skipped'),
+    job('production / retain-runtime', 'skipped'),
+    job('production / publish-to-origin', 'skipped'),
+  ];
+
+  it('stands down for a rehearsal: players were not changed', () => {
+    const result = runGate(undo('rehearse'), 'success');
+    expect(result.error).toBeNull();
+    expect(result.output).not.toContain('should_run=true');
+  });
+
+  it('never certifies, or passes over, an undo that moved players', () => {
+    const result = runGate(undo('apply'), 'success');
+    expect(result.error).toContain('Players were moved to an older client');
+    expect(result.output).not.toContain('should_run=true');
+  });
+
+  it('stays red when the rehearsal could not prove what players are served', () => {
+    expect(runGate(undo('rehearse', 'failure'), 'failure').error).not.toBeNull();
+  });
+
+  it('stays red when anything else ran beside the rehearsal', () => {
+    const jobs = [...undo('rehearse'), job('production / something new', 'success', 3)];
+    expect(runGate(jobs, 'success').error).not.toBeNull();
+  });
+
+  it('reads the names the undo job really has', () => {
+    const transaction = parse(
+      readFileSync('.github/workflows/publish-club-arena-transaction.yml', 'utf8')
+    ).jobs['undo-client'];
+    expect(transaction.name).toBe('Put players back on the last good client');
+    const names = transaction.steps.map((s: { name?: string }) => s.name);
+    for (const { name } of undo('apply')[1].steps as Array<{ name: string }>)
+      expect(names).toContain(name);
   });
 });

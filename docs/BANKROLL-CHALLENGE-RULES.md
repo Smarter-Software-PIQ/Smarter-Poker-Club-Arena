@@ -55,15 +55,16 @@ for a player in the window. Nothing scheduled pays it.
 2. **Starts From Your 25 Alone.** Your challenge starts from your 25 signup chips only. If chips were added to your account before or after you receive them, from anyone, the challenge does not apply.
 3. **25 Chips, Added Automatically.** Your 25 chips are added to your club wallet the moment you qualify, and your challenge starts there.
 4. **Turn 25 Into 1,000.** Reach 1,000 chips in that club wallet within 45 days to receive a 2,500 chip bonus, paid once.
-5. **45-Day Time Limit.** The challenge is capped at 45 days from when your 25 signup chips are paid. If you do not reach 1,000 chips within 45 days, your challenge ends (`expired`) and you are not eligible for the 2,500 chip bonus.
-6. **No Chip Dumping.** Chip dumping is strictly prohibited. If a player is caught dumping chips or receiving dumped chips, their challenge ends immediately (`chip_dumping`), they will not receive the 2,500 chip bonus, and they are not eligible for the promotion.
-7. **Only Earned Chips Count.** Chips you win at the tables, tournament prizes, Diamond game prizes, weekly rakeback earned from your own play and chips from diamonds you earned count. Weekly rakeback earned from your own play counts and does not end your challenge.
-8. **No Transfers Or Deposits.** Any chip transfer from an agent, club, union or player, any deposit and any promo chips end your challenge, except the one-time 25 chips from accepting the \$1 first month of VIP.
-9. **No Diamond Purchases Or Gifts.** Buying diamonds, or receiving diamonds or chips from anyone, ends your challenge. Accepting the \$1 first month of VIP promo is the only exception and raises your target to 1,500 chips.
-10. **VIP Signup Promo Raises Target To 1,500.** If you are already active in the 25 to 1,000 Bankroll Challenge and accept the \$1 first month of VIP promo (500 Diamonds and 25 more chips), your challenge stays active and your payout target increases from 1,000 to 1,500 chips within your 45-day time limit (Dan, 2026-12-21).
-11. **When They Are Gone, They Are Gone.** If your chips run out, with nothing in your wallet, on a table or in a tournament, your challenge is over.
-12. **Table Chips Count When Cashed Out.** Chips on a table count toward 1,000 (or 1,500 after accepting the \$1 VIP signup promo) when you leave the table and they return to your wallet.
-13. **One Entry Per Person.** One challenge per person, phone number and device.
+5. **Cashing Out What You Win.** The bonus is ordinary chips with no fees to pay. Cashouts follow the promo chip rules: until a player has deposited 100 chips, they can total 10 times the free chips he was given. Deposit after finishing, because a deposit during the challenge ends it.
+6. **45-Day Time Limit.** The challenge is capped at 45 days from when your 25 signup chips are paid. If you do not reach 1,000 chips within 45 days, your challenge ends (`expired`) and you are not eligible for the 2,500 chip bonus.
+7. **No Chip Dumping.** Chip dumping is strictly prohibited. If a player is caught dumping chips or receiving dumped chips, their challenge ends immediately (`chip_dumping`), they will not receive the 2,500 chip bonus, and they are not eligible for the promotion.
+8. **Only Earned Chips Count.** Chips you win at the tables, tournament prizes, Diamond game prizes, weekly rakeback earned from your own play and chips from diamonds you earned count. Weekly rakeback earned from your own play counts and does not end your challenge.
+9. **No Transfers Or Deposits.** Any chip transfer from an agent, club, union or player, any deposit and any promo chips end your challenge, except the one-time 25 chips from accepting the \$1 first month of VIP.
+10. **No Diamond Purchases Or Gifts.** Buying diamonds, or receiving diamonds or chips from anyone, ends your challenge. Accepting the \$1 first month of VIP promo is the only exception and raises your target to 1,500 chips.
+11. **VIP Signup Promo Raises Target To 1,500.** If you are already active in the 25 to 1,000 Bankroll Challenge and accept the \$1 first month of VIP promo (500 Diamonds and 25 more chips), your challenge stays active and your payout target increases from 1,000 to 1,500 chips within your 45-day time limit (Dan, 2026-12-21).
+12. **When They Are Gone, They Are Gone.** If your chips run out, with nothing in your wallet, on a table or in a tournament, your challenge is over.
+13. **Table Chips Count When Cashed Out.** Chips on a table count toward 1,000 (or 1,500 after accepting the \$1 VIP signup promo) when you leave the table and they return to your wallet.
+14. **One Entry Per Person.** One challenge per person, phone number and device.
 
 Neither the 25 signup chips nor the 2,500 bonus is tracked hand by hand: the
 promo play-through grant skips both payment ids.

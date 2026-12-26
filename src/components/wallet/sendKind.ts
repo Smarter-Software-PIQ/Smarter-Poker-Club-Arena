@@ -11,7 +11,8 @@
  */
 export const SEND_COUNTS_AS_DEPOSIT =
   'Counts As A Deposit. Sending Free Chips? Use The Promo Wallet.';
-export const SEND_IS_FREE_CHIPS = 'Free Chips. The Player Unlocks Them By Paying Fees.';
+export const SEND_IS_FREE_CHIPS =
+  'Free Chips. The Player Can Play Them Now And Cash Them Out After 4x In Fees.';
 export const SEND_IS_OWN_TRANSFER = 'Your Own Transfer. Not A Deposit.';
 
 export function sendKindLine(send: {

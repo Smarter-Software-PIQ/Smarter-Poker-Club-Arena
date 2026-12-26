@@ -40,6 +40,24 @@ export AGENT_PUSH_ACTIVE=1
 
 say() { printf '[agent-push] %s\n' "$*" >&2; }
 
+# HOW LONG A PUSH WAITED IS WRITTEN DOWN (2026-12-25). For weeks one lock let one
+# push through at a time; the head of the line had waited 66 minutes before
+# anybody measured it. One line per push that got as far as asking for its turn:
+# landed, failed or refused. `node scripts/push-to-live.mjs` prints it. A failed
+# write never changes the push.
+PUSH_STARTED=$(date +%s)
+PUSH_ADMITTED=
+PUSH_CLASS=unknown
+push_time() {
+  local file now admitted
+  file="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/agent-push-times.jsonl"
+  now=$(date +%s)
+  admitted=${PUSH_ADMITTED:-$now}
+  printf '{"at":%s,"class":"%s","outcome":"%s","wait_s":%s,"push_s":%s}\n' \
+    "$now" "$PUSH_CLASS" "$1" "$((admitted - PUSH_STARTED))" "$((now - admitted))" >> "$file" 2>/dev/null
+  return 0
+}
+
 # IT OWNS THE PROCESS TREE IT STARTS (2026-11-15). Agents launch this helper
 # detached (`screen -dmS name bash -c 'bash scripts/agent-push.sh > log 2>&1'`)
 # and "stopped" it with `screen -S name -X quit`. That killed the screen and the
@@ -711,6 +729,7 @@ case "$push_remote_url" in
         --wait-seconds "${AGENT_PUSH_LOCK_WAIT_SECONDS:-3600}" \
         --poll-seconds "${AGENT_PUSH_GATE_POLL_SECONDS:-10}"
       rc=$?
+      [ "$rc" -eq 0 ] || push_time refused
       if [ "$rc" -ne 0 ]; then
         say "REFUSED: the PLO core gate was not confirmed clear for this push (push-lock.mjs wait-gate exit $rc); nothing was pushed."
         exit 4
@@ -773,6 +792,7 @@ elif [ "$PUSH_QUEUES" = 1 ]; then
   done
 fi
 
+PUSH_ADMITTED=$(date +%s)
 say "pushing $BRANCH ($HEAD_SHA) to $REMOTE; the pre-push hook can take minutes"
 PHASE=push
 owned "${REMOTE_GIT[@]}" push -u "$REMOTE" "refs/heads/$BRANCH:refs/heads/$BRANCH"
@@ -784,6 +804,7 @@ if [ "$rc" -ne 0 ]; then
   else
     say "FAILED: git push exited $rc."
   fi
+  push_time failed
   exit "$rc"
 fi
 
@@ -801,6 +822,7 @@ if [ "$REMOTE_SHA" != "$HEAD_SHA" ]; then
   exit 3
 fi
 
+push_time landed
 say "VERIFIED: $REMOTE refs/heads/$BRANCH = $HEAD_SHA"
 if [ -f "$SCRIPT_DIR/ci/pr-metadata-advisory.mjs" ] && command -v node >/dev/null 2>&1; then
   node "$SCRIPT_DIR/ci/pr-metadata-advisory.mjs" "$REMOTE/main" || true

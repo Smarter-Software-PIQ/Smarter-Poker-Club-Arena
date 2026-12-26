@@ -75,6 +75,12 @@ const DOORS: Record<string, string> = {
   'lightning/LightningHandBackend.ts': 'lightning/LightningHandHost.ts', // Lightning
 };
 
+/**
+ * Names the save doors to send the same bytes a second time when a reply is
+ * late. It never builds a row and has no database call of its own.
+ */
+const RESENDER = 'services/supabase/lateReplyAskAgain.ts';
+
 function engineSources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
@@ -113,6 +119,8 @@ describe('LAW: every hand names the engine build that dealt it', () => {
       const text = readFileSync(file, 'utf8');
       if (doorName.test(text) || directInsert.test(text)) callers.add(relative(SRC, file));
     }
+    expect(callers.delete(RESENDER)).toBe(true);
+    expect(readFileSync(join(SRC, RESENDER), 'utf8')).not.toMatch(/\.(rpc|from)\(|supabase\./);
     // A new path that writes a hand must be added here WITH a builder that stamps.
     expect([...callers].sort()).toEqual(Object.keys(DOORS).sort());
     for (const builder of new Set(Object.values(DOORS))) {

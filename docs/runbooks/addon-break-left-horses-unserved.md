@@ -21,14 +21,13 @@ was charged for any of them. They did not add on.
 A purchase the RPC refused for its own reason (no live seat, not enough chips)
 is the rule working and is not counted.
 
-**It counts Horse entries only.** The engine offers the add-on for Horses; a
-person buys it from the browser through the same `process_tournament_rebuy`,
-and the engine never sees that request. A person who reached the purchase too
-late (refused "Add-On Period Is Closed" while queued on the event's lock) is not
-in this number. Counting people's misses needs a database-side count, and a
-refused purchase rolls back without leaving a row a read-only query could find,
-so it needs a write on the refusal path (a money-path change). Noted as a
-follow-up; not built.
+**It counts Horse entries only.** A person buys from the browser and the engine
+never sees that request. Their misses are `TournamentAddOnPeopleMissed`
+(critical, one is enough): the page reports `ADDON_NOT_SERVED` when a person
+clicked before the end and the platform refused them or did not answer.
+
+`TournamentAddOnBreakSlow` (warning) is the early sign: the field was served,
+but took at least 70 percent of the break.
 
 ## Why it happens
 
@@ -84,6 +83,14 @@ number in flight:
   `fn_ca_ready_tournament_addon_fees`). It moves no chips; if it is late, the purchase adds up its own.
 - **The lane stood idle between batches**, about 20 of 88 seconds. Two batches are now in flight, so one is always
   waiting when the other commits (`BATCH_HORSE_ADD_ON_IN_FLIGHT`).
+
+**Since December 25 a request made in time is served** (`20261225165451`). The
+deadline has not moved. The purchase is judged by when it was asked for: a
+person by when their request arrived, a Horse by the record the engine makes as
+the break opens (`fn_ca_order_tournament_horse_addons`,
+`tournament_addon_orders`). The tables stay on break and the pool stays open
+for at most 45 seconds more, only while such a purchase is waiting, and the pool
+closes behind them. Horses are now unserved only if even that runs out.
 
 The `ADD-ON BREAK:` log line ends with the seconds the field took.
 

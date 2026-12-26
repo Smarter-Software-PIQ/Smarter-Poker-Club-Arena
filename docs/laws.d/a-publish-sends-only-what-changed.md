@@ -1,0 +1,3 @@
+# tests/a-publish-sends-only-what-changed.law.test.ts
+
+2026-12-25: every publish rewrote and flushed all 2,486 files on the origin (290 MB of artwork), because the transfer compared file times and a build gives every file a new one; each unchanged card and logo also got a new ETag, so it looked new to every browser. The law proves with a real rsync that an unchanged file is linked and keeps its time, that a changed file is sent even at the same size and time, that the served release is untouched, and that the retired flags link nothing. It also proves that the publishing job's checkout, now only the paths it reads, holds every file its commands name and import, and that both payout migrations are still asked of the database.

@@ -251,12 +251,13 @@ describe('the option gate', () => {
       expect(v.foldShareOf(v.opponentIndex + 1, 315, 200)).toBeNull();
     }
   });
-  it('against a Horse: unpriced; facing a bet, on the river, multiway or at a tournament: off', () => {
+  it('against a Horse: exactly the price a person gets; facing a bet, on the river, multiway or at a tournament: off', () => {
     const st = flop();
     const gs = structuredClone(st.gs) as Gs;
     gs.humanUserIds = [];
     for (const p of gs.players) p.is_horse = true;
-    expect(build(st, gs, ON).kind).toBe('unpriced');
+    expect(build(st, gs, ON).kind).toBe('priced');
+    expect(JSON.stringify(build(st, gs, ON))).toBe(JSON.stringify(build(st, asPerson(st), ON)));
     expect(build(st, asPerson(st), ON, 50).kind).toBe('off');
     const river = pricedSpot({ hole: 'AdAhKdJd4h', board: '8s6c9s2h3d', bet: 0, inPosition: true });
     expect(build(river, asPerson(river), ON).kind).toBe('off');

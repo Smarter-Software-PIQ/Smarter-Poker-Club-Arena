@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/opponentHud/OpponentHudProfile.ts",
+  "rules": {
+    "HUD_FW_EDGES": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

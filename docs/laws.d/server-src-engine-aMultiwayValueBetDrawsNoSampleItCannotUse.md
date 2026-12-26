@@ -1,0 +1,3 @@
+# server/src/engine/aMultiwayValueBetDrawsNoSampleItCannotUse.law.test.ts
+
+`omahaMultiwayValueBetIsPriced` (default OFF, held off-only) drops a bet size as soon as its value test cannot pass, so on 2,451 committed real spots a priced decision asks at most 4.6 joint samples on average (4.47 measured; 5.71 before) and its cheapest at most one a size; and its slowest decisions meet the bars of a staged option (tail 2, max 3, allocation 1.5, allocation tail 2) on the staged law's own nodes, measured on every run whether the option is staged or not, so a hold for cost can never again rest on an old reading. That no decision moved is held by `theMultiwayValueBetIsPricedOncePerDecision` and `anOmahaPricedJointRowsIsUnchanged`.

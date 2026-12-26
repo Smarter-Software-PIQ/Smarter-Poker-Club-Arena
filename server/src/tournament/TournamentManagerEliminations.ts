@@ -3916,6 +3916,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               await executePurchase();
               if (!wasRebought && rebought.has(h.id)) {
                 recordResolved('purchased');
+                this.offerAddOnAfterRebuy();
                 return 'purchased';
               }
               if (!wasAnswered && answered.has(h.id)) {

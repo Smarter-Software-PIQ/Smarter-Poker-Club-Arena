@@ -506,6 +506,39 @@ jobs:
       CA_GATE_BASE: ${{ github.event.merge_group.base_sha }}
 
     steps:
+      # Starts from the packs a publication kept, with the publisher's own two steps
+      # (publish-club-arena-client.yml says why). The checkout below is unchanged.
+      # Law: tests/a-ci-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: source-packs-v1-newest
+          restore-keys: source-packs-v1-
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
+
       - name: Checkout
         timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -609,6 +642,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ github.sha }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           node scripts/ci/classify-ci-changes.mjs
           node scripts/ci/ui-test-selection.mjs scope
@@ -660,6 +694,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ github.sha }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/ci/run-docs-readers.mjs
 
       # A CHANGE TO THE GRADED CODE OF AN OPTION IS NAMED EARLY (2026-12-24). The
@@ -675,6 +710,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ github.sha }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/ci/graded-code-touch.mjs
 
       - name: UI selection proves presentation boundaries and retains unknown readers
@@ -715,9 +751,11 @@ jobs:
         if: steps.compile_scope.outputs.instructions_only != 'true'
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           NODE_OPTIONS: --max-old-space-size=6144
         run: |
-          if [ -n "$CI_BASE_SHA" ] && git diff --quiet "$CI_BASE_SHA" HEAD -- server/src server/eslint.promises.config.mjs server/tsconfig.json server/package-lock.json package-lock.json; then
+          base=$(node scripts/ci/tested-base.mjs)
+          if [ -n "$base" ] && git diff --quiet "$base" HEAD -- server/src server/eslint.promises.config.mjs server/tsconfig.json server/package-lock.json package-lock.json; then
             echo "No engine source changed; nothing to lint."
             exit 0
           fi
@@ -1478,6 +1516,39 @@ jobs:
     env:
       CA_GATE_BASE: ${{ github.event.merge_group.base_sha }}
     steps:
+      # Starts from the packs a publication kept, with the publisher's own two steps
+      # (publish-club-arena-client.yml says why). The checkout below is unchanged.
+      # Law: tests/a-ci-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: source-packs-v1-newest
+          restore-keys: source-packs-v1-
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
+
       - name: Checkout
         timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -1514,6 +1585,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ github.sha }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           node scripts/ci/classify-ci-changes.mjs
           node scripts/ci/ui-test-selection.mjs scope
@@ -1535,6 +1607,39 @@ jobs:
     env:
       CA_GATE_BASE: ${{ github.event.merge_group.base_sha }}
     steps:
+      # Starts from the packs a publication kept, with the publisher's own two steps
+      # (publish-club-arena-client.yml says why). The checkout below is unchanged.
+      # Law: tests/a-ci-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: source-packs-v1-newest
+          restore-keys: source-packs-v1-
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
+
       - name: Checkout
         timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -1571,6 +1676,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ github.sha }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           node scripts/ci/classify-ci-changes.mjs
           node scripts/ci/ui-test-selection.mjs scope
@@ -1657,6 +1763,39 @@ jobs:
         shard: ${{ fromJSON(needs.changes.outputs.unit_shards || '[1,2,3,4,5,6,7,8]') }}
 
     steps:
+      # Starts from the packs a publication kept, with the publisher's own two steps
+      # (publish-club-arena-client.yml says why). The checkout below is unchanged.
+      # Law: tests/a-ci-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: source-packs-v1-newest
+          restore-keys: source-packs-v1-
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
+
       - name: Checkout
         timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -4342,16 +4481,22 @@ jobs:
          needs.changes.outputs.engine == 'true' ||
          (needs.changes.outputs.engine != 'false' &&
           needs.changes.outputs.server == 'true'))))
-    name: Server Engine shard ${{ matrix.shard }}/8
+    name: Server Engine shard ${{ matrix.shard }}/14
     # Standard GitHub-hosted runners are free for this public repository.
     # Preserve the complete qualification matrix and fail-closed required verdict.
     runs-on: ubuntu-latest
     timeout-minutes: 80
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 14
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        # FOURTEEN (2026-12-25): the slowest of eight took a median of 24 minutes over nine
+        # runs, on work that was already dealt by measured time. The files are dealt over
+        # fourteen by the same table (server/src/testing/measuredShards.ts); with more,
+        # shard 2's named work alone is already the longest. The release qualification keeps
+        # its own eight.
+        # Law: tests/engine-tests-are-dealt-by-time.law.test.ts
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
 
     defaults:
       run:
@@ -4487,7 +4632,7 @@ jobs:
         env:
           SERVER_TEST_SHARD: ${{ matrix.shard }}
         run: |
-          [[ "$SERVER_TEST_SHARD" =~ ^[1-8]$ ]]
+          [[ "$SERVER_TEST_SHARD" =~ ^([1-9]|1[0-4])$ ]]
           # Match release qualification: measure all HUD CPU and payload budgets
           # before the shared suite starts competing workers on this runner.
           if [ "$SERVER_TEST_SHARD" = 8 ]; then
@@ -4496,9 +4641,9 @@ jobs:
           # Match release qualification: this shard's timing laws (server/src/testing/timingLaws.ts) are
           # measured first, one file at a time in one worker, and left out of the parallel run that follows.
           export SERVER_TIMING_LAWS=alone
-          npm test -- --shard="$SERVER_TEST_SHARD/8"
+          npm test -- --shard="$SERVER_TEST_SHARD/14"
           export SERVER_TIMING_LAWS=apart
-          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/8" --exclude src/maintenance/legacyCensusNativeQualification.test.ts --exclude src/handlers/playerHudLoad.test.ts
+          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/14" --exclude src/maintenance/legacyCensusNativeQualification.test.ts --exclude src/handlers/playerHudLoad.test.ts
 
       # Guards the single highest-impact line of the freeze fix. The all-in
       # dead-buttons bug (production hand #1315: 30.1s between a river shove
@@ -5455,6 +5600,39 @@ jobs:
     timeout-minutes: 50
 
     steps:
+      # Starts from the packs a publication kept, with the publisher's own two steps
+      # (publish-club-arena-client.yml says why). The checkout below is unchanged.
+      # Law: tests/a-ci-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: source-packs-v1-newest
+          restore-keys: source-packs-v1-
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
+
       - name: Checkout
         timeout-minutes: 10
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

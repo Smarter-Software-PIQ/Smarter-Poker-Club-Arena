@@ -280,7 +280,7 @@ describe('hand 59993188: the nut flush on a paired river at a price of 26.0%', (
     expect(pricedOf({ ...HAND_59993188, hole: '6hKdKs4s8h' }).priced).toBeNull();
     expect(play(HAND_59993188, ON, lower).bytes).toEqual(play(HAND_59993188, BASE, lower).bytes);
   });
-  it("a Horse's bet is not priced here (the frequencies are measured on people): the decision is the one it was", () => {
+  it("a Horse's bet is priced as a person's (the frequencies are measured on people, for everyone)", () => {
     const horseBets = (r: RecordedFacingBet) => {
       r.pl = '1H 2H 3H 4H 5H 6H';
       r.a = r.a
@@ -292,9 +292,7 @@ describe('hand 59993188: the nut flush on a paired river at a price of 26.0%', (
         })
         .join(';');
     };
-    expect(play(HAND_59993188, ON, horseBets).bytes).toEqual(
-      play(HAND_59993188, BASE, horseBets).bytes
-    );
+    expect(play(HAND_59993188, ON, horseBets).bytes).toEqual(play(HAND_59993188, ON).bytes);
   });
   it('without omahaFacingBetEv the option does nothing', () => {
     expect(play(HAND_59993188, { omahaPairedBoardRiverIsPriced: true }).bytes).toEqual(

@@ -6,6 +6,7 @@ import {
   opponentKnowledgeHeldBySeat,
   opponentHudSnapshotField,
   opponentRecordSnapshotField,
+  shownJamsSnapshotField,
 } from '../services/OpponentHudStore.js';
 import { publicMemoryDomainFromRules } from './HorsePublicMemoryDomain.js';
 import { horseFeatureAcceptanceUsable } from './HorseFeatureAuthority.js';
@@ -115,7 +116,15 @@ import {
   noteHandOptionReceiptPointers,
 } from './HorseHandOptionReceipts.js';
 import { horseDecisionOwnVpipOf, noteHorseDecisionRecord } from './HorseDecisionRecord.js';
-import { horsesInvested, noteHandTrialReceipt } from './HorseTrialHandReceipts.js';
+import { satOutOpponentSeats } from './HorseEveryOpponentSatOut.js';
+import { horseTournamentContextRecordOf } from './HorseTournamentContextRecord.js';
+import {
+  noteHandTrialReceipt,
+  trialNodeOf,
+  trialReceiptAfterSecondLook,
+  trialStateActedOn,
+  type TrialNode,
+} from './HorseTrialHandReceipts.js';
 import { ServerTableEngineSeating } from './ServerTableEngineSeating.js';
 // Static watchdog thresholds live on the Base class (single source of truth).
 import { ServerTableEngineBase } from './ServerTableEngineBase.js';
@@ -4508,7 +4517,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // RECORD ONLY (2026-12-21, inputs24): the Horse's own judged VPIP this turn's decision read at a floored table (`ov`).
     // Read from the snapshot's game state after the key is built; never a decision input.
     let pendingOwnVpip: unknown;
+    let pendingSatOutSeats: unknown;
     let pendingKnowledgeHeld: unknown;
+    let pendingTournamentContext: unknown;
     // THE TRIAL (2026-12-03, HorseTrialHandReceipts): the fast reply's trial receipt; kept with its node on accept.
     let pendingTrialReceipt: unknown;
 
@@ -4936,6 +4947,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       // public profile while armed for PLO4/PLO5 cash; {} otherwise (the snapshot and its key are unchanged).
       ...opponentHudSnapshotField(gameState, decisionPlayer.user_id, Date.now()),
       ...opponentRecordSnapshotField(gameState, decisionPlayer.user_id),
+      // THE JAMMER'S SHOWN RE-JAM RECORD (holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams, default off): the
+      // one all-in opponent's 18 counts at that option's node; {} otherwise (the snapshot and its key are unchanged).
+      ...shownJamsSnapshotField(gameState, decisionPlayer.user_id),
     };
     decisionSnapshot.decisionKey = buildHorseDecisionKey(decisionSnapshot);
     // After the key is built, and outside the snapshot: record only.
@@ -4945,8 +4959,16 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       (decisionSnapshot as { opponentHud?: unknown }).opponentHud !== undefined
     );
     pendingOwnVpip = horseDecisionOwnVpipOf(gameState);
+    // RECORD ONLY (2026-12-25, seat37): the sat-out opponents still in the hand (`so`); never a decision input.
+    pendingSatOutSeats = satOutOpponentSeats(
+      gameState.players,
+      decisionPlayer.user_id,
+      gameState.dealtSeatIds
+    );
     // RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`); never a decision input.
     pendingKnowledgeHeld = opponentKnowledgeHeldBySeat(gameState, decisionPlayer.user_id);
+    // RECORD ONLY (2026-12-25, tc40): the tournament context this decision is handed (`tc`); never a decision input.
+    pendingTournamentContext = horseTournamentContextRecordOf(gameState, decisionPlayer.user_id);
     try {
       const laneWorkers = (getLiveHorseDecisionWorker() as { workerCount?: unknown }).workerCount;
       pendingWorkerShard =
@@ -5049,7 +5071,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
           legalActions: boundedActions.legalActions,
         });
         // 2026-11-19 (LIVEGRADE CR-1): the liveness fold of a PLO4/PLO5 cash
-        // seat facing a person's wager is priced first; a call that pays is
+        // seat facing a wager is priced first; a call that pays is
         // taken (HorseOmahaFacingBetEquity.omahaFallbackPricedCall). Where the
         // math core owns the decision (coreRecovered above) COREGUARD's
         // computation decides and this pricing is not asked.
@@ -5400,6 +5422,13 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     decision,
                     deepResult.decision
                   );
+                  // THE TRIAL: one receipt for the two looks, by the same rule in every hand. Nothing without a trial.
+                  if (pendingTrialReceipt)
+                    pendingTrialReceipt = trialReceiptAfterSecondLook(
+                      pendingTrialReceipt,
+                      deepResult.trialReceipt,
+                      disposition.kind === 'replace'
+                    );
                   if (disposition.kind === 'replace') {
                     const verdict = disposition;
                     noteFire('v44_second_look_flipped');
@@ -5734,20 +5763,21 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               // omahaMathCore: the core's applied EV choice is final; the
               // commit-door wager rules never re-decide it.
               const mathCoreOwned = omahaMathCoreOwns(decision);
+              const commitHoldemFourBetTrial = trialStateActedOn(
+                pendingTrialReceipt,
+                'holdemPremiumFourBetIsOneSize'
+              );
               const commitHoldemFourBetOneSize =
-                decisionSnapshot.opts?.holdemPremiumFourBetIsOneSize === true ||
+                commitHoldemFourBetTrial === 'on' ||
+                (commitHoldemFourBetTrial === null &&
+                  decisionSnapshot.opts?.holdemPremiumFourBetIsOneSize === true) ||
                 (Array.isArray(pendingOptionReceipts) &&
                   pendingOptionReceipts.some(
                     (r) =>
                       r !== null &&
                       typeof r === 'object' &&
                       (r as { option?: unknown }).option === 'holdemPremiumFourBetIsOneSize'
-                  )) ||
-                (pendingTrialReceipt !== null &&
-                  typeof pendingTrialReceipt === 'object' &&
-                  (pendingTrialReceipt as { option?: unknown }).option ===
-                    'holdemPremiumFourBetIsOneSize' &&
-                  (pendingTrialReceipt as { applied?: unknown }).applied === true);
+                  ));
               // holdemPricedAllInAnswerStandsOverUnpricedRules (default OFF): a decision whose own receipt says the
               // priced answer stood over the premium rule or the deep-shove rule is not handed to those two rules
               // again at the door (they have no price here either). The owner's short all-in call floor below still
@@ -6203,8 +6233,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               }
               this.lastActionAcceptedAtMs = Date.now();
               // THE TRIAL (2026-12-03): the node a trial receipt is kept with, read before the action is applied
-              // (public numbers only: the action's ordinal and the chips the hand's Horses had put in).
-              let trialNode: { actionOrdinal: number; horseInvestedBefore: number } | null = null;
+              // (public facts only: the action's ordinal, the chips in, whether a person is still in the hand).
+              let trialNode: TrialNode | null = null;
               // WHICH DECISION (2026-12-11): the ordinal the accepted action will take, read only when the decision
               // carries a receipt (a length read: the action itself is untouched).
               const receiptOrdinal =
@@ -6216,14 +6246,12 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               const recordOrdinal = this.currentHandActions.length;
               if (pendingTrialReceipt) {
                 try {
-                  const trialPlayers = this.handController?.getState()?.players ?? [];
-                  trialNode = {
-                    actionOrdinal: this.currentHandActions.length,
-                    horseInvestedBefore: horsesInvested(
-                      new Map(trialPlayers.map((p) => [p.user_id, Number(p.totalInvested) || 0])),
-                      this.seatedPlayers.filter((s) => s.is_horse).map((s) => s.user_id)
-                    ),
-                  };
+                  trialNode = trialNodeOf(
+                    authoritativePlayer.user_id,
+                    this.currentHandActions.length,
+                    this.handController?.getState()?.players ?? [],
+                    new Set(this.seatedPlayers.filter((s) => s.is_horse).map((s) => s.user_id))
+                  );
                 } catch {
                   trialNode = null;
                 }
@@ -6411,6 +6439,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     workerShard: pendingWorkerShard,
                     ownVpip: pendingOwnVpip,
                     knowledgeHeld: pendingKnowledgeHeld,
+                    satOutSeats: pendingSatOutSeats,
+                    tournamentContext: pendingTournamentContext,
                     // a table decision is asked on its turn: never an early look (Lightning only; record `el`)
                     earlyLookActions: undefined,
                   }

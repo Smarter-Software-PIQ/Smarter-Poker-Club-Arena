@@ -1,0 +1,58 @@
+{
+  "source": "src/engine/holdemEmpiricalPriors.ts",
+  "measured": {
+    "HOLDEM_EMPIRICAL_BET_WHEN_CHECKED_TO": {
+      "whose": "pooled",
+      "measures": "Measured NLH postflop bet-when-checked-to rate by street",
+      "populations": "untested"
+    },
+    "HOLDEM_EMPIRICAL_FLOP_FOLD_TO_CBET": {
+      "whose": "pooled",
+      "measures": "Measured NLH flop first-bet / c-bet fold rates by bettor position and pot-fraction size band",
+      "populations": "untested"
+    },
+    "HOLDEM_EMPIRICAL_FLOP_SMALL_SPR_MULT": {
+      "whose": "pooled",
+      "measures": "Flop SPR fold-rate multipliers for small IP c-bets (f <= 0.40)",
+      "populations": "untested"
+    },
+    "HOLDEM_EMPIRICAL_FLOP_TEXTURE_MULT": {
+      "whose": "pooled",
+      "measures": "Flop texture fold-rate multipliers relative to unpaired non-monotone boards",
+      "populations": "untested"
+    },
+    "HOLDEM_EMPIRICAL_RIVER_BLUFF_SHARE_TABLE": {
+      "whose": "pooled",
+      "measures": "Measured NLH river bluff share at showdown across ALL callers (not restricted to one-pair callers)",
+      "populations": "untested"
+    },
+    "HOLDEM_EMPIRICAL_RIVER_FOLD_TO_FIRST_BET": {
+      "whose": "pooled",
+      "measures": "Measured NLH river fold rates facing a river FIRST bet (for reference / contrast with river raises)",
+      "populations": "untested"
+    },
+    "HOLDEM_EMPIRICAL_RIVER_FOLD_TO_RAISE": {
+      "whose": "pooled",
+      "measures": "Measured NLH river bettor response facing a river RAISE (the true v64/v51 prior)",
+      "populations": "untested"
+    },
+    "HOLDEM_EMPIRICAL_STREET_FOLD_TO_RAISE": {
+      "whose": "pooled",
+      "measures": "Street-specific NLH fold-to-raise empirical priors at reference geometry (heads-up, 3x raise / 0.75x pot raise, SPR = 6, uncommitted)",
+      "populations": "untested"
+    },
+    "HOLDEM_EMPIRICAL_TURN_FOLD_TO_BET": {
+      "whose": "pooled",
+      "measures": "Measured NLH turn first-bet / takeaway fold rates by bettor position and pot-fraction size band",
+      "populations": "untested"
+    },
+    "HOLDEM_RAISE_PRIOR_MODEL_PARAMS": {
+      "whose": "pooled",
+      "measures": "Calibrated log-odds elasticity and multiway retention constants for `estimateHoldemFoldToRaisePrior`. Chosen so that",
+      "populations": "untested"
+    }
+  },
+  "rules": {
+    "HOLDEM_EMPIRICAL_RIVER_BLUFF_CAP": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

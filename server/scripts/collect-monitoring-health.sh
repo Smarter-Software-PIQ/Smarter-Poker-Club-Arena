@@ -851,6 +851,46 @@ PY
 RENDERED="$RENDERED
 $WHEEL_RENDERED"
 
+# ── People who asked for an add-on in time and did not get it (2026-12-25) ──
+# The engine counts the Horses an add-on break leaves behind. A person buys from the
+# browser and a refused purchase leaves no row, so only the page can say it. Distinct
+# players in the last 15 minutes under the code src/services/addOnNotServed.ts gives,
+# for TournamentAddOnPeopleMissed. NOT fail closed, like the reads above.
+ADDON_SINCE=$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc)-d.timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%SZ"))')
+ADDON_BODY=$(curl -sS --max-time "$TIMEOUT_SEC" \
+  "$SUPABASE_URL/rest/v1/client_error_events?select=user_id&code=eq.ADDON_NOT_SERVED&automated=is.false&received_at=gte.$ADDON_SINCE&limit=1000" \
+  -H "apikey: $SERVICE_KEY" \
+  -H "Authorization: Bearer $SERVICE_KEY" \
+  -H 'Accept: application/json' 2>&1) || ADDON_BODY=''
+ADDON_RENDERED=$(python3 - "$ADDON_BODY" <<'PY'
+import json, sys
+
+lines = []
+collected = 1
+try:
+    rows = json.loads(sys.argv[1])
+    if not isinstance(rows, list):
+        raise ValueError(f"expected rows, got {str(rows)[:200]}")
+    users = len({row["user_id"] for row in rows if row["user_id"]})
+    lines = [
+        "# HELP poker_tournament_addon_people_missed_15m Distinct people who asked for a tournament add-on in time and did not get it, in the last 15 minutes.",
+        "# TYPE poker_tournament_addon_people_missed_15m gauge",
+        f"poker_tournament_addon_people_missed_15m {users}",
+    ]
+except Exception as exc:
+    sys.stderr.write(f"collect-monitoring-health: add-on people gauge skipped: {exc}\n")
+    collected = 0
+lines += [
+    "# HELP poker_tournament_addon_people_collect_ok 1 when the add-on people gauge was read this run, else 0.",
+    "# TYPE poker_tournament_addon_people_collect_ok gauge",
+    f"poker_tournament_addon_people_collect_ok {collected}",
+]
+print("\n".join(lines))
+PY
+) || ADDON_RENDERED='poker_tournament_addon_people_collect_ok 0'
+RENDERED="$RENDERED
+$ADDON_RENDERED"
+
 # ── Repeatedly failing pg_cron jobs (2026-11-07) ─────────────────────────
 # pg_cron job 117 failed every run for hours while the fleet gauge above only
 # said "N failures in the last hour". public.fn_cron_failing_jobs() names each

@@ -70,7 +70,7 @@ import { plo6EvFoldStands, plo6PricingExcludes } from './HorsePlo6PricingPort.js
 import { plo6CountHoldingsAmong } from './HorsePlo6FastCount.js';
 import { plo6ValueShareAtSameStrength } from './HorsePlo6ValueShare.js';
 import {
-  omahaOpponentKindOf,
+  omahaPeopleReferenceFor,
   omahaPricedBluffFactor,
   omahaPricedKindPrior,
   omahaPricedLegacyBluffReferenceRatio,
@@ -186,7 +186,7 @@ export interface OmahaFacingBetEvRead {
   betCheckedToRatio: number | null;
   /** his bet-when-checked-to posterior mean itself, when the priced read supplies it (omahaBluffShareFromBetRate) */
   betCheckedTo?: number | null;
-  /** who he is (HorseOmahaPricedMode.omahaOpponentKindOf), when the priced read supplies it; with a kind,
+  /** the population his priors are measured on (HorseOmahaPricedMode.omahaPeopleReferenceFor), when the priced read supplies it; with a kind,
    *  betCheckedToRatio is his rate over his KIND's reference (omahaPricedBluffReferenceRatio) */
   kind?: OmahaOpponentKind | null;
   /** isPostflopManiac on his measured read */
@@ -1561,13 +1561,11 @@ export function omahaFacingBetEvSpot(
         others: callers + behind,
         behindShare: Math.max(0, leftBehind) / (winnable + paid),
         value: OMAHA_EV_VALUE_SHARE[street],
-        // the measured prior of the bettor's KIND (a person's bluffs for a person, a Horse's for a
-        // Horse: HorseOmahaPricedMode.omahaPricedKindPrior), not the stepped table
-        // (omahaPricedPriorsByOpponentKind on; off: the #11212 person-measured table for every bettor)
+        // people's measured prior for every bettor (HorseOmahaPricedMode.omahaPricedKindPrior), not the stepped
+        // table (omahaPricedPriorsByOpponentKind on; off: the #11212 person-measured table for every bettor)
         bluff: omahaPricedKindPrior(
           omahaPricedModeNow().priorsByKind === true
-            ? omahaOpponentKindOf(
-                gs,
+            ? omahaPeopleReferenceFor(
                 (gs.players ?? []).find((p) => p.seat === faced.bettorSeat)?.user_id
               )
             : null

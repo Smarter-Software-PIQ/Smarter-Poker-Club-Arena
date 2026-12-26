@@ -1,0 +1,19 @@
+{
+  "source": "src/engine/HorseOmahaTurnStabDefence.ts",
+  "measured": {
+    "OMAHA_TURN_STAB_PERSON_BLUFF": {
+      "whose": "pooled",
+      "measures": "The non-value share of a turn stab after a checked-through flop, by size row (under 40, 40-70, 70-110, over 110 percent of the pot), re-fitted as stated above (the name is kept for the option's wiring",
+      "populations": "untested"
+    },
+    "OMAHA_TURN_STAB_PERSON_BLUFF_LIGHTNING": {
+      "whose": "pooled",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header",
+      "populations": "untested"
+    }
+  },
+  "rules": {
+    "OMAHA_TURN_STAB_LIGHTNING_TOP_PLAYER_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OMAHA_TURN_STAB_TOP_PLAYER_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

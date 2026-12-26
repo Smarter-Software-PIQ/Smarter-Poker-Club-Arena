@@ -12,6 +12,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { isRetiredClubLogo } from '../utils/clubLogo';
 import { masterBus } from '../core/MasterBus';
 import { reportError } from '../utils/errorReporter';
 
@@ -35,8 +36,14 @@ interface BackfillTarget {
  */
 export async function backfillClubCards(clubs: BackfillTarget[]): Promise<void> {
   // Filter to clubs that need backfill and haven't been attempted yet
+  // A retired animal crest is never baked into a new club card.
   const targets = clubs.filter(
-    (c) => c.logo_url && c.club_id && c.name && !processedClubs.has(c.id)
+    (c) =>
+      c.logo_url &&
+      !isRetiredClubLogo(c.logo_url) &&
+      c.club_id &&
+      c.name &&
+      !processedClubs.has(c.id)
   );
 
   if (targets.length === 0 || storageDisabled) return;
@@ -123,9 +130,7 @@ export async function backfillClubCards(clubs: BackfillTarget[]): Promise<void> 
       // 6. Emit CLUB_UPDATED so carousel auto-refreshes with the new baked card
       masterBus.emit('CLUB_UPDATED', { clubId: club.id, action: 'card_backfill' });
 
-      console.log(
-        `[ClubCardBackfill] Baked card saved for "${club.name}" (${ext}) → ${publicUrl}`
-      );
+      console.log(`[ClubCardBackfill] Baked card saved for "${club.name}" (${ext}) → ${publicUrl}`);
     } catch (err) {
       reportError(err, 'ClubCardBackfill.Error_processing_clubname');
     }

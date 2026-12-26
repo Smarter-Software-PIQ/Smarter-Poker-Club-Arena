@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseOmahaBigBetCalls.ts",
+  "measured": {
+    "V81_MIN_CALL_PRICE": {
+      "whose": "horses",
+      "measures": "V81 folds only a call priced at this share of the final pot or more (2026-11-12, HVH2D-PLO-005)"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorseOmahaSmallBetConstants.ts",
+  "measured": {
+    "OMAHA_SMALL_BET_RESPONSE": {
+      "whose": "mixed",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header",
+      "populations": "untested"
+    }
+  },
+  "rules": {
+    "OMAHA_SMALL_BET_READ_REFERENCE_SHARE": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

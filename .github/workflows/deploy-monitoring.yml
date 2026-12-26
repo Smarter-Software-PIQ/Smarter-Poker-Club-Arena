@@ -132,16 +132,33 @@ jobs:
           fi
           test "$(git rev-parse HEAD)" = "$DEPLOY_CONTROL_SHA" \
             || { echo "::error::Checkout does not match the authorized commit."; exit 1; }
-          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
-          MAIN_SHA="$(git rev-parse --verify 'origin/main^{commit}')"
-          git merge-base --is-ancestor "$DEPLOY_CONTROL_SHA" "$MAIN_SHA" \
-            || { echo '::error::Monitoring request is not contained in protected main.'; exit 1; }
-          if [ "$DEPLOY_CONTROL_SHA" != "$MAIN_SHA" ]; then
-            git diff --quiet "$DEPLOY_CONTROL_SHA" "$MAIN_SHA" -- \
-              infra/monitoring server/scripts/install-caddy-websocket-log-redaction.sh server/scripts/collect-monitoring-health.sh \
-              || { echo "::error::A newer protected-main commit changed the monitoring payload; its owning run must deploy it."; exit 1; }
-            echo "Protected main advanced to $MAIN_SHA without changing the monitoring payload; this run remains authoritative."
-          fi
+          # MAIN MOVED WHILE THIS RUN WAS STARTING (2026-12-25). Eight pull
+          # requests merged within forty seconds of a migration window opening;
+          # this run had read one main, the next commit changed the payload too,
+          # and the run ended red though nothing was wrong (51722301128). It
+          # takes the newer payload instead: deploying current main is what it
+          # is for, and the newer commit's own run then finds it installed. A
+          # recovery event named one exact commit, so it still refuses.
+          for attempt in 1 2 3; do
+            git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+            MAIN_SHA="$(git rev-parse --verify 'origin/main^{commit}')"
+            git merge-base --is-ancestor "$DEPLOY_CONTROL_SHA" "$MAIN_SHA" \
+              || { echo '::error::Monitoring request is not contained in protected main.'; exit 1; }
+            [ "$DEPLOY_CONTROL_SHA" != "$MAIN_SHA" ] || break
+            if git diff --quiet "$DEPLOY_CONTROL_SHA" "$MAIN_SHA" -- \
+              infra/monitoring server/scripts/install-caddy-websocket-log-redaction.sh server/scripts/collect-monitoring-health.sh; then
+              echo "Protected main advanced to $MAIN_SHA without changing the monitoring payload; this run remains authoritative."
+              break
+            fi
+            if [ "$GITHUB_EVENT_NAME" = repository_dispatch ] || [ "$attempt" = 3 ]; then
+              echo "::error::A newer protected-main commit changed the monitoring payload; its owning run must deploy it."
+              exit 1
+            fi
+            echo "Protected main advanced to $MAIN_SHA with a newer monitoring payload; deploying that one."
+            git checkout --quiet --detach "$MAIN_SHA"
+            DEPLOY_CONTROL_SHA="$MAIN_SHA"
+            echo "DEPLOY_CONTROL_SHA=$MAIN_SHA" >> "$GITHUB_ENV"
+          done
           echo "Authorized Club Arena monitoring payload from: $DEPLOY_CONTROL_SHA"
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0

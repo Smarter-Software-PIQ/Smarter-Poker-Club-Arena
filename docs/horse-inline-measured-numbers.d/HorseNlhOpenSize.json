@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseNlhOpenSize.ts",
+  "rules": {
+    "NLH_TOURNAMENT_MIN_RAISE_SHARE": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents"
+  }
+}

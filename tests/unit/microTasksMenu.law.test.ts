@@ -27,6 +27,7 @@ import { InTabLobbyContext, type InTabLobbyNav } from '../../src/context/InTabLo
 import {
   MICRO_TASK_PAGE_SIZE,
   normalizeEarnOffer,
+  readEarnFeedBundle,
   type EarnFeedState,
   type EarnOffer,
 } from '../../src/lib/earnDiamondsFeed';
@@ -745,6 +746,81 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     await act(async () => void vi.advanceTimersByTime(60_000));
     expect(onRefresh).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
+  });
+
+  const oldTask = {
+    id: 'offery:old',
+    provider: 'offery',
+    title: 'Old Task',
+    diamonds: 50,
+    status: 'credited',
+    stage: 'paid',
+  };
+  const showMenu = (payload: object) =>
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-42',
+          feed: { status: 'ready', ...readEarnFeedBundle(payload), error: '' },
+          onRefresh: vi.fn(),
+        })
+      )
+    ).unmount;
+  const credited = () => screen.queryByText(/^Credited:/);
+
+  it('never announces an old payment as new because a history read failed or a row moved', () => {
+    showMenu({ completed: [oldTask] })();
+    showMenu({ completed: [], historyKnown: false })();
+    const close = showMenu({ completed: [oldTask] });
+    expect(credited()).toBeNull();
+    close();
+    // Payments that named no task are numbered by their place, and the place moves.
+    showMenu({ completed: [oldTask, { ...oldTask, id: 'offery:ledger-0' }] })();
+    const moved = showMenu({ completed: [oldTask, { ...oldTask, id: 'offery:ledger-1' }] });
+    expect(credited()).toBeNull();
+    moved();
+    const named = (transactionId: string) => ({ ...oldTask, id: 'offery:ledger-0', transactionId });
+    showMenu({ completed: [named('a')] })();
+    rtState.busEmit.mockClear();
+    showMenu({ completed: [named('b')] });
+    expect(credited()).toBeTruthy();
+    expect(rtState.busEmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends removals before saves, and undoes a save the account refuses', async () => {
+    const offers = ['one', 'two'].map((id) => ({
+      id: `offery:${id}`,
+      provider: 'offery',
+      title: `Task ${id}`,
+      payoutDiamonds: 50,
+      clickUrl: 'https://offery.io/c',
+    }));
+    localStorage.setItem(
+      'sp_micro_tasks_saved_pending_player-42',
+      JSON.stringify({ 'offery:two': true, 'offery:gone': false, 'offery:one': true })
+    );
+    const words = 'You Can Save Up To 200 Tasks. Remove One First.';
+    const sent: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_path: string, init: RequestInit) => {
+        const { offerId } = JSON.parse(String(init.body));
+        sent.push(offerId);
+        return offerId === 'offery:two'
+          ? new Response(JSON.stringify({ ok: false, error: words }), { status: 409 })
+          : new Response(JSON.stringify({ ok: true, saved: [] }));
+      })
+    );
+    showMenu({ offers, saved: ['offery:gone'], savedKnown: true });
+    await waitFor(() => expect(screen.getByText(words)).toBeTruthy());
+    expect(sent).toEqual(['offery:gone', 'offery:two', 'offery:one']);
+    await waitFor(() =>
+      expect(localStorage.getItem('sp_micro_tasks_saved_pending_player-42')).toBe('{}')
+    );
+    expect(screen.getByRole('button', { name: 'Save Task two' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove Task one From Saved' })).toBeTruthy();
   });
 
   it('v5 source laws: no Math.random, no iframes, focus trap present', () => {

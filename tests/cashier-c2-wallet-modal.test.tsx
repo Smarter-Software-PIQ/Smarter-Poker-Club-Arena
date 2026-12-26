@@ -349,7 +349,9 @@ describe('the sheet says what the send is (2026-12-24)', () => {
     openCashier({ role: 'agent', walletType: 'promo_wallet' });
     await toPlayerWallet();
     await pick(/Kingfish/);
-    expect(kind()).toBe('Free Chips. The Player Unlocks Them By Paying Fees.');
+    expect(kind()).toBe(
+      'Free Chips. The Player Can Play Them Now And Cash Them Out After 4x In Fees.'
+    );
   });
 });
 

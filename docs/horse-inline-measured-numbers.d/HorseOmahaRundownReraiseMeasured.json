@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseOmahaRundownReraiseMeasured.ts",
+  "measured": {
+    "OMAHA_RUNDOWN_RERAISE_CELLS": {
+      "whose": "pooled",
+      "measures": "THE CELLS (data). Archive repairs/EMERG/RUNDOWNS.md; scripts emerg/rundowns/work/g1.py to g4.py.",
+      "populations": "untested"
+    }
+  }
+}

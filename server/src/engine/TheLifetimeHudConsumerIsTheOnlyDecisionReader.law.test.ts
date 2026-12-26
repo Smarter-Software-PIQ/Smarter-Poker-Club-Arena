@@ -31,6 +31,9 @@ function walk(dir: string, out: string[] = []): string[] {
 const files = walk(ENGINE).map((p) => ({ p, rel: relative(ENGINE, p).split(sep).join('/') }));
 /** the worker install and request type (provider) plus the consumer's own decision sources: nothing else */
 const READERS = [
+  // holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams (default OFF, lane rejam38 2026-12-25): it reads the
+  // jammer's own shown re-jams through the pure record module (no store); its law: aShownJamRecordNeverPutsAProfileAtRisk
+  'HorseHoldemTournamentJammersShownJams.ts',
   'HorseLogic.ts',
   'HorseMind.ts',
   'HorseOmahaBigBetSizeIsPriced.ts',

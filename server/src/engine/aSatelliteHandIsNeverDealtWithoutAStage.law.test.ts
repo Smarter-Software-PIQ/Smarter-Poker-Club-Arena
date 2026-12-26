@@ -8,12 +8,17 @@
  *  A  the context of a satellite with entry open always carries the plan the pool funds now, at every field size
  *  B  the public stage of that hand declares it (provisional, never "captured"), names the missing input, and gives no
  *     provisional stage over any other missing input
+ *  B2 (satprov27, PLO lead-27, 2026-12-26) the same while a rebuy offer is open. The issue list is the one the REAL
+ *     deriveContext writes for a player row with an open prompt and no stack: `live_field_recovery_pending` AND
+ *     `live_field_stack_cardinality_mismatch`, always both. This law used to hand the stage a list with the first
+ *     alone, a list no satellite context can carry, so it passed while 777 of 8,336 hands on Dec 25 had no stage.
+ *     The companion is declared only as that pair, in a satellite, with fewer stacks than players
  *  C  satelliteContextReadsThePlanThePoolFundsNow: off, the decision reads what it read before; on, it reads a complete
  *     context with no bubble and no seat lock while entry is open, and nothing outside such a satellite changes
  */
 import { describe, expect, it } from 'vitest';
 import type { TournamentBrainContext } from '../services/TournamentBrainContext.js';
-import { satelliteProvisionalPlan } from '../services/TournamentBrainContext.js';
+import { deriveContext, satelliteProvisionalPlan } from '../services/TournamentBrainContext.js';
 import type { HandConfig } from '../types.js';
 import { buildSpot } from './AShortStackJamPricesThePayJump.test-support.js';
 import {
@@ -71,6 +76,89 @@ const context = (over: object = {}) =>
     }),
     ...over,
   }) as unknown as TournamentBrainContext;
+
+const PENDING = 'live_field_recovery_pending';
+const GAP = 'live_field_stack_cardinality_mismatch';
+const NOW_MS = Date.parse('2026-12-25T07:30:00.000Z');
+/** A rebuy satellite 30 minutes in, entry open, no award plan yet: the row the engine reads. */
+const rebuySatelliteRow = {
+  format_contract: 'mtt-v1',
+  effective_max_players: 400,
+  tournament_type: 'MTT',
+  status: 'RUNNING',
+  game_type: 'NLH',
+  variant: 'satellite',
+  max_players: 400,
+  table_size: 8,
+  payout_structure: null,
+  prize_pool: 31 * 18,
+  bounty_pool: 0,
+  buy_in_amount: 18,
+  buy_in_fee: 2,
+  starting_chips: 5000,
+  rebuy_cost: 20,
+  rebuy_chips: 5000,
+  is_pko: false,
+  is_bounty: false,
+  is_mystery_bounty: false,
+  blind_structure: JSON.stringify([
+    { level: 1, smallBlind: 50, bigBlind: 100, ante: 10, durationMinutes: 10 },
+    { level: 2, smallBlind: 100, bigBlind: 200, ante: 20, durationMinutes: 10 },
+    { level: 3, smallBlind: 150, bigBlind: 300, ante: 30, durationMinutes: 10 },
+    { level: 4, smallBlind: 200, bigBlind: 400, ante: 40, durationMinutes: 10 },
+    { level: 5, smallBlind: 300, bigBlind: 600, ante: 60, durationMinutes: 10 },
+    { level: 6, smallBlind: 400, bigBlind: 800, ante: 80, durationMinutes: 10 },
+  ]),
+  current_level: 2,
+  level_started_at: new Date(NOW_MS - 2 * 60_000).toISOString(),
+  started_at: new Date(NOW_MS - 22 * 60_000).toISOString(),
+  late_reg_mins: 0,
+  late_reg_levels: 0,
+  is_reentry: false,
+  max_reentries: 0,
+  is_rebuy: true,
+  rebuy_levels: 6,
+  max_rebuys: 2,
+  add_on_available: false,
+  addon_cost: 0,
+  addon_chips: 0,
+  addon_levels: 0,
+  addon_period_triggered: false,
+  addon_period_started_at: null,
+  addon_period_ends_at: null,
+  prize_pool_finalized: false,
+  on_break: false,
+  accelerated_mtt: false,
+  big_blind_ante: true,
+  authorized_to_register: true,
+  satellite_seats: 2,
+  satellite_target_id: '05d8b904-2264-4627-9bb2-811111016e07',
+  satellite_target: null,
+};
+/**
+ * The context the REAL deriveContext writes, called the way its loader calls it (TournamentBrainContext.ts, the row
+ * loop of the cached read): `playersLeft` counts every player with a stack plus every zero stack whose rebuy prompt is
+ * open, `stacks` holds the positive stacks only, and `pendingRecoveryPlayers` is the number of open prompts.
+ */
+const realContext = (playersLeft: number, stacks: number, openOffers: number, row: object = {}) => {
+  const live = Array.from({ length: stacks }, (_, i) => 5_000 + i);
+  return deriveContext(
+    { ...rebuySatelliteRow, ...row } as never,
+    playersLeft,
+    31,
+    live.reduce((sum, v) => sum + v, 0),
+    live,
+    [],
+    [],
+    75,
+    {},
+    NOW_MS,
+    undefined,
+    { pendingRecoveryPlayers: openOffers }
+  );
+};
+const namedIssues = (c: TournamentBrainContext) =>
+  c.contextIssues.filter((i) => i !== UMBRELLA).sort();
 const stageOf = (c: TournamentBrainContext, issues: string[] = c.contextIssues) =>
   captureHorsePublicTournamentStage(config, () => ({
     context: c,
@@ -117,10 +205,76 @@ describe('LAW: a satellite hand is never dealt without a stage', () => {
     });
     expect(s.provisional).not.toHaveProperty('inMoney');
     expect(s.provisional).not.toHaveProperty('nearBubble');
-    for (const pending of ['live_field_recovery_pending', 'level_timing_paused'])
+    expect(
+      stageOf(context({ contextIssues: [UMBRELLA, PLAN, 'level_timing_paused'] })).provisional
+    ).toBeDefined();
+  });
+  it('B2: the real context of a satellite with entry open and no offer open names the plan alone (control)', () => {
+    const c = realContext(28, 28, 0);
+    expect(c.satellite).toBe(true);
+    expect(c.contextStatus).toBe('incomplete');
+    expect(namedIssues(c)).toEqual([PLAN]);
+    expect(stageOf(c).provisional).toMatchObject({
+      playersLeft: 28,
+      satelliteSeats: 7,
+      spotsPaid: 7,
+    });
+  });
+  it('B2: an open rebuy offer always names the pending answer AND the missing stack, and the stage is still declared', () => {
+    for (const openOffers of [1, 2, 5]) {
+      // 28 in the count: 28 - openOffers stacks and openOffers busted players who have not answered yet
+      const c = realContext(28, 28 - openOffers, openOffers);
+      expect(namedIssues(c), `${openOffers} open`).toEqual([GAP, PENDING, PLAN].sort());
+      expect(c.playersLeft).toBe(28);
+      expect(c.stacks).toHaveLength(28 - openOffers);
+      const s = stageOf(c);
+      expect(s.status).toBe('unavailable');
+      expect(s.reason).toBe('context_incomplete');
+      expect([...s.issues].sort()).toEqual([GAP, PENDING, PLAN].sort());
+      expect(s.provisional, `${openOffers} open`).toMatchObject({
+        rules: 'tournament-stage-provisional-v1',
+        satellite: true,
+        satelliteSeats: 7,
+        spotsPaid: 7,
+        playersLeft: 28,
+        entrants: 31,
+        rebuyOpen: true,
+      });
+      expect(s.provisional).not.toHaveProperty('inMoney');
+      expect(s.provisional).not.toHaveProperty('nearBubble');
+    }
+  });
+  it('B2: a field that does not count with no offer open is still refused', () => {
+    // one stack missing and nobody holding an offer: the real context names the gap alone
+    const c = realContext(28, 27, 0);
+    expect(namedIssues(c)).toEqual([GAP, PLAN].sort());
+    const s = stageOf(c);
+    expect(s.issues).toContain(GAP);
+    expect(s).not.toHaveProperty('provisional');
+  });
+  it('B2: more stacks than players is refused even while an offer is open', () => {
+    const c = realContext(28, 29, 1);
+    expect(namedIssues(c)).toEqual([GAP, PENDING, PLAN].sort());
+    expect(c.stacks.length).toBeGreaterThan(c.playersLeft);
+    expect(stageOf(c)).not.toHaveProperty('provisional');
+    // and stacks equal to players with the gap named anyway (a list no loader writes) is refused too
+    const even = { ...realContext(28, 27, 1), playersLeft: 27 } as TournamentBrainContext;
+    expect(stageOf(even)).not.toHaveProperty('provisional');
+  });
+  it('B2: the pair is declared for a satellite only, and never covers a third missing input', () => {
+    const c = realContext(28, 27, 1);
+    expect(stageOf({ ...c, satellite: false } as TournamentBrainContext)).not.toHaveProperty(
+      'provisional'
+    );
+    for (const other of ['payout_or_ticket_structure_missing', 'player_population_invalid'])
       expect(
-        stageOf(context({ contextIssues: [UMBRELLA, PLAN, pending] })).provisional
-      ).toBeDefined();
+        stageOf({ ...c, contextIssues: [...c.contextIssues, other] } as TournamentBrainContext),
+        other
+      ).not.toHaveProperty('provisional');
+    // the stacks are not readable: nothing says the gap is the open offer
+    expect(
+      stageOf({ ...c, stacks: undefined } as unknown as TournamentBrainContext)
+    ).not.toHaveProperty('provisional');
   });
   it('B: a hand running through the break declares its stage; any other missing input only names itself', () => {
     const mtt = { satellite: false, satelliteSeats: 0, spotsPaid: 5, satelliteProvisional: null };

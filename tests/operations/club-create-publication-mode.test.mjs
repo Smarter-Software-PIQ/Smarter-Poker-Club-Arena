@@ -125,6 +125,7 @@ const gatewayRun = () => [
   job('production / bootstrap-record-gateway', 'skipped'),
   job('production / inspect-record-gateway-host', 'skipped'),
   job('production / publish-record-gateway', 'success', 15),
+  job('production / Put players back on the last good client', 'skipped'),
 ];
 test('a server-only gateway run stands the certificate down, whichever component ran', () => {
   assert.equal(nothingPublished(jobsRaw(gatewayRun())), true);
@@ -138,7 +139,7 @@ test('a server-only gateway run stands the certificate down, whichever component
 });
 test('a gateway run that touched, lost or renamed a client writer still certifies', () => {
   const variants = [
-    ...[2, 5, 7, 8].flatMap((i) => [
+    ...[2, 5, 7, 8, 12].flatMap((i) => [
       (r) => (r[i] = job(r[i].name, 'success')),
       (r) => (r[i] = job(r[i].name, 'skipped', 1)),
       (r) => (r[i] = job(`${r[i].name} renamed`, 'skipped')),

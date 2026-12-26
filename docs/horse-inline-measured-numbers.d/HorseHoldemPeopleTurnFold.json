@@ -1,0 +1,12 @@
+{
+  "source": "src/engine/HorseHoldemPeopleTurnFold.ts",
+  "measured": {
+    "HOLDEM_PEOPLE_TURN_FOLD_PRIOR_OPPS": {
+      "whose": "people",
+      "measures": "Pseudo-answers of every shrink step (the measured between-player prior strength; see the header)."
+    }
+  },
+  "rules": {
+    "HOLDEM_PEOPLE_TURN_RECORD_BIG_ABOVE": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate"
+  }
+}

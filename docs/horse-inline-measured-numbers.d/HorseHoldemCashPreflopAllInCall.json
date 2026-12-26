@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseHoldemCashPreflopAllInCall.ts",
+  "measured": {
+    "CASH_PREFLOP_SHOWN_ONLY_BIAS": {
+      "whose": "horses",
+      "measures": "The table holds SHOWN hands, and a shown all-in is one somebody called"
+    }
+  }
+}
