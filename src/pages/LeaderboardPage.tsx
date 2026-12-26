@@ -35,6 +35,7 @@ import type {
 } from '../services/LeaderboardService';
 import { getUserMemberships } from '../services/ClubsService';
 import { exportToCSV } from '../lib/export';
+import { shareLink } from '../lib/share';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { PlayerAvatar } from '../components/avatars/PlayerAvatar';
@@ -1563,14 +1564,18 @@ export default function LeaderboardPage() {
     const summary = userRank
       ? `${selectedClubDisplayName || 'Club Arena'} Leaderboard · Rank #${userRank.rank} / ${userRank.total.toLocaleString('en-US')} (${formatValue(userRank.value, metric)})`
       : `${selectedClubDisplayName || 'Club Arena'} Leaderboard`;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(`${summary} ${shareUrl}`);
-        toast.success('Standing Link Copied');
-      } else {
-        toast.info(summary);
-      }
-    } catch {
+    const outcome = await shareLink({
+      source: 'LeaderboardPage.shareStanding',
+      title: `${selectedClubDisplayName || 'Club Arena'} Leaderboard`,
+      text: summary,
+      url: shareUrl,
+      clipboardText: `${summary} ${shareUrl}`,
+    });
+    if (outcome === 'copied') {
+      toast.success('Standing Link Copied');
+    } else if (outcome === 'shared') {
+      toast.success('Standing Shared');
+    } else if (outcome === 'failed') {
       toast.info(summary);
     }
   };
