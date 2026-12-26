@@ -1,0 +1,250 @@
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  chmodSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { expect, it } from 'vitest';
+import {
+  SCRATCH_POSTGRES_PORT,
+  scratchPostgresListenOptions,
+  scratchPostgresSocket,
+  showServerLogWhenStartFails,
+} from '../helpers/scratchPostgres';
+
+/**
+ * AN OWNER ALERT NAMES ITS GAME (owner order, Dan, 2026-12-25), on real
+ * isolated PostgreSQL.
+ *
+ * "1 MTT(s) past their start time and never started" reached the owner three
+ * times in one day about one satellite and never named it. This installs the
+ * migration on a scratch server and replays that day: the message, and the repeat
+ * after an engine cutover. (Why the satellite could not start: #14437.)
+ */
+const ROOT = resolve(__dirname, '../..');
+const DIR = resolve(ROOT, 'supabase/migrations');
+const FILE = readdirSync(DIR).find((f) => f.endsWith('_an_owner_alert_names_its_game.sql'))!;
+const MIG = readFileSync(resolve(DIR, FILE), 'utf8');
+
+const CLUB = 'c1000000-0000-0000-0000-000000000001';
+const SAT = '4522f699-8c6e-41bc-8751-004cf0085d4b';
+const TARGET = '62a564de-12ca-4dfa-9b01-9bb4bbfec898';
+const TABLE = '472b5757-280d-4e8b-a04d-bdc89bcee684';
+
+const STUB = `
+CREATE ROLE postgres SUPERUSER LOGIN; CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+CREATE SCHEMA smarter_private;
+CREATE TABLE public.clubs (id uuid PRIMARY KEY, name text);
+CREATE TABLE public.profiles (id uuid PRIMARY KEY, is_horse boolean);
+CREATE TABLE public.tournaments (
+  id uuid PRIMARY KEY, name text, status text, variant text, tournament_type text DEFAULT 'MTT', format_contract text DEFAULT 'mtt-v2',
+  club_id uuid, union_id uuid, start_time timestamptz, started_at timestamptz, created_at timestamptz DEFAULT now(),
+  current_players integer DEFAULT 0, min_players integer DEFAULT 8, prize_pool numeric DEFAULT 0, buy_in_amount numeric, buy_in_fee numeric,
+  satellite_target_id uuid, satellite_seats integer, late_reg_levels integer, rebuy_levels integer, late_reg_mins integer,
+  is_rebuy boolean, is_reentry boolean, add_on_available boolean, on_break boolean, addon_period_ends_at timestamptz);
+CREATE TABLE public.tournament_players (tournament_id uuid, user_id uuid, status text);
+CREATE TABLE public.hand_history (tournament_id uuid, created_at timestamptz);
+CREATE TABLE public.tables (id uuid PRIMARY KEY, name text, club_id uuid, tournament_id uuid, status text);
+CREATE TABLE public.ca_diamond_arena_owner_closure (closed boolean, club_id uuid);
+CREATE TABLE smarter_private.tournament_abort_targets (tournament_id uuid, settled_at timestamptz);
+CREATE TABLE smarter_private.ca_table_stall_watch (table_id uuid, first_seen_at timestamptz, ms_since_progress bigint,
+  intended_reason text, people_waiting boolean, tournament_id uuid);
+CREATE FUNCTION public.fn_ca_tournament_demand_start(uuid, timestamptz) RETURNS timestamptz LANGUAGE sql AS $$ SELECT $2 $$;
+CREATE FUNCTION public.fn_ca_operator_floor_park_holds(uuid, uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+CREATE FUNCTION public.fn_ca_new_tournament_starts_blocked() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+CREATE FUNCTION public.fn_ca_stall_watch_confirms_people_stuck() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+CREATE FUNCTION public.fn_tournament_management_readiness_for_row(p jsonb) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('state','ready','overlay_required',greatest(0, s.g - (p->>'prize_pool')::numeric),
+    'current_place_pool',p->>'prize_pool','satellite_seat_guarantee',s.g,'effective_guarantee',s.g)
+    FROM (SELECT COALESCE((SELECT (t.buy_in_amount+t.buy_in_fee)*(p->>'satellite_seats')::integer
+                             FROM public.tournaments t WHERE t.id=(p->>'satellite_target_id')::uuid),0) AS g) s $$;
+CREATE FUNCTION public.fn_ca_owner_page_kind(p_source text, p_alertname text, p_severity text) RETURNS text LANGUAGE sql AS $$
+  SELECT CASE WHEN p_source='financial-alerts-backfill' THEN 'hand_delay'
+              WHEN p_alertname='SomethingElse' THEN NULL ELSE 'dealing' END $$;
+CREATE TABLE public.ca_owner_page_state (kind text PRIMARY KEY, last_firing_at timestamptz, last_paged_at timestamptz,
+  held_since_page integer DEFAULT 0, pages_sent bigint DEFAULT 0, window_started_at timestamptz, pages_in_window integer DEFAULT 0);
+INSERT INTO public.ca_owner_page_state(kind) VALUES ('dealing'),('hand_delay');
+CREATE TABLE public.ca_incident_recipients (user_id uuid, scope text, active boolean, senior boolean);
+INSERT INTO public.ca_incident_recipients VALUES (gen_random_uuid(),'platform',true,true);
+CREATE TABLE public.bell (title text, message text, link text);
+CREATE FUNCTION public.fn_raise_notification(uuid,text,text,text,text,jsonb) RETURNS void LANGUAGE sql AS $$ INSERT INTO public.bell VALUES ($3,$4,$5) $$;
+CREATE TABLE public.messenger (n bigserial, content text);
+CREATE FUNCTION smarter_private.reliability_owner_conversation() RETURNS uuid LANGUAGE sql AS $$ SELECT gen_random_uuid() $$;
+CREATE TABLE smarter_private.reliability_settings (id boolean, system_sender_id uuid);
+CREATE FUNCTION public.fn_send_message_once(uuid,uuid,uuid,text,text,jsonb) RETURNS jsonb LANGUAGE sql AS $$
+  INSERT INTO public.messenger(content) VALUES ($4) RETURNING '{}'::jsonb $$;
+CREATE TABLE public.operational_alert_events (id bigserial PRIMARY KEY, source text, alertname text, severity text, payload jsonb);
+
+INSERT INTO public.clubs VALUES ('${CLUB}','Midway Union');
+INSERT INTO public.tournaments (id,name,status,club_id,buy_in_amount,buy_in_fee,start_time)
+  VALUES ('${TARGET}','Sunday 200 Deep Stack','SCHEDULED','${CLUB}',180,20,now()+interval '2 days');
+INSERT INTO public.tournaments (id,name,status,variant,club_id,start_time,current_players,min_players,prize_pool,buy_in_amount,buy_in_fee,
+    satellite_target_id,satellite_seats,late_reg_levels,rebuy_levels,late_reg_mins,is_rebuy,is_reentry,add_on_available)
+  VALUES ('${SAT}','Satellite Into Sunday 200 Deep Stack','REGISTERING','satellite','${CLUB}',now()-interval '7 hours 52 minutes',19,9,427.50,22.50,2.50,
+    '${TARGET}',3,9,12,0,true,true,true);
+INSERT INTO public.profiles SELECT ('00000000-0000-0000-0000-'||lpad(g::text,12,'0'))::uuid, g > 1 FROM generate_series(1,19) g;
+INSERT INTO public.tournament_players SELECT '${SAT}', id, 'registered' FROM public.profiles;
+INSERT INTO public.tables VALUES ('${TABLE}','PLO4 1/2 Classic','${CLUB}',NULL,'running');
+CREATE FUNCTION public.fn_ca_a_real_alert_reaches_the_owner() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN RETURN NULL; END $$;
+CREATE TRIGGER zz_a_real_alert_reaches_the_owner AFTER INSERT ON public.operational_alert_events
+  FOR EACH ROW EXECUTE FUNCTION public.fn_ca_a_real_alert_reaches_the_owner();
+`;
+
+it('names the stuck event to the owner once, and never loses a page', () => {
+  const bin = [
+    '/opt/homebrew/opt/postgresql@17/bin',
+    '/opt/homebrew/bin',
+    '/usr/lib/postgresql/17/bin',
+    '/usr/lib/postgresql/18/bin',
+    '/usr/lib/postgresql/16/bin',
+    '/usr/bin',
+  ].find((dir) => ['initdb', 'pg_ctl', 'psql'].every((name) => existsSync(`${dir}/${name}`)));
+  if (!bin)
+    throw new Error('PostgreSQL binaries are required for the named owner alert regression');
+  const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  const cache = asRoot ? tmpdir() : resolve(ROOT, 'node_modules/.cache');
+  mkdirSync(cache, { recursive: true });
+  const scratch = mkdtempSync(resolve(cache, 'named-owner-alert-'));
+  if (asRoot) chmodSync(scratch, 0o777);
+  const socket = scratchPostgresSocket();
+  const data = resolve(scratch, 'data');
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    LC_ALL: 'C',
+    PGHOST: socket,
+    PGPORT: SCRATCH_POSTGRES_PORT,
+    PGDATABASE: 'postgres',
+    PGUSER: asRoot ? 'nobody' : process.env.USER || 'runner',
+    PGSSLMODE: 'disable',
+  };
+  delete env.PGSERVICE;
+  delete env.PGSERVICEFILE;
+  const run = (cmd: string, args: string[], input?: string) => {
+    const drop = asRoot && cmd !== 'psql';
+    return execFileSync(
+      drop ? 'runuser' : `${bin}/${cmd}`,
+      drop ? ['-u', 'nobody', '--', `${bin}/${cmd}`, ...args] : args,
+      {
+        cwd: scratch,
+        env,
+        input,
+        encoding: 'utf8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      }
+    );
+  };
+  const sql = (text: string) => run('psql', ['-X', '-v', 'ON_ERROR_STOP=1', '-q'], text);
+  const one = (text: string) =>
+    run('psql', ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-c', text]).trim();
+  let started = false;
+  try {
+    run('initdb', ['-D', data, '-A', 'trust']);
+    const log = resolve(scratch, 'postgres.log');
+    showServerLogWhenStartFails(log, () =>
+      run('pg_ctl', [
+        '-D',
+        data,
+        '-l',
+        log,
+        '-o',
+        scratchPostgresListenOptions(socket),
+        '-w',
+        'start',
+      ])
+    );
+    started = true;
+    sql(STUB);
+    // The real migration; only its production pre-image check is left out,
+    // because this server never held that image.
+    const install = MIG.replace(/DO \$pre\$[\s\S]*?\$pre\$;/, '');
+    expect(install).not.toBe(MIG);
+    sql(install);
+
+    // 1. The message says what, where, when, who and why, and links to it.
+    const fire = (name: string, source = 'alertmanager', payload = '{}') =>
+      sql(
+        `INSERT INTO public.operational_alert_events(source,alertname,severity,payload) VALUES ('${source}','${name}','critical','${payload}');`
+      );
+    const last = () => one('SELECT content FROM public.messenger ORDER BY n DESC LIMIT 1');
+    const sent = () => Number(one('SELECT count(*) FROM public.messenger'));
+    const never =
+      '{"alert":{"annotations":{"summary":"1 MTT(s) past their start time and never started"}}}';
+    fire('TournamentNeverStarted', 'alertmanager', never);
+    const text = last();
+    for (const part of [
+      'TOURNAMENT DID NOT START',
+      'Satellite Into Sunday 200 Deep Stack (Midway Union)',
+      '7 hours 52 minutes late',
+      'Registered: 19 players, 1 of them real',
+      'prize pool is 427.50 against 600 (3 seats) promised',
+      `Open: https://smarter.poker/hub/club-arena/tournaments/${SAT}`,
+    ])
+      expect(text).toContain(part);
+    expect(text).not.toContain('MTT(s)');
+    // The push guard and the World Hub route the bell by this exact title.
+    expect(one('SELECT title FROM public.bell')).toBe('Tables Have Stopped Dealing');
+    expect(one('SELECT message FROM public.bell')).toContain(
+      'Satellite Into Sunday 200 Deep Stack'
+    );
+
+    // 2. An engine cutover three hours later re-raises it: still one message.
+    const age = (h: number) =>
+      sql(
+        `UPDATE public.ca_owner_page_state SET last_firing_at=now()-interval '${h} hours', last_paged_at=now()-interval '${h} hours' WHERE kind='dealing';`
+      );
+    age(4);
+    fire('TournamentNeverStarted', 'alertmanager', never);
+    expect(sent()).toBe(1);
+    // The 12 hour reminder still comes, and says it repeated.
+    age(13);
+    fire('TournamentNeverStarted', 'alertmanager', never);
+    expect(sent()).toBe(2);
+    expect(last()).toContain('also fired 1 more time since the last message.');
+    // A second stuck event is a different issue and does reach him.
+    sql(`INSERT INTO public.tournaments (id,name,status,club_id,start_time,current_players,min_players)
+           VALUES (gen_random_uuid(),'Nightly 35K (NLH)','REGISTERING','${CLUB}',now()-interval '30 minutes',2,4);`);
+    age(4);
+    fire('TournamentNeverStarted', 'alertmanager', never);
+    expect(sent()).toBe(3);
+    expect(last()).toContain('2 TOURNAMENTS DID NOT START');
+    expect(last()).toContain('Nightly 35K (NLH) (Midway Union)');
+    expect(last()).toContain('it has 0 of the 4 players it needs');
+
+    // 3. A table alert names the table; other kinds lose the bare id. (Seven hours
+    // on: after three pages in a day the route keeps its own six hour cooldown.)
+    age(7);
+    fire('TableStoppedDealing', 'ca-stall-watch', `{"table_id":"${TABLE}","summary":"x"}`);
+    expect(last()).toContain('TABLE STOPPED DEALING\nPLO4 1/2 Classic (Midway Union) has stopped');
+    fire(
+      'fn_ca_hand_gap_watch',
+      'financial-alerts-backfill',
+      `{"summary":"Hands are slow","table_id":"${TABLE}"}`
+    );
+    expect(one('SELECT message FROM public.bell ORDER BY ctid DESC LIMIT 1')).toContain(
+      'Table: PLO4 1/2 Classic (Midway Union).'
+    );
+    expect(last()).not.toContain('[table');
+    age(7);
+    fire('EngineDown', 'alertmanager', '{"summary":"Engine is down"}');
+    expect(last()).toContain(
+      'GAME ENGINE IS NOT ANSWERING\nEngine is down. This affects the whole floor'
+    );
+
+    // 4. If naming the game fails, the page still goes out.
+    const before = sent();
+    sql('ALTER TABLE public.profiles RENAME TO profiles_gone;');
+    age(13);
+    fire('TournamentNeverStarted', 'alertmanager', never);
+    expect(sent()).toBe(before + 1);
+    expect(last()).toContain('1 MTT(s) past their start time and never started');
+  } finally {
+    if (started) run('pg_ctl', ['-D', data, '-m', 'immediate', 'stop']);
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}, 120_000);
