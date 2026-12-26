@@ -318,7 +318,7 @@ describe('R-03 / R-07 / R-13: DynamicWallet', () => {
     }
     expect(css).not.toContain('.dw__error-badge::before');
     // Preserve the legacy limits outside the two explicitly scoped artwork rules.
-    const row = rule(css, '.club-wallet-preview__tile.dw__row--wallet-art');
+    const row = rule(css, '.dw__row.dw__row--wallet-art:has(.dw__row-picture)');
     const banner = rule(css, 'img.dw__bbj-shell');
     expect(row).toContain('border-radius: 9px');
     expect(row).toContain('linear-gradient(110deg, #103966, #03132c 70%)');
