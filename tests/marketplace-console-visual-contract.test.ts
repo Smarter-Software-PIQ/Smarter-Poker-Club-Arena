@@ -115,7 +115,8 @@ describe('Marketplace Console Visual Contract', () => {
     expect(page).toContain('images/marketplace/throwables/all-throwables-access-v1-opt-v1.webp');
     expect(page).toContain('artworkSrc: ALL_THROWABLES_ART');
     expect(page).toContain('<VIPPerksGrid perks={membershipPerks} />');
-    expect(gridCss).toContain('wallet-row-shell.png');
+    expect(gridCss).not.toContain('wallet-row-shell.png');
+    expect(gridCss).toContain('chrome-stat.webp');
     expect(gridCss).toContain('shark-panel-v1/button-primary.png');
     expect(gridCss).toContain('shark-panel-v1/button-secondary.png');
     expect(gridCss).toContain("[data-theme='light'] .vip-perks-grid");
@@ -282,13 +283,17 @@ describe('Marketplace Console Visual Contract', () => {
     const marketplaceCss = text('src/pages/MarketplacePage.module.css');
     const diamondsCss = text('src/pages/marketplace/DiamondsTab.module.css');
 
-    expect(marketplaceCss).toContain('club-utility-shell.webp');
-    expect(diamondsCss).toContain('club-utility-shell.webp');
+    expect(marketplaceCss).not.toContain('club-utility-shell.webp');
+    expect(marketplaceCss).toContain('chrome-stat.webp');
+    expect(diamondsCss).not.toContain('club-utility-shell.webp');
+    expect(diamondsCss).toContain('chrome-stat.webp');
     expect(marketplaceCss).toContain('shark-panel-v1/top.png');
     expect(marketplaceCss).toContain('shark-panel-v1/mid.png');
     expect(marketplaceCss).toContain('shark-panel-v1/bottom.png');
-    expect(marketplaceCss).toContain('wallet-row-shell-e7964bb1791f.webp');
-    expect(marketplaceCss).toContain('action-primary-shell.webp');
+    expect(marketplaceCss).not.toContain('wallet-row-shell-e7964bb1791f.webp');
+
+    expect(marketplaceCss).not.toContain('action-primary-shell.webp');
+    expect(marketplaceCss).toContain('chrome-active.webp');
     expect(marketplaceCss).not.toContain('border-left: 3px');
     expect(diamondsCss).toContain('shark-panel-v1/top.png');
     expect(diamondsCss).toContain('shark-panel-v1/mid.png');
@@ -302,7 +307,8 @@ describe('Marketplace Console Visual Contract', () => {
     expect(purchaseShell).toContain('background-color: transparent !important');
     expect(diamondsCss).not.toContain('background-color: #020508');
     expect(diamondsCss).not.toContain('background: #03070b url(');
-    expect(diamondsCss).toContain('action-primary-shell.webp');
+    expect(diamondsCss).not.toContain('action-primary-shell.webp');
+    expect(diamondsCss).toContain('chrome-active.webp');
     expect(diamondsCss).not.toContain("content: '♦'");
     expect(marketplaceCss).not.toContain('text-transform: uppercase');
     expect(diamondsCss).not.toContain('text-transform: uppercase');
@@ -346,7 +352,8 @@ describe('Marketplace Console Visual Contract', () => {
     expect(page).toContain('diamond-buy-btn--secondary');
     expect(page).not.toMatch(/[◆◈♛★▲▼]/u);
     expect(page).not.toContain("style={{ background: 'rgba(255,255,255,0.08)'");
-    expect(pageCss).toContain('wallet-row-shell-e7964bb1791f.webp');
+    expect(pageCss).not.toContain('wallet-row-shell-e7964bb1791f.webp');
+    expect(pageCss).toContain('chrome-stat.webp');
     expect(pageCss).toContain('shark-panel-v1/top.png');
     expect(pageCss).toContain('shark-panel-v1/mid.png');
     expect(pageCss).toContain('shark-panel-v1/bottom.png');
@@ -372,7 +379,8 @@ describe('Marketplace Console Visual Contract', () => {
     expect(topUpCss).toContain('shark-panel-v1/top.png');
     expect(topUpCss).toContain('shark-panel-v1/mid.png');
     expect(topUpCss).toContain('shark-panel-v1/bottom.png');
-    expect(topUpCss).toContain('club-utility-shell.webp');
+    expect(topUpCss).not.toContain('club-utility-shell.webp');
+    expect(topUpCss).toContain('chrome-stat.webp');
     // Native-ratio packages must own their full row, even in a short scrollport.
     expect(topUpCss).toMatch(/\.diamond-modal__grid \{[^}]*grid-auto-rows: max-content/s);
     expect(topUpCss).toMatch(/@media \(max-height: 500px\)[\s\S]*overflow-y: auto/);
@@ -444,9 +452,12 @@ describe('Marketplace Console Visual Contract', () => {
     expect(source).not.toContain('ClubIcon');
     expect(source).not.toMatch(/[◆◈♛★▲▼]/u);
 
-    expect(css).toContain('wallet-row-shell.png');
-    expect(css).toContain('club-utility-shell.webp');
-    expect(css).toContain('club-nav-shell.webp');
+    expect(css).not.toContain('wallet-row-shell.png');
+    expect(css).toContain('chrome-stat.webp');
+    expect(css).not.toContain('club-utility-shell.webp');
+
+    expect(css).not.toContain('club-nav-shell.webp');
+
     expect(css).toContain('shark-panel-v1/button-primary.png');
     expect(css).toContain('shark-panel-v1/button-secondary.png');
     expect(css).not.toMatch(/(?:linear|radial)-gradient/i);

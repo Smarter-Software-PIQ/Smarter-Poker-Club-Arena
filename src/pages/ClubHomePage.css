@@ -2998,9 +2998,9 @@
     padding: 0 12px;
     overflow: hidden;
     border: 0;
-    background:
-      url('/assets/club-buttons/club-nav-shell.webp') center / 100% 100% no-repeat,
-      #02070a;
+    background: #03131d;
+    border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+      stretch;
     box-shadow:
       inset 1px 0 #000,
       inset -1px 0 #000;

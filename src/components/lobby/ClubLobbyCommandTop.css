@@ -2670,8 +2670,9 @@
     grid-column: auto;
     height: 44px;
     --lobby-key-font: 8cqw;
-    background: url('/assets/club-buttons/club-nav-shell-d45f56465bad-opt-v1.webp') center / contain
-      no-repeat;
+    background: #03131d;
+    border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+      stretch;
   }
   .club-home.club-home--unified-mobile
     .club-lobby-command-top
@@ -2682,8 +2683,9 @@
     width: 100%;
     height: 44px;
     --lobby-key-font: 8cqw;
-    background: url('/assets/club-buttons/club-nav-shell-d45f56465bad-opt-v1.webp') center / contain
-      no-repeat;
+    background: #03131d;
+    border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+      stretch;
   }
   .club-home.club-home--unified-mobile
     .club-lobby-command-top

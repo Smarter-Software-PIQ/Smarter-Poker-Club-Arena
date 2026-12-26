@@ -1,20 +1,15 @@
+import { TournamentCobaltFrame } from '../tournament/TournamentCobaltFrame';
 import { useFitText } from '../lobby/game-cards/useFitText';
 import './WatchAtTableButton.css';
 
 /**
- * WATCH AT TABLE, ON THE PAINTED SHELL (Dan 2026-10-16)
+ * WATCH AT TABLE, ON THE COBALT FRAME (Dan 2026-10-16)
  *
  * Dan: "THERE SHOULD BE AN 'WATCH AT TABLE' BUTTON WHEN THEY ARE PLAYING TO
  * EASILY WATCH THEM" - on Find A Player, and on the Player Record when the
  * player is At A Table.
  *
- * Paint what never changes, print what does (#ClubArenaConsole). The control
- * is the approved action shell (`action-primary-shell`, 1280 x 315: chrome rim,
- * black glass face, crystal end caps, a round socket on the left) - the same
- * art the Join The Waiting List call to action stands on. Nothing here draws a
- * border, a pill or a gradient. Three live strings print into zones measured
- * on that art:
- *
+ * The same Cobalt frame as the tournament clock surrounds three live labels.
  *   socket  the kind of game: Cash or MTT
  *   eyebrow lit blue caps: which table
  *   title   engraved silver: the action (Watch At Table, or the one thing a
@@ -60,6 +55,7 @@ export function WatchAtTableButton({
       disabled={disabled}
       aria-label={ariaLabel ?? `${title}, ${eyebrow}`}
     >
+      <TournamentCobaltFrame />
       <span className="watch-cta__socket" aria-hidden="true">
         <span ref={socketRef} className="watch-cta__socket-text">
           {socket}

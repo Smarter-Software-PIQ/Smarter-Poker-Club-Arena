@@ -390,7 +390,7 @@ describe('LAW: Phase 2 Wave 2B additive WebP media diet, static Brotli sidecars,
         file: 'src/components/lobby/ClubLobbyCommandTop.css',
         expectedFragments: [
           'lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp',
-          'club-buttons/club-nav-shell-d45f56465bad-opt-v1.webp',
+          'club-buttons/console/smarterdesign-v1/chrome-stat.webp',
         ],
       },
       {

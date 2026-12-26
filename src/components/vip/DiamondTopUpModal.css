@@ -255,10 +255,10 @@
   gap: 2px;
   min-width: 0;
   aspect-ratio: 1105 / 1133;
-  /* The plate, measured on the raster: 18.1% in from each side, 17.5% from the
-     top and 20.5% from the foot (padding is a share of the width). */
   padding: 17.5% 18.1% 20.5%;
-  background: url('/assets/club-buttons/club-utility-shell.webp') center / 100% 100% no-repeat;
+  background: #03131d;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+    stretch;
 }
 
 .diamond-package__art {

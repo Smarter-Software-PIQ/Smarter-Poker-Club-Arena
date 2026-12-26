@@ -260,8 +260,9 @@
   overflow: hidden;
   padding: 8%;
   border: 0;
-  background: transparent url('/assets/club-buttons/club-utility-shell.webp') center / 100% 100%
-    no-repeat;
+  background: #03131d;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+    stretch;
   box-shadow: none;
 }
 
@@ -347,7 +348,9 @@
   border: 0;
   border-radius: 0;
   color: #f4fbff;
-  background: url('/assets/club-buttons/action-primary-shell.webp') center / 100% 100% no-repeat;
+  background: #03131d;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp') 11 / 6px
+    stretch;
   text-shadow: 0 2px 3px #000;
   font:
     800 11px/1 'Roboto Condensed',

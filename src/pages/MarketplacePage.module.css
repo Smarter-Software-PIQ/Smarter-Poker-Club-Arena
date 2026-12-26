@@ -1951,8 +1951,9 @@
   border: 0;
   border-radius: 0;
   color: #dceaf1;
-  background: #020508 url('/assets/club-buttons/wallet-row-shell-e7964bb1791f.webp') center / 100%
-    100% no-repeat;
+  background: #03131d;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+    stretch;
   box-shadow: none;
   text-shadow: 0 2px 3px #000;
 }
@@ -2114,8 +2115,9 @@
   padding: calc(var(--item-unavailable-plate-w) * 0.05) calc(var(--item-unavailable-plate-w) * 0.12);
   border: 0;
   border-radius: 0;
-  background: #03070b url('/assets/club-buttons/action-primary-shell.webp') center / 100% 100%
-    no-repeat;
+  background: #03131d;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp') 11 / 6px
+    stretch;
   box-shadow: none;
 }
 
@@ -2183,8 +2185,9 @@
   padding: 10%;
   border: 0;
   border-radius: 0;
-  background: transparent url('/assets/club-buttons/club-utility-shell.webp') center / 100% 100%
-    no-repeat;
+  background: #03131d;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+    stretch;
 }
 
 .planCard,
