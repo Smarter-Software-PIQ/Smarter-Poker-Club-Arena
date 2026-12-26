@@ -2423,50 +2423,85 @@ export abstract class TournamentManagerBase {
    * The database's own rule (fn_get_satellite_qualifier_state) is that the
    * field qualifies only once the live field is at or under the full-ticket
    * count. So the boundary only needs holding when this hand's busts could
-   * bring it there. The watermark is either:
+   * bring it there. It is not held in two cases:
+   *  - THE POOL IS OPEN (2026-12-26). No ticket exists before the prize pool
+   *    is final, so no bust can reach one, however few players are left. Only
+   *    this manager closes the pool, through the three calls that go through
+   *    askingToClosePool, so its own row saying "not final" with no close asked
+   *    and unanswered IS the proof. It used to be a watermark that expired
+   *    after 60 seconds and at every blind level: a satellite with 26 to 43
+   *    players left froze every table at the first bust after each expiry, for
+   *    0.3 to 1.6 s, 20 times in 18 hours. The transition to final holds the
+   *    boundary itself (markPrizePoolFinalized).
    *  - the last authoritative 'continuing' or 'unresolved' answer whose live
    *    field (qualifierIds, which already exclude 0-chip players in
    *    fn_get_satellite_qualifier_state) was more than SATELLITE_BUBBLE_MARGIN
    *    above fullTicketCount; every bust reported since before the read began is
    *    subtracted and a rebuy is never added back, so the estimate can only run
-   *    LOW - holding the boundary sooner, never later; OR
-   *  - the last authoritative 'entry_open' answer while the prize pool is
-   *    still unfinalized on this manager, the blind level has not changed
-   *    since the read, and the watermark is younger than
-   *    SATELLITE_ENTRY_OPEN_WATERMARK_MAX_AGE_MS (no ticket can be decided
-   *    before prize_pool_finalized flips true).
-   * Inside that margin, on any level change or prize-pool finalization, on
-   * 'qualifying' or an unreadable read, or with no fresh read, every bust
-   * holds exactly as before, and the bubble keeps its hand-for-hand.
+   *    LOW - holding the boundary sooner, never later.
+   * Inside that margin, while a close is unanswered, on 'qualifying' or an
+   * unreadable read, or with no fresh read of a final pool, every bust holds
+   * exactly as before, and the bubble keeps its hand-for-hand.
    */
   protected satelliteBustsReported = 0;
-  protected satelliteFieldWatermark:
-    | {
-        kind: 'field';
-        liveField: number;
-        tickets: number;
-        readAt: number;
-        bustsAtRead: number;
-      }
-    | {
-        kind: 'entry_open';
-        readAt: number;
-        levelAtRead: number;
-      }
-    | null = null;
+  protected satelliteFieldWatermark: {
+    liveField: number;
+    tickets: number;
+    readAt: number;
+    bustsAtRead: number;
+  } | null = null;
   static readonly SATELLITE_FIELD_WATERMARK_MAX_AGE_MS = 5 * 60_000;
-  static readonly SATELLITE_ENTRY_OPEN_WATERMARK_MAX_AGE_MS = 60_000;
+
+  /**
+   * Pool closes asked of the database and not yet answered "still open". A
+   * close whose reply was lost or unreadable may have committed, so the pool is
+   * not called open again until a later close says so.
+   */
+  private poolClosesInFlight = 0;
+  private poolMayHaveClosed = false;
+
+  /** Every call that can make this event's prize pool final goes through here. */
+  protected async askingToClosePool<T extends { data: unknown; error: unknown }>(
+    ask: () => PromiseLike<T>
+  ): Promise<T> {
+    this.poolClosesInFlight++;
+    let stillOpen = false;
+    try {
+      const reply = await ask();
+      const answer = (reply.error ? null : reply.data) as {
+        ok?: unknown;
+        reason?: unknown;
+        entry_closed?: unknown;
+        finalization_deferred?: unknown;
+      } | null;
+      stillOpen =
+        !/final/i.test(String(answer?.reason ?? '')) &&
+        (answer?.ok === false ||
+          answer?.entry_closed === false ||
+          answer?.finalization_deferred === true);
+      return reply;
+    } finally {
+      this.poolMayHaveClosed = !stillOpen;
+      this.poolClosesInFlight--;
+    }
+  }
+
+  /** The pool is provably not final: this manager read it so and closes it alone. */
+  protected prizePoolIsProvablyOpen(): boolean {
+    return (
+      !this.prizePoolFinalized &&
+      this.tournamentCache?.prize_pool_finalized === false &&
+      this.poolClosesInFlight === 0 &&
+      !this.poolMayHaveClosed
+    );
+  }
 
   /** Whether this manager can prove the next bust cannot reach the satellite tickets. */
   protected satelliteFieldIsFarFromItsTickets(now: number = Date.now()): boolean {
+    if (this.satelliteQualifierBoundaryPending) return false;
+    if (this.prizePoolIsProvablyOpen()) return true;
     const w = this.satelliteFieldWatermark;
-    if (!w || this.satelliteQualifierBoundaryPending) return false;
-    if (w.kind === 'entry_open') {
-      if (this.prizePoolFinalized || this.tournamentCache?.prize_pool_finalized === true)
-        return false;
-      if (this.currentLevel !== w.levelAtRead) return false;
-      return now - w.readAt < TournamentManagerBase.SATELLITE_ENTRY_OPEN_WATERMARK_MAX_AGE_MS;
-    }
+    if (!w) return false;
     if (!(now - w.readAt < TournamentManagerBase.SATELLITE_FIELD_WATERMARK_MAX_AGE_MS))
       return false;
     const estimate = w.liveField - (this.satelliteBustsReported - w.bustsAtRead);
@@ -2531,7 +2566,6 @@ export abstract class TournamentManagerBase {
     this.prizePoolFinalized = true;
     this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
     if (!freezing || !this.running || !this.isCohortSatellite()) return;
-    // An entry-open watermark said no seat could be decided; it is void now.
     this.satelliteFieldWatermark = null;
     this.holdSatelliteQualifierBoundary();
     this.requestUrgentEliminationSweepAfter(0);
@@ -7283,10 +7317,12 @@ export abstract class TournamentManagerBase {
     let data: unknown;
     let error: { message?: string } | null = null;
     try {
-      const response = await supabase.rpc('fn_close_tournament_entry_window', {
-        p_tournament_id: this.tournamentId,
-        p_source: source,
-      });
+      const response = await this.askingToClosePool(() =>
+        supabase.rpc('fn_close_tournament_entry_window', {
+          p_tournament_id: this.tournamentId,
+          p_source: source,
+        })
+      );
       data = response.data;
       error = response.error;
     } catch (err) {
@@ -16553,10 +16589,12 @@ export abstract class TournamentManagerBase {
    */
   protected async applyPrizeGuarantee(source: string): Promise<number | null> {
     try {
-      const { data, error } = await supabase.rpc('fn_apply_prize_guarantee', {
-        p_tournament_id: this.tournamentId,
-        p_source: source,
-      });
+      const { data, error } = await this.askingToClosePool(() =>
+        supabase.rpc('fn_apply_prize_guarantee', {
+          p_tournament_id: this.tournamentId,
+          p_source: source,
+        })
+      );
       const res = (data ?? {}) as {
         ok?: boolean;
         reason?: string;
@@ -16620,10 +16658,12 @@ export abstract class TournamentManagerBase {
         `[Tournament:${this.tournamentId.slice(0, 8)}] ADD-ON PERIOD ENDED at level ${this.currentLevel} - finalizing prize pool`
       );
 
-      const { data, error } = await supabase.rpc('fn_close_tournament_addon_period', {
-        p_tournament_id: this.tournamentId,
-        p_source: 'engine.addon_period_end',
-      });
+      const { data, error } = await this.askingToClosePool(() =>
+        supabase.rpc('fn_close_tournament_addon_period', {
+          p_tournament_id: this.tournamentId,
+          p_source: 'engine.addon_period_end',
+        })
+      );
       if (!this.lifecycleIsCurrent(lifecycle)) return false;
       const result = (data ?? {}) as {
         ok?: boolean;

@@ -112,14 +112,111 @@ export const HAND_SAVE_DOORS: ReadonlyMap<string, readonly string[]> = new Map([
   ['fn_ca_commit_hand_submission', ['success', 'atomic_hand_commit']],
 ]);
 
+/**
+ * When a purchase is asked for again. A purchase waits its turn behind the
+ * other purchases of its event (mean 0.9 s in a Free Buy), and a copy joins the
+ * same line, so it is sent only when the reply is late even for a rush.
+ */
+export const PURCHASE_ASK_AGAIN_AT_MS: readonly number[] = [5_000, 9_000];
+
+interface KeyedWriteDoor {
+  /** The words in a 200 answer that mean "done". Empty: any success. */
+  readonly says: readonly string[];
+  /** The request names its own receipt, so the database answers a copy from it. */
+  readonly named: (body: Record<string, unknown>) => boolean;
+  readonly askAgainAtMs: readonly number[];
+}
+const isKey = (value: unknown): boolean => typeof value === 'string' && value.trim() !== '';
+
+/**
+ * Writes that name their own receipt (December 26): purchases and seat moves.
+ *
+ * Each door reads or claims the receipt of its key before it moves anything,
+ * and writes that receipt in the same transaction as the money or the seat. A
+ * copy that arrives while the first is running waits for it, then answers from
+ * its receipt. So a purchase is charged once however many copies arrive, even
+ * when a copy is still queued after the caller has its answer. Proved against
+ * the production bodies in scripts/ci/test-a-late-purchase-is-charged-once.sh.
+ *
+ * A request without its key is never copied: nothing would stop a second
+ * charge. `named` is that test, and every engine caller passes it.
+ */
+export const KEYED_WRITE_DOORS: ReadonlyMap<string, KeyedWriteDoor> = new Map([
+  [
+    // Rebuys and re-entries carry p_client_token; an add-on's receipt is its
+    // event and player, because an entry takes one add-on.
+    'process_tournament_rebuy',
+    {
+      says: ['success'],
+      named: (b) => isKey(b.p_client_token) || b.p_rebuy_type === 'addon',
+      askAgainAtMs: PURCHASE_ASK_AGAIN_AT_MS,
+    },
+  ],
+  [
+    'fn_process_tournament_horse_addons_batch',
+    { says: ['ok'], named: () => true, askAgainAtMs: PURCHASE_ASK_AGAIN_AT_MS },
+  ],
+  [
+    'atomic_table_buyin',
+    {
+      says: [],
+      named: (b) => isKey(b.p_idempotency_key),
+      askAgainAtMs: PURCHASE_ASK_AGAIN_AT_MS,
+    },
+  ],
+  [
+    'fn_horse_fund_from_treasury',
+    { says: ['success'], named: (b) => isKey(b.p_op_id), askAgainAtMs: PURCHASE_ASK_AGAIN_AT_MS },
+  ],
+  // A seat move: its table is parked until the reply arrives.
+  [
+    'fn_move_tournament_player',
+    { says: ['ok'], named: (b) => isKey(b.p_request_id), askAgainAtMs: LATE_REPLY_ASK_AGAIN_AT_MS },
+  ],
+  [
+    'fn_move_tournament_players_batch',
+    {
+      says: ['ok'],
+      named: (b) =>
+        Array.isArray(b.p_moves) &&
+        b.p_moves.length > 0 &&
+        b.p_moves.every((m) => isKey((m as { request_id?: unknown } | null)?.request_id)),
+      askAgainAtMs: LATE_REPLY_ASK_AGAIN_AT_MS,
+    },
+  ],
+]);
+
+const rpcOf = (input: unknown): string => RPC_PATH.exec(pathOf(input) ?? '')?.[1] ?? '';
+
+/** The keyed door this request goes through, only when the request names its receipt. */
+function keyedWrite(input: unknown, body: unknown): KeyedWriteDoor | undefined {
+  const door = KEYED_WRITE_DOORS.get(rpcOf(input));
+  if (door === undefined || typeof body !== 'string') return undefined;
+  try {
+    const parsed = JSON.parse(body) as Record<string, unknown> | null;
+    return parsed && typeof parsed === 'object' && door.named(parsed) ? door : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** When this request's copies are sent. */
+export function askAgainAtMs(input: unknown, body: unknown): readonly number[] {
+  return keyedWrite(input, body)?.askAgainAtMs ?? LATE_REPLY_ASK_AGAIN_AT_MS;
+}
+
 export type SavedAnswer = (response: Response) => Promise<boolean>;
 
-/** For a hand save, tells "saved" from every other answer; undefined for any other request. */
-export function handSaveAnswer(input: unknown): SavedAnswer | undefined {
-  const fields = HAND_SAVE_DOORS.get(RPC_PATH.exec(pathOf(input) ?? '')?.[1] ?? '');
+/**
+ * For a hand save, a purchase or a seat move, tells "saved" from every other
+ * answer; undefined for any other request.
+ */
+export function savedAnswer(input: unknown, body?: unknown): SavedAnswer | undefined {
+  const fields = HAND_SAVE_DOORS.get(rpcOf(input)) ?? keyedWrite(input, body)?.says;
   if (fields === undefined) return undefined;
   return async (response) => {
     if (!response.ok) return false;
+    if (fields.length === 0) return true;
     try {
       const body = (await response.clone().json()) as Record<string, unknown> | null;
       return fields.every((field) => body?.[field] === true);
@@ -166,7 +263,8 @@ function pathOf(input: unknown): string | null {
 export function mayAskAgain(
   input: unknown,
   method: string | undefined,
-  tableIsWaiting: boolean
+  tableIsWaiting: boolean,
+  body?: unknown
 ): boolean {
   const path = pathOf(input);
   if (path === null || !path.startsWith('/rest/v1/')) return false;
@@ -175,6 +273,7 @@ export function mayAskAgain(
     return (
       DOORS_A_TABLE_ALWAYS_WAITS_ON.has(rpc) ||
       HAND_SAVE_DOORS.has(rpc) ||
+      keyedWrite(input, body) !== undefined ||
       (tableIsWaiting && ASK_AGAIN_SAFE_RPCS.has(rpc))
     );
   const verb = (method ?? 'GET').toUpperCase();
@@ -226,7 +325,7 @@ export interface AnsweredRequest {
  * Rejects only when nothing is left that could answer. Every request still
  * open when this settles is aborted and stops counting as in flight.
  *
- * With `saved` (a hand save) the first answer that says "saved" wins, whoever
+ * With `saved` (a hand save, a purchase, a seat move) the first answer that says "saved" wins, whoever
  * gave it. A refusal waits for every open copy. If none says "saved", the
  * original's refusal is the answer only when every copy also answered; when a
  * copy's outcome is unknown, so is the save's, and the caller sends it again.
@@ -234,7 +333,8 @@ export interface AnsweredRequest {
 export function askAgainWhenTheReplyIsLate(
   send: (signal: AbortSignal) => Promise<Response>,
   parent: AbortSignal,
-  saved?: SavedAnswer
+  saved?: SavedAnswer,
+  askAgainAt: readonly number[] = LATE_REPLY_ASK_AGAIN_AT_MS
 ): Promise<AnsweredRequest> {
   return new Promise<AnsweredRequest>((resolve, reject) => {
     const open = new Map<AbortController, () => void>();
@@ -257,13 +357,12 @@ export function askAgainWhenTheReplyIsLate(
     };
     const onParentAbort = (): void => settle(() => reject(parent.reason));
 
-    /** A hand save answered something other than "saved", or one of its copies died. */
+    /** A saving request answered something other than "saved", or one of its copies died. */
     const settleUnsaved = (): void => {
       if (open.size > 0) return;
       const refusal = originalRefusal;
       if (refusal !== undefined && copyError === undefined) settle(() => resolve(refusal));
-      else
-        settle(() => reject(originalError ?? copyError ?? new Error('hand_save_outcome_unknown')));
+      else settle(() => reject(originalError ?? copyError ?? new Error('save_outcome_unknown')));
     };
 
     const launch = (isCopy: boolean): void => {
@@ -329,7 +428,7 @@ export function askAgainWhenTheReplyIsLate(
     }
     parent.addEventListener('abort', onParentAbort, { once: true });
     launch(false);
-    for (const at of LATE_REPLY_ASK_AGAIN_AT_MS) {
+    for (const at of askAgainAt) {
       const timer = setTimeout(() => {
         timers.delete(timer);
         if (settled) return;
