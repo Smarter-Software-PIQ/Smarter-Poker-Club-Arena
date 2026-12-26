@@ -458,8 +458,11 @@ INSERT INTO public.tournament_knockout_candidates(id,tournament_id,eliminated_us
   rebuy_prompt_until,table_id,seat_id,seat_joined_at,stack_after)
 SELECT gen_random_uuid(),'{TR}','{u}',7,gen_random_uuid(),'{'pending' if live else 'eliminated'}',
   {"now()+interval '1 hour'" if live else 'NULL'},'{table}',s.id,s.joined_at,0 FROM s;
-WITH w AS (SELECT s.id FROM public.table_seats s WHERE s.table_id='{table}' AND s.left_at IS NULL AND s.stack>0
-           ORDER BY s.id LIMIT 1)
+-- To a live player of the table, or of the event when a mixed run left the
+-- table with none: chips given to nobody would read as chips lost.
+WITH w AS (SELECT s.id FROM public.table_seats s JOIN public.tables tb ON tb.id=s.table_id
+            WHERE tb.tournament_id='{TR}' AND s.left_at IS NULL AND s.stack>0
+           ORDER BY (s.table_id='{table}') DESC, s.id LIMIT 1)
 UPDATE public.table_seats s SET stack=s.stack+1000 FROM w WHERE s.id=w.id;
 UPDATE public.tournament_players tp SET chips=s.stack FROM public.table_seats s
  WHERE s.user_id=tp.user_id AND s.left_at IS NULL AND tp.tournament_id='{TR}';
