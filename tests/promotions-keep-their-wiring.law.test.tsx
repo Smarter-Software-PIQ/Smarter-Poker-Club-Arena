@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -75,7 +75,6 @@ import {
   readLocalStartedMicroTasks,
   recordMicroTaskStart,
   rememberStartedMicroTask,
-  timesAreStated,
 } from '../src/lib/earnDiamondsFeed';
 import { campaignLine, normaliseCampaigns } from '../src/lib/promoCampaigns';
 
@@ -173,21 +172,6 @@ it('says a failure in words, never as a server code', async () => {
   expect((await answer('Please Wait A Minute')).error).toBe('Please Wait A Minute');
 });
 
-it('offers time choices only when partners state times', () => {
-  const offers = (minutes: (number | null)[]) =>
-    readEarnFeedBundle({
-      offers: minutes.map((estimatedMinutes, i) => ({
-        ...task,
-        id: `ogads:${i}`,
-        title: `Task ${i}`,
-        estimatedMinutes,
-      })),
-    }).offers;
-  expect(timesAreStated(offers(Array(30).fill(null)))).toBe(false);
-  expect(timesAreStated(offers([5, ...Array(29).fill(null)]))).toBe(false);
-  expect(timesAreStated(offers([5, 9, null, null]))).toBe(true);
-});
-
 it('names the date of an offer that opens more than six days away', () => {
   const at = new Date(Date.now() + 12 * 86_400_000);
   const line = (iso: string) =>
@@ -205,9 +189,22 @@ it('names the date of an offer that opens more than six days away', () => {
 });
 
 it('says what to do on the page that has no club', async () => {
+  // The tasks belong to the account, so they are here too (2026-12-25).
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ offers: [task] })))
+  );
+  mock.rpc.mockReset();
   page('/promotions');
   expect(await screen.findByText('Open A Club To See Its Offers')).toBeTruthy();
+  const pills = screen.getByRole('group', { name: 'Offer View' });
+  await waitFor(() => expect(pills.textContent).toContain('1Micro Tasks'));
+  fireEvent.click(within(pills).getByRole('button', { name: /Micro Tasks/ }));
+  expect(await screen.findByText('Puzzle King')).toBeTruthy();
+  expect(screen.queryByText('Open A Club To See Its Offers')).toBeNull();
   expect(mock.promotions).not.toHaveBeenCalled();
+  expect(mock.rpc).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
 });
 
 it('says when the club could not be read, and reads it again', async () => {

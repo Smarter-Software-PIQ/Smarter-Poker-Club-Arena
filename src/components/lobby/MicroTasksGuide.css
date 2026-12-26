@@ -1,0 +1,396 @@
+/* MICRO TASKS AND THE PAGE'S SEARCH (Dan, 2026-12-25): the one search box, How It
+   Works, the slim lines, the filter keys, what each card says to do, and where
+   each started task's Diamonds are. Arena workspace inks and rims only
+   (.claude/skills/smarter-design/SKILL.md). */
+
+/* ── The page's one search box ──────────────────────────────────────────── */
+.arena-workspace .promo-search ul {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.arena-workspace .promo-search ul button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 8px;
+  color: #f1f5fc;
+  text-align: left;
+  font:
+    700 14px/1.25 'Arial Narrow',
+    Arial,
+    sans-serif;
+  cursor: pointer;
+}
+.arena-workspace .promo-search ul button > :last-child {
+  flex: 0 0 auto;
+  color: #74dfff;
+  font-size: 12px;
+}
+.arena-workspace .promo-search ul button:active {
+  filter: brightness(1.25);
+}
+.arena-workspace :is(.promo-search, .micro-head, .micro-progress) button:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+/* 16px keeps a phone from zooming in on a field. */
+.arena-workspace :is(.promo-search, .micro-help) input,
+.arena-workspace .micro-tasks-search {
+  font-size: 16px;
+}
+
+.arena-workspace .promo-search {
+  margin: 7px 0;
+}
+.promo-search__box {
+  position: relative;
+}
+.arena-workspace .promo-search__box input {
+  padding-right: 68px;
+}
+.promo-search__box button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 60px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: #74dfff;
+  font:
+    700 13px/1 Arial,
+    sans-serif;
+  cursor: pointer;
+}
+.promo-search > p {
+  margin: 8px 3px;
+  color: #9fbacc;
+  font:
+    500 14px/1.35 Inter,
+    sans-serif;
+}
+
+/* ── The first task on the page with no club ────────────────────────────── */
+/* The offers list strips the rim from its plain rows; a card keeps its chrome. */
+.club-offers-list.promo-best > .micro-task-card {
+  margin-top: 10px;
+  padding: 0;
+  border: 2px solid transparent;
+  background:
+    linear-gradient(#001025, #001025) padding-box,
+    linear-gradient(120deg, #6b798b, #ebf5ff 26%, #64748a 55%, #c5d4e3 85%, #53657c) border-box;
+}
+
+.micro-guide {
+  padding: 10px 6px;
+  border: 1px solid #253e57;
+  background: #040d17;
+}
+.micro-guide__steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+.micro-guide__steps li > * {
+  display: block;
+}
+.micro-guide__steps b {
+  color: #74dfff;
+  font:
+    italic 900 24px/1.1 Arial,
+    sans-serif;
+}
+.micro-guide__steps strong {
+  color: #f1f5fc;
+  font:
+    800 14px/1.25 Inter,
+    sans-serif;
+}
+.micro-guide__steps li small {
+  margin: 2px 0 0;
+  color: #9fbacc;
+  font:
+    500 12px/1.3 Inter,
+    sans-serif;
+}
+
+/* ── The head of the view, kept short so the first task is on the first screen ── */
+.arena-workspace .club-offers-list > .micro-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid #253e57;
+}
+.arena-workspace .micro-head > .arena-section-title {
+  flex: 1;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 0 3px;
+  border: 0;
+}
+.micro-head > button {
+  /* A 44px target in a 34px row. */
+  min-height: 44px;
+  margin: -5px 0;
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  color: #74dfff;
+  font:
+    700 13px/1.2 Inter,
+    sans-serif;
+  cursor: pointer;
+}
+.club-offers-list > .micro-tasks-menu {
+  padding-top: 4px;
+}
+.micro-tasks-menu__header {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+.micro-tasks-menu__header > .arena-switch {
+  width: 100%;
+  margin: 2px 0 0;
+}
+.micro-line {
+  margin: 0;
+  color: #9fbacc;
+  font:
+    500 13px/1.35 Inter,
+    sans-serif;
+}
+.micro-line--goal {
+  color: #f1f5fc;
+  font-weight: 700;
+}
+.arena-workspace .micro-tasks-search {
+  margin-top: 6px;
+}
+/* Four equal keys, five once something is saved, always one row. */
+.arena-workspace .arena-switch.micro-tasks-keys {
+  margin: 4px 0 8px;
+}
+.arena-workspace .micro-tasks-keys > button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 6px 2px;
+  font-size: 14px;
+  line-height: 1.1;
+}
+
+/* ── What the card says before it is opened ─────────────────────────────── */
+.micro-steps {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #253e57;
+  background: #040d17;
+}
+.micro-steps > b {
+  color: #74dfff;
+  font:
+    800 14px/1.2 Inter,
+    sans-serif;
+}
+.micro-steps ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.micro-steps li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: baseline;
+  counter-increment: step;
+  color: #f1f5fc;
+  font:
+    600 16px/1.35 Inter,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.micro-steps li::before {
+  content: counter(step);
+  color: #74dfff;
+  font:
+    italic 900 20px/1 Arial,
+    sans-serif;
+}
+.micro-steps__words {
+  margin: 0;
+  color: #f1f5fc;
+  font:
+    500 15px/1.45 Inter,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.micro-effort {
+  padding: 3px 8px;
+  border: 1px solid #476079;
+  background: #0b1a2a;
+  color: #dce5ef;
+  font:
+    800 12px/1.2 Inter,
+    sans-serif;
+  white-space: nowrap;
+}
+.micro-effort[data-effort='easy'] {
+  border-color: #35d95a;
+  color: #c8ffd2;
+}
+.micro-facts {
+  display: grid;
+  gap: 5px;
+  color: #b6c8d6;
+  font:
+    600 13px/1.35 Inter,
+    sans-serif;
+}
+.micro-facts__pay {
+  color: #c8ffd2;
+  font-size: 14px;
+  text-wrap: balance;
+}
+.micro-facts__warnings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.micro-facts__warnings > span {
+  padding: 2px 7px;
+  border: 1px solid #476079;
+  color: #dce5ef;
+  font-size: 12px;
+}
+
+/* ── The open task: everything scrolls but the picture and the next press ── */
+.micro-task-modal__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.micro-task-modal__act {
+  flex: 0 0 auto;
+  border-top: 1px solid #244568;
+  background: #061830;
+}
+.micro-task-modal__act > .micro-task-modal__notice {
+  gap: 8px;
+  padding: 10px 14px;
+}
+.micro-task-modal__act .micro-task-modal__cta {
+  width: 100%;
+}
+.micro-task-modal__titles {
+  display: grid;
+  flex: 1;
+  gap: 8px;
+}
+
+/* ── Where are my Diamonds: one row for each started or finished task ───── */
+.arena-workspace .micro-progress {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 4px 10px;
+  padding: 8px;
+}
+.micro-progress__body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.micro-progress h4 {
+  margin: 0;
+  color: #f1f5fc;
+  font:
+    700 15px/1.25 Inter,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.micro-progress p {
+  margin: 0;
+  color: #9fbacc;
+  font:
+    500 13px/1.35 Inter,
+    sans-serif;
+}
+.micro-progress p b {
+  color: #74dfff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.arena-workspace .micro-progress__keys,
+.micro-progress > :is(.micro-help, .micro-help__said) {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+}
+.arena-workspace .arena-switch > .micro-progress__continue {
+  color: white;
+  background: linear-gradient(#1678ec, #064da9 52%, #082d60);
+}
+.arena-workspace .arena-switch > .micro-progress__continue::after {
+  border-image-source: var(--arena-active);
+}
+.micro-stage {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  color: #f1f5fc;
+  font:
+    600 13px/1.35 Inter,
+    sans-serif;
+}
+.micro-stage b {
+  padding: 2px 7px;
+  border: 1px solid #476079;
+  color: #dce5ef;
+  font:
+    800 12px/1.25 Inter,
+    sans-serif;
+}
+.micro-stage:is([data-stage='held'], [data-stage='waiting'], [data-stage='started']) b {
+  border-color: #74dfff;
+  color: #74dfff;
+}
+.micro-stage[data-stage='paid'] b {
+  border-color: #35d95a;
+  color: #c8ffd2;
+}
+.micro-stage:is([data-stage='not_paid'], [data-stage='reversed']) b {
+  border-color: #f02849;
+  color: #ff5b6e;
+}
+.micro-help label {
+  display: block;
+  margin-bottom: 4px;
+  color: #9fbacc;
+  font:
+    600 13px/1.3 Inter,
+    sans-serif;
+}
+.arena-workspace .micro-help p[role='alert'] {
+  margin-top: 6px;
+  color: #ff5b6e;
+}
+.arena-workspace .micro-help__said {
+  color: #c8ffd2;
+}

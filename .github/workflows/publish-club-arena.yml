@@ -115,7 +115,7 @@ jobs:
 
           COMPONENT=client
           if [ "$GITHUB_EVENT_NAME" = repository_dispatch ]; then COMPONENT="$REQUESTED_COMPONENT"; fi
-          case "$COMPONENT" in client|private-record-gateway|private-record-bootstrap|private-record-credentials|private-record-inspect|private-record-rebind) ;; *) echo '::error::Unknown publication component'; exit 1;; esac
+          case "$COMPONENT" in client|client-undo|private-record-gateway|private-record-bootstrap|private-record-credentials|private-record-inspect|private-record-rebind) ;; *) echo '::error::Unknown publication component'; exit 1;; esac
           echo "component=$COMPONENT" >> "$GITHUB_OUTPUT"
           echo "sha=$TARGET" >> "$GITHUB_OUTPUT"
           echo "Publishing target: ${TARGET:0:7}; current main: ${TIP:0:7}; trigger: ${GITHUB_SHA:0:7}"
@@ -326,6 +326,7 @@ jobs:
       ((always() &&
       needs.publish-needed.result == 'success' &&
       ((needs.publish-needed.outputs.component == 'private-record-gateway' && needs.build-record-gateway.result == 'success') ||
+       needs.publish-needed.outputs.component == 'client-undo' ||
        needs.publish-needed.outputs.component == 'private-record-bootstrap' ||
        needs.publish-needed.outputs.component == 'private-record-credentials' ||
        needs.publish-needed.outputs.component == 'private-record-inspect' ||

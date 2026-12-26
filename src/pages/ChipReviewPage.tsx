@@ -1,20 +1,27 @@
 /**
- * One chip dump flag and its two answers. The critical Messenger message links
- * here, so the owner can decide without opening a player's page. The server
- * decides who may read it and what a decision does (Dan 2026-12-25).
+ * One chip dump flag, the player association (Friends & Referrals), the full
+ * Hand Replayer showing every street, action and both hands involved, and the
+ * owner's two decision buttons. The critical Messenger message links here, so
+ * the owner can inspect the hand and decide on one screen (Dan 2026-12-25).
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { ArenaState } from '../components/ops/ArenaOps';
+import HandReplay, { type ReplaySource } from '../components/replay/HandReplay';
+import CardImage from '../components/table/CardImage';
+import { sortCardsByRank } from '../lib/tableCardDisplay';
 import {
   confirmChipDump,
   readChipDumpReview,
   releasePromoIntegrityCase,
+  type ChipDumpHandReplayPayload,
   type ChipDumpReview,
 } from '../services/PromoIntegrityService';
+import type { DeckCard, StoredCard } from '../utils/deckCards';
 import { formatWalletChips } from '../utils/format';
 import { reportError } from '../utils/errorReporter';
+import { buildReplay, replayInputFromRow, type HandHistoryRowLike } from '../utils/handReplay';
 import './ChipReviewPage.css';
 
 const when = (at: string) =>
@@ -23,6 +30,76 @@ const when = (at: string) =>
     dateStyle: 'medium',
     timeStyle: 'short',
   }) + ' Chicago';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function buildInspectionReplaySource(
+  payload: ChipDumpHandReplayPayload | null | undefined,
+  tableName: string | null,
+  anchorUserId: string
+): ReplaySource | null {
+  if (!payload || !isRecord(payload.row)) return null;
+  try {
+    const row = payload.row as HandHistoryRowLike;
+    const model = buildReplay(
+      replayInputFromRow(row, {
+        privateHoleCards: payload.private_hole_cards as Record<string, StoredCard[]>,
+        discardedCards: payload.discarded_cards as Record<string, StoredCard>,
+      })
+    );
+    if (model.players.length === 0) return null;
+    const showdownByUser = new Map<string, Record<string, unknown>>();
+    if (Array.isArray(row.showdown)) {
+      for (const entry of row.showdown) {
+        if (isRecord(entry) && typeof entry.user_id === 'string') {
+          showdownByUser.set(entry.user_id, entry);
+        }
+      }
+    }
+    const reveals: Record<string, { mucked?: boolean } | undefined> = {};
+    for (const player of model.players) {
+      const entry = showdownByUser.get(player.userId);
+      reveals[player.userId] = entry ? { mucked: entry.mucked === true } : undefined;
+    }
+    return {
+      model,
+      sharedTable: null,
+      tableName: tableName || 'Table',
+      handNumber: model.handNumber,
+      gameType:
+        typeof row.game_variant === 'string' && row.game_variant
+          ? row.game_variant.toUpperCase()
+          : 'NLH',
+      viewerId: anchorUserId,
+      reveals,
+      viewerFacts: null,
+      inspectAllCards: true,
+    };
+  } catch (failure) {
+    reportError(failure, 'ChipReviewPage.replay');
+    return null;
+  }
+}
+
+function playerCardsFor(source: ReplaySource | null, userId: string): DeckCard[] {
+  const player = source?.model.players.find((item) => item.userId === userId);
+  const raw = player?.hole ?? player?.privateHole ?? null;
+  return raw && raw.length > 0 ? sortCardsByRank(raw) : [];
+}
+
+function playerOutcomeFor(source: ReplaySource | null, userId: string): string {
+  if (!source) return '';
+  const sd = source.model.showdown.find((item) => item.userId === userId && item.boardIndex === 0);
+  if (sd?.handName) return sd.handName;
+  const folded = source.model.streets.some((st) =>
+    st.rows.some((row) => row.userId === userId && row.verb === 'fold')
+  );
+  if (folded) return 'Folded';
+  const player = source.model.players.find((item) => item.userId === userId);
+  return player && player.won > 0 ? 'Won Pot' : '';
+}
 
 export default function ChipReviewPage() {
   const { caseId = '' } = useParams();
@@ -58,6 +135,14 @@ export default function ChipReviewPage() {
     return () => request.current?.abort();
   }, [load]);
 
+  const replaySource = useMemo(
+    () =>
+      review
+        ? buildInspectionReplaySource(review.hand_replay, review.table_name, review.loser_id)
+        : null,
+    [review]
+  );
+
   const decide = async (release: boolean) => {
     if (saving) return;
     // A release cannot be taken back, so it asks for a second tap.
@@ -81,12 +166,18 @@ export default function ChipReviewPage() {
 
   const loser = review?.loser || 'Unknown Player';
   const winner = review?.winner || 'Unknown Player';
+  const loserCards = review ? playerCardsFor(replaySource, review.loser_id) : [];
+  const winnerCards = review ? playerCardsFor(replaySource, review.winner_id) : [];
+  const boardCards = replaySource?.model.boards[0] ?? [];
+  const loserOutcome = review ? playerOutcomeFor(replaySource, review.loser_id) : '';
+  const winnerOutcome = review ? playerOutcomeFor(replaySource, review.winner_id) : '';
+
   return (
     <main className="arena-workspace chip-review">
       <ArenaWorkspaceHeader
         area="integrity"
         title="Chip Dump Review"
-        summary="One Hand Was Flagged. Release The Chips, Or Confirm It Was A Dump."
+        summary="Inspect Player Associations, Both Dealt Hands, And The Full Hand Replay Before Deciding."
       />
       {error && (
         <ArenaState
@@ -129,6 +220,34 @@ export default function ChipReviewPage() {
               </div>
             </dl>
           </section>
+
+          {review.association && (
+            <section className="arena-case" aria-labelledby="chip-review-association">
+              <h2 className="arena-section-title" id="chip-review-association">
+                Player Association (Friends &amp; Referrals)
+              </h2>
+              <p
+                className={
+                  review.association.associated
+                    ? 'chip-review__assoc-badge chip-review__assoc-badge--flagged'
+                    : 'chip-review__assoc-badge'
+                }
+              >
+                {review.association.summary}
+              </p>
+              <dl className="chip-review__facts">
+                <div>
+                  <dt>Friends</dt>
+                  <dd>{review.association.friends}</dd>
+                </div>
+                <div>
+                  <dt>Referrals</dt>
+                  <dd>{review.association.referrals}</dd>
+                </div>
+              </dl>
+            </section>
+          )}
+
           <section className="arena-case" aria-labelledby="chip-review-decision">
             <h2 className="arena-section-title" id="chip-review-decision">
               {review.status === 'pending' ? 'Your Decision' : 'Decided'}
@@ -154,6 +273,66 @@ export default function ChipReviewPage() {
               </div>
             )}
           </section>
+
+          {replaySource && (
+            <section className="arena-case" id="replayer" aria-labelledby="chip-review-replayer">
+              <h2 className="arena-section-title" id="chip-review-replayer">
+                Hand Replayer &amp; Both Hands Involved
+              </h2>
+              <div className="chip-review__hands-grid">
+                <div className="chip-review__hand-box">
+                  <div className="chip-review__hand-meta">
+                    <strong>{loser}</strong>
+                    <span>
+                      Lost {formatWalletChips(review.amount)}
+                      {loserOutcome ? ` · ${loserOutcome}` : ''}
+                    </span>
+                  </div>
+                  <div className="chip-review__cards">
+                    {loserCards.length > 0 ? (
+                      loserCards.map((card, index) => (
+                        <CardImage key={`loser-${index}`} card={card} size="xs" />
+                      ))
+                    ) : (
+                      <span>Cards Not Recorded</span>
+                    )}
+                  </div>
+                </div>
+                <div className="chip-review__hand-box">
+                  <div className="chip-review__hand-meta">
+                    <strong>{winner}</strong>
+                    <span>Won Pot{winnerOutcome ? ` · ${winnerOutcome}` : ''}</span>
+                  </div>
+                  <div className="chip-review__cards">
+                    {winnerCards.length > 0 ? (
+                      winnerCards.map((card, index) => (
+                        <CardImage key={`winner-${index}`} card={card} size="xs" />
+                      ))
+                    ) : (
+                      <span>Cards Not Recorded</span>
+                    )}
+                  </div>
+                </div>
+                {boardCards.length > 0 && (
+                  <div className="chip-review__hand-box">
+                    <div className="chip-review__hand-meta">
+                      <strong>Final Board</strong>
+                      <span>Pot {formatWalletChips(replaySource.model.potTotal)}</span>
+                    </div>
+                    <div className="chip-review__cards">
+                      {boardCards.map((card, index) => (
+                        <CardImage key={`board-${index}`} card={card} size="xs" />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="chip-review__replayer-frame">
+                <HandReplay source={replaySource} />
+              </div>
+            </section>
+          )}
+
           <section className="arena-case" aria-labelledby="chip-review-players">
             <h2 className="arena-section-title" id="chip-review-players">
               These Two Players

@@ -149,7 +149,7 @@ describe('the MTT add-on is one persisted deadline', () => {
     expect(offer).toContain('this.offerAddOnsWhileTheFieldIsHeld(rotated, heldPurchaseEndsAt)');
     expect(offer).not.toContain("supabase.rpc('process_tournament_rebuy'");
     expect(heldOffer).toMatch(
-      /const mayContinue = \(\) =>[\s\S]*?!isMaintenanceFrozen\(\) &&[\s\S]*?this\.eliminationMutationAllowed\(\) &&[\s\S]*?this\.addOnBreakHoldsTheField\(Date\.now\(\)\)/
+      /const mayContinue = \(\) => \{\s+const nowMs = Date\.now\(\);\s+return \(\s+!isMaintenanceFrozen\(\) &&\s+this\.eliminationMutationAllowed\(\) &&\s+\(\(nowMs < passEndsAt && this\.addOnBreakHoldsTheField\(nowMs\)\) \|\|/
     );
     expect(heldOffer).toMatch(
       /while \(nextIndex < horseRows\.length && mayContinue\(\)\) \{[\s\S]*?supabase\.rpc\('process_tournament_rebuy'/

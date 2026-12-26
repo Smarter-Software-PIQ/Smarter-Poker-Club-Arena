@@ -196,6 +196,7 @@
     "src/engine/HorseHoldemTournamentJamByRole.data.ts": {
       "options": [
         "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+        "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams",
         "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole"
       ],
       "whose": "pooled",

@@ -78,6 +78,7 @@ function table(opts: { parks: boolean; heldOriginal: boolean; running?: boolean 
     isPreparedOriginalHeldAtTerminalCloseout: vi.fn(() => state.held),
     getF06RetainedPermit: () => ({ binding: { permit_id: id(5), hand_number: '1' } }),
     releaseTerminalCloseoutPause: vi.fn(),
+    setCloseoutHoldKind: vi.fn(),
   };
 }
 
@@ -154,6 +155,8 @@ describe('law 1: the authority, not the park, lifts a boundary it does not need'
     expect(held.releaseTerminalCloseoutPause).toHaveBeenCalledTimes(1);
     expect(parked.releaseTerminalCloseoutPause).toHaveBeenCalledTimes(1);
     expect(m.advanceHandForHandBarrier).toHaveBeenCalledTimes(1);
+    // Nobody was owed this stop: the watch is told so before the gate opens.
+    expect(parked.setCloseoutHoldKind).toHaveBeenCalledWith('balance_park');
     expect(rpc.settle).not.toHaveBeenCalled();
     expect(m.tournamentFinished).toBe(false);
   });
@@ -282,7 +285,7 @@ describe('law 2: a field at its tickets keeps every proof', () => {
 describe('law 3: a release is never refused for a dealer the boundary no longer owns', () => {
   it('a recorded dealer that stopped and was never replaced does not keep the field parked', () => {
     const { m, held, parked, stopped } = satelliteThirty({ stoppedDealer: true });
-    expect(m.releaseSatelliteQualifierBoundary(4)).toBe(true);
+    expect(m.releaseSatelliteQualifierBoundary(4, true)).toBe(true);
     expect(m.satelliteQualifierBoundaryPending).toBe(false);
     expect(held.releaseTerminalCloseoutPause).toHaveBeenCalledTimes(1);
     expect(parked.releaseTerminalCloseoutPause).toHaveBeenCalledTimes(1);
@@ -295,7 +298,7 @@ describe('law 3: a release is never refused for a dealer the boundary no longer 
     const { m, held, parked } = satelliteThirty();
     const replacement = table({ parks: true, heldOriginal: false });
     m.tableEngines.set(HELD, replacement);
-    expect(m.releaseSatelliteQualifierBoundary(4)).toBe(true);
+    expect(m.releaseSatelliteQualifierBoundary(4, true)).toBe(true);
     expect(m.satelliteQualifierBoundaryPending).toBe(false);
     expect(replacement.releaseTerminalCloseoutPause).toHaveBeenCalledTimes(1);
     expect(parked.releaseTerminalCloseoutPause).toHaveBeenCalledTimes(1);
@@ -306,18 +309,18 @@ describe('law 3: a release is never refused for a dealer the boundary no longer 
     const { m, parked } = satelliteThirty();
     const late = table({ parks: true, heldOriginal: false });
     m.tableEngines.set(id(7), late);
-    expect(m.releaseSatelliteQualifierBoundary(4)).toBe(true);
+    expect(m.releaseSatelliteQualifierBoundary(4, true)).toBe(true);
     expect(late.releaseTerminalCloseoutPause).toHaveBeenCalledTimes(1);
     expect(parked.releaseTerminalCloseoutPause).toHaveBeenCalledTimes(1);
   });
 
   it('only a moved generation or a stopped manager refuses', () => {
     const { m, held } = satelliteThirty();
-    expect(m.releaseSatelliteQualifierBoundary(3)).toBe(false);
+    expect(m.releaseSatelliteQualifierBoundary(3, true)).toBe(false);
     expect(m.satelliteQualifierBoundaryPending).toBe(true);
     expect(held.releaseTerminalCloseoutPause).not.toHaveBeenCalled();
     m.isRunning = () => false;
-    expect(m.releaseSatelliteQualifierBoundary(4)).toBe(false);
+    expect(m.releaseSatelliteQualifierBoundary(4, true)).toBe(false);
     expect(m.satelliteQualifierBoundaryPending).toBe(true);
   });
 
@@ -326,7 +329,7 @@ describe('law 3: a release is never refused for a dealer the boundary no longer 
     held.releaseTerminalCloseoutPause = vi.fn(() => {
       throw new Error('fence already torn down');
     });
-    expect(m.releaseSatelliteQualifierBoundary(4)).toBe(true);
+    expect(m.releaseSatelliteQualifierBoundary(4, true)).toBe(true);
     expect(parked.releaseTerminalCloseoutPause).toHaveBeenCalledTimes(1);
     expect(m.satelliteQualifierBoundaryPending).toBe(false);
     expect(rpc.report).toHaveBeenCalledWith(
@@ -352,7 +355,7 @@ describe('law 4: a held boundary that cannot decide pages its reason', () => {
     m.holdSatelliteQualifierBoundary();
     expect(m.satelliteQualifierBoundaryHeldSinceMs).toBe(1_000_000);
     expect(m.satelliteBoundaryHeldMs(1_045_000)).toBe(45_000);
-    m.releaseSatelliteQualifierBoundary(m.satelliteQualifierBoundaryGeneration);
+    m.releaseSatelliteQualifierBoundary(m.satelliteQualifierBoundaryGeneration, true);
     expect(m.satelliteBoundaryHeldMs(1_045_000)).toBe(0);
   });
 
@@ -411,7 +414,7 @@ describe('law 4: a held boundary that cannot decide pages its reason', () => {
     m.noteSatelliteBoundaryPending('frozen', t0 + AFTER * 10);
     expect(alerts.raise).not.toHaveBeenCalled();
     freeze.frozen = false;
-    m.releaseSatelliteQualifierBoundary(4);
+    m.releaseSatelliteQualifierBoundary(4, true);
     m.noteSatelliteBoundaryPending('after_release', t0 + AFTER * 10);
     expect(alerts.raise).not.toHaveBeenCalled();
   });
@@ -450,7 +453,7 @@ describe('law 4: a held boundary that cannot decide pages its reason', () => {
       wake: 'hand_completion',
     });
     await m.drainLifecycleJobs();
-    expect(m.releaseSatelliteQualifierBoundary(4)).toBe(true);
+    expect(m.releaseSatelliteQualifierBoundary(4, true)).toBe(true);
     expect(writes.filter((w) => w.resolved)).toHaveLength(0);
     const startedAt = m.satelliteBoundaryLastReleaseMs + 1;
     for (const [tableId, start] of [

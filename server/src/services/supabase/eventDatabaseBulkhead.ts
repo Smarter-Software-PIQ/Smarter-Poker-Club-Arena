@@ -448,6 +448,7 @@ export const EVENT_DB_SERIALIZED_REBUY_RPCS: ReadonlySet<string> = new Set([
   'fn_claim_tournament_bounty_elimination',
   'fn_collect_bounty',
   'fn_close_tournament_entry_window',
+  'fn_close_tournament_addon_period',
   'fn_sweep_pending_tournament_bounties',
   'fn_f06_begin_break',
   'fn_f06_request_park',

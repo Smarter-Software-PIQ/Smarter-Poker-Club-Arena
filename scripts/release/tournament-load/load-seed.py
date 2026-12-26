@@ -60,12 +60,22 @@ def main():
             header = next(csv.reader(source))
         columns = ",".join(f'"{c}"' for c in header)
         code, error = run(
-            "SET session_replication_role = replica;\nBEGIN;\n"
+            # One table's triggers are suspended for its own load, as the Backup's
+            # seed does. Replica mode would do on most tables, but production's
+            # money tables refuse it on any Supabase database, this copy included.
+            "BEGIN;\nCREATE TEMP TABLE _modes ON COMMIT DROP AS WITH RECURSIVE r(oid) AS ("
+            f"SELECT '{relation}'::regclass::oid UNION ALL "
+            "SELECT i.inhrelid FROM pg_inherits i JOIN r ON i.inhparent = r.oid) "
+            "SELECT t.tgrelid, t.tgname, t.tgenabled FROM pg_trigger t JOIN r ON r.oid = t.tgrelid;\n"
+            f"ALTER TABLE {relation} DISABLE TRIGGER ALL;\n"
             f"CREATE TEMP TABLE _seed (LIKE {relation}) ON COMMIT DROP;\n"
             + copy("_seed", columns, path)
             + "SELECT string_agg(quote_ident(attname), ',' ORDER BY attnum) AS c FROM pg_attribute "
             f"WHERE attrelid = '{relation}'::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '' \\gset\n"
-            f"INSERT INTO {relation} (:c) OVERRIDING SYSTEM VALUE SELECT :c FROM _seed;\nCOMMIT;\n"
+            f"INSERT INTO {relation} (:c) OVERRIDING SYSTEM VALUE SELECT :c FROM _seed;\n"
+            "SELECT format('ALTER TABLE ONLY %s %s TRIGGER %I', tgrelid::regclass, CASE tgenabled "
+            "WHEN 'D' THEN 'DISABLE' WHEN 'O' THEN 'ENABLE' WHEN 'R' THEN 'ENABLE REPLICA' "
+            "ELSE 'ENABLE ALWAYS' END, tgname) FROM _modes \\gexec\nCOMMIT;\n"
         )
         if code:
             empty.append(name)

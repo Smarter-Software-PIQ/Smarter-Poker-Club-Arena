@@ -180,10 +180,11 @@ function run(command, args, cwd) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { classifyGitChanges, listedClientServerTests } = await import('./classify-ci-changes.mjs');
+  const { classifyGitChanges, listedClientServerTests, testedBaseOfStep } =
+    await import('./classify-ci-changes.mjs');
   const result = classifyGitChanges({
     cwd: REPO_ROOT,
-    base: process.env.CI_BASE_SHA,
+    base: testedBaseOfStep(REPO_ROOT),
     head: process.env.CI_HEAD_SHA,
   });
   if (!result.complete) {

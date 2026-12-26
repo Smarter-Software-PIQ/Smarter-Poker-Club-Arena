@@ -10,7 +10,10 @@
 import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TournamentManagerBase, addOnHorsesOutOfTime } from './TournamentManagerBase.js';
-import { tournamentAddOnBreakUnservedTotal } from '../observability/engineInstruments.js';
+import {
+  tournamentAddOnBreakSlowTotal,
+  tournamentAddOnBreakUnservedTotal,
+} from '../observability/engineInstruments.js';
 import { ELIMINATION_SWEEP_STUCK_MS } from './eliminationLock.js';
 import type { GameServer } from '../GameServer.js';
 import { supabase } from '../services/supabase.js';
@@ -720,6 +723,8 @@ it.each(['tournament_players', 'tables', 'table_seats'])(
 // The field's promo fees are readied beside the purchases; it sells nothing.
 const feesReady = { data: { ok: true, ready: 0, cursor: null, done: true }, error: null } as any;
 
+const noOrders = { data: { ok: false, reason: 'addon_period_not_open' }, error: null } as any;
+
 class BatchHarness extends Harness {
   protected override useBatchHorseAddOns(): boolean {
     return true;
@@ -736,6 +741,7 @@ it('asks again at once for the horses a batch did not reach, and never twice for
   let calls = 0;
   vi.spyOn(supabase, 'rpc').mockImplementation((async (name: string, args: any) => {
     if (name === 'fn_ca_ready_tournament_addon_fees') return feesReady;
+    if (name === 'fn_ca_order_tournament_horse_addons') return noOrders;
     expect(name).toBe('fn_process_tournament_horse_addons_batch');
     calls++;
     await new Promise((done) => setTimeout(done, 4_000));
@@ -765,6 +771,7 @@ it('moves on when a batch answers with nobody, instead of asking the same horses
   let calls = 0;
   vi.spyOn(supabase, 'rpc').mockImplementation((async (name: string) => {
     if (name === 'fn_ca_ready_tournament_addon_fees') return feesReady;
+    if (name === 'fn_ca_order_tournament_horse_addons') return noOrders;
     calls++;
     await new Promise((done) => setTimeout(done, 100));
     return { data: { ok: true, taken: 0, completed: 0, results: [] }, error: null } as any;
@@ -780,14 +787,24 @@ it('moves on when a batch answers with nobody, instead of asking the same horses
  * The database as it is: one purchase of the event at a time, 100 ms each, with
  * a round trip around every call and nothing at all done while a reply travels.
  */
-function laneDatabase(receipts: Set<string>, purchaseMs: number, tripMs: number) {
+function laneDatabase(
+  receipts: Set<string>,
+  purchaseMs: number,
+  tripMs: number,
+  takesOrders = false
+) {
   let lane = Promise.resolve();
-  const seen = { inFlight: 0, max: 0, readied: [] as any[] };
+  const seen = { inFlight: 0, max: 0, readied: [] as any[], ordered: [] as string[] };
   const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
   vi.spyOn(supabase, 'rpc').mockImplementation((async (name: string, args: any) => {
     if (name === 'fn_ca_ready_tournament_addon_fees') {
       seen.readied.push(args);
       return feesReady;
+    }
+    if (name === 'fn_ca_order_tournament_horse_addons') {
+      if (!takesOrders) return noOrders;
+      seen.ordered.push(...args.p_user_ids);
+      return { data: { ok: true, ordered: args.p_user_ids.length }, error: null } as any;
     }
     expect(name).toBe('fn_process_tournament_horse_addons_batch');
     seen.max = Math.max(seen.max, ++seen.inFlight);
@@ -901,4 +918,90 @@ it('starts readying the fees while the last hands are still being played, before
   await m.addOnFeesReady;
   expect(m.addOnPeriodTriggered).toBe(false);
   expect(names).toEqual(Array(3).fill('fn_ca_ready_tournament_addon_fees'));
+});
+
+// 2026-12-25: on December 24 the break ended with 113 Horses still in line. A
+// Horse recorded while the break is open is served, and the tables and the pool
+// wait for it.
+it('serves every Horse ordered in time, holds the tables and the pool for them, then lets go', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-25T02:53:00Z'));
+  const endMs = Date.now() + 10_000;
+  const f = field(240);
+  const db = laneDatabase(f.receipts, 100, 100, true);
+  const m = new BatchHarness(10_000, 'addon_break') as any;
+  const heldUntil: number[] = [];
+  m.tableEngines = new Map([
+    ['t', { holdDealingUntil: (ms: number) => heldUntil.push(ms), resumeDealing: () => {} }],
+  ]);
+  m.finalizeAfterAddOn = vi.fn();
+  const missed = tournamentAddOnBreakUnservedTotal.get();
+  const pass = m.offer();
+  await vi.advanceTimersByTimeAsync(10_050);
+  expect(f.receipts.size).toBeLessThan(240);
+  await m.finishAddOnBreak();
+  await m.drivePersistedAddOnDeadline(false);
+  expect(m.addOnBreakActive).toBe(true);
+  expect(heldUntil.at(-1)).toBeGreaterThan(Date.now());
+  expect(m.finalizeAfterAddOn).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(await pass).toEqual({ offered: 240, more: false });
+  expect(new Set(db.ordered)).toEqual(new Set(f.ids));
+  expect(tournamentAddOnBreakUnservedTotal.get()).toEqual(missed);
+  expect(m.addOnOrdersAreOpen()).toBe(false);
+  expect(Date.now()).toBeGreaterThan(endMs);
+});
+
+it('stops waiting for orders before the database does, however slow the line is', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-25T02:53:00Z'));
+  const f = field(600);
+  laneDatabase(f.receipts, 1_000, 100, true);
+  const m = new BatchHarness(10_000, 'addon_break') as any;
+  const pass = m.offer();
+  await vi.advanceTimersByTimeAsync(10_000 + TournamentManagerBase.ADD_ON_ORDER_GRACE_MS);
+  expect(m.addOnOrdersAreOpen()).toBe(false);
+  await vi.runAllTimersAsync();
+  await pass;
+  expect(f.receipts.size).toBeLessThan(600);
+  expect(TournamentManagerBase.ADD_ON_ORDER_GRACE_MS).toBeLessThan(60_000);
+});
+
+it('a database that takes no orders ends the offer at the deadline, as before', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-25T02:53:00Z'));
+  const f = field(240);
+  laneDatabase(f.receipts, 100, 100);
+  const m = new BatchHarness(10_000, 'addon_break') as any;
+  const pass = m.offer();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(m.addOnOrdersAreOpen()).toBe(false);
+  await vi.runAllTimersAsync();
+  expect((await pass).more).toBe(true);
+  // The batches already sent finish; no other starts.
+  expect(f.receipts.size).toBeLessThanOrEqual(
+    100 +
+      TournamentManagerBase.BATCH_HORSE_ADD_ON_IN_FLIGHT *
+        TournamentManagerBase.BATCH_HORSE_ADD_ON_CHUNK_SIZE
+  );
+});
+
+it.each([
+  [80, 0],
+  [500, 1],
+])('a field of %i in a 60 s break is reported slow %i times', async (count, slow) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-25T02:53:00Z'));
+  const f = field(count);
+  laneDatabase(f.receipts, 100, 100, true);
+  const total = async () =>
+    (await (tournamentAddOnBreakSlowTotal as any).get()).values?.[0]?.value ??
+    (tournamentAddOnBreakSlowTotal as any).get();
+  const before = await total();
+  const m = new BatchHarness(60_000, 'addon_break');
+  const pass = m.offer();
+  await vi.runAllTimersAsync();
+  await pass;
+  expect(f.receipts.size).toBe(count);
+  expect(Number(await total()) - Number(before)).toBe(slow);
 });

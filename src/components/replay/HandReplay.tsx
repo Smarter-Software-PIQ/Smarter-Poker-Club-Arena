@@ -124,6 +124,11 @@ export interface ReplaySource {
   reveals?: Record<string, { mucked?: boolean } | null | undefined>;
   /** The viewer's own all-in equity / EV facts, for the rundown (Phase 2). */
   viewerFacts?: HeroHandFacts | null;
+  /**
+   * Authorized integrity review (server-gated via fn_ca_chip_dump_review):
+   * reveals every dealt seat's hole cards face-up across every street.
+   */
+  inspectAllCards?: boolean;
 }
 
 interface HandReplayProps {
@@ -372,6 +377,7 @@ function Felt({
   motion,
   heroId,
   privateOwnerTag,
+  inspectAllCards = false,
   cardBack,
   showBB,
 }: {
@@ -383,6 +389,7 @@ function Felt({
   heroId: string | null;
   /** The tag on the hero's unshown cards: "Yours", or the sender's name on a shared replay. */
   privateOwnerTag: string;
+  inspectAllCards?: boolean;
   cardBack?: string;
   showBB: boolean;
 }) {
@@ -461,14 +468,14 @@ function Felt({
            a player replaying their own hand watched two card backs in their
            seat until the showdown frame. Everyone else's stay face-down until
            the record shows them. */
-        const own = isHero ? (p.hole ?? p.privateHole) : null;
+        const own = inspectAllCards || isHero ? (p.hole ?? p.privateHole) : null;
         const showPrivate = !revealed && !!own && own.length > 0;
         const bet = frame.committed[p.seat] || 0;
         const stack = frame.stacks[p.seat];
         const isWinner = frame.isShowdown && winners.has(p.seat);
         const folding = motion.fold === p.seat;
         // A seat whose cards were already face-up (the viewer's own) has nothing to flip.
-        const flipping = motion.flip.includes(p.seat) && !isHero;
+        const flipping = motion.flip.includes(p.seat) && !isHero && !inspectAllCards;
         const chipsIn = motion.chipsIn === p.seat;
         const deadIn = motion.deadIn === p.seat ? (frame.row?.amount ?? 0) : 0;
         const sweeping = motion.sweep.includes(p.seat) ? (prev?.committed[p.seat] ?? 0) : 0;
@@ -524,7 +531,11 @@ function Felt({
               {isFolded && !isActive && (
                 <span className="hr-seat__act hr-seat__act--fold">Fold</span>
               )}
-              {showPrivate && <span className="hr-seat__private">{privateOwnerTag}</span>}
+              {showPrivate && (!inspectAllCards || !p.hole) && (
+                <span className="hr-seat__private">
+                  {inspectAllCards ? 'Not Shown' : privateOwnerTag}
+                </span>
+              )}
               {isFacing && facing && (
                 <span className="hr-facing" aria-label="What This Seat Was Facing">
                   <span className="hr-facing__call">To Call {money(facing.toCall)}</span>
@@ -1257,6 +1268,7 @@ export default function HandReplay({
             badge={variant}
             viewerFacts={source.viewerFacts}
             privateOwnerTag={privateOwnerTag}
+            inspectAllCards={source.inspectAllCards === true}
             cardBack={propCardBack ?? source.sharedTable?.cardBack}
           />
         </div>
@@ -1282,6 +1294,7 @@ export default function HandReplay({
                   motion={motion}
                   heroId={heroId}
                   privateOwnerTag={privateOwnerTag}
+                  inspectAllCards={source.inspectAllCards === true}
                   appearance={source.sharedTable ?? null}
                   showStackInBB={showBB}
                   playing={isPlaying}
@@ -1301,6 +1314,7 @@ export default function HandReplay({
                   motion={motion}
                   heroId={heroId}
                   privateOwnerTag={privateOwnerTag}
+                  inspectAllCards={source.inspectAllCards === true}
                   cardBack={propCardBack ?? source.sharedTable?.cardBack}
                   showBB={showBB}
                 />

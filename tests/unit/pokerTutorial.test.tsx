@@ -293,6 +293,15 @@ describe('Poker Arena tutorial admission and replay', () => {
     );
     await waitFor(() => expect(opened).toHaveBeenCalledWith(false));
   });
+
+  it('opens the Geeves tutorial on /?welcome=chips after welcome gift verification', async () => {
+    render(
+      <MemoryRouter initialEntries={['/?welcome=chips']}>
+        <PendingInviteForward />
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(false));
+  });
 });
 
 describe('Install The Web App', () => {

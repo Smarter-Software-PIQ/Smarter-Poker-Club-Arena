@@ -131,6 +131,8 @@ function fullEntry(): HorseDecisionRecordEntry {
       ],
       // the actions the hand held when an early look was asked (replay33, 2026-12-25)
       earlyLookActions: 7,
+      // the sat-out opponents still in the hand (seat37, 2026-12-25)
+      satOutSeats: [3, 5],
     }
   );
   if (entry === null) throw new Error('fixture refused');
@@ -168,6 +170,7 @@ describe('a stored decision record keeps every entry field', () => {
       'ba',
       'in',
       'el',
+      'so',
       'rs',
     ])
       expect(HORSE_DECISION_RECORD_ENTRY_FIELDS).toContain(f);
@@ -194,10 +197,11 @@ describe('a stored decision record keeps every entry field', () => {
       ov: { h: -1, v: 30 },
       om: { v: -1, d: 'p', n: 6, h: 64 },
       el: -1,
+      so: 3,
       rs: 0,
     } as unknown as HorseDecisionRecordEntry;
     const cleaned = horseDecisionRecordRow(HAND, META, [{ userId: 'h1', entry: junk }], ROSTER);
-    for (const f of ['w', 'gs', 'cs', 'hi', 'ov', 'om', 'el', 'rs'])
+    for (const f of ['w', 'gs', 'cs', 'hi', 'ov', 'om', 'el', 'so', 'rs'])
       expect(cleaned!.decisions[0]).not.toHaveProperty(f);
   });
 

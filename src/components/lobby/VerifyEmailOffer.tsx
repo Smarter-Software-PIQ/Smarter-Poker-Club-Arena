@@ -44,7 +44,12 @@ export default function VerifyEmailOffer({ onTap }: { onTap: () => void }) {
     setMessage(words);
   }
   return (
-    <button type="button" disabled={state === 'sending'} onClick={() => void send()}>
+    <button
+      type="button"
+      data-find="verify_email"
+      disabled={state === 'sending'}
+      onClick={() => void send()}
+    >
       {state === 'sent' ? 'Send The Email Again' : 'Verify Your Email'}
       <small role="status">{state === 'sending' ? 'Sending Your Email' : message}</small>
     </button>

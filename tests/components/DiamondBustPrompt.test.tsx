@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import DiamondBustPrompt from '../../src/components/games/DiamondBustPrompt';
 import type { FirstDepositOffer } from '../../src/hooks/useFirstDepositOffer';
 import type { PromoCampaign } from '../../src/lib/promoCampaigns';
@@ -17,6 +17,11 @@ const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   request: vi.fn(),
   retainExit: false,
+  feed: vi.fn(),
+}));
+vi.mock('../../src/lib/earnDiamondsFeed', () => ({
+  readEarnDiamondsFeed: state.feed,
+  visibleStarters: (feed: { starters?: string[] }) => feed.starters ?? [],
 }));
 vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: state.user }) }));
 vi.mock('../../src/hooks/useDiamondGamesEntry', () => ({
@@ -53,6 +58,8 @@ beforeEach(() => {
   state.navigate.mockClear();
   state.request.mockClear();
   state.retainExit = false;
+  state.feed.mockReset();
+  state.feed.mockResolvedValue({ starters: [] });
 });
 
 describe('Diamond Spins bust invitation', () => {
@@ -249,5 +256,32 @@ describe('the first deposit bonus leads when the club offers one', () => {
     bust({ bust_prompt: true, member_chips: 0, diamonds: 25 });
     fireEvent.click(screen.getByRole('button', { name: 'Request Chips From Your Agent' }));
     expect(state.navigate).toHaveBeenCalledWith('/clubs/club-a/cashier');
+  });
+
+  it('offers a quick task to a player who cannot afford a spin, reading the tasks only once shown', async () => {
+    state.feed.mockResolvedValue({ starters: ['ogads:1'] });
+    state.deposit = { settled: false, offer: null };
+    const view = bust({ bust_prompt: false, out_of_chips: true, member_chips: 0, diamonds: 3 });
+    expect(state.feed).not.toHaveBeenCalled();
+    state.deposit = { settled: true, offer };
+    view.rerender(<DiamondBustPrompt clubId="club-a" />);
+    // Its place is kept from the start, so nothing moves under a thumb.
+    expect(document.querySelector('.diamond-bust-prompt__task')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Earn Diamonds With A Quick Task' }));
+    expect(state.navigate).toHaveBeenCalledWith('/clubs/club-a/promotions?view=micro');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('offers no quick task when there is none, or to a player who can spin', async () => {
+    state.deposit = { settled: true, offer };
+    bust({ bust_prompt: false, out_of_chips: true, member_chips: 0, diamonds: 3 });
+    await act(async () => undefined);
+    expect(state.feed).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Earn Diamonds With A Quick Task')).not.toBeInTheDocument();
+    cleanup();
+    sessionStorage.clear();
+    bust({ bust_prompt: true, member_chips: 0, diamonds: 40 });
+    await act(async () => undefined);
+    expect(state.feed).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,4 +1,5 @@
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
+import AccountMicroTasks from '../components/lobby/AccountMicroTasks';
 import ClubPromotions, { type PromoView } from '../components/lobby/ClubPromotions';
 import { buildClubTriviaFreerollHref } from '../trivia/triviaLiveBannerModel';
 import InstallGuideButtons from '../components/navigation/InstallGuideButtons';
@@ -91,7 +92,20 @@ function PromotionsAccount({
   /* ONE PILL MENU FILTERS THE WHOLE PAGE (Dan, 2026-12-22): Active, Upcoming,
      Micro Tasks, All Offers. It opens on All Offers so nothing is hidden until
      the player asks for less. */
-  const [view, setView] = usePlayerPreference<PromoView>('PromotionsPage:view', 'all');
+  const [savedView, saveView] = usePlayerPreference<PromoView>('PromotionsPage:view', 'all');
+  /* A door may ask for one view (?view=micro) without changing the player's own choice. */
+  const [askedView, setAskedView] = useState<PromoView | null>(null);
+  useEffect(() => {
+    setAskedView(new URLSearchParams(location.search).get('view') === 'micro' ? 'micro' : null);
+  }, [location.key, location.search]);
+  const view = askedView ?? savedView;
+  const setView = useCallback(
+    (next: PromoView) => {
+      setAskedView(null);
+      saveView(next);
+    },
+    [saveView]
+  );
   const filter: 'all' | 'active' | 'upcoming' = view === 'micro' ? 'all' : view;
   const [showReferral, setShowReferral] = useState(false);
   /* Each pill counts the cards its view shows, plus the club's announced events. */
@@ -101,6 +115,10 @@ function PromotionsAccount({
     micro: number;
   } | null>(null);
   const offersCount = memberOffers ?? { active: 0, upcoming: 0, micro: 0 };
+  const onAccountTasks = useCallback(
+    (micro: number) => setMemberOffers({ active: 0, upcoming: 0, micro }),
+    []
+  );
   const [guide, setGuide] = useState<InstallPlatform>();
   useEffect(() => setGuide(undefined), [location.key]);
   const [visiblePromoCards, setVisiblePromoCards] = useState(new Set<number>());
@@ -477,7 +495,7 @@ function PromotionsAccount({
           ] as const
         ).map(([key, label, total]) => (
           <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
-            <b>{loading || (clubId && user?.id && !memberOffers) ? '-' : formatInt(total)}</b>
+            <b>{loading || (user?.id && !memberOffers) ? '-' : formatInt(total)}</b>
             <span>{label}</span>
           </button>
         ))}
@@ -498,12 +516,15 @@ function PromotionsAccount({
         </section>
       )}
       {user?.id && !clubId && (
+        <AccountMicroTasks userId={user.id} view={view} onView={setView} onCount={onAccountTasks} />
+      )}
+      {user?.id && !clubId && view !== 'micro' && (
         <section className="arena-case arena-ops-case club-offers-list" aria-label="Choose A Club">
           <h2 className="arena-section-title">Club Offers</h2>
           <ArenaState
             tone="empty"
             title="Open A Club To See Its Offers"
-            message="Deposit Bonuses, Micro Tasks And Free Events Belong To A Club."
+            message="Deposit Bonuses And Free Events Belong To A Club."
             actions={
               <button type="button" onClick={() => navigate('/')}>
                 My Clubs
@@ -541,6 +562,7 @@ function PromotionsAccount({
           onSummary={setMemberOffers}
           view={view}
           onView={setView}
+          announced={promotions}
           pokerAlias={profileOwner === user.id ? pokerAlias : null}
         />
       )}
@@ -617,6 +639,7 @@ function PromotionsAccount({
                     key={promo.id}
                     className={`promo-row arena-ledger-row${visiblePromoCards.has(index) ? ' promo-row--shown' : ''}`}
                     data-type={promo.type}
+                    data-find={promo.id}
                   >
                     <button
                       type="button"

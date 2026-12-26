@@ -1,5 +1,9 @@
 {
-  "tables": ["ca_promo_freeroll_payout_receipts", "ca_promo_expiry_reminders"],
+  "tables": [
+    "ca_promo_freeroll_payout_receipts",
+    "ca_promo_expiry_reminders",
+    "promo_notice_expiry_48h"
+  ],
   "functions": [
     "fn_ca_promo_record_leaderboard_winnings_grant",
     "fn_ca_promo_send_expiry_reminders",

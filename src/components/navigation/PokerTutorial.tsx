@@ -33,13 +33,13 @@ export default function PokerTutorial({ club, onReplayEnd, install }: Props) {
   // A positive answer sets storage while the tutorial is still on screen.
   // Evaluate the initial marker only on entry, never on each lobby render.
   const attempted = useMemo(() => !!account && alreadyAnswered(account), [account]);
+  const isPlainOrWelcomeChips = !hash && (!search || search === '?welcome=chips');
   const ready =
     !done &&
     !!account &&
     canWatchTutorial(pathname) &&
     (replay ||
-      (!search &&
-        !hash &&
+      (isPlainOrWelcomeChips &&
         !attempted &&
         (club ? isClubLanding(pathname, workspace) : pathname === '/')));
   const turn = usePromptTurn('poker-tutorial', ready);

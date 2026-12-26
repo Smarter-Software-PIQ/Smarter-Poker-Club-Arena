@@ -1,4 +1,4 @@
-/** The wallet names the next unlock, and giving up a promo says what goes and what stays. */
+/** The wallet names the whole 4x, and giving up a promo says what goes and what stays. */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,9 +32,6 @@ const answer = {
   percent: 32,
   wallet: 130,
   cashable: 45,
-  next_unlock_fees: 70,
-  next_unlock_chips: 25,
-  unlocked_so_far: 25,
   next_expiry_at: null,
 };
 const show = () =>
@@ -51,23 +48,23 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('promo quarters and Give Up Promo', () => {
-  it('names the fees to the next unlock and what is unlocked already', () => {
+describe('the whole 4x and Give Up Promo', () => {
+  it('names one figure: all the fees left, for all the free chips', () => {
     render(
       <MemoryRouter>
         <PromoPlayThroughFigure summary={parsePromoPlayThrough(answer)} inlineDetails />
       </MemoryRouter>
     );
-    expect(screen.getByTestId('promo-next-unlock')).toHaveTextContent(
-      '70.00 More In Fees Unlocks Your Next 25.00'
-    );
-    expect(screen.getByText('25.00 Unlocked So Far')).toBeInTheDocument();
+    expect(
+      screen.getByText('Pay 270.00 More In Fees To Cash Out Your 75.00 Free Chips')
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Your Next|So Far|Quarter|Step/);
   });
 
-  it('shows the next unlock on the wallet without opening the help', () => {
+  it('shows it on the wallet without opening the help', () => {
     show();
-    expect(screen.getByTestId('promo-next-unlock-line')).toHaveTextContent(
-      '70.00 More In Fees Unlocks 25.00'
+    expect(screen.getByTestId('promo-cash-out-line')).toHaveTextContent(
+      'Pay 270.00 More In Fees To Cash Out Your 75.00 Free Chips'
     );
   });
 

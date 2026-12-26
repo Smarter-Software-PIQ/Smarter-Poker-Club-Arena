@@ -57,6 +57,7 @@ export default function PromoCampaignCard({
     return (
       <a
         className="promo-card"
+        data-find={c.id}
         data-action={campaignAction(c)}
         href={'/hub/verify-phone?next=' + next}
         onClick={() => onOpened?.(c)}
@@ -70,6 +71,7 @@ export default function PromoCampaignCard({
     return (
       <a
         className="promo-card"
+        data-find={c.id}
         data-action={campaignAction(c)}
         href={text}
         onClick={() => onText?.(c)}
@@ -92,6 +94,7 @@ export default function PromoCampaignCard({
     <button
       type="button"
       className={campaignIsAhead(c) ? 'promo-card promo-card--ahead' : 'promo-card'}
+      data-find={c.id}
       data-action={campaignAction(c)}
       aria-expanded={opensBBJModal || to || claim || setup ? undefined : open}
       disabled={busy && claim}

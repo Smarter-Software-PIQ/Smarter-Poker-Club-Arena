@@ -1,3 +1,4 @@
+import { satOutOpponentSeats } from '../engine/HorseEveryOpponentSatOut.js';
 import { publicMemoryDomainFromRules } from '../engine/HorsePublicMemoryDomain.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -159,6 +160,9 @@ export interface LightningHorseDecision {
    *  snapshot this decision was asked on (HorseDecisionRecord `el`). An early look decides before the seat's turn; its
    *  fold lands at the turn, after the seats in between have acted. Never a decision input. */
   earlyLookActions?: number;
+  /** RECORD ONLY (seat37, 2026-12-25): the sat-out opponents still in the hand when the snapshot was asked
+   *  (HorseDecisionRecord `so`); never a decision input. */
+  satOutSeats?: number[];
 }
 
 /** The physical engine's snapshot of this turn, for this horse. */
@@ -319,6 +323,12 @@ export async function decideLightningHorse(
     const ownVpip = horseDecisionOwnVpipOf(snapshot.gameState);
     // RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`); never a decision input.
     const knowledgeHeld = opponentKnowledgeHeldBySeat(snapshot.gameState, snapshot.player.user_id);
+    // RECORD ONLY (2026-12-25, seat37): the sat-out opponents still in the hand (`so`); never a decision input.
+    const satOutSeats = satOutOpponentSeats(
+      snapshot.gameState.players,
+      snapshot.player.user_id,
+      snapshot.gameState.dealtSeatIds
+    );
     const fast = await lane().decideFast(snapshot, signal, {
       deadlineMs: horseDecisionDeadlineMs({
         actionTimeSeconds: turn.actionTimeSeconds,
@@ -335,6 +345,7 @@ export async function decideLightningHorse(
       ...(hudReadInstants ? { hudReadInstants } : {}),
       ...(ownVpip ? { ownVpip } : {}),
       ...(knowledgeHeld ? { knowledgeHeld } : {}),
+      ...(satOutSeats.length ? { satOutSeats } : {}),
       ...(turn.earlyLook === true
         ? { earlyLookActions: horseDecisionEarlyLookActionsOf(snapshot.gameState) }
         : {}),
@@ -415,7 +426,7 @@ export async function decideLightningHorse(
         omahaMathCore: recovered.omahaMathCore,
       });
     // 2026-11-19 (LIVEGRADE CR-1, hand 60117459): the liveness fold of a
-    // PLO4/PLO5 seat facing a person's wager on its own turn is priced first;
+    // PLO4/PLO5 seat facing a wager on its own turn is priced first;
     // a call that pays is taken. An early look keeps the liveness answer.
     const pricedCall =
       toCall > 0 && !turn.earlyLook && asked !== null

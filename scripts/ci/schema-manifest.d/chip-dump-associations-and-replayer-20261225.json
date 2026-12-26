@@ -1,0 +1,4 @@
+{
+  "_owner": "20261225234150, chip dump alerts report player associations and review includes hand replayer (Dan 2026-12-25). In the same pull request.",
+  "functions": ["fn_ca_chip_dump_player_association", "fn_ca_chip_dump_alert_message"]
+}

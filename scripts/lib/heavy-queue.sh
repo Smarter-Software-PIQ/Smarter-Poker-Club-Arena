@@ -520,17 +520,23 @@ hq_reap() {
   rm -f "$t" "$t.run" 2>/dev/null
 }
 
-# A short mutex around the ticket counter (mkdir is atomic). A mutex older
-# than 30 seconds belongs to a holder that died inside the critical section.
+# A short mutex around the ticket counter. A mutex older than 30 seconds
+# belongs to a holder that died inside the critical section.
+# MKDIR DOES NOT NAME THE WINNER (2026-12-25). Ubuntu 26.04 ships the Rust
+# coreutils, whose mkdir answers 0 to several callers that race for one folder
+# (23 of 400 tries of four callers; GNU and macOS 0). Two pushes then took the
+# same ticket. The winner is whoever creates mutex/owner under noclobber,
+# which is open(O_EXCL) in the kernel. The folder stays: checkouts from before
+# this change wait on it.
 hq_lock() {
   local q=$1 tries=0 age
-  while ! mkdir "$q/mutex" 2>/dev/null; do
+  while ! { mkdir "$q/mutex" 2>/dev/null && (set -C; : > "$q/mutex/owner") 2>/dev/null; }; do
     if [ -d "$q/mutex" ]; then
       age=$(stat -c %Y "$q/mutex" 2>/dev/null || stat -f %m "$q/mutex" 2>/dev/null)
       case "$age" in '' | *[!0-9]*) age=$(date +%s) ;; esac
       age=$(( $(date +%s) - age ))
       if [ "$age" -gt 30 ]; then
-        rmdir "$q/mutex" 2>/dev/null
+        hq_unlock "$q"
         continue
       fi
     elif ! [ -d "$q" ] || ! [ -w "$q" ]; then
@@ -546,7 +552,10 @@ hq_lock() {
   return 0
 }
 
-hq_unlock() { rmdir "$1/mutex" 2>/dev/null; }
+hq_unlock() {
+  rm -f "$1/mutex/owner" 2>/dev/null
+  rmdir "$1/mutex" 2>/dev/null
+}
 
 hq_failopen() {
   hq_say "WARNING: the heavy-job queue is unavailable ($1); running now without it, exactly as before the queue existed. No check is skipped."

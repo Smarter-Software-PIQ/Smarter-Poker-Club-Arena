@@ -3613,6 +3613,24 @@ groups:
             already settled at the server.
           runbook: 'docs/runbooks/client-errors.md'
 
+      # ── A person asked in time and got no add-on ─────────────────────
+      - alert: TournamentAddOnPeopleMissed
+        expr: poker_tournament_addon_people_missed_15m >= 1
+        for: 0m
+        labels:
+          severity: critical
+          component: tournament
+        annotations:
+          summary: '{{ $value }} people asked for a tournament add-on in time and did not get it'
+          description: |
+            Their page was refused, or had no answer, before the break ended.
+            Find who with SELECT received_at, user_id, message, context FROM
+            public.client_error_events WHERE code = 'ADDON_NOT_SERVED' ORDER BY
+            received_at DESC LIMIT 20. A purchase whose answer was lost may
+            still have been made: check tournament_players.add_on before
+            saying the player missed out. Never buy it for them afterwards.
+          runbook: 'docs/runbooks/addon-break-left-horses-unserved.md'
+
   # ═══════════════════════════════════════════════════════════════════════
   # HORSE BRAIN PHASE 15: OUT-OF-DOMAIN AND SILENCE ALARMS (2026-10-16)
   # ═══════════════════════════════════════════════════════════════════════

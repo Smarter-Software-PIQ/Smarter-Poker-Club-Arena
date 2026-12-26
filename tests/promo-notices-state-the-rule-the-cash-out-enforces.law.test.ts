@@ -29,8 +29,9 @@ const after = sql('promo_deposits_are_asked_for_reloaded');
 const triggers = sql('a_plinko_game_sends_one_promo_notice_at_the_end');
 const progress = sql('promo_grant_notices_progress_pushes');
 const crumbs = sql('_crumbs_close_a_promo_can_be_given_up');
-const words = sql('_promo_notices_name_the_quarters');
-/** The rule in force since 20261224210848: a quarter unlocks for a quarter of the fees. */
+const plinko = sql('_promo_notices_name_the_quarters');
+const words = sql('_promo_chips_cash_out_at_4x_in_one_piece');
+/** The pool of fees in force since 20261224210848. */
 const RULE = '_a_promo_unlocks_a_quarter_at_a_time_and_an_entry_fee_counts_.sql';
 const RULES = [
   FEES_ONCE,
@@ -81,6 +82,12 @@ beforeAll(() => {
       pick(after, 'public.fn_ca_promo_notice_profit_unlocked') +
       wiring(pick(crumbs, 'public.fn_ca_promo_grant_notice'))
   );
+  for (const name of [
+    'public.fn_ca_promo_unlock_paid',
+    'public.fn_ca_promo_unlock_is_due',
+    'public.fn_ca_promo_play_through_summary',
+  ])
+    now.play(pick(words, name));
 }, 240_000);
 afterAll(() => {
   old?.stop();
@@ -115,7 +122,7 @@ it('received, half, near and unlocked each name the exact fees that remain', () 
   now.play(`select l_new('a'); select l_dep('a',5); select l_promo('a',100);`);
   const [received] = told(now, 'a', 'received');
   expect(received).toBe(
-    'You Got 100 Free Chips. Every 100 In Fees Unlocks 25. Pay 400 In Fees To Cash Them All Out, Then 2x In Fees On What You Win With Them.'
+    'You Got 100 Free Chips. Play With All Of Them Right Away. Pay 400 In Fees To Cash Them All Out, Then 2x In Fees On What You Win With Them.'
   );
   for (const [fee, milestone, left] of [
     [250, 'half', 150],
@@ -130,21 +137,17 @@ it('received, half, near and unlocked each name the exact fees that remain', () 
   expect(asks('a', 105)).toContain('REFUSED');
   expect(told(now, 'a', 'unlocked')).toEqual([]);
   now.play(`select pay('a',0.01);`);
-  expect(told(now, 'a', 'unlocked')).toEqual(['25 Free Chips Are Now Unlocked.']);
+  expect(told(now, 'a', 'unlocked')).toEqual(['100 Free Chips Can Be Cashed Out Now.']);
   expect(asks('a', 105)).toContain('ALLOWED');
 });
 
-it('a quarter: the fees the notice names free exactly the chips it names', () => {
+it('the whole bill: a cent less frees nothing, the fees the notice names free every chip', () => {
   now.play(`select l_new('q'); select l_dep('q',5); select l_promo('q',50);`);
-  const [received] = told(now, 'q', 'received');
-  const [fee, chips] = [/Every (\d+(?:\.\d+)?) In Fees/, /Unlocks (\d+(?:\.\d+)?)\./].map((p) =>
-    number(received, p)
-  );
-  now.play(`select pay('q',${fee} - 0.01);`);
-  expect(asks('q', 5 + chips)).toContain('REFUSED');
+  const bill = number(told(now, 'q', 'received')[0], /Pay (\d+) In Fees/);
+  now.play(`select pay('q',${bill} - 0.01);`);
+  expect(asks('q', 5.01)).toContain('REFUSED');
   now.play(`select pay('q',0.01);`);
-  expect(asks('q', 5 + chips)).toContain('ALLOWED');
-  expect(asks('q', 5 + chips + 0.01)).toContain('REFUSED');
+  expect(asks('q', 55)).toContain('ALLOWED');
 });
 
 it('winnings: the notices state the 2x that is still owed on them, to the chip', () => {
@@ -156,7 +159,7 @@ it('winnings: the notices state the 2x that is still owed on them, to the chip',
   );
   now.play(`select pay('b',150);`);
   const [unlocked] = told(now, 'b', 'unlocked');
-  expect(unlocked).toContain('50 Free Chips Are Now Unlocked. The 50 You Won');
+  expect(unlocked).toContain('100 Free Chips Can Be Cashed Out Now. The 50 You Won');
   const owed = number(unlocked, /2x That In Fees, (\d+) In All/);
   now.play(`select pay('b',${owed} - 0.01);`);
   expect(now.wallet('b')).toMatchObject({ promo: 0, wins: 50 });
@@ -214,7 +217,7 @@ it('one function writes the rule, and it is written against the rule in force', 
   expect(pick(after, 'public.fn_ca_promo_emit_notice')).toContain(
     'smarter_private.promo_rule_words('
   );
-  expect(pick(words, 'public.fn_ca_promo_plinko_notice')).toContain(
+  expect(pick(plinko, 'public.fn_ca_promo_plinko_notice')).toContain(
     'smarter_private.promo_rule_words('
   );
   // A later change to the rule fails here until this law plays it too.

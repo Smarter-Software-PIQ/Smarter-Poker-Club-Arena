@@ -609,6 +609,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ github.sha }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           node scripts/ci/classify-ci-changes.mjs
           node scripts/ci/ui-test-selection.mjs scope
@@ -660,6 +661,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ github.sha }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/ci/run-docs-readers.mjs
 
       # A CHANGE TO THE GRADED CODE OF AN OPTION IS NAMED EARLY (2026-12-24). The
@@ -675,6 +677,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ github.sha }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/ci/graded-code-touch.mjs
 
       - name: UI selection proves presentation boundaries and retains unknown readers
@@ -715,9 +718,11 @@ jobs:
         if: steps.compile_scope.outputs.instructions_only != 'true'
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           NODE_OPTIONS: --max-old-space-size=6144
         run: |
-          if [ -n "$CI_BASE_SHA" ] && git diff --quiet "$CI_BASE_SHA" HEAD -- server/src server/eslint.promises.config.mjs server/tsconfig.json server/package-lock.json package-lock.json; then
+          base=$(node scripts/ci/tested-base.mjs)
+          if [ -n "$base" ] && git diff --quiet "$base" HEAD -- server/src server/eslint.promises.config.mjs server/tsconfig.json server/package-lock.json package-lock.json; then
             echo "No engine source changed; nothing to lint."
             exit 0
           fi
@@ -1514,6 +1519,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ github.sha }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           node scripts/ci/classify-ci-changes.mjs
           node scripts/ci/ui-test-selection.mjs scope
@@ -1571,6 +1577,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ github.sha }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           node scripts/ci/classify-ci-changes.mjs
           node scripts/ci/ui-test-selection.mjs scope

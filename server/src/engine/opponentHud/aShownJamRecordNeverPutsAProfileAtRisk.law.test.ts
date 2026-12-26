@@ -12,7 +12,9 @@
  *  (b) never enters the hand digest (the nightly verification's day sums) and never fails validHudProfile;
  *  (c) absent, leaves a profile exactly what it was: a hand that adds no shown re-jam writes no field, and every other
  *      part of a profile is the same with and without the record;
- *  (d) is read by no Horse decision (source law: no reader outside the record's own module and the profile writer);
+ *  (d) reaches a Horse decision through ONE door only: the default-OFF option
+ *      holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams, at its own node (source law: the files that name the
+ *      record are listed, and HorseLogic reads the decision's copy in one function behind the option's `=== true`);
  *  (g) is kept by one rule for every player, from shown jams only, as integer counts (no card).
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -167,7 +169,7 @@ describe('the shown re-jam record in the lifetime profile', () => {
   });
 });
 
-describe('the shown re-jam record is a record only (source law)', () => {
+describe('the shown re-jam record has one reader (source law)', () => {
   const SRC = fileURLToPath(new URL('../../', import.meta.url));
   const files: string[] = [];
   const walk = (dir: string) => {
@@ -179,25 +181,51 @@ describe('the shown re-jam record is a record only (source law)', () => {
     }
   };
   walk(SRC);
-  it('(d) no Horse decision reads it: only the record`s own modules (writer, backfill) and the profile writer name it', () => {
+  it('(d) only the declared option reads it: the record reaches a decision through ONE door, at that option`s node', () => {
     const naming = files.filter((p) =>
       /ShownJam|shownJam|SHOWN_JAM|STRONGEST_FIRST/.test(readFileSync(p, 'utf8'))
     );
     const allowed = [
+      // the record: writer, tier order, backfill, and the profile that holds it
       'engine/opponentHud/ShownJamBackfill.ts',
       'engine/opponentHud/ShownJamRecord.ts',
       'engine/opponentHud/ShownJamStrengthOrder.ts',
       'engine/opponentHud/OpponentHudProfile.ts',
+      // the one reader, holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams (default OFF): the store puts the
+      // one all-in opponent's counts into the request at the option's node, the worker installs them for that
+      // decision, the option's step prices on them
+      'services/OpponentHudStore.ts',
+      'engine/ServerTableEngineTurns.ts',
+      'engine/horseDecision/protocol.ts',
+      'engine/horseDecision/workerRuntime.ts',
+      'engine/opponentHud/ShownJamDecision.ts',
+      'engine/HorseHoldemTournamentJammersShownJams.ts',
+      'engine/HorseLogic.ts',
+      // the option's own name (its HorseDecideOpts field)
+      'engine/horseOptions/declared/holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams.opts.ts',
     ];
     expect(naming.map((p) => p.slice(SRC.length)).sort()).toEqual(allowed.sort());
-    // and nobody reads the profile's field by its name
+    // the profile's field itself is read by the profile writer, the backfill and the store's one snapshot function
     const readers = files
       .filter((p) => /\.sj\b/.test(readFileSync(p, 'utf8')))
       .map((p) => p.slice(SRC.length));
     expect(readers.sort()).toEqual([
       'engine/opponentHud/OpponentHudProfile.ts',
       'engine/opponentHud/ShownJamBackfill.ts',
+      'services/OpponentHudStore.ts',
     ]);
+    // HorseLogic reads the decision's copy in exactly one function, which returns its input unless the option is true
+    const logic = readFileSync(join(SRC, 'engine/HorseLogic.ts'), 'utf8');
+    expect(logic.split('decisionShownJamsOf(').length - 1).toBe(1);
+    const at = logic.indexOf('function holdemJammersShownJamsReference(');
+    const body = logic.slice(at, logic.indexOf('\nfunction ', at + 10));
+    expect(body).toContain('decisionShownJamsOf(');
+    expect(body).toMatch(
+      /if \(opts\.holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams !== true\) return decision;/
+    );
+    expect(body.indexOf('!== true) return decision;')).toBeLessThan(
+      body.indexOf('decisionShownJamsOf(')
+    );
   });
   it('(b) the digest and the profile check do not name the field', () => {
     const src = readFileSync(join(SRC, 'engine/opponentHud/OpponentHudProfile.ts'), 'utf8');

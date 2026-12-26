@@ -146,6 +146,14 @@ async function open(page: Page, attributes: string) {
   return errors;
 }
 
+// THE CASE IS TIMED BY ITS WORK (2026-12-25). A case here presses every figure on the table twice,
+// up to twenty presses with a redraw after each, under Playwright's one 30 second limit for a whole
+// case. Hosted WebKit machines run at half speed on some days (the same shard took 5.7 to 11.4
+// minutes), and this case then ran out of time half way with every step passing: #14476 and #14497
+// each paid for a second full run. Each press still has its own 5 second limit, so a click that
+// does nothing fails exactly as fast as before.
+test.describe.configure({ timeout: 120_000 });
+
 const press = async (page: Page, x: number, y: number) =>
   test.info().project.use.hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
 const middle = (box: { x: number; y: number; width: number; height: number }) =>

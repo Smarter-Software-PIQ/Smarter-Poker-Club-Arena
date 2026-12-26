@@ -22,7 +22,21 @@ export interface TournamentTimeBankAllowanceValue {
   unlimitedActivations?: boolean;
 }
 
-type TbSlot = TournamentTimeBankCacheEntry & { hasAllowance: boolean; hasAutoActivate: boolean };
+/**
+ * How long a cached allowance or auto-activate choice may answer for the database. It covers the
+ * start of an event and the table moves after it. A purchase or a use at another table reaches the
+ * next table this player sits at within this time.
+ */
+export const TOURNAMENT_TIME_BANK_CACHE_TTL_MS = 10 * 60_000;
+
+/** When each half was read from the database; null: never. */
+type TbSlot = TournamentTimeBankCacheEntry & {
+  allowanceReadAtMs: number | null;
+  autoActivateReadAtMs: number | null;
+};
+
+const freshRead = (readAtMs: number | null | undefined, nowMs: number): boolean =>
+  typeof readAtMs === 'number' && nowMs - readAtMs < TOURNAMENT_TIME_BANK_CACHE_TTL_MS;
 
 const levels = new Map<string, number>();
 const blindsByTournament = new Map<string, PublishedTournamentBlinds>();
@@ -136,8 +150,8 @@ export function seedTournamentTimeBankCache(
         extraSeconds: Math.max(0, Number(x.extraSeconds) || 0),
         unlimitedActivations: x.unlimitedActivations === true,
         autoActivate: x.autoActivate !== false,
-        hasAllowance: true,
-        hasAutoActivate: true,
+        allowanceReadAtMs: nowMs,
+        autoActivateReadAtMs: nowMs,
         updatedAtMs: nowMs,
       });
   }
@@ -159,8 +173,8 @@ export function setCachedTournamentTimeBankExtras(
       extraSeconds: Math.max(0, Number(a?.extraSeconds) || 0),
       unlimitedActivations: a?.unlimitedActivations === true,
       autoActivate: cur?.autoActivate ?? true,
-      hasAllowance: true,
-      hasAutoActivate: cur?.hasAutoActivate ?? false,
+      allowanceReadAtMs: nowMs,
+      autoActivateReadAtMs: cur?.autoActivateReadAtMs ?? null,
       updatedAtMs: nowMs,
     });
   }
@@ -180,8 +194,8 @@ export function setCachedTournamentAutoTimeBankPreferences(
       extraSeconds: cur?.extraSeconds ?? 0,
       unlimitedActivations: cur?.unlimitedActivations ?? false,
       autoActivate: on !== false,
-      hasAllowance: cur?.hasAllowance ?? false,
-      hasAutoActivate: true,
+      allowanceReadAtMs: cur?.allowanceReadAtMs ?? null,
+      autoActivateReadAtMs: nowMs,
       updatedAtMs: nowMs,
     });
   }
@@ -208,24 +222,26 @@ function lookupTb<T>(
 
 export function lookupCachedTournamentTimeBankExtras(
   tid: string | null | undefined,
-  uids: readonly string[]
+  uids: readonly string[],
+  nowMs = Date.now()
 ): { cached: Map<string, TournamentTimeBankAllowanceValue>; missingUserIds: string[] } {
   return lookupTb(
     tid,
     uids,
-    (e) => e.hasAllowance,
+    (e) => freshRead(e.allowanceReadAtMs, nowMs),
     (e) => ({ extraSeconds: e.extraSeconds, unlimitedActivations: e.unlimitedActivations })
   );
 }
 
 export function lookupCachedTournamentAutoTimeBankPreferences(
   tid: string | null | undefined,
-  uids: readonly string[]
+  uids: readonly string[],
+  nowMs = Date.now()
 ): { cached: Map<string, boolean>; missingUserIds: string[] } {
   return lookupTb(
     tid,
     uids,
-    (e) => e.hasAutoActivate,
+    (e) => freshRead(e.autoActivateReadAtMs, nowMs),
     (e) => e.autoActivate
   );
 }
@@ -237,7 +253,7 @@ export function decrementCachedTournamentTimeBankExtras(
   nowMs = Date.now()
 ): void {
   const e = tid && uid && owed > 0 ? tbByEvent.get(tid)?.get(uid) : undefined;
-  if (e?.hasAllowance) {
+  if (e && e.allowanceReadAtMs !== null) {
     e.extraSeconds = Math.max(0, e.extraSeconds - owed);
     e.updatedAtMs = nowMs;
   }
@@ -332,9 +348,12 @@ export async function warmTournamentTimeBankEntrants(
   }
   let warmed = 0;
   for (let i = 0; i < ids.length && isActive(); i += 200) {
+    const askedAtMs = Date.now();
     const missing = ids.slice(i, i + 200).filter((u) => {
       const e = tbByEvent.get(tid)?.get(u);
-      return !(e?.hasAllowance && e?.hasAutoActivate);
+      return !(
+        freshRead(e?.allowanceReadAtMs, askedAtMs) && freshRead(e?.autoActivateReadAtMs, askedAtMs)
+      );
     });
     if (!missing.length) continue;
     const [aRes, pRes] = await Promise.allSettled([

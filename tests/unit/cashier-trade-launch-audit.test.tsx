@@ -3509,7 +3509,7 @@ describe('Send Ticket uses the selected Player, Agent or Promo Wallet', () => {
       target: { value: 'promo_wallet' },
     });
     // Dan 2026-11-15: the terms sit behind the "?", never printed on the form.
-    const terms = 'Promo Chips Unlock In Four Equal Parts As Qualifying Fees Are Paid.';
+    const terms = 'All Promo Chips Received Can Be Played Right Away.';
     expect(dialog).not.toHaveTextContent(terms);
     const help = dialog.querySelector<HTMLDetailsElement>('.promo-chip-rules details')!;
     const panel = document.getElementById(

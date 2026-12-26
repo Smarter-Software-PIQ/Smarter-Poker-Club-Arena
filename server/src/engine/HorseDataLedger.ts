@@ -6973,7 +6973,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   receipt(
     'horse_fallback_priced_call',
     'ServerTableEngineTurns worker fallback and LightningHorse.decideLightningHorse catch (HorseOmahaFacingBetEquity.omahaFallbackPricedCall)',
-    "a PLO4/PLO5 cash postflop seat whose policy answer did not arrive while it faced a person's bet or raise, and whose liveness fold became the call because the calibrated equity times the measured realization beat the price (origin stays horse_fallback; LIVEGRADE CR-1, hand 60117459)",
+    'a PLO4/PLO5 cash postflop seat whose policy answer did not arrive while it faced a bet or raise, and whose liveness fold became the call because the calibrated equity times the measured realization beat the price (origin stays horse_fallback; LIVEGRADE CR-1, hand 60117459)',
     'V94'
   ),
   receipt(

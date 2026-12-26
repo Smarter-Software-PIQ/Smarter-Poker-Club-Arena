@@ -25,7 +25,9 @@ export default function PendingInviteForward() {
   const { search, hash } = useLocation();
   // A join/create link consumes its query before the invitation read finishes.
   // Remember that intent so the tutorial cannot displace the requested action.
-  const [plainArrival] = useState(!search && !hash);
+  // `?welcome=chips` is the post-verify-phone welcome landing, so it still
+  // opens the Geeves tutorial once any pending invite check clears.
+  const [plainArrival] = useState(!hash && (!search || search === '?welcome=chips'));
   const [inviteCleared, setInviteCleared] = useState(false);
 
   useEffect(() => {

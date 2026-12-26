@@ -22,3 +22,6 @@
   outline: 2px solid #75caff;
   outline-offset: 3px;
 }
+.diamond-bust-prompt__task {
+  min-height: 44px;
+}

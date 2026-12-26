@@ -259,6 +259,7 @@ import { TournamentMetrics } from './services/TournamentMetrics.js';
 import { HorseFleetMetrics } from './services/HorseFleetMetrics.js';
 import { seatFirstPrecheckPrometheusLines } from './services/seatFirstPrecheckMetrics.js';
 import { dbReplyPrometheusLines } from './services/supabase/dbReplyMetrics.js';
+import { lateReplyPrometheusLines } from './services/supabase/lateReplyAskAgain.js';
 import { SpinMetrics } from './services/SpinMetrics.js';
 import { ReplicationMetrics } from './services/ReplicationMetrics.js';
 import { HandOutboxListener } from './services/supabase/handOutboxListener.js';
@@ -4796,7 +4797,6 @@ export class GameServer {
     const refreshes: Promise<void>[] = [];
     for (const engine of this.tableEngines?.values() ?? []) {
       seenEngines.add(engine);
-      engine.invalidateOperatorFloorCache?.();
       refreshes.push(engine.refreshOperatorFloor());
     }
     for (const tm of this.tournamentEngines?.values() ?? []) {
@@ -4814,7 +4814,6 @@ export class GameServer {
           .tableEngines;
         if (mockEngines) {
           for (const engine of mockEngines.values()) {
-            engine.invalidateOperatorFloorCache?.();
             if (!seenEngines.has(engine)) {
               seenEngines.add(engine);
               refreshes.push(engine.refreshOperatorFloor());
@@ -5005,6 +5004,21 @@ export class GameServer {
     return this.weeklyPayoutRead;
   }
 
+  /**
+   * Realtime admits the table bindings of one channel together: one table outside the
+   * supabase_realtime publication refuses them all, and the channel still reports SUBSCRIBED.
+   * Two unpublished tables added here on 2026-12-24 silenced the weekly payout wake that way.
+   * The refusal arrives only as a `system` message, so it is read and reported.
+   */
+  private reportRefusedRealtimeBindings(channel: unknown, site: string): void {
+    const listen = (channel as { on?: unknown } | null)?.on;
+    if (typeof listen !== 'function') return;
+    listen.call(channel, 'system', {}, (message: { status?: unknown; message?: unknown }) => {
+      if (message?.status === 'error')
+        reportError(new Error(`realtime refused a channel: ${String(message.message)}`), site);
+    });
+  }
+
   private async startWeeklyPayout(): Promise<void> {
     if (this.weeklyPayoutChannel) return;
     const generation = this.weeklyPayoutGeneration;
@@ -5014,12 +5028,6 @@ export class GameServer {
         reportError(error, 'GameServer.weekly_payout_state_unknown')
       );
     });
-    const wakeOperatorFloor = bindToProcessRoot(() => {
-      if (!this.running || generation !== this.weeklyPayoutGeneration) return;
-      void this.invalidateAndRefreshAllOperatorFloors().catch((error) =>
-        reportError(error, 'GameServer.operator_floor_notification_refresh_failed')
-      );
-    });
     const channel = supabase
       .channel(`weekly-payout-owned:${INSTANCE_ID}:${generation}`)
       .on(
@@ -5027,18 +5035,7 @@ export class GameServer {
         { event: '*', schema: 'public', table: 'weekly_accounting_payout_pauses' },
         wake
       );
-    if (typeof channel?.on === 'function') {
-      channel.on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'ca_operator_floor_hold' },
-        wakeOperatorFloor
-      );
-      channel.on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'ca_engine_operator_commands' },
-        wakeOperatorFloor
-      );
-    }
+    this.reportRefusedRealtimeBindings(channel, 'GameServer.weekly_payout_channel');
     this.weeklyPayoutChannel = channel;
     channel.subscribe(
       bindToProcessRoot((status: string) => {
@@ -7830,6 +7827,7 @@ export class GameServer {
       // DatabaseRepliesLost / DatabaseWriteRetriesExhausted. See
       // services/supabase/dbReplyMetrics.ts.
       ...dbReplyPrometheusLines(),
+      ...lateReplyPrometheusLines(),
       // ── EVENT DATABASE BULKHEAD ──────────────────────────────────────
       // Per-event & fleet database concurrency protection (PR #11926). Read by
       // EventDbBulkheadSaturated / EventDbBulkheadOpen in alert-rules.yml.
@@ -12823,6 +12821,7 @@ export class GameServer {
         { event: 'UPDATE', schema: 'public', table: 'tournament_bounty_obligations' },
         onObligationChange
       );
+    this.reportRefusedRealtimeBindings(channel, 'GameServer.tournament_bounty_channel_error');
     this.tournamentBountyObligationChannel = channel;
     channel.subscribe(
       AsyncResource.bind((status: string) => {
@@ -13121,6 +13120,7 @@ export class GameServer {
           this.tournamentEngines.get(tournamentId)?.requestEliminationSweep('deal_vote');
         }, 'GameServer.managerWakes.dealVote')
       );
+    this.reportRefusedRealtimeBindings(channel, 'GameServer.tournament_manager_wake_channel_error');
     this.tournamentManagerWakeChannel = channel;
     channel.subscribe(
       AsyncResource.bind((status: string) => {

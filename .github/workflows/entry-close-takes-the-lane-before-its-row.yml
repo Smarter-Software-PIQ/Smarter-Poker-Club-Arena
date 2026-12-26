@@ -23,6 +23,8 @@ on:
       - scripts/ci/test-an-add-on-batch-keeps-what-it-bought-postgres.py
       - supabase/migrations/20261225055423_the_add_on_field_has_its_promo_fees_ready_before_the_break.sql
       - scripts/ci/test-add-on-fees-are-ready-before-the-break-postgres.py
+      - supabase/migrations/*_an_add_on_asked_for_in_time_is_served.sql
+      - scripts/ci/test-an-add-on-asked-in-time-is-served-postgres.py
 
 permissions:
   contents: read
@@ -49,6 +51,8 @@ jobs:
         run: python3 scripts/ci/test-an-add-on-batch-keeps-what-it-bought-postgres.py
       - name: The add-on field's promo fees are ready before the break
         run: python3 scripts/ci/test-add-on-fees-are-ready-before-the-break-postgres.py
+      - name: An add-on asked for in time is served
+        run: python3 scripts/ci/test-an-add-on-asked-in-time-is-served-postgres.py
       - name: Retain the regression evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

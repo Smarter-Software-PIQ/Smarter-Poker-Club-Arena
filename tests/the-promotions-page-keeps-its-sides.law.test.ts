@@ -38,7 +38,9 @@ it('keeps every owner panel on the tools side', () => {
 
 it('lists the tasks in their own view, behind one card in All Offers', () => {
   expect(page).toContain("{view === 'micro' && (");
-  expect(page).toContain("onClick={() => onView?.('micro')}");
+  // The one card is its own component, shared with a player who has no club (2026-12-25).
+  expect(page.split('<MicroTasksDoor')).toHaveLength(2);
+  expect(page).toContain("onOpen={() => onView?.('micro')}");
 });
 
 it('shows a figure only when it was read', () => {

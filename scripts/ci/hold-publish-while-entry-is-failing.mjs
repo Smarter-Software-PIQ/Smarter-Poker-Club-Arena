@@ -18,6 +18,10 @@
  *      example after a database repair): the verdict recorder resolves it.
  *   3. The alert is closed in Production Alerts as fixed or historical.
  *
+ * A client that was undone (client-undo.mjs, 2026-12-25) is held the same way
+ * under lane client-undo, or the next merge would publish it to players again.
+ * Admitting a client that names its fix closes that alert.
+ *
  * Three answers, never two (CLAUDE.md 10.86): an alert store or a release that
  * cannot be read refuses the publication, as the terms gate beside it does.
  */
@@ -25,7 +29,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { connectionOptions } from './check-terms-revision-publication.mjs';
+import { FLEET_TASK_ID, connectionOptions } from './check-terms-revision-publication.mjs';
+import { UNDO_ALERT, UNDO_SOURCE } from './client-undo.mjs';
 
 export const SOURCE = 'club-arena.post-deploy-e2e';
 export const ALERTS = Object.freeze({
@@ -34,6 +39,7 @@ export const ALERTS = Object.freeze({
   cashier: 'LiveCashierCheckFailing',
 });
 export const FIXES_FILE = 'ops/live-check-fixes.json';
+export const UNDO_LANE = 'client-undo';
 const SHA = /^[0-9a-f]{40}$/;
 const CLOSED = ['verified_fixed', 'historical'];
 
@@ -44,7 +50,7 @@ export function fixesFor(source, lane) {
   const ids = new Set();
   for (const fix of list) {
     if (
-      !ALERTS[fix?.lane] ||
+      !(ALERTS[fix?.lane] || fix?.lane === UNDO_LANE) ||
       !/^[a-z0-9-]{3,80}$/.test(fix.id || '') ||
       !String(fix.fixes || '').trim()
     )
@@ -76,6 +82,42 @@ export async function openEpisodes(client) {
     lane: Object.keys(ALERTS).find((lane) => ALERTS[lane] === row.alertname),
     failedReleases: [...new Set([row.head_sha, ...(row.failed_releases || [])])],
   }));
+}
+
+/** Clients that were taken away from players and not yet fixed. */
+export async function undoneClients(client) {
+  const { rows } = await client.query(
+    `SELECT e.event_key, e.payload->>'head_sha' AS head_sha
+       FROM public.operational_alert_events e
+      WHERE e.source = $1 AND e.alertname = $2 AND e.status = 'firing'
+        AND coalesce(e.investigation_status, '') <> ALL($3::text[])
+        AND NOT EXISTS (SELECT 1 FROM public.operational_alert_events done
+                         WHERE done.source = e.source AND done.event_key = e.event_key || ':resolved'
+                           AND done.last_received_at >= e.last_received_at)
+      ORDER BY e.id`,
+    [UNDO_SOURCE, UNDO_ALERT, CLOSED]
+  );
+  return rows.map((row) => ({
+    lane: UNDO_LANE,
+    key: row.event_key,
+    failedReleases: [row.head_sha],
+  }));
+}
+
+export async function closeUndo(client, undone, target) {
+  for (const { key, failedReleases } of undone)
+    await client.query('SELECT public.fn_record_operational_alert($1,$2,$3,$4,$5,$6::jsonb)', [
+      UNDO_SOURCE,
+      `${key}:resolved`,
+      UNDO_ALERT,
+      'resolved',
+      'critical',
+      JSON.stringify({
+        target_task_id: FLEET_TASK_ID,
+        resolves: key,
+        summary: `Client ${String(target).slice(0, 10)} names its fix for ${failedReleases[0].slice(0, 10)} and was admitted; publishing resumed`,
+      }),
+    ]);
 }
 
 /**
@@ -139,7 +181,10 @@ async function main() {
     client = new Client(connectionOptions(process.env.DATABASE_URL, ca));
     client.on('error', () => {});
     await client.connect();
-    verdict = decide(await openEpisodes(client), mine, readListAt);
+    const undone = await undoneClients(client);
+    verdict = decide([...(await openEpisodes(client)), ...undone], mine, readListAt);
+    if (undone.length && !verdict.held.length)
+      await closeUndo(client, undone, process.env.TARGET_SHA);
   } catch {
     // Credential-free on purpose: pg errors can include connection details.
     verdict = null;
@@ -155,11 +200,11 @@ async function main() {
   }
   for (const { lane, fixes } of verdict.passing)
     console.log(
-      `The live ${lane} check is failing and this client carries its fix (${fixes.join(', ')}); admitted.`
+      `${lane === UNDO_LANE ? 'A client was undone' : `The live ${lane} check is failing`} and this client carries its fix (${fixes.join(', ')}); admitted.`
     );
   for (const { lane, failedReleases } of verdict.held)
     console.error(
-      `::error::Held: the live ${lane} check is failing for players on ${failedReleases.map((s) => s.slice(0, 10)).join(', ')}, and this client names no fix for it. The published client is unchanged. A fix publishes by adding an entry to ${FIXES_FILE}; see PUBLISHING.md, "When a live entry check fails".`
+      `::error::Held: ${lane === UNDO_LANE ? 'players were taken off' : `the live ${lane} check is failing for players on`} ${failedReleases.map((s) => s.slice(0, 10)).join(', ')}, and this client names no fix for it. The published client is unchanged. A fix publishes by adding an entry to ${FIXES_FILE}; see PUBLISHING.md, "When a live entry check fails".`
     );
   if (verdict.held.length) process.exitCode = 1;
   else if (!verdict.passing.length)
