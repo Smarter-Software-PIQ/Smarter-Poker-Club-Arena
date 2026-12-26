@@ -1,0 +1,77 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaOpponentAveragesComeFromPeople",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO lead-26 worker pooled42 2026-12-25 (owner, 2026-11-26: the stats need to be used against human players, not horses). Default off (read === true). PLO4 and PLO5, cash and tournaments (no tournament cells of their own: they read the game's). PLO6 is unchanged. The averages a decision reads about a player it does not know (OPPONENT_EXPLOIT_ENVELOPE: 1,000 Horses, no person) are people's for the length of the decision, by table size: no person above a fifth of a cell, clock folds out, a thin cell carried by a broader people cell and never by a Horse's. Every reader of the envelope takes them. The envelope's edges stay measured on Horses, and the presumed-aggressor line does not move. Every opponent alike: no identity input. No database read, no boot work, no random draw.",
+    "since": "2026-12-25",
+    "receipts": [
+      {
+        "key": "omaha_opponent_people_averages_read",
+        "consumer": "HorseLogic.decideOnPeopleAverages + HorseOpponentPeopleAverages.withPeopleMeans (omahaOpponentAveragesComeFromPeople)",
+        "note": "default-off omahaOpponentAveragesComeFromPeople: the decision read at least one opponent average measured on people",
+        "since": "2026-12-25"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_opponent_people_averages_decided"]
+  },
+  "omahaGameScope": true,
+  "omahaBasis": {
+    "kind": "exempt",
+    "exemption": "input",
+    "why": "the population averages an opponent's own rates are read beside (played, raised, first in, 3-bet, fold to a 3-bet, bet when checked to, fold to a bet, river call): measured on people instead of on Horses. An input of every priced comparison that reads the opponent envelope; it decides no action"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_opponent_people_averages_read": {
+      "kind": "exempt",
+      "exemption": "input",
+      "why": "the population averages an opponent's own rates are read beside (played, raised, first in, 3-bet, fold to a 3-bet, bet when checked to, fold to a bet, river call): measured on people instead of on Horses. An input of every priced comparison that reads the opponent envelope; it decides no action"
+    }
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "a read prior: the averages an opponent's own record is read beside, measured on people (default OFF)"
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOpponentPeopleAveragesOmaha.json": "people's averages in PLO4 and PLO5 cash behind HorseOpponentPeopleAverages.ts (server/scripts/opponent-people-averages-fit.ts)"
+  },
+  "measuredTables": {
+    "src/engine/HorseOpponentPeopleAveragesOmaha.json": {
+      "options": ["omahaOpponentAveragesComeFromPeople"],
+      "whose": "people",
+      "measures": "PLO4 and PLO5 cash hands with a person seated (no bomb pot): people's rate of each of the eight opponent statistics by table size, counted by the live counters' own code; a fold the clock made is counted for nobody and no person holds more than a fifth of a cell",
+      "fitWindow": {
+        "from": "2026-11-07",
+        "to": "2026-12-21",
+        "recorded": "its source field (31219 hands, 66 people); Nov 7 00:00 to Dec 22 00:00 Chicago, pull kind plo-raw"
+      },
+      "horseShare": 0,
+      "horseShareRecorded": "the fit counts a player only when he is a person (countHand); there is no Horse cell to fall to",
+      "playChangedBy": ["^(omaha|plo|horse)"],
+      "fit": "opponent-people-averages-omaha"
+    }
+  },
+  "costLaw": "engine/aStrangerIsGuessedToPlayLikePeople.law.test.ts",
+  "actedReceipts": {
+    "none": "an input option: omaha_opponent_people_averages_read says a people average was read, never that an action changed; the change is read by the replay of the option off and on"
+  },
+  "league": [
+    {
+      "name": "{variant}_omaha_opponent_people_averages",
+      "variants": ["plo4", "plo5"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "omahaOpponentAveragesComeFromPeople": true
+      },
+      "b": {}
+    }
+  ],
+  "shadowStage": {
+    "games": [4, 5],
+    "streets": ["preflop", "flop", "turn", "river"],
+    "companions": []
+  }
+}
