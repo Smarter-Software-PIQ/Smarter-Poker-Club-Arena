@@ -1,4 +1,4 @@
--- @live-proof: SELECT position('ca-hand:' IN pg_get_functiondef('smarter_private.hand_submission_dispose_refused_vacated(uuid,uuid)'::regprocedure)) > 0;
+-- @live-proof: (SELECT position('ca-hand:' IN pg_get_functiondef('smarter_private.hand_submission_dispose_refused_vacated(uuid,uuid)'::regprocedure)) > 0)
 --
 -- 20261226024815_a_dead_cash_hand_is_closed_on_the_first_ask.sql
 --
