@@ -424,7 +424,7 @@ export async function resolveSatelliteSeatPromises(
   const targetIds = [
     ...new Set(
       rows
-        .filter((r) => !(Number(r.guaranteed_prize) > 0))
+        .filter((r) => Math.floor(Number(r.satellite_seats) || 0) > 0)
         .map(satelliteTargetIdOf)
         .filter((id): id is string => id !== null)
     ),
@@ -434,7 +434,11 @@ export async function resolveSatelliteSeatPromises(
     .from('tournaments')
     .select('id, buy_in_amount, buy_in_fee')
     .in('id', targetIds);
-  if (error || !Array.isArray(data)) return promises;
+  if (error) {
+    reportError(error, 'HorseOverlayGuard.resolveSatelliteSeatPromises');
+    return promises;
+  }
+  if (!Array.isArray(data)) return promises;
   const ticketByTarget = new Map<string, number>();
   for (const target of data as Array<Record<string, unknown>>) {
     const tid = typeof target.id === 'string' ? target.id : '';
@@ -444,7 +448,6 @@ export async function resolveSatelliteSeatPromises(
     if (tid && ticket > 0) ticketByTarget.set(tid, ticket);
   }
   for (const row of rows) {
-    if (Number(row.guaranteed_prize) > 0) continue;
     const id = typeof row.id === 'string' ? row.id : '';
     const targetId = satelliteTargetIdOf(row);
     const ticket = targetId ? ticketByTarget.get(targetId) : undefined;
@@ -712,7 +715,15 @@ export async function lateRegisterHorsesOnce(
       seatPromises.size === 0
         ? rawEvents
         : rawEvents.map((row) =>
-            seatPromises.has(row.id) ? { ...row, guaranteed_prize: seatPromises.get(row.id)! } : row
+            seatPromises.has(row.id)
+              ? {
+                  ...row,
+                  guaranteed_prize: Math.max(
+                    Number(row.guaranteed_prize) || 0,
+                    seatPromises.get(row.id)!
+                  ),
+                }
+              : row
           );
     const scopedIds = events
       .filter((t) => {
@@ -1028,8 +1039,7 @@ export async function reportFundedOverlaysOnce(
     for (const t of candidates) {
       if (!shouldContinue()) return reported;
       if (fundedOverlaysSeen.has(t.id)) continue;
-      const promised =
-        Number(t.guaranteed_prize) > 0 ? Number(t.guaranteed_prize) : (seatPromises.get(t.id) ?? 0);
+      const promised = Math.max(Number(t.guaranteed_prize) || 0, seatPromises.get(t.id) ?? 0);
       if (promised <= 0) continue;
       const { data: funding, error: fundingError } = await supabase.rpc('fn_ca_guarantee_funding', {
         p_tournament_id: t.id,
