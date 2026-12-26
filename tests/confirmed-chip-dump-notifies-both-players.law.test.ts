@@ -137,7 +137,7 @@ beforeAll(() => {
 
 afterAll(() => {
   now?.stop();
-});
+}, 120_000);
 
 describe('confirmed chip dump official player notifications and surface hardening', () => {
   it('backfills already-confirmed cases even when recipient held balance moved to zero', () => {
