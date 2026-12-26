@@ -243,6 +243,12 @@
     "src/services/F06RetirementEvidence.ts",
     "src/services/HorseReplacementBatch.ts",
     "src/services/HorseReplacementBoarding.ts",
-    "src/services/MTTDetachedSnapshot.ts"
+    "src/services/MTTDetachedSnapshot.ts",
+    "src/benchmark/OptionPairBar.ts",
+    "src/benchmark/ReplayPerSeed.ts",
+    "src/benchmark/ReplayPricingAsOf.ts",
+    "src/benchmark/ReplayProcessEnd.ts",
+    "src/benchmark/ReplayTrafficBand.ts",
+    "src/engine/opponentHud/ShownJamBackfill.ts"
   ]
 }

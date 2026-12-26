@@ -1,0 +1,12 @@
+{
+  "source": "src/engine/HorseOmahaFacingBetValueShareMeasured.ts",
+  "measured": {
+    "OMAHA_TURN_RANGE_FIT": {
+      "whose": "people",
+      "measures": "The density of r among people's first TURN bets (10 bins of r, mean 1) by earlier aggressor streets (0"
+    }
+  },
+  "rules": {
+    "OMAHA_MEASURED_LINE_AGGRESSOR": "the stated narrowing per earlier street, copied from HorseOmahaFacingBetEv"
+  }
+}

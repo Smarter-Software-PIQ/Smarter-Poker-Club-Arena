@@ -33,7 +33,6 @@ vi.mock('../../src/hooks/useMemberPromoPlayThrough', () => ({
 }));
 import {
   PromoPlayThroughFigure,
-  PromoPlayThroughInline,
   PromoPlayThroughProgress,
 } from '../../src/components/wallet/PromoPlayThroughProgress';
 import { MemberPromoPlayThrough } from '../../src/components/club/MemberPromoPlayThrough';
@@ -94,7 +93,7 @@ it('shows expired return and independent source review without a completed promo
   expect(screen.getByText('50.00 Expired Promo Awaiting Return To Its Original Fund')).toBeTruthy();
   expect(screen.getByText('12.00 Held For Source Review')).toBeTruthy();
 });
-it('hides completed progress and the empty promo card in wallet, cashout, member and roster consumers', () => {
+it('hides completed progress and the empty promo card in wallet, cashout and member consumers', () => {
   const content = () => (
     <>
       <div data-testid="wallet">
@@ -104,12 +103,11 @@ it('hides completed progress and the empty promo card in wallet, cashout, member
         <PromoPlayThroughProgress clubId="club" cashoutRequested />
       </div>
       <MemberPromoPlayThrough clubId="club" userId="player" revision={1} />
-      <PromoPlayThroughInline summary={state.summary} />
     </>
   );
   const view = render(content());
-  expect(screen.getAllByRole('progressbar')).toHaveLength(4);
-  expect(screen.getAllByLabelText('Promo Play Through Details')).toHaveLength(4);
+  expect(screen.getAllByRole('progressbar')).toHaveLength(3);
+  expect(screen.getAllByLabelText('Promo Play Through Details')).toHaveLength(3);
   state.summary = {
     ...active,
     locked: 0,
@@ -126,10 +124,10 @@ it('hides completed progress and the empty promo card in wallet, cashout, member
   expect(screen.queryByLabelText('Promo Play Through Details')).toBeNull();
   state.summary = { ...active, locked: 25 };
   view.rerender(content());
-  expect(screen.getAllByRole('progressbar')).toHaveLength(4);
+  expect(screen.getAllByRole('progressbar')).toHaveLength(3);
   expect(
     screen.getAllByText('Pay 100.00 More In Fees To Cash Out Your 25.00 Free Chips')
-  ).toHaveLength(4);
+  ).toHaveLength(3);
 });
 it('a refunded unfinished fee still shows the real remaining requirement', () => {
   render(

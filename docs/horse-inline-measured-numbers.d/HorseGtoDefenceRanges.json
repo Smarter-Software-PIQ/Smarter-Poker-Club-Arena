@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorseGtoDefenceRanges.ts",
+  "measured": {
+    "V72_BLUFF_TRIM": {
+      "whose": "league",
+      "measures": "The share of the solver's bluff 3-bet width the horses use"
+    },
+    "V85_BLUFF_TRIM": {
+      "whose": "league",
+      "measures": "V85 share of the solver's bluff 3-bet width"
+    }
+  }
+}

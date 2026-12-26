@@ -54,4 +54,4 @@ Reading:
 
 ## Off Status
 
-- Off status: needs a test. The companion of omahaOopReraiseRangeHoldsVsReraise: graded with it, with the opener-response record filled.
+- Off status: dead. It acts only with omahaOopReraiseRangeHoldsVsReraise, closed by the lane lead on 2026-12-25 on no gain seen.

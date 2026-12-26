@@ -57,6 +57,16 @@ import { bettingStructureFor } from '../engine/BettingStructure.js';
 import { publicMemoryDomainIsValid } from '../engine/HorsePublicMemoryDomain.js';
 import { addStreetReadEvidence, streetReadHandIncrements } from '../engine/HorseOmahaStreetRead.js';
 import {
+  addReraiseResponseEvidence,
+  reraiseResponseCarriedFor,
+  reraiseResponseHandIncrements,
+} from '../engine/HorseOmahaReraiseResponse.js';
+import {
+  addOpenerResponseEvidence,
+  openerResponseCarriedFor,
+  openerResponseHandIncrements,
+} from '../engine/HorseOpenerAnswersThreeBet.js';
+import {
   memoryVariant,
   opponentMemoryKey,
   type MemoryMode,
@@ -228,6 +238,7 @@ export class AsOfOpponentMemory {
     }
     this.learned.push(h.id);
     if (this.platformRows && learnHistoryPlatformRows(this.sandbox, h)) this.platformRowHands++;
+    if (this.platformRows) learnHistoryAnswerRecords(this.sandbox, h);
     this.latestLearnedMs = Math.max(this.latestLearnedMs, h.settledAtMs);
     for (const u of new Set(h.players.map((p) => p.userId)))
       this.handsOf.set(u, (this.handsOf.get(u) ?? 0) + 1);
@@ -327,6 +338,42 @@ export function learnHistoryPlatformRows(sandbox: HorseMindSandbox, h: HistoryHa
       true
     );
   return true;
+}
+
+/**
+ * HOW A PLAYER ANSWERS BEING RE-RAISED, AS OF THE DECISION (sweepC, 2026-12-25). The same stored public row carries two
+ * records a live decision reads through its own state: his answers to a raise of his own re-raise
+ * (horse_exact_profiles.reraise_response -> HorseMindSandbox.pooledReraiseResponse) and his answers to a 3-bet of his
+ * open (opener_response -> pooledOpenerResponse). No replay filled either, so an option that prices his answer from his
+ * record (omahaPreflopReraiseDefencePricedInPosition, which is on; omahaReraisedCallVsRaisePriced,
+ * omahaPreflopJamFacingReraiseIsPriced and the two opener-record options) replayed on the starting guess for everyone,
+ * and the companion option could not act at all. Rebuilt here with the store's own reducers and keys, from the hands
+ * settled before the decision. LIMIT: as learnHistoryPlatformRows, the retained history only (older answers have decayed:
+ * the records halve every 30 opportunities).
+ */
+export function learnHistoryAnswerRecords(sandbox: HorseMindSandbox, h: HistoryHand): void {
+  const variant = memoryVariant(h.variant);
+  const projected = completedHandActionsForMind(h.actions, null);
+  const size = readScopeOf(h.variant, h.dealt).split(':')[1] as MemorySize | undefined;
+  if (!variant || !projected || !size) return;
+  const mode: MemoryMode = h.tournament ? 'tournament' : 'cash';
+  const actions = projected.actions as unknown as ExploitHandAction[];
+  if (reraiseResponseCarriedFor(variant)) {
+    const map = (sandbox.pooledReraiseResponse ??= new Map());
+    for (const [userId, inc] of reraiseResponseHandIncrements(actions)) {
+      const key = opponentMemoryKey(userId, variant, mode, size);
+      const next = addReraiseResponseEvidence(map.get(key), inc);
+      if (next) map.set(key, next);
+    }
+  }
+  if (openerResponseCarriedFor(variant)) {
+    const map = (sandbox.pooledOpenerResponse ??= new Map());
+    for (const [userId, inc] of openerResponseHandIncrements(actions)) {
+      const key = opponentMemoryKey(userId, variant, mode, size);
+      const next = addOpenerResponseEvidence(map.get(key), inc);
+      if (next) map.set(key, next);
+    }
+  }
 }
 
 /** The accepted-hand street-read reducer (as benchmark/HorseLeagueStreetRead.ts), keyed by the hand's mode. */
