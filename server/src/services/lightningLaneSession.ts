@@ -190,6 +190,8 @@ function hasSqlState(error: unknown): boolean {
 interface LaneConfig<TError> {
   tag: string;
   metricName: string;
+  /** Written out in full so the alert that names it (DatabaseLaneClosed) can be checked against its producer. */
+  readyMetricName: string;
   poolMax: number;
   acquireMs: number;
   statementMaxMs: number;
@@ -509,7 +511,6 @@ function createSharedPgLane<
   function toPrometheus(): string[] {
     const p = cfg.metricName;
     const rows: Array<[string, string, number]> = [
-      ['ready', 'gauge', ready && !stopped && !disabled ? 1 : 0],
       ['disabled', 'gauge', disabled ? 1 : 0],
       ['active', 'gauge', active],
       ['committed_total', 'counter', committed],
@@ -517,7 +518,11 @@ function createSharedPgLane<
       ['unknown_total', 'counter', unknown],
       ['admission_refused_total', 'counter', admissionRefused],
     ];
-    return rows.flatMap(([k, t, v]) => [`# TYPE ${p}_${k} ${t}`, `${p}_${k} ${v}`]);
+    return [
+      `# TYPE ${cfg.readyMetricName} gauge`,
+      `${cfg.readyMetricName} ${ready && !stopped && !disabled ? 1 : 0}`,
+      ...rows.flatMap(([k, t, v]) => [`# TYPE ${p}_${k} ${t}`, `${p}_${k} ${v}`]),
+    ];
   }
 
   return { start, call, stop, snapshot, toPrometheus };
@@ -554,6 +559,7 @@ export function createLightningLaneSession(deps: {
     {
       tag: 'LightningLaneSession',
       metricName: 'poker_lightning_lane',
+      readyMetricName: 'poker_lightning_lane_ready',
       poolMax: LIGHTNING_LANE_POOL_MAX,
       acquireMs: LIGHTNING_LANE_ACQUIRE_MS,
       statementMaxMs: LIGHTNING_LANE_STATEMENT_TIMEOUT_MS,
@@ -593,6 +599,7 @@ export function createF06LaneSession(deps: {
     {
       tag: 'F06LaneSession',
       metricName: 'poker_f06_lane',
+      readyMetricName: 'poker_f06_lane_ready',
       poolMax: F06_LANE_POOL_MAX,
       acquireMs: F06_LANE_ACQUIRE_MS,
       statementMaxMs: F06_LANE_STATEMENT_TIMEOUT_MS,
@@ -649,6 +656,7 @@ export function createMoneyLaneSession(deps: {
     {
       tag: 'MoneyLaneSession',
       metricName: 'poker_money_lane',
+      readyMetricName: 'poker_money_lane_ready',
       poolMax: MONEY_LANE_POOL_MAX,
       acquireMs: MONEY_LANE_ACQUIRE_MS,
       statementMaxMs: MONEY_LANE_STATEMENT_TIMEOUT_MS,
