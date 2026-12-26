@@ -2,11 +2,11 @@
 
 `.github/workflows/tournament-load-check.yml` plays a full-size tournament on each release candidate and on the engine it would replace, and writes the answer on the candidate commit as the status `tournament-load/compared`. It starts when the candidate's image is prequalified, and again when a Backup certifies a build that has no answer against the live engine.
 
-| Status    | Meaning                                                         | What to do                                                |
-| --------- | --------------------------------------------------------------- | --------------------------------------------------------- |
-| `success` | Deals and serves the add-on break as fast as the serving engine | Nothing                                                   |
-| `failure` | Slower, twice in a row. The description says in what            | Read the run's summary, find the change, fix or revert it |
-| `error`   | The check could not tell                                        | Read the run. It says nothing about the engine            |
+| Status    | Meaning                                                         | What to do                                                   |
+| --------- | --------------------------------------------------------------- | ------------------------------------------------------------ |
+| `success` | Deals and serves the add-on break as fast as the serving engine | Nothing                                                      |
+| `failure` | Slower, twice in a row. The description says in what            | Read the run's summary, find the change, fix or revert it    |
+| `error`   | The check could not tell                                        | Read the run, which is red. It says nothing about the engine |
 
 ## What It Plays
 
@@ -21,7 +21,7 @@ The delay is production's own ruler, `fn_ca_hand_gap_unintended_delay`. Limits a
 `scripts/ci/tournament-load-policy.json` decides, read from protected main at each cutoff by `scripts/ci/select-daily-engine.py`:
 
 - `"slower": "report"`: the selection records the answer (`tournamentLoad` in `daily-selection.json`) and ships as before.
-- `"slower": "refuse"`: a candidate measured slower than this serving engine is passed over with the reason `deals tournaments slower than the serving engine`, and the next older certified build is tried.
+- `"slower": "refuse"` (the setting since December 25, 2026): a candidate measured slower than this serving engine is passed over with the reason `deals tournaments slower than the serving engine`, and the next older certified build is tried.
 
 No answer, `error`, an answer against another serving engine and an unreadable status or policy never refuse a build. The policy file is not a release control, so changing it stales no certificate.
 
@@ -34,6 +34,8 @@ gh workflow run tournament-load-check.yml -f candidate=<sha> -f serving=<sha>
 Leave `serving` out to use the live engine. Nothing is written on the commit unless `publish=true`.
 
 ## When It Cannot Tell
+
+The run is red and `check-main-is-green.mjs` raises it when it stays so. The release goes on without an answer.
 
 - `the schema did not restore`, `the event could not be made`: production's schema moved past `fixture.sql`. Fix the fixture.
 - `only N of 621 Horses entered`: the entry door refused; the first refusal is in the message.

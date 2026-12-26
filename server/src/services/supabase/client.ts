@@ -29,6 +29,7 @@ import { bindRealtimeCallbacksToRegistration } from './realtimeCallbackContext.j
 import { observeFenceInResponse } from './tournamentManagerFence.js';
 import { measureLightningFoldFetch } from '../../lightning/LightningFoldTiming.js';
 import { recordDbAttemptFailure, recordDbResponseStatus } from './dbReplyMetrics.js';
+import { askAgainWhenTheReplyIsLate, mayAskAgain } from './lateReplyAskAgain.js';
 import { recordDbRpcAttempt } from '../../observability/engineInstruments.js';
 import {
   classifyEventDbConcurrencyLane,
@@ -656,158 +657,171 @@ function createBoundedServiceClient(
               cashServiceAttempt = cashAndServiceDbMetrics.onStart();
             }
             sentAt = performance.now();
-            const operation = measureLightningFoldFetch(async (timing) => {
-              const requestHeaders =
-                typeof Request !== 'undefined' && attemptInput instanceof Request
-                  ? attemptInput.headers
-                  : undefined;
-              const headers = new Headers(requestHeaders ?? init.headers);
-              // Preserve caller headers, then stamp the immutable actor last.
-              if (requestHeaders && init.headers) {
-                new Headers(init.headers).forEach((value, name) => headers.set(name, value));
-              }
-              // The DB guard rejects server actor markers paired with a viewer JWT.
-              let authoritativeHeaders: Headers;
-              if (actorToken) {
-                const url = new URL(
+            const send = (signal: AbortSignal) =>
+              measureLightningFoldFetch(async (timing) => {
+                const requestHeaders =
                   typeof Request !== 'undefined' && attemptInput instanceof Request
-                    ? attemptInput.url
-                    : String(attemptInput)
-                );
-                if (
-                  url.origin !== new URL(SUPABASE_URL).origin ||
-                  ![
-                    '/rest/v1/rpc/ca_member_record_can_subscribe',
-                    '/rest/v1/rpc/ca_club_roster_can_subscribe',
-                  ].includes(url.pathname) ||
-                  (init.method || 'GET').toUpperCase() !== 'POST'
-                )
-                  throw new Error('private_record_acl_request_boundary');
-                authoritativeHeaders = headers;
-                for (const name of [
-                  'x-smarter-data-actor',
-                  'x-smarter-data-protocol',
-                  'x-smarter-tournament-id',
-                  'x-smarter-tournament-lease-generation',
-                ])
-                  authoritativeHeaders.delete(name);
-                authoritativeHeaders.set('Authorization', `Bearer ${actorToken}`);
-              } else if (replacementSubject) {
-                // This finite input device authenticates the original player,
-                // never a service/tournament actor. It may use only the normal
-                // join door and its own Auth session, with local cleanup only.
-                const url = new URL(
-                  typeof Request !== 'undefined' && attemptInput instanceof Request
-                    ? attemptInput.url
-                    : String(attemptInput)
-                );
-                const method = (
-                  init.method ??
-                  (typeof Request !== 'undefined' && attemptInput instanceof Request
-                    ? attemptInput.method
-                    : 'GET')
-                ).toUpperCase();
-                if (
-                  url.origin !== new URL(SUPABASE_URL).origin ||
-                  ![
-                    'POST /auth/v1/verify',
-                    'GET /auth/v1/user',
-                    'POST /auth/v1/logout',
-                    'POST /rest/v1/rpc/fn_join_club_atomic',
-                  ].includes(`${method} ${url.pathname}`) ||
-                  (url.pathname === '/auth/v1/logout' && url.searchParams.get('scope') !== 'local')
-                )
-                  throw new Error('original_subject_request_boundary');
-                authoritativeHeaders = headers;
-                for (const name of [
-                  'x-smarter-data-actor',
-                  'x-smarter-data-protocol',
-                  'x-smarter-tournament-id',
-                  'x-smarter-tournament-lease-generation',
-                ])
-                  authoritativeHeaders.delete(name);
-              } else {
-                authoritativeHeaders = stampOwnedDataActorHeaders(headers);
-              }
-              if (!actorToken && !replacementSubject) {
-                const rawMethod = (
-                  init.method ??
-                  (typeof Request !== 'undefined' && attemptInput instanceof Request
-                    ? attemptInput.method
-                    : 'GET')
-                ).toUpperCase();
-                if (rawMethod === 'POST' || rawMethod === 'PATCH' || rawMethod === 'DELETE') {
-                  try {
-                    const reqUrl = new URL(
-                      typeof Request !== 'undefined' && attemptInput instanceof Request
-                        ? attemptInput.url
-                        : String(attemptInput)
-                    );
-                    if (
-                      reqUrl.pathname.startsWith('/rest/v1/') &&
-                      !reqUrl.pathname.startsWith('/rest/v1/rpc/') &&
-                      !reqUrl.searchParams.has('select')
-                    ) {
-                      const existingPrefer = authoritativeHeaders.get('Prefer');
-                      if (!existingPrefer) {
-                        authoritativeHeaders.set('Prefer', 'return=minimal');
-                      } else if (!/(?:^|[,\s])return=/i.test(existingPrefer)) {
-                        authoritativeHeaders.set('Prefer', `${existingPrefer},return=minimal`);
+                    ? attemptInput.headers
+                    : undefined;
+                const headers = new Headers(requestHeaders ?? init.headers);
+                // Preserve caller headers, then stamp the immutable actor last.
+                if (requestHeaders && init.headers) {
+                  new Headers(init.headers).forEach((value, name) => headers.set(name, value));
+                }
+                // The DB guard rejects server actor markers paired with a viewer JWT.
+                let authoritativeHeaders: Headers;
+                if (actorToken) {
+                  const url = new URL(
+                    typeof Request !== 'undefined' && attemptInput instanceof Request
+                      ? attemptInput.url
+                      : String(attemptInput)
+                  );
+                  if (
+                    url.origin !== new URL(SUPABASE_URL).origin ||
+                    ![
+                      '/rest/v1/rpc/ca_member_record_can_subscribe',
+                      '/rest/v1/rpc/ca_club_roster_can_subscribe',
+                    ].includes(url.pathname) ||
+                    (init.method || 'GET').toUpperCase() !== 'POST'
+                  )
+                    throw new Error('private_record_acl_request_boundary');
+                  authoritativeHeaders = headers;
+                  for (const name of [
+                    'x-smarter-data-actor',
+                    'x-smarter-data-protocol',
+                    'x-smarter-tournament-id',
+                    'x-smarter-tournament-lease-generation',
+                  ])
+                    authoritativeHeaders.delete(name);
+                  authoritativeHeaders.set('Authorization', `Bearer ${actorToken}`);
+                } else if (replacementSubject) {
+                  // This finite input device authenticates the original player,
+                  // never a service/tournament actor. It may use only the normal
+                  // join door and its own Auth session, with local cleanup only.
+                  const url = new URL(
+                    typeof Request !== 'undefined' && attemptInput instanceof Request
+                      ? attemptInput.url
+                      : String(attemptInput)
+                  );
+                  const method = (
+                    init.method ??
+                    (typeof Request !== 'undefined' && attemptInput instanceof Request
+                      ? attemptInput.method
+                      : 'GET')
+                  ).toUpperCase();
+                  if (
+                    url.origin !== new URL(SUPABASE_URL).origin ||
+                    ![
+                      'POST /auth/v1/verify',
+                      'GET /auth/v1/user',
+                      'POST /auth/v1/logout',
+                      'POST /rest/v1/rpc/fn_join_club_atomic',
+                    ].includes(`${method} ${url.pathname}`) ||
+                    (url.pathname === '/auth/v1/logout' &&
+                      url.searchParams.get('scope') !== 'local')
+                  )
+                    throw new Error('original_subject_request_boundary');
+                  authoritativeHeaders = headers;
+                  for (const name of [
+                    'x-smarter-data-actor',
+                    'x-smarter-data-protocol',
+                    'x-smarter-tournament-id',
+                    'x-smarter-tournament-lease-generation',
+                  ])
+                    authoritativeHeaders.delete(name);
+                } else {
+                  authoritativeHeaders = stampOwnedDataActorHeaders(headers);
+                }
+                if (!actorToken && !replacementSubject) {
+                  const rawMethod = (
+                    init.method ??
+                    (typeof Request !== 'undefined' && attemptInput instanceof Request
+                      ? attemptInput.method
+                      : 'GET')
+                  ).toUpperCase();
+                  if (rawMethod === 'POST' || rawMethod === 'PATCH' || rawMethod === 'DELETE') {
+                    try {
+                      const reqUrl = new URL(
+                        typeof Request !== 'undefined' && attemptInput instanceof Request
+                          ? attemptInput.url
+                          : String(attemptInput)
+                      );
+                      if (
+                        reqUrl.pathname.startsWith('/rest/v1/') &&
+                        !reqUrl.pathname.startsWith('/rest/v1/rpc/') &&
+                        !reqUrl.searchParams.has('select')
+                      ) {
+                        const existingPrefer = authoritativeHeaders.get('Prefer');
+                        if (!existingPrefer) {
+                          authoritativeHeaders.set('Prefer', 'return=minimal');
+                        } else if (!/(?:^|[,\s])return=/i.test(existingPrefer)) {
+                          authoritativeHeaders.set('Prefer', `${existingPrefer},return=minimal`);
+                        }
                       }
+                    } catch {
+                      /* non-URL test fixture input leaves headers unchanged */
                     }
-                  } catch {
-                    /* non-URL test fixture input leaves headers unchanged */
                   }
                 }
-              }
-              const dispatcher = resolveSupabaseKeepAliveDispatcher();
-              const req = fetch(attemptInput, {
-                ...init,
-                headers: authoritativeHeaders,
-                signal: ctl.signal,
-                ...(dispatcher !== undefined ? { dispatcher } : {}),
+                const dispatcher = resolveSupabaseKeepAliveDispatcher();
+                const req = fetch(attemptInput, {
+                  ...init,
+                  headers: authoritativeHeaders,
+                  signal,
+                  ...(dispatcher !== undefined ? { dispatcher } : {}),
+                });
+                if (
+                  !process.env.VITEST &&
+                  sharedSupabaseDispatcher === undefined &&
+                  !supabaseDispatcherAttempted &&
+                  hasUndiciGlobalDispatcher()
+                ) {
+                  // Node initializes `undici.globalDispatcher.1` synchronously inside the
+                  // first `fetch()` call, before returning its Promise. Construct the shared
+                  // keep-alive Agent synchronously BEFORE `await req` so the entire boot burst
+                  // shares the keep-alive pool instead of racing on the 4s default dispatcher.
+                  const postInit = createSupabaseKeepAliveDispatcher();
+                  supabaseDispatcherAttempted = true;
+                  if (postInit !== undefined) sharedSupabaseDispatcher = postInit;
+                }
+                const response = await req;
+                timing.headers(response);
+                if (signal.aborted) {
+                  // Late completion cannot become success or start a replay.
+                  void response.body?.cancel(signal.reason).catch(() => {});
+                  signal.throwIfAborted();
+                }
+                // Consume the actual body under the deadline. Returning its
+                // buffered bytes keeps later SDK decoding off the network stream.
+                const bytes = response.body === null ? null : await response.arrayBuffer();
+                timing.bodyComplete();
+                signal.throwIfAborted();
+                if (bytes === null) return response;
+                return preserveResponseMetadata(
+                  new Response(bytes, {
+                    status: response.status,
+                    statusText: response.statusText,
+                    headers: response.headers,
+                  }),
+                  response
+                );
               });
-              if (
-                !process.env.VITEST &&
-                sharedSupabaseDispatcher === undefined &&
-                !supabaseDispatcherAttempted &&
-                hasUndiciGlobalDispatcher()
-              ) {
-                // Node initializes `undici.globalDispatcher.1` synchronously inside the
-                // first `fetch()` call, before returning its Promise. Construct the shared
-                // keep-alive Agent synchronously BEFORE `await req` so the entire boot burst
-                // shares the keep-alive pool instead of racing on the 4s default dispatcher.
-                const postInit = createSupabaseKeepAliveDispatcher();
-                supabaseDispatcherAttempted = true;
-                if (postInit !== undefined) sharedSupabaseDispatcher = postInit;
-              }
-              const response = await req;
-              timing.headers(response);
-              if (ctl.signal.aborted) {
-                // Late completion cannot become success or start a replay.
-                void response.body?.cancel(ctl.signal.reason).catch(() => {});
-                ctl.signal.throwIfAborted();
-              }
-              // Consume the actual body under the deadline. Returning its
-              // buffered bytes keeps later SDK decoding off the network stream.
-              const bytes = response.body === null ? null : await response.arrayBuffer();
-              timing.bodyComplete();
-              ctl.signal.throwIfAborted();
-              if (bytes === null) return response;
-              return preserveResponseMetadata(
-                new Response(bytes, {
-                  status: response.status,
-                  statusText: response.statusText,
-                  headers: response.headers,
-                }),
-                response
-              );
-            });
+            /* A LATE REPLY IS ASKED FOR AGAIN (2026-12-25, lateReplyAskAgain.ts).
+               One reply the gateway lost used to hold a table for this whole
+               deadline. The copy runs inside this attempt: same deadline, same
+               abort, same permit. */
+            const operation: Promise<{ response: Response; elapsedMs?: number }> =
+              bounded &&
+              mayAskAgain(attemptInput, init.method, eventKey !== null || isCashCriticalDbScope())
+                ? askAgainWhenTheReplyIsLate(send, ctl.signal)
+                : send(ctl.signal).then((response) => ({ response }));
             // Abort is cooperative; reject independently if transport stalls.
             // The race observes late failures without replaying ambiguous writes.
             try {
-              const answered = await Promise.race([operation, boundary]);
-              const attemptDurationMs = performance.now() - sentAt;
+              const { response: answered, elapsedMs } = await Promise.race([operation, boundary]);
+              // The bulkheads learn how long the database took, not how long a
+              // lost reply was waited for.
+              const attemptDurationMs = elapsedMs ?? performance.now() - sentAt;
               recordDbRpcAttempt(attemptInput, attemptDurationMs);
               if (permit)
                 eventOutcome = await eventOutcomeOf(answered, attemptDurationMs, permit.lane);
