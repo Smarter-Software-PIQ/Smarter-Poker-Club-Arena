@@ -80,13 +80,13 @@ export function tournamentProjectionKeys(source: string): { keys: string[]; unre
       ? /^\.\.\.\([\s\S]+?\?\s*\{([\s\S]*)\}\s*:\s*\{\}\)$/.exec(entry)
       : null;
     if (entry.startsWith('...') && !inner) {
-      unread.push(entry.replace(/\s+/g, ' ').slice(0, 120));
+      unread.push(entry.replace(/\s+/g, ' '));
       continue;
     }
     for (const part of inner ? entries(inner[1]) : [entry]) {
       const key = keyOf(part);
       if (key) keys.push(key);
-      else unread.push(part.replace(/\s+/g, ' ').slice(0, 120));
+      else unread.push(part.replace(/\s+/g, ' '));
     }
   }
   return { keys, unread };
