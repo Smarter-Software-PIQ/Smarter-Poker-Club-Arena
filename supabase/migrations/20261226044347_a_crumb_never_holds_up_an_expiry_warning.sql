@@ -10,13 +10,16 @@
 -- 2. "You Got 1 Free Chips" went to real players tonight.
 -- 3. The same list turned each Horse's whole profile into JSON to read one flag: 1.2 s for
 --    27 days of promos. It reads the column.
+-- 4. A warning went out at whatever hour a promo came within 7 days, 48 hours or 24 hours of
+--    its end: phones rang at 5:50 and 7:50 AM on December 25. It waits for 9 AM, unless the
+--    promo ends within 14 hours, which no player should learn too late.
 --
 -- No chips move in this file. The check inside the loop stays: it is what stops two runs
 -- at once from warning one player twice.
 --
 -- @replaces-md5: public.fn_ca_promo_send_expiry_reminders(integer)=0b14cfcab7893a810c95e2484717cd5e
 -- @replaces-md5: smarter_private.promo_rule_words(text,uuid,uuid,uuid[],text,numeric,numeric)=14bd3e19b8b9390e41cf6562a663292e
--- @live-proof: position('FILTER_THEN_LIMIT_20261226' in pg_get_functiondef('public.fn_ca_promo_send_expiry_reminders(integer)'::regprocedure)) > 0 AND position('Free Chip''' in pg_get_functiondef('smarter_private.promo_rule_words(text,uuid,uuid,uuid[],text,numeric,numeric)'::regprocedure)) > 0
+-- @live-proof: position('WARNINGS_KEEP_THE_DAY_20261226' in pg_get_functiondef('public.fn_ca_promo_send_expiry_reminders(integer)'::regprocedure)) > 0 AND position('FILTER_THEN_LIMIT_20261226' in pg_get_functiondef('public.fn_ca_promo_send_expiry_reminders(integer)'::regprocedure)) > 0 AND position('Free Chip''' in pg_get_functiondef('smarter_private.promo_rule_words(text,uuid,uuid,uuid[],text,numeric,numeric)'::regprocedure)) > 0
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -83,6 +86,9 @@ DECLARE
   v_target   numeric;
   v_span     interval;
   v_words    text;
+  -- WARNINGS_KEEP_THE_DAY_20261226: 9 AM to 8 PM Central, unless it ends before a morning
+  -- warning would leave him time to play.
+  v_day      boolean := extract(hour FROM clock_timestamp() AT TIME ZONE 'America/Chicago') BETWEEN 9 AND 19;
   r          record;
 BEGIN
   FOR r IN
@@ -111,7 +117,8 @@ BEGIN
     -- limit and were never marked, so enough of them would have held up everybody else.
     SELECT d.club_id, d.user_id, d.kind
       FROM due d
-     WHERE (SELECT sum(g.remaining) FROM public.ca_promo_play_through_grants g
+     WHERE (v_day OR d.first_ends <= v_now + interval '14 hours')
+       AND (SELECT sum(g.remaining) FROM public.ca_promo_play_through_grants g
              WHERE g.club_id = d.club_id AND g.user_id = d.user_id AND g.closed_at IS NULL AND g.remaining > 0
                AND g.expires_at > v_now
                AND g.expires_at <= v_now + interval '1 day' + CASE d.kind WHEN '24h' THEN interval '24 hours'
