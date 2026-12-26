@@ -62,6 +62,7 @@ beforeAll(() => {
   ])
     now.play(pick(whole, name));
   now.migrate('_promo_notices_say_what_the_cashier_will_do.sql');
+  now.migrate('_a_crumb_never_holds_up_an_expiry_warning.sql');
   now.play(`
     CREATE FUNCTION side(l text, a numeric) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
       BEGIN
@@ -183,6 +184,40 @@ it('forty promos that end together are one warning a day, and crumbs are none', 
       '40',
     ],
   ]);
+});
+
+it('players with a crumb, or warned today, never take a place from one who is due', () => {
+  now.play(`update ca_promo_play_through_grants set expires_at = now() + interval '20 days' where closed_at is null;
+    select l_new('q' || i) from generate_series(1, 3) i; select l_promo('q' || i, 0.3) from generate_series(1, 3) i;
+    select l_new('k'); select l_promo('k', 6); select l_promo('k', 7);
+    select l_new('d'); select l_promo('d', 1);
+    update ca_promo_play_through_grants set cycle_started_at = now() - interval '27 days', granted_at = now() - interval '27 days',
+      expires_at = now() + interval '5 days' where user_id in (lu('q1'), lu('q2'), lu('q3'), lu('k'));
+    update ca_promo_play_through_grants set cycle_started_at = now() - interval '27 days', granted_at = now() - interval '27 days',
+      expires_at = now() + interval '6 days' where user_id = lu('d');
+    insert into ca_promo_expiry_reminders (grant_id, window_kind, notification_id)
+      select id, '7d', gen_random_uuid() from ca_promo_play_through_grants where user_id = lu('k') and amount = 6;`);
+  // Four players stand in front of him, and the run has room for one.
+  expect(now.play(`select fn_ca_promo_send_expiry_reminders(1)`)).toBe('1');
+  expect(
+    now.play(
+      `select message from notifications where user_id = lu('d') and data->>'milestone' = 'expiry_7d'`
+    )
+  ).toBe('1 Free Chip Expires Within 7 Days. Finish Paying The Fees To Keep It.');
+  expect(now.play(`select fn_ca_promo_send_expiry_reminders(1)`)).toBe('0');
+});
+
+it('one chip is one Free Chip', () => {
+  now.play(`select l_new('o');`);
+  expect(now.play(`select said('received', 'o', 1)`)).toMatch(
+    /^You Got 1 Free Chip\. Play With It Right Away\. Pay 4 In Fees To Cash It Out, Then 2x In Fees On What You Win With It\./
+  );
+  expect(now.play(`select said('received', 'o', 1.5)`)).toMatch(
+    /^You Got 1\.5 Free Chips\. Play With All/
+  );
+  expect(now.play(`select said('unlocked', 'o', 1)`)).toMatch(
+    /^You Paid The Fees On 1 Free Chip\./
+  );
 });
 
 it('the 2x is reported on its own, and starts only when the 4x is paid', () => {
