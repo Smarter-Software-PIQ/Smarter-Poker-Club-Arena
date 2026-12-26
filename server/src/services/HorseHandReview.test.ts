@@ -456,6 +456,51 @@ describe('Omaha straight into a flush board', () => {
   });
 });
 
+/**
+ * A KICKER NOBODY CAN BEAT IS NOT WEAK (2026-12-26)
+ *
+ * Review 4363993 (2026-12-25): AK on A-T-2-9-A lost to a full house and was
+ * tagged for a weak kicker. With trip aces a king is the best kicker there is.
+ */
+describe('weak_kicker_trips_stackoff needs a kicker that can be beaten', () => {
+  const tagged = (holeCards: Card[], board: Card[]): boolean =>
+    detectLeaks({
+      netBB: -300,
+      invested: 600,
+      bigBlind: 2,
+      variant: 'nlh',
+      holeCards,
+      board,
+      heroActions: [{ action: 'call', stage: 'river', amount: 500 }],
+      wentToShowdown: true,
+    }).includes('weak_kicker_trips_stackoff');
+
+  const tripAces = [c('A', cl), c('T', h), c('2', d), c('9', cl), c('A', d)];
+
+  it('does not tag trip aces with a king', () => {
+    expect(tagged([c('K', s), c('A', h)], tripAces)).toBe(false);
+  });
+
+  it('still tags trip aces with a queen, which a king beats', () => {
+    expect(tagged([c('Q', s), c('A', h)], tripAces)).toBe(true);
+  });
+
+  it('does not tag a queen when the king is on the board and would be a full house', () => {
+    const board = [c('A', cl), c('K', h), c('2', d), c('9', cl), c('A', d)];
+    expect(tagged([c('Q', s), c('A', h)], board)).toBe(false);
+    expect(tagged([c('J', s), c('A', h)], board)).toBe(true);
+  });
+
+  it('keeps the ace safe and the hands the detector was written for', () => {
+    const board = [c('2', cl), c('T', h), c('T', d), c('5', cl), c('J', d)];
+    expect(tagged([c('A', s), c('T', s)], board)).toBe(false);
+    expect(tagged([c('Q', s), c('T', s)], board)).toBe(true);
+    // Review 4355445 (2026-12-25): J9 on 5-J-J-2-T.
+    const jacks = [c('5', cl), c('J', s), c('J', d), c('2', s), c('T', s)];
+    expect(tagged([c('9', h), c('J', cl)], jacks)).toBe(true);
+  });
+});
+
 describe('V87 Hold em cash and tournament leak detectors', () => {
   const dryBoard = [c('K', s), c('9', d), c('4', cl), c('7', h), c('2', s)];
 
