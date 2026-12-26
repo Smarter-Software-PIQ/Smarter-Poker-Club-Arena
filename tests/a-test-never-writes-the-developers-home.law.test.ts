@@ -10,7 +10,7 @@
  * custodian's `ssh ca-engine` refused the host key during the 7:00 PM cycle
  * check.
  *
- * tests/setup.ts now gives every test file a throwaway HOME. These cases prove
+ * tests/setupProcess.ts gives every test file a throwaway HOME. These cases prove
  * the child of a test writes there and nowhere else.
  */
 import { spawnSync } from 'node:child_process';
@@ -50,8 +50,15 @@ describe("LAW: a test never writes the developer's home folder", () => {
 
   it('the setup file is the one vitest loads, and it sets HOME before any test runs', () => {
     const config = readFileSync(resolve(__dirname, '..', 'vitest.config.ts'), 'utf8');
-    expect(config).toContain("setupFiles: ['tests/setup.ts']");
-    const setup = readFileSync(resolve(__dirname, 'setup.ts'), 'utf8');
+    // Both projects of the suite, with a page and without, start with it (2026-12-25).
+    for (const file of ['setup', 'setupNoPage']) {
+      expect(config).toContain(`setupFiles: ['tests/${file}.ts']`);
+      expect(readFileSync(resolve(__dirname, `${file}.ts`), 'utf8')).toMatch(
+        /^import '\.\/setupProcess';/
+      );
+    }
+    expect(config.match(/setupFiles:/g)).toHaveLength(2);
+    const setup = readFileSync(resolve(__dirname, 'setupProcess.ts'), 'utf8');
     expect(setup).toContain('process.env.HOME = testHome');
     expect(setup).toContain("mkdtempSync(join(tmpdir(), 'club-arena-test-home-'))");
   });

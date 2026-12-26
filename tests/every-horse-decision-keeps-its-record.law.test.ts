@@ -113,7 +113,7 @@ describe('every Horse decision keeps its record: the table', () => {
       // the daily opponent-memory read (2026-12-22, membug25): READ ONLY, one SELECT of counts through the read-only session
       'scripts/ops/horse-opponent-memory-continuity.mjs',
       // the option guard replay's pull of the job hands' records (2026-12-21, inputs24): READ ONLY, through the bounded
-      // read-only reader (`SET default_transaction_read_only = on`), seats and counts only
+      // read-only reader (BEGIN READ ONLY), seats and counts only
       'scripts/ops/horse-option-guard-replay.sh',
       // the fit pull of the sat-out seat fold share (2026-12-25, seat37): READ ONLY, one SELECT a page through the
       // measured-table pull's read-only session (horse-measured-table-pull.mjs); seats, counts and public actions only
@@ -138,7 +138,7 @@ describe('every Horse decision keeps its record: the table', () => {
       );
     }
     const guard = readFileSync(resolve(ROOT, 'scripts/ops/horse-option-guard-replay.sh'), 'utf8');
-    expect(guard).toContain('SET default_transaction_read_only = on');
+    expect(guard).toContain('-c "BEGIN READ ONLY"');
     expect(guard).not.toMatch(/\b(INSERT|UPDATE|DELETE|UPSERT)\b/);
     // the writer's disk spill (2026-12-18) stores opaque rows and does not name the table
     expect(files).not.toContain('server/src/services/HorseDecisionRecordsSpill.ts');

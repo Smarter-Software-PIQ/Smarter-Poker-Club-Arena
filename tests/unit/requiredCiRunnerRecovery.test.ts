@@ -58,11 +58,12 @@ const normalizeServer8ShardExpansion = (job: {
   steps: Array<Record<string, unknown>>;
 }) => {
   // Wave B-1 (2026-11-28): Server Engine expands from 4 -> 8 shards in lockstep
-  // with engine-release-prequalification.yml; normalize only the shard count back
+  // with engine-release-prequalification.yml, and on 2026-12-25 from 8 -> 14 on pull requests
+  // only; normalize only the shard count back
   // to 4 so every other server_shards field stays fingerprinted.
-  expect(job.name).toBe('Server Engine shard ${{ matrix.shard }}/8');
-  expect(job.strategy?.['max-parallel']).toBe(8);
-  expect(job.strategy?.matrix?.shard).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(job.name).toBe('Server Engine shard ${{ matrix.shard }}/14');
+  expect(job.strategy?.['max-parallel']).toBe(14);
+  expect(job.strategy?.matrix?.shard).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
   job.name = 'Server Engine shard ${{ matrix.shard }}/4';
   job.strategy!['max-parallel'] = 4;
   job.strategy!.matrix!.shard = [1, 2, 3, 4];
@@ -78,7 +79,7 @@ const normalizeRetainedOwnerScheduling = (job: { steps: Array<Record<string, unk
   // Pin the exact isolated HUD run and exclusion before retaining every
   // historical job fingerprint. The executable HUD law also checks failure.
   expect(full.run).toBe(
-    `[[ "$SERVER_TEST_SHARD" =~ ^[1-8]$ ]]\n` +
+    `[[ "$SERVER_TEST_SHARD" =~ ^([1-9]|1[0-4])$ ]]\n` +
       '# Match release qualification: measure all HUD CPU and payload budgets\n' +
       '# before the shared suite starts competing workers on this runner.\n' +
       'if [ "$SERVER_TEST_SHARD" = 8 ]; then\n' +
@@ -89,9 +90,9 @@ const normalizeRetainedOwnerScheduling = (job: { steps: Array<Record<string, unk
       "# Match release qualification: this shard's timing laws (server/src/testing/timingLaws.ts) are\n" +
       '# measured first, one file at a time in one worker, and left out of the parallel run that follows.\n' +
       'export SERVER_TIMING_LAWS=alone\n' +
-      'npm test -- --shard="$SERVER_TEST_SHARD/8"\n' +
+      'npm test -- --shard="$SERVER_TEST_SHARD/14"\n' +
       'export SERVER_TIMING_LAWS=apart\n' +
-      `npm test -- --exclude ${retainedWrapper} --shard="$SERVER_TEST_SHARD/8" --exclude ${censusWrapper} --exclude ${hudWrapper}\n`
+      `npm test -- --exclude ${retainedWrapper} --shard="$SERVER_TEST_SHARD/14" --exclude ${censusWrapper} --exclude ${hudWrapper}\n`
   );
   full.run = '[[ "$SERVER_TEST_SHARD" =~ ^[1-4]$ ]]\nnpm test -- --shard="$SERVER_TEST_SHARD/4"\n';
   job.steps.splice(index - 1, 2);

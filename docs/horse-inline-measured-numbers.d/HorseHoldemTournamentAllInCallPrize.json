@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseHoldemTournamentAllInCallPrize.ts",
+  "measured": {
+    "ALL_IN_CALL_WAITING_SHARE": {
+      "whose": "horses",
+      "measures": "What waiting costs. the share of one orbit's forced bets a folding stack really loses in prize value over the next orbit"
+    }
+  }
+}

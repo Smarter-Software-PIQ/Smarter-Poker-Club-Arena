@@ -90,15 +90,18 @@ export const DEFAULT_CLUB_LOGOS = [
   { id: 'club', name: 'Club Heritage', file: 'club-logos/preset-04.webp' },
   { id: 'crown', name: 'Royal Crown', file: 'club-logos/preset-06.webp' },
   { id: 'shield', name: 'Card Shield', file: 'club-logos/preset-08.webp' },
-  { id: 'wolf', name: 'Midnight Wolf', file: 'club-logos/preset-09.webp' },
-  { id: 'lion', name: 'Golden Lion', file: 'club-logos/preset-10.webp' },
-  { id: 'dragon', name: 'Silver Dragon', file: 'club-logos/preset-12.webp' },
-  { id: 'phoenix', name: 'Bronze Phoenix', file: 'club-logos/preset-14.webp' },
+  { id: 'vip', name: 'VIP Chip', file: 'club-logos/preset-05.webp' },
+  { id: 'ace', name: 'Ace Medal', file: 'club-logos/preset-07.webp' },
+  { id: 'trophy', name: 'Trophy Cup', file: 'club-logos/preset-16.webp' },
+  { id: 'star', name: 'Star Badge', file: 'club-logos/preset-17.webp' },
   { id: 'chip', name: 'Cardroom Chip', file: 'club-logos/preset-19.webp' },
   { id: 'aces', name: 'Four Aces', file: 'club-logos/preset-20.webp' },
 ] as const;
 
-const DEFAULT_LOGO = DEFAULT_CLUB_LOGOS[8];
+// No animal crest is offered (Dan 2026-12-24). The wolf, lion, dragon and
+// phoenix were replaced with saved crests that carry no animal; see
+// src/utils/clubLogo.ts for the retired files and the display fallback.
+const DEFAULT_LOGO = DEFAULT_CLUB_LOGOS.find((logo) => logo.id === 'chip')!;
 const defaultLogoUrl = (file: string) => mediaUrl(file);
 
 /** The name check, said as a word in the master's own ink. */

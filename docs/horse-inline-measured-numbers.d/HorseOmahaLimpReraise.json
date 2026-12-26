@@ -1,0 +1,12 @@
+{
+  "source": "src/engine/HorseOmahaLimpReraise.ts",
+  "measured": {
+    "LIMP_RERAISE_PEOPLE_PRIOR": {
+      "whose": "people",
+      "measures": "THE PEOPLE-ONLY PRIOR (owner order 2026-11-26 12:21"
+    }
+  },
+  "rules": {
+    "LIMP_RERAISE_STRONG_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

@@ -4481,16 +4481,22 @@ jobs:
          needs.changes.outputs.engine == 'true' ||
          (needs.changes.outputs.engine != 'false' &&
           needs.changes.outputs.server == 'true'))))
-    name: Server Engine shard ${{ matrix.shard }}/8
+    name: Server Engine shard ${{ matrix.shard }}/14
     # Standard GitHub-hosted runners are free for this public repository.
     # Preserve the complete qualification matrix and fail-closed required verdict.
     runs-on: ubuntu-latest
     timeout-minutes: 80
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 14
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        # FOURTEEN (2026-12-25): the slowest of eight took a median of 24 minutes over nine
+        # runs, on work that was already dealt by measured time. The files are dealt over
+        # fourteen by the same table (server/src/testing/measuredShards.ts); with more,
+        # shard 2's named work alone is already the longest. The release qualification keeps
+        # its own eight.
+        # Law: tests/engine-tests-are-dealt-by-time.law.test.ts
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
 
     defaults:
       run:
@@ -4626,7 +4632,7 @@ jobs:
         env:
           SERVER_TEST_SHARD: ${{ matrix.shard }}
         run: |
-          [[ "$SERVER_TEST_SHARD" =~ ^[1-8]$ ]]
+          [[ "$SERVER_TEST_SHARD" =~ ^([1-9]|1[0-4])$ ]]
           # Match release qualification: measure all HUD CPU and payload budgets
           # before the shared suite starts competing workers on this runner.
           if [ "$SERVER_TEST_SHARD" = 8 ]; then
@@ -4635,9 +4641,9 @@ jobs:
           # Match release qualification: this shard's timing laws (server/src/testing/timingLaws.ts) are
           # measured first, one file at a time in one worker, and left out of the parallel run that follows.
           export SERVER_TIMING_LAWS=alone
-          npm test -- --shard="$SERVER_TEST_SHARD/8"
+          npm test -- --shard="$SERVER_TEST_SHARD/14"
           export SERVER_TIMING_LAWS=apart
-          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/8" --exclude src/maintenance/legacyCensusNativeQualification.test.ts --exclude src/handlers/playerHudLoad.test.ts
+          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/14" --exclude src/maintenance/legacyCensusNativeQualification.test.ts --exclude src/handlers/playerHudLoad.test.ts
 
       # Guards the single highest-impact line of the freeze fix. The all-in
       # dead-buttons bug (production hand #1315: 30.1s between a river shove

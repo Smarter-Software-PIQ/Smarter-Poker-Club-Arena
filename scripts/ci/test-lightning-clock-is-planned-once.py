@@ -53,12 +53,13 @@ CREATE FUNCTION public.fn_cash_cluster_lightning_thresholds_probe(p_cfg jsonb, p
 -- The shared fee plan, about as slow as production's: a millisecond a fee.
 CREATE FUNCTION smarter_private.owner_direct_fee_close_ready(p uuid) RETURNS boolean LANGUAGE plpgsql STABLE AS $$ BEGIN PERFORM pg_sleep(0.001); RETURN right(p::text, 1) IN ('0', '1', '2', '3'); END $$;
 
+-- Every id and every chance below comes from this seed, so each run asks the same questions.
 SELECT setseed(0.42);
-INSERT INTO public.cash_games SELECT gen_random_uuid(), (ARRAY[6,2,NULL])[1+n%3],
+INSERT INTO public.cash_games SELECT md5(random()::text)::uuid, (ARRAY[6,2,NULL])[1+n%3],
   CASE WHEN n%4=0 THEN '{"lightning":{"off_threshold":8}}'::jsonb ELSE '{}'::jsonb END, n%9<>0,
   (ARRAY['lightning','must_move','pending_on','pending_off','standard'])[1+n%5], n%7<>0 FROM generate_series(1,60) n;
 CREATE TABLE public.games AS SELECT id, row_number() OVER (ORDER BY id) AS n FROM public.cash_games;
-INSERT INTO public.games VALUES (gen_random_uuid(), 61);
+INSERT INTO public.games VALUES (md5(random()::text)::uuid, 61);
 INSERT INTO public.cash_lightning_prime_time SELECT id, 'America/Chicago', (ARRAY['18:00','19:30','20:00'])[1+n%3]::time,
   (ARRAY['01:00','23:30','02:30'])[1+n%3]::time, (n%4)*15, 6, 12+(n%5)::int*6, n%8<>0,
   CASE WHEN n%2=0 THEN '20:30'::time END, CASE WHEN n%2=0 THEN '22:30'::time END, 36, (n%3)*30,
@@ -67,23 +68,31 @@ INSERT INTO public.cash_lightning_prime_time SELECT id, 'America/Chicago', (ARRA
 INSERT INTO public.cash_lightning_prime_time SELECT id, 'UTC', ((now() AT TIME ZONE 'UTC') - interval '5 hours')::time,
   ((now() AT TIME ZONE 'UTC') + CASE WHEN n<=50 THEN interval '3 hours' ELSE interval '-10 minutes' END)::time, 0, 6, 24, true, NULL, NULL, NULL, 600, NULL
   FROM public.games WHERE n BETWEEN 41 AND 55;
-INSERT INTO public.profiles SELECT gen_random_uuid(), (ARRAY[true,true,true,false,NULL])[1+n%5] FROM generate_series(1,600) n;
-INSERT INTO public.tables SELECT gen_random_uuid(), g.id, NULL, k=5, (ARRAY['live','opening','closed','breaking',NULL])[1+(g.n+k)%5],
+INSERT INTO public.profiles SELECT md5(random()::text)::uuid, (ARRAY[true,true,true,false,NULL])[1+n%5] FROM generate_series(1,600) n;
+INSERT INTO public.tables SELECT md5(random()::text)::uuid, g.id, NULL, k=5, (ARRAY['live','opening','closed','breaking',NULL])[1+(g.n+k)%5],
   CASE WHEN random()<0.6 THEN now()-make_interval(mins=>(random()*90)::int) END FROM public.games g, generate_series(1,5) k WHERE g.n<=55;
-INSERT INTO public.table_seats SELECT gen_random_uuid(), t.id, p.id, CASE WHEN p.is_horse THEN p.id END, random()<0.3, CASE WHEN random()<0.3 THEN now() END, random()<0.1
+INSERT INTO public.table_seats SELECT md5(random()::text)::uuid, t.id, p.id, CASE WHEN p.is_horse THEN p.id END, random()<0.3, CASE WHEN random()<0.3 THEN now() END, random()<0.1
   FROM public.tables t CROSS JOIN LATERAL (SELECT * FROM public.profiles ORDER BY md5(id::text||t.id) LIMIT 5) p;
-INSERT INTO public.table_seats SELECT gen_random_uuid(), id, gen_random_uuid(), NULL, false, NULL, false FROM public.tables WHERE random()<0.05;
+INSERT INTO public.table_seats SELECT md5(random()::text)::uuid, id, md5(random()::text)::uuid, NULL, false, NULL, false FROM public.tables WHERE random()<0.05;
 INSERT INTO public.lightning_pool_session SELECT t.cluster_id, s.user_id, (ARRAY['waiting','sit_out','disconnected','playing'])[1+(random()*3)::int],
   CASE WHEN random()<0.5 THEN now() END, CASE WHEN random()<0.8 THEN s.id END FROM public.table_seats s JOIN public.tables t ON t.id=s.table_id WHERE random()<0.4;
 INSERT INTO public.cash_player_session SELECT s.user_id, s.table_id, t.cluster_id, CASE WHEN random()<0.8 THEN now() END FROM public.table_seats s JOIN public.tables t ON t.id=s.table_id WHERE random()<0.4;
+-- One unruled game is a full pool with no people in it, at any hour: which pools fill by chance is not left to decide the proof.
+UPDATE public.cash_games SET handedness=6, ruleset_snapshot='{}', enabled=true, cluster_mode='lightning', lightning_enabled=true
+  WHERE id=(SELECT id FROM public.games WHERE n=60);
+INSERT INTO public.tables SELECT md5('full pool')::uuid, id, NULL, false, 'live', NULL FROM public.games WHERE n=60;
+INSERT INTO public.table_seats SELECT md5('full pool'||id)::uuid, md5('full pool')::uuid, id, id, false, NULL, false
+  FROM (SELECT id FROM public.profiles WHERE is_horse ORDER BY id LIMIT 60) p;
+INSERT INTO public.lightning_pool_session SELECT t.cluster_id, s.user_id, 'waiting', NULL, s.id
+  FROM public.table_seats s JOIN public.tables t ON t.id=s.table_id WHERE t.id=md5('full pool')::uuid;
 CREATE TABLE public.instants AS SELECT i, timestamptz '2026-12-24 00:00+00' + make_interval(mins => i*141) AS at FROM generate_series(1,60) i
   UNION ALL SELECT 60+i, timestamptz '2026-10-31 22:00+00' + make_interval(mins => i*61) FROM generate_series(1,20) i
   UNION ALL SELECT 80+i, timestamptz '2027-03-13 22:00+00' + make_interval(mins => i*61) FROM generate_series(1,20) i;
-INSERT INTO public.tournaments SELECT gen_random_uuid(), (ARRAY['RUNNING','RUNNING','COMPLETED'])[1+n%3], now()-make_interval(mins=>n) FROM generate_series(1,12) n;
+INSERT INTO public.tournaments SELECT md5(random()::text)::uuid, (ARRAY['RUNNING','RUNNING','COMPLETED'])[1+n%3], now()-make_interval(mins=>n) FROM generate_series(1,12) n;
 INSERT INTO public.tournament_players SELECT id, CASE WHEN random()<0.2 THEN 'playing' ELSE 'busted' END FROM public.tournaments, generate_series(1,6);
-INSERT INTO public.rake_records SELECT gen_random_uuid(), id, CASE WHEN k%50=0 THEN 0 ELSE 1 END, k%40<>0 FROM public.tournaments, generate_series(1,80) k;
-INSERT INTO public.tables SELECT gen_random_uuid(), NULL, id, false, 'live', NULL FROM public.tournaments;
-INSERT INTO public.table_seats SELECT gen_random_uuid(), t.id, p.id, p.id, false, NULL, false FROM public.tables t CROSS JOIN LATERAL
+INSERT INTO public.rake_records SELECT md5(random()::text)::uuid, id, CASE WHEN k%50=0 THEN 0 ELSE 1 END, k%40<>0 FROM public.tournaments, generate_series(1,80) k;
+INSERT INTO public.tables SELECT md5(random()::text)::uuid, NULL, id, false, 'live', NULL FROM public.tournaments;
+INSERT INTO public.table_seats SELECT md5(random()::text)::uuid, t.id, p.id, p.id, false, NULL, false FROM public.tables t CROSS JOIN LATERAL
   (SELECT * FROM public.profiles WHERE is_horse ORDER BY md5(id::text||t.id) LIMIT 2) p WHERE t.tournament_id IS NOT NULL;
 -- Every fee captured in most events; a few open, pending or unmarked in the rest, some of them ready to close.
 INSERT INTO public.accounting_tournament_fee_batches SELECT r.id, CASE WHEN t.n%4=0 AND random()<0.05 THEN 'pending' ELSE 'captured' END
