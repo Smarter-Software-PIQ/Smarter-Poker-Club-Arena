@@ -41,6 +41,7 @@ EXCEPTION WHEN OTHERS THEN
   RETURN NULL;
 END
 $function$;
+REVOKE EXECUTE ON FUNCTION public.fn_cash_game_waitlist_broadcast() FROM PUBLIC, anon, authenticated;
 
 DO $check$
 BEGIN
