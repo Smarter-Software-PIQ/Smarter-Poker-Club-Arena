@@ -204,6 +204,9 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
     const stat = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
     return stat.status === 0 && stat.stdout.trim() !== '' && !stat.stdout.trim().startsWith('Z');
   };
+  // The cases wait for worker.pid to exist and then read it, so it appears whole: written beside itself and
+  // renamed. `echo $w > worker.pid` creates the file before it writes the number, and a read in that gap got
+  // '' and failed a correct push (#14453, CI run 51842810787, December 25, 2026).
   const workerPid = () => Number(readFileSync(join(fixture, 'worker.pid'), 'utf8').trim());
   const pidFrom = (name: string) =>
     existsSync(join(fixture, name)) ? Number(readFileSync(join(fixture, name), 'utf8').trim()) : 0;
@@ -294,7 +297,7 @@ describe('scripts/agent-push.sh stops its own process tree', () => {
         `    ps -o lstart= -p $$ > "${join(fixture, 'step.start')}"`,
         `    ps -o lstart= -p $PPID > "${join(fixture, 'helper.start')}"`,
         `    ps -o lstart= -p $w > "${join(fixture, 'worker.start')}"`,
-        `    echo $w > "${join(fixture, 'worker.pid')}"`,
+        `    echo $w > "${join(fixture, 'worker.pid.part')}" && mv "${join(fixture, 'worker.pid.part')}" "${join(fixture, 'worker.pid')}"`,
         // Only a push that ran to its end is `pushed`. A teardown that kills
         // the sleep a moment before the shim must not read as a finished push
         // (pre-push 2026-12-18: the (/bin/bash) setsid case wrote the marker

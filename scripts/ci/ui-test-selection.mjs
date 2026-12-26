@@ -1,6 +1,10 @@
 import ts from 'typescript';
 import postcss from 'postcss';
-import { gitEnvironmentForCwd, nonRuntimeCandidatePaths } from './classify-ci-changes.mjs';
+import {
+  gitEnvironmentForCwd,
+  nonRuntimeCandidatePaths,
+  testedBase,
+} from './classify-ci-changes.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   readFileSync,
@@ -13,6 +17,7 @@ import {
 import { resolve, dirname, relative, basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { declaredContractSelection } from './source-contract-inventory.mjs';
+import { runBalancedShard } from './css-beat-shards.mjs';
 
 // A positive proof, never a filename-only exemption for executable UI logic.
 // Only scoped styles without global escapes, or JSX text with identical code,
@@ -178,7 +183,14 @@ export function configOnly(path, before, after) {
   }
 }
 
-export function selectionInputs(root, base, head, isolatedStyles = false, toolingOnly = false) {
+export function selectionInputs(
+  root,
+  eventBase,
+  head,
+  isolatedStyles = false,
+  toolingOnly = false,
+  prHead = process.env.CI_PR_HEAD_SHA
+) {
   const git = (...args) =>
     execFileSync('git', args, {
       cwd: root,
@@ -187,9 +199,10 @@ export function selectionInputs(root, base, head, isolatedStyles = false, toolin
       maxBuffer: 16 * 1024 * 1024,
     });
   try {
-    if (![base, head].every((s) => /^[0-9a-f]{40}$/.test(s || '')))
+    if (![eventBase, head].every((s) => /^[0-9a-f]{40}$/.test(s || '')))
       throw Error('Missing immutable inputs');
     const current = git('rev-parse', 'HEAD').trim();
+    const base = testedBase(git, eventBase, current === head ? prHead : head);
     if (current !== head) {
       const parents = git('show', '-s', '--format=%P', current).trim().split(' ');
       if (parents.length !== 2 || !parents.includes(base) || !parents.includes(head))
@@ -307,7 +320,12 @@ export function outsideSimulationInputs(path) {
 // a move is judged as both of its paths. A wrong checkout, dirty or untracked
 // input, ambiguous ancestry, empty, oversized, incomplete or unreadable diff,
 // link, submodule or type change keeps both simulations.
-export function simulationInputsUntouched(root, base, head) {
+export function simulationInputsUntouched(
+  root,
+  eventBase,
+  head,
+  prHead = process.env.CI_PR_HEAD_SHA
+) {
   const git = (...args) =>
     execFileSync('git', args, {
       cwd: root,
@@ -317,8 +335,9 @@ export function simulationInputsUntouched(root, base, head) {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   try {
-    if (![base, head].every((s) => /^[0-9a-f]{40}$/.test(s || ''))) return false;
+    if (![eventBase, head].every((s) => /^[0-9a-f]{40}$/.test(s || ''))) return false;
     const current = git('rev-parse', 'HEAD').trim();
+    const base = testedBase(git, eventBase, current === head ? prHead : head);
     if (current !== head) {
       const parents = git('show', '-s', '--format=%P', current).trim().split(' ');
       if (parents.length !== 2 || !parents.includes(base) || !parents.includes(head)) return false;
@@ -888,7 +907,12 @@ export function runSelection(root, args, env = process.env) {
     const specs = args.slice(0, split);
     const selected = proof.focused ? browserSpecs(root, proof.changed, specs) : specs;
     // An empty selection is uncertainty, never a successful zero-test gate.
-    invoke('playwright', ['test', ...(selected.length ? selected : specs), ...args.slice(split)]);
+    const chosen = selected.length ? selected : specs;
+    const { shard, rest } = parseShardArg(args.slice(split));
+    if (!shard) return invoke('playwright', ['test', ...chosen, ...args.slice(split)]);
+    // Playwright's own --shard deals cases by count; this one by measured time.
+    const status = runBalancedShard(root, chosen, specs, rest, shard.index, shard.total, env);
+    if (status !== 0) throw Error(`playwright failed (${status})`);
   } else throw Error('Unknown selection mode');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

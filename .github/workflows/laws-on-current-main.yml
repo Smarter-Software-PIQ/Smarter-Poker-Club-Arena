@@ -10,9 +10,15 @@ name: Laws on current main
 # main", on every open pull request, and renews it by itself. The rules live in
 # scripts/ci/laws-on-current-main.mjs. What starts it, all events, no timer:
 #   - a pull request opened, pushed, reopened or marked ready: check it;
+#   - a pull request set to auto-merge: check it unless its verdict still
+#     covers current main (2026-12-25);
 #   - a push to main: where main gained a law since a pull request's verdict,
 #     start a new run if its other required checks have passed, else set the
-#     verdict back to pending;
+#     verdict back to pending. Since 2026-12-25 only for a pull request that
+#     can merge soon: one nobody has touched for a day and that is not set to
+#     merge waits for its own event above, and one GitHub says conflicts with
+#     main is refused without a run. Why and the numbers:
+#     docs/changelog/2026-12-25-a-push-to-main-rechecks-only-what-can-merge-soon.md;
 #   - a required check finishing green on a pull request: the same, for that
 #     head. This is what renews a verdict that went stale while CI ran;
 #   - by hand, `gh workflow run laws-on-current-main.yml -f pr=<n>` checks one
@@ -32,7 +38,7 @@ name: Laws on current main
 # ─────────────────────────────────────────────────────────────────────────────
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, auto_merge_enabled]
     branches: [main]
   push:
     branches: [main]
@@ -58,13 +64,14 @@ on:
 permissions: {}
 
 # One run per pull request: a new push replaces the run for the old head, and a
-# renewal waits behind a running one. All pushes to main share one group: a
+# renewal waits behind a running one. Setting auto-merge changes no code, so it
+# waits too and never cancels the run that is already answering. All pushes to main share one group: a
 # waiting run replaced by a later one loses nothing, because each compares every
 # verdict with the main that is current when it runs. A finished check
 # has a group of its own.
 concurrency:
   group: laws-on-current-main-${{ github.event.pull_request.number || inputs.pr || (github.event_name == 'workflow_run' && format('run-{0}', github.run_id)) || 'all' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled' }}
 
 jobs:
   decide:
@@ -95,6 +102,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_ACTION: ${{ github.event.action }}
         run: node scripts/ci/laws-on-current-main.mjs decide
 
   check:

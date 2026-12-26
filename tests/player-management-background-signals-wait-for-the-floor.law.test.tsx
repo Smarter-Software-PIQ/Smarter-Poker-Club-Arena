@@ -59,7 +59,7 @@ const feedName = (name?: string) =>
       ? 'record'
       : name?.startsWith('club-members-sync-')
         ? 'members'
-        : name?.startsWith('club-members-audit-')
+        : name?.startsWith('player-history:')
           ? 'audit'
           : null;
 vi.mock('../src/hooks/useMasterBusChannel', () => ({

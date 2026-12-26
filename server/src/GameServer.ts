@@ -6,6 +6,7 @@ import {
   feederOpeningMs,
   feederWaitMs,
   nextRungMs,
+  seatFirstLadderBackoffMs,
   spinTwoOfThreeDeferMs,
 } from './config/seatFirstLadder.js';
 import type { PlayerHudTableRecord } from './services/playerHud/PlayerHudTable.js';
@@ -258,6 +259,7 @@ import { TournamentMetrics } from './services/TournamentMetrics.js';
 import { HorseFleetMetrics } from './services/HorseFleetMetrics.js';
 import { seatFirstPrecheckPrometheusLines } from './services/seatFirstPrecheckMetrics.js';
 import { dbReplyPrometheusLines } from './services/supabase/dbReplyMetrics.js';
+import { lateReplyPrometheusLines } from './services/supabase/lateReplyAskAgain.js';
 import { SpinMetrics } from './services/SpinMetrics.js';
 import { ReplicationMetrics } from './services/ReplicationMetrics.js';
 import { HandOutboxListener } from './services/supabase/handOutboxListener.js';
@@ -795,10 +797,11 @@ const PER_TABLE_LIVENESS_SAMPLE_CAP = 40;
 
 /**
  * Consecutive short fills before a horse-only seat-first board is reported
- * stuck: 12 s, 24 s ... 384 s of backoff, about 12 minutes in all. See the
- * alarm in topUpPartialSeatFirst.
+ * stuck: 12 s, 24 s, 48 s, then once a minute (seatFirstLadderBackoffMs),
+ * about 12 minutes in all - the same span the alarm covered when the backoff
+ * ran to ten minutes and this was 6. See the alarm in topUpPartialSeatFirst.
  */
-export const SEAT_FIRST_STUCK_AFTER_MISSES = 6;
+export const SEAT_FIRST_STUCK_AFTER_MISSES = 14;
 
 /** Who sits at a REGISTERING seat-first game, as the fast lane needs it. */
 interface SeatFirstOccupancy {
@@ -4794,7 +4797,6 @@ export class GameServer {
     const refreshes: Promise<void>[] = [];
     for (const engine of this.tableEngines?.values() ?? []) {
       seenEngines.add(engine);
-      engine.invalidateOperatorFloorCache?.();
       refreshes.push(engine.refreshOperatorFloor());
     }
     for (const tm of this.tournamentEngines?.values() ?? []) {
@@ -4812,7 +4814,6 @@ export class GameServer {
           .tableEngines;
         if (mockEngines) {
           for (const engine of mockEngines.values()) {
-            engine.invalidateOperatorFloorCache?.();
             if (!seenEngines.has(engine)) {
               seenEngines.add(engine);
               refreshes.push(engine.refreshOperatorFloor());
@@ -5003,6 +5004,21 @@ export class GameServer {
     return this.weeklyPayoutRead;
   }
 
+  /**
+   * Realtime admits the table bindings of one channel together: one table outside the
+   * supabase_realtime publication refuses them all, and the channel still reports SUBSCRIBED.
+   * Two unpublished tables added here on 2026-12-24 silenced the weekly payout wake that way.
+   * The refusal arrives only as a `system` message, so it is read and reported.
+   */
+  private reportRefusedRealtimeBindings(channel: unknown, site: string): void {
+    const listen = (channel as { on?: unknown } | null)?.on;
+    if (typeof listen !== 'function') return;
+    listen.call(channel, 'system', {}, (message: { status?: unknown; message?: unknown }) => {
+      if (message?.status === 'error')
+        reportError(new Error(`realtime refused a channel: ${String(message.message)}`), site);
+    });
+  }
+
   private async startWeeklyPayout(): Promise<void> {
     if (this.weeklyPayoutChannel) return;
     const generation = this.weeklyPayoutGeneration;
@@ -5012,12 +5028,6 @@ export class GameServer {
         reportError(error, 'GameServer.weekly_payout_state_unknown')
       );
     });
-    const wakeOperatorFloor = bindToProcessRoot(() => {
-      if (!this.running || generation !== this.weeklyPayoutGeneration) return;
-      void this.invalidateAndRefreshAllOperatorFloors().catch((error) =>
-        reportError(error, 'GameServer.operator_floor_notification_refresh_failed')
-      );
-    });
     const channel = supabase
       .channel(`weekly-payout-owned:${INSTANCE_ID}:${generation}`)
       .on(
@@ -5025,18 +5035,7 @@ export class GameServer {
         { event: '*', schema: 'public', table: 'weekly_accounting_payout_pauses' },
         wake
       );
-    if (typeof channel?.on === 'function') {
-      channel.on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'ca_operator_floor_hold' },
-        wakeOperatorFloor
-      );
-      channel.on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'ca_engine_operator_commands' },
-        wakeOperatorFloor
-      );
-    }
+    this.reportRefusedRealtimeBindings(channel, 'GameServer.weekly_payout_channel');
     this.weeklyPayoutChannel = channel;
     channel.subscribe(
       bindToProcessRoot((status: string) => {
@@ -7828,6 +7827,7 @@ export class GameServer {
       // DatabaseRepliesLost / DatabaseWriteRetriesExhausted. See
       // services/supabase/dbReplyMetrics.ts.
       ...dbReplyPrometheusLines(),
+      ...lateReplyPrometheusLines(),
       // ── EVENT DATABASE BULKHEAD ──────────────────────────────────────
       // Per-event & fleet database concurrency protection (PR #11926). Read by
       // EventDbBulkheadSaturated / EventDbBulkheadOpen in alert-rules.yml.
@@ -12821,6 +12821,7 @@ export class GameServer {
         { event: 'UPDATE', schema: 'public', table: 'tournament_bounty_obligations' },
         onObligationChange
       );
+    this.reportRefusedRealtimeBindings(channel, 'GameServer.tournament_bounty_channel_error');
     this.tournamentBountyObligationChannel = channel;
     channel.subscribe(
       AsyncResource.bind((status: string) => {
@@ -13119,6 +13120,7 @@ export class GameServer {
           this.tournamentEngines.get(tournamentId)?.requestEliminationSweep('deal_vote');
         }, 'GameServer.managerWakes.dealVote')
       );
+    this.reportRefusedRealtimeBindings(channel, 'GameServer.tournament_manager_wake_channel_error');
     this.tournamentManagerWakeChannel = channel;
     channel.subscribe(
       AsyncResource.bind((status: string) => {
@@ -14118,7 +14120,11 @@ export class GameServer {
             'format_contract, id, name, max_players, variant, start_time, created_at, prize_pool_finalized'
           )
           .eq('status', 'REGISTERING')
-          .in('variant', ['spin', 'sng']);
+          .in('variant', ['spin', 'sng'])
+          /* OLDEST WINDOW FIRST (2026-11-19). Each due board's fill is launched
+             in this order, so when the pool frees one horse the board whose
+             rung closed earliest asks for it first. */
+          .order('start_time', { ascending: true, nullsFirst: false });
         if (registeringErr) {
           reportError(
             new Error(
@@ -15326,7 +15332,11 @@ export class GameServer {
       }
     }
     const misses = hasHuman ? 0 : (this.seatFirstFillMisses.get(tournamentId) ?? 0);
-    const interval = Math.min(12_000 * 2 ** Math.min(misses, 6), 10 * 60_000);
+    /* A LATE RUNG IS ASKED AT LEAST ONCE A MINUTE (2026-11-19). The cap was ten
+       minutes, which made the board that had waited longest the one that asked
+       least often, so fresher boards won every horse the pool freed - 2db5ea97
+       dealt 32.5 minutes past its rung. See seatFirstLadderBackoffMs. */
+    const interval = seatFirstLadderBackoffMs(misses);
     // Check and set with no await between, after the read: two passes that
     // both awaited the occupancy answer can never both ask for this board.
     const now = Date.now();

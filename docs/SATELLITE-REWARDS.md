@@ -59,7 +59,7 @@ place. It is read by clients through `fn_ca_satellite_award_plan` (PR #12993).
   surface reads the plan through the hook and that the HUD imports nothing
   heavy.
 - `scripts/ci/test-satellite-projection-postgres.py`
-  (`.github/workflows/a-satellite-projection-is-the-frozen-plan.yml`, runs on
+  (`.github/workflows/migration-pg17-proofs.yml`, runs on
   any migration change): the LATEST migration source of the materializer and
   `fn_ca_satellite_award_plan`, then the unmodified projection migration, on a
   private PostgreSQL 17, over 592 satellites; the projection (open and closed)

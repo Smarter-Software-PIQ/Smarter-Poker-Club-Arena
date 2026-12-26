@@ -46,12 +46,31 @@ describe('a bet sits in front of its own player', () => {
       /const retainedAnchor = trial && stored && stillOwned \? markerCentre : null/
     );
     expect(hook).toMatch(/const costAnchor = retainedAnchor \?\? anchor/);
-    expect(hook).toMatch(/a\.top \+ a\.height \/ 2 - costAnchor\.y/);
+    expect(hook).toMatch(/slot\.top \+ slot\.height \/ 2 - costAnchor\.y/);
     // ...an empty chair is somebody's lane too...
     expect(hook).toMatch(/wrapper\.querySelector\('\.seat'\) \?\?/);
     // ...no tier drops the ownership rule...
-    expect(hook).toMatch(/any: distinct\(nearest\.filter\(ownedBy\), 160\)/);
-    expect(hook).not.toMatch(/\? nearest\.filter\(ownedBy\) : nearest/);
+    // (Since 2026-12-25 ownership is asked first, once: every pool is drawn from
+    // ownSlots, and a slot added afterwards must pass the same question.)
+    expect(hook).toMatch(
+      /const ownSlots = placed\.filter\(\(slot\) => ownedBy\(slot\) && offered\(slot\)\)/
+    );
+    expect(hook).toMatch(/const clearOfTable = ownSlots\.filter\(/);
+    expect(hook).toMatch(/const owned = nearestFirst\(clearOfTable\);/);
+    expect(hook).toMatch(/const wide = distinct\(owned, 160\);/);
+    expect(hook).toMatch(/any: wide,/);
+    expect(hook).toMatch(/const overPrinting = nearestFirst\(\s*ownSlots\.filter\(/);
+    expect(hook).toMatch(/least: \(\) =>\s*distinct\(\s*ownSlots\s/);
+    const pushed = [...hook.matchAll(/clearOfTable\.push\(/g)].length;
+    const asked =
+      [...hook.matchAll(/if \(ownedBy\(candidate\)\) clearOfTable\.push\(candidate\)/g)].length +
+      [
+        ...hook.matchAll(
+          /!ownedBy\(next\)\s*\)\s*continue;\s*if \([^\n]*\)\s*clearOfTable\.push\(next\)/g
+        ),
+      ].length;
+    expect(pushed).toBeGreaterThan(0);
+    expect(asked).toBe(pushed);
     // ...and a wager with no clear spot of its own stays at its rest point.
     expect(hook).toMatch(/if \(!next\) \{[\s\S]{0,400}removeProperty\(name\)/);
   });

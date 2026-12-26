@@ -152,7 +152,7 @@ describe('LAW: Phase 2 Wave B — shared public frame pre-serialization, 32-even
     client.disconnect();
   });
 
-  it('deepens shallow repositories at most ONCE per check-no-orphaned-work.mjs invocation across multiple historical pinned commits', () => {
+  it('fetches at most ONCE in a shallow repository per check-no-orphaned-work.mjs invocation across multiple historical pinned commits', () => {
     const work = mkdtempSync(join(tmpdir(), 'orphaned-work-shallow-law-'));
     try {
       const originDir = join(work, 'origin');
@@ -196,14 +196,14 @@ describe('LAW: Phase 2 Wave B — shared public frame pre-serialization, 32-even
         })
       );
 
-      // Wrap `git` on PATH to count `fetch --quiet --deepen 250 origin` calls while failing the deepen
+      // Wrap `git` on PATH to count `git fetch` calls while failing each one
       // (simulating shallow boundary remaining shallow across all 3 pinned commits).
       const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
       const fakeGitPath = join(binDir, 'git');
       writeFileSync(
         fakeGitPath,
         `#!/bin/sh
-if [ "$1" = "fetch" ] && [ "$3" = "--deepen" ]; then
+if [ "$1" = "fetch" ]; then
   printf '1\\n' >> "${countFile}"
   exit 1
 fi

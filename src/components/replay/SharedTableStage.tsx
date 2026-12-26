@@ -86,10 +86,12 @@ export default function SharedTableStage({
   motion,
   heroId,
   privateOwnerTag,
+  inspectAllCards = false,
   playing,
   rate,
   offset,
   appearance,
+  showStackInBB = appearance?.showStackInBB,
   holeCount,
 }: {
   model: ReplayModel;
@@ -97,7 +99,10 @@ export default function SharedTableStage({
   motion: FrameMotion;
   heroId: string | null;
   privateOwnerTag: string;
+  inspectAllCards?: boolean;
   appearance: SharedTableAppearance | null;
+  /** The watcher's own chips / BB choice; the recorded table's when absent. */
+  showStackInBB?: boolean;
   playing: boolean;
   rate: number;
   offset: number;
@@ -402,7 +407,7 @@ export default function SharedTableStage({
                       }
                     : null
                 }
-                displayMode={appearance?.showStackInBB ? 'bb' : 'chips'}
+                displayMode={showStackInBB ? 'bb' : 'chips'}
                 mainPot={frame.pot}
                 bigBlind={model.bigBlind}
                 streetBets={Object.values(frame.committed).reduce((sum, bet) => sum + bet, 0)}
@@ -453,12 +458,12 @@ export default function SharedTableStage({
                 : undefined;
               const own = p.userId === heroId;
               const revealed = frame.revealed.includes(p.seat);
-              const knownCards = own ? (p.hole ?? p.privateHole) : p.hole;
+              const knownCards = inspectAllCards || own ? (p.hole ?? p.privateHole) : p.hole;
               const cards = recorded
                 ? recorded.mask
                   ? knownCards?.map((c, i) => (recorded.mask & (1 << i) ? c : null))
                   : undefined
-                : own || revealed
+                : inspectAllCards || own || revealed
                   ? knownCards
                   : undefined;
               const folded = frame.folded.includes(p.seat);
@@ -468,8 +473,10 @@ export default function SharedTableStage({
               const winner = frame.isShowdown && p.won > 0;
               const showMade =
                 !!knownCards?.length &&
-                ((frame.isShowdown && (own || revealed)) ||
-                  (revealed && frame.streetKey !== 'preflop' && frame.key !== 'deal'));
+                (inspectAllCards
+                  ? frame.streetKey !== 'preflop' && frame.key !== 'deal'
+                  : (frame.isShowdown && (own || revealed)) ||
+                    (revealed && frame.streetKey !== 'preflop' && frame.key !== 'deal'));
               const madeLabel = showMade ? madeLabelFor(model, frame, p.userId, knownCards) : null;
               const bet = betChipOffsetPx(spot, markerSize, pods[index]);
               const collect = chipCollectOffsetPx(spot, markerSize, pods[index]);
@@ -506,7 +513,9 @@ export default function SharedTableStage({
                         recorded?.status ??
                         (folded ? 'folded' : action === 'all_in' ? 'all_in' : 'active'),
                       isHero: own,
-                      showCards: recorded ? !own && recorded.mask > 0 : revealed,
+                      showCards: recorded
+                        ? !own && recorded.mask > 0
+                        : (inspectAllCards && !own && !!cards?.length) || revealed,
                       holeCards: cards ?? undefined,
                     }}
                     position={
@@ -517,7 +526,7 @@ export default function SharedTableStage({
                     isActive={active}
                     lastAction={recorded ? recorded.action : action}
                     lastBetAmount={recorded?.bet ?? frame.committed[p.seat]}
-                    showStackInBB={appearance?.showStackInBB}
+                    showStackInBB={showStackInBB}
                     handInPlay={!frame.isShowdown}
                     holeCardCount={
                       discardedSeatsByFrame.has(p.seat) ? Math.max(2, holeCount - 1) : holeCount
@@ -537,8 +546,12 @@ export default function SharedTableStage({
                     recordedCardsCovered={recorded?.covered}
                     {...recorded?.bits}
                   />
-                  {own && !revealed && !!cards?.length && (
-                    <span className="hr-seat__private">{privateOwnerTag}</span>
+                  {(inspectAllCards
+                    ? !revealed && !p.hole && !!cards?.length
+                    : own && !revealed && !!cards?.length) && (
+                    <span className="hr-seat__private">
+                      {inspectAllCards ? 'Not Shown' : privateOwnerTag}
+                    </span>
                   )}
                   {madeLabel && (
                     <span
@@ -554,6 +567,7 @@ export default function SharedTableStage({
           {appearance?.chips && (
             <RecordedChips
               chips={appearance.chips}
+              bigBlind={showStackInBB ? model.bigBlind : 0}
               scaler={scaler}
               playing={playing}
               rate={rate}

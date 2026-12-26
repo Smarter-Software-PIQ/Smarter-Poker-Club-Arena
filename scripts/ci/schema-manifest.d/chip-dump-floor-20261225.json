@@ -1,0 +1,18 @@
+{
+  "_owner": "20261225174709, a chip dump under 20 is never flagged and a real one reaches the owner (Dan 2026-12-25). In the same pull request.",
+  "tables": ["ca_chip_dump_alerts", "ca_chip_dump_confirmations"],
+  "functions": [
+    "fn_ca_chip_dump_min_chips",
+    "fn_ca_is_chip_dump",
+    "fn_ca_may_review_chip_dump",
+    "fn_ca_chip_dump_held_by",
+    "fn_ca_chip_dump_alert_send",
+    "fn_ca_chip_dump_alert_drain",
+    "fn_ca_chip_dump_case_alert",
+    "fn_ca_chip_dump_review",
+    "fn_ca_chip_dump_confirm"
+  ],
+  "columns": {
+    "ca_promo_only_policy": ["chip_dump_min_chips"]
+  }
+}

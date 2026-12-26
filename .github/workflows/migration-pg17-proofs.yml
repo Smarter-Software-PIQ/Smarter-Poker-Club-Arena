@@ -1,0 +1,276 @@
+name: Migration proofs on one PostgreSQL 17
+# ─────────────────────────────────────────────────────────────────────────────
+# FIFTEEN SMALL PROOFS, ONE RUNNER (2026-12-25).
+#
+# Each of these proofs was its own workflow, and every one of them runs for
+# every push of a migration pull request. Measured on the evening of 2026-12-24
+# (26 such pushes from 7 to 11 PM Chicago, 381 runs, while publish jobs waited
+# 16 to 40 minutes for a runner): each took a runner of its own, spent about a
+# minute on the checkout and the PostgreSQL install, and 1 to 5 seconds on its
+# proof (one of them 50).
+# Here the checkout and the install happen once.
+#
+# The proofs are the same commands, under the same step names, with the same
+# environment. Each is a step of its own that runs whatever the one before it
+# did, so one red proof never hides another, and the red step names it. The
+# trigger is every path the fifteen had, so a proof can only run more often than
+# it did. Each makes its own throwaway cluster, never production. The job is
+# not a required check, as none of the fifteen was.
+#
+# ADD A PROOF: one step and its own paths here, not a new workflow file.
+# tests/small-postgres-proofs-share-one-runner.law.test.ts pins all of this.
+#
+# No timer (CLAUDE.md 10.85): pull_request only.
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - supabase/migrations/**
+      - scripts/ci/fixtures/alert-ledger-roots/**
+      - scripts/ci/test-alert-ledger-roots.py
+      - scripts/ci/test-explicit-incident-resolution.py
+      - scripts/ci/test-post-commit-handoff-classification.py
+      - scripts/ci/test-native-alert-event.py
+      - tools/production-alerts-native-wakeup/**
+      - tests/nativeAlertEvent.test.ts
+      - tests/fixtures/native-alert-event/**
+      - scripts/ci/fixtures/informational-alert-state/**
+      - scripts/ci/test-informational-alert-state.py
+      - scripts/ci/fixtures/an-alert-resolution-reaches-its-incident-once-per-statement/**
+      - scripts/ci/test-an-alert-resolution-reaches-its-incident-once-per-statement.py
+      - scripts/ci/test-digest-cash-residual-alerts-and-cron-freeze.py
+      - scripts/ci/test-reliability-alert-classification-hardening.py
+      - scripts/ci/fixtures/reliability-controller-production-objects.sql
+      - infra/monitoring/*.yml
+      - tests/digest-cash-residual-alert-proofs-and-cron-freeze.law.test.ts
+      - tests/every-emitted-alert-has-a-reliability-class.law.test.ts
+      - scripts/ci/fixtures/a-check-that-found-a-problem-is-not-silent/**
+      - scripts/ci/test-a-check-that-found-a-problem-is-not-silent.py
+      - tests/sql/security-decoys-2026-12-11/**
+      - tests/sql/provider-account-watch-2026-12-11/**
+      - scripts/ci/test-hand-number-batch-lock-postgres.py
+      - scripts/ci/test-a-pool-certified-lightning-hand-ages-out-postgres.py
+      - scripts/ci/fixtures/lightning-horse-retention/**
+      - scripts/ci/fixtures/whole-hand-attribution-cover/**
+      - scripts/ci/test-whole-hand-attribution-cover-postgres.py
+      - tests/whole-hand-quality-reads-the-attribution-cover.law.test.ts
+      - scripts/ci/test-rathole-floor-per-game-postgres.py
+      - scripts/ci/test-achievement-diamonds-postgres.py
+      - scripts/ci/probes/bbj-bank-replay/funded/source/internal-ledger-native-fixture-0006/build/10-historical-schema.sql
+      - scripts/ci/fixtures/mutual-friends-baseline.sql
+      - scripts/ci/test-mutual-friends-unique-postgres.py
+      - scripts/ci/test-retired-wallet-transfer-postgres.py
+      - src/pages/CashierTradePage.tsx
+      - scripts/ci/test-cashier-value-tickets.py
+      - tests/fixtures/cashier-value-tickets/**
+      - server/src/services/ScheduledTournamentService.ts
+      - scripts/ci/test-satellite-entry-prices.py
+      - server/src/services/satelliteEntryValue*
+      - tests/sql/satellite-projection-*.sql
+      - scripts/ci/test-satellite-projection-postgres.py
+      - .github/workflows/migration-pg17-proofs.yml
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request fully supersedes these pure checks: they
+# change nothing outside their runner.
+concurrency:
+  group: migration-pg17-proofs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proofs:
+    name: Migration proofs on one PostgreSQL 17
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install PostgreSQL 17 from the signed PGDG source only
+        id: postgres
+        uses: ./.github/actions/install-postgres-17
+
+      # ── informational-alert-state ──
+      # migration 20261015183650: an info/info row is recorded informational, against the
+      # production writer captured 2026-10-15; then the alert ledger, incident and handoff proofs.
+      - name: An informational alert is recorded informational
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-informational-alert-state.py --output artifacts/informational-alert-state
+      - name: Completed Mint receipts and explicit incident investigations
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-alert-ledger-roots.py
+      - name: An explicit investigation replaces an unverified age-out atomically
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-explicit-incident-resolution.py
+      - name: A post-commit handoff pages on harm, not on handoff
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-post-commit-handoff-classification.py
+      - name: An alert resolution reaches its incident once per statement
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-an-alert-resolution-reaches-its-incident-once-per-statement.py
+      - name: Retain the regression evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: informational-alert-state-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/informational-alert-state/RESULTS.json
+          retention-days: 7
+          if-no-files-found: warn
+
+      # ── digest-and-alert-classification-pg17-proofs ──
+      # 20261124152017 (digest cash residual, bounded pruners) and 20261125022248 (alert classes).
+      # The second installs every later migration that adds a class row, so any migration can
+      # break it (#14344 did, and merged green).
+      - name: Prove digest cash residual, alert proofs, and pruner bounds on PostgreSQL 17
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-digest-cash-residual-alerts-and-cron-freeze.py
+      - name: Prove reliability alert classification and backfill on PostgreSQL 17
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-reliability-alert-classification-hardening.py
+
+      # ── a-check-that-found-a-problem-is-not-silent ──
+      # v_openclaw_job_staleness (20261224060803): a later migration that drops the rule fails here.
+      - name: A check that found a problem is not silent
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-a-check-that-found-a-problem-is-not-silent.py
+
+      # ── a-decoy-credential-alerts-once ──
+      # tests/a-decoy-credential-alerts-once-and-opens-nothing.law.test.ts
+      - name: One alert per source per hour, and nothing opened
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: bash tests/sql/security-decoys-2026-12-11/run.sh
+
+      # ── a-provider-account-change-reaches-production-alerts ──
+      # tests/a-provider-account-change-reaches-production-alerts.law.test.ts
+      - name: The first run baselines; every later change alerts once
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: bash tests/sql/provider-account-watch-2026-12-11/run.sh
+
+      # ── a-hand-number-batch-never-deadlocks ──
+      # tests/a-hand-number-batch-takes-its-lock-once.law.test.ts
+      - name: Two hand number batches never deadlock
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-hand-number-batch-lock-postgres.py
+
+      # ── a-pool-certified-lightning-hand-ages-out ──
+      # tests/a-pool-certified-lightning-hand-ages-out.law.test.ts
+      - name: The retention gate admits a pool-certified Lightning hand and nothing else
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-a-pool-certified-lightning-hand-ages-out-postgres.py
+
+      # ── whole-hand-attribution-cover ──
+      # tests/whole-hand-quality-reads-the-attribution-cover.law.test.ts
+      - name: Whole-hand attribution cover
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-whole-hand-attribution-cover-postgres.py --pg-bin "$PG_BIN" --scratch "${{ runner.temp }}"
+
+      # ── rathole-floor-per-game-native-proof ──
+      # A rathole floor belongs to one cash game at every stakes.
+      - name: The rathole floor is per game on native PostgreSQL
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-rathole-floor-per-game-postgres.py
+
+      # ── achievement-diamonds-native-proof ──
+      # tests/achievement-rewards-are-diamonds-the-server-proves.law.test.ts
+      - name: Achievement diamonds are certified on native PostgreSQL
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-achievement-diamonds-postgres.py
+
+      # ── mutual-friends-unique ──
+      # Reciprocal friend edges name each mutual player once.
+      - name: Reciprocal edges return each mutual player once
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-mutual-friends-unique-postgres.py
+
+      # ── retired-wallet-transfer ──
+      # The retired wallet transfer refuses and moves nothing.
+      - name: Retired transfer refuses without moving funds
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-retired-wallet-transfer-postgres.py
+
+      # ── cashier-value-tickets ──
+      # Value tickets redeem exactly once at an equal entry value.
+      - name: Qualify native value-ticket transactions
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 scripts/ci/test-cashier-value-tickets.py
+
+      # ── satellite-entry-prices ──
+      # Satellite prices fund target tickets and keep purchased terms.
+      - name: Qualify native value-ticket transactions
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 scripts/ci/test-satellite-entry-prices.py
+
+      # ── a-satellite-projection-is-the-frozen-plan ──
+      # fn_ca_satellite_projected_plan (20261209012118) equals the plan the materializer freezes,
+      # from the LATEST migration definitions, over a grid of pools; a later materializer edit
+      # that drifts from it fails here (docs/SATELLITE-REWARDS.md).
+      - name: The projection equals the materialized plan
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-satellite-projection-postgres.py

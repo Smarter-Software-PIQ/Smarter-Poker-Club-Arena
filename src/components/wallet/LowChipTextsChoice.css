@@ -1,0 +1,115 @@
+/* Permission to be texted, in the wallet (#SmarterDesign: the arena case, its
+   title and the chrome-stat key come from ArenaWorkspace.css) and as one small
+   line under the out-of-chips popup. The tick box is the console's own. */
+.low-chip-texts {
+  color: #dce5ef;
+  font:
+    500 14px/1.4 Inter,
+    system-ui,
+    sans-serif;
+  text-align: left;
+}
+.low-chip-texts p {
+  margin: 0;
+  line-height: 1.45;
+  opacity: 1;
+}
+.low-chip-texts a {
+  color: #74dfff;
+  text-decoration: underline;
+}
+.low-chip-texts a:focus-visible,
+.low-chip-texts__key:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+.low-chip-texts__choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  color: #f1f5fc;
+  cursor: pointer;
+}
+.low-chip-texts__choice--verify {
+  cursor: default;
+}
+.low-chip-texts__choice > .sc-check__box {
+  width: 26px;
+  height: 26px;
+}
+.low-chip-texts__number,
+.low-chip-texts__note {
+  color: #74dfff;
+}
+.low-chip-texts__terms {
+  color: #b6c8d6;
+  font-size: 12px;
+}
+/* A link a thumb can hit without spreading the lines of the terms. */
+.low-chip-texts__terms a {
+  display: inline-block;
+  margin: -12px 0;
+  padding: 12px 4px;
+}
+.low-chip-texts__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.low-chip-texts__row > .low-chip-texts__key:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.arena-workspace .low-chip-texts--wallet {
+  display: grid;
+  gap: 8px;
+}
+.arena-workspace .low-chip-texts--wallet > * {
+  position: relative;
+  z-index: 2;
+}
+.arena-workspace .low-chip-texts--wallet .low-chip-texts__key {
+  flex: 0 0 160px;
+}
+.arena-workspace .low-chip-texts--wallet .low-chip-texts__key:not(:disabled) {
+  color: white;
+  background: linear-gradient(#1678ec, #064da9 52%, #082d60);
+}
+.arena-workspace .low-chip-texts--wallet .low-chip-texts__key:not(:disabled)::after {
+  border-image-source: var(--arena-active);
+}
+
+/* Not named `--popup`: metallic-popups.css dresses any class ending in -popup as
+   a panel of its own. Room for the longest line is held before the answer arrives, so the keys above
+   never move under a thumb. */
+.low-chip-texts--bust {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 73px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.low-chip-texts--bust .low-chip-texts__key {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #75caff;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+/* The lobby shows dimly around a popup; the terms must read over any of it. */
+.low-chip-texts--bust:not(:empty) {
+  background: rgb(5 7 11 / 88%);
+}
+/* Opened on a short phone, the popup scrolls instead of leaving the screen. */
+.diamond-bust-prompt .ca-modal-content:has(.low-chip-texts--bust.is-open) {
+  overflow-y: auto;
+}

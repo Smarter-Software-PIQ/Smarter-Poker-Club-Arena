@@ -9,8 +9,13 @@
  *
  * WHAT THE ROW SAYS IS DECIDED ON THE SERVER. GET /api/store/vip-membership-status
  * returns `menuOffer` (World Hub resolveVipMenuOffer): member, intro ($1),
- * verify, comeback ($10), regular ($20), update_card (a renewal failed and VIP
- * is off) or term_ending (a free or prepaid term ends within a week). The two
+ * verify, regular ($20), update_card (a renewal failed and VIP is off) or
+ * term_ending (a free or prepaid term ends within a week).
+ *
+ * THERE IS NO $10 PRICE (Dan, 2026-12-25: "THERE IS NO $10 VIP PRICE"). A
+ * `comeback` state at $10 was added on 2026-11-27 without his order and is
+ * removed here and in the World Hub. VIP is the $1 first month, then $20 a
+ * month; an answer that names any other state or price is read as unknown. The two
  * menus used to decide this each on their own, from different reads, and
  * drifted (see docs/changelog/2026-12-17-vip-signup-row-states-and-hardening.md).
  * This file only reads the decision; it never makes a money call.
@@ -30,7 +35,6 @@ export const VIP_MENU_OFFER_STATES = [
   'member',
   'intro',
   'verify',
-  'comeback',
   'regular',
   'update_card',
   'term_ending',
@@ -38,7 +42,7 @@ export const VIP_MENU_OFFER_STATES = [
 ] as const;
 export type VipMenuOfferState = (typeof VIP_MENU_OFFER_STATES)[number];
 
-export const VIP_MENU_AFTER_TERM_STATES = ['intro', 'comeback', 'regular', 'unknown'] as const;
+export const VIP_MENU_AFTER_TERM_STATES = ['intro', 'regular', 'unknown'] as const;
 export type VipMenuAfterTermState = (typeof VIP_MENU_AFTER_TERM_STATES)[number];
 
 export interface VipMenuOffer {
@@ -52,7 +56,6 @@ export interface VipMenuOffer {
 /** Whole US dollars, matching the World Hub offer terms. */
 export const VIP_MENU_PRICE_CENTS = Object.freeze({
   intro: 100,
-  comeback: 1000,
   regular: 2000,
 });
 
@@ -73,11 +76,9 @@ function promisedCents(
   afterTermState: VipMenuAfterTermState | null
 ): number | null {
   if (state === 'intro') return VIP_MENU_PRICE_CENTS.intro;
-  if (state === 'comeback') return VIP_MENU_PRICE_CENTS.comeback;
   if (state === 'regular') return VIP_MENU_PRICE_CENTS.regular;
   if (state === 'term_ending') {
     if (afterTermState === 'intro') return VIP_MENU_PRICE_CENTS.intro;
-    if (afterTermState === 'comeback') return VIP_MENU_PRICE_CENTS.comeback;
     if (afterTermState === 'regular') return VIP_MENU_PRICE_CENTS.regular;
   }
   return null;
@@ -145,8 +146,8 @@ export const VIP_SIGNUP_SHOWN_TO_A_MEMBER: readonly VipMenuOfferState[] = Object
  * Whether the row is drawn. `offer` null means the server has not answered;
  * `localVip` is this device's live VIP state (null while it does not know).
  * The server answer decides first; the live flag only hides a state that is
- * not offered to members, so a payment that just landed hides `regular` or
- * `comeback` before the cached answer is re-read.
+ * not offered to members, so a payment that just landed hides `regular`
+ * before the cached answer is re-read.
  */
 export function vipSignupRowVisible({
   offer,
@@ -159,6 +160,21 @@ export function vipSignupRowVisible({
   if (offer.state === 'member') return false;
   if (VIP_SIGNUP_SHOWN_TO_A_MEMBER.includes(offer.state)) return true;
   return localVip !== true;
+}
+
+/**
+ * Whether this account can still take the $1 first month (Dan, 2026-12-25, on
+ * the Promotions page: "THE $1 VIP IF THEY DON'T ALREADY HAVE IT. AND ONCE THEY
+ * USE IT ONCE, IT SHOULD NEVER REAPPEAR"). The server alone knows whether the
+ * $1 was ever used: it answers `intro` (or `verify`, the same $1 behind an
+ * unverified email, or `term_ending` into `intro`) only for an account that
+ * never took it, and `regular` forever after. An unread answer
+ * is not an open offer.
+ */
+export function vipDollarOfferOpen(offer: VipMenuOffer | null | undefined): boolean {
+  if (!offer) return false;
+  if (offer.state === 'intro' || offer.state === 'verify') return true;
+  return offer.state === 'term_ending' && offer.afterTermState === 'intro';
 }
 
 /* ── THE WORDING TEST (intro only) ──────────────────────────────────────── */
@@ -215,7 +231,6 @@ function keepVipLine(afterTermState: VipMenuAfterTermState | null, end: string):
 /** The price after the term, on the pill; none when it is not known. */
 function keepVipPill(afterTermState: VipMenuAfterTermState | null): string | null {
   if (afterTermState === 'intro') return `${vipUsd(1)} First Month`;
-  if (afterTermState === 'comeback') return `${vipUsd(10)} First Month`;
   if (afterTermState === 'regular') return `${vipUsd(20)}/Month`;
   return null;
 }
@@ -267,13 +282,6 @@ export function vipSignupRowCopy(
         label,
         line: 'Verify Your Email To Unlock It',
         pill: `${vipUsd(1)} First Month`,
-        tone: 'chrome',
-      };
-    case 'comeback':
-      return {
-        label,
-        line: `Come Back For ${vipUsd(10)}, Then ${vipUsd(20)}/Month`,
-        pill: `${vipUsd(10)} First Month`,
         tone: 'chrome',
       };
     case 'regular':

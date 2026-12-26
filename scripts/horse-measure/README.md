@@ -11,6 +11,9 @@ written. Run them through the Supabase MCP `execute_sql` (project
 The server-side TypeScript equivalent of some of this is
 `server/src/benchmark/HoldemLiveMeasure.ts` (#8810).
 
+Not from 7:45 to 10:30 PM Chicago: the database cancels a read of the large hand tables after 5 seconds then, and at any
+hour while its disk is starved. Read `docs/runbooks/reading-production-by-hand.md` first.
+
 ## Tools
 
 | file                                                                                                                                               | what it measures                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | usage                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
