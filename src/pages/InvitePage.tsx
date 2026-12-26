@@ -1,4 +1,5 @@
 import { KINGS_CLUB_UUID, SHARK_CLUB_ID } from '../lib/constants';
+import { resolveClubLogoUrl } from '../utils/clubLogo';
 import { readKingsClubDisplayTotals } from '../services/KingsClubDisplayService';
 /**
  * 📨 INVITE PAGE — Club Invitation
@@ -457,7 +458,7 @@ export default function InvitePage() {
     );
   }
 
-  const logo = club.logo_url || club.avatar_url;
+  const logo = resolveClubLogoUrl(club.logo_url, club.avatar_url);
   const memberCount = club.member_count?.toLocaleString('en-US') ?? '…';
 
   return (
