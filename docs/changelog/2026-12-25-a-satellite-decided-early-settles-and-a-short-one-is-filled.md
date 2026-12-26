@@ -1,0 +1,20 @@
+# A Satellite Decided Early Settles, And A Short One Is Filled (2026-12-25)
+
+Found by asking what else the rule behind the stuck Christmas satellite (`4522f699`, start fixed by #14513) had left
+behind. First written in #14495, which could not install; carried here without the two functions #14513 and #14525 own.
+
+|                                                                           | Why it broke                                                                                                                                                                                      | Fix                                                                                                                                                                                         | What keeps it fixed                                                                                                                              |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **A satellite down to one player before its entry closes could not end.** | `20261114161610` let the place and final-table settlements close a finished event early and left the satellite settlement out. The engine also skipped its one-player check while entry was open. | `fn_settle_satellite_tournament` closes, funds and settles in one transaction, only when one player is live, is the observed winner and everyone else is eliminated. The engine reaches it. | A PostgreSQL test reproduces the refusal, then proves one top-up, a refused wrong winner and no second payment. An engine test drives the sweep. |
+| **Nobody filled a seat guarantee.**                                       | `fn_overlay_at_risk` and the engine's guard read `guaranteed_prize`, which is 0 on a seat satellite. `4522f699` had 19 of the 27 entries its three seats need, and no Horse was sent.             | Both read the larger of the chip and the seat promise, for MTTs.                                                                                                                            | The same PostgreSQL test uses that event's own numbers: 27 needed, 8 short.                                                                      |
+| **Each cutover cleared a live alert and raised it again.**                | The tournament gauges published 0 until the first database read, which waited behind the boot sweeps.                                                                                             | No sample before the first read, and that read does not queue.                                                                                                                              | An engine test and the law.                                                                                                                      |
+
+No chips, balances or settled rows move at install.
+
+## A short bank no longer locks a short pool (review, 2026-12-26)
+
+When neither the union bank nor the club treasury could cover the guaranteed seats, the funder returned 0 and the
+entry close finalized the short pool anyway. A finalized pool is never funded again, so the settlement would have
+refused for ever, even after a refill. The close is now refused by name (`satellite_seats_unfunded`) and retried, as a
+chip guarantee already was; the engine reports the refusal. The PostgreSQL proof empties both banks, sees the close
+refused with the pool still open, refills them and settles once.
