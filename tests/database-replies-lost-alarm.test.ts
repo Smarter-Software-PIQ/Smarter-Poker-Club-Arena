@@ -46,6 +46,17 @@ describe('the lost-database-reply alarm', () => {
     }
   });
 
+  it('warns while tables still ride out late replies on their second answer', () => {
+    const asking = rule('EngineIsAskingTheDatabaseAgain');
+    expect(asking.expr).toContain('poker_db_late_reply_total{outcome="asked"}[2m])) >= 15');
+    expect(asking.expr).toContain('poker_db_late_reply_total{outcome="capped"}[2m])) > 0');
+    expect(asking.labels).toMatchObject({ severity: 'warning', component: 'database' });
+    expect(asking.keep_firing_for).toBe('10m');
+    expect(readFileSync(join(ROOT, 'server/src/GameServer.ts'), 'utf8')).toContain(
+      'lateReplyPrometheusLines()'
+    );
+  });
+
   it('reads series the engine publishes at zero on a cold start', () => {
     const src = readFileSync(join(ROOT, 'server/src/services/supabase/dbReplyMetrics.ts'), 'utf8');
     expect(src).toContain('poker_db_lost_replies_total{kind="${k}"}');
