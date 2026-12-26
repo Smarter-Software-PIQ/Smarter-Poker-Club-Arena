@@ -6443,6 +6443,10 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     tournamentContext: pendingTournamentContext,
                     // a table decision is asked on its turn: never an early look (Lightning only; record `el`)
                     earlyLookActions: undefined,
+                    // THE TRIAL (2026-12-26): the acted answer's own trial receipt (after a second look, the one
+                    // trialReceiptAfterSecondLook kept), so the record names the state THIS decision ran under.
+                    // Undefined on every decision while no trial runs: the record is then byte for byte what it was.
+                    trial: pendingTrialReceipt,
                   }
                 );
               const matchesUtilitySelection =
