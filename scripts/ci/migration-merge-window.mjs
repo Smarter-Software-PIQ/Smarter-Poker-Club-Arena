@@ -408,8 +408,53 @@ export function readUnseenBodyHold(reader, main, { pr, files }) {
  * request is judged only on a main read after the last one was closed. Once one
  * merges, readUnseenBodyHold holds the other until it carries that body. A
  * written outage override goes before the rest.
+ *
+ * ONE THAT CANNOT MERGE HOLDS NO TURN (2026-12-25). An override goes first in
+ * every turn, so one on a red pull request kept all of them: from 10:10 to
+ * 10:27 PM Chicago #14495 (override, three required checks failed) was the only
+ * one opened, and #14513, armed and green, stayed held while the tournament it
+ * repairs sat frozen. One whose required check has failed is now held, override
+ * or not, while another open pull request shares its function; it is read again
+ * every pass and rejoins the turns once the check passes. A check that is
+ * still running, or could not be read, changes nothing.
  */
 export const TURN_MINUTES = 4;
+const RED = new Set(['failure', 'timed_out', 'startup_failure', 'action_required']);
+
+/** The required checks whose newest run on a head failed. `runs` are GitHub check runs. */
+export function failedRequiredChecks(required, runs) {
+  const newest = new Map();
+  for (const run of runs ?? [])
+    if (required.includes(run.name) && !(newest.get(run.name)?.id > run.id)) newest.set(run.name, run);
+  return [...newest.values()].filter((run) => RED.has(run.conclusion)).map((run) => run.name);
+}
+
+/** Sets redHold on every pull request that shares a function with another open one and cannot merge. */
+export function readRedHolds(repo, everyOne, { log = console.log } = {}) {
+  const live = everyOne.filter((p) => p.pr.baseRefName === 'main' && !p.pr.isDraft && !p.error);
+  const counts = new Map();
+  for (const p of live) for (const name of functionsOf(p.files)) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const sharing = live.filter((p) => [...functionsOf(p.files)].some((name) => counts.get(name) > 1));
+  if (sharing.length === 0) return;
+  let required;
+  try {
+    required = JSON.parse(gh(['api', `repos/${repo}/rules/branches/main`]))
+      .filter((rule) => rule.type === 'required_status_checks')
+      .flatMap((rule) => rule.parameters.required_status_checks.map((c) => c.context));
+  } catch (e) {
+    log(`Required checks could not be read, so every turn stands: ${String(ghErrorText(e)).trim().slice(0, 160)}`);
+    return;
+  }
+  for (const p of sharing) {
+    try {
+      const pages = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/commits/${p.pr.headRefOid}/check-runs?per_page=100`]));
+      const red = failedRequiredChecks(required, pages.flatMap((page) => page.check_runs));
+      if (red.length > 0) p.redHold = `Gives up its turn: required check failed (${red.join(', ')})`.slice(0, 140);
+    } catch (e) {
+      log(`#${p.pr.number} checks could not be read, so its turn stands: ${String(ghErrorText(e)).trim().slice(0, 160)}`);
+    }
+  }
+}
 
 /** { holds: Map<number, description> of those whose turn it is not, sharing: Set<number> of all that take turns }. */
 export function sharedFunctionTurns(prepared, { nowMs, wouldOpen, subjects = null }) {
@@ -707,6 +752,8 @@ export function prepare({ repo, number = null }) {
         p.bodyHold = readUnseenBodyHold(reader, main, p);
     sweepState.peersRead = true;
   }
+  const own = new Set(prepared.map((p) => p.pr.number));
+  readRedHolds(repo, [...prepared, ...(prepared.peers ?? []).filter((p) => !own.has(p.pr.number))]);
   return prepared;
 }
 
@@ -746,6 +793,7 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
       subjects: new Set(byNumber.keys()),
       wouldOpen: (p) =>
         !p.bodyHold &&
+        !p.redHold &&
         !holdsAt(nowMs).get(p.pr.number) &&
         !failedLawHold(p) &&
         p.pr.baseRefName === 'main' &&
@@ -762,7 +810,7 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
         }).state === 'success',
     });
   for (const pr of publishOrder(prepared.map((p) => p.pr))) {
-    const { files, error, bodyHold } = byNumber.get(pr.number);
+    const { files, error, bodyHold, redHold } = byNumber.get(pr.number);
     let takesTurns = false;
     const judge = () => {
       let verdict;
@@ -787,6 +835,8 @@ export function publish(prepared, { repo, now = () => Date.now(), cadence = decl
         if (lawHold) verdict = { state: 'failure', description: lawHold };
         // Like a clash, not opened by an outage override either.
         if (bodyHold && verdict.state === 'success') verdict = { state: 'failure', description: bodyHold };
+        // It cannot merge, and open beside the one whose turn it is it could once a rerun passed.
+        if (redHold && verdict.state === 'success') verdict = { state: 'failure', description: redHold };
         takesTurns = false;
         if (verdict.state === 'success' && functionsOf(files).size > 0) {
           const { holds: waiting, sharing } = turnsAt(nowMs);

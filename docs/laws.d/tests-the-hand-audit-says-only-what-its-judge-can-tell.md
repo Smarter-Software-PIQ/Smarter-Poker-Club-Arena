@@ -1,0 +1,3 @@
+# tests/the-hand-audit-says-only-what-its-judge-can-tell.law.test.ts
+
+The PLO hand audit's judge: a call for less than the bet wins only what the short stack can match, chips nobody can match come back, the streets to come and the rake are charged, a player's whole line is read, known hands have known prices; no verdict, no cost and no price for the replay scorer comes from a cell that is not calibrated or from a game without a measured judge (PLO6); fed nothing, a flat share, another hand's price, random numbers or the old error on well-filled known ground, no cell reads calibrated, while a right price does; the committed table calls no cell calibrated that its own numbers do not pass, and the judge refuses hands that are not later than its fit.

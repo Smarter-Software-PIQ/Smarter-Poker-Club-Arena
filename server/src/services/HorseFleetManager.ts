@@ -1650,8 +1650,14 @@ export class HorseFleetManager {
     const { data: gameTables, error: tablesErr } = await supabase
       .from('tables')
       .select('id, lifecycle, status, is_deleted, max_players')
-      .eq('cluster_id', gameId);
-    if (tablesErr || !Array.isArray(gameTables) || gameTables.length === 0) return;
+      .eq('cluster_id', gameId)
+      /* A game keeps every table it ever had, hundreds of them. Asked for all
+         of them, the seat read below was a 13 to 39 KB address the gateway
+         refused, and one game holds more than a single answer returns. */
+      .in('lifecycle', ['live', 'opening'])
+      .or('status.is.null,status.neq.closed');
+    if (tablesErr) throw new Error(`game tables unread: ${tablesErr.message}`);
+    if (!Array.isArray(gameTables) || gameTables.length === 0) return;
     const ids = gameTables.map((t: { id: string }) => String(t.id));
     const [{ data: seats, error: seatsErr }, { count: listed, error: listErr }] = await Promise.all(
       [
@@ -1667,7 +1673,10 @@ export class HorseFleetManager {
           .in('status', ['waiting', 'notified']),
       ]
     );
-    if (seatsErr || listErr || !Array.isArray(seats) || typeof listed !== 'number') return;
+    /* Nobody is added either way; a read that fails every time is said, not hidden. */
+    if (seatsErr || listErr)
+      throw new Error(`line reads failed: ${(seatsErr ?? listErr)?.message ?? 'no message'}`);
+    if (!Array.isArray(seats) || typeof listed !== 'number') return;
     const seatedByTable = new Map<string, Set<string>>();
     for (const s of seats as Array<{ table_id: string; user_id: string }>) {
       const set = seatedByTable.get(String(s.table_id)) ?? new Set<string>();
