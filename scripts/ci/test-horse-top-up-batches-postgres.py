@@ -187,6 +187,15 @@ def wallets_that_move(db):
     eq(one(db,"SELECT status||'/'||(SELECT string_agg(DISTINCT status,',' ORDER BY status) FROM smarter_private.horse_top_up_items) FROM smarter_private.horse_top_up_runs;"),'done/left_club,paid','and the run closes')
     eq(one(db,"SELECT count(*) FROM public.club_members WHERE chip_balance=9900;"),1,'the horse that played ends 100 under the floor')
 
+def no_longer_a_horse(db):
+    one(db,seed('A'))
+    who=one(db,"SELECT user_id FROM smarter_private.horse_top_up_items WHERE status='owed' ORDER BY user_id DESC LIMIT 1;")
+    held=one(db,f"SELECT chip_balance FROM public.club_members WHERE club_id=h.u('A') AND user_id='{who}';")
+    one(db,f"UPDATE public.profiles SET is_horse=false WHERE id='{who}';")
+    for _ in range(40): one(db,AGE+TICK)
+    eq(one(db,f"SELECT chip_balance FROM public.club_members WHERE club_id=h.u('A') AND user_id='{who}';"),held,'house chips never reach a wallet that is not a Horse')
+    eq(one(db,"SELECT status FROM smarter_private.horse_top_up_runs;"),'done','and the run closes')
+
 def waits(db):
     one(db,seed('A'))
     one(db,"SELECT h.send('A','B',h.bank('A')-1);")
@@ -266,6 +275,7 @@ try:
     case('eight callers at once: one leg per horse, still under the hourly limit',at_the_same_time)
     case('with no time passing the hourly limit stops the batches',hourly_limit)
     case('a horse that played or left before its batch',wallets_that_move)
+    case('an account that stopped being a Horse is not paid as one',no_longer_a_horse)
     case('a short bank and a platform break wait; a day-old request closes, alerts, and resolves when it is asked again',waits)
     case('a club whose batch fails never holds up another club',one_club_fails)
     case('a Horse owed more than a batch is paid inside the hourly limit, not after a silent hour',one_large_horse)
