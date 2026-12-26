@@ -115,10 +115,41 @@ jobs:
 
           COMPONENT=client
           if [ "$GITHUB_EVENT_NAME" = repository_dispatch ]; then COMPONENT="$REQUESTED_COMPONENT"; fi
-          case "$COMPONENT" in client|private-record-gateway|private-record-bootstrap|private-record-credentials|private-record-inspect|private-record-rebind) ;; *) echo '::error::Unknown publication component'; exit 1;; esac
+          case "$COMPONENT" in client|client-undo|private-record-gateway|private-record-bootstrap|private-record-credentials|private-record-inspect|private-record-rebind) ;; *) echo '::error::Unknown publication component'; exit 1;; esac
           echo "component=$COMPONENT" >> "$GITHUB_OUTPUT"
           echo "sha=$TARGET" >> "$GITHUB_OUTPUT"
           echo "Publishing target: ${TARGET:0:7}; current main: ${TIP:0:7}; trigger: ${GITHUB_SHA:0:7}"
+
+      # Law: tests/a-publish-checkout-starts-from-kept-packs.law.test.ts
+      - name: Restore the packs an earlier publication kept
+        id: source-packs
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .git/objects/pack
+            .git/packed-refs
+          key: source-packs-v1-newest
+          restore-keys: source-packs-v1-
+
+      - name: Start the checkout from them
+        env:
+          RESTORED: ${{ steps.source-packs.outcome }}
+          MATCHED: ${{ steps.source-packs.outputs.cache-matched-key }}
+        run: |
+          if [ "$RESTORED" = success ] && [ -n "$MATCHED" ] &&
+            git init -q . &&
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" &&
+            git config remote.origin.promisor true &&
+            git config remote.origin.partialclonefilter blob:none &&
+            git config checkout.workers 4 &&
+            git update-ref --no-deref HEAD refs/source-packs/checkout; then
+            echo "Starting from $MATCHED ($(git rev-parse HEAD))"
+          else
+            echo "No usable packs (restore: ${RESTORED}, key: ${MATCHED:-none}); the checkout starts from an empty folder."
+            rm -rf .git
+          fi
 
       - name: Checkout the exact protected runtime admission source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -326,6 +357,7 @@ jobs:
       ((always() &&
       needs.publish-needed.result == 'success' &&
       ((needs.publish-needed.outputs.component == 'private-record-gateway' && needs.build-record-gateway.result == 'success') ||
+       needs.publish-needed.outputs.component == 'client-undo' ||
        needs.publish-needed.outputs.component == 'private-record-bootstrap' ||
        needs.publish-needed.outputs.component == 'private-record-credentials' ||
        needs.publish-needed.outputs.component == 'private-record-inspect' ||

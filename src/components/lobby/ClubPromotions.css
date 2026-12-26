@@ -607,7 +607,7 @@
   background: rgba(3, 11, 22, 0.86);
   color: #f0f9ff;
   font:
-    700 12px/1 Inter,
+    700 13px/1 Inter,
     sans-serif;
   font-variant-numeric: tabular-nums;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
@@ -620,7 +620,7 @@
 
 .micro-task-card__rating small {
   color: #cbd5e1;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -652,7 +652,7 @@
   min-width: 0;
   color: #b5cbe0;
   font:
-    700 12px/1.25 Inter,
+    700 13px/1.25 Inter,
     sans-serif;
 }
 
@@ -699,7 +699,7 @@
   padding: 2px 8px;
   border-radius: 999px;
   font:
-    700 11px/1.3 Inter,
+    700 13px/1.3 Inter,
     sans-serif;
   letter-spacing: 0.02em;
 }
@@ -814,11 +814,11 @@
   min-width: 0;
 }
 
-.micro-task-modal__titles h3 {
+.micro-task-modal__titles h2 {
   margin: 0;
   color: #fff;
   font:
-    800 16px/1.25 Inter,
+    800 18px/1.25 Inter,
     sans-serif;
   overflow-wrap: anywhere;
 }
@@ -827,7 +827,7 @@
   margin: 4px 0 0;
   color: #8ee3ff;
   font:
-    600 12px/1.35 Inter,
+    600 14px/1.35 Inter,
     sans-serif;
 }
 
@@ -837,7 +837,7 @@
   background: rgba(14, 116, 144, 0.18);
   color: #bae6fd;
   font:
-    600 12px/1.35 Inter,
+    600 13px/1.35 Inter,
     sans-serif;
 }
 
@@ -851,7 +851,7 @@
   background: rgba(12, 42, 82, 0.38);
   color: #e0f2fe;
   font:
-    700 12px/1.3 Inter,
+    700 13px/1.3 Inter,
     sans-serif;
 }
 
@@ -883,7 +883,7 @@
   border-bottom: 1px solid #1c3654;
 }
 
-.micro-task-modal__milestones h4 {
+.micro-task-modal__milestones h3 {
   margin: 0 0 6px;
   color: #dce5ef;
   font:
@@ -935,8 +935,9 @@
     sans-serif;
 }
 
-.micro-task-modal__notice p {
+.micro-task-modal .micro-task-modal__notice p {
   margin: 0;
+  color: #dce5ef;
 }
 
 .micro-task-modal__footer {
@@ -971,7 +972,7 @@
 
 .micro-tasks-streak-pill small {
   color: #9fbacc;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -980,7 +981,7 @@
   border-radius: 999px;
   background: rgba(16, 185, 129, 0.24);
   color: #6ee7b7;
-  font-size: 10px;
+  font-size: 12px;
   text-transform: uppercase;
 }
 
@@ -1032,7 +1033,7 @@
   margin-bottom: 8px;
 }
 
-.micro-tasks-referral-card__head h4 {
+.micro-tasks-referral-card__head h3 {
   margin: 0;
   color: #8ee3ff;
   font:
@@ -1057,7 +1058,7 @@
 .micro-tasks-referral-card__stats dt {
   color: #9fbacc;
   font:
-    700 11px/1.2 'Roboto Condensed',
+    700 12px/1.2 'Roboto Condensed',
     sans-serif;
   text-transform: uppercase;
 }
@@ -1168,7 +1169,7 @@
   background: rgba(116, 223, 255, 0.12);
   color: #74dfff;
   font:
-    600 12px/1.35 Inter,
+    600 13px/1.35 Inter,
     sans-serif;
 }
 
@@ -1194,7 +1195,7 @@
   background: rgba(16, 185, 129, 0.2);
   color: #6ee7b7;
   font:
-    700 11px/1 Inter,
+    700 12px/1 Inter,
     sans-serif;
 }
 
@@ -1259,7 +1260,7 @@
   background: rgba(20, 184, 166, 0.14);
   color: #99f6e4;
   font:
-    700 11px/1.3 Inter,
+    700 13px/1.3 Inter,
     sans-serif;
 }
 
