@@ -23,6 +23,8 @@
  *      an open rebuy prompt and no stack) -> the real table engine's projection -> HorseLogic.satelliteDecisionContext.
  *      The count of open offers reaches the decision, its record and the context completion, and the completion acts
  *      only when the missing stacks are exactly the open offers. No link is a fixture that sets the field by hand.
+ *   F  (review29 round 2) every capture above also holds that each key of the delivered projection is in a draw-key
+ *      list, so a field assigned after the projection literal cannot move the strategy draw unseen.
  * On the code before the field: there is no `tc` on any entry (B, C fail), and the projection has no record at all.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -45,6 +47,11 @@ import {
   buildHorseDecisionKey,
   validatedHorsePolicySamplingKey,
 } from './horseDecision/protocol.js';
+import {
+  HORSE_DRAW_KEY_ADDED_TOURNAMENT_FIELDS,
+  HORSE_DRAW_KEY_BASELINE_TOURNAMENT_FIELDS,
+  HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS,
+} from './horseDecision/drawKeyTournamentFields.js';
 import {
   horseDecisionRecordEntry,
   horseDecisionRecordRow,
@@ -400,6 +407,21 @@ function knockoutField() {
   return cached;
 }
 
+/**
+ * The keys of a delivered projection that no draw-key list names (horseDecision/drawKeyTournamentFields.ts). The
+ * source reading of aTournamentFieldNeverMovesTheStrategyDrawUnseen sees the keys the projection LITERAL writes; this
+ * sees what the real engine actually handed over, so a field assigned after the literal, or added by another function
+ * on the way to the worker, is found too (review29 round 2).
+ */
+function unlistedDrawKeyFields(tournament: object | undefined): string[] {
+  const listed = new Set<string>([
+    ...HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS,
+    ...HORSE_DRAW_KEY_BASELINE_TOURNAMENT_FIELDS,
+    ...Object.keys(HORSE_DRAW_KEY_ADDED_TOURNAMENT_FIELDS),
+  ]);
+  return Object.keys(tournament ?? {}).filter((k) => !listed.has(k));
+}
+
 /** The request the real engine hands the decision worker for the seat to act. */
 async function captured(cached: tournamentContext.TournamentBrainContextSnapshot) {
   const { engine, seats, deal } = fixture();
@@ -416,7 +438,10 @@ async function captured(cached: tournamentContext.TournamentBrainContextSnapshot
     state
   );
   expect(decideFast).toHaveBeenCalledOnce();
-  return decideFast.mock.calls[0]![0] as LiveHorseDecisionSnapshot;
+  const request = decideFast.mock.calls[0]![0] as LiveHorseDecisionSnapshot;
+  // every capture of this file: no field of the delivered projection is outside the draw-key lists
+  expect(unlistedDrawKeyFields(request.gameState.tournament)).toEqual([]);
+  return request;
 }
 
 /** request -> record -> entry -> the hand's row -> the JSON the database stores -> a reader's resolve -> rebuilt. */
