@@ -48,7 +48,7 @@ function main() {
   try {
     trials = q(
       `SELECT trial_id, option, game, direction, streets, share_bp, starts_at, expires_at, status, stop_reason,
-              bars_sha256, harm_z, sample_person, sample_horse, last_check
+              bars_sha256, harm_z, min_changed, chip_cap, sample_person, sample_horse, last_check
          FROM public.ca_horse_option_trial ${o.trial ? `WHERE trial_id = '${o.trial}'` : ''}
         ORDER BY (status = 'running') DESC, created_at DESC LIMIT 1`
     );

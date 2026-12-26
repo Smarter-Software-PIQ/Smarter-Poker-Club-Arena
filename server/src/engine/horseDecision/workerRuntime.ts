@@ -6061,11 +6061,14 @@ export class HorseDecisionWorkerRuntime {
       const deepStyleStates = this.styleSwitch.refresh(performance.now());
       // the second look refreshes and journals the switched non-style options too (same 120 s bound)
       const deepOptionStatesRead = this.optionSwitch.refresh(performance.now());
+      // THE TRIAL (2026-12-25): both verdicts are computed in every hand of the trial, treated or not, so the two kinds
+      // of hand spend the same time here and leave the same receipt; only a treated hand is screened and acts on it.
       // THE TRIAL (2026-12-03): the second look of a treated hand screens the change before applying it,
       // exactly as the fast look does; an undeclared or stackoff change trips the trial and falls back to OFF.
       const deepTrial = this.trialDecisionOf(request, deepOptionStatesRead);
       let deepTrialApplied = false;
-      if (deepTrial?.treated) {
+      let deepTrialReceipt: OptionTrialReceipt | undefined;
+      if (deepTrial) {
         const deepOptsWith = (
           deepTrialOptionOpts: ReturnType<typeof optionSwitchDecisionOpts>
         ): NonNullable<Parameters<HorseDecisionWorkerDependencies['decide']>[4]> => ({
@@ -6109,7 +6112,7 @@ export class HorseDecisionWorkerRuntime {
                 ),
                 deepTrial
               );
-        if (before && after) {
+        if (deepTrial.treated && before && after) {
           const trialToCall =
             typeof request.gameState.toCall === 'number' &&
             Number.isFinite(request.gameState.toCall)
@@ -6128,6 +6131,16 @@ export class HorseDecisionWorkerRuntime {
           );
           if (why) this.deps.optionTrial?.trip(deepTrial.trial, why);
           else deepTrialApplied = true;
+        }
+        try {
+          deepTrialReceipt = optionTrialReceiptOf(
+            deepTrial,
+            before ?? null,
+            after ?? null,
+            deepTrialApplied
+          );
+        } catch {
+          this.deps.noteFeature('option_trial_receipt_failed_seen');
         }
       }
       const deepOptionStates = deepTrialApplied
@@ -6352,6 +6365,7 @@ export class HorseDecisionWorkerRuntime {
         phase13Authority: this.phase13AuthorityReceipts(),
         phase14Authority: this.phase14AuthorityReceipts(request),
         ...(deepOptionReceipts ? { optionReceipts: deepOptionReceipts } : {}),
+        ...(deepTrialReceipt ? { trialReceipt: deepTrialReceipt } : {}),
         decisionRecord: deepDecisionRecord,
       });
       // SHADOW STAGE SECOND-LOOK MOVE (2026-12-01, PLO-OWNER lead-12 lane aces2): the staged re-decision compares

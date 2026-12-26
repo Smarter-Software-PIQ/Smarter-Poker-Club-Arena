@@ -21,7 +21,7 @@
  *    person is in the hand.
  *  - SCOPE. The trial's option, game (plo4 / plo5 / plo45 = both / nlh_cash), the streets the row names (never Hold'em
  *    preflop) and the option's own shadow-stage streets, tables only (a Lightning decision is never in a trial: its
- *    hand save writes no trial receipts in this version), never an All-In Or Fold table, never PLO6 or a tournament.
+ *    hand save writes no trial receipts in this version), never an All-In Or Fold table, never a Diamond game, never PLO6 or a tournament.
  *  - DIRECTION (2026-12-25). `turn_on`: the option's switch row is `off`, a treated hand runs it on. `turn_off`: the row
  *    is `on`, a treated hand runs it off. Exactly that one option changes: no companion, no other option. The arm on a
  *    receipt is the OPTION'S STATE in that hand (`on` / `off`), so ON minus OFF is always the option's own effect.
@@ -324,7 +324,7 @@ export interface OptionTrialDecision {
  * The trial this decision is in, or null (then nothing of the trial runs). In: the trial is in force, the option's
  * switch row is exactly the state the trial flips (`off` for turn_on, `on` for turn_off), for turn_on every companion
  * the option needs is already on (a trial changes one option, never two), the decision's game is the trial's, it is a
- * table decision (never Lightning, never an early look, never All-In Or Fold), on a street the row names and on one of
+ * table decision (never Lightning, never an early look, never All-In Or Fold, never the Diamond Arena), on a street the row names and on one of
  * the option's stage streets, with a readable hand key. Never throws.
  */
 export function optionTrialDecisionOf(
@@ -340,9 +340,12 @@ export function optionTrialDecisionOf(
     const gs = request.gameState as {
       stage?: unknown;
       allInOrFold?: unknown;
+      asset?: unknown;
       publicMemoryDomain?: { speed?: unknown } | null;
     } | null;
     if (gs?.publicMemoryDomain?.speed !== 'table' || gs.allInOrFold === true) return null;
+    // chips only: a Diamond game is another money, and its stakes would be counted as chips
+    if (gs.asset === 'diamonds') return null;
     const read = optionShadowStageGameOf(request.player, request.gameState);
     const game = read === null ? null : optionShadowStageGameCode(read);
     if (!(OPTION_TRIAL_HAND_GAMES as readonly unknown[]).includes(game)) return null;

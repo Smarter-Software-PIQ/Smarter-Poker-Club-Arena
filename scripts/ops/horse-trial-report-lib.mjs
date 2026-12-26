@@ -5,9 +5,12 @@
 //
 // Reads one trial's rows (public.ca_horse_trial_receipts: ONE row per hand, the hand's first decision whose verdict
 // differs between the option's two states; `arm` is the option's state in that hand) and says what a trial can say:
-//   STOPPED FOR HARM   the database stopped it on a harm rule (S1 or S3): which side was harmful, on which ground;
-//   NO HARM SEEN       it ran to its planned sample or its last day: with the smallest harm it could have seen;
-//   NO ANSWER          it was stopped for another reason (by hand, a broken split, trips, a switch change).
+//   STOPPED FOR HARM   the database stopped it on the harm rule (S1): which side was harmful, on which ground;
+//   NO HARM SEEN       it ran to its planned sample or its last day, on the grounds with enough hands to be looked at,
+//                      with the smallest harm each could have seen; a ground without enough hands says so;
+//   STOPPED BY COST    the treated hands fell the cost cap behind (S3): the trial ended, and that is no verdict;
+//   NO ANSWER          too few hands on both grounds, or stopped for another reason (by hand, a broken split, trips, a
+//                      switch change, a check that failed).
 // It never says that an option is better, passes, or may be switched: a trial is for catching harm (lead ruling
 // 2026-12-25). While a trial runs no estimate is printed, only the counts and the split.
 // GROUNDS: `person` (a person was still in the hand; the outcome is the Horses' summed net from the decision on) and
@@ -42,9 +45,13 @@ export function effectOf(rows, ground) {
   return { on, off, estimate: on.mean - off.mean, se };
 }
 
-/** The harm a finished ground would have caught four times in five: the boundary at the end plus 0.84 SE. */
-export const smallestHarmSeen = (se, harmZ) =>
-  se === null || se === undefined ? null : (Math.abs(Number(harmZ)) + 0.84) * se;
+/** The line the last look was held to: the harm line x (planned / seen)^(1/4), never under the harm line (the database's). */
+export const lineAt = (harmZ, planned, seen) =>
+  Math.abs(Number(harmZ)) * Math.max(1, Number(planned) / Math.max(1, seen)) ** 0.25;
+
+/** The harm a ground would have caught four times in five with the hands it has: its line plus 0.84 SE. */
+export const smallestHarmSeen = (se, line) =>
+  se === null || se === undefined ? null : (line + 0.84) * se;
 
 const treatedArm = (trial) => (trial.direction === 'turn_off' ? 'off' : 'on');
 
@@ -57,14 +64,20 @@ export function splitCheck(rows, trial) {
   return { treated, untreated: n - treated, expectedShare: p, z };
 }
 
-const HARM_STOP = /^S[13] /;
+/** The rule looks at a ground from this many hands on each side (the database's min_changed). */
+export const MIN_EACH_SIDE = 50;
+const enough = (e, trial) => {
+  const min = Math.max(2, Number(trial.min_changed ?? MIN_EACH_SIDE));
+  return e.on.n >= min && e.off.n >= min;
+};
 
-/** What the trial can say: null while it runs. */
-export function trialAnswer(trial) {
+/** What the trial can say: null while it runs. `effects` is per ground, `looked` whether it had enough hands. */
+export function trialAnswer(trial, effects) {
   if (trial.status === 'running') return null;
-  if (HARM_STOP.test(trial.stop_reason ?? '')) return 'STOPPED FOR HARM';
-  if (/^S4 /.test(trial.stop_reason ?? '') || /^S6 /.test(trial.stop_reason ?? ''))
-    return 'NO HARM SEEN';
+  const why = trial.stop_reason ?? '';
+  if (/^S1 /.test(why)) return 'STOPPED FOR HARM';
+  if (/^S3 /.test(why)) return 'STOPPED BY COST';
+  if (/^S[46] /.test(why) && Object.values(effects).some((e) => e.looked)) return 'NO HARM SEEN';
   return 'NO ANSWER';
 }
 
@@ -81,15 +94,22 @@ export function trialReport(trial, rows) {
     luckNotRemoved: rows.filter((r) => !r.luck_removed).length,
     split: splitCheck(rows, trial),
   };
-  const answer = trialAnswer(trial);
-  if (answer === null)
-    return { ...base, answer, effects: null, withheld: 'the trial is running: counts only' };
+  if (trial.status === 'running')
+    return { ...base, answer: null, effects: null, withheld: 'the trial is running: counts only' };
   const effects = {};
   for (const ground of ['person', 'horse']) {
     const e = effectOf(rows, ground);
-    effects[ground] = { ...e, smallestHarmSeen: smallestHarmSeen(e.se, trial.harm_z) };
+    const planned = ground === 'person' ? trial.sample_person : trial.sample_horse;
+    const looked = enough(e, trial);
+    effects[ground] = {
+      ...e,
+      looked,
+      smallestHarmSeen: looked
+        ? smallestHarmSeen(e.se, lineAt(trial.harm_z, planned, e.on.n + e.off.n))
+        : null,
+    };
   }
-  return { ...base, answer, effects, withheld: null };
+  return { ...base, answer: trialAnswer(trial, effects), effects, withheld: null };
 }
 
 const f = (v, d = 2) =>
@@ -107,16 +127,31 @@ export function formatTrialReport(r) {
     out.push(`NO ESTIMATE: ${r.withheld}.`);
     return out.join('\n');
   }
+  const name = { person: 'WITH A PERSON', horse: 'HORSE-ONLY' };
   for (const [ground, e] of Object.entries(r.effects))
     out.push(
-      `${ground === 'person' ? 'WITH A PERSON' : 'HORSE-ONLY   '} option on minus off ${f(e.estimate)} +/- ${f(e.se)} bb per first changed decision (on ${e.on.n}, off ${e.off.n}); smallest harm it would catch four times in five: ${f(e.smallestHarmSeen)} bb`
+      e.looked
+        ? `${name[ground]}: option on minus off ${f(e.estimate)} +/- ${f(e.se)} bb per first changed decision (on ${e.on.n}, off ${e.off.n}); smallest harm it would catch four times in five: ${f(e.smallestHarmSeen)} bb`
+        : `${name[ground]}: NOTHING CAN BE SAID (on ${e.on.n}, off ${e.off.n}: too few hands to be looked at)`
     );
   if (r.answer === 'STOPPED FOR HARM')
     out.push(`ANSWER STOPPED FOR HARM: ${JSON.stringify(t.last_check ?? t.stop_reason)}`);
+  else if (r.answer === 'STOPPED BY COST')
+    out.push(
+      `ANSWER STOPPED BY COST, NO VERDICT: the treated hands were ${f(t.last_check?.figures?.treated_behind_chips)} chips behind (cap ${t.chip_cap}). Luck alone does this too.`
+    );
   else if (r.answer === 'NO HARM SEEN')
     out.push(
-      'ANSWER NO HARM SEEN, down to the sizes above. This is not a gain, not a pass and no reason to change a switch.'
+      `ANSWER NO HARM SEEN on ${Object.entries(r.effects)
+        .filter(([, e]) => e.looked)
+        .map(([g]) => name[g])
+        .join(
+          ' and '
+        )}, down to the sizes above. Not a gain, not a pass and no reason to change a switch.`
     );
-  else out.push(`ANSWER NO ANSWER: ended by ${t.stop_reason}, not by a harm rule or its sample.`);
+  else
+    out.push(
+      `ANSWER NO ANSWER: ${/^S[46] /.test(t.stop_reason ?? '') ? 'too few hands on both grounds' : `ended by ${t.stop_reason}`}.`
+    );
   return out.join('\n');
 }

@@ -22,6 +22,8 @@ import { prepareTournamentFutureHandFacts } from '../HorseTournamentFutureHand.j
 import { solverPolicyArtifactStatus } from '../../gto/SolverPolicyArtifactLoader.js';
 import type { HorseDecision } from '../../types.js';
 import type {
+  DeepHorseDecisionRequest,
+  DeepHorseDecisionResult,
   FastHorseDecisionRequest,
   FastHorseDecisionResult,
   HorseDecisionWorkerResponse,
@@ -140,6 +142,7 @@ function trialIdFor(arm: 'on' | 'off', hand = 1_000_001): string {
 type Opts = Record<string, unknown>;
 type Decide = (p: unknown, g: unknown, s: unknown, m: unknown, o?: Opts) => HorseDecision;
 interface Run {
+  deeps: DeepHorseDecisionResult[];
   fasts: FastHorseDecisionResult[];
   calls: Opts[];
   features: string[];
@@ -149,7 +152,8 @@ async function run(
   requests: FastHorseDecisionRequest[],
   decide: Decide,
   states: OptionSwitchStates | null,
-  trial: (() => OptionTrialReading) | 'none' | 'throws'
+  trial: (() => OptionTrialReading) | 'none' | 'throws',
+  secondLook = false
 ): Promise<Run> {
   HorseMind.reset();
   restoreFastRandom(SEED);
@@ -206,11 +210,26 @@ async function run(
   for (const request of requests) {
     runtime.receive(request);
     await runtime.drain();
+    if (secondLook) {
+      const fast = messages.find(
+        (m): m is FastHorseDecisionResult =>
+          m.type === 'FAST_RESULT' && m.requestId === request.requestId
+      )!;
+      runtime.receive({
+        ...request,
+        type: 'DECIDE_DEEP',
+        requestId: request.requestId + 1_000,
+        rngBefore: fast.rngBefore,
+        deepEquity: 6,
+      } as unknown as DeepHorseDecisionRequest);
+      await runtime.drain();
+    }
   }
   const fasts = messages.filter((m): m is FastHorseDecisionResult => m.type === 'FAST_RESULT');
   if (fasts.length !== requests.length) throw new Error(`expected ${requests.length} FAST results`);
   drainFires();
-  return { fasts, calls, features };
+  const deeps = messages.filter((m): m is DeepHorseDecisionResult => m.type === 'DEEP_RESULT');
+  return { fasts, deeps, calls, features };
 }
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
@@ -657,6 +676,44 @@ describe('the reverse trial: an option that is on is turned off in the treated h
     expect(optionTrialDecisionOf(trial, ON_ROW, r)?.arm).toBe('off');
     (r.gameState as { allInOrFold?: boolean }).allInOrFold = true;
     expect(optionTrialDecisionOf(trial, ON_ROW, r)).toBeNull();
+  });
+  it('never a Diamond game', () => {
+    const trial = parseOptionTrialConfig(reverse('on')().raw, WALL).trial;
+    const r = tableRequest();
+    (r.gameState as { asset?: string }).asset = 'chips';
+    expect(optionTrialDecisionOf(trial, ON_ROW, r)?.arm).toBe('off');
+    (r.gameState as { asset?: string }).asset = 'diamonds';
+    expect(optionTrialDecisionOf(trial, ON_ROW, r)).toBeNull();
+  });
+  it('the second look leaves the same receipt in treated and untreated hands, for the same work', async () => {
+    const deepReceipt = (r: Run) =>
+      (r.deeps[0] as { trialReceipt?: Record<string, unknown> }).trialReceipt;
+    const treated = await run([tableRequest()], live, ON_ROW, reverse('on'), true);
+    const untreated = await run([tableRequest()], live, ON_ROW, reverse('off'), true);
+    const none = await run([tableRequest()], live, ON_ROW, 'none', true);
+    expect(treated.deeps[0]!.decision.action).toBe('call');
+    expect(untreated.deeps[0]!.decision.action).toBe('fold');
+    expect(stableReceipt(untreated.deeps[0]!.decision)).toEqual(
+      stableReceipt(none.deeps[0]!.decision)
+    );
+    const verdicts = { before: 'fold', after: 'call', sizeChanged: false, unread: false };
+    expect(deepReceipt(treated)).toMatchObject({
+      ...verdicts,
+      arm: 'off',
+      treated: true,
+      applied: true,
+    });
+    expect(deepReceipt(untreated)).toMatchObject({
+      ...verdicts,
+      arm: 'on',
+      treated: false,
+      applied: false,
+    });
+    expect(deepReceipt(none)).toBeUndefined();
+    const deepCalls = (r: Run) => r.calls.filter((o) => o.deepEquity === 6).length;
+    expect(deepCalls(none)).toBe(1);
+    expect(deepCalls(treated)).toBe(3);
+    expect(deepCalls(untreated)).toBe(3);
   });
 });
 

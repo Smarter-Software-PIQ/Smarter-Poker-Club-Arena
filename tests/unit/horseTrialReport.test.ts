@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   effectOf,
+  lineAt,
   formatTrialReport,
   splitCheck,
-  trialAnswer,
   trialReport,
 } from '../../scripts/ops/horse-trial-report-lib.mjs';
 import { parseArgs } from '../../scripts/ops/horse-trial-report.mjs';
@@ -26,8 +26,10 @@ const trial = (over: Record<string, unknown> = {}) => ({
   stop_reason: null,
   bars_sha256: 'b'.repeat(64),
   harm_z: -2.8,
-  sample_person: 1700,
-  sample_horse: 10000,
+  min_changed: 50,
+  chip_cap: 10000,
+  sample_person: 300,
+  sample_horse: 20000,
   last_check: null,
   ...over,
 });
@@ -58,7 +60,7 @@ describe('the reader says only what a harm check can say', () => {
     const text = formatTrialReport(r);
     expect(text).toMatch('NO ESTIMATE');
     expect(text).not.toMatch(/on minus off|ANSWER/);
-    expect(text).toMatch('person on 200 / off 200 of 1700');
+    expect(text).toMatch('person on 200 / off 200 of 300');
   });
   it('however good the numbers look, an ended trial is never a gain and never a pass', () => {
     for (const stop_reason of ['S4 expiry', 'S6 sample reached']) {
@@ -79,20 +81,60 @@ describe('the reader says only what a harm check can say', () => {
     expect(formatTrialReport(trialReport(harm, rows()))).toMatch(
       'STOPPED FOR HARM: {"stop":"S1 harm","ground":"person","harmful":"on"}'
     );
-    expect(trialAnswer(trial({ status: 'stopped', stop_reason: 'S3 chips' }))).toBe(
-      'STOPPED FOR HARM'
+    for (const stop_reason of [
+      'manual: x',
+      'S2 split',
+      'S5 trips',
+      'S7 switch changed',
+      'S8 harm check fails',
+    ])
+      expect(trialReport(trial({ status: 'stopped', stop_reason }), rows()).answer).toBe(
+        'NO ANSWER'
+      );
+  });
+  it('the cost cap ends a trial with no verdict', () => {
+    const cost = trial({
+      status: 'stopped',
+      stop_reason: 'S3 cost',
+      last_check: { stop: 'S3 cost', figures: { treated_behind_chips: 10020 } },
+    });
+    const text = formatTrialReport(trialReport(cost, rows()));
+    expect(text).toMatch(
+      'STOPPED BY COST, NO VERDICT: the treated hands were 10020.00 chips behind'
     );
-    for (const stop_reason of ['manual: x', 'S2 split', 'S5 trips', 'S7 switch changed'])
-      expect(trialAnswer(trial({ status: 'stopped', stop_reason }))).toBe('NO ANSWER');
+    expect(text).not.toMatch('FOR HARM');
   });
   it('the two grounds are never added together', () => {
     expect(effectOf(rows(), 'person').estimate).toBeCloseTo(20, 6);
     expect(Math.abs(effectOf(rows(), 'horse').estimate!)).toBeLessThan(1);
   });
-  it('no row at all is a report, not a crash', () => {
-    expect(
-      formatTrialReport(trialReport(trial({ status: 'expired', stop_reason: 'S4 expiry' }), []))
-    ).toMatch('n/a');
+  it('a trial without enough hands has no answer: never "no harm seen" from nothing', () => {
+    const expired = trial({ status: 'expired', stop_reason: 'S4 expiry' });
+    const none = formatTrialReport(trialReport(expired, []));
+    expect(none).toMatch('ANSWER NO ANSWER: too few hands on both grounds');
+    expect(none).not.toMatch('NO HARM SEEN');
+    // 49 against 200: the rule never looked at it
+    const few = [
+      ...[...Array(49).keys()].map((i) => row('on', i % 5)),
+      ...[...Array(200).keys()].map((i) => row('off', i % 5)),
+    ];
+    expect(trialReport(expired, few).answer).toBe('NO ANSWER');
+  });
+  it('a ground that was never looked at says so beside one that was', () => {
+    const r = trialReport(trial({ status: 'expired', stop_reason: 'S4 expiry' }), rows());
+    const text = formatTrialReport(r);
+    expect(text).toMatch('HORSE-ONLY: NOTHING CAN BE SAID (on 30, off 30');
+    expect(text).toMatch('ANSWER NO HARM SEEN on WITH A PERSON, down to');
+  });
+  it('the smallest harm is that of the line the last look was held to, not of the planned sample', () => {
+    // 1,250 of 20,000 planned: the line is 2.8 x 16^(1/4) = 5.6 standard errors, twice the harm line
+    expect(lineAt(-2.8, 20_000, 1_250)).toBeCloseTo(5.6, 6);
+    expect(lineAt(-2.8, 300, 900)).toBe(2.8);
+    const out = [];
+    for (let i = 0; i < 1_250; i++) out.push(row(i % 2 ? 'on' : 'off', (i % 7) - 3, 'horse'));
+    const e = trialReport(trial({ status: 'expired', stop_reason: 'S4 expiry' }), out).effects!
+      .horse;
+    expect(e.smallestHarmSeen).toBeCloseTo(6.44 * e.se, 6);
   });
 });
 

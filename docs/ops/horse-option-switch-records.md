@@ -99,7 +99,9 @@ path, <whole authority file>, actor)` (the file states "HARM TRIAL ADMITTED for 
   1..2000 bp and 1..21 days; 5000 bp and 42 days only with "- Extended caps: APPROVED" in the admission; one running
   trial.
 - Anyone stops one at any time: `fn_ca_horse_option_trial_stop(trial_id, reason, actor)`. The database also stops it
-  by itself (expiry, harm, broken split, chip cap, three tripped workers).
+  by itself (harm, the cost cap, expiry, the planned sample, a broken split, three workers tripped within a day, a switched
+  option, a harm check that fails three times running).
 - The result is read with `node scripts/ops/horse-trial-report.mjs`, which prints no estimate while the trial runs and
-  answers only STOPPED FOR HARM or NO HARM SEEN, with the smallest harm the trial could have seen.
+  answers only STOPPED FOR HARM, NO HARM SEEN (with the smallest harm the trial could have seen), STOPPED BY COST or NO
+  ANSWER. Its receipts are deleted 180 days after it ended.
 - A trial never changes a switch row and never turns an option on or off. The on write still needs the authority file to say "Evidence MET" and the usual records PR.

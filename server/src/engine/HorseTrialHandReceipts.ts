@@ -97,6 +97,28 @@ export function trialStateActedOn(receipt: unknown, option: string): 'on' | 'off
   return r && r.applied && r.option === option ? r.arm : null;
 }
 
+/**
+ * THE SECOND LOOK (2026-12-25). A decision that was looked at twice leaves ONE receipt, chosen by a rule that is the
+ * same in treated and untreated hands: the fast look's when the option changed that look, else the second look's when
+ * the option changed that one, whether or not the second answer was then acted on (acting on it is what differs between
+ * the hands). `applied` says what the Horse acted on: the second look's when its answer replaced the fast one. Before
+ * this, a replaced decision kept the fast look's receipt, so a change only the deeper look made was never seen, and the
+ * main thread read the state of an answer nobody acted on.
+ */
+export function trialReceiptAfterSecondLook(
+  fast: unknown,
+  deep: unknown,
+  replaced: boolean
+): OptionTrialReceipt | undefined {
+  const f = trialReceiptFrom(fast);
+  const read = trialReceiptFrom(deep);
+  // a trial that began or ended between the two looks is not the hand's
+  const d = f && read && read.trialId === f.trialId && read.treated === f.treated ? read : null;
+  if (!f) return undefined;
+  const kept = !optionTrialReceiptChanged(f) && d && optionTrialReceiptChanged(d) ? d : f;
+  return { ...kept, applied: replaced ? d?.applied === true : f.applied };
+}
+
 /** The node of one decision, from the table's own state just before the action. Null when it cannot be read. */
 export function trialNodeOf(
   decidingUserId: string,

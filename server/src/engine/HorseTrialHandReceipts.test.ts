@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   noteHandTrialReceipt,
   trialNodeOf,
+  trialReceiptAfterSecondLook,
   trialReceiptFrom,
   trialReceiptRows,
   trialStateActedOn,
@@ -200,6 +201,48 @@ describe('the node', () => {
   });
   it('a deciding seat that is not in the hand has no node', () => {
     expect(trialNodeOf('h9', 4, players, horses)).toBeNull();
+  });
+});
+
+describe('two looks at one decision leave one receipt, by a rule that is the same in every hand', () => {
+  const same = { ...R, after: 'call' as const, applied: false };
+  const treated = (r: typeof R | typeof same) => ({ ...r, treated: true });
+  const untreated = (r: typeof R | typeof same) => ({
+    ...r,
+    treated: false,
+    arm: 'off' as const,
+    applied: false,
+  });
+  it('the first look the option changed is kept, else the second, replaced or not', () => {
+    const deep = { ...R, before: 'fold' as const, after: 'allin' as const };
+    for (const side of [treated, untreated])
+      for (const replaced of [true, false]) {
+        const kinds = (f: typeof R | typeof same, d: unknown) => {
+          const r = trialReceiptAfterSecondLook(side(f), d, replaced)!;
+          return `${r.before}>${r.after}`;
+        };
+        expect(kinds(R, side(deep as never))).toBe('call>fold');
+        expect(kinds(same, side(deep as never))).toBe('fold>allin');
+        expect(kinds(same, side(same))).toBe('call>call');
+        expect(kinds(R, undefined)).toBe('call>fold');
+      }
+  });
+  it('applied is what the Horse acted on: the second look when it replaced the first', () => {
+    const applied = (f: unknown, d: unknown, replaced: boolean) =>
+      trialReceiptAfterSecondLook(f, d, replaced)!.applied;
+    expect(applied(treated(same), treated(R), true)).toBe(true);
+    expect(applied(treated(same), treated(R), false)).toBe(false);
+    expect(applied(treated(R), treated({ ...R, applied: false }), true)).toBe(false);
+    expect(applied(treated(R), undefined, true)).toBe(false);
+    expect(applied(treated(R), undefined, false)).toBe(true);
+  });
+  it('a trial that is not the same at both looks, or no first receipt, adds nothing', () => {
+    const other = { ...R, trialId: '99999999-2222-4333-8444-555555555555' };
+    expect(trialReceiptAfterSecondLook(treated(same), other, true)).toMatchObject({
+      after: 'call',
+      applied: false,
+    });
+    expect(trialReceiptAfterSecondLook(undefined, R, true)).toBeUndefined();
   });
 });
 

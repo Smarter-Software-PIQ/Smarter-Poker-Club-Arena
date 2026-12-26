@@ -118,6 +118,7 @@ import { horseDecisionOwnVpipOf, noteHorseDecisionRecord } from './HorseDecision
 import {
   noteHandTrialReceipt,
   trialNodeOf,
+  trialReceiptAfterSecondLook,
   trialStateActedOn,
   type TrialNode,
 } from './HorseTrialHandReceipts.js';
@@ -5405,6 +5406,13 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     decision,
                     deepResult.decision
                   );
+                  // THE TRIAL: one receipt for the two looks, by the same rule in every hand. Nothing without a trial.
+                  if (pendingTrialReceipt)
+                    pendingTrialReceipt = trialReceiptAfterSecondLook(
+                      pendingTrialReceipt,
+                      deepResult.trialReceipt,
+                      disposition.kind === 'replace'
+                    );
                   if (disposition.kind === 'replace') {
                     const verdict = disposition;
                     noteFire('v44_second_look_flipped');
