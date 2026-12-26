@@ -53,7 +53,9 @@ describe('the follow-up list on screen', () => {
     answer({ ok: true, total: 34, players: PLAYERS });
     render(<AgentFollowUpCase clubId={CLUB} />);
     expect(await screen.findByText('10 Promo Chips Expire Dec 28')).toBeInTheDocument();
-    expect(screen.getByText('4.25 More In Fees Unlocks The Last 5 Chips')).toBeInTheDocument();
+    expect(
+      screen.getByText('4.25 More In Fees To Cash Out Their Last 5 Free Chips')
+    ).toBeInTheDocument();
     expect(screen.getByText('Last Played Dec 24')).toBeInTheDocument();
     expect(screen.getByText('Auto Message Dec 20')).toBeInTheDocument();
     expect(screen.getAllByText('No Auto Message Yet')).toHaveLength(1);
