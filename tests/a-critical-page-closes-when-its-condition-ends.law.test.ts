@@ -52,4 +52,22 @@ describe('a critical page closes when its condition ends', () => {
         expect(sql, n).toContain(MARK);
     }
   });
+
+  it('a Stripe delivery that never answered is paged, and no later rewrite forgets it', () => {
+    const PAGED = 'A DELIVERY THAT NEVER ANSWERED IS PAGED TOO (20261226)';
+    const added = '20261226075418_a_stripe_delivery_that_never_answered_is_paged.sql';
+    const sql = readFileSync(`${DIR}/${added}`, 'utf8');
+    // A killed handler leaves 'processing'; one failure Stripe never sent again, 'retrying'.
+    expect(sql).toMatch(
+      /processing_status = 'processing' AND COALESCE\(locked_at, processed_at\) </
+    );
+    expect(sql).toMatch(
+      /processing_status IN \('retrying','deferred'\) AND COALESCE\(last_failed_at/
+    );
+    for (const n of readdirSync(DIR).filter((f) => f > added && f.endsWith('.sql'))) {
+      const later = readFileSync(`${DIR}/${n}`, 'utf8');
+      if (/CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.fn_sp_critical_scan\s*\(/i.test(later))
+        expect(later, n).toContain(PAGED);
+    }
+  });
 });
