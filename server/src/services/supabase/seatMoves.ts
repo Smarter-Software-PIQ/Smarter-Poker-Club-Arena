@@ -219,6 +219,11 @@ export interface ExecuteSeatMovesOptions {
   /** Moves already sent once and never answered. They are asked again whatever
    *  else is due: the executor returns the stored receipt of one that landed. */
   unanswered?: ReadonlySet<string>;
+  /** Read by the engine: leave those moves to their own request, or send only them. */
+  unansweredMoves?: 'skip' | 'only';
+  /** Read by the engine: taken once the database has answered, before the
+   *  answer touches this table's seats. */
+  beforeApplying?: () => Promise<void>;
 }
 
 /** Select execution without discarding the full durable list used for swap holds. */

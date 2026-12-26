@@ -210,6 +210,88 @@ describe.each([
     expect(dealt(e, seats)).toEqual([1, 2]);
   });
 
+  it('never holds the next deal, or the seats, while the receipt is still coming', async () => {
+    const { e, seats, mover, move, receipt } = table(isHorse);
+    let arrive: (reply: unknown) => void = () => {};
+    answers(lost, lost, () => new Promise((resolve) => (arrive = resolve)));
+    await expect(e.executePendingSeatMoves({ announcedOnly: true }, [move])).rejects.toThrow();
+    e.readPendingSeatMoves = async () => [];
+    expect(await e.announcePendingSeatMoves()).toBe(true);
+    // Dealt without them, asked once only, and nobody else's seat waits.
+    expect(await e.announcePendingSeatMoves()).toBe(true);
+    expect(sent).toHaveLength(3);
+    expect(dealt(e, seats)).toEqual([1, 2]);
+    const release = await e.acquireSeatBoundary();
+    arrive({ data: receipt, error: null });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(events(e, 'seat_moved')).toEqual([]);
+    release();
+    await e.unansweredSeatMoveAsk;
+    expect(events(e, 'seat_moved')).toMatchObject([{ user_id: mover.user_id, replayed: true }]);
+  });
+
+  it('never fails another player’s move', async () => {
+    const { e, seats, move, mover } = table(isHorse);
+    answers(lost, lost);
+    await expect(e.executePendingSeatMoves({ announcedOnly: true }, [move])).rejects.toThrow();
+    const other = seats[0]!;
+    const feed = {
+      ...move,
+      move_id: uuid(),
+      player_id: other.user_id,
+      source_occupancy_id: other.occupancy_id,
+      reason: 'must_move',
+    } as PendingSeatMove;
+    e.isSeatMoveRunnableNow = () => true;
+    e.readPendingSeatMoves = async () => [feed];
+    answers(
+      say({
+        ok: true,
+        move_id: feed.move_id,
+        player_id: other.user_id,
+        from_table_id: TABLE,
+        to_table_id: DESTINATION,
+        source_occupancy_id: other.occupancy_id,
+        destination_occupancy_id: uuid(),
+        source_seat_number: 1,
+        to_seat_number: 4,
+        stack: 100,
+        idempotency_key: 'seatmove:' + feed.move_id,
+      }),
+      lost,
+      lost
+    );
+    expect(await e.announcePendingSeatMoves()).toBe(true);
+    expect(sent).toEqual([feed.move_id, move.move_id, move.move_id]);
+    expect(events(e, 'seat_moved')).toMatchObject([{ user_id: other.user_id }]);
+    expect(events(e, 'seat_moved')[0].replayed).toBeUndefined();
+    expect(dealt(e, seats)).not.toContain(mover.seat_number);
+  });
+
+  it('a swap partner learns late too, and their screen checks the seat first', async () => {
+    const { e, seats, mover, move, receipt } = table(isHorse);
+    const partner = {
+      source_occupancy_id: uuid(),
+      destination_occupancy_id: uuid(),
+      player_id: uuid(),
+      from_table_id: DESTINATION,
+      to_table_id: TABLE,
+      source_seat_number: 2,
+      to_seat_number: 3,
+      stack: 80,
+    };
+    const swap = { ...move, reason: 'seat_change', swap_move_id: uuid() } as PendingSeatMove;
+    answers(lost, lost, say({ ...receipt, swap: true, partner }));
+    await expect(e.executePendingSeatMoves({ announcedOnly: true }, [swap])).rejects.toThrow();
+    e.adoptSeatRoster(seats.slice(0, 2).map((s) => ({ ...s })));
+    e.readPendingSeatMoves = async () => [];
+    await e.announcePendingSeatMoves();
+    expect(events(e, 'seat_moved')).toMatchObject([
+      { user_id: mover.user_id, replayed: true },
+      { user_id: partner.player_id, replayed: true },
+    ]);
+  });
+
   it('is told a move was cancelled only while the chair is still theirs', async () => {
     for (const stillSeated of [true, false]) {
       const { e, seats, move } = table(isHorse);

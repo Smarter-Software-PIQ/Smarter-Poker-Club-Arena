@@ -9,7 +9,10 @@ import {
   legacyLightningLeaveRequiresReload,
   requestSeatDeparture,
 } from '../services/supabase/seats.js';
+import { evaluateCashSessions } from '../services/supabase/cashSessions.js';
+import { handsLeftLabel, hitRunHandsRemaining } from '../engine/ChipContinuity.js';
 import { tableHeldByRetainedHand } from '../engine/retainedHandHolds.js';
+import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 
 export interface LeaveOccupancyDeps {
   gameServer: {
@@ -158,8 +161,38 @@ export async function handleLeaveOccupancy(
        the exact stay instead, as a mid-hand leave is: the seat is not dealt
        again, and the engine that takes the table over cashes it out. No chips
        move here, and neither the resume door nor the disposer reads anything
-       this writes (they read the seat id, player, joined_at, left_at, stack). */
+       this writes (they read the seat id, player, joined_at, left_at, stack).
+
+       The hand count is asked first, as the table's own door asks it: a player
+       who still owes hands confirms. Their leave is then recorded the same way;
+       the cash-out door refuses it while hands are owed, and the engine that
+       takes the table over blinds the seat off until they are played. */
     if (!engine && !scopedLightning && tableHeldByRetainedHand(tableId)) {
+      const unconfirmed = () =>
+        sendJSON(res, 503, {
+          ...envelope,
+          success: false,
+          error: 'Could Not Confirm Your Leave Request. Please Try Again.',
+        });
+      if (isMaintenanceFrozen()) return unconfirmed();
+      // No hand id: the database counts nothing for this, it only answers.
+      const sessions = await evaluateCashSessions(tableId, [
+        { user_id: auth.userId, active: false },
+      ]);
+      if (!sessions) return unconfirmed();
+      // No row: this player holds no cash seat here, and the request below says so.
+      const session = sessions.find((row) => row.user_id === auth.userId);
+      const owed = session ? hitRunHandsRemaining(session, session.stack) : 0;
+      if (owed > 0 && requested.confirmHandCount !== true)
+        return sendJSON(res, 200, {
+          ...envelope,
+          success: false,
+          immediate: false,
+          code: 'LEAVE_LOCKED',
+          needs_confirmation: true,
+          hands_remaining: owed,
+          error: handsLeftLabel(owed),
+        });
       try {
         await requestSeatDeparture(auth.userId, tableId, seatNumber, occupancyId, 'voluntary');
       } catch (error) {
@@ -173,7 +206,13 @@ export async function handleLeaveOccupancy(
           });
         throw error;
       }
-      return sendJSON(res, 200, { ...envelope, success: true, immediate: false, cashout: null });
+      return sendJSON(res, 200, {
+        ...envelope,
+        success: true,
+        immediate: false,
+        ...(owed > 0 ? { held: true, blindOff: true, hands_remaining: owed } : {}),
+        cashout: null,
+      });
     }
     if (!engine)
       return sendJSON(res, 503, {

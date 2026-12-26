@@ -30,3 +30,9 @@ Horses and people take the same path in every case.
 ## Why it broke
 
 Each earlier fix closed the door the last incident came through. None of them asked what happens when the answer never arrives, or what the table does after the refusal.
+
+## Review, before release
+
+- A player leaving a held table is asked about owed hands first, as at any other table. The first version told a winner they had left while their stack was still posting blinds.
+- The stored receipt of a move is asked for beside the deal. The deal waits two seconds at most, other seats never wait for it, and one player's lost reply cannot fail another player's move.
+- A swap partner told late has their seat checked first, so no view jumps.

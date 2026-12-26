@@ -404,6 +404,8 @@ async function awaitTimeBankRpc<T>(operation: PromiseLike<T>, timeoutMs?: number
   }
 }
 
+/** How long a deal waits for the stored receipt of a move whose reply was lost. */
+const UNANSWERED_SEAT_MOVE_WAIT_MS = 2_000;
 export abstract class ServerTableEngineBase {
   private withheldInputPublication: string | null = null;
   private retainedDecisionContext: string | null = null;
@@ -7384,7 +7386,8 @@ export abstract class ServerTableEngineBase {
       try {
         if (!this.lifecycleCanMutate()) return false;
         await this.executePendingSeatMoves(
-          { announcedOnly: true, mustMoveOnly: true },
+          // One player's lost reply never fails another player's move.
+          { announcedOnly: true, mustMoveOnly: true, unansweredMoves: 'skip' },
           pending,
           undefined,
           refusedMoveIds
@@ -7410,10 +7413,9 @@ export abstract class ServerTableEngineBase {
         )
       )
         return false;
-    } else {
-      await this.askAfterUnansweredSeatMoves(pending);
-      if (!this.lifecycleCanMutate()) return false;
     }
+    await this.askAfterUnansweredSeatMoves(pending);
+    if (!this.lifecycleCanMutate()) return false;
     const skipAnnounce = (m: PendingSeatMove) =>
       refusedMoveIds.has(m.move_id) || !this.isSeatMoveRunnableNow(m);
     const fresh: string[] = [];
@@ -7694,19 +7696,50 @@ export abstract class ServerTableEngineBase {
    * A landed move leaves the pending list, so nothing asked for it again and
    * the player was never sent `seat_moved`: their screen stayed on a table
    * they no longer sat at. The executor stores the receipt, so it is asked
-   * once more before the next deal. The deal never waits on a failure here:
-   * the player is already out of it.
+   * once more before the next deal. The deal waits two seconds at most, and
+   * never on a failure: the player is already out of it, and their stay is
+   * held out for longer than the request can run.
    */
   private async askAfterUnansweredSeatMoves(pending: readonly PendingSeatMove[]): Promise<void> {
-    if (this.unansweredSeatMoves(pending).length === 0) return;
-    const release = await this.acquireSeatBoundary();
+    // A player who asked to leave is cashed out and never asked about again.
+    const unanswered = this.unansweredSeatMoves(pending).filter(
+      (m) => !this.heldDepartures?.has(m.source_occupancy_id)
+    );
+    if (unanswered.length === 0 || this.unansweredSeatMoveAsk) return;
+    for (const move of unanswered) this.noteSeatMoveInDoubt(move);
+    const ask = this.askForStoredSeatMoveReceipts(pending).finally(() => {
+      this.unansweredSeatMoveAsk = null;
+    });
+    this.unansweredSeatMoveAsk = ask;
+    this.detachTableWork('unanswered_seat_move', ask);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const enough = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, UNANSWERED_SEAT_MOVE_WAIT_MS);
+    });
+    await Promise.race([ask, enough]);
+    clearTimeout(timer);
+  }
+
+  private unansweredSeatMoveAsk: Promise<void> | null = null;
+
+  private async askForStoredSeatMoveReceipts(pending: readonly PendingSeatMove[]): Promise<void> {
+    // Seats wait for the answer to be applied, never for it to arrive.
+    let release: (() => void) | undefined;
     try {
-      if (!this.lifecycleCanMutate()) return;
-      await this.executePendingSeatMoves({ announcedOnly: true, mustMoveOnly: true }, pending);
+      await this.executePendingSeatMoves(
+        {
+          announcedOnly: true,
+          unansweredMoves: 'only',
+          beforeApplying: async () => {
+            release = await this.acquireSeatBoundary();
+          },
+        },
+        pending
+      );
     } catch (err) {
       reportError(err, 'ServerTableEngine.' + this.tableId + '.unanswered_seat_move');
     } finally {
-      release();
+      release?.();
     }
   }
 
@@ -7746,9 +7779,10 @@ export abstract class ServerTableEngineBase {
     // 2026-11-15: a seat held back for its pot push asked to leave; it is
     // cashed out by the next-hand sweep and is never moved to another table.
     // Hold reconciliation above still sees the complete list.
-    const unanswered = this.unansweredSeatMoves(pending);
+    const unanswered = opts.unansweredMoves === 'skip' ? [] : this.unansweredSeatMoves(pending);
     const unansweredIds = new Set(unanswered.map((m) => m.move_id));
-    const movable = [...pending, ...unanswered].filter(
+    const listed = opts.unansweredMoves === 'only' ? [] : pending;
+    const movable = [...listed, ...unanswered].filter(
       (m) => !this.heldDepartures?.has(m.source_occupancy_id)
     );
     // Enforce the single shared runnability predicate (`isSeatMoveRunnableNow`)
@@ -7787,6 +7821,7 @@ export abstract class ServerTableEngineBase {
       outcome = error.outcome;
       incomplete = error;
     }
+    await opts.beforeApplying?.();
     const { done, held, refused } = outcome;
     // Each landed move is a committed seat at its destination: tell that table
     // now, before any lifecycle check, so its next deal adopts the arrival
@@ -7931,6 +7966,9 @@ export abstract class ServerTableEngineBase {
           reason: 'seat_change',
           timestamp: Date.now(),
           replay_until: Date.now() + 60_000,
+          // The partner's screen checks the seat first too: a late receipt may
+          // be about a chair they have since left.
+          ...(unansweredIds.has(m.move_id) ? { replayed: true } : {}),
         });
         console.log(
           `[ServerTableEngine:${this.tableId}] swap: ${m.partner.player_id} arrived from ${m.partner.from_table_id} into seat ${m.partner.to_seat_number}`

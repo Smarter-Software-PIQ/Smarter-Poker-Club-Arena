@@ -5179,7 +5179,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         // now it would put this boundary, and the deal, back behind the slow
         // cash-out. Nor is this sweep clean: the next deal sweeps again.
         if (departuresStillSettling) return;
-        await this.executePendingSeatMoves({ announcedOnly: true }, pendingMoves, diagnostic);
+        // A move whose reply was lost is asked for on its own before the deal.
+        await this.executePendingSeatMoves(
+          { announcedOnly: true, unansweredMoves: 'skip' },
+          pendingMoves,
+          diagnostic
+        );
         const afterMirrors = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_move_mirrors', afterMirrors);
         if (!afterMirrors) return;

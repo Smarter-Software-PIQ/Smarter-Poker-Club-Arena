@@ -219,7 +219,7 @@ describe('review fixes (2026-11-15)', () => {
     const base = readFileSync(join(here, 'ServerTableEngineBase.ts'), 'utf8');
     const at = base.indexOf('protected async executePendingSeatMoves(');
     // Every move, one asked again after a lost reply included (2026-12-25).
-    const filter = base.indexOf('const movable = [...pending, ...unanswered].filter(', at);
+    const filter = base.indexOf('const movable = [...listed, ...unanswered].filter(', at);
     expect(base.slice(filter, base.indexOf(');', filter))).toContain(
       '!this.heldDepartures?.has(m.source_occupancy_id)'
     );
