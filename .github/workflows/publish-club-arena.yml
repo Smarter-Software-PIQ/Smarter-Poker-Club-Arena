@@ -45,6 +45,26 @@ on:
 # job below holds the original global production lock across the ENTIRE
 # transaction, including nested job queues, verification, rollback and OTA.
 # Its unchanged key also serializes older workflow-level callers during adoption.
+#
+# TWO LANES (2026-12-26). At 4:15 AM Chicago 25 merges landed in five minutes and
+# up to ten publications tested at once, sixteen machines each. They took every
+# machine from one another: the first passed at 4:21 and then waited nine minutes
+# for one machine to publish on, and the last merge was live at 4:49. Every
+# publication ships the tip of main as it is when it STARTS, so the ones in
+# between shipped nothing of their own. Pushes now take two lanes in turn. Each
+# lane runs one publication and keeps only the newest waiting; GitHub ends an
+# older waiting one before it has a job. The one that starts reads the tip then,
+# so it carries every commit whose run was ended. Two lanes, so a merge that
+# lands during a publication starts at once instead of waiting behind it. A
+# dispatch (undo, gateway) is a request of its own and never shares a lane.
+# Law: tests/publishing-has-two-lanes.law.test.ts
+concurrency:
+  group: >-
+    publish-club-arena-${{ github.event_name == 'push' && ((endsWith(github.run_number, '1') ||
+    endsWith(github.run_number, '3') || endsWith(github.run_number, '5') ||
+    endsWith(github.run_number, '7') || endsWith(github.run_number, '9')) && 'lane-1' || 'lane-2')
+    || format('request-{0}', github.run_id) }}
+  cancel-in-progress: false
 
 jobs:
   publish-needed:
