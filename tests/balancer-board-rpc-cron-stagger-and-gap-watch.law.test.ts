@@ -132,6 +132,8 @@ describe('Phase 2 database optimization, cron stagger, and alert attribution law
     ];
     for (const [jobName, sched] of expectedSchedules) {
       expect(MIG).toContain(`('${jobName}', '${sched}')`);
+      // 20261226143514 replaced the prune's schedule; the wave 8 law pins the new one.
+      if (jobName === 'sp_prune_hand_history_10m') continue;
       expect(ROSTER).toContain(`${jobName}\t${sched}`);
     }
   });
