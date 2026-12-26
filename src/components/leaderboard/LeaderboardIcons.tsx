@@ -1,5 +1,5 @@
 import type { TrendPoint } from '../../utils/leaderboardTrend';
-import React from 'react';
+import React, { useState } from 'react';
 
 export function TrophyCrestIcon({ className = '' }: { className?: string }) {
   return (
@@ -99,19 +99,27 @@ export function HeaderChevronWing({ side }: { side: 'left' | 'right' }) {
   return (
     <svg
       className={`lb-title-wing lb-title-wing--${side}`}
-      viewBox="0 0 46 28"
-      width="34"
-      height="22"
+      viewBox="0 0 58 30"
+      width="44"
+      height="24"
       fill="none"
       aria-hidden="true"
       style={side === 'right' ? { transform: 'scaleX(-1)' } : undefined}
     >
-      <path d="M0 14H28" stroke="#4CAEE0" strokeOpacity="0.45" strokeWidth="1" />
-      <path d="M10 6L24 14L10 22" stroke="#5CC9F5" strokeOpacity="0.34" strokeWidth="1" />
+      <path d="M0 15H34" stroke="#4CAEE0" strokeOpacity="0.48" strokeWidth="1" />
+      <path d="M6 7H22L32 15L22 23H6" stroke="#5CC9F5" strokeOpacity="0.32" strokeWidth="1" />
       <path
-        d="M40 3L29 14L40 25"
+        d="M46 3L35 15L46 27"
         stroke="#88DFFF"
-        strokeWidth="1.5"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M54 7L46 15L54 23"
+        stroke="#C6E8FF"
+        strokeOpacity="0.6"
+        strokeWidth="1.15"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -165,6 +173,54 @@ export function ChevronIcon({
   );
 }
 
+export function ShareBadgeIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 16 16"
+      width="13"
+      height="13"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M11.5 5.2L8 1.8L4.5 5.2M8 2.2V10.4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M3 9.5V12.5C3 13.2 3.5 13.8 4.2 13.8H11.8C12.5 13.8 13 13.2 13 12.5V9.5"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function RefreshSpinIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 16 16"
+      width="13"
+      height="13"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3M13.2 2.4V5.2H10.4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 const SHIELD_GRADIENTS: Record<
   'hero' | 'champion' | 'silver' | 'bronze' | 'steel',
   {
@@ -173,48 +229,54 @@ const SHIELD_GRADIENTS: Record<
     innerTop: string;
     innerBot: string;
     stroke: string;
-    wing: string;
+    wingLight: string;
+    wingDark: string;
   }
 > = {
   hero: {
-    outerTop: '#96B5D4',
-    outerBot: '#294260',
-    innerTop: '#244568',
-    innerBot: '#0F1F35',
-    stroke: '#DCEAF8',
-    wing: '#BCD4EC',
+    outerTop: '#A8C6E4',
+    outerBot: '#243C5A',
+    innerTop: '#26496E',
+    innerBot: '#0D1C31',
+    stroke: '#E4F0FC',
+    wingLight: '#D8E8F8',
+    wingDark: '#557294',
   },
   champion: {
-    outerTop: '#a3d1ff',
-    outerBot: '#104d8a',
-    innerTop: '#1b5d9e',
-    innerBot: '#062646',
-    stroke: '#badcff',
-    wing: '#66aef7',
+    outerTop: '#B5DCFF',
+    outerBot: '#0E4885',
+    innerTop: '#1D62A8',
+    innerBot: '#062342',
+    stroke: '#D2EAFF',
+    wingLight: '#8CC8FF',
+    wingDark: '#1E64AC',
   },
   silver: {
-    outerTop: '#F0F6FC',
-    outerBot: '#55677B',
-    innerTop: '#63788E',
-    innerBot: '#273445',
-    stroke: '#F4F9FF',
-    wing: '#D4E1EE',
+    outerTop: '#F4F9FF',
+    outerBot: '#4F6277',
+    innerTop: '#6A8097',
+    innerBot: '#243142',
+    stroke: '#FFFFFF',
+    wingLight: '#E8F2FC',
+    wingDark: '#6A7F96',
   },
   bronze: {
-    outerTop: '#FFC796',
-    outerBot: '#743B16',
-    innerTop: '#8C4C22',
-    innerBot: '#3C1D0B',
-    stroke: '#FFD2A8',
-    wing: '#EA9F64',
+    outerTop: '#FFCEA3',
+    outerBot: '#6B3412',
+    innerTop: '#945024',
+    innerBot: '#381B09',
+    stroke: '#FFD9B4',
+    wingLight: '#F4AF76',
+    wingDark: '#7C3E18',
   },
   steel: {
-    outerTop: '#4A5F78',
-    outerBot: '#1B283A',
-    innerTop: '#1A293E',
-    innerBot: '#0C1422',
-    stroke: '#8197B0',
-    wing: '#8197B0',
+    outerTop: '#536A84',
+    outerBot: '#182436',
+    innerTop: '#1D2D42',
+    innerBot: '#0B1320',
+    stroke: '#889FB8',
+    wingLight: '#889FB8',
+    wingDark: '#3A4D63',
   },
 };
 
@@ -244,14 +306,14 @@ export function RankShield({
   return (
     <span className={`lb-shield lb-shield--${tier} lb-shield--${size}`}>
       {hasWings ? (
-        <svg className="lb-shield-bg" viewBox="0 0 64 52" fill="none" aria-hidden="true">
+        <svg className="lb-shield-bg" viewBox="0 0 68 54" fill="none" aria-hidden="true">
           <defs>
             <linearGradient
               id={`${uid}-o`}
-              x1="16"
+              x1="18"
               y1="3"
-              x2="48"
-              y2="48"
+              x2="50"
+              y2="50"
               gradientUnits="userSpaceOnUse"
             >
               <stop offset="0%" stopColor={pal.outerTop} />
@@ -259,47 +321,68 @@ export function RankShield({
             </linearGradient>
             <linearGradient
               id={`${uid}-i`}
-              x1="20"
+              x1="22"
               y1="7"
-              x2="44"
-              y2="44"
+              x2="46"
+              y2="46"
               gradientUnits="userSpaceOnUse"
             >
               <stop offset="0%" stopColor={pal.innerTop} />
               <stop offset="100%" stopColor={pal.innerBot} />
             </linearGradient>
+            <linearGradient
+              id={`${uid}-w`}
+              x1="4"
+              y1="10"
+              x2="18"
+              y2="40"
+              gradientUnits="userSpaceOnUse"
+            >
+              <stop offset="0%" stopColor={pal.wingLight} />
+              <stop offset="100%" stopColor={pal.wingDark} />
+            </linearGradient>
           </defs>
-          {/* Sculpted Laurel Wings */}
+          {/* Filled Sculpted Metallic Laurel Wings (Left & Right) */}
           <path
-            d="M12 11L3 14.5L9 19.5L4.5 24.5L10.5 29L7.5 34.5L16.5 37.5"
+            d="M16 12L4 9L8 16L2 18L8 23L3 27L10 31L7 36L17 39L14 25Z"
             className="lb-shield-wing"
-            stroke={pal.wing}
-            strokeWidth="2.2"
-            strokeLinecap="round"
+            fill={`url(#${uid}-w)`}
+            stroke={pal.stroke}
+            strokeOpacity="0.6"
+            strokeWidth="0.7"
             strokeLinejoin="round"
           />
           <path
-            d="M52 11L61 14.5L55 19.5L59.5 24.5L53.5 29L56.5 34.5L47.5 37.5"
+            d="M52 12L64 9L60 16L66 18L60 23L65 27L58 31L61 36L51 39L54 25Z"
             className="lb-shield-wing"
-            stroke={pal.wing}
-            strokeWidth="2.2"
-            strokeLinecap="round"
+            fill={`url(#${uid}-w)`}
+            stroke={pal.stroke}
+            strokeOpacity="0.6"
+            strokeWidth="0.7"
             strokeLinejoin="round"
           />
-          {/* Outer Beveled Shield Crest */}
+          {/* Outer Beveled Heraldic Shield Crest */}
           <path
-            d="M32 3L50 10V25C50 35.8 42.3 43.2 32 47.8C21.7 43.2 14 35.8 14 25V10L32 3Z"
+            d="M34 3L53 10.5V25.5C53 36.8 44.8 44.4 34 49.4C23.2 44.4 15 36.8 15 25.5V10.5L34 3Z"
             fill={`url(#${uid}-o)`}
             stroke={pal.stroke}
             strokeWidth="1.6"
           />
           {/* Inner Recessed Metallic Shield */}
           <path
-            d="M32 6.8L46.4 12.5V24.6C46.4 33.4 40.1 39.4 32 43.2C23.9 39.4 17.6 33.4 17.6 24.6V12.5L32 6.8Z"
+            d="M34 7L49.2 13V25.2C49.2 34.2 42.5 40.4 34 44.4C25.5 40.4 18.8 34.2 18.8 25.2V13L34 7Z"
             fill={`url(#${uid}-i)`}
             stroke={pal.outerTop}
-            strokeOpacity="0.65"
+            strokeOpacity="0.72"
             strokeWidth="1.1"
+          />
+          {/* Top-Edge Specular Glint */}
+          <path
+            d="M20.5 13.2L34 8L47.5 13.2"
+            stroke="#FFFFFF"
+            strokeOpacity="0.42"
+            strokeWidth="1"
+            strokeLinecap="round"
           />
         </svg>
       ) : (
@@ -332,14 +415,21 @@ export function RankShield({
             d="M22 3L39 10V24C39 34.2 31.8 41.2 22 45.2C12.2 41.2 5 34.2 5 24V10L22 3Z"
             fill={`url(#${uid}-o)`}
             stroke={pal.stroke}
-            strokeWidth="1.6"
+            strokeWidth="1.5"
           />
           <path
             d="M22 6.8L35.6 12.4V23.8C35.6 31.9 29.8 37.6 22 41C14.2 37.6 8.4 31.9 8.4 23.8V12.4L22 6.8Z"
             fill={`url(#${uid}-i)`}
             stroke="#94AFCB"
-            strokeOpacity="0.35"
+            strokeOpacity="0.38"
             strokeWidth="1"
+          />
+          <path
+            d="M9.6 12.5L22 7.5L34.4 12.5"
+            stroke="#FFFFFF"
+            strokeOpacity="0.28"
+            strokeWidth="0.9"
+            strokeLinecap="round"
           />
         </svg>
       )}
@@ -370,12 +460,14 @@ function smoothSvgPath(pts: { x: number; y: number }[]): string {
 /**
  * The player's own last seven days. `points` are real running totals; without
  * them the grid stays empty and the card says so. It never draws a guess.
+ * Tapping any plotted day shows that real snapshot's date and value.
  */
 export function StandingSparkline({
   dates,
   points,
   formattedValue,
   note,
+  formatPointValue,
 }: {
   /** The seven UTC dates on the axis, oldest first. */
   dates: string[];
@@ -383,7 +475,11 @@ export function StandingSparkline({
   formattedValue: string;
   /** What stands beside the figure: the window, or why there is no line. */
   note: string;
+  /** Optional formatter for tapped daily snapshot values. */
+  formatPointValue?: (value: number) => string;
 }) {
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+
   const plotted = React.useMemo(() => {
     const width = 168;
     const padX = 10;
@@ -397,28 +493,41 @@ export function StandingSparkline({
       const ratio = value == null ? null : high === low ? 0.5 : (value - low) / (high - low);
       return {
         date,
+        value: value ?? null,
         x: Math.round(padX + idx * stepX),
         y: ratio == null ? null : Math.round(48 - ratio * 40),
       };
     });
   }, [dates, points]);
 
-  const line = plotted.filter((pt): pt is { date: string; x: number; y: number } => pt.y != null);
+  const line = plotted.filter(
+    (pt): pt is { date: string; value: number; x: number; y: number } =>
+      pt.y != null && pt.value != null
+  );
   const linePath = smoothSvgPath(line);
   const areaPath =
     line.length > 1 ? `${linePath} L${line[line.length - 1].x} 56 L${line[0].x} 56 Z` : '';
-  const latest = points?.[points.length - 1]?.value ?? 0;
+  const selectedPoint = selectedDate ? line.find((pt) => pt.date === selectedDate) || null : null;
+  const activeValue = selectedPoint
+    ? selectedPoint.value
+    : (points?.[points.length - 1]?.value ?? 0);
+  const displayHeadline = selectedPoint
+    ? formatPointValue
+      ? formatPointValue(selectedPoint.value)
+      : String(selectedPoint.value)
+    : formattedValue;
+  const displayNote = selectedPoint ? selectedPoint.date.slice(5) : note;
 
   return (
     <div className="lb-sparkline-box" role="group" aria-label="Your Last Seven Days">
       <div className="lb-sparkline-head">
-        <strong className={`lb-sparkline-delta ${latest >= 0 ? 'positive' : 'negative'}`}>
-          {formattedValue}
+        <strong className={`lb-sparkline-delta ${activeValue >= 0 ? 'positive' : 'negative'}`}>
+          {displayHeadline}
         </strong>
         <span className="lb-sparkline-dot-sep" aria-hidden="true">
           ·
         </span>
-        <span className="lb-sparkline-period">{note}</span>
+        <span className="lb-sparkline-period">{displayNote}</span>
       </div>
       <svg
         className="lb-sparkline-svg"
@@ -446,20 +555,47 @@ export function StandingSparkline({
             <path d={linePath} className="lb-spark-line" />
           </>
         )}
-        {line.map((pt, idx) => (
-          <circle
-            key={pt.date}
-            cx={pt.x}
-            cy={pt.y}
-            r={idx === line.length - 1 ? 3.2 : 2.3}
-            className={idx === line.length - 1 ? 'lb-spark-dot lb-spark-dot--end' : 'lb-spark-dot'}
-          />
-        ))}
+        {line.map((pt, idx) => {
+          const isSelected = selectedPoint?.date === pt.date;
+          const isEnd = idx === line.length - 1;
+          return (
+            <g
+              key={pt.date}
+              style={{ cursor: 'pointer' }}
+              onClick={() => setSelectedDate((curr) => (curr === pt.date ? null : pt.date))}
+            >
+              {(isEnd || isSelected) && (
+                <circle cx={pt.x} cy={pt.y} r={6} className="lb-spark-halo" />
+              )}
+              <circle
+                cx={pt.x}
+                cy={pt.y}
+                r={isSelected ? 3.8 : isEnd ? 3.2 : 2.3}
+                className={isSelected || isEnd ? 'lb-spark-dot lb-spark-dot--end' : 'lb-spark-dot'}
+              />
+            </g>
+          );
+        })}
       </svg>
       <div className="lb-sparkline-days" aria-hidden="true">
-        {dates.map((date) => (
-          <span key={date}>{WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]}</span>
-        ))}
+        {dates.map((date) => {
+          const hasPoint = line.some((pt) => pt.date === date);
+          const isSelected = selectedPoint?.date === date;
+          return (
+            <span
+              key={date}
+              className={isSelected ? 'lb-spark-day is-active' : 'lb-spark-day'}
+              style={hasPoint ? { cursor: 'pointer' } : undefined}
+              onClick={
+                hasPoint
+                  ? () => setSelectedDate((curr) => (curr === date ? null : date))
+                  : undefined
+              }
+            >
+              {WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]}
+            </span>
+          );
+        })}
       </div>
     </div>
   );
