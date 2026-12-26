@@ -261,6 +261,8 @@ describe('the first deposit bonus leads when the club offers one', () => {
   });
 
   it('offers a quick task to a player who cannot afford a spin, reading the tasks only once shown', async () => {
+    // The popup loads the task list on demand. A cold load is not what is timed here.
+    await import('../../src/lib/earnDiamondsFeed');
     state.feed.mockResolvedValue({
       starters: [{ id: 'ogads:1', title: 'Weather', payoutDiamonds: 38, estimatedMinutes: null }],
     });
