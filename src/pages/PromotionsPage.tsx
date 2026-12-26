@@ -125,7 +125,8 @@ function PromotionsAccount({
   const [memberOffers, setMemberOffers] = useState<{
     active: number;
     upcoming: number;
-    micro: number;
+    /** Null when the tasks could not be read, which is not zero. */
+    micro: number | null;
   } | null>(null);
   const offersCount = memberOffers ?? { active: 0, upcoming: 0, micro: 0 };
   const onAccountTasks = useCallback(
@@ -503,12 +504,16 @@ function PromotionsAccount({
             [
               'all',
               'All Offers',
-              promotions.length + offersCount.active + offersCount.upcoming + offersCount.micro,
+              offersCount.micro === null
+                ? null
+                : promotions.length + offersCount.active + offersCount.upcoming + offersCount.micro,
             ],
           ] as const
         ).map(([key, label, total]) => (
           <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
-            <b>{loading || (user?.id && !memberOffers) ? '-' : formatInt(total)}</b>
+            <b>
+              {loading || (user?.id && !memberOffers) || total === null ? '-' : formatInt(total)}
+            </b>
             <span>{label}</span>
           </button>
         ))}
