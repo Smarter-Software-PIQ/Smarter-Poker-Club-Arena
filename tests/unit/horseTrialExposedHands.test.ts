@@ -128,7 +128,8 @@ describe('horse-trial-exposed-hands: build, filter, check', () => {
     });
     const lines = put(
       'rows.jsonl',
-      `${JSON.stringify({ hand_id: t })}\n${JSON.stringify({ hand_id: u })}\n`
+      // psql prints SET before the rows of a script that sets a timeout: that line is no hand and is kept
+      `SET\n${JSON.stringify({ hand_id: t })}\n${JSON.stringify({ hand_id: u })}\n`
     );
     const gz = join(dir, 'part.jsonl.gz');
     writeFileSync(
@@ -149,7 +150,7 @@ describe('horse-trial-exposed-hands: build, filter, check', () => {
       meta: 1,
       hands: [{ hand: { handId: u }, nodes: [] }],
     });
-    expect(readFileSync(lines, 'utf8')).toBe(`${JSON.stringify({ hand_id: u })}\n`);
+    expect(readFileSync(lines, 'utf8')).toBe(`SET\n${JSON.stringify({ hand_id: u })}\n`);
     expect(gunzipSync(readFileSync(gz)).toString('utf8')).toBe(
       `${JSON.stringify({ handId: u })}\n`
     );

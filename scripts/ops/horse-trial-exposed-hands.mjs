@@ -61,18 +61,25 @@ const readText = (file) => {
 };
 const readJson = (file) => JSON.parse(readText(file));
 
-/** One job file as records, and how to write the kept ones back in the same shape. */
+/**
+ * One job file as records, and how to write the kept ones back in the same shape. In a JSON-lines file a line that is
+ * not an object (psql prints `SET` before the rows of a script that sets a timeout) is no hand: it is kept as it is.
+ */
 export function recordsOf(file) {
   const text = readText(file);
   const lines = /\.(jsonl|ndjson)(\.gz)?$/.test(file);
   if (lines) {
-    const records = text
+    const entries = text
       .split('\n')
       .filter((l) => l.trim())
-      .map((l) => JSON.parse(l));
+      .map((raw) => ({ raw, rec: raw.trimStart().startsWith('{') ? JSON.parse(raw) : null }));
     return {
-      records,
-      write: (kept) => kept.map((r) => JSON.stringify(r)).join('\n') + (kept.length ? '\n' : ''),
+      records: entries.filter((e) => e.rec !== null).map((e) => e.rec),
+      write: (kept) => {
+        const keep = new Set(kept);
+        const out = entries.filter((e) => e.rec === null || keep.has(e.rec)).map((e) => e.raw);
+        return out.join('\n') + (out.length ? '\n' : '');
+      },
     };
   }
   const v = JSON.parse(text);
