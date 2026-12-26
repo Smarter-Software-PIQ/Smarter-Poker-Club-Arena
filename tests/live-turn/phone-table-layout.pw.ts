@@ -2067,3 +2067,77 @@ test.describe('a bet reads as the player who made it', () => {
       });
     });
 });
+
+/* 2026-12-26: every bet test above deals Hold'em. Four, five and six cards, a
+ * second board and a note on every opponent leave the least room at a seat. */
+test.describe('a bet reads as the player who made it, whatever the game', () => {
+  const GAMES = [
+    ['PLO4 with notes', { cards: 4, notes: true }],
+    ['a double-board PLO5 bomb pot', { cards: 5, boards: 2 }],
+    ['PLO6 with notes', { cards: 6, notes: true }],
+  ] as const;
+  for (const [width, height, seats] of [
+    [390, 700, 9],
+    [1280, 800, 6],
+  ] as const)
+    test.describe(`${width}x${height}`, () => {
+      test.use({
+        viewport: { width, height },
+        isMobile: width < 600,
+        hasTouch: width < 600,
+        deviceScaleFactor: 1,
+      });
+      for (const [name, game] of GAMES)
+        test(`${name}, ${seats} players`, async ({ page }) => {
+          test.setTimeout(240_000);
+          const engine = await openTable(page, {
+            name,
+            width,
+            height,
+            seats,
+            art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+            game,
+          });
+          const clear = async (what: string) => {
+            await page.waitForTimeout(700);
+            await expect
+              .poll(async () => (await page.evaluate(misreadWagers)).join('; '), {
+                message: `${name} at ${width}x${height}: ${what}`,
+                timeout: 12_000,
+                intervals: [500],
+              })
+              .toBe('');
+          };
+          const everyone = Object.fromEntries(
+            Array.from({ length: seats }, (_, i) => [i + 1, { bet: 25 }])
+          );
+          try {
+            // The scene is the game it says it is, or this proves nothing.
+            await expect(page.locator('.seat:not(.seat--hero) .seat__card')).toHaveCount(
+              (seats - 1) * game.cards
+            );
+            if ('notes' in game)
+              await expect(page.locator('.seat__note-marker')).toHaveCount(seats - 1);
+            if ('boards' in game)
+              await expect(page.locator('.community-cards__card')).toHaveCount(6);
+            for (let dealer = 1; dealer <= seats; dealer++) {
+              const next = (dealer % seats) + 1;
+              engine.freshHand(dealer);
+              await expect(page.locator('.seat__bet-chips')).toHaveCount(0);
+              engine.street({ [dealer]: { bet: 25 }, [next]: { bet: 1_000, allIn: true } }, dealer);
+              await expect(page.locator('.seat__allin-puck')).toHaveCount(1);
+              await clear(`seat ${next} all in over the button's bet`);
+            }
+            for (const dealer of [1, 4, 5]) {
+              engine.freshHand(dealer);
+              await expect(page.locator('.seat__bet-chips')).toHaveCount(0);
+              engine.street({ ...everyone, [dealer]: { bet: 1_000, allIn: true } }, dealer, 'flop');
+              await expect(page.locator('.seat__allin-puck')).toHaveCount(1);
+              await clear(`everyone in on the flop, seat ${dealer} all in on the button`);
+            }
+          } finally {
+            engine.dispose();
+          }
+        });
+    });
+});
