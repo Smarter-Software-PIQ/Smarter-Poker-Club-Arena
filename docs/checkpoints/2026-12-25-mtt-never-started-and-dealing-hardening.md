@@ -146,9 +146,9 @@
 
 ---
 
-## 3. SQL Pre-Image / Post-Image MD5 Receipt (`20261226143500`)
+## 3. SQL Pre-Image / Post-Image MD5 Receipt (`20261226184500`)
 
-Note: Fixes 1, 2, 7, and 8 (`trg_capture_satellite_economics_on_start`, `fn_apply_prize_guarantee`, `fn_ca_fund_satellite_seats_at_close_locked`, `fn_settle_satellite_tournament`, `fn_overlay_at_risk`, `TournamentMetrics.ts`, and `fn_ca_a_real_alert_reaches_the_owner`) were integrated onto `main` overnight in `#14530` (`084dd8711f0`, crediting `#14495`) and `#14565` (`7465fe6dca4`), after which live event `4522f699` started, finalized (`prize_pool = 1282.5`), and completed (`overdue_start = 0`). Reconciling onto `origin/main` preserves all 6 of those live functions (including `#14530`'s `P0407` bank-shortfall refusal and `#14525`/`#14565`'s `OWNER_ALERT_NAMES_ITS_GAME_20261225`) and ships `20261226143500_early_cohort_satellite_union_promo_and_dealing_hardening.sql` for the remaining 2 unpatched SQL authorities plus the 5 engine dealing/overlay/scheduler fixes (including removing `#14530`'s `lastSatelliteQualifierEntryOpen` `23514` crash path on multi-seat cohort satellites where `field_size < seats`):
+Note: Fixes 1, 2, 7, and 8 (`trg_capture_satellite_economics_on_start`, `fn_apply_prize_guarantee`, `fn_ca_fund_satellite_seats_at_close_locked`, `fn_settle_satellite_tournament`, `fn_overlay_at_risk`, `TournamentMetrics.ts`, and `fn_ca_a_real_alert_reaches_the_owner`) were integrated onto `main` overnight in `#14530` (`084dd8711f0`, crediting `#14495`) and `#14565` (`7465fe6dca4`), after which live event `4522f699` started, finalized (`prize_pool = 1282.5`), and completed (`overdue_start = 0`). Reconciling onto `origin/main` preserves all 6 of those live functions (including `#14530`'s `P0407` bank-shortfall refusal and `#14525`/`#14565`'s `OWNER_ALERT_NAMES_ITS_GAME_20261225`) and ships `20261226184500_early_cohort_satellite_union_promo_and_dealing_hardening.sql` for the remaining 2 unpatched SQL authorities plus the 5 engine dealing/overlay/scheduler fixes (including removing `#14530`'s `lastSatelliteQualifierEntryOpen` `23514` crash path on multi-seat cohort satellites where `field_size < seats`):
 
 | Function Signature                                     | Production Pre-Image MD5           | Verified Post-Image MD5            | ACL                                             |
 | ------------------------------------------------------ | ---------------------------------- | ---------------------------------- | ----------------------------------------------- |
@@ -159,10 +159,10 @@ Note: Fixes 1, 2, 7, and 8 (`trg_capture_satellite_economics_on_start`, `fn_appl
 
 ## 4. Delivery & Verification State Tracking
 
-- **Implemented**: Yes (`20261226143500_early_cohort_satellite_union_promo_and_dealing_hardening.sql` + 4 engine files + 6 test/law files reconciled cleanly onto `origin/main`).
+- **Implemented**: Yes (`20261226184500_early_cohort_satellite_union_promo_and_dealing_hardening.sql` + 4 engine files + 6 test/law files reconciled cleanly onto `origin/main`).
 - **Tested & Hardened Locally**: Verifying reconciled merge tree now before pushing to PR `#14495`.
 - **Pushed / PR / CI**: PR `#14495` open; pushing reconciled merge commit next.
 - **Merged**: Pending.
-- **Database Migration Installed & Read Back Live**: Pending (`20261226143500`; `20261225182843` and `20261226045607` already verified live).
-- **Live Incident `4522f699` Started & Dealing Verified**: Verified live (`status = 'COMPLETED'`, `prize_pool = 1282.5`, `prize_pool_finalized = true`, `fn_tournament_metrics` `overdue_start = 0`); final post-install readback of `20261226143500` pending.
+- **Database Migration Installed & Read Back Live**: Pending (`20261226184500`; `20261225182843` and `20261226045607` already verified live).
+- **Live Incident `4522f699` Started & Dealing Verified**: Verified live (`status = 'COMPLETED'`, `prize_pool = 1282.5`, `prize_pool_finalized = true`, `fn_tournament_metrics` `overdue_start = 0`); final post-install readback of `20261226184500` pending.
 - **Engine Cutover Staged / Activated**: Pending (staged on merge for certified Backup soak & scheduled 3-hourly cutover).

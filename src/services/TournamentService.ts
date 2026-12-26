@@ -2870,27 +2870,38 @@ class TournamentService {
       async (request) => {
         // A deadline leaves the saved payload pending. A later explicit action
         // reads the same receipt; it must never create another purchase.
-        const { data, error } = await runWithRequestDeadline((signal) =>
-          supabase.rpc('process_tournament_rebuy', request).abortSignal(signal)
-        );
-        if (error) {
+        const ask = async () => {
+          const { data, error } = await runWithRequestDeadline((signal) =>
+            supabase.rpc('process_tournament_rebuy', request).abortSignal(signal)
+          );
+          if (error) throw error;
+          const newStack = confirmedTournamentPurchaseStack(data, request.p_rebuy_type);
+          const receipt = data as Record<string, unknown>;
+          if (
+            receipt.atomic_tournament_chip_purchase !== 'v1' ||
+            receipt.seated !== true ||
+            typeof receipt.table_id !== 'string' ||
+            !receipt.table_id ||
+            !Number.isSafeInteger(receipt.seat_number) ||
+            Number(receipt.seat_number) < 1 ||
+            Number(receipt.seat_number) > 10
+          ) {
+            throw new Error('The Tournament Purchase Seat Could Not Be Confirmed.');
+          }
+          return { newStack, tableId: receipt.table_id, seatNumber: Number(receipt.seat_number) };
+        };
+        try {
+          // Same 12s client deadline vs 30s DB budget as add-on (alert 464032):
+          // no answer is not a refusal, and the receipt is keyed on p_client_token,
+          // so asking once more returns the purchase already made and cannot double-charge.
+          return await ask().catch((error) => {
+            if (!addOnUnanswered(error)) throw error;
+            return ask();
+          });
+        } catch (error) {
           reportError(error, 'TournamentService.Rebuy_RPC_outcome_unconfirmed');
           throw error;
         }
-        const newStack = confirmedTournamentPurchaseStack(data, request.p_rebuy_type);
-        const receipt = data as Record<string, unknown>;
-        if (
-          receipt.atomic_tournament_chip_purchase !== 'v1' ||
-          receipt.seated !== true ||
-          typeof receipt.table_id !== 'string' ||
-          !receipt.table_id ||
-          !Number.isSafeInteger(receipt.seat_number) ||
-          Number(receipt.seat_number) < 1 ||
-          Number(receipt.seat_number) > 10
-        ) {
-          throw new Error('The Tournament Purchase Seat Could Not Be Confirmed.');
-        }
-        return { newStack, tableId: receipt.table_id, seatNumber: Number(receipt.seat_number) };
       }
     );
     invalidateTournamentStandingsCache(tournamentId);

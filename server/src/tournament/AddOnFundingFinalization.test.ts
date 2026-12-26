@@ -66,6 +66,7 @@ function fixture(failFirst = false) {
     markPrizePoolFinalized(this: { prizePoolFinalized: boolean }) {
       this.prizePoolFinalized = true;
     },
+    askingToClosePool: (ask: () => unknown) => ask(),
     addOnPeriodFinalizing: false,
     tournamentCache: { prize_pool: 60, prize_pool_finalized: false },
     captureLifecycleToken: vi.fn(() => lifecycle),

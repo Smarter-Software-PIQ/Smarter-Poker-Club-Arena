@@ -33,6 +33,25 @@ class MemoryAttributionTests(unittest.TestCase):
         self.assertEqual(family('/opt/homebrew/bin/python3.13 runner.py run --root /x'), 'python3 runner.py')
         self.assertEqual(family(''), '?')
 
+    def test_spaces_in_volume_paths_flag_values_and_inline_eval_are_attributed(self):
+        family = snapshot.process_family
+        self.assertEqual(
+            family('/opt/homebrew/bin/node /Volumes/SmarterWork 1/agent-work/w/node_modules/.bin/vitest run tests/a.test.ts'),
+            'node vitest',
+        )
+        self.assertEqual(
+            family('/opt/homebrew/bin/node --import tsx /Volumes/SmarterWork 1/agent-work/w/scripts/check.ts --flag'),
+            'node check.ts',
+        )
+        self.assertEqual(
+            family('/opt/homebrew/bin/node -r /repo/register.cjs /repo/dist/worker.mjs'),
+            'node worker.mjs',
+        )
+        self.assertEqual(
+            family('/opt/homebrew/bin/node -e console.log("super-secret-value")'),
+            'node -e',
+        )
+
     def test_no_argument_value_ever_reaches_the_snapshot(self):
         secret = 'synthetic-fixture-value-must-not-appear'
         lines = '\n'.join([

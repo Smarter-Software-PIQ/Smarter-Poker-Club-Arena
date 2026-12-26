@@ -33,6 +33,7 @@ async function run(prize_pool: unknown) {
   const subject = Object.assign(new Subject(), {
     tournamentId: 'event',
     prizePoolFinalized: false,
+    askingToClosePool: (ask: () => unknown) => ask(),
     // The one door that marks a pool final (theEntryCloseThatFreezesTheSeatsHoldsTheDeal).
     markPrizePoolFinalized(this: { prizePoolFinalized: boolean }) {
       this.prizePoolFinalized = true;

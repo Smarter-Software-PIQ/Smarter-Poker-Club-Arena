@@ -29,7 +29,7 @@ const M_START =
 const M3 =
   'supabase/migrations/20261226045607_a_satellite_decided_early_settles_and_a_short_one_is_filled.sql';
 const M4 =
-  'supabase/migrations/20261226143500_early_cohort_satellite_union_promo_and_dealing_hardening.sql';
+  'supabase/migrations/20261226184500_early_cohort_satellite_union_promo_and_dealing_hardening.sql';
 
 const UNION = 'fade0000-0000-0000-0000-000000000001';
 const CLUB = 'c1000000-0000-0000-0000-000000000001';
@@ -570,7 +570,7 @@ it('settles a satellite decided before entry closes, once, and lists a seat guar
     expect(Number(one(`SELECT prize_pool FROM tournaments WHERE id='${SE}'`))).toBe(100);
 
     // 1b. Early-decided Union guaranteed MTT + multi-seat cohort satellite with field < seats:
-    //     prove FAIL-BEFORE prior to 20261226143500, then PASS-AFTER on real PostgreSQL.
+    //     prove FAIL-BEFORE prior to 20261226184500, then PASS-AFTER on real PostgreSQL.
     const EU = 'f0000000-0000-0000-0000-000000000006';
     const SC = 'f0000000-0000-0000-0000-000000000005';
     ev(
@@ -589,7 +589,7 @@ it('settles a satellite decided before entry closes, once, and lists a seat guar
     sql(`INSERT INTO tournament_players (tournament_id, user_id, status, chips) VALUES
            ('${SC}', '${WINNER}', 'playing', 15000),
            ('${SC}', '${BUSTED}', 'eliminated', 0);`);
-    // Before 20261226143500: fn_get_satellite_qualifier_state left SC stuck at 'entry_open',
+    // Before 20261226184500: fn_get_satellite_qualifier_state left SC stuck at 'entry_open',
     // and legacy v2 fn_settle_satellite_tournament crashes 23514 because 3 seats > 2 entrants!
     expect(
       JSON.parse(
@@ -612,14 +612,16 @@ it('settles a satellite decided before entry closes, once, and lists a seat guar
       m4 = m4.replace(image, md5(`public.${fn}`));
     sql(m4);
 
-    // After 20261226143500: early-decided Union guaranteed MTT funds 200.00 net_guarantee_promo cleanly!
+    // After 20261226184500: early-decided Union guaranteed MTT funds 200.00 net_guarantee_promo cleanly!
     expect(
       JSON.parse(
         one(`SELECT fn_apply_prize_guarantee('${EU}', 'engine.fn_settle_tournament_places')`)
       )
     ).toMatchObject({ ok: true, prize_pool: 300, overlay: 0 });
     expect(
-      one(`SELECT amount FROM chip_ledger WHERE idempotency_key='tourney:${EU}:net_guarantee_promo'`)
+      one(
+        `SELECT amount FROM chip_ledger WHERE idempotency_key='tourney:${EU}:net_guarantee_promo'`
+      )
     ).toBe('200.00');
 
     // And SC (3 guaranteed seats = 150.00, 2 entrants = 60.00) atomically finalizes, funds 90.00,

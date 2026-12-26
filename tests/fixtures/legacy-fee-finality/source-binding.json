@@ -42,7 +42,7 @@
     "tests/fixtures/legacy-fee-finality/verify-native-receipts.mjs": "9556746822f0045ecadc35704929f53810676fe0ab07e49146b14495667870c8",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "bd0aabd56e628e2d267b7471d13335bb7b9c7ce4d2d828634e3d94432fbe048d"
+    "scripts/qualification/ci-accounting-inputs.json": "8e2940f9e963bf47a6461112d7b10d57f8b901b454d70ecc00958dbf01500e57"
   },
   "chainedBrowserAdmissionSourceAudit20261030": {
     "scope": "Current classifier source binding only. Chained browser scripts and supported config/fixture inputs now admit their existing browser checks; every financial/server/native classification flag is unchanged.",
@@ -1913,6 +1913,19 @@
         "kind": "sha256",
         "previous": "90b61a554d2fb076795f53f6bf8d364659ef1e434797be6d52d9eea433640cbc",
         "current": "bd0aabd56e628e2d267b7471d13335bb7b9c7ce4d2d828634e3d94432fbe048d"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aCheckoutThatDidNotFinishIsAskedForAgain_20261226": {
+    "reason": "Reviewed exact diff: the regenerated execution projection differs only in how ci.yml downloads the code. The workflow-level GIT_HTTP_LOW_SPEED_LIMIT goes from 1 to 1024 bytes a second. Each checkout step gains an id, a three minute limit and continue-on-error, and is followed by one identical checkout that runs only when the first did not finish and whose failure still fails the job. The What changed job's own limit goes from 10 to 18 minutes so both fit. The commit checked out, every accounting command, assertion, matrix, permission, runner, database input and historical result are unchanged; source identity only, no financial recertification.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "bd0aabd56e628e2d267b7471d13335bb7b9c7ce4d2d828634e3d94432fbe048d",
+        "current": "8e2940f9e963bf47a6461112d7b10d57f8b901b454d70ecc00958dbf01500e57"
       }
     ],
     "financialRecertification": false,

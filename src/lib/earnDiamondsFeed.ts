@@ -5,31 +5,24 @@
  * Authorization Bearer JWT (World Hub pages/api/offerwall/feed.js). Identity
  * is never taken from a query id. The same-origin fetch also sends cookies.
  *
- * Starting an offer stays inside Kings Club on smarter.poker:
- * - First-party paths (/hub/player-survey) navigate internally,
- * - App Store / Play Store installs hand off cleanly through /api/offerwall/launch -> /api/offerwall/out
- *   while keeping the Kings Club In-Progress checklist modal open underneath,
- * - Web & survey partner tasks open inside Kings Club's sandboxed in-place modal drawer.
+ * Only embedded tasks open. Refuse exits before recording a start.
  */
 
 import { supabase } from './supabase';
-import { IS_NATIVE_BUILD, publicOrigin } from './appBase';
+import { IS_NATIVE_BUILD } from './appBase';
 import { reportError } from '../utils/errorReporter';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { titleCase } from '../utils/titleCase';
 
 export const EARN_DIAMONDS_FEED_PATH = '/api/offerwall/feed';
-export const OFFERWALL_OUT_PATH = '/api/offerwall/out';
 export const OFFERWALL_LAUNCH_PATH = '/api/offerwall/launch';
 export const OFFERWALL_MISSING_CLAIM_PATH = '/api/offerwall/missing-claim';
 export const OFFERWALL_ACTIVITY_PATH = '/api/offerwall/activity';
 export const OFFERWALL_RATE_PATH = '/api/offerwall/rate';
 export const OFFERWALL_SAVED_PATH = '/api/offerwall/saved';
 export const OFFERWALL_HELP_PATH = '/api/offerwall/help';
-export const OFFERWALL_SEND_PATH = '/api/offerwall/send-to-phone';
 export const OFFERWALL_ART_PATH = '/api/offerwall/art';
 export const PLAYER_SURVEY_PATH = '/hub/player-survey';
-export const EARN_DIAMONDS_PAGE_PATH = '/hub/smarter-rewards';
 export const MICRO_TASK_PAGE_SIZE = 48;
 
 const STORE_HTTPS_HOSTS = new Set(['apps.apple.com', 'itunes.apple.com', 'play.google.com']);
@@ -114,6 +107,9 @@ const OFFER_WARNINGS: ReadonlySet<string> = new Set([
   'New Users Only',
   'Deposit Needed',
   'Card Needed',
+  'Deals May Require A Purchase',
+  'Purchase Needed',
+  'Purchase May Be Required',
   'Subscription Needed',
   'Trading Or Investing',
 ]);
@@ -285,11 +281,7 @@ export type EarnFeedState = {
 
 export type PartnerLaunchOutcome =
   | { mode: 'internal'; path: string }
-  | { mode: 'store'; storeOutPath: string; storeUrl: string }
   | { mode: 'frame'; frameUrl: string }
-  /** The partner's page will not show inside ours: the player taps a link to it. */
-  | { mode: 'tab'; tabUrl: string }
-  | { mode: 'blocked'; fallbackPath: string }
   /** `retry`: nothing was opened or started, and the same press may work next time. */
   /** `ended`: ended, or closed in the player's country, so it leaves the list. */
   | { mode: 'refused'; error: string; retry?: boolean; ended?: boolean };
@@ -459,25 +451,12 @@ function sameOriginPath(raw: string): string | null {
 }
 
 /**
- * Direct navigation path ONLY for internal Smarter.Poker tasks (like /hub/player-survey)
- * or direct App Store / Play Store links (/api/offerwall/out).
- * Partner web/survey offers return null so Kings Club opens them in-place inside its
- * own modal drawer instead of bouncing the player away to /hub/smarter-rewards.
+ * Only the player survey has an internal frame destination.
  */
 export function microTaskStartPath(
   offer: Pick<EarnOffer, 'clickUrl' | 'startUrl' | 'featured' | 'title' | 'provider'>
 ): string | null {
-  const candidates = [offer.startUrl, offer.clickUrl];
-  for (const candidate of candidates) {
-    const internal = sameOriginPath(candidate);
-    if (internal) return internal;
-  }
-  if (isFeaturedPlayerSurvey(offer)) return PLAYER_SURVEY_PATH;
-  for (const candidate of candidates) {
-    const store = allowedStoreUrl(candidate);
-    if (store) return `${OFFERWALL_OUT_PATH}?u=${encodeURIComponent(store)}`;
-  }
-  return null;
+  return isFeaturedPlayerSurvey(offer) ? PLAYER_SURVEY_PATH : null;
 }
 
 export function buildOfferLaunchPath(
@@ -491,10 +470,6 @@ export function buildOfferLaunchPath(
     mode: 'json',
   });
   return `${OFFERWALL_LAUNCH_PATH}?${params.toString()}`;
-}
-
-export function buildFrameBlockedFallbackPath(offer: Pick<EarnOffer, 'id'>): string {
-  return `${EARN_DIAMONDS_PAGE_PATH}?offer=${encodeURIComponent(text(offer.id))}`;
 }
 
 function readStartUrl(raw: Record<string, unknown>): string {
@@ -596,7 +571,7 @@ function normalizeGuidance(raw: Record<string, unknown>): Partial<EarnOffer> {
     raw.firstPayout && typeof raw.firstPayout === 'object'
       ? (raw.firstPayout as Record<string, unknown>)
       : null;
-  const firstTitle = titleCase(text(first?.title));
+  const firstTitle = taskWords(text(first?.title));
   const firstDiamonds = Math.floor(finiteNumber(first?.diamonds) ?? 0);
   const warnings = [...new Set(asList(raw.warnings).map(text))].filter((w) =>
     OFFER_WARNINGS.has(w)
@@ -902,6 +877,10 @@ function fnv1a32(input: string): number {
     hash = Math.imul(hash, 0x01000193);
   }
   return hash >>> 0;
+}
+
+export function taskWords(value: string) {
+  return titleCase(value.replace(/[$]\s*(?=\d)/g, 'USD ')).replace(/\bI(Phone|Pad|OS)\b/g, 'i$1');
 }
 
 export function cleanMicroTaskTitle(rawTitle: string): string {
@@ -1617,39 +1596,6 @@ export function phoneLine(offer: Pick<EarnOffer, 'devices'>): string {
   return ios ? 'Runs On An iPhone Or iPad' : 'Runs On An Android Phone';
 }
 
-export type SendToPhoneAnswer = {
-  /** A notification went out to the player's own devices. */
-  sent: boolean;
-  words: string;
-  /** The full address a phone camera can open, whatever the server said. */
-  link: string;
-  ended?: boolean;
-};
-
-/**
- * Sends one task to the player's own phone. When no notification went out, the
- * same address is there to scan, so this never ends with nothing to do.
- */
-export async function sendTaskToPhone(
-  offer: Pick<EarnOffer, 'id'>,
-  opts: { fetchImpl?: typeof fetch } = {}
-): Promise<SendToPhoneAnswer> {
-  const answer = await postOfferwall(OFFERWALL_SEND_PATH, { offerId: offer.id }, opts.fetchImpl);
-  const path =
-    sameOriginPath(text(answer.payload.link)) ?? `/hub/club-arena${microTaskPath(offer.id)}`;
-  const link = `${publicOrigin()}${path}`;
-  if (answer.ended) return { sent: false, words: answer.error || TASK_ENDED, link, ended: true };
-  if (answer.ok && answer.payload.sent === true)
-    return { sent: true, words: 'Sent To Your Phone. Open The Notification There.', link };
-  const scan = 'Scan This With Your Phone To Open The Task.';
-  if (answer.ok) return { sent: false, words: scan, link };
-  return {
-    sent: false,
-    words: `${(answer.error || 'The Notification Was Not Sent').replace(/[.!?]*$/, '.')} ${scan}`,
-    link,
-  };
-}
-
 export function completedSnapshotStorageKey(userId?: string): string {
   return `${LOCAL_COMPLETED_SNAPSHOT_PREFIX}${text(userId) || 'anon'}`;
 }
@@ -1710,7 +1656,8 @@ function worksHere(offer: EarnOffer): boolean {
 function matchesSearchQuery(offer: EarnOffer, query: string): boolean {
   const q = text(query).toLowerCase();
   if (!q) return true;
-  if (offer.title.toLowerCase().includes(q)) return true;
+  if (offer.title.toLowerCase().includes(q) || taskWords(offer.title).toLowerCase().includes(q))
+    return true;
   if (offer.description.toLowerCase().includes(q)) return true;
   if (offer.categoryLabel.toLowerCase().includes(q)) return true;
   if (offer.provider.toLowerCase().includes(q)) return true;
@@ -2133,18 +2080,15 @@ export async function launchPartnerMicroTask(
     return null;
   };
 
+  const unavailable = () =>
+    refused('This Task Cannot Open Inside Smarter.Poker. Choose Another Task.', false);
   if (directPath) {
     const stopped = await start();
-    if (directPath.startsWith(`${OFFERWALL_OUT_PATH}?`)) {
-      if (stopped) return stopped;
-      const storeUrl =
-        allowedStoreUrl(offer.startUrl) ?? allowedStoreUrl(offer.clickUrl) ?? offer.clickUrl;
-      return { mode: 'store', storeOutPath: directPath, storeUrl };
-    }
-    return { mode: 'internal', path: directPath };
+    return stopped ?? { mode: 'internal', path: PLAYER_SURVEY_PATH };
   }
-
   const targetUrl = text(offer.clickUrl || offer.startUrl);
+  if (needsPhone(offer) || allowedStoreUrl(targetUrl) || sameOriginPath(targetUrl))
+    return unavailable();
   if (!targetUrl) {
     return {
       mode: 'refused',
@@ -2169,25 +2113,23 @@ export async function launchPartnerMicroTask(
     // 502: the partner's own page is gone, so asking again changes nothing.
     if (!response.ok) return refused(text(body.error), response.status !== 502);
 
-    const store = body.mode === 'store' ? allowedStoreUrl(text(body.storeUrl)) : null;
-    if (!store && body.mode !== 'frame') return refused('');
-    // Read before frameBlocked, which an older page takes to mean something else.
-    const tabUrl = !store && body.openIn === 'tab' ? httpsUrl(body.tabUrl) : null;
-    if (!store && body.openIn === 'tab' && !tabUrl) return refused('');
+    if (body.mode !== 'store' && body.mode !== 'frame') return refused('');
+    if (
+      body.mode !== 'frame' ||
+      body.frameBlocked === true ||
+      (body.openIn && body.openIn !== 'frame')
+    )
+      return unavailable();
+    const frameUrl = httpsUrl(body.frameUrl || targetUrl);
+    if (
+      !frameUrl ||
+      frameUrl !== httpsUrl(targetUrl) ||
+      allowedStoreUrl(frameUrl) ||
+      sameOriginPath(frameUrl)
+    )
+      return unavailable();
     const stopped = await start();
-    if (stopped) return stopped;
-    if (store) {
-      return {
-        mode: 'store',
-        storeOutPath: `${OFFERWALL_OUT_PATH}?u=${encodeURIComponent(store)}`,
-        storeUrl: store,
-      };
-    }
-    if (tabUrl) return { mode: 'tab', tabUrl };
-    if (body.frameBlocked === true) {
-      return { mode: 'blocked', fallbackPath: buildFrameBlockedFallbackPath(offer) };
-    }
-    return { mode: 'frame', frameUrl: text(body.frameUrl) || targetUrl };
+    return stopped ?? { mode: 'frame', frameUrl };
   } catch {
     return refused('');
   }

@@ -25,6 +25,8 @@ export const LIMITS = Object.freeze({
   addOnSecondsSlack: 10,
   addOnUnservedShare: 0.02,
   handsRatio: 0.6,
+  /** Tables allowed to be mid-hand or closing at the count, over the serving engine's. */
+  stallFrozen: 1,
 });
 /** What a play must hold before it can be compared at all. */
 export const ENOUGH = Object.freeze({
@@ -110,7 +112,21 @@ export function judge(serving, candidate) {
       `${candidate.addOnUnserved} of ${candidate.addOnEligible} Horses missed the add-on, the serving engine ${serving.addOnUnserved} of ${serving.addOnEligible}`
     );
   }
-  return { verdict: reasons.length > 0 ? 'slow' : 'pass', reasons };
+  // Lost answers must not stop a table (December 25). Judged only when both
+  // engines were read through the same stall; otherwise the verdict says so.
+  const stalled = [candidate, serving].every(
+    (play) => count(play.stallTables) && play.stallTables > 0 && count(play.stallFrozen)
+  );
+  if (stalled && candidate.stallFrozen > serving.stallFrozen + LIMITS.stallFrozen) {
+    reasons.push(
+      `${candidate.stallFrozen} of ${candidate.stallTables} tables froze after database answers were lost, the serving engine ${serving.stallFrozen} of ${serving.stallTables}`
+    );
+  }
+  return {
+    verdict: reasons.length > 0 ? 'slow' : 'pass',
+    reasons,
+    ...(stalled ? {} : { notRead: ['the practice stall'] }),
+  };
 }
 
 /**

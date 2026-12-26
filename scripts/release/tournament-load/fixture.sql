@@ -41,7 +41,7 @@ UPDATE smarter_private.daily_window_policy
                       FROM (SELECT 13 - extract(hour FROM now() AT TIME ZONE 'UTC')::int AS o) z)
  WHERE singleton;
 
-CREATE TEMP TABLE field AS
+CREATE TEMP TABLE seeded AS
 SELECT DISTINCT ON (m.user_id) m.user_id
   FROM public.club_members m
   JOIN public.union_clubs u ON u.club_id = m.club_id
@@ -51,6 +51,33 @@ SELECT DISTINCT ON (m.user_id) m.user_id
    AND m.membership_lifecycle_status = 'active'
    AND p.id::text NOT LIKE '00000000-%'
  ORDER BY m.user_id;
+
+-- The platform has about 1,000 Midway Horses, so a double evening needs more
+-- than the copy holds. The missing ones are invented: a copy of a Horse, with
+-- its club memberships, under a new account. None is made for the usual field.
+CREATE TEMP TABLE invented AS
+SELECT gen_random_uuid() AS id, s.user_id AS source, row_number() OVER (ORDER BY s.user_id) AS n
+  FROM seeded s
+ ORDER BY s.user_id
+ LIMIT greatest(0, :players + 20 - (SELECT count(*) FROM seeded));
+ALTER TABLE auth.users DISABLE TRIGGER USER;
+ALTER TABLE public.profiles DISABLE TRIGGER USER;
+ALTER TABLE public.club_members DISABLE TRIGGER USER;
+INSERT INTO auth.users (id, aud, role, created_at, updated_at, email)
+SELECT id, 'authenticated', 'authenticated', now(), now(), 'load-' || id || '@example.invalid' FROM invented;
+INSERT INTO public.profiles
+SELECT (jsonb_populate_record(NULL::public.profiles, to_jsonb(p) || jsonb_build_object(
+         'id', i.id, 'username', 'load-field-' || i.n, 'referral_code', NULL, 'player_number', NULL, 'phone', NULL))).*
+  FROM invented i JOIN public.profiles p ON p.id = i.source;
+INSERT INTO public.club_members
+SELECT (jsonb_populate_record(NULL::public.club_members, to_jsonb(m) || jsonb_build_object('user_id', i.id))).*
+  FROM invented i JOIN public.club_members m ON m.user_id = i.source;
+ALTER TABLE auth.users ENABLE TRIGGER USER;
+ALTER TABLE public.profiles ENABLE TRIGGER USER;
+ALTER TABLE public.club_members ENABLE TRIGGER USER;
+
+CREATE TEMP TABLE field AS
+SELECT user_id FROM seeded UNION ALL SELECT id FROM invented;
 ALTER TABLE public.club_members DISABLE TRIGGER USER;
 UPDATE public.club_members m SET chip_balance = 100000 FROM field f WHERE f.user_id = m.user_id;
 ALTER TABLE public.club_members ENABLE TRIGGER USER;

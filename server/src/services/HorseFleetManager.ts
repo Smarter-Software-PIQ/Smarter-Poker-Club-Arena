@@ -7951,7 +7951,9 @@ export class HorseFleetManager {
           p_amount: buyIn,
           p_auto_rebuy: opts?.autoTopUp === true,
           p_club_id: clubId,
-          ...(opts?.diamond ? { p_idempotency_key: randomUUID() } : {}),
+          // One key per purchase, chips and Diamonds alike, as a person's phone
+          // sends. It is what lets a lost reply be asked for again.
+          p_idempotency_key: randomUUID(),
         });
 
         // CHIP CONTINUITY / HORSES ARE PLAYERS (CLAUDE.md 10.5). A horse that
@@ -7976,7 +7978,8 @@ export class HorseFleetManager {
               p_amount: opts?.diamond ? Math.ceil(required) : required,
               p_auto_rebuy: opts?.autoTopUp === true,
               p_club_id: clubId,
-              ...(opts?.diamond ? { p_idempotency_key: randomUUID() } : {}),
+              // A different amount is a different purchase.
+              p_idempotency_key: randomUUID(),
             }));
           }
         }

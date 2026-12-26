@@ -408,3 +408,19 @@ export function HubFrame({
 }
 
 export default HubFrame;
+
+/** External tasks run with an opaque origin, without popups, downloads or top navigation. */
+export function TaskFrame({ src, title }: { src: string; title: string }) {
+  const own = src === '/hub/player-survey';
+  return (
+    <section className="micro-frame">
+      <p>If This Task Cannot Load Inside Smarter.Poker, Close It And Choose Another Task.</p>
+      <iframe
+        title={title}
+        src={src}
+        sandbox={own ? 'allow-forms allow-scripts allow-same-origin' : 'allow-forms allow-scripts'}
+        referrerPolicy="no-referrer"
+      />
+    </section>
+  );
+}
