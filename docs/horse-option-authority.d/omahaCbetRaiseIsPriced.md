@@ -17,4 +17,4 @@ Archive woowoo-48h-audit-01BNteGYgf repairs/EMERG/CBET-DEFENCE.md: an opponent r
 
 ## Off Status
 
-- Off status: needs a test. Raise against call on fresh PLO flop bets by people. Only a bench grade was declared.
+- Off status: booked 2027-01-24. Raise against call on PLO4/PLO5 flop bets by people dealt from 2026-12-26: about 5 changed decisions a day, so an effect of 10 bb a change can be seen from that date (sweep41, 2026-12-25).

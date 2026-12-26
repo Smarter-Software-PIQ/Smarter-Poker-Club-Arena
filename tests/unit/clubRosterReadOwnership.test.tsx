@@ -28,8 +28,7 @@ vi.mock('../../src/hooks/useMasterBusSubscription', () => ({
 }));
 vi.mock('../../src/hooks/useMasterBusChannel', () => ({
   useMasterBusChannel: (config: NonNullable<typeof f.channel> & { table: string }) => {
-    if (config.table === 'audit_trail') f.audit = config;
-    else f.channel = config;
+    f.channel = config;
   },
 }));
 // Private wallet delivery is covered by the dedicated wallet-update cases.
@@ -39,6 +38,7 @@ vi.mock('../../src/hooks/useMasterBusBroadcastChannel', () => ({
     onPayload: (payload: unknown) => void;
     onSubscriptionStatus?: (status: string) => void;
   }) => {
+    if (config.channelName?.startsWith('player-history:')) f.audit = config;
     if (config.channelName) f.broadcasts.set(config.channelName, config);
   },
 }));
@@ -402,7 +402,7 @@ it('refreshes off-page role changes from the authorized audit lane without react
   const clubId = '00000000-0000-0000-0000-000000000043';
   act(() => {
     f.audit!.onPayload({
-      new: { club_id: clubId, target_type: 'club_member', action: 'wallet_transfer' },
+      payload: { club_id: clubId, action: 'wallet_transfer' },
     });
   });
   await act(async () => {
@@ -411,9 +411,8 @@ it('refreshes off-page role changes from the authorized audit lane without react
   expect(f.searches).toEqual(['']);
   act(() => {
     f.audit!.onPayload({
-      new: {
+      payload: {
         club_id: clubId,
-        target_type: 'club_member',
         action: 'set_member_role',
         target_id: 'unloaded-player',
       },

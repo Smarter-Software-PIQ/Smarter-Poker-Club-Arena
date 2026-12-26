@@ -90,13 +90,11 @@ describe('the pot reads the same big blind as the stacks', () => {
   });
 
   it('both read the one stack-display setting', () => {
-    expect(page).toMatch(
-      /const effectiveShowStackInBB = v8Settings\.show_stack_in_bb && seatBigBlind > 0/
-    );
+    expect(page).toMatch(/const effectiveShowStackInBB = showStacksInBB && seatBigBlind > 0/);
     expect(potProps).toMatch(/displayMode=\{effectiveShowStackInBB \? 'bb' : 'chips'\}/);
     expect(page.match(/showStackInBB=\{effectiveShowStackInBB\}/g)).toHaveLength(2);
     expect(potProps).toMatch(
-      /showChipsFallbackLabel=\{v8Settings\.show_stack_in_bb && !effectiveShowStackInBB\}/
+      /showChipsFallbackLabel=\{showStacksInBB && !effectiveShowStackInBB\}/
     );
   });
 });

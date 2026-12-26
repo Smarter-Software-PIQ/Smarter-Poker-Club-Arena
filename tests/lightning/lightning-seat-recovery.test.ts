@@ -32,12 +32,19 @@ it('keeps ordinary and tournament recovery independent of Lightning', async () =
   expect((await resolveLightningSeatRooms(rows, read)).rows).toEqual(rows);
   expect(read).not.toHaveBeenCalled();
 });
-it('failed ownership reads remain unknown instead of mounting an observer', async () => {
-  await expect(
-    resolveLightningSeatRooms([{ id: anchor, cluster_id: cluster }], async () => {
-      throw new Error('offline');
-    })
-  ).rejects.toThrow('offline');
+it('a failed ownership read is unknown: named, never an observer, and no other seat waits for it', async () => {
+  const seat = { id: 'tournament-table', tournament_id: 'tournament' };
+  const out = await resolveLightningSeatRooms<{
+    id: string;
+    cluster_id?: string;
+    tournament_id?: string;
+  }>([{ id: anchor, cluster_id: cluster }, seat], async () => {
+    throw new Error('offline');
+  });
+  expect(out.rows).toEqual([seat]);
+  expect(out.rooms).toEqual([]);
+  expect([...out.idOf]).toEqual([['tournament-table', 'tournament-table']]);
+  expect(out.unreadClusters).toEqual([cluster]);
 });
 
 it('an already seated converting tab retains its explicit View Game choice', async () => {

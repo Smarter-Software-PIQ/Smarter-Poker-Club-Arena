@@ -54,6 +54,9 @@ describe('the required server check joins independent accounting and engine work
     // The engine tests that read files outside server/, run in place of the
     // shards when nothing under server/ changed (2026-12-24).
     'server_repository_readers',
+    // The engine tests that read a changed client file, run in place of the
+    // whole server side when nothing else server-bound changed (2026-12-25).
+    'server_listed_client_tests',
     'accounting_postgres',
     'native_qualification_image',
     'server_dockerfile_smoke',
@@ -607,8 +610,8 @@ describe('the Club Arena bundle publishes directly to its Hetzner origin', () =>
       .flatMap((source) => [...source.matchAll(/^ {4}timeout-minutes: (\d+)$/gm)])
       .map((match) => Number(match[1]));
     // 15 since 2026-12-22: rebind-record-gateway-host and
-    // install-record-gateway-verifier (issue #13928).
-    expect(jobTimeouts).toHaveLength(15);
+    // install-record-gateway-verifier (issue #13928). 16 since 2026-12-25: undo-client.
+    expect(jobTimeouts).toHaveLength(16);
     expect(jobTimeouts.every((minutes) => minutes > 0 && minutes <= 60)).toBe(true);
     const origin = originJob();
     expect(origin).toContain('timeout 35s ssh');

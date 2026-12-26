@@ -147,10 +147,14 @@ function tracked(root, dir) {
 }
 
 /** The client and server tests a set of changed paths makes the step run. */
-export function docsReaderPlan(root, paths, flags) {
+export function docsReaderPlan(root, paths, flags, listedClientOnly = false) {
   const changedDocs = paths.filter((p) => p.startsWith('docs/'));
   const clientSkipped = flags.src !== true && flags.tests !== true;
-  const serverSkipped = flags.server !== true;
+  // A change to a client file a server test reads, and nothing else
+  // server-bound, runs only the tests that read that file (2026-12-25,
+  // `listedClientServerTests` in the classifier): the server suite is skipped
+  // for it like for any other client change, so the docs readers run here.
+  const serverSkipped = flags.server !== true || listedClientOnly === true;
   return {
     changedDocs,
     client: clientSkipped
@@ -176,17 +180,23 @@ function run(command, args, cwd) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { classifyGitChanges } = await import('./classify-ci-changes.mjs');
+  const { classifyGitChanges, listedClientServerTests, testedBaseOfStep } =
+    await import('./classify-ci-changes.mjs');
   const result = classifyGitChanges({
     cwd: REPO_ROOT,
-    base: process.env.CI_BASE_SHA,
+    base: testedBaseOfStep(REPO_ROOT),
     head: process.env.CI_HEAD_SHA,
   });
   if (!result.complete) {
     console.log('Changed files unavailable: every suite runs, so no docs reader needs adding.');
     process.exit(0);
   }
-  const plan = docsReaderPlan(REPO_ROOT, result.paths, result.flags);
+  const plan = docsReaderPlan(
+    REPO_ROOT,
+    result.paths,
+    result.flags,
+    listedClientServerTests(result.paths).only
+  );
   console.log(
     `${plan.changedDocs.length} docs/ path(s) changed; ` +
       `${plan.client.length} client and ${plan.server.length} server test(s) read them ` +

@@ -1,0 +1,16 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams (do not edit by hand)",
+  "option": "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_jammers_shown_jams_call",
+      "holdem_tournament_jammers_shown_jams_seen",
+      "opponent_hud_shown_jams_attached"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

@@ -111,6 +111,16 @@ export async function ensureClubMembership(
       );
     }
     if (!(await join.isVisible().catch(() => false))) {
+      /* THE PAGE MOVED ON WHILE IT WAS BEING READ (2026-12-25). The surface that
+         ended the wait can be replaced by the next route before the reads above
+         reach it: run 51770159264 navigated 29 ms before this line and a whole
+         sweep shard ran nothing. Wait once more for the surface it settles on. */
+      if (attempt + 1 < CLUB_ROUTE_ATTEMPTS) {
+        console.warn(
+          `[global-setup] club route changed surface while it was read; reading ${clubId} again.`
+        );
+        continue;
+      }
       throw new Error(`Club ${clubId} exposed neither its lobby nor its public Join Club action.`);
     }
 

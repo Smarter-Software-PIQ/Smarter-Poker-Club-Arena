@@ -89,10 +89,12 @@ describe('no CSS Beat default-mode group outgrows a shard', () => {
     }
   });
 
-  it('keeps the empty-report guard intact in playwright-flaky-summary.mjs and 10 shards in ci.yml', () => {
+  // Since 2026-12-25 the cases are dealt one by one (scripts/ci/css-beat-shards.mjs), which
+  // refuses to deal a machine nothing; the empty-report guard still judges what ran.
+  it('keeps the empty-report guard intact in playwright-flaky-summary.mjs and the dealt shards in ci.yml', () => {
     expect(FLAKY_SUMMARY).toContain(
       "if (tests.length === 0) throw new Error('the report lists no tests')"
     );
-    expect(CI_YML).toContain('--shard=${{ matrix.shard }}/10');
+    expect(CI_YML).toContain('--shard=${{ matrix.shard }}/8');
   });
 });

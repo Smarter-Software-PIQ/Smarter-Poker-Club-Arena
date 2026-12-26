@@ -1,0 +1,1948 @@
+{
+  "run": {
+    "id": 51748231402,
+    "attempt": 1,
+    "sha": "dd051f2ae2baef8273bd10ec5b4f9a7a39e01888",
+    "createdAt": "2026-12-25T07:33:45Z"
+  },
+  "jobs": {
+    "total_count": 31,
+    "jobs": [
+      {
+        "id": 159974833792,
+        "name": "publish-needed",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:33:46Z",
+        "started_at": "2026-12-25T07:34:01Z",
+        "completed_at": "2026-12-25T07:35:06Z",
+        "steps": []
+      },
+      {
+        "id": 159975388147,
+        "name": "client-publication / Validate The Selected Client Publication Source",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:06Z",
+        "started_at": "2026-12-25T07:35:11Z",
+        "completed_at": "2026-12-25T07:36:06Z",
+        "steps": []
+      },
+      {
+        "id": 159975388223,
+        "name": "client-publication / admit",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:06Z",
+        "started_at": "2026-12-25T07:35:13Z",
+        "completed_at": "2026-12-25T07:35:39Z",
+        "steps": []
+      },
+      {
+        "id": 159975389571,
+        "name": "build-record-gateway",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:06Z",
+        "started_at": "2026-12-25T07:35:06Z",
+        "completed_at": "2026-12-25T07:35:06Z",
+        "steps": []
+      },
+      {
+        "id": 159975390994,
+        "name": "production",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:07Z",
+        "started_at": "2026-12-25T07:35:07Z",
+        "completed_at": "2026-12-25T07:35:06Z",
+        "steps": []
+      },
+      {
+        "id": 159975616594,
+        "name": "client-publication / build-and-store",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:48Z",
+        "completed_at": "2026-12-25T07:42:04Z",
+        "steps": []
+      },
+      {
+        "id": 159975616919,
+        "name": "client-publication / client-tests (1)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:45Z",
+        "completed_at": "2026-12-25T07:41:21Z",
+        "steps": []
+      },
+      {
+        "id": 159975616929,
+        "name": "client-publication / client-tests (8)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:44Z",
+        "completed_at": "2026-12-25T07:39:54Z",
+        "steps": []
+      },
+      {
+        "id": 159975616939,
+        "name": "client-publication / client-tests (4)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:44Z",
+        "completed_at": "2026-12-25T07:39:58Z",
+        "steps": []
+      },
+      {
+        "id": 159975616958,
+        "name": "client-publication / client-tests (14)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:44Z",
+        "completed_at": "2026-12-25T07:39:50Z",
+        "steps": []
+      },
+      {
+        "id": 159975616984,
+        "name": "client-publication / client-tests (10)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:45Z",
+        "completed_at": "2026-12-25T07:40:55Z",
+        "steps": []
+      },
+      {
+        "id": 159975616985,
+        "name": "client-publication / client-tests (13)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:46Z",
+        "completed_at": "2026-12-25T07:40:41Z",
+        "steps": []
+      },
+      {
+        "id": 159975616994,
+        "name": "client-publication / client-tests (7)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:46Z",
+        "completed_at": "2026-12-25T07:40:39Z",
+        "steps": []
+      },
+      {
+        "id": 159975617012,
+        "name": "client-publication / client-tests (2)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:56Z",
+        "completed_at": "2026-12-25T07:39:14Z",
+        "steps": []
+      },
+      {
+        "id": 159975617015,
+        "name": "client-publication / client-tests (6)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:44Z",
+        "completed_at": "2026-12-25T07:39:40Z",
+        "steps": []
+      },
+      {
+        "id": 159975617019,
+        "name": "client-publication / client-tests (15)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:46Z",
+        "completed_at": "2026-12-25T07:40:28Z",
+        "steps": []
+      },
+      {
+        "id": 159975617026,
+        "name": "client-publication / client-tests (9)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:45Z",
+        "completed_at": "2026-12-25T07:39:30Z",
+        "steps": []
+      },
+      {
+        "id": 159975617043,
+        "name": "client-publication / client-tests (3)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:48Z",
+        "completed_at": "2026-12-25T07:41:33Z",
+        "steps": []
+      },
+      {
+        "id": 159975617050,
+        "name": "client-publication / client-tests (5)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:44Z",
+        "completed_at": "2026-12-25T07:40:19Z",
+        "steps": []
+      },
+      {
+        "id": 159975617053,
+        "name": "client-publication / client-tests (11)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:52Z",
+        "completed_at": "2026-12-25T07:39:10Z",
+        "steps": []
+      },
+      {
+        "id": 159975617072,
+        "name": "client-publication / client-tests (12)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:45Z",
+        "completed_at": "2026-12-25T07:40:09Z",
+        "steps": []
+      },
+      {
+        "id": 159975617081,
+        "name": "client-publication / client-tests (16)",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:35:39Z",
+        "started_at": "2026-12-25T07:35:48Z",
+        "completed_at": "2026-12-25T07:43:23Z",
+        "steps": []
+      },
+      {
+        "id": 159978823070,
+        "name": "client-publication / production / publish-to-origin",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:43:23Z",
+        "started_at": "2026-12-25T07:43:32Z",
+        "completed_at": "2026-12-25T07:46:09Z",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-25T07:43:32Z",
+            "completed_at": "2026-12-25T07:43:34Z"
+          },
+          {
+            "name": "Checkout the exact protected-main publish control",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-25T07:43:34Z",
+            "completed_at": "2026-12-25T07:44:02Z"
+          },
+          {
+            "name": "Use the production Node major for payout admission",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-25T07:44:02Z",
+            "completed_at": "2026-12-25T07:44:06Z"
+          },
+          {
+            "name": "Install locked payout publication driver",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4,
+            "started_at": "2026-12-25T07:44:06Z",
+            "completed_at": "2026-12-25T07:44:08Z"
+          },
+          {
+            "name": "Verify installed MTT payout policy before origin publication",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5,
+            "started_at": "2026-12-25T07:44:08Z",
+            "completed_at": "2026-12-25T07:44:09Z"
+          },
+          {
+            "name": "Verify the live database accepts this client's terms before origin publication",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-25T07:44:09Z",
+            "completed_at": "2026-12-25T07:44:09Z"
+          },
+          {
+            "name": "Hold unrelated work while a live entry check is failing",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7,
+            "started_at": "2026-12-25T07:44:09Z",
+            "completed_at": "2026-12-25T07:44:10Z"
+          },
+          {
+            "name": "Download the dist built by the previous job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8,
+            "started_at": "2026-12-25T07:44:10Z",
+            "completed_at": "2026-12-25T07:44:22Z"
+          },
+          {
+            "name": "Install the origin key and pin the host key",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 9,
+            "started_at": "2026-12-25T07:44:22Z",
+            "completed_at": "2026-12-25T07:44:22Z"
+          },
+          {
+            "name": "Stand down if the origin already serves a newer bundle",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10,
+            "started_at": "2026-12-25T07:44:22Z",
+            "completed_at": "2026-12-25T07:44:25Z"
+          },
+          {
+            "name": "Publish through the host-owned immutable transaction",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11,
+            "started_at": "2026-12-25T07:44:25Z",
+            "completed_at": "2026-12-25T07:46:00Z"
+          },
+          {
+            "name": "Remove this invocation's remote staging path",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 12,
+            "started_at": "2026-12-25T07:46:00Z",
+            "completed_at": "2026-12-25T07:46:01Z"
+          },
+          {
+            "name": "Verify the origin serves this bundle",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 13,
+            "started_at": "2026-12-25T07:46:01Z",
+            "completed_at": "2026-12-25T07:46:02Z"
+          },
+          {
+            "name": "Restore the previously verified release after any publish failure",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 14,
+            "started_at": "2026-12-25T07:46:02Z",
+            "completed_at": "2026-12-25T07:46:02Z"
+          },
+          {
+            "name": "Install the reviewed origin web server config",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 15,
+            "started_at": "2026-12-25T07:46:02Z",
+            "completed_at": "2026-12-25T07:46:03Z"
+          },
+          {
+            "name": "Verify the origin sends its security headers",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 16,
+            "started_at": "2026-12-25T07:46:03Z",
+            "completed_at": "2026-12-25T07:46:04Z"
+          },
+          {
+            "name": "Remove origin credentials and control sockets",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 17,
+            "started_at": "2026-12-25T07:46:04Z",
+            "completed_at": "2026-12-25T07:46:04Z"
+          },
+          {
+            "name": "Preserve original publisher verdict evidence",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 18,
+            "started_at": "2026-12-25T07:46:04Z",
+            "completed_at": "2026-12-25T07:46:04Z"
+          },
+          {
+            "name": "Upload immutable original publisher verdict",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 19,
+            "started_at": "2026-12-25T07:46:04Z",
+            "completed_at": "2026-12-25T07:46:05Z"
+          },
+          {
+            "name": "Hold this publication to the origin config it installed",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 20,
+            "started_at": "2026-12-25T07:46:05Z",
+            "completed_at": "2026-12-25T07:46:05Z"
+          },
+          {
+            "name": "Post Use the production Node major for payout admission",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 39,
+            "started_at": "2026-12-25T07:46:05Z",
+            "completed_at": "2026-12-25T07:46:05Z"
+          },
+          {
+            "name": "Post Checkout the exact protected-main publish control",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 40,
+            "started_at": "2026-12-25T07:46:05Z",
+            "completed_at": "2026-12-25T07:46:06Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 41,
+            "started_at": "2026-12-25T07:46:06Z",
+            "completed_at": "2026-12-25T07:46:06Z"
+          }
+        ]
+      },
+      {
+        "id": 159978824787,
+        "name": "client-publication / production / bootstrap-record-gateway",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:43:24Z",
+        "started_at": "2026-12-25T07:43:24Z",
+        "completed_at": "2026-12-25T07:43:23Z",
+        "steps": []
+      },
+      {
+        "id": 159978825632,
+        "name": "client-publication / production / retain-runtime",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:43:24Z",
+        "started_at": "2026-12-25T07:43:24Z",
+        "completed_at": "2026-12-25T07:43:23Z",
+        "steps": []
+      },
+      {
+        "id": 159978825663,
+        "name": "client-publication / production / inspect-record-gateway-host",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:43:24Z",
+        "started_at": "2026-12-25T07:43:24Z",
+        "completed_at": "2026-12-25T07:43:23Z",
+        "steps": []
+      },
+      {
+        "id": 159978825889,
+        "name": "client-publication / production / install-record-gateway-verifier",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:43:24Z",
+        "started_at": "2026-12-25T07:43:24Z",
+        "completed_at": "2026-12-25T07:43:23Z",
+        "steps": []
+      },
+      {
+        "id": 159978825997,
+        "name": "client-publication / production / publish-record-gateway",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:43:24Z",
+        "started_at": "2026-12-25T07:43:24Z",
+        "completed_at": "2026-12-25T07:43:23Z",
+        "steps": []
+      },
+      {
+        "id": 159978826468,
+        "name": "client-publication / production / install-record-gateway-credentials",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:43:24Z",
+        "started_at": "2026-12-25T07:43:24Z",
+        "completed_at": "2026-12-25T07:43:23Z",
+        "steps": []
+      },
+      {
+        "id": 159978826473,
+        "name": "client-publication / production / rebind-record-gateway-host",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:43:24Z",
+        "started_at": "2026-12-25T07:43:24Z",
+        "completed_at": "2026-12-25T07:43:23Z",
+        "steps": []
+      },
+      {
+        "id": 159979971007,
+        "name": "client-publication / production / Publish the app bundle (Capgo OTA)",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_attempt": 1,
+        "created_at": "2026-12-25T07:46:10Z",
+        "started_at": "2026-12-25T07:46:10Z",
+        "completed_at": "2026-12-25T07:46:09Z",
+        "steps": []
+      }
+    ]
+  },
+  "history": {
+    "data": {
+      "repository": {
+        "object": {
+          "history": {
+            "nodes": [
+              {
+                "oid": "dd051f2ae2baef8273bd10ec5b4f9a7a39e01888",
+                "committedDate": "2026-12-25T07:33:41Z",
+                "associatedPullRequests": {
+                  "nodes": [
+                    {
+                      "number": 14402,
+                      "title": "feat(table): click any chip amount to switch chips and BB",
+                      "createdAt": "2026-12-25T06:58:57Z",
+                      "mergedAt": "2026-12-25T07:33:42Z",
+                      "baseRefName": "main",
+                      "headRefName": "agent/claude/tap-chips-to-switch-bb",
+                      "headRefOid": "8eb8097f82b91fa3b0638bf2b9ee5b0b05badda9",
+                      "isCrossRepository": false,
+                      "mergeCommit": {
+                        "oid": "dd051f2ae2baef8273bd10ec5b4f9a7a39e01888"
+                      },
+                      "changedFiles": 7,
+                      "files": {
+                        "nodes": [
+                          {
+                            "path": "docs/changelog/2026-12-25-click-any-chip-amount-to-switch-bb.md"
+                          },
+                          {
+                            "path": "docs/laws.d/hold-any-chip-amount-switches-the-display.md"
+                          },
+                          {
+                            "path": "src/components/table/SeatSlot.css"
+                          },
+                          {
+                            "path": "src/hooks/useHoldToSwitchChipDisplay.ts"
+                          },
+                          {
+                            "path": "src/hooks/useUserTableSettings.ts"
+                          },
+                          {
+                            "path": "src/pages/TablePage.tsx"
+                          },
+                          {
+                            "path": "tests/hold-any-chip-amount-switches-the-display.law.test.tsx"
+                          }
+                        ]
+                      },
+                      "commits": {
+                        "nodes": [
+                          {
+                            "commit": {
+                              "oid": "8eb8097f82b91fa3b0638bf2b9ee5b0b05badda9"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "oid": "707083d18962f81f6e9260cf60bef5449232426d",
+                "committedDate": "2026-12-25T07:00:43Z",
+                "associatedPullRequests": {
+                  "nodes": [
+                    {
+                      "number": 14399,
+                      "title": "fix(ci): a dropped name leaves the schema contract, so its audit can go green",
+                      "createdAt": "2026-12-25T06:47:07Z",
+                      "mergedAt": "2026-12-25T07:00:43Z",
+                      "baseRefName": "main",
+                      "headRefName": "claude/alerts-schema-contract-drops-dead-names",
+                      "headRefOid": "d050419e6ad76b2bc5f5bea02fbeb3978573a58e",
+                      "isCrossRepository": false,
+                      "mergeCommit": {
+                        "oid": "707083d18962f81f6e9260cf60bef5449232426d"
+                      },
+                      "changedFiles": 5,
+                      "files": {
+                        "nodes": [
+                          {
+                            "path": "docs/changelog/2026-12-25-a-dropped-name-leaves-the-schema-contract.md"
+                          },
+                          {
+                            "path": "docs/laws.d/a-dropped-name-leaves-the-schema-contract.md"
+                          },
+                          {
+                            "path": "scripts/ci/supabase-columns-manifest.json"
+                          },
+                          {
+                            "path": "scripts/ci/supabase-schema-manifest.json"
+                          },
+                          {
+                            "path": "tests/a-dropped-name-leaves-the-schema-contract.law.test.ts"
+                          }
+                        ]
+                      },
+                      "commits": {
+                        "nodes": [
+                          {
+                            "commit": {
+                              "oid": "d050419e6ad76b2bc5f5bea02fbeb3978573a58e"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "oid": "5311c1e01f823d3d78b1dec543af5c00d107687d",
+                "committedDate": "2026-12-25T06:21:08Z",
+                "associatedPullRequests": {
+                  "nodes": [
+                    {
+                      "number": 14390,
+                      "title": "feat(promo): the wallet, cashout, staff and Terms screens say the quarter unlock rules",
+                      "createdAt": "2026-12-25T04:18:22Z",
+                      "mergedAt": "2026-12-25T06:21:09Z",
+                      "baseRefName": "main",
+                      "headRefName": "agent/promo-screens/feat/promo-screens-say-the-new-rules",
+                      "headRefOid": "f876bf60ae60982969d846b17356fb0bad63590e",
+                      "isCrossRepository": false,
+                      "mergeCommit": {
+                        "oid": "5311c1e01f823d3d78b1dec543af5c00d107687d"
+                      },
+                      "changedFiles": 47,
+                      "files": {
+                        "nodes": [
+                          {
+                            "path": "docs/changelog/2026-12-24-out-of-chips-offer-and-send-labels.md"
+                          },
+                          {
+                            "path": "docs/changelog/2026-12-24-promo-screens-say-the-new-rules.md"
+                          },
+                          {
+                            "path": "docs/changelog/2026-12-24-why-the-promo-rules-broke-and-what-holds-them.md"
+                          },
+                          {
+                            "path": "docs/production-alerts/evidence/accepted-terms-come-back/README.md"
+                          },
+                          {
+                            "path": "scripts/ci/schema-manifest.d/promo-quarter-unlocks-20261224.json"
+                          },
+                          {
+                            "path": "src/components/agent/AgentCashoutPanel.tsx"
+                          },
+                          {
+                            "path": "src/components/agent/AgentPromoPanel.tsx"
+                          },
+                          {
+                            "path": "src/components/agent/ChipTransferModal.tsx"
+                          },
+                          {
+                            "path": "src/components/games/DiamondBustPrompt.tsx"
+                          },
+                          {
+                            "path": "src/components/legal/legalDates.ts"
+                          },
+                          {
+                            "path": "src/components/legal/promoPlayThroughTerms.ts"
+                          },
+                          {
+                            "path": "src/components/wallet/CashoutRequestModal.tsx"
+                          },
+                          {
+                            "path": "src/components/wallet/PromoPlayThroughProgress.css"
+                          },
+                          {
+                            "path": "src/components/wallet/PromoPlayThroughProgress.tsx"
+                          },
+                          {
+                            "path": "src/components/wallet/WalletCashierModal.tsx"
+                          },
+                          {
+                            "path": "src/components/wallet/sendKind.ts"
+                          },
+                          {
+                            "path": "src/hooks/useFirstDepositOffer.ts"
+                          },
+                          {
+                            "path": "src/lib/clubMinCashout.ts"
+                          },
+                          {
+                            "path": "src/lib/freerollPromoDisclosure.ts"
+                          },
+                          {
+                            "path": "src/pages/CashierPage.tsx"
+                          },
+                          {
+                            "path": "src/pages/CashierTradePage.tsx"
+                          },
+                          {
+                            "path": "src/pages/legal/PromoChipRulesPage.tsx"
+                          },
+                          {
+                            "path": "src/pages/legal/PromotionsPage.tsx"
+                          },
+                          {
+                            "path": "src/services/CashoutService.ts"
+                          },
+                          {
+                            "path": "src/services/DiamondGamesService.ts"
+                          },
+                          {
+                            "path": "src/services/PromoPlayThroughService.ts"
+                          },
+                          {
+                            "path": "tests/cashier-c2-wallet-modal.test.tsx"
+                          },
+                          {
+                            "path": "tests/components/DiamondBustPrompt.test.tsx"
+                          },
+                          {
+                            "path": "tests/components/__pins__/legal-promotion-rules-prerender.pin.txt"
+                          },
+                          {
+                            "path": "tests/components/__pins__/legal-promotion-rules.pin.txt"
+                          },
+                          {
+                            "path": "tests/components/__pins__/legal-terms-of-service-prerender.pin.txt"
+                          },
+                          {
+                            "path": "tests/components/__pins__/legal-terms-of-service.pin.txt"
+                          },
+                          {
+                            "path": "tests/components/chip-transfer-modal-knows-both-ends.test.tsx"
+                          },
+                          {
+                            "path": "tests/components/promoChipRulesPage.test.tsx"
+                          },
+                          {
+                            "path": "tests/components/promoQuartersAndGiveUp.test.tsx"
+                          },
+                          {
+                            "path": "tests/fixtures/full-weekly-accounting/source-binding.json"
+                          },
+                          {
+                            "path": "tests/legal-dates-move-with-the-words.law.test.tsx"
+                          },
+                          {
+                            "path": "tests/promo-p2-player-ux-and-live-refresh.law.test.tsx"
+                          },
+                          {
+                            "path": "tests/promo-rules-disclosures-and-eligibility.law.test.tsx"
+                          },
+                          {
+                            "path": "tests/unit/CashoutRequestModal.test.tsx"
+                          },
+                          {
+                            "path": "tests/unit/CashoutService.test.ts"
+                          },
+                          {
+                            "path": "tests/unit/cashier-trade-launch-audit.test.tsx"
+                          },
+                          {
+                            "path": "tests/unit/promoPlayThroughHelp.test.tsx"
+                          },
+                          {
+                            "path": "tests/unit/promoPlayThroughProgress.test.tsx"
+                          },
+                          {
+                            "path": "tests/unit/promoPlayThroughVisibility.test.tsx"
+                          },
+                          {
+                            "path": "tests/unit/sendKind.test.ts"
+                          },
+                          {
+                            "path": "tests/unit/useFirstDepositOffer.test.tsx"
+                          }
+                        ]
+                      },
+                      "commits": {
+                        "nodes": [
+                          {
+                            "commit": {
+                              "oid": "6f28a76f969a33a665e61a0aaca55e4975108570"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "798e657c3acef733992d73778efd83e9da3481cf"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "45107a3aeb4cb6825d3d618f07e23eee052c569b"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "a19daf684d01a94a1456095421712ee50d7439b1"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "cdc1202960b6625a29cdc510b2335f11c39d7c5c"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "8a88bfc4bfec6765a41802c1db1d8aeefdbf8580"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "14be6298d6e4421b2d158c07b464cde9256f8cdb"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "95ab5a7106a1b50b2bdad383e520f7be353c1e80"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "3e366ec35456e22d6029b201e0ed7b20bb0a2c48"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "8cd3fabf7d33d2c404681b16457005a94e39cd9e"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "33dde41cb191691fce5cd2fe47c294650bec8998"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "e63ec12c126357ad30412fe66f6d4ad932e2fa54"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "0e3d2ca13f754667c3a1b9b984596016fa1146e8"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "a1afb12434cbbb884bcdd6e44d37faba51d1e2fc"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "06d86b9aed78ae593b9a84e4493a3a7b8034e6e2"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "8e70a70163f7c6ccf0449f6446c05b72c868ec7b"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "08a685f6e06fae260098ed314594fee7798c6fef"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "10eee55ec82dd28f641b8c35ffeccb038148c7e9"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "9665596ace3d32a8b3dd1d8767a5e24354b5cba8"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "2082a08a3a8f222b84bf70bb78920b853632ab7f"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "c65902f4184cd8805ab2360624238fce8f9db62a"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "9ff8d4b8971dc8cec128d605d8322838bf5708b7"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "7fd2e75fa5b038c961baeb9f2046f6f38c99dfd7"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "476b26652c303eff343717c3b54440dbcb7cf1be"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "5e7a4f4630bfdcf4d9ec96ff4626950cab4a5781"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "278a8bfe286559bc3a8fc40b98a67b712b619d8b"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "46ea6e5d4bf3c94a2eb22159e3625f2f0f630a5d"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "53bbf51fb431c25c64583bc4df4118de6cfee041"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "c25bed4819d74755b070d843b2b8478a3a41ec79"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "95962ce7d7cda2ade992b0682e1779529e174eb9"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "83b666447aa15a362f66bdc88d71b5fd98f8f632"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "a13f2a6f4b74d4b1d9cfe904d848cab8a5705c59"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "0531a18970c81aed08bcdd1f5a2fa5783cfb483d"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "4376f9049ee841c0ddbf847aece9de8da0469db4"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "bfc0204ac07943c79cb7b357dad0d3a99c8420d4"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "f44b0d54f2b98d918e9bbeec08e3d63cd8d0fea2"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "1584089021c313a9d883ff309cbc3b97bd2c83d0"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "3065600f22f965bb9d54980d3d3aeebe1e03ad93"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "5a456c4609521c99dcc6aa779420b3f047438f3e"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "831728f6ae3740a933ce2a90602e1589f4ef73c3"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "67ea39dad6ad8ff6b6f7f12dc36f150e035a3adc"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "f27c3948d975f1da87f401f30150f3bce8c1a502"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "44d0d24023dc1504b24d9e06eaf8938e617fdbc6"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "1a6a245def5b4ae4afec7d9548da7c38c05b51b8"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "832706f3767bd50b38097605eb4e11aa1fda420f"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "f876bf60ae60982969d846b17356fb0bad63590e"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "oid": "4231bba5d1837853ddac0b42cb62034008413542",
+                "committedDate": "2026-12-25T05:20:09Z",
+                "associatedPullRequests": {
+                  "nodes": [
+                    {
+                      "number": 14391,
+                      "title": "fix(ci): a branch behind main still runs its engine tests",
+                      "createdAt": "2026-12-25T04:20:54Z",
+                      "mergedAt": "2026-12-25T05:20:10Z",
+                      "baseRefName": "main",
+                      "headRefName": "claude/alerts-engine-shards-skipped-behind-main",
+                      "headRefOid": "0ff54625a7ab19f834bd2be42ff06abc6f02085b",
+                      "isCrossRepository": false,
+                      "mergeCommit": {
+                        "oid": "4231bba5d1837853ddac0b42cb62034008413542"
+                      },
+                      "changedFiles": 6,
+                      "files": {
+                        "nodes": [
+                          {
+                            "path": ".github/workflows/ci.yml"
+                          },
+                          {
+                            "path": "docs/changelog/2026-12-25-a-branch-behind-main-still-runs-its-engine-tests.md"
+                          },
+                          {
+                            "path": "tests/a-database-change-runs-the-engine-tests-that-read-it.law.test.ts"
+                          },
+                          {
+                            "path": "tests/unit/fixtureNativeCi.test.ts"
+                          },
+                          {
+                            "path": "tests/unit/requiredCiRunnerRecovery.test.ts"
+                          },
+                          {
+                            "path": "tests/unit/theCopyRulesReachTheEngineAndTheDatabase.test.ts"
+                          }
+                        ]
+                      },
+                      "commits": {
+                        "nodes": [
+                          {
+                            "commit": {
+                              "oid": "6ba6b0e62b56a203f5721f2f007fe72e0b107105"
+                            }
+                          },
+                          {
+                            "commit": {
+                              "oid": "0ff54625a7ab19f834bd2be42ff06abc6f02085b"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "activity": {
+    "agent/claude/tap-chips-to-switch-bb": [
+      {
+        "id": 56568338798,
+        "before": "8eb8097f82b91fa3b0638bf2b9ee5b0b05badda9",
+        "after": "0000000000000000000000000000000000000000",
+        "ref": "refs/heads/agent/claude/tap-chips-to-switch-bb",
+        "timestamp": "2026-12-25T07:33:43Z",
+        "activity_type": "branch_deletion"
+      },
+      {
+        "id": 56563458657,
+        "before": "0000000000000000000000000000000000000000",
+        "after": "8eb8097f82b91fa3b0638bf2b9ee5b0b05badda9",
+        "ref": "refs/heads/agent/claude/tap-chips-to-switch-bb",
+        "timestamp": "2026-12-25T06:57:25Z",
+        "activity_type": "branch_creation"
+      }
+    ]
+  },
+  "ciRuns": {
+    "agent/claude/tap-chips-to-switch-bb": {
+      "total_count": 1,
+      "workflow_runs": [
+        {
+          "id": 51743636587,
+          "name": "CI — Build & Type Safety",
+          "path": ".github/workflows/ci.yml",
+          "head_branch": "agent/claude/tap-chips-to-switch-bb",
+          "head_sha": "8eb8097f82b91fa3b0638bf2b9ee5b0b05badda9",
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "success",
+          "run_number": 30860,
+          "run_attempt": 1,
+          "created_at": "2026-12-25T06:59:00Z",
+          "run_started_at": "2026-12-25T06:59:00Z",
+          "updated_at": "2026-12-25T07:33:39Z"
+        }
+      ]
+    }
+  },
+  "requiredChecks": {
+    "14402": {
+      "oid": "8eb8097f82b91fa3b0638bf2b9ee5b0b05badda9",
+      "totalCount": 98,
+      "nodes": [
+        {
+          "__typename": "CheckRun",
+          "name": "Superseded CI head cancelled by concurrency",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T07:33:46Z",
+          "completedAt": "2026-12-25T07:33:45Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Ask trusted main to propose this branch",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:57:49Z",
+          "completedAt": "2026-12-25T06:57:54Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "What changed",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:08Z",
+          "completedAt": "2026-12-25T06:59:20Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Client lint has no errors and no new warnings",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:06Z",
+          "completedAt": "2026-12-25T07:00:17Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Wire-protocol compatibility (additive-only vs main)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:07Z",
+          "completedAt": "2026-12-25T07:00:22Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Dispatch the migrations this merge added or modified",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:33:53Z",
+          "completedAt": "2026-12-25T07:34:52Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "explicit-access",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:07Z",
+          "completedAt": "2026-12-25T07:00:15Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Incident class proofs",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:11Z",
+          "completedAt": "2026-12-25T07:00:11Z",
+          "isRequired": true
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Say the laws check has started",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:07Z",
+          "completedAt": "2026-12-25T06:59:20Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Lightning hand counts every player dealt in, not every payer",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:08Z",
+          "completedAt": "2026-12-25T07:00:25Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Installed and merged migrations agree",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:20Z",
+          "completedAt": "2026-12-25T07:00:30Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Keep the migration merge window status",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:07Z",
+          "completedAt": "2026-12-25T06:59:21Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "ownership",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:08Z",
+          "completedAt": "2026-12-25T06:59:22Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Promo play-through lock ledger and fee meter",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:19Z",
+          "completedAt": "2026-12-25T07:00:26Z",
+          "isRequired": true
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Release inputs are steady for the engine window",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:07Z",
+          "completedAt": "2026-12-25T06:59:18Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Silent Revert Guard",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:08Z",
+          "completedAt": "2026-12-25T07:00:28Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Every pinned source stays bound",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:07Z",
+          "completedAt": "2026-12-25T06:59:57Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Trusted verifier execution",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:09Z",
+          "completedAt": "2026-12-25T07:00:11Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Weekly refusal receipt cover",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:06Z",
+          "completedAt": "2026-12-25T06:59:54Z",
+          "isRequired": true
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Which migrations this pull request changes",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:18Z",
+          "completedAt": "2026-12-25T06:59:23Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Renew the verdicts main has outgrown",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T06:59:01Z",
+          "completedAt": "2026-12-25T06:59:01Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "A missed merge window is paged",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T06:59:01Z",
+          "completedAt": "2026-12-25T06:59:01Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Fork pull requests are not admitted to the money trigger proof",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T06:59:01Z",
+          "completedAt": "2026-12-25T06:59:01Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Capture production's schema (read-only)",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T06:59:24Z",
+          "completedAt": "2026-12-25T06:59:23Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Retire superseded CI attempts",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:08Z",
+          "completedAt": "2026-12-25T06:59:22Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Source Windows Are Structural",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T06:59:02Z",
+          "completedAt": "2026-12-25T06:59:01Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Trusted merge-group verifier execution",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T06:59:01Z",
+          "completedAt": "2026-12-25T06:59:01Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Capture what production's DDL guards read (read-only)",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T06:59:24Z",
+          "completedAt": "2026-12-25T06:59:23Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Run the laws on the merge",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:01:19Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Stub Gate",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:08Z",
+          "completedAt": "2026-12-25T06:59:56Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Post the laws verdict",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:01:25Z",
+          "completedAt": "2026-12-25T07:01:34Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Window migrations install against production's schema",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:29Z",
+          "completedAt": "2026-12-25T06:59:33Z",
+          "isRequired": true
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "No live credential in the change",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:08Z",
+          "completedAt": "2026-12-25T06:59:40Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Ordinary migrations apply, probe and prove on production's schema",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:28Z",
+          "completedAt": "2026-12-25T06:59:30Z",
+          "isRequired": true
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "TypeScript compilation and repository checks",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:07Z",
+          "completedAt": "2026-12-25T07:06:07Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Production's DDL guards pass before merge",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:29Z",
+          "completedAt": "2026-12-25T06:59:33Z",
+          "isRequired": true
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "TypeScript runtime probe (Chip journal)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:07Z",
+          "completedAt": "2026-12-25T07:01:09Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "TypeScript runtime probe (Fleet throughput)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:07Z",
+          "completedAt": "2026-12-25T07:01:17Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Live Production E2E",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T06:59:02Z",
+          "completedAt": "2026-12-25T06:59:01Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Post-Deploy Verification",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T06:59:02Z",
+          "completedAt": "2026-12-25T06:59:01Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Playwright browser cache on main",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T06:59:02Z",
+          "completedAt": "2026-12-25T06:59:01Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Native fixture prerequisites",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T06:59:20Z",
+          "completedAt": "2026-12-25T06:59:20Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Client Unit Tests shard 1",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:09:01Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Client Unit Tests shard 2",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:08:01Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Client Unit Tests shard 3",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:07:45Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Client Unit Tests shard 4",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:25Z",
+          "completedAt": "2026-12-25T07:06:35Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Client Unit Tests shard 5",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:42Z",
+          "completedAt": "2026-12-25T07:05:34Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Client Unit Tests shard 6",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:08:02Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Client Unit Tests shard 7",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:08:17Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Client Unit Tests shard 8",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:26Z",
+          "completedAt": "2026-12-25T07:09:15Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Accounting transactions (PostgreSQL 17) shard 1/10",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:26Z",
+          "completedAt": "2026-12-25T07:14:51Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Accounting transactions (PostgreSQL 17) shard 2/10",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:22Z",
+          "completedAt": "2026-12-25T07:15:52Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Accounting transactions (PostgreSQL 17) shard 3/10",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:13:06Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Accounting transactions (PostgreSQL 17) shard 4/10",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:15:45Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Accounting transactions (PostgreSQL 17) shard 5/10",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:33Z",
+          "completedAt": "2026-12-25T07:11:38Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Accounting transactions (PostgreSQL 17) shard 6/10",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:11:27Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Accounting transactions (PostgreSQL 17) shard 7/10",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:07:56Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Accounting transactions (PostgreSQL 17) shard 8/10",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:30Z",
+          "completedAt": "2026-12-25T07:19:42Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Accounting transactions (PostgreSQL 17) shard 9/10",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:16:32Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Accounting transactions (PostgreSQL 17) shard 10/10",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:14:49Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Server Engine shard ${{ matrix.shard }}/8",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T06:59:20Z",
+          "completedAt": "2026-12-25T06:59:20Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Engine tests that read the repository 1/2",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:26Z",
+          "completedAt": "2026-12-25T07:22:16Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Engine tests that read the repository 2/2",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:37Z",
+          "completedAt": "2026-12-25T07:10:21Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Native qualification image builds and passes its fixture",
+          "conclusion": "SKIPPED",
+          "startedAt": "2026-12-25T06:59:21Z",
+          "completedAt": "2026-12-25T06:59:20Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Server Dockerfile build & hist215 native smoke",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:00:55Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Production Build",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:22Z",
+          "completedAt": "2026-12-25T07:08:50Z",
+          "isRequired": true
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Browser harness build",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:27Z",
+          "completedAt": "2026-12-25T07:08:19Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Diamond playfield shard 1/3 (software WebGL)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:22Z",
+          "completedAt": "2026-12-25T07:06:07Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Diamond playfield shard 2/3 (software WebGL)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:22Z",
+          "completedAt": "2026-12-25T07:03:58Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Diamond playfield shard 3/3 (software WebGL)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T06:59:22Z",
+          "completedAt": "2026-12-25T07:04:31Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "TypeScript Check",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:06:13Z",
+          "completedAt": "2026-12-25T07:06:19Z",
+          "isRequired": true
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Client Unit Tests (vitest)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:09:22Z",
+          "completedAt": "2026-12-25T07:09:27Z",
+          "isRequired": true
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Server Engine (typecheck + tests)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:22:23Z",
+          "completedAt": "2026-12-25T07:22:26Z",
+          "isRequired": true
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat general shard 1/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:20:35Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat portrait shard 1/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:11:17Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat general shard 2/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:18:35Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat portrait shard 2/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:10:25Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat general shard 3/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:22Z",
+          "completedAt": "2026-12-25T07:15:50Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat portrait shard 3/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:11:29Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat general shard 4/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:22Z",
+          "completedAt": "2026-12-25T07:12:31Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat portrait shard 4/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:10:40Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat general shard 5/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:11:53Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat portrait shard 5/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:22Z",
+          "completedAt": "2026-12-25T07:11:23Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat general shard 6/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:18:59Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat portrait shard 6/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:10:48Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat general shard 7/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:15:58Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat portrait shard 7/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:10:23Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat general shard 8/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:33:19Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat portrait shard 8/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:10:29Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat general shard 9/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:19:26Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat portrait shard 9/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:10:25Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat general shard 10/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:13:07Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat portrait shard 10/10 (multi-table, animations, Table Studio)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:08:21Z",
+          "completedAt": "2026-12-25T07:10:56Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "What this run verified",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:22:34Z",
+          "completedAt": "2026-12-25T07:22:39Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "CSS Beat E2E (multi-table + animations)",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:33:36Z",
+          "completedAt": "2026-12-25T07:33:39Z",
+          "isRequired": true
+        },
+        {
+          "__typename": "StatusContext",
+          "context": "Laws pass on the merge with current main",
+          "state": "SUCCESS",
+          "createdAt": "2026-12-25T07:04:00Z",
+          "isRequired": false
+        },
+        {
+          "__typename": "StatusContext",
+          "context": "Migration merge window",
+          "state": "SUCCESS",
+          "createdAt": "2026-12-25T06:59:19Z",
+          "isRequired": true
+        },
+        {
+          "__typename": "CheckRun",
+          "name": "Money trigger declaration authority",
+          "conclusion": "SUCCESS",
+          "startedAt": "2026-12-25T07:00:02Z",
+          "completedAt": "2026-12-25T07:00:06Z",
+          "isRequired": true
+        }
+      ]
+    }
+  }
+}

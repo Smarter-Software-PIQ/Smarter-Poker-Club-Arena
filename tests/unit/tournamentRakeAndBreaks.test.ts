@@ -723,10 +723,8 @@ describe('a paused table parks whatever it was doing', () => {
   });
 
   it('the park is what areAllTablesParked reads, so an idle table counts', () => {
-    const gate = ENGINE_BASE.slice(
-      ENGINE_BASE.indexOf('protected async awaitPauseGate'),
-      ENGINE_BASE.indexOf('protected async awaitPauseGate') + 3000
-    );
+    const start = ENGINE_BASE.indexOf('protected async awaitPauseGate');
+    const gate = ENGINE_BASE.slice(start, ENGINE_BASE.indexOf('\n  }\n', start));
     // isWaitingForHandForHand() is handForHandPaused && handForHandResolve !== null,
     // so the gate must be what assigns handForHandResolve.
     expect(gate).toMatch(/this\.handForHandResolve = resolve/);

@@ -1,0 +1,3 @@
+# tests/chip-dump-associations-and-replayer.law.test.ts
+
+Every critical chip dump Messenger alert and its `/chip-review/:caseId` review report state whether the two players are associated by Friends (direct friendship, friend request, or non-staff mutual friend) or Referrals (direct referral in either direction, shared non-staff referrer or club invite code, or shared non-staff club agent), without counting the default house staff account as a mutual association; and the review RPC supplies the full recorded Hand Replayer payload, including both players' dealt hole cards even when a player folded before showdown, only to authorized reviewers (Dan, 2026-12-25).

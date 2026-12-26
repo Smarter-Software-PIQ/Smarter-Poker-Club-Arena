@@ -87,6 +87,8 @@ export interface HandDetailViewProps {
   viewerFacts?: HeroHandFacts | null;
   /** Active or recorded card-back style so mucked cards match the table's deck. */
   cardBack?: string;
+  /** Authorized integrity review: labels every seat's unshown cards neutrally. */
+  inspectAllCards?: boolean;
 }
 
 const STREET_WORD: Record<string, string> = {
@@ -484,7 +486,9 @@ export function HandDetailView({
   privateOwnerTag = 'Yours',
   anonymousTable = false,
   cardBack,
+  inspectAllCards = false,
 }: HandDetailViewProps) {
+  const effectivePrivateTag = inspectAllCards ? 'Not Shown' : privateOwnerTag;
   /* The viewer is the signed-in player, read from the store: `currentUserId`
      is whose rows to light, which on a shared replay is the sender. */
   const noteColorFor = useNoteMarkerLookup({
@@ -617,7 +621,7 @@ export function HandDetailView({
               noteColor={noteColorFor(row.userId)}
               showStack={showStack}
               muckCount={muckCount}
-              privateOwnerTag={privateOwnerTag}
+              privateOwnerTag={effectivePrivateTag}
               cardBack={cardBack}
             />
           ))}
@@ -663,7 +667,7 @@ export function HandDetailView({
               noteColor={noteColorFor(row.userId)}
               muckCount={muckCount}
               isBadBeat={!!badBeatUserId && row.userId === badBeatUserId}
-              privateOwnerTag={privateOwnerTag}
+              privateOwnerTag={effectivePrivateTag}
               cardBack={cardBack}
             />
           ))}

@@ -12,4 +12,4 @@ opt-in arm, default off (2026-11-14): PLO6 cash, one board, no bomb pot, flop or
 
 ## Off Status
 
-- Off status: needs a test. A replay on fresh PLO6 hands with a person. Its lane keeps it off and records no evaluation.
+- Off status: dead. Its spot does not arise: in 2,868 PLO6 hands with a person (Nov 22 to Dec 25) a Horse faced a bet with a top set that was the nuts 49 times and already continued 47 times.

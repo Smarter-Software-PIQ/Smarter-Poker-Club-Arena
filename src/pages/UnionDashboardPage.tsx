@@ -25,6 +25,7 @@ import './AdminDashboardPage.css';
 import { confirmDialog } from '../components/common/confirmDialog';
 import { useIsMounted } from '../hooks/useIsMounted';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
+import { UNION_REREAD_MS } from '../lib/unionReread';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import { fmt, formatWalletChips, timeAgo } from '../utils/format';
 import { jackpotChips } from '../utils/jackpotExact';
@@ -960,42 +961,21 @@ export default function UnionDashboardPage() {
     };
   }, [authorizedUnionId, loadDashboard]);
 
-  // ── Supabase Realtime — cross-user WebSocket updates ──
-  // Subscribe only to published public.unions; union_clubs, union_applications,
-  // union_admins, and union_wallets are excluded from supabase_realtime (20260919141903).
+  // ── Other operators' changes ──
+  // This desk's own actions arrive on the MasterBus above. A change made by
+  // another operator, or by a settlement, is read once a minute while the page
+  // is on screen. public.unions is not in the realtime publication
+  // (20261223151500): the row subscription that stood here joined and could
+  // never fire, so until 2026-12-25 an open dashboard kept old figures.
+  // The live jackpot tiles follow their own shared ten-second poll below.
   useEffect(() => {
     if (!authorizedUnionId) return;
-    const channelKey = `union-dashboard-${authorizedUnionId}`;
-    const channel = masterBus.getOrCreateChannel(channelKey);
-    channel
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'unions', filter: `id=eq.${authorizedUnionId}` },
-        () => {
-          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-          void loadDashboard(authorizedUnionId, { silent: true });
-        }
-      )
-      /* THE LIVE JACKPOT TICK MOVED OFF REALTIME (BBJ phase 3.2, 2026-09-06).
-         `bbj_pools` updates on every raked hand at every union club - 40,219
-         updates in twenty-four hours, measured on production - and six
-         surfaces held a subscription to it so that a figure could be exact to
-         the second. The tiles now follow the same shared ten-second poll every
-         other jackpot surface uses (the effect below), which also stops this
-         dashboard paying for the firehose while it sits open in a background
-         tab. Everything else on the row still arrives through loadDashboard. */
-      .subscribe((status: string, err?: Error) => {
-        if (status === 'CHANNEL_ERROR') {
-          if (err) reportError(err?.message || err, 'UnionDashboardPage._Realtime_channel_error');
-        }
-        if (status === 'TIMED_OUT') {
-          console.warn('[UnionDashboardPage] Realtime channel timed out');
-        }
-      });
-    return () => {
-      masterBus.removeRegisteredChannel(channelKey, channel);
-    };
-  }, [authorizedUnionId, authorizedScope?.userId, loadDashboard, routeUnionId, user?.id]);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      void loadDashboard(authorizedUnionId, { silent: true });
+    }, UNION_REREAD_MS);
+    return () => clearInterval(timer);
+  }, [authorizedUnionId, loadDashboard]);
 
   // ── Visibility Refresh — refresh on tab focus after 30s ──
   useVisibilityRefresh(() => {

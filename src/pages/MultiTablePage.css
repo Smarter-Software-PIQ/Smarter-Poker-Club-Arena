@@ -482,6 +482,8 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 1fr 1fr;
+  /* Four games plus open pages can pass four panes; an extra row is as tall. */
+  grid-auto-rows: 1fr;
   gap: 2px;
   background: #000;
   overflow: hidden;
@@ -518,6 +520,12 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   transform-origin: top left;
   width: 200%;
   height: 200%;
+  pointer-events: none;
+}
+
+/* The pot turns its own clicks back on, so on a tile a tap on it switched
+   chips / BB there. A tap anywhere on a tile opens that table. */
+.multi-table-grid__cell:not(.multi-table-grid__cell--interactive) .pot-display * {
   pointer-events: none;
 }
 

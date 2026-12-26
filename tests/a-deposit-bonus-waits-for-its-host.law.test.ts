@@ -69,7 +69,13 @@ it('a press on the card texts the host, and every promo opens on a press', () =>
   const words = read('src/lib/promoCampaigns.ts');
   expect(words).toContain('`sms:${c.contactPhone}?&body=${encodeURIComponent(words)}`');
   const card = read('src/components/lobby/PromoCampaignCard.tsx');
-  expect(card).toContain('depositTextHref(c, playerNumber)');
+  // The text carries the Poker Alias, never the player number (Dan, 2026-12-25).
+  expect(card).toContain('depositTextHref(c, pokerAlias)');
+  expect(card).not.toContain('playerNumber');
+  expect(words).not.toContain('I Am Player');
+  expect(read('src/pages/PromotionsPage.tsx')).toContain(
+    'pokerAlias={profileOwner === user.id ? pokerAlias : null}'
+  );
   // The only time the card cannot be pressed is while its own claim is being paid.
   expect(card).toContain('disabled={busy && claim}');
   expect(card).toContain('setOpen(!open)');
