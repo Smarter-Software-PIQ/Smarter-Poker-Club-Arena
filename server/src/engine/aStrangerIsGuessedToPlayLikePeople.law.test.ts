@@ -289,11 +289,18 @@ describe('LAW: a stranger is guessed to play like people (opponentAveragesComeFr
   });
 
   it('a read costs under 2x', () => {
-    const c = counters({ hands: 30, vpip: 12, pfr: 5, foldToBetOpp: 12, foldToBet: 5 });
+    // A player both averages find something to say about, so both sides do the same work. The player used until
+    // 2026-12-26 was read with the option on and answered null with it off: 1.85 to 1.95 of a limit of 2 with nothing
+    // slow, and 2.17 on a busy runner refused a release candidate.
+    const c = counters({ hands: 30, vpip: 25, pfr: 20, foldToBetOpp: 12, foldToBet: 1 });
+    expect(opponentExploitRead(c, 'omaha:full', 'plo4')).not.toBeNull();
+    expect(on('plo4', 'cash', () => opponentExploitRead(c, 'omaha:full', 'plo4'))).not.toBeNull();
     const many = () => {
       for (let i = 0; i < 4000; i++) opponentExploitRead(c, 'omaha:full', 'plo4');
     };
-    const cost = measureRelativeCost(() => on('plo4', 'cash', many), many);
+    const cost = measureRelativeCost(() => on('plo4', 'cash', many), many, { settle: true });
+    console.info(`[people averages] read cost ratio ${cost.ratio.toFixed(2)} (limit 2)`);
+    expect(cost.settled, 'the reading never settled, so it is no result').toBe(true);
     expect(cost.ratio).toBeLessThan(2);
   });
 
@@ -462,9 +469,11 @@ describe('LAW: a stranger is guessed to play like people (opponentAveragesComeFr
       const st = spots(PLO4_CASH)[0]!;
       const cost = measureRelativeCost(
         () => bytesOf(st, { [OMAHA]: true }),
-        () => bytesOf(st, {})
+        () => bytesOf(st, {}),
+        { settle: true }
       );
       console.info(`[people averages] decision cost ratio ${cost.ratio.toFixed(2)} (limit 2)`);
+      expect(cost.settled, 'the reading never settled, so it is no result').toBe(true);
       expect(cost.ratio).toBeLessThan(2);
     }, 120_000);
   });
