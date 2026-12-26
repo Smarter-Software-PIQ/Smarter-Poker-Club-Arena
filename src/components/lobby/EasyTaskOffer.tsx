@@ -35,6 +35,7 @@ export default function EasyTaskOffer({
     // line, and a player who is not short must not download the task list for it.
     import('../../lib/earnDiamondsFeed')
       .then(async ({ easyTaskNow, microTaskPath, readPlayerTasks }) => {
+        if (!current) return; // The surface closed while the code was on its way.
         const task = easyTaskNow(await readPlayerTasks(player));
         if (current && task) setOffer({ task, path: microTaskPath(task.id, clubId) });
       })

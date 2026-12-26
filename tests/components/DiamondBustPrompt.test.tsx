@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DiamondBustPrompt from '../../src/components/games/DiamondBustPrompt';
 import type { FirstDepositOffer } from '../../src/hooks/useFirstDepositOffer';
 import type { PromoCampaign } from '../../src/lib/promoCampaigns';
@@ -261,8 +261,6 @@ describe('the first deposit bonus leads when the club offers one', () => {
   });
 
   it('offers a quick task to a player who cannot afford a spin, reading the tasks only once shown', async () => {
-    // The popup loads the task list on demand. A cold load is not what is timed here.
-    await import('../../src/lib/earnDiamondsFeed');
     state.feed.mockResolvedValue({
       starters: [{ id: 'ogads:1', title: 'Weather', payoutDiamonds: 38, estimatedMinutes: null }],
     });
@@ -282,11 +280,21 @@ describe('the first deposit bonus leads when the club offers one', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('reads no tasks for a popup that closed before the task code arrived', async () => {
+    state.deposit = { settled: true, offer };
+    bust({ bust_prompt: false, out_of_chips: true, member_chips: 0, diamonds: 3 });
+    expect(document.querySelector('.easy-task')).toBeTruthy();
+    cleanup();
+    await import('../../src/lib/earnDiamondsFeed');
+    await act(async () => undefined);
+    expect(state.feed).not.toHaveBeenCalled();
+  });
+
   it('offers no quick task when there is none, or to a player who can spin', async () => {
     state.deposit = { settled: true, offer };
     bust({ bust_prompt: false, out_of_chips: true, member_chips: 0, diamonds: 3 });
+    await waitFor(() => expect(state.feed).toHaveBeenCalledTimes(1));
     await act(async () => undefined);
-    expect(state.feed).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/With An Easy Task/)).not.toBeInTheDocument();
     cleanup();
     sessionStorage.clear();
