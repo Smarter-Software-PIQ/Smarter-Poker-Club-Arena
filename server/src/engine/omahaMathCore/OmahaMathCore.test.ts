@@ -53,7 +53,7 @@ import {
 // Read at run time, not imported: a 4.6 MB JSON import makes tsc type the whole literal and
 // pushes the server compile past the default 4 GB heap (CI native-smoke OOM on #11515).
 const publicTables: unknown = JSON.parse(
-  readFileSync(new URL('./publicTables.v4-pooled.json', import.meta.url), 'utf8')
+  readFileSync(new URL('./peopleTables.v1.json', import.meta.url), 'utf8')
 );
 const now = () => performance.now();
 const DECK: Card[] = Array.from({ length: 52 }, (_, i) => ({
@@ -332,26 +332,17 @@ describe('omahaMathCore tables: public information only (lead ruling 2026-11-19)
     for (const t of OMAHA_MATH_CORE_TABLES)
       expect(OMAHA_MATH_CORE_ALLOWED_PROVENANCE.has(t.provenance)).toBe(true);
   });
-  it('every cell of the shipped table names its provenance, and each is public_actions or showdown_only', () => {
+  it('every section of the shipped people table names its provenance, and each is public_actions or showdown_only', () => {
+    const t = publicTables as {
+      provenance: Record<string, string>;
+      people: Record<string, Record<string, unknown>>;
+    };
     let cells = 0;
-    for (const section of Object.values(publicTables as Record<string, unknown>)) {
-      if (!section || typeof section !== 'object' || Array.isArray(section)) continue;
-      for (const cell of Object.values(section as Record<string, unknown>)) {
-        if (
-          !cell ||
-          typeof cell !== 'object' ||
-          !('n' in (cell as object) || 'hands' in (cell as object) || 'betRate' in (cell as object))
-        )
-          continue;
-        cells++;
-        expect(
-          OMAHA_MATH_CORE_ALLOWED_PROVENANCE.has(
-            String((cell as { provenance?: unknown }).provenance)
-          )
-        ).toBe(true);
-      }
+    for (const [section, table] of Object.entries(t.people)) {
+      expect(['public_actions', 'showdown_only'], section).toContain(t.provenance[section]);
+      cells += Object.keys(table).length;
     }
-    expect(cells).toBeGreaterThan(1000);
+    expect(cells).toBeGreaterThan(100);
   });
 });
 

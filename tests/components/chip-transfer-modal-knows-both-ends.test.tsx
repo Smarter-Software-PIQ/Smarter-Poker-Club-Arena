@@ -256,7 +256,7 @@ describe('funding a named recipient', () => {
       target: { value: 'club_promo_wallet' },
     });
     expect(screen.getByTestId('send-kind')).toHaveTextContent(
-      'Free Chips. The Player Unlocks Them By Paying Fees.'
+      'Free Chips. The Player Can Play Them Now And Cash Them Out After 4x In Fees.'
     );
   });
 

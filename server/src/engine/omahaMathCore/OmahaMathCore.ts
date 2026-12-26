@@ -1026,22 +1026,36 @@ export function decideOmahaMathCore(state: CoreState, clock: Clock): { receipt: 
         ? { p: c.p, r: 0, source: c.source }
         : { p: 0, r: 0, source: 'no measured cell: no fold credit' };
     }
-    // THE EQUILIBRIUM ANCHOR (2026-11-26, lane prior-anchor; the prior-anchor law): every responder is priced on
-    // the indifference point of the wager he faces (joint minimum defence, anchorFold) shrunk n / (n + 20) toward
-    // his own lifetime folds to a first wager of that size where the provider has them; never on the pooled
-    // public cells (83% Horse play in their window). The continuing part raises HUD_ANCHOR_RAISE_SHARE of the time,
-    // or his own c-bet raise share shrunk toward that where the c-bet read applies.
+    // THE PRIOR OF A RESPONDER (2026-11-26 lane prior-anchor; people cells 2026-12-25, sweepH): what PEOPLE do
+    // facing this wager (peopleTables.v1.json, the board texture applied), and where no people cell is measured the
+    // indifference point of the wager (joint minimum defence, anchorFold); either shrunk n / (n + 20) toward his own
+    // lifetime folds to a first wager of that size where the provider has them. Never a cell that pools people and
+    // Horses. The continuing part raises at people's share of it (the reference HUD_ANCHOR_RAISE_SHARE without a
+    // cell), or his own c-bet raise share shrunk toward that where the c-bet read applies.
     {
       const m = Math.max(1, live.length);
       const aF = anchorFold(Math.max(0, frac), m);
       const first = state.heroWagerLine !== 'raise' && state.heroWagerLine !== 'check_raise';
       const rec = first ? o.firstWagerFolds?.[frac <= 0.7 ? 'sm' : 'bg'] : undefined;
       const k = HUD_ANCHOR_K_FLOOR;
+      const cell = wiredResponse(state.board, {
+        game,
+        mode,
+        street: st,
+        line: state.heroWagerLine ?? 'all',
+        band: sizeBand(Math.max(0, frac), allIn),
+        players: playersNow,
+      });
+      const prior = cell ? Math.min(1, Math.max(0, cell.fold)) : aF;
       const p =
         rec && rec.opps > 0
-          ? (Math.max(0, Math.min(rec.opps, rec.folds)) + k * aF) / (rec.opps + k)
-          : aF;
-      const rA = (1 - p) * HUD_ANCHOR_RAISE_SHARE;
+          ? (Math.max(0, Math.min(rec.opps, rec.folds)) + k * prior) / (rec.opps + k)
+          : prior;
+      const raiseShare =
+        cell && cell.fold < 1 - 1e-6
+          ? Math.min(1, Math.max(0, cell.raise / (1 - cell.fold)))
+          : HUD_ANCHOR_RAISE_SHARE;
+      const rA = (1 - p) * raiseShare;
       let r = rA;
       let read = '';
       if (
@@ -1057,7 +1071,11 @@ export function decideOmahaMathCore(state: CoreState, clock: Clock): { receipt: 
       return {
         p,
         r: Math.max(0, Math.min(1 - p, r)),
-        source: `equilibrium anchor: fold ${round2(aF)} at ${round2(frac)} pot, ${m} responder(s)${
+        source: `${
+          cell
+            ? `people fold ${round2(prior)} [${cell.source}]`
+            : `equilibrium anchor: fold ${round2(aF)}`
+        } at ${round2(frac)} pot, ${m} responder(s)${
           rec && rec.opps > 0
             ? `; own first-wager folds ${rec.folds}/${rec.opps} shrunk k ${k}`
             : ''

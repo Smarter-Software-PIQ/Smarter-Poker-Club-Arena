@@ -9,18 +9,19 @@ import { getArenaSectionNavigation } from '../../src/config/arenaSectionNavigati
 
 describe('club workspace capability contract', () => {
   it.each([
-    ['player', false, false, false],
-    ['agent', true, false, false],
-    ['manager', true, false, false],
-    ['super_agent', true, true, false],
-    ['admin', true, true, true],
-    ['co_owner', true, true, true],
-    ['owner', true, true, true],
-  ])('%s receives the expected navigation capabilities', (role, staff, finance, control) => {
+    ['player', false, false, false, null],
+    ['agent', true, false, false, 'downline'],
+    ['manager', true, false, false, null],
+    ['super_agent', true, true, false, 'downline'],
+    ['admin', true, true, true, 'club'],
+    ['co_owner', true, true, true, 'club'],
+    ['owner', true, true, true, 'club'],
+  ])('%s receives the expected navigation capabilities', (role, staff, finance, control, data) => {
     expect(getClubNavigationCapabilities(role)).toEqual({
       isClubStaff: staff,
       canViewFinance: finance,
       canControlClub: control,
+      dataScope: data,
     });
   });
 
@@ -29,11 +30,13 @@ describe('club workspace capability contract', () => {
       isClubStaff: false,
       canViewFinance: false,
       canControlClub: false,
+      dataScope: null,
     });
     expect(getClubNavigationCapabilities(null, true)).toEqual({
       isClubStaff: true,
       canViewFinance: true,
       canControlClub: true,
+      dataScope: 'club',
     });
   });
 
@@ -43,7 +46,8 @@ describe('club workspace capability contract', () => {
     ['/clubs/club-1/agents', 'control'],
     ['/clubs/club-1/agent-dashboard', 'staff'],
     ['/clubs/club-1/finance', 'finance'],
-    ['/clubs/club-1/data', 'staff'],
+    // Owned by ClubDataGuard (fn_ca_club_data_scope), not a role list.
+    ['/clubs/club-1/data', null],
     ['/clubs/club-1/data/advanced', 'control'],
     ['/clubs/club-1/cashier', null],
     ['/clubs/club-1/insurance-report', 'finance'],

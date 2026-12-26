@@ -21,7 +21,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUDGET_MINUTES } from './ci/push-to-live-budgets.mjs';
 import { KINDS, parseStore } from './ci/push-to-live-record.mjs';
-import { STORE_BRANCH, fetchStore, readStore } from './ci/push-to-live-store.mjs';
+import { STORE_BRANCH, fetchStore, readPushTimes, readStore } from './ci/push-to-live-store.mjs';
 
 const chicago = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Chicago',
@@ -93,6 +93,40 @@ export function table(records) {
   return lines.join('\n') + '\n';
 }
 
+/**
+ * What scripts/agent-push.sh wrote on this machine: how long pushes waited for
+ * their turn and how long they then took. GitHub never sees either.
+ */
+export function pushTimes(text, now = Date.now() / 1000, hours = 24) {
+  const lines = String(text ?? '')
+    .split('\n')
+    .flatMap((line) => {
+      try {
+        const r = JSON.parse(line);
+        return [r.at, r.wait_s, r.push_s].every((n) => Number.isFinite(n) && n >= 0) ? [r] : [];
+      } catch {
+        return [];
+      }
+    })
+    .filter((r) => r.at > now - hours * 3600);
+  if (!lines.length)
+    return `Pushes from this machine, last ${hours} hours: none recorded (not measured, not zero).\n`;
+  const minutes = (seconds) => cell(Math.round(seconds / 6) / 10);
+  const landed = lines.filter((r) => r.outcome === 'landed');
+  const count = (outcome) => lines.filter((r) => r.outcome === outcome).length;
+  const waits = lines.map((r) => r.wait_s);
+  const took = landed.length ? minutes(median(landed.map((r) => r.push_s))) : 'n/m';
+  const longest = Math.max(...waits);
+  return (
+    `Pushes from this machine, last ${hours} hours: ${landed.length} landed, ${count('failed')} failed, ${count('refused')} refused; ` +
+    `waited median ${minutes(median(waits))}, longest ${minutes(longest)}; then took median ${took}.` +
+    (longest > BUDGET_MINUTES.localHook * 60 || count('refused')
+      ? ` Over the ${BUDGET_MINUTES.localHook} minute budget: bash scripts/heavy-queue.sh status`
+      : '') +
+    '\n'
+  );
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const count = Number(argv.find((a) => /^[1-9][0-9]*$/.test(a)) ?? 20);
@@ -120,4 +154,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   process.stdout.write(
     argv.includes('--json') ? JSON.stringify(chosen, null, 2) + '\n' : table(chosen)
   );
+  if (!argv.includes('--json'))
+    process.stdout.write(
+      pushTimes(readPushTimes(dirname(dirname(fileURLToPath(import.meta.url)))))
+    );
 }

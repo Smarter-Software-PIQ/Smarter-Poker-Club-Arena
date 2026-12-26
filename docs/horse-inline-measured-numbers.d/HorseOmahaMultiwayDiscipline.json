@@ -1,0 +1,28 @@
+{
+  "source": "src/engine/HorseOmahaMultiwayDiscipline.ts",
+  "measured": {
+    "OMAHA_DISCIPLINE_PRIOR_FOLD": {
+      "whose": "pooled",
+      "measures": "MEASURED. Fold to a bet when no read exists",
+      "populations": "untested"
+    },
+    "OMAHA_MW_CHECKED_TO_RESPONSE": {
+      "whose": "pooled",
+      "measures": "MEASURED (repairs/MULTIWAY-BET/MEASUREMENT.md section D; fit window 2026-11-01 00:00Z..2026-11-16 00:00Z, 6,814 PLO4/PLO5 cash hands with a person seated, pots not re-raised before the flop, three or",
+      "populations": "untested"
+    },
+    "OMAHA_MW_RIVER_POP_CONTINUE": {
+      "whose": "pooled",
+      "measures": "MEASURED. Population continue rate to a river bet",
+      "populations": "untested"
+    }
+  },
+  "assumed": {
+    "OMAHA_SHOWN_STRENGTH_RANGE": "STATED, not measured. the share of all holdings a player holds after he bet, raised or called an earlier postflop street, before the line factors."
+  },
+  "rules": {
+    "OMAHA_DISCIPLINE_BET_MARGIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_MW_RIVER_CALLER_SCALE_MIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_SHOWDOWN_VALUE_LINE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

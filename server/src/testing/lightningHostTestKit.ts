@@ -168,6 +168,12 @@ export function fakeBackend(
       committed: number;
     }>,
     abandon: [] as string[],
+    /** Results kept because the settlement was refused or never answered, with why. */
+    kept: [] as Array<{
+      handId: string;
+      outcome: string;
+      request: Omit<LightningSettleArgs, 'leaseInstance' | 'leaseGeneration'>;
+    }>,
     keepalive: 0,
     postCommit: [] as string[],
     insertHoleCards: [] as Array<{ table: string; hand: number; rows: unknown[] }>,
@@ -248,6 +254,10 @@ export function fakeBackend(
         };
       }
     ),
+    keepUnsettled: vi.fn(async (a, outcome: string) => {
+      calls.kept.push({ handId: a.handId, outcome, request: structuredClone(a) });
+      return true;
+    }),
     postCommit: vi.fn(async (id: string) => {
       calls.postCommit.push(id);
       const next = postScript.length > 1 ? postScript.shift()! : postScript[0];

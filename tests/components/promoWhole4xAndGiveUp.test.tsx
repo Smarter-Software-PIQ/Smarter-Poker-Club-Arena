@@ -72,8 +72,8 @@ describe('the whole 4x and Give Up Promo', () => {
     show();
     fireEvent.click(screen.getByRole('button', { name: 'Give Up Promo' }));
     expect(screen.getByRole('group', { name: 'Give Up Promo' })).toHaveTextContent(
-      '75.00 Locked Free Chips And 10.00 Locked Winnings Go Back And The Fees Are Forgotten. ' +
-        'Your 45.00 Unlocked Chips Stay Yours. This Cannot Be Undone.'
+      '75.00 Free Chips And 10.00 Winnings From Them Go Back And The Fees Are Forgotten. ' +
+        'The 45.00 Chips You Can Cash Out Now Stay Yours. This Cannot Be Undone.'
     );
     fireEvent.click(screen.getByRole('button', { name: 'Keep My Promo' }));
     expect(mocks.rpc).not.toHaveBeenCalled();
@@ -103,7 +103,7 @@ describe('the whole 4x and Give Up Promo', () => {
     expect(mocks.reload).not.toHaveBeenCalled();
   });
 
-  it('offers nothing to give up when nothing is locked', () => {
+  it('offers nothing to give up when every chip can be cashed out', () => {
     mocks.summary = parsePromoPlayThrough({
       ...answer,
       locked: 0,

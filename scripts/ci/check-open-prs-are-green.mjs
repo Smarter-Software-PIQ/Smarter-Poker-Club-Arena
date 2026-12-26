@@ -48,6 +48,10 @@
  * turn another job's result into a failing status. Grouping on them would
  * report 100% concentration on every quiet day of the week.
  *
+ * A summary step is dropped only from a pull request that also names a cause.
+ * When a job every branch owes was never started, the summary's "unexpectedly
+ * skipped" is the only failure there is, and it is kept.
+ *
  * ── THREE OUTCOMES ───────────────────────────────────────────────────────────
  *   0  no failure is estate-wide (or nothing is failing at all)
  *   1  one failing check spans the estate - nobody can merge, raise the alarm
@@ -82,6 +86,14 @@ export const DEFAULT_MIN_SHARE = 0.6;
 export const SUMMARY_STEPS = [
   'fail if a suite that ran did not pass',
   'every shard passed',
+  // Added 2026-12-25: five pull requests with five different failures were
+  // reported as one estate-wide failure of the first of these.
+  'require compilation and every applicable native fixture proof',
+  'every shard and real postgresql accounting passed',
+  'the native qualification image was built when its inputs changed',
+  'server dockerfile built and passed offline hist215 native smoke',
+  'the client build and its budgets passed',
+  'both halves passed',
 ];
 
 /** "Client Unit Tests (vitest) / Every shard passed" -> true */
@@ -150,8 +162,9 @@ export function failingStepKeys(jobs) {
 export function groupFailures(perPr) {
   const groups = new Map();
   for (const { number, keys } of perPr || []) {
-    for (const key of new Set(keys || [])) {
-      if (isSummaryStep(key)) continue;
+    const all = [...new Set(keys || [])];
+    const causes = all.filter((key) => !isSummaryStep(key));
+    for (const key of causes.length > 0 ? causes : all) {
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(number);
     }

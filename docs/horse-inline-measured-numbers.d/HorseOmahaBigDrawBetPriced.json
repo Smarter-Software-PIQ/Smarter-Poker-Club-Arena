@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseOmahaBigDrawBetPriced.ts",
+  "measured": {
+    "OMAHA_BIG_DRAW_BET_RESPONSE_PRIORS": {
+      "whose": "pooled",
+      "measures": "Measured population fallback priors for flop/turn big-bet response statistics (33,689 public PLO4/PLO5 cash hands, fitHudPriors at e65149c76498)",
+      "populations": "untested"
+    }
+  }
+}
