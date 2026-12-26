@@ -17,6 +17,14 @@ const LIB = join(ROOT, 'scripts/lib/heavy-queue.sh');
 const fresh = () => mkdtempSync(join(tmpdir(), 'hq-test-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').trim().split('\n') : []);
+async function waitForLine(f, expected, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (lines(f).includes(expected)) return;
+    await sleep(50);
+  }
+  throw new Error(`Timed out waiting for "${expected}" in ${f} (saw: ${JSON.stringify(lines(f))})`);
+}
 
 function env(q, extra = {}) {
   return {
@@ -111,7 +119,7 @@ test('under the ceiling both slots run at once', async () => {
   const log = join(q, 'log');
   const extra = { CA_HEAVY_QUEUE_SLOTS: '2', CA_HEAVY_QUEUE_LOAD_CEILING: '10', CA_HEAVY_QUEUE_LOAD_FILE: load };
   const a = job(q, 'A', 1.2, log, extra);
-  await sleep(400);
+  await waitForLine(log, 'A start admitted');
   const b = job(q, 'B', 0.1, log, extra);
   await Promise.all([a, b]);
   assert.deepEqual(lines(log), ['A start admitted', 'B start admitted', 'B end', 'A end']);
@@ -145,7 +153,7 @@ test('warn pressure holds as well; normal or unknown pressure never holds', asyn
     const log = join(q, 'log');
     const extra = { CA_HEAVY_QUEUE_SLOTS: '2', CA_HEAVY_QUEUE_MEMORY_GUARD: 'on', CA_HEAVY_QUEUE_PRESSURE_FILE: pressure };
     const a = job(q, 'A', 1.2, log, extra);
-    await sleep(400);
+    await waitForLine(log, 'A start admitted');
     const b = job(q, 'B', 0.1, log, extra);
     await Promise.all([a, b]);
     assert.deepEqual(lines(log), expected, 'pressure level ' + level);
@@ -223,7 +231,7 @@ test('swap usage above the ceiling holds a free slot while another job runs; bel
       CA_HEAVY_QUEUE_SWAP_FILE: swap,
     };
     const a = job(q, 'A', 1.2, log, extra);
-    await sleep(400);
+    await waitForLine(log, 'A start admitted');
     const b = job(q, 'B', 0.1, log, extra);
     const [, rb] = await Promise.all([a, b]);
     assert.deepEqual(lines(log), expected, 'swap MiB ' + swapMb);
