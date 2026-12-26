@@ -33,10 +33,10 @@ import {
 
 /** Re-record in the same commit as the words, with the date they shipped. */
 const RECORDED = {
-  terms: { date: 'December 26, 2026', words: 'c88157f0fe748ea6' },
-  acceptanceModal: { date: 'December 26, 2026', words: '958ff494ae7e1d86' },
+  terms: { date: 'December 27, 2026', words: '933ec00bf051248d' },
+  acceptanceModal: { date: 'December 27, 2026', words: '58900eda185d916b' },
   privacy: { date: 'December 3, 2026', words: '9ab394f8f51a6b40' },
-  promotions: { date: 'December 26, 2026', words: '9f2a6968b98fdbb4' },
+  promotions: { date: 'December 27, 2026', words: '8ab93cbd0ba530d0' },
 };
 
 function fingerprint(ui: ReactElement, selector: string, date: string): string {
@@ -64,7 +64,7 @@ describe('legal dates move with the words', () => {
   it('the Terms of Service page', () => {
     const words = fingerprint(<TermsOfServicePage />, 'article section', TERMS_LAST_UPDATED);
     expect({ date: TERMS_LAST_UPDATED, words }, HOW).toEqual(RECORDED.terms);
-    expect(TERMS_REVISION).toBe(`2026-12-26-${words}`);
+    expect(TERMS_REVISION).toBe(`2026-12-27-${words}`);
   });
 
   it('the acceptance modal, which summarises the Terms and carries their date', () => {

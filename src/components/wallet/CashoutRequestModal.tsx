@@ -46,7 +46,7 @@ import type {
   PlayerCashoutTimeline,
   PromoPlayThroughSummary,
 } from '../../services/PromoPlayThroughService';
-import { promoPayoutLabel } from '../../utils/promoPayoutGate';
+import { promoPayoutDay, promoPayoutLabel } from '../../utils/promoPayoutGate';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import './CashoutRequestModal.css';
 import { reportError } from '../../utils/errorReporter';
@@ -638,7 +638,23 @@ function CashoutRequestContent({
       : null;
   const unreadWord = promoRead === 'loading' ? 'Checking' : 'Unavailable';
   const isPromoOnlyPlayer = timeline?.isPromoOnly === true;
-  const approver = isPromoOnlyPlayer ? 'The Club Owner' : 'Your Agent';
+  /** A depositor with unlocked promo money: more than this waits for the owner and the 15th. */
+  const ownCashableNow = timeline?.ownCashableNow ?? null;
+  const asksPromoMoney =
+    ownCashableNow !== null &&
+    preparedAmount.ok &&
+    chipCents(preparedAmount.amount) > chipCents(ownCashableNow);
+  const approver = isPromoOnlyPlayer || asksPromoMoney ? 'The Club Owner' : 'Your Agent';
+  /** Requests already waiting are judged by their own payout date, never by the amount being typed. */
+  const heldBy = isPromoOnlyPlayer
+    ? 'The Club Owner Processes'
+    : !pendingCashouts.some((row) => payoutOpensAt(row.id))
+      ? 'Your Agent Processes'
+      : pendingCashouts.every((row) => payoutOpensAt(row.id))
+        ? 'The Club Owner Processes'
+        : 'Your Agent Or The Club Owner Processes';
+  const promoPartDay = promoPayoutDay(timeline?.promoPartOpensAt);
+  const capLiftsAt = timeline?.promoCapLiftsAtDeposit ?? null;
   const showEligibilitySummary =
     hasPromoLocked || isPromoOnlyPlayer || effectiveMinCashout !== null;
   const cashableShortfall =
@@ -843,10 +859,12 @@ function CashoutRequestContent({
               </div>
             )}
           </dl>
-          {(hasPromoLocked || isPromoOnlyPlayer) && (
+          {(hasPromoLocked || isPromoOnlyPlayer || ownCashableNow !== null) && (
             <p className="cro-note cashout-page__rules" data-testid="cashout-payout-day-note">
               {isPromoOnlyPlayer &&
                 'Promo-Only Cashouts Need Owner Approval And Are Paid On The 15th Of Every Month. '}
+              {ownCashableNow !== null &&
+                `Up To ${formatWalletChips(ownCashableNow)} Chips Go To Your Agent Now. A Larger Request Includes Promo Money: The Club Owner Approves It And It Is Paid ${promoPartDay ? `From ${promoPartDay}` : 'On The 15th'}. `}
               <PromoRulesInlineLink label="How Promo Chips Work" className="cro-promo-link" />
             </p>
           )}
@@ -974,7 +992,8 @@ function CashoutRequestContent({
                   </button>
                 </div>
                 <p className="cro-note">
-                  Your Chips Will Be Held Until {approver} Approves The Cashout. You Can Cancel
+                  Your Chips Will Be Held Until {approver} Approves The Cashout
+                  {asksPromoMoney && promoPartDay ? `, From ${promoPartDay}` : ''}. You Can Cancel
                   Anytime Before Approval.
                 </p>
               </div>
@@ -1036,7 +1055,7 @@ function CashoutRequestContent({
                     </div>
                   ))}
                   <p className="cro-note cro-ink--blue">
-                    These Chips Are Held Until {approver} Processes The Request Or You Cancel.
+                    These Chips Are Held Until {heldBy} The Request Or You Cancel.
                   </p>
                 </div>
               )}
@@ -1225,7 +1244,11 @@ function CashoutRequestContent({
                     {promoCapRemaining > 0 ? 'Pass' : 'Blocked'}
                   </span>
                   <span className="cro-checklist__text">
-                    {`${formatWalletChips(promoCapRemaining)} Chips Left Of The 10x Promo Limit`}
+                    {`${formatWalletChips(promoCapRemaining)} Chips Left Of The 10x Promo Limit${
+                      capLiftsAt !== null && capLiftsAt > 25
+                        ? `. It Ends Once You Have Deposited ${formatWalletChips(capLiftsAt)}`
+                        : ''
+                    }`}
                   </span>
                 </li>
               )}
