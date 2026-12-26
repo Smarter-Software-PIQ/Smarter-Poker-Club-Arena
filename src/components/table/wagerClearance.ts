@@ -145,6 +145,19 @@ export function clearSeatWagers(scaler: HTMLElement) {
         chairs.map((c) => c.box)
       );
       if (inFront !== rest && !offFelt(inFront)) target = inFront;
+      // No such spot either (a short window leaves the top chair a few pixels
+      // between its plate and the pot): beside its own chair box, clear of
+      // everything. A stack is never hidden behind chips.
+      else if (target === rest)
+        target = clearWagerPosition(
+          rest,
+          [...plates, ...details, ...settled],
+          [...blockers, ...peers],
+          canvas,
+          3 * scale,
+          owner?.element.getBoundingClientRect(),
+          chairs.map((c) => c.element.getBoundingClientRect())
+        );
     }
     const chips = wager.querySelector('[data-wager-kind="chips"]');
     if (chips) {

@@ -32,6 +32,7 @@ import { placeProtectedCardRow, type CardBox } from '../lib/protectedCardPlaceme
 import {
   boxCentre,
   chairBody,
+  nearestByEdge,
   seatPortrait,
   standsWithOwner,
   type SeatRival,
@@ -1300,6 +1301,7 @@ export function useProtectedCardLayout(
         return {
           chair,
           seat: portrait?.closest<HTMLElement>('.seat') ?? null,
+          body,
           ...boxCentre(body),
           motion: 1.5 * scale + 0.008 * Math.max(width, height) + 0.5 * scale,
         };
@@ -2220,6 +2222,25 @@ export function useProtectedCardLayout(
                       if (kept.length >= 400) break;
                     }
                     return (ownFelt = kept);
+                  },
+                  // A page laid out at 480px or less (production phones are laid out
+                  // at 600): its felt can hold no spot of this player's at all.
+                  // Clear felt at the edge of his own seat beats his stack hidden.
+                  get edge(): CardBox[] {
+                    if (window.innerWidth > 480) return [];
+                    const bodies = rivals.map((rival) => rival.body);
+                    return distinct(
+                      nearestFirst(
+                        placed.filter(
+                          (slot) =>
+                            nearestByEdge(boxCentre(slot), desired.body, bodies) &&
+                            offered(slot) &&
+                            !lastResortObstacles.some((other) => markerTouches(slot, other)) &&
+                            fixedWagers.every((fixed) => !wagerBoxesOverlap(slot, fixed))
+                        )
+                      ),
+                      160
+                    );
                   },
                   // Last resort on the smallest felts: this player's own spots, the
                   // least covered first, so two players' wagers never share one.
@@ -3155,6 +3176,26 @@ export function useProtectedCardLayout(
             // its player, never in front of somebody else.
             for (const name of ['--bet-offset-x', '--bet-offset-y', '--collect-dx', '--collect-dy'])
               bet.style.removeProperty(name);
+            // Unless that would hide a stack, his own included: then the clear
+            // felt at the edge of his own seat.
+            const rest = visibleBox(bet);
+            const hidesStack =
+              rest &&
+              Array.from(page.querySelectorAll('.seat__info')).some((plate) =>
+                retainedWagerTouches(rest, plate.getBoundingClientRect())
+              );
+            const beside =
+              hidesStack &&
+              entries[i].edge.find(
+                (slot) =>
+                  ![...permanentKeepouts, ...placedWagers].some((other) =>
+                    retainedWagerTouches(slot, other)
+                  )
+              );
+            if (beside) {
+              commitWager(bet, beside, rest);
+              placedWagers.push(beside);
+            }
             continue;
           }
           commitWager(bet, next, box);

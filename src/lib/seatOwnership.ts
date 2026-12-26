@@ -54,6 +54,25 @@ export function standsWithOwner(
   );
 }
 
+/**
+ * The looser question, for a felt so small that no spot passes the one above:
+ * is the owner's own box the nearest one? Only ever asked instead of covering a
+ * player's stack, and never on the 600px phone layout: ZoeA's chips would pass.
+ */
+export function nearestByEdge(
+  point: SeatCentre,
+  owner: CardBox,
+  rivals: ReadonlyArray<CardBox>
+): boolean {
+  const away = (box: CardBox) =>
+    Math.hypot(
+      Math.max(box.left - point.x, 0, point.x - box.left - box.width),
+      Math.max(box.top - point.y, 0, point.y - box.top - box.height)
+    );
+  const own = away(owner);
+  return rivals.every((rival) => own < away(rival));
+}
+
 /** The element that stands for this chair's player; null for an empty chair. With no picture on the
  *  seat it is the Smarter HUD box, or the slot a player who turned avatars off still sees: such a
  *  chair used to be nobody, so its bets were never placed at all. */
