@@ -8,7 +8,7 @@
  * promo, cash out, cashier or wallet file is read, so a new file is covered.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -98,6 +98,22 @@ describe('promo screens say play now and cash out', () => {
     ];
     for (const line of old) expect(retired('x.tsx', line), line).toHaveLength(1);
     expect(retired('x.tsx', '// unlocks a quarter\nconst unlock = row.unlocked;')).toEqual([]);
+  });
+
+  it('the messages the database writes keep to the same words', () => {
+    // A refusal or a notice reaches the player exactly as its migration wrote it.
+    const dir = resolve(ROOT, 'supabase/migrations');
+    const said = readdirSync(dir)
+      .filter(
+        (f) => (f >= '20261226' || f.startsWith('20261225162013')) && /promo|cash_?out/.test(f)
+      )
+      .flatMap((f) =>
+        readFileSync(resolve(dir, f), 'utf8')
+          .split('\n')
+          .filter((line) => !line.trimStart().startsWith('--') && /'[^']*\bUnlock[^']*'/.test(line))
+          .map((line) => `${f}: ${line.trim()}`)
+      );
+    expect(said).toEqual([]);
   });
 
   it('every exception still exists and is still needed', () => {

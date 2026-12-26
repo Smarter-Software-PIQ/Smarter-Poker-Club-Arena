@@ -147,7 +147,7 @@ BEGIN
   v_restricted := public.fn_ca_promo_locked_at(p_club_id, p_user_id, 'player_wallet', p_user_id)
                 + public.fn_ca_promo_profit_locked_at(p_club_id, p_user_id, 'player_wallet', p_user_id);
   IF v_restricted <= 0 OR p_amount <= COALESCE(p_before, 0) - v_restricted THEN RETURN; END IF;
-  RAISE EXCEPTION 'Insufficient Own Chips. Promo Chips Can Play Stakes Up To % Big Blind Until They Unlock. You Have % Of Your Own Chips For This Table.',
+  RAISE EXCEPTION 'Insufficient Own Chips. Promo Chips Can Play Stakes Up To % Big Blind Until Their Fees Are Paid. You Have % Of Your Own Chips For This Table.',
     trim(to_char(v_max, 'FM999999999990.00')), trim(to_char(GREATEST(p_before - v_restricted, 0), 'FM999,999,990.00'))
     USING ERRCODE = 'P0001', HINT = 'promo_chips_stake_cap';
 END;
@@ -244,7 +244,7 @@ BEGIN
       IF p_amount <= COALESCE(v_before, 0) - public.fn_ca_promo_restricted_at(p_club_id, p_user_id, 'player_wallet', p_user_id) THEN
         RETURN;
       END IF;
-      RAISE EXCEPTION 'Promo Chips Can Enter Events Up To % Chips Until They Unlock. Your Own Chips Do Not Cover This Entry.',
+      RAISE EXCEPTION 'Promo Chips Can Enter Events Up To % Chips Until Their Fees Are Paid. Your Own Chips Do Not Cover This Entry.',
         regexp_replace(trim(to_char(v_max, 'FM999999999990.00')), '\.00$', '')
         USING ERRCODE = 'P0001', HINT = 'promo_only_entry_cap';
     END IF;

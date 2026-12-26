@@ -195,8 +195,8 @@ BEGIN
         v_title := 'Your Free Chips Went Back';
         v_body := v_body || ' Free Chips Went Back Because They Were Not Played Within ' || v_days || ' Days.';
       WHEN 'first_unlock' THEN
-        v_title := 'Your First Free Chips Are Unlocked';
-        v_body := v_body || ' Chips Are Yours To Cash Out. Want To Play Any Stakes? Deposit ' || trim(to_char(v_min, 'FM999999'))
+        v_title := 'Want To Play Any Stakes?';
+        v_body := 'You Paid The Fees On ' || v_body || ' Free Chips. Deposit ' || trim(to_char(v_min, 'FM999999'))
           || ' Chips Through Your Agent And Your Own Chips Can Play Anything.';
       ELSE
         v_title := 'You Are Close To Your Cashout Limit';
@@ -320,7 +320,7 @@ CREATE OR REPLACE FUNCTION public.fn_ca_accept_terms_revision(p_user_id uuid, p_
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
 DECLARE
-  c_accepted CONSTANT text[] := ARRAY['2026-12-23-18f2aacce0a36ac0', '2026-12-24-8dec828dc0465029', '2026-12-25-b78e4875a8dde5a0', '2026-12-26-c88157f0fe748ea6', '2026-12-27-60fbd3867f56fb9c'];
+  c_accepted CONSTANT text[] := ARRAY['2026-12-23-18f2aacce0a36ac0', '2026-12-24-8dec828dc0465029', '2026-12-25-b78e4875a8dde5a0', '2026-12-26-c88157f0fe748ea6', '2026-12-27-933ec00bf051248d'];
   accepted_at timestamptz;
   revision text;
 BEGIN
