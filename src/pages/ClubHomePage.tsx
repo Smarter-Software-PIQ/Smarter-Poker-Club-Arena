@@ -155,6 +155,7 @@ import {
   entryForOpenCard,
   isHiddenClusterMember,
   tournamentEntry,
+  tournamentStatus,
   classifyTournament,
   isSeatFirstTournament,
   type LobbyEntry,
@@ -774,22 +775,20 @@ function cashKind(t: { game_variant?: string }): 'HOLDEM' | 'OMAHA' | 'LIMIT' | 
 /* `cashRank` used to sit here - a comparator for a Hold'em/Omaha/Limit/Mixed
    ordering that nothing has called since the ALL view was rebuilt around
    per-section lists. */
-// Tournaments open for registration (or not past late-reg) come first, soonest first.
-function tournamentOpenFirst(
-  a: { status?: string; start_time: string },
-  b: { status?: string; start_time: string }
-): number {
-  const rank = (s?: string) => {
-    const u = (s || '').toUpperCase();
-    if (
-      ['REGISTERING', 'OPEN', 'PENDING', 'ANNOUNCED', 'LATE_REG', 'LATE_REGISTRATION'].includes(u)
-    )
-      return 0;
-    // A multi-day event between days sorts with the events under way.
-    if (u === 'RUNNING' || u === 'IN_PROGRESS' || u === 'BAGGED') return 1;
-    return 2;
+// Dan 2026-12-26: tournaments in late registration appear at the very top of
+// the game lobby (under pins/favorites) until late reg closes, not at the
+// bottom. Because production writes status='RUNNING' while late reg is open,
+// derive the live status via tournamentStatus() instead of matching raw strings.
+function tournamentOpenFirst(a: TournamentData, b: TournamentData, now: number): number {
+  const rank = (t: TournamentData) => {
+    const key = tournamentStatus(t as unknown as LobbyTournamentRow, now).key;
+    if (key === 'late_reg') return 0;
+    if (key === 'starting_soon' || key === 'registering' || key === 'open') return 1;
+    // A registration-closed running or multi-day bagged event sorts at the bottom.
+    if (key === 'running' || key === 'waitlist' || key === 'full') return 2;
+    return 3;
   };
-  const r = rank(a.status) - rank(b.status);
+  const r = rank(a) - rank(b);
   if (r !== 0) return r;
   return new Date(a.start_time).getTime() - new Date(b.start_time).getTime();
 }
@@ -4536,9 +4535,19 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           return Number.isFinite(ms) ? ms : Number.MAX_SAFE_INTEGER;
         };
         return rows.sort((a, b) => {
-          const ea = stillEnterable(a) ? 0 : 1;
-          const eb = stillEnterable(b) ? 0 : 1;
-          if (ea !== eb) return ea - eb;
+          const sa =
+            tournamentStatus(a as unknown as LobbyTournamentRow, windowNow).key === 'late_reg'
+              ? 0
+              : stillEnterable(a)
+                ? 1
+                : 2;
+          const sb =
+            tournamentStatus(b as unknown as LobbyTournamentRow, windowNow).key === 'late_reg'
+              ? 0
+              : stillEnterable(b)
+                ? 1
+                : 2;
+          if (sa !== sb) return sa - sb;
           return at(a) - at(b) || cmpBuyIn(a, b) || cmpPlayersTourn(a, b) || cmpNameTourn(a, b);
         });
       }
@@ -4546,7 +4555,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       default:
         return rows.sort(
           (a, b) =>
-            tournamentOpenFirst(a, b) ||
+            tournamentOpenFirst(a, b, windowNow) ||
             cmpBuyIn(a, b) ||
             cmpPlayersTourn(a, b) ||
             cmpNameTourn(a, b)

@@ -602,9 +602,8 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    APPROVED CLUB ARENA WALLET + BBJ ART
    ---------------------------------------------------------------------------
-   The artwork owns each icon, title and frame. Values remain live DOM text in
-   the intentionally blank value bays. This file is imported by DynamicWallet
-   only, so no global or poker-table button can inherit these rules.
+   Icon, label and amount share a single thin edge. Cashier supplies its own
+   layout when the artwork slot is absent.
 ═══════════════════════════════════════════════════════════════════════════ */
 .dw__row--wallet-art {
   position: relative;
@@ -628,17 +627,54 @@
   background: transparent;
 }
 
+.dw__row.dw__row--wallet-art:has(.dw__row-picture) {
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1px #4389c9;
+  background: linear-gradient(110deg, #103966, #03132c 70%);
+}
 .dw__row--wallet-art .dw__row-picture {
   position: absolute;
-  inset: 0;
-  z-index: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
+  inset: 9% auto 9% 2%;
+  width: 14%;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  display: grid;
+  place-items: center;
+  color: #82d9ff;
   pointer-events: none;
-  user-select: none;
 }
-
+.dw__row-picture svg {
+  width: 80%;
+  height: 80%;
+}
+.dw__row--wallet-art:has(.dw__row-picture) .dw__row-label {
+  position: absolute;
+  inset: 0 auto 0 18%;
+  display: flex;
+  flex-direction: row;
+  letter-spacing: normal;
+  text-transform: none;
+  align-items: center;
+  width: 33%;
+  height: auto;
+  margin: 0;
+  clip: auto;
+  clip-path: none;
+  white-space: normal;
+  color: #eef8ff;
+  font:
+    italic 800 clamp(10px, 4.3cqw, 18px)/1.08 Inter,
+    system-ui,
+    sans-serif;
+  text-align: left;
+}
+.dw__row--wallet-art:has(.dw__row-picture) .dw__plus {
+  opacity: 1;
+  color: #91ddff;
+  background: transparent;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+}
 .dw__row--wallet-art .dw__row-shell {
   width: 100%;
   height: 100%;
@@ -819,4 +855,27 @@
   text-shadow:
     0 2px 2px #000,
     0 0 8px rgba(82, 167, 255, 0.2);
+}
+
+img.dw__bbj-shell {
+  object-fit: cover;
+  filter: brightness(0.37);
+  border-radius: 10px;
+}
+.dw__bbj-shell + .dw__bbj-label {
+  inset: 0 auto 0 3%;
+  width: 36%;
+  height: auto;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  clip: auto;
+  clip-path: none;
+  white-space: normal;
+  color: white;
+  font:
+    italic 800 clamp(10px, 6cqw, 21px)/1.12 Inter,
+    system-ui,
+    sans-serif;
+  text-align: left;
 }

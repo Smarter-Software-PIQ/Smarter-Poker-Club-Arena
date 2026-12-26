@@ -532,10 +532,12 @@
   width: 100%;
   box-sizing: border-box;
   border: 10px solid transparent;
-  border-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png') 26 fill / 10px
-    stretch;
+  border-radius: 8px;
+  outline: 1px solid #3586c9;
+  outline-offset: -1px;
   padding: 6px 8px;
   min-width: 0;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
 }
 .crashHistory .strip {
   box-sizing: border-box;
