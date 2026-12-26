@@ -240,6 +240,7 @@ export function trialReceiptRows(
     const horses = hand.roster.filter((p) => p.isHorse === true).map((p) => p.userId);
     const bb = Number(hand.bigBlind);
     if (horses.length === 0 || !(bb > 0)) return [];
+    const contributions = hand.contributions;
     const seen = new Set<string>();
     const rows: TrialReceiptRow[] = [];
     for (const r of receipts) {
@@ -251,9 +252,13 @@ export function trialReceiptRows(
         if (counted.includes(w.userId) && Number.isFinite(Number(w.amount)))
           paid += Number(w.amount);
       const before = r.personLive ? r.horseInvestedBefore : r.ownInvestedBefore;
-      const fromNode = paid - horsesInvested(hand.contributions, counted) + before;
+      const fromNode = paid - horsesInvested(contributions, counted) + before;
       if (!Number.isFinite(fromNode)) continue;
-      const luck = runoutLuck(hand.facts, counted);
+      // a Horse that never put a chip in has no fact and no luck; asking for its fact would lose the whole hand's
+      const inThePot = counted.filter(
+        (id) => (Number(contributions.get(id)) || 0) > 0 || hand.paid.some((w) => w.userId === id)
+      );
+      const luck = runoutLuck(hand.facts, inThePot);
       rows.push({
         hand_id: handId.toLowerCase(),
         trial_id: r.trialId,

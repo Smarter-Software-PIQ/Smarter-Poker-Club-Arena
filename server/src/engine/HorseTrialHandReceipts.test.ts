@@ -146,6 +146,14 @@ describe('the outcome', () => {
       luck_removed: true,
     });
   });
+  it('a Horse that folded without a chip in has no fact, and the luck is still removed', () => {
+    const roster = [...hand().roster, { userId: 'h3', isHorse: true }];
+    const facts = [fact('h1', -30, 1, true), fact('h2', -20), fact('p1', 50, 19, true)];
+    expect(trialReceiptRows(HAND, noted([R, node()]), hand({ roster, facts }))[0]).toMatchObject({
+      luck_free_chips: 23,
+      luck_removed: true,
+    });
+  });
   it('an all-in whose equity was not recorded, or no facts, keeps its plain net and says so', () => {
     const owed = { ...fact('h1', 0), all_in_equity_owed: true };
     for (const facts of [
