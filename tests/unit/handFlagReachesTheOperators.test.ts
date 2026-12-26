@@ -22,18 +22,26 @@ import { join, resolve } from 'node:path';
 import { sliceCall } from '../helpers/sourceWindow';
 
 const ROOT = resolve(__dirname, '../..');
-const migrationText = (needle: string): string => {
+// Read each migration once. Keep the newest match for each independent contract.
+function handFlagSources() {
   const dir = join(ROOT, 'supabase/migrations');
-  const file = readdirSync(dir)
-    .filter((f) => f.endsWith('.sql'))
+  let flagsSql = '';
+  let operatorSql = '';
+  for (const file of readdirSync(dir)
+    .filter((name) => name.endsWith('.sql'))
     .sort()
-    .reverse()
-    .find((f) => readFileSync(join(dir, f), 'utf8').includes(needle));
-  return file ? readFileSync(join(dir, file), 'utf8') : '';
-};
+    .reverse()) {
+    const sql = readFileSync(join(dir, file), 'utf8');
+    if (!flagsSql && sql.includes('CREATE TABLE IF NOT EXISTS public.ca_hand_flags'))
+      flagsSql = sql;
+    if (!operatorSql && sql.includes('FUNCTION public.fn_ca_operator_read_hand')) operatorSql = sql;
+    if (flagsSql && operatorSql) break;
+  }
+  return { flagsSql, operatorSql };
+}
 
 describe('a flag is filed by the player and answered by the club', () => {
-  const flagsSql = migrationText('CREATE TABLE IF NOT EXISTS public.ca_hand_flags');
+  const { flagsSql, operatorSql } = handFlagSources();
 
   it('the table exists, with RLS and no write policy at all', () => {
     expect(flagsSql).toBeTruthy();
@@ -88,7 +96,7 @@ describe('a flag is filed by the player and answered by the club', () => {
   });
 
   it('both card stores are read, so a disputed hand is not empty', () => {
-    const sql = migrationText('FUNCTION public.fn_ca_operator_read_hand');
+    const sql = operatorSql;
     expect(sql).toMatch(/ca_hand_facts/);
     expect(sql).toMatch(/table_hole_cards/);
   });
