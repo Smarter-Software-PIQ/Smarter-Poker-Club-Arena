@@ -154,53 +154,69 @@ export function clearSeatWagers(scaler: HTMLElement) {
       [[...plates, ...settled], loose, scale],
       [[...tightPlates, ...settled], loose, scale],
     ] as const;
-    /** `box` clear of everything, on the felt, every piece reading as its owner's. */
     let overRail: CardBox | null = null;
-    const inFrontOf = (box: CardBox, pieces: CardBox[]): CardBox | null => {
-      for (const [keepOuts, soft, air] of roomiest) {
-        const spot = clearWagerPosition(
-          box,
-          [...keepOuts],
-          [...soft],
-          canvas,
-          air,
-          owner?.box,
-          chairBoxes,
-          pieces
-        );
-        if (spot !== box && !offFelt(spot)) return spot;
+    /** A step over the rail, not a flight to the player's head. */
+    const railIsNear = () =>
+      !!overRail && Math.hypot(overRail.left - rest.left, overRail.top - rest.top) <= rest.height;
+    /** `box` clear of this tier, on the felt, every piece reading as its owner's. */
+    const inFrontOf = (
+      box: CardBox,
+      pieces: CardBox[],
+      [keepOuts, soft, air]: (typeof roomiest)[number]
+    ): CardBox | null => {
+      const spot = clearWagerPosition(
+        box,
+        [...keepOuts],
+        [...soft],
+        canvas,
+        air,
+        owner?.box,
+        chairBoxes,
+        pieces
+      );
+      if (spot !== box) {
+        if (!offFelt(spot)) return spot;
         // Clear and his, but partly over the rail: better than on a stack.
-        if (spot !== box && box === rest) overRail ??= spot;
-        // Unmoved is the answer only when it was already clear.
-        if (
-          spot === box &&
-          !keepOuts.some((other) => covers(box, other)) &&
-          pieces.every((piece) => readsAs(piece, owner?.box, chairBoxes))
-        )
-          return box;
+        if (box === rest) overRail ??= spot;
+        return null;
       }
-      return null;
+      // Unmoved is an answer only when it was already clear, and a badge or card
+      // it lies on is worth leaving the felt for.
+      return !(box === rest && railIsNear()) &&
+        !keepOuts.some((other) => covers(box, other)) &&
+        pieces.every((piece) => readsAs(piece, owner?.box, chairBoxes))
+        ? box
+        : null;
     };
-    let target = inFrontOf(rest, parts);
-    if (!target && parts.length > 1) {
-      // The row does not fit in front of its player as one: the stack takes the
-      // spot, and the ALL IN marker finds its own beside it (below).
-      const stack = wager.querySelector('[data-wager-kind="chips"]')?.getBoundingClientRect();
-      if (stack?.width) {
-        const box = {
-          left: stack.left + back.x,
-          top: stack.top + back.y,
-          width: stack.width,
-          height: stack.height,
+    const stackRect =
+      parts.length > 1
+        ? wager.querySelector('[data-wager-kind="chips"]')?.getBoundingClientRect()
+        : undefined;
+    const stack = stackRect?.width
+      ? {
+          left: stackRect.left + back.x,
+          top: stackRect.top + back.y,
+          width: stackRect.width,
+          height: stackRect.height,
+        }
+      : null;
+    let target: CardBox | null = null;
+    for (const tier of roomiest) {
+      target = inFrontOf(rest, parts, tier);
+      // When the row does not fit in front of its player as one, the stack takes
+      // the spot and the ALL IN marker finds its own beside it (below).
+      const alone = target || !stack ? null : inFrontOf(stack, [stack], tier);
+      if (alone && stack)
+        target = {
+          ...rest,
+          left: rest.left + alone.left - stack.left,
+          top: rest.top + alone.top - stack.top,
         };
-        const spot = inFrontOf(box, [box]);
-        if (spot)
-          target = {
-            ...rest,
-            left: rest.left + spot.left - box.left,
-            top: rest.top + spot.top - box.top,
-          };
-      }
+      // A looser tier may lie on a badge or a card; a few pixels over the rail
+      // is the better of the two.
+      if (target && railIsNear() && details.some((detail) => covers(target!, detail)))
+        target = overRail;
+      if (target) break;
     }
     // No such spot either (a short window leaves the top chair a few pixels
     // between its plate and the pot): beside its own chair box, clear of
@@ -226,7 +242,7 @@ export function clearSeatWagers(scaler: HTMLElement) {
       });
     } else settled.push(target);
     positions.set(wager, target);
-    if (target === rest) {
+    if (Math.hypot(target.left - rest.left, target.top - rest.top) < 0.05) {
       release(wager);
       continue;
     }
