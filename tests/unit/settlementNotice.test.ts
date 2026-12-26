@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { settlementNotice } from '../../src/utils/settlementNotice';
+import { sliceBlockAfter } from '../helpers/sourceWindow';
 
 describe('what a player is told when a hand does not settle normally', () => {
   it('says a hand was voided only when the engine says so', () => {
@@ -35,7 +36,6 @@ describe('what a player is told when a hand does not settle normally', () => {
 
   it('is what the table shows', () => {
     const page = readFileSync('src/pages/TablePage.tsx', 'utf8');
-    const at = page.indexOf("case 'SETTLEMENT_STATUS'");
-    expect(page.slice(at, at + 600)).toContain('settlementNotice(');
+    expect(sliceBlockAfter(page, "case 'SETTLEMENT_STATUS':")).toContain('settlementNotice(');
   });
 });
