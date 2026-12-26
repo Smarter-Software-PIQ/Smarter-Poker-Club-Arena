@@ -627,3 +627,9 @@ it('ends a request nobody answers with Try Again, not with waiting', async () =>
     vi.useRealTimers();
   }
 });
+
+it('the games carry the task line without the task list: it loads when a player is short', () => {
+  const line = readFileSync('src/components/lobby/EasyTaskOffer.tsx', 'utf8');
+  expect(line).toContain("import('../../lib/earnDiamondsFeed')");
+  expect(line).not.toMatch(/^import (?!type )[^;]*earnDiamondsFeed/m);
+});

@@ -29,3 +29,5 @@ The easy task shows nothing beside a running table, during a round, while a won 
 - **A list that could not be read said 0.** It says no count.
 
 Pinned by `tests/tasks-come-at-the-right-moment.law.test.tsx` and `tests/unit/screenshotProof.test.ts`.
+
+The line loads the task list only when a player is short (found by the Diamond playfield check before release). The first version imported it with the page, so every game carried the task list and its sign-in code, and the preview board, which has neither, drew nothing.

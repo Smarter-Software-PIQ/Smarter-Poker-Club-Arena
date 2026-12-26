@@ -1,12 +1,7 @@
 import { useEffect, useState } from 'react';
 import { IS_NATIVE_BUILD } from '../../lib/appBase';
 import { readLocalSession } from '../../lib/authUtils';
-import {
-  easyTaskNow,
-  microTaskPath,
-  readPlayerTasks,
-  type EarnOffer,
-} from '../../lib/earnDiamondsFeed';
+import type { EarnOffer } from '../../lib/earnDiamondsFeed';
 import './EasyTaskOffer.css';
 
 /** The task page would take a player off a table still being played. */
@@ -31,24 +26,29 @@ export default function EasyTaskOffer({
   onOpen: (path: string) => void;
 }) {
   const player = userId ?? readLocalSession()?.userId;
-  const [task, setTask] = useState<EarnOffer | null>(null);
+  const [offer, setOffer] = useState<{ task: EarnOffer; path: string } | null>(null);
   useEffect(() => {
-    setTask(null);
+    setOffer(null);
     if (!player || IS_NATIVE_BUILD) return;
     let current = true;
-    readPlayerTasks(player).then(
-      (feed) => current && setTask(easyTaskNow(feed)),
-      () => undefined
-    );
+    // Loaded here, not with the page: the games and the table results carry this
+    // line, and a player who is not short must not download the task list for it.
+    import('../../lib/earnDiamondsFeed')
+      .then(async ({ easyTaskNow, microTaskPath, readPlayerTasks }) => {
+        const task = easyTaskNow(await readPlayerTasks(player));
+        if (current && task) setOffer({ task, path: microTaskPath(task.id, clubId) });
+      })
+      .catch(() => undefined);
     return () => {
       current = false;
     };
-  }, [player]);
+  }, [player, clubId]);
   if (!player || IS_NATIVE_BUILD || playingATable()) return null;
+  const task = offer?.task;
   return (
     <div className="easy-task">
       {task && (
-        <button type="button" onClick={() => onOpen(microTaskPath(task.id, clubId))}>
+        <button type="button" onClick={() => onOpen(offer.path)}>
           <b>
             Earn {task.payoutDiamonds.toLocaleString('en-US')}{' '}
             {task.payoutDiamonds === 1 ? 'Diamond' : 'Diamonds'}{' '}
