@@ -19,7 +19,7 @@ import { parse } from 'yaml';
 // @ts-expect-error plain ESM CI module
 import { ENOUGH, LIMITS, judge, settle } from '../scripts/release/tournament-load/judge.mjs';
 // @ts-expect-error plain ESM CI module
-import { statusOf } from '../scripts/release/tournament-load/report.mjs';
+import { statusOf, summaryOf } from '../scripts/release/tournament-load/report.mjs';
 
 const DIR = 'scripts/release/tournament-load';
 const SHA = '831afa962e2d92aec43f1d12182a98c121945cbf';
@@ -120,6 +120,18 @@ describe('the verdict', () => {
     ['a short field', healthy, { ...healthy, players: ENOUGH.players - 1 }],
   ])('cannot tell from %s', (_name, serving, candidate) => {
     expect(judge(serving, candidate).verdict).toBe('could_not_tell');
+  });
+
+  it('reports the database replies each engine lost, and never judges by them', () => {
+    const [serving, candidate] = [
+      { ...healthy, lostReplies: 0 },
+      { ...healthy, lostReplies: 9 },
+    ];
+    const result = judge(serving, candidate);
+    expect(result.verdict).toBe('pass');
+    expect(summaryOf({ ...result, serving, candidate }, 'c'.repeat(40), 's'.repeat(40))).toContain(
+      '| Lost database replies | 0 | 9 |'
+    );
   });
 
   it('is slow only when two plays say so', () => {
