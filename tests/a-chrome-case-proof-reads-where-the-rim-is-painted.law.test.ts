@@ -46,13 +46,17 @@ describe('a chrome-case proof reads where the rim is painted', () => {
       spec.indexOf('async function expectSpadeConsoleCase'),
       spec.indexOf('async function expectNoRawBackendCopy')
     );
-    expect(proof).toContain("expect(page).toHaveCSS('border-image-source', /chrome-case/)");
-    for (const frame of ['frame', 'console']) {
-      expect(proof).toContain(`expect(${frame}).toHaveCSS('border-image-source', SPADE_RIM)`);
+    // The rim is what the page bodies are drawn with now, read from the tokens that draw it.
+    const tokens = read('src/styles/club-engine.css').split('/* Matte Silver V2.')[1];
+    const outline = /--sd-body-outline: (\d+px) solid (#[0-9a-f]{6});/.exec(tokens)!;
+    const rgb = [1, 3, 5].map((at) => parseInt(outline[2].slice(at, at + 2), 16)).join(', ');
+    expect(tokens).toContain('--sd-body-image: none;');
+    expect(spec).toContain("expect(surface).toHaveCSS('border-image-source', 'none')");
+    expect(spec).toContain(`expect(surface).toHaveCSS('outline-width', '${outline[1]}')`);
+    expect(spec).toContain(`expect(surface).toHaveCSS('outline-color', 'rgb(${rgb})')`);
+    for (const frame of ['page', 'frame', 'console']) {
+      expect(proof).toContain(`expectMatteSilverRim(${frame})`);
     }
-    expect(spec).toContain(
-      String.raw`const SPADE_RIM = /\/assets\/club-buttons\/console\/smarterdesign-v1\/chrome-case/`
-    );
     expect(spec).not.toMatch(/getComputedStyle\(element, '::before'\)\.borderImageSource/);
   });
 

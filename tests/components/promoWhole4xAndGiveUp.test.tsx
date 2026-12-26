@@ -48,6 +48,24 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe('free chips that go back unless he plays', () => {
+  it('names the day and the chips, and says nothing when there are none', () => {
+    mocks.summary = parsePromoPlayThrough({
+      ...answer,
+      unplayed_back_at: '2027-01-02T22:28:38.44+00:00',
+      unplayed_back_chips: 25,
+    });
+    show();
+    expect(
+      screen.getByText('Play One Hand Or Event Before January 2, Or 25.00 Free Chips Go Back.')
+    ).toBeInTheDocument();
+    cleanup();
+    mocks.summary = parsePromoPlayThrough(answer);
+    show();
+    expect(screen.queryByText(/Free Chips Go Back\./)).toBeNull();
+  });
+});
+
 describe('the whole 4x and Give Up Promo', () => {
   it('names one figure: all the fees left, for all the free chips', () => {
     render(

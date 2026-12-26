@@ -235,6 +235,12 @@ function PromoPlayThroughDetails({
           Original Fund
         </span>
       )}
+      {summary.unplayed_back_at && (summary.unplayed_back_chips ?? 0) > 0 && (
+        <strong>
+          Play One Hand Or Event Before {goBackDay(summary.unplayed_back_at)}, Or{' '}
+          {formatWalletChips(summary.unplayed_back_chips ?? 0)} Free Chips Go Back.
+        </strong>
+      )}
       {active && summary.next_expiry_at && (
         <span>Next Expiry: {new Date(summary.next_expiry_at).toLocaleDateString()}</span>
       )}
@@ -242,6 +248,15 @@ function PromoPlayThroughDetails({
       <PromoRulesInlineLink label="How Promo Chips Work" className="promo-progress__rules-link" />
     </div>
   );
+}
+
+/** The day the notice names, on the clock the notice names it by. */
+function goBackDay(at: string): string {
+  return new Date(at).toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'America/Chicago',
+  });
 }
 
 function hasSourceReviewHold(summary: PromoPlayThroughSummary): boolean {

@@ -182,7 +182,14 @@ async function visibleRoot(page: Page, selector: string): Promise<Locator> {
 // A wallet scope change can replace a visible case while a style is being
 // read. A detached element reports an empty computed style. Assert the live
 // locator's own border image for all three surfaces.
-const SPADE_RIM = /\/assets\/club-buttons\/console\/smarterdesign-v1\/chrome-case/;
+// Matte Silver V2 (#14613, 2026-12-26): a case in a page body wears a thin silver
+// outline, and the chrome-case art is kept only in headers and footers.
+async function expectMatteSilverRim(surface: Locator): Promise<void> {
+  await expect(surface).toHaveCSS('border-image-source', 'none');
+  await expect(surface).toHaveCSS('outline-style', 'solid');
+  await expect(surface).toHaveCSS('outline-width', '2px');
+  await expect(surface).toHaveCSS('outline-color', 'rgb(163, 178, 190)');
+}
 
 /** A console page off the table (PR #12299, 2026-11-28): SpadeConsole renders in
  *  its #SmarterDesign skin, a thin chrome case whose rim is the smarterdesign
@@ -193,19 +200,19 @@ async function expectSpadeConsoleCase(root: Locator): Promise<void> {
   await expect(frame).toBeVisible();
   await expect(frame).toHaveAttribute('data-console-skin', 'smarterdesign');
   await expect(frame.locator('.sc__head').first()).toBeVisible();
-  await expect(frame).toHaveCSS('border-image-source', SPADE_RIM);
+  await expectMatteSilverRim(frame);
 }
 
-/** The arena chrome case: its rim is the chrome-case art laid by border-image. */
+/** The arena chrome case: its rim is the Matte Silver outline. */
 async function expectArenaCase(root: Locator): Promise<void> {
   const page = root.locator('.arena-case:visible').first();
   await expect(page).toBeVisible();
-  await expect(page).toHaveCSS('border-image-source', /chrome-case/);
+  await expectMatteSilverRim(page);
   // The shared console keeps its title classes inside the arena's chrome case.
   // Prove the nested skin and its real rim, rather than banning that title.
   for (const console of await root.locator('.sc:visible').all()) {
     await expect(console).toHaveAttribute('data-console-skin', 'smarterdesign');
-    await expect(console).toHaveCSS('border-image-source', SPADE_RIM);
+    await expectMatteSilverRim(console);
   }
 }
 

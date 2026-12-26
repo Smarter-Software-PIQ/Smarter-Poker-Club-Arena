@@ -58,6 +58,25 @@ const FOLLOW_UP = `
     check (kind in ('idle_7d','idle_48h','can_cash_out','payout_due','weekly_report','follow_up'));
   create or replace function fn_ca_promo_send_follow_up_notices(p_limit integer default 1) returns integer language sql as 'select 0';
   ${/CREATE OR REPLACE FUNCTION public\.fn_ca_promo_expire_principal\([\s\S]*?AS (\$\w*\$)[\s\S]*?\1;/.exec(FOLLOW?.sql ?? '')?.[0] ?? "do $$begin raise exception 'the follow-up job is missing'; end$$;"}`;
+/** The notice's words and what a player's own wallet page reads, as production last had them. */
+const WORDS_AND_PAGE = [
+  'smarter_private.promo_rule_words',
+  'public.fn_ca_my_promo_play_through',
+  'public.fn_ca_my_promo_play_through_refresh',
+]
+  .map((name) => {
+    const made = migrationCorpus().flatMap((m) => [
+      ...m.sql.matchAll(
+        new RegExp(
+          `CREATE (?:OR REPLACE )?FUNCTION ${name.replace('.', '\\.')}\\([\\s\\S]*?AS (\\$\\w*\\$)[\\s\\S]*?\\1;`,
+          'g'
+        )
+      ),
+    ]);
+    if (!made.length) throw new Error(`${name} not found`);
+    return made.at(-1)![0].replace(/^CREATE FUNCTION/, 'CREATE OR REPLACE FUNCTION');
+  })
+  .join('\n');
 let now: PromoStory;
 
 beforeAll(() => {
@@ -76,6 +95,8 @@ beforeAll(() => {
   now.migrate('_every_way_out_follows_the_promo_chips_after_a_deposit.sql');
   now.migrate('_promo_limits_are_the_same_for_everyone_and_the_return_job_as.sql');
   now.migrate(RULE);
+  now.play(WORDS_AND_PAGE);
+  now.migrate('_a_free_chip_notice_says_when_unplayed_chips_go_back.sql');
 }, 240_000);
 afterAll(() => now?.stop());
 
@@ -134,6 +155,28 @@ it('a buy-in his own chips cover never reads the fee history, and the answer is 
     returns numeric language plpgsql as $f$begin raise exception 'the fee history was read'; end$f$;`;
   expect(sit(200, 300, named)).toBeNull();
   expect(sit(201, 300, named)).toContain('the fee history was read');
+});
+
+it('the notice and the wallet page both say when unplayed free chips go back', () => {
+  now.play(`select l_new('fresh'); select l_promo('fresh',25);`);
+  const day = now.play(
+    `select to_char((granted_at+interval '7 days') at time zone 'America/Chicago','FMMonth FMDD')
+       from ca_promo_play_through_grants where user_id=lu('fresh');`
+  );
+  const words = () =>
+    now.play(`select smarter_private.promo_rule_words('received',cl(),lu('fresh'),
+      array(select id from ca_promo_play_through_grants where user_id=lu('fresh')),null,25,100);`);
+  expect(words()).toContain(` Play One Hand Or Event Before ${day}, Or They Go Back.`);
+  const page = () =>
+    now.play(`select j->>'unplayed_back_chips'||'|'||coalesce(to_char((j->>'unplayed_back_at')::timestamptz
+      at time zone 'America/Chicago','FMMonth FMDD'),'') from smarter_private.promo_unplayed_back(cl(),lu('fresh')) j;`);
+  expect(page()).toBe(`25.00|${day}`);
+  // A wheel prize never goes back early, so its notice does not say so.
+  now.play(
+    `update ca_promo_play_through_grants set source_kind='wheel_prize' where user_id=lu('fresh');`
+  );
+  expect(words()).not.toContain('Go Back');
+  expect(page()).toBe('0|');
 });
 
 it('an empty copy of the database gets its settings row, with the limit in it', () => {
