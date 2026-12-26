@@ -4,10 +4,14 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  EMIT_COMMAND,
   EMIT_HEAP_CEILING_MIB,
+  EMIT_HEAP_WARN_MIB,
   HEADROOM_MARGIN_MIB,
+  WHAT_TO_DO,
   boundFromDockerfile,
   peakFromTraceGc,
+  verdictOf,
 } from './engine-emit-heap-headroom.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -56,4 +60,24 @@ test('the runtime program is compiled as isolated modules, so the emit never con
   const emit = JSON.parse(readFileSync(join(root, 'server/tsconfig.emit.json'), 'utf8'));
   assert.equal(emit.extends, './tsconfig.runtime.json');
   assert.notEqual(emit.compilerOptions.isolatedModules, false);
+});
+
+test('the check runs the command the image runs, word for word', () => {
+  const dockerfile = readFileSync(join(root, 'server/Dockerfile'), 'utf8');
+  const bound = boundFromDockerfile(dockerfile);
+  const run = dockerfile
+    .split('\n')
+    .find((l) => l.startsWith('RUN ') && l.includes('--max-old-space-size='));
+  assert.equal(run, `RUN ulimit -c 0 && node --max-old-space-size=${bound} ${EMIT_COMMAND}`);
+});
+
+test('it warns at half the ceiling, long before anybody is refused, and says what to do', () => {
+  assert.equal(EMIT_HEAP_WARN_MIB, 512);
+  assert.ok(EMIT_HEAP_CEILING_MIB - EMIT_HEAP_WARN_MIB >= 100);
+  assert.equal(verdictOf({ ok: true }), 'ok');
+  assert.equal(verdictOf({ ok: false }, { ok: true }), 'warn');
+  assert.equal(verdictOf({ ok: false }, { ok: false }), 'fail');
+  assert.equal(verdictOf({ ok: false }), 'fail');
+  assert.match(WHAT_TO_DO, /emit-engine\.mjs/);
+  assert.match(WHAT_TO_DO, /Do not raise/);
 });

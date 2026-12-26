@@ -278,6 +278,8 @@ Follow the operating law's failure classification immediately. Repair build/test
 
 ## When two publications wait
 
+Merges publish in two lanes, taken in turn. Each lane runs one publication and keeps the newest one waiting; an older waiting one is ended before it uses a machine and shows as cancelled. Nothing is lost: a publication ships main as it is when it starts, so it carries every commit whose run was ended. Do not rerun a cancelled one.
+
 Every publication ships the whole of main, so a newer one contains the older one. A waiting publication ends early, green, when a newer one that carries it is already proven: its client tests passed, its bundle is built and it still holds its place (`scripts/ci/publish-superseded-by-newer.mjs`). It looks before its tests and build, and again before it asks for the production lock. A newer one that is still testing, that failed, or that changes something the origin's own gates read ends nobody, so good work is never stranded behind a broken newest. Nothing is cancelled, and a publication already uploading always finishes.
 
 ## When the published client locks players out

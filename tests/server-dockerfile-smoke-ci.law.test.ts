@@ -80,7 +80,12 @@ describe('server/Dockerfile shift-left build and hist215 native smoke check', ()
 
     // Builder stage owns devDependencies + TypeScript emit.
     expect(builderStage).toContain('npm ci --include=dev');
-    expect(builderStage).toContain('tsc --project tsconfig.emit.json');
+    // in batches (2026-12-25): one tsc program of every file needed the whole builder heap
+    expect(builderStage).toContain('COPY scripts/emit-engine.mjs ./scripts/');
+    expect(builderStage).toMatch(
+      /^RUN .*\.\/scripts\/emit-engine\.mjs --project tsconfig\.emit\.json$/m
+    );
+    expect(builderStage).not.toMatch(/^RUN .*typescript\/bin\/tsc/m);
 
     // Final runtime stage installs production deps directly, never devDependencies,
     // restores the committed lockfile after prune, copies dist + native addons +
