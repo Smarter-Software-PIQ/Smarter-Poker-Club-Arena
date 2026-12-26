@@ -73,6 +73,7 @@ describe('workflow concurrency guards runner capacity without risking production
         'retain-runtime',
         'publish-to-app',
         'publish-to-origin',
+        'undo-client',
         'publish-record-gateway',
         'bootstrap-record-gateway',
         'install-record-gateway-credentials',

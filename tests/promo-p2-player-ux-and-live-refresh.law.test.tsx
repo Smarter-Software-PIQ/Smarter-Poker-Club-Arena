@@ -354,7 +354,7 @@ describe('CashoutRequestModal Track C UX', () => {
     expect(timelinePanel.textContent).toContain('Agent Note: Verify handle first');
   });
 
-  it('lets a promo-only player cash out what a paid quarter unlocked, inside his 10x limit', async () => {
+  it('lets a promo-only player cash out what he already paid for, inside his 10x limit', async () => {
     mocks.rpc.mockImplementation((fn: string) => {
       if (fn === 'fn_ca_my_promo_play_through_refresh') return makeRpcQuery(makePromoPayload());
       if (fn === 'fn_ca_my_cashout_timeline')

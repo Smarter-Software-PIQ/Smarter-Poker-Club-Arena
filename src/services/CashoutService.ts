@@ -192,7 +192,7 @@ function definitiveCashoutRefusal(
       error.hint === 'promo_winnings_play_through_locked')
   ) {
     return new CashoutRefusedError(
-      'This Cashout Includes Locked Promo Chips. They Unlock In Equal Steps As You Pay 4x In Fees.',
+      'This Cashout Includes Locked Promo Chips. Pay 4x Their Amount In Fees To Cash Them Out.',
       code,
       error.hint,
       context
@@ -710,9 +710,6 @@ async function mutateCashout(
           assertCashoutCurrent(context);
           refused.message =
             `This Cashout Includes Locked Promo Chips. Withdrawable Balance: ${formatWalletChips(summary.cashable)} Chips. ` +
-            ((summary.next_unlock_chips ?? 0) > 0
-              ? `${formatWalletChips(summary.next_unlock_fees ?? 0)} More In Fees Unlocks Your Next ${formatWalletChips(summary.next_unlock_chips ?? 0)}. `
-              : '') +
             `${formatWalletChips(summary.fee_remaining)} More In Fees Unlocks All Your Free Chips.` +
             ((summary.profit_fee_remaining ?? 0) > 0
               ? ` Your Winnings Unlock At ${formatWalletChips(summary.profit_fee_remaining ?? 0)} More.`
