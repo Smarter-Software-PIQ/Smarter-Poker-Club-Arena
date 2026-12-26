@@ -238,6 +238,27 @@ it("a deposit message is the day's one promo message, and waits for tomorrow if 
   expect(now.play(`select fn_promo_told_today(lu('busy'));`)).toBe('t');
 });
 
+it('a deposit question is asked only of the few it can matter to, never of everyone', () => {
+  // On 2026-12-26 production refused this migration: the question reads a player's ledger, and the
+  // planner asked it of all 98,919 promos, Horses included, before narrowing to the few it needed.
+  now.play(`select l_new('horse'); select l_promo('horse',100); select l_played('horse', interval '1 hour');
+    select l_fee('horse',400); select l_settle('horse'); update profiles set is_horse=true where id=lu('horse');
+    select l_new('poor'); select l_promo('poor',10); select l_played('poor', interval '1 hour');
+    select l_new('rich'); select l_promo('rich',10); select l_played('rich', interval '1 hour');
+    update club_members set chip_balance=45 where user_id=lu('rich');
+    create table asked(who uuid);
+    alter function fn_ca_net_deposits(uuid,uuid) rename to net_deposits_in_force;
+    create function fn_ca_net_deposits(p_club_id uuid, p_user_id uuid) returns numeric language plpgsql as
+      $$begin insert into asked values(p_user_id); return net_deposits_in_force(p_club_id,p_user_id); end$$;
+    select fn_ca_promo_send_play_notices(50);`);
+  const asked = (who: string) =>
+    Number(now.play(`select count(*) from asked where who=lu('${who}');`));
+  expect(asked('rich')).toBeGreaterThan(0);
+  expect([asked('horse'), asked('poor')]).toEqual([0, 0]);
+  now.play(`drop function fn_ca_net_deposits(uuid,uuid);
+    alter function net_deposits_in_force(uuid,uuid) rename to fn_ca_net_deposits;`);
+});
+
 describe('who deposits', () => {
   const ask = (who: string) =>
     JSON.parse(
