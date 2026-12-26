@@ -144,6 +144,24 @@ describe('one publication transaction follows parallel preparation', () => {
       const job = caller.jobs[key] ?? client.jobs[key] ?? transaction.jobs[key];
       expect(job).toBeDefined();
       const body = { ...job };
+      // 2026-12-25: every checkout has a limit of its own, and the ones on the way to players get
+      // one fresh try. Exercised by tests/a-hung-checkout-never-holds-publishing.law.test.ts;
+      // taken out here so every other byte still answers to its reviewed fingerprint.
+      const checkouts = (body.steps ?? []).filter((step: any) =>
+        /^actions\/checkout@/.test(step.uses ?? '')
+      );
+      for (const step of checkouts) expect(step['timeout-minutes']).toBeLessThanOrEqual(5);
+      const again = 'Check out once more when the first try did not finish';
+      body.steps = (body.steps ?? [])
+        .filter((step: any) => step.name !== again)
+        .map((step: any) => {
+          if (!checkouts.includes(step)) return step;
+          const { 'timeout-minutes': _limit, ...plain } = step;
+          if (checkouts.length === 1) return plain;
+          const { id, 'continue-on-error': forgiven, ...first } = plain;
+          expect([id, forgiven]).toEqual(['source', true]);
+          return first;
+        });
       if (key === 'client-tests' || key === 'build-and-store') {
         const prior = key === 'client-tests' ? 20 : 30;
         expect(body['timeout-minutes']).toBe(prior * 2);
