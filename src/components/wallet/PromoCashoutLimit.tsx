@@ -1,5 +1,5 @@
 /**
- * What is left of the 10x promo limit, in the wallet and not only on the
+ * What is left of the promo cashout limit, in the wallet and not only on the
  * cashout form, with the deposit that ends it (Dan 2026-12-25). It says nothing
  * to a player the limit does not hold.
  */

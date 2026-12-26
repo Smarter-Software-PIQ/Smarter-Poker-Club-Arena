@@ -1244,7 +1244,7 @@ function CashoutRequestContent({
                     {promoCapRemaining > 0 ? 'Pass' : 'Blocked'}
                   </span>
                   <span className="cro-checklist__text">
-                    {`${formatWalletChips(promoCapRemaining)} Chips Left Of The 10x Promo Limit${
+                    {`${formatWalletChips(promoCapRemaining)} Chips Left Of Your Promo Cashout Limit${
                       capLiftsAt !== null && capLiftsAt > 25
                         ? `. It Ends Once You Have Deposited ${formatWalletChips(capLiftsAt)}`
                         : ''

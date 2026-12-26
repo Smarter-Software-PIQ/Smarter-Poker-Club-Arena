@@ -442,7 +442,7 @@ describe('CashoutRequestModal Track C UX', () => {
       )
     );
     expect(screen.getByTestId('checklist-promo-cap').textContent).toContain(
-      '275.00 Chips Left Of The 10x Promo Limit. It Ends Once You Have Deposited 100'
+      '275.00 Chips Left Of Your Promo Cashout Limit. It Ends Once You Have Deposited 100'
     );
     // The amount decides who approves it, so the line under the button follows it.
     const amount = screen.getByLabelText('Amount');
