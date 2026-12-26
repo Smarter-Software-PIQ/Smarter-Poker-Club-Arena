@@ -142,7 +142,7 @@ tests:
               severity: warning
               component: database
             exp_annotations:
-              summary: 'Database replies are arriving late (40 in two minutes)'
+              summary: 'Database replies are arriving late (35 in two minutes)'
               description: |
                 The game server is sending requests again because their replies are
                 late. Tables are still dealing on the second answer. If this keeps
