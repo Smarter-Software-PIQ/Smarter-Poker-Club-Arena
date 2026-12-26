@@ -330,17 +330,11 @@ for (const [name, width, height] of SIZES) {
 
 /* A replay draws the same felt with its own pass, and is what players open to
    settle whose bet was whose (ChrisMorgan21, 2026-12-25). */
-for (const [name, width, height] of SIZES)
+for (const [name, width, height] of [...SIZES, ['smallest phone', 320, 568]] as const)
   test(`shared replay, ${name}: every bet and the button read as their own player's`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height });
-    // Known gap (2026-12-26): a replay with no recorded layout is drawn at the
-    // phone's own width with a full-size pot, button and captions, while the
-    // live phone table is laid out 600px wide and scaled. On the smallest phone
-    // the top seats then have no clear spot. Whose bet it is still holds there.
-    const counts = (wrong: string) =>
-      width >= 400 || !/is under the pot|the dealer button covers|touches/.test(wrong);
     for (const button of [1, 3, 5, 6, 8]) {
       const errors = await open(page, `data-surface="shared-replay-nine" data-button="${button}"`);
       await expect(page.locator('.seat__stack')).toHaveCount(9);
@@ -350,7 +344,7 @@ for (const [name, width, height] of SIZES)
       for (let step = 1; step <= 12; step++) {
         await page.keyboard.press('ArrowRight');
         await expect
-          .poll(async () => (await page.evaluate(misreadWagers)).filter(counts).join('; '), {
+          .poll(async () => (await page.evaluate(misreadWagers)).join('; '), {
             message: `${name}, button on seat ${button}, step ${step}`,
             timeout: 5_000,
           })
