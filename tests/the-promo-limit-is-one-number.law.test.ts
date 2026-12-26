@@ -114,6 +114,41 @@ it('the rules are on, and the 7 days count only for chips sent from now', () => 
   ).toBe('t');
 });
 
+it('a buy-in his own chips cover never reads the fee history, and the answer is the same', () => {
+  now.play(`select l_new('sit'); select l_promo('sit',100); select l_dep('sit',50);`);
+  const held = Number(
+    now.play(`select fn_ca_promo_locked_at(cl(),lu('sit'),'player_wallet',lu('sit'))
+      + fn_ca_promo_profit_locked_at(cl(),lu('sit'),'player_wallet',lu('sit'));`)
+  );
+  expect(held).toBe(100);
+  const sit = (chips: number, before = 300, first = '') =>
+    now.refusal(
+      `begin; ${first} select fn_ca_promo_assert_table_funding(cl(),lu('sit'),lt('big'),${before},${chips}); rollback;`
+    );
+  // 300 chips, 100 of them locked: 200 may sit at a big table and 201 may not.
+  expect(sit(200)).toBeNull();
+  expect(sit(201)).toContain('Insufficient Own Chips');
+  expect(sit(1, 100)).toContain('Insufficient Own Chips');
+  // The fee question is replaced by one that fails when asked.
+  const named = `create or replace function fn_ca_promo_locked_at(p_club uuid,p_user uuid,p_kind text,p_entity uuid)
+    returns numeric language plpgsql as $f$begin raise exception 'the fee history was read'; end$f$;`;
+  expect(sit(200, 300, named)).toBeNull();
+  expect(sit(201, 300, named)).toContain('the fee history was read');
+});
+
+it('an empty copy of the database gets its settings row, with the limit in it', () => {
+  const step = migrationCorpus().find((m) => m.name.endsWith(RULE))?.sql ?? '';
+  const policy = /DO \$policy\$[\s\S]*?\$policy\$;/.exec(step)?.[0] ?? '';
+  expect(
+    now
+      .play(
+        `begin; delete from ca_promo_only_policy; ${policy}
+         select count(*)||'/'||max(promo_only_max_cashout_multiplier) from ca_promo_only_policy; rollback;`
+      )
+      .trim()
+  ).toBe('1/100');
+});
+
 it('the database accepts the Terms this app shows', () => {
   now.play(`select l_new('t');`);
   expect(

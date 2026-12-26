@@ -9,3 +9,12 @@ Dan, 2026-12-26: "why would you be waiting until december 28th instead of gettin
 **Why it took a change in seven places.** "10x" was typed into each page. The number is now one constant, `PROMO_CASHOUT_LIMIT_TIMES`. The cashout screen and its refusal say "100x Promo Limit" from it. Four database functions that fell back to 10 now fall back to 100.
 
 **What stops it drifting.** `tests/the-promo-limit-is-one-number.law.test.ts` compares the constant with the newest migration and refuses the number typed into any page.
+
+## What the full-size rehearsal found
+
+- **Sitting down got slower for a player who had deposited.** With the rules on, a buy-in above 0.25/0.50 asks how many
+  of his chips are locked, and that read his whole fee history. Locked chips are never more than the promo chips and
+  winnings he holds, which three index reads give. When his other chips cover the buy-in the history is not read. On
+  250 real promo players the shortcut was never wrong and every one of them skipped the history for a 100 chip buy-in.
+- **The settings row was assumed.** The update refused on a copy of the database with no rows. It now makes the row if
+  it is missing and then sets it.

@@ -14,6 +14,12 @@
 -- Four functions fell back to 10 if the setting were ever unreadable, and three comments still
 -- said 10x. All say what is in force ("MAKE SURE IT SAYS 100X AND NOT 10X ANYWHERE").
 --
+-- With the rules on, a player who has deposited is asked about his promo chips when he sits
+-- above 0.25/0.50, and the full-size ledger showed that question reading the whole fee history
+-- on every such buy-in. What is locked can never be more than the promo chips and winnings he
+-- holds, which three short index reads say. When his other chips cover the buy-in there is no
+-- question left, so the fee history is read only when it can change the answer.
+--
 -- @replaces-md5: public.fn_ca_accept_terms_revision(uuid,text)=082d157fba0d58e25a447770db08a904
 -- @replaces-md5: public.fn_ca_my_cashout_timeline(uuid,integer)=ccc4decebae65108fb47504b2ca38080
 -- @replaces-md5: public.fn_ca_promo_cap_state(uuid)=40dcd1a97efee4db0486fc98b6016c17
@@ -21,6 +27,7 @@
 -- @replaces-md5: public.fn_cashier_player_cashout_verification(uuid,uuid)=c2bec7c80b74052b1c566920bf185adc
 -- @replaces-md5: smarter_private.promo_side_door_guard(uuid)=6c49560a137645698b42a38246e5e638
 -- @replaces-md5: public.fn_ca_promo_expire_principal(integer)=fe63b7edaecc1960ffbb7c1c078e50e7
+-- @replaces-md5: public.fn_ca_promo_assert_table_funding(uuid,uuid,uuid,numeric,numeric)=6e45c97370cccf94773853a44398c4d2
 -- @live-proof: public.fn_ca_promo_rules_follow_chips() AND (SELECT s.promo_only_max_cashout_multiplier = 100 AND s.promo_unplayed_counts_from <= now() FROM public.ca_promo_only_policy s WHERE s.id) AND position('2026-12-28-c47fc49f60793053' in pg_get_functiondef('public.fn_ca_accept_terms_revision(uuid,text)'::regprocedure)) > 0
 
 BEGIN;
@@ -105,7 +112,22 @@ BEGIN
     (10, 'smarter_private.promo_side_door_guard(uuid)', '6c49560a137645698b42a38246e5e638',
      'must still fit the 10x limit', 'must still fit the 100x limit'),
     (11, 'public.fn_ca_promo_expire_principal(integer)', 'fe63b7edaecc1960ffbb7c1c078e50e7',
-     'a Promo-Only run at 10x (#8)', 'a big Promo-Only run (#8)')
+     'a Promo-Only run at 10x (#8)', 'a big Promo-Only run (#8)'),
+    (12, 'public.fn_ca_promo_assert_table_funding(uuid,uuid,uuid,numeric,numeric)', '6e45c97370cccf94773853a44398c4d2',
+     '  v_restricted := public.fn_ca_promo_locked_at(', $new$  -- Locked chips are never more than the promo chips and winnings he holds here. When his
+  -- other chips cover the buy-in, the fee history cannot change the answer and is not read.
+  IF p_amount <= COALESCE(p_before, 0)
+       - COALESCE((SELECT sum(c.amount) FROM public.ca_promo_principal_custody c
+                     JOIN public.ca_promo_play_through_grants g ON g.id = c.grant_id
+                    WHERE c.kind = 'player_wallet' AND c.entity_id = p_user_id AND c.amount > 0
+                      AND g.club_id = p_club_id AND g.user_id = p_user_id), 0)
+       - COALESCE((SELECT sum(c.amount) FROM public.ca_promo_profit_custody c
+                    WHERE c.club_id = p_club_id AND c.user_id = p_user_id
+                      AND c.kind = 'player_wallet' AND c.entity_id = p_user_id AND c.amount > 0), 0)
+       - public.fn_ca_promo_profit_overlap_at(p_club_id, p_user_id, 'player_wallet', p_user_id) THEN
+    RETURN;
+  END IF;
+  v_restricted := public.fn_ca_promo_locked_at($new$)
   ) e(step, fn, preimage, old_text, new_text) ORDER BY step LOOP
     v_fn := v_edit.fn::regprocedure;
     v_def := pg_get_functiondef(v_fn);
@@ -133,6 +155,8 @@ DO $policy$
 DECLARE
   v_rows integer;
 BEGIN
+  -- Every database that has this table has its one row, a new or empty copy included.
+  INSERT INTO public.ca_promo_only_policy (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
   UPDATE public.ca_promo_only_policy s
      SET promo_only_max_cashout_multiplier = 100,
          deposit_keeps_rules_from = LEAST(s.deposit_keeps_rules_from, clock_timestamp()),
@@ -152,6 +176,18 @@ DO $probe$
 BEGIN
   PERFORM * FROM public.fn_ca_promo_cap_state(gen_random_uuid());
   PERFORM public.fn_ca_promo_cashout_eligibility_guard('hold', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 60);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_promo_assert_table_funding
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_promo_assert_table_funding(g.club_id, g.user_id, t.id, 1000000000, 1)
+    FROM (SELECT club_id, user_id FROM public.ca_promo_play_through_grants WHERE closed_at IS NULL LIMIT 1) g,
+         (SELECT id FROM public.tables WHERE big_blind > 0.50 LIMIT 1) t;
+  PERFORM public.fn_ca_promo_assert_table_funding(gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 100, 100);
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
