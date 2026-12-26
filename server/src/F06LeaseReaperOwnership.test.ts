@@ -12,7 +12,7 @@ beforeAll(async () => {
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-placeholder-key');
   ({ GameServer } = await import('./GameServer.js'));
   ({ supabase } = await import('./services/supabase.js'));
-}, 60_000);
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

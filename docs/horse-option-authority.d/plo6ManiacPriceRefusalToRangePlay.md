@@ -37,4 +37,4 @@ If enabled, run `horse-option-switch.mjs set plo6ManiacPriceRefusalToRangePlay o
 
 ## Off Status
 
-- Off status: needs a test. A replay on PLO6 hands with a person facing a measured maniac. No league and no replay was run, and its reach was ruled not met.
+- Off status: dead. Its spot does not arise: in 2,303 PLO6 hands with a person (Dec 4 to 25) it changed 4 preflop folds, all against one person, and none in 1,362 Horse-only hands.

@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/opponentHud/ShownJamRecord.ts": "the shown re-jam record's writer (rejam38, 2026-12-25; docs/horse-root-causes.d/a-players-own-shown-re-jams-were-kept-nowhere.md), imported by the lifetime profile (OpponentHudProfile.ts): what a hold'em tournament hand adds to a profile's own record field, from the public action log and the showdown reveal only; derived integer counts, no card; record only: the field is outside the profile check and the hand digest and nothing reads it to decide (law aShownJamRecordNeverPutsAProfileAtRisk)",
+    "src/engine/opponentHud/ShownJamStrengthOrder.ts": "the 169 hold'em hand classes by all-in equity against a random hand (generated arithmetic, server/scripts/shown-jam-tiers/gen.mts; no play read): the order the shown re-jam record's writer cuts a stored jam cell in thirds along"
+  }
+}

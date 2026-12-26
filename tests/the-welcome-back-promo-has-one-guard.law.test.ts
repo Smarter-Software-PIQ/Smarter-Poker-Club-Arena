@@ -38,7 +38,9 @@ import { resolve } from 'path';
 const ROOT = resolve(__dirname, '..');
 const DIR = resolve(ROOT, 'supabase/migrations');
 
-const FILES = readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort();
+const FILES = readdirSync(DIR)
+  .filter((f) => f.endsWith('.sql'))
+  .sort();
 function read(fragment: string): string {
   const f = FILES.filter((x) => x.includes(fragment));
   if (f.length === 0) throw new Error(`no migration matching ${fragment}`);
@@ -51,7 +53,9 @@ describe('the welcome-back promo has one guard', () => {
     const sql = read('new_signups_in_the_digest_and_welcome_back_chips');
     expect(sql).toContain('sp_signup_welcome_back_awards');
     // the guard: an awarded row means this player is not paid again
-    expect(sql).toMatch(/NOT EXISTS[\s\S]{0,200}sp_signup_welcome_back_awards[\s\S]{0,120}'awarded'/);
+    expect(sql).toMatch(
+      /NOT EXISTS[\s\S]{0,200}sp_signup_welcome_back_awards[\s\S]{0,120}'awarded'/
+    );
   });
 
   it('the runner derives one op id per player for life', () => {
@@ -69,7 +73,7 @@ describe('the welcome-back promo has one guard', () => {
     const creators = ALL.filter(
       (m) =>
         /CREATE\s+(OR\s+REPLACE\s+)?FUNCTION\s+public\.fn_ca_union_promo_grant_once/i.test(m.sql) ||
-        /CREATE\s+TABLE[\s\S]{0,40}public\.ca_union_promo_campaign_claims/i.test(m.sql),
+        /CREATE\s+TABLE[\s\S]{0,40}public\.ca_union_promo_campaign_claims/i.test(m.sql)
     ).map((m) => m.name);
     // only the historical recording may contain the creation
     expect(creators).toEqual(['20261107124625_ca_union_promo_grant_once.sql']);
@@ -79,7 +83,7 @@ describe('the welcome-back promo has one guard', () => {
     for (const { name, sql } of ALL) {
       expect(
         /fn_ca_duplicate_promo_audit/i.test(sql),
-        `${name} adds a scheduled duplicate-promo audit; CLAUDE.md 10.12 forbids a monitor or back-fill as the fix`,
+        `${name} adds a scheduled duplicate-promo audit; CLAUDE.md 10.12 forbids a monitor or back-fill as the fix`
       ).toBe(false);
       // OWNER RULING 2026-11-18 (Dan): promo progress "CAN NO AND SHOULD NOT BE
       // CHECKED AFTER EVERY HAND, IT SHOULD BE AN UPDATED ONCE PER HOUR, AND
@@ -90,10 +94,12 @@ describe('the welcome-back promo has one guard', () => {
       // exact file name; any other still fails below.
       if (name === '20261118194330_promo_winnings_are_checked_hourly_never_per_hand.sql') continue;
       const schedulesPromoRepair =
-        /cron\.schedule\s*\([^)]*promo[^)]*(audit|repair|sweep|backfill|back_pay|heal|redrive)/i.test(sql);
+        /cron\.schedule\s*\([^)]*promo[^)]*(audit|repair|sweep|backfill|back_pay|heal|redrive)/i.test(
+          sql
+        );
       expect(
         schedulesPromoRepair,
-        `${name} schedules a promo repair job; CLAUDE.md 10.12 forbids it`,
+        `${name} schedules a promo repair job; CLAUDE.md 10.12 forbids it`
       ).toBe(false);
     }
   });
@@ -102,7 +108,9 @@ describe('the welcome-back promo has one guard', () => {
     const sql = read('fn_ca_union_promo_reverse_duplicate');
     // it is not scheduled anywhere
     for (const { sql: other } of ALL) {
-      expect(/cron\.schedule\s*\([^)]*fn_ca_union_promo_reverse_duplicate/i.test(other)).toBe(false);
+      expect(/cron\.schedule\s*\([^)]*fn_ca_union_promo_reverse_duplicate/i.test(other)).toBe(
+        false
+      );
     }
     // spent is spent: it skips rather than driving a wallet negative
     expect(sql).toMatch(/v_held\s*<\s*v_leg\.amount/);

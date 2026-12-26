@@ -32,7 +32,6 @@ import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import {
   CONTEXT,
-  IDLE_RENEW_HOURS,
   MAX_COMPANIONS,
   RUN_LOST_MINUTES,
   cleanCompanions,
@@ -114,6 +113,7 @@ function fakeGitHub(options: Any = {}) {
                 updatedAt: p.updated,
                 headRefOid: p.head,
                 isCrossRepository: p.repo !== 'o/r',
+                mergeable: p.mergeable ?? 'MERGEABLE',
                 autoMergeRequest: p.armed ? { enabledAt: ago(9) } : null,
                 commits: {
                   nodes: [
@@ -233,21 +233,19 @@ describe('1. a stale verdict renews itself, and only a stale one', () => {
     expect(finished.started).toEqual(['10']);
   });
 
-  it('a pull request nobody is working on is renewed too, but not on every law', async () => {
+  // Since 2026-12-25 a push to main no longer runs it, however long it has
+  // waited: tests/a-push-to-main-rechecks-only-what-can-merge-soon.law.test.ts.
+  it('a pull request nobody is working on goes back to pending and waits for its own event', async () => {
     const idle = { updated: ago(60 * 24 * 5) };
-    const young = fakeGitHub({ pulls: [{ ...idle, status: passed(M1, 30) }] });
-    await young.laws.reconcile();
-    expect(young.started).toEqual([]);
-    expect(young.posted[0].state).toBe('pending');
-    const due = fakeGitHub({
+    const hub = fakeGitHub({
       pulls: [
-        { ...idle, status: { ...passed(M1, IDLE_RENEW_HOURS * 60 + 1), state: 'PENDING' } },
-        { ...idle, armed: true, status: passed(M1, 30) },
-        { ...idle },
+        { ...idle, status: passed(M1, 30) },
+        { ...idle, head: 'b'.repeat(40), armed: true, status: passed(M1, 30) },
       ],
     });
-    await due.laws.reconcile();
-    expect(due.started.sort()).toEqual(['10', '11', '12']);
+    await hub.laws.reconcile();
+    expect(hub.started).toEqual(['11']);
+    expect(hub.posted.find((p) => p.sha === HEAD)!.state).toBe('pending');
   });
 
   it('readiness reads the newest run, ignores the install window and its own status', () => {
@@ -889,7 +887,7 @@ describe('4. the workflow', () => {
     expect(wf.on.workflow_dispatch.inputs.pr.required).toBe(false);
     expect(wf.concurrency.group).toMatch(/^laws-on-current-main-/);
     expect(wf.concurrency['cancel-in-progress']).toBe(
-      "${{ github.event_name == 'pull_request_target' }}"
+      "${{ github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled' }}"
     );
     // It must not listen to itself: that is the loop.
     expect(wf.on.workflow_run.workflows).not.toContain(wf.name);

@@ -125,4 +125,4 @@ Machine-read (README.md, "The Replay row"); a run row is written by the scorer a
 
 ## Off Status
 
-- Off status: needs a test. The six-card port has to be finished and reviewed first; its lane holds it off until then.
+- Off status: dead. It opens PLO4/PLO5 rules and constants to PLO6, and PLO6 is its own game; the replacement is one PLO6 option per decision (plan in the lane folder).

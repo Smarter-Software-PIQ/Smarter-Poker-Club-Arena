@@ -13,8 +13,8 @@
     },
     "ca-stall-watch": {
       "kind": "in-function",
-      "resolvers": ["fn_ca_table_stall_watch_ingest"],
-      "since": "#11220 (finished tournaments)"
+      "resolvers": ["fn_ca_table_stall_watch_ingest", "ca_tournament_day_held_signal"],
+      "since": "#11220 (finished tournaments); TournamentDayHeld 20261225165344, resolved when the stage RPC writes the unblocked receipt"
     },
     "cash-pot-conservation-measurement": {
       "kind": "in-function",

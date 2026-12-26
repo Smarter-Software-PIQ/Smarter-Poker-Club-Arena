@@ -66,6 +66,7 @@ vi.mock('../../src/services/WalletService', () => ({ WalletService: {} }));
 vi.mock('../../src/services/CreditService', () => ({ CreditService: {} }));
 vi.mock('../../src/components/common/TransactionLedgerView', () => ({ default: () => null }));
 vi.mock('../../src/components/agent/AgentScoreCard', () => ({ default: () => null }));
+vi.mock('../../src/components/agent/AgentFollowUpCase', () => ({ AgentFollowUpCase: () => null }));
 vi.mock('../../src/components/agent/AgentBackOffice', () => ({ default: () => null }));
 import { masterBus } from '../../src/core/MasterBus';
 import { supabase } from '../../src/lib/supabase';

@@ -179,8 +179,14 @@ it('puts what can be taken now first and the retry last', async () => {
   page();
   const first = within(await screen.findByRole('region', { name: 'Ready For You' }));
   expect(await first.findByText('Free Bonus Spin')).toBeTruthy();
-  expect(first.getByText('Get 500 Diamonds')).toBeTruthy();
   expect(first.queryByText('Try Again')).toBeNull();
+  // Verify Your Phone leads the page, above Ready For You (Dan, 2026-12-25).
+  const top = screen.getByRole('region', { name: 'Start Here' });
+  expect(within(top).getByText('Get 500 Diamonds')).toBeTruthy();
+  expect(
+    top.compareDocumentPosition(screen.getByRole('region', { name: 'Ready For You' })) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
   const more = screen.getByRole('region', { name: 'More Ways To Earn' });
   expect(more.lastElementChild?.textContent).toContain('Try Again');
 });
@@ -326,9 +332,13 @@ it('counts on the lobby button exactly the rewards the page lists, and never a f
   cleanup();
   page();
   const list = await screen.findByRole('region', { name: 'Ready For You' });
+  // The spin is listed here and the phone at the top of the page: two rewards.
   await waitFor(() =>
-    expect(within(list).getByRole('heading').textContent).toBe('Ready For You 2')
+    expect(within(list).getByRole('heading').textContent).toBe('Ready For You 1')
   );
+  expect(
+    within(screen.getByRole('region', { name: 'Start Here' })).getByText('Verify Your Phone')
+  ).toBeTruthy();
   cleanup();
   // A reward used from the page is gone from the lobby's next count.
   answers.fn_club_promo_ready = () => ({ data: ready });
@@ -520,4 +530,52 @@ it('opens the text at once and tells the host, even when the request door is dow
     p_club_id: 'club',
     p_campaign_id: 'dep',
   });
+  // A computer with no messages app does nothing with the link, so the page says it.
+  expect(await screen.findByText(/Text 708-555-0100 From Your Phone/)).toBeTruthy();
+});
+
+it('keeps the tasks on screen when a refresh of them fails', async () => {
+  let up = true;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({
+      ok: up,
+      status: up ? 200 : 503,
+      json: async () =>
+        up
+          ? {
+              offers: [
+                {
+                  id: 'offery:1',
+                  provider: 'offery',
+                  title: 'Watch A Clip',
+                  category: 'videos',
+                  payoutDiamonds: 40,
+                  clickUrl: 'https://offery.io/click/1',
+                },
+              ],
+            }
+          : { error: 'SESSION_CHECK_UNAVAILABLE' },
+    }))
+  );
+  render(
+    <MemoryRouter>
+      <ClubPromotions
+        clubId="club"
+        userId="me"
+        triviaHref={null}
+        onInvite={vi.fn()}
+        tracked
+        onTournament={vi.fn()}
+        view="micro"
+      />
+    </MemoryRouter>
+  );
+  await screen.findByText('Watch A Clip');
+  up = false;
+  await act(async () => {
+    await mock.refresh!();
+  });
+  expect(screen.getByText('Watch A Clip')).toBeTruthy();
+  expect(document.body.textContent).not.toContain('SESSION_CHECK_UNAVAILABLE');
 });

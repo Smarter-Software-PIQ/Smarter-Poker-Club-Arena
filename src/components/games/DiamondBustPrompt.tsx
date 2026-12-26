@@ -4,11 +4,43 @@ import { useAuthUser } from '../../hooks/useAuthUser';
 import { useDiamondGamesEntry } from '../../hooks/useDiamondGamesEntry';
 import { useFirstDepositOffer } from '../../hooks/useFirstDepositOffer';
 import { phoneWords, promoChips } from '../../lib/promoCampaigns';
+import { recordDepositRequest } from '../../lib/clubPromoReady';
 import { titleCase } from '../../utils/titleCase';
 import { useAutomaticArenaMembership } from '../arena/arenaAccess';
 import { Modal } from '../common/Modal';
 import { SpadeConsole } from '../console/SpadeConsole';
+import { IS_NATIVE_BUILD } from '../../lib/appBase';
+import { readEarnDiamondsFeed, visibleStarters } from '../../lib/earnDiamondsFeed';
+import LowChipTextsChoice from '../wallet/LowChipTextsChoice';
 import './DiamondBustPrompt.css';
+
+/**
+ * A first easy task, for a player without the 25 Diamonds a spin takes. The feed
+ * is read only once the popup is on screen, and the line keeps its place while
+ * it is read, so nothing under it moves.
+ */
+function QuickTaskDoor({ userId, onOpen }: { userId: string; onOpen: () => void }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let current = true;
+    readEarnDiamondsFeed({ expectedUserId: userId }).then(
+      (feed) => current && setReady(visibleStarters(feed).length > 0),
+      () => undefined
+    );
+    return () => {
+      current = false;
+    };
+  }, [userId]);
+  return (
+    <div className="diamond-bust-prompt__task">
+      {ready && (
+        <button type="button" className="diamond-bust-prompt__earn" onClick={onOpen}>
+          Earn Diamonds With A Quick Task
+        </button>
+      )}
+    </div>
+  );
+}
 
 /**
  * The one out-of-chips popup. The server excludes seats still in play,
@@ -89,6 +121,11 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
   const playSpins = { label: 'Play Diamond Spins', onClick: () => goTo(`/clubs/${clubId}/wheel`) };
   if (offer) {
     const { campaign, textHref } = offer;
+    // The host sees who asked, as from the Promotions page.
+    const text = () => {
+      if (clubId) recordDepositRequest(clubId, campaign.id);
+      close();
+    };
     return (
       <Modal
         isOpen={isOpen}
@@ -97,6 +134,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
         showCloseButton={false}
         size="small"
         className="diamond-bust-prompt"
+        popupChassis="none"
       >
         <SpadeConsole
           onClose={close}
@@ -106,7 +144,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
           pillInk="green"
           plates={{
             secondary: spins ? playSpins : { label: 'Not Now', onClick: close },
-            primary: { label: 'Text To Deposit', ink: 'white', href: textHref, onClick: close },
+            primary: { label: 'Text To Deposit', ink: 'white', href: textHref, onClick: text },
           }}
         >
           <p className="sc-copy">
@@ -118,7 +156,14 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
               Your Text To {phoneWords(campaign.contactPhone)} Is Already Written. Just Press Send.
             </p>
           )}
+          {!IS_NATIVE_BUILD && user?.id && (entry?.diamonds ?? 0) < 25 && (
+            <QuickTaskDoor
+              userId={user.id}
+              onOpen={() => goTo(`/clubs/${clubId}/promotions?view=micro`)}
+            />
+          )}
         </SpadeConsole>
+        <LowChipTextsChoice place="popup" />
       </Modal>
     );
   }
@@ -130,6 +175,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
       showCloseButton={false}
       size="small"
       className="diamond-bust-prompt"
+      popupChassis="none"
     >
       <SpadeConsole
         onClose={close}
@@ -161,6 +207,7 @@ export default function DiamondBustPrompt({ clubId }: { clubId: string | null | 
           Request Chips From Your Agent
         </button>
       </SpadeConsole>
+      <LowChipTextsChoice place="popup" />
     </Modal>
   );
 }

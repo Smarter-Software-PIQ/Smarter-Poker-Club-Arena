@@ -1448,21 +1448,23 @@ export default function ClubMembersPage() {
       void loadMore();
   }, [hasMore, loadMore, loading, members.length, virtual.endIndex]);
 
-  // Default WAL old images cannot identify an off-page promotion. The
-  // already-authorized, persisted audit event carries its structural cause;
-  // wallet traffic never enters this lane. Existing RLS remains authoritative.
-  useMasterBusChannel({
-    channelName: resolvedClubId ? `club-members-audit-${resolvedClubId}` : null,
+  // Default WAL old images cannot identify an off-page promotion. The audit
+  // journal's own signal (fn_publish_player_history_change) carries its cause
+  // to staff who may read the club's history; wallet traffic never enters this
+  // lane. Until 2026-12-25 this listened to rows of audit_trail, a table the
+  // realtime publication does not carry: it joined and could never fire.
+  useMasterBusBroadcastChannel({
+    channelName: resolvedClubId ? `player-history:${resolvedClubId}` : null,
     restartKey: realtimeRetries.audit,
-    table: 'audit_trail',
-    filter: resolvedClubId ? `club_id=eq.${resolvedClubId}` : null,
-    event: 'INSERT',
-    onPayload: (payload) => {
-      const row = (payload as { new?: Record<string, unknown> } | null)?.new;
+    event: 'history_changed',
+    private: true,
+    onPayload: (message) => {
+      const row = (message as { payload?: Record<string, unknown> } | null)?.payload;
       if (
         row?.club_id === resolvedClubId &&
-        row?.target_type === 'club_member' &&
-        ['set_member_role', 'set_member_status', 'update_member_notes'].includes(String(row.action))
+        ['set_member_role', 'set_member_status', 'update_member_notes'].includes(
+          String(row?.action)
+        )
       )
         scheduleStructuralRefresh();
     },

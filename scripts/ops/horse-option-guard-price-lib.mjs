@@ -540,11 +540,11 @@ export const pricedGame = (gv) => /^(nlh|plo4|plo5|plo6)$/.test(String(gv ?? '')
 
 /** An empty shown-cell store; add(u, isHorse, game:street, line, bucket, hand id, percentile). */
 export function newCellStore() {
-  const cells = new Map(); // key u|game:street|line|bucket -> [{ id, p }]
+  const cells = new Map(); // key u|game:street|line|bucket -> [{ id, p, t }] (t = when the hand was dealt, ms)
   const group = new Map(); // u -> isHorse
   const byCell = new Map(); // game:street|line|bucket -> Map(u -> entries)   (the same arrays as `cells`)
   const byLine = new Map(); // game:street|line -> Map(u -> [entries arrays])
-  const add = (u, isHorse, st, line, b, id, p) => {
+  const add = (u, isHorse, st, line, b, id, p, t) => {
     group.set(u, isHorse);
     const k = `${u}|${st}|${line}|${b}`;
     if (!cells.has(k)) {
@@ -558,16 +558,26 @@ export function newCellStore() {
       if (!byLine.get(lk).has(u)) byLine.get(lk).set(u, []);
       byLine.get(lk).get(u).push(list);
     }
-    cells.get(k).push({ id, p });
+    cells.get(k).push({ id, p, t });
   };
   return { cells, group, byCell, byLine, add };
 }
 /** Build the shown-cell store from showdown hands. */
 export function buildCells(hands) {
   const store = newCellStore();
-  for (const h of hands ?? []) shownCellsOfHand(h, store.add);
+  for (const h of hands ?? []) {
+    const t = Date.parse(h.ca ?? '');
+    shownCellsOfHand(h, (...a) => store.add(...a, t));
+  }
   return store;
 }
+
+/**
+ * What a decision may read of a store: never the hand being priced, and with `before` set (forwardSources) only hands
+ * dealt before that instant. A hand whose time is unknown is then not read.
+ */
+const readable = (store, excludeId) => (x) =>
+  x.id !== excludeId && (store.before === undefined || x.t < store.before);
 
 /**
  * The opponent's cell for a priced line, as equity weights: { own: [p...], prior: [[p...] per other player], source }.
@@ -575,8 +585,8 @@ export function buildCells(hands) {
  * the street and line at any size (named in source). Refused (null) when neither he nor the prior has the cell.
  */
 export function cellFor(store, u, isHorse, street, line, bucket, excludeId) {
-  const exact = (who) =>
-    (store.cells.get(`${who}|${street}|${line}|${bucket}`) ?? []).filter((x) => x.id !== excludeId);
+  const may = readable(store, excludeId);
+  const exact = (who) => (store.cells.get(`${who}|${street}|${line}|${bucket}`) ?? []).filter(may);
   const own = exact(u).map((x) => x.p);
   // the players who have the cell at all (an index: the store was scanned whole for every priced line before)
   const priorOf = (index, key) => {
@@ -584,7 +594,7 @@ export function cellFor(store, u, isHorse, street, line, bucket, excludeId) {
     for (const [w, held] of index.get(key) ?? []) {
       if (w === u || store.group.get(w) !== isHorse) continue;
       const xs = [];
-      for (const list of Array.isArray(held[0]) ? held : [held]) for (const x of list) if (x.id !== excludeId) xs.push(x.p);
+      for (const list of Array.isArray(held[0]) ? held : [held]) for (const x of list) if (may(x)) xs.push(x.p);
       if (xs.length) players.push(xs);
     }
     return players.length >= PRIOR_MIN_PLAYERS ? players : null;
@@ -819,9 +829,12 @@ export function lineValue(ctx) {
 /** His most frequent bet size on a street among his shown bets (null when none). */
 export function typicalBucket(store, u, street) {
   const n = {};
+  const may = readable(store, null);
   for (const [k, v] of store.cells) {
     const [w, s, l, b] = k.split('|');
-    if (w === u && s === street && l === 'bet') n[b] = (n[b] ?? 0) + v.length;
+    if (w !== u || s !== street || l !== 'bet') continue;
+    const m = v.filter(may).length;
+    if (m) n[b] = (n[b] ?? 0) + m;
   }
   const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
   return best ? best[0] : null;

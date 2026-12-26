@@ -22,4 +22,4 @@ Grade: CRITERIA-OFFENCE-omahaRiverFirstToActBetIsPriced.md (sha256 9a7d1eacd8e6b
 
 ## Off Status
 
-- Off status: needs a test. One replay of the five-option river bet package (with omahaRiverCheckedToBetIsMeasured, omahaRiverBetFoldIsHisRecord, omahaRiverBetFoldIsPeopleMeasured and omahaRiverBetCheckIsHisRecord) on the live rows, after omahaRiverOpeningBetIsPricedOnWhoContinues is graded. The package read 94 fixed, 11 newly wrong before three live river bluff options took part of its spot.
+- Off status: needs a test. Too rare to grade today: the river bet package (with omahaRiverCheckedToBetIsMeasured, omahaRiverBetFoldIsHisRecord, omahaRiverBetFoldIsPeopleMeasured and omahaRiverBetCheckIsHisRecord) changes about 6 decisions a day in hands with a person, so an effect of 10 bb a change needs about 19 weeks of hands (sweep41, 2026-12-25). It is graded as one, and at most watch-only while it prices the raise and the call on curves that pool people and Horses.

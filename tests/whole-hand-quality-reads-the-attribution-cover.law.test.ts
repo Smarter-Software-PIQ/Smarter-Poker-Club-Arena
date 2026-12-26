@@ -43,7 +43,7 @@ describe('whole-hand quality reads the attribution cover', () => {
       'weighted_rake_credit=9',
     ])
       expect(n).toContain(proof);
-    expect(readFileSync('.github/workflows/whole-hand-attribution-cover.yml', 'utf8')).toContain(
+    expect(readFileSync('.github/workflows/migration-pg17-proofs.yml', 'utf8')).toContain(
       'python3 -B scripts/ci/test-whole-hand-attribution-cover-postgres.py --pg-bin "$PG_BIN" --scratch "${{ runner.temp }}"'
     );
   });

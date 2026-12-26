@@ -1,0 +1,3 @@
+# tests/small-postgres-proofs-share-one-runner.law.test.ts
+
+The small PostgreSQL 17 proofs that run on every migration pull request are steps of one job in `migration-pg17-proofs.yml`, not a workflow each: fifteen workflows each spent about a minute on the checkout and the install and 1 to 5 seconds on the proof, and held fifteen runners for every migration pull request while publish jobs waited for one (2026-12-24). The law holds every command and every trigger path of the fifteen, keeps each proof running whatever the one before it did so that no red proof hides another, and refuses a new workflow of the same shape: the next proof is a step there. Three keep their own runner, each with its reason in the test.

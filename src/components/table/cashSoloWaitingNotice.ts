@@ -9,6 +9,15 @@
  * directly unit-tested and cannot drift across concurrent PRs.
  */
 
+/**
+ * What the wait is for (2026-12-25). "Waiting For Players" alone did not say
+ * that the seat was taken or that dealing starts by itself: 17 promo players
+ * left their first table, most inside a minute, before an opponent had time to
+ * sit. It promises no time, because the wait depends on another player.
+ */
+export const CASH_SOLO_WAITING_DETAIL =
+  'You Are Seated. Dealing Starts As Soon As Another Player Joins.';
+
 export interface CashWaitingSeatLike {
   status?: string | null;
   stack?: number | null;

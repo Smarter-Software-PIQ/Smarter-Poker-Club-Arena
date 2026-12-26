@@ -50,8 +50,7 @@ const offer = (state: VipMenuOffer['state'], extra: Partial<Record<string, unkno
   parseVipMenuOffer({
     version: 1,
     state,
-    firstPeriodCents:
-      state === 'intro' ? 100 : state === 'comeback' ? 1000 : state === 'regular' ? 2000 : null,
+    firstPeriodCents: state === 'intro' ? 100 : state === 'regular' ? 2000 : null,
     regularCents: 2000,
     termEndsAt: null,
     afterTermState: null,
@@ -80,18 +79,13 @@ afterEach(() => {
 
 describe('the server answer is read strictly', () => {
   it('accepts every contract state at its own price', () => {
-    for (const state of [
-      'member',
-      'intro',
-      'verify',
-      'comeback',
-      'regular',
-      'update_card',
-    ] as const) {
+    for (const state of ['member', 'intro', 'verify', 'regular', 'update_card'] as const) {
       expect(offer(state).state).toBe(state);
     }
     expect(ending('intro', 100).state).toBe('term_ending');
-    expect(ending('comeback', 1000).afterTermState).toBe('comeback');
+    // There is no $10 price: the retired state is refused, alone and after a term.
+    expect(offer('comeback' as never, { firstPeriodCents: 1000 }).state).toBe('unknown');
+    expect(ending('comeback', 1000).state).toBe('unknown');
     expect(ending('regular', 2000).termEndsAt).toBe('2026-12-24T18:00:00Z');
     expect(ending('unknown', null).afterTermState).toBe('unknown');
   });
@@ -100,7 +94,6 @@ describe('the server answer is read strictly', () => {
     expect(parseVipMenuOffer(null)).toBe(UNKNOWN_VIP_MENU_OFFER);
     expect(parseVipMenuOffer({ ...offer('intro'), version: 2 }).state).toBe('unknown');
     expect(offer('intro', { firstPeriodCents: 500 }).state).toBe('unknown');
-    expect(offer('comeback', { firstPeriodCents: 100 }).state).toBe('unknown');
     expect(offer('regular', { regularCents: 1900 }).state).toBe('unknown');
     expect(offer('intro', { state: 'free_money' }).state).toBe('unknown');
     expect(
@@ -130,20 +123,13 @@ describe('who sees the row', () => {
   });
 
   it('a payment that just landed on this device hides every other answer at once', () => {
-    for (const state of ['comeback', 'regular', 'update_card', 'unknown'] as const) {
+    for (const state of ['regular', 'update_card', 'unknown'] as const) {
       expect(vipSignupRowVisible({ offer: offer(state), localVip: true }), state).toBe(false);
     }
   });
 
   it('every answer but member shows for a player who is not VIP, or while the flag is unread', () => {
-    for (const state of [
-      'intro',
-      'verify',
-      'comeback',
-      'regular',
-      'update_card',
-      'unknown',
-    ] as const) {
+    for (const state of ['intro', 'verify', 'regular', 'update_card', 'unknown'] as const) {
       expect(vipSignupRowVisible({ offer: offer(state), localVip: false }), state).toBe(true);
       expect(vipSignupRowVisible({ offer: offer(state), localVip: null }), state).toBe(true);
     }
@@ -186,10 +172,6 @@ describe('the words', () => {
       line: 'Verify Your Email To Unlock It',
       pill: '$1 First Month',
     });
-    expect(web(offer('comeback'))).toMatchObject({
-      line: 'Come Back For $10, Then $20/Month',
-      pill: '$10 First Month',
-    });
     expect(web(offer('regular'))).toMatchObject({
       line: '20 Promo Chips And 500 Diamonds Every Month',
       pill: '$20/Month',
@@ -205,10 +187,6 @@ describe('the words', () => {
       line: 'Your VIP Ends Dec 24. Keep It With 25 Chips And 500 Diamonds',
       pill: '$1 First Month',
     });
-    expect(web(ending('comeback', 1000))).toMatchObject({
-      line: 'Your VIP Ends Dec 24. Keep It Going',
-      pill: '$10 First Month',
-    });
     expect(web(ending('regular', 2000))).toMatchObject({
       line: 'Your VIP Ends Dec 24. Keep It Going',
       pill: '$20/Month',
@@ -223,13 +201,7 @@ describe('the words', () => {
   });
 
   it('names no price anywhere inside the native app', () => {
-    for (const o of [
-      offer('intro'),
-      offer('comeback'),
-      offer('regular'),
-      offer('verify'),
-      ending('intro', 100),
-    ]) {
+    for (const o of [offer('intro'), offer('regular'), offer('verify'), ending('intro', 100)]) {
       const c = vipSignupRowCopy(o, { variant: 'a', native: true });
       expect(c.pill).toBeNull();
       expect(c.line).toBe('Unlimited Play And Every VIP Perk');
@@ -241,11 +213,9 @@ describe('the words', () => {
     const states = [
       offer('intro'),
       offer('verify'),
-      offer('comeback'),
       offer('regular'),
       offer('update_card'),
       ending('intro', 100),
-      ending('comeback', 1000),
       ending('regular', 2000),
       UNKNOWN_VIP_MENU_OFFER,
     ];
@@ -267,14 +237,7 @@ describe('the words', () => {
 
 describe('where a tap goes', () => {
   it('opens the World Hub page for the answer, which shows the renewal terms before any payment', () => {
-    for (const state of [
-      'intro',
-      'verify',
-      'comeback',
-      'regular',
-      'unknown',
-      'term_ending',
-    ] as const) {
+    for (const state of ['intro', 'verify', 'regular', 'unknown', 'term_ending'] as const) {
       expect(vipSignupRowHref(state, 'ca_menu')).toBe('/hub/vip-membership/monthly?entry=ca_menu');
     }
     expect(vipSignupRowHref('update_card', 'ca_menu')).toBe(

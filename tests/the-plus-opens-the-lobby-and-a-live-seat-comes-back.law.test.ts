@@ -17,7 +17,9 @@ import {
   UNKNOWN_SEAT_SETTLE_MS,
   closedTableFor,
   closeStillHolds,
+  seatRetryDelay,
 } from '../src/lib/liveSeatReturn';
+import { gamesFillBar, pickObserveSlot } from '../src/utils/tabSlots';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8');
 const MULTI = read('src/pages/MultiTablePage.tsx');
@@ -42,6 +44,81 @@ describe('"+" goes straight to the lobby', () => {
 
   it('knows the home club even when pressed before the table lookup lands', () => {
     expect(handler).toMatch(/void commitHomeClub\(known \?\? null\)/);
+  });
+});
+
+describe('only four games fill the bar (Dan 2026-08-21)', () => {
+  const page = [
+    { id: 'lobby:1', kind: 'lobby' as const },
+    { id: 'hub:1', kind: 'hub' as const },
+    { id: 'hub:2' },
+  ];
+  const games = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `g${i}` }));
+
+  it('an open page is never counted as a game', () => {
+    expect(gamesFillBar([...games(3), ...page], 4)).toBe(false);
+    expect(gamesFillBar([...games(4), ...page], 4)).toBe(true);
+    expect(pickObserveSlot([{ id: 'g', seated: true }, ...page], 0, 'new', 4)).toEqual({
+      action: 'append',
+      index: 4,
+    });
+  });
+
+  it('every door that opens a game or the lobby asks that one question', () => {
+    const doors = [
+      "useMasterBusSubscription('TABLE_SEATED'",
+      "useMasterBusSubscription('OPEN_LOBBY_TAB'",
+      "useMasterBusSubscription('OPEN_WAITLIST_SEAT_TAB'",
+      'const openTournamentTab = useCallback(',
+    ];
+    for (const door of doors) {
+      const from = MULTI.indexOf(door);
+      expect(from, door).toBeGreaterThan(-1);
+      const cap = MULTI.slice(from).match(/if \(([^\n]*MAX_TABLES[^\n]*)\) \{/);
+      expect(cap?.[1], door).toBe('gamesFillBar(prev, MAX_TABLES)');
+    }
+    expect(read('src/components/table/TableTabBar.tsx')).toContain(
+      'const barIsFull = gamesFillBar(tabs, maxTables);'
+    );
+  });
+
+  it('only a World Hub page is capped by open tabs, when opened and when restored', () => {
+    const byTabs = MULTI.match(/\b\w+\.length (?:>=|<|===|>) MAX_TABLES/g) ?? [];
+    expect(byTabs).toEqual(['prev.length >= MAX_TABLES', 'next.length >= MAX_TABLES']);
+    for (const file of ['src/utils/tabSlots.ts', 'src/utils/followTournamentPlayer.ts'])
+      expect(read(file)).not.toMatch(/tabs\.length (?:>=|<) (?:cap|maxTables)/);
+  });
+});
+
+describe('an unanswered seat read is asked again until it is answered', () => {
+  it('backs off to thirty seconds and never gives up', () => {
+    expect([1, 2, 3].map(seatRetryDelay)).toEqual([3_000, 6_000, 9_000]);
+    expect(seatRetryDelay(10)).toBe(30_000);
+    expect(seatRetryDelay(5_000)).toBe(30_000);
+  });
+
+  it('every way the read can fail asks again, and so does a restored page', () => {
+    expect(MULTI.match(/askForSeatsAgain\(\);/g)).toHaveLength(4);
+    expect(MULTI).toContain("window.addEventListener('pageshow', recover);");
+  });
+});
+
+describe('a leave and the close that follows it are one act', () => {
+  it('whichever handler removes the tab says so before the next message arrives', () => {
+    for (const [from, removed] of [
+      ["useMasterBusSubscription('TABLE_LEFT'", 'newTables'],
+      ["if (payload?.action !== 'CLOSE_TABLE_TAB'", 'next'],
+    ]) {
+      const handler = MULTI.slice(MULTI.indexOf(from));
+      const known = handler.indexOf(`tablesRef.current = ${removed};`);
+      expect(known, from).toBeGreaterThan(-1);
+      expect(known, from).toBeLessThan(handler.indexOf(`setTables(${removed});`));
+    }
+  });
+
+  it('a closed Lightning room is matched by its game, not by a table id it never had', () => {
+    expect(closedTableFor(3, 0, 'cluster').clusterId).toBe('cluster');
+    expect(MULTI).toContain('row.cluster_id === closed.clusterId');
   });
 });
 

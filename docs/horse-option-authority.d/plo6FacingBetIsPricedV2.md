@@ -101,4 +101,4 @@ A V3 behind this same option priced heads-up river first bets against a range me
 
 ## Off Status
 
-- Off status: needs a test. A replay on PLO6 cash hands with a person dealt after its build (from 2026-11-22), both actions priced at known cards. In its audit set 21 changes in hands with people only were worth +207.86 bb; the 25 fixed and 30 newly wrong that hold it off come from the judge reopened 2026-12-20.
+- Off status: booked 2027-01-29. Graded alone on PLO6 cash hands from 2027-01-15, after the pair test's window; watch-only at most while it reads realization and continue rates measured on PLO4/PLO5 hands.

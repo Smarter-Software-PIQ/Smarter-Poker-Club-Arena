@@ -191,8 +191,12 @@ it('a reload bonus reads as what it is and texts the host', () => {
   ])
     expect(line).toContain(words);
   expect(line).not.toContain('First Deposit Only');
-  expect(decodeURIComponent(depositTextHref(reload, '77')!)).toBe(
-    'sms:+17085550100?&body=Hi, I Would Like To Make A Deposit And Get The 10% Weekly Reload Bonus. I Am Player 77 On Smarter.Poker.'
+  // The text names the player by Poker Alias, never by player number (Dan, 2026-12-25).
+  expect(decodeURIComponent(depositTextHref(reload, 'KingFish')!)).toBe(
+    'sms:+17085550100?&body=Hi, I Would Like To Make A Deposit And Get The 10% Weekly Reload Bonus. My Poker Alias Is KingFish On Smarter.Poker.'
+  );
+  expect(decodeURIComponent(depositTextHref(reload, 'KingFish')!)).not.toMatch(
+    /Player \d|I Am Player/
   );
   expect(decodeURIComponent(depositTextHref(one({ contact_phone: '+17085550100' }))!)).toContain(
     'Make My First Deposit And'
