@@ -42,6 +42,10 @@ const paths = [
   ),
   laws,
   'migration-merge-window.yml',
+  // What installs a merged database change, and what proves a release live (2026-12-26).
+  'apply-merged-migration.yml',
+  'dispatch-merged-migrations.yml',
+  'post-deploy-e2e.yml',
 ];
 
 describe('every workflow that decides a merge', () => {
@@ -133,7 +137,8 @@ describe('a checkout that did not finish is asked for again', () => {
         found += 1;
         expect(isSecondTryOf(step, steps[i + 1]), `${key} has no second try`).toBe(true);
         // Three and five minutes must fit, with time left for the work.
-        if (job['timeout-minutes']) expect(job['timeout-minutes'], key).toBeGreaterThan(11);
+        if (typeof job['timeout-minutes'] === 'number')
+          expect(job['timeout-minutes'], key).toBeGreaterThan(11);
       });
     }
     expect(found).toBeGreaterThan(0);
