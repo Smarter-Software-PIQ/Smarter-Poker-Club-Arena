@@ -56,10 +56,14 @@ export function findBannedDashLines(sql) {
 export function extractTouchedFunctions(sql) {
   const names = new Set();
   const text = stripSqlComments(String(sql || ''));
-  for (const m of text.matchAll(FN_REF_RE)) {
+  for (const m of text.matchAll(CREATE_OBJ_RE)) {
     names.add(m[1].toLowerCase());
   }
-  for (const m of text.matchAll(CREATE_OBJ_RE)) {
+  const withoutRoutineBodies = text.replace(
+    /\bAS\s+(\$[A-Za-z_0-9]*\$)[\s\S]*?\1/gi,
+    ' AS $1 $1'
+  );
+  for (const m of withoutRoutineBodies.matchAll(FN_REF_RE)) {
     names.add(m[1].toLowerCase());
   }
   return [...names].sort();

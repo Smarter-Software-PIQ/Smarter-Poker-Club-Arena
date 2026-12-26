@@ -66,15 +66,19 @@ describe('new migration pre-push law invariant gate', () => {
     // Must also discover nested law tests under tests/law/ or tests/config/
     const nested = findReferencingLawTests(ROOT, ['fn_award_satellite_seat']);
     expect(nested).toContain('tests/law/SatelliteSeatIsBackedByTheSatellitePool.law.test.ts');
-    // Bare table reads (without `(`) inside a function body must not be misclassified as touched routines,
-    // while non-fn_ routine calls with `(` and CREATE VIEW targets are still extracted:
+    // Bare table reads (without `(`) and unmodified helper calls inside `AS $function$ ... $function$`
+    // bodies must not explode the gate into unrelated corpus scans, while top-level routine calls and
+    // CREATE FUNCTION/PROCEDURE/VIEW targets are extracted:
     expect(
       extractTouchedFunctions(
-        'SELECT tp.user_id FROM public.tournament_players tp JOIN public.hand_atomic_commits h ON true;\n' +
+        'CREATE OR REPLACE FUNCTION public.fn_target_only() RETURNS void LANGUAGE plpgsql AS $function$\n' +
+          'BEGIN PERFORM public.fn_ca_escrow_apply(); END;\n' +
+          '$function$;\n' +
+          'SELECT tp.user_id FROM public.tournament_players tp JOIN public.hand_atomic_commits h ON true;\n' +
           'PERFORM public.tournament_helper_call(tp.user_id);\n' +
           'CREATE OR REPLACE VIEW public.tournament_players_public AS SELECT 1;'
       )
-    ).toEqual(['tournament_helper_call', 'tournament_players_public']);
+    ).toEqual(['fn_target_only', 'tournament_helper_call', 'tournament_players_public']);
   });
 
   it('parses --base, --no-vitest, and --files flags cleanly', () => {
