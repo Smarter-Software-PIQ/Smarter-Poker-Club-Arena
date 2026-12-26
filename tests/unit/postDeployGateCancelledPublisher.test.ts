@@ -391,6 +391,21 @@ describe('superseded preparation never certifies a release', () => {
       expect(runGate([...nested, extra], 'cancelled').error).not.toBeNull();
     expect(runGate(nested, 'success').error).not.toBeNull();
   });
+  it('knows a run that ships nothing, whose skipped tests carry the bare matrix name (2026-12-26)', () => {
+    const waiting = [
+      job('publish-needed', 'success'),
+      job('build-record-gateway', 'skipped'),
+      job('production', 'skipped'),
+      job('client-publication / admit', 'success'),
+      job('client-publication / Validate The Selected Client Publication Source', 'success'),
+      job('client-publication / client-tests', 'skipped'),
+      job('client-publication / build-and-store', 'skipped'),
+      job('client-publication / production', 'cancelled'),
+    ];
+    const result = runGate(waiting, 'cancelled');
+    expect(result.error).toBeNull();
+    expect(result.output).not.toContain('should_run=true');
+  });
 });
 
 describe('a publisher that ended early for a newer proven one', () => {

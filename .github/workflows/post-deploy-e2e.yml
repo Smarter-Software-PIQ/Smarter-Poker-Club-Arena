@@ -971,6 +971,8 @@ jobs:
             'client-publication / Admit The Selected Client Publication Window',
             'client-publication / Validate The Selected Client Publication Source',
             'client-publication / build-and-store',
+            // A skipped matrix never expands: GitHub reports its bare name.
+            'client-publication / client-tests',
             ...Array.from({length:16}, (_, i) => `client-publication / client-tests (${i + 1})`),
           ]);
           const cancelledBeforeTransaction = process.env.SOURCE_CONCLUSION === 'cancelled' &&
