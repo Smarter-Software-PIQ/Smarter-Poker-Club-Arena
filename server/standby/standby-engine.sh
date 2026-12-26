@@ -58,6 +58,11 @@ STANDBY_SUPABASE_CONTAINERS=(
 
 die() { echo "standby-engine: $*" >&2; exit 1; }
 log() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$LOG_DIR/standby.log" >&2; }
+# Is $2 one whole line of the list $1? Never ask it as `printf list | grep -q`:
+# grep stops reading at the first match, printf then dies of SIGPIPE, and under
+# pipefail a line that IS there reads as missing whenever the machine is busy
+# (2026-12-26: a restore went to create the role `authenticated` a second time).
+has_line() { [[ $'\n'"$1"$'\n' == *$'\n'"$2"$'\n'* ]]; }
 valid_sha() { [[ "$1" =~ ^[0-9a-f]{40}$ ]] || die "not a 40-hex sha: $1"; }
 
 owners_file() {
@@ -295,7 +300,7 @@ psql_db() { docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U supabase_a
 assert_restore_quiet() {
   local running
   running=$(docker ps --format '{{.Names}}') || return 1
-  if printf '%s\n' "$running" | grep -Fxq "$CONTAINER"; then
+  if has_line "$running" "$CONTAINER"; then
     log 'restore: standby restarted during restore/seed; refusing certification'
     return 1
   fi
@@ -306,7 +311,7 @@ stop_for_restore() {
   # an unreadable Docker inventory or an unconfirmed stop is not.
   local containers
   containers=$(docker ps -a --format '{{.Names}}') || return 1
-  if printf '%s\n' "$containers" | grep -Fxq "$CONTAINER"; then
+  if has_line "$containers" "$CONTAINER"; then
     docker stop -t 60 "$CONTAINER" >/dev/null || return 1
     [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER")" = false ] || return 1
   fi
@@ -360,7 +365,7 @@ precreate_referenced_roles() {
       log "restore: database_refresh_failed:unsafe_role_name:$(printf '%s' "$role" | LC_ALL=C tr -c 'A-Za-z0-9_' '?' | cut -c1-63) (the archive grants to a role name outside ^[a-z_][a-z0-9_]{0,62}\$; refusing to restore)"
       return 1
     fi
-    if printf '%s\n' "$existing" | grep -Fxq -- "$role"; then continue; fi
+    if has_line "$existing" "$role"; then continue; fi
     known=0
     for expected in "${EXPECTED_RESTORE_ROLES[@]}"; do [ "$expected" != "$role" ] || known=1; done
     psql_db -qc "CREATE ROLE $role NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS" >/dev/null \
@@ -3092,14 +3097,14 @@ reclaim_backup_disk() {  # candidate sha, serving sha (may be empty), fallback s
         continue
       fi
       is_held=0
-      if [ -n "$container_refs" ] && printf '%s\n' "$container_refs" | grep -Fqx -- "$tag"; then
+      if [ -n "$container_refs" ] && has_line "$container_refs" "$tag"; then
         is_held=1
       fi
       if [ "$is_held" -eq 0 ] && { [ -n "$container_ids" ] || [ -n "$container_refs" ]; }; then
         img_id=$(docker image inspect -f '{{.Id}}' "$tag" 2>/dev/null || true)
         if [[ "$img_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-          if { [ -n "$container_ids" ] && printf '%s\n' "$container_ids" | grep -Fqx -- "$img_id"; } \
-             || { [ -n "$container_refs" ] && printf '%s\n' "$container_refs" | grep -Fqx -- "$img_id"; }; then
+          if { [ -n "$container_ids" ] && has_line "$container_ids" "$img_id"; } \
+             || { [ -n "$container_refs" ] && has_line "$container_refs" "$img_id"; }; then
             is_held=1
           fi
         fi
@@ -3225,13 +3230,13 @@ prune_standby_docker_cache() { # target_sha [serving_sha] [fallback_sha]
          || { [ -n "$fallback" ] && [ "$tag" = "$IMAGE_REPO:$fallback" ]; }; then
         is_protected=1
       fi
-      if [ "$is_protected" -eq 0 ] && [ -n "$container_refs" ] && printf '%s\n' "$container_refs" | grep -Fqx -- "$tag"; then
+      if [ "$is_protected" -eq 0 ] && [ -n "$container_refs" ] && has_line "$container_refs" "$tag"; then
         is_protected=1
       fi
       img_id=$(docker image inspect -f '{{.Id}}' "$tag" 2>/dev/null || true)
       if [ "$is_protected" -eq 0 ] && [[ "$img_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-        if { [ -n "$container_ids" ] && printf '%s\n' "$container_ids" | grep -Fqx -- "$img_id"; } \
-           || { [ -n "$container_refs" ] && printf '%s\n' "$container_refs" | grep -Fqx -- "$img_id"; }; then
+        if { [ -n "$container_ids" ] && has_line "$container_ids" "$img_id"; } \
+           || { [ -n "$container_refs" ] && has_line "$container_refs" "$img_id"; }; then
           is_protected=1
         fi
       fi
@@ -3291,13 +3296,13 @@ prune_standby_docker_cache() { # target_sha [serving_sha] [fallback_sha]
       "${prestaged_repo}@sha256:"*) ;;
       *) continue ;;
     esac
-    if [ -n "$protected_ids" ] && [ -n "$p_id" ] && printf '%s' "$protected_ids" | grep -Fqx -- "$p_id"; then
+    if [ -n "$protected_ids" ] && [ -n "$p_id" ] && has_line "$protected_ids" "$p_id"; then
       continue
     fi
-    if [ -n "$container_ids" ] && [ -n "$p_id" ] && printf '%s\n' "$container_ids" | grep -Fqx -- "$p_id"; then
+    if [ -n "$container_ids" ] && [ -n "$p_id" ] && has_line "$container_ids" "$p_id"; then
       continue
     fi
-    if [ -n "$container_refs" ] && printf '%s\n' "$container_refs" | grep -Fqx -- "$p_ref"; then
+    if [ -n "$container_refs" ] && has_line "$container_refs" "$p_ref"; then
       continue
     fi
     if docker image rm "$p_ref" >/dev/null 2>&1; then
