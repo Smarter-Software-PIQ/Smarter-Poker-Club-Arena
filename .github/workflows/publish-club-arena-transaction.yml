@@ -230,6 +230,140 @@ jobs:
             --no-key
           echo "- OTA: bundle \`${VERSION}\` (\`${SHA:0:7}\`) uploaded to channel \`${CHANNEL}\`" >> $GITHUB_STEP_SUMMARY
 
+  # GOING BACK (2026-12-25). Serves again a release the origin still holds, for a
+  # client that locks players out. The same publisher, lock, host and receipt
+  # checks as a publication; no new bytes and no second path to production.
+  # One command and its runbook: scripts/ops/undo-client.sh,
+  # docs/runbooks/players-locked-out.md.
+  undo-client:
+    if: >-
+      (github.repository_id == '1132369872' && github.ref == 'refs/heads/main' && github.workflow_ref == format('{0}/.github/workflows/publish-club-arena.yml@refs/heads/main', github.repository) && (github.event_name == 'push' || github.event_name == 'repository_dispatch') &&
+      (inputs.component == 'client-undo')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Put players back on the last good client
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      ORIGIN: ci@${{ secrets.CA_ORIGIN_HOST }}
+      ORIGIN_ROOT: /srv/club-arena
+      WORK: ${{ github.workspace }}/.undo
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Checkout the current protected undo controls
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.target_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - name: Install the locked database driver
+        run: npm ci --prefix server --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Install the origin key and pin the host key
+        env:
+          KEY: ${{ secrets.CA_ORIGIN_SSH_KEY }}
+          HOST_KEY: ${{ secrets.CA_ORIGIN_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$KEY" ] && [ -n "$HOST_KEY" ] && [[ "$ORIGIN" =~ ^ci@[A-Za-z0-9.-]+$ ]] \
+            || { echo '::error::Club Arena origin credentials are incomplete. Players were not changed.'; exit 1; }
+          umask 077
+          mkdir -p "$WORK"
+          printf '%s\n' "$KEY" > "$WORK/key"
+          printf '%s\n' "$HOST_KEY" > "$WORK/host"
+          cat > "$WORK/ssh_config" <<EOF
+          Host *
+            IdentityFile $WORK/key
+            UserKnownHostsFile $WORK/host
+            GlobalKnownHostsFile /dev/null
+            StrictHostKeyChecking yes
+            IdentitiesOnly yes
+            BatchMode yes
+            ConnectTimeout 25
+            ServerAliveInterval 10
+            ServerAliveCountMax 2
+          EOF
+      - name: Read what the origin serves and what it still holds
+        run: |
+          set -euo pipefail
+          timeout 90s ssh -F "$WORK/ssh_config" "$ORIGIN" bash -s -- inspect "$ORIGIN_ROOT" \
+            < .github/scripts/client-undo-origin.sh > "$WORK/inspected.json"
+          jq -r '"serving \(.current[0:10]); holding \(.releases | length): " + ([.releases[] | .sha[0:10] + " " + .built_at] | join(", "))' "$WORK/inspected.json"
+      - name: Choose the newest older client the live database accepts
+        id: choice
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          UNDO_PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+        run: timeout 90s node scripts/ci/client-undo.mjs choose "$WORK/inspected.json" "$WORK/decision.json"
+      # Before the change: from here every waiting publication is held.
+      - name: Record who is undoing the client and why
+        if: steps.choice.outputs.mode == 'apply'
+        id: opened
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: timeout 45s node scripts/ci/client-undo.mjs record "$WORK/decision.json" opened
+      - name: Prove the older client and serve it
+        id: swap
+        env:
+          FROM: ${{ steps.choice.outputs.from }}
+          TO: ${{ steps.choice.outputs.to }}
+          MODE: ${{ steps.choice.outputs.mode }}
+        run: |
+          set -euo pipefail
+          RESULT=$(timeout 150s ssh -F "$WORK/ssh_config" "$ORIGIN" bash -s -- activate "$ORIGIN_ROOT" "$TO" "$FROM" \
+            "undo.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" "$MODE" < .github/scripts/client-undo-origin.sh)
+          echo "origin: $RESULT"
+          case "$MODE:$RESULT" in
+            apply:undone | rehearse:rehearsed) echo "result=$RESULT" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Unexpected answer from the origin: $RESULT"; exit 1 ;;
+          esac
+      - name: Verify what players are served
+        env:
+          FROM: ${{ steps.choice.outputs.from }}
+          TO: ${{ steps.choice.outputs.to }}
+          MODE: ${{ steps.choice.outputs.mode }}
+        run: |
+          set -euo pipefail
+          WANT="$TO"
+          if [ "$MODE" = rehearse ]; then WANT="$FROM"; fi
+          for _ in $(seq 1 12); do
+            SERVED=''
+            for URL in https://ca-static.smarter.poker https://smarter.poker/hub/club-arena; do
+              SERVED="$SERVED $(curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "$URL/build-info.json?undo=$RANDOM" | jq -r .ca_sha || true)"
+            done
+            if [ "$SERVED" = " $WANT $WANT" ]; then
+              echo "both addresses serve $WANT"
+              echo "### Client undo ($MODE): players have \`${WANT:0:10}\`" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Players are served$SERVED; wanted $WANT"
+          exit 1
+      - name: Record the rehearsal
+        if: steps.choice.outputs.mode == 'rehearse'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: timeout 45s node scripts/ci/client-undo.mjs record "$WORK/decision.json" rehearsed
+      - name: Lift the hold when the client was not changed
+        if: always() && steps.opened.outcome != 'skipped' && steps.swap.outcome == 'failure'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          SERVED=$(curl -fsS --max-time 15 "https://ca-static.smarter.poker/build-info.json?undo=$RANDOM" | jq -r .ca_sha)
+          if [ "$SERVED" = "${{ steps.choice.outputs.from }}" ]; then
+            timeout 45s node scripts/ci/client-undo.mjs record "$WORK/decision.json" cancelled
+          else
+            echo "::error::The swap reported a failure and players are served $SERVED; the hold stays."
+          fi
+      - name: Remove origin credentials
+        if: always()
+        run: rm -rf -- "$WORK"
+
   publish-to-origin:
     # The Club Arena repository owns this one Hetzner publisher. The release is
     # transferred into a run-unique incoming directory, verified byte-for-byte,
@@ -308,6 +442,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ inputs.target_sha }}
         run: timeout 90s node scripts/ci/hold-publish-while-entry-is-failing.mjs
 
       - name: Download the dist built by the previous job
