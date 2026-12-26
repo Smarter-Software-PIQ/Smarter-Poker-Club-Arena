@@ -1,137 +1,118 @@
-/* Keep the live labels inside the slim Cobalt rails. */
+/* Lobby Signature. All labels stay live, including join and access checks. */
 .watch-cta.watch-cta {
-  position: relative;
-  isolation: isolate;
-  display: block;
-  flex-shrink: 0;
   width: min(100%, 380px);
-  aspect-ratio: 5 / 1;
-  min-height: 52px;
+  flex-shrink: 0;
+  display: block;
+  container-type: inline-size;
   margin: 0;
   padding: 0;
-  border: 0 !important;
-  border-radius: 0 !important;
-  outline: 0;
-  background-color: transparent !important;
-  background-image: none !important;
+  overflow: hidden;
+  border: 1px solid #7196b8 !important;
+  border-radius: 10px !important;
+  background: #03132c !important;
   box-shadow: none !important;
-  transform: none;
-  color: #e4e7ec;
-  font: inherit;
+  color: #f4f9ff;
+  text-align: left;
+  font-family: Inter, system-ui, sans-serif;
   cursor: pointer;
-  container-type: inline-size;
-  filter: drop-shadow(0 6px 10px rgb(0 0 0 / 65%));
   touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    transform 120ms ease,
-    filter 160ms ease;
 }
-
-/* The press is the feedback: the shell settles a hair and its glass lights. */
+.watch-cta__scene {
+  display: grid;
+  align-content: end;
+  gap: 4px;
+  padding: 12px 4%;
+  min-height: clamp(64px, 22cqw, 84px);
+  background:
+    linear-gradient(85deg, #010917ed, transparent 94%),
+    linear-gradient(transparent 38%, #031329aa),
+    url('/arena-motion/arena.webp') center 68% / cover;
+}
+.watch-cta__game {
+  color: #8cd8ff;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  font-weight: 750;
+}
+.watch-cta__line {
+  min-width: 0;
+  display: flex;
+  white-space: nowrap;
+  padding-right: 2px;
+  overflow: hidden;
+}
+.watch-cta__title {
+  font-size: calc(clamp(17px, 6cqw, 23px) * var(--fit, 1));
+  font-weight: 800;
+  font-style: italic;
+  text-transform: uppercase;
+  line-height: 1.15;
+}
+.watch-cta__details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4%;
+  border-top: 1px solid #4282b9;
+  background: linear-gradient(98deg, #0a2546, #03132c 65%);
+}
+.watch-cta__eyebrow {
+  color: #d5eaff;
+  font-weight: 650;
+  font-size: calc(13px * var(--fit, 1));
+}
+.watch-cta__arrow {
+  display: grid;
+  place-content: center;
+  background: linear-gradient(#1584f4, #004ec3 55%, #033d98);
+  border: 1px solid #3286fa;
+  border-radius: 20px;
+  font:
+    700 22px/1 Inter,
+    sans-serif;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 38px;
+  padding: 0 10px;
+  height: 28px;
+}
 .watch-cta.watch-cta:active:not(:disabled) {
-  transform: translateY(1px) scale(0.985) !important;
-  box-shadow: none !important;
-  filter: drop-shadow(0 3px 6px rgb(0 0 0 / 70%)) drop-shadow(0 0 10px rgb(49 168 255 / 45%));
+  filter: brightness(1.17);
 }
-
 .watch-cta.watch-cta:focus-visible {
-  outline: none;
-  filter: drop-shadow(0 6px 10px rgb(0 0 0 / 65%)) drop-shadow(0 0 8px rgb(49 168 255 / 70%));
+  outline: 2px solid #87ddff;
+  outline-offset: 2px;
 }
-
 .watch-cta.watch-cta:disabled {
   cursor: wait;
-  filter: drop-shadow(0 6px 10px rgb(0 0 0 / 65%)) saturate(0.6) brightness(0.8);
+  filter: saturate(0.55) brightness(0.84);
 }
 
-/* ── The socket: the kind of game, centred in the left column ── */
-.watch-cta__socket {
-  position: absolute;
-  left: 4%;
-  top: 19%;
-  width: 18%;
-  height: 62%;
-  border-right: 1px solid rgb(51 218 239 / 64%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.watch-cta[data-game='cash'] .watch-cta__scene {
+  background:
+    linear-gradient(85deg, #010917ed, transparent 94%),
+    url('/images/club-management/table-command-hero-v1.webp') center / cover;
 }
-
-.watch-cta__socket-text {
-  display: inline-block;
-  font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
-  font-size: calc(4.6cqw * var(--fit, 1));
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: 0.06em;
-  text-transform: none;
-  white-space: nowrap;
-  color: #33daef;
-  -webkit-text-fill-color: #33daef;
-  text-shadow: 0 1px 2px #03131d;
-}
-
-/* ── The face: which table over the action, centred in the glass ── */
-.watch-cta__face {
-  position: absolute;
-  left: 24%;
-  top: 15%;
-  width: 72%;
-  height: 70%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.8cqw;
-  text-align: center;
-}
-
-.watch-cta__line {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  line-height: 1;
-}
-
-.watch-cta__eyebrow {
-  display: inline-block;
-  font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
-  font-size: calc(4cqw * var(--fit, 1));
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: 0.035em;
-  text-transform: none;
-  white-space: nowrap;
-  color: #33daef;
-  -webkit-text-fill-color: #33daef;
-  text-shadow: 0 1px 2px #03131d;
-}
-
-.watch-cta__title {
-  display: inline-block;
-  font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
-  font-size: calc(6.2cqw * var(--fit, 1));
-  font-weight: 800;
+.watch-cta__eyebrow[data-fit-wrap] {
+  white-space: normal;
+  overflow-wrap: anywhere;
   line-height: 1.2;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-  text-transform: none;
-  color: #f4f7fb;
-  -webkit-text-fill-color: #f4f7fb;
-  text-shadow: 0 1px 2px #03131d;
 }
-
-/* A non-member has one thing to do first (join, apply): ice blue. */
-.watch-cta[data-tone='gated'] .watch-cta__title {
-  color: #96edff;
-  -webkit-text-fill-color: #96edff;
-  text-shadow: 0 1px 2px #03131d;
+.watch-cta__arrow span {
+  font:
+    italic 800 13px/1 Inter,
+    system-ui,
+    sans-serif;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .watch-cta.watch-cta {
-    transition: none;
-  }
+.watch-cta[data-tone='watch'] .watch-cta__game::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #91eaff;
+  box-shadow: 0 0 8px #00acff;
+  display: inline-block;
+  margin: 0 6px 1px 0;
 }

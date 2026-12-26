@@ -1,4 +1,3 @@
-import { TournamentCobaltFrame } from '../tournament/TournamentCobaltFrame';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useFitText } from '../lobby/game-cards/useFitText';
 import { lateRegEndMs } from '../lobby/lateRegWindow';
@@ -210,7 +209,6 @@ export function TournamentLateRegCallToAction({
       }}
       aria-label={`${eyebrow}. ${title}`}
     >
-      <TournamentCobaltFrame />
       <span className="tournament-entry-holder__clock" aria-hidden="true">
         <span className="tournament-entry-holder__label">{clockLabel}</span>
         <span className="tournament-entry-holder__clock-line">
@@ -220,7 +218,9 @@ export function TournamentLateRegCallToAction({
         </span>
       </span>
       <span className="tournament-entry-holder__face" aria-hidden="true">
-        <span className="tournament-entry-holder__label">Tournament Spectating</span>
+        <span className="tournament-entry-holder__label">
+          {target?.phase === 'add_on' || addOnStarting ? 'Tournament Add-On' : 'Late Registration'}
+        </span>
         <span className="tournament-entry-holder__title-line">
           <span ref={titleRef} className="tournament-entry-holder__title">
             {title}

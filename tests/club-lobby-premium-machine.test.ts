@@ -249,7 +249,7 @@ describe('responsive premium Club Arena', () => {
     );
     expect(PAGE_CSS).toContain('aspect-ratio: 1800 / 334');
     expect(PAGE_CSS).toMatch(
-      /\.lobby-top__wallet \.dw--lobby-board \.dw__row--wallet-art \.dw__row-shell\s*\{[^}]*object-fit:\s*fill/s
+      /\.lobby-top__wallet \.dw--lobby-board \.dw__row--wallet-art \.dw__row-shell\s*\{[^}]*object-fit:\s*contain/s
     );
     expect(MY_WALLETS).toContain("import DiamondWalletModal from './DiamondWalletModal'");
     expect(MY_WALLETS).toContain('setShowDiamondWallet(true)');

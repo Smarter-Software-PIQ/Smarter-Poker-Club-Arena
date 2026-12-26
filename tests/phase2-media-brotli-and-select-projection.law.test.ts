@@ -387,13 +387,6 @@ describe('LAW: Phase 2 Wave 2B additive WebP media diet, static Brotli sidecars,
         ],
       },
       {
-        file: 'src/components/lobby/ClubLobbyCommandTop.css',
-        expectedFragments: [
-          'lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp',
-          'club-buttons/console/smarterdesign-v1/chrome-stat.webp',
-        ],
-      },
-      {
         file: 'src/components/lobby/PremiumMttRows.css',
         expectedFragments: [
           'chrome-arena-mtt-v1/card-opt-v1.webp',
@@ -421,10 +414,6 @@ describe('LAW: Phase 2 Wave 2B additive WebP media diet, static Brotli sidecars,
           'game-card-icons/lightning-chip-v1-opt-v1.webp',
           'game-card-icons/fixed-limit-chip-v1-opt-v1.webp',
         ],
-      },
-      {
-        file: 'src/components/lobby/StickyLobbyFilters.css',
-        expectedFragments: ['lobby/chrome-arena-controls-v1/filter-plate-opt-v1.webp'],
       },
       {
         file: 'src/components/lobby/game-cards/ArenaGameCard.css',
@@ -459,6 +448,14 @@ describe('LAW: Phase 2 Wave 2B additive WebP media diet, static Brotli sidecars,
           `${consumer.file} must not load oversized ${legacyPngFragment}`
         ).not.toContain(legacyPngFragment);
       }
+    }
+
+    // The former raster plate is replaced by a resolution-independent control.
+    for (const name of ['ClubLobbyCommandTop', 'StickyLobbyFilters', 'LobbyGameSections']) {
+      const css = readText('src/components/lobby/' + name + '.css');
+      expect(css).not.toMatch(/filter-plate|table-leather-v1|club-nav-shell/);
+      expect(css).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
+      expect(css).toContain('inset 0 0 0 1px #3586c9');
     }
 
     // ManageTab.tsx must retain the canonical DB CHECK constraint URI while SEO OG image stays PNG

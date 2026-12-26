@@ -1,4 +1,3 @@
-import { TournamentCobaltFrame } from '../tournament/TournamentCobaltFrame';
 import { useFitText } from '../lobby/game-cards/useFitText';
 import './LightningLeaveControl.css';
 
@@ -34,10 +33,9 @@ export function LightningLeaveControl({
         else void onLeave();
       }}
     >
-      <TournamentCobaltFrame />
       <img
         className="lightning-leave-control__chip"
-        src={`${import.meta.env.BASE_URL}game-card-icons/classic-spade-chip-v1.png`}
+        src={`${import.meta.env.BASE_URL}game-card-icons/lightning-chip-v1-opt-v1.webp`}
         alt=""
         aria-hidden="true"
       />

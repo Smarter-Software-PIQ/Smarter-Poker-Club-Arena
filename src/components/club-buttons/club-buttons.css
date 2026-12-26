@@ -138,7 +138,9 @@
   position: absolute;
   inset: 0;
   z-index: -2;
-  background: #03131d;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
   border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp') 11 / 6px
     stretch;
 }
@@ -342,10 +344,12 @@
   aspect-ratio: 1.726 / 1;
   padding: calc(var(--cb-jackpot-w) * 0.037) calc(var(--cb-jackpot-w) * 0.07)
     calc(var(--cb-jackpot-w) * 0.025);
-  background: #03131d;
-  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp') 11 / 6px
-    stretch;
-  filter: drop-shadow(0 22px 18px rgba(0, 0, 0, 0.78));
+  overflow: hidden;
+  border: 1px solid #7196b8;
+  border-radius: 10px;
+  background:
+    linear-gradient(180deg, #03132c66, #03132cec 75%),
+    url('/assets/promotions/promo-banner-bad-beat-jackpot-v1.webp') center / cover;
 }
 .cb-jackpot__badge {
   align-self: center;

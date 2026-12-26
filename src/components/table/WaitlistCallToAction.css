@@ -1,4 +1,4 @@
-/* Keep the live labels inside the slim Cobalt rails. */
+/* Keep the live labels inside the Spotlight control. */
 .waitlist-cta {
   --waitlist-cta-ratio: 4.0635; /* 1280 / 315 */
 
@@ -15,8 +15,11 @@
   aspect-ratio: 1280 / 315;
   margin: 0 auto;
   padding: 0;
-  border: 0;
-  background: transparent;
+  box-sizing: border-box;
+  border: 1px solid #288ad1;
+  border-radius: 9px;
+  background:
+    radial-gradient(ellipse at 10% 50%, #104479, transparent 68%), linear-gradient(#061c36, #020f23);
   color: #e4e7ec;
   font: inherit;
   cursor: pointer;
@@ -61,8 +64,8 @@
   line-height: 1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  color: #33daef;
-  -webkit-text-fill-color: #33daef;
+  color: #86daff;
+  -webkit-text-fill-color: #86daff;
   text-shadow: 0 1px 2px #03131d;
 }
 
@@ -98,12 +101,13 @@
   letter-spacing: 0.035em;
   text-transform: none;
   white-space: nowrap;
-  color: #33daef;
-  -webkit-text-fill-color: #33daef;
+  color: #86daff;
+  -webkit-text-fill-color: #86daff;
   text-shadow: 0 1px 2px #03131d;
 }
 
 .waitlist-cta__title {
+  font-style: italic;
   display: inline-block;
   font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
   font-size: calc(6.2cqw * var(--fit, 1));
@@ -118,6 +122,7 @@
 
 /* On the list: the title is white, the hero's own standing. */
 .waitlist-cta[data-on-list='true'] .waitlist-cta__title {
+  font-style: italic;
   color: #f4f7fb;
   -webkit-text-fill-color: #f4f7fb;
 }

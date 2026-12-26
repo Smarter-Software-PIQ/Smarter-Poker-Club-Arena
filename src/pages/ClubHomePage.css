@@ -2663,7 +2663,7 @@
   }
 
   .lobby-top__wallet .dw--lobby-board .dw__row--wallet-art .dw__row-shell {
-    object-fit: fill;
+    object-fit: contain;
   }
 
   .club-lobby-machine {
@@ -3449,4 +3449,27 @@
 .lobby-player-wallet:focus-visible {
   outline: 2px solid #87d9ff;
   outline-offset: 2px;
+}
+
+img.lobby-bbj__shell {
+  object-fit: cover;
+  filter: brightness(0.37);
+  border-radius: 10px;
+}
+.lobby-bbj__shell + .lobby-bbj__label {
+  inset: 0 auto 0 3%;
+  width: 36%;
+  height: auto;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  clip: auto;
+  clip-path: none;
+  white-space: normal;
+  color: white;
+  font:
+    italic 800 clamp(10px, 6cqw, 21px)/1.12 Inter,
+    system-ui,
+    sans-serif;
+  text-align: left;
 }

@@ -1,4 +1,4 @@
-/* Keep the live labels inside the slim Cobalt rails. */
+/* Keep the live labels inside the Spotlight control. */
 .lightning-leave-control {
   position: relative;
   isolation: isolate;
@@ -6,8 +6,11 @@
   aspect-ratio: 1280 / 315;
   min-height: 44px;
   padding: 0;
-  border: 0;
-  background: transparent;
+  box-sizing: border-box;
+  border: 1px solid #288ad1;
+  border-radius: 9px;
+  background:
+    radial-gradient(ellipse at 10% 50%, #104479, transparent 68%), linear-gradient(#061c36, #020f23);
   color: #e4e7ec;
   cursor: pointer;
   pointer-events: auto;
@@ -32,7 +35,7 @@
   transform: translateY(1px);
 }
 .lightning-leave-control:focus-visible {
-  outline: 2px solid #33daef;
+  outline: 2px solid #86daff;
 }
 .lightning-leave-control:disabled {
   opacity: 0.7;

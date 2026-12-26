@@ -1,16 +1,15 @@
-import { TournamentCobaltFrame } from '../tournament/TournamentCobaltFrame';
 import { useFitText } from '../lobby/game-cards/useFitText';
 import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
 import './WaitlistCallToAction.css';
 
 /**
- * THE FULL-TABLE CALL TO ACTION, ON THE COBALT FRAME (Dan 2026-10-15)
+ * THE FULL-TABLE CALL TO ACTION, IN THE ARENA (Dan 2026-10-15)
  *
  * Dan, with a screenshot of the old flat green pill: "THE 'TABLE FULL - JOIN
  * WAITING LIST' NEEDS TO BE IMPROVED, THIS IS TOO CHEAP, IT NEEDS A PREMIUM
  * LOOK AND FEEL TO IT."
  *
- * The same Cobalt frame as the tournament clock surrounds three live labels.
+ * Keep the three live labels separate for fitting and accessibility.
  *   socket  the number of players waiting, or the hero's own place in line
  *   eyebrow lit blue caps: what state the table is in
  *   title   engraved silver: the action, or where the hero stands
@@ -100,7 +99,6 @@ export function WaitlistCallToAction({
       onClick={onClick}
       aria-label={onList ? `${eyebrow}, ${title}` : `${eyebrow}. ${title}`}
     >
-      <TournamentCobaltFrame />
       <span className="waitlist-cta__socket" aria-hidden="true">
         <span ref={socketRef} className="waitlist-cta__socket-text">
           {socket}
