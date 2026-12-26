@@ -444,6 +444,14 @@ describe('CashoutRequestModal Track C UX', () => {
     expect(screen.getByTestId('checklist-promo-cap').textContent).toContain(
       '275.00 Chips Left Of The 10x Promo Limit. It Ends Once You Have Deposited 100'
     );
+    // The amount decides who approves it, so the line under the button follows it.
+    const amount = screen.getByLabelText('Amount');
+    fireEvent.change(amount, { target: { value: '50' } });
+    expect(document.body.textContent).toContain('Held Until Your Agent Approves The Cashout. ');
+    fireEvent.change(amount, { target: { value: '51' } });
+    expect(document.body.textContent).toContain(
+      'Held Until The Club Owner Approves The Cashout, From January 15. '
+    );
   });
 
   it("never blocks a depositor's own chips over a promo that still owes fees", async () => {

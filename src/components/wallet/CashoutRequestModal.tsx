@@ -638,9 +638,21 @@ function CashoutRequestContent({
       : null;
   const unreadWord = promoRead === 'loading' ? 'Checking' : 'Unavailable';
   const isPromoOnlyPlayer = timeline?.isPromoOnly === true;
-  const approver = isPromoOnlyPlayer ? 'The Club Owner' : 'Your Agent';
   /** A depositor with unlocked promo money: more than this waits for the owner and the 15th. */
   const ownCashableNow = timeline?.ownCashableNow ?? null;
+  const asksPromoMoney =
+    ownCashableNow !== null &&
+    preparedAmount.ok &&
+    chipCents(preparedAmount.amount) > chipCents(ownCashableNow);
+  const approver = isPromoOnlyPlayer || asksPromoMoney ? 'The Club Owner' : 'Your Agent';
+  /** Requests already waiting are judged by their own payout date, never by the amount being typed. */
+  const heldBy = isPromoOnlyPlayer
+    ? 'The Club Owner Processes'
+    : !pendingCashouts.some((row) => payoutOpensAt(row.id))
+      ? 'Your Agent Processes'
+      : pendingCashouts.every((row) => payoutOpensAt(row.id))
+        ? 'The Club Owner Processes'
+        : 'Your Agent Or The Club Owner Processes';
   const promoPartDay = promoPayoutDay(timeline?.promoPartOpensAt);
   const capLiftsAt = timeline?.promoCapLiftsAtDeposit ?? null;
   const showEligibilitySummary =
@@ -980,7 +992,8 @@ function CashoutRequestContent({
                   </button>
                 </div>
                 <p className="cro-note">
-                  Your Chips Will Be Held Until {approver} Approves The Cashout. You Can Cancel
+                  Your Chips Will Be Held Until {approver} Approves The Cashout
+                  {asksPromoMoney && promoPartDay ? `, From ${promoPartDay}` : ''}. You Can Cancel
                   Anytime Before Approval.
                 </p>
               </div>
@@ -1042,7 +1055,7 @@ function CashoutRequestContent({
                     </div>
                   ))}
                   <p className="cro-note cro-ink--blue">
-                    These Chips Are Held Until {approver} Processes The Request Or You Cancel.
+                    These Chips Are Held Until {heldBy} The Request Or You Cancel.
                   </p>
                 </div>
               )}
