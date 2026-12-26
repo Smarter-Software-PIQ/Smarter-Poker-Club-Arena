@@ -51,6 +51,10 @@ Neither is an order to switch this option on.
 
 No PLO5 solver exists; these are equity, price and EV verdicts against stated ranges. The realization constants are the calling rule's (the out-of-position depth cost is not pinned by any measurement to better than a standard error of 0.15 to 0.30) and realization is capped at 1, which favours getting the money in at small stack-to-pot ratios. With other players in the hand: a third player who continues is priced as calling (his own re-raise is not a separate branch), his answer is a population share by situation and not his own record, thin cells are thin (a 5-bet or later: 2 to 31 spots a cell), dead money sits in the main pot and one rake share serves every outcome. A range is a slice by the engine's percentile, which cannot see domination. The prior rests on 23 players (211 spots) for a 4-bet faced and 23 spots for a 5-bet faced. The priced decision costs one 1,600-sample equity run (about 35 ms more on the replay host under load; with other players in the hand one joint run of the same size, about 70 to 170 ms of processor time).
 
+## Decision Cost
+
+p50 32 and p95 33 ms where it applied heads-up (docs/ops/horse-option-cost.md, 2026-11-26), over the 10 ms bar. Since 2026-12-25 both of its samplers draw on card ids: 43 to 2.9 ms heads-up and 51 to 4.8 ms with another player in the hand on the law's spots, every number unchanged (laws `anOmahaReraisePriceIsFast`, `anOmahaReraisePriceIsUnchangedOnIds`).
+
 ## Rollback
 
 `fn_ca_horse_option_switch_set('omahaReraisedCallVsRaisePriced', 'off', ...)`: the re-raised-pot rules' own verdict stands again.
@@ -72,4 +76,4 @@ The held-out set H (2026-11-17 18:30Z to 11-19 01:17Z) is after the audited wind
 
 ## Off Status
 
-- Off status: needs a test. A chip grade of call against raise on fresh re-raised PLO4/PLO5 hands with a person. The evidence so far is one fixed-input counterfactual on one table population.
+- Off status: booked 2027-01-26. Its grade job is built (sweep41/C) on the lane common bars, which the lane lead ruled replace its declaration of 2026-11-18 (never run: it needs cards a person did not show). The gain must also exceed what the estimator can hide.

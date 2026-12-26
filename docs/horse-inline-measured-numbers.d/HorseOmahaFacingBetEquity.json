@@ -1,0 +1,23 @@
+{
+  "source": "src/engine/HorseOmahaFacingBetEquity.ts",
+  "measured": {
+    "OMAHA_FACING_EQUITY_CALIBRATION": {
+      "whose": "pooled",
+      "measures": "Calibration knots [raw, calibrated] by street",
+      "populations": "untested"
+    },
+    "OMAHA_FACING_EQUITY_MARGIN": {
+      "whose": "horses",
+      "measures": "Measured margin over the price (calibration standard error, CONSTANTS.md)."
+    },
+    "OMAHA_FACING_EQUITY_REALIZATION": {
+      "whose": "horses",
+      "measures": "Measured realization of the all-in share after a call (river"
+    },
+    "OMAHA_FACING_EQUITY_STRONG_BEATEN_MAX": {
+      "whose": "mixed",
+      "measures": "omahaTurnStrongHandRealizationIsMeasured (default OFF; EMERG lane OPEN-ITEMS, 2026-11-19)",
+      "populations": "untested"
+    }
+  }
+}

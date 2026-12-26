@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "holdemOpeningBluffIsPriced",
+  "ledger": {
+    "receipts": []
+  },
+  "handReceipts": {
+    "ruleReceipts": ["holdem_opening_bluff_bet"]
+  }
+}

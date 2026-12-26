@@ -446,9 +446,27 @@ export function getClubOperationItems(
   capabilities: ClubNavigationCapabilities
 ): ClubOperationItem[] {
   const base = `/clubs/${clubId}`;
-  return DEFINITIONS.filter((item) => canAccess(item.access, capabilities)).map(
-    ({ suffix, ...item }) => ({ ...item, path: `${base}/${suffix}` })
-  );
+  return DEFINITIONS.filter((item) =>
+    item.id === 'data' && capabilities.dataScope !== undefined
+      ? // The Data door follows the same answer as the page and the footer
+        // (fn_ca_club_data_scope), not the staff role list: a manager has no
+        // Data, a sub agent does.
+        capabilities.dataScope !== null
+      : canAccess(item.access, capabilities)
+  ).map(({ suffix, ...item }) => ({
+    ...item,
+    // Dan 2026-12-24: owner, co-owner and admin read "Club Data"; super
+    // agents, agents and sub agents read their downline as "Agent Data".
+    label: item.id === 'data' ? clubDataDoorLabel(capabilities) : item.label,
+    path: `${base}/${suffix}`,
+  }));
+}
+
+/** "Club Data" for the whole-club scope, "Agent Data" for a downline. */
+export function clubDataDoorLabel(capabilities: ClubNavigationCapabilities): string {
+  if (capabilities.dataScope === 'downline') return 'Agent Data';
+  if (capabilities.dataScope === 'club') return 'Club Data';
+  return capabilities.canControlClub ? 'Club Data' : 'Agent Data';
 }
 
 export function getClubOperationGroups(
@@ -558,6 +576,10 @@ export function getRequiredClubOperationAccess(pathname: string): ClubOperationA
   // The whole-club Report must never inherit the agent screen's permission.
   if (suffix === 'data' && /^\/clubs\/[^/]+\/data\/advanced(?:\/|$)/.test(pathname))
     return 'control';
+  // The Data screen is owned by ClubDataGuard, which asks the database
+  // (fn_ca_club_data_scope). A role-list gate here refused sub agents the
+  // Agent Data the database grants them and advertised it to managers.
+  if (suffix === 'data') return null;
   if (MEMBER_VISIBLE_SUFFIXES.has(suffix)) return null;
   if (CONTROL_SUFFIXES.has(suffix)) return 'control';
   if (FINANCE_SUFFIXES.has(suffix)) return 'finance';

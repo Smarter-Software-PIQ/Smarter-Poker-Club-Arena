@@ -55,6 +55,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { resolveClubLogoUrl } from '../../../utils/clubLogo';
 import { supabase } from '../../../lib/supabase';
 import { runWithRequestDeadline } from '../../../utils/requestDeadline';
 import { useIsMounted } from '../../../hooks/useIsMounted';
@@ -204,7 +205,7 @@ function tierStep(level: number): 1 | 2 | 3 | 4 | 5 {
  */
 function ClubLogo({ club }: { club: ClubRow | null }) {
   const [broken, setBroken] = useState(false);
-  const url = club?.logo_url;
+  const url = resolveClubLogoUrl(club?.logo_url);
 
   useEffect(() => {
     setBroken(false);

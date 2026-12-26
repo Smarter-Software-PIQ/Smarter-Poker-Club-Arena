@@ -59,6 +59,9 @@ export interface OmahaMultiwayValueBetVerdict {
   valueShare: number | null;
 }
 
+/** Rounding room of the value bound: far above the rounding of a sum of at most four terms under 4, far below any value. */
+const VALUE_BOUND_SLACK = 1e-9;
+
 /** The priced bet against the check, or null outside the spot or with nothing to price. */
 export function omahaMultiwayValueBetVerdict(
   player: SeatPlayer,
@@ -140,9 +143,23 @@ export function omahaMultiwayValueBetVerdict(
     let value = 0;
     let called = 0;
     let priced = true;
+    // THE MOST THE CALLER COUNTS NOT YET PRICED CAN STILL ADD TO `value` (sweepB 2026-12-25, speed): a pot share is at
+    // most 1, so j callers add at most pj x j. Once the sum so far plus this is below zero the value test below cannot
+    // pass, whatever the samples not drawn would say, and the size is dropped before drawing them. No verdict moves:
+    // the size was going to be dropped by `!(value > 0)`, and a sample leaves nothing behind but the memo.
+    let canAdd = 0;
     for (let j = 1; j <= k; j++) {
       const pj = binomial(k, j) * Math.pow(c, j) * Math.pow(1 - c, k - j);
+      if (pj > 0) canAdd += pj * j;
+    }
+    for (let j = 1; j <= k; j++) {
+      if (value + canAdd < -VALUE_BOUND_SLACK) {
+        priced = false;
+        break;
+      }
+      const pj = binomial(k, j) * Math.pow(c, j) * Math.pow(1 - c, k - j);
       if (!(pj > 0)) continue;
+      canAdd -= pj * j;
       const mk = `${bk}|${j}`;
       if (!shareMemo.has(mk)) shareMemo.set(mk, shareVs(callers, j));
       const share = shareMemo.get(mk) as number | null;

@@ -1,0 +1,10 @@
+{
+  "source": "src/engine/HorseHoldemRiverBluffIsPriced.ts",
+  "assumed": {
+    "HOLDEM_RIVER_BLUFF_SURPLUS_RETENTION": "Positive pool-over-MDF surplus retention factor for air bluffs"
+  },
+  "rules": {
+    "HOLDEM_RIVER_BLUFF_STATION_FOLD_CAP": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "riskMargin": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

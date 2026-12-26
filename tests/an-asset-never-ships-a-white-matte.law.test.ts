@@ -192,6 +192,8 @@ describe('the baseline is a record of work done, not a list of excuses', () => {
       'public/assets/promotions/promo-icon-bad-beat-jackpot-v1.webp',
       'public/assets/promotions/promo-icon-daily-bonus-v1.webp',
       'public/assets/promotions/promo-icon-free-buy-ticket-v1.webp',
+      // 2026-12-25: the Promotions mast strip, cut from the hero painting above.
+      'public/assets/promotions/promo-mast-v1.webp',
     ]);
   });
 });

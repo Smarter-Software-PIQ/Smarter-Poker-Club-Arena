@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseOmahaBetRaiseReplyAtSize.ts",
+  "measured": {
+    "OMAHA_BET_RAISE_REPLY_CELL_MEAN": {
+      "whose": "people",
+      "measures": "mean flop first wager of each cell over the pot, heads-up, hands with a person, Nov 19 - Dec 22 2026 (n 1,667 and 1,583)"
+    }
+  }
+}

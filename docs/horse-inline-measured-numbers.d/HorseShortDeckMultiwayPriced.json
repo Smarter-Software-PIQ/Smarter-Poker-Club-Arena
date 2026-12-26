@@ -1,0 +1,18 @@
+{
+  "source": "src/engine/HorseShortDeckMultiwayPriced.ts",
+  "measured": {
+    "NLH_REFERENCE_CONTINUATION_SHARPNESS": {
+      "whose": "cards",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    },
+    "SHORT_DECK_CONTINUATION_SHARPNESS": {
+      "whose": "cards",
+      "measures": "Continuation sharpness `kappa` of the kernel, measured with the engine's own scorer, 36-card deck (Short Deck ranking) and 52-card deck by the same method (pinned run, value +/- bootstrap SE)"
+    },
+    "SHORT_DECK_FOLD_TO_FIRST_BET": {
+      "whose": "pooled",
+      "measures": "Short Deck fold-to-first-bet pool prior by street (folds / responses, measured; see provenance).",
+      "populations": "untested"
+    }
+  }
+}

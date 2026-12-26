@@ -72,10 +72,10 @@ describe('the required server check joins independent accounting and engine work
     expect(aggregate).toMatch(/^ {4}if: always\(\)$/m);
     expect(shards).toMatch(/^ {4}needs: changes$/m);
     expect(shards).not.toContain('needs.accounting_postgres');
-    expect(shards).toMatch(/^ {8}shard: \[1, 2, 3, 4, 5, 6, 7, 8\]$/m);
+    expect(shards).toMatch(/^ {8}shard: \[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14\]$/m);
     expect(shards).not.toMatch(/^\s+(?:include|exclude|continue-on-error):/m);
     expect(shards).toMatch(
-      /^\s+npm test -- --exclude src\/engine\/RetainedHistoricalCheckpointQualification\.test\.ts --shard="\$SERVER_TEST_SHARD\/8" --exclude src\/maintenance\/legacyCensusNativeQualification\.test\.ts --exclude src\/handlers\/playerHudLoad\.test\.ts\s*$/m
+      /^\s+npm test -- --exclude src\/engine\/RetainedHistoricalCheckpointQualification\.test\.ts --shard="\$SERVER_TEST_SHARD\/14" --exclude src\/maintenance\/legacyCensusNativeQualification\.test\.ts --exclude src\/handlers\/playerHudLoad\.test\.ts\s*$/m
     );
     expect(shards).toContain("needs.changes.result != 'success'");
     expect(aggregate).toContain('ACCOUNTING_RESULT: ${{ needs.accounting_postgres.result }}');
@@ -574,7 +574,7 @@ describe('the Club Arena bundle publishes directly to its Hetzner origin', () =>
     const flushes = [...origin.matchAll(/sync -f "\$ROOT"/g)].map((match) => match.index!);
     expect(flushes.some((index) => index < swap)).toBe(true);
     expect(flushes.some((index) => index > swap)).toBe(true);
-    expect(origin).toContain('rsync -az --delete --fsync');
+    expect(origin).toContain('rsync -rlpz --checksum --delete --fsync');
   });
 
   it('serializes the additive pool with activation and gives mutable fonts one pointer', () => {
@@ -610,8 +610,8 @@ describe('the Club Arena bundle publishes directly to its Hetzner origin', () =>
       .flatMap((source) => [...source.matchAll(/^ {4}timeout-minutes: (\d+)$/gm)])
       .map((match) => Number(match[1]));
     // 15 since 2026-12-22: rebind-record-gateway-host and
-    // install-record-gateway-verifier (issue #13928).
-    expect(jobTimeouts).toHaveLength(15);
+    // install-record-gateway-verifier (issue #13928). 16 since 2026-12-25: undo-client.
+    expect(jobTimeouts).toHaveLength(16);
     expect(jobTimeouts.every((minutes) => minutes > 0 && minutes <= 60)).toBe(true);
     const origin = originJob();
     expect(origin).toContain('timeout 35s ssh');

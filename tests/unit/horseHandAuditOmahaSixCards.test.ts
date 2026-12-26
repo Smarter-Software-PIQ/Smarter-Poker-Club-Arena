@@ -30,6 +30,7 @@ import {
 import { HOLE_COUNTS, parseHand } from '../../scripts/ops/horse-hand-audit-omaha-lib/hand.mjs';
 import {
   GAMES,
+  JUDGE_TABLES,
   PLO6_TABLES,
   SUPPORTED_GAMES,
   buildAudit,
@@ -423,9 +424,11 @@ describe('the audit grades PLO6 only when it is named', () => {
     expect(buildAudit(rows, { tables: base, opts: FAST }).summary.hands).toBe(0);
     const read = (f: string) => {
       if (f === PLO6_TABLES) throw new Error('the default run must not read the PLO6 tables');
-      return base;
+      return f === JUDGE_TABLES ? { games: ['plo4', 'plo5'], preflop: {} } : base;
     };
-    expect(loadTables(parseArgs([]), read)).toBe(base);
+    const { judge, ...ranges } = loadTables(parseArgs([]), read);
+    expect(ranges).toEqual(base);
+    expect(judge.plo6).toBeUndefined();
   });
 
   it('--games plo6 is accepted, reads the six-card tables and grades the river with them', () => {
@@ -449,9 +452,10 @@ describe('the audit grades PLO6 only when it is named', () => {
     expect(nuts.ev_taken_bb).toBeGreaterThan(0);
     expect(nuts.mtype === 'called too light' || nuts.mtype === 'paid off (river call)').toBe(false);
     const nine = river('00000000-0000-4000-8000-000000000062');
-    expect(nine.verdict).toBe('MISTAKE');
-    expect(nine.mclass).toBe('HARD');
-    expect(nine.cost_bb).toBeGreaterThan(0.5);
+    // priced below folding, and still no verdict: nobody has measured a judge for six cards (2026-12-25)
+    expect(nine.ev_taken_bb).toBeLessThan(0);
+    expect(nine.verdict).toBe('CANNOT BE TOLD');
+    expect(nine.cost_bb).toBe(0);
     // the opponent's range at the river came from a measured PLO6 cell, not from the uniform fallback
     expect(String(nine.opp_ranges ?? nine.ranges ?? JSON.stringify(nine))).toContain('plo6|river');
   });
