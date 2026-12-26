@@ -231,6 +231,14 @@ it('names the stuck event to the owner once, and never loses a page', () => {
     );
     expect(last()).not.toContain('[table');
     age(7);
+    sql(`INSERT INTO public.tournaments (id,name,status,club_id,start_time,started_at,current_players)
+           VALUES ('${CLUB}','Happy Hour Bounty (NLH)','RUNNING','${CLUB}',now()-interval '3 hours',now()-interval '3 hours',12);
+         INSERT INTO public.hand_history VALUES ('${CLUB}',now()-interval '2 hours'),('${CLUB}',now()-interval '40 minutes');`);
+    fire('MttPlayStopped');
+    expect(last()).toContain(
+      'TOURNAMENT STOPPED DEALING\nHappy Hour Bounty (NLH) (Midway Union) is running with 12 players left and has dealt no hand for 40 minutes.'
+    );
+    age(7);
     fire('EngineDown', 'alertmanager', '{"summary":"Engine is down"}');
     expect(last()).toContain(
       'GAME ENGINE IS NOT ANSWERING\nEngine is down. This affects the whole floor'

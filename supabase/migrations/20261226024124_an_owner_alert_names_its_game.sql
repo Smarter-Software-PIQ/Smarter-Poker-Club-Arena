@@ -74,6 +74,7 @@ DECLARE
   v_people integer;
   v_cash integer;
   v_events integer;
+  v_last_hand timestamptz;
   r record;
 BEGIN
   IF p_alertname = 'TournamentNeverStarted' THEN
@@ -131,7 +132,6 @@ BEGIN
     -- The same population fn_tournament_progress_metrics counts as stalled_running (15 minutes).
     FOR r IN
       SELECT t.id, t.name, c.name AS club_name, t.current_players,
-             (SELECT max(h.created_at) FROM public.hand_history h WHERE h.tournament_id = t.id) AS last_hand,
              COALESCE(t.started_at, t.start_time, t.created_at) AS began
         FROM public.tournaments t LEFT JOIN public.clubs c ON c.id = t.club_id
        WHERE t.status = 'RUNNING' AND t.format_contract IN ('mtt-v1', 'mtt-v2')
@@ -143,17 +143,20 @@ BEGIN
          AND NOT EXISTS (SELECT 1 FROM public.ca_diamond_arena_owner_closure o WHERE o.closed AND o.club_id = t.club_id)
          AND NOT EXISTS (SELECT 1 FROM smarter_private.tournament_abort_targets a
                           WHERE a.tournament_id = t.id AND a.settled_at IS NULL)
-       ORDER BY 5 NULLS FIRST, t.id
+       ORDER BY t.start_time, t.id
        LIMIT 50
     LOOP
       v_total := v_total + 1;
       v_ids := v_ids || r.id;
       CONTINUE WHEN v_total > c_shown;
+      -- One index read (tournament_id, created_at DESC) per event shown, five at most.
+      SELECT h.created_at INTO v_last_hand FROM public.hand_history h
+       WHERE h.tournament_id = r.id ORDER BY h.created_at DESC LIMIT 1;
       v_lines := v_lines || format('%s (%s) is running with %s players left and has dealt %s.',
         r.name, COALESCE(r.club_name, 'unknown club'), COALESCE(r.current_players, 0),
-        CASE WHEN r.last_hand IS NULL
+        CASE WHEN v_last_hand IS NULL
              THEN 'no hand since it started ' || smarter_private.ca_plain_duration(v_now - r.began) || ' ago'
-             ELSE 'no hand for ' || smarter_private.ca_plain_duration(v_now - r.last_hand) END);
+             ELSE 'no hand for ' || smarter_private.ca_plain_duration(v_now - v_last_hand) END);
     END LOOP;
     v_headline := CASE WHEN v_total > 1 THEN format('%s Tournaments Stopped Dealing', v_total)
                        ELSE 'Tournament Stopped Dealing' END;
