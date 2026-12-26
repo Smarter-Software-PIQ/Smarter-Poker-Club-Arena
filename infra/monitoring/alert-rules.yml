@@ -680,6 +680,31 @@ groups:
             copy_won, then follow the runbook.
           runbook: 'docs/runbooks/database-replies-lost.md'
 
+      # The engine keeps database connections of its own for the start of every
+      # tournament hand, for Lightning and for hand saves and purchases. When one
+      # closes, its calls go through the gateway: play goes on, slower and with
+      # one way in. On December 24 the tournament lane closed at 7:12 PM Central
+      # and stayed closed for 168 minutes, until the next engine, and nothing
+      # said so. In the ten days measured no lane was otherwise off for longer
+      # than one swap (under two minutes).
+      - alert: DatabaseLaneClosed
+        expr: |
+          label_replace(poker_f06_lane_ready == 0, "lane", "tournament hands", "", "")
+          or label_replace(poker_lightning_lane_ready == 0, "lane", "Lightning", "", "")
+          or label_replace(poker_money_lane_ready == 0, "lane", "hand saves and purchases", "", "")
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: 'The database lane for {{ $labels.lane }} is closed'
+          description: |
+            The game server's own database connections for {{ $labels.lane }}
+            are not in use, so those calls go through the gateway. Tables still
+            play. Expect slower hand starts or purchases until it reopens.
+          runbook: 'docs/runbooks/database-replies-lost.md'
+
       - alert: DatabaseWriteRetriesExhausted
         expr: |
           sum by (rpc) (increase(poker_db_rpc_retries_total{outcome="exhausted"}[1m])) > 0
