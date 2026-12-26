@@ -27,8 +27,12 @@ A club bank topping up its horses (`club_treasury` to `player_wallet`, category
 `horse_funding`) counts toward the alert tier and never toward the freeze tier
 (20261223231017). On 2026-12-23 one 2,355,159.70 chip batch froze the platform
 for 43 minutes. The same label on any other route counts toward both tiers.
-`evidence.horse_funding_total` says how much of the outflow it was. Anyone
-planning a top-up above 1,000,000 chips an hour should expect the alert.
+`evidence.horse_funding_total` says how much of the outflow it was. Since
+20261224172057 `fn_seed_horses_to_floor` pays in batches of at most 50 Horses and
+75,000 chips, 900,000 chips an hour across every club, so a top-up stays under
+the alert line. Its call plans the amounts; `ca-horse-top-up-batches` pays the
+rest every five minutes. `smarter_private.horse_top_up_runs` says what is still
+owed and what a waiting top-up is waiting for.
 
 Table cash-outs return a player's own stack (`table_stack` to `player_wallet`)
 and cashier cash-outs move player to agent through escrow; neither is house
@@ -94,11 +98,21 @@ for holder wallets in 60 minutes, above the freeze threshold <threshold>
   positive cannot freeze twice or flap.
 - The tripwire never clears a freeze. A person does, with
   `fn_ca_emergency_money_freeze_clear('<reason>')`
-  (docs/security/INCIDENT-RUNBOOK.md, step A).
+  (docs/security/INCIDENT-RUNBOOK.md, step A), or from Financial Admin, Money
+  Freeze (`/money-freeze`). That screen reads
+  `fn_ca_emergency_money_freeze_evidence()`: the amount, the line it crossed, the
+  top categories, the routes, how many accounts were paid and whether at least 95
+  percent of it is a registered routine. The reading is the owner's alone and
+  clears nothing.
 - An already-open freeze (an owner opened it) is reused, never opened again.
 - `account_credit`, `fan_in` and `replay` never freeze anything.
 
-Humans and Horses are the same here (CLAUDE.md 10.5): nothing reads `is_horse`.
+Humans and Horses are the same here (CLAUDE.md 10.5): a Horse and a person
+drained the same way read the same. `is_horse` is read for one thing only, to
+recognise the fleet's own funding (20261225162755): a `horse_funding` leg from
+the club bank is left out of the freeze when the wallet it pays belongs to a
+Horse. The label alone never exempts anything. Paid to people, it counts toward
+the freeze, and the evidence says so (`to_horses`).
 
 ## Where it runs and what it costs
 
@@ -116,6 +130,36 @@ account read is a parallel bitmap scan of `idx_chip_ledger_created_at` over
 139,006 legs (184 ms cold, 20,235 buffers); the 60-minute and 10-minute reads
 take 0.3 to 4.4 ms. Every sort is in memory.
 
+## Changing the rule: the replay gate
+
+A migration that replaces `fn_ca_money_tripwire` must run
+
+```sql
+PERFORM public.fn_ca_money_tripwire_replay_gate(0);
+```
+
+after the replacement and before `COMMIT` (20261224171347;
+`tests/the-money-tripwire-replays-its-history.law.test.ts` refuses the pull
+request otherwise). The gate runs the NEW rule, dry, over the real ledger: this
+minute, then each moment of the last 30 days at which the alarm really tripped,
+the largest first. It starts no moment after two seconds and answers how many it
+did not read, because a moment read from a cold disk took up to 6.2 seconds
+(2026-12-25). It writes nothing and names no account. If the rule would have
+frozen, it raises
+`MONEY_TRIPWIRE_REPLAY_WOULD_FREEZE` and the whole migration rolls back. If a
+real drain is in those 30 days, pass the number of freezes expected and say why
+in the migration.
+
+After the install, run the full replay by itself, never inside a migration:
+`SELECT public.fn_ca_money_tripwire_replay();` It ranks the last 30 days and
+reads the eight busiest hours for chips leaving the house, one moment per clock
+hour, and one full 24-hour reading every fifth day.
+
+Read on 2026-12-24 by running the installed rule every hour from 2026-11-24
+(721 dry runs, none skipped): one alert, `platform_outflow` at 2026-12-23 18:00
+UTC for 2,355,189.82 chips, and no freeze. The largest hour without Horse
+top-ups was 376,674.58.
+
 ## Proof
 
 `bash tests/sql/money-tripwire-2026-12-11/run.sh` (PostgreSQL 17, never
@@ -128,3 +172,11 @@ three runs as one freeze, does not reopen after a person clears it, does not
 reopen for a second episode inside the cooldown, reuses an owner's open freeze,
 and is never touched by the per-account signals; one row switches it off; a
 Horse and a person drained the same way read the same.
+
+`cases-replay.sql` proves the gate and the evidence on a copy of its own: the
+2026-12-23 burst (660 Horses, 2.35 million) alerts and does not freeze, a rule
+that would have frozen it cannot install, and a real drain of 2.5 million still
+freezes. run.sh installs every later migration that replaces the tripwire
+without being told its name. The batches are proven by
+`scripts/ci/test-horse-top-up-batches-postgres.py` under production's own money
+guards.

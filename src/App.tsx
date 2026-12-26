@@ -380,6 +380,7 @@ const DiamondStaffDeskPage = lazyWithRetry(() => import('./pages/admin/DiamondSt
 /* Rabbit Hunt Desk (2026-11-02): platform staff correct one rabbit hunt
    reveal's charge through the audited staff door. PlatformStaffGuard closes
    the route; fn_staff_correct_rabbit_hunt_charge checks staff again. */
+const MoneyFreezePage = lazyWithRetry(() => import('./pages/admin/MoneyFreezePage'));
 const RabbitHuntDeskPage = lazyWithRetry(() => import('./pages/admin/RabbitHuntDeskPage'));
 /* Smarter HUD Desk (2026-12-06, wave 3): platform staff run the HUD rollout (beta list, removals,
    problem reports). PlatformStaffGuard closes the route; every database door checks staff again. */
@@ -2678,6 +2679,18 @@ function FullApp() {
                       <PlatformStaffGuard>
                         <PageErrorBoundary pageName="Commerce Desk">
                           <CommerceDeskPage />
+                        </PageErrorBoundary>
+                      </PlatformStaffGuard>
+                    </AuthGuard>
+                  }
+                />
+                <Route
+                  path="money-freeze"
+                  element={
+                    <AuthGuard>
+                      <PlatformStaffGuard>
+                        <PageErrorBoundary pageName="Money Freeze">
+                          <MoneyFreezePage />
                         </PageErrorBoundary>
                       </PlatformStaffGuard>
                     </AuthGuard>

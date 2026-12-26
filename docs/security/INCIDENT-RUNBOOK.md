@@ -62,7 +62,8 @@ accepted, and the alert names which one acted.
    and pass the second factor before using this route to clear, or clear
    through the SQL door, which B does not affect.
 
-**Clear it** when the cause is closed (same two doors):
+**Clear it** when the cause is closed (same two doors, or as the owner on
+the Money Freeze screen, `/money-freeze`, which shows what tripped the alarm):
 `SELECT public.fn_ca_emergency_money_freeze_clear('<why it is safe now>');`
 or `POST ... { "action": "clear", "reason": "..." }`. Check
 `SELECT public.fn_platform_frozen();` is false.

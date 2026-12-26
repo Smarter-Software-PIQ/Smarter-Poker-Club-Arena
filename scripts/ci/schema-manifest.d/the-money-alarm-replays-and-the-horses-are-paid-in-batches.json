@@ -1,0 +1,13 @@
+{
+  "_owner": "20261224171347 (tripwire replay gate and freeze evidence) and 20261224172057 (Horse top-ups in batches). Promised by the migrations in the same pull request.",
+  "_comment": "fn_ca_emergency_money_freeze_evidence is the only one a browser may call (src/services/moneyFreezeService.ts); it answers the owner alone. fn_ca_emergency_money_freeze_clear was installed by 20261211141935 and is listed here because this is the first browser code to call it. The two horse_top_up tables are private: no browser grant, row level security on.",
+  "tables": ["smarter_private.horse_top_up_runs", "smarter_private.horse_top_up_items"],
+  "functions": [
+    "fn_ca_money_tripwire_replay",
+    "fn_ca_money_tripwire_replay_gate",
+    "fn_ca_emergency_money_freeze_evidence",
+    "fn_ca_emergency_money_freeze_clear",
+    "fn_horse_top_up_tick",
+    "fn_horse_top_up_batch"
+  ]
+}
