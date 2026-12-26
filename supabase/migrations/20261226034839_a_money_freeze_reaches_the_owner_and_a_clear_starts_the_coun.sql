@@ -64,7 +64,9 @@ COMMENT ON COLUMN smarter_private.ca_money_tripwire_freeze_trips.evidence IS
 ALTER TABLE smarter_private.ca_money_tripwire_incidents
   DROP CONSTRAINT ca_money_tripwire_incidents_signal_check,
   ADD CONSTRAINT ca_money_tripwire_incidents_signal_check CHECK (signal = ANY (ARRAY[
-    'account_credit', 'fan_in', 'platform_outflow', 'replay', 'horse_funding_velocity', 'outflow_day']));
+    'account_credit', 'fan_in', 'platform_outflow', 'replay', 'horse_funding_velocity', 'outflow_day'])) NOT VALID;
+ALTER TABLE smarter_private.ca_money_tripwire_incidents
+  VALIDATE CONSTRAINT ca_money_tripwire_incidents_signal_check;
 
 INSERT INTO smarter_private.ca_money_tripwire_settings (key, value, evidence) VALUES
   ('outflow_day_warn_floor', 1500000,
