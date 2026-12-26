@@ -23,7 +23,19 @@ folder, and refuses to delete it when any answer says yes or cannot be read:
   3. a running process has its working directory or any open file inside it,
      or names it in its arguments (matched, never printed);
   4. a git worktree registration (<repo>/.git/worktrees/*/gitdir) points into it
-     (a registered worktree is removed with `git worktree remove`, never rm).
+     (a registered worktree is removed with `git worktree remove`, never rm);
+  5. a service configuration file (default ~/.openclaw/openclaw.json) names it
+     in any string value.
+
+Check 5 exists because of 2026-12-12. The OpenClaw gateway loads the Production
+Alerts native intake plugin from a pinned folder named in plugins.load.paths and
+keeps its journal in the plugin's configured stateDirectory. Neither is held
+open between gateway restarts, and neither appears in a symlink, plist or
+process argument. Between 2026-12-03 and 2026-12-07 a cleanup removed the
+pinned folder's node_modules and the whole state folder; the next gateway
+restart (2026-12-12 16:48Z) dropped the plugin ("Cannot find module
+'@supabase/supabase-js'") and native intake stayed down until 2026-12-16.
+A configuration file that cannot be read or parsed refuses ("could not tell").
 
 Every refusal is logged with its reasons. A check that cannot run (lsof missing,
 a plist that cannot be parsed is reported but does not block) refuses: "could
@@ -44,10 +56,13 @@ Environment (tests and other estates; the defaults are this Mac's):
   GUARDED_DELETE_PLIST_DIRS   ':'-separated LaunchAgent/LaunchDaemon folders
   GUARDED_DELETE_REPOS        ':'-separated git repositories whose worktree
                               registrations are read
+  GUARDED_DELETE_CONFIG_FILES ':'-separated JSON service configuration files
+                              whose string values are read (check 5)
   GUARDED_DELETE_LOG          default log file
 It never prints another process's command line or environment: a process is
 named by pid and executable name only.
 """
+import json
 import os
 import plistlib
 import shutil
@@ -136,6 +151,10 @@ class Scan:
         self._procs = None
         self._argv = None
         self._worktrees = None
+        self.config_files = env_list("GUARDED_DELETE_CONFIG_FILES", None)
+        if self.config_files is None:
+            self.config_files = [os.path.join(HOME, ".openclaw", "openclaw.json")]
+        self._configs = None
         self.notes = []
 
     # 1. symlinks
@@ -349,6 +368,32 @@ class Scan:
         self._worktrees = out
         return out
 
+    # 5. service configuration files: every string value, read as JSON
+    def configs(self):
+        if self._configs is not None:
+            return self._configs
+        out = []
+        for f in self.config_files:
+            if not os.path.exists(f):
+                continue
+            try:
+                with open(f) as fh:
+                    data = json.load(fh)
+            except (OSError, ValueError) as e:
+                out.append((f, None, f"could not read: {e.__class__.__name__}"))
+                continue
+            stack = [("", data)]
+            while stack:
+                key, v = stack.pop()
+                if isinstance(v, dict):
+                    stack += [(f"{key}.{k}" if key else str(k), x) for k, x in v.items()]
+                elif isinstance(v, list):
+                    stack += [(f"{key}[{i}]", x) for i, x in enumerate(v)]
+                elif isinstance(v, str):
+                    out.append((f, key, v))
+        self._configs = out
+        return out
+
     def reasons(self, path, allow_worktree=False):
         targets = {os.path.normpath(path)}
         try:
@@ -391,6 +436,13 @@ class Scan:
                 if allow_worktree and any(os.path.normpath(wt) == t for t in targets):
                     continue
                 why.append(f"git worktree {name} of {repo} is registered at {wt}")
+        named_in = set()
+        for f, key, s in self.configs():
+            if key is None:
+                why.append(f"could not tell whether {f} names it: {s}")
+            elif (f, key) not in named_in and any(mentions(s, t) for t in targets):
+                named_in.add((f, key))
+                why.append(f"config {f} names it in {key}")
         return why
 
 
