@@ -26,6 +26,9 @@ export default defineConfig({
     // stretches with load (cap 4x), after three pre-push runs failed three
     // different scan tests at 48-64 s while the load was 23-53.
     testTimeout: loadAwareTestTimeout(30_000),
+    // Hooks too (2026-12-26): a file that starts its own PostgreSQL in beforeAll
+    // had vitest's 10 s default, and a different one failed on each busy push.
+    hookTimeout: loadAwareTestTimeout(30_000),
     // happy-dom, NOT jsdom. Changed 2026-08-23 for cost.
     //
     // vitest's own breakdown named the problem: `environment 290.94s` against
