@@ -73,6 +73,12 @@ concurrency:
   group: laws-on-current-main-${{ github.event.pull_request.number || inputs.pr || (github.event_name == 'workflow_run' && format('run-{0}', github.run_id)) || 'all' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled' }}
 
+# A fetch that goes silent is dropped after two minutes and asked for again, as
+# in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
+
 jobs:
   decide:
     name: Say the laws check has started
