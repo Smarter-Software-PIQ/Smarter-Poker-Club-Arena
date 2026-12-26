@@ -183,6 +183,7 @@ function makeTimelinePayload(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
+  localStorage.clear();
   resetPostSessionPromoRefreshThrottle();
   vi.stubGlobal('crypto', webcrypto);
   mocks.getPlayerCashouts.mockResolvedValue([]);
@@ -454,8 +455,18 @@ describe('CashoutRequestModal Track C UX', () => {
   });
 });
 
-describe('PromoExpiryBanner 48-hour warning and session dismissal', () => {
-  it('renders when expiring_soon_48h.has_expiring is true, navigates on Play Now, and persists dismissal in sessionStorage', async () => {
+describe('PromoExpiryBanner 48-hour warning, Smarter.Poker palette, and permanent dismissal', () => {
+  it('uses Smarter.Poker colors (no yellow/brown/uppercase) in PromoExpiryBanner.css', () => {
+    const css = read('src/components/promo/PromoExpiryBanner.css');
+    expect(css).not.toMatch(/#d49635|#17120a|#f3e5c7|#f6b94c|#100c05|246\s*185\s*76/i);
+    expect(css).not.toMatch(/text-transform\s*:\s*uppercase/i);
+    expect(css).toContain('--sd-ice');
+    expect(css).toContain('--sd-cobalt-top');
+    expect(css).toContain('--sd-white');
+    expect(css).toContain('--sd-silver');
+  });
+
+  it('renders when expiring_soon_48h.has_expiring is true, navigates on Play Now, and permanently hides after Dismiss in localStorage', async () => {
     const expiresAt = new Date(Date.now() + 20 * 3_600_000).toISOString();
     mocks.rpc.mockImplementation(() =>
       makeRpcQuery(
@@ -490,16 +501,18 @@ describe('PromoExpiryBanner 48-hour warning and session dismissal', () => {
 
     fireEvent.click(screen.getByTestId('promo-expiry-dismiss'));
     expect(screen.queryByTestId('promo-expiry-banner')).toBeNull();
+    expect(localStorage.getItem(`ca:promo-expiry-dismissed:${PLAYER_ID}`)).toBe('1');
 
-    // Remounting in same session stays dismissed for the same grant expiry window
+    // Simulating a brand-new browser session and a different club/grant window: never shows again
+    sessionStorage.clear();
     view.unmount();
     render(
       <MemoryRouter>
-        <PromoExpiryBanner clubId={CLUB_ID} />
+        <PromoExpiryBanner clubId="33333333-3333-4333-8333-333333333333" />
       </MemoryRouter>
     );
-    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(2));
     expect(screen.queryByTestId('promo-expiry-banner')).toBeNull();
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
   });
 
   it('stays hidden when no promo chips expire within 48 hours', async () => {
@@ -525,5 +538,19 @@ describe('Track C wiring and schema manifest integrity', () => {
       'fn_ca_my_promo_play_through_refresh',
       'fn_ca_my_cashout_timeline',
     ]);
+
+    const hardeningManifest = JSON.parse(read('scripts/ci/schema-manifest.d/promo-hardening.json'));
+    expect(hardeningManifest.tables).toContain('promo_notice_expiry_48h');
+  });
+
+  it('adds a strictly non-engine 48-hour promo expiry push notification migration', async () => {
+    const { isNonEngineMigration } = await import('../scripts/ci/non-engine-migration.mjs');
+    const sql = read('supabase/migrations/20261225171714_promo_expiry_48h_push_notification.sql');
+    expect(isNonEngineMigration(sql)).toBe(true);
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS public.promo_notice_expiry_48h');
+    expect(sql).toContain('ALTER TABLE public.promo_notice_expiry_48h ENABLE ROW LEVEL SECURITY');
+    expect(sql).toContain('Promo Chips Expiring Within 48 Hours');
+    expect(sql).toContain("'expiry_48h'");
+    expect(sql).toContain('INSERT INTO public.notifications');
   });
 });

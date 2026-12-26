@@ -215,6 +215,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       "holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange (default OFF): preflop only, the Horse's own second raise facing one opponent's all-in third raise above 25 and at most 40 big blinds; it returns the decision it was given unless that decision is a fold and its price calls, and then it returns the legalized call (never a raise) and hands a chart_open_jam, chart_bb_defend or variant_price receipt to the active preflop reference owner, as the all-in call price does",
   },
   {
+    owner: 'holdemJammersShownJamsReference',
+    kind: 'post_route',
+    proof:
+      "holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams (default OFF): preflop only, the Horse's own open facing one opponent's all-in re-jam, or its own second raise facing his all-in third raise, and only where the decision carries his shown re-jam record; it returns the decision it was given unless that decision is a fold and its price calls, and then it returns the legalized call (never a raise) and hands a chart_open_jam, chart_bb_defend or variant_price receipt to the active preflop reference owner, as the all-in call price does",
+  },
+  {
     owner: 'holdemRaiseDefenceReference',
     kind: 'post_route',
     proof:
