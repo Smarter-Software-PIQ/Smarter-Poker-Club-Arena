@@ -950,13 +950,13 @@ function AgentCashoutContent({
                                 </span>
                               </span>
                               <span className="acp-verify-cell">
-                                <span className="acp-verify-label">Promo Locked</span>
+                                <span className="acp-verify-label">Not Cashable Yet</span>
                                 <span className="acp-verify-val">
                                   {formatWalletChips(sumChips([v.locked, v.profitLocked]))}
                                 </span>
                               </span>
                               <span className="acp-verify-cell">
-                                <span className="acp-verify-label">Play-Through</span>
+                                <span className="acp-verify-label">4x Fees Paid</span>
                                 <span className="acp-verify-val">{Math.round(v.percent)}%</span>
                               </span>
                               <span className="acp-verify-cell">
