@@ -1,5 +1,5 @@
 import { clearSeatWagers } from '../table/wagerClearance';
-import { clearDealerButton } from '../table/dealerButtonClearance';
+import { settleTable } from '../table/wagerSettlement';
 import { RecordedChips } from './RecordedChips';
 import { RecordedDeal } from './RecordedDeal';
 import { TableScene } from '../table/TableScene';
@@ -208,7 +208,7 @@ export default function SharedTableStage({
   useLayoutEffect(() => {
     if (!scaler.current) return;
     clearSeatWagers(scaler.current);
-    clearDealerButton(scaler.current);
+    settleTable(scaler.current);
   });
   const animationSpeed =
     appearance?.animationSpeed == null ? undefined : appearance.animationSpeed / rate;
