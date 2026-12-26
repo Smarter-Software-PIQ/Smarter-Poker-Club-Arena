@@ -26,6 +26,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { checkedOutOnce } from './support/checkoutTwice';
 import {
   FixtureGateNoVerdict,
   NO_VERDICT_EXIT_CODE,
@@ -43,7 +44,7 @@ type Step = {
   env?: Record<string, string>;
   with?: Record<string, unknown>;
 };
-const ci = parse(read('.github/workflows/ci.yml'));
+const ci = checkedOutOnce(parse(read('.github/workflows/ci.yml')));
 
 describe('a duplicate run for the same commit is not a verdict', () => {
   it('queues a duplicate instead of cancelling the run already in progress', () => {

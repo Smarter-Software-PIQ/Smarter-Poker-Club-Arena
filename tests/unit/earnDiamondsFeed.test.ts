@@ -324,7 +324,7 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
         title: 'Install The App',
         provider: 'offery',
       })
-    ).toBe('/api/offerwall/out?u=' + encodeURIComponent('https://apps.apple.com/app/id1'));
+    ).toBeNull();
     expect(
       microTaskStartPath({
         clickUrl: videoRaw.clickUrl,
@@ -383,14 +383,23 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
       userId: 'player-1',
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
-    expect(storeOutcome).toEqual({
-      mode: 'store',
-      storeUrl: 'https://play.google.com/store/apps/details?id=com.puzzle.king',
-      storeOutPath:
-        '/api/offerwall/out?u=' +
-        encodeURIComponent('https://play.google.com/store/apps/details?id=com.puzzle.king'),
+    expect(storeOutcome).toMatchObject({
+      mode: 'refused',
+      error: expect.stringContaining('Inside Smarter.Poker'),
     });
-
+    for (const flags of [
+      { openIn: 'tab', tabUrl: partnerOffer.clickUrl },
+      { frameBlocked: true },
+    ]) {
+      const request = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ mode: 'frame', frameUrl: partnerOffer.clickUrl, ...flags }))
+      );
+      expect(await launchPartnerMicroTask(partnerOffer, { fetchImpl: request })).toMatchObject({
+        mode: 'refused',
+      });
+      expect(request).toHaveBeenCalledTimes(1);
+    }
     // A start nobody recorded cannot be matched to its payment, so nothing opens (2026-12-25)
     const fallbackFetch = vi.fn(async (input: RequestInfo) => {
       if (String(input).startsWith(OFFERWALL_LAUNCH_PATH)) {

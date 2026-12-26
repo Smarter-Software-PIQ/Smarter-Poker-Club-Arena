@@ -6,7 +6,9 @@ import { resolve } from 'node:path';
 import { declaredContractSelection, nativeContractInventory } from './source-contract-inventory.mjs';
 export { inputFingerprint, reusableEvidence, readProviderEvidence, operationTransition, updateOperation, failureDisposition, summarizeMetrics } from './vendor/agentExecution.mjs';
 const git = (root, ...args) => execFileSync('git', args, {
-  cwd: root, encoding: 'utf8', timeout: 30000, maxBuffer: 64 * 1024 * 1024,
+  // A full tracked-file scan on the shared external SSD can take minutes.
+  // Keep it bounded and propagate every error, including timeout.
+  cwd: root, encoding: 'utf8', timeout: args[0] === 'status' ? 600_000 : 30_000, maxBuffer: 64 * 1024 * 1024,
   env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
   stdio: ['ignore', 'pipe', 'pipe'],
 }).trim();

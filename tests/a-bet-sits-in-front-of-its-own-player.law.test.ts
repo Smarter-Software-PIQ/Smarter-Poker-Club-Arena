@@ -224,9 +224,14 @@ describe('a wager with no clear spot never costs a player', () => {
     const cell = grid(0, 40, 0, 40, 38, 38);
     expect(packProtectedWagers([cell, cell])).toBeNull();
     expect(packProtectedWagers([[], cell])).toBeNull();
-    const started = performance.now();
-    packProtectedWagers(Array.from({ length: 18 }, () => grid(0, 300, 0, 200, 60, 40)));
-    expect(performance.now() - started).toBeLessThan(2_000);
+    // Its own processor time, best of three: a busy machine once made it 2,057 ms of waiting.
+    const costs = [1, 2, 3].map(() => {
+      const before = process.cpuUsage();
+      packProtectedWagers(Array.from({ length: 18 }, () => grid(0, 300, 0, 200, 60, 40)));
+      const spent = process.cpuUsage(before);
+      return (spent.user + spent.system) / 1000;
+    });
+    expect(Math.min(...costs)).toBeLessThan(2_000);
   });
 
   it('covers as little as it can when nothing is clear', () => {

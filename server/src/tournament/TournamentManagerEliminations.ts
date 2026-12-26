@@ -3835,6 +3835,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                   p_cost: null,
                   p_chips: null,
                   p_current_level: this.currentLevel,
+                  // Names the bust this answers. The database reads the token's
+                  // receipt first, so a repeat that arrives after the player has
+                  // busted AGAIN returns this purchase and never buys the next.
+                  p_client_token: `horse:${bustHandNumber}`,
                 };
                 let { data, error } = this.useTournamentLaneCoordinator()
                   ? await tournamentLaneCoordinator.run(this.tournamentId, 2, () =>
@@ -7471,33 +7475,23 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       const answer = await readSatelliteQualifierState(this.tournamentId);
       this.lastSatelliteQualifierEntryOpen = answer.state === 'entry_open';
       // Record the watermark whenever the authority already proves the
-      // boundary is unneeded (matches satelliteBoundaryIsUnneeded):
-      //  - 'entry_open' while prize_pool_finalized is still false (bounded by
-      //    same blind level and SATELLITE_ENTRY_OPEN_WATERMARK_MAX_AGE_MS), or
-      //  - 'continuing' / 'unresolved' with qualifierIds (which exclude 0-chip
-      //    players) strictly more than SATELLITE_BUBBLE_MARGIN above tickets.
+      // boundary is unneeded for a final pool (satelliteBoundaryIsUnneeded):
+      // 'continuing' / 'unresolved' with qualifierIds (which exclude 0-chip
+      // players) strictly more than SATELLITE_BUBBLE_MARGIN above tickets.
       // Any answer at/inside the margin, 'qualifying', or completed withdraws
-      // the watermark so every bust holds immediately.
+      // it so every bust holds immediately. 'entry_open' needs none: an open
+      // pool is proven by the manager itself (prizePoolIsProvablyOpen).
       this.satelliteFieldWatermark =
-        answer.state === 'entry_open'
-          ? !this.prizePoolFinalized && this.tournamentCache?.prize_pool_finalized !== true
-            ? {
-                kind: 'entry_open',
-                readAt,
-                levelAtRead: this.currentLevel,
-              }
-            : null
-          : (answer.state === 'continuing' || answer.state === 'unresolved') &&
-              answer.qualifierIds.length >
-                answer.fullTicketCount + TournamentManagerBase.SATELLITE_BUBBLE_MARGIN
-            ? {
-                kind: 'field',
-                liveField: answer.qualifierIds.length,
-                tickets: answer.fullTicketCount,
-                readAt,
-                bustsAtRead,
-              }
-            : null;
+        (answer.state === 'continuing' || answer.state === 'unresolved') &&
+        answer.qualifierIds.length >
+          answer.fullTicketCount + TournamentManagerBase.SATELLITE_BUBBLE_MARGIN
+          ? {
+              liveField: answer.qualifierIds.length,
+              tickets: answer.fullTicketCount,
+              readAt,
+              bustsAtRead,
+            }
+          : null;
       return answer;
     };
     try {

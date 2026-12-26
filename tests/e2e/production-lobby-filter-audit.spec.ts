@@ -957,57 +957,17 @@ async function assertLobbyControlsInsidePaint(page: Page) {
                   rect.top < face.top - 1 ||
                   rect.bottom > face.bottom + 1
               );
-              const art = getComputedStyle(button, '::before');
-              const wrongFrame = family
-                ? !art.borderImageSource.includes(
-                    'chrome-arena-controls-v1/filter-plate-opt-v1.webp'
-                  ) || art.borderImageSlice !== '0 330 fill'
-                : !getComputedStyle(button).backgroundImage.includes(
-                    'chrome-arena-controls-v1/filter-plate-opt-v1.webp'
-                  );
-              const scaleY = parseFloat(art.height) / 724;
-              const widths = art.borderImageWidth
-                .trim()
-                .split(/\s+/)
-                .map((value) =>
-                  /^0(?:\.0+)?$/.test(value)
-                    ? 0
-                    : /^\d+(?:\.\d+)?px$/.test(value)
-                      ? parseFloat(value)
-                      : NaN
-                );
-              const sides =
-                widths.length === 1
-                  ? [widths[0], widths[0], widths[0], widths[0]]
-                  : widths.length === 2
-                    ? [widths[0], widths[1], widths[0], widths[1]]
-                    : widths.length === 3
-                      ? [widths[0], widths[1], widths[2], widths[1]]
-                      : widths.length === 4
-                        ? widths
-                        : [NaN, NaN, NaN, NaN];
-              const validWidths =
-                widths.length >= 1 && widths.length <= 4 && widths.every(Number.isFinite);
-              const scaleLeft = validWidths ? sides[3] / 330 : NaN;
-              const scaleRight = validWidths ? sides[1] / 330 : NaN;
+              // The thin inset is painted on the button itself at every aspect ratio.
+              const surface = getComputedStyle(button);
+              const wrongFrame =
+                !surface.backgroundImage.includes('linear-gradient') ||
+                !surface.boxShadow.includes('inset') ||
+                !surface.boxShadow.includes('0px 1px');
               const wrongPaintBounds =
-                family &&
-                (![
-                  scaleY,
-                  scaleLeft,
-                  scaleRight,
-                  parseFloat(art.left),
-                  parseFloat(art.top),
-                  parseFloat(art.width),
-                ].every(Number.isFinite) ||
-                  Math.abs(scaleY - scaleLeft) > 0.001 ||
-                  Math.abs(scaleY - scaleRight) > 0.001 ||
-                  Math.abs(parseFloat(art.left) + 49 * scaleLeft) > 1 ||
-                  Math.abs(
-                    parseFloat(art.left) + parseFloat(art.width) - 49 * scaleRight - box.width
-                  ) > 1 ||
-                  Math.abs(parseFloat(art.top) + 98 * scaleY) > 1 ||
-                  Math.abs(parseFloat(art.top) + 602 * scaleY - box.height) > 1);
+                box.height < 44 ||
+                box.width < 1 ||
+                surface.backgroundClip !== 'border-box' ||
+                parseFloat(surface.borderRadius) !== 8;
               return outside || wrongFrame || wrongPaintBounds
                 ? [{ text: label.textContent, face, outside, wrongFrame, wrongPaintBounds }]
                 : [];

@@ -15,8 +15,10 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$fixture/socket"
 "$pgbin/initdb" -D "$fixture/data" -A trust --no-locale -E UTF8 >/dev/null
+# Autovacuum off: migrations here lock their tables without waiting, and a clean-up that
+# held one of them for a moment failed the run (December 26, 2026).
 "$pgbin/pg_ctl" -D "$fixture/data" -l "$fixture/server.log" \
-  -o "-k $fixture/socket -p 55487 -h ''" start >/dev/null
+  -o "-k $fixture/socket -p 55487 -h '' -c autovacuum=off" start >/dev/null
 started=1
 "$pgbin/psql" -X -q -v ON_ERROR_STOP=1 -h "$fixture/socket" -p 55487 -d postgres \
   -f "$root/tests/fixtures/accounting-delivery/bootstrap.sql" \

@@ -55,7 +55,22 @@ function floatsAsFavorite(entry: LobbyEntry, favoriteIds: ReadonlySet<string>): 
   return entry.kind !== 'cash' && entry.kind !== 'mtt' && favoriteIds.has(entry.id);
 }
 
-/** Stable priority over an already sorted schedule; cash stars never rank rows. */
+/** A tournament currently in late registration (still open for entry). */
+export function isLateRegistrationTournament(entry: LobbyEntry): boolean {
+  return entry.kind !== 'cash' && entry.status === 'late_reg';
+}
+
+/**
+ * Stable priority over an already sorted schedule; cash stars never rank rows.
+ *
+ * Tier order (Dan 2026-11-05, 2026-12-26):
+ *   1. Today's host pins (`pinned`)
+ *   2. Seat-first favorites (`favorites`)
+ *   3. Tournaments in late registration (`lateReg`) — always at the very top
+ *      of the game lobby under pins/favorites until late reg closes (when
+ *      `status` becomes `'running'` and `runningLast` sinks them to the bottom)
+ *   4. Remaining rows in their sorted order (`rest`)
+ */
 export function prioritizeTournamentFavorites(
   rows: LobbyEntry[],
   favoriteIds: ReadonlySet<string>,
@@ -72,13 +87,17 @@ export function prioritizeTournamentFavorites(
     }));
   const pinned: LobbyEntry[] = [];
   const favorites: LobbyEntry[] = [];
+  const lateReg: LobbyEntry[] = [];
   const rest: LobbyEntry[] = [];
   for (const entry of rows) {
     if (entry.kind !== 'cash' && pins.has(entry)) pinned.push(entry);
     else if (floatsAsFavorite(entry, favoriteIds)) favorites.push(entry);
+    else if (isLateRegistrationTournament(entry)) lateReg.push(entry);
     else rest.push(entry);
   }
-  return pinned.length || favorites.length ? pinned.concat(favorites, rest) : rows;
+  return pinned.length || favorites.length || lateReg.length
+    ? pinned.concat(favorites, lateReg, rest)
+    : rows;
 }
 
 /** An MTT whose registration has closed: status Running, nobody can enter. */

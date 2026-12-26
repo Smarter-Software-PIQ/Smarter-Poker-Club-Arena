@@ -2663,7 +2663,7 @@
   }
 
   .lobby-top__wallet .dw--lobby-board .dw__row--wallet-art .dw__row-shell {
-    object-fit: fill;
+    object-fit: contain;
   }
 
   .club-lobby-machine {
@@ -2998,9 +2998,9 @@
     padding: 0 12px;
     overflow: hidden;
     border: 0;
-    background:
-      url('/assets/club-buttons/club-nav-shell.webp') center / 100% 100% no-repeat,
-      #02070a;
+    background: #03131d;
+    border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
+      stretch;
     box-shadow:
       inset 1px 0 #000,
       inset -1px 0 #000;
@@ -3449,4 +3449,27 @@
 .lobby-player-wallet:focus-visible {
   outline: 2px solid #87d9ff;
   outline-offset: 2px;
+}
+
+img.lobby-bbj__shell {
+  object-fit: cover;
+  filter: brightness(0.37);
+  border-radius: 10px;
+}
+.lobby-bbj__shell + .lobby-bbj__label {
+  inset: 0 auto 0 3%;
+  width: 36%;
+  height: auto;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  clip: auto;
+  clip-path: none;
+  white-space: normal;
+  color: white;
+  font:
+    italic 800 clamp(10px, 6cqw, 21px)/1.12 Inter,
+    system-ui,
+    sans-serif;
+  text-align: left;
 }

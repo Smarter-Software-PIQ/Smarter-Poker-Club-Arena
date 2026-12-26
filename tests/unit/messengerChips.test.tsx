@@ -2,7 +2,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import MessengerChips from '../../src/components/messenger/dock/MessengerChips';
-import { dockAccount } from '../../src/components/messenger/dock/messengerDock.mjs';
+import {
+  OFFICIAL_MESSENGER_IDS,
+  dockAccount,
+} from '../../src/components/messenger/dock/messengerDock.mjs';
 import { claimReturnWallets } from '../../src/components/wallet/claimReturnWallets';
 import { KINGS_CLUB_UUID } from '../../src/lib/constants';
 
@@ -428,5 +431,31 @@ it('rereads only affected Kings Club chats for the signed-in operator after Cash
   chips = 0;
   await notify('cashier_trade_bank_claim', [recipient]);
   await screen.findByText('0 Chips');
+  expect(writes).toHaveLength(0);
+});
+
+it('never renders Send Chips or Claim Back on official Smarter.Poker platform accounts', () => {
+  for (const officialId of OFFICIAL_MESSENGER_IDS) {
+    const officialPeer = {
+      id: '90000000-0000-4000-8000-000000000090',
+      pokerAlias: 'smarterpoker',
+      otherUser: { id: officialId, username: 'smarterpoker' },
+      kingsManager: { viewerId: viewer, playerId: officialId },
+    };
+    const { container } = render(
+      <MessengerChips
+        db={db}
+        viewer={viewer}
+        conversation={officialPeer}
+        account={{
+          name: 'Smarter.Poker Official',
+          alias: '@smarterpoker',
+          adminPath: '/hub/club-arena/clubs/kings-club/members/' + officialId,
+        }}
+      />
+    );
+    expect(container.innerHTML).toBe('');
+    cleanup();
+  }
   expect(writes).toHaveLength(0);
 });
