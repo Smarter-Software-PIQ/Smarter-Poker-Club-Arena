@@ -1,6 +1,6 @@
 # omahaRiverBetFoldIsPeopleMeasured: Authority For The Live Switch
 
-**Evidence NOT MET: with the two river bet rules it serves, a calling station costs PLO5 -5.0 +/- 1.2 bb/100 even with his record read (PLO4 +0.4 +/- 0.4); the rest of the grade is strongly positive. Default OFF, not switched on.** Built 2026-11-26 by PLO-OWNER lead-7 (session 01TLQer8), personally, on Dan's order of 2026-11-26 ("the stats need to be used against human players, not horses"). Default OFF (read `=== true`), switchable `off / shadow / on_shadow / on`, scopable per game. This file does not authorize switching the option on.
+**Evidence NOT MET: with the two river bet rules it serves, a calling station costs PLO5 -5.0 +/- 1.2 bb/100 even with his record read (PLO4 +0.4 +/- 0.4); the rest of the grade is strongly positive. Default OFF, not switched on.** Built 2026-11-26 by PLO-OWNER lead-7 (session 01TLQer8), personally, on Dan's order of 2026-11-26 ("the stats need to be used against human players, not horses"). Default OFF (read `=== true`), switchable `off / shadow / on_shadow / on`, scopable per game. This file does not authorize switching the option on. The audited-replay counts in this file are no evidence either way: the PLO hand audit that judged them was checked on 2026-12-25 against what the decisions earned, and it can judge none of them.
 
 ## What It Does
 
