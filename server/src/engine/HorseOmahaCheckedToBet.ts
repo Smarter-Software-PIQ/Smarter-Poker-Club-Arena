@@ -122,7 +122,7 @@ import {
   type OmahaPricedRead,
 } from './HorseOmahaPricedRules.js';
 import { omahaPricedInScope, type OmahaPricedScopeOpts } from './HorseOmahaPricedWiring.js';
-import { omahaOpponentKindOf, type OmahaOpponentKind } from './HorseOmahaPricedMode.js';
+import { omahaPeopleReferenceFor, type OmahaOpponentKind } from './HorseOmahaPricedMode.js';
 
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -515,9 +515,9 @@ export function omahaCheckedToBet(
         : river && read.riverCall !== null && fin(given?.riverOpportunities)
           ? Math.max(0, given!.riverOpportunities as number)
           : Math.max(0, read.opportunities);
-    // v2: the showdown share. The model's share against his checking range with his KIND's prior read
+    // v2: the showdown share. The model's share against his checking range with people's prior read (every opponent's)
     // (the exact input the population table was fitted on), mapped through the fitted calibration.
-    const kind = omahaOpponentKindOf(gs, opp.user_id);
+    const kind = omahaPeopleReferenceFor(opp.user_id);
     const kindImpact = omahaCardImpact({
       hole: hero.cards,
       board: gs.communityCards ?? [],

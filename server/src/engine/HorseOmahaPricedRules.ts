@@ -189,7 +189,7 @@ export interface OmahaPricedRead {
   foldToRaise: OmahaPricedCell | null;
   /** decayed opportunities behind the fold-to-bet figure (0: none) */
   opportunities: number;
-  /** who he is (HorseOmahaPricedMode.omahaOpponentKindOf); null: unknown, the merged figures. With a kind the
+  /** the population his priors are measured on (HorseOmahaPricedMode.omahaPeopleReferenceFor); null: none named, the merged figures. With a kind the
    *  fold-to-bet and bet figures are his posterior re-centred on HIS KIND's prior (omahaPricedKindPrior): never
    *  null, exactly the kind's prior with no opportunity, and betRatio is his rate over his kind's reference
    *  rate. riverCall is NOT re-centred: it is his posterior mean as read (null with no opportunity). */
