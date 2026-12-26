@@ -144,6 +144,28 @@ describe('a checkout that did not finish is asked for again', () => {
     expect(found).toBeGreaterThan(0);
   });
 
+  // Run 51983736116, 2026-12-26 11:41 AM Central: the plan job had three minutes in
+  // all, its one download hung, and an engine candidate lost its turn on the host.
+  it('and in the Backup Engine, whose lost turn can cost an engine cycle', () => {
+    const { plan, refresh, certify } = read('backup-engine.yml').jobs;
+    for (const [key, job] of Object.entries<any>({ plan, refresh, certify })) {
+      const steps = job.steps;
+      const pairs = steps.filter((step: any, i: number) => isSecondTryOf(step, steps[i + 1]));
+      expect(pairs, key).toHaveLength(1);
+      const alone = steps.filter(
+        (step: any, i: number) =>
+          isCheckout(step) && !pairs.includes(step) && !isSecondTryOf(steps[i - 1], step)
+      );
+      // The post-seal history read alone falls back without the code, so it only needs a limit.
+      expect(alone, key).toHaveLength(key === 'plan' ? 1 : 0);
+      for (const step of alone) {
+        expect(step['continue-on-error']).toBe(true);
+        expect(step['timeout-minutes']).toBe(3);
+      }
+      expect(job['timeout-minutes'], key).toBeGreaterThan(alone.length * 3 + 8);
+    }
+  });
+
   it('because git alone waits on a connection that is never answered', async () => {
     const open = new Set<Socket>();
     const silent = createTcpServer((socket) => open.add(socket.on('error', () => {})));
