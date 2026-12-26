@@ -145,6 +145,7 @@ describe('a wide engine change is crawled by the hosted engine check', () => {
       'changes',
       'server_shards',
       'server_repository_readers',
+      'server_listed_client_tests',
       'accounting_postgres',
       'native_qualification_image',
       'server_dockerfile_smoke',

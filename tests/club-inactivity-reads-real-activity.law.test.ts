@@ -21,12 +21,21 @@ describe('club inactivity reads real activity', () => {
     expect(await countInactiveMembers('c', 7, NOW)).toEqual({ inactive: 2, total: 4 });
   });
 
-  it('reads on while every member of a page is active, then stops', async () => {
+  it('reads every page, because a seated member can sort behind absent ones', async () => {
+    const last = page(Array(50).fill(daysAgo(30)), 450);
+    last.data[49].is_online = true;
     rpc
       .mockResolvedValueOnce(page(Array(200).fill(daysAgo(1)), 450))
-      .mockResolvedValueOnce(page([daysAgo(2), ...Array(199).fill(daysAgo(30))], 450));
-    expect(await countInactiveMembers('c', 7, NOW)).toEqual({ inactive: 249, total: 450 });
-    expect(rpc).toHaveBeenCalledTimes(2);
+      .mockResolvedValueOnce(page([daysAgo(2), ...Array(199).fill(daysAgo(30))], 450))
+      .mockResolvedValueOnce(last);
+    expect(await countInactiveMembers('c', 7, NOW)).toEqual({ inactive: 248, total: 450 });
+    expect(rpc).toHaveBeenCalledTimes(3);
+  });
+
+  it('a failed count does not take the other advice with it', () => {
+    expect(readFileSync('src/pages/AdminDashboardPage.tsx', 'utf8')).toMatch(
+      /await countInactiveMembers\(uuid, 7\)\.catch\(/
+    );
   });
 
   it('says nothing about a club it could not read', async () => {
@@ -40,13 +49,17 @@ describe('club inactivity reads real activity', () => {
     const files = execFileSync('git', ['ls-files', 'src'], { encoding: 'utf8' })
       .split('\n')
       .filter((file) => /\.(ts|tsx)$/.test(file) && !/\.test\./.test(file));
-    const reads = files.filter((file) =>
-      [
-        ...readFileSync(file, 'utf8').matchAll(
-          /\.from\(\s*'club_members'\s*\)\s*\.select\(\s*(['"`])([\s\S]*?)\1/g
-        ),
-      ].some((match) => /\blast_active(_at)?\b/.test(match[2]))
-    );
+    // Any mention beside club_members, whatever the quotes, constant or filter.
+    // The two listed files use the roster's own worked-out value of that name.
+    const roster = ['src/pages/club/ClubDashboard.tsx'];
+    const reads = files.filter((file) => {
+      const code = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+      if (!/(['"`])club_member(?:s|ships)\1/.test(code) || !/\blast_active(_at)?\b/.test(code))
+        return false;
+      if (file === 'src/services/AgentService.ts')
+        return /club_member[\s\S]{0,400}\blast_active/.test(code);
+      return !roster.includes(file) || /\.(select|gte|lte|order)\([^)]*\blast_active/.test(code);
+    });
     expect(reads).toEqual([]);
   });
 });

@@ -16,7 +16,7 @@ it('admits with only its executable module closure and preserves the immutable q
   const checkout = job.steps.find((step: any) => step.uses === pinned('actions/checkout@v5'));
   expect(job['timeout-minutes']).toBe(10);
   expect(checkout.with.ref).toBe('${{ inputs.target_sha }}');
-  expect(checkout.with['fetch-depth']).toBe(0);
+  expect(checkout.with['fetch-depth']).toBe(1);
   expect(checkout.with.filter).toBe('blob:none');
   expect(checkout.with['persist-credentials']).toBe(false);
   expect(checkout.with['sparse-checkout-cone-mode']).toBe(false);

@@ -70,6 +70,7 @@ import PageBar from '../components/help/PageBar';
 import { ArenaReadings, ArenaRow, ArenaState } from '../components/ops/ArenaOps';
 import './AgentDashboardPage.css';
 import AgentScoreCard from '../components/agent/AgentScoreCard';
+import { AgentFollowUpCase } from '../components/agent/AgentFollowUpCase';
 
 import { useIsMounted } from '../hooks/useIsMounted';
 import { useToast } from '../components/common/Toast';
@@ -263,7 +264,10 @@ function AgentDashboardContent() {
   const cashoutInFlight = useRef(false);
   const cashoutReadGeneration = useRef(0);
 
-  const [tab, setTabState] = useState<AgentTab>('overview');
+  // The World Hub's Cash Out Requests box opens the queue itself.
+  const [tab, setTabState] = useState<AgentTab>(
+    searchParams.get('tab') === 'cashouts' ? 'cashouts' : 'overview'
+  );
   const setTab = useCallback((next: AgentTab) => {
     setTabState((prev) => {
       if (prev !== next) setPlayerSearch('');
@@ -1600,6 +1604,7 @@ function AgentDashboardContent() {
       </nav>
 
       {/* ══════ TAB: OVERVIEW ══════ */}
+      {tab === 'overview' && clubId && <AgentFollowUpCase clubId={clubId} />}
       {tab === 'overview' && (
         <section className="arena-case arena-ops-case" aria-label="Overview">
           <ArenaReadings

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render as renderPage,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 const mock = vi.hoisted(() => ({ read: vi.fn(), release: vi.fn() }));
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
@@ -8,8 +15,12 @@ vi.mock('../../src/services/PromoIntegrityService', async (original) => ({
   readPromoIntegrityReview: mock.read,
   releasePromoIntegrityCase: mock.release,
 }));
+import { MemoryRouter } from 'react-router-dom';
 import { parsePromoIntegrityReview } from '../../src/services/PromoIntegrityService';
 import { MemberIntegrityReview } from '../../src/components/club/MemberIntegrityReview';
+// The member page always has a router; the review links to its own page.
+const render = (page: Parameters<typeof renderPage>[0]) =>
+  renderPage(page, { wrapper: MemoryRouter });
 const clubId = 'c0000000-0000-0000-0000-000000000001';
 const userId = 'a0000000-0000-0000-0000-000000000001';
 const caseId = 'f0000000-0000-0000-0000-000000000001';
@@ -170,4 +181,15 @@ describe('source review in the member record', () => {
       expect(mock.release).toHaveBeenCalledTimes(2);
     }
   );
+
+  it('opens the one-hand review for someone who may decide', async () => {
+    mock.read.mockResolvedValue(review);
+    render(
+      <MemberIntegrityReview clubId={clubId} userId={userId} revision={0} onChanged={vi.fn()} />
+    );
+    expect(await screen.findByRole('link', { name: 'Open Chip Dump Review' })).toHaveAttribute(
+      'href',
+      `/chip-review/${caseId}`
+    );
+  });
 });

@@ -251,99 +251,18 @@ describe('a heavy-job slot is never held forever', () => {
   });
 });
 
-/** The release functions of scripts/agent-push.sh, run alone. */
-function releaseHarness(
-  vars: Record<string, string>,
-  call: string,
-  extra: Record<string, string> = {}
-) {
-  const src = readFileSync(AGENT_PUSH, 'utf8');
-  const from = src.indexOf('push_lock_drop_direct() {');
-  const to = src.indexOf('release_push_lock() {');
-  expect(from).toBeGreaterThan(0);
-  expect(to).toBeGreaterThan(from);
-  const assigns = Object.entries(vars)
-    .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
-    .join('\n');
-  const script = `say() { printf '[agent-push] %s\\n' "$*" >&2; }\n${assigns}\n${src.slice(from, to)}\n${call}\necho "rc=$?"`;
-  return spawnSync('bash', ['-c', script], {
-    encoding: 'utf8',
-    env: { ...process.env, ...extra },
-    timeout: 30_000,
-  });
-}
-
 describe('a push-lock release never hangs a push', () => {
-  it('a release that blocks is terminated within AGENT_PUSH_LOCK_RELEASE_SECONDS and the lock is dropped directly', () => {
-    const common = join(dir, 'clone.git');
-    mkdirSync(join(common, 'ca-push-lock'), { recursive: true });
-    writeFileSync(
-      join(common, 'ca-push-lock', 'owner'),
-      formatLockOwner({
-        owner: 'agent-push.sh push of b sha',
-        pid: 4242,
-        nowIso: '2026-12-17T16:00:00Z',
-      })
-    );
-    const hang = join(dir, 'hang.mjs');
-    writeFileSync(hang, 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600000);\n');
-    const t0 = Date.now();
-    const r = releaseHarness(
-      { PUSH_LOCK_JS: hang, PUSH_LOCK_COMMON: common, PUSH_LOCK_TREE: dir },
-      'push_lock_release_bounded 4242',
-      { AGENT_PUSH_LOCK_RELEASE_SECONDS: '1' }
-    );
-    expect(Date.now() - t0).toBeLessThan(10_000);
-    expect(r.stderr).toContain('did not finish within 1s');
-    expect(existsSync(join(common, 'ca-push-lock'))).toBe(false);
-  });
-
-  it('with the worktree gone the release exits at once without node and drops only this pid lock', () => {
-    const common = join(dir, 'clone.git');
-    mkdirSync(join(common, 'ca-push-lock'), { recursive: true });
-    const lockOf = (pid: number) =>
-      writeFileSync(
-        join(common, 'ca-push-lock', 'owner'),
-        formatLockOwner({
-          owner: 'agent-push.sh push of b sha',
-          pid,
-          nowIso: '2026-12-17T16:00:00Z',
-        })
-      );
-    lockOf(5555);
-    const vars = {
-      PUSH_LOCK_JS: join(dir, 'gone', 'scripts', 'ops', 'push-lock.mjs'),
-      PUSH_LOCK_COMMON: common,
-      PUSH_LOCK_TREE: join(dir, 'gone'),
-    };
-    // Another pid's lock is never touched.
-    let r = releaseHarness(vars, 'push_lock_release_bounded 4242');
-    expect(r.stdout).toContain('rc=1');
-    expect(existsSync(join(common, 'ca-push-lock', 'owner'))).toBe(true);
-    lockOf(4242);
-    const t0 = Date.now();
-    r = releaseHarness(vars, 'push_lock_release_bounded 4242');
-    expect(Date.now() - t0).toBeLessThan(5_000);
-    expect(r.stdout).toContain('rc=0');
-    expect(existsSync(join(common, 'ca-push-lock'))).toBe(false);
-  });
-
-  it('every release path in agent-push.sh goes through the bounded release; no bare node release remains', () => {
-    const src = readFileSync(AGENT_PUSH, 'utf8');
-    const bare = src
+  it('agent-push.sh takes no clone push lock (2026-12-25), so its exit path has no release that could hang', () => {
+    // 2026-12-17: an unbounded foreground `push-lock.mjs release` wedged two pushes for 4.9 days. It was first
+    // bounded (#13545); on 2026-12-25 the helper stopped taking the lock, so nothing is left to release.
+    const code = readFileSync(AGENT_PUSH, 'utf8')
       .split('\n')
-      .filter(
-        (l) => /push-lock\.mjs"? release|PUSH_LOCK_JS" release/.test(l) && !l.trim().startsWith('#')
-      )
-      .filter(
-        (l) =>
-          !/exec node "\$PUSH_LOCK_JS" release|node "\$PUSH_LOCK_JS" release --pid "\$pid" <\/dev\/null >&2 &/.test(
-            l
-          )
-      );
-    expect(bare).toEqual([]);
-    expect(src).toMatch(/release_push_lock\(\) \{[\s\S]*?push_lock_release_bounded "\$MAIN_PID"/);
-    expect(src).toMatch(/if \[ -n "\$gone" \]; then[\s\S]*?push_lock_release_bounded "\$MAIN_PID"/);
+      .filter((l) => !/^\s*#/.test(l))
+      .join('\n');
+    expect(code).not.toMatch(/push-lock\.mjs"? (release|acquire)|PUSH_LOCK_JS" (release|acquire)/);
+    expect(code).not.toMatch(/release_push_lock|wait-acquire/);
+    // What it does hold, its queue ticket, is given back on every way out and reaped by pid if it cannot.
+    expect(code).toMatch(/trap '[^']*hq_release[^']*' EXIT/);
   });
 
   it('a push-lock waiter whose worktree is gone stops at its next poll (exit 2), taking nothing', () => {
