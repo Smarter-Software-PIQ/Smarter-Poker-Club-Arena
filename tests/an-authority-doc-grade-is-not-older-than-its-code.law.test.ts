@@ -143,6 +143,46 @@ describe('an authority doc grade is not older than its code', () => {
       expect(gradedItemText('a.ts#site', reader())).toBe('if (opts.o === true) act();');
     });
 
+    it('code behind a comment token is code: it stales the grade (review29 M1, 2026-12-26)', () => {
+      // Until 2026-12-26 a line was dropped whenever it STARTED with a comment token, so each of these could be added
+      // to a graded file of an option that is ON and the hash did not move.
+      const text = `# o\n\nEvidence MET.\n\n${lineFor(['a.ts'])}\n`;
+      const withLine = (line: string) =>
+        gradedCodeStatus({
+          evidence: 'met',
+          text,
+          read: reader({
+            'a.ts': files['a.ts'].replace('export const y = 2;', `${line}\nexport const y = 2;`),
+          }),
+        }).status;
+      for (const hidden of [
+        '/**/ playersLeft = 1;',
+        '/* note */ playersLeft = 1;',
+        '/* a */ /* b */ playersLeft = 1;',
+        '/* note\n*/ playersLeft = 1;',
+        '/** doc\n * more */ playersLeft = 1;',
+        '* (playersLeft = 1);',
+        '*/ playersLeft = 1;',
+      ])
+        expect(withLine(hidden), hidden).toBe('stale');
+      // a comment is still a comment, however it is written
+      for (const comment of [
+        '// c',
+        '/* c */',
+        '/* c */ // d',
+        '/** doc\n * more\n */',
+        '/* a */ /* b */',
+        '/* open\n * text\n */',
+      ])
+        expect(withLine(comment), comment).toBe('pinned');
+      expect(normaliseGradedSource('a\n/**/ b\n/* c */\n/* d\n * e\n */ f\n* g\n// h')).toBe(
+        'a\n/**/ b\n*/ f\n* g'
+      );
+      // nothing the old rule hashed is dropped by the new one: prose inside a block comment that does not start
+      // with a star was hashed before and still is (every earlier Graded-Code line recomputes to the same sha256)
+      expect(normaliseGradedSource('/*\nprose line\n*/\nx')).toBe('prose line\nx');
+    });
+
     it('a deleted file, a malformed line and a missing line are never a pass', () => {
       const text = `# o\n\nEvidence MET.\n\n${lineFor(['a.ts'])}\n`;
       expect(
