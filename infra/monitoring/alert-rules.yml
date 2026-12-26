@@ -2472,12 +2472,16 @@ groups:
         # (a) Every engine cutover leaves the policy unreadable for one scrape
         # and stable_30m then needs 30 whole minutes again; 45m is longer than
         # that gap. (b) Lightning is closed 04:30-09:35 Chicago every day, so
-        # there is no history to warm and nothing now to compare. A changed
+        # there is no history to warm and nothing now to compare. (c) 2026-12-26:
+        # it opens at 09:35 and the 10:00 cutover starts the 30 minutes again, so
+        # no baseline can exist before 10:31 and this fired at 10:19 every
+        # morning; the clock starts an hour after Lightning opens. A changed
         # definition warms for up to three days and still says so.
         expr: |
           sp:lightning_admission_policy:readable == 1
           unless on() sp:lightning_hands:same_hour_mean_6d
           and on() sum(rate(poker_lightning_hands_total{outcome="settled"}[30m])) > 0
+          and on() sum(rate(poker_lightning_hands_total{outcome="settled"}[30m] offset 1h)) > 0
         for: 45m
         labels:
           severity: warning
