@@ -1,7 +1,7 @@
 /**
  * A LAW LANDING ON MAIN DOES NOT USE UP THE HOUR'S GITHUB REQUESTS (2026-12-26).
  *
- * Every job token of this repository shares about 1,000 REST requests an hour.
+ * Every job token of this repository shares 15,000 REST requests an hour.
  * A new law starts one run per ready pull request, and each run read the checks
  * of every other ready one. At 2:48 AM Chicago the hour was used up, GitHub
  * answered 403, 22 runs died and nothing they were for could merge.

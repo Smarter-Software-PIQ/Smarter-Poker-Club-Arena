@@ -51,13 +51,13 @@
 // and main was red for three hours.
 //
 // THE CHECKS OF EVERY PULL REQUEST ARE READ IN ONE QUERY (2026-12-26). Every
-// job token of this repository shares about 1,000 REST requests an hour. A law
-// starts a run for each ready pull request, and each run read the checks of
-// every OTHER ready one, two to four requests apiece: twenty runs, some 1,500
-// requests. At 2:48 AM Chicago GitHub began answering 403, 22 runs died and
-// every pull request they were for stayed "Checking". `checksPass` asks for all
-// of them at once, so a run costs the same however many are open. Each job's
-// last line says what it used and what is left.
+// job token of this repository shares 15,000 REST requests an hour. A law starts
+// a run for each ready pull request, and each run read the checks of every OTHER
+// active one: about 100 requests. From 2:12 to 2:48 AM Chicago 112 such runs
+// spent about 11,000; then GitHub answered 403, 22 runs died and every workflow
+// here failed until 3:12. `checksPass` asks for all of them at once, so a run
+// costs the same however many are open. Each job's last line says what it used
+// and what is left.
 //
 // `merge` and `run` are the only modes that touch pull request code; they hold
 // no token. Statuses, and starting this same workflow again, are the only
