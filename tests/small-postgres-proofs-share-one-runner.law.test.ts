@@ -50,6 +50,7 @@ const PROOFS = [
   'python3 scripts/ci/test-cashier-value-tickets.py',
   'python3 scripts/ci/test-satellite-entry-prices.py',
   'python3 -B scripts/ci/test-satellite-projection-postgres.py',
+  'python3 -B scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py',
 ];
 /** Their triggers, less each file's own name. */
 const PATHS = [

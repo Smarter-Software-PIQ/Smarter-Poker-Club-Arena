@@ -61,6 +61,7 @@ on:
       - scripts/ci/probes/bbj-bank-replay/funded/source/internal-ledger-native-fixture-0006/build/10-historical-schema.sql
       - scripts/ci/fixtures/mutual-friends-baseline.sql
       - scripts/ci/test-mutual-friends-unique-postgres.py
+      - scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
       - scripts/ci/test-retired-wallet-transfer-postgres.py
       - src/pages/CashierTradePage.tsx
       - scripts/ci/test-cashier-value-tickets.py
@@ -274,3 +275,14 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-satellite-projection-postgres.py
+
+      # ── a-kept-notice-can-be-cleared ──
+      # A notice another record keeps leaves its owner's list, unchanged, and never fails the
+      # rest of a Clear All (20261226024620). The body it replaces fails this proof first.
+      - name: A kept notice can be cleared
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py
