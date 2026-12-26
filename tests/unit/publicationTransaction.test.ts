@@ -477,6 +477,13 @@ describe('one publication transaction follows parallel preparation', () => {
       for (const [to, from] of Object.entries(replacements))
         original = original.replaceAll(from, to);
       original = original.replaceAll("needs.publish-needed.result == 'success' &&", '');
+      // 2026-12-26: a run that ships nothing skips the client tests, so a skip
+      // needs no proof here (tests/a-run-that-ships-nothing-tests-nothing.law.test.ts).
+      if (key === 'retain-runtime') {
+        const proof = "(inputs.client_result == 'skipped' &&\n  inputs.tests_proven == 'true')";
+        expect(original).toContain(proof);
+        original = original.replace(proof, "inputs.client_result == 'skipped'");
+      }
       expect(condition.replace(/\s/g, '')).toContain(original.replace(/\s/g, ''));
       expect(condition).toContain("github.repository_id == '1132369872'");
       expect(condition).toContain("github.ref == 'refs/heads/main'");
@@ -493,6 +500,7 @@ describe('one publication transaction follows parallel preparation', () => {
     expect(gate({ superseded: 'true' })).toBe(false);
     expect(gate({ superseded: '' })).toBe(true);
     expect(gate({ client: 'skipped', tests_proven: 'true' })).toBe(true);
+    expect(gate({ client: 'skipped', publish: 'false', build: 'skipped' })).toBe(true);
     for (const status of ['failure', 'cancelled', 'skipped', 'unknown', '']) {
       expect(gate({ client: status })).toBe(false);
       expect(gate({ build: status })).toBe(false);
