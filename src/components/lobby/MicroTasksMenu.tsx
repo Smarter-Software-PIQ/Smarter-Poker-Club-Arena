@@ -222,11 +222,18 @@ export default function MicroTasksMenu({
      presses on top. What could not be sent goes with the next read. */
   const accountSaves = feed.saved;
   const sending = useRef(false);
+  const pendingDrain = useRef(false);
   const sendSaves = useCallback(async () => {
-    if (sending.current) return;
+    if (sending.current) {
+      pendingDrain.current = true;
+      return;
+    }
     sending.current = true;
     try {
-      await sendPendingSaves(userId);
+      do {
+        pendingDrain.current = false;
+        await sendPendingSaves(userId);
+      } while (pendingDrain.current);
     } finally {
       sending.current = false;
     }
@@ -718,10 +725,7 @@ export default function MicroTasksMenu({
 
       <div className="micro-tasks-menu__header">
         {feed.streak && feed.streak.currentDays > 0 && (
-          <span
-            className="micro-tasks-streak-pill"
-            aria-label={`Daily Streak ${feed.streak.currentDays} Days`}
-          >
+          <span className="micro-tasks-streak-pill">
             <StreakFlameSvg />
             <b>
               Daily Streak: {feed.streak.currentDays}{' '}
@@ -936,12 +940,12 @@ export default function MicroTasksMenu({
                       {microTaskTimeLine(modal.offer)} · {partnerLabel(modal.offer.provider)}
                     </p>
                     <BuysLine offer={modal.offer} />
-                    {isFastCreditOffer(modal.offer) && (
-                      <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
-                        Fast Credit
-                      </span>
-                    )}
                     <span className="micro-task-card__badges">
+                      {isFastCreditOffer(modal.offer) && (
+                        <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
+                          Fast Credit
+                        </span>
+                      )}
                       <EffortLabel offer={modal.offer} />
                       <OfferFlagBadges offer={modal.offer} />
                     </span>
@@ -1030,7 +1034,7 @@ export default function MicroTasksMenu({
                           >
                             <span className="micro-task-milestone__label">
                               {paid && (
-                                <span className="micro-task-milestone__paid" aria-label="Paid">
+                                <span className="micro-task-milestone__paid">
                                   <CheckSvg />
                                   <span>Paid</span>
                                 </span>

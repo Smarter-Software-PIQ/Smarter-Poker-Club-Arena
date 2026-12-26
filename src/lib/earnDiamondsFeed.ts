@@ -1442,14 +1442,34 @@ export function mergeSavedMicroTasks(userId: string, serverSaved: readonly strin
   return ids;
 }
 
-/** Sends the queued saves one at a time. What cannot be sent stays queued. */
+/** Sends the queued saves one at a time. Transient failures stay queued; permanent 400/409 rejections are dropped so they never deadlock later saves or unsaves. */
 export async function sendPendingSaves(
   userId: string,
   opts: { fetchImpl?: typeof fetch } = {}
 ): Promise<void> {
-  for (const [offerId, saved] of Object.entries(readPendingSaves(userId) ?? {})) {
+  const attempted = new Set<string>();
+  while (true) {
+    const entries = Object.entries(readPendingSaves(userId) ?? {});
+    const next = entries.find(([offerId, saved]) => !attempted.has(`${offerId}:${saved}`));
+    if (!next) return;
+    const [offerId, saved] = next;
+    attempted.add(`${offerId}:${saved}`);
     const answer = await postOfferwall(OFFERWALL_SAVED_PATH, { offerId, saved }, opts.fetchImpl);
-    if (!answer.ok) return;
+    if (!answer.ok) {
+      if (answer.status === 400 || answer.status === 409) {
+        const now = readPendingSaves(userId) ?? {};
+        if (now[offerId] === saved) {
+          delete now[offerId];
+          writePendingSaves(userId, now);
+        }
+        if (Array.isArray(answer.payload.saved)) {
+          const serverIds = answer.payload.saved.map((item) => text(item)).filter(Boolean);
+          writeSavedMicroTaskIds(userId, serverIds);
+        }
+        continue;
+      }
+      return;
+    }
     const now = readPendingSaves(userId) ?? {};
     // Pressed again while this was on its way: the newer choice stays queued.
     if (now[offerId] === saved) {
@@ -1480,13 +1500,24 @@ async function postOfferwall(
   path: string,
   body: Record<string, unknown>,
   fetchImpl: typeof fetch = fetch
-): Promise<{ ok: boolean; ended: boolean; payload: Record<string, unknown>; error: string }> {
-  const failed = (error: string, ended = false) => ({ ok: false, ended, payload: {}, error });
+): Promise<{
+  ok: boolean;
+  status: number;
+  ended: boolean;
+  payload: Record<string, unknown>;
+  error: string;
+}> {
+  const failed = (
+    error: string,
+    ended = false,
+    status = 0,
+    payload: Record<string, unknown> = {}
+  ) => ({ ok: false, status, ended, payload, error });
   try {
     const { data, error } = await supabase.auth.getSession();
     if (error) reportError(error, 'earnDiamondsFeed.post_session');
     const token = error ? undefined : data.session?.access_token;
-    if (!token) return failed('Sign In Again And Retry.');
+    if (!token) return failed('Sign In Again And Retry.', false, 401);
     const response = await waitedFetch(fetchImpl, path, {
       method: 'POST',
       credentials: 'same-origin',
@@ -1494,11 +1525,15 @@ async function postOfferwall(
       body: JSON.stringify(body),
     });
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    if (response.ok && payload.ok === true) return { ok: true, ended: false, payload, error: '' };
+    if (response.ok && payload.ok === true) {
+      return { ok: true, status: response.status, ended: false, payload, error: '' };
+    }
     const said = text(payload.error);
     return failed(
       said && !/^[A-Z0-9_]+$/i.test(said) ? titleCase(said) : '',
-      taskHasEnded(response, payload)
+      taskHasEnded(response, payload),
+      response.status,
+      payload
     );
   } catch {
     return failed('');
@@ -2129,7 +2164,7 @@ export async function submitMissingDiamondsClaim(
   }
   const fetchImpl = opts.fetchImpl ?? fetch;
   try {
-    const response = await fetchImpl(OFFERWALL_MISSING_CLAIM_PATH, {
+    const response = await waitedFetch(fetchImpl, OFFERWALL_MISSING_CLAIM_PATH, {
       method: 'POST',
       credentials: 'same-origin',
       headers: {
@@ -2144,9 +2179,11 @@ export async function submitMissingDiamondsClaim(
     });
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) {
+      const said = text(payload.error);
       return {
         ok: false,
-        error: text(payload.error) || 'Could Not Submit Missing Diamonds Claim.',
+        error:
+          said && !/^[A-Z0-9_]+$/i.test(said) ? said : 'Could Not Submit Missing Diamonds Claim.',
       };
     }
     return { ok: true, error: '' };
@@ -2174,7 +2211,7 @@ export async function submitMicroTaskRating(
   }
   const fetchImpl = opts.fetchImpl ?? fetch;
   try {
-    const response = await fetchImpl(OFFERWALL_RATE_PATH, {
+    const response = await waitedFetch(fetchImpl, OFFERWALL_RATE_PATH, {
       method: 'POST',
       credentials: 'same-origin',
       headers: {
@@ -2189,7 +2226,11 @@ export async function submitMicroTaskRating(
     });
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) {
-      return { ok: false, error: text(payload.error) || 'Could Not Save Rating.' };
+      const said = text(payload.error);
+      return {
+        ok: false,
+        error: said && !/^[A-Z0-9_]+$/i.test(said) ? said : 'Could Not Save Rating.',
+      };
     }
     const next = realPlayerRating(payload);
     return {

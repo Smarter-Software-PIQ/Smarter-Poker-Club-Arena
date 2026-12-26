@@ -14,10 +14,12 @@ import {
   isFeaturedPlayerSurvey,
   isMilestonePaid,
   launchPartnerMicroTask,
+  mergeSavedMicroTasks,
   microTaskImageSrcSet,
   microTaskStartPath,
   normalizeEarnOffer,
   parseEligibilityChecklist,
+  queueSavedMicroTask,
   readEarnDiamondsFeed,
   readEarnFeedBundle,
   readEarnFeedPayload,
@@ -27,6 +29,7 @@ import {
   microTaskTimeLine,
   reportedMicroTaskMinutes,
   savedMicroTasksStorageKey,
+  sendPendingSaves,
   listMicroTasks,
   startMicroTask,
   submitMissingDiamondsClaim,
@@ -743,5 +746,45 @@ describe('v5 feed flags and eligibility', () => {
         payoutDiamonds: 500,
       })
     ).toBe(true);
+  });
+
+  it('audit pass-2 law: sendPendingSaves drains concurrent updates and drops permanent 400/409 rejections without blocking later unsaves', async () => {
+    authMock.getSession.mockResolvedValue({
+      data: { session: { access_token: 'tok-pass2' } },
+      error: null,
+    });
+    const userId = 'u-pass2-queue';
+    mergeSavedMicroTasks(userId, []);
+    queueSavedMicroTask(userId, 'offery:bad-409', true);
+    queueSavedMicroTask(userId, 'offery:keep-1', false);
+
+    const calls: Array<{ offerId: string; saved: boolean }> = [];
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || '{}'));
+      calls.push({ offerId: body.offerId, saved: body.saved });
+      if (body.offerId === 'offery:bad-409') {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({ ok: false, error: 'Limit reached', saved: [] }),
+        } as Response;
+      }
+      // Queue another save mid-flight while offery:keep-1 is in flight
+      if (body.offerId === 'offery:keep-1' && calls.length === 2) {
+        queueSavedMicroTask(userId, 'offery:midflight-2', true);
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true }),
+      } as Response;
+    });
+
+    await sendPendingSaves(userId, { fetchImpl: fetchMock as unknown as typeof fetch });
+    expect(calls).toEqual([
+      { offerId: 'offery:bad-409', saved: true },
+      { offerId: 'offery:keep-1', saved: false },
+      { offerId: 'offery:midflight-2', saved: true },
+    ]);
   });
 });
