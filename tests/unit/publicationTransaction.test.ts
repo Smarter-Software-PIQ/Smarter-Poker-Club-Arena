@@ -24,6 +24,7 @@ const moved = [
   'retain-runtime',
   'publish-to-app',
   'publish-to-origin',
+  'undo-client',
   'publish-record-gateway',
   'bootstrap-record-gateway',
   'install-record-gateway-credentials',
@@ -260,8 +261,13 @@ describe('one publication transaction follows parallel preparation', () => {
         }
         body.steps = body.steps.map((step: any) => (step === steps[0] ? { ...step, run } : step));
       };
+      // 2026-12-25: client-undo, pinned by
+      // tests/players-can-be-put-back-on-the-last-good-client.law.test.ts.
       if (key === 'publish-needed')
-        withoutReviewedAddition('Resolve the tip of main', [['|private-record-rebind)', ')']]);
+        withoutReviewedAddition('Resolve the tip of main', [
+          ['|private-record-rebind)', ')'],
+          ['in client|client-undo|', 'in client|'],
+        ]);
       if (key === 'inspect-record-gateway-host')
         withoutReviewedAddition('Read fixed gateway host metadata without changing host state', [
           [

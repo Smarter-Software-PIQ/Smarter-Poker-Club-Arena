@@ -23,6 +23,10 @@
     "bodySHA256": "cced20372cf8b8893368fbc92a255373f9513fced305d7d4e7622270e7535555",
     "condition": "always() && needs.publish-needed.outputs.publish != 'false' && needs.build-and-store.result == 'success' && (needs.client-tests.result == 'success' ||\n (needs.client-tests.result == 'skipped' &&\n  needs.publish-needed.outputs.tests_proven == 'true'))"
   },
+  "undo-client": {
+    "bodySHA256": "48e0745a06e84912badd98526ba9fe92cf42ffc571aa8dbcf505858c8a873d99",
+    "condition": "needs.publish-needed.outputs.component == 'client-undo'"
+  },
   "build-record-gateway": {
     "bodySHA256": "e891743507851eee260233542cc4a7e504ddc8b45a80fac4f76cb7267ee4f65f",
     "condition": "needs.publish-needed.outputs.component == 'private-record-gateway'"
