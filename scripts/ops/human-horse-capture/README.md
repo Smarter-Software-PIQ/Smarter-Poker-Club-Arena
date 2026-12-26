@@ -14,6 +14,9 @@ against the archive copy keeps using the archive copy until it is read; this dir
 The frozen grading method is NOT part of the toolkit and is not copied: `TIGHT-MANIAC-METHOD-v1.md`, digest `af0bd14cbae3d66a`, lives
 beside each declared observation in the evidence archive. `build_packet.py` implements its classifier and verdicts.
 
+Not from 7:45 to 10:30 PM Chicago: the database cancels a read of the large hand tables after 5 seconds then. Read
+`docs/runbooks/reading-production-by-hand.md` first.
+
 ## Layout
 
 | Path                                                                   | Role                                                                                                                                                                            |
