@@ -272,6 +272,57 @@ describe('the check itself', () => {
  * gateway lost database answers for seconds and tables stood for up to 18. No
  * gate had ever lost an answer on purpose.
  */
+describe('what the copy must hold before a build is played', () => {
+  it('waits for a missing change, and not for one that waits for the 4 AM window', () => {
+    const root = mkdtempSync(join(tmpdir(), 'missing-migrations-'));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+          cwd: root,
+          encoding: 'utf8',
+        }).trim();
+      git('init', '-q');
+      git('commit', '-q', '--allow-empty', '-m', 'serving');
+      const serving = git('rev-parse', 'HEAD');
+      const at = join(root, 'supabase/migrations');
+      mkdirSync(at, { recursive: true });
+      const add = (version: string, header: string) =>
+        writeFileSync(join(at, `${version}_x.sql`), `-- ${header}\nSELECT 1;\n`);
+      add('20261226000001', 'held by the copy');
+      add('20261226000002', '@install-window: daily-maintenance');
+      add('20261226000003', 'SUPERSEDED BY 20261226000009');
+      const evidence = join(root, 'schema-evidence.json');
+      writeFileSync(evidence, JSON.stringify({ migrations: [['20261226000001', 'x']] }));
+      const missing = () => {
+        git('add', 'supabase');
+        git('commit', '-q', '-m', 'candidate');
+        return execFileSync(
+          'bash',
+          [
+            join(process.cwd(), DIR, 'missing-migrations.sh'),
+            serving,
+            git('rev-parse', 'HEAD'),
+            evidence,
+          ],
+          { cwd: root, encoding: 'utf8' }
+        ).trim();
+      };
+      expect(missing()).toBe('');
+      add('20261226000004', 'an ordinary change the copy lacks');
+      expect(missing()).toBe('20261226000004');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('is asked before a build is played', () => {
+    const workflow = readFileSync('.github/workflows/tournament-load-check.yml', 'utf8');
+    expect(workflow).toContain(
+      'scripts/release/tournament-load/missing-migrations.sh "$SERVING" "$CANDIDATE"'
+    );
+  });
+});
+
 describe('the practice stall', () => {
   const through = (stallFrozen: number, stallTables = 58) => ({
     ...healthy,
