@@ -164,8 +164,9 @@ END;
 $function$;
 
 DO $postimage$ BEGIN
-  IF position('v_funded_at_close' in pg_get_functiondef('public.trg_capture_satellite_economics_on_start()'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION 'SATELLITE_START_CAPTURE_POSTIMAGE_MISSING';
+  IF md5(pg_get_functiondef('public.trg_capture_satellite_economics_on_start()'::regprocedure))
+       IS DISTINCT FROM '0c9875ba1a0f4bae0e2e4c7d826cef5e' THEN
+    RAISE EXCEPTION 'SATELLITE_START_CAPTURE_POSTIMAGE_MISMATCH';
   END IF;
 END $postimage$;
 
