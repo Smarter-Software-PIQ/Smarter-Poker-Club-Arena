@@ -24,7 +24,7 @@
 -- live and entry is open), banks, amounts and idempotency keys. No chips,
 -- balances or settled rows move at install. First written in #14495.
 --
--- @live-proof: (SELECT bool_and(md5(pg_get_functiondef(p.sig::regprocedure)) = p.expected) FROM (VALUES ('public.fn_apply_prize_guarantee(uuid,text)', '74a00d8543096a8237be11275148796c'), ('public.fn_ca_fund_satellite_seats_at_close_locked(uuid)', 'f461522730a36affc6a6244c107336e9'), ('public.fn_settle_satellite_tournament(uuid,uuid)', 'a67799d9bfcb8ce412a4ac9c8e57278b'), ('public.fn_overlay_at_risk(uuid)', '0241f065accba286d4e2aa0a9301c3df')) AS p(sig, expected))
+-- @live-proof: (SELECT bool_and(md5(pg_get_functiondef(p.sig::regprocedure)) = p.expected) FROM (VALUES ('public.fn_apply_prize_guarantee(uuid,text)', '74a00d8543096a8237be11275148796c'), ('public.fn_ca_fund_satellite_seats_at_close_locked(uuid)', 'd0ff0d4615dd5a49601ec8879bc437b9'), ('public.fn_settle_satellite_tournament(uuid,uuid)', 'a67799d9bfcb8ce412a4ac9c8e57278b'), ('public.fn_overlay_at_risk(uuid)', '0241f065accba286d4e2aa0a9301c3df')) AS p(sig, expected))
 BEGIN;
 
 SET LOCAL lock_timeout = '2s';
@@ -191,6 +191,7 @@ DECLARE
   v_union uuid; v_bank numeric; v_fallback numeric; v_from text;
   k text;
 BEGIN
+  -- @lifecycle-exclusive-lock: the entry period closes here; the finalizer already holds this row FOR UPDATE
   SELECT * INTO t FROM public.tournaments WHERE id = p_tournament_id FOR UPDATE;
   IF NOT FOUND OR COALESCE(t.prize_pool_finalized, false) THEN RETURN 0; END IF;
   IF COALESCE(t.satellite_seats, 0) <= 0
@@ -401,8 +402,14 @@ BEGIN
   PERFORM set_config('ca.finish_lane_tournament', v_probe_tid::text, true);
   BEGIN
     PERFORM public.fn_settle_satellite_tournament(v_probe_tid, gen_random_uuid());
-  EXCEPTION WHEN SQLSTATE 'P0002' THEN
-    v_not_found := true;
+  EXCEPTION
+    WHEN SQLSTATE 'P0002' THEN
+      v_not_found := true;
+    WHEN SQLSTATE '55000' THEN
+      -- The settlement gate was reached: it reads the admission contract row,
+      -- which a schema-only copy of production does not hold.
+      IF SQLERRM <> 'MTT_ADMISSION_CONTRACT_MISSING_OR_UNKNOWN' THEN RAISE; END IF;
+      v_not_found := true;
   END;
   IF NOT v_not_found THEN
     RAISE EXCEPTION 'fn_settle_satellite_tournament probe did not raise P0002 for missing tournament';
@@ -490,13 +497,13 @@ BEGIN
   FOR r IN
     SELECT * FROM (VALUES
       ('public.fn_apply_prize_guarantee(uuid,text)', '74a00d8543096a8237be11275148796c'),
-      ('public.fn_ca_fund_satellite_seats_at_close_locked(uuid)', 'f461522730a36affc6a6244c107336e9'),
+      ('public.fn_ca_fund_satellite_seats_at_close_locked(uuid)', 'd0ff0d4615dd5a49601ec8879bc437b9'),
       ('public.fn_settle_satellite_tournament(uuid,uuid)', 'a67799d9bfcb8ce412a4ac9c8e57278b'),
       ('public.fn_overlay_at_risk(uuid)', '0241f065accba286d4e2aa0a9301c3df')
     ) AS t(sig, expected)
   LOOP
     IF md5(pg_get_functiondef(r.sig::regprocedure)) IS DISTINCT FROM r.expected THEN
-      RAISE EXCEPTION 'SATELLITE_EARLY_SETTLE_POSTIMAGE_DRIFT: %', r.sig USING ERRCODE = '55000';
+      RAISE EXCEPTION 'SATELLITE_EARLY_SETTLE_POSTIMAGE_DRIFT: % is %', r.sig, md5(pg_get_functiondef(r.sig::regprocedure)) USING ERRCODE = '55000';
     END IF;
   END LOOP;
 END $postimage$;
