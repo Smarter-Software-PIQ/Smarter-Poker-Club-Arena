@@ -2129,9 +2129,14 @@ for (const [width, heightOverride] of occupiedViewports)
             // A zoomed portrait's hidden torso is not its visible centre.
             // Reuse the independent decoded-alpha/clip proof above, so cards
             // and bets are associated with the artwork the player can see.
+            // And the player is that artwork WITH the plate under it: measured
+            // from the artwork alone, this check called ZoeA's all-in hers while
+            // it stood at her neighbour's plate (2026-12-25).
             const artCentre = (art: Element) => {
-              const rows = paintedRows(art);
-              if (!rows.length) violations.push('Player Portrait Is Not Visible');
+              const painted = paintedRows(art);
+              if (!painted.length) violations.push('Player Portrait Is Not Visible');
+              const plate = art.closest('.seat')?.querySelector(':scope > .seat__info');
+              const rows = painted.length && plate ? [...painted, box(plate)] : painted;
               return rows.length
                 ? {
                     x:
