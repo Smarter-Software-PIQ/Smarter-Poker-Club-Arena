@@ -30,7 +30,7 @@ import {
  *    row in the state the trial flips; only on builds that read harm trials; terms never change, a row is never deleted;
  *  - one receipt per hand, and only for a changed decision;
  *  - the stops need no agent: S1 harm (both grounds, both sides for a turn_off trial), S2 split, S3 chips, S4 expiry,
- *    S5 trips, S6 planned sample, S7 switch changed; an option worth nothing is stopped in 5% of trials or fewer, on the
+ *    S5 trips, S6 planned sample, S7 switch changed, S8 the harm check failing; an option worth nothing is stopped in 5% of trials or fewer, on the
  *    installed function itself;
  *  - a good-looking result never stops, passes or is named: a trial claims no gain.
  */
@@ -61,7 +61,9 @@ CREATE FUNCTION public.fn_ca_horse_option_switch_states(p_option text) RETURNS t
     WHEN 'omahaMathCore' THEN ARRAY['off','shadow','on']
     WHEN 'heldOffOnly' THEN ARRAY['off']
     ELSE NULL END $$;
-CREATE TABLE public.horse_brain_flush_receipts (worker_id uuid, source_release text, accepted_at timestamptz, fires jsonb);
+CREATE TABLE public.horse_brain_flush_receipts (worker_id uuid, source_release text, accepted_at timestamptz, collected_at timestamptz NOT NULL DEFAULT now(), fires jsonb);
+-- production's own index on it (horse_brain_flush_receipts_expiry); accepted_at has none there and none here
+CREATE INDEX horse_brain_flush_receipts_expiry ON public.horse_brain_flush_receipts (collected_at, worker_id);
 INSERT INTO public.ca_horse_style_switch VALUES ('${OPT}', 'off', 'x', now(), null), ('${LIVE}', 'on', 'x', now(), null), ('omahaMathCore', 'off', 'x', now(), null);
 `;
 
@@ -77,7 +79,9 @@ const TERMS: Record<'turn_on' | 'turn_off', Terms> = {
     Share: '2000',
     Days: '21',
     'Harm line': '2.80',
-    'Chip line': '2000',
+    'Cost cap': '10000',
+    'Can see':
+      'at 9 hands with a person a day almost nothing against people; 5 bb of harm among Horses in about two weeks',
     'Person sample': '200',
     'Horse sample': '400',
     'False stops': '3.6% of simulated trials of an option worth nothing, the whole rule together',
@@ -233,7 +237,7 @@ const start = (o: Ask = {}) => {
 };
 const capable = () =>
   sql(
-    `INSERT INTO public.horse_brain_flush_receipts VALUES (gen_random_uuid(), 'rel1', now(), '[{"fires": 1, "feature": "option_trial_harm_capable_seen"}]');`
+    `INSERT INTO public.horse_brain_flush_receipts (worker_id, source_release, accepted_at, fires) VALUES (gen_random_uuid(), 'rel1', now(), '[{"fires": 1, "feature": "option_trial_harm_capable_seen"}]');`
   );
 const running = () =>
   one(
@@ -374,7 +378,7 @@ describe('the entry rules of set', () => {
     one(admit());
     expect(fails(set())).toMatch('option_trial_harm_capable_seen');
     sql(
-      `INSERT INTO public.horse_brain_flush_receipts VALUES (gen_random_uuid(), 'old', now(), '[{"fires": 1, "feature": "option_trial_capable_seen"}]');`
+      `INSERT INTO public.horse_brain_flush_receipts (worker_id, source_release, accepted_at, fires) VALUES (gen_random_uuid(), 'old', now(), '[{"fires": 1, "feature": "option_trial_capable_seen"}]');`
     );
     expect(fails(set())).toMatch(
       'release old serves Horse decisions and does not read harm trials'
@@ -529,18 +533,38 @@ describe('the automatic stops end a trial with no agent', () => {
     hands(id, 'off', 100, 0, 'horse');
     expect(check(id)).toBe('stopped S2 split');
   });
-  it('S3: harm that sits in the big game is seen in chips, and luck alone below the line is not', () => {
+  it('S3: a true cap: 10,000 chips behind ends the trial with no verdict, one chip less does not', () => {
+    // 60 against 60 at a big blind of 100: well inside the harm line, so only the cost can end it
     const id = start(live);
-    hands(id, 'on', 60, 0, 'person', 2);
-    hands(id, 'off', 50, 1, 'person', 2);
-    hands(id, 'off', 12, -45, 'person', 200);
-    hands(id, 'on', 12, 0, 'person', 200);
-    expect(check(id)).toBe('stopped S3 chips person off');
-    const noise = start(live);
-    hands(noise, 'off', 60, -1, 'person', 200);
-    hands(noise, 'on', 60, 0, 'person', 200);
-    // 12,000 chips behind, six times the chip line, and not past the harm line
-    expect(check(noise)).toBe('running -');
+    hands(id, 'on', 60, 0, 'person', 100);
+    hands(id, 'off', 60, -1.66, 'person', 100);
+    expect(check(id)).toBe('running -');
+    stopAll();
+    const over = start(live);
+    hands(over, 'on', 60, 0, 'person', 100);
+    hands(over, 'off', 60, -1.67, 'person', 100);
+    expect(check(over)).toBe('stopped S3 cost');
+    expect(
+      one(
+        `SELECT last_check -> 'figures' ->> 'treated_behind_chips' FROM public.ca_horse_option_trial WHERE trial_id = '${over}'`
+      )
+    ).toBe('10020.00');
+  });
+  it('S3 needs no minimum of hands, and does not count what Horses win from Horses', () => {
+    const id = start(live);
+    hands(id, 'off', 12, -900, 'horse', 2);
+    expect(check(id)).toBe('running -');
+    hands(id, 'off', 12, -900, 'person', 2);
+    expect(check(id)).toBe('stopped S3 cost');
+  });
+  it('a ground past its planned sample is still watched', () => {
+    const id = start(live);
+    hands(id, 'on', 300, 0, 'horse');
+    hands(id, 'off', 300, 0, 'horse');
+    expect(check(id)).toBe('running -');
+    hands(id, 'on', 600, -4, 'horse');
+    hands(id, 'off', 600, 0, 'horse');
+    expect(check(id)).toBe('stopped S1 harm horse on');
   });
   it('S4 expiry: the last day still gets its look', () => {
     const adm = one(`SELECT max(id) FROM public.ca_horse_option_trial_admission`);
@@ -553,14 +577,40 @@ describe('the automatic stops end a trial with no agent', () => {
     hands(harmed, 'off', 60, 0);
     expect(check(harmed)).toBe('stopped S1 harm person on');
   });
-  it('S5: three workers tripped', () => {
-    const id = start();
-    const tag = `option_trial_tripped_${id.replace(/-/g, '')}_seen`;
-    for (let i = 0; i < 3; i++)
-      sql(
-        `INSERT INTO public.horse_brain_flush_receipts VALUES (gen_random_uuid(), 'rel1', now(), '[{"fires": 1, "feature": "option_trial_harm_capable_seen"}, {"fires": 1, "feature": "${tag}"}]');`
-      );
+  const trip = (id: string, worker: string, ago: string) =>
+    sql(
+      `INSERT INTO public.horse_brain_flush_receipts (worker_id, source_release, accepted_at, collected_at, fires)
+       VALUES ('${worker}', 'rel1', now() - interval '${ago}', now() - interval '${ago}', '[{"fires": 1, "feature": "option_trial_harm_capable_seen"}, {"fires": 1, "feature": "option_trial_tripped_${id.replace(/-/g, '')}_seen"}]');`
+    );
+  const worker = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+  const trips = (id: string) =>
+    one(
+      `SELECT count(*) FROM public.ca_horse_option_trial t, jsonb_object_keys(t.trips) WHERE t.trial_id = '${id}'`
+    );
+  it('S5: three workers tripped within a day, found one check at a time', () => {
+    const id = start(live);
+    trip(id, worker(1), '1 minute');
+    expect(check(id)).toBe('running -');
+    trip(id, worker(2), '1 minute');
+    trip(id, worker(2), '2 minutes');
+    expect(check(id)).toBe('running -');
+    // both counters leave the short window; the trips stay on the row
+    sql(
+      `UPDATE public.horse_brain_flush_receipts SET collected_at = now() - interval '5 hours' WHERE fires::text LIKE '%tripped%';`
+    );
+    expect(check(id)).toBe('running -');
+    expect(trips(id)).toBe('2');
+    trip(id, worker(3), '1 minute');
     expect(check(id)).toBe('stopped S5 trips');
+  });
+  it('S5: three unrelated trips in weeks do not end a trial: one counts for a day', () => {
+    const id = start(live);
+    sql(
+      `UPDATE public.ca_horse_option_trial SET trips = jsonb_build_object('${worker(1)}', now() - interval '25 hours', '${worker(2)}', now() - interval '9 days') WHERE trial_id = '${id}';`
+    );
+    trip(id, worker(3), '1 minute');
+    expect(check(id)).toBe('running -');
+    expect(trips(id)).toBe('1');
   });
   it('S6: the Horse-only sample alone never ends the trial', () => {
     const id = start(live);
@@ -585,9 +635,154 @@ describe('the automatic stops end a trial with no agent', () => {
   });
 });
 
+describe('one check that fails silences no other', () => {
+  const live = { direction: 'turn_off' as const };
+  const FNS = { trips: 'fn_ca_horse_option_trial_trips', harm: 'fn_ca_horse_option_trial_harm' };
+  const original: Record<string, string> = {};
+  /** Replaces one check by one that fails the way `how` says. */
+  const breakCheck = (which: 'trips' | 'harm', how: 'raises' | 'hangs') => {
+    original[which] ??= one(
+      `SELECT pg_get_functiondef('public.${FNS[which]}(uuid)'::regprocedure)`
+    );
+    const body = how === 'raises' ? "RAISE EXCEPTION 'broken'" : 'PERFORM pg_sleep(30)';
+    sql(
+      `CREATE OR REPLACE FUNCTION public.${FNS[which]}(p_trial_id uuid) RETURNS ${which === 'trips' ? 'integer' : 'jsonb'} LANGUAGE plpgsql AS $b$ BEGIN ${body}; RETURN NULL; END $b$;`
+    );
+  };
+  afterEach(() => {
+    stopAll();
+    for (const [k, def] of Object.entries(original)) {
+      sql(`${def};`);
+      delete original[k];
+    }
+  });
+  /** As the engines call it: the service role's statement timeout, here 1 second. */
+  const look = (id: string) => {
+    sql(`UPDATE public.ca_horse_option_trial SET last_checked_at = NULL WHERE trial_id = '${id}';`);
+    const t0 = performance.now();
+    sql(`SET statement_timeout = '1s'; SELECT public.fn_ca_horse_option_trial_effective();`);
+    expect(performance.now() - t0).toBeLessThan(6_000);
+    return one(
+      `SELECT status || ' ' || coalesce(stop_reason, '-') FROM public.ca_horse_option_trial WHERE trial_id = '${id}'`
+    );
+  };
+  for (const how of ['raises', 'hangs'] as const) {
+    it(`the trip check ${how}: harm still stops the trial, and the failure is on the row`, () => {
+      breakCheck('trips', how);
+      const id = start(live);
+      expect(look(id)).toBe('running -');
+      expect(
+        one(
+          `SELECT last_check -> 'failed_checks' ->> 0 FROM public.ca_horse_option_trial WHERE trial_id = '${id}'`
+        )
+      ).toMatch(/^trips: /);
+      hands(id, 'on', 60, -60);
+      hands(id, 'off', 60, 0);
+      expect(look(id)).toBe('stopped S1 harm');
+    });
+    it(`the harm check ${how}: a trial past its last day still ends, and a running one ends at the third failure`, () => {
+      const adm = one(`SELECT max(id) FROM public.ca_horse_option_trial_admission`);
+      const past =
+        one(`WITH x AS (INSERT INTO public.ca_horse_option_trial (option, game, direction, streets, share_bp, extended, starts_at, expires_at, bars_sha256, authority_sha256, admission_id, code_version, declared_changes, harm_z, min_changed, chip_cap, sample_person, sample_horse, actor)
+      VALUES ('${LIVE}', 'plo5', 'turn_off', '{turn}', 5000, true, now() - interval '15 days', now() - interval '1 minute', '${'b'.repeat(64)}', '${'b'.repeat(64)}', ${adm}, '${SHA40}', '{}', -2.8, 50, 100, 200, 400, 'x') RETURNING trial_id) SELECT trial_id FROM x`);
+      breakCheck('harm', how);
+      expect(look(past)).toBe('expired S4 expiry');
+      const id = start(live);
+      expect(look(id)).toBe('running -');
+      expect(look(id)).toBe('running -');
+      expect(look(id)).toBe('stopped S8 harm check fails');
+    }, 60_000);
+  }
+});
+
+describe('the whole call is bounded by a short window, not by the size of the counters', () => {
+  it('335,000 counter rows over 45 days and 30,000 receipts, as production will hold: under a second and few blocks', () => {
+    sql(`INSERT INTO public.horse_brain_flush_receipts (worker_id, source_release, accepted_at, collected_at, fires)
+         SELECT gen_random_uuid(), 'rel1', x.at, x.at,
+                '[{"fires": 1, "feature": "option_trial_harm_capable_seen"}, {"fires": 3, "feature": "v44_second_look_flipped"}, {"fires": 12, "feature": "omaha_card_impact_changed"}]'
+           FROM generate_series(1, 335000) g, LATERAL (SELECT now() - g * interval '11.6 seconds' AS at) x;
+         ANALYZE public.horse_brain_flush_receipts;`);
+    const id = start({ direction: 'turn_off' });
+    sql(
+      `UPDATE public.ca_horse_option_trial SET last_checked_at = now() WHERE trial_id = '${id}';`
+    );
+    hands(id, 'on', 14_900, 0, 'horse');
+    hands(id, 'off', 14_900, 0, 'horse');
+    hands(id, 'on', 99, 0);
+    hands(id, 'off', 99, 0);
+    sql(
+      `ANALYZE public.ca_horse_trial_receipts; UPDATE public.ca_horse_option_trial SET last_checked_at = NULL WHERE trial_id = '${id}';`
+    );
+    const blocks = () =>
+      Number(
+        one(
+          `SELECT pg_stat_force_next_flush(); SELECT heap_blks_hit + heap_blks_read FROM pg_statio_user_tables WHERE relname = 'horse_brain_flush_receipts'`
+        )
+          .split('\n')
+          .pop()
+      );
+    const all = Number(
+      one(`SELECT relpages FROM pg_class WHERE relname = 'horse_brain_flush_receipts'`)
+    );
+    const before = blocks();
+    const ms = Number(
+      one(
+        `CREATE TEMP TABLE t AS SELECT clock_timestamp() AS a; SELECT public.fn_ca_horse_option_trial_effective(); SELECT extract(epoch FROM clock_timestamp() - a) * 1000 FROM t`
+      )
+        .split('\n')
+        .pop()
+    );
+    const read = blocks() - before;
+    expect(running()).toBe(id);
+    expect(ms).toBeLessThan(1_000);
+    // the size of the table is what broke the first version: the call may touch one block in fifty of it, not all
+    expect(all).toBeGreaterThan(5_000);
+    expect(read).toBeLessThan(all / 50);
+    // and the set call's own look at the serving builds is bounded the same way
+    stopAll();
+    one(admit());
+    const beforeSet = blocks();
+    one(set());
+    expect(blocks() - beforeSet).toBeLessThan(all / 50);
+    stopAll();
+    sql(`TRUNCATE public.horse_brain_flush_receipts;`);
+    capable();
+  }, 120_000);
+});
+
+describe('retention', () => {
+  it("a trial's receipts go 180 days after its end, in batches; its last check stays", () => {
+    const id = start({ direction: 'turn_off' });
+    hands(id, 'on', 1_250, 0, 'horse');
+    hands(id, 'off', 1_250, 0, 'horse');
+    stopAll();
+    const left = () =>
+      one(`SELECT count(*) FROM public.ca_horse_trial_receipts WHERE trial_id = '${id}'`);
+    const age = (days: number) =>
+      sql(`ALTER TABLE public.ca_horse_option_trial DISABLE TRIGGER ca_horse_option_trial_terms_are_fixed;
+           UPDATE public.ca_horse_option_trial SET receipts_deleted_at = CASE WHEN trial_id = '${id}' THEN NULL ELSE now() END,
+                  stopped_at = CASE WHEN trial_id = '${id}' THEN now() - interval '${days} days' ELSE stopped_at END WHERE status <> 'running';
+           ALTER TABLE public.ca_horse_option_trial ENABLE TRIGGER ca_horse_option_trial_terms_are_fixed;`);
+    age(179);
+    effective();
+    expect(left()).toBe('2500');
+    age(181);
+    effective();
+    expect(left()).toBe('500');
+    effective();
+    expect(left()).toBe('0');
+    expect(
+      one(
+        `SELECT receipts_deleted_at IS NOT NULL FROM public.ca_horse_option_trial WHERE trial_id = '${id}'`
+      )
+    ).toBe('t');
+  });
+});
+
 describe('the rule stops an option worth nothing in 5% of trials or fewer', () => {
   it('400 whole trials, twenty looks each, on the installed function', () => {
-    // Heavy-tailed outcomes like the recorded ones, drawn from a fixed seed inside PostgreSQL; nothing is kept.
+    // Heavy-tailed outcomes with the spread of the recorded ones (248 chips a hand) and the first admission's terms, cost
+    // cap included, drawn from a fixed seed inside PostgreSQL; nothing is kept.
     const out = one(`
       CREATE FUNCTION pg_temp.false_stops(p_trials integer) RETURNS integer LANGUAGE plpgsql AS $f$
       DECLARE v_id uuid; v_adm bigint; v_hits integer := 0; k integer; look integer; v_stop jsonb;
@@ -597,15 +792,16 @@ describe('the rule stops an option worth nothing in 5% of trials or fewer', () =
         FOR k IN 1..p_trials LOOP
           BEGIN
             INSERT INTO public.ca_horse_option_trial (option, game, direction, streets, share_bp, extended, starts_at, expires_at, bars_sha256, authority_sha256, admission_id, code_version, declared_changes, harm_z, min_changed, chip_cap, sample_person, sample_horse, actor)
-            VALUES ('${LIVE}', 'plo5', 'turn_off', '{turn}', 5000, true, now(), now() + interval '1 day', repeat('b', 64), repeat('b', 64), v_adm, '${SHA40}', '{}', -2.8, 50, 100, 400, 800, 'x') RETURNING trial_id INTO v_id;
+            VALUES ('${LIVE}', 'plo5', 'turn_off', '{turn}', 5000, true, now(), now() + interval '1 day', repeat('b', 64), repeat('b', 64), v_adm, '${SHA40}', '{}', -2.9, 50, 10000, 300, 800, 'x') RETURNING trial_id INTO v_id;
             FOR look IN 1..20 LOOP
               INSERT INTO public.ca_horse_trial_receipts (hand_id, trial_id, option, arm, game, ground, action_ordinal, verdict_before, verdict_after, size_changed, applied, unread, from_node_chips, luck_free_chips, luck_removed, big_blind)
               SELECT gen_random_uuid(), v_id, '${LIVE}', CASE WHEN random() < 0.5 THEN 'on' ELSE 'off' END, 'plo5',
                      CASE WHEN g <= 19 THEN 'person' ELSE 'horse' END, 1, 'check', 'bet', false, false, false, 0,
-                     (random() - 0.5) * CASE WHEN random() < 0.1 THEN 600 ELSE 60 END, true, 2
+                     (random() - 0.5) * CASE WHEN random() < 0.1 THEN 2610 ELSE 261 END, true, 2
                 FROM generate_series(1, 57) g;
               v_stop := public.fn_ca_horse_option_trial_stop_reason(v_id);
-              IF v_stop IS NOT NULL THEN v_hits := v_hits + 1; EXIT; END IF;
+              EXIT WHEN v_stop ->> 'stop' = 'S6 sample reached';
+              IF v_stop ->> 'stop' IS NOT NULL THEN v_hits := v_hits + 1; EXIT; END IF;
             END LOOP;
             RAISE EXCEPTION 'undo';
           EXCEPTION WHEN raise_exception THEN

@@ -5,12 +5,14 @@
   "functions": [
     "fn_ca_horse_option_trial_actor_is_lead",
     "fn_ca_horse_option_trial_effective",
+    "fn_ca_horse_option_trial_harm",
     "fn_ca_horse_option_trial_record_admission",
     "fn_ca_horse_option_trial_refused",
     "fn_ca_horse_option_trial_set",
     "fn_ca_horse_option_trial_stop",
     "fn_ca_horse_option_trial_stop_reason",
-    "fn_ca_horse_option_trial_terms_are_fixed"
+    "fn_ca_horse_option_trial_terms_are_fixed",
+    "fn_ca_horse_option_trial_trips"
   ],
   "columns": {
     "ca_horse_option_trial_admission": [
@@ -56,7 +58,10 @@
       "streets",
       "extended",
       "sample_person",
-      "sample_horse"
+      "sample_horse",
+      "trips",
+      "harm_check_failures",
+      "receipts_deleted_at"
     ],
     "ca_horse_trial_receipts": [
       "hand_id",

@@ -19,17 +19,27 @@
 --      decisions of a hand as if they were separate evidence. A later one exists only because of what the first did.
 --      NOW: one receipt per hand, the hand's first changed decision (primary key hand_id, trial_id).
 --   2. It compared raw chips, all-in luck included. NOW: luck_free_chips, the runout replaced by the recorded equity.
---   3. Its harm stop (below -2 SE, looked at every five minutes) stopped 15 to 18 of 100 harmless trials, and its chip
---      cap 30 to 50 of 100 at a 50% share. NOW: one boundary, |z| x (n / planned n)^(1/4) past the harm line, for
---      every harm rule, and an admission must state its simulated false-stop rate: at most 5% over the whole trial.
+--   3. Its harm stop (below -2 SE, looked at every five minutes) stopped 15 to 18 of 100 harmless trials. NOW: one
+--      boundary, |z| x (n / planned n)^(1/4) past the harm line, and an admission must state the simulated false-stop
+--      rate of the whole rule, the cost cap included: at most 5% over the whole trial.
 --   4. It could only turn an off option on. NOW: direction turn_off, for an option that is on.
 --   5. It never saw a Horse-only hand. NOW: ground `horse` rows. They can stop a trial; nothing here passes an option.
---   6. 20% and 21 days could not see harm of the size that matters. NOW: 50% and 42 days, only when the lead's admission
+--   6. Its trip check read every row of horse_brain_flush_receipts since the trial's start, with no index on the time it
+--      filtered by: 2.4 s at 4 days, 6.7 s at 7, and past 14 days over the 8 s limit of the service role, after which
+--      NO stop worked any more, expiry included. The capability check of the set call read the whole table too. NOW:
+--      both read a short window through the table's own index on collected_at, and trips are kept on the trial row,
+--      where they expire after a day. Harm is looked at first, expiry next, and every check stands alone: one that
+--      fails is written down and silences no other. A trial whose harm check fails three times running is stopped.
+--   7. 20% and 21 days could not see harm of the size that matters. NOW: 50% and 42 days, only when the lead's admission
 --      says "Extended caps: APPROVED".
 -- Every term is read from the lead's admission, whose section is hashed; the set call takes no number.
 --
--- STOPS, all by the database with no agent running: S1 harm, S2 split, S3 chips, S4 expiry, S5 three workers tripped,
--- S6 planned sample reached, S7 the option's switch row changed. Anyone stops a trial with fn_ca_horse_option_trial_stop.
+-- STOPS, all by the database with no agent running: S1 harm, S2 split, S3 cost (a true cap on the chips the treated hands
+-- are behind: an end with no verdict), S4 expiry, S5 three workers tripped within a day, S6 planned sample reached, S7 the
+-- option's switch row changed, S8 the harm check itself failing. Anyone stops a trial with fn_ca_horse_option_trial_stop.
+--
+-- RETENTION. A trial's receipts are deleted 180 days after it ended, in small batches, by the call the engines already
+-- make. Its last check, with the final figures, stays on the trial row.
 --
 -- COMPATIBLE BOTH WAYS. An engine without the harm trial reads the version 2 answer as no trial, and the set call refuses
 -- while any serving release has not reported option_trial_harm_capable_seen. An engine with it, on a database without this
@@ -70,6 +80,10 @@ ALTER TABLE public.ca_horse_option_trial
   ADD COLUMN extended boolean NOT NULL,
   ADD COLUMN sample_person integer NOT NULL CHECK (sample_person BETWEEN 200 AND 20000),
   ADD COLUMN sample_horse integer NOT NULL CHECK (sample_horse BETWEEN 200 AND 50000),
+  -- the workers that tripped in the last day: {"<worker id>": "<when>"}
+  ADD COLUMN trips jsonb NOT NULL DEFAULT '{}',
+  ADD COLUMN harm_check_failures integer NOT NULL DEFAULT 0,
+  ADD COLUMN receipts_deleted_at timestamptz,
   ADD CONSTRAINT ca_horse_option_trial_game_check CHECK (game IN ('plo4', 'plo5', 'plo45', 'nlh_cash')),
   -- 20% and 21 days; 50% and 42 days only on a row its admission approved
   ADD CONSTRAINT ca_horse_option_trial_share_bp_check CHECK (
@@ -221,8 +235,8 @@ BEGIN
       p_option, v_hash, v_said;
   END IF;
 
-  FOREACH v_key IN ARRAY ARRAY['Question', 'Direction', 'Streets', 'Share', 'Days', 'Harm line', 'Chip line',
-                               'Person sample', 'Horse sample', 'False stops', 'Exposure', 'Rollback'] LOOP
+  FOREACH v_key IN ARRAY ARRAY['Question', 'Direction', 'Streets', 'Share', 'Days', 'Harm line', 'Cost cap',
+                               'Person sample', 'Horse sample', 'False stops', 'Can see', 'Exposure', 'Rollback'] LOOP
     IF coalesce(t ->> v_key, '') = '' THEN
       RAISE EXCEPTION 'the harm trial admission of option % has no "- %: ..." line', p_option, v_key;
     END IF;
@@ -230,10 +244,13 @@ BEGIN
   IF length(t ->> 'Question') NOT BETWEEN 80 AND 4000 THEN
     RAISE EXCEPTION 'the question is stated in 80 to 4000 characters';
   END IF;
+  IF length(t ->> 'Can see') < 80 THEN
+    RAISE EXCEPTION 'what the trial can and cannot see, at the hands a day it will really get, is stated in 80 characters or more';
+  END IF;
   IF length(t ->> 'Exposure') < 40 OR length(t ->> 'Rollback') < 40 THEN
     RAISE EXCEPTION 'exposure (chips a day) and rollback are stated in 40 characters or more each';
   END IF;
-  FOREACH v_key IN ARRAY ARRAY['Share', 'Days', 'Chip line', 'Person sample', 'Horse sample'] LOOP
+  FOREACH v_key IN ARRAY ARRAY['Share', 'Days', 'Cost cap', 'Person sample', 'Horse sample'] LOOP
     IF t ->> v_key !~ '^[0-9]{1,6}$' THEN
       RAISE EXCEPTION 'the term "%" is one whole number (got %)', v_key, t ->> v_key;
     END IF;
@@ -294,9 +311,9 @@ BEGIN
   END IF;
   v_terms := jsonb_build_object(
     'direction', t ->> 'Direction', 'streets', to_jsonb(v_streets), 'share_bp', v_share, 'days', v_days,
-    'extended', v_extended, 'harm_line', (t ->> 'Harm line')::numeric, 'chip_line', (t ->> 'Chip line')::integer,
+    'extended', v_extended, 'harm_line', (t ->> 'Harm line')::numeric, 'cost_cap', (t ->> 'Cost cap')::integer,
     'sample_person', (t ->> 'Person sample')::integer, 'sample_horse', (t ->> 'Horse sample')::integer,
-    'false_stops', t ->> 'False stops', 'exposure', t ->> 'Exposure', 'rollback', t ->> 'Rollback');
+    'false_stops', t ->> 'False stops', 'can_see', t ->> 'Can see', 'exposure', t ->> 'Exposure', 'rollback', t ->> 'Rollback');
   v_sha := encode(sha256(convert_to(p_text, 'UTF8')), 'hex');
   INSERT INTO public.ca_horse_option_trial_admission
     (option, game, authority_path, authority_sha256, bars_sha256, safety, offline_reason, declared_changes, terms,
@@ -356,10 +373,10 @@ BEGIN
       v_adm.terms ->> 'direction', p_option, v_need, coalesce(v_state, 'without a row');
   END IF;
   -- The serving builds read harm trials: every release that flushed Horse counters in the last 30 minutes must have
-  -- reported option_trial_harm_capable_seen in that window.
+  -- reported option_trial_harm_capable_seen in that window (collected_at: the time this table is indexed by).
   SELECT r.source_release INTO v_rel
   FROM public.horse_brain_flush_receipts r
-  WHERE r.accepted_at > v_at - interval '30 minutes'
+  WHERE r.collected_at > v_at - interval '30 minutes'
   GROUP BY r.source_release
   HAVING NOT bool_or(r.fires @> '[{"feature": "option_trial_harm_capable_seen"}]'::jsonb)
   LIMIT 1;
@@ -367,7 +384,7 @@ BEGIN
     RAISE EXCEPTION 'release % serves Horse decisions and does not read harm trials (no option_trial_harm_capable_seen in 30 minutes)', v_rel;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.horse_brain_flush_receipts r
-                 WHERE r.accepted_at > v_at - interval '30 minutes'
+                 WHERE r.collected_at > v_at - interval '30 minutes'
                    AND r.fires @> '[{"feature": "option_trial_harm_capable_seen"}]'::jsonb) THEN
     RAISE EXCEPTION 'no serving build has reported option_trial_harm_capable_seen in the last 30 minutes';
   END IF;
@@ -379,7 +396,7 @@ BEGIN
           ARRAY(SELECT jsonb_array_elements_text(v_adm.terms -> 'streets')), (v_adm.terms ->> 'share_bp')::integer,
           (v_adm.terms ->> 'extended')::boolean, v_at, v_end, v_adm.bars_sha256, v_adm.authority_sha256, v_adm.id,
           p_code_version, v_adm.declared_changes, -(v_adm.terms ->> 'harm_line')::numeric, 50,
-          (v_adm.terms ->> 'chip_line')::numeric, (v_adm.terms ->> 'sample_person')::integer,
+          (v_adm.terms ->> 'cost_cap')::numeric, (v_adm.terms ->> 'sample_person')::integer,
           (v_adm.terms ->> 'sample_horse')::integer, p_actor)
   RETURNING trial_id INTO v_id;
   RETURN jsonb_build_object('trial_id', v_id, 'option', p_option, 'game', p_game, 'starts_at', v_at,
@@ -389,19 +406,20 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_horse_option_trial_set(text, text, text, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_horse_option_trial_set(text, text, text, text, text) TO service_role;
 
--- The automatic stops of one running trial. Returns the stop, or NULL to keep running. Pure read.
+-- HARM, COST AND SAMPLE of one trial: its receipts only (one trial's, by index; tens of thousands of rows at most).
 --
 -- THE HARM RULE. One row is one hand's first changed decision. For each ground the option's effect is the mean of the
--- hands where it was on minus the mean where it was off, in big blinds with the all-in luck removed, and
---     z x (n / N)^(1/4)      n = rows so far (the first N only), N = the ground's planned sample
--- is compared with the harm line (harm_z). The factor makes the early looks stricter than the last one, so looking every
--- five minutes for weeks stops a harmless option about as rarely as looking once at a slightly stricter line. No look
--- before min_changed rows on each side. The option harms when it is past the line downwards. In a turn_off trial the hands
--- without the option can be the worse ones: past the line upwards stops it too. In a turn_on trial that side is not a
--- harm, so nothing happens, and nothing is said about it: a trial never claims a gain.
--- S3 is the same boundary in chips instead of big blinds (the big games weigh what they cost), and only once the treated
--- hands are more than chip_cap behind. A plain chip limit would stop 30 to 50 harmless trials of 100.
-CREATE OR REPLACE FUNCTION public.fn_ca_horse_option_trial_stop_reason(p_trial_id uuid)
+-- hands where it was on minus the mean where it was off, in big blinds with the all-in luck removed, in standard errors.
+-- It is compared with the line
+--     harm line x (N / n)^(1/4)      n = rows so far, N = the ground's planned sample; never under the harm line itself
+-- so the early looks are stricter than the last one, and looking every five minutes for weeks stops a harmless option
+-- about as rarely as looking once at a slightly stricter line. Past its planned sample a ground is still watched, at the
+-- harm line. No look before min_changed rows on each side. The option harms when it is past the line downwards. In a
+-- turn_off trial the hands without the option can be the worse ones: past the line upwards stops it too. In a turn_on
+-- trial that side is not a harm, so nothing happens, and nothing is said about it: a trial never claims a gain.
+-- S3, THE COST CAP, is not a finding: when the treated hands with a person still in are chip_cap chips behind what the
+-- same number of untreated ones made (luck removed), the trial ends, whatever the reason, with no verdict.
+CREATE OR REPLACE FUNCTION public.fn_ca_horse_option_trial_harm(p_trial_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
@@ -410,90 +428,172 @@ SET search_path = pg_catalog, public
 AS $function$
 DECLARE
   t         record;
-  v_treated text;
-  v_state   text;
-  v_trips   bigint;
-  v_n       bigint;
-  v_nt      bigint;
-  v_p       numeric;
-  v_z       numeric;
-  v_ground  text;
-  v_plan    integer;
   c         record;
+  v_plan    integer;
   v_se      numeric;
   v_line    numeric;
   v_behind  numeric;
+  v_grounds jsonb := '{}'::jsonb;
+  v_stop    jsonb;
   v_full    boolean := false;
 BEGIN
   SELECT * INTO t FROM public.ca_horse_option_trial WHERE trial_id = p_trial_id;
-  IF t.trial_id IS NULL OR t.status <> 'running' THEN RETURN NULL; END IF;
-  v_treated := CASE t.direction WHEN 'turn_off' THEN 'off' ELSE 'on' END;
-  -- S7: the option's switch row is no longer the state the trial flips (switching the option ends the trial)
-  SELECT s.state INTO v_state FROM public.ca_horse_style_switch s WHERE s.option = t.option;
-  IF v_state IS DISTINCT FROM (CASE t.direction WHEN 'turn_off' THEN 'on' ELSE 'off' END) THEN
-    RETURN jsonb_build_object('stop', 'S7 switch changed', 'state', v_state);
-  END IF;
-  -- S5: three workers tripped (an undeclared change, a stack-off change, or slow verdicts)
-  SELECT count(DISTINCT r.worker_id) INTO v_trips FROM public.horse_brain_flush_receipts r
-  WHERE r.accepted_at >= t.starts_at
-    AND r.fires @> jsonb_build_array(jsonb_build_object(
-          'feature', 'option_trial_tripped_' || replace(t.trial_id::text, '-', '') || '_seen'));
-  IF v_trips >= 3 THEN
-    RETURN jsonb_build_object('stop', 'S5 trips', 'workers', v_trips);
-  END IF;
-  -- S2: treated hands off the share by more than 4 SE, from 200 hands (4, not 3: it is looked at for weeks)
-  SELECT count(*), count(*) FILTER (WHERE arm = v_treated)
-    INTO v_n, v_nt FROM public.ca_horse_trial_receipts WHERE trial_id = t.trial_id;
-  IF v_n >= 200 THEN
-    v_p := t.share_bp / 10000.0;
-    v_z := (v_nt - v_n * v_p) / sqrt(v_n * v_p * (1 - v_p));
-    IF abs(v_z) > 4 THEN
-      RETURN jsonb_build_object('stop', 'S2 split', 'treated', v_nt, 'untreated', v_n - v_nt, 'z', round(v_z, 2));
+  IF t.trial_id IS NULL THEN RETURN NULL; END IF;
+  FOR c IN
+    SELECT g.ground,
+           count(r.*)                                                                 AS n,
+           count(r.*) FILTER (WHERE r.arm = 'on')                                     AS n_on,
+           count(r.*) FILTER (WHERE r.arm = 'off')                                    AS n_off,
+           avg(r.luck_free_chips / r.big_blind) FILTER (WHERE r.arm = 'on')           AS m_on,
+           avg(r.luck_free_chips / r.big_blind) FILTER (WHERE r.arm = 'off')          AS m_off,
+           var_samp(r.luck_free_chips / r.big_blind) FILTER (WHERE r.arm = 'on')      AS v_on,
+           var_samp(r.luck_free_chips / r.big_blind) FILTER (WHERE r.arm = 'off')     AS v_off,
+           coalesce(avg(r.luck_free_chips) FILTER (WHERE r.arm = 'on'), 0)            AS c_on,
+           coalesce(avg(r.luck_free_chips) FILTER (WHERE r.arm = 'off'), 0)           AS c_off
+      FROM (VALUES ('person'), ('horse')) AS g(ground)
+      LEFT JOIN public.ca_horse_trial_receipts r ON r.trial_id = t.trial_id AND r.ground = g.ground
+     GROUP BY g.ground
+     ORDER BY g.ground DESC
+  LOOP
+    v_plan := CASE c.ground WHEN 'person' THEN t.sample_person ELSE t.sample_horse END;
+    v_line := -t.harm_z * power(greatest(1.0, v_plan::numeric / greatest(c.n, 1)), 0.25);
+    v_se := CASE WHEN c.n_on >= t.min_changed AND c.n_off >= t.min_changed
+                 THEN sqrt(c.v_on / c.n_on + c.v_off / c.n_off) END;
+    v_grounds := v_grounds || jsonb_build_object(c.ground, jsonb_build_object(
+      'n_on', c.n_on, 'n_off', c.n_off, 'line', round(v_line, 3),
+      'on_minus_off_bb', CASE WHEN v_se IS NOT NULL THEN round(c.m_on - c.m_off, 3) END, 'se_bb', round(v_se, 3)));
+    IF v_stop IS NULL AND v_se > 0 AND ((c.m_on - c.m_off) / v_se < -v_line
+                    OR (t.direction = 'turn_off' AND (c.m_on - c.m_off) / v_se > v_line)) THEN
+      v_stop := jsonb_build_object('stop', 'S1 harm', 'ground', c.ground,
+                                   'harmful', CASE WHEN c.m_on < c.m_off THEN 'on' ELSE 'off' END);
     END IF;
-  END IF;
-  FOREACH v_ground IN ARRAY ARRAY['person', 'horse'] LOOP
-    v_plan := CASE v_ground WHEN 'person' THEN t.sample_person ELSE t.sample_horse END;
-    SELECT count(*)                                                       AS n,
-           count(*) FILTER (WHERE x.arm = 'on')                           AS n_on,
-           count(*) FILTER (WHERE x.arm = 'off')                          AS n_off,
-           avg(x.bb) FILTER (WHERE x.arm = 'on')                          AS m_on,
-           avg(x.bb) FILTER (WHERE x.arm = 'off')                         AS m_off,
-           var_samp(x.bb) FILTER (WHERE x.arm = 'on')                     AS v_on,
-           var_samp(x.bb) FILTER (WHERE x.arm = 'off')                    AS v_off,
-           avg(x.chips) FILTER (WHERE x.arm = 'on')                       AS c_on,
-           avg(x.chips) FILTER (WHERE x.arm = 'off')                      AS c_off,
-           var_samp(x.chips) FILTER (WHERE x.arm = 'on')                  AS w_on,
-           var_samp(x.chips) FILTER (WHERE x.arm = 'off')                 AS w_off
-      INTO c
-      FROM (SELECT r.arm, r.luck_free_chips AS chips, r.luck_free_chips / r.big_blind AS bb
-              FROM public.ca_horse_trial_receipts r
-             WHERE r.trial_id = t.trial_id AND r.ground = v_ground
-             ORDER BY r.created_at, r.hand_id LIMIT v_plan) x;
-    IF v_ground = 'person' THEN v_full := c.n >= v_plan; END IF;
-    CONTINUE WHEN c.n_on < t.min_changed OR c.n_off < t.min_changed;
-    -- the line this look is held to
-    v_line := -t.harm_z * power(v_plan::numeric / c.n, 0.25);
-    v_se := sqrt(c.v_on / c.n_on + c.v_off / c.n_off);
-    IF v_se > 0 AND ((c.m_on - c.m_off) / v_se < -v_line
-                     OR (t.direction = 'turn_off' AND (c.m_on - c.m_off) / v_se > v_line)) THEN
-      RETURN jsonb_build_object(
-        'stop', 'S1 harm', 'ground', v_ground, 'harmful', CASE WHEN c.m_on < c.m_off THEN 'on' ELSE 'off' END,
-        'n_on', c.n_on, 'n_off', c.n_off, 'on_minus_off_bb', round(c.m_on - c.m_off, 3), 'se_bb', round(v_se, 3),
-        'line', round(v_line, 3));
-    END IF;
-    IF v_ground = 'person' THEN
-      v_se := sqrt(c.w_on / c.n_on + c.w_off / c.n_off);
-      v_behind := CASE v_treated WHEN 'on' THEN (c.c_off - c.c_on) * c.n_on ELSE (c.c_on - c.c_off) * c.n_off END;
-      IF v_se > 0 AND v_behind > t.chip_cap AND abs(c.c_on - c.c_off) / v_se > v_line THEN
-        RETURN jsonb_build_object(
-          'stop', 'S3 chips', 'ground', v_ground, 'harmful', v_treated, 'n_on', c.n_on, 'n_off', c.n_off,
-          'treated_behind_chips', round(v_behind, 2), 'line', round(v_line, 3));
-      END IF;
+    IF c.ground = 'person' THEN
+      v_full := c.n >= v_plan;
+      v_behind := CASE t.direction WHEN 'turn_off' THEN (c.c_on - c.c_off) * c.n_off ELSE (c.c_off - c.c_on) * c.n_on END;
+      v_grounds := v_grounds || jsonb_build_object('treated_behind_chips', round(v_behind, 2));
     END IF;
   END LOOP;
+  IF v_stop IS NULL AND v_behind >= t.chip_cap THEN v_stop := jsonb_build_object('stop', 'S3 cost'); END IF;
   -- S6: the planned sample of hands with a person is complete and no harm line was passed
-  IF v_full THEN
-    RETURN jsonb_build_object('stop', 'S6 sample reached');
+  IF v_stop IS NULL AND v_full THEN v_stop := jsonb_build_object('stop', 'S6 sample reached'); END IF;
+  RETURN jsonb_build_object('stop', v_stop -> 'stop', 'ground', v_stop -> 'ground', 'harmful', v_stop -> 'harmful',
+                            'figures', v_grounds);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.fn_ca_horse_option_trial_harm(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_horse_option_trial_harm(uuid) TO service_role;
+
+-- TRIPS of one trial (an undeclared change, a stack-off change, or slow verdicts: a tripped worker applies the trial no
+-- more). Reads the last 20 minutes of the Horses' counters through their index on collected_at, never more: the checks
+-- run every 5 minutes, so each trip is read about four times, and kept once, under its worker. A trip counts for one day:
+-- workers restart daily, so a real fault trips again, and three unrelated slow spells in weeks do not end a trial.
+CREATE OR REPLACE FUNCTION public.fn_ca_horse_option_trial_trips(p_trial_id uuid)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  v_kept jsonb;
+  v_new  jsonb;
+BEGIN
+  SELECT jsonb_object_agg(x.worker_id, x.at) INTO v_new
+    FROM (SELECT r.worker_id::text AS worker_id, max(r.collected_at) AS at
+            FROM public.horse_brain_flush_receipts r
+           WHERE r.collected_at > now() - interval '20 minutes'
+             AND r.fires @> jsonb_build_array(jsonb_build_object(
+                   'feature', 'option_trial_tripped_' || replace(p_trial_id::text, '-', '') || '_seen'))
+           GROUP BY r.worker_id
+           LIMIT 100) x;
+  SELECT coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) INTO v_kept
+    FROM public.ca_horse_option_trial t,
+         jsonb_each(t.trips || coalesce(v_new, '{}'::jsonb)) e
+   WHERE t.trial_id = p_trial_id AND (e.value #>> '{}')::timestamptz > now() - interval '1 day';
+  UPDATE public.ca_horse_option_trial SET trips = v_kept WHERE trial_id = p_trial_id AND trips IS DISTINCT FROM v_kept;
+  RETURN (SELECT count(*) FROM jsonb_object_keys(v_kept));
+END
+$function$;
+REVOKE ALL ON FUNCTION public.fn_ca_horse_option_trial_trips(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_horse_option_trial_trips(uuid) TO service_role;
+
+-- The automatic stops of one running trial. Returns the stop, or NULL to keep running. Harm first, expiry next, then the
+-- rest, EACH IN ITS OWN BLOCK: a check that fails (a statement timeout included: query_canceled is not among OTHERS) is
+-- named in failed_checks and the next one runs.
+CREATE OR REPLACE FUNCTION public.fn_ca_horse_option_trial_stop_reason(p_trial_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  t        record;
+  v_harm   jsonb;
+  v_extra  jsonb := '{}'::jsonb;
+  v_failed text[] := '{}';
+  v_state  text;
+  v_trips  integer;
+  v_n      bigint;
+  v_nt     bigint;
+  v_p      numeric;
+  v_z      numeric;
+BEGIN
+  SELECT * INTO t FROM public.ca_horse_option_trial WHERE trial_id = p_trial_id;
+  IF t.trial_id IS NULL OR t.status <> 'running' THEN RETURN NULL; END IF;
+  -- S1 harm, S3 cost, S6 sample
+  BEGIN
+    v_harm := public.fn_ca_horse_option_trial_harm(p_trial_id);
+    IF t.harm_check_failures > 0 THEN
+      UPDATE public.ca_horse_option_trial SET harm_check_failures = 0 WHERE trial_id = p_trial_id;
+    END IF;
+    v_extra := jsonb_build_object('figures', v_harm -> 'figures');
+    IF v_harm ->> 'stop' IS NOT NULL THEN RETURN v_harm; END IF;
+  EXCEPTION WHEN query_canceled OR OTHERS THEN
+    v_failed := v_failed || ('harm: ' || left(SQLERRM, 200));
+    v_extra := jsonb_build_object('failed_checks', to_jsonb(v_failed));
+  END;
+  -- S4: the last day has had its look
+  IF now() >= t.expires_at THEN RETURN jsonb_build_object('stop', 'S4 expiry') || v_extra; END IF;
+  -- S8: nobody is watched by a check that does not run
+  IF cardinality(v_failed) > 0 THEN
+    IF t.harm_check_failures >= 2 THEN
+      RETURN jsonb_build_object('stop', 'S8 harm check fails') || v_extra;
+    END IF;
+    UPDATE public.ca_horse_option_trial SET harm_check_failures = t.harm_check_failures + 1 WHERE trial_id = p_trial_id;
+  END IF;
+  -- S7: the option's switch row is no longer the state the trial flips (switching the option ends the trial)
+  BEGIN
+    SELECT s.state INTO v_state FROM public.ca_horse_style_switch s WHERE s.option = t.option;
+    IF v_state IS DISTINCT FROM (CASE t.direction WHEN 'turn_off' THEN 'on' ELSE 'off' END) THEN
+      RETURN jsonb_build_object('stop', 'S7 switch changed', 'state', v_state) || v_extra;
+    END IF;
+  EXCEPTION WHEN query_canceled OR OTHERS THEN
+    v_failed := v_failed || ('switch: ' || left(SQLERRM, 200));
+  END;
+  -- S2: treated hands off the share by more than 4 SE, from 200 hands (4, not 3: it is looked at for weeks)
+  BEGIN
+    SELECT count(*), count(*) FILTER (WHERE arm = CASE t.direction WHEN 'turn_off' THEN 'off' ELSE 'on' END)
+      INTO v_n, v_nt FROM public.ca_horse_trial_receipts WHERE trial_id = t.trial_id;
+    IF v_n >= 200 THEN
+      v_p := t.share_bp / 10000.0;
+      v_z := (v_nt - v_n * v_p) / sqrt(v_n * v_p * (1 - v_p));
+      IF abs(v_z) > 4 THEN
+        RETURN jsonb_build_object('stop', 'S2 split', 'treated', v_nt, 'untreated', v_n - v_nt, 'z', round(v_z, 2)) || v_extra;
+      END IF;
+    END IF;
+  EXCEPTION WHEN query_canceled OR OTHERS THEN
+    v_failed := v_failed || ('split: ' || left(SQLERRM, 200));
+  END;
+  -- S5: three workers tripped within a day
+  BEGIN
+    v_trips := public.fn_ca_horse_option_trial_trips(p_trial_id);
+    IF v_trips >= 3 THEN
+      RETURN jsonb_build_object('stop', 'S5 trips', 'workers', v_trips) || v_extra;
+    END IF;
+  EXCEPTION WHEN query_canceled OR OTHERS THEN
+    v_failed := v_failed || ('trips: ' || left(SQLERRM, 200));
+  END;
+  IF cardinality(v_failed) > 0 THEN
+    RETURN jsonb_build_object('stop', NULL, 'failed_checks', to_jsonb(v_failed));
   END IF;
   RETURN NULL;
 END
@@ -512,27 +612,47 @@ AS $function$
 DECLARE
   t      record;
   v_stop jsonb;
+  v_n    integer;
   v_out  jsonb := '[]'::jsonb;
 BEGIN
-  -- one caller every 5 minutes claims the check; a trial past its last day gets its last look now
+  -- one caller every 5 minutes claims the check (another caller does not wait for it); a trial past its last day gets its
+  -- last look now
   FOR t IN
-    UPDATE public.ca_horse_option_trial
-       SET last_checked_at = now()
-     WHERE status = 'running'
-       AND (last_checked_at IS NULL OR last_checked_at < now() - interval '5 minutes' OR now() >= expires_at)
-    RETURNING trial_id, expires_at
+    SELECT x.trial_id, x.expires_at FROM public.ca_horse_option_trial x
+     WHERE x.status = 'running'
+       AND (x.last_checked_at IS NULL OR x.last_checked_at < now() - interval '5 minutes' OR now() >= x.expires_at)
+       FOR UPDATE SKIP LOCKED
   LOOP
+    UPDATE public.ca_horse_option_trial SET last_checked_at = now() WHERE trial_id = t.trial_id;
     v_stop := public.fn_ca_horse_option_trial_stop_reason(t.trial_id);
-    IF v_stop IS NULL AND now() >= t.expires_at THEN
-      v_stop := jsonb_build_object('stop', 'S4 expiry');
-    END IF;
-    IF v_stop IS NOT NULL THEN
+    IF v_stop ->> 'stop' IS NOT NULL THEN
       UPDATE public.ca_horse_option_trial
          SET status = CASE WHEN v_stop ->> 'stop' IN ('S4 expiry', 'S6 sample reached') THEN 'expired' ELSE 'stopped' END,
              stop_reason = v_stop ->> 'stop', stopped_at = now(), stopped_by = 'database', last_check = v_stop
        WHERE trial_id = t.trial_id AND status = 'running';
+    ELSE
+      -- a failed check is on the row while the trial runs; an estimate never is
+      UPDATE public.ca_horse_option_trial SET last_check = v_stop
+       WHERE trial_id = t.trial_id AND last_check IS DISTINCT FROM v_stop;
     END IF;
   END LOOP;
+  -- retention: 180 days after its end a trial's receipts go, 2,000 a call, and never at the price of the answer
+  BEGIN
+    SELECT x.trial_id INTO t FROM public.ca_horse_option_trial x
+     WHERE x.status <> 'running' AND x.receipts_deleted_at IS NULL AND x.stopped_at < now() - interval '180 days'
+     ORDER BY x.stopped_at LIMIT 1 FOR UPDATE SKIP LOCKED;
+    IF FOUND THEN
+      DELETE FROM public.ca_horse_trial_receipts r
+       WHERE r.trial_id = t.trial_id
+         AND r.hand_id IN (SELECT y.hand_id FROM public.ca_horse_trial_receipts y WHERE y.trial_id = t.trial_id LIMIT 2000);
+      GET DIAGNOSTICS v_n = ROW_COUNT;
+      IF v_n < 2000 THEN
+        UPDATE public.ca_horse_option_trial SET receipts_deleted_at = now() WHERE trial_id = t.trial_id;
+      END IF;
+    END IF;
+  EXCEPTION WHEN query_canceled OR OTHERS THEN
+    NULL; -- tried again at the next call
+  END;
   SELECT coalesce(jsonb_agg(jsonb_build_object(
            'trial_id', x.trial_id, 'option', x.option, 'game', x.game, 'direction', x.direction,
            'streets', to_jsonb(x.streets), 'share_bp', x.share_bp, 'extended', x.extended,
@@ -569,6 +689,8 @@ $probe$;
 -- @probe-for: public.fn_ca_horse_option_trial_terms_are_fixed
 -- @probe-for: public.fn_ca_horse_option_trial_record_admission
 -- @probe-for: public.fn_ca_horse_option_trial_set
+-- @probe-for: public.fn_ca_horse_option_trial_harm
+-- @probe-for: public.fn_ca_horse_option_trial_trips
 -- @probe-for: public.fn_ca_horse_option_trial_stop_reason
 -- @probe-for: public.fn_ca_horse_option_trial_effective
 DO $probe$
@@ -590,8 +712,8 @@ BEGIN
    ORDER BY s.option LIMIT 1;
   IF v_opt IS NOT NULL THEN
     v_section := '- Question: migration probe only, this text exercises the admission parser inside a subtransaction that is always undone'
-      || E'\n- Direction: turn_off\n- Streets: turn, river\n- Share: 5000\n- Days: 42\n- Extended caps: APPROVED\n- Harm line: 2.8'
-      || E'\n- Chip line: 2000\n- Person sample: 1700\n- Horse sample: 10000\n- False stops: 3.1% probe\n- Declared changes: check>bet, stackoff'
+      || E'\n- Direction: turn_off\n- Streets: turn, river\n- Share: 5000\n- Days: 42\n- Extended caps: APPROVED\n- Harm line: 2.9'
+      || E'\n- Cost cap: 10000\n- Person sample: 300\n- Horse sample: 20000\n- False stops: 3.1% probe\n- Can see: migration probe only: this text is long enough to pass the eighty character rule of the parser, no more\n- Declared changes: check>bet, stackoff'
       || E'\n- Exposure: migration probe only, no hand is ever played under this trial\n- Rollback: migration probe only, the subtransaction is always undone'
       || E'\n- Off state: migration probe only: this text is long enough to pass the eighty character rule of the parser';
     v_hash := encode(sha256(convert_to(v_section, 'UTF8')), 'hex');
@@ -607,7 +729,7 @@ BEGIN
         (option, game, direction, streets, share_bp, extended, starts_at, expires_at, bars_sha256, authority_sha256,
          admission_id, code_version, declared_changes, harm_z, min_changed, chip_cap, sample_person, sample_horse, actor)
       VALUES (v_opt, 'plo45', 'turn_off', '{turn,river}', 5000, true, now(), now() + interval '42 days', v_hash, v_hash,
-              (v_adm ->> 'admission_id')::bigint, repeat('0', 40), '{}', -2.8, 50, 2000, 1700, 10000, v_lead);
+              (v_adm ->> 'admission_id')::bigint, repeat('0', 40), '{}', -2.9, 50, 10000, 300, 20000, v_lead);
     END;
     SELECT x.trial_id INTO v_id FROM public.ca_horse_option_trial x WHERE x.status = 'running';
     IF public.fn_ca_horse_option_trial_stop_reason(v_id) IS NOT NULL
@@ -615,7 +737,7 @@ BEGIN
       RAISE EXCEPTION 'a new trial with no receipt must run';
     END IF;
     BEGIN
-      UPDATE public.ca_horse_option_trial SET sample_person = 1701 WHERE trial_id = v_id;
+      UPDATE public.ca_horse_option_trial SET sample_person = 301 WHERE trial_id = v_id;
       RAISE EXCEPTION 'the terms of a trial could be edited';
     EXCEPTION WHEN raise_exception THEN
       IF SQLERRM NOT LIKE '%fixed once written%' THEN RAISE; END IF;
