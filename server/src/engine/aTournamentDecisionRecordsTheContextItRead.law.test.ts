@@ -1,0 +1,536 @@
+/**
+ * LAW: A TOURNAMENT DECISION RECORDS THE CONTEXT IT READ (record field `tc`; 2026-12-25, PLO lead-26 worker tc40).
+ * RECORD ONLY: no Horse decision reads the field.
+ *
+ * The defect: the tournament projection a live decision is handed (payout curve, field stacks, feed stacks, average
+ * stack, next blinds, level clock, pools, status and issues) was in no record, so no replay could rebuild it
+ * (docs/horse-root-causes.d/a-replayed-tournament-decision-has-no-payout-curve-or-field-stacks.md: replayed PLO
+ * tournament decisions before the flop +5.3% +/- 0.9 against live, n 882).
+ *
+ * What is held here, on the REAL table engine (a real ServerTableEngine deals a real hand and schedules a real Horse
+ * decision; the request it hands the decision worker is captured):
+ *   A  every field of the projection is classed: stored in the block, stored in the decision part, or named as not
+ *      recorded with its reason. A field added to the projection and not classed fails the type check and this test.
+ *   B  the record of that request, taken through the entry, the hand's row, the JSON the database stores and the
+ *      reader's resolve, rebuilds the projection the decision read: every field, the M state included, equal.
+ *      Held for a complete context, a hand played into a break (incomplete, paused clock), a hand one level behind
+ *      the published level, and a 419-player knockout field with heads at other tables.
+ *   C  the table engine takes the record from the game state it hands the worker, after the decision key is built,
+ *      and hands it to the hand's record list; nothing else reads it.
+ *   D  a record holds no id and nothing that reads as a card; what is past a cap is counted and the rebuilt context
+ *      says it is not exact.
+ * On the code before the field: there is no `tc` on any entry (B, C fail), and the projection has no record at all.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import type { HandController } from './HandController.js';
+import type { HorseGameStateV2 } from './HorseLogic.js';
+import type {
+  FastHorseDecisionResult,
+  LiveHorseDecisionSnapshot,
+} from './horseDecision/protocol.js';
+import * as tournamentContext from '../services/TournamentBrainContext.js';
+import {
+  horseDecisionRecordEntry,
+  horseDecisionRecordRow,
+  type HorseDecisionRecordEntry,
+} from './HorseDecisionRecord.js';
+import {
+  HORSE_TOURNAMENT_CONTEXT_BLOCK_FIELDS,
+  HORSE_TOURNAMENT_CONTEXT_DECISION_FIELDS,
+  HORSE_TOURNAMENT_CONTEXT_NOT_RECORDED,
+  HORSE_TOURNAMENT_CONTEXT_OPTIONAL_FIELDS,
+  HORSE_TOURNAMENT_CONTEXT_STACKS_MAX,
+  HORSE_TOURNAMENT_CONTEXT_STRUCTURED_FIELDS,
+  horseTournamentContextFromRecord,
+  horseTournamentContextRecordOf,
+  resolveHorseTournamentContextRecords,
+} from './HorseTournamentContextRecord.js';
+
+const { loadTournamentBlinds, loadSeatedPlayers } = vi.hoisted(() => ({
+  loadTournamentBlinds: vi.fn(),
+  loadSeatedPlayers: vi.fn(),
+}));
+const { decideFast } = vi.hoisted(() => ({
+  decideFast: vi.fn(
+    (_snapshot: LiveHorseDecisionSnapshot, signal: AbortSignal) =>
+      new Promise<FastHorseDecisionResult>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('fixture turn retired')), {
+          once: true,
+        });
+      })
+  ),
+}));
+vi.mock('./horseDecision/index.js', async (original) => ({
+  ...(await original<typeof import('./horseDecision/index.js')>()),
+  getLiveHorseDecisionWorker: () => ({ decideFast }),
+}));
+vi.mock('../services/supabase/client.js', () => ({
+  supabase: {
+    from: () => {
+      throw new Error('Unexpected database write');
+    },
+    rpc: () => {
+      throw new Error('Unexpected database RPC');
+    },
+  },
+  maintenanceSupabase: {},
+}));
+vi.mock('../services/supabase.js', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  loadTournamentBlinds,
+  loadSeatedPlayers,
+}));
+vi.mock('../services/errorReporter.js', () => ({ reportError: vi.fn() }));
+import { ServerTableEngine } from './ServerTableEngine.js';
+
+const engines: any[] = [];
+/** One fixed wall clock for the file: the cached context's level times are read against it, never against the real time. */
+const FIXED_NOW = Date.UTC(2026, 11, 25, 18, 0, 0);
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
+});
+
+afterEach(() => {
+  for (const engine of engines.splice(0)) {
+    engine.cancelHorseDecisionWork();
+    engine.running = false;
+    (ServerTableEngine as any).releaseCurrentEngine(engine.tableId, engine);
+    engine.preciseTimer.dispose();
+    engine.engineTelemetry.dispose();
+  }
+  loadTournamentBlinds.mockReset();
+  loadSeatedPlayers.mockReset();
+  decideFast.mockClear();
+  vi.restoreAllMocks();
+});
+
+const TID = 'tournament-context-record';
+const levelOne = { small_blind: 10, big_blind: 20, ante: 2 };
+const structure = [
+  { level: 1, smallBlind: 10, bigBlind: 20, ante: 2, durationMinutes: 10 },
+  { level: 2, smallBlind: 20, bigBlind: 40, ante: 4, durationMinutes: 10 },
+  { level: 3, smallBlind: 40, bigBlind: 80, ante: 8, durationMinutes: 10 },
+];
+
+/** A real table engine with three seated players, dealt through its own configuration and HandController. */
+function fixture() {
+  const engine = new ServerTableEngine('tournament-context-record-table') as any;
+  engines.push(engine);
+  expect(engine.claimProcessOwnership()).toBe(true);
+  engine.running = true;
+  engine.tableInfo = {
+    id: engine.tableId,
+    game_variant: 'nlh',
+    game_type: 'tournament',
+    tournament_id: TID,
+    max_players: 6,
+    ...levelOne,
+    ante_enabled: false,
+  };
+  const seats = [1, 2, 3].map((seat) => ({
+    seat_number: seat,
+    user_id: 'u' + seat,
+    username: 'Player ' + seat,
+    occupancy_id: 'occupancy-' + seat,
+    stack: 1000,
+    seat_id: '00000000-0000-4000-8000-00000000000' + seat,
+    seat_joined_at: '2026-09-10T00:00:00.123456Z',
+  }));
+  engine.seatedPlayers = seats;
+  let nextHandNumber = 100;
+  engine.takePreparedHandNumber = () => nextHandNumber++;
+  engine.bombPotSchedPersistedJson = 'null';
+  engine.eventShadowEnabled = false;
+  engine.hub = { emitEvent: vi.fn() };
+  engine.refreshRakeConfig = async () => {};
+  loadSeatedPlayers.mockResolvedValue(seats);
+  loadTournamentBlinds.mockResolvedValue({ ...engine.tableInfo });
+  const prepared = new Error('hand controller prepared');
+  engine.fetchTimeBankExtras = async () => {
+    throw prepared;
+  };
+  async function deal(): Promise<HandController> {
+    await expect(engine.dealHand(seats)).rejects.toBe(prepared);
+    return engine.handController;
+  }
+  return { engine, seats, deal };
+}
+
+/** A cached context derived by the service's own deriveContext from synthetic source rows (no database read). */
+function cachedContext(currentLevel = 0) {
+  const now = FIXED_NOW;
+  const context = tournamentContext.deriveContext(
+    {
+      format_contract: 'mtt-v1',
+      effective_max_players: 100,
+      tournament_type: 'MTT',
+      status: 'RUNNING',
+      game_type: 'NLH',
+      variant: 'freezeout',
+      max_players: 100,
+      table_size: 6,
+      payout_structure: [{ place: 1, percentage: 100 }],
+      prize_pool: 100,
+      bounty_pool: 0,
+      is_pko: false,
+      is_bounty: false,
+      is_mystery_bounty: false,
+      blind_structure: structure,
+      current_level: currentLevel,
+      level_started_at: new Date(now - 60_000).toISOString(),
+      started_at: new Date(now - 120_000).toISOString(),
+      late_reg_mins: 0,
+      late_reg_levels: 0,
+      is_reentry: false,
+      max_reentries: 0,
+      is_rebuy: false,
+      rebuy_levels: 0,
+      max_rebuys: 0,
+      add_on_available: false,
+      addon_period_triggered: false,
+      prize_pool_finalized: false,
+      on_break: false,
+      accelerated_mtt: false,
+      big_blind_ante: false,
+      authorized_to_register: false,
+    },
+    3,
+    3,
+    3000,
+    [1000, 1000, 1000],
+    [],
+    [],
+    0,
+    {},
+    now
+  );
+  expect(context.contextStatus).toBe('complete');
+  const cached: tournamentContext.TournamentBrainContextSnapshot = {
+    context,
+    status: 'complete',
+    issues: [],
+    ageMs: 4120,
+    contextProvenance: {
+      version: 1,
+      readAtMs: now,
+      status: 'complete',
+      issues: [],
+      ageMs: 4120,
+      source: {
+        version: 1,
+        tournamentId: TID,
+        cacheId: 'aaaaaaaa-0000-4000-8000-000000000001',
+        generation: 1,
+        readStartedAtMs: now - 10,
+        readCompletedAtMs: now,
+        contextDigest: createHash('sha256').update(JSON.stringify(context)).digest('hex'),
+        contextStatus: 'complete',
+        contextIssues: [],
+      },
+    },
+  };
+  return cached;
+}
+function paused() {
+  const cached = cachedContext();
+  const issues = ['TOURNAMENT_CONTEXT_INCOMPLETE', 'level_timing_paused'];
+  cached.context!.onBreak = true;
+  cached.context!.contextStatus = 'incomplete';
+  cached.context!.contextIssues = [...issues];
+  cached.status = 'incomplete';
+  cached.issues = [...issues];
+  cached.contextProvenance.status = 'incomplete';
+  cached.contextProvenance.issues = [...issues];
+  return cached;
+}
+/** A 419-player progressive knockout field: heads at this table and at others, a long payout curve, entry terms. */
+function knockoutField() {
+  const cached = cachedContext();
+  const c = cached.context!;
+  c.entrants = 512;
+  c.playersLeft = 419;
+  c.spotsPaid = 63;
+  c.stacks = [1000, 1000, 1000, ...Array.from({ length: 416 }, (_, i) => 250_000 - i * 577)].sort(
+    (a, b) => b - a
+  );
+  c.avgStackChips = 36_515.5;
+  c.medianStackChips = 31_200;
+  c.payoutPct = Array.from({ length: 63 }, (_, i) => Math.round((22 - i * 0.33) * 100) / 100);
+  c.isPko = true;
+  c.bountyFactor = 0.5;
+  c.meanBountyCents = 1250;
+  c.bountyPoolCents = 523_750;
+  c.prizePoolCents = 640_000;
+  c.buyInCents = 2500;
+  c.startingStackChips = 20_000;
+  c.stackByUser = {
+    u1: 1000,
+    u2: 1000,
+    u3: 1000,
+    ...Object.fromEntries(Array.from({ length: 416 }, (_, i) => [`other-${i}`, 250_000 - i * 577])),
+  };
+  c.bountyByUser = {
+    u1: 2500,
+    u3: 625,
+    ...Object.fromEntries(Array.from({ length: 416 }, (_, i) => [`other-${i}`, 1250])),
+  };
+  return cached;
+}
+
+/** The request the real engine hands the decision worker for the seat to act. */
+async function captured(cached: tournamentContext.TournamentBrainContextSnapshot) {
+  const { engine, seats, deal } = fixture();
+  engine.getEngineLeaseAuthority = () => ({ verified: true, generation: 'fixture-lease' });
+  const hand = await deal();
+  hand.start();
+  vi.spyOn(tournamentContext, 'getTournamentBrainContextSnapshot').mockReturnValue(cached);
+  const state = hand.getState();
+  const player = state.players.find((p) => p.seat === state.currentPlayerSeat)!;
+  engine.scheduleHorseAction(
+    seats.find((p) => p.user_id === player.user_id)!,
+    player.seat,
+    player,
+    state
+  );
+  expect(decideFast).toHaveBeenCalledOnce();
+  return decideFast.mock.calls[0]![0] as LiveHorseDecisionSnapshot;
+}
+
+/** request -> record -> entry -> the hand's row -> the JSON the database stores -> a reader's resolve -> rebuilt. */
+function throughTheRow(request: LiveHorseDecisionSnapshot, decisions = 3) {
+  const gs = request.gameState;
+  const tc = horseTournamentContextRecordOf(gs, request.player.user_id);
+  expect(tc).toBeDefined();
+  const entries = Array.from({ length: decisions }, (_, i) =>
+    horseDecisionRecordEntry(
+      { r: 'reference' },
+      { seat: request.player.seat, actionOrdinal: i, executed: 'fold', tournamentContext: tc }
+    )
+  ) as HorseDecisionRecordEntry[];
+  const row = horseDecisionRecordRow(
+    '11111111-2222-3333-4444-999999999999',
+    {
+      playedAt: '2026-12-25T18:00:00.000Z',
+      hasHuman: false,
+      tournament: true,
+      gameVariant: 'nlh',
+      bigBlind: 20,
+    },
+    entries.map((entry) => ({ userId: 'h1', entry })),
+    [{ userId: 'h1', isHorse: true }]
+  )!;
+  const text = JSON.stringify(row.decisions);
+  const stored = JSON.parse(text) as Array<{ o: number; tc?: Record<string, unknown> }>;
+  const resolved = resolveHorseTournamentContextRecords(stored);
+  const seats = gs.players.map((p) => ({ seat: p.seat, userId: p.user_id, stack: p.stack }));
+  const rebuilt = resolved.map((d) =>
+    horseTournamentContextFromRecord(d.tc, seats, request.player.seat, TID)
+  );
+  return { tc: tc!, stored, text, rebuilt };
+}
+
+/** The projection as a record can hold it: without the identities HORSE_TOURNAMENT_CONTEXT_NOT_RECORDED names. */
+function delivered(request: LiveHorseDecisionSnapshot, tableIds: readonly string[]) {
+  const { contextProvenance: _p, ...t } = request.gameState.tournament!;
+  const heads = Object.entries(t.bountyByUser ?? {});
+  let other = 0;
+  return {
+    ...t,
+    // heads of players at other tables are counted, not listed (no decision of this hand can read one by id)
+    bountyByUser: Object.fromEntries(
+      heads.map(([id, v]) =>
+        tableIds.includes(id) ? [id, v] : [`other-table:${++other}`, t.meanBountyCents]
+      )
+    ),
+  };
+}
+
+type Projection = NonNullable<HorseGameStateV2['tournament']>;
+type Classed =
+  | keyof typeof HORSE_TOURNAMENT_CONTEXT_BLOCK_FIELDS
+  | keyof typeof HORSE_TOURNAMENT_CONTEXT_OPTIONAL_FIELDS
+  | keyof typeof HORSE_TOURNAMENT_CONTEXT_STRUCTURED_FIELDS
+  | keyof typeof HORSE_TOURNAMENT_CONTEXT_DECISION_FIELDS
+  | keyof typeof HORSE_TOURNAMENT_CONTEXT_NOT_RECORDED;
+// A field added to the projection's type and classed nowhere does not compile.
+const everyFieldOfTheTypeIsClassed: Exclude<keyof Projection, Classed> extends never
+  ? true
+  : false = true;
+// `breakKeepsMemory` is the table engine's own mark on the projection (aTournamentBreakKeepsTheHorsesMemory); the
+// brain's state type does not name it.
+const everyClassedFieldIsOfTheType: Exclude<
+  Classed,
+  keyof Projection | 'breakKeepsMemory'
+> extends never
+  ? true
+  : false = true;
+
+describe('a tournament decision records the context it read (tc)', () => {
+  it('A: every field of the projection the real engine hands a decision is classed exactly once', async () => {
+    expect(everyFieldOfTheTypeIsClassed && everyClassedFieldIsOfTheType).toBe(true);
+    const tables = [
+      HORSE_TOURNAMENT_CONTEXT_BLOCK_FIELDS,
+      HORSE_TOURNAMENT_CONTEXT_OPTIONAL_FIELDS,
+      HORSE_TOURNAMENT_CONTEXT_STRUCTURED_FIELDS,
+      HORSE_TOURNAMENT_CONTEXT_DECISION_FIELDS,
+      HORSE_TOURNAMENT_CONTEXT_NOT_RECORDED,
+    ].map((t) => Object.keys(t));
+    const all = tables.flat();
+    expect(new Set(all).size).toBe(all.length);
+    const request = await captured(knockoutField());
+    const unclassed = Object.keys(request.gameState.tournament!).filter((k) => !all.includes(k));
+    expect(unclassed).toEqual([]);
+    // the short keys of the stored forms never collide either
+    const shorts = [
+      ...Object.values(HORSE_TOURNAMENT_CONTEXT_BLOCK_FIELDS).map((s) => s[0]),
+      ...Object.values(HORSE_TOURNAMENT_CONTEXT_OPTIONAL_FIELDS).map((s) => s[0]),
+      ...Object.values(HORSE_TOURNAMENT_CONTEXT_STRUCTURED_FIELDS),
+      ...['sx', 'px', 'lx', 'bn', 'by', 'sn'],
+    ];
+    expect(new Set(shorts).size).toBe(shorts.length);
+    const own = Object.values(HORSE_TOURNAMENT_CONTEXT_DECISION_FIELDS).map((s) => s[0]);
+    expect(new Set([...own, 'mz', 'mx', 'mq', 'hx']).size).toBe(own.length + 4);
+  });
+
+  it.each([
+    ['a complete context', () => cachedContext()],
+    ['a hand played into a break (incomplete, paused clock)', paused],
+    ['a hand one level behind the published level', () => cachedContext(1)],
+    ['a 419-player knockout field', knockoutField],
+  ] as const)(
+    'B: %s: the stored record rebuilds the projection the decision read',
+    async (_name, make) => {
+      const request = await captured(make());
+      const t = request.gameState.tournament!;
+      const { tc, stored, text, rebuilt } = throughTheRow(request);
+      // the block is stored once for the hand's three decisions; the others point at the first
+      expect(stored.map((d) => (d.tc!.k ? 'k' : `r${String(d.tc!.r)}`))).toEqual(['k', 'r0', 'r0']);
+      for (const r of rebuilt) {
+        expect(r).not.toBeNull();
+        expect(r!.inexact).toEqual([]);
+        expect(r!.exact).toBe(true);
+        expect(r!.format).toBe(request.gameState.format);
+        expect(r!.tournament).toEqual(
+          delivered(
+            request,
+            request.gameState.players.map((p) => p.user_id)
+          )
+        );
+        // the M state is not stored: it is rebuilt by the engine's own function and equals the delivered one
+        expect(r!.tournament.m).toEqual(t.m);
+      }
+      expect((tc.h as Record<string, unknown>).mq).toBeUndefined();
+      // D: no id, and nothing that reads as a card
+      for (const id of [
+        'u1',
+        'u2',
+        'u3',
+        'other-',
+        TID,
+        'aaaaaaaa-0000',
+        'tournament-context-record-table',
+      ])
+        expect(text.includes(id)).toBe(false);
+      expect(/"[2-9TJQKA][shdc]/.test(text)).toBe(false);
+    }
+  );
+
+  it('B2: the incomplete context of a break is recorded as the decision read it: status, issues and no level clock', async () => {
+    const request = await captured(paused());
+    const { tc } = throughTheRow(request);
+    const k = tc.k as Record<string, unknown>;
+    expect(k.cs).toBe('incomplete');
+    expect(k.ci).toEqual(['TOURNAMENT_CONTEXT_INCOMPLETE', 'level_timing_paused']);
+    expect(k.ob).toBe(1);
+    for (const clock of ['ns', 'nx', 'na', 'ni']) expect(k[clock]).toBeUndefined();
+  });
+
+  it('C: the table engine takes the record from the state it hands the worker and gives it to the hand list; nothing else reads it', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const src = readFileSync(join(here, 'ServerTableEngineTurns.ts'), 'utf8');
+    const keyBuilt = src.indexOf(
+      'decisionSnapshot.decisionKey = buildHorseDecisionKey(decisionSnapshot);'
+    );
+    const taken = src.indexOf(
+      'pendingTournamentContext = horseTournamentContextRecordOf(gameState, decisionPlayer.user_id);'
+    );
+    const noted = src.indexOf('tournamentContext: pendingTournamentContext,');
+    expect(keyBuilt).toBeGreaterThan(0);
+    // after the decision key is built: the record is no part of the snapshot or its key
+    expect(taken).toBeGreaterThan(keyBuilt);
+    expect(noted).toBeGreaterThan(taken);
+    // declared, set once, handed to the record list once: no other reader
+    expect(src.split('pendingTournamentContext').length - 1).toBe(3);
+    expect(src.split('horseTournamentContextRecordOf').length - 1).toBe(2);
+    // the record module reads a state and writes nothing: it imports only the M function and its types
+    const mod = readFileSync(join(here, 'HorseTournamentContextRecord.ts'), 'utf8');
+    const imports = [...mod.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
+    expect(imports).toEqual(['./HorseTournamentPreflop.js']);
+  });
+
+  it('D: what is past a cap or not storable is counted, and the rebuilt context says it is not exact', async () => {
+    const request = await captured(cachedContext());
+    const gs = structuredClone(request.gameState);
+    const t = gs.tournament!;
+    t.stacks = Array.from(
+      { length: HORSE_TOURNAMENT_CONTEXT_STACKS_MAX + 7 },
+      (_, i) => 9_000_000 - i
+    );
+    t.tournamentType = 'Ks-looks-like-a-card';
+    const tc = horseTournamentContextRecordOf(gs, request.player.user_id)!;
+    const k = tc.k as Record<string, unknown>;
+    expect((k.sk as number[]).length).toBe(HORSE_TOURNAMENT_CONTEXT_STACKS_MAX);
+    expect(k.sx).toBe(7);
+    expect(k.lx).toBe(1);
+    expect(k.tt).toBeUndefined();
+    const seats = gs.players.map((p) => ({ seat: p.seat, userId: p.user_id, stack: p.stack }));
+    const rebuilt = horseTournamentContextFromRecord(tc, seats, request.player.seat, TID)!;
+    expect(rebuilt.exact).toBe(false);
+    expect(rebuilt.inexact.join('; ')).toMatch(/7 stacks of the field are past the cap/);
+    expect(rebuilt.inexact.join('; ')).toMatch(/1 values of the block were not storable/);
+    // a block left out of the row (x) or a reference that points nowhere rebuilds nothing
+    expect(
+      horseTournamentContextFromRecord({ v: 1, x: 1 }, seats, request.player.seat, TID)
+    ).toBeNull();
+    expect(
+      resolveHorseTournamentContextRecords([{ o: 4, tc: { v: 1, r: 2, h: { ag: 5 } } }])
+    ).toEqual([{ o: 4, tc: { v: 1, x: 1, h: { ag: 5 } } }]);
+    // a cash decision has no tournament context
+    expect(
+      horseTournamentContextRecordOf({ players: gs.players }, request.player.user_id)
+    ).toBeUndefined();
+    // a seat that sat out is left out of the covering read, and the M state still rebuilds
+    const sat = structuredClone(request.gameState);
+    const other = sat.players.find((p) => p.user_id !== request.player.user_id)!;
+    other.is_sitting_out = true;
+    const m = await import('./HorseTournamentPreflop.js');
+    const st = sat.tournament!;
+    st.m = m.buildTournamentMState({
+      stackChips: request.player.stack,
+      smallBlind: st.currentSmallBlind!,
+      bigBlind: st.currentBigBlind!,
+      ante: st.currentAnte!,
+      anteType: st.anteType!,
+      playersAtTable: st.playersAtTable!,
+      nextSmallBlind: st.nextSmallBlind,
+      nextBigBlind: st.nextBigBlind,
+      nextAnte: st.nextAnte,
+      minutesToNextLevel: st.nextBlindInMin,
+      opponentStacks: sat.players
+        .filter((p) => p.user_id !== request.player.user_id && !p.is_sitting_out)
+        .map((p) => ({ userId: p.user_id, stackChips: p.stack })),
+      previousZone: 'yellow',
+    });
+    const satTc = horseTournamentContextRecordOf(sat, request.player.user_id)!;
+    expect((satTc.h as Record<string, unknown>).mx).toEqual([other.seat]);
+    expect((satTc.h as Record<string, unknown>).mz).toBe(4);
+    expect((satTc.h as Record<string, unknown>).mq).toBeUndefined();
+    expect(
+      horseTournamentContextFromRecord(satTc, seats, request.player.seat, TID)!.tournament.m
+    ).toEqual(st.m);
+  });
+});

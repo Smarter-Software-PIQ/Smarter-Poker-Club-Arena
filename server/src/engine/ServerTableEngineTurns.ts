@@ -117,6 +117,7 @@ import {
 } from './HorseHandOptionReceipts.js';
 import { horseDecisionOwnVpipOf, noteHorseDecisionRecord } from './HorseDecisionRecord.js';
 import { satOutOpponentSeats } from './HorseEveryOpponentSatOut.js';
+import { horseTournamentContextRecordOf } from './HorseTournamentContextRecord.js';
 import { horsesInvested, noteHandTrialReceipt } from './HorseTrialHandReceipts.js';
 import { ServerTableEngineSeating } from './ServerTableEngineSeating.js';
 // Static watchdog thresholds live on the Base class (single source of truth).
@@ -4512,6 +4513,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     let pendingOwnVpip: unknown;
     let pendingSatOutSeats: unknown;
     let pendingKnowledgeHeld: unknown;
+    let pendingTournamentContext: unknown;
     // THE TRIAL (2026-12-03, HorseTrialHandReceipts): the fast reply's trial receipt; kept with its node on accept.
     let pendingTrialReceipt: unknown;
 
@@ -4959,6 +4961,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     );
     // RECORD ONLY (2026-12-22): what the platform held on each live opponent (`kh`); never a decision input.
     pendingKnowledgeHeld = opponentKnowledgeHeldBySeat(gameState, decisionPlayer.user_id);
+    // RECORD ONLY (2026-12-25, tc40): the tournament context this decision is handed (`tc`); never a decision input.
+    pendingTournamentContext = horseTournamentContextRecordOf(gameState, decisionPlayer.user_id);
     try {
       const laneWorkers = (getLiveHorseDecisionWorker() as { workerCount?: unknown }).workerCount;
       pendingWorkerShard =
@@ -6424,6 +6428,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     ownVpip: pendingOwnVpip,
                     knowledgeHeld: pendingKnowledgeHeld,
                     satOutSeats: pendingSatOutSeats,
+                    tournamentContext: pendingTournamentContext,
                     // a table decision is asked on its turn: never an early look (Lightning only; record `el`)
                     earlyLookActions: undefined,
                   }

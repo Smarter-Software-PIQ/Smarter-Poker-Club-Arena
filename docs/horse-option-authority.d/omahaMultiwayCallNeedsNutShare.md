@@ -28,4 +28,4 @@ Offline replay of the root-cause report's PLO4/PLO5 cash state set (`plo-overfol
 
 ## Off Status
 
-- Off status: needs a test. Call against fold at the real cards on fresh multiway PLO hands with a person. The audited row reads 26 fixed, 8 newly wrong, but no chip grade was run.
+- Off status: needs a test. Held: it prices on src/engine/HorseOmahaFacingBetRangeTables.json, refuted against people, and waits for a people-fitted table. Alone it does nothing (0 changes in 9,254 replayed decisions): it acts only inside omahaFacingBetFieldIsJoint or omahaFlopRealizationIsPriced, which read the same table.

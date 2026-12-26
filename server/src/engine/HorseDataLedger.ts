@@ -1,7 +1,7 @@
 /**
- * ═══════════════════════════════════════════════════════════════════════════
+ * ===========================================================================
  * HORSE DATA LEDGER (Phase 1 of the real-time build plan, Dan 2026-09-04)
- * ═══════════════════════════════════════════════════════════════════════════
+ * ===========================================================================
  *
  * Dan: "Horses need to make real time decisions on 500 different data points
  * in real time, and need to be able to know how to access this data, what
@@ -539,7 +539,7 @@ export const TAG_CONSUMERS: LedgerEntry[] = [
     'V87'
   ),
 
-  // ── V49 FREQUENCY LEAKS. Emitted by SQL over horse_daily_play, read by the
+  // -- V49 FREQUENCY LEAKS. Emitted by SQL over horse_daily_play, read by the
   // nightly audit (fn_audit_frequency_leaks) and by the panel card. The same
   // bands HorseSelfTuner.BENCH tunes the dials against, so the audit and the
   // tuner cannot disagree about what a leak is.
@@ -604,11 +604,11 @@ const DECLARED_LEDGER_ENTRIES: LedgerEntry[] = HORSE_OPTION_DECLARATIONS.flatMap
 ]);
 
 export const HORSE_DATA_LEDGER: LedgerEntry[] = [
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // HORSE DECISION CONTROLS. Boolean switches use off as the league b-side;
   // the two Phase 4 evaluation controls are offline-only and fail closed at
   // the live worker boundary.
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   flag(
     'decisionTimeMs',
     'turn-request epoch captured before worker FIFO wait; pins the hourly mood boundary',
@@ -4286,9 +4286,9 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V86'
   ),
 
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // STYLE PARAMS. base style x profile dials x variant overlay x persona.
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   ...(
     [
       ['tightness', 'preflop width multiplier (profile dial x variant tightnessMul)'],
@@ -4313,11 +4313,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     })
   ),
 
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // PROFILE KEYS. profiles.horse_profile (jsonb). Read at sit-down today
   // (Phase 5 adds the 5-minute hot reload). Written by onboarding and by
   // HorseSelfTuner nightly.
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   ...(
     [
       [
@@ -4364,10 +4364,10 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     })
   ),
 
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // HORSEMIND COUNTERS. One OpponentStats per observed player, shared by the
   // whole fleet (Dan 2026-09-04: shared memory stays shared).
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   mind('hands', 'distinct hands observed', 'HorseMind.bandFor / tableExploit (confidence)'),
   mind('vpip', 'voluntarily put money in preflop', 'HorseMind.bandFor (limp/call reads)'),
   mind('pfr', 'first voluntary preflop action was a raise', 'HorseMind.bandFor (open/3-bet reads)'),
@@ -4449,9 +4449,9 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   mind('postPassive', 'postflop passive actions', 'HorseMind.tableExploit (AF)'),
   mind('rChecks', 'recency window: checks', 'HorseMind counter-adaptation blend (V7)'),
 
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // GAME STATE. What the engine hands the brain every decision.
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   state(
     'players',
     'every public seat: stack, bet, folded/all-in/sitting-out, totalInvested; private cards are always empty here and hero cards travel separately'
@@ -4575,9 +4575,9 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'HorseDecisionWorkerRuntime.assertPhase6TournamentSnapshot; HorseLogic.icmRisk / decidePreflopV7 / endgameAdjust / satelliteRead / evaluateTournamentUtility'
   ),
 
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // TABLES. What the services compile and where it goes.
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   table(
     'horse_observation_discovery_epochs',
     'minute',
@@ -4932,12 +4932,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     )
   ),
 
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   // RECEIPTS. Telemetry keys, with the ratio the daily audit expects on a
   // normal fleet day. Ratios are set from 2026-09-03 production fires
   // (decide 3.67M; decide_omaha 1.90M; decide_nlh 1.50M) with a wide margin,
   // so a healthy day never trips them and a dead layer always does.
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
   receipt('decide', 'HorseLogic.decide', 'every live decision', 'V15'),
   receipt(
     'horse_error_log_write_exception_seen',
@@ -6793,7 +6793,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   receipt(
     'omaha_river_medium_bet_strong_hand_call_unpriced',
     'HorseLogic wager_rules (HorseOmahaRiverMediumBetCalls, omahaRiverMediumBetStrongHandCalls)',
-    'a river fold of two pair or better in the spot whose hand does not hold up against the bettor’s possible holdings 1.5 times as often as the price asks: the fold kept',
+    "a river fold of two pair or better in the spot whose hand does not hold up against the bettor's possible holdings 1.5 times as often as the price asks: the fold kept",
     'V94'
   ),
   receipt(

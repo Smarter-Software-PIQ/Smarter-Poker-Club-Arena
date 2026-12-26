@@ -1,0 +1,26 @@
+{
+  "source": "src/engine/HorseEval.ts",
+  "measured": {
+    "EQ_DECILES": {
+      "whose": "cards",
+      "measures": "against the HEADS-UP equity distribution"
+    },
+    "V66_RAISE_BLUFF_SHARE": {
+      "whose": "horses",
+      "measures": "V66 FLOP/TURN RAISE STRATUM (2026-10-31)  The contact sampler asks whether a flop or turn aggressor CONNECTS with the board, and a raise over a bet was read exactly like a bet"
+    },
+    "V67_RIVER_RAISE_BLUFF_SHARE": {
+      "whose": "horses",
+      "measures": "V67 (2026-10-31). bluff share of a raise over hero's own RIVER wager"
+    }
+  },
+  "assumed": {
+    "STYLE_VALUE_RAISE_BLUFF_SHARE": "STYLE READ #4b (2026-11-14)",
+    "STYLE_VALUE_RAISE_STRONG_SHARE": "a rate about how players act that a decision reads, with no measurement on record",
+    "V62_BLUFF_SHARE": "V62 RIVER BETTOR POLARITY (2026-10-30)  The V12/V16 contact sampler asks whether a river bettor's hand CONNECTS with the board; the river asks a different question - whether they would BET that hand"
+  },
+  "rules": {
+    "V7_THRESHOLDS": "a numerical tolerance, normal quantile, sampling step or simulation error, not play anybody was counted at",
+    "holeShift": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents"
+  }
+}

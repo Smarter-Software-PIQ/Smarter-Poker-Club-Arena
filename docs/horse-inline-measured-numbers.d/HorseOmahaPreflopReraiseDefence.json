@@ -1,0 +1,38 @@
+{
+  "source": "src/engine/HorseOmahaPreflopReraiseDefence.ts",
+  "measured": {
+    "RANGE_WIDTH_MAX": {
+      "whose": "pooled",
+      "measures": "A re-raise rate is not a range",
+      "populations": "untested"
+    },
+    "REALIZATION_BEHIND_COST": {
+      "whose": "horses",
+      "measures": "Taken off R for every player STILL TO ACT behind the call (live, not in for the price; the opener a cold caller leaves behind is one), at most two counted"
+    },
+    "REALIZATION_DEPTH_COST": {
+      "whose": "horses",
+      "measures": "Realization. R = 1 - DEPTH_COST x spr / (spr + DEPTH_HALF) - the player terms + the shape term, spr the stack-to-pot ratio after the call"
+    },
+    "REALIZATION_DEPTH_EQUITY_SLOPE": {
+      "whose": "horses",
+      "measures": "Depth costs less the stronger the call is against the range it faces"
+    },
+    "REALIZATION_OTHER_IN_COST": {
+      "whose": "horses",
+      "measures": "Taken off R for the first other player ALREADY IN for the price faced (he has called the re-raise or is all in), and for a second one"
+    },
+    "REALIZATION_SHAPE_WEIGHT": {
+      "whose": "horses",
+      "measures": "The hand-shape term is omahaPreflopDefenceShape times this weight"
+    }
+  },
+  "rules": {
+    "DEFAULT_RAKE_RATE": "the club rake rule used when a table hands no configuration",
+    "REALIZATION_EQUITY_CENTRE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "REALIZATION_MAX": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "REALIZATION_MIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "REALIZATION_SHAPE_MAX": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "REALIZATION_SHAPE_MIN": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

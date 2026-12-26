@@ -157,6 +157,38 @@ describe('an option on a table refuted against people does not act', () => {
     expect(got.rows.map((r: { table: string }) => r.table)).toContain(table);
   });
 
+  it('a refuted number holds the off options that would bring it into a decision, and says nothing on the ones on', () => {
+    const numbers = Object.entries(refuted).filter(([k]) => k.includes('#')) as [
+      string,
+      { options: string[]; readButNotHeld?: Record<string, string> },
+    ][];
+    expect(numbers.length).toBeGreaterThanOrEqual(9);
+    for (const option of [
+      'omahaReraisedPotCallIsPriced',
+      'omahaReraisedPotReraiseIsPriced',
+      'omahaStrongHandCheckIsPriced',
+      'omahaRiverBetFoldIsHisRecord',
+      'omahaMultiwayRiverCallNeedsStrength',
+      'holdemTournamentPrizePressureIsPricedPerDecision',
+    ])
+      expect(codes(option, 'on').failures, option).toContain(REFUSED);
+    const live = new Set(numbers.flatMap(([, r]) => Object.keys(r.readButNotHeld ?? {})));
+    expect(live.size).toBeGreaterThanOrEqual(8);
+    for (const option of live)
+      for (const state of ['on', 'on_shadow', 'shadow', 'off'])
+        for (const isRollback of [false, true]) {
+          const r = codes(option, state, { isRollback });
+          expect(
+            [...r.failures, ...r.warnings].filter((c) => /REFUTED/.test(c)),
+            `${option} ${state}`
+          ).toEqual([]);
+        }
+    // a stated number is called one: nobody fitted it
+    expect(codes('holdemTournamentPrizePressureIsPricedPerDecision', 'on').reasons).toContain(
+      "is a stated number that people's play refutes"
+    );
+  });
+
   it('an option on other tables is not touched', () => {
     for (const option of ['holdemCashPreflopAllInCallIsPriced', 'ownPublicHistoryIsAsOfItsRead']) {
       const r = codes(option, 'on');

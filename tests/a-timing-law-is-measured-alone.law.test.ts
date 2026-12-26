@@ -346,14 +346,16 @@ const stepRun = (steps: Step[], name: string): string => {
 };
 const prequalification = parse(read('.github/workflows/engine-release-prequalification.yml'));
 const ci = parse(read('.github/workflows/ci.yml'));
-const GATES: Array<[string, string]> = [
+const GATES: Array<[string, string, number]> = [
   [
     'engine release prequalification',
     stepRun(prequalification.jobs.qualify.steps, 'Compile and test the exact server tree'),
+    8,
   ],
   [
     'pull request Server Engine shards',
     stepRun(ci.jobs.server_shards.steps, 'Full server test suite'),
+    14,
   ],
 ];
 
@@ -399,17 +401,17 @@ if [ "\${SERVER_TIMING_LAWS:-unset}" = "\${TIMING_GATE_FAILS:-none}" ]; then exi
   }
 }
 
-describe.each(GATES)('%s measures the timing laws alone', (_name, command) => {
+describe.each(GATES)('%s measures the timing laws alone', (_name, command, count) => {
   it('runs them once per shard, before the parallel run, which leaves them out', () => {
-    for (let shard = 1; shard <= 8; shard++) {
+    for (let shard = 1; shard <= count; shard++) {
       const result = runGate(command, shard);
       expect(result.status, result.stderr).toBe(0);
       const sharded = result.calls.filter((call) => call.includes('--shard='));
       // Exactly two sharded runs: the timing laws alone, then everything else.
       expect(sharded).toHaveLength(2);
-      expect(sharded[0]).toBe(`alone test -- --shard=${shard}/8`);
+      expect(sharded[0]).toBe(`alone test -- --shard=${shard}/${count}`);
       expect(sharded[1].startsWith('apart test -- ')).toBe(true);
-      expect(sharded[1]).toContain(`--shard=${shard}/8`);
+      expect(sharded[1]).toContain(`--shard=${shard}/${count}`);
       // Neither is forgiven an empty selection: a tree with no timing law at all is a broken rule, and it fails.
       for (const call of sharded) expect(call).not.toContain('passWithNoTests');
       // The files already run alone by name stay out of both sharded runs' selections.
