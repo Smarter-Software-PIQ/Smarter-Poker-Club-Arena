@@ -21,4 +21,13 @@ SELECT json_build_object(
                    WHERE NOT EXISTS (SELECT 1 FROM hand h
                                       WHERE h.table_id = t.id AND h.created_at > now() - interval '100 seconds')),
   'stallLongestWaitMs', (SELECT round(extract(epoch FROM max(wait)) * 1000) FROM hand
-                          WHERE created_at > to_timestamp(:stalled_at)));
+                          WHERE created_at > to_timestamp(:stalled_at)),
+  -- Named, so that a refusal says which table to read about and not only how many.
+  'stallFrozenTables', (SELECT coalesce(json_agg(json_build_object(
+       'id', t.id, 'table', tb.name, 'status', tb.status, 'handsDealt', tb.hands_dealt,
+       'lastHandSecondsAgo', (SELECT round(extract(epoch FROM now() - max(h.created_at))) FROM hand h WHERE h.table_id = t.id),
+       'stacks', (SELECT json_agg(s.stack ORDER BY s.seat_number) FROM public.table_seats s
+                   WHERE s.table_id = t.id AND s.left_at IS NULL))), '[]'::json)
+      FROM open_table t JOIN public.tables tb ON tb.id = t.id
+     WHERE NOT EXISTS (SELECT 1 FROM hand h
+                        WHERE h.table_id = t.id AND h.created_at > now() - interval '100 seconds')));
