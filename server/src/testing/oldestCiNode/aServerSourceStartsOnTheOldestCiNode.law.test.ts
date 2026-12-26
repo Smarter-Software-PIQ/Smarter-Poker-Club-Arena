@@ -120,13 +120,10 @@ describe('LAW: every server source starts on the oldest Node the hosted checks r
         `node:${mod}`
       ).toEqual([]);
     }
+    const globals = globalThis as unknown as Record<string, Record<string, unknown> | undefined>;
     for (const [call, present] of Object.entries(OLDEST_NODE_EXPORTS.staticCalls)) {
       const [owner, method] = call.split('.') as [string, string];
-      const there =
-        typeof (globalThis as Record<string, Record<string, unknown> | undefined>)[owner]?.[
-          method
-        ] === 'function';
-      if (present) expect(there, call).toBe(true);
+      expect(typeof globals[owner]?.[method] === 'function', call).toBe(present);
     }
   });
 });
