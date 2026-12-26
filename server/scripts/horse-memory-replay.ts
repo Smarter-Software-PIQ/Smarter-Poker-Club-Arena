@@ -138,6 +138,7 @@ import {
   type FloorHandRow,
 } from '../src/benchmark/ReplayStyleEvidenceArms.js';
 import { OpponentHudAsOf } from '../src/engine/opponentHud/OpponentHudAsOf.js';
+import { readJsonOfAnySize } from '../src/engine/HorseReplayJsonOfAnySize.js';
 import {
   OPPONENT_RECORD_HALF_LIFE_DAYS_SETTING,
   OPPONENT_RECORD_WINDOW_DAYS_SETTING,
@@ -156,7 +157,8 @@ const need = (n: string): string => {
   return v;
 };
 
-const job = JSON.parse(readFileSync(need('job'), 'utf8')) as ReplayJob;
+// Every hand of the window: read member by member, never as one string (HorseReplayJsonOfAnySize).
+const job = readJsonOfAnySize(need('job')) as ReplayJob;
 const rows = JSON.parse(readFileSync(need('switch'), 'utf8')) as SwitchRow[];
 const seeds = (opt('seeds') ?? '1,7,42').split(',').map(Number);
 const armSpecs = Object.fromEntries(
