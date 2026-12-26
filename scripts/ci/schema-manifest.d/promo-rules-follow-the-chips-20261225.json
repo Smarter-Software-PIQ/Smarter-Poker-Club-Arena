@@ -1,0 +1,15 @@
+{
+  "_owner": "20261225162013, a deposit keeps the promo rules and 100 ends the 10x limit (Dan 2026-12-25). In the same pull request.",
+  "functions": [
+    "fn_ca_promo_rules_follow_chips",
+    "fn_ca_promo_cap_lift_deposit",
+    "fn_ca_promo_is_capped",
+    "fn_ca_promo_unlocked_unpaid",
+    "fn_ca_promo_own_cashable",
+    "fn_ca_promo_cashout_is_promo",
+    "fn_ca_promo_assert_table_funding"
+  ],
+  "columns": {
+    "ca_promo_only_policy": ["promo_cap_lifts_at_deposit", "deposit_keeps_rules_from"]
+  }
+}

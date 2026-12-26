@@ -1,0 +1,3 @@
+# tests/a-satellite-starts-fills-its-seats-and-settles.law.test.ts
+
+The satellite start check defers on exactly the entry windows `fn_ca_fund_overlay_on_lock` defers on. A satellite with one player left before its entry period ends is finished by the engine and closed, funded and settled in one transaction under the satellite finish lane. `fn_overlay_at_risk` and `HorseOverlayGuard` read a seat guarantee as well as a chip one. `TournamentMetrics` publishes no count before its first database read. The failure of 2026-12-25: satellite `4522f699` never started, and its siblings would have frozen at the other end.

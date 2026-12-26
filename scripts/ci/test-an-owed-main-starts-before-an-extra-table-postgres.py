@@ -21,6 +21,7 @@ Every scenario runs on the installed body, where it must reproduce the defect
 connection is made and no production row is read or written.
 """
 import ast, json, os, pathlib, shutil, subprocess, tempfile
+from cash_cap_fixed_hour import pin_cash_cap_hour
 
 P = pathlib.Path
 ROOT = P(__file__).resolve().parents[2]
@@ -338,6 +339,7 @@ try:
     installed = q("SELECT md5(pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure));")
     check(installed == INSTALLED_MD5, 'the rebuilt opener is byte for byte the body production runs')
     check(f"'{INSTALLED_MD5}'" in CANDIDATE.read_text(), 'the migration pins that installed text')
+    pin_cash_cap_hour(q)
     print('cap at run', cap(), flush=True)
 
     scenarios = [scenario_freed_slot, scenario_no_owed_game, scenario_every_owed_start_must_fit, scenario_person_on_the_line]

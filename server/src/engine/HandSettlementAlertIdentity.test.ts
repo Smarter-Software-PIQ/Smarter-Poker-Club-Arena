@@ -181,6 +181,76 @@ describe('the original request identity survives both hand-failure reports', () 
     expect(mocks.obligations).not.toHaveBeenCalled();
   });
 
+  const statuses = (engine: any) =>
+    engine.hub.emitEvent.mock.calls
+      .map(([, event]: [string, any]) => event)
+      .filter((event: any) => event.type === 'settlement_status');
+
+  it.each([
+    [
+      'a seat that left before the deal',
+      'atomic hand commit refused (rolled_back): exact seat generation missing or replaced for a - hand write rejected whole',
+      'settlement_refused',
+      true,
+    ],
+    [
+      'a lapsed lease the next engine settles',
+      'atomic hand commit refused (lease_proof_expired)',
+      'settlement_refused',
+      undefined,
+    ],
+    [
+      'an answer that never came',
+      '[DB] authoritative hand commit failed for table t hand #1 after 13 identical attempts',
+      'settlement_delayed',
+      undefined,
+    ],
+  ])(
+    'one critical, and void only when it can never settle: %s',
+    async (_n, text, reason, voided) => {
+      for (const isHorse of [false, true]) {
+        vi.mocked(raiseFinancialAlert).mockClear();
+        const { engine, players } = cashTable();
+        for (const p of players) p.is_horse = isHorse;
+        mocks.commit.mockRejectedValue(new Error(text));
+        await expect(engine.postHandTasks(players, 1)).rejects.toThrow('was not proved');
+        const critical = vi
+          .mocked(raiseFinancialAlert)
+          .mock.calls.filter((c) => c[0] === 'critical');
+        expect(critical.map((c) => c[1])).toEqual([historySource]);
+        expect(critical[0][3]).toMatchObject({
+          table_id: id,
+          hand_number: 9459694,
+          hand_request_identity_v1: { version: 1 },
+        });
+        expect(critical[0][2]).toContain('no later step ran');
+        expect(critical[0][2]).not.toContain('later steps continued');
+        // The row the refusal rate and the resolvers read by source is still written.
+        const evidence = vi
+          .mocked(raiseFinancialAlert)
+          .mock.calls.filter((c) => c[1] !== historySource);
+        expect(evidence.map((c) => c[0])).toEqual(['warning']);
+        expect(evidence[0][1]).toMatch(/^ServerTableEngine\.authoritative_hand_/);
+        expect(statuses(engine)).toHaveLength(1);
+        expect(statuses(engine)[0]).toMatchObject({ reason, hand_number: 9459694 });
+        expect(statuses(engine)[0].voided).toBe(voided);
+      }
+    }
+  );
+
+  it('a deadlock, which raises nothing of its own, keeps its critical', async () => {
+    const { engine, players } = cashTable();
+    engine.sleep = vi.fn().mockResolvedValue(undefined);
+    mocks.commit.mockRejectedValue(
+      new Error('atomic hand commit refused (atomic_hand_rolled_back): deadlock detected')
+    );
+    await expect(engine.postHandTasks(players, 1)).rejects.toThrow('was not proved');
+    expect(vi.mocked(raiseFinancialAlert).mock.calls.map((c) => [c[0], c[1]])).toEqual([
+      ['critical', historySource],
+    ]);
+    expect(statuses(engine)).toEqual([]);
+  });
+
   it.each(['40001', '40P01', '55P03'])(
     'preserves the retry budget and original request UUID on rollback %s',
     async (sqlstate) => {

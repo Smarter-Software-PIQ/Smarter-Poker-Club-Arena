@@ -35,13 +35,20 @@ choppy link is one episode, and then resolve on their own.
 
 1. Which kind: in Prometheus,
    `sum by (kind) (increase(poker_db_lost_replies_total[5m]))`.
-   `deadline` with no `network` usually means the database is slow (locks,
-   CPU); `network` or `gateway` means the path to it.
-2. The database side: Supabase dashboard for the project (CPU, connections,
+   `deadline` says only that no answer came in time: the database can be slow,
+   or the gateway in front of it can hold the request. Step 2 tells which.
+2. Slow database or stuck gateway: in the Supabase logs, for the same two minutes,
+   `select replaceAll(log_attributes['request.path'],'/rest/v1/','') p, count() n, max(toFloat64OrZero(log_attributes['response.origin_time'])) whole_ms, max(toFloat64OrZero(log_attributes['response.headers.x_envoy_upstream_service_time'])) database_ms from logs where source='edge_logs' and toFloat64OrZero(log_attributes['response.origin_time'])>3000 group by p order by n desc`.
+   `database_ms` close to `whole_ms`: the database was slow, go to step 3.
+   `database_ms` of a few ms beside a `whole_ms` of seconds: the request waited
+   in the provider's gateway. Nothing in our code or database caused it, and the
+   writes that go over the engine's own database lanes
+   (`poker_f06_lane_ready`, `poker_lightning_lane_ready`) do not pass through it.
+3. The database side: Supabase dashboard for the project (CPU, connections,
    PostgREST logs), and `pg_stat_activity` for long waits.
-3. The engine log for the same minute (read-only):
+4. The engine log for the same minute (read-only):
    `docker logs --since 10m club-arena-engine 2>&1 | grep -E "retain retry|Write Is Unproven|supabase_timeout|fetch failed"`.
-4. Whether tables actually stopped: `TableStoppedDealing` and
+5. Whether tables actually stopped: `TableStoppedDealing` and
    `PokerTablesFrozen` follow within a minute or two when they do.
 
 ## History
@@ -49,3 +56,8 @@ choppy link is one episode, and then resolve on their own.
 Written after 2026-11-05, when lost replies at 12:21, 14:29 and 14:43 UTC
 froze nine or ten tables each time with no alarm until the tables themselves
 were noticed.
+
+2026-12-24: the two largest bursts of the day, 1:10 PM (82 a minute) and 11:36 PM
+Chicago (49), were the gateway: up to 38 s held at Cloudflare's Ashburn site for
+requests the database answered in 2 to 20 ms, for the engine, Vercel and players
+alike. The 1:05 AM burst (27) was the database.

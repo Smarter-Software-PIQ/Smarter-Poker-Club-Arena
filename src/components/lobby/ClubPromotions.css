@@ -979,8 +979,8 @@
 .micro-tasks-streak-pill__today {
   padding: 2px 6px;
   border-radius: 999px;
-  background: rgba(16, 185, 129, 0.24);
-  color: #6ee7b7;
+  background: rgba(116, 223, 255, 0.24);
+  color: #bae6fd;
   font-size: 12px;
   text-transform: uppercase;
 }
@@ -1010,9 +1010,9 @@
 }
 
 .micro-task-card__badge--fast-credit {
-  border: 1px solid #34d399;
-  background: rgba(16, 185, 129, 0.2);
-  color: #a7f3d0;
+  border: 1px solid #74dfff;
+  background: rgba(116, 223, 255, 0.2);
+  color: #bae6fd;
 }
 
 .micro-tasks-referral-card {
@@ -1130,9 +1130,9 @@
 .micro-task-post-credit-toast__next {
   min-height: 44px;
   padding: 0 12px;
-  border: 1px solid #34d399;
+  border: 1px solid #2185ff;
   border-radius: 8px;
-  background: linear-gradient(#059669, #065f46);
+  background: linear-gradient(#075eda, #00227d);
   color: #fff;
   font:
     700 12px/1 Inter,
@@ -1238,7 +1238,7 @@
 .micro-task-history-row__progress-fill {
   display: block;
   height: 100%;
-  background: #34d399;
+  background: #74dfff;
 }
 
 .micro-task-modal__eligibility {

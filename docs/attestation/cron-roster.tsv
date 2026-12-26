@@ -4,8 +4,11 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-16T11:45:00Z
-# active: 208
+# active: 209
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
+# 2026-12-24: 208 -> 209. ca-horse-top-up-batches (3-59/5 * * * *) scheduled by migration
+# 20261224172057. It is the payment schedule of a top-up an operator asked for, in batches
+# the money tripwire does not mistake for a drain. It does nothing when nothing is owed.
 # 2026-12-24: 207 -> 208. ca-bulk-read-gives-way-10s (10 seconds) scheduled by migration
 # 20261224151102. A limit on direct bulk reads of the hand history while the disk is starved,
 # not compensation: a read that runs too long can only be noticed while it is running.
@@ -389,6 +392,7 @@ ca-hetzner-network-watch-1m	* * * * *
 ca-horse-claim-due-minute	1-59/2 * * * *
 ca-horse-exposure-watch-hourly	46 * * * *
 ca-horse-roster-refresh	15 3,9,15,21 * * *
+ca-horse-top-up-batches	3-59/5 * * * *
 ca-incident-escalation-tick	* * * * *
 ca-ledger-chain-verify-daily	35 4 * * *
 ca-ledger-day-manifest	25 4 * * *

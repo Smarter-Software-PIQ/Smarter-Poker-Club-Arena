@@ -1,6 +1,6 @@
 # omahaRiverFacingBetPriorIsPeopleMeasured: Authority For The Live Switch
 
-**Evidence NOT MET for PLO4; Evidence NOT MET for PLO5 (2026-12-10: graded once against the pre-registered bars; the audited replay failed).** **State: OFF (registered by migration 20261210060051; no switch row).** Game scope: `horse.omahaGameScope.omahaRiverFacingBetPriorIsPeopleMeasured` (0 both, 4 PLO4 only, 5 PLO5 only). NLH, PLO6 and tournaments: not in scope. It may go to shadow or on only after a grade is MET; the grade's bars were written and hashed before any grade run (lane folder plo-lead16-01BNteGa, river-restore worker, BARS.md, sha256 7de282beacdf...).
+**Evidence NOT MET for PLO4; Evidence NOT MET for PLO5 (2026-12-10: graded once against the pre-registered bars; the audited replay failed).** **State: OFF (registered by migration 20261210060051; no switch row).** Game scope: `horse.omahaGameScope.omahaRiverFacingBetPriorIsPeopleMeasured` (0 both, 4 PLO4 only, 5 PLO5 only). NLH, PLO6 and tournaments: not in scope. It may go to shadow or on only after a grade is MET; the grade's bars were written and hashed before any grade run (lane folder plo-lead16-01BNteGa, river-restore worker, BARS.md, sha256 7de282beacdf...). The audited-replay counts in this file are no evidence either way: the PLO hand audit that judged them was checked on 2026-12-25 against what the decisions earned, and it can judge none of them.
 
 Built 2026-12-09 by PLO lead-17 worker river-restore (lane record: worker folder river-restore, LOG.md and GRADE.md). Default OFF (read `=== true`), switchable `off / shadow / on_shadow / on`, scopable per game.
 
@@ -51,4 +51,4 @@ Not proven: any chip result against people other than the most frequent one (3 v
 
 ## Off Status
 
-- Off status: dead. Its one grade (2026-12-10) was NOT MET in both games: the audited replay failed.
+- Off status: needs a test. Its one grade (2026-12-10) failed on the audited replay, whose judge cannot price these calls (2026-12-25); the chips bar against other people was too thin (n 3). A new grade needs other people and no audited bar.

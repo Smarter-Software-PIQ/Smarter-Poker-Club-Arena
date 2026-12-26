@@ -5380,6 +5380,12 @@
     position: static;
     transform: none;
   }
+  /* The puck stands on its player's side of the chips. A right-side chair is
+     the mirror of a left-side one (its tower and amount already are); without
+     this its puck was the far end of the row, beside the player opposite. */
+  .seat--cards-right:not(.seat--hero) .seat__wager-group:has(.seat__allin-puck) {
+    flex-direction: row-reverse;
+  }
 }
 
 /* PLO5/PLO6 tabled hands keep board-sized cards and a fixed readable index
