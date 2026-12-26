@@ -108,12 +108,50 @@ const PROVISIONAL_STAGE_ISSUES: readonly string[] = [
 ];
 const UMBRELLA_ISSUE = 'TOURNAMENT_CONTEXT_INCOMPLETE';
 
+/**
+ * AN OPEN REBUY OFFER NAMES TWO ISSUES, NEVER ONE (satprov27, PLO lead-27, 2026-12-26; docs/horse-root-causes.d/
+ * a-satellite-hand-had-no-stage-until-entry-closed.md, second section). A busted player whose rebuy prompt has not
+ * expired is counted in playersLeft and has no stack. In a satellite deriveContext keeps him in the count
+ * (TournamentBrainContext.ts, `recoveryMovesTheMoney`, lines 983-994: always true in a satellite), so the same context
+ * that says `live_field_recovery_pending` (line 1129) also says `live_field_stack_cardinality_mismatch` (line 1134):
+ * one stack fewer than players for each open offer. The list above allowed the first and not its companion, so every
+ * hand dealt while any offer was open had no provisional stage: 777 of 8,336 satellite hands on Dec 25, all in 27
+ * rebuy satellites, and 0 of 6,324 provisional hands ever carried an open offer.
+ *
+ * The companion is accepted ONLY as that pair: a satellite, `live_field_recovery_pending` in the same list, and FEWER
+ * stacks than players. A mismatch with no open offer, or with more stacks than players, is still a field that cannot
+ * be counted and still refuses.
+ *
+ * OWED: the exact check, gap === the number of open offers. That number (pendingRecoveryPlayers) lives only inside
+ * deriveContext and its loader, and TournamentBrainContext.ts is a Graded-Code file of an option that is ON, so no
+ * field can be added to it today. From the production loader the gap IS that number by construction (lines 2310-2327:
+ * a zero stack with an unexpired prompt adds one to playersLeft and one to pendingRecoveryPlayers and pushes no stack;
+ * every other counted player pushes exactly one), so this reads the same hands; the exact check guards callers other
+ * than that loader and lands when the count can be exposed.
+ */
+const PENDING_REBUY_ISSUE = 'live_field_recovery_pending';
+const PENDING_REBUY_COMPANION_ISSUE = 'live_field_stack_cardinality_mismatch';
+function anOpenRebuyOfferIsTheWholeGap(
+  c: TournamentBrainContext,
+  issues: readonly string[]
+): boolean {
+  return (
+    c.satellite === true &&
+    issues.includes(PENDING_REBUY_ISSUE) &&
+    Array.isArray(c.stacks) &&
+    Number.isSafeInteger(c.playersLeft) &&
+    c.playersLeft - c.stacks.length > 0
+  );
+}
+
 function provisionalStageOf(
   c: TournamentBrainContext,
   issues: readonly string[]
 ): HorsePublicProvisionalStage | undefined {
-  if (issues.length === 0 || !issues.every((i) => PROVISIONAL_STAGE_ISSUES.includes(i)))
-    return undefined;
+  const declared = (i: string) =>
+    PROVISIONAL_STAGE_ISSUES.includes(i) ||
+    (i === PENDING_REBUY_COMPANION_ISSUE && anOpenRebuyOfferIsTheWholeGap(c, issues));
+  if (issues.length === 0 || !issues.every(declared)) return undefined;
   const needsPlan = issues.includes('satellite_award_depth_unavailable');
   const plan = needsPlan ? c.satelliteProvisional : null;
   if (needsPlan && (plan?.version !== 1 || !(plan.seats > 0))) return undefined;
