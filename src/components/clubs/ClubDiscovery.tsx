@@ -1,4 +1,5 @@
 import { SHARK_CLUB_ID } from '../../lib/constants';
+import { resolveClubLogoUrl } from '../../utils/clubLogo';
 import { readKingsClubDisplayTotals } from '../../services/KingsClubDisplayService';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 /**
@@ -162,7 +163,7 @@ export const ClubDiscovery: React.FC<ClubDiscoveryProps> = ({ onJoinRequest, onV
         id: c.id,
         slug: c.slug,
         name: c.name,
-        logo: c.logo_url || c.avatar_url,
+        logo: resolveClubLogoUrl(c.logo_url, c.avatar_url) ?? undefined,
         // A blank description stays blank. The list used to print a welcome
         // line the owner never wrote, as if it were the club's own copy.
         description: typeof c.description === 'string' ? c.description.trim() : '',

@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ADD_ON_NOT_SERVED, addOnNotServedCode } from '../../src/services/addOnNotServed';
+import {
+  ADD_ON_NOT_SERVED,
+  addOnNotServedCode,
+  addOnUnanswered,
+} from '../../src/services/addOnNotServed';
+import { RequestDeadlineError } from '../../src/utils/requestDeadline';
 
 const endsAt = '2026-12-25T02:55:00.000Z';
 const inTime = Date.parse(endsAt) - 1_000;
@@ -24,6 +29,14 @@ describe('a person who asked for the add-on in time and did not get it is named'
     { message: 'PLATFORM_FROZEN: scheduled maintenance has closed add-ons', code: '55006' },
   ])('an answer about the player is not one: %j', (error) => {
     expect(addOnNotServedCode(error, inTime, endsAt)).toBeUndefined();
+  });
+
+  it('only silence is asked about again, never an answer', () => {
+    expect(addOnUnanswered(new RequestDeadlineError(12_000))).toBe(true);
+    expect(addOnUnanswered({ message: 'TypeError: Failed to fetch', code: '' })).toBe(true);
+    expect(addOnUnanswered({ message: 'statement timeout', code: '57014' })).toBe(false);
+    expect(addOnUnanswered({ message: 'Add-On Period Is Closed', code: '55000' })).toBe(false);
+    expect(addOnUnanswered(new Error('The Add-On Price Changed'))).toBe(false);
   });
 
   it('says nothing when the deadline is unknown', () => {

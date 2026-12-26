@@ -152,6 +152,22 @@ jobs:
           fi
 
       - name: Checkout the exact protected runtime admission source
+        id: source
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      # A download that hangs or drops gets one fresh try (2026-12-25: one held the
+      # production lock for its whole 25 minutes). A second failure stops the job.
+      # Law: tests/a-hung-checkout-never-holds-publishing.law.test.ts
+      - name: Check out once more when the first try did not finish
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ steps.target.outputs.sha }}
@@ -314,6 +330,7 @@ jobs:
       attestations: write
     steps:
       - name: Checkout the admitted gateway source
+        timeout-minutes: 5
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ needs.publish-needed.outputs.target_sha }}

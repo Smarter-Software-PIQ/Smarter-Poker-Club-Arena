@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorseOmahaRiverFrequencyPrior.ts",
+  "measured": {
+    "OMAHA_RIVER_FREQ_PEOPLE_RATE": {
+      "whose": "people",
+      "measures": "People's heads-up unopened river first-bet rate (1,574 bets in 4,579 opportunities, 43 people, PLO4+PLO5)."
+    }
+  },
+  "rules": {
+    "OMAHA_RIVER_FREQ_MAX_NON_VALUE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_RIVER_FREQ_MIN_NON_VALUE": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated"
+  }
+}

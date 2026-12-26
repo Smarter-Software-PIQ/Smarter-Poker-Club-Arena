@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseOmahaOpenMeasured.ts",
+  "measured": {
+    "OMAHA_OPEN_MEASURED_CUT": {
+      "whose": "cards",
+      "measures": "The strength (preflopStrength.v1.json) at the 80th percentile of uniformly random holdings"
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "source": "src/engine/omahaMathCore/OmahaMathCoreWire.ts",
+  "rules": {
+    "BAND_REP": "a bet-size boundary, grid point or bucket centre: geometry of a wager, not a measured rate",
+    "adj": "The ratio of two folds the core has already read (with the Horse's blockers over without them); 1 where there is nothing to divide. The 1e-6 keeps it from dividing by zero. No rate about players is typed here."
+  }
+}

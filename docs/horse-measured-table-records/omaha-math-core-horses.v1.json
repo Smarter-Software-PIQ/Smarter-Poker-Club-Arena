@@ -1,0 +1,1277 @@
+{
+  "version": "omaha-math-core-people-v1-horses-record",
+  "schema": "omaha-math-core-horses-record/v1",
+  "what": "the Horses' own play at the keys of the measured people cells of omahaMathCore/peopleTables.v1.json, same hands and window; a record for the populations test and the drift read, loaded by no engine module",
+  "fitWindow": {
+    "from": "2026-11-01T06:00:00Z",
+    "to": "2026-12-11T06:00:00Z"
+  },
+  "accounts": 629,
+  "cells": {
+    "resp": {
+      "plo4|flop|bet|all|hu": {
+        "n": 1827,
+        "horses": 398,
+        "fold": 0.4554,
+        "raise": 0.116
+      },
+      "plo4|flop|bet|all|mw": {
+        "n": 1854,
+        "horses": 375,
+        "fold": 0.6316,
+        "raise": 0.0458
+      },
+      "plo4|flop|bet|half|hu": {
+        "n": 404,
+        "horses": 207,
+        "fold": 0.3119,
+        "raise": 0.1337
+      },
+      "plo4|flop|bet|half|mw": {
+        "n": 559,
+        "horses": 251,
+        "fold": 0.5814,
+        "raise": 0.0519
+      },
+      "plo4|flop|bet|pot|hu": {
+        "n": 666,
+        "horses": 281,
+        "fold": 0.6892,
+        "raise": 0.0841
+      },
+      "plo4|flop|bet|small|hu": {
+        "n": 483,
+        "horses": 232,
+        "fold": 0.1967,
+        "raise": 0.1511
+      },
+      "plo4|flop|bet|small|mw": {
+        "n": 453,
+        "horses": 197,
+        "fold": 0.4371,
+        "raise": 0.0464
+      },
+      "plo4|flop|bet|twothirds|hu": {
+        "n": 248,
+        "horses": 154,
+        "fold": 0.5887,
+        "raise": 0.0847
+      },
+      "plo4|flop|bet|twothirds|mw": {
+        "n": 333,
+        "horses": 167,
+        "fold": 0.7447,
+        "raise": 0.042
+      },
+      "plo4|flop|cbet|all|hu": {
+        "n": 1224,
+        "horses": 367,
+        "fold": 0.4289,
+        "raise": 0.1348
+      },
+      "plo4|flop|cbet|all|mw": {
+        "n": 971,
+        "horses": 308,
+        "fold": 0.6292,
+        "raise": 0.0546
+      },
+      "plo4|flop|cbet|half|hu": {
+        "n": 281,
+        "horses": 172,
+        "fold": 0.3203,
+        "raise": 0.1637
+      },
+      "plo4|flop|cbet|half|mw": {
+        "n": 328,
+        "horses": 195,
+        "fold": 0.5732,
+        "raise": 0.0701
+      },
+      "plo4|flop|cbet|pot|hu": {
+        "n": 384,
+        "horses": 214,
+        "fold": 0.6432,
+        "raise": 0.099
+      },
+      "plo4|flop|cbet|small|hu": {
+        "n": 352,
+        "horses": 201,
+        "fold": 0.2159,
+        "raise": 0.1591
+      },
+      "plo4|flop|cbet|small|mw": {
+        "n": 202,
+        "horses": 121,
+        "fold": 0.4059,
+        "raise": 0.0446
+      },
+      "plo4|flop|cbet|twothirds|hu": {
+        "n": 184,
+        "horses": 125,
+        "fold": 0.5815,
+        "raise": 0.0978
+      },
+      "plo4|flop|check_raise|all|hu": {
+        "n": 187,
+        "horses": 132,
+        "fold": 0.5294,
+        "raise": 0.1016
+      },
+      "plo4|flop|probe|all|hu": {
+        "n": 185,
+        "horses": 131,
+        "fold": 0.4324,
+        "raise": 0.0486
+      },
+      "plo4|flop|probe|all|mw": {
+        "n": 403,
+        "horses": 205,
+        "fold": 0.6774,
+        "raise": 0.0323
+      },
+      "plo4|flop|probe|half|mw": {
+        "n": 142,
+        "horses": 111,
+        "fold": 0.6268,
+        "raise": 0.0352
+      },
+      "plo4|flop|raise|all|hu": {
+        "n": 201,
+        "horses": 141,
+        "fold": 0.4876,
+        "raise": 0.1443
+      },
+      "plo4|flop|reraise|all|hu": {
+        "n": 388,
+        "horses": 220,
+        "fold": 0.5077,
+        "raise": 0.1237
+      },
+      "plo4|flop|reraise|twothirds|hu": {
+        "n": 114,
+        "horses": 93,
+        "fold": 0.4912,
+        "raise": 0.1754
+      },
+      "plo4|flop|stab|all|hu": {
+        "n": 263,
+        "horses": 159,
+        "fold": 0.6426,
+        "raise": 0.0646
+      },
+      "plo4|flop|stab|all|mw": {
+        "n": 239,
+        "horses": 110,
+        "fold": 0.6653,
+        "raise": 0.0335
+      },
+      "plo4|flop|stab|half|hu": {
+        "n": 56,
+        "horses": 50,
+        "fold": 0.375,
+        "raise": 0.0536
+      },
+      "plo4|flop|stab|pot|hu": {
+        "n": 144,
+        "horses": 102,
+        "fold": 0.8264,
+        "raise": 0.0486
+      },
+      "plo4|flop|stab|small|hu": {
+        "n": 34,
+        "horses": 33,
+        "fold": 0.2059,
+        "raise": 0.1765
+      },
+      "plo4|flop|stab|twothirds|hu": {
+        "n": 29,
+        "horses": 28,
+        "fold": 0.7586,
+        "raise": 0.0345
+      },
+      "plo4|river|barrel|all|hu": {
+        "n": 437,
+        "horses": 222,
+        "fold": 0.6087,
+        "raise": 0.0481
+      },
+      "plo4|river|barrel|half|hu": {
+        "n": 79,
+        "horses": 65,
+        "fold": 0.6076,
+        "raise": 0.0633
+      },
+      "plo4|river|barrel|pot|hu": {
+        "n": 163,
+        "horses": 120,
+        "fold": 0.7791,
+        "raise": 0.0245
+      },
+      "plo4|river|barrel|small|hu": {
+        "n": 112,
+        "horses": 87,
+        "fold": 0.4107,
+        "raise": 0.0714
+      },
+      "plo4|river|barrel|twothirds|hu": {
+        "n": 50,
+        "horses": 44,
+        "fold": 0.66,
+        "raise": 0.06
+      },
+      "plo4|river|bet|all|hu": {
+        "n": 955,
+        "horses": 310,
+        "fold": 0.6649,
+        "raise": 0.0482
+      },
+      "plo4|river|bet|all|mw": {
+        "n": 275,
+        "horses": 156,
+        "fold": 0.7382,
+        "raise": 0.0364
+      },
+      "plo4|river|bet|half|hu": {
+        "n": 166,
+        "horses": 124,
+        "fold": 0.6325,
+        "raise": 0.0602
+      },
+      "plo4|river|bet|pot|hu": {
+        "n": 389,
+        "horses": 213,
+        "fold": 0.8201,
+        "raise": 0.0386
+      },
+      "plo4|river|bet|pot|mw": {
+        "n": 124,
+        "horses": 92,
+        "fold": 0.9032,
+        "raise": 0.0242
+      },
+      "plo4|river|bet|small|hu": {
+        "n": 201,
+        "horses": 131,
+        "fold": 0.408,
+        "raise": 0.0547
+      },
+      "plo4|river|bet|twothirds|hu": {
+        "n": 141,
+        "horses": 109,
+        "fold": 0.7518,
+        "raise": 0.0426
+      },
+      "plo4|river|stab|all|hu": {
+        "n": 253,
+        "horses": 155,
+        "fold": 0.7747,
+        "raise": 0.0356
+      },
+      "plo4|river|stab|all|mw": {
+        "n": 170,
+        "horses": 114,
+        "fold": 0.7882,
+        "raise": 0.0353
+      },
+      "plo4|river|stab|half|hu": {
+        "n": 46,
+        "horses": 41,
+        "fold": 0.6957,
+        "raise": 0.0435
+      },
+      "plo4|river|stab|pot|hu": {
+        "n": 109,
+        "horses": 86,
+        "fold": 0.8899,
+        "raise": 0.0275
+      },
+      "plo4|river|stab|small|hu": {
+        "n": 50,
+        "horses": 45,
+        "fold": 0.48,
+        "raise": 0.06
+      },
+      "plo4|turn|barrel|all|hu": {
+        "n": 726,
+        "horses": 295,
+        "fold": 0.3967,
+        "raise": 0.084
+      },
+      "plo4|turn|barrel|all|mw": {
+        "n": 195,
+        "horses": 119,
+        "fold": 0.4308,
+        "raise": 0.0564
+      },
+      "plo4|turn|barrel|half|hu": {
+        "n": 182,
+        "horses": 134,
+        "fold": 0.1978,
+        "raise": 0.0879
+      },
+      "plo4|turn|barrel|pot|hu": {
+        "n": 237,
+        "horses": 157,
+        "fold": 0.6878,
+        "raise": 0.0802
+      },
+      "plo4|turn|barrel|small|hu": {
+        "n": 171,
+        "horses": 118,
+        "fold": 0.117,
+        "raise": 0.0702
+      },
+      "plo4|turn|barrel|twothirds|hu": {
+        "n": 92,
+        "horses": 75,
+        "fold": 0.5652,
+        "raise": 0.087
+      },
+      "plo4|turn|bet|all|hu": {
+        "n": 1303,
+        "horses": 368,
+        "fold": 0.4658,
+        "raise": 0.0683
+      },
+      "plo4|turn|bet|all|mw": {
+        "n": 1192,
+        "horses": 313,
+        "fold": 0.6628,
+        "raise": 0.0361
+      },
+      "plo4|turn|bet|half|hu": {
+        "n": 294,
+        "horses": 179,
+        "fold": 0.2789,
+        "raise": 0.0816
+      },
+      "plo4|turn|bet|half|mw": {
+        "n": 313,
+        "horses": 183,
+        "fold": 0.5847,
+        "raise": 0.0256
+      },
+      "plo4|turn|bet|pot|hu": {
+        "n": 477,
+        "horses": 238,
+        "fold": 0.7463,
+        "raise": 0.0503
+      },
+      "plo4|turn|bet|pot|mw": {
+        "n": 316,
+        "horses": 171,
+        "fold": 0.8354,
+        "raise": 0.0285
+      },
+      "plo4|turn|bet|small|hu": {
+        "n": 301,
+        "horses": 174,
+        "fold": 0.1362,
+        "raise": 0.0831
+      },
+      "plo4|turn|bet|small|mw": {
+        "n": 262,
+        "horses": 150,
+        "fold": 0.458,
+        "raise": 0.0573
+      },
+      "plo4|turn|bet|twothirds|hu": {
+        "n": 179,
+        "horses": 130,
+        "fold": 0.6089,
+        "raise": 0.0559
+      },
+      "plo4|turn|bet|twothirds|mw": {
+        "n": 281,
+        "horses": 137,
+        "fold": 0.758,
+        "raise": 0.0356
+      },
+      "plo4|turn|raise|all|hu": {
+        "n": 129,
+        "horses": 101,
+        "fold": 0.4496,
+        "raise": 0.155
+      },
+      "plo4|turn|reraise|all|hu": {
+        "n": 185,
+        "horses": 129,
+        "fold": 0.4541,
+        "raise": 0.1351
+      },
+      "plo4|turn|stab|all|hu": {
+        "n": 320,
+        "horses": 178,
+        "fold": 0.6375,
+        "raise": 0.0406
+      },
+      "plo4|turn|stab|all|mw": {
+        "n": 937,
+        "horses": 293,
+        "fold": 0.7279,
+        "raise": 0.0267
+      },
+      "plo4|turn|stab|half|hu": {
+        "n": 58,
+        "horses": 44,
+        "fold": 0.4828,
+        "raise": 0.0517
+      },
+      "plo4|turn|stab|half|mw": {
+        "n": 240,
+        "horses": 157,
+        "fold": 0.6333,
+        "raise": 0.0167
+      },
+      "plo4|turn|stab|pot|hu": {
+        "n": 143,
+        "horses": 100,
+        "fold": 0.8881,
+        "raise": 0.021
+      },
+      "plo4|turn|stab|pot|mw": {
+        "n": 269,
+        "horses": 161,
+        "fold": 0.8662,
+        "raise": 0.0223
+      },
+      "plo4|turn|stab|small|hu": {
+        "n": 69,
+        "horses": 57,
+        "fold": 0.2319,
+        "raise": 0.0725
+      },
+      "plo4|turn|stab|small|mw": {
+        "n": 182,
+        "horses": 127,
+        "fold": 0.5385,
+        "raise": 0.044
+      },
+      "plo4|turn|stab|twothirds|hu": {
+        "n": 48,
+        "horses": 43,
+        "fold": 0.6875,
+        "raise": 0.0417
+      },
+      "plo4|turn|stab|twothirds|mw": {
+        "n": 240,
+        "horses": 129,
+        "fold": 0.8083,
+        "raise": 0.0292
+      },
+      "plo5|flop|stab|all|hu": {
+        "n": 120,
+        "horses": 91,
+        "fold": 0.5583,
+        "raise": 0.0917
+      },
+      "plo5|flop|stab|small|hu": {
+        "n": 35,
+        "horses": 33,
+        "fold": 0.2857,
+        "raise": 0.0857
+      }
+    },
+    "bet": {
+      "plo4|flop|all|hu": {
+        "n": 5197,
+        "horses": 483,
+        "b": 0.5678,
+        "bands": {
+          "small": 1029,
+          "half": 879,
+          "twothirds": 414,
+          "pot": 621,
+          "allin": 8
+        }
+      },
+      "plo4|flop|all|mw": {
+        "n": 3885,
+        "horses": 451,
+        "b": 0.2075,
+        "bands": {
+          "small": 219,
+          "half": 317,
+          "twothirds": 167,
+          "pot": 102,
+          "allin": 1
+        }
+      },
+      "plo4|flop|cbet|hu": {
+        "n": 2856,
+        "horses": 443,
+        "b": 0.7696,
+        "bands": {
+          "small": 877,
+          "half": 620,
+          "twothirds": 279,
+          "pot": 414,
+          "allin": 8
+        }
+      },
+      "plo4|flop|cbet|mw": {
+        "n": 1399,
+        "horses": 350,
+        "b": 0.3881,
+        "bands": {
+          "small": 124,
+          "half": 221,
+          "twothirds": 118,
+          "pot": 79,
+          "allin": 1
+        }
+      },
+      "plo4|flop|donk|hu": {
+        "n": 1082,
+        "horses": 351,
+        "b": 0.0037,
+        "bands": {
+          "small": 0,
+          "half": 3,
+          "twothirds": 1,
+          "pot": 0,
+          "allin": 0
+        }
+      },
+      "plo4|flop|donk|mw": {
+        "n": 1560,
+        "horses": 357,
+        "b": 0.0071,
+        "bands": {
+          "small": 2,
+          "half": 2,
+          "twothirds": 6,
+          "pot": 1,
+          "allin": 0
+        }
+      },
+      "plo4|flop|probe|hu": {
+        "n": 250,
+        "horses": 161,
+        "b": 0.696,
+        "bands": {
+          "small": 57,
+          "half": 45,
+          "twothirds": 31,
+          "pot": 41,
+          "allin": 0
+        }
+      },
+      "plo4|flop|probe|mw": {
+        "n": 535,
+        "horses": 244,
+        "b": 0.2916,
+        "bands": {
+          "small": 41,
+          "half": 69,
+          "twothirds": 27,
+          "pot": 19,
+          "allin": 0
+        }
+      },
+      "plo4|flop|stab|hu": {
+        "n": 1009,
+        "horses": 307,
+        "b": 0.5699,
+        "bands": {
+          "small": 95,
+          "half": 211,
+          "twothirds": 103,
+          "pot": 166,
+          "allin": 0
+        }
+      },
+      "plo4|river|all|hu": {
+        "n": 2581,
+        "horses": 429,
+        "b": 0.4494,
+        "bands": {
+          "small": 229,
+          "half": 164,
+          "twothirds": 198,
+          "pot": 536,
+          "allin": 33
+        }
+      },
+      "plo4|river|all|mw": {
+        "n": 707,
+        "horses": 279,
+        "b": 0.1711,
+        "bands": {
+          "small": 14,
+          "half": 25,
+          "twothirds": 18,
+          "pot": 58,
+          "allin": 6
+        }
+      },
+      "plo4|river|barrel|hu": {
+        "n": 1320,
+        "horses": 363,
+        "b": 0.5258,
+        "bands": {
+          "small": 139,
+          "half": 98,
+          "twothirds": 110,
+          "pot": 322,
+          "allin": 25
+        }
+      },
+      "plo4|river|donk|hu": {
+        "n": 338,
+        "horses": 201,
+        "b": 0.2012,
+        "bands": {
+          "small": 14,
+          "half": 5,
+          "twothirds": 17,
+          "pot": 29,
+          "allin": 3
+        }
+      },
+      "plo4|river|probe|hu": {
+        "n": 185,
+        "horses": 137,
+        "b": 0.4486,
+        "bands": {
+          "small": 12,
+          "half": 6,
+          "twothirds": 16,
+          "pot": 46,
+          "allin": 3
+        }
+      },
+      "plo4|river|stab|hu": {
+        "n": 738,
+        "horses": 280,
+        "b": 0.4268,
+        "bands": {
+          "small": 64,
+          "half": 55,
+          "twothirds": 55,
+          "pot": 139,
+          "allin": 2
+        }
+      },
+      "plo4|river|stab|mw": {
+        "n": 537,
+        "horses": 248,
+        "b": 0.1285,
+        "bands": {
+          "small": 6,
+          "half": 14,
+          "twothirds": 11,
+          "pot": 36,
+          "allin": 2
+        }
+      },
+      "plo4|turn|all|hu": {
+        "n": 3665,
+        "horses": 465,
+        "b": 0.5891,
+        "bands": {
+          "small": 536,
+          "half": 494,
+          "twothirds": 313,
+          "pot": 801,
+          "allin": 15
+        }
+      },
+      "plo4|turn|all|mw": {
+        "n": 1656,
+        "horses": 362,
+        "b": 0.3357,
+        "bands": {
+          "small": 114,
+          "half": 159,
+          "twothirds": 142,
+          "pot": 137,
+          "allin": 4
+        }
+      },
+      "plo4|turn|barrel|hu": {
+        "n": 1951,
+        "horses": 399,
+        "b": 0.7073,
+        "bands": {
+          "small": 299,
+          "half": 361,
+          "twothirds": 187,
+          "pot": 521,
+          "allin": 12
+        }
+      },
+      "plo4|turn|donk|hu": {
+        "n": 639,
+        "horses": 287,
+        "b": 0.1487,
+        "bands": {
+          "small": 34,
+          "half": 8,
+          "twothirds": 14,
+          "pot": 37,
+          "allin": 2
+        }
+      },
+      "plo4|turn|donk|mw": {
+        "n": 174,
+        "horses": 116,
+        "b": 0.0345,
+        "bands": {
+          "small": 1,
+          "half": 3,
+          "twothirds": 2,
+          "pot": 0,
+          "allin": 0
+        }
+      },
+      "plo4|turn|probe|hu": {
+        "n": 154,
+        "horses": 120,
+        "b": 0.5584,
+        "bands": {
+          "small": 14,
+          "half": 20,
+          "twothirds": 17,
+          "pot": 35,
+          "allin": 0
+        }
+      },
+      "plo4|turn|stab|hu": {
+        "n": 921,
+        "horses": 327,
+        "b": 0.6493,
+        "bands": {
+          "small": 189,
+          "half": 105,
+          "twothirds": 95,
+          "pot": 208,
+          "allin": 1
+        }
+      },
+      "plo4|turn|stab|mw": {
+        "n": 1285,
+        "horses": 332,
+        "b": 0.3331,
+        "bands": {
+          "small": 83,
+          "half": 113,
+          "twothirds": 113,
+          "pot": 117,
+          "allin": 2
+        }
+      }
+    },
+    "nv": {
+      "plo4|flop|all": {
+        "n": 789,
+        "horses": 285,
+        "nv": 0.289
+      },
+      "plo4|flop|cbet": {
+        "n": 591,
+        "horses": 253,
+        "nv": 0.2758
+      },
+      "plo4|river|all": {
+        "n": 462,
+        "horses": 222,
+        "nv": 0.1147
+      },
+      "plo4|river|barrel": {
+        "n": 293,
+        "horses": 174,
+        "nv": 0.0751
+      },
+      "plo4|river|stab": {
+        "n": 112,
+        "horses": 92,
+        "nv": 0.2232
+      },
+      "plo4|turn|all": {
+        "n": 858,
+        "horses": 303,
+        "nv": 0.2063
+      },
+      "plo4|turn|barrel": {
+        "n": 482,
+        "horses": 228,
+        "nv": 0.1722
+      },
+      "plo4|turn|stab": {
+        "n": 298,
+        "horses": 173,
+        "nv": 0.2953
+      }
+    },
+    "pf": {
+      "plo4|BB|facing_3bet": {
+        "n": 640,
+        "horses": 293,
+        "fold": 0.9109,
+        "call": 0.0719,
+        "raise": 0.0172,
+        "check": 0
+      },
+      "plo4|BB|facing_open": {
+        "n": 4378,
+        "horses": 489,
+        "fold": 0.5452,
+        "call": 0.3917,
+        "raise": 0.063,
+        "check": 0
+      },
+      "plo4|BB|limped": {
+        "n": 1533,
+        "horses": 353,
+        "fold": 0,
+        "call": 0,
+        "raise": 0.2805,
+        "check": 0.7195
+      },
+      "plo4|BTN|facing_3bet": {
+        "n": 377,
+        "horses": 202,
+        "fold": 0.5782,
+        "call": 0.3767,
+        "raise": 0.0451,
+        "check": 0
+      },
+      "plo4|BTN|facing_open": {
+        "n": 3002,
+        "horses": 462,
+        "fold": 0.7398,
+        "call": 0.1995,
+        "raise": 0.0606,
+        "check": 0
+      },
+      "plo4|BTN|unopened": {
+        "n": 2816,
+        "horses": 437,
+        "fold": 0.6374,
+        "call": 0.0465,
+        "raise": 0.3153,
+        "check": 0.0007
+      },
+      "plo4|CO|facing_3bet": {
+        "n": 359,
+        "horses": 212,
+        "fold": 0.4847,
+        "call": 0.4652,
+        "raise": 0.0501,
+        "check": 0
+      },
+      "plo4|CO|facing_open": {
+        "n": 2155,
+        "horses": 435,
+        "fold": 0.7568,
+        "call": 0.1903,
+        "raise": 0.0529,
+        "check": 0
+      },
+      "plo4|CO|unopened": {
+        "n": 4350,
+        "horses": 494,
+        "fold": 0.7078,
+        "call": 0.0257,
+        "raise": 0.2607,
+        "check": 0.0057
+      },
+      "plo4|HJ|facing_3bet": {
+        "n": 333,
+        "horses": 199,
+        "fold": 0.4925,
+        "call": 0.3844,
+        "raise": 0.1231,
+        "check": 0
+      },
+      "plo4|HJ|facing_open": {
+        "n": 1032,
+        "horses": 324,
+        "fold": 0.7335,
+        "call": 0.2461,
+        "raise": 0.0203,
+        "check": 0
+      },
+      "plo4|HJ|unopened": {
+        "n": 5064,
+        "horses": 474,
+        "fold": 0.7579,
+        "call": 0.0324,
+        "raise": 0.2058,
+        "check": 0.0039
+      },
+      "plo4|SB|facing_3bet": {
+        "n": 517,
+        "horses": 258,
+        "fold": 0.8665,
+        "call": 0.1141,
+        "raise": 0.0193,
+        "check": 0
+      },
+      "plo4|SB|facing_open": {
+        "n": 4185,
+        "horses": 479,
+        "fold": 0.7309,
+        "call": 0.2134,
+        "raise": 0.0557,
+        "check": 0
+      },
+      "plo4|SB|limped": {
+        "n": 1268,
+        "horses": 325,
+        "fold": 0.6853,
+        "call": 0.0852,
+        "raise": 0.2295,
+        "check": 0
+      },
+      "plo4|SB|unopened": {
+        "n": 1519,
+        "horses": 388,
+        "fold": 0.6188,
+        "call": 0.1086,
+        "raise": 0.2725,
+        "check": 0
+      },
+      "plo4|UTG|facing_3bet": {
+        "n": 249,
+        "horses": 161,
+        "fold": 0.4177,
+        "call": 0.4659,
+        "raise": 0.1165,
+        "check": 0
+      },
+      "plo4|UTG|facing_open": {
+        "n": 139,
+        "horses": 65,
+        "fold": 0.6835,
+        "call": 0.3165,
+        "raise": 0,
+        "check": 0
+      },
+      "plo4|UTG|unopened": {
+        "n": 5316,
+        "horses": 446,
+        "fold": 0.7942,
+        "call": 0.0403,
+        "raise": 0.1644,
+        "check": 0.0011
+      },
+      "plo4|all|facing_3bet": {
+        "n": 2475,
+        "horses": 434,
+        "fold": 0.6832,
+        "call": 0.2659,
+        "raise": 0.0509,
+        "check": 0
+      },
+      "plo4|all|facing_4bet+": {
+        "n": 247,
+        "horses": 159,
+        "fold": 0.5182,
+        "call": 0.3846,
+        "raise": 0.0972,
+        "check": 0
+      },
+      "plo4|all|facing_open": {
+        "n": 14891,
+        "horses": 535,
+        "fold": 0.6816,
+        "call": 0.2629,
+        "raise": 0.0555,
+        "check": 0
+      },
+      "plo4|all|limped": {
+        "n": 5420,
+        "horses": 430,
+        "fold": 0.4638,
+        "call": 0.0729,
+        "raise": 0.2592,
+        "check": 0.2041
+      },
+      "plo4|all|unopened": {
+        "n": 19085,
+        "horses": 542,
+        "fold": 0.727,
+        "call": 0.0412,
+        "raise": 0.2286,
+        "check": 0.0033
+      }
+    },
+    "pfresp": {
+      "plo4|facing_3bet|all|all": {
+        "n": 2475,
+        "horses": 434,
+        "fold": 0.6832,
+        "raise": 0.0509
+      },
+      "plo4|facing_3bet|all|hu": {
+        "n": 198,
+        "horses": 135,
+        "fold": 0.4242,
+        "raise": 0.1111
+      },
+      "plo4|facing_3bet|all|mw": {
+        "n": 2277,
+        "horses": 427,
+        "fold": 0.7058,
+        "raise": 0.0457
+      },
+      "plo4|facing_3bet|pot|all": {
+        "n": 2226,
+        "horses": 422,
+        "fold": 0.6972,
+        "raise": 0.0481
+      },
+      "plo4|facing_3bet|pot|hu": {
+        "n": 157,
+        "horses": 115,
+        "fold": 0.4522,
+        "raise": 0.0955
+      },
+      "plo4|facing_3bet|pot|mw": {
+        "n": 2069,
+        "horses": 415,
+        "fold": 0.7158,
+        "raise": 0.0445
+      },
+      "plo4|facing_4bet+|all|all": {
+        "n": 247,
+        "horses": 159,
+        "fold": 0.5182,
+        "raise": 0.0972
+      },
+      "plo4|facing_4bet+|all|hu": {
+        "n": 90,
+        "horses": 71,
+        "fold": 0.2778,
+        "raise": 0.1222
+      },
+      "plo4|facing_4bet+|all|mw": {
+        "n": 157,
+        "horses": 116,
+        "fold": 0.6561,
+        "raise": 0.0828
+      },
+      "plo4|facing_4bet+|pot|all": {
+        "n": 203,
+        "horses": 138,
+        "fold": 0.601,
+        "raise": 0.0936
+      },
+      "plo4|facing_4bet+|pot|hu": {
+        "n": 67,
+        "horses": 58,
+        "fold": 0.3433,
+        "raise": 0.1194
+      },
+      "plo4|facing_4bet+|pot|mw": {
+        "n": 136,
+        "horses": 104,
+        "fold": 0.7279,
+        "raise": 0.0809
+      },
+      "plo4|facing_open|all|all": {
+        "n": 14891,
+        "horses": 535,
+        "fold": 0.6816,
+        "raise": 0.0555
+      },
+      "plo4|facing_open|all|hu": {
+        "n": 471,
+        "horses": 227,
+        "fold": 0.5287,
+        "raise": 0.0743
+      },
+      "plo4|facing_open|all|mw": {
+        "n": 14420,
+        "horses": 534,
+        "fold": 0.6866,
+        "raise": 0.0549
+      },
+      "plo4|facing_open|b50|all": {
+        "n": 566,
+        "horses": 231,
+        "fold": 0.6166,
+        "raise": 0.0601
+      },
+      "plo4|facing_open|b50|hu": {
+        "n": 63,
+        "horses": 48,
+        "fold": 0.4286,
+        "raise": 0.1111
+      },
+      "plo4|facing_open|b75|hu": {
+        "n": 56,
+        "horses": 47,
+        "fold": 0.5,
+        "raise": 0.0714
+      },
+      "plo4|facing_open|pot|all": {
+        "n": 12733,
+        "horses": 532,
+        "fold": 0.6986,
+        "raise": 0.0555
+      },
+      "plo4|facing_open|pot|hu": {
+        "n": 352,
+        "horses": 190,
+        "fold": 0.5511,
+        "raise": 0.0682
+      },
+      "plo4|facing_open|pot|mw": {
+        "n": 12381,
+        "horses": 532,
+        "fold": 0.7028,
+        "raise": 0.0552
+      }
+    },
+    "tex": {
+      "plo4|flop|all|hu": {
+        "n": 2215,
+        "horses": 420,
+        "fold": 0.4646
+      },
+      "plo4|flop|all|mw": {
+        "n": 1975,
+        "horses": 382,
+        "fold": 0.6319
+      },
+      "plo4|flop|paired_rainbow|hu": {
+        "n": 181,
+        "horses": 132,
+        "fold": 0.5193
+      },
+      "plo4|flop|paired_rainbow|mw": {
+        "n": 173,
+        "horses": 122,
+        "fold": 0.6705
+      },
+      "plo4|flop|paired_twotone|hu": {
+        "n": 182,
+        "horses": 127,
+        "fold": 0.4341
+      },
+      "plo4|flop|paired_twotone|mw": {
+        "n": 145,
+        "horses": 97,
+        "fold": 0.5862
+      },
+      "plo4|flop|unpaired_flush3|hu": {
+        "n": 102,
+        "horses": 84,
+        "fold": 0.549
+      },
+      "plo4|flop|unpaired_flush3|mw": {
+        "n": 108,
+        "horses": 83,
+        "fold": 0.7315
+      },
+      "plo4|flop|unpaired_rainbow|hu": {
+        "n": 694,
+        "horses": 291,
+        "fold": 0.5058
+      },
+      "plo4|flop|unpaired_rainbow|mw": {
+        "n": 618,
+        "horses": 254,
+        "fold": 0.5841
+      },
+      "plo4|flop|unpaired_twotone|hu": {
+        "n": 1056,
+        "horses": 341,
+        "fold": 0.4252
+      },
+      "plo4|flop|unpaired_twotone|mw": {
+        "n": 931,
+        "horses": 302,
+        "fold": 0.652
+      },
+      "plo4|river|all|hu": {
+        "n": 1054,
+        "horses": 327,
+        "fold": 0.6641
+      },
+      "plo4|river|all|mw": {
+        "n": 289,
+        "horses": 156,
+        "fold": 0.7405
+      },
+      "plo4|river|paired_flush3|hu": {
+        "n": 147,
+        "horses": 113,
+        "fold": 0.6871
+      },
+      "plo4|river|paired_twotone|hu": {
+        "n": 337,
+        "horses": 199,
+        "fold": 0.638
+      },
+      "plo4|river|unpaired_flush3|hu": {
+        "n": 238,
+        "horses": 153,
+        "fold": 0.6471
+      },
+      "plo4|river|unpaired_twotone|hu": {
+        "n": 332,
+        "horses": 192,
+        "fold": 0.6928
+      },
+      "plo4|turn|all|hu": {
+        "n": 1488,
+        "horses": 381,
+        "fold": 0.4644
+      },
+      "plo4|turn|all|mw": {
+        "n": 1276,
+        "horses": 320,
+        "fold": 0.6661
+      },
+      "plo4|turn|paired_flush3|hu": {
+        "n": 52,
+        "horses": 45,
+        "fold": 0.4808
+      },
+      "plo4|turn|paired_rainbow|hu": {
+        "n": 55,
+        "horses": 45,
+        "fold": 0.5273
+      },
+      "plo4|turn|paired_twotone|hu": {
+        "n": 359,
+        "horses": 205,
+        "fold": 0.468
+      },
+      "plo4|turn|paired_twotone|mw": {
+        "n": 261,
+        "horses": 159,
+        "fold": 0.6398
+      },
+      "plo4|turn|unpaired_flush3|hu": {
+        "n": 211,
+        "horses": 147,
+        "fold": 0.4834
+      },
+      "plo4|turn|unpaired_flush3|mw": {
+        "n": 168,
+        "horses": 109,
+        "fold": 0.7738
+      },
+      "plo4|turn|unpaired_rainbow|hu": {
+        "n": 98,
+        "horses": 83,
+        "fold": 0.4592
+      },
+      "plo4|turn|unpaired_twotone|hu": {
+        "n": 713,
+        "horses": 284,
+        "fold": 0.4516
+      },
+      "plo4|turn|unpaired_twotone|mw": {
+        "n": 635,
+        "horses": 235,
+        "fold": 0.6409
+      }
+    }
+  }
+}
