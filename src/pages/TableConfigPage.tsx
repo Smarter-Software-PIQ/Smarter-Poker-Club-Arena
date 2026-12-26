@@ -15,7 +15,7 @@
  */
 
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase, getAuthUser } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { useVisibleRead } from '../hooks/useVisibleRead';
@@ -877,6 +877,25 @@ export default function TableConfigPage({
     toast.success(`Loaded Template: ${template.name}`);
     restored.notices.forEach((notice) => toast.info(notice));
   };
+
+  // The Admin Dashboard opens this form on one saved template. The mode comes
+  // first, because templates are read only for a tournament form.
+  const [linked] = useSearchParams();
+  const linkedTemplate = useRef(embedded ? null : linked.get('template'));
+  const linkedMode = linked.get('mode');
+  useEffect(() => {
+    if (!linkedTemplate.current || !canRunAsTournament) return;
+    if (linkedMode !== 'mtt' && linkedMode !== 'sng') return;
+    setConfig((prev) => ({ ...prev, gameMode: linkedMode }));
+  }, [linkedMode, canRunAsTournament]);
+  useEffect(() => {
+    const id = linkedTemplate.current;
+    if (!id || !templates.some((template) => template.id === id)) return;
+    linkedTemplate.current = null;
+    loadTemplate(id);
+    // loadTemplate reads the current form; the arrival of the templates is the event.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [templates]);
 
   // Save current config as a template
   const handleSaveAsTemplate = async () => {

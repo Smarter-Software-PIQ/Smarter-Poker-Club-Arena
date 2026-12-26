@@ -32,6 +32,7 @@ import {
   type FinancialsPayload,
 } from '../../utils/clubFinancialsPayload';
 import './ClubFinancialDashboard.css';
+import { LIVE_TABLE_STATUSES } from '../../services/clubHealth';
 
 interface FinancialDashboardProps {
   clubId: string;
@@ -138,7 +139,8 @@ export const ClubFinancialDashboard = ({
           .from('tables')
           .select('id', { count: 'exact', head: true })
           .or(gamesFilter)
-          .eq('status', 'active'),
+          .in('status', [...LIVE_TABLE_STATUSES])
+          .not('is_deleted', 'is', true),
       ]);
 
       const error = diamondResult.error || tablesResult.error;

@@ -3,6 +3,18 @@ import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockFrom = vi.fn();
+const liveTableFilters: unknown[][] = [];
+/** A table query: records its filters, then answers. */
+function tablesAnswer(answer: { count: number | null; error: unknown }) {
+  const query = {
+    select: () => query,
+    in: (...args: unknown[]) => (liveTableFilters.push(['in', ...args]), query),
+    is: (...args: unknown[]) => (liveTableFilters.push(['is', ...args]), query),
+    not: (...args: unknown[]) => (liveTableFilters.push(['not', ...args]), query),
+    then: (done: (value: unknown) => unknown) => Promise.resolve(answer).then(done),
+  };
+  return query;
+}
 const mockReportError = vi.fn();
 
 vi.mock('../../src/lib/supabase', () => ({
@@ -70,11 +82,7 @@ describe('AdminStatsService & EngineDashboard reliability hardening', () => {
     // stay cached while `available` flips to false and `error` is populated.
     mockFrom.mockImplementation((table: string) => {
       if (table === 'tables') {
-        return {
-          select: () => ({
-            eq: () => Promise.resolve({ count: 14, error: null }),
-          }),
-        };
+        return tablesAnswer({ count: 14, error: null });
       }
       return {
         select: () => Promise.resolve({ count: 9500, error: null }),
@@ -88,14 +96,16 @@ describe('AdminStatsService & EngineDashboard reliability hardening', () => {
       totalHandsDealt: 9500,
       error: null,
     });
+    // 'active' is a word no table carries, so asking for it always said zero.
+    expect(liveTableFilters).toEqual([
+      ['in', 'status', ['waiting', 'running']],
+      ['is', 'tournament_id', null],
+      ['not', 'is_deleted', 'is', true],
+    ]);
 
     mockFrom.mockImplementation((table: string) => {
       if (table === 'tables') {
-        return {
-          select: () => ({
-            eq: () => Promise.resolve({ count: null, error: { code: '42501', message: 'denied' } }),
-          }),
-        };
+        return tablesAnswer({ count: null, error: { code: '42501', message: 'denied' } });
       }
       return {
         select: () => Promise.resolve({ count: 9500, error: null }),

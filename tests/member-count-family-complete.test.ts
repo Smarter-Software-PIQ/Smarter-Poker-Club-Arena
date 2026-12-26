@@ -18,7 +18,6 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'fs';
 import { resolve } from 'path';
-import { sliceStatement } from './helpers/sourceWindow';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8');
 const CLUBS = read('src/services/ClubsService.ts');
@@ -75,15 +74,16 @@ describe('the union total is the union, not the viewer', () => {
 });
 
 describe('the admin dashboard stops paying for counts it discards', () => {
-  it('asks for no exact count on either query', () => {
-    const block = sliceStatement(ADMIN, 'const [\n          { data: members, error: membersErr }');
-    expect(block).toContain("from('club_members')");
-    expect(block).toContain("from('club_announcements')");
-    expect(block).not.toMatch(/count: 'exact'/);
+  it('asks for a count alone, never a count beside rows', () => {
+    // A page of rows stops at 1,000, so members are counted by the server; what
+    // it may not do is pay for that count and carry the rows too.
+    const counts =
+      ADMIN.match(/from\('club_members'\)\s*\.select\([^)]*count: 'exact'[^)]*\)/g) ?? [];
+    expect(counts.length).toBeGreaterThan(0);
+    for (const select of counts) expect(select).toContain('head: true');
   });
 
-  it('reads lengths, which is what it always actually used', () => {
-    expect(ADMIN).toMatch(/mems\.length/);
+  it('reads the length of the one short list it keeps', () => {
     expect(ADMIN).toMatch(/!anns \|\| anns\.length === 0/);
   });
 

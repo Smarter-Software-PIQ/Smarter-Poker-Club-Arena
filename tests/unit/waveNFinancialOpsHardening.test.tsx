@@ -671,39 +671,40 @@ describe('2. Large-club .in() resilience (ChipTransferModal + AgentDashboardPage
 
 describe('3. AdminDashboardPage DashboardTab club switch race & head-only counts', () => {
   it('reloads club-b while club-a is in flight, discards stale club-a response, and uses head: true counts', async () => {
-    const clubAGate = deferred<{ data: unknown[]; error: null; count: number }>();
-
-    state.fromHandler = (q) => {
-      const club = q.eqs.club_id;
-      if (q.table === 'club_members' && !q.selectOpts?.head) {
-        if (club === IDS.CLUB_A) return clubAGate.promise;
+    const clubAGate = deferred<{ data: unknown; error: null }>();
+    const week = (rake: number) => ({
+      data: {
+        total_members: 2,
+        seated_now: 1,
+        raked_hands_week: 10,
+        daily_series: [{ d: '2026-12-25', rake, tournament_fees: 0 }],
+      },
+      error: null,
+    });
+    state.rpcHandler = (name, args) => {
+      if (name === 'ca_club_dashboard_stats')
+        return args?.p_club_id === IDS.CLUB_A ? clubAGate.promise : week(500);
+      if (name === 'ca_club_members') {
+        const last_active = new Date().toISOString();
         return {
           data: [
-            { user_id: 'b-1', role: 'player', is_active: true },
-            { user_id: 'b-2', role: 'agent', is_active: true },
+            { last_active, total_count: 2 },
+            { last_active, total_count: 2 },
           ],
           error: null,
-          count: 2,
         };
       }
-      if (q.table === 'club_members' && q.selectOpts?.head) {
-        return { data: null, error: null, count: club === IDS.CLUB_A ? 99 : 4 };
+      return { data: null, error: null };
+    };
+    state.fromHandler = (q) => {
+      if (q.table === 'tables') return { data: null, error: null, count: 7 };
+      if (q.table === 'club_members') {
+        const agents = q.ins.some((i) => i.column === 'role');
+        return { data: null, error: null, count: agents ? 1 : 4 };
       }
       if (q.table === 'cashout_requests') {
-        const isApprovedOnly = q.ins.some((i) => i.column === 'status');
-        if (club === IDS.CLUB_A) {
-          return { data: null, error: null, count: isApprovedOnly ? 80 : 90 };
-        }
-        return { data: null, error: null, count: isApprovedOnly ? 2 : 3 };
-      }
-      if (q.table === 'tables') {
-        return { data: [{ id: 't-1', current_players: 4, status: 'active' }], error: null };
-      }
-      if (q.table === 'player_stats') {
-        return {
-          data: [{ total_rake: club === IDS.CLUB_A ? 999_999 : 500 }],
-          error: null,
-        };
+        const paid = q.ins.some((i) => i.column === 'status');
+        return { data: null, error: null, count: paid ? 2 : 3 };
       }
       return { data: [], error: null, count: 0 };
     };
@@ -713,11 +714,12 @@ describe('3. AdminDashboardPage DashboardTab club switch race & head-only counts
         <DashboardTab clubId={IDS.CLUB_A} />
       </MemoryRouter>
     );
-
     await waitFor(
       () =>
         expect(
-          state.queries.some((q) => q.table === 'club_members' && q.eqs.club_id === IDS.CLUB_A)
+          state.rpcCalls.some(
+            (c) => c.name === 'ca_club_dashboard_stats' && c.args?.p_club_id === IDS.CLUB_A
+          )
         ).toBe(true),
       WAIT
     );
@@ -729,38 +731,25 @@ describe('3. AdminDashboardPage DashboardTab club switch race & head-only counts
       </MemoryRouter>
     );
 
-    // club-b must NOT be dropped and must render club-b's metrics (2 / 2 active, 4 new, 3 outs vs 2 ins).
-    await screen.findByText(/2 \/ 2/, {}, WAIT);
-    expect(screen.getByText(/4 new this month/i)).toBeInTheDocument();
-    expect(screen.getByText(/3 outs vs 2 ins/i)).toBeInTheDocument();
+    // club-b must NOT be dropped, and every figure on the card is club-b's.
+    await screen.findByText(/^2 Of 2/, {}, WAIT);
+    expect(screen.getByText(/^500 In 7 Days/)).toBeInTheDocument();
+    expect(screen.getByText(/^7 Open Now/)).toBeInTheDocument();
+    expect(screen.getByText(/^4 In 30 Days/)).toBeInTheDocument();
+    expect(screen.getByText(/^2 Paid Of 3 Asked, 30 Days/)).toBeInTheDocument();
 
-    // Now resolve stale club-a late — it must NOT overwrite club-b!
+    // Now resolve stale club-a late: it must NOT overwrite club-b.
     await act(async () => {
-      clubAGate.resolve({
-        data: Array.from({ length: 50 }, (_, i) => ({
-          user_id: `a-${i}`,
-          role: 'player',
-          is_active: true,
-        })),
-        error: null,
-        count: 50,
-      });
+      clubAGate.resolve(week(999_999));
     });
+    expect(screen.getByText(/^500 In 7 Days/)).toBeInTheDocument();
+    expect(screen.queryByText(/999,999/)).not.toBeInTheDocument();
 
-    expect(screen.getByText(/2 \/ 2/)).toBeInTheDocument();
-    expect(screen.queryByText(/50 \/ 50/)).not.toBeInTheDocument();
-
-    // Verify all 30-day acquisition and cashout_requests queries used head: true exact counts.
-    const clubBCashouts = state.queries.filter(
-      (q) => q.table === 'cashout_requests' && q.eqs.club_id === IDS.CLUB_B
-    );
-    expect(clubBCashouts).toHaveLength(2);
-    for (const q of clubBCashouts) {
-      expect(q.selectOpts).toEqual({ count: 'exact', head: true });
+    // Every count is the server's, with no rows carried beside it.
+    for (const table of ['cashout_requests', 'club_members', 'tables']) {
+      const counts = state.queries.filter((q) => q.table === table);
+      expect(counts.length).toBeGreaterThan(0);
+      for (const q of counts) expect(q.selectOpts).toEqual({ count: 'exact', head: true });
     }
-    const clubBNewMembers = state.queries.find(
-      (q) => q.table === 'club_members' && q.eqs.club_id === IDS.CLUB_B && q.selectOpts?.head
-    );
-    expect(clubBNewMembers?.selectOpts).toEqual({ count: 'exact', head: true });
   });
 });
