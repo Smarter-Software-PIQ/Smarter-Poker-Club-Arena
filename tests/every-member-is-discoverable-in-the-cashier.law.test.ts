@@ -112,7 +112,9 @@ describe('every member is discoverable in the cashier', () => {
     expect(page).toMatch(
       /const selectable =\s*!r\.isSelf \|\| selfCanFundPlayerWallet \|\| canHoldAgentWallet\(myRole\);/
     );
-    expect(page).toContain('disabled={!selectable || busy}');
+    // Nor while the rows can still be re-ordered under the finger (2026-12-25).
+    expect(page).toContain('const pickable = selectable && !busy && rosterOrderFinal;');
+    expect(page).toContain('disabled={!pickable}');
     // And the "Available" count is recipients, not rows.
     expect(page).toContain(
       'const recipients = useMemo(() => downline.filter((r) => !r.isSelf), [downline]);'

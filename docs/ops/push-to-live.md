@@ -78,11 +78,18 @@ A pull request is recorded once, by the first publication that carried it. The r
 `records/<YYYY-MM>.jsonl` on the `push-to-live-records` branch (the UTC month the change went live). The branch
 is append-only and never force-pushed.
 
+## The Wait On The Mac
+
+`scripts/agent-push.sh` writes one line for each push that landed, failed or was refused: how long it waited for its
+turn, and how long the push and its hook then took. The command above prints the last 24 hours of the machine it
+runs on, and says so when a wait or a refusal is over the 3 minute budget. The lines are in
+`agent-push-times.jsonl` in the clone's shared Git folder: no branch name, path or commit. Pinned by
+`tests/the-wait-on-the-mac-is-measured.law.test.ts`.
+
 ## What It Does Not Measure
 
-- **The local pre-push hook.** The hook writes its time into the worktree's private Git metadata on the machine
-  that pushed, which GitHub never sees. `minutes.local_hook` is always `null` (not measured) until the hook's
-  time is carried with the push.
+- **The local wait, per pull request.** GitHub never sees it, so `minutes.local_hook` stays `null` in a record.
+  It is measured on the machine that pushed instead; see the next section.
 - **A recovery publication** started by dispatch. It can select another commit than the run names, so it writes
   no record; the next push publication records the pull requests it carried, with that later live time.
 - **Publications before 2026-12-25.** Nothing was backfilled.
