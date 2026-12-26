@@ -171,6 +171,7 @@ afterEach(() => {
 });
 
 const seen = vi.fn();
+const summary = vi.fn();
 function Page({ start = 'all' }: { start?: PromoView }) {
   const [view, setView] = useState<PromoView>(start);
   return (
@@ -182,6 +183,7 @@ function Page({ start = 'all' }: { start?: PromoView }) {
         onInvite={vi.fn()}
         tracked={false}
         onTournament={vi.fn()}
+        onSummary={summary}
         view={view}
         onView={(next) => {
           seen(next);
@@ -604,6 +606,18 @@ it('never says a player with no club has zero tasks when they could not be read'
   );
   expect(await screen.findByRole('button', { name: 'Try Again' })).toBeTruthy();
   expect(count).not.toHaveBeenCalled();
+});
+
+it('tells the club page the tasks were not read, not that there are none', async () => {
+  summary.mockClear();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('{}', { status: 503 }))
+  );
+  render(<Page />);
+  await waitFor(() => expect(summary).toHaveBeenCalled());
+  expect(summary.mock.calls.map(([told]) => told.micro)).not.toContain(0);
+  expect(summary.mock.lastCall![0].micro).toBeNull();
 });
 
 it('opens a partner task only once its start is on record', async () => {

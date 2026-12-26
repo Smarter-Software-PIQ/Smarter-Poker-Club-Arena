@@ -107,6 +107,10 @@ const backendToolPaths = [
   'scripts/dev/fixtures/lightning-private-discovery.sql',
 ];
 
+// Run by the same required step: both read what this one decides.
+import './an-overtaken-publish-is-not-a-failure.test.mjs';
+import './club-create-publication-mode.test.mjs';
+
 test('actual build observation overrides an exact agent-tool exclusion', async () => {
   const cwd = temp();
   try {
