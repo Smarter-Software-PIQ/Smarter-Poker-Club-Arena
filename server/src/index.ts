@@ -115,6 +115,7 @@ import { HorseSessionRotator } from './services/HorseSessionRotator.js';
 import { StableHandExecutor } from './services/StableHandExecutor.js';
 import { registerLeadershipShutdownHandler } from './services/leadership.js';
 import {
+  engineAlertIsOpen,
   persistEngineAlertsBeforeExit,
   raiseEngineAlert,
   resolveEngineAlert,
@@ -355,16 +356,18 @@ setHorseHandReceiptsAlertSink({
 });
 // OPPONENT HUD (2026-11-20): opponent-profile failures, late profiles and reconciliation drift reach Production Alerts
 // (engine_alerts -> operational_alert_events; page false, never a phone) through this main-process sink.
-setOpponentHudAlertSink((name, firing, summary) =>
-  firing
-    ? void raiseEngineAlert({
-        alertname: name,
-        severity: 'warning',
-        component: 'opponent-hud',
-        summary,
-        page: false,
-      })
-    : void resolveEngineAlert(name, 'opponent-hud', summary)
+setOpponentHudAlertSink(
+  (name, firing, summary) =>
+    firing
+      ? void raiseEngineAlert({
+          alertname: name,
+          severity: 'warning',
+          component: 'opponent-hud',
+          summary,
+          page: false,
+        })
+      : void resolveEngineAlert(name, 'opponent-hud', summary),
+  (name) => engineAlertIsOpen(name, 'opponent-hud')
 );
 
 /**

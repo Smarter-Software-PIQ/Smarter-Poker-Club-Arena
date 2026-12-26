@@ -2468,10 +2468,17 @@ groups:
           runbook: docs/changelog/2026-11-12-cash-throughput-compares-the-same-admission-policy.md
 
       - alert: HorseFleetThroughputBaselineWarming
+        # 2026-12-25: this fired two to four times a day with no policy change.
+        # (a) Every engine cutover leaves the policy unreadable for one scrape
+        # and stable_30m then needs 30 whole minutes again; 45m is longer than
+        # that gap. (b) Lightning is closed 04:30-09:35 Chicago every day, so
+        # there is no history to warm and nothing now to compare. A changed
+        # definition warms for up to three days and still says so.
         expr: |
           sp:lightning_admission_policy:readable == 1
           unless on() sp:lightning_hands:same_hour_mean_6d
-        for: 5m
+          and on() sum(rate(poker_lightning_hands_total{outcome="settled"}[30m])) > 0
+        for: 45m
         labels:
           severity: warning
           component: club-arena-engine

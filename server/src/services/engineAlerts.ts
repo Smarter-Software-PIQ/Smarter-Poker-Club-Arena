@@ -174,6 +174,15 @@ export async function resolveEngineAlert(
 export function firingFingerprints(): string[] {
   return delivery.snapshot().firing;
 }
+/**
+ * Is this alert open in the journal, whoever raised it? The engine restarts eight times a day and a caller's own
+ * "I raised it" flag dies with the process, while the journal keeps the alert open and drops every repeat raise. A
+ * caller that resolves only what its own flag remembers therefore leaves the alert open for ever and unable to fire
+ * again (OpponentHudDrift, 2026-11-24 to 2026-12-25). Ask this before deciding there is nothing to resolve.
+ */
+export function engineAlertIsOpen(alertname: string, component: string): boolean {
+  return firingFingerprints().includes(`${alertname}:${component}`);
+}
 export function engineAlertDeliverySnapshot() {
   return delivery.snapshot();
 }
