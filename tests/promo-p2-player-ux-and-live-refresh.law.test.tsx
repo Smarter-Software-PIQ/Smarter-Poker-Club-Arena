@@ -374,7 +374,7 @@ describe('CashoutRequestModal Track C UX', () => {
     expect(timelinePanel.textContent).toContain('Agent Note: Verify handle first');
   });
 
-  it('lets a promo-only player cash out what he already paid for, inside his 10x limit', async () => {
+  it('lets a promo-only player cash out what he already paid for, inside his promo cashout limit', async () => {
     mocks.rpc.mockImplementation((fn: string) => {
       if (fn === 'fn_ca_my_promo_play_through_refresh') return makeRpcQuery(makePromoPayload());
       if (fn === 'fn_ca_my_cashout_timeline')
@@ -409,7 +409,7 @@ describe('CashoutRequestModal Track C UX', () => {
     expect(screen.getByTestId('checklist-promo-cap').textContent).toContain('120.00 Chips Left');
   });
 
-  it('tells a depositor what goes to his agent now, what waits for the owner, and when the 10x limit ends', async () => {
+  it('tells a depositor what goes to his agent now, what waits for the owner, and when the promo cashout limit ends', async () => {
     mocks.rpc.mockImplementation((fn: string) => {
       if (fn === 'fn_ca_my_promo_play_through_refresh') return makeRpcQuery(makePromoPayload());
       if (fn === 'fn_ca_my_cashout_timeline')
@@ -442,7 +442,7 @@ describe('CashoutRequestModal Track C UX', () => {
       )
     );
     expect(screen.getByTestId('checklist-promo-cap').textContent).toContain(
-      '275.00 Chips Left Of Your Promo Cashout Limit. It Ends Once You Have Deposited 100'
+      '275.00 Chips Left Of The 100x Promo Limit. It Ends Once You Have Deposited 100'
     );
     // The amount decides who approves it, so the line under the button follows it.
     const amount = screen.getByLabelText('Amount');
@@ -573,7 +573,7 @@ describe('CashoutRequestModal Track C UX', () => {
 
   it.each([
     ['the cooldown', { cooldown_next_eligible_at: '2099-01-01T00:00:00Z' }, {}],
-    ['the 10x limit', { is_promo_only: true, promo_only_remaining_cap: 0 }, {}],
+    ['the promo cashout limit', { is_promo_only: true, promo_only_remaining_cap: 0 }, {}],
     ['the daily limit', { used_24h: 400 }, {}],
     ['the minimum', {}, { cashable: 10 }],
   ])('never says Ready while %s blocks it', async (_name, timeline, promo) => {

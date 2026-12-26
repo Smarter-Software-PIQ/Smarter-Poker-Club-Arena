@@ -1,6 +1,7 @@
 import { parsePayoutOpensAt, promoPayoutDay } from '../utils/promoPayoutGate';
 import { formatBelowMinCashoutMessage, formatCooldownActiveMessage } from '../lib/clubMinCashout';
 import { cashoutNote } from '../utils/cashoutNote';
+import { PROMO_CASHOUT_LIMIT_TIMES } from '../components/legal/promoPlayThroughTerms';
 import { formatWalletChips } from '../utils/format';
 import { validateCashoutAmount } from '../utils/cashoutAmount';
 /**
@@ -156,7 +157,7 @@ const CASHOUT_DEFINITIVE_23514: Readonly<Record<string, string>> = {
   cashier_max_cashout_exceeded: 'Amount Exceeds This Club Maximum Cash Out Per Request.',
   cashier_daily_cashout_cap_exceeded: 'Amount Exceeds This Club 24-Hour Cash Out Limit.',
   cashier_promo_account_age_min: 'Promo Players Can Cash Out 14 Days After Signup.',
-  cashier_promo_only_max_cap: 'Amount Exceeds Your Promo Cashout Limit.',
+  cashier_promo_only_max_cap: `Amount Exceeds The ${PROMO_CASHOUT_LIMIT_TIMES}x Promo Limit.`,
   cashier_wallet_balance_unverified: 'Not Enough Chips For That Cashout.',
   cashier_pending_request_exists: 'You Already Have A Pending Cashout.',
   cashier_request_already_terminal: 'That Cashout Was Already Decided.',
@@ -248,7 +249,7 @@ function definitiveCashoutRefusal(
     const left = /^\d+(?:\.\d{1,2})?$/.test(rawDetail) ? Number(rawDetail) : null;
     return new CashoutRefusedError(
       left !== null
-        ? `Amount Exceeds Your Promo Cashout Limit. You Can Still Cash Out ${formatWalletChips(left)} Chips.`
+        ? `Amount Exceeds The ${PROMO_CASHOUT_LIMIT_TIMES}x Promo Limit. You Can Still Cash Out ${formatWalletChips(left)} Chips.`
         : CASHOUT_DEFINITIVE_23514.cashier_promo_only_max_cap,
       code,
       token,

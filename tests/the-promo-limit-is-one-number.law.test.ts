@@ -34,7 +34,6 @@ const BEFORE = [
   '_a_deposit_cashed_out_unplayed_is_no_deposit.sql',
   '_owners_see_what_promos_cost_and_what_is_due.sql',
   '_every_step_of_the_promo_job_reports_its_own_failure.sql',
-  '_a_deposit_keeps_the_promo_rules_and_100_ends_the_ten_times_l.sql',
 ];
 const WORLD = `
   create table if not exists union_clubs(union_id uuid, club_id uuid);
@@ -66,9 +65,15 @@ beforeAll(() => {
   now.play(PROMO_EVENTS + PROMO_WORLD + WORLD);
   for (const step of BEFORE) now.migrate(step);
   installWhole4x(now);
+  now.play(`create table if not exists promo_notice_expiry_48h(grant_id uuid primary key,
+    notification_id uuid unique, sent_at timestamptz not null default clock_timestamp());`);
+  // In the order production installed them.
+  now.migrate('_promo_notices_say_what_the_cashier_will_do.sql');
+  now.migrate('_a_deposit_keeps_the_promo_rules_and_100_ends_the_ten_times_l.sql');
   now.play(readFileSync(join(__dirname, 'fixtures/one-promo-message-a-day/world-hub.sql'), 'utf8'));
   now.play(FOLLOW_UP);
   now.migrate('_unplayed_promo_chips_go_back_and_owners_see_who_deposits.sql');
+  now.migrate('_every_way_out_follows_the_promo_chips_after_a_deposit.sql');
   now.migrate('_promo_limits_are_the_same_for_everyone_and_the_return_job_as.sql');
   now.migrate(RULE);
 }, 240_000);
@@ -82,6 +87,13 @@ it('the database and the app hold the same limit, from the newest migration that
     [...m.sql.matchAll(/promo_only_max_cashout_multiplier\s*=\s*(\d+)/g)].map((x) => Number(x[1]))
   );
   expect(set.at(-1)).toBe(PROMO_CASHOUT_LIMIT_TIMES);
+});
+
+it('no function in force falls back to another limit, or says one', () => {
+  const said = now.play(`select string_agg(proname, ',') from pg_proc
+    where prosrc ~* 'promo_only_max_cashout_multiplier, 10\\)|max_mult[^;]{0,20}\\m10\\M|\\m10x\\M|WHERE s\\.id\\), 10\\)'
+      and prosrc ~* 'promo';`);
+  expect(said).toBe('');
 });
 
 it('a free player can cash out 100 times his promo, and not a chip more', () => {
@@ -124,4 +136,5 @@ it('every page that names the limit reads the one number', () => {
       )
     );
   expect(typed).toEqual([]);
-});
+  // Reads every source file, which a busy disk makes slow.
+}, 120_000);

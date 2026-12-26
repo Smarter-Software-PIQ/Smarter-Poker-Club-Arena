@@ -47,6 +47,7 @@ import type {
   PromoPlayThroughSummary,
 } from '../../services/PromoPlayThroughService';
 import { promoPayoutDay, promoPayoutLabel } from '../../utils/promoPayoutGate';
+import { PROMO_CASHOUT_LIMIT_TIMES } from '../legal/promoPlayThroughTerms';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import './CashoutRequestModal.css';
 import { reportError } from '../../utils/errorReporter';
@@ -1244,7 +1245,7 @@ function CashoutRequestContent({
                     {promoCapRemaining > 0 ? 'Pass' : 'Blocked'}
                   </span>
                   <span className="cro-checklist__text">
-                    {`${formatWalletChips(promoCapRemaining)} Chips Left Of Your Promo Cashout Limit${
+                    {`${formatWalletChips(promoCapRemaining)} Chips Left Of The ${PROMO_CASHOUT_LIMIT_TIMES}x Promo Limit${
                       capLiftsAt !== null && capLiftsAt > 25
                         ? `. It Ends Once You Have Deposited ${formatWalletChips(capLiftsAt)}`
                         : ''
