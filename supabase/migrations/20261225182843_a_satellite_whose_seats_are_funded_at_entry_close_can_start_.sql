@@ -43,6 +43,8 @@
 -- Function image only, one transaction, md5-guarded against the installed
 -- image (read 2026-12-25 18:2x UTC).
 BEGIN;
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '8s';
 
 DO $preimage$ BEGIN
   IF md5(pg_get_functiondef('public.trg_capture_satellite_economics_on_start()'::regprocedure))
