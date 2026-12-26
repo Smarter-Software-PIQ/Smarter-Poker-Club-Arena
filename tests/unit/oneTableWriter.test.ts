@@ -146,9 +146,12 @@ describe('Save and Start both create tables the engine can adopt', () => {
 });
 
 describe('launching a template copies the whole row', () => {
-  it('goes through the RPC, not a hand-written column list', () => {
+  it('opens the saved template in its builder, not a hand-written column list', () => {
     const admin = fs.readFileSync(path.join(SRC, 'pages/AdminDashboardPage.tsx'), 'utf8');
-    expect(admin).toContain('fn_launch_table_from_template');
+    // The builder owns the whole row. The RPC read tables marked as templates,
+    // and nothing marks one: every launch ended in Template Not Found.
+    expect(admin).toContain('templateBuilderPath');
+    expect(admin).not.toContain('fn_launch_table_from_template');
     // The old eight-field copy is gone. Its tell was a `.from('tables')`
     // insert in this file at all.
     expect(tableInserters()).not.toContain('src/pages/AdminDashboardPage.tsx');

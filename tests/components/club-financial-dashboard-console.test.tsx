@@ -88,6 +88,12 @@ vi.mock('../../src/lib/supabase', () => {
     or() {
       return this;
     }
+    in() {
+      return this;
+    }
+    not() {
+      return this;
+    }
     maybeSingle() {
       return Promise.resolve(m.tableResponse(this.table));
     }

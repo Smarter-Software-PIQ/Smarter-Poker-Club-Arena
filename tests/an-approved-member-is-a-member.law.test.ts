@@ -5,30 +5,80 @@ import { describe, expect, it } from 'vitest';
 // club_members.status says 'active', or 'approved' on older rows, for the same
 // thing. On 2026-12-25 four functions asked for 'active' alone and left the
 // older members out of notices, agent trees and club counts.
+// The first scan looked for `cm.status = 'active'` and so missed the same check
+// written bare or as COALESCE(status, 'active') = 'active'. A co owner stored as
+// approved was refused by both admin checks because of it.
 const FIX = '20261225194134_an_approved_member_is_a_member_everywhere.sql';
-const NAMES = [
-  'ca_club_my_downline',
-  'fn_bbj_notify_thresholds',
-  'fn_refresh_club_activity_counts',
-  'mtt_branding_policy',
+// Private tournaments and tables admit 'active' only, and the engine tests the
+// same rule (aTournamentChannelNeedsTheLobbysReadRule). Change both or neither.
+const PRIVATE_GAMES = [
+  'is_club_member',
+  'fn_ca_can_read_tournament_roster',
+  'fn_ca_can_read_table_chat',
+  'fn_ca_satellite_award_plan',
+  'fn_ca_satellite_projected_plan',
 ];
-const ONE_WORD = /\b(?:cm|m|child|club_members)\.status\s*=\s*'(?:active|approved)'/;
+const oneWord = (column: string) =>
+  new RegExp(
+    `(?<![\\w.])(?:COALESCE\\(\\s*)?${column}(?:::text)?(?:\\s*,\\s*'active'\\s*\\))?\\s*=\\s*'(?:active|approved)'`,
+    'i'
+  );
+
+/** The functions in `sql` that ask club_members for one of the two words. */
+function asksForOneWord(sql: string): string[] {
+  const found: string[] = [];
+  const code = sql.replace(/--.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const [, name, , body] of code.matchAll(
+    /FUNCTION\s+(?:\w+\.)?(\w+)\s*\([\s\S]*?\bAS\s+(\$\w*\$)([\s\S]*?)\2/gi
+  )) {
+    for (const from of body.matchAll(
+      /\b(?:FROM|JOIN)\s+(?:public\.)?club_members(?:\s+(?:AS\s+)?(?!WHERE\b|ON\b|JOIN\b|USING\b)(\w+))?/gi
+    )) {
+      // To the end of this query: its closing bracket, or the statement's end.
+      let depth = 0;
+      let end = from.index!;
+      for (; end < body.length && depth >= 0 && body[end] !== ';'; end++) {
+        if (body[end] === '(') depth++;
+        else if (body[end] === ')') depth--;
+      }
+      const query = body.slice(from.index!, end);
+      const alias = from[1];
+      if (oneWord(alias ? `${alias}\\.status` : 'status').test(query)) found.push(name);
+    }
+  }
+  return [...new Set(found)];
+}
 
 describe('an approved member is a member', () => {
-  it('no later body of the four functions goes back to one word', () => {
+  it('sees every way the check has been written, and only on club_members', () => {
+    const fn = (where: string) =>
+      `CREATE FUNCTION public.f(a uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT EXISTS (${where}) $$;`;
+    for (const bad of [
+      "SELECT 1 FROM public.club_members cm WHERE cm.status = 'active'",
+      "SELECT 1 FROM club_members WHERE club_id = a AND status = 'active'",
+      "SELECT 1 FROM club_members m WHERE COALESCE(m.status, 'active') = 'active'",
+      "SELECT 1 FROM public.club_members WHERE COALESCE(status,'active')='approved'",
+    ])
+      expect(asksForOneWord(fn(bad)), bad).toEqual(['f']);
+    for (const good of [
+      "SELECT 1 FROM club_members m WHERE m.status IN ('active','approved')",
+      "SELECT 1 FROM club_members m WHERE m.membership_lifecycle_status = 'active'",
+      "SELECT 1 FROM club_members m JOIN agents a ON a.user_id = m.user_id AND a.status = 'active'",
+      "SELECT 1 FROM agents WHERE status = 'active'",
+    ])
+      expect(asksForOneWord(fn(good)), good).toEqual([]);
+  });
+
+  it('no later function asks club_members for one of the two words', () => {
     const later = readdirSync('supabase/migrations').filter(
       (name) => /^\d{14}_.*\.sql$/.test(name) && name > FIX
     );
-    for (const file of later) {
-      const sql = readFileSync(`supabase/migrations/${file}`, 'utf8');
-      for (const name of NAMES) {
-        const body = new RegExp(
-          `FUNCTION\\s+(?:public\\.)?${name}\\s*\\([\\s\\S]*?\\bAS\\s+(\\$\\w*\\$)([\\s\\S]*?)\\1`,
-          'i'
-        ).exec(sql)?.[2];
-        if (body) expect(ONE_WORD.test(body), `${file}: ${name}`).toBe(false);
-      }
-    }
+    const asks = later.flatMap((file) =>
+      asksForOneWord(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+        .filter((name) => !PRIVATE_GAMES.includes(name))
+        .map((name) => `${file}: ${name}`)
+    );
+    expect(asks).toEqual([]);
   });
 
   it('no screen or server file asks club_members for one of the two words', () => {

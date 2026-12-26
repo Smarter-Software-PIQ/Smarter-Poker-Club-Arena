@@ -39,6 +39,14 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { readCashierMintScope } from '../services/cashierMintScope';
 import { countInactiveMembers } from '../services/clubInactivity';
+import {
+  HEALTH_WEIGHTS,
+  countLiveTables,
+  membersSeenThisWeek,
+  readClubWeek,
+  scoreClubHealth,
+  type HealthReadings,
+} from '../services/clubHealth';
 import WalletCashierModal from '../components/wallet/WalletCashierModal';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
@@ -99,24 +107,7 @@ type AdminTab =
   | 'settings';
 
 // ── Admin Dashboard Types ───────────────────────────────────────
-interface HealthBreakdown {
-  activePlayers?: { score: number; active: number; total: number };
-  rakeTrend?: { score: number; thisWeek: number };
-  agentEngagement?: { score: number; active: number; total: number };
-  playerAcquisition?: { score: number; newThisMonth: number };
-  cashoutVelocity?: { score: number; cashouts: number; buyins: number };
-}
-interface HealthData {
-  healthScore: number;
-  color: string;
-  status: string;
-  trend: string;
-  breakdown: HealthBreakdown;
-}
-interface VolumeStats {
-  totalVolume: number;
-  byActionType: Record<string, { volume: number; count: number }>;
-}
+type HealthData = ReturnType<typeof scoreClubHealth> & { readings: HealthReadings };
 
 interface AuditLogRow {
   id: string;
@@ -145,22 +136,6 @@ interface Recommendation {
   title: string;
   desc: string;
 }
-interface TableRow {
-  id: string;
-  current_players: number;
-  status: string;
-  total_hands_dealt?: number;
-}
-interface SessionRow {
-  total_hands: number;
-  net_result: number;
-  duration_minutes: number;
-}
-interface ClubMemberRow {
-  user_id: string;
-  is_active?: boolean;
-  role: string;
-}
 interface ProfileRow {
   id: string;
   username: string;
@@ -172,18 +147,15 @@ interface SettlementPeriod {
   status: string;
   start_at: string;
   end_at?: string | null;
-  total_volume?: number;
 }
 interface TableTemplate {
   id: string;
   name?: string;
   game_type?: string;
-  small_blind?: number;
-  big_blind?: number;
-  max_players?: number;
+  game_mode?: string | null;
+  /** What the builder saved. Stakes and seats live here, not in columns. */
+  config?: { smallBlind?: number; bigBlind?: number; maxPlayers?: number; buyIn?: number } | null;
   schedule_enabled?: boolean;
-  min_buy_in?: number;
-  max_buy_in?: number;
 }
 interface HierarchyNode {
   user_id: string;
@@ -237,7 +209,6 @@ function Meter({
 // ═══════════════════════════════════════════════════════════════════════════════
 export function DashboardTab({ clubId }: { clubId: string }) {
   const [health, setHealth] = useState<HealthData | null>(null);
-  const [stats, setStats] = useState<VolumeStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const isMounted = useIsMounted();
@@ -269,173 +240,59 @@ export function DashboardTab({ clubId }: { clubId: string }) {
 
       // Parallel: club health metrics + audit stats + acquisition + cashout velocity
       const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      const [membersRes, tablesRes, rakeRes, newMembersRes, totalCashoutsRes, approvedCashoutsRes] =
+      const counted = async (
+        read: () => PromiseLike<{ count: number | null; error: unknown }>
+      ): Promise<number> => {
+        const { count, error } = await retryFetch(() => read().then((r) => r), {
+          maxRetries: 2,
+          isMountedRef: isMounted,
+        });
+        if (error) throw error;
+        return count ?? 0;
+      };
+      const currentMembers = () =>
+        supabase
+          .from('club_members')
+          .select('user_id', { count: 'exact', head: true })
+          .eq('club_id', uuid)
+          .eq('membership_lifecycle_status', 'active')
+          .in('status', ['active', 'approved']);
+      const cashouts = () =>
+        supabase
+          .from('cashout_requests')
+          .select('id', { count: 'exact', head: true })
+          .eq('club_id', uuid)
+          .gte('created_at', thirtyDaysAgo);
+      const [week, members, agents, liveTables, joinedInMonth, cashoutsAsked, cashoutsPaid] =
         await Promise.all([
-          retryFetch(
-            () =>
-              supabase
-                .from('club_members')
-                .select('user_id, role, is_active')
-                .eq('club_id', uuid)
-                .then((r) => r),
-            { maxRetries: 2, isMountedRef: isMounted }
-          ),
-          retryFetch(
-            () =>
-              supabase
-                .from('tables')
-                .select('id, current_players, status')
-                .or(gamesScope)
-                .then((r) => r),
-            { maxRetries: 2, isMountedRef: isMounted }
-          ),
-          retryFetch(
-            () =>
-              supabase
-                .from('player_stats')
-                .select('total_rake')
-                .eq('club_id', uuid)
-                .then((r) => r),
-            { maxRetries: 2, isMountedRef: isMounted }
-          ),
-          // New members in last 30 days (for Player Acquisition metric — head-only exact count)
-          retryFetch(
-            () =>
-              supabase
-                .from('club_members')
-                .select('user_id', { count: 'exact', head: true })
-                .eq('club_id', uuid)
-                .gte('created_at', thirtyDaysAgo)
-                .then((r) => r),
-            { maxRetries: 2, isMountedRef: isMounted }
-          ),
-          // Cashout requests (for Cashout Velocity metric — head-only exact counts)
-          retryFetch(
-            () =>
-              supabase
-                .from('cashout_requests')
-                .select('id', { count: 'exact', head: true })
-                .eq('club_id', uuid)
-                .gte('created_at', thirtyDaysAgo)
-                .then((r) => r),
-            { maxRetries: 2, isMountedRef: isMounted }
-          ),
-          retryFetch(
-            () =>
-              supabase
-                .from('cashout_requests')
-                .select('id', { count: 'exact', head: true })
-                .eq('club_id', uuid)
-                .in('status', ['approved', 'completed'])
-                .gte('created_at', thirtyDaysAgo)
-                .then((r) => r),
-            { maxRetries: 2, isMountedRef: isMounted }
-          ),
+          readClubWeek(uuid),
+          membersSeenThisWeek(uuid),
+          counted(() => currentMembers().in('role', ['agent', 'super_agent', 'sub_agent'])),
+          countLiveTables(gamesScope),
+          counted(() => currentMembers().gte('created_at', thirtyDaysAgo)),
+          counted(() => cashouts()),
+          counted(() => cashouts().in('status', ['approved', 'completed'])),
         ]);
-
       if (!isCurrent()) return;
 
-      const queryError =
-        membersRes.error ||
-        tablesRes.error ||
-        rakeRes.error ||
-        newMembersRes.error ||
-        totalCashoutsRes.error ||
-        approvedCashoutsRes.error;
-      if (queryError) {
-        reportError(queryError, 'AdminDashboardPage.DashboardTab.load');
-        throw queryError;
-      }
-
-      const members = membersRes.data || [];
-      const tables = tablesRes.data || [];
-      const rakeData = rakeRes.data || [];
-
-      const totalMembers = members.length;
-      const activeMembers = members.filter(
-        (m: { is_active?: boolean }) => m.is_active !== false
-      ).length;
-      const activeTables = tables.filter((t: { status?: string }) => t.status === 'active').length;
-      const agents = members.filter((m: { role?: string }) =>
-        ['agent', 'super_agent', 'sub_agent'].includes(m.role || '')
-      );
-      const totalRake = chipCents(
-        rakeData.reduce((sum: number, r: { total_rake?: number }) => sum + (r.total_rake || 0), 0)
-      );
-
-      // Player Acquisition (new members in last 30 days)
-      const newThisMonth = newMembersRes.count ?? 0;
-      const acquisitionScore = Math.min(100, newThisMonth * 10); // 10 new = 100%
-
-      // Cashout Velocity (ratio of cashouts to total members — healthy clubs have moderate cashouts)
-      const totalCashouts = totalCashoutsRes.count ?? 0;
-      const approvedCashouts = approvedCashoutsRes.count ?? 0;
-      // Healthy velocity: some cashouts relative to member count (too many = bleeding, zero = stagnant)
-      const cashoutRatio = totalMembers > 0 ? totalCashouts / totalMembers : 0;
-      const cashoutScore =
-        cashoutRatio > 0.5
-          ? Math.max(20, 100 - cashoutRatio * 100)
-          : cashoutRatio > 0
-            ? Math.min(100, cashoutRatio * 200)
-            : totalMembers > 0
-              ? 30
-              : 50; // No cashouts with members = growing phase
-
-      // Calculate health score
-      const playerScore =
-        totalMembers > 0 ? Math.min(100, (activeMembers / totalMembers) * 100) : 0;
-      const agentScore = agents.length > 0 ? Math.min(100, agents.length * 20) : 0;
-      const tableScore = activeTables > 0 ? Math.min(100, activeTables * 25) : 0;
-      const rakeScore = totalRake > 0 ? Math.min(100, (totalRake / 1000) * 100) : 0;
-      const healthScore = Math.round(
-        playerScore * 0.4 +
-          rakeScore * 0.2 +
-          agentScore * 0.15 +
-          tableScore * 0.15 +
-          acquisitionScore * 0.05 +
-          cashoutScore * 0.05
-      );
-
-      const color = healthScore >= 70 ? 'green' : healthScore >= 40 ? 'yellow' : 'red';
-      const status =
-        healthScore >= 70 ? 'Healthy' : healthScore >= 40 ? 'Needs Attention' : 'Critical';
-
-      const nextHealth: HealthData = {
-        healthScore: Math.min(100, healthScore),
-        color,
-        status,
-        trend: 'stable',
-        breakdown: {
-          activePlayers: {
-            score: Math.round(playerScore),
-            active: activeMembers,
-            total: totalMembers,
-          },
-          rakeTrend: { score: Math.round(rakeScore), thisWeek: totalRake },
-          agentEngagement: {
-            score: Math.round(agentScore),
-            active: agents.length,
-            total: agents.length,
-          },
-          playerAcquisition: { score: Math.round(acquisitionScore), newThisMonth },
-          cashoutVelocity: {
-            score: Math.round(cashoutScore),
-            cashouts: totalCashouts,
-            buyins: approvedCashouts,
-          },
+      const readings: HealthReadings = {
+        week: {
+          ...week,
+          income: chipCents(week.income),
+          incomeBefore: chipCents(week.incomeBefore),
         },
+        ...members,
+        agents,
+        liveTables,
+        joinedInMonth,
+        cashoutsAsked,
+        cashoutsPaid,
       };
+      const nextHealth: HealthData = { ...scoreClubHealth(readings), readings };
       healthRef.current = nextHealth;
       setHealth(nextHealth);
-
-      setStats({
-        totalVolume: totalRake,
-        byActionType: {
-          rake: { volume: totalRake, count: rakeData.length },
-          tables: { volume: activeTables, count: tables.length },
-        },
-      });
     } catch (err: unknown) {
+      reportError(err, 'AdminDashboardPage.DashboardTab.load');
       if (isCurrent())
         setLoadError(
           err instanceof Error
@@ -460,7 +317,6 @@ export function DashboardTab({ clubId }: { clubId: string }) {
     rerunRequestedRef.current = false;
     healthRef.current = null;
     setHealth(null);
-    setStats(null);
     setLoadError(null);
     setLoading(true);
     void load();
@@ -606,7 +462,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
 
   const colorMap: Record<string, string> = { green: '#31A24C', yellow: '#F5A623', red: '#FA383E' };
   const hColor = colorMap[health.color] || '#31A24C';
-  const bd = health.breakdown || {};
+  const { parts, readings } = health;
 
   return (
     <div className="admin-tab-content">
@@ -631,7 +487,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
             style={{ borderColor: hColor, boxShadow: `0 0 30px ${hColor}33` }}
           >
             <span className="admin-health-score" style={{ color: hColor }}>
-              {health.healthScore}
+              {health.score}
             </span>
           </div>
           <div className="admin-health-status" style={{ color: hColor }}>
@@ -643,69 +499,61 @@ export function DashboardTab({ clubId }: { clubId: string }) {
         {/* Breakdown Meters */}
         <div className="admin-card">
           <h3 className="admin-card-title">Health Metrics Breakdown</h3>
-          {bd.activePlayers && (
-            <Meter
-              label="Active Players (40%)"
-              score={bd.activePlayers.score}
-              color="#31A24C"
-              detail={`${bd.activePlayers.active} / ${bd.activePlayers.total}`}
-            />
-          )}
-          {bd.rakeTrend && (
-            <Meter
-              label="Rake Trend (20%)"
-              score={bd.rakeTrend.score}
-              color="#F5A623"
-              detail={`This week: ${fmtChips(bd.rakeTrend.thisWeek)}`}
-            />
-          )}
-          {bd.agentEngagement && (
-            <Meter
-              label="Agent Engagement (15%)"
-              score={bd.agentEngagement.score}
-              color="#4599FF"
-              detail={`${bd.agentEngagement.active} / ${bd.agentEngagement.total} active`}
-            />
-          )}
-          {bd.playerAcquisition && (
-            <Meter
-              label="Player Acquisition (15%)"
-              score={bd.playerAcquisition.score}
-              color="#a855f7"
-              detail={`${bd.playerAcquisition.newThisMonth} new this month`}
-            />
-          )}
-          {bd.cashoutVelocity && (
-            <Meter
-              label="Cashout Velocity (10%)"
-              score={bd.cashoutVelocity.score}
-              color="var(--text-primary)"
-              detail={`${bd.cashoutVelocity.cashouts} outs vs ${bd.cashoutVelocity.buyins} ins`}
-            />
-          )}
+          <Meter
+            label={`Members Seen In 7 Days (${HEALTH_WEIGHTS.players}%)`}
+            score={parts.players}
+            color="#31A24C"
+            detail={`${fmt(health.active)} Of ${fmt(readings.total)}`}
+          />
+          <Meter
+            label={`Rake And Fees (${HEALTH_WEIGHTS.income}%)`}
+            score={parts.income}
+            color="#F5A623"
+            detail={`${fmtChips(readings.week.income)} In 7 Days`}
+          />
+          <Meter
+            label={`Agents (${HEALTH_WEIGHTS.agents}%)`}
+            score={parts.agents}
+            color="#4599FF"
+            detail={`${fmt(readings.agents)} ${readings.agents === 1 ? 'Agent' : 'Agents'}`}
+          />
+          <Meter
+            label={`Live Tables (${HEALTH_WEIGHTS.tables}%)`}
+            score={parts.tables}
+            color="#22d3ee"
+            detail={`${fmt(readings.liveTables)} Open Now`}
+          />
+          <Meter
+            label={`New Members (${HEALTH_WEIGHTS.joined}%)`}
+            score={parts.joined}
+            color="#a855f7"
+            detail={`${fmt(readings.joinedInMonth)} In 30 Days`}
+          />
+          <Meter
+            label={`Cash Outs (${HEALTH_WEIGHTS.cashouts}%)`}
+            score={parts.cashouts}
+            color="var(--text-primary)"
+            detail={`${fmt(readings.cashoutsPaid)} Paid Of ${fmt(readings.cashoutsAsked)} Asked, 30 Days`}
+          />
         </div>
       </div>
 
-      {/* Volume Stats */}
-      {stats && (
-        <div className="admin-card" style={{ marginTop: '24px' }}>
-          <h3 className="admin-card-title">
-            <span>Recent Activity Volume</span>
-            <span style={{ color: '#31A24C', fontSize: '18px' }}>
-              Total Vol: {fmtChips(stats.totalVolume)}
-            </span>
-          </h3>
-          <div className="admin-stats-grid">
-            {Object.entries(stats.byActionType || {}).map(([type, data]) => (
-              <div key={type} className="admin-stat-card">
-                <div className="admin-stat-label">{toTitleCase(type)}</div>
-                <div className="admin-stat-value">{fmtChips(data.volume)}</div>
-                <div className="admin-stat-detail">{fmt(data.count)} Transactions</div>
-              </div>
-            ))}
-          </div>
+      <div className="admin-card" style={{ marginTop: '24px' }}>
+        <h3 className="admin-card-title">Last 7 Days</h3>
+        <div className="admin-stats-grid">
+          {[
+            ['Rake And Fees', fmtChips(readings.week.income)],
+            ['The 7 Days Before', fmtChips(readings.week.incomeBefore)],
+            ['Raked Hands', fmt(readings.week.rakedHands)],
+            ['Seated Now', fmt(readings.week.seatedNow)],
+          ].map(([label, value]) => (
+            <div key={label} className="admin-stat-card">
+              <div className="admin-stat-label">{label}</div>
+              <div className="admin-stat-value">{value}</div>
+            </div>
+          ))}
         </div>
-      )}
+      </div>
 
       {/* Cash Floor & Lightning Pool Operations Telemetry */}
       <CashFloorOpsCard clubId={clubId} />
@@ -2012,11 +1860,13 @@ function HierarchyTab({ clubId }: { clubId: string }) {
 function SettlementHistoryTab({ clubId }: { clubId: string }) {
   const [periods, setPeriods] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const isMounted = useIsMounted();
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const uuid = await resolveClubUUID(clubId);
       const { data, error } = await supabase
         .from('settlement_periods')
@@ -2027,7 +1877,9 @@ function SettlementHistoryTab({ clubId }: { clubId: string }) {
       if (error) throw error;
       if (isMounted.current) setPeriods(data || []);
     } catch (err) {
-      console.warn('[AdminDash/Settlement] Periods load failed:', err);
+      reportError(err, 'AdminDashboardPage.SettlementHistoryTab.load');
+      if (isMounted.current)
+        setLoadError(safeErrorMessage(err, 'Could Not Load Settlement History'));
     } finally {
       if (isMounted.current) setLoading(false);
     }
@@ -2049,7 +1901,14 @@ function SettlementHistoryTab({ clubId }: { clubId: string }) {
   return (
     <div className="admin-tab-content">
       <h3 className="admin-card-title">Settlement History</h3>
-      {periods.length === 0 ? (
+      {loadError ? (
+        <div className="admin-error-state" role="alert">
+          <div className="admin-error-msg">{loadError}</div>
+          <button onClick={() => void load()} className="admin-btn admin-btn-primary">
+            ↻ Retry
+          </button>
+        </div>
+      ) : periods.length === 0 ? (
         <div className="admin-empty-state">
           <span className="sc-label sc-ink--muted">Nothing Settled</span>
           <span>No Settlement Periods Yet.</span>
@@ -2084,10 +1943,6 @@ function SettlementHistoryTab({ clubId }: { clubId: string }) {
                   <dd className="ac-fact__value sc-ink--silver">
                     {p.end_at ? formatDate(p.end_at) : 'Active'}
                   </dd>
-                </div>
-                <div className="ac-fact">
-                  <dt className="ac-fact__label sc-label sc-ink--blue">Volume</dt>
-                  <dd className="ac-fact__value sc-ink--gold">{fmtChips(p.total_volume || 0)}</dd>
                 </div>
               </dl>
             </li>
@@ -2302,28 +2157,23 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
         // P2-1: union games carry the union container as club_id
         const gamesScope = await clubGamesOrFilter(uuid);
         // Generate recommendations based on club state
-        /* `count: 'exact'` removed from both queries 2026-08-26. Neither count was
-           ever destructured - only `data` is - and the code below works off
-           `mems.length` and `anns.length`. An exact count is not free: PostgREST
-           runs a SECOND full scan of the same predicate to produce it, and on
-           club_members that scan goes through four RLS policies. It was paying
-           twice for a number nothing read. */
-        const [
-          { data: members, error: membersErr },
-          { data: tables, error: tablesErr },
-          { data: anns, error: annsErr },
-        ] = await Promise.all([
-          supabase.from('club_members').select('user_id, is_active, role').eq('club_id', uuid),
-          supabase.from('tables').select('id, current_players, status').or(gamesScope),
-          supabase.from('club_announcements').select('id').eq('club_id', uuid),
+        const currentMembers = () =>
+          supabase
+            .from('club_members')
+            .select('user_id', { count: 'exact', head: true })
+            .eq('club_id', uuid)
+            .eq('membership_lifecycle_status', 'active')
+            .in('status', ['active', 'approved']);
+        const [inPlay, membersRes, agentsRes, { data: anns, error: annsErr }] = await Promise.all([
+          countLiveTables(gamesScope, true),
+          currentMembers(),
+          currentMembers().in('role', ['agent', 'super_agent', 'sub_agent']),
+          supabase.from('club_announcements').select('id').eq('club_id', uuid).limit(1),
         ]);
-        const queryErr = membersErr || tablesErr || annsErr;
-        if (queryErr) {
-          reportError(queryErr, 'AdminDashboardPage.RecommendationsTab.load');
-          throw queryErr;
-        }
-        const mems = members || [];
-        const tbls = tables || [];
+        const queryErr = membersRes.error || agentsRes.error || annsErr;
+        if (queryErr) throw queryErr;
+        const memberCount = membersRes.count ?? 0;
+        const agentCount = agentsRes.count ?? 0;
         const recommendations: Recommendation[] = [];
 
         // Check player engagement
@@ -2342,14 +2192,11 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
         }
 
         // Check table activity
-        const activeTbls = tbls.filter(
-          (t: TableRow) => t.status === 'active' && (t.current_players || 0) > 0
-        );
-        if (tbls.length > 0 && activeTbls.length === 0) {
+        if (inPlay === 0) {
           recommendations.push({
             severity: 'critical',
             title: 'No Active Tables',
-            desc: 'All tables are empty. Consider scheduling a game or sending notifications to your players.',
+            desc: 'Nobody is seated at any table. Consider scheduling a game or sending notifications to your players.',
           });
         }
 
@@ -2366,10 +2213,7 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
         }
 
         // Check agent coverage
-        const agentCount = mems.filter((m: ClubMemberRow) =>
-          ['agent', 'super_agent', 'sub_agent'].includes(m.role)
-        ).length;
-        if (mems.length > 20 && agentCount === 0) {
+        if (memberCount > 20 && agentCount === 0) {
           recommendations.push({
             severity: 'warning',
             title: 'No Agents',
@@ -2451,12 +2295,38 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 // TAB 10: TABLE TEMPLATES
 // ═══════════════════════════════════════════════════════════════════════════════
+const isTournamentTemplate = (tmpl: TableTemplate) =>
+  tmpl.game_mode === 'mtt' || tmpl.game_mode === 'sng';
+
+function templateFacts({ config, ...tmpl }: TableTemplate): string {
+  const stakes =
+    config?.smallBlind && config?.bigBlind ? `${config.smallBlind}/${config.bigBlind}` : null;
+  return [
+    (tmpl.game_type || 'NLH').toUpperCase(),
+    isTournamentTemplate(tmpl) ? tmpl.game_mode!.toUpperCase() : stakes,
+    config?.maxPlayers ? `${config.maxPlayers} Seats` : null,
+    tmpl.schedule_enabled ? 'Scheduled' : null,
+  ]
+    .filter(Boolean)
+    .join(' • ');
+}
+
+/** The builder that saved a template is the one that can start it: it checks who
+ *  may create games and what the variant allows. The old Launch looked for the
+ *  template in a table nothing has written to since 2026-08-27, and always failed. */
+export function templateBuilderPath(clubId: string, tmpl: TableTemplate): string {
+  const base = `/clubs/${clubId}/create-table`;
+  if (!isTournamentTemplate(tmpl)) return base;
+  return `${base}/${(tmpl.game_type || 'nlh').toLowerCase()}?template=${tmpl.id}&mode=${tmpl.game_mode}`;
+}
+
 function TemplatesTab({ clubId }: { clubId: string }) {
   const [templates, setTemplates] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const isMounted = useIsMounted();
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     try {
@@ -2465,8 +2335,9 @@ function TemplatesTab({ clubId }: { clubId: string }) {
       const uuid = await resolveClubUUID(clubId);
       const { data, error } = await supabase
         .from('table_templates')
-        .select('id, name, game_type, game_mode, config, club_id, created_at')
+        .select('id, name, game_type, game_mode, config, schedule_enabled, created_at')
         .eq('club_id', uuid)
+        .eq('is_deleted', false)
         .order('created_at', { ascending: false });
       if (error) throw error;
       if (isMounted.current) setTemplates(data || []);
@@ -2534,49 +2405,15 @@ function TemplatesTab({ clubId }: { clubId: string }) {
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '14px' }}>{tmpl.name || 'Template'}</div>
                   <div className="admin-text-secondary" style={{ fontSize: '12px' }}>
-                    {tmpl.game_type || 'NLH'} • {tmpl.small_blind}/{tmpl.big_blind} •{' '}
-                    {tmpl.max_players || 9} Seats
-                    {tmpl.schedule_enabled && ' • Scheduled'}
+                    {templateFacts(tmpl)}
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: '6px' }}>
                   <button
-                    onClick={async () => {
-                      setActionError(null);
-                      try {
-                        /**
-                         * LAUNCH COPIES THE WHOLE ROW (2026-08-25).
-                         *
-                         * This used to hand-copy EIGHT fields out of a row with
-                         * over a hundred columns, so every rule the host had
-                         * configured on the template - straddle, bomb pots,
-                         * ante, insurance, run it twice, cap, no-rathole,
-                         * VIP-only, all of it - was silently discarded. A
-                         * launched template was a plain table wearing the
-                         * template's name.
-                         *
-                         * fn_launch_table_from_template copies the row and
-                         * overrides only identity and live state, so a column
-                         * added tomorrow is carried without anyone remembering
-                         * to add it here. It also checks club staff itself,
-                         * which the client-side insert never could.
-                         */
-                        const { data: newId, error: insErr } = await supabase.rpc(
-                          'fn_launch_table_from_template',
-                          { p_template_id: tmpl.id }
-                        );
-                        if (insErr) throw insErr;
-                        masterBus.emit('TABLE_CREATED', {
-                          tableId: (newId as string) || '',
-                          clubId,
-                        });
-                      } catch (e: unknown) {
-                        setActionError(`Launch Failed: ${safeErrorMessage(e)}`);
-                      }
-                    }}
+                    onClick={() => navigate(templateBuilderPath(clubId, tmpl))}
                     className="admin-btn admin-btn-success admin-btn-sm"
                   >
-                    Launch
+                    Open In Builder
                   </button>
                   <button
                     onClick={async () => {
@@ -2621,6 +2458,7 @@ function TemplatesTab({ clubId }: { clubId: string }) {
 function AnalyticsTab({ clubId }: { clubId: string }) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const isMounted = useIsMounted();
 
   useEffect(() => {
@@ -2629,63 +2467,38 @@ function AnalyticsTab({ clubId }: { clubId: string }) {
         const uuid = await resolveClubUUID(clubId);
         // P2-1: union games carry the union container as club_id
         const gamesScope = await clubGamesOrFilter(uuid);
-        const [
-          { count: memberCount, error: membersErr },
-          { data: tables, error: tablesErr },
-          { data: sessions, error: sessionsErr },
-        ] = await Promise.all([
-          supabase
-            .from('club_members')
-            .select('user_id', { count: 'exact', head: true })
-            .eq('club_id', uuid),
-          supabase
-            .from('tables')
-            .select('id, current_players, status, total_hands_dealt:hands_dealt')
-            .or(gamesScope),
+        const [week, liveTables, seatedTables, sessionsRes] = await Promise.all([
+          readClubWeek(uuid),
+          countLiveTables(gamesScope),
+          countLiveTables(gamesScope, true),
           supabase
             .from('player_sessions')
-            .select('total_hands, net_result, duration_minutes')
+            .select('duration_minutes', { count: 'exact' })
             .eq('club_id', uuid)
             .gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString())
             .order('created_at', { ascending: false })
-            .limit(2000),
+            .limit(1000),
         ]);
-        const analyticsErr = membersErr || tablesErr || sessionsErr;
-        if (analyticsErr) {
-          reportError(analyticsErr, 'AdminDashboardPage.AnalyticsTab.load');
-          throw analyticsErr;
-        }
-
-        const tbls = tables || [];
-        const sess = sessions || [];
-        const totalHands = tbls.reduce(
-          (s: number, t: TableRow) => s + (t.total_hands_dealt || 0),
+        if (sessionsRes.error) throw sessionsRes.error;
+        const sess = sessionsRes.data || [];
+        const minutes = sess.reduce(
+          (all: number, one: { duration_minutes: number | null }) =>
+            all + (one.duration_minutes || 0),
           0
         );
-        const totalSessionHands = sess.reduce(
-          (s: number, se: SessionRow) => s + (se.total_hands || 0),
-          0
-        );
-        const avgDuration =
-          sess.length > 0
-            ? Math.round(
-                sess.reduce((s: number, se: SessionRow) => s + (se.duration_minutes || 0), 0) /
-                  sess.length
-              )
-            : 0;
-
         if (isMounted.current)
           setData({
-            totalMembers: memberCount || 0,
-            totalTables: tbls.length,
-            activeTables: tbls.filter((t: TableRow) => t.status === 'active').length,
-            totalHandsDealt: totalHands,
-            weeklyHands: totalSessionHands,
-            weeklySessions: sess.length,
-            avgSessionMinutes: avgDuration,
+            totalMembers: week.members,
+            liveTables,
+            seatedTables,
+            seatedNow: week.seatedNow,
+            weeklyHands: week.rakedHands,
+            weeklySessions: sessionsRes.count ?? sess.length,
+            avgSessionMinutes: sess.length ? Math.round(minutes / sess.length) : 0,
           });
       } catch (err) {
-        console.warn('[AdminDash/Analytics] Load failed:', err);
+        reportError(err, 'AdminDashboardPage.AnalyticsTab.load');
+        if (isMounted.current) setLoadError(safeErrorMessage(err, 'Could Not Load Analytics'));
       } finally {
         if (isMounted.current) setLoading(false);
       }
@@ -2698,7 +2511,14 @@ function AnalyticsTab({ clubId }: { clubId: string }) {
         <div className="admin-skeleton" style={{ height: '300px' }} />
       </div>
     );
-  if (!data) return null;
+  if (!data)
+    return (
+      <div className="admin-tab-content">
+        <div className="admin-error-state" role="alert">
+          <div className="admin-error-msg">{loadError || 'Could Not Load Analytics'}</div>
+        </div>
+      </div>
+    );
 
   return (
     <div className="admin-tab-content">
@@ -2711,19 +2531,19 @@ function AnalyticsTab({ clubId }: { clubId: string }) {
           </div>
         </div>
         <div className="admin-stat-card">
-          <div className="admin-stat-label">Total Tables</div>
-          <div className="admin-stat-value">{fmt(data.totalTables)}</div>
+          <div className="admin-stat-label">Tables Open</div>
+          <div className="admin-stat-value">{fmt(data.liveTables)}</div>
         </div>
         <div className="admin-stat-card">
-          <div className="admin-stat-label">Active Tables</div>
+          <div className="admin-stat-label">Tables With Players</div>
           <div className="admin-stat-value" style={{ color: '#31A24C' }}>
-            {fmt(data.activeTables)}
+            {fmt(data.seatedTables)}
           </div>
         </div>
         <div className="admin-stat-card">
-          <div className="admin-stat-label">Total Hands Dealt</div>
+          <div className="admin-stat-label">Members Seated Now</div>
           <div className="admin-stat-value" style={{ color: '#F7C52A' }}>
-            {fmt(data.totalHandsDealt)}
+            {fmt(data.seatedNow)}
           </div>
         </div>
       </div>
@@ -2732,7 +2552,7 @@ function AnalyticsTab({ clubId }: { clubId: string }) {
       </h4>
       <div className="admin-stats-grid">
         <div className="admin-stat-card">
-          <div className="admin-stat-label">Weekly Hands</div>
+          <div className="admin-stat-label">Raked Hands</div>
           <div className="admin-stat-value" style={{ color: '#4599FF' }}>
             {fmt(data.weeklyHands)}
           </div>
