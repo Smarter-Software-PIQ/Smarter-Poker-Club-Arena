@@ -2988,6 +2988,20 @@ groups:
             stale or missing mean the row is gone or past the audited window.
           runbook: docs/changelog/2026-09-12-a-lease-that-is-not-renewed-says-so.md
 
+      # The heartbeat session read 0 through two incidents (2026-09-22 and
+      # 2026-09-26) and nothing said so. It is on today (1, every heartbeat
+      # dedicated); this speaks if a release or a host change turns it off.
+      - alert: LeaseHeartbeatSessionNotConfigured
+        expr: min(poker_lease_heartbeat_session_enabled) == 0
+        for: 30m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: 'The dedicated lease heartbeat session has been off for 30 minutes'
+          description: 'Every lease renewal is riding the same connection pool as game traffic, the condition behind the 2026-09-22 and 2026-09-26 incidents. Compare poker_lease_heartbeat_statements_total by transport, then check the engine host has its session-mode database address and that its role may run the two heartbeat functions.'
+          runbook: docs/changelog/2026-09-24-lease-renewal-cannot-queue-behind-game-traffic.md
+
       - alert: HorseDecisionFallbacks
         # A FAST decision was rejected and the seat took the legal check/fold.
         # The path reported to external telemetry only before this release, so
