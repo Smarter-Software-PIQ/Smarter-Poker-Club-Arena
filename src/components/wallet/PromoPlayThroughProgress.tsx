@@ -22,6 +22,7 @@ import {
   hasAgentPromoWithdrawalRestriction,
   hasActivePromoPlayThrough,
   hasPromoRestrictionDetails,
+  promoWinningsFees,
 } from '../../utils/promoPlayThroughVisibility';
 import './PromoPlayThroughProgress.css';
 
@@ -120,7 +121,9 @@ function PromoFeeBar({
 export function PromoFeeBars({ summary }: { summary: PromoPlayThroughSummary }) {
   if (!hasPromoRestrictionDetails(summary)) return null;
   const profit = hasActivePromoProfit(summary);
-  // A finished 4x stays on screen while the 2x is still owed.
+  const winnings = promoWinningsFees(summary);
+  // The 4x bar reads Met until the database closes the paid promo, usually
+  // within minutes. After that only the 2x bar is left.
   const principal = hasActivePromoPlayThrough(summary) || (profit && summary.fee_target > 0);
   return (
     <section
@@ -138,9 +141,9 @@ export function PromoFeeBars({ summary }: { summary: PromoPlayThroughSummary }) 
       {profit && (
         <PromoFeeBar
           label="2x Fees On Profit"
-          paid={summary.profit_fee_progress ?? 0}
-          target={summary.profit_fee_target ?? 0}
-          left={summary.profit_fee_remaining ?? 0}
+          paid={winnings.progress}
+          target={winnings.target}
+          left={winnings.remaining}
         />
       )}
       <PromoPlayThroughHelp>
@@ -158,6 +161,7 @@ function PromoPlayThroughDetails({
   compact?: boolean;
 }) {
   const active = hasActivePromoPlayThrough(summary);
+  const winnings = promoWinningsFees(summary);
   return (
     <div className="promo-progress__copy">
       {!compact && (
@@ -188,15 +192,14 @@ function PromoPlayThroughDetails({
       )}
       {hasActivePromoProfit(summary) && (
         <>
-          <span className="sc-label sc-ink--blue">Your Winnings (Plus 2x In Fees)</span>
+          <span className="sc-label sc-ink--blue">Your Winnings (2x In Fees)</span>
           <span>
-            {activePromoProfitPercent(summary)}% · Paid{' '}
-            {formatWalletChips(summary.profit_fee_progress ?? 0)} Of{' '}
-            {formatWalletChips(summary.profit_fee_target ?? 0)} Chips In Fees
+            {activePromoProfitPercent(summary)}% · Paid {formatWalletChips(winnings.progress)} Of{' '}
+            {formatWalletChips(winnings.target)} Chips In Fees
           </span>
           <span>
-            {formatWalletChips(summary.profit_fee_remaining ?? 0)} Chips In Fees Left To Cash Out
-            Your Winnings
+            {active && winnings.separate ? 'After Your Free Chips, ' : ''}
+            {formatWalletChips(winnings.remaining)} Chips In Fees Left To Cash Out Your Winnings
           </span>
         </>
       )}
@@ -238,39 +241,6 @@ function PromoPlayThroughDetails({
       <span className="promo-progress__freshness">{PROMO_FEE_FRESHNESS_NOTE}</span>
       <PromoRulesInlineLink label="How Promo Chips Work" className="promo-progress__rules-link" />
     </div>
-  );
-}
-
-/** The roster shares the same active-principal rule as wallet and cashout. */
-export function PromoPlayThroughInline({
-  summary,
-}: {
-  summary: PromoPlayThroughSummary | null | undefined;
-}) {
-  if (!summary)
-    return (
-      <span className="member-promo">
-        {summary === undefined ? 'Reading Promo...' : 'Promo Unavailable'}
-      </span>
-    );
-  if (!hasPromoRestrictionDetails(summary)) return null;
-  return (
-    <span className="promo-progress__inline">
-      {hasActivePromoPlayThrough(summary) && (
-        <span
-          role="progressbar"
-          aria-label="Promo Fee Progress"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={activePromoPercent(summary)}
-        >
-          {activePromoPercent(summary)}%
-        </span>
-      )}
-      <PromoPlayThroughHelp>
-        <PromoPlayThroughDetails summary={summary} />
-      </PromoPlayThroughHelp>
-    </span>
   );
 }
 
@@ -352,9 +322,9 @@ function formatPromoFreshnessLabel(
   refreshedLive: boolean | undefined
 ): string {
   if (refreshedLive) return 'Updated Just Now';
-  if (!computedAt) return 'Updated Just Now';
+  if (!computedAt) return 'Update Time Unknown';
   const parsedMs = Date.parse(computedAt);
-  if (!Number.isFinite(parsedMs)) return 'Updated Just Now';
+  if (!Number.isFinite(parsedMs)) return 'Update Time Unknown';
   const ageSec = Math.max(0, Math.floor((Date.now() - parsedMs) / 1000));
   if (ageSec < 60) return 'Updated Just Now';
   const ageMin = Math.floor(ageSec / 60);
@@ -363,7 +333,7 @@ function formatPromoFreshnessLabel(
   return `Updated ${ageHours}h Ago`;
 }
 
-/** Hands the locked promo back. The words name exactly what goes and what stays. */
+/** Hands the promo not yet cashable back. The words name exactly what goes and what stays. */
 function GiveUpPromo({
   clubId,
   summary,
@@ -403,11 +373,11 @@ function GiveUpPromo({
   return (
     <div className="promo-progress__give-up" role="group" aria-label="Give Up Promo">
       <p>
-        {locked > 0 && `${formatWalletChips(locked)} Locked Free Chips`}
+        {locked > 0 && `${formatWalletChips(locked)} Free Chips`}
         {locked > 0 && winnings > 0 && ' And '}
-        {winnings > 0 && `${formatWalletChips(winnings)} Locked Winnings`} Go Back And The Fees Are
-        Forgotten. Your {formatWalletChips(summary.cashable)} Unlocked Chips Stay Yours. This Cannot
-        Be Undone.
+        {winnings > 0 && `${formatWalletChips(winnings)} Winnings From Them`} Go Back And The Fees
+        Are Forgotten. The {formatWalletChips(summary.cashable)} Chips You Can Cash Out Now Stay
+        Yours. This Cannot Be Undone.
       </p>
       {error && <p role="alert">{error}</p>}
       <div className="arena-switch promo-progress__keys">
@@ -441,7 +411,10 @@ export function PromoPlayThroughProgress({
   clubId: string | null | undefined;
   cashoutRequested?: boolean;
   autoRefresh?: boolean;
-  onSummaryChange?: (summary: PromoPlayThroughSummary | null) => void;
+  onSummaryChange?: (
+    summary: PromoPlayThroughSummary | null,
+    state: 'loading' | 'error' | 'ready'
+  ) => void;
 }) {
   const { user } = useAuthUser();
   const { summary, requested, loading, error, reload } = usePromoPlayThrough(
@@ -451,8 +424,8 @@ export function PromoPlayThroughProgress({
     autoRefresh
   );
   useEffect(() => {
-    onSummaryChange?.(summary);
-  }, [summary, onSummaryChange]);
+    onSummaryChange?.(summary, error ? 'error' : summary ? 'ready' : 'loading');
+  }, [summary, error, onSummaryChange]);
   if (!clubId || !user?.id) return null;
   if (!requested && !cashoutRequested && !autoRefresh)
     return (

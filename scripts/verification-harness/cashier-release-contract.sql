@@ -1427,6 +1427,12 @@ BEGIN
     -- Compared without whitespace: 20261224141921 kept this rule and only wrote
     -- it with spaces, and a spaced copy of the refused list must not pass.
     -- 20261224210848 (quarter unlocks) keeps the same rule.
+    -- 20261226023818 adds the side door guard before it. It must stay wired.
+    IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '20261226023818')
+       AND position('smarter_private.promo_side_door_guard(NEW.id)' in (SELECT prosrc FROM pg_proc
+            WHERE oid = to_regprocedure('public.fn_ca_promo_play_through_on_exit()'))) = 0 THEN
+      RAISE EXCEPTION 'promo side door guard drift';
+    END IF;
     SELECT regexp_replace(prosrc, '\s+', '', 'g') INTO v_promo_exit_source
       FROM pg_proc
      WHERE oid = to_regprocedure('public.fn_ca_promo_play_through_on_exit()');

@@ -21,6 +21,7 @@
  * Migration: supabase/migrations/20261015181214_club_invite_links_and_attribution.sql
  */
 import { supabase } from '../lib/supabase';
+import { resolveClubLogoUrl } from '../utils/clubLogo';
 import { publicOrigin } from '../lib/appBase';
 import { toWebPath } from '../lib/signIn';
 import { normalizeInviteCode } from '../lib/inviteCode';
@@ -409,7 +410,7 @@ export async function getPendingClubInvite(): Promise<PendingClubInvite | null> 
     clubId: r.club.id,
     clubNumber: r.club.club_id ?? null,
     clubName: r.club.name || 'Your Club',
-    logoUrl: r.club.logo_url || null,
+    logoUrl: resolveClubLogoUrl(r.club.logo_url),
     inviterAlias: r.inviter_alias || 'A Club Member',
     joinPath: r.join_path as string,
     inAppPath,

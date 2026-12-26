@@ -1,0 +1,14 @@
+{
+  "source": "src/engine/HorseOmahaPricedSites.ts",
+  "measured": {
+    "OMAHA_FLOP_RESPONSE_PRIORS": {
+      "whose": "pooled",
+      "measures": "Measured population fallback priors for flop response statistics (33,689 public PLO4/PLO5 cash hands, fitHudPriors at e65149c76498, hud-priors-e65149c.json sha256 f5e76b4d...)",
+      "populations": "untested"
+    },
+    "OMAHA_PRICED_SITES_FLOP_RAISE_SHARE": {
+      "whose": "people",
+      "measures": "The share of his whole range that raises a flop bet"
+    }
+  }
+}

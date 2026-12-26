@@ -67,15 +67,6 @@
   outline-offset: 3px;
 }
 
-.promo-progress__inline {
-  position: relative;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.68rem;
-}
-
 .promo-progress__freshness {
   color: #9aa5b3;
 }

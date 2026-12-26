@@ -94,7 +94,7 @@ export default function PromoChipRulesPage() {
           },
           {
             title: 'Check Your Progress',
-            body: 'Open Wallet, Select Wallets And Tap Check Promo Progress In Your Club.',
+            body: 'Open Wallet And Select Wallets. Your Promo Progress Is At The Top.',
             target: '#promo-wallet',
           },
         ]}
@@ -121,7 +121,7 @@ export default function PromoChipRulesPage() {
               More Questions
             </h2>
             <details>
-              <summary className="arena-ledger-row">Are My Own Chips Locked?</summary>
+              <summary className="arena-ledger-row">Do My Own Chips Need Fees?</summary>
               <p>
                 No Fees Are Needed On Your Own Chips, Deposits Or Rakeback, And They Are Used First
                 When You Play. If You Have Ever Had Free Chips, Your First Cashout Opens 14 Days
@@ -131,26 +131,26 @@ export default function PromoChipRulesPage() {
             <details>
               <summary className="arena-ledger-row">Do Free Chips Expire?</summary>
               <p>
-                Locked Free Chips Expire After 30 Days. Maintenance Time Does Not Count Against You.
-                Locked Winnings Expire After 30 Days Without Playing, Even If You Have Deposited.
-                Free Chips Your Club Or Agent Sends From December 28 Go Back After 7 Days If You Do
-                Not Play A Hand Or Event.
+                Free Chips You Cannot Cash Out Yet Expire After 30 Days. Maintenance Time Does Not
+                Count Against You. Winnings From Them Expire After 30 Days Without Playing, Even If
+                You Have Deposited. Free Chips Your Club Or Agent Sends From December 28 Go Back
+                After 7 Days If You Do Not Play A Hand Or Event.
               </p>
             </details>
             <details>
               <summary className="arena-ledger-row">What If I Lose Some Chips?</summary>
               <p>
-                The Fee Numbers Stay The Same. If You Lose All The Free Chips And Their Locked
-                Winnings, That Promo Is Over. If One Chip Or Less Is Left Of A Promo You Mostly
-                Lost, It Goes Back And The Promo Closes.
+                The Fee Numbers Stay The Same. If You Lose All The Free Chips And What You Won With
+                Them, That Promo Is Over. If One Chip Or Less Is Left Of A Promo You Mostly Lost, It
+                Goes Back And The Promo Closes.
               </p>
             </details>
             <details>
               <summary className="arena-ledger-row">Can I Give Up A Promo?</summary>
               <p>
-                Yes. In Your Wallet, Tap Give Up Promo. The Free Chips And Winnings Still Locked Go
-                Back And Their Fees Are Forgotten. Your Own Chips And Anything Already Unlocked Stay
-                Yours. It Cannot Be Undone.
+                Yes. In Your Wallet, Tap Give Up Promo. The Free Chips And Winnings You Cannot Cash
+                Out Yet Go Back And Their Fees Are Forgotten. Your Own Chips And Everything You Can
+                Already Cash Out Stay Yours. It Cannot Be Undone.
               </p>
             </details>
             <details>
@@ -163,9 +163,9 @@ export default function PromoChipRulesPage() {
             <details>
               <summary className="arena-ledger-row">Does A Deposit End The Promo Rules?</summary>
               <p>
-                No. The Rules Stay On Your Free Chips And What You Win With Them. Until They Unlock,
-                Free Chips Play Stakes Up To 0.25/0.50 And Events Up To 50 Chips. Once You Have
-                Deposited 25 Chips, Your Own Chips Can Play Anything.
+                No. The Rules Stay On Your Free Chips And What You Win With Them. Until Their Fees
+                Are Paid, Free Chips Play Stakes Up To 0.25/0.50 And Events Up To 50 Chips. Once You
+                Have Deposited 25 Chips, Your Own Chips Can Play Anything.
               </p>
             </details>
             <details>
@@ -193,8 +193,8 @@ export default function PromoChipRulesPage() {
               My Promo Progress
             </h2>
             <p>
-              Open The Wallets Tab In Your Club And Tap <strong>Check Promo Progress</strong> To See
-              How Much Is Left.
+              Open The Wallets Tab In Your Club. Your Promo Progress Is At The Top And Shows How
+              Much Is Left.
             </p>
             <div className="arena-switch">
               <Link to={wallet}>Open Wallet</Link>

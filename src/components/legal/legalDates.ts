@@ -17,7 +17,7 @@
 export const TERMS_LAST_UPDATED = 'December 27, 2026';
 
 /** Exact rendered Terms revision acknowledged by the canonical acceptance endpoint. */
-export const TERMS_REVISION = '2026-12-27-60fbd3867f56fb9c';
+export const TERMS_REVISION = '2026-12-27-933ec00bf051248d';
 
 const REVISION_FORM = /^(\d{4}-\d{2}-\d{2})-[0-9a-f]{16}$/;
 

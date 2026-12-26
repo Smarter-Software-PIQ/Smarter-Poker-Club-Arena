@@ -32,6 +32,13 @@ const body = (sql: string) =>
   sql.slice(sql.indexOf(RUN), sql.indexOf('$function$;', sql.indexOf(RUN)) + '$function$;'.length);
 const BEFORE = body(migration('_signup_promo_chips_granted_at_signup_through_promotion_only.sql'));
 const AFTER = migration('_the_welcome_back_push_counts_as_the_days_one_promo_message.sql');
+const MORNING = migration('_the_welcome_back_bell_waits_for_morning.sql');
+/** The function in force, on a Chicago clock that reads the given hour. */
+const at = (hour: number) => {
+  const zone = "AT TIME ZONE 'America/Chicago'";
+  if (MORNING.split(zone).length !== 2) throw new Error('one hour check expected');
+  return MORNING.replace(zone, `AT TIME ZONE interval '${hour - new Date().getUTCHours()} hours'`);
+};
 const WORLD_HUB = readFileSync(
   resolve(__dirname, 'fixtures/one-promo-message-a-day/world-hub.sql'),
   'utf8'
@@ -138,6 +145,18 @@ describe("the welcome back push and the day's one promo message", () => {
     beforeAll(() => {
       psql(BEFORE);
       psql(AFTER);
+      psql(at(12));
+    });
+
+    it('waits for morning: at 3 AM nobody is told or marked, and by 9 AM he is', () => {
+      for (const night of [3, 20]) {
+        psql(at(night));
+        expect(run().play_nudge_count).toBe(0);
+      }
+      expect(psql('SELECT count(*) FROM public.low_chip_notices;')).toBe('0');
+      psql(at(9));
+      expect(run().play_nudge_count).toBe(1);
+      psql(at(12));
     });
 
     it('holds the push on a day the player was told, marks nothing, and sends it the next day', () => {

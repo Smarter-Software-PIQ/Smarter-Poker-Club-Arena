@@ -8,9 +8,9 @@ import {
 } from './HorseLightningParticipation.js';
 import { lightningCheapEntry, type LightningCheapEntryCtx } from './HorseLightningCheapEntry.js';
 /**
- * ═══════════════════════════════════════════════════════════════════════════════
- * HORSE PREFLOP V7 — Position-Pair Preflop Mastery (2026-07-24)
- * ═══════════════════════════════════════════════════════════════════════════════
+ * ===============================================================================
+ * HORSE PREFLOP V7 - Position-Pair Preflop Mastery (2026-07-24)
+ * ===============================================================================
  * The V7 replacement for the V2 preflop layer. Everything downstream (V3 range
  * reads, V4 street IQ, V5 hand reading) inherits its edge from preflop range
  * quality, so this is the highest-leverage layer in the engine.
@@ -36,7 +36,7 @@ import { lightningCheapEntry, type LightningCheapEntryCtx } from './HorseLightni
  * circular module dependencies. Returns an INTENT that HorseLogic legalizes
  * against the engine's own validateAction rules.
  *
- * NEVER refer to the horses as "bots" — they are HORSES only.
+ * NEVER refer to the horses as "bots" - they are HORSES only.
  */
 
 import type { Card } from '../types.js';
@@ -318,7 +318,7 @@ export interface PreflopCtx {
   /** Phase 6 total tournament atlas cell and exact M snapshot. */
   phase6?: { policy: TournamentPreflopPolicy; m: TournamentMState };
   /** V13: when false, keep the V11 price-in guard's original early-return
-   *  shape (ablation only — see decidePreflopV7). Default true. */
+   *  shape (ablation only - see decidePreflopV7). Default true. */
   v13?: boolean;
   /** Projected fraction removed from the final contested cash award. */
   callDeductionFraction?: number;
@@ -399,14 +399,14 @@ export interface PreflopCtx {
    *  Explicit mode from the table engine (tournament_id / game_type), never
    *  guessed from blind size. Absent = legacy behavior. */
   mode?: 'cash' | 'tournament';
-  /** V11: an ante is in play — opens/steals widen (dead money in every pot). */
+  /** V11: an ante is in play - opens/steals widen (dead money in every pot). */
   anteInPlay?: boolean;
-  /** V12: table format. Spins are 3-max hypers — every range widens hard
+  /** V12: table format. Spins are 3-max hypers - every range widens hard
    *  (shallow, high blind pressure). NOT "winner-take-all": below 10x the
    *  tier pays one place, but 10x pays 80/20 and 25x and up pay 80/12/8, and
    *  that ladder is priced by `riskAdd` (HorseLogic.icmRisk), never here. */
   format?: 'cash' | 'mtt' | 'sng' | 'spin' | 'hu_sng';
-  /** V12 ANTI-EXPLOIT: 0..1 — how hard the current raiser is TARGETING this
+  /** V12 ANTI-EXPLOIT: 0..1 - how hard the current raiser is TARGETING this
    *  horse specifically (HorseMind.targetingOf). A hunter's raises get less
    *  credit: the horse defends wider and fights back with more re-raises,
    *  which is exactly what makes the hunt unprofitable. */
@@ -645,11 +645,11 @@ export interface PreflopCtx {
    *  resolved for the table's ante style by AnteMath.anteOrbitCostBB (0 = no
    *  ante). NOT per-player: multiplying this by the seat count is the bug of
    *  2026-08-30.
-   *  Undefined = layer off — every M computation degrades to legacy
+   *  Undefined = layer off - every M computation degrades to legacy
    *  stackBB-only behavior. */
   anteOrbitBB?: number;
   /** ALL-IN-OR-FOLD table: the preflop menu is fold or shove, nothing else.
-   *  The brain must KNOW this — see the AoF block for why coercing its answer
+   *  The brain must KNOW this - see the AoF block for why coercing its answer
    *  downstream is not the same thing. */
   allInOrFold?: boolean;
   /** V20 M-ZONES: players dealt in (for the orbit cost and Harrington's
@@ -677,7 +677,7 @@ export interface PreflopCtx {
   /** V24: enable the Omaha price defense + risk-scaled survival premium.
    *  Undefined/false keeps the exact pre-V24 arithmetic (ablation). */
   ploPriceDefense?: boolean;
-  /** V25: enable PLO TOURNAMENT play — the pot-limit commitment zone, the
+  /** V25: enable PLO TOURNAMENT play - the pot-limit commitment zone, the
    *  Omaha reshove, price-driven all-in calls, and the no-raise-fold rule.
    *  Undefined/false keeps the pre-V25 arithmetic (ablation). */
   ploTourney?: boolean;
@@ -748,7 +748,7 @@ export interface PreflopCtx {
   };
   /** V86: observed extreme maniac (re-raising >=25% or opening >=75%) raised or sits behind. */
   observedExtremeManiac?: boolean;
-  /** Exact Hold’em AA/KK, so score jitter cannot demote a value squeeze. */
+  /** Exact Hold'em AA/KK, so score jitter cannot demote a value squeeze. */
   holdemPremiumPair?: boolean;
   /** holdemCashFiveBetJamIsPricedByDepth (default OFF; HorseHoldemCashFiveBetJam.ts, cashtwo25 2026-12-22): set by
    *  HorseLogic only in a No Limit Hold'em cash game, heads-up against a 4-bet that is not all in, when the 4-bettor's
@@ -921,19 +921,19 @@ export interface PreflopCtx {
    * Undefined = not a satellite (or the layer is ablated).
    */
   satellite?: { locked: boolean; urgent: boolean; coversAll: boolean };
-  /** V37: 0..1 — hero covers the field (1) or the raiser (0.6) near an MTT
+  /** V37: 0..1 - hero covers the field (1) or the raiser (0.6) near an MTT
    *  bubble. Opens widen, 3-bet bluffs against covered raisers multiply. */
   bubblePressure?: number;
   /** V37: hero's OWN head bounty against the field mean (1 = average). A big
-   *  head gets called wider — its fold equity is lower, so its bluffs are. */
+   *  head gets called wider - its fold equity is lower, so its bluffs are. */
   ownHeadBounty?: number;
   /**
    * V37 PREFLOP BLOCKERS (Dan 2026-09-02): "BLOCKER LOGIC IN CASH GAMES AND
    * TOURNAMENT PLAY, THAT WASN'T IMPLEMENTED ANYWHERE." Postflop the brain
    * has had nut-flush and top-straight blockers since V3; preflop it chose
    * its 3-bet and 4-bet bluffs by strength alone. An ace in the hand removes
-   * half of AA and a quarter of AK from the raiser's continuing range — the
-   * exact hands a bluff runs into — so ace-blocker hands are the preferred
+   * half of AA and a quarter of AK from the raiser's continuing range - the
+   * exact hands a bluff runs into - so ace-blocker hands are the preferred
    * bluff 3-bets and 4-bets; a king blocks KK/AK a little. In Omaha an ace
    * blocks the AAxx that anchors every PLO 3-bet range.
    */
@@ -1184,11 +1184,11 @@ const PUSH_FOLD_MAX_BB = 22;
 const V70_SHORT_HANDED_JAM_MAX_BB = 15;
 
 /**
- * ═══ V34 (2026-09-02): THE SCALE IS NOT A PERCENTILE, SO READ THE TABLE ═══
+ * === V34 (2026-09-02): THE SCALE IS NOT A PERCENTILE, SO READ THE TABLE ===
  *
  * holdemPreflopScore is a hand-tuned ladder, and every other variant is mapped
  * ONTO it by quantile (HorseEval), so one number means the same hand rank in
- * every game — but the number is not "top X%". Measured over all 1,326
+ * every game - but the number is not "top X%". Measured over all 1,326
  * two-card combos, the share of hands AT OR ABOVE a bar is:
  *
  *     bar   0.62  0.58  0.55  0.52  0.48  0.46  0.42  0.40  0.34  0.30  0.27  0.24
@@ -1206,7 +1206,7 @@ const V70_SHORT_HANDED_JAM_MAX_BB = 15;
  * (see the tableSize adjustment where the bar is applied).
  */
 /**
- * ═══ PLO PREFLOP SIZING IS POT-LIMIT SIZING (Dan, 2026-09-03, binding) ═══
+ * === PLO PREFLOP SIZING IS POT-LIMIT SIZING (Dan, 2026-09-03, binding) ===
  *
  * Dan: "horses min-raising in PLO is unacceptable ... a min-raise is NOT the
  * standard PLO opening raise." Measured against production on 2026-09-02 over
@@ -1283,7 +1283,7 @@ const OPEN_THRESH: Record<PreflopPosition, number> = {
   early: 0.56, // ~15% (was 0.62 = 12%)
   middle: 0.48, // ~20% (was 0.54 = 17%)
   late: 0.4, // cutoff ~25% (was 0.42 = 23%); the button is set separately
-  sb: 0.44, // V7: SB opens wider than V2's 0.50 — folds win the BB outright
+  sb: 0.44, // V7: SB opens wider than V2's 0.50 - folds win the BB outright
   bb: 0.42,
 };
 /** V34: the button opens ~42% of hands (bar 0.27 on the table above). */
@@ -1326,11 +1326,11 @@ const LIMP_BEHIND_MIN = 0.5;
 const BALANCED_BLUFF_BUDGET = 0.17;
 
 /**
- * ── V13 (2026-08-23): THE PRICE-IN GUARD WAS EATING EVERY RAISE ────────────
+ * -- V13 (2026-08-23): THE PRICE-IN GUARD WAS EATING EVERY RAISE ------------
  *
  * V11 added a guard so a horse can NEVER fold when the pot lays a price any
- * two cards beat. Its comment says exactly that — "before any strength
- * threshold can FOLD" — but it was written as `if (pricedIn) return call`,
+ * two cards beat. Its comment says exactly that - "before any strength
+ * threshold can FOLD" - but it was written as `if (pricedIn) return call`,
  * placed above every branch in the function. A guard against folding became a
  * guard against acting.
  *
@@ -1343,7 +1343,7 @@ const BALANCED_BLUFF_BUDGET = 0.17;
  *   - SB with one limper (odds 0.167) -> forced CALL.
  * It also pre-empted the push/fold block, so a <=12bb stack that should jam
  * called instead and surrendered all its fold equity, and it pre-empted the
- * whole unopened branch, which is where the V10 limp-isolation layer lives —
+ * whole unopened branch, which is where the V10 limp-isolation layer lives -
  * making that layer unreachable in exactly the multiway limped pots it was
  * built to attack.
  *
@@ -1424,7 +1424,7 @@ export const COMMITTED_ALL_IN_PRICE_BAR = 0.18;
 export const COMMITTED_ALL_IN_MIN_STRENGTH = 0.5;
 
 export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
-  // ═══ V46 (2026-09-05) ═══ THE PERCENTILE IS LYING. Three or four of a rank
+  // === V46 (2026-09-05) === THE PERCENTILE IS LYING. Three or four of a rank
   // in an Omaha hand (AAA-x above all) rates high on the hold'em ladder and
   // is close to unplayable: the third card of the rank is dead, and the hand
   // makes one pair with no redraw. Same for a double-paired low rainbow hand.
@@ -1437,7 +1437,7 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
     return decidedAt('p.class_always_fold', { a: 'fold' });
   }
   let out = completePreflopCommitment(decidePreflopV7Core(ctx), ctx);
-  // ═══ FIXED-LIMIT PRICED PREFLOP (W5, default off) ═══ HorseFixedLimitPreflop:
+  // === FIXED-LIMIT PRICED PREFLOP (W5, default off) === HorseFixedLimitPreflop:
   // first in, the reference share by seat; a blind facing one raise defends
   // to its price. Any other spot, and a defence the price does not carry,
   // keeps the answer above. A priced fold still meets the guard below.
@@ -1490,7 +1490,7 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
       out = priced.intent;
     }
   }
-  // ═══ FIXED-LIMIT E3: RAISER FACING ONE 1-SMALL-BET RE-RAISE ═══
+  // === FIXED-LIMIT E3: RAISER FACING ONE 1-SMALL-BET RE-RAISE ===
   // A fixed-limit opener facing a 3-bet (2 BB -> 3 BB) or 3-bettor facing a
   // 4-bet cap (3 BB -> 4 BB) owes at most one small bet into 5 to 8.5 small
   // bets. Rescue an unpriced fold whenever realized equity against the
@@ -1544,7 +1544,7 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
       return decidedAt('p.fixed_limit_reraise_call', { a: 'call' });
     }
   }
-  // ═══ OMAHA TOURNAMENT SHORT-HANDED FIRST-IN (Dan 2026-11-12) ═══
+  // === OMAHA TOURNAMENT SHORT-HANDED FIRST-IN (Dan 2026-11-12) ===
   // The commitment zone's unopened stack-off bar has no heads-up or
   // blind-versus-blind case, so short-handed the table walks the big blind.
   // HorseOmahaTournamentFirstIn.ts replaces the FOLD, and only the fold, in
@@ -1607,7 +1607,7 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
       return decidedAt('p.omaha_tourney_first_in', widened);
     }
   }
-  // ═══ OMAHA HI-LO HEADS-UP TOURNAMENT FIRST-IN (HU-HILO-002, default OFF) ═══
+  // === OMAHA HI-LO HEADS-UP TOURNAMENT FIRST-IN (HU-HILO-002, default OFF) ===
   // The same commitment-zone fold in pot-limit Omaha hi-lo: heads-up at 20 BB
   // or less the small blind folds 83-85 percent first in and the big blind
   // folds 81-91 percent to one raise. #10687 left hi-lo out for want of its
@@ -1671,7 +1671,7 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
   const guardOdds = preflopCallOdds(ctx, pricePot, effCall);
   const isTourney = ctx.mode === 'tournament';
   const stackBB = stack / bb;
-  // ── A COMMITTED STACK IS NOT FOLDED AT A PRICE (HVH2D-NLH-M-COMMIT) ─────
+  // -- A COMMITTED STACK IS NOT FOLDED AT A PRICE (HVH2D-NLH-M-COMMIT) -----
   // The hero's own chips in this pot, as a share of the stack it started the
   // hand with. `currentBet - toCall` is the hero's live bet; a big blind ante
   // paid from the stack is not in it, so the share is never overstated.
@@ -1770,7 +1770,7 @@ export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
     committedRescue = true;
   }
 
-  // ── THE PRICE IS ONLY REAL WHEN THE CALL CLOSES THE ACTION ──────────────
+  // -- THE PRICE IS ONLY REAL WHEN THE CALL CLOSES THE ACTION --------------
   //
   // (Dan 2026-08-30.) V13 stopped this guard from eating raises. It went on
   // eating FOLDS in unopened pots, and with a big blind ante that is every
@@ -1952,7 +1952,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     ? Math.max(0, ctx.contestablePot as number)
     : pot;
 
-  // ═══ V24 ICM IS ABOUT RISKING A LIFE, NOT A BLIND (Dan 2026-08-28) ═══════
+  // === V24 ICM IS ABOUT RISKING A LIFE, NOT A BLIND (Dan 2026-08-28) =======
   // "I full potted 8 hands in a row and never got called once."
   //
   // riskAdd is the survival premium, and it was added to EVERY threshold at
@@ -1972,7 +1972,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   // V28 AUDIT FIX: gate the sqrt price-scaling on the variant actually being
   // Omaha. The flag is named ploPriceDefense and was wired from v24PloDefense
   // with no isOmaha guard, so ablating "PLO price defense" silently moved
-  // every NLH cold-call threshold too — no A/B of V24 measured what its name
+  // every NLH cold-call threshold too - no A/B of V24 measured what its name
   // says.
   const riskScaled =
     ctx.ploPriceDefense === true && ctx.isOmaha ? ctx.riskAdd * Math.sqrt(atRisk) : ctx.riskAdd;
@@ -1980,7 +1980,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   // price-scaled one is for calls that merely continue.
   //
   // V28 AUDIT FIX: cap the bar at 0.965. clamp01 alone let a tight style push
-  // a bar to exactly 1.0 — holdemPreflopScore tops out at 1.0 for AA, so a
+  // a bar to exactly 1.0 - holdemPreflopScore tops out at 1.0 for AA, so a
   // grinder (tightness 1.12) could NEVER value-4-bet KK (0.98) or AKs (0.96),
   // and 4-bet AA only when the ±0.03 jitter landed high. A bar above the best
   // achievable hand is not "tight", it is a dead branch.
@@ -2150,7 +2150,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   // positive shift cannot create an unreachable (> strongest-hand) branch.
   const phase6CapBar = (x: number): number => (ctx.phase6 ? capBar(x) : x);
   // V37: a big bounty on hero's own head gets called wider, so every bluff
-  // (3-bet, squeeze, 4-bet) buys less fold equity — trim the budget.
+  // (3-bet, squeeze, 4-bet) buys less fold equity - trim the budget.
   const ownHead = Math.max(0, Math.min(3, ctx.ownHeadBounty ?? 1));
   const headTrim = ownHead > 1.5 ? Math.max(0.7, 1 - (ownHead - 1.5) * 0.2) : 1;
   const bluffBudget =
@@ -2162,18 +2162,18 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   // little. Applied to every bluff raise below (3-bet, squeeze, 4-bet).
   const blockerMult = ctx.holdsAce === true ? 1.3 : ctx.holdsKing === true ? 1.12 : 1;
 
-  // ── V11 GAME MODE (Dan 2026-08-22) ──────────────────────────────────────
+  // -- V11 GAME MODE (Dan 2026-08-22) --------------------------------------
   const isTourney = ctx.mode === 'tournament';
   // Antes (tournaments, and any ante cash game) put dead money in every pot:
   // every open, steal, and jam range widens. Solver ante adjustments run
   // ~4-6 percentile points of extra width.
-  // V12: spins stack a second widen on top — 3-max hypers play far wider
+  // V12: spins stack a second widen on top - 3-max hypers play far wider
   // than full-ring MTT ranges at every stack depth. The widen is a function
   // of the STRUCTURE (three seats, shallow, 3-minute levels), which every
   // tier shares; the payout ladder above 10x arrives instead through
   // `ctx.riskAdd`, which tightens `t()` and shrinks `bluffBudget` above.
   const anteWiden = (ctx.anteInPlay ? 0.05 : 0) + (ctx.format === 'spin' ? 0.05 : 0);
-  // ═══ TOURNAMENT AGGRESSION (Dan 2026-10-25) ═══════════════════════════
+  // === TOURNAMENT AGGRESSION (Dan 2026-10-25) ===========================
   // Real players called the tournament horses "the most passive scared
   // players they have ever played with". Measured over 48 hours of
   // human-seated NLH tournament hands: horses folded to a single open 82%
@@ -2210,14 +2210,14 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     !ctx.isPotLimit &&
     ctx.allInOrFold !== true;
   // True heads-up: exactly one live opponent and hero is in a blind. HU is a
-  // different game — the SB/BTN opens ~75-85% and the BB defends the wide
+  // different game - the SB/BTN opens ~75-85% and the BB defends the wide
   // majority of hands against it.
   // V28 AUDIT FIX (2026-08-29): `oppsLeft === 1` is NOT heads-up. In a full
-  // ring where UTG opens and everyone folds to the BB, oppsLeft is 1 — and
+  // ring where UTG opens and everyone folds to the BB, oppsLeft is 1 - and
   // this flag then defended the BB on a 70% range against an UNDER-THE-GUN
   // open, overriding CALL_VS.early (0.58) with t(0.30). True heads-up needs
   // the TABLE to be two-handed (tableSize carries dealt-in count when the
-  // caller provides it), or the lone remaining opponent to be the SB — which
+  // caller provides it), or the lone remaining opponent to be the SB - which
   // is genuine blind-vs-blind and deserves the wide defense.
   const headsUp =
     ctx.mode !== undefined &&
@@ -2225,8 +2225,8 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     (position === 'sb' || position === 'bb') &&
     ((ctx.tableSize ?? 2) <= 2 || raiserPosition === 'sb' || raiserPosition == null);
 
-  // ── V11 PRICE-IN GUARD (Dan 2026-08-22, binding) ────────────────────────
-  // "Folding in tournaments to less than 1 BB" — a horse must NEVER fold when
+  // -- V11 PRICE-IN GUARD (Dan 2026-08-22, binding) ------------------------
+  // "Folding in tournaments to less than 1 BB" - a horse must NEVER fold when
   // the pot is laying a price that any two cards beat. Any two live cards
   // clear ~25-30% equity, so when the pot odds require materially less than
   // that, folding burns chips no strategy can win back. Applies to every
@@ -2234,12 +2234,12 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   const effCall = Math.min(toCall, stack);
   const guardOdds = effCall > 0 ? preflopCallOdds(ctx, pricePot, effCall) : 1;
   const pricedIn =
-    ctx.mode !== undefined && // V11 on — ablation (mode absent) keeps legacy
+    ctx.mode !== undefined && // V11 on - ablation (mode absent) keeps legacy
     toCall > 0 &&
-    (guardOdds <= 0.15 || // ~5.7:1 or better — never fold any two cards
+    (guardOdds <= 0.15 || // ~5.7:1 or better - never fold any two cards
       (effCall <= bb && guardOdds <= priceInOneBbOdds(ctx)) || // under 1bb more at 3.5:1+
       // Tournament crumbs: with <=2bb behind, the blinds will eat the stack
-      // anyway — take the flip instead of blinding out.
+      // anyway - take the flip instead of blinding out.
       // FORMAT-DEPTH-RULE(tournament-crumbs-priced-in)
       (isTourney && stackBB <= 2 && guardOdds <= 0.34));
   // V13: the wrapper above applies this AFTER the decision, as a
@@ -2268,9 +2268,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     straddled ||
     (unblocked86 && ctx.isOptionCheckAvailable === true && raises === 0 && toCall === 0);
 
-  // ═══ V20 M-ZONES (2026-08-27) ═══
+  // === V20 M-ZONES (2026-08-27) ===
   // stackBB is blind-blind arithmetic; the number that decides tournament
-  // life is M — orbits of survival left: stack / (blinds + antes per orbit).
+  // life is M - orbits of survival left: stack / (blinds + antes per orbit).
   // With a full ante a "12bb" stack is an M of ~5, already deep in Harrington
   // orange, and the old stackBB-only gate treated it like a cash short stack.
   // Effective M scales by table size over 10 (short tables burn orbits
@@ -2280,7 +2280,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   // AnteMath for the table's ante style. It used to be a per-player figure
   // multiplied by the seat count right here, which read a big-blind-ante
   // structure as seat-count times too expensive and made a 39bb stack look
-  // like an M of 3 — every tournament became jam-or-fold.
+  // like an M of 3 - every tournament became jam-or-fold.
   const orbitBB20 = 1.5 + Math.max(0, ctx.anteOrbitBB ?? 0);
   const phase6M = ctx.phase6?.m;
   let phase6DecisionZone = phase6M?.zone;
@@ -2290,11 +2290,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     : mzOn
       ? (stackBB / orbitBB20) * Math.min(1, players20 / 10)
       : Infinity;
-  /** stackBB as the NEXT level will see it — see the blind clock below. */
+  /** stackBB as the NEXT level will see it - see the blind clock below. */
   let effStackBB = stackBB;
-  // ═══ V23 BLIND CLOCK (2026-08-28) ═══ the M that matters is the one the
+  // === V23 BLIND CLOCK (2026-08-28) === the M that matters is the one the
   // NEXT level gives you. Within three minutes of a level that raises the
-  // blinds, play the shrunken M now — the fold that "waits for a better
+  // blinds, play the shrunken M now - the fold that "waits for a better
   // spot" is choosing to jam a 40% shorter stack two hands later.
   if (
     mzOn &&
@@ -2318,7 +2318,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       phase6DecisionZone === 'red' ||
       phase6DecisionZone === 'orange');
 
-  // ═══ V25 PLO TOURNAMENTS ARE NOT PUSH/FOLD (Dan 2026-08-28) ═════════════
+  // === V25 PLO TOURNAMENTS ARE NOT PUSH/FOLD (Dan 2026-08-28) =============
   // THE STRUCTURAL FACT the brain did not model: POT LIMIT MEANS YOU CANNOT
   // SHOVE. A preflop pot-sized raise is ~3.5bb, so an "all-in" is legal only
   // at roughly 3.5bb or less. Every M-zone jam gate above is holdem thinking:
@@ -2362,7 +2362,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
    */
   const potRaiseTo = potLimitRaiseTo(pot, currentBet, toCall);
   /**
-   * ═══ V34 (2026-09-02): A COMMITMENT ZONE IS ABOUT RAISING, NOT CALLING ═══
+   * === V34 (2026-09-02): A COMMITMENT ZONE IS ABOUT RAISING, NOT CALLING ===
    *
    * The zone was one gate for both shapes of decision, and at 0.25 it
    * swallowed the entire mid-stack tournament: with 24bb behind, a pot
@@ -2391,10 +2391,10 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   // enough that folding is worse than the worst call.
   const investedShare = stack + toCall > 0 ? (currentBet - toCall) / (stack + currentBet) : 0;
 
-  // ═══ ALL-IN-OR-FOLD (2026-08-30) ══════════════════════════════════════
+  // === ALL-IN-OR-FOLD (2026-08-30) ======================================
   // At an AoF table the preflop menu is fold or shove. The engine enforced
-  // that by COERCING the horse's answer — "any non-fold intent becomes the
-  // all-in" — while the brain went on choosing from a normal menu. So every
+  // that by COERCING the horse's answer - "any non-fold intent becomes the
+  // all-in" - while the brain went on choosing from a normal menu. So every
   // hand it would have opened for 2.5bb, and every hand it would have called
   // a raise with, was silently converted into a shove of the entire stack.
   // Its OPENING range became its SHOVING range.
@@ -2404,7 +2404,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   // something strategically wrong. A coercion cannot fix a range.
   //
   // The thresholds are the push/fold block's own, deliberately, so AoF does
-  // not invent a second set of numbers — plus one depth term, because a shove
+  // not invent a second set of numbers - plus one depth term, because a shove
   // risks the whole stack to win the blinds and that price rises with depth.
   // It is anchored at 12bb, where the push/fold numbers are already tuned, so
   // a short AoF table behaves exactly as push/fold does today.
@@ -2441,9 +2441,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     return decidedAt('p.aof_fold', { a: 'fold' });
   }
 
-  // ═══ V37 SATELLITE (Dan 2026-09-02) ═══════════════════════════════════
+  // === V37 SATELLITE (Dan 2026-09-02) ===================================
   // A LOCKED seat: the ticket is the same whether hero finishes first or
-  // K-th, so no pot is worth a meaningful share of the stack — aces included,
+  // K-th, so no pot is worth a meaningful share of the stack - aces included,
   // against a covering all-in. The one aggression that survives is the free
   // kind: an open-jam into a table hero covers by a margin, where the players
   // who want a seat cannot call. Everything else checks or folds.
@@ -2463,12 +2463,12 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   // stacks that are locked cannot call. Every jam and reshove bar widens.
   const satUrgent = ctx.satellite?.urgent === true ? 0.08 : 0;
 
-  // ── Short stacks: push/fold and reshove stacks ──
+  // -- Short stacks: push/fold and reshove stacks --
   // V20: the gate is M-based in tournaments (red zone M<5 and most of
   // orange enter jam-or-fold even when stackBB reads above 12), and Omaha
   // short stacks finally HAVE a jam-or-fold posture instead of falling
   // through to deep-stack pot-limit logic.
-  // ═══ V25 PLO COMMITMENT ZONE ═══ raise-or-fold, and having raised, commit.
+  // === V25 PLO COMMITMENT ZONE === raise-or-fold, and having raised, commit.
   if (ploCommitZone) {
     if (unopened) {
       // The raise IS the stack, so the bar is a STACK-OFF bar, not an open.
@@ -2528,7 +2528,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   // disjunct below used to carry no depth cap at all, so a table with a large
   // ante could put a stack of ANY size into jam-or-fold. Both later jam
   // branches were written with `stackBB <= 22` and comments saying exactly
-  // why ("so a big-ante deep stack does not jam 30 blinds") — this, the gate
+  // why ("so a big-ante deep stack does not jam 30 blinds") - this, the gate
   // that decides whether the WHOLE strategy is jam-or-fold, was the one
   // without it.
   //
@@ -2643,7 +2643,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   const pushFoldOmaha = ctx.isOmaha && !noJamOrFold && !ploT && mzOn && (stackBB <= 8 || effM < 4);
   if (pushFoldNlh || pushFoldOmaha) {
     if (unopened) {
-      // V11: tournament jam ranges follow push/fold math — wider from late
+      // V11: tournament jam ranges follow push/fold math - wider from late
       // seats, wider still with antes, and wider as the stack shrinks (a 5bb
       // stack jams far more than a 12bb stack).
       // V20: Omaha jam-or-fold runs tighter (equities cluster, domination
@@ -2658,7 +2658,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       jamThresh += phase6Shift('jam');
       if (strength >= t(jamThresh)) return decidedAt('p.push_fold_open_jam', { a: 'jam' });
       if (toCall === 0) return decidedAt('p.push_fold_open_check', { a: 'check' });
-      // V11: never open-limp/call off a push/fold stack — jam or fold.
+      // V11: never open-limp/call off a push/fold stack - jam or fold.
       //
       // The line that used to sit here did the opposite of what that sentence
       // says: `!isTourney && toCall <= bb && strength >= 0.3` OPEN-LIMPED a
@@ -2686,27 +2686,27 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     if (ctx.mode !== undefined && guardOdds <= 0.35) jamCallThresh -= 0.12;
     if (isTourney) jamCallThresh -= anteWiden * 0.5;
     // V20: every caller already in is another range hero must beat, and a
-    // tournament life is worth more than the chip price — the flat t()
-    // premium underprices a full call-off, so it is paid AGAIN here — but
+    // tournament life is worth more than the chip price - the flat t()
+    // premium underprices a full call-off, so it is paid AGAIN here - but
     // only while there is a life left to protect: a red-zone stack (M<5) is
     // already dead money walking and takes its flips.
     if (v20Wired && callers >= 1) jamCallThresh += Math.min(0.1, callers * 0.05);
     if (mzOn && effM >= 5) jamCallThresh += ctx.riskAdd;
     if (ctx.isOmaha) jamCallThresh += 0.03;
     jamCallThresh += phase6Shift('call');
-    // ═══ V77 SEAT-AWARE SHORT-STACK JAMS (2026-11-02, Burls via Dan:
+    // === V77 SEAT-AWARE SHORT-STACK JAMS (2026-11-02, Burls via Dan:
     // "JAMMING ALL IN TOO MUCH, THEY AREN'T CONSIDERING THE UTG OR EARLY
-    // POSITION OPENERS") ═══ This node jammed over an under-the-gun open on
+    // POSITION OPENERS") === This node jammed over an under-the-gun open on
     // exactly the bar it jammed over a button open (24 h of production:
     // 6.8% of facing-one-open spots jammed over an early open vs 8.1% over
-    // a late one at <=15bb — nearly flat). The bar was calibrated against
+    // a late one at <=15bb - nearly flat). The bar was calibrated against
     // the WIDEST (late) opening range; a seat that opens fewer hands holds
     // proportionally more of the hands that dominate hero's marginal jams,
     // so the bar rises with the share of the late reference width the
-    // opener's seat does NOT open — the V70 per-seat width itself
+    // opener's seat does NOT open - the V70 per-seat width itself
     // (HorseGtoVs3BetRanges.openWidth), dealt-census indexed and
     // ante-aware, never a frequency target. At a ~12% under-the-gun width
-    // the tighten is ~0.084, landing the <=12-15bb bar at ~0.80 — the same
+    // the tighten is ~0.084, landing the <=12-15bb bar at ~0.80 - the same
     // early bar the Phase 6 reshove node already uses at 20bb. Tighten
     // only: a 40%+ (button/blind) width keeps today's bar exactly. Facing
     // a 3-bet or more (raises >= 2), the first-in jam (V71/V27), the shove
@@ -2732,7 +2732,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       return decidedAt('p.push_fold_cheap_call', { a: 'call' });
     return decidedAt('p.push_fold_fold', { a: 'fold' });
   }
-  // ═══ V87 FACING ISO-RAISE AFTER HERO LIMPED (2026-11-10) ═══════════════
+  // === V87 FACING ISO-RAISE AFTER HERO LIMPED (2026-11-10) ===============
   if (
     v87 &&
     noLimitHoldem &&
@@ -2841,7 +2841,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       return decidedAt('p.limp_call_iso', { a: 'call' });
     }
   }
-  // ═══ V87 TOURNAMENT 16-26BB 3-BET RESHOVE WEDGES (2026-11-10) ══════════
+  // === V87 TOURNAMENT 16-26BB 3-BET RESHOVE WEDGES (2026-11-10) ==========
   if (
     v87 &&
     isTourney &&
@@ -2892,11 +2892,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     raiserPosition === 'late' &&
     strength >= t(0.62 - anteWiden - satUrgent + phase6Shift('jam'))
   ) {
-    // V7 RESHOVE: 13-20bb over a late-position open — jam, don't flat.
+    // V7 RESHOVE: 13-20bb over a late-position open - jam, don't flat.
     // V11: antes widen the reshove (dead money + first-in fold equity).
     return decidedAt('p.short_reshove', { a: 'jam' });
   }
-  // ═══ V25 OMAHA RESHOVE ═══ what this actually adds, stated honestly after
+  // === V25 OMAHA RESHOVE === what this actually adds, stated honestly after
   // a test proved the first claim wrong: the generic 3-bet below ALREADY
   // fires on a late open at 0.74, so this is not "a stack with no move".
   // Two real contributions:
@@ -2919,7 +2919,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     return decidedAt('p.plo_short_reshove', { a: 'raiseTo', to: potRaiseTo });
   }
 
-  // V20 YELLOW ZONE RESHOVE: at M<12 the reshove is the whole playbook —
+  // V20 YELLOW ZONE RESHOVE: at M<12 the reshove is the whole playbook -
   // flatting an open leaves a stack that can only check-fold. Extend it to
   // middle-position opens on a stronger band (their range is tighter, so the
   // reshove needs more hand), capped at 22bb so a big-ante deep stack does
@@ -2938,7 +2938,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     return decidedAt('p.m_zone_reshove', { a: 'jam' });
   }
 
-  // ── Unopened pot (or limpers only) ──
+  // -- Unopened pot (or limpers only) --
   if (unopened) {
     // V34: the button is its own seat; and 'early' at a full ring is three
     // seats deep (UTG, UTG+1, UTG+2), where a solver opens ~11-13%, not the
@@ -2976,7 +2976,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       else if (tAggroPlo)
         openThresh -= position === 'sb' ? 0.06 : position === 'late' ? 0.03 : 0.015;
     }
-    // V37: the captain steals wider near the bubble — the field cannot call.
+    // V37: the captain steals wider near the bubble - the field cannot call.
     const bpOpen = Math.max(0, Math.min(1, ctx.bubblePressure ?? 0));
     openThresh -=
       (v87 && isTourney && noLimitHoldem && ctx.satellite?.locked !== true ? 0.105 : 0.06) * bpOpen;
@@ -3004,7 +3004,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     }
     // V10 LIMP ISOLATION: weak limpers are the softest spot in cash poker.
     // Rather than only tightening (and sizing up) against them, ATTACK in
-    // position — widen the raise floor so more hands isolate the limp(s). The
+    // position - widen the raise floor so more hands isolate the limp(s). The
     // per-limper size bump below already punishes them.
     const isoW = ctx.isoWiden ?? 0;
     const limpReraiser = limpers >= 1 && ctx.limpReraiseRate !== undefined;
@@ -3050,7 +3050,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
 
     // Blind-vs-blind: heads-up SB vs BB plays much wider.
     // V11: TRUE heads-up (a 2-handed game, not just blinds left in a ring
-    // hand) plays wider still — the SB/BTN opens the large majority of hands.
+    // hand) plays wider still - the SB/BTN opens the large majority of hands.
     const bvb = position === 'sb' && ctx.oppsLeft === 1;
     // V34: `headsUp` is true in an unopened pot at ANY table size
     // (raiserPosition is null first-in), so a full-ring small blind folded
@@ -3163,7 +3163,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       openThresh = Math.min(0.95, openThresh + parityOpenBump);
     }
 
-    // ═══ V87 EP OPEN-LIMP TRAP & SUITED-CONNECTOR LIMP MIX (2026-11-10) ═══
+    // === V87 EP OPEN-LIMP TRAP & SUITED-CONNECTOR LIMP MIX (2026-11-10) ===
     // Owner direction: mix early-position open-limps with QQ/KK/AA (to trap
     // aggressive iso-raisers with a 100% limp-3-bet) and 54s-T9s (for balanced
     // board coverage that defends against standard iso-raises) in both Hold'em
@@ -3246,7 +3246,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       noteAuthority: ctx.noteAuthority,
     });
     if (opens) {
-      // V20 ORANGE ZONE (M 6-10): there is no raise-fold — a standard open
+      // V20 ORANGE ZONE (M 6-10): there is no raise-fold - a standard open
       // is a third of the stack, and folding it to a reshove afterward is
       // the worst line short-stack poker offers. The opening range OPEN-JAMS
       // instead. NLH only, capped at 22bb so a big-ante 30bb stack does not
@@ -3255,7 +3255,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         return decidedAt('p.open_orange_zone_jam', { a: 'jam' });
       }
       // V37: below the seat line, an open at any depth that jam-or-fold does
-      // not already own is a jam too — a raise-fold is a seat given away.
+      // not already own is a jam too - a raise-fold is a seat given away.
       if (satUrgent > 0 && stackBB <= 30 && !ctx.isOmaha)
         return decidedAt('p.open_sat_urgent_jam', { a: 'jam' });
       // Trap mix with true premiums (cheap to see a flop disguised).
@@ -3280,8 +3280,8 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         if (toCall === 0) return decidedAt('p.limp_pot_trap_check', { a: 'check' });
         return decidedAt('p.limp_pot_trap_call', { a: 'call' });
       }
-      // ═══ POT LIMIT OPENS POT (Dan 2026-09-03) ═══ The sizer below is a
-      // NO-LIMIT sizer — see the PLO_MIN_OPEN_BB header for the 40,232-open
+      // === POT LIMIT OPENS POT (Dan 2026-09-03) === The sizer below is a
+      // NO-LIMIT sizer - see the PLO_MIN_OPEN_BB header for the 40,232-open
       // measurement that found it running the pot-limit games. Under pot
       // limit the open is the pot, floored so a min-raise open cannot be
       // produced at all. `potRaiseTo` already carries the straddle, the
@@ -3293,7 +3293,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           to: ploTo(PLO_MIN_OPEN_BB * openUnit),
         });
       }
-      // ═══ NLH OPEN SIZES (Dan 2026-10-31, BINDING) ═══ "OPENING RANGES
+      // === NLH OPEN SIZES (Dan 2026-10-31, BINDING) === "OPENING RANGES
       // SHOULD BE RANDOMLY DONE, MIN RAISE TO 2.5-4X OPENING RANGES. NOT
       // ALWAYS THE MINIMUM RAISE POSSIBLE". The V28 ladder that stood here
       // (2.2-3.0bb, 2.05-2.40 with an ante, -0.15 late, x a 0.88-1.12 dial)
@@ -3357,7 +3357,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     }
     if (toCall === 0) return decidedAt('p.open_check', { a: 'check' });
 
-    // ── NO OPEN-LIMP: first in, it is raise or fold (Dan 2026-08-30) ───────
+    // -- NO OPEN-LIMP: first in, it is raise or fold (Dan 2026-08-30) -------
     //
     // Two branches used to call here. One limped anything within 0.12 of the
     // opening bar 70% of the time; the other limped ANY hand of strength
@@ -3391,7 +3391,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       strength >= phase6CapBar(LIMP_BEHIND_MIN + omahaLimpTighten87 + phase6Shift('call'));
     const limpable = strength >= openThresh - (omahaLimpDiscipline87 ? 0.06 : 0.12);
     // V28 AUDIT FIX: `|| position === 'sb'` short-circuited the strength test
-    // entirely — the SB completed with ANY two cards 70% of the time and was
+    // entirely - the SB completed with ANY two cards 70% of the time and was
     // play-visible as "the small blind never folds". The SB still completes
     // wider than other seats, but from a real range. It is now also subject
     // to the limpers-first rule: with the pot unopened, the small blind has
@@ -3467,7 +3467,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     return decidedAt('p.open_fold', { a: 'fold' });
   }
 
-  // ── Facing a single raise ──
+  // -- Facing a single raise --
   if (raises === 1) {
     const vs = raiserPosition ?? 'middle';
     // V72: one open, nobody in, hold'em - the defence is the (defender,
@@ -3555,7 +3555,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       callThresh += position === 'sb' ? 0.05 : 0;
     }
     // V11 HEADS-UP DEFENSE: the SB/BTN opens most hands HU, so the BB defends
-    // the wide majority — folding 50%+ of hands to a HU open is pure surrender.
+    // the wide majority - folding 50%+ of hands to a HU open is pure surrender.
     // (V74 owns blind against blind at three or more dealt in.)
     if (headsUp && position === 'bb' && !def72) {
       threeBetThresh =
@@ -3565,7 +3565,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       callThresh = t53(0.3, 'call') + vs35.bbDefend + phase6Shift('call');
     }
     // V11 TOURNAMENT MID-STACK (16-25bb): flatting raises OOP torches stack
-    // utility — shift the marginal-call band into 3-bet-or-fold.
+    // utility - shift the marginal-call band into 3-bet-or-fold.
     // FORMAT-DEPTH-RULE(tournament-mid-stack-three-bet-or-fold)
     if (isTourney && stackBB > 12 && stackBB <= 25 && !ctx.isOmaha && !headsUp) {
       threeBetThresh = Math.min(threeBetThresh, t(0.72 - anteWiden));
@@ -3584,7 +3584,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     ) {
       callThresh += ctx.tournamentFlatBump;
     }
-    // V12 ANTI-EXPLOIT: this raiser is hunting the horse — their opens carry
+    // V12 ANTI-EXPLOIT: this raiser is hunting the horse - their opens carry
     // less real strength than the position suggests, so re-raise more and
     // defend wider until the hunt stops paying.
     const hunted = Math.max(0, Math.min(1, ctx.targeted ?? 0));
@@ -3844,7 +3844,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // V16 PLO POLARITY: percentile strength double-counts pretty side cards;
     // real PLO 3-bet ranges are anchored on AAxx. With the layer on, AA
     // 3-bets from 0.04 under the generic bar, and a non-AA hand at the exact
-    // margin (within 0.05 over the bar) FLATS instead — rundowns want
+    // margin (within 0.05 over the bar) FLATS instead - rundowns want
     // multiway flops in position, not bloated pots against the one range
     // that dominates them.
     let effThreeBetThresh = threeBetThresh;
@@ -3920,7 +3920,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         pressure: Boolean(pressure),
       });
     if (premiumValue || strength >= effThreeBetThresh) {
-      // ═══ V46 (2026-09-05) ═══ a rundown, a broadway hand and a dangler
+      // === V46 (2026-09-05) === a rundown, a broadway hand and a dangler
       // FLAT. This is the thing a bar cannot say: those hands want a cheap
       // multiway flop, and widening or narrowing their 3-bet threshold does
       // the opposite of what the hand wants either way. The price still has
@@ -3987,11 +3987,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       }
       noteAuthority(premiumValue ? 'premium_value' : 'strength_value');
       // V35: a tournament 3-bet at 40bb or less is smaller (2.5x in position,
-      // ~3.2x out) — the stack behind it is what makes the size, and a cash
+      // ~3.2x out) - the stack behind it is what makes the size, and a cash
       // 3.8x from a 30bb stack is a third of it. Solver MTT 3-bets sit at
       // 2.3-2.6x IP / 3-3.5x OOP at those depths.
       // Pot limit: a PLO 3-bet is a pot raise. The multiplier below is a
-      // no-limit shape — out of position it asks for more than the pot and is
+      // no-limit shape - out of position it asks for more than the pot and is
       // clamped down to it, in position it asks for 2.5-3.0x and LANDS under
       // it, which is where the 2.5x-open pots Dan flagged kept getting built
       // cheaply. Sizing to the ceiling makes both cases the same number, and
@@ -4105,7 +4105,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       suppressBaselineLight3b = evRes.evidencedLowFoldVeto || effTight;
     }
 
-    // V7 SQUEEZE BLUFF: raiser + caller(s) — attack the capped caller range.
+    // V7 SQUEEZE BLUFF: raiser + caller(s) - attack the capped caller range.
     // In Omaha, semi-bluff squeezes require nut-suit / Ace-blocker equity.
     const omahaSqueezeAllowed =
       unblocked86 && (ctx.holdsAce === true || (ctx.omahaNutSuits ?? 0) >= 1);
@@ -4164,7 +4164,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         return decidedAt('p.squeeze_plo', { a: 'raiseTo', to: ploTo() });
       }
       // V28 AUDIT FIX: the bluff squeeze was sized 4.0-5.5x with no IP/OOP
-      // split while the VALUE squeeze was 3.0-4.2x — the bluff was strictly
+      // split while the VALUE squeeze was 3.0-4.2x - the bluff was strictly
       // BIGGER than the value raise at every caller count, a directly
       // observable sizing tell (fold to the big one, call the small one).
       // Bluffs now mirror the value sizing shape, a shade under it.
@@ -4314,7 +4314,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       });
     }
 
-    // ═══ V24 OMAHA PRICE DEFENSE (Dan 2026-08-28) ═══════════════════════
+    // === V24 OMAHA PRICE DEFENSE (Dan 2026-08-28) =======================
     // PLO equities are COMPRESSED: the worst four cards hold roughly 30%
     // against the best, where the worst two hold about 12% in holdem. A bar
     // tuned in NLH percentile space therefore folds hands that are getting a
@@ -4355,7 +4355,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       callBar -= priceRelief;
     }
 
-    // ═══ V24 BOUNTY PULL (PKO / mystery) ════════════════════════════════
+    // === V24 BOUNTY PULL (PKO / mystery) ================================
     // A bounty is prize money attached to a PLAYER, and it is collected by
     // busting them. That makes pots against a covered opponent worth more
     // than their chips - the exact reason PKO play is looser than a
@@ -4498,7 +4498,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       );
     }
     /**
-     * ═══ V34 (2026-09-02): THE BIG BLIND DEFENDS ITS BLIND ═══════════════
+     * === V34 (2026-09-02): THE BIG BLIND DEFENDS ITS BLIND ===============
      *
      * This price catch is what actually sets the big blind's defence (the
      * CALL_VS bars above it are stricter than 0.3 for every raiser seat), and
@@ -4542,7 +4542,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     return decidedAt('p.fold_to_open', parityOopFoldReceipt(unreadOrFold(foldOrLightningDefend())));
   }
 
-  // ── Facing a 3-bet or bigger ──
+  // -- Facing a 3-bet or bigger --
   {
     const ip =
       ctx.isFixedLimit === true && ctx.fixedLimitReraisedInPosition !== undefined
@@ -4554,7 +4554,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // attacking the CALLER'S capped range, not the opener's. The opener
     // defends wider on both branches.
     const sq = ctx.squeezed === true ? 1 : 0;
-    // ═══ V21 DEEP-STACK DISCIPLINE (Dan 2026-08-27, Phase 2) ═══
+    // === V21 DEEP-STACK DISCIPLINE (Dan 2026-08-27, Phase 2) ===
     // The review table's preflop stack-offs average -82bb: 150bb+ cash pots
     // where 4-bet/5-bet thresholds tuned at 100bb put the whole stack in.
     // Depth scales the bar: at 250bb a 4-bet war demands closer to the top
@@ -4594,7 +4594,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         vs35.fourBet +
         phase6Shift('fourBet')
     );
-    // ═══ V73 THE OPENER FACING A 3-BET (2026-11-01) ═══════════════════
+    // === V73 THE OPENER FACING A 3-BET (2026-11-01) ===================
     // The bar below is a FIXED top-of-the-deck share whatever hero opened,
     // so the wider the open the more of it folded (production, 3 hours at
     // 25bb+: button 85-87% fold, cutoff 75%, under the gun 43-60%), and it
@@ -4676,7 +4676,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       callThresh = phase6CapBar(callThresh + 0.05);
     }
     ctx.noteThresholds?.({ threeBet: null, call: callThresh, fourBet: fourBetThresh, strength });
-    // ═══ PLO6-AUDIT-004 THE VPIP FLOOR DOES NOT SET THE STACK-OFF BAR ═══
+    // === PLO6-AUDIT-004 THE VPIP FLOOR DOES NOT SET THE STACK-OFF BAR ===
     // (2026-11-12) vpipFloorMul scales `tightness`, and every bar here is a
     // product of it, so on a 50% floor table a seat in its first hands had its
     // jam bar cut from 0.93 to 0.40 of the deck. Production hand 58751512
@@ -4716,7 +4716,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     const floorHolds91 =
       floorDelta91 > 0 && stackOffNode91 && strength < fourBetThresh + floorDelta91;
 
-    // ═══ V25 NEVER RAISE-FOLD A COMMITTED PLO STACK ═══════════════════
+    // === V25 NEVER RAISE-FOLD A COMMITTED PLO STACK ===================
     // Having raised a short PLO stack, the chips in the middle are already a
     // large share of it, and the pot is laying a price no reasonable hand
     // can refuse. Folding here is the worst of both worlds: it buys the
@@ -4724,8 +4724,8 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // fires only when hero PUT the money in (raises >= 2 means hero's raise
     // got re-raised) and the price is genuinely committing.
     // 2026-08-31: the `ploT` gate is REMOVED. The argument this guard rests
-    // on — PLO equities are compressed, so a committed stack facing a price
-    // cannot fold — is about the VARIANT, not the format. Gating it on
+    // on - PLO equities are compressed, so a committed stack facing a price
+    // cannot fold - is about the VARIANT, not the format. Gating it on
     // tournaments left every PLO CASH table with no protection at all, which
     // is where Dan watched it happen.
     if (
@@ -4757,7 +4757,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       });
     }
 
-    // ═══ V87 26-35BB 4-BET ALL-IN RESHOVES (2026-11-10) ══════════════════
+    // === V87 26-35BB 4-BET ALL-IN RESHOVES (2026-11-10) ==================
     // At 25 < effBB <= 35 in No-Limit Hold'em (<= 25bb belongs to vs3BetShortStack),
     // a sized 4-bet over a non-all-in 3-bet commits the stack anyway (and is capped
     // by Rule 4a); shoving all-in directly with 77+, ATs+, KQs, AKo, and wheel-Ace
@@ -4842,13 +4842,13 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     }
 
     if (strength >= fourBetThresh && !floorHolds91) {
-      // V21: deep, a 4-bet is no longer automatically a stack-off — jam only
+      // V21: deep, a 4-bet is no longer automatically a stack-off - jam only
       // when the money is already committed on normal sizing, and demand a
       // premium above the 4-bet floor before jamming 150bb+.
       if (raises >= 3 || currentBet * 2.3 >= stack * 0.4) {
         // The call-instead-of-jam relief window is deepT wide, starting at
         // the (already deepT-raised) 4-bet bar. Reviewed in the V28 audit
-        // and kept: the window position is intentional — the first deepT of
+        // and kept: the window position is intentional - the first deepT of
         // hands above the deep bar flat rather than jam.
         if (deepT > 0 && strength < fourBetThresh + deepT && toCall < stack * 0.5) {
           return decidedAt('p.four_bet_deep_call', { a: 'call' });
@@ -4893,7 +4893,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // V7 4-BET BLUFF: NLHE only, facing exactly a 3-bet, no callers behind,
     // blocker-heavy band just below the value region. Small sizing, folds to
     // a 5-bet. Makes the value 4-bets unexploitable.
-    // ═══ V76 (2026-11-01): RETIRED AT THE SOURCE ═══ Dan's rule 4 bans any
+    // === V76 (2026-11-01): RETIRED AT THE SOURCE === Dan's rule 4 bans any
     // hold'em 4-bet made to fold; this band's whole purpose was to fold to a
     // 5-bet, so since 2026-11-01 the final layer (HorseHoldemPremiumAggression
     // rule 4a, receipt holdem_no_four_bet_bluff) converted every one of its
@@ -4952,7 +4952,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     }
 
     // 5-bet pots: jam-or-fold on true premiums only.
-    // V21: deeper stacks push the premium bar higher still — a 5-bet pot at
+    // V21: deeper stacks push the premium bar higher still - a 5-bet pot at
     // 250bb is QQ+/AK at best, and QQ is already a coin flip against the
     // range that builds it.
     if (raises >= 3) {
@@ -4994,7 +4994,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           receipt: 'v86_plo_three_bettor_continues',
         });
       }
-      // ═══ DEEP 5-BET DISCIPLINE (Dan 2026-10-25) ═══════════════════════
+      // === DEEP 5-BET DISCIPLINE (Dan 2026-10-25) =======================
       // Facing a 4-bet with 60bb+ effective in a tournament, only AA and KK
       // put the stack in. Measured over 30 hours before this: 70 tournament
       // 5-bet shoves at 100bb+ effective, QQ/JJ/TT/AK among them, averaging
@@ -5063,9 +5063,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       return decidedAt('p.reraised_fold', { a: 'fold' });
     }
 
-    // ═══ THE PRICE IS PART OF THE DECISION (Dan 2026-08-31) ═══════════
+    // === THE PRICE IS PART OF THE DECISION (Dan 2026-08-31) ===========
     // This branch demanded a FIXED top-20% hand whatever the pot laid, and
-    // capped the call at 35% of stack — a cap that bites hardest exactly
+    // capped the call at 35% of stack - a cap that bites hardest exactly
     // when hero is most committed and the odds are best. Three hands Dan
     // watched live, all folded 40/40 by the probe that reproduced them:
     //
@@ -5086,7 +5086,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     //     the equities compress. Floors stop it becoming a calling station.
     //  2. The stack cap protects DEEP stacks from light stack-offs. It must
     //     not veto a committed short stack taking a price it already paid
-    //     for — the chips hero raised are not somebody else's money.
+    //     for - the chips hero raised are not somebody else's money.
     // V73: the 3-bet's price is already inside the per-seat width (it
     // scales with the 3-bet size), so the general price relief is not added
     // on top; the committed-stack relief and the floor still apply.

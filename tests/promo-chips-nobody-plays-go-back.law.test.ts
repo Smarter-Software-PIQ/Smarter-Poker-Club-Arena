@@ -205,7 +205,7 @@ describe('what a deposit changes is said once', () => {
     );
     job();
     job();
-    expect(told('u')).toEqual(['Your First Free Chips Are Unlocked']);
+    expect(told('u')).toEqual(['Want To Play Any Stakes?']);
     expect(told('ud')).toEqual([]);
   });
 
@@ -286,7 +286,7 @@ it('the database accepts the Terms that say so', () => {
     '2026-12-24-8dec828dc0465029',
     '2026-12-25-b78e4875a8dde5a0',
     '2026-12-26-c88157f0fe748ea6',
-    '2026-12-27-60fbd3867f56fb9c',
+    '2026-12-27-933ec00bf051248d',
   ])
     expect(
       now.play(`select fn_ca_accept_terms_revision(lu('t'),'${revision}')->>'termsRevision';`)

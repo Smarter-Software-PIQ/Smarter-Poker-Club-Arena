@@ -196,6 +196,27 @@ function formatFillAmountString(value: number): string {
   return Number.isInteger(normalized) ? String(normalized) : normalized.toFixed(2);
 }
 
+/** A read that has not answered, or could not, is never shown as a passed check. */
+type CheckState = 'loading' | 'error' | 'ready';
+type CheckBadge = 'Pass' | 'Blocked' | 'Checking' | 'Not Checked';
+
+function checkBadge(read: CheckState, blocked: boolean): CheckBadge {
+  if (read === 'loading') return 'Checking';
+  if (read === 'error') return 'Not Checked';
+  return blocked ? 'Blocked' : 'Pass';
+}
+
+const CHECK_INK: Record<CheckBadge, string> = {
+  Pass: 'cro-ink--green',
+  Blocked: 'cro-ink--red',
+  Checking: 'cro-ink--blue',
+  'Not Checked': 'cro-ink--blue',
+};
+
+function CheckMark({ badge }: { badge: CheckBadge }) {
+  return <span className={`cro-checklist__badge ${CHECK_INK[badge]}`}>{badge}</span>;
+}
+
 interface CashoutRequestModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -238,7 +259,9 @@ function CashoutRequestContent({
   const rowsScope = useRef<(() => boolean) | null>(null);
   const [pendingCashouts, setPendingCashouts] = useState<CashoutRequest[]>([]);
   const [promoSummary, setPromoSummary] = useState<PromoPlayThroughSummary | null>(null);
+  const [promoRead, setPromoRead] = useState<CheckState>('loading');
   const [timeline, setTimeline] = useState<PlayerCashoutTimeline | null>(null);
+  const [timelineRead, setTimelineRead] = useState<CheckState>('loading');
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const copyResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -299,14 +322,18 @@ function CashoutRequestContent({
       if (!playerId || !clubId || !isCurrent()) return;
       const generation = ++timelineGeneration.current;
       try {
-        const readTimeline = PromoPlayThroughService.readMyCashoutTimeline;
-        if (typeof readTimeline !== 'function') return;
-        const snapshot = await readTimeline(clubId, 10, signal);
+        const snapshot = await PromoPlayThroughService.readMyCashoutTimeline(clubId, 10, signal);
         if (!signal?.aborted && isCurrent() && generation === timelineGeneration.current) {
           setTimeline(snapshot);
+          setTimelineRead('ready');
         }
       } catch {
-        // Non-blocking diagnostic timeline; never interfere with cashout submission.
+        // It never stops a request: the server owns every rule. The page says
+        // that it could not check, and never shows an old answer as today's.
+        if (!signal?.aborted && isCurrent() && generation === timelineGeneration.current) {
+          setTimeline(null);
+          setTimelineRead('error');
+        }
       }
     },
     [playerId, clubId, isCurrent]
@@ -423,6 +450,15 @@ function CashoutRequestContent({
 
   // Pending requests load on open and after this user's completed command.
   // Background status/balance events never refresh a working Cashier form.
+
+  const readPromo = useCallback((summary: PromoPlayThroughSummary | null, state: CheckState) => {
+    setPromoSummary(summary);
+    setPromoRead(state);
+  }, []);
+  const retryTimeline = () => {
+    setTimelineRead('loading');
+    void loadCashoutTimeline();
+  };
 
   const handleSubmit = async () => {
     if (submitLockRef.current || !isCurrent()) return;
@@ -590,17 +626,17 @@ function CashoutRequestContent({
     : Number.NaN;
   const accountAgeBlocked =
     Number.isFinite(accountAgeEligibleMs) && accountAgeEligibleMs > Date.now();
-  const accountAgeUnlockLabel = accountAgeBlocked
+  const accountAgeOpensLabel = accountAgeBlocked
     ? new Date(accountAgeEligibleMs).toLocaleDateString()
     : null;
+  // Never the whole wallet: until the promo read answers, nobody knows how much of it can go.
   const availableCashable =
     promoSummary &&
     typeof promoSummary.cashable === 'number' &&
     Number.isFinite(promoSummary.cashable)
       ? promoSummary.cashable
-      : balanceAvailable
-        ? currentBalance
-        : null;
+      : null;
+  const unreadWord = promoRead === 'loading' ? 'Checking' : 'Unavailable';
   const isPromoOnlyPlayer = timeline?.isPromoOnly === true;
   const approver = isPromoOnlyPlayer ? 'The Club Owner' : 'Your Agent';
   /** A depositor with unlocked promo money: more than this waits for the owner and the 15th. */
@@ -648,19 +684,24 @@ function CashoutRequestContent({
     maxCashableFill > 0 &&
     !maxFillBelowMin;
   const maxCashableTooltip =
-    maxCashableFill === null || maxCashableFill <= 0
-      ? 'No Cashable Chips Available To Fill'
-      : maxFillBelowMin && effectiveMinCashout !== null
-        ? `Available (${formatWalletChips(maxCashableFill)}) Is Below The ${formatWalletChips(effectiveMinCashout)} Minimum`
-        : `Fill Maximum Eligible Amount (${formatWalletChips(maxCashableFill)} Chips)`;
+    availableCashable === null
+      ? `Available Chips: ${unreadWord}`
+      : maxCashableFill === null || maxCashableFill <= 0
+        ? 'No Cashable Chips Available To Fill'
+        : maxFillBelowMin && effectiveMinCashout !== null
+          ? `Available (${formatWalletChips(maxCashableFill)}) Is Below The ${formatWalletChips(effectiveMinCashout)} Minimum`
+          : `Fill Maximum Eligible Amount (${formatWalletChips(maxCashableFill)} Chips)`;
   const cooldownCountdown = formatCooldownCountdown(timeline?.cooldownNextEligibleAt ?? null);
   const cooldownActive = cooldownCountdown !== null;
   const hasPendingBlock = heldCount > 0 || timeline?.hasPendingRequest === true;
-  const balanceMeetsMin =
+  const balanceBlocked =
     availableCashable !== null &&
-    (effectiveMinCashout === null
+    !(effectiveMinCashout === null
       ? availableCashable > 0
       : availableCashable >= effectiveMinCashout);
+  // Without a club minimum from the page, only the timeline can say there is none.
+  const minimumRead: CheckState =
+    promoRead === 'ready' && effectiveMinCashout === null ? timelineRead : promoRead;
   const capsPass =
     !hasCapsConfigured ||
     (dailyRemaining === null
@@ -675,11 +716,11 @@ function CashoutRequestContent({
       `Timestamp UTC: ${new Date().toISOString()}`,
       `Wallet Balance: ${balanceAvailable ? `${formatWalletChips(currentBalance)} Chips` : 'Unavailable'}`,
       `Cashable Balance: ${availableCashable !== null ? `${formatWalletChips(availableCashable)} Chips` : 'Unavailable'}`,
-      `Promo Locked: ${formatWalletChips(promoLocked)} Chips`,
+      `Free Chips Not Cashable Yet: ${promoSummary ? `${formatWalletChips(promoLocked)} Chips` : 'Unavailable'}`,
       `Promo Fee Remaining: ${promoSummary ? `${formatWalletChips(promoSummary.fee_remaining)} Chips` : 'Unavailable'}`,
-      `Club Minimum Cash-Out: ${effectiveMinCashout !== null ? `${formatWalletChips(effectiveMinCashout)} Chips` : 'None'}`,
-      `Cooldown Status: ${cooldownActive ? `Active (${cooldownCountdown} remaining, next eligible ${timeline?.cooldownNextEligibleAt ?? ''})` : 'Clear'}`,
-      `Pending Cash-Out: ${hasPendingBlock ? 'Yes (Open Request)' : 'None'}`,
+      `Club Minimum Cash-Out: ${effectiveMinCashout !== null ? `${formatWalletChips(effectiveMinCashout)} Chips` : timeline ? 'None' : 'Unavailable'}`,
+      `Cooldown Status: ${cooldownActive ? `Active (${cooldownCountdown} remaining, next eligible ${timeline?.cooldownNextEligibleAt ?? ''})` : timeline ? 'Clear' : 'Unavailable'}`,
+      `Pending Cash-Out: ${hasPendingBlock ? 'Yes (Open Request)' : timeline ? 'None' : 'Unavailable'}`,
       `Pending Weekly Rakeback: ${hasPendingRakeback ? `${formatWalletChips(pendingRakeback)} Chips (Not Yet Credited)` : 'None'}`,
     ];
     if (maxPerRequest !== null) {
@@ -713,13 +754,22 @@ function CashoutRequestContent({
     !isSubmitting && !accountAgeBlocked && !!requests.get('request', 'cashout_request');
 
   const blockedCount = [
-    !balanceMeetsMin,
+    balanceBlocked,
     cooldownActive,
     hasPendingBlock,
     accountAgeBlocked,
     promoCapRemaining !== null && promoCapRemaining <= 0,
     hasCapsConfigured && !capsPass,
   ].filter(Boolean).length;
+  const reads = [promoRead, timelineRead];
+  const checks: { label: string; tone: 'green' | 'blue' | 'red' } =
+    blockedCount > 0
+      ? { label: `${blockedCount} Blocked`, tone: 'red' }
+      : reads.includes('error')
+        ? { label: 'Not Checked', tone: 'blue' }
+        : reads.includes('loading')
+          ? { label: 'Checking', tone: 'blue' }
+          : { label: 'All Clear', tone: 'green' };
   const status: { label: string; tone: 'green' | 'blue' | 'red' } =
     heldCount > 0
       ? { label: `${heldCount} Held`, tone: 'blue' }
@@ -729,9 +779,11 @@ function CashoutRequestContent({
           ? { label: 'Attention', tone: 'red' }
           : isSubmitting || loadingPending
             ? { label: 'Checking', tone: 'blue' }
-            : accountAgeBlocked
+            : blockedCount > 0
               ? { label: 'Not Eligible Yet', tone: 'red' }
-              : { label: 'Ready', tone: 'green' };
+              : checks.tone === 'green'
+                ? { label: 'Ready', tone: 'green' }
+                : { label: checks.label, tone: 'blue' };
   const showPromoCase =
     promoSummary !== null &&
     (hasPromoLocked || (promoSummary.open_grants ?? 0) > 0 || promoFeesRemaining > 0);
@@ -772,15 +824,19 @@ function CashoutRequestContent({
             </div>
             <div className="arena-meter" data-testid="cashout-available-row">
               <dt>Available To Cash Out</dt>
-              <dd data-tone={availableCashable !== null ? 'live' : 'red'}>
+              <dd
+                data-tone={
+                  availableCashable !== null ? 'live' : promoRead === 'loading' ? undefined : 'red'
+                }
+              >
                 {availableCashable !== null
                   ? `${formatWalletChips(availableCashable)} Chips`
-                  : 'Unavailable'}
+                  : unreadWord}
               </dd>
             </div>
             {hasPromoLocked && (
               <div className="arena-meter" data-testid="cashout-promo-locked-row">
-                <dt>Promo Locked</dt>
+                <dt>Not Cashable Yet</dt>
                 <dd>{formatWalletChips(promoLocked)} Chips</dd>
               </div>
             )}
@@ -924,7 +980,7 @@ function CashoutRequestContent({
                   </button>
                 </div>
                 <p className="cro-note">
-                  Your Chips Will Be Locked Until {approver} Approves The Cashout. You Can Cancel
+                  Your Chips Will Be Held Until {approver} Approves The Cashout. You Can Cancel
                   Anytime Before Approval.
                 </p>
               </div>
@@ -986,7 +1042,7 @@ function CashoutRequestContent({
                     </div>
                   ))}
                   <p className="cro-note cro-ink--blue">
-                    These Chips Are Locked Until {approver} Processes The Request Or You Cancel.
+                    These Chips Are Held Until {approver} Processes The Request Or You Cancel.
                   </p>
                 </div>
               )}
@@ -1012,7 +1068,20 @@ function CashoutRequestContent({
             </button>
             {timelineOpen && (
               <div className="cro-timeline__body" data-testid="cashout-recent-timeline">
-                {!timeline || timeline.items.length === 0 ? (
+                {!timeline ? (
+                  <p className="cro-ink--muted cro-note">
+                    {timelineRead === 'error' ? (
+                      <>
+                        Your Cash-Out History Could Not Be Read.{' '}
+                        <button type="button" className="cro-preset" onClick={retryTimeline}>
+                          Retry
+                        </button>
+                      </>
+                    ) : (
+                      'Reading Your Cash-Out History...'
+                    )}
+                  </p>
+                ) : timeline.items.length === 0 ? (
                   <p className="cro-ink--muted cro-note">
                     No Recent Cash-Out Requests In This Club.
                   </p>
@@ -1069,8 +1138,8 @@ function CashoutRequestContent({
           >
             <h2 className="arena-section-title" id="cashout-checklist-title">
               Eligibility Checklist
-              <small data-tone={blockedCount ? 'red' : 'green'}>
-                {blockedCount ? `${blockedCount} Blocked` : 'All Clear'}
+              <small data-tone={checks.tone} data-testid="cashout-checks">
+                {checks.label}
               </small>
             </h2>
             <ul className="cro-checklist__list">
@@ -1078,27 +1147,23 @@ function CashoutRequestContent({
                 className="arena-ledger-row cro-checklist__item"
                 data-testid="checklist-min-balance"
               >
-                <span
-                  className={`cro-checklist__badge ${balanceMeetsMin ? 'cro-ink--green' : 'cro-ink--red'}`}
-                >
-                  {balanceMeetsMin ? 'Pass' : 'Blocked'}
-                </span>
+                <CheckMark badge={balanceBlocked ? 'Blocked' : checkBadge(minimumRead, false)} />
                 <span className="cro-checklist__text">
-                  {effectiveMinCashout !== null
-                    ? availableCashable !== null
-                      ? `Cashable ${formatWalletChips(availableCashable)} Vs ${formatWalletChips(effectiveMinCashout)} Club Minimum`
-                      : `Cashable Balance Unavailable (${formatWalletChips(effectiveMinCashout)} Minimum)`
-                    : availableCashable !== null
-                      ? `Cashable ${formatWalletChips(availableCashable)} (No Club Minimum)`
-                      : 'Cashable Balance Unavailable'}
+                  {`${
+                    availableCashable !== null
+                      ? `Cashable ${formatWalletChips(availableCashable)}`
+                      : `Cashable Balance: ${unreadWord}`
+                  }${
+                    effectiveMinCashout !== null
+                      ? `, Club Minimum ${formatWalletChips(effectiveMinCashout)}`
+                      : timeline
+                        ? ' (No Club Minimum)'
+                        : ''
+                  }`}
                 </span>
               </li>
               <li className="arena-ledger-row cro-checklist__item" data-testid="checklist-cooldown">
-                <span
-                  className={`cro-checklist__badge ${cooldownActive ? 'cro-ink--red' : 'cro-ink--green'}`}
-                >
-                  {cooldownActive ? 'Blocked' : 'Pass'}
-                </span>
+                <CheckMark badge={checkBadge(timelineRead, cooldownActive)} />
                 <span className="cro-checklist__text">
                   {cooldownActive
                     ? `Cooldown Active: ${cooldownCountdown} Remaining${
@@ -1106,40 +1171,52 @@ function CashoutRequestContent({
                           ? ` (${formatTimelineTimestamp(timeline?.cooldownNextEligibleAt ?? null)})`
                           : ''
                       }`
-                    : timeline && timeline.cooldownHours > 0
-                      ? `Cooldown Clear (${timeline.cooldownHours}h Club Window)`
-                      : 'Cooldown Clear'}
+                    : !timeline
+                      ? 'Cooldown, 14 Days And Limits'
+                      : timeline.cooldownHours > 0
+                        ? `Cooldown Clear (${timeline.cooldownHours}h Club Window)`
+                        : 'Cooldown Clear'}
+                  {timelineRead === 'error' && (
+                    <>
+                      {' '}
+                      <button type="button" className="cro-preset" onClick={retryTimeline}>
+                        Retry
+                      </button>
+                    </>
+                  )}
                 </span>
               </li>
               <li className="arena-ledger-row cro-checklist__item" data-testid="checklist-pending">
-                <span
-                  className={`cro-checklist__badge ${hasPendingBlock ? 'cro-ink--red' : 'cro-ink--green'}`}
-                >
-                  {hasPendingBlock ? 'Blocked' : 'Pass'}
-                </span>
+                <CheckMark badge={hasPendingBlock ? 'Blocked' : checkBadge(timelineRead, false)} />
                 <span className="cro-checklist__text">
                   {hasPendingBlock
                     ? 'Pending Cash-Out Already Open'
-                    : 'No Pending Cash-Out Already Open'}
+                    : timeline
+                      ? 'No Pending Cash-Out Already Open'
+                      : 'Pending Cash-Out'}
                 </span>
               </li>
               <li className="arena-ledger-row cro-checklist__item" data-testid="checklist-promo">
-                <span className="cro-checklist__badge cro-ink--green">Pass</span>
+                <CheckMark badge={checkBadge(promoRead, false)} />
                 <span className="cro-checklist__text">
-                  {promoIncomplete
-                    ? `${formatWalletChips(promoLocked)} Promo Chips Stay Locked. The Rest Can Be Cashed Out`
-                    : 'No Active Promo Lock'}{' '}
+                  {!promoSummary
+                    ? 'Promo Chips'
+                    : hasPromoLocked
+                      ? `${formatWalletChips(promoLocked)} Free Chips Need More Fees First. The Rest Can Be Cashed Out`
+                      : promoIncomplete
+                        ? 'Your Free Chips In Play Still Need Fees'
+                        : 'No Promo Fees Left To Pay'}{' '}
                   <PromoRulesInlineLink label="Promo Rules" className="cro-promo-link" />
                 </span>
               </li>
-              {accountAgeBlocked && accountAgeUnlockLabel && (
+              {accountAgeBlocked && accountAgeOpensLabel && (
                 <li
                   className="arena-ledger-row cro-checklist__item"
                   data-testid="checklist-account-age"
                 >
                   <span className="cro-checklist__badge cro-ink--red">Blocked</span>
                   <span className="cro-checklist__text">
-                    First Cashout Opens 14 Days After Signup ({accountAgeUnlockLabel})
+                    First Cashout Opens 14 Days After Signup ({accountAgeOpensLabel})
                   </span>
                 </li>
               )}
@@ -1221,7 +1298,7 @@ function CashoutRequestContent({
             <PromoPlayThroughProgress
               clubId={clubId}
               cashoutRequested
-              onSummaryChange={setPromoSummary}
+              onSummaryChange={readPromo}
             />
           </section>
         </div>

@@ -6,7 +6,7 @@
  * stay on after a deposit, and the 10x limit ends once he has deposited 100. Each
  * rule now follows the promo chips. His own chips are never held to one.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   installWhole4x,
   PROMO_EVENTS,
@@ -28,6 +28,10 @@ const WORLD = `
   create table if not exists union_clubs(union_id uuid, club_id uuid);
   alter table ca_club_rake_daily_user add column if not exists day date;
   create or replace function fn_is_union_operator(uuid, uuid) returns boolean language sql as 'select false';`;
+const DOORS = '_every_way_out_follows_the_promo_chips_after_a_deposit.sql';
+const PAYOUT_WORLD = `
+  create table if not exists promo_notice_expiry_48h(grant_id uuid primary key,
+    notification_id uuid unique, sent_at timestamptz not null default clock_timestamp());`;
 let old: PromoStory;
 let now: PromoStory;
 const inForce = (from: string) =>
@@ -41,7 +45,18 @@ beforeAll(() => {
     for (const step of BEFORE) story.migrate(step);
     installWhole4x(story);
   }
+  // Production had the notices and the side door guard before this rule reached it.
+  now.play(PAYOUT_WORLD);
+  now.migrate('_promo_notices_say_what_the_cashier_will_do.sql');
   now.migrate(RULE);
+  now.migrate(DOORS);
+  now.play(`create or replace function side(l text, a numeric) returns text language plpgsql as $$ begin
+      begin
+        update club_members set chip_balance = chip_balance - a where user_id = lu(l);
+        perform l_led(l, 'player_wallet', lu(l), 'agent_wallet', lu(l), 'club_bank_claim', a);
+        set constraints all immediate; set constraints all deferred;
+        return 'ALLOWED';
+      exception when raise_exception then return 'REFUSED ' || sqlerrm; end; end $$;`);
 }, 240_000);
 afterAll(() => {
   old?.stop();
@@ -145,6 +160,67 @@ describe('from that day', () => {
         values(gen_random_uuid(),cl(),lu('f'),60,'approved',clock_timestamp(),now());
       alter table cashout_requests enable trigger trg_ca_promo_cashout_eligibility_guard;`);
     expect(now.play(`select fn_ca_promo_unlocked_unpaid(cl(),lu('f'));`)).toMatch(/^0(\.00)?$/);
+  });
+});
+
+describe('every other way out of the wallet', () => {
+  const side = (who: string, chips: number) => now.play(`select side('${who}',${chips});`);
+  const next = (who: string) =>
+    now.play(`select smarter_private.promo_cashout_next_words(cl(),lu('${who}'));`);
+
+  beforeEach(() => inForce(`now()-interval '1 minute'`));
+
+  it('changes nothing before the day the Terms name', () => {
+    inForce(`now()+interval '1 day'`);
+    now.play(`${finished('s0', 25, 975)} select l_dep('s0',100);
+      select l_buy('s0','small',20); select l_hand('s0','small',20,0); select l_leave('s0','small');`);
+    expect(next('s0')).toContain('You Can Ask For Your Cashout Now.');
+    expect(side('s0', 1100)).toBe('ALLOWED');
+  });
+
+  it('his own chips leave by any door; the promo money stays for the cashier', () => {
+    now.play(`${finished('s1', 25, 975)} select l_dep('s1',200);`);
+    expect(side('s1', 200)).toBe('ALLOWED');
+    expect(side('s1', 1)).toContain('Through A Cashout Request');
+    expect(now.play(`select bal('s1');`)).toMatch(/^1000(\.0+)?$/);
+  });
+
+  it('what he won with his own chips is his by any door', () => {
+    now.play(`${finished('s2', 20)} select l_dep('s2',200);
+      select l_buy('s2','small',200); select l_hand('s2','small',200,300); select l_leave('s2','small');`);
+    expect(side('s2', 500)).toBe('ALLOWED');
+    expect(side('s2', 20)).toContain('Through A Cashout Request');
+  });
+
+  it('his deposit is taken once: by a cashout or by a side door, never both', () => {
+    now.play(`${finished('s3', 25, 175)} select l_dep('s3',100);`);
+    expect(ask(now, 's3', 100)).toBeNull();
+    expect(waits(now, 's3')).toBe(false);
+    expect(side('s3', 100)).toContain('Through A Cashout Request');
+  });
+
+  it('chips that left by a side door use up the 10x limit', () => {
+    now.play(`select l_new('s4'); select l_promo('s4',10); select l_dep('s4',50);
+      select l_buy('s4','small',20); select l_hand('s4','small',20,0); select l_leave('s4','small');
+      update club_members set chip_balance=chip_balance+500 where user_id=lu('s4');`);
+    expect(cap('s4')).toBe('150.00/0.00');
+    expect(side('s4', 150)).toBe('ALLOWED');
+    expect(cap('s4')).toBe('150.00/150.00');
+    expect(side('s4', 100)).toContain('Through A Cashout Request');
+    expect(ask(now, 's4', 100)).toContain('cashier_promo_only_max_cap');
+  });
+
+  it('bought chips taken back unplayed come off his deposits, and never off the limit too', () => {
+    now.play(`select l_new('s7'); select l_promo('s7',10); select l_dep('s7',200);`);
+    expect(side('s7', 120)).toBe('ALLOWED');
+    expect(cap('s7')).toBe('180.00/0.00');
+  });
+
+  it('the notice names the 15th to a depositor whose promo money is waiting', () => {
+    now.play(`${finished('s5', 25, 75)} select l_dep('s5',100);`);
+    expect(next('s5')).toMatch(/It Is Paid From \w+ 15\.$/);
+    now.play(`select l_new('s6'); select l_dep('s6',100);`);
+    expect(next('s6')).toContain('You Can Ask For Your Cashout Now.');
   });
 });
 
