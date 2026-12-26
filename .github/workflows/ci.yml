@@ -2639,7 +2639,7 @@ jobs:
       # shard; it gets the 6 GB #12130 gave the engine promise lint
       # (tests/a-full-server-typecheck-gets-the-heap-it-needs.law.test.ts).
       - name: Durable variant-scoped opponent memory PostgreSQL regression
-        if: matrix.shard == 2
+        if: matrix.shard == 6
         working-directory: server
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
@@ -3179,7 +3179,7 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: bash scripts/dev/test-credit-invoice-payment.sh
       - name: Agent statements isolate clubs and use posted evidence
-        if: matrix.shard == 9
+        if: matrix.shard == 7
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: bash scripts/dev/test-agent-accounting-statements.sh
@@ -3377,12 +3377,12 @@ jobs:
         run: python3 scripts/ci/test-tournament-creation-rules.py --output artifacts/tournament-creation-rules
       - name: Concurrent hands preserve shared F06 custody lanes
         id: f06_hand_authority
-        if: matrix.shard == 2
+        if: matrix.shard == 6
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-f06-shared-hand-lane.py
       - name: Retain F06 hand and generation disposition proof
-        if: always() && matrix.shard == 2 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.f06_hand_authority.outcome)
+        if: always() && matrix.shard == 6 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.f06_hand_authority.outcome)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: f06-hand-authority-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4242,13 +4242,13 @@ jobs:
 
       - name: Spin expiry lock order and committed refund contracts
         id: spin_expiry_postgres
-        if: matrix.shard == 8
+        if: matrix.shard == 7
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-spin-expiry-postgres.py
 
       - name: Retain Spin expiry PostgreSQL evidence
-        if: always() && matrix.shard == 8 && steps.spin_expiry_postgres.outcome != 'skipped'
+        if: always() && matrix.shard == 7 && steps.spin_expiry_postgres.outcome != 'skipped'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: spin-expiry-postgres-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4809,13 +4809,15 @@ jobs:
       needs.changes.outputs.server == 'true' &&
       needs.changes.outputs.engine == 'false' &&
       needs.changes.outputs.listed_client_only != 'true'
-    name: Engine tests that read the repository ${{ matrix.shard }}/2
+    name: Engine tests that read the repository ${{ matrix.shard }}/5
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        # Five since 2026-12-26: two took 22 and 15 minutes, the longest wait of a
+        # database or test change. The fixed drivers stay on the first two.
+        shard: [1, 2, 3, 4, 5]
     steps:
       - name: Checkout
         id: source
@@ -4889,12 +4891,12 @@ jobs:
           SERVER_TEST_SCOPE: repository-readers
           SERVER_TEST_SHARD: ${{ matrix.shard }}
         run: |
-          [[ "$SERVER_TEST_SHARD" =~ ^[12]$ ]]
+          [[ "$SERVER_TEST_SHARD" =~ ^[1-5]$ ]]
           # Timing laws first and alone, then the rest, as the shards do.
           export SERVER_TIMING_LAWS=alone
-          npm test -- --shard="$SERVER_TEST_SHARD/2" --passWithNoTests
+          npm test -- --shard="$SERVER_TEST_SHARD/5" --passWithNoTests
           export SERVER_TIMING_LAWS=apart
-          npm test -- --shard="$SERVER_TEST_SHARD/2" --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --exclude src/maintenance/legacyCensusNativeQualification.test.ts
+          npm test -- --shard="$SERVER_TEST_SHARD/5" --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --exclude src/maintenance/legacyCensusNativeQualification.test.ts
 
   # A LISTED CLIENT FILE RUNS THE SERVER TESTS THAT READ IT (2026-12-25).
   #
