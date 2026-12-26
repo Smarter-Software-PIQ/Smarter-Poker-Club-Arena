@@ -243,11 +243,14 @@ describe('#ClubArenaConsole is the Cashier visual authority', () => {
     }
   });
 
-  it('clips only the orphan pixels below both transfer row frames', () => {
+  it('fits both transfer rows with slim chrome and no clipped bottom edge', () => {
     const css = read('src/pages/CashierTradePage.module.css');
-    expect(css).toMatch(
-      /\.console \.walletRow,\s*\.console \.entryRow\s*\{[^}]*aspect-ratio: 1280 \/ 274;[^}]*clip-path: inset\(0 0 calc\(9 \/ 274 \* 100%\) 0\)/
-    );
+    const rows = css.match(
+      /\.console \.walletRow,\s*\.console \.entryRow\s*\{[^}]*aspect-ratio: 1280 \/ 274;[^}]*\}/
+    )?.[0];
+    expect(rows).toContain('chrome-stat.webp');
+    expect(rows).not.toContain('clip-path');
+    expect(css).not.toContain('wallet-row-shell');
     expect(read('src/components/wallet/WalletCashierModal.tsx')).toContain(
       'transferStyles.walletRow'
     );

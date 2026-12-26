@@ -31,10 +31,10 @@ export function registerDiamondJackpotReadoutCases() {
       }) => {
         await page.setViewportSize({ width, height: 700 });
         await page.route('http://readout.test/**', async (route) => {
-          if (route.request().url().includes('bbj-dynamic-plaque-v1.webp'))
+          if (route.request().url().includes('promo-banner-bad-beat-jackpot-v1.webp'))
             return route.fulfill({
               contentType: 'image/webp',
-              body: readFileSync('public/assets/club-buttons/bbj/bbj-dynamic-plaque-v1.webp'),
+              body: readFileSync('public/assets/promotions/promo-banner-bad-beat-jackpot-v1.webp'),
             });
           await route.fulfill({
             contentType: 'text/html',

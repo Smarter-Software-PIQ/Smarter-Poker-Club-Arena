@@ -46,7 +46,7 @@ export function buildMoneyPopups() {
     outdir: 'money-popups',
     logLevel: 'silent',
     alias: { '@': resolve(ROOT, 'src') },
-    external: ['/assets/*', '/hub/*', '/fonts/*', '/images/*'],
+    external: ['/rewards/*', '/assets/*', '/hub/*', '/fonts/*', '/images/*'],
     plugins: [offline],
     loader: Object.fromEntries(NO_ART.map((ext) => [ext, 'empty'])),
     // Vite's import.meta.glob has no esbuild meaning; an empty catalogue serves.
