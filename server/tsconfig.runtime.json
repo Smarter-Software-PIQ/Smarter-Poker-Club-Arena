@@ -249,7 +249,6 @@
     "src/benchmark/ReplayPricingAsOf.ts",
     "src/benchmark/ReplayProcessEnd.ts",
     "src/benchmark/ReplayTrafficBand.ts",
-    "src/engine/HorseBettorRecordEveryHand.ts",
     "src/engine/opponentHud/ShownJamBackfill.ts"
   ]
 }
