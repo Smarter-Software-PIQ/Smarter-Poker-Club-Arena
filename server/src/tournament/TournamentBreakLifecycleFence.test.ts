@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { supabase } from '../services/supabase.js';
 import { TournamentManagerBase } from './TournamentManagerBase.js';
@@ -703,4 +704,59 @@ describe('a break release publishes its active clock in the same durable row', (
       f.manager.fence();
     }
   );
+});
+
+describe('a launch starts off its break (4522f699, 2026-12-26)', () => {
+  const launching = (status: string) => {
+    const manager = new BreakHarness();
+    manager.activate();
+    (manager as any).tournamentCache = { status, blind_structure: [] };
+    return manager;
+  };
+
+  it('gives no break to an event that has not finished launching', async () => {
+    const store = stubBreakPersistence();
+    const manager = launching('REGISTERING');
+    await manager.pauseForBreak(300_000);
+    expect(manager.breakIsActive()).toBe(false);
+    expect(store.update).not.toHaveBeenCalled();
+    // The same event, launched, takes its break as before.
+    const running = launching('RUNNING');
+    await running.pauseForBreak(300_000);
+    expect(running.breakIsActive()).toBe(true);
+    expect(store.update).toHaveBeenCalledWith(expect.objectContaining({ on_break: true }));
+  });
+
+  it('clears a break left on the row before the launch arms its clock', async () => {
+    const store = stubBreakPersistence();
+    const manager = launching('RUNNING');
+    const lifecycle = (manager as any).captureLifecycleToken();
+    await (manager as any).clearBreakLeftBeforeLaunch(lifecycle);
+    expect(store.update).toHaveBeenCalledWith({ on_break: false, break_ends_at: null });
+    expect(manager.breakIsActive()).toBe(false);
+    const source = readFileSync('src/tournament/TournamentManagerBase.ts', 'utf8');
+    const launched = source.indexOf('const launchCompleted = await this.completeTournamentLaunch(');
+    const cleared = source.indexOf(
+      'if (tournament.on_break === true) await this.clearBreakLeftBeforeLaunch(lifecycle);',
+      launched
+    );
+    expect(launched).toBeGreaterThan(-1);
+    expect(cleared).toBeGreaterThan(launched);
+    expect(
+      source.indexOf('this.startBlindTimer(tournament.blind_structure', launched)
+    ).toBeGreaterThan(cleared);
+  });
+
+  it('keeps the bounded release retry when the row cannot be cleared', async () => {
+    vi.useFakeTimers();
+    const store = stubBreakPersistence(Promise.resolve({ error: { message: 'timeout' } }));
+    const manager = launching('RUNNING');
+    const lifecycle = (manager as any).captureLifecycleToken();
+    await (manager as any).clearBreakLeftBeforeLaunch(lifecycle);
+    expect(store.update).toHaveBeenCalledTimes(1);
+    expect(manager.breakIsActive()).toBe(true);
+    const resume = vi.spyOn(manager, 'resumeFromBreak').mockResolvedValue(undefined);
+    await vi.advanceTimersByTimeAsync((TournamentManagerBase as any).BREAK_RESUME_RETRY_MS + 10);
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
 });
