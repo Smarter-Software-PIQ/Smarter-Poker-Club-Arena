@@ -63,7 +63,7 @@ describe('the money tripwire replays its history before it changes', () => {
   });
 
   it('CI looks at every migration and proves the burst, a rule that would freeze it, and a real drain', () => {
-    const workflow = readFileSync('.github/workflows/the-money-tripwire-is-proven.yml', 'utf8');
+    const workflow = readFileSync('.github/workflows/migration-pg17-proofs.yml', 'utf8');
     expect(workflow).toContain('- supabase/migrations/**');
     const cases = readFileSync('tests/sql/money-tripwire-2026-12-11/cases-replay.sql', 'utf8');
     expect(cases).toContain("'installs, 1 alert, 0 freeze'");

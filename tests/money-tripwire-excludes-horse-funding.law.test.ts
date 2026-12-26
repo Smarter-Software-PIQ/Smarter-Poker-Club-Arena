@@ -66,7 +66,7 @@ describe('horse funding still raises an alert', () => {
   });
 
   it('runs the PostgreSQL proof in CI', () => {
-    const ci = readFileSync('.github/workflows/the-money-tripwire-is-proven.yml', 'utf8');
+    const ci = readFileSync('.github/workflows/migration-pg17-proofs.yml', 'utf8');
     expect(ci).toContain('run: bash tests/sql/money-tripwire-2026-12-11/run.sh');
   });
 });
