@@ -112,22 +112,23 @@ const UMBRELLA_ISSUE = 'TOURNAMENT_CONTEXT_INCOMPLETE';
  * AN OPEN REBUY OFFER NAMES TWO ISSUES, NEVER ONE (satprov27, PLO lead-27, 2026-12-26; docs/horse-root-causes.d/
  * a-satellite-hand-had-no-stage-until-entry-closed.md, second section). A busted player whose rebuy prompt has not
  * expired is counted in playersLeft and has no stack. In a satellite deriveContext keeps him in the count
- * (TournamentBrainContext.ts, `recoveryMovesTheMoney`, lines 983-994: always true in a satellite), so the same context
- * that says `live_field_recovery_pending` (line 1129) also says `live_field_stack_cardinality_mismatch` (line 1134):
+ * (TournamentBrainContext.ts, `recoveryMovesTheMoney`: always true in a satellite), so the same context that says
+ * `live_field_recovery_pending` also says `live_field_stack_cardinality_mismatch` (the two pushes onto `contextIssues`):
  * one stack fewer than players for each open offer. The list above allowed the first and not its companion, so every
  * hand dealt while any offer was open had no provisional stage: 777 of 8,336 satellite hands on Dec 25, all in 27
  * rebuy satellites, and 0 of 6,324 provisional hands ever carried an open offer.
  *
- * The companion is accepted ONLY as that pair: a satellite, `live_field_recovery_pending` in the same list, and FEWER
- * stacks than players. A mismatch with no open offer, or with more stacks than players, is still a field that cannot
- * be counted and still refuses.
+ * The companion is accepted ONLY as that pair: a satellite, `live_field_recovery_pending` in the same list, and as many
+ * stacks missing as offers are open. A mismatch with no open offer, or with more stacks than players, is still a field
+ * that cannot be counted and still refuses.
  *
- * OWED: the exact check, gap === the number of open offers. That number (pendingRecoveryPlayers) lives only inside
- * deriveContext and its loader, and TournamentBrainContext.ts is a Graded-Code file of an option that is ON, so no
- * field can be added to it today. From the production loader the gap IS that number by construction (lines 2310-2327:
- * a zero stack with an unexpired prompt adds one to playersLeft and one to pendingRecoveryPlayers and pushes no stack;
- * every other counted player pushes exactly one), so this reads the same hands; the exact check guards callers other
- * than that loader and lands when the count can be exposed.
+ * THE GAP IS EXACTLY THE OPEN OFFERS (sat29, PLO lead-27, 2026-12-26; same root-cause file, third section). The first
+ * repair accepted any positive gap, because the number of open offers was not on the context. "Fewer stacks than
+ * players" is also what a field with a stack that failed to load looks like: one offer open and three stacks missing
+ * was declared as if the offer explained all three. The context now carries the count the loader made
+ * (`pendingRecoveryPlayers`, data only, present only above 0), and the companion is accepted only when
+ * `playersLeft - stacks.length` equals it. A larger gap (a stack is missing for another reason), a smaller one (an
+ * offer is counted that the field does not hold) and a context without the count all refuse.
  */
 const PENDING_REBUY_ISSUE = 'live_field_recovery_pending';
 const PENDING_REBUY_COMPANION_ISSUE = 'live_field_stack_cardinality_mismatch';
@@ -140,7 +141,9 @@ function anOpenRebuyOfferIsTheWholeGap(
     issues.includes(PENDING_REBUY_ISSUE) &&
     Array.isArray(c.stacks) &&
     Number.isSafeInteger(c.playersLeft) &&
-    c.playersLeft - c.stacks.length > 0
+    Number.isSafeInteger(c.pendingRecoveryPlayers) &&
+    (c.pendingRecoveryPlayers as number) > 0 &&
+    c.playersLeft - c.stacks.length === c.pendingRecoveryPlayers
   );
 }
 
