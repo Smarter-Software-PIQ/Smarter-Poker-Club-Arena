@@ -5059,6 +5059,30 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      # The release image compiles the engine under a fixed heap. Until 2026-12-26 only
+      # engine-build-resource-proof.yml measured it, which no merge waits for, and
+      # #14572 merged with it red. This is its eleven-second part, inside a required check.
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Restore server node_modules
+        id: nm-server-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: server/node_modules
+          key: nm-server-${{ runner.os }}-node22-${{ hashFiles('server/package-lock.json') }}
+      - name: Install server dependencies
+        if: steps.nm-server-cache.outputs.cache-hit != 'true'
+        working-directory: server
+        run: npm ci --no-audit --no-fund
+      - name: The engine compiles inside the memory its release image has
+        timeout-minutes: 3
+        run: |
+          node --test scripts/ci/engine-emit-heap-headroom.test.mjs
+          node scripts/ci/engine-emit-heap-headroom.mjs
       - name: Restore BuildKit cache for server/Dockerfile
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
