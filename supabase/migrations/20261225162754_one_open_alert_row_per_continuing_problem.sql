@@ -30,7 +30,7 @@
 -- @live-proof: NOT EXISTS (SELECT 1 FROM public.operational_alert_events e WHERE e.status = 'firing' AND e.payload ? 'problem_key' GROUP BY e.source, e.payload->>'problem_key' HAVING count(*) > 1)
 BEGIN;
 SET LOCAL lock_timeout = '4s';
-SET LOCAL statement_timeout = '60s';
+SET LOCAL statement_timeout = '10s';
 
 CREATE TABLE IF NOT EXISTS smarter_private.operational_alert_conditions (
   source      text        NOT NULL,
@@ -229,7 +229,7 @@ BEGIN
   FOR g IN
     WITH open_rows AS (
       SELECT e.id, e.source, e.received_at, e.last_received_at, e.delivery_count, e.severity, e.event_key,
-             CASE e.alertname
+             CASE WHEN e.payload ? 'problem_key' THEN btrim(e.payload->>'problem_key') ELSE CASE e.alertname
                WHEN 'HostEnvCredentialRejected' THEN 'env-credential-rejected:' || (e.payload->>'host') || ':' || (e.payload->>'variable')
                WHEN 'HostVolumeNotMounted' THEN 'volume-not-mounted:' || (e.payload->>'host') || ':' || (e.payload->>'volume')
                WHEN 'HostDiskNearlyFull' THEN 'disk:' || (e.payload->>'host') || ':' || (e.payload->>'volume')
@@ -239,16 +239,17 @@ BEGIN
                  'coverage-gap:' || (e.payload->>'provider') || ':' || (e.payload->>'http_status') || ':'
                  || encode(sha256(convert_to((SELECT string_agg(x, ',' ORDER BY x COLLATE "C")
                       FROM jsonb_array_elements_text(e.payload->'endpoints') x), 'UTF8')), 'hex')
-             END AS problem_key
+             END END AS problem_key
         FROM public.operational_alert_events e
        WHERE e.status = 'firing'
-         AND e.investigation_status IN ('new', 'investigating', 'blocked')
-         AND (e.source, e.alertname) IN (
+         -- World Hub already names its problems (live since 11:49 on 2026-12-25):
+         -- those rows are taken under the key they carry.
+         AND (nullif(btrim(e.payload->>'problem_key'), '') IS NOT NULL
+           OR e.investigation_status IN ('new', 'investigating', 'blocked') AND (e.source, e.alertname) IN (
            ('host-heartbeat', 'HostEnvCredentialRejected'), ('host-heartbeat', 'HostVolumeNotMounted'),
            ('host-heartbeat', 'HostDiskNearlyFull'), ('mac-studio-git-maintenance', 'Git Maintenance Not Keeping Up'),
            ('worldhub.csp-report', 'CspViolationSpike'),
-           ('worldhub.provider-account-watch', 'ProviderAccountWatchCoverageGap'))
-         AND NOT (e.payload ? 'problem_key'))
+           ('worldhub.provider-account-watch', 'ProviderAccountWatchCoverageGap'))))
     SELECT o.source, o.problem_key, min(o.id) AS keep, sum(o.delivery_count) AS deliveries,
            max(o.last_received_at) AS last_at,
            max(public.fn_operational_alert_severity_rank(o.severity)) AS worst,

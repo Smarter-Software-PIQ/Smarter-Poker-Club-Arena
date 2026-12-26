@@ -11,6 +11,7 @@ on:
     paths:
       - supabase/migrations/*_one_open_alert_row_per_continuing_problem.sql
       - supabase/migrations/*_an_incident_key_is_claimed_before_a_fix_is_built.sql
+      - supabase/migrations/*_a_green_attestation_closes_and_never_opens_an_alert.sql
       - scripts/ci/test-one-open-alert-row.py
       - scripts/ci/fixtures/one-open-alert-row/**
       - .github/workflows/one-open-alert-row.yml

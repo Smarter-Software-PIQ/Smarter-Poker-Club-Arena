@@ -120,6 +120,7 @@ try:
     ok('before: a warning that turned critical stayed a warning', row(x)['severity'] == 'warning')
     cov = [record('worldhub.provider-account-watch', f'k{d}', 'ProviderAccountWatchCoverageGap', 'firing', 'warning', VERCEL) for d in range(3)]
     sql(f"UPDATE operational_alert_events SET investigation='{{\"note\":\"kept\"}}', investigation_status='investigating' WHERE id={cov[1]}")
+    named = [record('worldhub.credential-watch', k, 'CredentialNeedsRenewal', 'firing', 'warning', {'problem_key': 'credential:v', 'n': 1}) for k in ('v:open', 'v:open2')]
     done = record('host-heartbeat', 'env-credential-rejected:m:A:20261101', 'HostEnvCredentialRejected', 'firing', 'warning', CRED)
     sql(f"UPDATE operational_alert_events SET investigation_status='verified_fixed' WHERE id={done}")
 
@@ -131,6 +132,9 @@ try:
        keep['status'] == 'firing' and keep['delivery_count'] == 3 and [m['id'] for m in keep['payload']['merged_events']] == old)
     ok('its repeats are linked and keep their payload',
        all(row(i)['status'] == 'resolved' and row(i)['payload']['merged_into'] == old[0] and row(i)['payload']['variable'] == 'A' for i in old[1:]))
+    ok('a problem already named before the install keeps its row',
+       record('worldhub.credential-watch', 'v:open', 'CredentialNeedsRenewal', 'firing', 'warning', {'problem_key': 'credential:v', 'n': 1}) == named[0]
+       and row(named[0])['delivery_count'] == 3 and row(named[1])['payload']['merged_into'] == named[0])
     ok('another variable is another problem', row(b)['status'] == 'firing' and 'merged_events' not in row(b)['payload'])
     ok('an existing note is kept', row(cov[1])['investigation']['note'] == 'kept' and row(cov[1])['investigation']['linked_20261225']['duplicate_of'] == cov[0])
     ok('a row somebody already closed is left alone', row(done)['investigation_status'] == 'verified_fixed' and row(done)['status'] == 'firing')
@@ -193,6 +197,31 @@ try:
     sql('SELECT smarter_private.host_heartbeat_check()')
     ok('one drive recovering leaves the other open',
        sql("SELECT string_agg(payload->>'volume'||status,',' ORDER BY id) FROM operational_alert_events WHERE alertname='HostDiskNearlyFull'") == 'ssd1resolved,ssd2firing')
+
+    # A green attestation closes and never opens.
+    sql("""CREATE TABLE public.operational_notification_destinations(notification_id uuid PRIMARY KEY, recipient_user_id uuid,
+      original_notification jsonb, captured_at timestamptz DEFAULT now(), target_task_id uuid DEFAULT '01a09b86-5ba8-7290-8657-1041f13dd3ca',
+      inbox_event_id bigint, last_attempt_at timestamptz, last_error text)""")
+    load(FIXTURE.with_name('owner-notification.live-20261226.sql'))
+
+    def attest(n, title, data):
+        i = f'00000000-0000-4000-8000-{n:012d}'
+        note = json.dumps({'id': i, 'user_id': '47965354-0e56-43ef-931c-ddaab82af765', 'type': 'financial_attestation', 'title': title, 'data': data})
+        sql(f"INSERT INTO operational_notification_destinations(notification_id,recipient_user_id,original_notification) VALUES ('{i}','47965354-0e56-43ef-931c-ddaab82af765','{note}')")
+        return row(int(sql(f"SELECT public.fn_try_record_owner_notification('{i}')")))['id']
+    ATT, GATE = 'Chip integrity: attention needed', 'Midway burn-in gate is GREEN'
+    red = attest(1, ATT, {'green': False, 'open': 3})
+    gate = attest(2, GATE, {'gate': 'green'})
+    ok('before: a passed gate opened an alert and closed an unrelated one', row(gate)['status'] == 'firing' and row(red)['status'] == 'resolved')
+    load(next(MIG.glob('*_a_green_attestation_closes_and_never_opens_an_alert.sql')))
+    ok('the green row standing open is closed', row(gate)['status'] == 'resolved' and row(gate)['investigation_status'] == 'informational')
+    red = attest(3, ATT, {'green': False, 'open': 3})
+    gate = attest(4, GATE, {'gate': 'green'})
+    ok('a passed gate is resolved and info', (row(gate)['status'], row(gate)['severity']) == ('resolved', 'info'))
+    ok('and leaves open chip-integrity attention alone', row(red)['status'] == 'firing' and row(red)['severity'] == 'warning')
+    ok('a red gate still opens', row(attest(5, 'Midway burn-in gate is RED', {'gate': 'red'}))['status'] == 'firing')
+    green = attest(6, 'Chip integrity: all green', {'green': True, 'open': 0})
+    ok('a green chip check is info and closes the older chip check', row(green)['severity'] == 'info' and row(red)['status'] == 'resolved')
 
     # Claims.
     def claim(session, branch='', pr='', key='stuck-migration-x', ttl='4 hours'):
