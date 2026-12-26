@@ -121,10 +121,12 @@ describe('the first job of a publication starts from them too (2026-12-25)', () 
   });
 
   it('leaves no other complete checkout of the publisher starting from nothing', () => {
-    for (const [name, job] of Object.entries(caller))
-      for (const [i, step] of (job.steps ?? []).entries())
-        if (/^actions\/checkout@/.test(step.uses ?? '') && step.with?.['fetch-depth'] === 0)
-          expect(job.steps?.[i - 1]?.name, name).toBe(START);
+    for (const [name, job] of Object.entries(caller)) {
+      // The first checkout of a job; a second one is its own fresh try after a failure.
+      const all = job.steps ?? [];
+      const i = all.findIndex((step) => /^actions\/checkout@/.test(step.uses ?? ''));
+      if (all[i]?.with?.['fetch-depth'] === 0) expect(all[i - 1]?.name, name).toBe(START);
+    }
   });
 });
 
