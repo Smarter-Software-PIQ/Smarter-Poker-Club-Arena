@@ -120,7 +120,8 @@ $function$;
 
 ALTER TABLE public.sms_otp_send_log DROP CONSTRAINT sms_otp_send_log_outcome_check;
 ALTER TABLE public.sms_otp_send_log ADD CONSTRAINT sms_otp_send_log_outcome_check
-  CHECK (outcome = ANY (ARRAY['sent'::text, 'failed'::text, 'rate_limited'::text, 'voip_blocked'::text]));
+  CHECK (outcome = ANY (ARRAY['sent'::text, 'failed'::text, 'rate_limited'::text, 'voip_blocked'::text])) NOT VALID;
+ALTER TABLE public.sms_otp_send_log VALIDATE CONSTRAINT sms_otp_send_log_outcome_check;
 
 DO $post$ BEGIN
   IF md5(pg_get_functiondef('public.dismiss_personal_notifications(uuid[])'::regprocedure))
