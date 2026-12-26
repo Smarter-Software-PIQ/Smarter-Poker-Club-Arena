@@ -32,13 +32,13 @@ to merge, because they run the PostgreSQL 17 and engine suites they can affect.
 
 ## Finished later the same night
 
-| Change                                                                       | Pull request                               |
-| ---------------------------------------------------------------------------- | ------------------------------------------ |
-| A publish's first and last jobs start from kept packs and send only changes  | #14507                                     |
-| Every complete CI checkout starts from kept packs                            | #14511                                     |
-| A client test that needs no browser page builds none                         | #14510                                     |
-| Engine tests run on fourteen machines                                        | #14521                                     |
-| A hung checkout is stopped and tried once more                               | #14514                                     |
+| Change                                                                       | Pull request                                   |
+| ---------------------------------------------------------------------------- | ---------------------------------------------- |
+| A publish's first and last jobs start from kept packs and send only changes  | #14507                                         |
+| Every complete CI checkout starts from kept packs                            | #14511                                         |
+| A client test that needs no browser page builds none                         | #14510                                         |
+| Engine tests run on fourteen machines                                        | #14521                                         |
+| A hung checkout is stopped and tried once more                               | #14514                                         |
 | The chip-amount browser case is timed by its work (it failed #14497, #14504) | in `a-click-reaches-every-chip-amount.spec.ts` |
 
 Publishes with all of it in, 10:24 to 11:20 PM: 481, 539, 411, 430, 449 and 460
@@ -53,12 +53,22 @@ the CI classifier itself.
 
 ## Finished on December 26
 
-| Cause                                                                    | How it got that way                                                                                                                                                                                                          | Fix                                                 | Guard                                                                                                          |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| A merge that ships no client still started sixteen client test machines | Keeping the current client was added as a shorter path through the same workflow; the build was dropped and the tests stayed. 11 of the last 50 push runs did it, and three in nine minutes held up the next client publish | #14557                                              | `tests/a-run-that-ships-nothing-tests-nothing.law.test.ts`                                                     |
-| A publish overtaken by a newer client reported a failure                 | `finalize` had no verdict for it                                                                                                                                                                                             | #14543 (another session)                            | `tests/operations/an-overtaken-publish-is-not-a-failure.test.mjs`                                              |
-| World Hub pull requests waited for one long browser part                 | Each new browser check was added where a server was already running                                                                                                                                                          | World Hub #4825, #4840                              | `the-required-browser-gates-always-report.law`                                                                 |
-| World Hub browser checks failed by chance                                | Three were real faults of the site that needed the right moment                                                                                                                                                              | World Hub #4842 (Trivia), #4843 (Home Games forms) | `a-trivia-reminder-never-moves-the-page.law`, `a-form-keeps-what-you-typed.law` |
+| Cause                                                                             | How it got that way                                                                                                                                                                                                                         | Fix                                                | Guard                                                                           |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------- |
+| A merge that ships no client still started sixteen client test machines           | Keeping the current client was added as a shorter path through the same workflow; the build was dropped and the tests stayed. 11 of the last 50 push runs did it, and three in nine minutes held up the next client publish                 | #14557                                             | `tests/a-run-that-ships-nothing-tests-nothing.law.test.ts`                      |
+| A publish overtaken by a newer client reported a failure                          | `finalize` had no verdict for it                                                                                                                                                                                                            | #14543 (another session)                           | `tests/operations/an-overtaken-publish-is-not-a-failure.test.mjs`               |
+| World Hub pull requests waited for one long browser part                          | Each new browser check was added where a server was already running                                                                                                                                                                         | World Hub #4825, #4840                             | `the-required-browser-gates-always-report.law`                                  |
+| World Hub browser checks failed by chance                                         | Three were real faults of the site that needed the right moment                                                                                                                                                                             | World Hub #4842 (Trivia), #4843 (Home Games forms) | `a-trivia-reminder-never-moves-the-page.law`, `a-form-keeps-what-you-typed.law` |
+| Merges that change only Horse, release or monitoring tools republished the client | Every file under `scripts/` counted as part of it, and any JSON name containing "lock" ("unlock", "NoBlockerBet") as a lock file. 64 of the last 150 merges; 13 with the fix                                                                | #14568                                             | `tests/a-tool-is-not-the-client.law.test.ts`                                    |
+| One new law on main stopped every merge until the hour ended                      | Each re-check read the checks of every other ready pull request, about 100 requests a run: 112 runs in 36 minutes spent some 11,000 of the 15,000 an hour that all jobs share. Every workflow failed from 2:48 to 3:12 AM                   | #14570                                             | `tests/one-law-does-not-spend-the-hours-requests.law.test.ts`                   |
+| A pull request with every check green never merged                                | GitHub sent nothing to one job's code download for its whole ten minutes, twice in 500 runs, and the check it owed was never posted (#14568). `ci.yml` had a guard since December 25; the seven other workflows that decide a merge did not | the pull request that adds this line               | `tests/a-required-check-never-waits-on-a-silent-download.law.test.ts`           |
+
+**A frozen Vercel build.** World Hub build `dpl_9eHfRt626PnaREoziCrzL4zjWyib`
+stopped at its git clone at about 2:07 AM and held the only build slot for 26
+minutes; canceling it released the next one, which contained it. One of 538
+builds since December 15. Nothing in our code runs that early, so nothing here
+can prevent it. The sign is a build past ten minutes whose log ends at the clone:
+cancel that one build in Vercel.
 
 ## Looked at and left alone
 

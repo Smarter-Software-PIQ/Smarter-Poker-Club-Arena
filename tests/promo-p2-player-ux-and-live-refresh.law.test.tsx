@@ -409,6 +409,51 @@ describe('CashoutRequestModal Track C UX', () => {
     expect(screen.getByTestId('checklist-promo-cap').textContent).toContain('120.00 Chips Left');
   });
 
+  it('tells a depositor what goes to his agent now, what waits for the owner, and when the 10x limit ends', async () => {
+    mocks.rpc.mockImplementation((fn: string) => {
+      if (fn === 'fn_ca_my_promo_play_through_refresh') return makeRpcQuery(makePromoPayload());
+      if (fn === 'fn_ca_my_cashout_timeline')
+        return makeRpcQuery(
+          makeTimelinePayload({
+            is_promo_only: false,
+            promo_only_remaining_cap: 275,
+            promo_cap_lifts_at_deposit: 100,
+            own_cashable_now: 50,
+            promo_part_opens_at: '2027-01-15T06:00:00Z',
+          })
+        );
+      return makeRpcQuery({ success: true });
+    });
+    render(
+      <MemoryRouter>
+        <CashoutRequestModal
+          isOpen
+          onClose={vi.fn()}
+          playerId={PLAYER_ID}
+          clubId={CLUB_ID}
+          currentBalance={500}
+          minCashout={50}
+        />
+      </MemoryRouter>
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('cashout-payout-day-note').textContent).toContain(
+        'Up To 50.00 Chips Go To Your Agent Now. A Larger Request Includes Promo Money: The Club Owner Approves It And It Is Paid From January 15'
+      )
+    );
+    expect(screen.getByTestId('checklist-promo-cap').textContent).toContain(
+      '275.00 Chips Left Of The 10x Promo Limit. It Ends Once You Have Deposited 100'
+    );
+    // The amount decides who approves it, so the line under the button follows it.
+    const amount = screen.getByLabelText('Amount');
+    fireEvent.change(amount, { target: { value: '50' } });
+    expect(document.body.textContent).toContain('Held Until Your Agent Approves The Cashout. ');
+    fireEvent.change(amount, { target: { value: '51' } });
+    expect(document.body.textContent).toContain(
+      'Held Until The Club Owner Approves The Cashout, From January 15. '
+    );
+  });
+
   it("never blocks a depositor's own chips over a promo that still owes fees", async () => {
     mocks.rpc.mockImplementation((fn: string) => {
       if (fn === 'fn_ca_my_promo_play_through_refresh') return makeRpcQuery(makePromoPayload());

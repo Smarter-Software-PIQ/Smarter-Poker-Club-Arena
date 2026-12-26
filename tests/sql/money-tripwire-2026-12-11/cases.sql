@@ -105,7 +105,7 @@ SELECT t.expect('OUTFLOW the warn tier raises one alert and never freezes',
 -- ---- 6. platform_outflow, freeze tier: 2,500,000 in 40 minutes ----------------
 SELECT t.leg(timestamptz '2026-12-20 12:00:00+00' + g * interval '2 seconds', 'club_treasury', t.u('c1'), 'player_wallet', t.u('p' || g), 2500, 'club_bank_send')
   FROM generate_series(1, 1000) g;
-SELECT t.expect('FREEZE 2,500,000 in 40 minutes is the freeze tier', t.signals('2026-12-20 12:40:00+00'), 'platform_outflow/freeze');
+SELECT t.expect('FREEZE 2,500,000 in 40 minutes is the freeze tier', t.signals('2026-12-20 12:40:00+00'), 'outflow_day/alert,platform_outflow/freeze');
 SELECT t.run('2026-12-20 12:40:00+00');
 SELECT t.expect('FREEZE the run opens the emergency freeze once, as the database actor, with a machine reason',
   t.freezes() || '/' || t.frozen() || '/' ||
@@ -121,17 +121,18 @@ SELECT public.fn_ca_emergency_money_freeze_clear('false positive: owner confirme
 SELECT t.run('2026-12-20 12:55:00+00');
 SELECT t.expect('FREEZE after a person clears it, the same episode never freezes again (no flap)',
   t.freezes() || '/' || t.frozen(), '1/false');
--- The window empties, the episode resolves; a NEW freeze-tier episode three hours later is inside the cooldown.
+-- The window empties, the episode resolves; NEW chips three hours later freeze again (no cooldown: a
+-- clear decides what is counted, cases-around-a-freeze.sql).
 SELECT t.run('2026-12-20 14:00:00+00');
 SELECT t.leg(timestamptz '2026-12-20 15:00:00+00' + g * interval '2 seconds', 'club_treasury', t.u('c1'), 'player_wallet', t.u('p' || (g + 1000)), 2500, 'club_bank_send')
   FROM generate_series(1, 1000) g;
 SELECT t.run('2026-12-20 15:40:00+00');
-SELECT t.expect('FREEZE a second freeze-tier episode inside the 24 hour cooldown alerts but does not freeze again',
+SELECT t.expect('FREEZE a second freeze-tier episode the same day freezes again',
   t.freezes() || '/' || t.frozen() || '/' ||
-  t.n('SELECT count(*)::text FROM smarter_private.ca_money_tripwire_incidents WHERE signal = ''platform_outflow'' AND tier = ''freeze''') || '/' ||
-  t.n('SELECT freeze_note::jsonb ->> ''why'' FROM smarter_private.ca_money_tripwire_incidents WHERE signal = ''platform_outflow'' AND opened_at = ''2026-12-20 15:40:00+00'''),
-  '1/false/2/an automatic freeze already tripped inside the cooldown');
--- An owner opened a freeze by hand; the next freeze-tier episode (after the cooldown) reuses it.
+  t.n('SELECT count(*)::text FROM smarter_private.ca_money_tripwire_incidents WHERE signal = ''platform_outflow'' AND tier = ''freeze'''),
+  '2/true/2');
+SELECT public.fn_ca_emergency_money_freeze_clear('the second episode was checked too') WHERE t.frozen() = 'true';
+-- An owner opened a freeze by hand; the next freeze-tier episode reuses it.
 SELECT public.fn_ca_emergency_money_freeze_open('owner investigating a report by hand');
 SELECT t.run('2026-12-20 17:00:00+00');
 SELECT t.leg(timestamptz '2026-12-22 12:00:00+00' + g * interval '2 seconds', 'club_treasury', t.u('c1'), 'player_wallet', t.u('h' || (g % 200 + 1)), 2500, 'club_bank_send')
@@ -140,7 +141,7 @@ SELECT t.run('2026-12-22 12:40:00+00');
 SELECT t.expect('FREEZE an already-open freeze is reused, never opened twice',
   t.freezes() || '/' || t.frozen() || '/' ||
   t.n('SELECT opened::text || ''/'' || (result ->> ''already_open'') FROM smarter_private.ca_money_tripwire_freeze_trips ORDER BY id DESC LIMIT 1'),
-  '2/true/false/true');
+  '3/true/false/true');
 SELECT public.fn_ca_emergency_money_freeze_clear('owner finished the investigation') WHERE t.frozen() = 'true';
 SELECT t.run('2026-12-22 14:00:00+00');
 
@@ -152,7 +153,7 @@ SELECT t.run('2026-12-24 12:40:00+00');
 SELECT t.expect('SWITCH auto_freeze_enabled = 0: the freeze tier alerts and never freezes',
   t.freezes() || '/' || t.frozen() || '/' ||
   t.n('SELECT freeze_note::jsonb ->> ''why'' FROM smarter_private.ca_money_tripwire_incidents WHERE opened_at = ''2026-12-24 12:40:00+00'''),
-  '2/false/auto_freeze_enabled is 0');
+  '3/false/auto_freeze_enabled is 0');
 SELECT t.n('UPDATE smarter_private.ca_money_tripwire_settings SET value = 1 WHERE key = ''auto_freeze_enabled'' RETURNING key');
 
 -- ---- 8. Horses and humans are the same account --------------------------------

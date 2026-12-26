@@ -29,6 +29,10 @@ on. Measured 2026-09-26 06:45 UTC: 1.
 
 ## First checks
 
+The owner's message already names each event, its club, due time, entries and
+reason. The same text, any time, read-only:
+`SELECT smarter_private.ca_owner_alert_subject('TournamentNeverStarted', NULL, NULL);`
+
 1. Which events, read-only:
    ```sql
    SELECT id, name, club_id, status, start_time, now() - start_time AS overdue,

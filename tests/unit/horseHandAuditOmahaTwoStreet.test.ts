@@ -188,7 +188,9 @@ describe('the committed placer (port of plo-postflop build-job.py) carries the a
       const amount = a === 'bet' ? (d.amt - d.myCom) / h.bb : a === 'raise' ? d.amt / h.bb : null;
       const v = placedPriceOf(n.prices, 'oneStreet', a, amount);
       expect(v).not.toBeNull();
-      expect(v as number).toBeCloseTo(Number(n.meta.ev_taken_bb), 3);
+      // one number written twice: the csv keeps three decimals, the price four. They may differ by half of the third
+      // (0.0185 beside 0.018), which toBeCloseTo(x, 3) refuses at exactly that distance.
+      expect(Math.abs((v as number) - Number(n.meta.ev_taken_bb))).toBeLessThanOrEqual(0.00051);
     }
     const lines = res.nodes
       .map(({ meta: _m, ...x }: { meta: unknown }) => JSON.stringify(x))

@@ -323,6 +323,23 @@ describe('horse option preflight: each gap is a FAIL with its remedy and file', 
     expect(all(f).migration.detail).toContain('used twice');
   });
 
+  it('an option registered by a full-list migration of before 2026-11-25 is registered', () => {
+    const f = legacy();
+    delete f[`supabase/migrations/${MIG}.sql`];
+    const list = (option: string) =>
+      `x IN (\n    -- registry:plain-options:begin\n    'other', '${option}'\n    -- registry:plain-options:end\n)`;
+    const old = 'supabase/migrations/20261122181616_horse_option_switch_turn5.sql';
+    f[old] = list(O);
+    expect(all(f).migration.status).toBe('PASS');
+    // named outside the markers, or only a longer name: not a registration
+    f[old] = `-- '${O}'\n${list(`${O}V2`)}`;
+    expect(all(f).migration.status).toBe('FAIL');
+    // the lists ended when the whitelist became rows
+    delete f[old];
+    f['supabase/migrations/20261211120000_horse_option_switch_late.sql'] = list(O);
+    expect(all(f).migration.status).toBe('FAIL');
+  });
+
   it('a law test without its docs/laws.d entry (#13112 push 2)', () => {
     const f = legacy();
     delete f['docs/laws.d/server-src-engine-aHoldemExampleIsPricedIsFast.md'];

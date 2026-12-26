@@ -65,4 +65,4 @@ Reported: on recorded traffic the added bluffs are about 227 per 30 days (6,811 
 
 ## Off Status
 
-- Off status: dead. Its one grade failed B4b and B6; superseded by plo6RiverBluffIsPricedOnPeopleFoldsV2.
+- Off status: dead. Its one grade failed B4b and B6; superseded by plo6RiverBluffIsPricedOnPeopleFoldsV2. It also borrows PLO4/PLO5 numbers (its fold table holds their cells).

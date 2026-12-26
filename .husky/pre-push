@@ -877,10 +877,11 @@ $FILES"
   # in docs/changelog/2026-09-05-the-cluster-boards-are-a-rolled-back-probe-harness.md
   # underlines its sections with 64 of them, so after that file landed on main
   # every branch that merged main was refused a push for a conflict it did not
-  # have. Exactly seven still catches every real marker.
+  # have. Exactly seven still catches every real marker. The base marker, seven
+  # pipes (written by zdiff3 and diff3), was missed until 2026-12-26.
   for f in $FILES; do
     if [ -f "$f" ]; then
-      if grep -nE '^(<<<<<<< |>>>>>>> |={7}$)' "$f" >/dev/null 2>&1; then
+      if grep -nE '^(<<<<<<< |[|]{7}( |$)|>>>>>>> |={7}$)' "$f" >/dev/null 2>&1; then
         echo "[club-arena pre-push] BLOCKED: $f contains a merge-conflict marker"
         FAIL=1
       fi

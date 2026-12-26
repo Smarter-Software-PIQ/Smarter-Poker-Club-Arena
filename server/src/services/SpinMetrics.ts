@@ -338,14 +338,24 @@ export class SpinMetrics {
    */
   toPrometheus(): string[] {
     const s = this.snapshot;
-    const staleSeconds =
-      s.collectedAt === 0 ? 86_400 : Math.max(0, Math.round((Date.now() - s.collectedAt) / 1000));
+    const snapshotKnown = s.collectedAt !== 0;
+    const staleSeconds = snapshotKnown
+      ? Math.max(0, Math.round((Date.now() - s.collectedAt) / 1000))
+      : 86_400;
 
     const out: string[] = [];
-    /** Emit a gauge only when it is a real measurement. */
-    const gauge = (name: string, help: string, value: number | null | undefined) => {
+    /** Emit a gauge only when it is a real measurement (or a constant/staleness value). */
+    const gauge = (
+      name: string,
+      help: string,
+      value: number | null | undefined,
+      alwaysKnown = false
+    ) => {
       if (value === null || value === undefined || !Number.isFinite(value)) return;
-      out.push(`# HELP ${name} ${help}`, `# TYPE ${name} gauge`, `${name} ${value}`);
+      out.push(`# HELP ${name} ${help}`, `# TYPE ${name} gauge`);
+      if (alwaysKnown || snapshotKnown) {
+        out.push(`${name} ${value}`);
+      }
     };
 
     gauge(
@@ -435,12 +445,14 @@ export class SpinMetrics {
     gauge(
       'poker_spin_ladder_full_envelope_seconds',
       'Longest a horse-only Spin may legitimately take to deal: every SPIN_LADDER rung at its maximum (server/src/config/seatFirstLadder.ts). The stall threshold, emitted rather than written into a rule.',
-      SPIN_LADDER_FULL_ENVELOPE_SECONDS
+      SPIN_LADDER_FULL_ENVELOPE_SECONDS,
+      true
     );
     gauge(
       'poker_spin_human_arrival_max_seconds',
       'Outside edge of the 3-7 minute promise to a person who sits down (HUMAN_ARRIVAL_MAX_MS). A human seat waiting longer than this is the fill path failing, not the ladder.',
-      HUMAN_ARRIVAL_MAX_SECONDS
+      HUMAN_ARRIVAL_MAX_SECONDS,
+      true
     );
     gauge(
       'poker_spin_unfilled_waits',
@@ -486,7 +498,8 @@ export class SpinMetrics {
     gauge(
       'poker_spin_metrics_stale_seconds',
       'Age of the spin snapshot. A failed read keeps the last good values, so THIS is what proves the gauges above are current.',
-      staleSeconds
+      staleSeconds,
+      true
     );
 
     out.push(...spinSeatFirstBookingRefusalPrometheusLines());

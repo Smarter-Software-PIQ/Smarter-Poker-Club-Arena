@@ -1,0 +1,6 @@
+{
+  "_owner": "20261226034839 (a money freeze reaches the owner). Promised by the migration in the same pull request.",
+  "_comment": "smarter_private.ca_money_owner_notices is private: no browser grant, row level security on. The browser functions it changes are already listed by the-money-alarm-replays-and-the-horses-are-paid-in-batches.json.",
+  "tables": ["smarter_private.ca_money_owner_notices"],
+  "functions": ["fn_ca_emergency_money_freeze_clear_one"]
+}

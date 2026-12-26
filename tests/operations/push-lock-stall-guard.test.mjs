@@ -99,7 +99,11 @@ test('a run an AI agent starts still shows its progress, which is what the guard
     return r.stdout + r.stderr;
   };
   const guard = join(ROOT, 'scripts/ops/vitest-stall-guard.mjs');
-  assert.match(run([guard, '--', vitest, 'run', file]), new RegExp(`✓ ${file}`));
+  // Vitest names the project between the tick and the file since the page split (2026-12-26).
+  assert.match(
+    run([guard, '--', vitest, 'run', file]),
+    new RegExp(`✓ (?:\\|[\\w-]+\\| )?${file.replaceAll('.', '\\.')}`)
+  );
 });
 
 test('createOutputTracker tracks in-flight and completed test files across ANSI Vitest output', () => {
@@ -114,6 +118,12 @@ test('createOutputTracker tracks in-flight and completed test files across ANSI 
   tracker.feed(' ✓ tests/unit/horseTournamentPredicateWiring.test.ts (1 test) 90ms\n');
   const snap2 = tracker.snapshot();
   assert.deepEqual(snap2.inFlight, []);
+
+  // A line that names its Vitest project is the same file.
+  tracker.feed(' ❯ |no-page| tests/unit/named.test.ts (1 test)\n');
+  assert.deepEqual(tracker.snapshot().inFlight, ['tests/unit/named.test.ts']);
+  tracker.feed(' ✓ |no-page| tests/unit/named.test.ts (1 test) 9ms\n');
+  assert.deepEqual(tracker.snapshot().inFlight, []);
 });
 
 test('runWithStallGuard terminates an idle hung Vitest fork tree cleanly and names the hung test file', async () => {

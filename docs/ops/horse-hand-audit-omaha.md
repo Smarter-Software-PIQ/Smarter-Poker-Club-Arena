@@ -52,13 +52,18 @@ Exit codes: **0** ok; **1** a HARD leak versus people (mistake type x street) is
 - **Measured price (`horse-hand-audit-omaha-lib/judge.mjs`, `judge-tables.json`), not in use yet.** It replaces the estimate as soon as its
   tables may judge: ranges by a player's whole line and the size of the pot, from Horses' own dealt cards; equity brought to the equity
   the cards really held had; and the share of the pot a hand really gets back when betting is still to come.
+  Version 2 (2026-12-26) adds the three things version 1's one reading showed wrong: the fold rate of a wager is measured on the
+  Horses' own bets and raises (`folds`; no fold share, no price); a player who bet or raised his last chip has range cells of his own;
+  and with a person in the pot the price has a line of its own, fitted from what Horses' actions got back and from no person's cards
+  (`people`). It has NOT been read on new hands: its test (definition and bars hashed before the hands existed) reads Horse-only hands of
+  Dec 26 to 28 once and hands with a person of Dec 26 to Jan 24 once. Until then its tables hold no postflop cell.
 - **What it may say.** Each cell (a person in the pot or not, street, action) is judged by `horse-calibration-lib.mjs` on hands that
   are not in the fit: calibrated, biased or cannot be told. The report lists the cells. A verdict needs the taken action's cell
   and at least one other option to be calibrated (folding is worth 0 and needs none): MISTAKE when a judged option is better by
   more than the tolerance and by more than the two cells can hide; CORRECT when none is (`not_judged` names the options left
   out); else **CANNOT BE TOLD**: no cost, no leak, nothing for the replay scorer. A game without a measured judge (PLO6) gets no
   postflop verdict.
-- **Today no cell may judge.** Checked once on hands outside the fit, the measured price came out nearly right against Horses (calls 1 to 4 bb off
+- **Today no cell may judge.** Checked once on hands outside the fit, version 1 of the measured price came out nearly right against Horses (calls 1 to 4 bb off
   in pots of 35 to 130 bb) and too low against people by 0.09 to 0.15 pot on calls: people bet with weaker hands. So `judges` is false, every decision
   after the flop reads CANNOT BE TOLD, and before the flop no cell is calibrated. Read prices as estimates; read results, node rates and
   owner-rule checks as before. `mayJudge` turns verdicts on when a new fit passes on hands nobody has read.

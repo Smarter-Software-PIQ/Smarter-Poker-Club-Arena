@@ -15,12 +15,14 @@
  *   equity    logit line from the range equity and the pot to the equity against the cards really held, per street
  *   realise   share of the pot a hand gets back when betting is still to come: a + b x eq + c x eq^2, by street, action,
  *             position and stack depth. All in, or on a river that closes, it is the equity itself, less the rake.
+ *   folds     how often everybody folds to a Horse's bet or raise, people and Horses apart
+ *   people    what is different with a person in the pot, from results alone (no person's cards): an equity line where the
+ *             hand is over, a correction of `realise` where it is not
  *   calibrated  which cells were judged on hands outside the fit (horse-calibration-lib.mjs). No verdict leaves another cell.
  *   judges    false: the prices are an estimate and give no verdict at all (mayJudge)
  */
 import { histWeights, holdingPool, poolStrength, rangeEquity, rng } from './omaha.mjs';
 import { sizeBucket } from './hand.mjs';
-import { foldToBet, foldToRaise } from './pop.mjs';
 import { differenceHides } from '../horse-calibration-lib.mjs';
 
 export const JUDGE_STREETS = ['flop', 'turn', 'river'];
@@ -61,6 +63,9 @@ export const sizeOfPot = (v) => {
   return q < 15 ? 'q0' : q < 40 ? 'q1' : q < 120 ? 'q2' : 'q3';
 };
 /** The cells a state is read from, coarse to fine; each is shrunk toward the one before it. */
+/** A player who bet or raised his last chip is another player: his jams have cells of their own. */
+export const jammed = (state, stack) =>
+  stack <= EPS && /^[br]/.test(state.now) ? { ...state, now: `${state.now[0]}J` } : state;
 export function rangeKeys(v, s) {
   const a = `${v.gv}|${v.street}|${s.now}`;
   const b = `${a}|${sizeOfPot(v)}`;
@@ -124,7 +129,7 @@ export function viewOf(hand, di, hero = null) {
     opps: opps.map((u) => ({
       u,
       stack: (d.stacks?.[u] ?? 0) / bb,
-      state: stateOf(hand, u, di),
+      state: jammed(stateOf(hand, u, di), (d.stacks?.[u] ?? 0) / bb),
       facing: u === d.facing,
     })),
   };
@@ -167,6 +172,13 @@ const behindOf = (v, c) => Math.min(v.stack - c, Math.max(...v.opps.map((o) => o
 const noBets = (v, c, check) =>
   behindOf(v, c) <= EPS || (v.street === 'river' && (!check || v.pos === 'ip'));
 
+/** The cells of `folds`, coarse to fine: the field, the wager, its size (a raise: the pot it is made into), the players. */
+export function foldKeys(v, kind, frac) {
+  const a = `${v.rt}|${v.street}|${kind}`;
+  const b = `${a}|${v.gv}`;
+  const c = `${b}|${kind === 'raise' ? sizeOfPot(v) : sizeBucket(frac)}`;
+  return [a, b, c, `${c}|${v.into}`];
+}
 const logit = (p) => Math.log(p / (1 - p));
 const clamp = (p) => Math.min(0.995, Math.max(0.005, p));
 /** the pot is part of the line: the bigger it has grown, the stronger the hands still in it than one street's bet says */
@@ -177,11 +189,15 @@ export const lineAt = (l, p, pot) =>
 
 /** chips (bb) the Horse gets back from a pot reached with this equity */
 export function backFrom(v, role, r, eq, tables, rake) {
-  if (r.over) return eq * (r.q - rakeOf(r.q, rake));
+  const people = v.rt === 'p' ? tables.people : null;
+  if (r.over)
+    return lineAt(people?.equity?.[`${v.street}|${role}`], eq, r.q) * (r.q - rakeOf(r.q, rake));
   const l = finest(tables.realise, realiseKeys(v, role, depthOf(r.behind, r.q)));
   if (!l) return null;
   // never more than the pot; a losing hand can get back less than nothing (it still puts chips in later)
-  return Math.min(r.q, (l[0] + l[1] * eq + l[2] * eq * eq) * r.q);
+  const own = people ? finest(people.realise, realiseKeys(v, role, '-').slice(0, 2)) : null;
+  const share = (c) => c[0] + c[1] * eq + c[2] * eq * eq;
+  return Math.min(r.q, (share(l) + (own ? share(own) : 0)) * r.q);
 }
 
 export function makeRanges(v, { M = 1200, N = 1500, seed = 1 } = {}) {
@@ -232,7 +248,7 @@ export function equityCalled(v, kind, add, ranges, tables) {
  * Every option of one decision in big blinds from here on (folding = 0), and the taken one.
  * taken: { a: 'fold' | 'check' | 'call' | 'bet' | 'raise', add? (bb) }
  */
-export function priceDecision(v, tables, pop, { taken = null, rake = RAKE_DEFAULT, ...opts } = {}) {
+export function priceDecision(v, tables, { taken = null, rake = RAKE_DEFAULT, ...opts } = {}) {
   const ranges = makeRanges(v, opts);
   const eq = equityNow(v, ranges, tables);
   if (eq === null) return null;
@@ -257,12 +273,9 @@ export function priceDecision(v, tables, pop, { taken = null, rake = RAKE_DEFAUL
     const b = kind === 'raise' ? 'raise' : sizeBucket(r.paid / Math.max(v.pot, EPS));
     if (!called.has(b)) called.set(b, equityCalled(v, kind, r.paid, ranges, tables));
     const eqc = called.get(b);
-    const fe =
-      kind === 'raise'
-        ? foldToRaise(pop, v.gv, v.street, v.into, v.rt)
-        : foldToBet(pop, v.gv, v.street, sizeBucket(r.paid / Math.max(v.pot, EPS)), v.into, v.rt);
+    const fe = finest(tables.folds, foldKeys(v, kind, r.paid / Math.max(v.pot, EPS)))?.p ?? null;
     const back = eqc === null ? null : backFrom(v, kind, r, eqc, tables, rake);
-    if (back === null) return null;
+    if (back === null || fe === null) return null;
     const now = fe * (v.pot - rakeOf(v.pot, rake));
     const hev =
       eqHindOne === null

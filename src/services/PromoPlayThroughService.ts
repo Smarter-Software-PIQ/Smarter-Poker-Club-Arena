@@ -73,7 +73,13 @@ export interface PlayerCashoutTimeline {
   hasPendingRequest: boolean;
   isPromoOnly?: boolean;
   accountAgeEligibleAt?: string | null;
+  promoOnlyMaxCap?: number | null;
   promoOnlyRemainingCap?: number | null;
+  /** A depositor holding unlocked promo money: what he can cash out on ordinary terms. */
+  ownCashableNow?: number | null;
+  promoPartOpensAt?: string | null;
+  /** Net deposits that end the 10x limit, while it applies. */
+  promoCapLiftsAtDeposit?: number | null;
   payoutOpensAt?: string | null;
   items: CashoutTimelineItem[];
 }
@@ -300,7 +306,11 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
     hasPendingRequest: row.has_pending_request === true || pendingCount > 0,
     isPromoOnly,
     accountAgeEligibleAt,
+    promoOnlyMaxCap: parseOptionalFiniteNumber(row.promo_only_max_cap),
     promoOnlyRemainingCap,
+    ownCashableNow: parseOptionalFiniteNumber(row.own_cashable_now),
+    promoPartOpensAt: parseOptionalTimestamp(row.promo_part_opens_at),
+    promoCapLiftsAtDeposit: parseOptionalFiniteNumber(row.promo_cap_lifts_at_deposit),
     payoutOpensAt: parseOptionalTimestamp(row.payout_opens_at),
     items,
   };

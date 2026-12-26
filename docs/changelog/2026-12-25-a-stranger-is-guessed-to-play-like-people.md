@@ -1,0 +1,3 @@
+# A stranger is guessed to play like people (2026-12-25)
+
+Three new default-OFF Horse options (PLO lead-26 worker pooled42). Owner: "the stats need to be used against human players, not horses". The eight averages a decision reads about a player it does not know were measured on Horses. `holdemCashOpponentAveragesComeFromPeople` (Hold'em cash, after the flop only), `holdemTournamentOpponentAveragesComeFromPeople` and `omahaOpponentAveragesComeFromPeople` (PLO4, PLO5) read people's instead, by game, format and table size, with no person above a fifth of a cell. The lines past which a read acts stay measured on Horses, and the presumed-aggressor line stays where it is. Hold'em cash before the flop is the owner's and does not change. PLO6 is unchanged. Nothing is switched.
