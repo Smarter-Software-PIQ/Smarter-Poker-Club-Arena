@@ -101,6 +101,9 @@ path, <whole authority file>, actor)` (the file states "HARM TRIAL ADMITTED for 
 - Anyone stops one at any time: `fn_ca_horse_option_trial_stop(trial_id, reason, actor)`. The database also stops it
   by itself (harm, the cost cap, expiry, the planned sample, a broken split, three workers tripped within a day, a switched
   option, a harm check that fails three times running).
+- Each check stands alone: one that raises or runs into the statement timeout is written on the trial row and the next
+  ones still run. PostgreSQL's statement timeout fires once a call, so a check that runs AFTER a timed-out one is not
+  separately bounded; it is bounded only by how little it reads (one trial's receipts, 20 minutes of counters).
 - The result is read with `node scripts/ops/horse-trial-report.mjs`, which prints no estimate while the trial runs and
   answers only STOPPED FOR HARM, NO HARM SEEN (with the smallest harm the trial could have seen), STOPPED BY COST or NO
   ANSWER. Its receipts are deleted 180 days after it ended.
