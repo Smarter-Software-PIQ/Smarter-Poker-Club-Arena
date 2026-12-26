@@ -20,6 +20,12 @@ describe('the leaderboard holds still while it loads', () => {
     expect(css).toMatch(/\.leaderboard-list > \.lb-loading \{[^}]*min-height: 100svh/);
   });
 
+  it('an empty board on a phone does not pull the controls up under the thumb', () => {
+    expect(css).toMatch(
+      /@media \(max-width: 1023px\) \{\s*\.leaderboard-page \.leaderboard-list > \.empty-state \{[^}]*min-height: 60svh/
+    );
+  });
+
   it('the long board never stretches the row above the prizes', () => {
     const desktop = css.slice(css.indexOf('@media (min-width: 1024px)'));
     expect(desktop).toMatch(/\.lb-dashboard-grid \{[^}]*grid-template-rows: auto 1fr/);

@@ -43,17 +43,30 @@ Exit codes: **0** ok; **1** a HARD leak versus people (mistake type x street) is
 
 - Omaha-high evaluator (exactly two hole cards and three board cards), seeded Monte Carlo: a pool of random holdings per
   decision, each opponent's range a weighting of that pool, joint draws with card clashes redrawn, then a random runout.
-- An opponent's range comes from his latest informative action: first wager (measured bettor table by game, street,
-  line, size, heads-up/multiway), raise (raise cell), call of a first wager (caller table), call of a raise (his range
-  truncated to the strongest share that continues against raises at the measured rate), no postflop action (a linear
-  preflop width: the product of the measured frequencies of the preflop actions he took, ranked by a heuristic holding
-  score). The measured tables are bundled (`horse-hand-audit-omaha-lib/range-tables.json`, version in the output).
-- Options: fold = 0; call = R x equity x pot after call - call; check = R x equity x pot; bets of 33/66/100% pot and the
-  size taken, pot raise and the raise taken = FE x pot + (1 - FE) x (R x equity when called x final pot - chips added).
-  FE is the measured all-fold rate in the audited hands by game, street, size, heads-up/multiway and the field faced (a
-  person among the responders or not, for grading only).
-- Realisation R (assumed, one-street model): preflop 0.9 IP / 0.8 OOP, flop 1.0 / 0.9, turn 1.0 / 0.95, river 1.
-- CORRECT when EV(best) - EV(taken) <= max(1 bb, 5% of the pot after the call); otherwise MISTAKE, cost = the gap.
+- **Price after the flop (an estimate, no verdict).** Fold = 0. Call = R x equity x what the call can win - call. Check = R x equity x
+  pot. Bets of 33/66/100% pot and the size taken, pot raise and the raise taken = fold rate x pot + the rest x (R x equity when called
+  x final pot - chips added). R is assumed, never measured: flop 1.0 in and 0.9 out of position, turn 1.0 and 0.95, all in and river 1. An
+  opponent's range is his latest informative action (`range-tables.json`). Exact since 2026-12-25: a call for less than the bet wins only what
+  others put in up to the short stack, chips no opponent can match come back, rake and jackpot fee come off every pot after the flop
+  (measured per stake on the audited hands). Fold rates are the measured all-fold rates of the audited hands.
+- **Measured price (`horse-hand-audit-omaha-lib/judge.mjs`, `judge-tables.json`), not in use yet.** It replaces the estimate as soon as its
+  tables may judge: ranges by a player's whole line and the size of the pot, from Horses' own dealt cards; equity brought to the equity
+  the cards really held had; and the share of the pot a hand really gets back when betting is still to come.
+- **What it may say.** Each cell (a person in the pot or not, street, action) is judged by `horse-calibration-lib.mjs` on hands that
+  are not in the fit: calibrated, biased or cannot be told. The report lists the cells. A verdict needs the taken action's cell
+  and at least one other option to be calibrated (folding is worth 0 and needs none): MISTAKE when a judged option is better by
+  more than the tolerance and by more than the two cells can hide; CORRECT when none is (`not_judged` names the options left
+  out); else **CANNOT BE TOLD**: no cost, no leak, nothing for the replay scorer. A game without a measured judge (PLO6) gets no
+  postflop verdict.
+- **Today no cell may judge.** Checked once on hands outside the fit, the measured price came out nearly right against Horses (calls 1 to 4 bb off
+  in pots of 35 to 130 bb) and too low against people by 0.09 to 0.15 pot on calls: people bet with weaker hands. So `judges` is false, every decision
+  after the flop reads CANNOT BE TOLD, and before the flop no cell is calibrated. Read prices as estimates; read results, node rates and
+  owner-rule checks as before. `mayJudge` turns verdicts on when a new fit passes on hands nobody has read.
+- The two-street columns (`verdict2` and the rest) are an estimate with no calibrated cell: they carry prices and no verdict.
+- Preflop price: call = R x equity x pot after call - call with the assumed R of 0.9 in and 0.8 out of position and a
+  linear width as the opponent's range; judged by the same rule.
+- Refit and judge again: `horse-hand-audit-omaha-judge-fit.mjs` (`fit`, then `judge --write` on LATER hands; it refuses others).
+- Tolerance: max(1 bb, 5% of the pot after the call).
 - **HARD** mistakes lost against a passive or folding alternative (called too light, paid off, raise without price,
   non-nut turn/river raise, draw raised out of position, bluff without price, every preflop call/3-bet/4-bet/limp priced
   below fold or call) or are an in-position river check of a hand with at least 50% equity when called. **OPPORTUNITY**
@@ -79,6 +92,9 @@ Exit codes: **0** ok; **1** a HARD leak versus people (mistake type x street) is
   exploitability" (an any-two-cards bluff against the fold rate) is reported apart. No chip estimate on the flop (made-hand
   strength ignores draws); the turn estimate is rough.
 - First-to-act nodes: bet frequency and how often a Horse bet took the pot at once against break-even.
+
+- Since 2026-12-25 the over-fold chips are given on the river only, and only where the river call cell is calibrated for that field: the
+  estimate compares a fold with a call at the price and charges nothing for the streets to come. Elsewhere the node says CANNOT BE TOLD.
 
 ## Tier C: results
 

@@ -279,6 +279,11 @@ export function topLeaks(results, k = 5) {
         ':'
       )
     );
+  // a quiet PLO list must not read as clean play: say how much the audit priced and may not judge
+  if (om?.untold > 0)
+    out.push(
+      `PLO: no verdict on ${om.untold} of ${om.tierA} priced decisions (their cells are not calibrated; horse-hand-audit-omaha-lib/judge.mjs)`
+    );
   for (const [name, r] of Object.entries(results))
     if (name.startsWith('exploit-report'))
       for (const f of arr(r.json?.findings)
@@ -586,7 +591,8 @@ export function formatSummary({ sinceMs, untilMs, plan, runs, results, folder, p
     }
     for (const [game, t] of Object.entries(rt.tells ?? {})) {
       const gap = t?.horseSizeTellGap;
-      const gapStr = typeof gap === 'number' ? `${gap >= 0 ? '+' : ''}${(gap * 100).toFixed(1)}pp` : '-';
+      const gapStr =
+        typeof gap === 'number' ? `${gap >= 0 ? '+' : ''}${(gap * 100).toFixed(1)}pp` : '-';
       const air = t?.potRiverBluffAir?.horse?.rate;
       const airStr = typeof air === 'number' ? `${(air * 100).toFixed(1)}%` : '-';
       lines.push(

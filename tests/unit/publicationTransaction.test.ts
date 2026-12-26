@@ -353,6 +353,29 @@ describe('one publication transaction follows parallel preparation', () => {
           const { env: _env, ...rest } = step;
           return rest;
         });
+        // Added 2026-12-25 (publisher run 51899837026): a retention overtaken by a newer
+        // publication that contains it ends with one named step and keeps no evidence.
+        // Independently exercised by
+        // tests/operations/an-overtaken-publish-is-not-a-failure.test.mjs.
+        const standDown = body.steps.filter(
+          (step: any) => step.if === "steps.retained_verified.outputs.superseded == 'true'"
+        );
+        expect(standDown).toHaveLength(1);
+        expect(standDown[0].run).toMatch(/^echo '[^']*' >> "\$GITHUB_STEP_SUMMARY"$/);
+        body.steps = body.steps.filter((step: any) => step !== standDown[0]);
+        const retainedOnly = "steps.retained_verified.outputs.superseded != 'true'";
+        expect(
+          body.steps.filter((step: any) => step.if === retainedOnly).map((step: any) => step.name)
+        ).toEqual([
+          'Record qualified retained runtime',
+          'Preserve original retained runtime verdict evidence',
+          'Upload immutable original retained verdict',
+        ]);
+        body.steps = body.steps.map((step: any) => {
+          if (step.if !== retainedOnly) return step;
+          const { if: _if, ...rest } = step;
+          return rest;
+        });
       }
 
       if (key === 'publish-needed' || key === 'client-tests' || key === 'build-and-store') {
