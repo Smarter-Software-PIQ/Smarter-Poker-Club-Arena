@@ -18,7 +18,7 @@ import { gunzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HORSE_DECISION_CLOSURE_ENTRIES, horseDecisionClosure } from './HorseDecisionClosure.js';
 import {
   fieldsFilledFromIdentity,
@@ -183,8 +183,7 @@ function decide(s: State, opts: Record<string, unknown>, person: boolean): strin
   }
   HorseMind.setDecisionScope(scope);
   seedFastRandom(20261225);
-  const random = Math.random;
-  Math.random = () => 0.5;
+  const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
   try {
     const d = HorseLogic.decide(
       st.player as never,
@@ -200,7 +199,7 @@ function decide(s: State, opts: Record<string, unknown>, person: boolean): strin
     );
     return `${d.action}:${typeof d.amount === 'number' ? d.amount.toFixed(2) : '-'}`;
   } finally {
-    Math.random = random;
+    random.mockRestore();
     HorseMind.setDecisionScope(null);
   }
 }
