@@ -21,6 +21,7 @@ import type { HorsePlanAcceptance } from '../HorsePlanEffectReceipt.js';
 
 import { createHash } from 'node:crypto';
 import { HORSE_REVIEW_SIGNAL_KEYS } from '../HorseReviewSignals.js';
+import { HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS } from './drawKeyTournamentFields.js';
 
 import type { HorseDecideOpts, HorseGameStateV2, HorseProfileMods } from '../HorseLogic.js';
 import type { HorseMindDecisionEffect, ReadScope } from '../HorseMind.js';
@@ -259,18 +260,8 @@ export function validatedHorsePolicySamplingKey(
   // Legacy v41Leaks now controls diagnostic telemetry only.
   const opts = project(input.opts, ['v41Leaks']);
   const tournament = input.gameState.tournament;
-  const captureKeys = [
-    'contextProvenance',
-    'payoutTermsVersion',
-    'prizePoolFinalized',
-    'bubbleProtection',
-    'prizeUnitCents',
-    'finalizedPrizeLadder',
-    // The number of open rebuy offers (sat29, 2026-12-26): newly captured data, read only by the satellite context
-    // completion under options that are OFF. Carrying it resamples nothing: every decision of a tournament with an
-    // offer open keeps the strategy draw it had before the field existed. The full request key still binds it.
-    'pendingRecoveryPlayers',
-  ];
+  // Which tournament fields are left out of the draw, and why every other one is in it: drawKeyTournamentFields.ts.
+  const captureKeys: readonly string[] = HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS;
   const capturedState =
     !tournament ||
     !captureKeys.some((key) => (tournament as Record<string, unknown>)[key] !== undefined)
