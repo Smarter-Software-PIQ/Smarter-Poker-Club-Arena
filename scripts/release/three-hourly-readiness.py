@@ -1713,6 +1713,7 @@ def _is_runtime_build_or_migration_path(path):
         or path.startswith("server/scripts/native/")
         or path.startswith("server/scripts/legacy-")
         or path == "server/scripts/build-public-hist215-native.mjs"
+        or path == "server/scripts/emit-engine.mjs"
         or path in (
             "server/Dockerfile",
             "server/.dockerignore",
