@@ -99,12 +99,7 @@ describe('2. what the table hands a decision', () => {
   const FEEDERS: Readonly<Record<string, readonly string[]>> = {
     // humanUserIds: the declared field the shadow stage and the records read. savedProfileHumanIds: the saved-profile read
     // (STILL_KEYED). The others are metrics and the Horse's own bankroll.
-    'src/engine/ServerTableEngineTurns.ts': [
-      'audience',
-      'horseInvestedBefore',
-      'humanUserIds',
-      'savedProfileHumanIds',
-    ],
+    'src/engine/ServerTableEngineTurns.ts': ['audience', 'humanUserIds', 'savedProfileHumanIds'],
     'src/lightning/LightningHorse.ts': ['humanUserIds', 'savedProfileHumanIds'],
     'src/lightning/LightningHorseObservation.ts': ['styleHasHuman'],
     'src/engine/ServerTableEngineRunout.ts': [],
@@ -114,6 +109,19 @@ describe('2. what the table hands a decision', () => {
     it(`${rel} fills only its reviewed fields`, () => {
       expect(fieldsFilledFromIdentity(read(rel).toString(), rel)).toEqual([...fields].sort());
     });
+  // The trial's node (HorseTrialHandReceipts.trialNodeOf: chips the Horses had in, whether a person was still in) is made
+  // from who is a Horse after the action is accepted. It may go to the hand's receipt and nowhere else.
+  it('the trial node goes only to the receipt of the hand', () => {
+    const turns = read('src/engine/ServerTableEngineTurns.ts').toString();
+    const uses = turns.match(/\btrialNode\b(?!:)[^\n]*/g) ?? [];
+    expect(uses.filter((u) => !/^trialNode = (null|trialNodeOf\()/.test(u))).toEqual([
+      'trialNode);',
+    ]);
+    expect(turns).toMatch(
+      /noteHandTrialReceipt\(this\.currentHandTrialReceipts, pendingTrialReceipt, trialNode\);/
+    );
+    expect(turns.match(/\btrialNodeOf\(/g)).toHaveLength(1);
+  });
 });
 
 type Seat = { user_id: string; seat: number; is_horse?: boolean };

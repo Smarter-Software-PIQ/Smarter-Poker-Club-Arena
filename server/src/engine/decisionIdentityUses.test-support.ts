@@ -197,7 +197,11 @@ export const REVIEWED: Readonly<Record<string, ReviewedIdentityUse>> = {
     note: 'copied onto a simulated seat; nothing reads it',
     uses: { username: 1 },
   },
-  'src/engine/HorseTrialHandReceipts.ts': { why: 'record', uses: { isHorse: 5 } },
+  'src/engine/HorseTrialHandReceipts.ts': {
+    why: 'record',
+    note: "the trial's one row per hand, written after the hand is saved: `ground` says whether a person was still in when the receipt's decision was accepted, and picks whose net the row sums. Only the trial report reads the table",
+    uses: { "'horse'": 2, "'person'": 2, isHorse: 2 },
+  },
   'src/engine/HorseTurnClockReceipt.ts': {
     why: 'record',
     uses: { "'horse_fallback'": 1, "'horse_policy'": 1, "'pre_action'": 3 },
@@ -279,7 +283,7 @@ export const REVIEWED: Readonly<Record<string, ReviewedIdentityUse>> = {
       hasHuman: 1,
       has_human: 1,
       isHorse: 3,
-      rosterHasHuman: 9,
+      rosterHasHuman: 8,
       styleHasHuman: 1,
       username: 1,
     },
