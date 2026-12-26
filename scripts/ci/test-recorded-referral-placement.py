@@ -64,6 +64,10 @@ REVIEWED_EVENT_READERS = {
     # The device-receipt mint allowlist and the outbox claim; proven by
     # scripts/ci/test-push-receipt.py. No notification or outbox row is written.
     '20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql',
+    # A player clears notices from their own list, join notices included; proven by
+    # scripts/ci/test-a-kept-notice-can-be-cleared-postgres.py. It creates no notice,
+    # queues no push and changes no delivery function.
+    '20261226024620_a_kept_notice_can_still_be_cleared_from_the_list.sql',
 }
 # Reviewed migrations that CALL one of the functions below and read their own
 # functions' privileges by name. Only the catalog-edit match is waived; defining,
