@@ -65,11 +65,13 @@ const lib = (await import(/* @vite-ignore */ pathToFileURL(LIB).href)) as {
     trials: unknown[],
     hands: unknown[],
     trips: unknown[],
-    builtAtMs: number
+    builtAtMs: number,
+    scope: string
   ) => {
-    exposed: { hands: Record<string, { t: string; s: string }> };
+    exposed: { hands: Record<string, { t: string; s: string; o?: number }> };
     contradictions: unknown[];
-    counts: { exposed: number; inScope: number };
+    unkeyed: unknown[];
+    counts: { exposed: number; inScope: number; hands: number; duplicates: number };
   };
   readExposed: (v: unknown) => { hands: Record<string, unknown> };
   filterRecords: (r: unknown[], e: unknown, key?: string) => { kept: unknown[]; dropped: number };
@@ -220,7 +222,7 @@ describe('LAW: a replay honours the trial state of each hand', () => {
   // what each hand RAN: the treated one under the engine's treated states, the other under the live row
   const ranTreated = replay(treated, treatedRows).line;
   const ranLive = replay(treated, LIVE_ROWS).line;
-  const receiptOf = (applied: boolean) => {
+  const receiptOf = (applied: boolean, ordinal = ORD - 1) => {
     const d = engineDecision(trial, treated)!;
     const r = optionTrialReceiptOf(
       d,
@@ -228,9 +230,11 @@ describe('LAW: a replay honours the trial state of each hand', () => {
       { action: 'check', amount: 0 },
       applied
     );
-    return { t: r.trialId, arm: r.arm, ap: r.applied };
+    // the receipt row as the builder's SELECT returns it: `o` = the action ordinal the engine keeps (the node's ord - 1)
+    return { t: r.trialId, arm: r.arm, ap: r.applied, o: ordinal };
   };
-  const listOf = (hands: unknown[]) => lib.exposedHands([trialRow], hands, [], NOW);
+  const listOf = (hands: unknown[], scope = 'reach') =>
+    lib.exposedHands([trialRow], hands, [], NOW, scope);
 
   it('the trial is in force, the engine treats one hand and not the other, and the option changes this decision', () => {
     expect(trial).not.toBeNull();
@@ -255,21 +259,50 @@ describe('LAW: a replay honours the trial state of each hand', () => {
     expect(meta.trial).toBeUndefined();
   });
 
-  it('HONOUR: with the list, the treated hand is decided with the state it ran under, and says so', () => {
+  it("HONOUR: the list knows the receipt's own decision; that one is decided with the state it ran under", () => {
     const built = listOf([handRow(treated, [receiptOf(true)]), handRow(untreated, [])]);
     expect(built.contradictions).toEqual([]);
-    expect(built.exposed.hands).toEqual({ [treated.handId]: { t: TRIAL_ID, s: 'applied' } });
+    expect(built.exposed.hands).toEqual({
+      [treated.handId]: { t: TRIAL_ID, s: 'applied', o: ORD - 1 },
+    });
     const hands = ReplayTrialHands.from(JSON.parse(JSON.stringify(built.exposed)), 'honour');
     const { line, meta } = replay(treated, LIVE_ROWS, hands);
     expect(line.error).toBeUndefined();
     expect(seedsOf(line)).toBe(seedsOf(ranTreated));
     expect(line.trial).toEqual({ id: TRIAL_ID, option: OPTION, state: 'applied', ran: 'off' });
     expect(meta.trial).toMatchObject({ mode: 'honour', listed: 1, handsSeen: 1, nodesFlipped: 1 });
-    // a hand with no receipt (no verdict differed while the worker ran the trial) is honoured the same way
-    const none = listOf([handRow(treated, [])]);
-    expect(none.exposed.hands[treated.handId]).toEqual({ t: TRIAL_ID, s: 'no_receipt' });
-    const again = replay(treated, LIVE_ROWS, ReplayTrialHands.from(none.exposed, 'honour')).line;
-    expect(seedsOf(again)).toBe(seedsOf(ranTreated));
+  });
+
+  it('HONOUR REFUSES WHAT THE LIST CANNOT KNOW: a later decision, and a hand with no receipt', () => {
+    const honour = (row: unknown) =>
+      replay(treated, LIVE_ROWS, ReplayTrialHands.from(listOf([row]).exposed, 'honour')).line;
+    // the hand's first changed decision came EARLIER: this later one may have been screened, nothing per hand says
+    const later = honour(handRow(treated, [receiptOf(true, ORD - 4)]));
+    expect(later.refused).toBe('trial_state_not_recorded');
+    expect(later.arms).toBeUndefined();
+    // the hand's first changed decision comes LATER: this one is the same under both states, decided as switched
+    const before = honour(handRow(treated, [receiptOf(true, ORD + 2)]));
+    expect(before.refused).toBeUndefined();
+    expect(seedsOf(before)).toBe(seedsOf(ranLive));
+    expect(before.trial).toEqual({ id: TRIAL_ID, option: OPTION, state: 'applied' });
+    // the receipt's own decision when the flip was NOT acted on (screened): decided as switched
+    const screened = honour(handRow(treated, [receiptOf(false)]));
+    expect(seedsOf(screened)).toBe(seedsOf(ranLive));
+    expect(screened.trial).toMatchObject({ state: 'not_applied' });
+    // no receipt: the worker may have run the hand untreated (a trip, a stale delivery): refused, never flipped
+    const none = honour(handRow(treated, []));
+    expect(listOf([handRow(treated, [])]).exposed.hands[treated.handId]).toEqual({
+      t: TRIAL_ID,
+      s: 'no_receipt',
+    });
+    expect(none.refused).toBe('trial_state_not_recorded');
+    // a node on a street the trial does not act on is decided as every other node
+    const flopMark = ReplayTrialHands.from(listOf([handRow(treated, [])]).exposed, 'honour').at(
+      treated.handId,
+      'flop',
+      9
+    );
+    expect(flopMark).toMatchObject({ do: 'keep' });
   });
 
   it('an untreated hand is not listed and replays exactly as without a list', () => {
@@ -282,7 +315,10 @@ describe('LAW: a replay honours the trial state of each hand', () => {
   });
 
   it('every arm is flipped; an arm that names the trial option itself keeps what it names', () => {
-    const hands = ReplayTrialHands.from(listOf([handRow(treated, [])]).exposed, 'honour');
+    const hands = ReplayTrialHands.from(
+      listOf([handRow(treated, [receiptOf(true)])]).exposed,
+      'honour'
+    );
     const { line } = replay(treated, LIVE_ROWS, hands, {
       other: ['omahaStreetPlan'],
       named: [OPTION],
@@ -307,13 +343,21 @@ describe('LAW: a replay honours the trial state of each hand', () => {
 
   it('a hand whose state was not recorded is refused in honour mode, each by its state', () => {
     const cases: Array<[string, unknown, unknown[]]> = [
-      ['not_applied', handRow(treated, [receiptOf(false)]), []],
-      // inside the first 120 s after the start a worker may not hold the trial yet
+      // inside the first 300 s after the start a worker may not hold the trial yet
       [
         'boundary',
         handRow(treated, [], {
-          s: new Date(Date.parse(STARTS) + 30_000).toISOString(),
-          e: new Date(Date.parse(STARTS) + 90_000).toISOString(),
+          s: new Date(Date.parse(STARTS) + 200_000).toISOString(),
+          e: new Date(Date.parse(STARTS) + 260_000).toISOString(),
+        }),
+        [],
+      ],
+      // the database's clock and a worker's may differ: a hand that ended up to 120 s before the start is listed
+      [
+        'boundary',
+        handRow(treated, [], {
+          s: new Date(Date.parse(STARTS) - 150_000).toISOString(),
+          e: new Date(Date.parse(STARTS) - 60_000).toISOString(),
         }),
         [],
       ],
@@ -328,7 +372,7 @@ describe('LAW: a replay honours the trial state of each hand', () => {
       ['scope_unknown', handRow(treated, [], { b2: true }), []],
     ];
     for (const [state, row, trips] of cases) {
-      const built = lib.exposedHands([trialRow], [row], trips, NOW);
+      const built = lib.exposedHands([trialRow], [row], trips, NOW, 'reach');
       expect(built.exposed.hands[treated.handId]).toEqual({ t: TRIAL_ID, s: state });
       const { line } = replay(treated, LIVE_ROWS, ReplayTrialHands.from(built.exposed, 'honour'));
       expect(line.refused).toBe('trial_state_not_recorded');
@@ -339,40 +383,107 @@ describe('LAW: a replay honours the trial state of each hand', () => {
     }
   });
 
-  it('out of the trial: a Lightning, All-In-Or-Fold, Diamond, other-game, earlier or no-trial-street hand is not listed', () => {
+  it('out of the trial: a Lightning, All-In-Or-Fold, Diamond, other-game or earlier hand is never listed', () => {
     const out = [
       handRow(treated, [], { sp: 'lightning' }),
       handRow(treated, [], { aof: true }),
       handRow(treated, [], { as: 'diamonds' }),
       handRow(treated, [], { g: 'plo6' }),
       handRow(treated, [], { g: 'nlh' }),
-      handRow(treated, [], { st: ['preflop', 'flop'] }),
       handRow(treated, [], {
-        s: new Date(Date.parse(STARTS) - 120_000).toISOString(),
-        e: new Date(Date.parse(STARTS) - 1).toISOString(),
+        s: new Date(Date.parse(STARTS) - 300_000).toISOString(),
+        e: new Date(Date.parse(STARTS) - 121_000).toISOString(),
       }),
     ];
-    for (const row of out) expect(listOf([row]).exposed.hands).toEqual({});
-    // after a stop a worker may still hold the trial for three minutes: listed, state boundary
+    for (const scope of ['reach', 'whole-arm'])
+      for (const row of out) expect(listOf([row], scope).exposed.hands).toEqual({});
+    // after a stop a hand is still listed for ten minutes (state boundary), and not after
     const stopped = {
       ...trialRow,
       stopped_at: new Date(T - 60_000).toISOString(),
       status: 'stopped',
     };
-    const late = lib.exposedHands([stopped], [handRow(treated, [])], [], NOW);
+    const late = lib.exposedHands([stopped], [handRow(treated, [])], [], NOW, 'reach');
     expect(late.exposed.hands[treated.handId]).toEqual({ t: TRIAL_ID, s: 'boundary' });
-    const later = lib.exposedHands(
-      [stopped],
-      [
-        handRow(treated, [], {
-          s: new Date(T + 200_000).toISOString(),
-          e: new Date(T + 260_000).toISOString(),
-        }),
-      ],
-      [],
-      NOW
+    const at = (ms: number) => ({
+      s: new Date(T + ms).toISOString(),
+      e: new Date(T + ms + 60_000).toISOString(),
+    });
+    expect(
+      lib.exposedHands([stopped], [handRow(treated, [], at(400_000))], [], NOW, 'reach').exposed
+        .hands[treated.handId]
+    ).toEqual({ t: TRIAL_ID, s: 'boundary' });
+    expect(
+      lib.exposedHands([stopped], [handRow(treated, [], at(700_000))], [], NOW, 'reach').exposed
+        .hands
+    ).toEqual({});
+  });
+
+  it('THE SCOPE IS NAMED: reach lists only hands a Horse decided in on a trial street, whole-arm lists the arm', () => {
+    const flopOnly = handRow(treated, [], { st: ['preflop', 'flop'] });
+    const reach = listOf([flopOnly, handRow(untreated, [], { st: ['preflop', 'flop'] })], 'reach');
+    expect(reach.exposed.hands).toEqual({});
+    const whole = listOf(
+      [flopOnly, handRow(untreated, [], { st: ['preflop', 'flop'] })],
+      'whole-arm'
     );
-    expect(later.exposed.hands).toEqual({});
+    // the treated one is listed although it ended on the flop; the untreated one never is
+    expect(whole.exposed.hands).toEqual({ [treated.handId]: { t: TRIAL_ID, s: 'unreached' } });
+    expect((whole.exposed as { scope?: string }).scope).toBe('whole-arm');
+    expect((reach.exposed as { scope?: string }).scope).toBe('reach');
+    // excluded under whole-arm; in honour its nodes are decided as every other (nothing in it could be flipped)
+    const ex = ReplayTrialHands.from(whole.exposed, 'exclude').at(treated.handId, 'flop', 9);
+    expect(ex).toMatchObject({ do: 'refuse', why: 'trial_treated_hand' });
+    const ho = ReplayTrialHands.from(whole.exposed, 'honour').at(treated.handId, 'flop', 9);
+    expect(ho).toMatchObject({ do: 'keep' });
+    // no default, and no third word
+    expect(() => lib.exposedHands([trialRow], [flopOnly], [], NOW, undefined as never)).toThrow(
+      /scope must be named/
+    );
+    expect(() => lib.exposedHands([trialRow], [flopOnly], [], NOW, 'all' as never)).toThrow(
+      /scope must be named/
+    );
+    const file = whole.exposed as Record<string, unknown>;
+    expect(() => ReplayTrialHands.from({ ...file, scope: undefined }, 'exclude')).toThrow(
+      /names no scope/
+    );
+    expect(() => lib.readExposed({ ...file, scope: 'some' })).toThrow(/no scope/);
+  });
+
+  it('ONE HAND, ONCE: a hand given by two span files is read once; with different facts the list is refused', () => {
+    // the fault of the first version: a hand in flight at a span edge came back in both spans and the build
+    // refused its own list ("is in two trials"), so any trial longer than one span stopped every amended job
+    const row = handRow(treated, [receiptOf(true)]);
+    const twice = lib.exposedHands(
+      [trialRow],
+      [row, handRow(untreated, []), { ...row }],
+      [],
+      NOW,
+      'reach'
+    );
+    expect(twice.exposed.hands).toEqual({
+      [treated.handId]: { t: TRIAL_ID, s: 'applied', o: ORD - 1 },
+    });
+    expect(twice.counts).toMatchObject({ hands: 2, duplicates: 1, exposed: 1 });
+    expect(() =>
+      lib.exposedHands([trialRow], [row, { ...row, n: Number(row.n) + 1 }], [], NOW, 'reach')
+    ).toThrow(/given twice with different facts/);
+    // and the hands SELECT takes each hand by ONE instant, its end, so two consecutive spans share none
+    const sql = lib.exposedSql('2026-12-27T06:00:00Z', '2026-12-27T12:00:00Z').hands;
+    expect(sql).toContain(
+      "coalesce(h.ended_at, h.created_at) >= '2026-12-27T06:00:00Z'::timestamptz and coalesce(h.ended_at, h.created_at) < '2026-12-27T12:00:00Z'::timestamptz"
+    );
+    expect(sql).not.toMatch(/started_at, h\.created_at\) </);
+  });
+
+  it('a hand of the trial with no table id or hand number is reported, never silently unlisted', () => {
+    for (const over of [{ t: null }, { n: null }, { n: 0 }, { t: 'not-a-table' }]) {
+      const r = listOf([handRow(treated, [], over)]);
+      expect(r.exposed.hands).toEqual({});
+      expect(r.unkeyed).toHaveLength(1);
+    }
+    // a Hold'em hand (not the trial's game) without a key is nobody's concern
+    expect(listOf([handRow(treated, [], { g: 'nlh', t: null })]).unkeyed).toEqual([]);
   });
 
   it('a receipt that contradicts the recomputed arm is reported, both ways', () => {
@@ -404,6 +515,29 @@ describe('LAW: a replay honours the trial state of each hand', () => {
     }
     // half the hands, within 4 SE: the rule is exercised on both arms
     expect(Math.abs(on - 2500)).toBeLessThan(4 * Math.sqrt(5000 * 0.25));
+    // THE SHARED VECTORS (after the review: a unit test that compared the offline rule with itself let an arm and a
+    // prefix mutation through). The ENGINE is held to the committed vectors here; the unit test holds the offline rule
+    // to the same file.
+    const vectors = JSON.parse(
+      readFileSync(join(REPO, 'scripts/ops/horse-trial-arm-vectors.json'), 'utf8')
+    ) as {
+      prefix: string;
+      cases: Array<{ trial: string; table: string; hand: number; share: number; on: boolean }>;
+    };
+    expect(vectors.prefix).toBe(OPTION_TRIAL_HASH_PREFIX);
+    expect(vectors.cases.length).toBeGreaterThanOrEqual(150);
+    let vOn = 0;
+    for (const c of vectors.cases) {
+      const key = optionTrialHandKeyOf({
+        fence: [c.table, c.hand, 4, 1, 't'].join(':'),
+        player: { seat: 4 },
+      });
+      expect(key, JSON.stringify(c)).not.toBeNull();
+      expect(optionTrialTreatedOf(c.trial, key!, c.share), JSON.stringify(c)).toBe(c.on);
+      if (c.on) vOn++;
+    }
+    expect(vOn).toBeGreaterThan(20);
+    expect(vectors.cases.length - vOn).toBeGreaterThan(20);
     expect(lib.trialHandKey('not-a-table', 5)).toBeNull();
     expect(lib.trialHandKey(TABLE, 0)).toBeNull();
   });

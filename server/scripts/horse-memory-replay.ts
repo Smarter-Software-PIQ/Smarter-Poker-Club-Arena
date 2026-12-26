@@ -56,9 +56,10 @@
  * Record: docs/horse-root-causes.d/the-replay-had-no-solver-store-plan-or-horse-profile.md
  *
  * --trial-hands <exposed-hands file> --trial-treated honour|exclude (2026-12-26, trialsafe31; given together, no default):
- * the hands a randomised option trial flipped (scripts/ops/horse-trial-exposed-hands.mjs build). `honour` decides the
- * trial-street nodes of such a hand with the trial's option in the state the hand ran under, on every arm, and refuses a
- * hand whose state was not recorded; `exclude` refuses every node of every such hand. Lines carry `trial`, the meta line
+ * the hands a randomised option trial flipped (scripts/ops/horse-trial-exposed-hands.mjs build --scope reach|whole-arm).
+ * `exclude` refuses every node of every such hand. `honour` knows one decision of a hand, the one its receipt names:
+ * it decides that node with the trial's option flipped, on every arm, the trial-street nodes before it as switched,
+ * and refuses every other trial-street node of the hand (not recorded per hand). Lines carry `trial`, the meta line
  * counts. Without them every hand is decided with the one --switch set and the run line says no list was given.
  * Record: docs/horse-root-causes.d/a-replay-did-not-know-which-hands-a-trial-had-flipped.md
  *

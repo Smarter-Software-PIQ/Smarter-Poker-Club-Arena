@@ -11,10 +11,14 @@
  * WHAT. The replay is handed the exposed-hands list (scripts/ops/horse-trial-exposed-hands.mjs build: the hands of each
  * trial whose arm is the flipped one, recomputed by the engine's own rule, with the state its receipt gives) and a mode
  * named on the command line, never defaulted:
- *   honour   a node on one of the trial's streets, in a hand whose state is recorded (`applied`, `no_receipt`), is
- *            decided on EVERY arm with the trial's option in its flipped state, by the engine's own
- *            optionTrialTreatedStates; an arm that names that option itself keeps what it names. A hand whose state is
- *            not recorded (`not_applied`, `boundary`, `tripped`, `scope_unknown`) is refused by name on every node.
+ *   honour   the list knows ONE decision of a hand, the receipt's own: that node is decided on EVERY arm with the
+ *            trial's option in its flipped state when the receipt says the flip was acted on (the engine's own
+ *            optionTrialTreatedStates; an arm that names that option itself keeps what it names); the trial-street
+ *            nodes before it are decided as switched (the same decision under both states: the receipt is the hand's
+ *            first changed one); EVERY other trial-street node of an exposed hand is refused by name
+ *            (`trial_state_not_recorded`): a later decision the screen refused, or a hand with no receipt in a worker
+ *            that had tripped, ran as switched and nothing per hand says so. The decision record's own field names it
+ *            per decision; the replay mode that reads it is `honour-records`.
  *   exclude  every node of every exposed hand is refused (`trial_treated_hand`): the job's bars need hands a trial
  *            did not touch.
  * Either way the line says so (line.trial) and the meta line counts both. Measurement tooling only: no live path
@@ -33,13 +37,11 @@ export const REPLAY_TRIAL_STATES = Object.freeze([
   'boundary',
   'tripped',
   'scope_unknown',
+  'unreached',
 ] as const);
 export type ReplayTrialHandState = (typeof REPLAY_TRIAL_STATES)[number];
-/** The states whose option state is recorded: the replay flips the option. Every other state is refused. */
-export const REPLAY_TRIAL_HONOURED: readonly ReplayTrialHandState[] = Object.freeze([
-  'applied',
-  'no_receipt',
-]);
+/** The one state in which the list itself names a flipped decision: the receipt's own (its ordinal `o`). */
+export const REPLAY_TRIAL_HONOURED: readonly ReplayTrialHandState[] = Object.freeze(['applied']);
 
 export interface ReplayTrial {
   trialId: string;
@@ -73,7 +75,7 @@ export class ReplayTrialHands {
   private constructor(
     readonly mode: ReplayTrialMode,
     private readonly trials: ReadonlyMap<string, ReplayTrial>,
-    private readonly hands: ReadonlyMap<string, { t: string; s: ReplayTrialHandState }>
+    private readonly hands: ReadonlyMap<string, { t: string; s: ReplayTrialHandState; o?: number }>
   ) {}
 
   /** The exposed-hands file, checked: anything that is not exactly its shape throws (never read as "no trial"). */
@@ -82,9 +84,16 @@ export class ReplayTrialHands {
       throw new Error(
         `trial hands: the mode must be named (${REPLAY_TRIAL_MODES.join(' | ')}), got ${JSON.stringify(mode)}`
       );
-    const v = value as { version?: unknown; trials?: unknown; hands?: unknown } | null;
-    if (!v || typeof v !== 'object' || v.version !== 1)
-      throw new Error('trial hands: not a version 1 exposed-hands file');
+    const v = value as {
+      version?: unknown;
+      scope?: unknown;
+      trials?: unknown;
+      hands?: unknown;
+    } | null;
+    if (!v || typeof v !== 'object' || v.version !== 2)
+      throw new Error('trial hands: not a version 2 exposed-hands file');
+    if (v.scope !== 'reach' && v.scope !== 'whole-arm')
+      throw new Error('trial hands: the file names no scope (reach | whole-arm)');
     if (
       !Array.isArray(v.trials) ||
       !v.hands ||
@@ -111,8 +120,10 @@ export class ReplayTrialHands {
         streets: (t.streets as unknown[]).map(String),
       });
     }
-    const hands = new Map<string, { t: string; s: ReplayTrialHandState }>();
-    for (const [id, e] of Object.entries(v.hands as Record<string, { t?: unknown; s?: unknown }>)) {
+    const hands = new Map<string, { t: string; s: ReplayTrialHandState; o?: number }>();
+    for (const [id, e] of Object.entries(
+      v.hands as Record<string, { t?: unknown; s?: unknown; o?: unknown }>
+    )) {
       if (
         !UUID.test(id) ||
         typeof e?.t !== 'string' ||
@@ -120,13 +131,22 @@ export class ReplayTrialHands {
         !(REPLAY_TRIAL_STATES as readonly unknown[]).includes(e.s)
       )
         throw new Error(`trial hands: unreadable hand entry ${id}`);
-      hands.set(id, { t: e.t, s: e.s as ReplayTrialHandState });
+      if (e.o !== undefined && !(typeof e.o === 'number' && Number.isSafeInteger(e.o) && e.o >= 0))
+        throw new Error(`trial hands: unreadable receipt ordinal of ${id}`);
+      hands.set(id, {
+        t: e.t,
+        s: e.s as ReplayTrialHandState,
+        ...(typeof e.o === 'number' ? { o: e.o } : {}),
+      });
     }
     return new ReplayTrialHands(mode as ReplayTrialMode, trials, hands);
   }
 
-  /** What to do with one node; null for a hand no trial exposed. Counts what it answers. */
-  at(handId: string, street: string): ReplayTrialAt | null {
+  /**
+   * What to do with one node; null for a hand no trial exposed. Counts what it answers. `ord`: the node's action
+   * ordinal as the job numbers it (1-based: the stored record's and the receipt's ordinal plus one).
+   */
+  at(handId: string, street: string, ord?: number): ReplayTrialAt | null {
     const e = this.hands.get(String(handId).toLowerCase());
     if (!e) return null;
     const trial = this.trials.get(e.t)!;
@@ -136,20 +156,35 @@ export class ReplayTrialHands {
       this.counts.refused++;
       return { do: 'refuse', why: 'trial_treated_hand', mark };
     }
-    if (!REPLAY_TRIAL_HONOURED.includes(e.s)) {
-      this.counts.refused++;
-      return { do: 'refuse', why: 'trial_state_not_recorded', mark };
-    }
-    if (!trial.streets.includes(String(street).toLowerCase())) {
+    // HONOUR BY THE LIST ALONE KNOWS ONE DECISION OF A HAND: the receipt's own (2026-12-26, after the review: the
+    // first version flipped every trial-street node of an `applied` hand, although a later decision the screen
+    // refused ran as switched, and flipped a hand with no receipt, although a tripped worker ran it as switched).
+    const onTrialStreet = trial.streets.includes(String(street).toLowerCase());
+    if (!onTrialStreet || e.s === 'unreached') {
       this.counts.kept++;
       return { do: 'keep', mark };
     }
-    this.counts.flipped++;
-    return {
-      do: 'flip',
-      trial,
-      mark: { ...mark, ran: trial.direction === 'turn_off' ? 'off' : 'on' },
-    };
+    const receiptOrd = typeof e.o === 'number' ? e.o + 1 : null;
+    const known = (e.s === 'applied' || e.s === 'not_applied') && receiptOrd !== null;
+    if (known && typeof ord === 'number' && Number.isInteger(ord)) {
+      if (ord === receiptOrd && e.s === 'applied') {
+        this.counts.flipped++;
+        return {
+          do: 'flip',
+          trial,
+          mark: { ...mark, ran: trial.direction === 'turn_off' ? 'off' : 'on' },
+        };
+      }
+      // the receipt's own decision when it was not flipped, and every trial-street decision before the hand's
+      // first changed one (the same decision under both states): decided as switched
+      if (ord <= receiptOrd) {
+        this.counts.kept++;
+        return { do: 'keep', mark };
+      }
+    }
+    // anything else is not recorded per hand: the decision record's `tr` (honour-records) is what knows it
+    this.counts.refused++;
+    return { do: 'refuse', why: 'trial_state_not_recorded', mark };
   }
 
   /** The meta line's account of the run. */

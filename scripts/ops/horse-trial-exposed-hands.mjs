@@ -6,8 +6,11 @@
 //
 //   node horse-trial-exposed-hands.mjs sql --from <ISO UTC> --to <ISO UTC> --which trials|trips|hands
 //       prints ONE SELECT (one JSON array). Run `hands` in spans of at most a day.
-//   node horse-trial-exposed-hands.mjs build --trials <file> --hands <file>[,<file>...] [--trips <file>] --out <exposed.json>
-//       [--built-at <ISO UTC>]      writes the list; exit 3 and NO file when a receipt contradicts the recomputed arm.
+//   node horse-trial-exposed-hands.mjs build --scope reach|whole-arm --trials <file> --hands <file>[,<file>...]
+//       [--trips <file>] --out <exposed.json> [--built-at <ISO UTC>]
+//       writes the list. --scope is named, never defaulted (the library says which job may take `reach`). The same hand
+//       in two files is read once. Exit 3 and NO file when a receipt contradicts the recomputed arm or a hand of the
+//       trial's game and time has no table id or hand number.
 //   node horse-trial-exposed-hands.mjs filter --exposed <exposed.json> [--key <path>] [--in-place | --out-dir <dir>] <file>...
 //       drops every exposed hand from each file (a JSON array, {"hands": [...]} or JSON lines; .gz kept .gz) and prints
 //       the counts. Default is a dry run (counts only). A record with no readable hand id stops the run (exit 4).
@@ -19,6 +22,7 @@ import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'no
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  EXPOSED_SCOPES,
   exposedHands,
   exposedSql,
   filterRecords,
@@ -82,6 +86,8 @@ export function recordsOf(file) {
       },
     };
   }
+  // an empty pull (a queue with nothing in it) holds no hand: it is left as it is
+  if (!text.trim()) return { records: [], write: () => text };
   const v = JSON.parse(text);
   if (Array.isArray(v)) return { records: v, write: (kept) => JSON.stringify(kept) };
   if (v && typeof v === 'object' && Array.isArray(v.hands))
@@ -100,9 +106,15 @@ export function main(argv) {
       return 0;
     }
     if (cmd === 'build') {
-      const { opts } = parseArgs(tail, ['trials', 'hands', 'trips', 'out', 'built-at'], []);
-      if (!opts.trials || !opts.hands || !opts.out)
-        return usage('build needs --trials, --hands and --out');
+      const { opts } = parseArgs(
+        tail,
+        ['trials', 'hands', 'trips', 'out', 'built-at', 'scope'],
+        []
+      );
+      if (!opts.trials || !opts.hands || !opts.out || !opts.scope)
+        return usage('build needs --scope reach|whole-arm, --trials, --hands and --out');
+      if (!EXPOSED_SCOPES.includes(opts.scope))
+        return usage(`--scope is ${EXPOSED_SCOPES.join(' or ')}, not ${opts.scope}`);
       const builtAt = opts['built-at'] ? Date.parse(opts['built-at']) : Date.now();
       if (!Number.isFinite(builtAt)) return usage('--built-at is not an instant');
       const hands = opts.hands.split(',').flatMap((f) => readJson(f));
@@ -110,15 +122,21 @@ export function main(argv) {
         readJson(opts.trials),
         hands,
         opts.trips ? readJson(opts.trips) : [],
-        builtAt
+        builtAt,
+        opts.scope
       );
       console.log(
-        `trials ${r.exposed.trials.length}; hands read ${r.counts.hands}; in a trial's scope ${r.counts.inScope}; exposed ${r.counts.exposed} ${JSON.stringify(r.counts.byState)}`
+        `scope ${opts.scope}; trials ${r.exposed.trials.length}; hands read ${r.counts.hands} (${r.counts.duplicates} given twice, read once); in a trial's scope ${r.counts.inScope}; exposed ${r.counts.exposed} ${JSON.stringify(r.counts.byState)}`
       );
-      if (r.contradictions.length) {
-        console.error(
-          `REFUSED: ${r.contradictions.length} receipt(s) disagree with the recomputed arm (first: ${JSON.stringify(r.contradictions[0])}). No list written.`
-        );
+      if (r.contradictions.length || r.unkeyed.length) {
+        if (r.contradictions.length)
+          console.error(
+            `REFUSED: ${r.contradictions.length} receipt(s) disagree with the recomputed arm (first: ${JSON.stringify(r.contradictions[0])}). No list written.`
+          );
+        if (r.unkeyed.length)
+          console.error(
+            `REFUSED: ${r.unkeyed.length} hand(s) of the trial's game and time have no table id or hand number, so their arm cannot be computed (first: ${JSON.stringify(r.unkeyed[0])}). No list written.`
+          );
         return 3;
       }
       writeFileSync(`${opts.out}.tmp`, JSON.stringify(r.exposed));

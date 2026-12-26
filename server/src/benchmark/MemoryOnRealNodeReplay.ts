@@ -996,9 +996,9 @@ export function replayJob(
       if (!node) throw new Error(`no action ord ${n.ord}`);
       // THE HAND'S OWN TRIAL STATE (trialsafe31, 2026-12-26; ReplayTrialState.ts). A hand an option trial flipped ran
       // with that option in its other state, which no switch row says. Named mode: `exclude` refuses the hand,
-      // `honour` decides its trial-street nodes with the option flipped on every arm and refuses a hand whose state
-      // was not recorded. The memories still learn the hand in its turn: it was played.
-      const trialAt = opts.trial ? opts.trial.at(hand.handId, n.street) : null;
+      // `honour` flips the one decision the hand's receipt names and refuses every trial-street node it cannot
+      // know. The memories still learn the hand in its turn: it was played.
+      const trialAt = opts.trial ? opts.trial.at(hand.handId, n.street, n.ord) : null;
       if (trialAt) {
         line.trial = trialAt.mark;
         if (trialAt.do === 'refuse') {

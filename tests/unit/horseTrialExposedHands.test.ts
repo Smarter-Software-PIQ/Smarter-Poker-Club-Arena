@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  TRIAL_HASH_PREFIX,
   exposedHands,
   trialHandKey,
   trialTreated,
@@ -68,10 +69,12 @@ describe('horse-trial-exposed-hands: build, filter, check', () => {
     writeFileSync(p, typeof value === 'string' ? value : JSON.stringify(value));
     return p;
   };
-  const build = (hands: unknown[]) => {
+  const build = (hands: unknown[], scope = 'reach') => {
     const exposed = join(dir, 'exposed.json');
     const rc = main([
       'build',
+      '--scope',
+      scope,
       '--trials',
       put('trials.json', [trialRow]),
       '--hands',
@@ -100,6 +103,8 @@ describe('horse-trial-exposed-hands: build, filter, check', () => {
     const bad = join(dir, 'bad.json');
     const rc2 = main([
       'build',
+      '--scope',
+      'reach',
       '--trials',
       put('trials.json', [trialRow]),
       '--hands',
@@ -181,15 +186,105 @@ describe('horse-trial-exposed-hands: build, filter, check', () => {
     expect(main(['filter', '--exposed', join(dir, 'missing.json'), odd])).toBe(2);
   });
 
-  it('a trial that stopped lists the hands of its last three minutes and none after', () => {
+  it('a trial that stopped lists the hands of the ten minutes after it and none later', () => {
     const stopped = { ...trialRow, stopped_at: '2026-12-27T18:00:30Z', status: 'stopped' };
     const n = treatedNos[0]!;
     const r = exposedHands(
       [stopped],
-      [hand(n), hand(treatedNos[1]!, { s: '2026-12-27T18:04:00Z', e: '2026-12-27T18:05:00Z' })],
+      [hand(n), hand(treatedNos[1]!, { s: '2026-12-27T18:15:00Z', e: '2026-12-27T18:16:00Z' })],
       [],
-      Date.parse(BUILT)
+      Date.parse(BUILT),
+      'reach'
     );
     expect(r.exposed.hands).toEqual({ [id(n)]: { t: TRIAL, s: 'boundary' } });
+  });
+
+  it("THE ARM RULE IS THE ENGINE'S: the offline rule gives the committed engine vectors, both arms", () => {
+    // scripts/ops/horse-trial-arm-vectors.json is held to the ENGINE by the server law; this holds the offline rule
+    // to it. (The first version of this test compared the rule with itself: an arm `<=` and a changed prefix passed.)
+    const v = JSON.parse(
+      readFileSync(join(__dirname, '../../scripts/ops/horse-trial-arm-vectors.json'), 'utf8')
+    ) as {
+      prefix: string;
+      cases: Array<{ trial: string; table: string; hand: number; share: number; on: boolean }>;
+    };
+    expect(TRIAL_HASH_PREFIX).toBe(v.prefix);
+    expect(v.prefix).toBe('horse-trial-v1:');
+    let on = 0;
+    for (const c of v.cases) {
+      const key = trialHandKey(c.table, c.hand);
+      expect(key).toBe(`${c.table}:${c.hand}`);
+      expect(trialTreated(c.trial, key!, c.share), JSON.stringify(c)).toBe(c.on);
+      if (c.on) on++;
+    }
+    expect(v.cases.length).toBeGreaterThanOrEqual(150);
+    expect(on).toBeGreaterThan(20);
+    expect(v.cases.length - on).toBeGreaterThan(20);
+    expect(trialTreated(TRIAL, trialHandKey(TABLE, 1)!, 10000)).toBe(false);
+    expect(trialTreated(TRIAL, trialHandKey(TABLE, 1)!, 0)).toBe(false);
+  });
+
+  it('TWO SPAN FILES: a hand that is in both is listed once and the build does not refuse itself', () => {
+    const t = treatedNos[0]!;
+    const a = put('span-a.json', [hand(t), hand(untreatedNos[0]!)]);
+    const b = put('span-b.json', [hand(t), hand(treatedNos[1]!)]);
+    const exposed = join(dir, 'two.json');
+    const rc = main([
+      'build',
+      '--scope',
+      'reach',
+      '--trials',
+      put('trials.json', [trialRow]),
+      '--hands',
+      `${a},${b}`,
+      '--out',
+      exposed,
+      '--built-at',
+      BUILT,
+    ]);
+    expect(rc).toBe(0);
+    expect(out.join('\n')).toMatch(/hands read 3 \(1 given twice, read once\)/);
+    expect(Object.keys(JSON.parse(readFileSync(exposed, 'utf8')).hands).sort()).toEqual(
+      [id(t), id(treatedNos[1]!)].sort()
+    );
+  });
+
+  it('the scope is named: whole-arm lists a treated hand that ended on the flop, reach does not', () => {
+    const flop = hand(treatedNos[0]!, { st: ['preflop', 'flop'] });
+    const reach = build([flop], 'reach');
+    expect(Object.keys(JSON.parse(readFileSync(reach.exposed, 'utf8')).hands)).toEqual([]);
+    const whole = build([flop], 'whole-arm');
+    const file = JSON.parse(readFileSync(whole.exposed, 'utf8'));
+    expect(file.scope).toBe('whole-arm');
+    expect(file.hands).toEqual({ [id(treatedNos[0]!)]: { t: TRIAL, s: 'unreached' } });
+    const args = ['--trials', put('trials.json', [trialRow]), '--hands', put('h.json', [flop])];
+    expect(main(['build', ...args, '--out', join(dir, 'x.json'), '--built-at', BUILT])).toBe(64);
+    expect(main(['build', '--scope', 'all', ...args, '--out', join(dir, 'x.json')])).toBe(64);
+  });
+
+  it('a hand of the trial with no table id or hand number refuses the list; an empty pull is left alone', () => {
+    const bad = join(dir, 'nokey.json');
+    const rc = main([
+      'build',
+      '--scope',
+      'reach',
+      '--trials',
+      put('trials.json', [trialRow]),
+      '--hands',
+      put('hk.json', [hand(treatedNos[0]!, { t: null })]),
+      '--out',
+      bad,
+      '--built-at',
+      BUILT,
+    ]);
+    expect(rc).toBe(3);
+    expect(() => readFileSync(bad)).toThrow();
+    expect(out.join('\n')).toMatch(/no table id or hand number/);
+    const { exposed } = build([hand(treatedNos[0]!)]);
+    const empty = put('empty.jsonl', '');
+    const emptyJson = put('empty.json', '');
+    expect(main(['filter', '--exposed', exposed, '--in-place', empty, emptyJson])).toBe(0);
+    expect(readFileSync(empty, 'utf8')).toBe('');
+    expect(main(['check', '--exposed', exposed, empty, emptyJson])).toBe(0);
   });
 });
