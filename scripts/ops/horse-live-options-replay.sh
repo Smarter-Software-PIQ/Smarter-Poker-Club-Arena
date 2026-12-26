@@ -4,6 +4,7 @@
 #
 #   GUARD_PSQL=<read-only psql command> bash scripts/ops/horse-live-options-replay.sh \
 #     --since <ISO, UTC> --out <dir> [--cache <dir>] [--hist-days 18] [--options "optA optB ..."] [--max-nodes N]
+#     [--until <ISO, UTC>: handed to the pull, which then reads no hand created at or after it]
 #     [--full "optX optY ..."]
 #
 # Replaying every option over every decision costs (options x decisions) and does not fit one machine. So, two stages:
@@ -28,7 +29,7 @@
 # It never writes to the database and never changes a switch. One replay at a time, nice -n 10; it waits while the
 # 1-minute load is above 60. Re-runnable: finished stages are kept (delete <out> to start over).
 set -euo pipefail
-SINCE=""; OUT=""; CACHE=""; HDAYS=18; OPTIONS=""; MAXN=0; FULL=""
+SINCE=""; OUT=""; CACHE=""; HDAYS=18; OPTIONS=""; MAXN=0; FULL=""; UNTIL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --since) SINCE=$2; shift 2 ;;
@@ -38,6 +39,7 @@ while [ $# -gt 0 ]; do
     --options) OPTIONS=$2; shift 2 ;;
     --max-nodes) MAXN=$2; shift 2 ;;
     --full) FULL=$2; shift 2 ;;
+    --until) UNTIL=$2; shift 2 ;;
     *) echo "unknown argument $1" >&2; exit 64 ;;
   esac
 done
@@ -81,7 +83,7 @@ replay() {
 # 0. the pulls (once): switch rows, history, bet-read days, job hands, full hands, bounty events
 if [ ! -s $B/pull.done ]; then
   bash $ROOT/scripts/ops/horse-option-guard-replay.sh --option liveOptionsBase --since "$SINCE" --out $B --hist-days $HDAYS \
-    --tournaments --all-games --pull-only ${CACHE:+--cache $CACHE}
+    --tournaments --all-games --pull-only ${CACHE:+--cache $CACHE} ${UNTIL:+--until "$UNTIL"}
   date -u +%FT%TZ > $B/pull.done
 fi
 mkdir -p $R/tmp $R/out
