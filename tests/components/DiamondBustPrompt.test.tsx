@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DiamondBustPrompt from '../../src/components/games/DiamondBustPrompt';
 import type { FirstDepositOffer } from '../../src/hooks/useFirstDepositOffer';
@@ -50,6 +50,11 @@ vi.mock('framer-motion', async () => {
       return state.retainExit ? retained.current : children;
     },
   };
+});
+// The popup loads the task code on demand. Two first loads at once can hand one
+// test the real module while the stand-in is still being made.
+beforeAll(async () => {
+  await import('../../src/lib/earnDiamondsFeed');
 });
 beforeEach(() => {
   sessionStorage.clear();
