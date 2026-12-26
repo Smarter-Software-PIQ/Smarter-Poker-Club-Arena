@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
+import { EXIT_REPORT_FLAGS } from '../../scripts/ops/ops-report-exit-codes.mjs';
 
 const ROOT = resolve(__dirname, '../..');
 const PY = join(ROOT, 'scripts/ops/horse-option-guard-replay.py');
@@ -279,7 +280,14 @@ describe('the guard replay and a pre-empted option', () => {
     expect(r.out).toMatch(
       /VERDICT: JUDGED: in plo5 cash river ONLY; NOT JUDGEABLE in plo4 cash river/
     );
-    expect(r.status).toBe(0);
+    // a PART verdict is 'report written, flags to watch' (ops exit legend 10), never the 0 of a run that judged
+    // every cell of the option (tc40): a chain reading exit 0 took PLO5 alone for the whole option
+    expect(r.status).toBe(EXIT_REPORT_FLAGS);
+    expect(EXIT_REPORT_FLAGS).toBe(10);
+    expect(j.exit).toBe(10);
+    expect(r.out).toMatch(
+      /PART: judged in 1 of 3 cells of the option; .* Exit 10 \(report written, flags to watch\), not 0\./
+    );
     // a tournament cell in the option's scope: the run names the input no replay holds (the tournament context)
     expect(r.out).toMatch(
       /TOURNAMENT CONTEXT \(1 tournament cells in the option's scope\): .*payout curve/

@@ -16,18 +16,30 @@ import { parseHand } from '../../scripts/ops/horse-hand-audit-omaha-lib/hand.mjs
 import { measurePopulation, contRate } from '../../scripts/ops/horse-hand-audit-omaha-lib/pop.mjs';
 import { gradeDecision } from '../../scripts/ops/horse-hand-audit-omaha-lib/grade.mjs';
 import { DECISION_COLS, csv } from '../../scripts/ops/horse-hand-audit-omaha-lib/report.mjs';
-import { buildAudit } from '../../scripts/ops/horse-hand-audit-omaha.mjs';
+import { buildAudit, loadTables, withJudge } from '../../scripts/ops/horse-hand-audit-omaha.mjs';
 import { parseCsv, placeNodes } from '../../scripts/ops/horse-hand-audit-omaha-place-nodes.mjs';
 import { placedDecisions, placedPriceOf } from '../../server/src/benchmark/AuditedDecisionReplay';
 
 const FIXTURE = resolve(__dirname, '../fixtures/horse-hand-audit-omaha/hands.json');
 const rows = JSON.parse(readFileSync(FIXTURE, 'utf8'));
-const tables = JSON.parse(
-  readFileSync(
-    resolve(__dirname, '../../scripts/ops/horse-hand-audit-omaha-lib/range-tables.json'),
-    'utf8'
+// the mechanics of a verdict, not what the committed judge may say: here every cell counts as calibrated
+const allCells = Object.fromEntries(
+  ['people', 'horses'].flatMap((f) =>
+    ['preflop', 'flop', 'turn', 'river'].flatMap((s) =>
+      ['check', 'call', 'bet', 'raise'].map((a) => [
+        `${f}|${s}|${a}`,
+        { outcome: 'calibrated', error: 0, se: 0.01, hides: 0.02 },
+      ])
+    )
   )
 );
+const committed = loadTables({ games: ['plo4', 'plo5'] });
+const tables = withJudge(committed, {
+  ...committed.judge.plo4,
+  calibrated: allCells,
+  judges: true,
+  preflop: { calibrated: allCells },
+});
 const FAST = { M: 400, N: 600, seed: 7 };
 
 describe('the two-street price leaves the one-street audit untouched', () => {
@@ -45,20 +57,19 @@ describe('the two-street price leaves the one-street audit untouched', () => {
   it('every one-street field is identical with and without the two-street block', () => {
     expect(graded.length).toBeGreaterThan(5);
     for (const { g, g0 } of graded) {
-      const { two, ...one } = g;
-      const { two: none, ...one0 } = g0;
+      const { two, ...one } = { ...g, isJudged: null };
+      const { two: none, ...one0 } = { ...g0, isJudged: null };
       expect(none).toBeNull();
       expect(two).toBeTruthy();
       expect(one).toEqual(one0);
     }
   });
-  it('on the river and preflop the two-street price is the one-street price except a raise', () => {
+  it('preflop the two-street price is the one-street price', () => {
     for (const { street, g } of graded) {
-      if (street !== 'river' && street !== 'preflop') continue;
+      if (street !== 'preflop') continue;
       const two = g.two as { options: { a: string; ev: number }[] };
       const one = g.options as { a: string; ev: number }[];
       for (const o of two.options) {
-        if (o.a.startsWith('raise') && street === 'river') continue;
         const m = one.find((x) => x.a === o.a);
         if (m) expect(o.ev).toBeCloseTo(m.ev, 9);
       }
@@ -113,6 +124,7 @@ describe('the audit csv keeps its columns and adds the two-street and realised c
       'mclass2',
       'options2',
       'realised_bb',
+      'not_judged',
     ]);
   });
   it('a graded row carries its two-street verdict and what it realised', () => {
@@ -120,7 +132,9 @@ describe('the audit csv keeps its columns and adds the two-street and realised c
     const a = out.decisions.filter((d: { tier: string }) => d.tier === 'A');
     expect(a.length).toBeGreaterThan(0);
     for (const d of a) {
-      expect(['CORRECT', 'MISTAKE']).toContain(d.verdict2);
+      // the two-street estimate has no calibrated cell of its own after the flop
+      if (d.street !== 'preflop') expect(d.verdict2).toBe('CANNOT BE TOLD');
+      expect(['CORRECT', 'MISTAKE', 'CANNOT BE TOLD']).toContain(d.verdict);
       expect(Number.isFinite(d.realised_bb)).toBe(true);
     }
   });

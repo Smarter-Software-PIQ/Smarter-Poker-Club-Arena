@@ -4,7 +4,7 @@
  *
  *   npx tsx scripts/horse-memory-replay.ts --job job.json --switch switch-rows.json --out out.jsonl \
  *     --history <dir of partNNNNN.jsonl.gz history rows> --betread <dir of p-YYYY-MM-DD.json people-export days> \
- *     [--arms a=optA+optB,b=optC] [--seeds 1,7,42] [--allow-memory-off] [--bands <traffic band file>] \
+ *     [--arms a=optA+optB,b=optC,c=-optD] [--seeds 1,7,42] [--allow-memory-off] [--bands <traffic band file>] \
  *     [--hud-asof <dir of partNNNNN.jsonl.gz hand_history rows> [--hud-population <population file>]] \
  *     [--bounty-asof <bounty-events.json>] [--betread-hand-asof [--betread-boots <engine-boots.json>
  *       [--betread-every-hand <dir of q-YYYY-MM-DD.jsonl.gz>]]]
@@ -82,6 +82,16 @@
  * output line then carries opponentBand top1 / top3 / rest / horse (ReplayTrafficBand.ts); without it every line says
  * `unbanded` and meta.bands is "none", so a grade can split "with and without the dominant player" only with the file.
  *
+ * A HAND'S SPEED (2026-12-25, sweepD): with --betread-hand-asof every export hand is learned with the public speed the
+ * history gives it (table or Lightning), as production's learner is told it, so the mode rows omahaBetReadIsModeSplit
+ * reads are filled (meta.betReadSpeed 'history'). No flag: without it that option read an empty record in every replay.
+ * --betread-long-window (needs --betread-boots and --runtime-settings): the long layer of the two bet records
+ * (omahaOwnRecordReadsLongWindow / holdemOwnRecordReadsLongWindow), rebuilt at each boot from the export hands of
+ * (boot - horse.opponentRecordWindowDays, boot - 72 h] at their age weight (meta.betReadLongWindowDays). The window is
+ * the settings file's; give --betread export days that reach that far back. Production stores the same increments in
+ * horse_own_record_hands; this reads no table. Record:
+ * docs/horse-root-causes.d/the-replayed-bet-read-record-had-no-speed-and-no-long-layer.md
+ *
  * --platform-rows (needs --history; memread28 2026-12-24): rebuild, as of each decision, the platform's shared row of
  * each player's game, format and table-size class (the live worker's pooled public profile rows, which the replay
  * otherwise lacks: its exploit rows are keyed by card family and size). Required for any grade of an option that reads
@@ -127,6 +137,11 @@ import {
   type FloorHandRow,
 } from '../src/benchmark/ReplayStyleEvidenceArms.js';
 import { OpponentHudAsOf } from '../src/engine/opponentHud/OpponentHudAsOf.js';
+import {
+  OPPONENT_RECORD_HALF_LIFE_DAYS_SETTING,
+  OPPONENT_RECORD_WINDOW_DAYS_SETTING,
+  opponentRecordWindowOf,
+} from '../src/engine/HorseOwnRecordLongWindow.js';
 import { parseHudPopulation, type HudPopulation } from '../src/engine/opponentHud/OpponentHud.js';
 
 const args = process.argv.slice(2);
@@ -157,6 +172,8 @@ let history: AsOfOpponentMemory | null = null;
 let historyHands: HistoryHand[] = [];
 /** every history hand's settled time (the clock --betread-hand-asof learns the bet-read export on) */
 const handTimes = new Map<string, number>();
+/** every history hand's public speed (the bet-read learner files a hand into its mode's rows too, as production does) */
+const handSpeeds = new Map<string, 'table' | 'lightning' | null>();
 const hd = opt('history');
 if (hd) {
   const hands = [];
@@ -171,6 +188,7 @@ if (hd) {
       if (h) {
         hands.push(h);
         handTimes.set(h.id, h.settledAtMs);
+        handSpeeds.set(h.id, h.speed);
       }
     }
   // --platform-rows (memread28, 2026-12-24): also rebuild, as of each decision, the shared row of each player's game,
@@ -248,12 +266,39 @@ if (bd) {
       }
     console.error(`every-hand export hands ${others.length}`);
   }
+  // --betread-long-window (needs --betread-boots and --runtime-settings naming a window above 3 days): the long layer
+  // of the two bet records, rebuilt at each boot from the export hands (AsOfBetRead "THE LONG LAYER"). The window is
+  // the settings file's own (horse.opponentRecordWindowDays, horse.opponentRecordHalfLifeDays), so the layer and the
+  // decisions' options can never name two windows.
+  let longWindow: { longDays: number; halfLifeDays: number } | null = null;
+  if (args.includes('--betread-long-window')) {
+    if (!boots) throw new Error('--betread-long-window needs --betread-boots');
+    const sf = opt('runtime-settings');
+    if (!sf)
+      throw new Error(
+        "--betread-long-window needs --runtime-settings (the window is the settings' own)"
+      );
+    const st = JSON.parse(readFileSync(sf, 'utf8')) as Record<string, number>;
+    longWindow = opponentRecordWindowOf({
+      opponentRecordWindowDays: st[OPPONENT_RECORD_WINDOW_DAYS_SETTING],
+      opponentRecordHalfLifeDays: st[OPPONENT_RECORD_HALF_LIFE_DAYS_SETTING],
+    });
+    if (!longWindow)
+      throw new Error(
+        `--betread-long-window: ${OPPONENT_RECORD_WINDOW_DAYS_SETTING} in ${sf} names no long window (it must be whole days above 3)`
+      );
+  }
   betRead = new AsOfBetRead(
     days,
     args.includes('--betread-hand-asof') ? handTimes : null,
     boots,
-    others
+    others,
+    { handSpeeds: args.includes('--betread-hand-asof') ? handSpeeds : null, longWindow }
   );
+  if (longWindow)
+    console.error(
+      `bet-read long layer: window ${longWindow.longDays} days, half-life ${longWindow.halfLifeDays} days, rebuilt at each boot from the export hands`
+    );
 }
 
 let hud: { asOf: OpponentHudAsOf; population: Record<string, HudPopulation> | null } | null = null;
@@ -416,6 +461,12 @@ out.end(() => {
         ? `; bet-read hands ${betRead.hands}, learned ${betRead.learned} (${betRead.learnedWithoutAShownCard} with no shown card), NLH hands learned ${betRead.nlhLearned}` +
           (betRead.handAsOf
             ? `; hand as-of: ${betRead.timedHands} export hands by their own time, ${betRead.dayRuleHands} with no time ${betRead.bootsMs ? 'not learned' : 'on the day rule'}`
+            : '') +
+          (betRead.speedsGiven
+            ? `; ${betRead.learnedWithSpeed} learned with their public speed`
+            : '') +
+          (betRead.longWindow
+            ? `; long layer ${betRead.longWindow.longDays} days rebuilt ${betRead.longLayerRebuilds} times, last ${betRead.longLayerOmahaHands} PLO and ${betRead.longLayerHoldemHands} NLH hands`
             : '') +
           (betRead.bootsMs
             ? `${betRead.otherHands > 0 ? `; every-hand export ${betRead.otherHands} hands, ${betRead.othersLearnedLive} learned live` : ''}; engine boots ${betRead.bootsMs.length}, record rebuilt ${betRead.rebuilds} times from the ${betRead.bootWindowMs / 3_600_000} h before a boot, ${betRead.beforeFirstBoot} decisions before the first boot given`

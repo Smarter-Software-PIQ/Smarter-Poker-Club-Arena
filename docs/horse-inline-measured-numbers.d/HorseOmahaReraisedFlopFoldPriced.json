@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseOmahaReraisedFlopFoldPriced.ts",
+  "measured": {
+    "OMAHA_FLOP_REALIZATION_CALL_SPREAD": {
+      "whose": "horses",
+      "measures": "THE MEASUREMENT ERROR OF THE PRICED CALL (v2, lead-12 ruling 2026-12-01)"
+    }
+  }
+}

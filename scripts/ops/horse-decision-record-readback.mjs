@@ -12,7 +12,7 @@
  * adds or changes a record field is not done until this passes on the first release that carries it.
  *
  * Usage: node scripts/ops/horse-decision-record-readback.mjs --since <boot ISO> [--until ISO] [--min 200] [--json]
- *          [--sql] [--from-json file] [--supabase-workdir dir]
+ *          [--sql] [--from-json file] [--supabase-workdir dir] [--expect-tc]
  *   --since: the boot instant of the release that carries the change (a hand dealt before it is not read).
  * Exit (scripts/ops/ops-report-exit-codes.mjs): 0 PASS (every "always" field stored on at least 99% of decisions);
  * 10 an "always" field stored on fewer than 99% (WATCH); 11 FAIL: an "always" field stored on 0 decisions, or the
@@ -29,6 +29,13 @@
  * branch code `b`, or a later step with no name changed that branch's action, `ba`; a wager or call
  * that became all-in by the size of the stack is the same action). Before the field it was most of a
  * week's play. Above VAGUE_MAX_RATE the verdict is FAIL (exit 11): a release dropped the codes or added exits without one.
+ * THE TOURNAMENT CONTEXT (tc40, 2026-12-25): `tc` applies to tournament decisions only, so its share of ALL decisions
+ * says little. The same read counts, on tournament hands alone, the decisions that carry `tc`, how they carry the
+ * block (`k` stored, `r` a reference to the hand's first decision that read it, `x` left out so every record fits) and
+ * the ones whose record says it is not exact (a cap or an unstorable value: `sx`, `px`, `lx`, `mq`, `hx`). It is
+ * reported on every run and JUDGED only with --expect-tc (pass it on a release that carries the field): `tc` on 0
+ * tournament decisions is FAIL (exit 11), on fewer than 99% WATCH (exit 10), and blocks left out or inexact records
+ * on more than 1% WATCH. Fewer than --min tournament decisions: not judged yet, said so.
  * Security: one bounded read-only SELECT (the exploit report's read-only session: read-only transaction, statement
  * timeout); it returns counts only, never a record, a hand id or a player.
  */
@@ -49,6 +56,8 @@ export const RECORD_SOURCE = 'server/src/engine/HorseDecisionRecord.ts';
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const MAX_HOURS = 48;
 export const WATCH_RATE = 0.99;
+/** The largest share of tournament decisions whose context block may be left out or not exact (--expect-tc). */
+export const TC_LOSS_MAX_RATE = 0.01;
 /** The largest share of decisions whose record may leave the deciding branch unnamed. */
 export const VAGUE_MAX_RATE = 0.02;
 /** One stored decision `x` that does not say what decided it. */
@@ -81,11 +90,11 @@ export function buildSql(fields, sinceMs, untilMs) {
   const per = fields
     .map(({ field }) => `'${field}', count(*) FILTER (WHERE x ? 'o' AND x ? '${field}')`)
     .join(', ');
-  return `WITH r AS (SELECT decisions FROM public.ca_horse_decision_records WHERE played_at >= '${s}'::timestamptz AND played_at < '${u}'::timestamptz), e AS (SELECT x FROM r, jsonb_array_elements(r.decisions) x) SELECT json_build_object('hands', (SELECT count(*) FROM r), 'decisions', (SELECT count(*) FROM e WHERE x ? 'o'), 'cut', (SELECT coalesce(sum((x->>'cut')::bigint), 0) FROM e WHERE x ? 'cut'), 'vague', (SELECT count(*) FROM e WHERE x ? 'o' AND ${VAGUE_SQL}), 'fields', (SELECT json_build_object(${per}) FROM e), 'unrecorded', (SELECT json_build_object('hands', count(*), 'with_horse_decision', count(*) FILTER (WHERE hd)) FROM (SELECT EXISTS (SELECT 1 FROM jsonb_array_elements(h.actions) a JOIN jsonb_array_elements(h.players) pl ON (pl->>'seat') = (a->>'seat') JOIN public.profiles p ON p.id::text = (pl->>'userId') WHERE p.is_horse AND coalesce(a->>'origin', '') <> 'forced' AND coalesce(a->>'action', '') <> 'return') hd FROM public.hand_history h WHERE h.created_at >= '${s}'::timestamptz AND h.created_at < '${u}'::timestamptz AND NOT EXISTS (SELECT 1 FROM public.ca_horse_decision_records r WHERE r.hand_id = h.id)) q)) AS readback`;
+  return `WITH r AS (SELECT decisions, tournament FROM public.ca_horse_decision_records WHERE played_at >= '${s}'::timestamptz AND played_at < '${u}'::timestamptz), e AS (SELECT x FROM r, jsonb_array_elements(r.decisions) x) SELECT json_build_object('hands', (SELECT count(*) FROM r), 'decisions', (SELECT count(*) FROM e WHERE x ? 'o'), 'cut', (SELECT coalesce(sum((x->>'cut')::bigint), 0) FROM e WHERE x ? 'cut'), 'vague', (SELECT count(*) FROM e WHERE x ? 'o' AND ${VAGUE_SQL}), 'fields', (SELECT json_build_object(${per}) FROM e), 'tournament_context', (SELECT json_build_object('decisions', count(*), 'tc', count(*) FILTER (WHERE x ? 'tc'), 'block', count(*) FILTER (WHERE x->'tc' ? 'k'), 'ref', count(*) FILTER (WHERE x->'tc' ? 'r'), 'left_out', count(*) FILTER (WHERE x->'tc' ? 'x'), 'inexact', count(*) FILTER (WHERE x->'tc'->'k' ?| array['sx', 'px', 'lx'] OR x->'tc'->'h' ?| array['mq', 'hx'])) FROM r, jsonb_array_elements(r.decisions) x WHERE r.tournament AND x ? 'o'), 'unrecorded', (SELECT json_build_object('hands', count(*), 'with_horse_decision', count(*) FILTER (WHERE hd)) FROM (SELECT EXISTS (SELECT 1 FROM jsonb_array_elements(h.actions) a JOIN jsonb_array_elements(h.players) pl ON (pl->>'seat') = (a->>'seat') JOIN public.profiles p ON p.id::text = (pl->>'userId') WHERE p.is_horse AND coalesce(a->>'origin', '') <> 'forced' AND coalesce(a->>'action', '') <> 'return') hd FROM public.hand_history h WHERE h.created_at >= '${s}'::timestamptz AND h.created_at < '${u}'::timestamptz AND NOT EXISTS (SELECT 1 FROM public.ca_horse_decision_records r WHERE r.hand_id = h.id)) q)) AS readback`;
 }
 
 /** The verdict from the counts: { verdict, exit, rows, decisions, hands, cut }. */
-export function judge(fields, counts, { min = 200 } = {}) {
+export function judge(fields, counts, { min = 200, expectTc = false } = {}) {
   const decisions = Number(counts?.decisions ?? 0);
   const rows = fields.map(({ field, presence }) => {
     const n = Number(counts?.fields?.[field] ?? 0);
@@ -113,7 +122,37 @@ export function judge(fields, counts, { min = 200 } = {}) {
     : null;
   if (unrecorded && unrecorded.withHorseDecision > 0 && exit === EXIT_CLEAN)
     [verdict, exit] = ['WATCH', EXIT_REPORT_FLAGS];
+  // the tournament context, on tournament decisions alone (absent from a read made before the field: not read)
+  const t = counts?.tournament_context;
+  const tc = t
+    ? {
+        decisions: Number(t.decisions ?? 0),
+        stored: Number(t.tc ?? 0),
+        block: Number(t.block ?? 0),
+        ref: Number(t.ref ?? 0),
+        leftOut: Number(t.left_out ?? 0),
+        inexact: Number(t.inexact ?? 0),
+        judged: false,
+        says: 'reported, not judged (pass --expect-tc on a release that carries the field)',
+      }
+    : null;
+  if (tc && expectTc) {
+    if (tc.decisions < min) tc.says = `not judged yet: fewer than ${min} tournament decisions`;
+    else {
+      tc.judged = true;
+      const rate = tc.stored / tc.decisions;
+      const loss = (tc.leftOut + tc.inexact) / tc.decisions;
+      if (tc.stored === 0) {
+        tc.says = 'FAIL: tc stored on 0 tournament decisions';
+        if (exit !== EXIT_REPORT_TOO_FEW) [verdict, exit] = ['FAIL', EXIT_REPORT_ACT];
+      } else if (rate < WATCH_RATE || loss > TC_LOSS_MAX_RATE) {
+        tc.says = `WATCH: tc on ${(100 * rate).toFixed(1)}% of tournament decisions, block left out or not exact on ${(100 * loss).toFixed(2)}%`;
+        if (exit === EXIT_CLEAN) [verdict, exit] = ['WATCH', EXIT_REPORT_FLAGS];
+      } else tc.says = 'PASS';
+    }
+  }
   return {
+    tc,
     vague,
     unrecorded,
     verdict,
@@ -137,6 +176,9 @@ export function formatText(j, { sinceMs, untilMs }) {
     j.vague
       ? `Decisions whose record does not name the deciding branch: ${j.vague.n} (${(100 * j.vague.rate).toFixed(2)}%, limit ${(100 * VAGUE_MAX_RATE).toFixed(0)}%).`
       : 'Decisions whose record does not name the deciding branch: not read.',
+    j.tc
+      ? `Tournament context (tc), tournament decisions only: ${j.tc.stored} of ${j.tc.decisions} carry it (block stored ${j.tc.block}, reference ${j.tc.ref}, block left out ${j.tc.leftOut}; not exact ${j.tc.inexact}): ${j.tc.says}.`
+      : 'Tournament context (tc): not read.',
     '',
     '| Field | Declared | Stored on | Rate |',
     '|---|---|---|---|',
@@ -149,6 +191,7 @@ export function formatText(j, { sinceMs, untilMs }) {
               .filter((r) => r.presence === 'always' && r.n === 0)
               .map((r) => `${r.field} stored on 0 decisions`),
             ...(j.vague && j.vague.rate > VAGUE_MAX_RATE ? ['deciding branch not named'] : []),
+            ...(j.tc?.judged && j.tc.stored === 0 ? ['tc stored on 0 tournament decisions'] : []),
           ].join(', ')})`
         : ''
     }`,
@@ -165,6 +208,7 @@ export function parseArgs(argv) {
     sql: false,
     fromJson: null,
     supabaseWorkdir: null,
+    expectTc: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -182,6 +226,7 @@ export function parseArgs(argv) {
       o.min = Number(t);
     } else if (a === '--json') o.json = true;
     else if (a === '--sql') o.sql = true;
+    else if (a === '--expect-tc') o.expectTc = true;
     else if (a === '--from-json') o.fromJson = v();
     else if (a === '--supabase-workdir') o.supabaseWorkdir = v();
     else if (a === '-h' || a === '--help') o.help = true;
@@ -226,7 +271,7 @@ export async function runCli(argv, deps = {}) {
       counts = typeof row?.readback === 'string' ? JSON.parse(row.readback) : row?.readback;
       if (!counts) throw new Error('unexpected query output');
     }
-    const j = judge(fields, counts, { min: o.min });
+    const j = judge(fields, counts, { min: o.min, expectTc: o.expectTc });
     stdout(
       o.json
         ? JSON.stringify({ sinceMs: o.since, untilMs, ...j }, null, 2)

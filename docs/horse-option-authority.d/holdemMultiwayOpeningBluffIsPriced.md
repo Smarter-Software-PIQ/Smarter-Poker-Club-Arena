@@ -109,10 +109,24 @@ Unlike the heads-up option (which bleeds -10.5 ± 3.7 to an always-caller with n
 - Cash only; two to six opponents; nobody all in.
 - Speed was measured with tsx on the source, not on the bundled build.
 
+## Real-Hand Grade, 2026-12-25 (lane sweep41/E): Evidence NOT MET
+
+One run on NLH cash hands with a person, Dec 20 to Dec 24 (Chicago), bars hashed before any hand was read. It failed S3 (value against people) and S5 (the added bets).
+
+| read                                           | bet minus check, bb a changed decision |
+| ---------------------------------------------- | -------------------------------------- |
+| against people, as graded (365 of 400 valued)  | -6.98 +/- 0.98                         |
+| the same decisions without the later-play term | -0.57 +/- 1.03                         |
+| against Horses, every card known (676)         | +5.03 +/- 0.60                         |
+
+- The size of the loss is not a finding. 6.42 of the 6.98 is the grader's own term for the play after a bet, and 82% of the decisions took it from a street-wide pool that is mostly strong hands. Real weak bets did not lose it. The tool is repaired. What stands under either reading: no gain against people.
+- The gain against Horses is real. On Horse-only hands the same price reads real bets of under 50% strength right (-0.06 +/- 1.46 bb, n 195), and those bets earned 3.26 +/- 1.48 more than matched checks (n 194).
+- Horses fold more often than a bluff needs. After a multiway first bet everybody folds 61% of the time on the river (break-even 40%, n 385) and 42% on the turn (36%, n 1,492). Their folds were still right against the bets they faced: with every card known a call was worth -6.37 +/- 0.43 bb on the turn (no later play priced, n 1,042) and -18.43 +/- 1.91 on the river (n 329), and no hand class was above zero. So it is an opening for somebody who bluffs more, not a leak in the calls.
+
 ## Replay
 
 - Replay: NOT RUN (the committed scorer has no adapter for the daily NLH cash audit decisions.csv; the lane harness replay.mts with score.py is recorded in Grades)
 
 ## Off Status
 
-- Off status: needs a test. Bet against check on fresh multiway NLH hands with a person. League about +1.7 +/- 0.4 bb/100; real hands 3 fixed, 3 newly wrong.
+- Off status: dead. Its one real-hand grade failed S3 and S5: no gain against people (-6.98 +/- 0.98 bb as graded, -0.57 +/- 1.03 without a grader term that was wrong for weak hands, n 365). It earns only against Horses.

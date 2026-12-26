@@ -1,0 +1,12 @@
+{
+  "source": "src/engine/HorseOmahaFacingBetEvShownField.ts",
+  "measured": {
+    "OMAHA_SHOWN_TURN_REALIZATION": {
+      "whose": "horses",
+      "measures": "counted for this module; the source and window stand in the comment above the number or the module header"
+    }
+  },
+  "rules": {
+    "WALK": "a numerical tolerance, normal quantile, sampling step or simulation error, not play anybody was counted at"
+  }
+}

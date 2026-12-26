@@ -23,12 +23,17 @@ export default function AccountMicroTasks({
   view,
   onView,
   onCount,
+  openTask: asked = null,
+  onOpenedTask,
 }: {
   userId: string;
   view: PromoView;
   onView: (view: PromoView) => void;
   /** Told only what was read: an unread feed is not zero tasks. */
   onCount: (count: number) => void;
+  /** One task the address asked for, by its offer id. */
+  openTask?: string | null;
+  onOpenedTask?: () => void;
 }) {
   const [feed, setFeed] = useState<EarnFeedState>(NO_TASKS);
   const [openTask, setOpenTask] = useState<string | null>(null);
@@ -63,8 +68,11 @@ export default function AccountMicroTasks({
         count={count}
         onRetry={() => void reload()}
         onRefresh={reload}
-        openOfferId={openTask}
-        onOpenedOffer={() => setOpenTask(null)}
+        openOfferId={openTask ?? asked}
+        onOpenedOffer={() => {
+          setOpenTask(null);
+          onOpenedTask?.();
+        }}
       />
     );
   }

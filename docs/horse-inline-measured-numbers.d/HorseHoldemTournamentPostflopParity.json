@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorseHoldemTournamentPostflopParity.ts",
+  "assumed": {
+    "HOLDEM_TOURNEY_SEAT_REL_PRIOR_3BET": "Seat-relative IP aggressor constants (NLH tournament parity with HorseOmahaSeatRelativeAggression).",
+    "HOLDEM_TOURNEY_SEAT_REL_PRIOR_FLOP_RAISE": "a rate about how players act that a decision reads, with no measurement on record",
+    "HOLDEM_TOURNEY_SEAT_REL_PRIOR_FLOP_STAB": "a rate about how players act that a decision reads, with no measurement on record"
+  },
+  "rules": {
+    "HOLDEM_TOURNEY_ELASTICITY_BASE_FOLD": "a published solver width, realization or break-even reference, or a design width built on one",
+    "HOLDEM_TOURNEY_SEAT_REL_MAX_REALIZATION_DROP": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "SMALL_BET_EQ_FOLD": "a published solver width, realization or break-even reference, or a design width built on one"
+  }
+}

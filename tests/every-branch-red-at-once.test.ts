@@ -17,8 +17,10 @@
  * The numbers in these cases are the measured ones.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { pathToFileURL } from 'url';
+import { parse } from 'yaml';
 
 type Job = {
   name: string;
@@ -248,5 +250,44 @@ describe('the incident: one check red on every branch', () => {
     ]);
     const { offenders } = verdict({ groups, failingPrs: 5 });
     expect(offenders.map((o) => o.key)).toEqual([CLUB, OTHER]);
+  });
+});
+
+describe('a summary step is never the cause it is standing in for (2026-12-25)', () => {
+  const CARRIER =
+    'TypeScript Check / Require compilation and every applicable native fixture proof';
+
+  it('five pull requests with five different failures are not one estate-wide failure', () => {
+    // Production Integrity Audit 51860887171 named CARRIER on these five.
+    const groups = groupFailures([
+      perPr(14437, CARRIER, 'TypeScript compilation / sensitive-paths-reviewed'),
+      perPr(14462, CARRIER, 'Native fixture prerequisites / Build exact committed fixture'),
+      perPr(14467, CARRIER, 'Client Unit Tests shard 3 / Run Test Suite'),
+      perPr(14473, CARRIER, 'Server Engine shard 8/8 / Full server test suite'),
+      perPr(14476, CARRIER, 'TypeScript compilation / Invariant guards (parallel)'),
+    ]);
+    expect(groups.has(CARRIER)).toBe(false);
+    expect(verdict({ groups, failingPrs: 5 }).estateWide).toBe(false);
+  });
+
+  it('is kept when it is all there is: a job every branch owes was never started', () => {
+    const groups = groupFailures([1, 2, 3, 4].map((n) => perPr(n, CARRIER)));
+    expect(verdict({ groups, failingPrs: 4 }).offenders.map((o) => o.key)).toEqual([CARRIER]);
+  });
+
+  it('every step of ci.yml that only restates another job is on the list', () => {
+    type Step = { name?: string; run?: string; env?: unknown };
+    const ci = parse(readFileSync(resolve(__dirname, '../.github/workflows/ci.yml'), 'utf8')) as {
+      jobs: Record<string, { if?: string; steps?: Step[] }>;
+    };
+    const restates = Object.values(ci.jobs)
+      .filter((job) => String(job.if ?? '').startsWith('always()'))
+      .flatMap((job) => job.steps ?? [])
+      .filter((step) => /needs\.[\w-]+\.result/.test(`${step.run}${JSON.stringify(step.env)}`))
+      // This one only writes the summary page; it cannot fail a run.
+      .filter((step) => step.name !== 'Say what ran, and what did not')
+      .map((step) => String(step.name));
+    expect(restates.length).toBeGreaterThan(5);
+    expect(restates.filter((name) => !isSummaryStep(`job / ${name}`))).toEqual([]);
   });
 });
