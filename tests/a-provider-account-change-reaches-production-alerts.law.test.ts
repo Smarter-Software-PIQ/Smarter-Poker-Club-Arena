@@ -39,8 +39,8 @@ describe('a provider account change reaches Production Alerts', () => {
 
   it('the native proof installs this file and CI runs it', () => {
     expect(read('tests/sql/provider-account-watch-2026-12-11/run.sh')).toContain(FILE);
-    expect(
-      read('.github/workflows/a-provider-account-change-reaches-production-alerts.yml')
-    ).toContain('bash tests/sql/provider-account-watch-2026-12-11/run.sh');
+    expect(read('.github/workflows/migration-pg17-proofs.yml')).toContain(
+      'bash tests/sql/provider-account-watch-2026-12-11/run.sh'
+    );
   });
 });

@@ -1,0 +1,39 @@
+/* The question a click on a chip amount asks (Dan 2026-12-25). Placed beside
+   the press by ChipDisplayPrompt.tsx; the console brings its own paint, so the
+   global popup chassis is switched off exactly as ConfirmModal does it. */
+.chip-display-prompt.ac-popup {
+  position: fixed;
+  /* Above the hand replay dialog as well as the table. */
+  z-index: 10001;
+  width: min(272px, calc(100vw - 16px));
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  text-align: center;
+}
+
+.chip-display-prompt__message {
+  padding: 0 2cqw;
+  font-size: 5.6cqw;
+  color: #dbe2ea;
+}
+
+.chip-display-prompt__again {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  font-size: 5.2cqw;
+  color: #dbe2ea;
+  cursor: pointer;
+}
+
+.chip-display-prompt__again input {
+  width: 18px;
+  height: 18px;
+  accent-color: #2f7ff0;
+}

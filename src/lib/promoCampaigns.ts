@@ -185,10 +185,13 @@ const when = (iso: string | null) =>
 export const phoneWords = (e164: string) =>
   /^\+1\d{10}$/.test(e164) ? `${e164.slice(2, 5)}-${e164.slice(5, 8)}-${e164.slice(8)}` : e164;
 
-/** Opens the player's own messages app with the request already written. */
-export function depositTextHref(c: PromoCampaign, playerNumber?: string | null): string | null {
+/** Opens the player's own messages app with the request already written.
+ *  The text names the player by Poker Alias, never by player number (Dan,
+ *  2026-12-25: "IT SHOULD SEND THE 'POKER ALIAS' INSTEAD OF THE PLAYER NUMBER"). */
+export function depositTextHref(c: PromoCampaign, pokerAlias?: string | null): string | null {
   if (c.state !== 'deposit' || !c.contactPhone) return null;
-  const who = playerNumber ? ` I Am Player ${playerNumber} On Smarter.Poker.` : '';
+  const alias = pokerAlias?.trim();
+  const who = alias ? ` My Poker Alias Is ${alias} On Smarter.Poker.` : '';
   const words = `Hi, I Would Like To Make ${
     c.kind === 'deposit_match' ? 'My First' : 'A'
   } Deposit And Get The ${promoChips(c.matchPercent)}% ${c.title}.${who}`;
@@ -344,6 +347,14 @@ export const campaignIsAhead = (c: PromoCampaign) =>
   c.state === 'pending' ||
   ['staff', 'setup', 'club_off', 'host_on'].includes(c.reason ?? '');
 export const campaignIsReady = (c: PromoCampaign) => c.kind !== 'micro_task' && c.state === 'open';
+/** Whether a deposit bonus may hold the top of the page: one that can be taken,
+ *  is being paid, or is the host's own to switch on. One this player can never
+ *  or not now take (cashed out unplayed, phone already used, funds spent, this
+ *  week's claimed) still says why, further down, and never as the top promo. */
+export const campaignLeads = (c: PromoCampaign) =>
+  isDepositKind(c.kind) &&
+  (['deposit', 'verify_phone', 'open', 'waiting', 'pending'].includes(c.state) ||
+    ['staff', 'setup', 'club_off', 'host_on'].includes(c.reason ?? ''));
 /** A one-time offer already taken has nothing left to say. */
 export const campaignShows = (c: PromoCampaign) => !(c.state === 'claimed' && c.cadence === 'once');
 

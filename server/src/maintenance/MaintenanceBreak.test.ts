@@ -2394,7 +2394,7 @@ describe('the real engine treats a maintenance pause as paused', () => {
   beforeAll(async () => {
     ({ ServerTableEngine } = await import('../engine/ServerTableEngine.js'));
     new ServerTableEngine(TBL);
-  }, 120_000);
+  });
 
   // A generous per-case budget for the same reason: none of these cases does
   // any real work, but a saturated runner can stall any of them for seconds.

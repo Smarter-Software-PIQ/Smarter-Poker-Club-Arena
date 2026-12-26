@@ -304,6 +304,18 @@ describe('a retried Diamond playfield pass is named, never hidden', () => {
     expect(reader.env!.PLAYFIELD_REPORT).toBe('${{ runner.temp }}/diamond-playfield-report.json');
   });
 
+  it('names a retried pass in the components suites too', () => {
+    const steps: Step[] = ci.jobs['css-beats-components'].steps;
+    const cases = steps.find((s) => s.name === "Run the beats against this commit's CSS")!;
+    expect(cases.run).toContain('--retries=1');
+    expect(cases.run).toContain('--reporter=line,json');
+    expect(cases.run).toContain('PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json"');
+    const reader = steps[steps.indexOf(cases) + 1];
+    expect(reader.run).toBe('node scripts/ci/playwright-flaky-summary.mjs');
+    expect(reader.if).toContain('always()');
+    expect(reader.env!.PLAYFIELD_REPORT).toBe('${{ runner.temp }}/css-beats-report.json');
+  });
+
   it('names a retried pass in the other CSS Beat suites too', () => {
     const first = beatSuite
       .run!.split('\n')
@@ -462,5 +474,6 @@ it('runs browser installation on the supported Ubuntu image', () => {
   // other eleven restore, on the same image so its cache key matches theirs.
   // 13 since 2026-12-17: post-deploy-e2e.yml's production-e2e-sweep-shard.
   // 14 since 2026-12-17: post-deploy-e2e.yml's desktop-table-layout-proof.
-  expect(browserJobs).toBe(14);
+  // 15 since 2026-12-25: ci.yml's css-beats-components.
+  expect(browserJobs).toBe(15);
 });

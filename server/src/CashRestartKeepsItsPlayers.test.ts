@@ -19,7 +19,7 @@ beforeAll(async () => {
   ({ GameServer } = await import('./GameServer.js'));
   ({ supabase } = await import('./services/supabase.js'));
   errorReporter = await import('./services/errorReporter.js');
-}, 60_000);
+});
 
 beforeEach(() => {
   vi.stubEnv('DISABLE_HORSE_FLEET', 'false');

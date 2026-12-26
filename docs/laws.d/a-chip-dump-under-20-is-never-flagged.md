@@ -1,0 +1,3 @@
+# tests/a-chip-dump-under-20-is-never-flagged.law.test.ts
+
+Nothing under 20 chips, and nothing with a Horse in it, is ever recorded, held or sent as a chip dump: all five places that find dumping ask one floor that cannot be set below 20. Every flag of 20 or more sends Dan one critical Messenger message and one push as its hand commits, tells the player whose chips are held, and is retried and reported if Messenger is down, without ever costing the hand. Only the club's owners and admins, and the person the message goes to, can read or decide it (Dan, 2026-12-25: "any chip dump under 20 chips should never be flagged ever").

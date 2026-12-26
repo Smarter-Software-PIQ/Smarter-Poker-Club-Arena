@@ -92,7 +92,7 @@ beforeAll(async () => {
   ({ ServerTableEngineBase } = await import('../engine/ServerTableEngineBase.js'));
   ({ supabase } = await import('../services/supabase.js'));
   ({ tournamentLeaseMonotonicNow: leaseNow } = await import('../services/tournamentLease.js'));
-}, 60000);
+});
 
 beforeEach(() => {
   setMaintenanceFrozen(false);
