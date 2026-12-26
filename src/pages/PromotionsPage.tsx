@@ -93,11 +93,24 @@ function PromotionsAccount({
      Micro Tasks, All Offers. It opens on All Offers so nothing is hidden until
      the player asks for less. */
   const [savedView, saveView] = usePlayerPreference<PromoView>('PromotionsPage:view', 'all');
-  /* A door may ask for one view (?view=micro) without changing the player's own choice. */
+  /* A door may ask for the tasks (?view=micro) without changing the player's own
+     choice, and for one of them (&task=<offer id>), which opens once and then leaves the
+     address, so Back and a reload do not open it again. microTaskPath writes it. */
   const [askedView, setAskedView] = useState<PromoView | null>(null);
+  const [openTask, setOpenTask] = useState<string | null>(null);
   useEffect(() => {
-    setAskedView(new URLSearchParams(location.search).get('view') === 'micro' ? 'micro' : null);
+    const asked = new URLSearchParams(location.search);
+    const task = asked.get('task');
+    if (task) setOpenTask(task);
+    setAskedView(task || asked.get('view') === 'micro' ? 'micro' : null);
   }, [location.key, location.search]);
+  const onOpenedTask = useCallback(() => {
+    setOpenTask(null);
+    const asked = new URLSearchParams(location.search);
+    if (!asked.has('task')) return;
+    asked.delete('task');
+    navigate({ pathname: location.pathname, search: asked.toString() }, { replace: true });
+  }, [location.pathname, location.search, navigate]);
   const view = askedView ?? savedView;
   const setView = useCallback(
     (next: PromoView) => {
@@ -516,7 +529,14 @@ function PromotionsAccount({
         </section>
       )}
       {user?.id && !clubId && (
-        <AccountMicroTasks userId={user.id} view={view} onView={setView} onCount={onAccountTasks} />
+        <AccountMicroTasks
+          userId={user.id}
+          view={view}
+          onView={setView}
+          onCount={onAccountTasks}
+          openTask={openTask}
+          onOpenedTask={onOpenedTask}
+        />
       )}
       {user?.id && !clubId && view !== 'micro' && (
         <section className="arena-case arena-ops-case club-offers-list" aria-label="Choose A Club">
@@ -562,6 +582,8 @@ function PromotionsAccount({
           onSummary={setMemberOffers}
           view={view}
           onView={setView}
+          openTask={openTask}
+          onOpenedTask={onOpenedTask}
           announced={promotions}
           pokerAlias={profileOwner === user.id ? pokerAlias : null}
         />
