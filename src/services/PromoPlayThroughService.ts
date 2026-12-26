@@ -42,9 +42,6 @@ export interface PromoPlayThroughSummary {
   wallet: number;
   cashable: number;
   next_expiry_at: string | null;
-  /** Promo chips that go back unless he plays first, and when. Null when there are none. */
-  unplayed_back_at?: string | null;
-  unplayed_back_chips?: number;
   refreshed_live?: boolean;
   computed_at?: string | null;
   expiring_soon_48h?: PromoExpiringSoon48h | null;
@@ -231,8 +228,6 @@ export function parsePromoPlayThrough(raw: unknown): PromoPlayThroughSummary {
     throw new Error('Promo Expiry Is Unavailable');
   }
   result.next_expiry_at = row.next_expiry_at as string | null;
-  result.unplayed_back_at = parseOptionalTimestamp(row.unplayed_back_at);
-  result.unplayed_back_chips = parseOptionalFiniteNumber(row.unplayed_back_chips) ?? 0;
   if (typeof row.refreshed_live === 'boolean') {
     result.refreshed_live = row.refreshed_live;
   }

@@ -10,10 +10,6 @@ through the gateway: 54 in the first half hour. No chips were lost or moved twic
 The proof that shipped with the login used stand-ins without triggers; `tests/a-check-at-commit-has-its-own-rights.law.test.ts`
 reads every deferred trigger and plays this one on a login with no table rights.
 
-**A player was not told his free chips go back.** Promo chips a club, union or agent sends go back after 7 days when their
-player plays nothing. The Terms say so and a warning goes out 2 days before, but the notice that comes with the chips and
-his wallet page did not. Both now name the day. Pinned in `tests/the-promo-limit-is-one-number.law.test.ts`.
-
 **One event nobody may write held back the rest.** The app's event log queues what happens in a tab and sends it in batches.
 After a sign-out it kept sending the old account's events, the database refused the whole batch, and it was sent again every
 10 seconds: 183 refusals from 64 sessions in a day. Events of an account that is no longer signed in are dropped, and a
