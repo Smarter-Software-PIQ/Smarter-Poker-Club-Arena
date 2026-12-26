@@ -104,6 +104,30 @@ describe('every complete checkout of the publication starts from the kept packs'
   });
 });
 
+describe('the first job of a publication starts from them too (2026-12-25)', () => {
+  const { jobs: caller } = parse(
+    readFileSync(join(root, '.github/workflows/publish-club-arena.yml'), 'utf8')
+  ) as { jobs: Record<string, { steps?: Array<Record<string, any>> }> };
+
+  it('restores the same packs, starts the same way and still checks out everything', () => {
+    const all = caller['publish-needed'].steps ?? [];
+    const at = all.findIndex((step) => /^actions\/checkout@/.test(step.uses ?? ''));
+    expect(all[at - 2]).toEqual(named('client-tests', RESTORE));
+    expect(all[at - 1]).toEqual(named('client-tests', START));
+    expect(all[at].with['fetch-depth']).toBe(0);
+    expect(all[at].with.filter).toBe('blob:none');
+    expect(all[at].with['persist-credentials']).toBe(false);
+    expect(all[at].with['sparse-checkout']).toBeUndefined();
+  });
+
+  it('leaves no other complete checkout of the publisher starting from nothing', () => {
+    for (const [name, job] of Object.entries(caller))
+      for (const [i, step] of (job.steps ?? []).entries())
+        if (/^actions\/checkout@/.test(step.uses ?? '') && step.with?.['fetch-depth'] === 0)
+          expect(job.steps?.[i - 1]?.name, name).toBe(START);
+  });
+});
+
 describe('what is kept, and by whom', () => {
   it('keeps packs and refs only: no config, hook or credential', () => {
     for (const job of USERS) expect(paths(named(job, RESTORE))).toEqual(KEPT);
