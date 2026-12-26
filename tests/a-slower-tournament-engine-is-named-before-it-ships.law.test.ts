@@ -272,6 +272,57 @@ describe('the check itself', () => {
  * gateway lost database answers for seconds and tables stood for up to 18. No
  * gate had ever lost an answer on purpose.
  */
+describe('what the copy must hold before a build is played', () => {
+  it('waits for a missing change, and not for one that waits for the 4 AM window', () => {
+    const root = mkdtempSync(join(tmpdir(), 'missing-migrations-'));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+          cwd: root,
+          encoding: 'utf8',
+        }).trim();
+      git('init', '-q');
+      git('commit', '-q', '--allow-empty', '-m', 'serving');
+      const serving = git('rev-parse', 'HEAD');
+      const at = join(root, 'supabase/migrations');
+      mkdirSync(at, { recursive: true });
+      const add = (version: string, header: string) =>
+        writeFileSync(join(at, `${version}_x.sql`), `-- ${header}\nSELECT 1;\n`);
+      add('20261226000001', 'held by the copy');
+      add('20261226000002', '@install-window: daily-maintenance');
+      add('20261226000003', 'SUPERSEDED BY 20261226000009');
+      const evidence = join(root, 'schema-evidence.json');
+      writeFileSync(evidence, JSON.stringify({ migrations: [['20261226000001', 'x']] }));
+      const missing = () => {
+        git('add', 'supabase');
+        git('commit', '-q', '-m', 'candidate');
+        return execFileSync(
+          'bash',
+          [
+            join(process.cwd(), DIR, 'missing-migrations.sh'),
+            serving,
+            git('rev-parse', 'HEAD'),
+            evidence,
+          ],
+          { cwd: root, encoding: 'utf8' }
+        ).trim();
+      };
+      expect(missing()).toBe('');
+      add('20261226000004', 'an ordinary change the copy lacks');
+      expect(missing()).toBe('20261226000004');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('is asked before a build is played', () => {
+    const workflow = readFileSync('.github/workflows/tournament-load-check.yml', 'utf8');
+    expect(workflow).toContain(
+      'scripts/release/tournament-load/missing-migrations.sh "$SERVING" "$CANDIDATE"'
+    );
+  });
+});
+
 describe('the practice stall', () => {
   const through = (stallFrozen: number, stallTables = 58) => ({
     ...healthy,
@@ -295,6 +346,19 @@ describe('the practice stall', () => {
   it('is judged against the serving engine, with room for one table closing at the count', () => {
     expect(judge(through(0), through(1)).verdict).toBe('pass');
     expect(judge(through(6), through(6)).verdict).toBe('pass');
+  });
+
+  it('does not take a long hand for a stopped table', () => {
+    // Live, 2.3 of 138 healthy tables have finished no hand in 100 seconds; 0.03 in 220.
+    const seconds = [
+      ...readFileSync(`${DIR}/stall.sql`, 'utf8').matchAll(/now\(\) - interval '(\d+) seconds'/g),
+    ];
+    expect(seconds.length).toBeGreaterThan(0);
+    for (const [, n] of seconds) expect(Number(n)).toBeGreaterThanOrEqual(220);
+    const wait = /practice_a_stall\(\)[\s\S]*?sleep (\d+)/.exec(
+      readFileSync(`${DIR}/check.sh`, 'utf8')
+    );
+    expect(Number(wait![1])).toBeGreaterThanOrEqual(12 + 220);
   });
 
   it('says when it was not read, and an unread stall refuses nothing', () => {

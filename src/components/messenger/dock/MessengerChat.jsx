@@ -2,7 +2,13 @@ import MessengerChips from './MessengerChips';
 import { PokerAlias } from './PokerAlias';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Minus, X, Maximize2, Send, ImagePlus, Reply, Smile, ThumbsUp } from './DockIcons';
-import { dockFailureText, dockName, dockAccount, dockAccountLabel } from './messengerDock.mjs';
+import {
+  dockFailureText,
+  dockName,
+  dockAccount,
+  dockAccountLabel,
+  isOfficialMessengerAccount,
+} from './messengerDock.mjs';
 import { visibleMessageBoundary, isMessageId, CONTINUITY_PREFIX } from './messengerContinuity.mjs';
 import {
   createMessengerSendOperation,
@@ -651,7 +657,19 @@ export default function MessengerChat({
                 offset;
           } else if (before)
             scroll.current.scrollTop += scroll.current.scrollHeight - previousHeight;
-          else if (nearBottom.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+          else if (nearBottom.current) {
+            const rows = [...scroll.current.querySelectorAll('[data-message-id]')];
+            const lastRow = rows.at(-1);
+            if (lastRow && lastRow.getBoundingClientRect().height > scroll.current.clientHeight * 0.75) {
+              scroll.current.scrollTop +=
+                lastRow.getBoundingClientRect().top -
+                scroll.current.getBoundingClientRect().top -
+                8;
+              nearBottom.current = false;
+            } else {
+              scroll.current.scrollTop = scroll.current.scrollHeight;
+            }
+          }
         });
       } catch (failure) {
         if (current() && sequence.current === requestSequence) {
@@ -1152,6 +1170,7 @@ export default function MessengerChat({
   const mediaOwner = { services, actorId, identity };
   const name = dockName(conversation);
   const account = dockAccount(conversation, actorId);
+  const official = isOfficialMessengerAccount(conversation);
   return (
     <div
       className={`dock-chat ${dragOver ? 'dock-chat-dragover' : ''}`}
@@ -1253,7 +1272,7 @@ export default function MessengerChat({
         conversation={conversation}
         account={account}
       />
-      {conversation.relationshipTags?.length > 0 && (
+      {!official && conversation.relationshipTags?.length > 0 && (
         <div className="dock-chat-relationships" aria-label="Club Relationships">
           {conversation.relationshipTags.map((tag) => (
             <p key={tag.clubId}>{tag.label}</p>

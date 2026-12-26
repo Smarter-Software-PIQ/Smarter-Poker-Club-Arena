@@ -24,6 +24,14 @@ import {
   runWithCashCriticalDbScope,
 } from './supabase/dataActorContext.js';
 import {
+  MONEY_LANE_OPERATIONS,
+  isMoneyLaneFunction,
+  registerMoneyLane,
+  type MoneyLaneAnswer,
+  type MoneyLaneFunction,
+  type MoneyLaneRefusal,
+} from './supabase/moneyLane.js';
+import {
   isTournamentManagerFencedError,
   notifyTournamentManagerFenced,
 } from './supabase/tournamentManagerFence.js';
@@ -47,6 +55,21 @@ export const F06_LANE_SQL =
   'SELECT smarter_private.fn_engine_f06_lane($1::text,$2::jsonb,$3::jsonb) AS result';
 
 const DB_TIMEOUT_MS = resolveClientTimeoutMs();
+
+/* The money lane (2026-12-26, ./supabase/moneyLane.ts). The login may open 24
+   connections: 6 Lightning, 8 F06, 6 here. An idle connection is kept half an
+   hour, not two minutes: what a purchase saves is the planning a warm
+   connection has already done. */
+export const MONEY_LANE_POOL_MAX = 6;
+export const MONEY_LANE_ACQUIRE_MS = 50;
+export const MONEY_LANE_IDLE_TIMEOUT_MS = 1_800_000;
+/* The gateway gives a purchase the limit its function asks for (10 s or 30 s),
+   inside the client's deadline. One limit here: that deadline. */
+export const MONEY_LANE_STATEMENT_TIMEOUT_MS = DB_TIMEOUT_MS;
+/* The gateway's own lock wait, so a queue behind a busy event ends the same way. */
+export const MONEY_LANE_LOCK_TIMEOUT_MS = 8_000;
+export const MONEY_LANE_SQL =
+  'SELECT smarter_private.fn_engine_money_lane($1::text,$2::jsonb,$3::jsonb) AS result';
 
 export const LIGHTNING_LANE_OPERATIONS = {
   fn_lightning_match_and_form: 'match_and_form',
@@ -146,6 +169,10 @@ function laneDefinitionRefusal(error: unknown, prefix: string): boolean {
   const e = error as { code?: unknown; message?: unknown } | null;
   const message = typeof e?.message === 'string' ? e.message : '';
   const code = typeof e?.code === 'string' ? e.code : '';
+  // A replaced manager is refused by the game's own rule, also with 42501. The
+  // lane is fine. Until 2026-12-26 one such refusal closed the lane until the
+  // next engine (closed 6.5% of December 24 to 26).
+  if (isTournamentManagerFencedError(error)) return false;
   return (
     message.startsWith(prefix) ||
     code === '42883' ||
@@ -163,9 +190,13 @@ function hasSqlState(error: unknown): boolean {
 interface LaneConfig<TError> {
   tag: string;
   metricName: string;
+  /** Written out in full so the alert that names it (DatabaseLaneClosed) can be checked against its producer. */
+  readyMetricName: string;
   poolMax: number;
   acquireMs: number;
   statementMaxMs: number;
+  /** How long a statement may wait for a lock; the login's own 4 s when absent. */
+  lockMaxMs?: number;
   probeSql: string;
   callSql: string;
   refusalPrefix: string;
@@ -176,7 +207,9 @@ interface LaneConfig<TError> {
   countUnreadyRefusal: boolean;
   probeRetryMs: number;
   unknownErr: TError;
-  rolledBackErr: (sqlState: string) => TError;
+  rolledBackErr: (sqlState: string, refused: unknown) => TError;
+  /** Is this refusal the wrapper's own, so the lane cannot serve? Defaults to laneDefinitionRefusal. */
+  isDefinitionRefusal?: (refused: unknown) => boolean;
   isSupported: (fn: string) => boolean;
   resolveOp: (fn: string) => string;
 }
@@ -196,7 +229,7 @@ function createSharedPgLane<
 ) {
   const timeoutMs = deps.timeoutMs ?? DB_TIMEOUT_MS;
   const statementMs = Math.min(timeoutMs, cfg.statementMaxMs);
-  const BEGIN_SQL = `BEGIN; SET LOCAL synchronous_commit = on; SET LOCAL statement_timeout = '${statementMs}ms'; SET LOCAL idle_in_transaction_session_timeout = '${statementMs}ms'`;
+  const BEGIN_SQL = `BEGIN; SET LOCAL synchronous_commit = on; SET LOCAL statement_timeout = '${statementMs}ms'; SET LOCAL idle_in_transaction_session_timeout = '${statementMs}ms'${cfg.lockMaxMs ? `; SET LOCAL lock_timeout = '${cfg.lockMaxMs}ms'` : ''}`;
   const actorHeaders =
     deps.actorHeaders ?? (() => Object.fromEntries(dataActorHeaders().entries()));
   let pool: LightningLanePool | null = null;
@@ -402,11 +435,15 @@ function createSharedPgLane<
           if (hasSqlState(refused) && done.command === 'ROLLBACK' && !expired) {
             rolledBack++;
             if (isTournamentManagerFencedError(refused)) notifyTournamentManagerFenced(authority);
-            if (laneDefinitionRefusal(refused, cfg.refusalPrefix))
+            if (
+              cfg.isDefinitionRefusal
+                ? cfg.isDefinitionRefusal(refused)
+                : laneDefinitionRefusal(refused, cfg.refusalPrefix)
+            )
               disable('the lane wrapper refused the call');
             return {
               data: null,
-              error: cfg.rolledBackErr(String((refused as { code?: unknown }).code)),
+              error: cfg.rolledBackErr(String((refused as { code?: unknown }).code), refused),
             } as TResult;
           }
           throw refused;
@@ -474,7 +511,6 @@ function createSharedPgLane<
   function toPrometheus(): string[] {
     const p = cfg.metricName;
     const rows: Array<[string, string, number]> = [
-      ['ready', 'gauge', ready && !stopped && !disabled ? 1 : 0],
       ['disabled', 'gauge', disabled ? 1 : 0],
       ['active', 'gauge', active],
       ['committed_total', 'counter', committed],
@@ -482,7 +518,11 @@ function createSharedPgLane<
       ['unknown_total', 'counter', unknown],
       ['admission_refused_total', 'counter', admissionRefused],
     ];
-    return rows.flatMap(([k, t, v]) => [`# TYPE ${p}_${k} ${t}`, `${p}_${k} ${v}`]);
+    return [
+      `# TYPE ${cfg.readyMetricName} gauge`,
+      `${cfg.readyMetricName} ${ready && !stopped && !disabled ? 1 : 0}`,
+      ...rows.flatMap(([k, t, v]) => [`# TYPE ${p}_${k} ${t}`, `${p}_${k} ${v}`]),
+    ];
   }
 
   return { start, call, stop, snapshot, toPrometheus };
@@ -491,13 +531,14 @@ function createSharedPgLane<
 function openLanePgPool(
   connectionString: string,
   max: number,
-  appLabel: string
+  appLabel: string,
+  idleTimeoutMillis = LIGHTNING_LANE_IDLE_TIMEOUT_MS
 ): LightningLanePool {
   return new pg.Pool({
     connectionString,
     max,
     connectionTimeoutMillis: 5_000,
-    idleTimeoutMillis: LIGHTNING_LANE_IDLE_TIMEOUT_MS,
+    idleTimeoutMillis,
     keepAlive: true,
     pipeline: true,
     ssl: enginePgSsl(),
@@ -518,6 +559,7 @@ export function createLightningLaneSession(deps: {
     {
       tag: 'LightningLaneSession',
       metricName: 'poker_lightning_lane',
+      readyMetricName: 'poker_lightning_lane_ready',
       poolMax: LIGHTNING_LANE_POOL_MAX,
       acquireMs: LIGHTNING_LANE_ACQUIRE_MS,
       statementMaxMs: LIGHTNING_LANE_STATEMENT_TIMEOUT_MS,
@@ -557,6 +599,7 @@ export function createF06LaneSession(deps: {
     {
       tag: 'F06LaneSession',
       metricName: 'poker_f06_lane',
+      readyMetricName: 'poker_f06_lane_ready',
       poolMax: F06_LANE_POOL_MAX,
       acquireMs: F06_LANE_ACQUIRE_MS,
       statementMaxMs: F06_LANE_STATEMENT_TIMEOUT_MS,
@@ -592,6 +635,81 @@ export function createF06LaneSession(deps: {
   };
 }
 
+type MoneyLaneError = { unknown: true } | { unknown: false; refusal: MoneyLaneRefusal };
+type MoneyLaneResult = { data: unknown; error: null } | { data: null; error: MoneyLaneError };
+
+/** Only the wrapper's own refusals close the lane; every other one is the answer. */
+function moneyWrapperRefusal(refused: unknown): boolean {
+  const message = String((refused as { message?: unknown } | null)?.message ?? '');
+  return message.startsWith('MONEY_LANE_') || /fn_engine_money_lane/.test(message);
+}
+
+export function createMoneyLaneSession(deps: {
+  readUrl: () => Promise<unknown>;
+  openPool: (connectionString: string) => LightningLanePool;
+  actorHeaders?: () => Record<string, string>;
+  log?: (line: string) => void;
+  timeoutMs?: number;
+  probeRetryMs?: number;
+}) {
+  const s = createSharedPgLane<MoneyLaneError, MoneyLaneResult>(
+    {
+      tag: 'MoneyLaneSession',
+      metricName: 'poker_money_lane',
+      readyMetricName: 'poker_money_lane_ready',
+      poolMax: MONEY_LANE_POOL_MAX,
+      acquireMs: MONEY_LANE_ACQUIRE_MS,
+      statementMaxMs: MONEY_LANE_STATEMENT_TIMEOUT_MS,
+      lockMaxMs: MONEY_LANE_LOCK_TIMEOUT_MS,
+      probeSql: `SELECT current_user='${LIGHTNING_LANE_ROLE}' AND CASE WHEN to_regprocedure('smarter_private.fn_engine_money_lane(text,jsonb,jsonb)') IS NOT NULL THEN has_function_privilege('smarter_private.fn_engine_money_lane(text,jsonb,jsonb)','EXECUTE') ELSE false END AS ok`,
+      callSql: MONEY_LANE_SQL,
+      refusalPrefix: 'MONEY_LANE_',
+      isDefinitionRefusal: moneyWrapperRefusal,
+      readyMessage: '[MoneyLaneSession] ready: hand saves and purchases have six warm connections',
+      unavailMessage:
+        '[MoneyLaneSession] unavailable; hand saves and purchases stay on PostgREST (probing every 60s)',
+      missingMessage:
+        '[MoneyLaneSession] fn_engine_money_lane not yet installed; hand saves and purchases stay on PostgREST (probing every 60s)',
+      probeFirstThenRest: true,
+      countUnreadyRefusal: false,
+      probeRetryMs: deps.probeRetryMs ?? F06_LANE_PROBE_RETRY_MS,
+      unknownErr: { unknown: true },
+      rolledBackErr: (sqlState, refused) => {
+        const e = refused as { message?: unknown; detail?: unknown; hint?: unknown } | null;
+        const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
+        return {
+          unknown: false,
+          refusal: {
+            code: sqlState,
+            message: text(e?.message) ?? '',
+            details: text(e?.detail),
+            hint: text(e?.hint),
+          },
+        };
+      },
+      isSupported: isMoneyLaneFunction,
+      resolveOp: (fn) => MONEY_LANE_OPERATIONS[fn as MoneyLaneFunction],
+    },
+    deps
+  );
+  return {
+    start: s.start,
+    stop: s.stop,
+    snapshot: s.snapshot,
+    toPrometheus: s.toPrometheus,
+    ask: async (fn: MoneyLaneFunction, args: Record<string, unknown>): Promise<MoneyLaneAnswer> => {
+      const result = await s.call(fn, args);
+      if (result === null) return { sent: false };
+      if (result.error === null)
+        return { sent: true, known: true, data: result.data, refusal: null };
+      if (result.error.unknown) return { sent: true, known: false };
+      // The wrapper refused before it called anything, so the gateway is asked.
+      if (moneyWrapperRefusal(result.error.refusal)) return { sent: false };
+      return { sent: true, known: true, data: null, refusal: result.error.refusal };
+    },
+  };
+}
+
 const lightningSession = createLightningLaneSession({
   readUrl: async () => {
     const { data, error } = await supabase.rpc('fn_engine_lightning_lane_session_url');
@@ -624,6 +742,32 @@ export const f06LaneCall = f06Session.call;
 export const stopF06LaneSession = f06Session.stop;
 export const f06LaneSnapshot = f06Session.snapshot;
 export const f06LaneToPrometheus = f06Session.toPrometheus;
+
+const moneySession = createMoneyLaneSession({
+  readUrl: async () => {
+    const envUrl = process.env.F06_LANE_DATABASE_URL?.trim();
+    if (envUrl) return envUrl;
+    const { data, error } = await runWithCashCriticalDbScope(() =>
+      supabase.rpc('fn_engine_lightning_lane_session_url')
+    );
+    if (error) throw new Error('money_lane_credential_unavailable');
+    return data;
+  },
+  openPool: (connectionString) =>
+    openLanePgPool(
+      connectionString,
+      MONEY_LANE_POOL_MAX,
+      'club-arena-engine-money-lane',
+      MONEY_LANE_IDLE_TIMEOUT_MS
+    ),
+});
+export function startMoneyLaneSession(): Promise<boolean> {
+  registerMoneyLane(moneySession.ask);
+  return moneySession.start();
+}
+export const stopMoneyLaneSession = moneySession.stop;
+export const moneyLaneSnapshot = moneySession.snapshot;
+export const moneyLaneToPrometheus = moneySession.toPrometheus;
 
 export async function f06LaneOrPostgrestRpc(
   name: string,

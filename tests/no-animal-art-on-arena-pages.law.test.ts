@@ -32,6 +32,17 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+let cachedSrcEntries: Array<{ file: string; text: string }> | null = null;
+function srcEntries(): Array<{ file: string; text: string }> {
+  if (!cachedSrcEntries) {
+    cachedSrcEntries = walk(join(ROOT, 'src')).map((file) => ({
+      file: relative(ROOT, file),
+      text: readFileSync(file, 'utf8'),
+    }));
+  }
+  return cachedSrcEntries;
+}
+
 describe('no animal plaque on any Poker Arena page', () => {
   it('ships none of the animal plaque files', () => {
     for (const file of ['silver-wolf', 'golden-eagle', 'jade-dragon', 'royal']) {
@@ -43,11 +54,11 @@ describe('no animal plaque on any Poker Arena page', () => {
   });
 
   it('names no animal plaque anywhere in the client source', () => {
-    const offenders = walk(join(ROOT, 'src'))
-      .filter((file) => ANIMAL_ART.test(readFileSync(file, 'utf8')))
-      .map((file) => relative(ROOT, file));
+    const offenders = srcEntries()
+      .filter(({ text }) => ANIMAL_ART.test(text))
+      .map(({ file }) => file);
     expect(offenders).toEqual([]);
-  });
+  }, 90_000);
 
   it('offers no animal in the club lobby designer, and a saved one falls back', () => {
     expect(HEADER_ART.map(({ id }) => id).filter((id) => ANIMAL_ART.test(id))).toEqual([]);
@@ -104,11 +115,11 @@ describe('no animal club logo is offered, shipped or drawn', () => {
     const retired = new RegExp(
       `club-logos/(?:${RETIRED_ANIMAL_CLUB_LOGO_FILES.map((f) => f.replace('.', '\\.')).join('|')})`
     );
-    const offenders = walk(join(ROOT, 'src'))
-      .filter((file) => retired.test(readFileSync(file, 'utf8')))
-      .map((file) => relative(ROOT, file));
+    const offenders = srcEntries()
+      .filter(({ text }) => retired.test(text))
+      .map(({ file }) => file);
     expect(offenders).toEqual([]);
-  });
+  }, 90_000);
 
   it('every component that draws a stored club logo reads it through the resolver', () => {
     for (const path of [

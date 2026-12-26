@@ -11,9 +11,13 @@
  * This reads the newest commits on main, newest first, and the latest
  * `backup-engine/certified` status of each, and decides what the lightning
  * alerts must say (public.fn_lightning_ops_notice, service role):
- *   - every REFUSED candidate (failure or error) newer than the newest
- *     CERTIFIED one is raised, one critical alert per commit, naming the
- *     status description (the reason) and the run that wrote it;
+ *   - every REFUSED candidate (failure) newer than the newest CERTIFIED one is
+ *     raised, one critical alert per commit, naming the status description (the
+ *     reason) and the run that wrote it;
+ *   - a candidate with NO VERDICT (error: the run tested nothing) is raised
+ *     only when no candidate was certified in the last three hours, one engine
+ *     cycle. Otherwise a certified build is ready and the cycle is not at risk;
+ *     it is printed as `unsettled` (2026-12-26, alert 464172);
  *   - when the newest decided candidate is CERTIFIED, every open refusal is
  *     closed (a later candidate can serve the cycle).
  * Pending or missing statuses are not decisions and are skipped.
@@ -28,26 +32,35 @@ import { pathToFileURL } from 'node:url';
 
 export const CONTEXT = 'backup-engine/certified';
 export const COMMITS = 25;
+/** One engine cycle: a certificate younger than this can serve the next one. */
+export const FRESH_CERTIFICATE_MS = 3 * 60 * 60 * 1000;
 
 /**
  * rows: [{ sha, status: { state, description, target_url, created_at } | null }], newest first.
- * Returns { raise: [{ sha, detail }], pass: sha | null }.
+ * Returns { raise: [{ sha, detail }], unsettled: [{ sha, detail }], pass: sha | null }.
+ * An unreadable certificate time is not a fresh certificate, so a no-verdict is raised.
  */
-export function decide(rows) {
-  const raise = [];
+export function decide(rows, now = Date.now()) {
+  const undecided = [];
+  let certified = null;
   for (const row of rows) {
     const state = row?.status?.state;
     if (!/^[0-9a-f]{40}$/.test(row?.sha ?? '')) continue;
     if (state === 'success') {
-      return { raise, pass: raise.length === 0 ? row.sha : null };
+      certified = row;
+      break;
     }
     if (state === 'failure' || state === 'error') {
       const why = String(row.status.description ?? '').replace(/[\r\n]+/g, ' ').trim() || 'no reason given';
       const where = row.status.target_url ? ` (${row.status.target_url})` : '';
-      raise.push({ sha: row.sha, detail: `${state}: ${why}${where}`.slice(0, 500) });
+      undecided.push({ state, sha: row.sha, detail: `${state}: ${why}${where}`.slice(0, 500) });
     }
   }
-  return { raise, pass: null };
+  const fresh = now - Date.parse(certified?.status?.created_at ?? '') < FRESH_CERTIFICATE_MS;
+  const pick = (want) => undecided.filter(want).map(({ sha, detail }) => ({ sha, detail }));
+  const raise = pick((u) => u.state === 'failure' || !fresh);
+  const unsettled = pick((u) => u.state === 'error' && fresh);
+  return { raise, unsettled, pass: certified && raise.length === 0 ? certified.sha : null };
 }
 
 async function main() {
@@ -94,6 +107,9 @@ async function main() {
     const out = await notice({ p_kind: 'backup_certification', p_ref: r.sha, p_state: 'failed', p_detail: r.detail });
     console.log(`REFUSED ${r.sha}: ${r.detail} -> ${JSON.stringify(out)}`);
     console.log(`::error title=Backup certification refused ${r.sha.slice(0, 12)}::${r.detail}`);
+  }
+  for (const u of decision.unsettled) {
+    console.log(`::notice title=Backup certification reached no verdict on ${u.sha.slice(0, 12)}::${u.detail}`);
   }
   if (decision.pass) {
     // Closing is housekeeping: a refusal must reach the alerts (above, loud),

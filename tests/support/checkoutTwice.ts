@@ -28,6 +28,17 @@ export const GAINED_EIGHT = [
   'decide',
   'report',
   'watch',
+  'report-refusal',
+  'prepare-backup-wakeup',
+  'release-gameplay-readback',
+  'private-record-client-proof',
+  'stats-pagination-proof',
+  'publication-gate',
+  'seo-contract',
+  'phase1-customization-cutover-seal',
+  'post-deploy-verdict',
+  'live-entry-verdict',
+  'record-production-check-outcomes',
 ];
 
 /** The same for the four engine release workflows; each gained ten. */
@@ -39,7 +50,6 @@ export const GAINED_TEN = [
   'correlate-cutover-spectator',
   'engine-doors',
   'record-receipt',
-  'plan',
 ];
 
 export const isCheckout = (step?: Step) =>

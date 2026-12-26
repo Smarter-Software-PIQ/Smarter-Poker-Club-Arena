@@ -4,8 +4,10 @@ import { resolve } from 'node:path';
 // Portable implementation is byte-identical to the Hub's source, recorded in
 // the delivery checkpoint. These tests exercise the native Arena consumer.
 import {
+  OFFICIAL_MESSENGER_IDS,
   dockAccount,
   dockProfilePath,
+  isOfficialMessengerAccount,
   dockCapacity,
   dockLayout,
   updateDock,
@@ -187,4 +189,52 @@ it('routes a managed alias only for the verified viewer and matching account', (
   expect(dockAccount(dm, id(2))).not.toHaveProperty('adminPath');
   expect(dockAccount({ ...dm, is_group: true }, id(1))).not.toHaveProperty('adminPath');
   expect(dockAccount({ ...dm, otherUser: { id: id(5) } }, id(1))).not.toHaveProperty('adminPath');
+});
+
+it('excludes official Smarter.Poker platform accounts from Kings Club admin paths and relationship clutter, and guards mobile dock scrolling', () => {
+  expect(OFFICIAL_MESSENGER_IDS).toContain('2d1cd6c3-5700-4af9-a271-d4863fdab20d');
+  expect(OFFICIAL_MESSENGER_IDS).toContain('7f5b582a-b07e-40c6-81cc-35fbfd74b885');
+
+  for (const officialId of OFFICIAL_MESSENGER_IDS) {
+    const officialDm = {
+      id: id(90),
+      pokerAlias: 'smarterpoker',
+      otherUser: {
+        id: officialId,
+        username: 'smarterpoker',
+        display_name: 'Smarter.Poker Official',
+      },
+      kingsManager: { viewerId: id(1), playerId: officialId },
+    };
+    expect(isOfficialMessengerAccount(officialDm)).toBe(true);
+    expect(dockAccount(officialDm, id(1))).not.toHaveProperty('adminPath');
+  }
+
+  expect(
+    isOfficialMessengerAccount({
+      id: id(91),
+      pokerAlias: 'RiverShark',
+      otherUser: { id: id(4), username: 'RiverShark' },
+    })
+  ).toBe(false);
+
+  const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+  const chatSource = read('src/components/messenger/dock/MessengerChat.jsx');
+  const cssSource = read('src/components/messenger/dock/MessengerDock.css');
+
+  expect(chatSource).toContain('const official = isOfficialMessengerAccount(conversation);');
+  expect(chatSource).toContain('!official && conversation.relationshipTags?.length > 0');
+  expect(chatSource).toContain(
+    'lastRow.getBoundingClientRect().height > scroll.current.clientHeight * 0.75'
+  );
+
+  expect(cssSource).toMatch(
+    /\.messenger-dock\s+\.dock-conversation\s+strong:has\(a\)\s*\{[\s\S]*?white-space:\s*nowrap;/
+  );
+  expect(cssSource).toMatch(
+    /\.dock-chat-person\s+small\s*\{[\s\S]*?white-space:\s*nowrap;[\s\S]*?text-overflow:\s*ellipsis;/
+  );
+  expect(cssSource).toMatch(
+    /\.dock-chat-messages\s*\{[\s\S]*?-webkit-overflow-scrolling:\s*touch;[\s\S]*?touch-action:\s*pan-y;/
+  );
 });
