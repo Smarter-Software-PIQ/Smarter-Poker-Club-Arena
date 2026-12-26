@@ -167,7 +167,8 @@ describe('the job is wired, trusted and required', () => {
     expect(job.environment).toBeUndefined();
     expect(text).not.toContain('secrets.');
     expect(job.permissions).toEqual({ contents: 'read' });
-    expect(job.needs).toEqual(['scope', 'capture']);
+    // full-ledger since 2026-12-26: this required check reads that job's answer in its last step.
+    expect(job.needs).toEqual(['scope', 'capture', 'full-ledger']);
     expect(job.if).toBe('always()');
     expect(text).toContain("needs.capture.result != 'success'");
     const checkout = job.steps.find((s: any) =>
