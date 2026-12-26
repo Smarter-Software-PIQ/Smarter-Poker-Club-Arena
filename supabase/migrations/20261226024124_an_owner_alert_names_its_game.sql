@@ -523,6 +523,9 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $function$;
 
+-- Already closed in production; stated here so this file can never reopen it.
+REVOKE EXECUTE ON FUNCTION public.fn_ca_a_real_alert_reaches_the_owner() FROM PUBLIC, anon, authenticated;
+
 -- @probe-for: smarter_private.ca_plain_duration
 DO $probe$
 BEGIN
