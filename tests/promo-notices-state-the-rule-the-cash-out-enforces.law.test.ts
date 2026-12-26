@@ -29,8 +29,10 @@ const after = sql('promo_deposits_are_asked_for_reloaded');
 const triggers = sql('a_plinko_game_sends_one_promo_notice_at_the_end');
 const progress = sql('promo_grant_notices_progress_pushes');
 const crumbs = sql('_crumbs_close_a_promo_can_be_given_up');
-const words = sql('_promo_notices_name_the_quarters');
-/** The rule in force since 20261224210848: a quarter unlocks for a quarter of the fees. */
+const plinko = sql('_promo_notices_name_the_quarters');
+const words = sql('_promo_chips_cash_out_at_4x_in_one_piece');
+const payday = sql('_promo_only_cashouts_are_approved_from_the_15th');
+/** The pool of fees in force since 20261224210848. */
 const RULE = '_a_promo_unlocks_a_quarter_at_a_time_and_an_entry_fee_counts_.sql';
 const RULES = [
   FEES_ONCE,
@@ -81,6 +83,14 @@ beforeAll(() => {
       pick(after, 'public.fn_ca_promo_notice_profit_unlocked') +
       wiring(pick(crumbs, 'public.fn_ca_promo_grant_notice'))
   );
+  for (const name of [
+    'public.fn_ca_promo_unlock_paid',
+    'public.fn_ca_promo_unlock_is_due',
+    'public.fn_ca_promo_play_through_summary',
+  ])
+    now.play(pick(words, name));
+  now.play(pick(payday, 'public.fn_ca_promo_payout_opens_at'));
+  now.migrate('_promo_notices_say_what_the_cashier_will_do.sql');
 }, 240_000);
 afterAll(() => {
   old?.stop();
@@ -115,7 +125,7 @@ it('received, half, near and unlocked each name the exact fees that remain', () 
   now.play(`select l_new('a'); select l_dep('a',5); select l_promo('a',100);`);
   const [received] = told(now, 'a', 'received');
   expect(received).toBe(
-    'You Got 100 Free Chips. Every 100 In Fees Unlocks 25. Pay 400 In Fees To Cash Them All Out, Then 2x In Fees On What You Win With Them.'
+    'You Got 100 Free Chips. Play With All Of Them Right Away. Pay 400 In Fees To Cash Them All Out, Then 2x In Fees On What You Win With Them.'
   );
   for (const [fee, milestone, left] of [
     [250, 'half', 150],
@@ -123,28 +133,29 @@ it('received, half, near and unlocked each name the exact fees that remain', () 
   ] as const) {
     now.play(`select pay('a',${fee});`);
     expect(told(now, 'a', milestone)).toEqual([
-      `Pay ${left} More In Fees To Cash Out The Rest Of Your Free Chips.`,
+      `Pay ${left} More In Fees To Cash Out Your Free Chips.`,
     ]);
   }
   now.play(`select pay('a',34.99);`);
   expect(asks('a', 105)).toContain('REFUSED');
   expect(told(now, 'a', 'unlocked')).toEqual([]);
   now.play(`select pay('a',0.01);`);
-  expect(told(now, 'a', 'unlocked')).toEqual(['25 Free Chips Are Now Unlocked.']);
+  // He bought 5 chips, under the 25 that count as a deposit, so the 15th is his payday.
+  expect(told(now, 'a', 'unlocked')).toEqual([
+    expect.stringMatching(
+      /^You Paid The Fees On 100 Free Chips\. Ask For Your Cashout In The Cashier\. It Is Paid From \w+ 15\.$/
+    ),
+  ]);
   expect(asks('a', 105)).toContain('ALLOWED');
 });
 
-it('a quarter: the fees the notice names free exactly the chips it names', () => {
+it('the whole bill: a cent less frees nothing, the fees the notice names free every chip', () => {
   now.play(`select l_new('q'); select l_dep('q',5); select l_promo('q',50);`);
-  const [received] = told(now, 'q', 'received');
-  const [fee, chips] = [/Every (\d+(?:\.\d+)?) In Fees/, /Unlocks (\d+(?:\.\d+)?)\./].map((p) =>
-    number(received, p)
-  );
-  now.play(`select pay('q',${fee} - 0.01);`);
-  expect(asks('q', 5 + chips)).toContain('REFUSED');
+  const bill = number(told(now, 'q', 'received')[0], /Pay (\d+) In Fees/);
+  now.play(`select pay('q',${bill} - 0.01);`);
+  expect(asks('q', 5.01)).toContain('REFUSED');
   now.play(`select pay('q',0.01);`);
-  expect(asks('q', 5 + chips)).toContain('ALLOWED');
-  expect(asks('q', 5 + chips + 0.01)).toContain('REFUSED');
+  expect(asks('q', 55)).toContain('ALLOWED');
 });
 
 it('winnings: the notices state the 2x that is still owed on them, to the chip', () => {
@@ -152,11 +163,11 @@ it('winnings: the notices state the 2x that is still owed on them, to the chip',
     select pay('b',250);`);
   const [half] = told(now, 'b', 'half');
   expect(half).toBe(
-    'Pay 150 More In Fees To Cash Out The Rest Of Your Free Chips, Then 100 To Cash Out The 50 You Won With Them.'
+    'Pay 150 More In Fees To Cash Out Your Free Chips, Then 100 To Cash Out The 50 You Won With Them.'
   );
   now.play(`select pay('b',150);`);
   const [unlocked] = told(now, 'b', 'unlocked');
-  expect(unlocked).toContain('50 Free Chips Are Now Unlocked. The 50 You Won');
+  expect(unlocked).toContain('You Paid The Fees On 100 Free Chips. The 50 You Won');
   const owed = number(unlocked, /2x That In Fees, (\d+) In All/);
   now.play(`select pay('b',${owed} - 0.01);`);
   expect(now.wallet('b')).toMatchObject({ promo: 0, wins: 50 });
@@ -164,7 +175,9 @@ it('winnings: the notices state the 2x that is still owed on them, to the chip',
   now.play(`select pay('b',0.01);`);
   expect(asks('b', 155)).toContain('ALLOWED');
   expect(told(now, 'b', 'profit_unlocked')).toEqual([
-    'You Paid The Fees, So The 50 You Won With Your Promo Chips Is Unlocked. Chips Held For Review Stay Locked.',
+    expect.stringMatching(
+      /^You Paid The Fees On The 50 You Won With Your Promo Chips\. Ask For Your Cashout In The Cashier\. It Is Paid From \w+ 15\. Chips Held For Review Stay Held\.$/
+    ),
   ]);
 });
 
@@ -178,7 +191,7 @@ it('a second lot says it is added to the first, and the bill is exactly their su
   now.play(`select pay('c',${bill} - 20);`);
   // Both lots are on one bill, so both say the same amount is left on it.
   expect(new Set([...told(now, 'c', 'near'), ...told(now, 'c', 'half')])).toEqual(
-    new Set(['Pay 20 More In Fees To Cash Out The Rest Of Your Free Chips.'])
+    new Set(['Pay 20 More In Fees To Cash Out Your Free Chips.'])
   );
   now.play(`select pay('c',19.99);`);
   expect(asks('c', 155)).toContain('REFUSED');
@@ -214,7 +227,7 @@ it('one function writes the rule, and it is written against the rule in force', 
   expect(pick(after, 'public.fn_ca_promo_emit_notice')).toContain(
     'smarter_private.promo_rule_words('
   );
-  expect(pick(words, 'public.fn_ca_promo_plinko_notice')).toContain(
+  expect(pick(plinko, 'public.fn_ca_promo_plinko_notice')).toContain(
     'smarter_private.promo_rule_words('
   );
   // A later change to the rule fails here until this law plays it too.

@@ -59,6 +59,7 @@ import { SpadeConsole } from '../console/SpadeConsole';
 import './TournamentRankingCard.css';
 import '../../styles/postPlayResults.css';
 import { ChipStackReport } from '../session/ChipStackReport';
+import EasyTaskOffer from '../lobby/EasyTaskOffer';
 import { HudSessionRecap } from '../session/HudSessionRecap';
 import { endHudSessionRecap, peekHudSessionRecap } from '../../services/playerHud/hudSessionRecap';
 import { VIP_MEMBERSHIP_PURCHASE_PATH } from '../../hooks/useVipIntroEligibility';
@@ -817,6 +818,16 @@ export default function TournamentRankingCard({
                 <button onClick={rematch.onSecondary}>{rematch.secondaryLabel}</button>
               )}
             </div>
+          )}
+          {/* A knocked-out player only: a winner and an unknown place are asked nothing. */}
+          {!qualification && (resultProvisional || (place != null && place > 1)) && (
+            <EasyTaskOffer
+              userId={ownsRecap ? (recapViewerId ?? undefined) : undefined}
+              onOpen={(path) => {
+                dismiss();
+                navigate(path);
+              }}
+            />
           )}
           {hudRecap}
         </div>

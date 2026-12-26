@@ -57,7 +57,9 @@ export function buildClientInputs(records) {
     generator: 'scripts/ci/server-tests-client-inputs.mjs',
     description:
       'Client paths (src/...) that server/src tests read from disk, and the tests that read them. ' +
-      'A pull request that changes one runs the server suite. An entry ending in / is a listed directory.',
+      'A pull request that changes one runs those tests, and the whole server suite when anything else server-bound changed. ' +
+      'Every reader is named: a test that reads a listed path without being named under it fails. ' +
+      'An entry ending in / is a listed directory.',
     files,
   };
 }
@@ -77,7 +79,8 @@ export function staleClientInputs(root = REPO_ROOT) {
       continue;
     }
     for (const test of tests) {
-      if (!existsSync(resolve(root, test))) problems.push(`${entry}: reader ${test} no longer exists`);
+      if (!existsSync(resolve(root, test)))
+        problems.push(`${entry}: reader ${test} no longer exists`);
     }
   }
   return problems;

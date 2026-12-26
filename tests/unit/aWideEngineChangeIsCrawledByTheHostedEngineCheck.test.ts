@@ -100,10 +100,10 @@ const HUB = 'server/src/engine/Hub.ts';
 describe('a wide engine change is crawled by the hosted engine check', () => {
   it('the hosted shards run the whole server project and nothing narrower', () => {
     const shards = job('server_shards');
-    expect(shards).toContain('shard: [1, 2, 3, 4, 5, 6, 7, 8]');
+    expect(shards).toContain('shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]');
     expect(shards).toContain('working-directory: server');
     expect(shards).toContain(
-      'npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/8"'
+      'npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/14"'
     );
     // The one excluded file runs by name on shard 1, so no file is left out.
     expect(shards).toContain(
@@ -122,8 +122,8 @@ describe('a wide engine change is crawled by the hosted engine check', () => {
       "...(timingMode === 'apart' ? { exclude: [...configDefaults.exclude, ...timingLaws] } : {})"
     );
     expect(shards).toContain(
-      'export SERVER_TIMING_LAWS=alone\n          npm test -- --shard="$SERVER_TEST_SHARD/8"\n' +
-        '          export SERVER_TIMING_LAWS=apart\n          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/8"'
+      'export SERVER_TIMING_LAWS=alone\n          npm test -- --shard="$SERVER_TEST_SHARD/14"\n' +
+        '          export SERVER_TIMING_LAWS=apart\n          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/14"'
     );
   });
 
@@ -145,6 +145,7 @@ describe('a wide engine change is crawled by the hosted engine check', () => {
       'changes',
       'server_shards',
       'server_repository_readers',
+      'server_listed_client_tests',
       'accounting_postgres',
       'native_qualification_image',
       'server_dockerfile_smoke',

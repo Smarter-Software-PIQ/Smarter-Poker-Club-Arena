@@ -23,8 +23,10 @@ export interface PromoPlayThroughSummary {
   profit_fee_progress?: number;
   profit_fee_remaining?: number;
   profit_percent?: number;
-  /** Chips of the open promos already freed. */
-  unlocked_so_far?: number;
+  /** The 2x alone. Null from a database that does not send it. */
+  winnings_fee_target?: number | null;
+  winnings_fee_progress?: number | null;
+  winnings_fee_remaining?: number | null;
   expired_locked?: number;
   integrity_available?: boolean;
   override_available?: boolean;
@@ -32,9 +34,6 @@ export interface PromoPlayThroughSummary {
   integrity_held?: number;
   agent_integrity_held?: number;
   integrity_total_held?: number;
-  /** Fees left to the next quarter and the chips it frees; null when not sent. */
-  next_unlock_fees?: number | null;
-  next_unlock_chips?: number | null;
   open_grants: number;
   fee_target: number;
   fee_progress: number;
@@ -67,18 +66,14 @@ export interface PlayerCashoutTimeline {
   minCashout: number;
   cooldownHours: number;
   cooldownNextEligibleAt: string | null;
-  lastApprovedAt: string | null;
   maxCashoutPerRequest: number | null;
   maxDailyCashout: number | null;
   used24h: number;
   pendingCount: number;
   hasPendingRequest: boolean;
   isPromoOnly?: boolean;
-  accountCreatedAt?: string | null;
   accountAgeEligibleAt?: string | null;
-  promoOnlyMaxCap?: number | null;
   promoOnlyRemainingCap?: number | null;
-  payoutSchedule?: '15th_of_month' | 'standard';
   payoutOpensAt?: string | null;
   items: CashoutTimelineItem[];
 }
@@ -147,9 +142,12 @@ export function parsePromoPlayThrough(raw: unknown): PromoPlayThroughSummary {
     }
     result[key] = Number(value);
   }
-  for (const key of ['next_unlock_fees', 'next_unlock_chips'] as const) {
+  for (const key of [
+    'winnings_fee_target',
+    'winnings_fee_progress',
+    'winnings_fee_remaining',
+  ] as const)
     result[key] = parseOptionalFiniteNumber(row[key]);
-  }
   for (const key of ['override_available', 'integrity_review_available'] as const) {
     if (row[key] !== undefined && typeof row[key] !== 'boolean')
       throw new Error('Promo Support Is Unavailable');
@@ -171,7 +169,6 @@ export function parsePromoPlayThrough(raw: unknown): PromoPlayThroughSummary {
     'profit_fee_progress',
     'profit_fee_remaining',
     'profit_percent',
-    'unlocked_so_far',
   ] as const) {
     // Missing position-specific fields never borrow aggregate grant custody.
     const value = row[key] === undefined ? 0 : row[key];
@@ -288,30 +285,22 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
   const maxPerRequest = parseOptionalFiniteNumber(row.max_cashout_per_request);
   const maxDaily = parseOptionalFiniteNumber(row.max_daily_cashout);
   const isPromoOnly = row.is_promo_only === true;
-  const accountCreatedAt = parseOptionalTimestamp(row.account_created_at);
   const accountAgeEligibleAt = parseOptionalTimestamp(row.account_age_eligible_at);
-  const promoOnlyMaxCap = parseOptionalFiniteNumber(row.promo_only_max_cap);
   const promoOnlyRemainingCap = parseOptionalFiniteNumber(row.promo_only_remaining_cap);
-  const payoutSchedule: '15th_of_month' | 'standard' =
-    row.payout_schedule === '15th_of_month' ? '15th_of_month' : 'standard';
 
   return {
     clubId,
     minCashout,
     cooldownHours,
     cooldownNextEligibleAt: parseOptionalTimestamp(row.cooldown_next_eligible_at),
-    lastApprovedAt: parseOptionalTimestamp(row.last_approved_at),
     maxCashoutPerRequest: maxPerRequest !== null && maxPerRequest > 0 ? maxPerRequest : null,
     maxDailyCashout: maxDaily !== null && maxDaily > 0 ? maxDaily : null,
     used24h,
     pendingCount,
     hasPendingRequest: row.has_pending_request === true || pendingCount > 0,
     isPromoOnly,
-    accountCreatedAt,
     accountAgeEligibleAt,
-    promoOnlyMaxCap,
     promoOnlyRemainingCap,
-    payoutSchedule,
     payoutOpensAt: parseOptionalTimestamp(row.payout_opens_at),
     items,
   };

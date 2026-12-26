@@ -218,8 +218,6 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    * rest (incident 1e532243).
    */
   protected startPreDealReadOverlap(): void {
-    const verifiedCleanFloor =
-      !this.dealingHaltLock && this.lifecycleCanMutate() && this.hasVerifiedCleanOperatorFloor();
     const reusePreparedFloor =
       !this.dealingHaltLock &&
       this.lifecycleCanMutate() &&
@@ -230,7 +228,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     this.clearPreparedPendingSeatMoves();
     this.clearPreparedNitStatus();
     if (this.dealingHaltLock || !this.lifecycleCanMutate()) return;
-    if (!reusePreparedFloor && !verifiedCleanFloor) {
+    if (!reusePreparedFloor) {
       this.startPreparedOperatorFloor(
         (work) => this.timeCashPrepareBranch('refresh_operator_floor', work),
         this.nextHandNotBeforeMs
@@ -3700,11 +3698,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     result: Promise<Map<string, boolean> | null>;
   } | null = null;
 
+  /**
+   * Never ask whether a method is the instance's own to detect a test: every production dealer is
+   * bound to its data authority, which makes every method its own. That question kept this cache
+   * switched off in production from its first release (2026-12-24 to 2026-12-25).
+   */
   protected canUseTournamentTimeBankCache(): string | null {
     const tid = this.isTournamentTable() ? this.tableInfo?.tournament_id : null;
     if (
       !tid ||
-      Object.prototype.hasOwnProperty.call(this, 'fetchTimeBankExtras') ||
       (this.fetchTimeBankExtras as any)?.mock !== undefined ||
       (readAutoTimeBankPreferences as any)?.mock !== undefined ||
       ((supabase.rpc as any)?.mock !== undefined && !hasTournamentTimeBankCache(tid))
@@ -4119,7 +4121,6 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       }
       if (
         !this.operatorFloorPaused &&
-        !this.hasVerifiedCleanOperatorFloor() &&
         !this.hasFreshPreparedOperatorFloor(
           ServerTableEngineDealing.PREPARED_LOAD_SEATS_MAX_AGE_MS
         ) &&

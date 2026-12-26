@@ -83,6 +83,7 @@ import { readCommittedTournamentBlinds } from '../utils/committedTournamentBlind
 import type { Tournament, TournamentPlayer } from '../types/database.types';
 import type { TournamentGameVariant } from '../config/tournamentVariants';
 import { reportError } from '../utils/errorReporter';
+import { addOnNotServedCode, addOnUnanswered } from './addOnNotServed';
 import { FLIGHT_REFUSAL_MESSAGES, flightRefusalMessage } from '../utils/multiFlightSchedule';
 import { computePlacePrize } from '../lib/payoutMath';
 import {
@@ -2938,6 +2939,8 @@ class TournamentService {
     userId: string,
     expectedTotal?: number
   ): Promise<{ success: true; newStack: number }> {
+    const clickedAtMs = Date.now();
+    let addOnEndsAt: string | null | undefined;
     const newStack = await withTournamentPurchaseIntent(
       { tournamentId, userId, kind: 'addon' },
       async () => {
@@ -2951,6 +2954,7 @@ class TournamentService {
         );
         if (!tournament) throw new Error('Tournament not found');
 
+        addOnEndsAt = tournament.addon_period_ends_at;
         // What the money core pays: addon_chips (the starting stack on every event
         // created or corrected since Dan's 2026-11-01 ruling).
         const addonChips = Number(tournament.addon_chips || tournament.starting_chips || 0);
@@ -2988,14 +2992,31 @@ class TournamentService {
       async (request) => {
         // A deadline leaves the saved payload pending. A later explicit action
         // reads the same receipt; it must never create another purchase.
-        const { data, error } = await runWithRequestDeadline((signal) =>
-          supabase.rpc('process_tournament_rebuy', request).abortSignal(signal)
-        );
-        if (error) {
-          reportError(error, 'TournamentService.Addon_RPC_outcome_unconfirmed');
+        try {
+          const ask = async () => {
+            const { data, error } = await runWithRequestDeadline((signal) =>
+              supabase.rpc('process_tournament_rebuy', request).abortSignal(signal)
+            );
+            if (error) throw error;
+            return confirmedTournamentPurchaseStack(data, 'addon');
+          };
+          // No answer is not a refusal. The database may still be holding this
+          // purchase in the event's line (its own limit is 30 seconds, this
+          // page's is 12), or have made it and lost the reply. Its receipt is
+          // keyed to the event and the player, so asking once more returns the
+          // purchase already made and can never make a second one.
+          return await ask().catch((error) => {
+            if (!addOnUnanswered(error)) throw error;
+            return ask();
+          });
+        } catch (error) {
+          const code = addOnNotServedCode(error, clickedAtMs, addOnEndsAt);
+          reportError(error, 'TournamentService.Addon_RPC_outcome_unconfirmed', {
+            tournamentId,
+            ...(code ? { code } : {}),
+          });
           throw error;
         }
-        return confirmedTournamentPurchaseStack(data, 'addon');
       }
     );
     invalidateTournamentStandingsCache(tournamentId);

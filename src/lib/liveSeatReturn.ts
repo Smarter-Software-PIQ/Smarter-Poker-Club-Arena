@@ -20,10 +20,19 @@ export const UNKNOWN_SEAT_SETTLE_MS = 2_000;
 export interface ClosedTable {
   /** Date.now() at which the seat row is believed over the close. */
   trustSeatAt: number;
+  /** A closed Lightning room: its seat row is an anchor table of this game. */
+  clusterId?: string;
 }
 
-export function closedTableFor(seat: number | null | undefined, now: number): ClosedTable {
-  return { trustSeatAt: now + (seat === 0 ? UNKNOWN_SEAT_SETTLE_MS : RELEASED_SEAT_SETTLE_MS) };
+export function closedTableFor(
+  seat: number | null | undefined,
+  now: number,
+  clusterId?: string
+): ClosedTable {
+  return {
+    trustSeatAt: now + (seat === 0 ? UNKNOWN_SEAT_SETTLE_MS : RELEASED_SEAT_SETTLE_MS),
+    ...(clusterId ? { clusterId } : {}),
+  };
 }
 
 /** Should this still-present seat row keep its table closed on this device? */
@@ -33,4 +42,11 @@ export function closeStillHolds(
   now: number
 ): boolean {
   return row.leave_pending === true || now < closed.trustSeatAt;
+}
+
+/** How long to wait before asking for the player's seats again after `failures`
+ *  unanswered reads in a row: 3 s, 6 s, 9 s ... never slower than 30 s, and it
+ *  never gives up, because a player still seated has no other way back. */
+export function seatRetryDelay(failures: number): number {
+  return Math.min(3_000 * Math.max(1, failures), 30_000);
 }

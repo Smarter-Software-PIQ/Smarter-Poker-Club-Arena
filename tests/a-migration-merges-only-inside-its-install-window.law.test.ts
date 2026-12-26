@@ -272,6 +272,7 @@ describe('a migration merges only inside its install window', () => {
       '40 * * * *',
     ]);
     expect(wf.permissions).toEqual({
+      checks: 'read',
       contents: 'read',
       'pull-requests': 'read',
       statuses: 'write',
@@ -1145,13 +1146,9 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
   });
 
   it('takes each verdict at its own write time at the CLOSE: a pass crossing 1:27:00 never writes green', async () => {
-    const green = { state: 'SUCCESS', description: OPEN_TEXT };
+    // Neither is green yet (one that is would be written first, see publishOrder).
     const first: Fixture = { number: 45, updatedAt: '2026-11-26T19:00:00Z', head: head('45a') };
-    const second: Fixture = {
-      number: 44,
-      updatedAt: '2026-11-26T18:00:00Z',
-      head: head('44a', { ...green }),
-    };
+    const second: Fixture = { number: 44, updatedAt: '2026-11-26T18:00:00Z', head: head('44a') };
     const { w, run } = world(CLOSES - 1_000, [first, second]);
     await run(() => {
       const prepared = prepare({ repo: REPO });

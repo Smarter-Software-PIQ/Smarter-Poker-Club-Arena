@@ -4,6 +4,15 @@ import { clientVitestWorkerBudget } from './scripts/ci/client-vitest-worker-budg
 import { loadAwareTestTimeout } from './scripts/ci/load-aware-test-timeout.mjs';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import {
+  commandLineExcludes,
+  refuseAppSource,
+  testsWithoutAPage,
+} from './scripts/ci/tests-without-a-page.mjs';
+
+const withoutAPage = testsWithoutAPage(__dirname);
+const everyTest = ['tests/**/*.test.ts', 'tests/**/*.test.tsx'];
+const notATest = ['node_modules', 'dist', 'e2e', 'tests/_archive/**', ...commandLineExcludes()];
 
 export default defineConfig({
   plugins: [react({ jsxImportSource: '@arena-display' })],
@@ -36,7 +45,34 @@ export default defineConfig({
     // default to `node` and opting in only where a DOM is used broke 180 of 259
     // files, because the SOURCE they import touches `window` transitively. That
     // is a fix in src/, not in the tests, and it is not worth it now.
-    environment: 'happy-dom',
+    //
+    // Since 2026-12-25 the files that provably use no page do not build one
+    // (scripts/ci/tests-without-a-page.mjs). That is a list of tests, not a new
+    // default: everything it does not recognise is in the first project, which
+    // is this suite as it always was.
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'page',
+          environment: 'happy-dom',
+          include: everyTest,
+          exclude: [...notATest, ...withoutAPage],
+          setupFiles: ['tests/setup.ts'],
+        },
+      },
+      {
+        extends: true,
+        plugins: [refuseAppSource(__dirname)],
+        test: {
+          name: 'no-page',
+          environment: './tests/environment/noPage.ts',
+          include: withoutAPage,
+          exclude: notATest,
+          setupFiles: ['tests/setupNoPage.ts'],
+        },
+      },
+    ],
     // Each hosted job owns its VM. Honor its requested width without claiming
     // more CPUs than the process can actually use; local uncapped runs remain
     // unchanged. Vitest 4 reads this top-level option, not poolOptions.
@@ -45,12 +81,10 @@ export default defineConfig({
       ci: Boolean(process.env.CI),
       availableCpus: availableParallelism(),
     }),
-    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
-    exclude: ['node_modules', 'dist', 'e2e', 'tests/_archive/**'],
-    setupFiles: ['tests/setup.ts'],
     // Says once, before any file, when a local run has no owned SSD TMPDIR
     // (tests/helpers/ownedScratch.ts).
-    globalSetup: ['tests/helpers/ownedScratch.ts'],
+    // The second reads the migrations from a cold drive before any test's limit starts.
+    globalSetup: ['tests/helpers/ownedScratch.ts', 'tests/helpers/migrationDiskWarm.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],

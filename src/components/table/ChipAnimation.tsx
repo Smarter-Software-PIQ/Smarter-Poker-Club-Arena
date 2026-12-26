@@ -23,7 +23,7 @@ import styles from './ChipAnimation.module.css';
 // Dan 2026-08-14 live E2E visual hotfix pack — bundled here because this
 // component is always in the table bundle (avatars, chips, felt, pot column).
 import './TableVisualHotfix.css';
-import { formatTableChips } from '../../utils/format';
+import { formatBigBlinds, formatTableChips } from '../../utils/format';
 import { useTableScalerSize } from './tableScalerContext';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -60,6 +60,8 @@ interface ChipAnimationProps {
   showLabel?: boolean;
   /** What the label reads, when it differs from this chip's own value. */
   labelAmount?: number;
+  /** Above 0 the label reads in big blinds, like the bet it left. */
+  bigBlind?: number;
   /**
    * Dan 2026-08-23: the denomination this chip actually IS, so a chip in
    * flight is the same colour as the chip that was sitting in front of the
@@ -110,6 +112,7 @@ export default function ChipAnimation({
   arcHeight = -0.4,
   showLabel = true,
   labelAmount,
+  bigBlind = 0,
   denomValue,
 }: ChipAnimationProps) {
   const [position, setPosition] = useState(from);
@@ -344,7 +347,11 @@ export default function ChipAnimation({
       ))}
 
       {/* Amount label */}
-      {showLabel && <span className={styles.amount}>{formatAmount(labelAmount ?? amount)}</span>}
+      {showLabel && (
+        <span className={styles.amount}>
+          {formatBigBlinds(labelAmount ?? amount, bigBlind) ?? formatAmount(labelAmount ?? amount)}
+        </span>
+      )}
     </div>
   );
 }
@@ -368,11 +375,15 @@ export interface ChipAnimationEvent {
   showLabel?: boolean;
   /** What that label reads. */
   labelAmount?: number;
+  /** A bounty or an insurance payout: money, so never printed in big blinds. */
+  isMoney?: boolean;
   /** The denomination this chip is, so it flies the colour it sat as. */
   denomValue?: number;
 }
 
 interface ChipAnimationManagerProps {
+  /** The big blind the table is printing against, 0 when it prints chips. */
+  bigBlind?: number;
   onPaint?: (events: ChipAnimationEvent[]) => void;
   playbackRate?: number;
   animations: ChipAnimationEvent[];
@@ -383,6 +394,8 @@ interface ChipAnimationManagerProps {
     toX: number;
     toY: number;
     label: string;
+    /** The chips won, so the float reads in the table's unit. Absent for money. */
+    chips?: number;
   }>;
   onAnimationComplete?: (id: string) => void;
 }
@@ -401,6 +414,7 @@ export const ChipAnimationManager = memo(ChipAnimationManagerImpl);
 function ActiveChipAnimationManager({
   animations,
   floats = NO_POT_FLOATS,
+  bigBlind = 0,
   onPaint,
   playbackRate = 1,
   onAnimationComplete,
@@ -522,10 +536,12 @@ function ActiveChipAnimationManager({
           arcHeight={anim.type === 'to-winner' ? -0.3 : -0.4}
           showLabel={anim.showLabel !== false}
           labelAmount={anim.labelAmount}
+          bigBlind={anim.isMoney ? 0 : bigBlind}
           onComplete={() => onAnimationComplete?.(anim.id)}
         />
       ))}
       {floats.map((float) => {
+        const inBB = float.chips === undefined ? null : formatBigBlinds(float.chips, bigBlind);
         const from = local({ x: float.fromX, y: float.fromY });
         const to = local({ x: float.toX, y: float.toY });
         return (
@@ -543,7 +559,7 @@ function ActiveChipAnimationManager({
               } as React.CSSProperties
             }
           >
-            {float.label}
+            {inBB ? `+${inBB}` : float.label}
           </div>
         );
       })}

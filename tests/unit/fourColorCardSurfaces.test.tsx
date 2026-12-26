@@ -31,10 +31,11 @@ vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: acco
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     from: () => ({
-      select: () => ({
+      select: (columns: string) => ({
         eq: () => ({
           maybeSingle: async () => {
-            account.reads++;
+            // The deck's row only: a replay also reads its viewer's chips / BB choice.
+            if (columns.includes('four_color_deck')) account.reads++;
             return {
               data: { four_color_deck: true, settings_touched: ['four_color_deck'] },
               error: null,

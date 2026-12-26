@@ -42,7 +42,7 @@ describe('every child a test starts has a named locale', () => {
   });
 
   it('the shared setup applies it, so every spawned child inherits it', () => {
-    expect(readFileSync(join(ROOT, 'tests/setup.ts'), 'utf8')).toMatch(
+    expect(readFileSync(join(ROOT, 'tests/setupProcess.ts'), 'utf8')).toMatch(
       /Object\.assign\(process\.env, childLocale\(process\.env, process\.platform\)\)/
     );
     expect(process.env.LC_ALL || process.env.LANG).toBeTruthy();
@@ -106,7 +106,7 @@ describe('a local run names a missing owned temp folder before it starts', () =>
 
   it('vitest.config.ts runs it once before any file', () => {
     expect(readFileSync(join(ROOT, 'vitest.config.ts'), 'utf8')).toMatch(
-      /globalSetup:\s*\[\s*'tests\/helpers\/ownedScratch\.ts'\s*\]/
+      /globalSetup:\s*\[\s*'tests\/helpers\/ownedScratch\.ts'/
     );
   });
 });

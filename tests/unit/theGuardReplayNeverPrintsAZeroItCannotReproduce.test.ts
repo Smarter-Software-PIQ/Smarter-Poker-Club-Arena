@@ -363,7 +363,9 @@ describe('a database that does not answer ends the read, with its own exit code'
       env: {
         ...process.env,
         GUARD_PSQL_RAW: psql,
-        GUARD_DB_WALL_SECONDS: '1',
+        // only the read that hangs on purpose may meet the wall clock: a busy Mac takes over a second to start a script it
+        // has never run (seen 2026-12-25), and a 1 s wall turned three answering reads into "no answer"
+        GUARD_DB_WALL_SECONDS: '30',
         GUARD_DB_BACKOFF_SECONDS: '0',
         ...env,
       },
@@ -374,13 +376,14 @@ describe('a database that does not answer ends the read, with its own exit code'
     const count = join(work, 'hang.count');
     const t0 = Date.now();
     const r = read(fake('hang', `echo x >> ${count}\nsleep 600`), {
+      GUARD_DB_WALL_SECONDS: '5',
       GUARD_DB_UNREACHABLE_MARK: join(work, 'mark'),
     });
     expect(r.status).toBe(76);
-    expect(Date.now() - t0).toBeLessThan(30_000);
+    expect(Date.now() - t0).toBeLessThan(45_000);
     expect(readFileSync(count, 'utf8').trim().split('\n')).toHaveLength(3);
     expect(r.stderr).toContain('DATABASE UNREACHABLE after 3 attempts');
-    expect(readFileSync(join(work, 'mark'), 'utf8')).toContain('no answer in 1 s');
+    expect(readFileSync(join(work, 'mark'), 'utf8')).toContain('no answer in 5 s');
     expect(r.stdout).toBe('');
   }, 60_000);
 
@@ -427,9 +430,9 @@ describe('a database that does not answer ends the read, with its own exit code'
     expect(sh).toMatch(
       /if \[ -e "\$GUARD_DB_UNREACHABLE_MARK" \]; then echo "DATABASE UNREACHABLE[^\n]*exit 76; fi; exit \$rc' EXIT/
     );
-    // the read-only session and the statement timeout stay on every read
+    // the read-only transaction and the statement timeout stay on every read
     expect(sh).toMatch(
-      /q\(\) \{ \$GUARD_PSQL .*SET default_transaction_read_only = on; SET statement_timeout = '300s';/
+      /q\(\) \{ \$GUARD_PSQL .*-c "BEGIN READ ONLY" -c "SET LOCAL statement_timeout = '300s'" -c "\$1" -c "ROLLBACK"/
     );
   });
 });

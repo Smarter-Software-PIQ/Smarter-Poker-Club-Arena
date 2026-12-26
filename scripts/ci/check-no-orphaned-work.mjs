@@ -187,6 +187,41 @@ function isShallow() {
   }
 }
 
+/**
+ * COMPLETE MAIN'S HISTORY, ONCE FOR THE LIFE OF THE CLONE (2026-12-25).
+ *
+ * This was `git fetch --deepen 250 origin`: every branch head (about 1,500),
+ * and a repository that is still shallow afterwards. Every worktree of a clone
+ * shares one .git/shallow, so on the shared Mac clone, which carried a single
+ * boundary commit from August, EVERY push of EVERY agent paid for that fetch
+ * (about five minutes measured), and it never settled the question: five of the
+ * six protected commits were "not present in this clone" and went unchecked,
+ * with all six sitting on main.
+ *
+ * Only main's ancestry is asked about, so only main is fetched, and it is
+ * fetched whole. The clone is then not shallow, the answer below is a real one,
+ * and the next push fetches nothing. Measured on that clone: 4.5 s, once.
+ * A partial clone keeps its own blob filter; a full clone is never turned into
+ * a partial one.
+ */
+function completeHistory() {
+  let filter = '';
+  try {
+    execSync('git config --get remote.origin.promisor', { stdio: 'ignore' });
+    filter = ' --filter=blob:none';
+  } catch {
+    /* not a partial clone */
+  }
+  try {
+    execSync(`git fetch --quiet --no-tags --unshallow${filter} origin main`, {
+      stdio: 'ignore',
+      timeout: 120_000,
+    });
+  } catch {
+    /* offline, no remote or too slow: still shallow, so classified as unverifiable */
+  }
+}
+
 let deepened = false;
 
 for (const entry of pinned) {
@@ -220,17 +255,11 @@ for (const entry of pinned) {
   // had never left main. Every agent working from a shallow checkout - which is
   // most of them, and CI - would hit this.
   //
-  // So: deepen once per invocation, and re-ask. Running `git fetch --deepen 250`
-  // inside the loop without a guard caused N separate network fetches on fresh
-  // shallow worktrees when multiple pinned commits sat beyond the shallow cut.
+  // So: complete the history once, and re-ask (completeHistory below).
   if (isShallow()) {
     if (!deepened) {
       deepened = true;
-      try {
-        execSync('git fetch --quiet --deepen 250 origin', { stdio: 'ignore' });
-      } catch {
-        /* offline or no remote: fall through, we will classify as unverifiable */
-      }
+      completeHistory();
       _recent = null;
     }
     try {

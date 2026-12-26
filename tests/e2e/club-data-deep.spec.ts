@@ -606,7 +606,7 @@ test('keeps Cashier, Players and Club Data realtime connected with tools open an
       prefixes: [
         'realtime:club-members-sync-',
         'realtime:club-roster-wallet:',
-        'realtime:club-members-audit-',
+        'realtime:player-history:',
       ],
     },
     {

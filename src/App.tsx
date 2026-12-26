@@ -220,6 +220,7 @@ const ClubChangeHistoryPage = lazyWithRetry(() => import('./pages/club/ClubChang
 const ClubMemberDoor = lazyWithRetry(() => import('./pages/ClubMemberDoor'));
 const PlayerStatisticsPage = lazyWithRetry(() => import('./pages/PlayerStatisticsPage'));
 const PromoVaultPage = lazyWithRetry(() => import('./pages/PromoVaultPage'));
+const ChipReviewPage = lazyWithRetry(() => import('./pages/ChipReviewPage'));
 const DiamondWheelPage = lazyWithRetry(() => import('./pages/DiamondWheelPage'));
 const ClubWheelOperationsPage = lazyWithRetry(() => import('./pages/club/ClubWheelOperationsPage'));
 const DiamondGamesPage = lazyWithRetry(() => import('./pages/DiamondGamesPage'));
@@ -1590,8 +1591,8 @@ function FullApp() {
                   path="data"
                   element={
                     <AuthGuard>
-                      <PageErrorBoundary pageName="Club Data">
-                        <LegacyClubToolRedirect destination="data" toolName="Club Data" />
+                      <PageErrorBoundary pageName="Data">
+                        <LegacyClubToolRedirect destination="data" toolName="Data" />
                       </PageErrorBoundary>
                     </AuthGuard>
                   }
@@ -1601,7 +1602,7 @@ function FullApp() {
                   element={
                     <AuthGuard>
                       <ClubMemberGuard>
-                        <PageErrorBoundary pageName="Club Data">
+                        <PageErrorBoundary pageName="Data">
                           <ClubDataGuard>
                             {(scope) => <ClubDataSimplePage authorizedScope={scope} />}
                           </ClubDataGuard>
@@ -1906,6 +1907,16 @@ function FullApp() {
                           <PromoVaultPage />
                         </PageErrorBoundary>
                       </ClubMemberGuard>
+                    </AuthGuard>
+                  }
+                />
+                <Route
+                  path="chip-review/:caseId"
+                  element={
+                    <AuthGuard>
+                      <PageErrorBoundary pageName="Chip Dump Review">
+                        <ChipReviewPage />
+                      </PageErrorBoundary>
                     </AuthGuard>
                   }
                 />

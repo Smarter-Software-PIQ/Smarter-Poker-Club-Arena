@@ -18,7 +18,11 @@ import { useState } from 'react';
 import { act, cleanup, createEvent, fireEvent, render } from '@testing-library/react';
 import SeatSlot from '../src/components/table/SeatSlot';
 import { PotDisplay } from '../src/components/table/PotDisplay';
-import { CHIP_HOLD_MS, useHoldToSwitchChipDisplay } from '../src/hooks/useHoldToSwitchChipDisplay';
+import {
+  CHIP_HOLD_MS,
+  chipAmountAt,
+  useHoldToSwitchChipDisplay,
+} from '../src/hooks/useHoldToSwitchChipDisplay';
 
 const seatTap = vi.fn();
 const note = vi.fn();
@@ -252,6 +256,21 @@ describe('everything that is not a press on a figure is left alone', () => {
     );
   });
 
+  it('the dock hide button is painted over the average stack, and the figure wins there', () => {
+    const dock = document.createElement('div');
+    dock.className = 'tournament-dock';
+    dock.innerHTML =
+      '<button class="tournament-dock__line--toggle"></button>' +
+      '<div class="tournament-dock__seg--avg">Avg 15K</div><button class="other"></button>';
+    const avg = dock.querySelector('.tournament-dock__seg--avg')!;
+    avg.getBoundingClientRect = () => new DOMRect(100, 100, 60, 20);
+    const hide = dock.querySelector('.tournament-dock__line--toggle')!;
+    expect(chipAmountAt(dock, hide, 130, 110)).toBe(true);
+    // One pixel outside the figure it is the hide button again.
+    expect(chipAmountAt(dock, hide, 130, 121)).toBe(false);
+    expect(chipAmountAt(dock, dock.querySelector('.other')!, 130, 110)).toBe(false);
+  });
+
   it('a right-click still opens the note', () => {
     const { $ } = setup();
     fireEvent.pointerDown($('.seat'), point(110, { button: 2 }));
@@ -286,12 +305,17 @@ describe('everything that is not a press on a figure is left alone', () => {
   });
 });
 
-it('the table throws the one stack-display setting from the press', () => {
+it('the table switches its own kind of choice, and asks through the one path', () => {
   const page = readFileSync(resolve(__dirname, '../src/pages/TablePage.tsx'), 'utf8');
   expect(page).toMatch(
-    /useHoldToSwitchChipDisplay\(\s*\(\) => void toggleV8Setting\('show_stack_in_bb'\)\s*\)/
+    /const bbKey = stackDisplayKey\(Boolean\(tableState\.isTournament \|\| tableState\.tournamentId\)\)/
   );
-  expect(page).toMatch(/ref=\{pageRootRef\}\s*\{\.\.\.holdToSwitchChipDisplay\}/);
+  expect(page).toMatch(/onSwitch: \(\) => void toggleV8Setting\(bbKey\)/);
+  expect(page).toMatch(/askFirst: v8Settings\.confirm_bb_switch/);
+  expect(page).toMatch(/ref=\{pageRootRef\}\s*\{\.\.\.chipDisplaySwitch\.handlers\}/);
+  expect(page).toMatch(/\{chipDisplaySwitch\.prompt\}/);
+  // Reading or switching one named choice at a table is how the two would merge again.
+  expect(page).not.toMatch(/v8Settings\.show_stack_in_bb\b|toggleV8Setting\('show_stack_in_bb/);
 });
 
 it('a pot figure never breaks onto a second line, in chips or BB', () => {

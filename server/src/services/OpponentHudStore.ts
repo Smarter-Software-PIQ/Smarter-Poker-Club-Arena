@@ -51,6 +51,8 @@ import {
   type HudStreet,
   type OpponentHudProfile,
 } from '../engine/opponentHud/OpponentHudProfile.js';
+import { validShownJams } from '../engine/opponentHud/ShownJamRecord.js';
+import type { ShownJamsField } from '../engine/opponentHud/ShownJamDecision.js';
 import {
   OPPONENT_HUD_OPTION,
   buildHudPacket,
@@ -177,6 +179,8 @@ export const HUD_LIVE_SNAPSHOT_FAMILIES: readonly HudFamily[] = ['plo4', 'plo5']
  */
 export const HUD_NLH_RIVER_CONSUMERS: readonly string[] = [
   'holdemRiverBluffIsPricedOnPeople',
+  // sweep41 2026-12-25 (default off): the opening bluff reads the same sized river record
+  'holdemOpeningBluffIsPriced',
   'holdemFacingBetIsTwoSidedAndRecencyPriced',
   // holdem-honest-v2 2026-12-08: the facing bet priced on his own evidence (HUD honesty/value shift)
   'holdemFacingBetIsPlannedOnOwnEvidence',
@@ -191,6 +195,8 @@ export const HUD_NLH_RIVER_CONSUMERS: readonly string[] = [
  */
 export const HUD_NLH_TURN_CONSUMERS: readonly string[] = [
   'holdemTurnBluffIsPricedOnPeople',
+  // sweep41 2026-12-25 (default off): the opening bluff reads the same sized turn record
+  'holdemOpeningBluffIsPriced',
   'holdemFacingBetIsTwoSidedAndRecencyPriced',
   // holdem-honest-v2 2026-12-08: the facing bet priced on his own evidence (HUD honesty/value shift)
   'holdemFacingBetIsPlannedOnOwnEvidence',
@@ -223,6 +229,14 @@ export const HUD_NLH_PREFLOP_CONSUMERS: readonly string[] = ['holdemCashAdaptati
 export const HUD_NLH_TOURNAMENT_CONSUMERS: readonly string[] = [
   'holdemTournamentPostflopParityIsPriced',
   'holdemTournamentShortStackAndBountyIsPriced',
+];
+/**
+ * THE SHOWN RE-JAM RECORD's reader (rejam38, 2026-12-25): while this option is active (on, shadow, on_shadow, or an
+ * active split trial) the store is maintained and a Hold'em tournament preflop decision facing ONE all-in opponent
+ * carries that opponent's 18 shown re-jam counts (shownJamsSnapshotField). Off: nothing attaches (byte-identical {}).
+ */
+export const HUD_SHOWN_JAM_CONSUMERS: readonly string[] = [
+  'holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams',
 ];
 /**
  * Omaha lifetime HUD consumers (X-C4): while any of these options is active (on, shadow, on_shadow, or an active
@@ -331,6 +345,9 @@ export interface OpponentHudStoreDeps {
   /** Production Alerts (engine_alerts -> operational_alert_events; never a phone page): raise or resolve one named
    *  condition. Optional; absent, conditions are counted only. */
   alert?(name: HudAlertName, firing: boolean, summary: string): void;
+  /** Is the condition open in Production Alerts now, whichever process raised it? Optional; absent, only this
+   *  process's own raises are known. */
+  alertIsOpen?(name: HudAlertName): boolean;
   now(): number;
   warn?(message: string): void;
   /** pause used by the catch-up rate limit (tests inject a recorder); absent, a real unref'd timer */
@@ -567,6 +584,15 @@ export class OpponentHudStore {
   /** True while armed and an NLH tournament HUD consumer is active (preflop/flop/turn/river NLH tournaments). */
   nlhTournamentConsumer(): boolean {
     return this.horseArmedState && this.nlhTournamentConsumerState;
+  }
+  /** the shown re-jam record's reader (HUD_SHOWN_JAM_CONSUMERS) is active */
+  private shownJamConsumerState = false;
+  setShownJamConsumer(on: boolean): void {
+    this.shownJamConsumerState = on === true;
+  }
+  /** True while the profiles are maintained and the shown re-jam record's reader is active. */
+  shownJamConsumer(): boolean {
+    return this.armedState && this.shownJamConsumerState;
   }
   /** True while armed and any NLH HUD consumer (cash or tournament) is active. */
   anyNlhConsumer(): boolean {
@@ -1880,8 +1906,17 @@ export class OpponentHudStore {
     this.alertTimer = null;
   }
 
+  /** An earlier process raised it and stopped before its condition cleared: this one must still resolve it. */
+  private leftOpen(name: HudAlertName): boolean {
+    try {
+      return this.deps.alertIsOpen?.(name) === true;
+    } catch {
+      return false;
+    }
+  }
+
   private setAlert(name: HudAlertName, firing: boolean, summary: string): void {
-    if (firing === this.alerting.has(name)) return;
+    if (firing === this.alerting.has(name) && (firing || !this.leftOpen(name))) return;
     if (firing) this.alerting.add(name);
     else this.alerting.delete(name);
     noteFire(firing ? 'opponent_hud_alert_raised' : 'opponent_hud_alert_resolved');
@@ -2232,9 +2267,14 @@ let lastOmahaOptOn = false;
 let lastTrialOption: string | null = null;
 type HudAlertSink = (name: HudAlertName, firing: boolean, summary: string) => void;
 let alertSink: HudAlertSink | null = null;
+let alertOpenReader: ((name: HudAlertName) => boolean) | null = null;
 /** index.ts wires the Production Alerts route (engine_alerts, page false) here, in the main process. */
-export function setOpponentHudAlertSink(sink: HudAlertSink | null): void {
+export function setOpponentHudAlertSink(
+  sink: HudAlertSink | null,
+  isOpen: ((name: HudAlertName) => boolean) | null = null
+): void {
   alertSink = sink;
+  alertOpenReader = isOpen;
 }
 /** the family a DECISION reads this game under (plo4, plo5, nlh), or null: every decision-facing field goes by it */
 const familyOf = (variant: unknown): HudReadFamily | null => familyForVariant(variant);
@@ -2280,6 +2320,52 @@ export function warmOpponentRecordPlayers(userIds: readonly string[], event: Hud
     for (const fam of HUD_FAMILIES) shared.warm(userIds, fam, event);
   } catch {
     /* never into an entry path */
+  }
+}
+
+/**
+ * THE JAMMER'S SHOWN RE-JAM RECORD's snapshot field (holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams):
+ * `{ shownJams: { [the all-in opponent]: 18 counts } }` for a No Limit Hold'em TOURNAMENT preflop decision in which
+ * exactly one opponent is left in the hand and he is all in, while the option is not off and his warm lifetime
+ * profile holds a record; `{}` otherwise (the snapshot is then byte-identical). Derived counts only: no card, no
+ * identity flag. Main thread, no database call, never throws.
+ */
+export function shownJamsSnapshotField(
+  gs: {
+    gameVariant?: unknown;
+    gameMode?: unknown;
+    tournament?: unknown;
+    stage?: unknown;
+    players?: readonly {
+      user_id?: string;
+      is_folded?: boolean;
+      is_sitting_out?: boolean;
+      is_all_in?: boolean;
+    }[];
+  },
+  heroId: string
+): { shownJams?: ShownJamsField } {
+  try {
+    if (!shared || !shared.shownJamConsumer()) return {};
+    if (familyOf(gs.gameVariant) !== 'nlh') return {};
+    if (gs.gameMode !== 'tournament' && !gs.tournament) return {};
+    if (String(gs.stage ?? 'preflop') !== 'preflop') return {};
+    const others = (gs.players ?? []).filter(
+      (p) =>
+        p &&
+        p.user_id !== heroId &&
+        p.is_folded !== true &&
+        !(p.is_sitting_out === true && p.is_all_in !== true)
+    );
+    if (others.length !== 1) return {};
+    const jammer = others[0]!;
+    if (jammer.is_all_in !== true || typeof jammer.user_id !== 'string') return {};
+    const record = shared.profile(jammer.user_id, 'nlh')?.sj;
+    if (!validShownJams(record)) return {};
+    noteFire('opponent_hud_shown_jams_attached');
+    return { shownJams: { [jammer.user_id]: [...record] } };
+  } catch {
+    return {};
   }
 }
 
@@ -2513,6 +2599,7 @@ function applyHudConsumerFlags(
   const nlhFlopOn = isHudConsumerActive(states, HUD_NLH_FLOP_CONSUMERS, trialOpt);
   const nlhPreflopOn = isHudConsumerActive(states, HUD_NLH_PREFLOP_CONSUMERS, trialOpt);
   const nlhTourneyOn = isHudConsumerActive(states, HUD_NLH_TOURNAMENT_CONSUMERS, trialOpt);
+  const shownJamOn = isHudConsumerActive(states, HUD_SHOWN_JAM_CONSUMERS, trialOpt);
   const recordOn = isHudConsumerActive(
     states,
     [OPPONENT_RECORD_OPTION, 'opponentWagerFrequencyPricesTheCall'],
@@ -2526,8 +2613,12 @@ function applyHudConsumerFlags(
   store.setNlhFlopConsumer(nlhFlopOn);
   store.setNlhPreflopConsumer(nlhPreflopOn);
   store.setNlhTournamentConsumer(nlhTourneyOn);
+  store.setShownJamConsumer(shownJamOn);
   store.setRecordReason(recordOn);
-  store.setArmed(omahaOn || nlhRiverOn || nlhTurnOn || nlhFlopOn || nlhPreflopOn || nlhTourneyOn);
+  // the shown re-jam reader keeps the profiles maintained too; it turns on no packet (each packet has its own flag)
+  store.setArmed(
+    omahaOn || nlhRiverOn || nlhTurnOn || nlhFlopOn || nlhPreflopOn || nlhTourneyOn || shownJamOn
+  );
 }
 
 /** Arm or disarm from the switch reading the workers get (lane.ts) and optional active split-trial option: armed
@@ -2557,6 +2648,7 @@ export function armOpponentHudFromSwitch(
     shared?.setNlhFlopConsumer(false);
     shared?.setNlhPreflopConsumer(false);
     shared?.setNlhTournamentConsumer(false);
+    shared?.setShownJamConsumer(false);
     shared?.setRecordReason(false);
     shared?.setArmed(false);
   }
@@ -2817,6 +2909,7 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
       // through the engine wiring, never imports an alert module (HorseDecisionClosure.test.ts).
       alertSink?.(name, firing, summary);
     },
+    alertIsOpen: (name) => alertOpenReader?.(name) === true,
     upsert: bindToProcessRootPreservingBackgroundLane(async (rows, signal) =>
       inHudBackgroundLane(async () => {
         const { data, error } = await (await client())

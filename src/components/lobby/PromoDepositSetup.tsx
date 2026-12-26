@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import { mobileNumber, phoneWords, promoChips } from '../../lib/promoCampaigns';
+import { engineError, mobileNumber, phoneWords, promoChips } from '../../lib/promoCampaigns';
 import './ClubPromotions.css';
 
 interface HostView {
@@ -82,6 +82,8 @@ const PromoDepositSetup = forwardRef<
     if (enabled && !number) return setNote('Enter Your Mobile Number With Its Area Code First');
     if (!(award >= 1 && award <= view.ceiling))
       return setNote(`Set The Most Bonus From 1 To ${promoChips(view.ceiling)} Chips`);
+    if (Math.round(award * 100) !== Number((award * 100).toFixed(6)))
+      return setNote('Use No More Than Two Decimals For The Most Bonus');
     setSaving(true);
     setNote('Saving');
     try {
@@ -99,8 +101,8 @@ const PromoDepositSetup = forwardRef<
           : 'The Bonus Is Off And Hidden'
       );
       onSaved();
-    } catch {
-      if (live.current) setNote('Your Change Was Not Saved. Please Try Again.');
+    } catch (error) {
+      if (live.current) setNote(engineError(error));
     } finally {
       if (live.current) setSaving(false);
     }

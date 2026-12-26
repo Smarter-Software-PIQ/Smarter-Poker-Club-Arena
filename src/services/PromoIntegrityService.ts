@@ -101,3 +101,121 @@ export async function releasePromoIntegrityCase(caseId: string, reason: string) 
     throw new Error(data?.error || 'Source Review Could Not Be Confirmed');
   return data;
 }
+
+export interface ChipDumpAssociation {
+  associated: boolean;
+  friends_associated: boolean;
+  referrals_associated: boolean;
+  friends: string;
+  referrals: string;
+  summary: string;
+  items: string[];
+}
+
+export interface ChipDumpHandReplayPayload {
+  row: Record<string, unknown>;
+  private_hole_cards: Record<string, unknown[]>;
+  discarded_cards: Record<string, unknown>;
+}
+
+export interface ChipDumpReview {
+  case_id: string;
+  hand_id?: string | null;
+  club_id: string;
+  club_name: string | null;
+  table_name: string | null;
+  loser_id: string;
+  loser: string | null;
+  winner_id: string;
+  winner: string | null;
+  amount: number;
+  promo_before: number | null;
+  promo_lost?: number | null;
+  held: number;
+  created_at: string;
+  status: 'pending' | 'released' | 'confirmed';
+  decided_at: string | null;
+  between_them: { case_id: string; created_at: string; loser_id: string; amount: number }[];
+  association?: ChipDumpAssociation | null;
+  hand_replay?: ChipDumpHandReplayPayload | null;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function parseChipDumpAssociation(raw: unknown): ChipDumpAssociation | null {
+  if (!isPlainRecord(raw)) return null;
+  return {
+    associated: raw.associated === true,
+    friends_associated: raw.friends_associated === true,
+    referrals_associated: raw.referrals_associated === true,
+    friends: typeof raw.friends === 'string' && raw.friends.trim() ? raw.friends.trim() : 'No',
+    referrals:
+      typeof raw.referrals === 'string' && raw.referrals.trim() ? raw.referrals.trim() : 'No',
+    summary:
+      typeof raw.summary === 'string' && raw.summary.trim()
+        ? raw.summary.trim()
+        : raw.associated === true
+          ? 'Associated'
+          : 'No Friend Or Referral Association Found',
+    items: Array.isArray(raw.items)
+      ? raw.items.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
+      : [],
+  };
+}
+
+function parseChipDumpHandReplay(raw: unknown): ChipDumpHandReplayPayload | null {
+  if (!isPlainRecord(raw) || !isPlainRecord(raw.row)) return null;
+  const privateCards: Record<string, unknown[]> = {};
+  if (isPlainRecord(raw.private_hole_cards)) {
+    for (const [uid, cards] of Object.entries(raw.private_hole_cards)) {
+      if (Array.isArray(cards)) privateCards[uid] = cards;
+    }
+  }
+  const discardedCards: Record<string, unknown> = isPlainRecord(raw.discarded_cards)
+    ? raw.discarded_cards
+    : {};
+  return {
+    row: raw.row,
+    private_hole_cards: privateCards,
+    discarded_cards: discardedCards,
+  };
+}
+
+/** The one hand a chip dump message is about. The server decides who may read it. */
+export async function readChipDumpReview(caseId: string, signal?: AbortSignal) {
+  if (!isUUID(caseId)) throw new Error('This Review Is Not Available To You');
+  const { data, error } = await runWithRequestDeadline(
+    (requestSignal) =>
+      supabase.rpc('fn_ca_chip_dump_review', { p_case: caseId }).abortSignal(requestSignal),
+    { signal }
+  );
+  if (error) throw error;
+  if (data?.success !== true || data.case_id !== caseId)
+    throw new Error(data?.error || 'This Review Could Not Be Read');
+  if (
+    !['pending', 'released', 'confirmed'].includes(data.status) ||
+    !Array.isArray(data.between_them)
+  )
+    throw new Error('This Review Could Not Be Read');
+  return {
+    ...data,
+    amount: amount(data.amount),
+    held: amount(data.held),
+    promo_before: data.promo_before == null ? null : amount(data.promo_before),
+    promo_lost: data.promo_lost == null ? null : amount(data.promo_lost),
+    association: parseChipDumpAssociation(data.association),
+    hand_replay: parseChipDumpHandReplay(data.hand_replay),
+  } as ChipDumpReview;
+}
+/** The chips stay on hold for good. A release can still undo it. */
+export async function confirmChipDump(caseId: string) {
+  if (!isUUID(caseId)) throw new Error('This Review Is Not Available To You');
+  const { data, error } = await runWithRequestDeadline((signal) =>
+    supabase.rpc('fn_ca_chip_dump_confirm', { p_case: caseId }).abortSignal(signal)
+  );
+  if (error) throw error;
+  if (data?.success !== true || data.case_id !== caseId)
+    throw new Error(data?.error || 'The Decision Could Not Be Saved');
+}

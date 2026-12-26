@@ -1,0 +1,3 @@
+# tests/engine-tests-are-dealt-by-time.law.test.ts
+
+2026-12-25: an engine pull request took 24 to 30 minutes to merge. Its slowest engine shard took a median of 24 minutes over nine runs, although files were already dealt by measured time: there were too few machines, a stale table, and one timing law of 190 cases that runs alone for 490 to 867 seconds. The law reads the real workflow and files and pins that every server test file is in exactly one shard of exactly one pass at the workflow's own count, that a new file is placed by itself, that no file that runs alone is longer than a shard's fair share, that every money suite is on one shard that exists, has its tools and is not repeated, and that the time table is refreshed only from runs whose every shard passed.

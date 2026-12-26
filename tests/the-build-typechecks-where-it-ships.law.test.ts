@@ -84,12 +84,14 @@ describe('the build typechecks where it ships', () => {
       .map(([name]) => name);
     expect(buildOwners).toEqual(['build', 'css-beats-build', 'css-beats-e2e']);
     expect(jobs['css-beats-build'].if).toBe(
-      `${jobs['css-beats-e2e'].if} && needs.changes.outputs.server == 'true'`
+      `${jobs['css-beats-e2e'].if} && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'`
     );
     expect(
       jobs['css-beats-e2e'].steps.find((step: { run?: string }) => step.run === 'npm run build:ci')
         .if
-    ).toBe("needs.changes.outputs.server != 'true'");
+    ).toBe(
+      "needs.changes.outputs.server != 'true' || needs.changes.outputs.listed_client_only == 'true'"
+    );
     // The one plain `npm run build` in ci.yml is the SERVER build (server/package.json, a different program
     // from this client build), which the Server Engine job runs exactly as the engine prequalification does
     // (tests/the-pull-request-builds-what-ships.law.test.ts). No client job may run the plain build.

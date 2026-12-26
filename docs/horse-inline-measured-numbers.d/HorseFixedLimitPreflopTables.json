@@ -1,0 +1,9 @@
+{
+  "source": "src/engine/HorseFixedLimitPreflopTables.ts",
+  "measured": {
+    "FIXED_LIMIT_STRENGTH_AT_TOP_SHARE": {
+      "whose": "cards",
+      "measures": "Decision strength at the top k percent of hands, k = 0..100."
+    }
+  }
+}

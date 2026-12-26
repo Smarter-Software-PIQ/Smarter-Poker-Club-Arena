@@ -12,6 +12,13 @@ spec.loader.exec_module(mod)
 
 
 class DailySelection(unittest.TestCase):
+    def setUp(self):
+        # The tournament load check has its own class below.
+        answer = {'answer': 'none', 'detail': '', 'blocking': False, 'refuse': False}
+        load = patch.object(mod, 'tournament_load', return_value=answer)
+        load.start()
+        self.addCleanup(load.stop)
+
     def test_chicago_cutoff_tracks_dst(self):
         for day, hour in [('2026-11-07', 9), ('2026-07-01', 8)]:
             value = datetime.fromtimestamp(mod.cutoff(day), timezone.utc)
@@ -283,6 +290,71 @@ class DailySelection(unittest.TestCase):
 
     def test_status_query_reads_the_description(self):
         self.assertIn('context state description createdAt targetUrl', open(ROOT / 'scripts/ci/select-daily-engine.py').read())
+
+class TournamentLoad(unittest.TestCase):
+    """A build measured slower than the engine it would replace is not selected."""
+    NEW, OLD, SERVING = 'b' * 40, 'a' * 40, 'c' * 40
+
+    def status(self, state, serving=None, context='tournament-load/compared'):
+        return {'context': context, 'state': state,
+                'description': f'SLOWER vs {serving or self.SERVING}: delay 82 ms (2), add-on 16 s (15), missed 0 (0)'}
+
+    def read(self, answer, policy='{"slower": "refuse"}'):
+        file = types.SimpleNamespace(read_text=lambda: policy)
+        with patch.object(mod, 'TOURNAMENT_LOAD_POLICY', file), patch.object(mod, 'api', side_effect=answer):
+            return mod.tournament_load('o/r', self.NEW, self.SERVING)
+
+    def test_only_a_slower_answer_against_this_serving_engine_refuses(self):
+        for rows, answer, refuse in [
+                ([self.status('failure')], 'slower', True),
+                ([self.status('success')], 'as fast', False),
+                ([self.status('error')], 'could not tell', False),
+                ([self.status('failure', serving='d' * 40)], 'another serving engine', False),
+                ([self.status('failure', context='backup-engine/certified')], 'none', False),
+                ([], 'none', False),
+                # GitHub lists the newest first: a later answer replaces an earlier one.
+                ([self.status('success'), self.status('failure')], 'as fast', False)]:
+            got = self.read([rows])
+            self.assertEqual((got['answer'], got['refuse']), (answer, refuse))
+
+    def test_what_cannot_be_read_never_refuses(self):
+        gone = mod.subprocess.CalledProcessError(1, 'gh')
+        self.assertEqual((self.read(gone)['answer'], self.read(gone)['refuse']), ('unreadable', False))
+        self.assertFalse(self.read([{'message': 'Not Found'}])['refuse'])
+        for policy in ('{"slower": "report"}', '{}', 'not json', '[]'):
+            self.assertFalse(self.read([[self.status('failure')]], policy)['refuse'], policy)
+
+    def test_the_selection_steps_past_the_slower_build(self):
+        args = types.SimpleNamespace(repo='o/r', control=self.NEW, serving=self.SERVING)
+        evidence = {'runId': 1, 'rehearsedServingSha': self.SERVING, 'playerReconnectedBothDirections': True,
+                    'rollbackAdoptionSeconds': 9, 'forwardAdoptionSeconds': 7}
+
+        def helper(command, **_):
+            target = command[command.index('--target') + 1]
+            return mod.subprocess.CompletedProcess(command, 0, stdout=mod.json.dumps(
+                {'targetSha': target, 'controlSha': self.NEW}).encode())
+
+        def pick(policy):
+            report = {'cutoffEpoch': 1, 'deferredCandidates': []}
+            answers = {self.NEW: [self.status('failure')], self.OLD: [self.status('success')]}
+            file = types.SimpleNamespace(read_text=lambda: policy)
+            with (patch.object(mod, 'git', side_effect=[self.NEW + '\n' + self.OLD, self.SERVING]),
+                  patch.object(mod, 'statuses', return_value=[(self.NEW, {}), (self.OLD, {})]),
+                  patch.object(mod, 'backup', side_effect=lambda *_: dict(evidence)),
+                  patch.object(mod, 'current_schema', return_value=(True, '', {})),
+                  patch.object(mod, 'TOURNAMENT_LOAD_POLICY', file),
+                  patch.object(mod, 'api', side_effect=lambda path: answers[path.split('/')[4]]),
+                  patch.object(mod.subprocess, 'run', side_effect=helper)):
+                mod.select(args, report)
+            return report
+
+        refused = pick('{"slower": "refuse"}')
+        self.assertEqual(refused['targetSha'], self.OLD)
+        self.assertEqual(refused['deferredCandidates'][0]['reason'], 'deals tournaments slower than the serving engine')
+        reported = pick('{"slower": "report"}')
+        self.assertEqual(reported['targetSha'], self.NEW)
+        self.assertEqual(reported['tournamentLoad'][0]['answer'], 'slower')
+
 
 if __name__ == '__main__':
     unittest.main()

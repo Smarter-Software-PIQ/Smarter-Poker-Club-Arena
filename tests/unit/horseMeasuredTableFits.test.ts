@@ -34,6 +34,16 @@ import { targetsOf } from '../../scripts/ops/horse-measured-table-drift.mjs';
 const tmp = (): string => mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'fits-'));
 
 describe('the pulls are read-only and carry no unshown card', () => {
+  it('a stored river prior is reproduced by the rule it was counted with, and every later refit by the right one', () => {
+    for (const id of ['holdem-facing-bet-people-prior', 'holdem-facing-bet-people-prior-recent']) {
+      const { from, to } = MEASURED_TABLE_FITS[id].originalWindow;
+      const args = (w: { from: string; to: string }) =>
+        JSON.stringify(MEASURED_TABLE_FITS[id].steps({ ...w, work: '/scratch', version: 'x' }));
+      expect(args({ from, to }), id).toContain('--clock-seat-stays');
+      expect(args({ from, to: '2027-01-05T06:00:00Z' }), id).not.toContain('--clock-seat-stays');
+    }
+  });
+
   it('every kind is a single SELECT; cards only for showdown entries with mucked = false', () => {
     for (const [kind, k] of Object.entries(PULL_KINDS) as [string, Record<string, unknown>][]) {
       const sql = (k.sql as (a: string, b: string) => string)(
@@ -231,7 +241,10 @@ describe('the fits and the refit proposal', () => {
     // + what an all-in 4-bet holds at 25 to 40 big blinds in tournaments (nlh32)
     // + the PLO4 river who-continues table by pot size (riverbet31)
     // + the raise-defence priors measured on people only (jamrole36)
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(36);
+    // + the fold share of a sat-out seat facing a bet (seat37)
+    // + the Omaha math core's opponent priors measured on people only (sweepH)
+    // + people's answers to an open in a tournament (pooled42)
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(39);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();

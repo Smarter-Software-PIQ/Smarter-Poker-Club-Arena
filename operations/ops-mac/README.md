@@ -197,6 +197,13 @@ naming the variable, never its value; an accepted key resolves that variable's r
 error does neither. A key is only sent to the production project URL. On 2026-12-10 the service key was
 refused ("Unregistered API key") and nothing noticed until an agent's production test failed on it.
 
+Once per Chicago day it also runs `credential_watch.py` (2026-12-25), which asks GitHub, Hetzner, Vercel,
+Anthropic and Twilio about the credentials in the same file, and lists untracked `.env*` files in the two
+shared checkouts that other accounts on the Mac can read. `CredentialNeedsRenewal` opens when a provider
+refuses a credential twice, or 14 days before the end that GitHub or Vercel gives. `EnvFileReadableByOthers`
+names files and modes, never contents. Each problem has one open row, which closes itself. Hetzner,
+Anthropic and Twilio do not say when a credential ends.
+
 ## Heartbeat deadline and installation proof
 
 `heartbeat_snapshot.py` bounds optional disk, process and queue observations in child processes;

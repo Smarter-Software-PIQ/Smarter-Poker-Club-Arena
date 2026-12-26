@@ -82,7 +82,6 @@ const INVENTORY: Record<string, { count: number; why: string }> = {
     count: 4,
     why: 'list and detail reads (tournaments is not published), a countdown clock, and the tables read (no carrier)',
   },
-  'src/pages/UnionDetailPage.tsx': { count: 1, why: 'online count RPC, no carrier' },
   'src/pages/club/ClubDashboard.tsx': { count: 1, why: '"Updated Xs ago" label clock' },
   'src/pages/club/ClubDataPage.tsx': {
     count: 2,

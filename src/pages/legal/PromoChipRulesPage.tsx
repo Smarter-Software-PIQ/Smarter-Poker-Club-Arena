@@ -9,15 +9,14 @@ const EXAMPLES = [10, 25, 50, 100];
 function PromoExample() {
   const [chips, setChips] = useState(25);
   const chipTarget = chips * 4;
-  const quarter = chips / 4;
   return (
     <section className="arena-case" aria-labelledby="promo-example">
       <h2 className="arena-section-title" id="promo-example">
         How Promo Chips Work
       </h2>
       <p>
-        Promo Chips Are Free Chips To Play With. They Unlock In Four Equal Parts As You Pay Rake And
-        Tournament Fees. The Total Is Four Times The Free Chips You Got.
+        You Get All Your Free Chips Right Away And Can Play With Every One Of Them. To Cash Them
+        Out, Pay Four Times Their Amount In Rake And Tournament Fees.
       </p>
       <h3 id="promo-amount">How Many Free Chips Did You Get?</h3>
       <div className="arena-switch" role="group" aria-labelledby="promo-amount">
@@ -39,30 +38,31 @@ function PromoExample() {
             <span>Your {chips} Free Chips Are Ready To Play.</span>
           </li>
           <li>
-            <b>
-              Every {chips} In Fees Unlocks {quarter}
-            </b>
+            <b>Pay {chipTarget} In Fees</b>
             <span>
-              Four Times In All. At {chipTarget} In Fees, All {chips} Free Chips Are Yours.
+              That Is 4 Times {chips}. Then You Can Cash Out All {chips} Free Chips.
             </span>
           </li>
           <li>
             <b>Then Your Winnings</b>
             <span>
-              After {chipTarget} In Fees, Pay 2 In Fees For Every 1 You Won. Then All Your Winnings
-              Unlock Together.
+              After {chipTarget} In Fees, Pay 2 In Fees For Every 1 You Won. Then You Can Cash Out
+              All Your Winnings.
             </span>
+          </li>
+          <li>
+            <b>Wait 14 Days</b>
+            <span>Cashouts Open 14 Days After You Signed Up.</span>
           </li>
         </ol>
         <p className="promo-total">
-          <strong>{chips} In Fees</strong> Unlocks Your First <strong>{quarter} Chips</strong>. What
-          Is Unlocked Never Locks Again.
+          <strong>{chipTarget} In Fees</strong> Lets You Cash Out All{' '}
+          <strong>{chips} Free Chips</strong>.
         </p>
         <h3>Example</h3>
         <p>
-          You Get {chips} Free Chips And Win 100. Pay {chips} In Fees And {quarter} Of The Free
-          Chips Unlock. At {chipTarget} In Fees All {chips} Are Unlocked. Pay 200 More And The 100
-          You Won Unlocks Too.
+          You Get {chips} Free Chips And Win 100. Pay {chipTarget} In Fees And You Can Cash Out The{' '}
+          {chips} Free Chips. Pay 200 More And You Can Cash Out The 100 You Won Too.
         </p>
       </div>
     </section>
@@ -88,13 +88,13 @@ export default function PromoChipRulesPage() {
             target: '#promo-amount',
           },
           {
-            title: 'Read The Three Steps',
-            body: 'Play Right Away. Each Quarter Of The Fees Unlocks A Quarter Of The Free Chips. After That, Twice Your Winnings In Fees Unlocks What You Won.',
+            title: 'Read The Steps',
+            body: 'Play Right Away. Pay 4 Times Your Free Chips In Fees To Cash Them Out, Then Twice Your Winnings In Fees To Cash Out What You Won.',
             target: '.promo-steps',
           },
           {
             title: 'Check Your Progress',
-            body: 'Open Wallet, Select Wallets And Tap Check Promo Progress In Your Club.',
+            body: 'Open Wallet And Select Wallets. Your Promo Progress Is At The Top.',
             target: '#promo-wallet',
           },
         ]}
@@ -121,7 +121,7 @@ export default function PromoChipRulesPage() {
               More Questions
             </h2>
             <details>
-              <summary className="arena-ledger-row">Are My Own Chips Locked?</summary>
+              <summary className="arena-ledger-row">Do My Own Chips Need Fees?</summary>
               <p>
                 No Fees Are Needed On Your Own Chips, Deposits Or Rakeback, And They Are Used First
                 When You Play. If You Have Ever Had Free Chips, Your First Cashout Opens 14 Days
@@ -131,25 +131,25 @@ export default function PromoChipRulesPage() {
             <details>
               <summary className="arena-ledger-row">Do Free Chips Expire?</summary>
               <p>
-                Locked Free Chips Expire After 30 Days. Maintenance Time Does Not Count Against You.
-                If You Have Deposited 25 Chips Or More, Locked Winnings Do Not Expire. If You Have
-                Not, They Expire After 30 Days Without Playing.
+                Free Chips You Cannot Cash Out Yet Expire After 30 Days. Maintenance Time Does Not
+                Count Against You. If You Have Deposited 25 Chips Or More, Winnings From Them Do Not
+                Expire. If You Have Not, Those Winnings Expire After 30 Days Without Playing.
               </p>
             </details>
             <details>
               <summary className="arena-ledger-row">What If I Lose Some Chips?</summary>
               <p>
-                The Fee Numbers Stay The Same. If You Lose All The Free Chips And Their Locked
-                Winnings, That Promo Is Over. If One Chip Or Less Is Left Of A Promo You Mostly
-                Lost, It Goes Back And The Promo Closes.
+                The Fee Numbers Stay The Same. If You Lose All The Free Chips And What You Won With
+                Them, That Promo Is Over. If One Chip Or Less Is Left Of A Promo You Mostly Lost, It
+                Goes Back And The Promo Closes.
               </p>
             </details>
             <details>
               <summary className="arena-ledger-row">Can I Give Up A Promo?</summary>
               <p>
-                Yes. In Your Wallet, Tap Give Up Promo. The Free Chips And Winnings Still Locked Go
-                Back And Their Fees Are Forgotten. Your Own Chips And Anything Already Unlocked Stay
-                Yours. It Cannot Be Undone.
+                Yes. In Your Wallet, Tap Give Up Promo. The Free Chips And Winnings You Cannot Cash
+                Out Yet Go Back And Their Fees Are Forgotten. Your Own Chips And Everything You Can
+                Already Cash Out Stay Yours. It Cannot Be Undone.
               </p>
             </details>
             <details>
@@ -162,8 +162,8 @@ export default function PromoChipRulesPage() {
             <details>
               <summary className="arena-ledger-row">What If I Have Not Deposited?</summary>
               <p>
-                With Less Than 25 Chips Deposited You Can Still Cash Out What You Unlock. Until Your
-                Free Chips Are Unlocked You Play Stakes Up To 0.25/0.50. Your Cashouts Can Total 10
+                With Less Than 25 Chips Deposited You Can Still Cash Out Free Chips Once Their Fees
+                Are Paid. Until Then You Play Stakes Up To 0.25/0.50. Your Cashouts Can Total 10
                 Times The Free Chips You Were Given, The Club Owner Approves Them, And They Are
                 Collected On The 15th Of Every Month.
               </p>
@@ -174,8 +174,8 @@ export default function PromoChipRulesPage() {
               My Promo Progress
             </h2>
             <p>
-              Open The Wallets Tab In Your Club And Tap <strong>Check Promo Progress</strong> To See
-              How Much Is Left.
+              Open The Wallets Tab In Your Club. Your Promo Progress Is At The Top And Shows How
+              Much Is Left.
             </p>
             <div className="arena-switch">
               <Link to={wallet}>Open Wallet</Link>

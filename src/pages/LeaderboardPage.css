@@ -122,13 +122,13 @@
     800 clamp(16px, 4.4vw, 28px)/1.08 'Roboto Condensed',
     Inter,
     sans-serif;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #edf3fa;
-  text-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.32),
-    0 2px 6px rgba(0, 0, 0, 0.85),
-    0 0 18px rgba(0, 229, 255, 0.18);
+  background: linear-gradient(180deg, #ffffff 0%, #e1ecf8 48%, #9cb2ca 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 14px rgba(0, 229, 255, 0.22));
   white-space: nowrap;
 }
 
@@ -417,6 +417,65 @@
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
 
+.leaderboard-page .lb-standing-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.leaderboard-page .lb-standing-mini-btn {
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(132, 168, 206, 0.42);
+  background: linear-gradient(180deg, rgba(24, 46, 74, 0.92), rgba(12, 26, 46, 0.96));
+  color: #dcebf9;
+  font:
+    700 10px/1 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.leaderboard-page .lb-standing-icon-btn {
+  min-height: 26px;
+  min-width: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  border: 1px solid rgba(132, 168, 206, 0.3);
+  background: rgba(10, 20, 36, 0.72);
+  color: #b7d2eb;
+  cursor: pointer;
+}
+
+.leaderboard-page .lb-standing-icon-btn.is-spinning svg {
+  animation: lb-spin 0.9s linear infinite;
+}
+
+.leaderboard-page .lb-enter-field-btn {
+  justify-self: start;
+  margin-top: 2px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 229, 255, 0.65);
+  background: linear-gradient(180deg, rgba(16, 52, 88, 0.96), rgba(9, 28, 52, 0.98));
+  color: #eef9ff;
+  font:
+    700 11px/1 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
 .leaderboard-page .lb-standing-toggle {
   min-height: 28px;
   min-width: 28px;
@@ -674,6 +733,10 @@
   stroke-linejoin: round;
 }
 
+.leaderboard-page .lb-spark-halo {
+  fill: rgba(0, 229, 255, 0.24);
+}
+
 .leaderboard-page .lb-spark-dot {
   fill: #e8fcff;
   stroke: #00d0ff;
@@ -694,6 +757,11 @@
   letter-spacing: 0.02em;
   text-transform: uppercase;
   color: #8fa4bc;
+}
+
+.leaderboard-page .lb-spark-day.is-active {
+  color: var(--lb-cyan-text);
+  font-weight: 800;
 }
 
 .leaderboard-page .lb-standing-footer {
@@ -917,12 +985,23 @@
 .leaderboard-page .lb-search-input {
   width: 100%;
   min-height: 44px;
-  padding: 6px 60px 6px 38px;
+  padding: 6px 124px 6px 38px;
   border: 0;
   background: transparent;
   color: var(--lb-text-primary);
   font: inherit;
   font-size: 13.5px;
+}
+
+.leaderboard-page .lb-search-count {
+  position: absolute;
+  right: 68px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--lb-cyan-text);
+  pointer-events: none;
 }
 
 .leaderboard-page .lb-search-input::placeholder {
@@ -1144,9 +1223,36 @@
     0 4px 14px rgba(0, 0, 0, 0.44);
   cursor: pointer;
   margin-bottom: 7px;
+  contain: layout style;
   transition:
     border-color 0.18s ease,
     box-shadow 0.18s ease;
+}
+
+.leaderboard-page .is-value-pulsed {
+  animation: lb-row-value-pulse 1.35s ease-out;
+}
+
+.leaderboard-page .lb-paid-cutoff {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 2px 10px;
+  font:
+    800 10px/1 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--lb-cyan-text);
+}
+
+.leaderboard-page .lb-paid-cutoff::before,
+.leaderboard-page .lb-paid-cutoff::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.65), transparent);
 }
 
 .leaderboard-page .podium-place:has(.entry-rate),
@@ -1272,9 +1378,16 @@
 }
 
 .leaderboard-page .entry-subline {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
   color: #9bb0c6;
   font-size: 11px;
   line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .leaderboard-page .entry-vip-tag,
@@ -1570,7 +1683,108 @@
   min-height: 100vh;
   min-height: 100svh;
   align-content: start;
-  padding-top: 72px;
+  justify-items: stretch;
+  text-align: left;
+  padding: 12px 10px;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+}
+
+/* On a phone a board with nobody on it keeps the controls under it off the
+   screen too. A new club's board used to shrink from a screen to 180px and
+   pull them up under the player's thumb. */
+@media (max-width: 1023px) {
+  .leaderboard-page .leaderboard-list > .empty-state {
+    min-height: 60vh;
+    min-height: 60svh;
+    align-content: start;
+    padding-top: 36px;
+  }
+}
+
+.leaderboard-page .lb-loading-label {
+  font:
+    700 11px/1 'Roboto Condensed',
+    Inter,
+    sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lb-text-muted);
+  padding: 2px 4px;
+}
+
+.leaderboard-page .lb-skeleton-rows {
+  display: grid;
+  gap: 7px;
+  width: 100%;
+}
+
+.leaderboard-page .lb-skeleton-row {
+  display: grid;
+  grid-template-columns: 36px 34px minmax(0, 1fr) 74px 64px;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background-color: #0f1928;
+  border: 1px solid rgba(142, 170, 204, 0.18);
+}
+
+.leaderboard-page .lb-skel-shield,
+.leaderboard-page .lb-skel-avatar,
+.leaderboard-page .lb-skel-name,
+.leaderboard-page .lb-skel-sub,
+.leaderboard-page .lb-skel-bar,
+.leaderboard-page .lb-skel-val {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    rgba(28, 46, 72, 0.5) 0%,
+    rgba(64, 96, 138, 0.72) 50%,
+    rgba(28, 46, 72, 0.5) 100%
+  );
+  background-size: 200% 100%;
+  animation: lb-shimmer-pulse 1.5s ease-in-out infinite;
+}
+
+.leaderboard-page .lb-skel-shield {
+  width: 30px;
+  height: 32px;
+}
+
+.leaderboard-page .lb-skel-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+
+.leaderboard-page .lb-skel-lines {
+  display: grid;
+  gap: 5px;
+}
+
+.leaderboard-page .lb-skel-name {
+  height: 12px;
+  width: 68%;
+}
+
+.leaderboard-page .lb-skel-sub {
+  height: 9px;
+  width: 46%;
+}
+
+.leaderboard-page .lb-skel-bar {
+  height: 7px;
+  width: 100%;
+  border-radius: 999px;
+}
+
+.leaderboard-page .lb-skel-val {
+  height: 14px;
+  width: 100%;
 }
 
 .leaderboard-page .lb-loading {
@@ -2244,10 +2458,50 @@
   .leaderboard-page .lb-sticky-prize-dock {
     display: none;
   }
+
+  .leaderboard-page .lb-sidebar-standing {
+    position: sticky;
+    top: 14px;
+  }
+}
+
+/* ── INTERMEDIATE TABLET REFINEMENTS (768px - 1023px) ── */
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .leaderboard-page {
+    max-width: 760px;
+    padding-inline: 20px;
+  }
 }
 
 @keyframes lb-console-loading {
   to {
-    opacity: 0.55;
+    opacity: 0.78;
+  }
+}
+
+@keyframes lb-shimmer-pulse {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes lb-row-value-pulse {
+  0% {
+    border-color: rgba(0, 229, 255, 0.95);
+    box-shadow: 0 0 18px rgba(0, 229, 255, 0.45);
+  }
+  100% {
+    border-color: rgba(142, 170, 204, 0.26);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.44);
+  }
+}
+
+@keyframes lb-spin {
+  to {
+    transform: rotate(360deg);
   }
 }

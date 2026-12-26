@@ -108,7 +108,10 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
       // trip: PostgREST turns `club_members!inner(club_id)` plus the matching
       // .eq into a join, so a profile with no membership in this club cannot
       // come back at all - it is filtered in the database, not after the rows
-      // have already crossed the wire. Doing it by fetching the club's member
+      // have already crossed the wire. The relationship is named because
+      // club_members points at profiles twice (the member, and their agent):
+      // without the name PostgREST answers 300 PGRST201 and no rows, which is
+      // how this search failed for every club until 2026-12-25. Doing it by fetching the club's member
       // ids and passing them to .in() is not an option: 590 uuids is a 22KB
       // query string.
       //
@@ -130,7 +133,7 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
                     avatar_url:arena_avatar_url,
                     status,
                     created_at,
-                    club_members!inner(club_id)
+                    club_members!club_members_profiles_fkey!inner(club_id)
                 `
         )
         .eq('club_members.club_id', clubId)

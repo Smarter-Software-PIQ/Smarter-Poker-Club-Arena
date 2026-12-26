@@ -36,7 +36,7 @@ beforeAll(async () => {
   process.env.SUPABASE_SERVICE_ROLE_KEY ||= 'test-placeholder-key';
   ({ GameServer } = await import('./GameServer.js'));
   ({ supabase } = await import('./services/supabase/client.js'));
-}, 60_000);
+});
 
 beforeEach(() => {
   channels = [];
@@ -87,12 +87,12 @@ beforeEach(() => {
       return Promise.resolve(true);
     }),
   });
-}, 60_000); // importing GameServer alone can pass 10s on a loaded CI runner
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
-}, 60_000);
+});
 
 async function deliverFromOtherManager(work: () => void): Promise<void> {
   await runWithTournamentDataAuthority(sourceOwner, async () => {
@@ -469,5 +469,66 @@ describe('durable wake page read ownership', () => {
     expect(server.admitTournamentManagerWake).toHaveBeenCalledOnce();
     expect(server.tournamentManagerWakeDrainRetryTimer).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('a realtime channel of the engine can fire', () => {
+  /** What Realtime does with the bindings of one channel (read on production 2026-12-25). */
+  const PUBLISHED = new Set([
+    'weekly_accounting_payout_pauses',
+    'tournament_bounty_obligations',
+    'tournament_manager_wakes',
+    'tournament_deal_votes',
+  ]);
+  const tables = (channel: Channel) =>
+    channel.on.mock.calls
+      .filter(([kind]) => kind === 'postgres_changes')
+      .map(([, filter]) => filter.table as string);
+  const admitted = (channel: Channel) => tables(channel).every((table) => PUBLISHED.has(table));
+
+  function startWeekly() {
+    Object.assign(server, {
+      weeklyPayoutChannel: null,
+      weeklyPayoutGeneration: 0,
+      refreshWeeklyPayout: vi.fn(async () => {}),
+    });
+    return server.startWeeklyPayout() as Promise<void>;
+  }
+
+  it('a payout pause committed by the database wakes the engine', async () => {
+    await startWeekly();
+    server.refreshWeeklyPayout.mockClear();
+    const [channel] = channels;
+    // One table outside the publication refuses every binding of its channel.
+    if (admitted(channel)) channel.callbacks.get('weekly_accounting_payout_pauses:*')!({ new: {} });
+    expect(server.refreshWeeklyPayout).toHaveBeenCalledOnce();
+  });
+
+  it('every channel subscribes only to published tables', async () => {
+    await startWeekly();
+    server.startTournamentBountyObligationSubscription();
+    server.startTournamentManagerWakeSubscription();
+    expect(channels).toHaveLength(3);
+    for (const channel of channels)
+      expect(tables(channel).filter((t) => !PUBLISHED.has(t))).toEqual([]);
+  });
+
+  it('a refusal, which arrives while the channel says SUBSCRIBED, is reported', async () => {
+    const { reportError } = await import('./services/errorReporter.js');
+    await startWeekly();
+    server.startTournamentBountyObligationSubscription();
+    server.startTournamentManagerWakeSubscription();
+    for (const channel of channels) {
+      const system = channel.on.mock.calls.find(([kind]) => kind === 'system')?.[2] as Callback;
+      vi.mocked(reportError).mockClear();
+      system({ status: 'ok', extension: 'postgres_changes', message: 'Subscribed to PostgreSQL' });
+      expect(reportError).not.toHaveBeenCalled();
+      system({
+        status: 'error',
+        extension: 'postgres_changes',
+        message: 'Unable to subscribe to changes with given parameters',
+      });
+      expect(reportError).toHaveBeenCalledOnce();
+    }
   });
 });

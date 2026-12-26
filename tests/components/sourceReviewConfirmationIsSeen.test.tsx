@@ -34,6 +34,7 @@ vi.mock('../../src/components/common/Toast', () => ({
 }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 
+import { MemoryRouter } from 'react-router-dom';
 import { MemberPromoPlayThrough } from '../../src/components/club/MemberPromoPlayThrough';
 
 const MEMBER = 'a0000000-0000-4000-8000-000000000001';
@@ -73,7 +74,9 @@ it('shows the recorded confirmation while promo progress re-reads, and toasts it
     .mockResolvedValueOnce({ cases: [pendingCase], wallet_held: 20, agent_held: 0 })
     .mockResolvedValue({ cases: [], wallet_held: 0, agent_held: 0 });
   state.release.mockResolvedValue({ success: true, case_id: CASE });
-  render(<MemberPromoPlayThrough clubId={CLUB} userId={MEMBER} revision={1} canOverride />);
+  render(<MemberPromoPlayThrough clubId={CLUB} userId={MEMBER} revision={1} canOverride />, {
+    wrapper: MemoryRouter,
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Check Promo Progress' }));
   const reason = await screen.findByLabelText('Reason For Source Review');
   let reread!: (value: unknown) => void;

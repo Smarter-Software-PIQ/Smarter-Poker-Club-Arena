@@ -69,6 +69,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
  */
 const KNOWN_UNPUBLISHED = new Map([
   ['table_id', 'not a table - a column name caught by the scanner'],
+  ['cash_cluster_events', 'engine only: read over the engine:change-feed broadcast; the database fallback is compiled off (2026-12-07)'],
+  ['hand_projection_outbox', 'engine only: see handProjection.ts; local commit wakes and the 5 s poll deliver it'],
 
   // ── RE-SEEDED 2026-09-19, AFTER THE SWEEP NOBODY DID ────────────────────
   //
@@ -159,6 +161,12 @@ const KNOWN_UNPUBLISHED = new Map([
 
 /** Directories that hold client code with realtime subscriptions. */
 const SCAN_DIRS = ['src'];
+/**
+ * The engine subscribes too (2026-12-25). Two unpublished tables in one of its channels silenced
+ * the weekly payout wake for a day, because this check read only src/. Engine code uses `table:`
+ * for much more than subscriptions, so only the filter of a `postgres_changes` binding counts.
+ */
+const ENGINE_SCAN_DIR = join('server', 'src');
 
 function walk(dir, out = []) {
   if (!existsSync(dir)) return out;
@@ -192,6 +200,19 @@ function subscribedTables() {
         if (!sites) found.set(m[1], [rel]);
         else if (!sites.includes(rel)) sites.push(rel);
       }
+    }
+  }
+  for (const file of walk(join(ROOT, ENGINE_SCAN_DIR))) {
+    const src = readFileSync(file, 'utf8')
+      .replace(/\/\/[^\n]*/g, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of src.matchAll(
+      /'postgres_changes',\s*\{[^}]*\btable:\s*'([a-z_][a-z0-9_]*)'/g
+    )) {
+      const rel = file.replace(ROOT + '/', '');
+      const sites = found.get(m[1]);
+      if (!sites) found.set(m[1], [rel]);
+      else if (!sites.includes(rel)) sites.push(rel);
     }
   }
   return found;
@@ -229,6 +250,22 @@ function publishedTables() {
 
 const subscribed = subscribedTables();
 const published = publishedTables();
+
+/**
+ * The recorded membership is what the pull-request law compares the client
+ * with, so a recorded table production no longer carries is drift too.
+ */
+const recorded = JSON.parse(
+  readFileSync(join(ROOT, 'scripts/ci/realtime-published-tables.json'), 'utf8')
+).tables;
+const lostFromProduction = recorded.filter((t) => !published.has(t));
+if (lostFromProduction.length > 0) {
+  console.error(
+    `[realtime-publication] RECORDED AS PUBLISHED, NOT IN PRODUCTION: ${lostFromProduction.join(', ')}`
+  );
+  console.error('   Restore it, or drop it from scripts/ci/realtime-published-tables.json.');
+  process.exit(1);
+}
 
 const cannotFire = [];
 /**
