@@ -74,9 +74,21 @@ describe('heavy hourly crons stay staggered for 2XL I/O headroom', () => {
     ).not.toBe(hourlyMinute(crons.get('refresh-player-stats-hourly')));
   });
 
-  it('keeps sp_prune_hand_history_10m on a staggered 10-minute off-:00 cadence instead of 30s or every-minute :00 collision', () => {
-    const crons = loadCronMap();
-    expect(crons.get('sp_prune_hand_history_10m')).toBe('1-51/10 * * * *');
+  it('sp_prune_hand_history_10m stays off :00 and clears more hands a day than arrive', () => {
+    expect(loadCronMap().get('sp_prune_hand_history_10m')).toBe('1-59 * * * *');
+    // At 1-51/10 and 75 a run it cleared 10,800 a day while 70,000 to 88,000 arrived (2026-12-26: 14 days behind).
+    const migration = readFileSync(
+      resolve(
+        __dirname,
+        '../supabase/migrations/20261226143514_old_horse_hands_are_cleared_as_fast_as_they_arrive.sql'
+      ),
+      'utf8'
+    );
+    const perRun = Number(/THEN 15 ELSE (\d+) END';\nBEGIN/.exec(migration)?.[1]);
+    const primeMinutes = 165;
+    const perDay = ((24 * 60 - primeMinutes) * perRun * 59) / 60 + (primeMinutes * 15 * 59) / 60;
+    expect(perDay).toBeGreaterThan(110_000);
+    expect(perRun, 'the retention helpers refuse a batch over 250').toBeLessThanOrEqual(250);
   });
 
   it('still refuses the collisions it was written against', () => {
