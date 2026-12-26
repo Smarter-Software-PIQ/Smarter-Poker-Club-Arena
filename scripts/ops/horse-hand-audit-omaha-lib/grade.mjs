@@ -29,8 +29,22 @@ import {
   potTypeAt,
   lineBefore,
 } from './pop.mjs';
+import {
+  RAKE_DEFAULT,
+  calibrationCell,
+  cellsFor,
+  isJudged,
+  judgeFor,
+  priceDecision,
+  rakeOf,
+  verdictOf,
+  viewOf,
+} from './judge.mjs';
 export const NBOARD = { preflop: 0, flop: 3, turn: 4, river: 5 };
-/** Realisation of equity when the hand is not over (assumed, not measured): position-dependent share of raw equity. */
+/**
+ * Realisation of equity when the hand is not over (assumed, never measured). Since 2026-12-25 only a preflop decision is
+ * priced with it: postflop the audit judges with the measured price of judge.mjs.
+ */
 export const REALISE = {
   preflop: { ip: 0.9, oop: 0.8 },
   flop: { ip: 1.0, oop: 0.9 },
@@ -205,12 +219,17 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
   const R = REALISE[st][pos];
   const P = d.pot,
     C = Math.min(d.toCall, d.stackLeft);
+  // what a call can win (hand.mjs): the pot, less what others put in above a short stack
+  const Pcall = d.winnable ?? P;
   const into = d.live <= 2 ? 'hu' : 'mw';
   const rt = d.liveUids.some((x) => x !== d.u && hand.byUid.get(x) && !hand.byUid.get(x).isHorse)
     ? 'p'
     : 'h';
   const myStack = d.stackLeft;
   const bbv = hand.bb;
+  // what the winner is paid of a pot after the flop: rake and the jackpot fee come off (2026-12-25; never charged before)
+  const rk = opts.rake?.get(bbv) ?? RAKE_DEFAULT;
+  const net = (q) => (st === 'preflop' ? q : q - rakeOf(q / bbv, rk) * bbv);
   // hindsight: every live opponent shown
   const allShown = hindsight && opps.every((o) => hand.shown.has(o));
   const eqHind = allShown ? eqOf(opps.map((o) => ({ known: hand.shown.get(o) }))) : null;
@@ -227,22 +246,27 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
     const okc = !final && !callAllIn;
     options.push({
       a: 'call',
-      ev: Rc * fut(eqNow.eq, okc) * (P + C) - C,
-      hev: eqHind ? Rc * fut(eqHind.eq, okc) * (P + C) - C : null,
+      ev: Rc * fut(eqNow.eq, okc) * net(Pcall + C) - C,
+      hev: eqHind ? Rc * fut(eqHind.eq, okc) * net(Pcall + C) - C : null,
     });
   } else {
     const futc = (e) => e;
     options.push({
       a: 'check',
-      ev: R * futc(eqNow.eq) * P,
-      hev: eqHind ? R * futc(eqHind.eq) * P : null,
+      ev: R * futc(eqNow.eq) * net(P),
+      hev: eqHind ? R * futc(eqHind.eq) * net(P) : null,
     });
   }
   // aggression: bet (no bet faced) at standard sizes + the taken size, or a pot raise (+ the taken raise)
   const takenAdd = d.isRaise ? Math.max(0, d.amt - d.myCom) : 0;
   const caller = opps.find((o) => o === d.facing) ?? opps[0];
+  // chips above what any live opponent can match come straight back
+  const mostAdd = Math.min(
+    myStack,
+    Math.max(...opps.map((o) => (d.stacks?.[o] ?? 1e9) + Math.max(0, d.toCall)))
+  );
   const priceAgg = (add, label, sizeFrac) => {
-    add = Math.min(add, myStack);
+    add = Math.min(add, mostAdd);
     if (add <= 0) return null;
     let fe, callRange;
     if (d.toCall > 0 || st === 'preflop') {
@@ -283,8 +307,10 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
     const allin = add >= myStack - 1e-9 || oAdd >= (d.stacks?.[caller] ?? 1e9) - 1e-9;
     const Rr = final || allin ? 1 : R;
     const okf = !final && !allin && st !== 'preflop';
-    const ev = fe * P + (1 - fe) * (Rr * fut(eqc.eq, okf) * (P + add + oAdd) - add);
-    const hev = hc ? fe * P + (1 - fe) * (Rr * fut(hc.eq, okf) * (P + add + oAdd) - add) : null;
+    const ev = fe * net(P) + (1 - fe) * (Rr * fut(eqc.eq, okf) * net(P + add + oAdd) - add);
+    const hev = hc
+      ? fe * net(P) + (1 - fe) * (Rr * fut(hc.eq, okf) * net(P + add + oAdd) - add)
+      : null;
     return { a: label, add, ev, hev, fe, eqc: eqc.eq };
   };
   if (d.toCall > 0 || (st === 'preflop' && d.toCall > 0)) {
@@ -333,12 +359,43 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
     if (taken) taken.size = frac;
   }
   if (!taken) return null;
-  const all = [...options, taken];
-  const best = all.reduce((a, b) => (b.ev > a.ev ? b : a));
+  // THE PRICE THAT JUDGES. After the flop that is the measured price (judge.mjs), once its tables may judge. Until then, and
+  // in a game without tables, the price above is reported as an estimate (its shares are assumed) and gives no verdict.
+  const assumed = { options: options.slice(), taken, eq: eqNow.eq };
+  const own = st === 'preflop' ? null : judgeFor(tables, hand.gv);
+  const judge = own?.judges === true ? own : null;
+  const view = st === 'preflop' ? null : viewOf(hand, di, hero);
+  let measured = null;
+  if (judge) {
+    const wagered = actTaken === 'bet' || actTaken === 'raise';
+    measured = priceDecision(view, judge, pop, {
+      ...opts,
+      seed: ((opts.seed ?? 1) + di * 7919 + hand.id.charCodeAt(0) + 15485863) >>> 0,
+      rake: opts.rake?.get(hand.bb) ?? RAKE_DEFAULT,
+      taken: wagered ? { a: actTaken, add: takenAdd / bbv } : { a: actTaken },
+      shown: allShown ? view.opps.map((o) => hand.shown.get(o.u)) : null,
+    });
+    if (!measured?.taken) return null;
+    const chips = (o) => ({
+      ...o,
+      add: o.add === undefined ? undefined : o.add * bbv,
+      ev: o.ev * bbv,
+      hev: o.hev === null || o.hev === undefined ? null : o.hev * bbv,
+    });
+    const at = measured.options.indexOf(measured.taken);
+    options.splice(0, options.length, ...measured.options.map(chips));
+    taken = options[at];
+    options.splice(0, options.length, ...options.filter((o) => !o.a.endsWith('(taken)')));
+    eqNow.eq = measured.eq;
+    if (eqHind && measured.eqHind !== null) eqHind.eq = measured.eqHind;
+  }
+  const all = options.includes(taken) ? options.slice() : [...options, taken];
   const potAfter = P + C;
   const tol = Math.max(TOL_BB * bbv, TOL_POT * potAfter);
-  const cost = best.ev - taken.ev;
-  const verdict = cost <= tol ? 'CORRECT' : 'MISTAKE';
+  const cells = { ...tables.judge?.preflop?.calibrated, ...cellsFor(tables, hand.gv) };
+  const cellFor = (o) => calibrationCell(view ?? { rt, street: st }, o);
+  const said = verdictOf({ options: all, taken, pot: potAfter, tol, calibrated: cells, cellFor });
+  const { best, cost, verdict } = said;
   const passive =
     d.toCall > 0
       ? Math.max(...options.filter((x) => x.a === 'fold' || x.a === 'call').map((x) => x.ev))
@@ -363,11 +420,12 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
   if (potOpt && C < myStack) {
     const callerStack = d.stacks?.[caller] ?? 1e9;
     const evAt = (add) => {
+      if (measured) return (measured.at(add / bbv)?.ev ?? -Infinity) * bbv;
       const target = d.myCom + add;
       const oAdd = Math.max(0, Math.min(target - d.streetLevel, callerStack));
       const allin = add >= myStack - 1e-9 || oAdd >= callerStack - 1e-9;
       const Rr = final || allin ? 1 : R;
-      return potOpt.fe * P + (1 - potOpt.fe) * (Rr * potOpt.eqc * (P + add + oAdd) - add);
+      return potOpt.fe * net(P) + (1 - potOpt.fe) * (Rr * potOpt.eqc * net(P + add + oAdd) - add);
     };
     const lo = Math.min(2 * C, myStack);
     const hi = Math.min(potOpt.add, myStack);
@@ -454,7 +512,7 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
     const gv = hand.gv;
     const pt = potTypeAt(hand, di);
     const nextSt = st === 'flop' ? 'turn' : st === 'turn' ? 'river' : null;
-    const e = eqNow.eq;
+    const e = assumed.eq;
     const callerStack = d.stacks?.[caller] ?? 1e9;
     const strengthsNow = st === 'preflop' ? null : ctx.strengths(board);
     const cellW = (key) => {
@@ -550,7 +608,7 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
         : contRate(pop, 'fr', rt, gv, st, into, lineNow, pt, foldToRaise(pop, gv, st, into, rt));
     let ec2 = null;
     const raiseEv = (add) => {
-      add = Math.min(add, myStack);
+      add = Math.min(add, mostAdd);
       if (ec2 === null) {
         const w = nz(truncateStrongest(callerW, strengthsNow, 1 - fe2));
         const r = eq2([{ weights: w }]);
@@ -564,7 +622,7 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
       return fe2 * P + (1 - fe2) * called;
     };
     const betEv = (add, eqc) => {
-      add = Math.min(add, myStack);
+      add = Math.min(add, mostAdd);
       const fe = fbAt(st, lineNow, add / Math.max(P, 1e-9));
       const oAdd = Math.max(0, Math.min(d.myCom + add, callerStack));
       const pot = P + add + oAdd;
@@ -598,13 +656,21 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
         return { ...o, ev: betEv(o.add, o.eqc), fe: fbAt(st, lineNow, o.add / Math.max(P, 1e-9)) };
       return { ...o };
     };
-    const opts2 = options.map(price2);
-    const tIdx = options.indexOf(taken);
-    const taken2 = tIdx >= 0 ? opts2[tIdx] : price2(taken);
+    const opts2 = assumed.options.map(price2);
+    const tIdx = assumed.options.indexOf(assumed.taken);
+    const taken2 = tIdx >= 0 ? opts2[tIdx] : price2(assumed.taken);
     const all2 = [...opts2.filter((x) => x !== taken2), taken2];
-    const best2 = all2.reduce((a, b) => (b.ev > a.ev ? b : a));
-    const cost2 = best2.ev - taken2.ev;
-    const verdict2 = cost2 <= tol ? 'CORRECT' : 'MISTAKE';
+    // The two-street price is an ESTIMATE, not a judge: it adds later value to a call and charges none of its cost, and
+    // measured 16 bb too high on flop calls and 18 on turn calls (2026-12-25). It speaks only from cells of its own.
+    const said2 = verdictOf({
+      options: all2,
+      taken: taken2,
+      pot: potAfter,
+      tol,
+      calibrated: st === 'preflop' ? cells : tables.judge?.twoStreet?.calibrated,
+      cellFor,
+    });
+    const { best: best2, cost: cost2, verdict: verdict2 } = said2;
     const mtype2 =
       verdict2 === 'MISTAKE'
         ? mistakeType(hand, d, actTaken, best2, {
@@ -628,9 +694,9 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
         // equity when called, per size bucket (the caller cell is per bucket): the recorded bet's own sample first, so
         // the grid prices the recorded action exactly as the audit row does, then the standard sizes' samples
         const eqcB = new Map();
-        if (taken.a === 'bet(taken)')
-          eqcB.set(sizeBucket(taken.add / Math.max(P, 1e-9)), taken.eqc);
-        for (const o of options)
+        if (assumed.taken.a === 'bet(taken)')
+          eqcB.set(sizeBucket(assumed.taken.add / Math.max(P, 1e-9)), assumed.taken.eqc);
+        for (const o of assumed.options)
           if (
             o.a.startsWith('bet') &&
             o.eqc !== undefined &&
@@ -661,26 +727,33 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
           const eqc = eqcOf(b);
           const oAdd = Math.max(0, Math.min(d.myCom + a, callerStack));
           const allin = a >= myStack - 1e-9 || oAdd >= callerStack - 1e-9;
-          const ev1 = fe * P + (1 - fe) * ((final || allin ? 1 : R) * eqc * (P + a + oAdd) - a);
-          const ev2 = final ? ev1 : betEv(a, eqc);
+          const ev0 =
+            fe * net(P) + (1 - fe) * ((final || allin ? 1 : R) * eqc * net(P + a + oAdd) - a);
+          const ev1 = measured ? (measured.at(a / bbv)?.ev ?? NaN) * bbv : ev0;
+          const ev2 = final ? ev0 : betEv(a, eqc);
           grid.bet.push([a / bbv, ev1 / bbv, ev2 / bbv]);
           if (a >= myStack - 1e-9) break;
         }
       } else if (potOpt && C < myStack) {
         // one size-independent fold share and equity when called (the audit's raise model); the recorded raise's own
         // equity sample when the Horse raised, so the grid prices the recorded raise as the audit row does
-        const src = taken.a === 'raise(taken)' && taken.eqc !== undefined ? taken : potOpt;
+        const at0 = assumed.taken;
+        const src =
+          at0.a === 'raise(taken)' && at0.eqc !== undefined
+            ? at0
+            : assumed.options.find((x) => x.a === 'raise');
         const lo = Math.min(2 * C, myStack);
-        const adds = [...step(lo, myStack, 60), ...(src === taken ? [taken.add] : [])].sort(
+        const adds = [...step(lo, myStack, 60), ...(src === at0 ? [taken.add] : [])].sort(
           (x, y) => x - y
         );
         for (const add of adds) {
           const target = d.myCom + add;
           const oAdd = Math.max(0, Math.min(target - d.streetLevel, callerStack));
           const allin = add >= myStack - 1e-9 || oAdd >= callerStack - 1e-9;
-          const ev1 =
-            src.fe * P +
-            (1 - src.fe) * ((final || allin ? 1 : R) * src.eqc * (P + add + oAdd) - add);
+          const ev1 = measured
+            ? (measured.at(add / bbv)?.ev ?? NaN) * bbv
+            : src.fe * net(P) +
+              (1 - src.fe) * ((final || allin ? 1 : R) * src.eqc * net(P + add + oAdd) - add);
           grid.raise.push([target / bbv, ev1 / bbv, raiseEv(add) / bbv]);
         }
       }
@@ -712,6 +785,11 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
     cost: cost / bbv,
     tol: tol / bbv,
     verdict,
+    // which options no calibrated cell can judge, and why there is no verdict (judge.mjs verdictOf)
+    notJudged: said.left,
+    why: said.why,
+    measured: measured !== null,
+    isJudged: (o) => isJudged(cells, cellFor(o)),
     hcost,
     gain: (taken.ev - (actTaken === 'bet' || actTaken === 'raise' ? passive : 0)) / bbv,
     actTaken,
@@ -728,7 +806,7 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
     outs,
     madeCat,
     heroPf: heroStr,
-    R: Rc,
+    R: measured ? null : Rc,
     two,
   };
 }

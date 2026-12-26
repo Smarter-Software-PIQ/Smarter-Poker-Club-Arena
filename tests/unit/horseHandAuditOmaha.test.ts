@@ -34,17 +34,31 @@ import {
   EXIT_WORSE,
   buildAudit,
   exitCodeFor,
+  loadTables,
   runCli,
+  withJudge,
 } from '../../scripts/ops/horse-hand-audit-omaha.mjs';
 
 const FIXTURE = resolve(__dirname, '../fixtures/horse-hand-audit-omaha/hands.json');
 const rows = JSON.parse(readFileSync(FIXTURE, 'utf8'));
-const tables = JSON.parse(
-  readFileSync(
-    resolve(__dirname, '../../scripts/ops/horse-hand-audit-omaha-lib/range-tables.json'),
-    'utf8'
+// the mechanics of a verdict, not what the committed judge may say: here every cell counts as calibrated
+const allCells = Object.fromEntries(
+  ['people', 'horses'].flatMap((f) =>
+    ['preflop', 'flop', 'turn', 'river'].flatMap((s) =>
+      ['check', 'call', 'bet', 'raise'].map((a) => [
+        `${f}|${s}|${a}`,
+        { outcome: 'calibrated', error: 0, se: 0.01, hides: 0.02 },
+      ])
+    )
   )
 );
+const committed = loadTables({ games: ['plo4', 'plo5'] });
+const tables = withJudge(committed, {
+  ...committed.judge.plo4,
+  calibrated: allCells,
+  judges: true,
+  preflop: { calibrated: allCells },
+});
 const C = (s: string) =>
   s
     .split(' ')
