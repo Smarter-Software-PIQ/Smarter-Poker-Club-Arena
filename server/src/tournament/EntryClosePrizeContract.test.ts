@@ -167,6 +167,7 @@ describe('registration closes before the pool when rebuys run longer (owner law 
       tournamentRebuysOutlastEntryAnnounced: false,
       tournamentEntryWindowClosed: false,
       prizePoolFinalized: false,
+      askingToClosePool: (ask: () => unknown) => ask(),
       markPrizePoolFinalized(this: { prizePoolFinalized: boolean }) {
         this.prizePoolFinalized = true;
       },
