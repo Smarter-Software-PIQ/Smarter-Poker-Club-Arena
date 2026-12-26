@@ -15,6 +15,22 @@ const migration = readFileSync(
 );
 
 describe('leaderboard phase two operational hardening', () => {
+  it('runs the cache check from My Clubs and expires the record in the next document', () => {
+    // Run 51902151868: a second run opened on the saved Global scope and waited forever;
+    // a refresh in flight replaced a record expired in the open page.
+    const route = readFileSync('tests/e2e/routes/leaderboard-console.spec.ts', 'utf8');
+    const check = route.slice(route.indexOf('Leaderboard Cache Paints Before Real Revalidation'));
+    const chosen = check.indexOf('await myClubs.click();');
+    expect(chosen).toBeGreaterThan(-1);
+    expect(chosen).toBeLessThan(check.indexOf("name: 'Global'"));
+    const expiry = check.indexOf('record.storedAt = Date.now() - ttlMs - 1;');
+    expect(expiry).toBeGreaterThan(-1);
+    const opener = check.slice(0, expiry);
+    expect(opener.lastIndexOf('page.addInitScript(')).toBeGreaterThan(
+      opener.lastIndexOf('page.evaluate(')
+    );
+  });
+
   it('establishes My Clubs before certifying keyboard navigation from a saved Global view', async () => {
     const route = readFileSync('tests/e2e/routes/leaderboard-console.spec.ts', 'utf8');
     const start = route.indexOf('// Keyboard-only visitors');
