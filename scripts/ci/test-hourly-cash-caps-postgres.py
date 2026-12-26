@@ -397,7 +397,7 @@ subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-hourly-cash-census
 # 20261201153659: a Lightning pool fills its fullest table first (Dan 2026-12-01). Its own disposable PostgreSQL.
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-lightning-pool-fills-its-fullest-table-first-postgres.py')],check=True)
 # 2026-12-26: the same answers, asked of the game's own tables only.
-subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-lightning-table-asks-its-own-game.py')],check=True)
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-lightning-table-asks-its-own-game.py')],check=True,env={**os.environ,'PG_BIN':str(PG)})
 # 20261202040731: every cash door honours the human wait, pool packing and first-three-tables order.
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-cash-doors-honour-dwell-pool-and-rank-postgres.py')],check=True)
 # 20261202174000: cash floor round 2 (lifecycle hygiene, depth consolidation, smooth caps, top-3 ranked swaps, 30d tiebreak).
