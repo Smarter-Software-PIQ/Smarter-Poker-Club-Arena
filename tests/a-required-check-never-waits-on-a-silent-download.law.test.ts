@@ -8,20 +8,24 @@
  * actions/checkout retries only a fetch that ends. ci.yml has said so since
  * 2026-12-25; every other workflow that decides a merge says it too.
  *
- * The first floor, 1 byte a second, ended nothing: a server that is preparing
- * its answer sends a 5-byte "still here" packet every five seconds, exactly 1
- * byte a second, and four checkouts hung for ten minutes behind it. So real git
- * is run here, with the workflows' own floor, against a server that only ever
- * says "still here".
+ * TWO GUARDS, BECAUSE ONE IS NOT ENOUGH. git drops a transfer under 1,024 bytes
+ * a second. The first floor, 1 byte, ended nothing: a server preparing its answer
+ * sends a 5-byte "still here" packet every five seconds, exactly 1 byte a second.
+ * And git has no limit at all while it is still CONNECTING: the World Hub change
+ * that set the new floor hung for five minutes behind it on its own first run. So
+ * every checkout has three minutes, and the next step asks again. Real git is run
+ * here for both.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { type Socket, createServer as createTcpServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { isCheckout, isSecondTryOf } from './support/checkoutTwice';
 
 const read = (file: string) => parse(readFileSync(`.github/workflows/${file}`, 'utf8'));
 const checksOut = (wf: any) =>
@@ -117,4 +121,53 @@ describe('a server that only says "still here"', () => {
     expect(now).toBeLessThan(40);
     expect(before).toBe(Infinity);
   }, 60_000);
+});
+
+describe('a checkout that did not finish is asked for again', () => {
+  it.each(paths)('in every job of %s', (file) => {
+    let found = 0;
+    for (const [key, job] of Object.entries<any>(read(file).jobs)) {
+      const steps = job.steps ?? [];
+      steps.forEach((step: any, i: number) => {
+        if (!isCheckout(step) || isSecondTryOf(steps[i - 1], step)) return;
+        found += 1;
+        expect(isSecondTryOf(step, steps[i + 1]), `${key} has no second try`).toBe(true);
+        // Three and five minutes must fit, with time left for the work.
+        if (job['timeout-minutes']) expect(job['timeout-minutes'], key).toBeGreaterThan(11);
+      });
+    }
+    expect(found).toBeGreaterThan(0);
+  });
+
+  it('because git alone waits on a connection that is never answered', async () => {
+    const open = new Set<Socket>();
+    const silent = createTcpServer((socket) => open.add(socket.on('error', () => {})));
+    await new Promise<void>((ready) => silent.listen(0, '127.0.0.1', ready));
+    const folder = mkdtempSync(join(tmpdir(), 'silent-'));
+    try {
+      spawnSync('git', ['init', '-q', folder]);
+      const url = `https://127.0.0.1:${(silent.address() as AddressInfo).port}/x.git`;
+      const git = spawn('git', ['-C', folder, 'fetch', url, 'main'], {
+        stdio: 'ignore',
+        env: {
+          PATH: process.env.PATH,
+          HOME: folder,
+          NO_PROXY: '*',
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_TERMINAL_PROMPT: '0',
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024',
+          GIT_HTTP_LOW_SPEED_TIME: '3',
+        },
+      });
+      const cap = setTimeout(() => git.kill('SIGKILL'), 12_000);
+      const how = await new Promise((done) => git.on('close', (_code, signal) => done(signal)));
+      clearTimeout(cap);
+      expect(how, 'git now ends this by itself').toBe('SIGKILL');
+    } finally {
+      // git's own helper outlives it until the connection ends.
+      for (const socket of open) socket.destroy();
+      silent.close();
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }, 40_000);
 });

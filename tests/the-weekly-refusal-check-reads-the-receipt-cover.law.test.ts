@@ -1,4 +1,5 @@
 import { parse } from 'yaml';
+import { checkedOutOnce } from './support/checkoutTwice';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -32,7 +33,9 @@ describe('the weekly refusal check reads the receipt cover', () => {
     expect(native).toContain('forced_rollback');
   });
   it('parses a runnable pull request workflow', () => {
-    const workflow = parse(readFileSync('.github/workflows/weekly-refusal-cover.yml', 'utf8'));
+    const workflow = checkedOutOnce(
+      parse(readFileSync('.github/workflows/weekly-refusal-cover.yml', 'utf8'))
+    );
     // Required on main, so it must report on every pull request: no path filter.
     expect(workflow.on.pull_request.branches).toEqual(['main']);
     expect(workflow.on.pull_request.paths).toBeUndefined();

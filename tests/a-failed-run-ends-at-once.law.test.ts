@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { checkedOutOnce } from './support/checkoutTwice';
 
 const ROOT = resolve(__dirname, '..');
 const source = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
@@ -152,7 +153,8 @@ describe('a failed required job ends its run', () => {
     // A job on always() ignores the cancellation of its run. Only short checks may.
     for (const [id, job] of Object.entries(jobs)) {
       if (!oneLine(job.if).includes('always()')) continue;
-      expect(job['timeout-minutes'], id).toBeLessThanOrEqual(5);
+      // Judged without the room a second checkout needs.
+      expect(checkedOutOnce(ci).jobs[id]['timeout-minutes'], id).toBeLessThanOrEqual(5);
     }
     for (const id of [
       'build',
@@ -211,8 +213,9 @@ describe('a checkout cannot hold a job open', () => {
     );
     expect(checkouts.length).toBeGreaterThan(20);
     for (const [id, limit] of checkouts) {
-      expect(limit, id).toBeGreaterThanOrEqual(5);
-      expect(limit, id).toBeLessThanOrEqual(10);
+      // Three minutes, then a second step of five (2026-12-26). The slowest of
+      // 1,998 good checkouts took 111 seconds, but for one of 304.
+      expect([3, 5], id).toContain(limit);
     }
   });
 

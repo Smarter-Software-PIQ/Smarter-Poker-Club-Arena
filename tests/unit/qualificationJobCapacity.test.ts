@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
+import { checkedOutOnce } from '../support/checkoutTwice';
 import { expect, it } from 'vitest';
-const workflow = (name: string) => parse(readFileSync(`.github/workflows/${name}`, 'utf8'));
+// Judged without the room a second checkout needs (2026-12-26).
+const workflow = (name: string) =>
+  checkedOutOnce(parse(readFileSync(`.github/workflows/${name}`, 'utf8')));
 it('doubles only the declared qualification envelopes and preserves production operation budgets', () => {
   const expected = {
     'ci.yml': {
