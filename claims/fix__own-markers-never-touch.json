@@ -1,0 +1,8 @@
+{
+  "branch": "fix/own-markers-never-touch",
+  "feature": "dealer button never hides a bet",
+  "holder": "claude-bets-lane",
+  "claimedAt": "2026-12-26T17:55:26.406Z",
+  "renewedAt": "2026-12-26T17:55:26.406Z",
+  "expiresAt": "2026-12-26T21:55:26.406Z"
+}
