@@ -821,7 +821,7 @@ describe('v5 feed flags and eligibility', () => {
     ).toBe(true);
   });
 
-  it('audit pass-2 law: sendPendingSaves sends removals first, drops permanent 400/409 rejections, and preserves mid-flight updates for the next drain', async () => {
+  it('audit pass-2 law: sendPendingSaves sends removals first, drops permanent 400/409 rejections, and drains a save pressed mid-flight', async () => {
     authMock.getSession.mockResolvedValue({
       data: { session: { access_token: 'tok-pass2' } },
       error: null,
@@ -860,18 +860,9 @@ describe('v5 feed flags and eligibility', () => {
     expect(calls).toEqual([
       { offerId: 'offery:keep-1', saved: false },
       { offerId: 'offery:bad-409', saved: true },
-    ]);
-
-    // Mid-flight update stays queued for MicroTasksMenu's pendingDrain re-drain
-    const refused2 = await sendPendingSaves(userId, {
-      fetchImpl: fetchMock as unknown as typeof fetch,
-    });
-    expect(refused2).toBe('');
-    expect(calls).toEqual([
-      { offerId: 'offery:keep-1', saved: false },
-      { offerId: 'offery:bad-409', saved: true },
       { offerId: 'offery:midflight-2', saved: true },
     ]);
+    expect(readSavedMicroTaskIds(userId)).toEqual([]);
   });
 });
 

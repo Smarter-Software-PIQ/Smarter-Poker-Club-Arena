@@ -236,13 +236,23 @@ describe('LAW: Micro Tasks tell the truth', () => {
     const rawFetchCalls = feed.match(/\bfetchImpl\(/g) ?? [];
     expect(rawFetchCalls).toHaveLength(1);
 
-    // No roleless <span> with aria-label in MicroTasksMenu, MicroTaskCard, or MicroTaskProgressRow
+    // No roleless <span> with aria-label. The streak pill moved to MicroTasksSection
+    // after the pass-2 audit, so that file is scanned too.
     const progress = readFileSync('src/components/lobby/MicroTaskProgressRow.tsx', 'utf8');
-    for (const src of [menu, card, progress]) {
+    const section = readFileSync('src/components/lobby/MicroTasksSection.tsx', 'utf8');
+    for (const src of [menu, card, progress, section]) {
       const spans = src.match(/<span\b[^>]*aria-label=[^>]*>/g) ?? [];
       for (const tag of spans) {
         expect(tag).toMatch(/\brole=/);
       }
     }
+  });
+
+  it('drains the live save queue after every answer, including a press made mid-flight', () => {
+    const send = feed.match(/export async function sendPendingSaves[\s\S]*?\n\}/)?.[0] ?? '';
+    expect(send).toContain('readPendingSaves(userId)');
+    expect(send).toMatch(/while \(true\)/);
+    expect(send).toContain('attempted.has');
+    expect(menu).toContain('pendingDrain');
   });
 });

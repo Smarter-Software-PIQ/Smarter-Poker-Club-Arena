@@ -1780,16 +1780,25 @@ export function mergeSavedMicroTasks(userId: string, serverSaved: readonly strin
 }
 
 /**
- * Sends the queued saves one at a time, removals first so they make room. What could
- * not be sent stays queued. One the server refuses is undone here, and its words come back.
+ * Sends the queued saves one at a time, removals first so they make room. The
+ * queue is read again after every answer, so a Save or Unsave pressed while an
+ * earlier send is in flight is not left behind. What could not be sent stays
+ * queued. One the server refuses is undone here, and its words come back.
  */
 export async function sendPendingSaves(
   userId: string,
   opts: { fetchImpl?: typeof fetch } = {}
 ): Promise<string> {
   let refused = '';
-  const queued = Object.entries(readPendingSaves(userId) ?? {});
-  for (const [offerId, saved] of queued.sort((a, b) => Number(a[1]) - Number(b[1]))) {
+  const attempted = new Set<string>();
+  while (true) {
+    const queued = Object.entries(readPendingSaves(userId) ?? {}).sort(
+      (a, b) => Number(a[1]) - Number(b[1])
+    );
+    const next = queued.find(([offerId, saved]) => !attempted.has(`${offerId}:${saved}`));
+    if (!next) return refused;
+    const [offerId, saved] = next;
+    attempted.add(`${offerId}:${saved}`);
     const answer = await postOfferwall(OFFERWALL_SAVED_PATH, { offerId, saved }, opts.fetchImpl);
     const isRefused = answer.status === 400 || answer.status === 409;
     if (!answer.ok && !isRefused) return refused;
@@ -1798,15 +1807,24 @@ export async function sendPendingSaves(
     if (now[offerId] !== saved) continue;
     delete now[offerId];
     writePendingSaves(userId, now);
-    if (isRefused && saved) {
-      refused = answer.error || 'This Task Could Not Be Saved.';
+    if (!isRefused) continue;
+    refused =
+      answer.error || (saved ? 'This Task Could Not Be Saved.' : 'This Task Could Not Be Removed.');
+    if (Array.isArray(answer.payload.saved)) {
+      writeSavedMicroTaskIds(
+        userId,
+        answer.payload.saved.map((item) => text(item)).filter(Boolean)
+      );
+    } else if (saved) {
       writeSavedMicroTaskIds(
         userId,
         readSavedMicroTaskIds(userId).filter((id) => id !== offerId)
       );
+    } else {
+      const ids = readSavedMicroTaskIds(userId);
+      if (!ids.includes(offerId)) writeSavedMicroTaskIds(userId, [offerId, ...ids]);
     }
   }
-  return refused;
 }
 
 /** Held for this page when storage cannot keep the id. */
@@ -1871,11 +1889,16 @@ async function postOfferwall(
   payload: Record<string, unknown>;
   error: string;
 }> {
-  const failed = (error: string, status = 0, ended = false) => ({
+  const failed = (
+    error: string,
+    status = 0,
+    ended = false,
+    payload: Record<string, unknown> = {}
+  ) => ({
     ok: false,
     ended,
     status,
-    payload: {},
+    payload,
     error,
   });
   try {
@@ -1898,7 +1921,8 @@ async function postOfferwall(
     return failed(
       said && !/^[A-Z0-9_]+$/i.test(said) ? titleCase(said) : '',
       response.status,
-      taskHasEnded(response, payload)
+      taskHasEnded(response, payload),
+      payload
     );
   } catch {
     return failed('');
