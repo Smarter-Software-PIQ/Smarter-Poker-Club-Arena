@@ -1,4 +1,5 @@
 -- 20261226222605_a_rule_that_runs_at_commit_has_its_own_rights.sql
+-- @live-proof: ((SELECT p.prosecdef FROM pg_proc p WHERE p.oid = to_regprocedure('public.trg_fn_close_session_when_seat_vacated()')) IS TRUE)
 --
 -- WHAT THIS CHANGES, AND WHY:
 --
@@ -19,6 +20,7 @@
 -- same trigger only.
 
 BEGIN;
+SET LOCAL lock_timeout = '5s';
 
 ALTER FUNCTION public.trg_fn_close_session_when_seat_vacated()
   SECURITY DEFINER
