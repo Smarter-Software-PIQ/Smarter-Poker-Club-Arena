@@ -101,6 +101,36 @@ describe('store-safe Earn Diamonds client', () => {
     expect(state.offers.map((offer) => offer.title)).toEqual(['Smarter.Poker Player Survey']);
   });
 
+  it('hides a started game on the native store-safe feed', async () => {
+    native.on = true;
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        storeSafe: true,
+        featured: survey,
+        offers: [game],
+        inProgress: [
+          {
+            id: 'ogads:game',
+            offerId: 'ogads:game',
+            provider: 'ogads',
+            title: 'Harbor Merge',
+            category: 'games',
+            payoutDiamonds: 240,
+            startedAt: '2026-12-27T00:00:00.000Z',
+          },
+        ],
+      }),
+    }));
+    const state = await readEarnDiamondsFeed({
+      expectedUserId: 'player-1',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(state.offers.map((offer) => offer.id)).toEqual(['smarter:survey']);
+    expect(state.inProgressOffers).toEqual([]);
+  });
+
   it('reads and writes earn-consent without profile attributes', async () => {
     const fetchImpl = vi.fn(async (_path: string, init?: RequestInit) => ({
       ok: true,

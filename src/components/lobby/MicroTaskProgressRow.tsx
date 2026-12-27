@@ -196,7 +196,11 @@ export function InProgressRow({
         {typeof item.creditedDiamonds === 'number' ? (
           <p>Credited {item.creditedDiamonds.toLocaleString('en-US')} Diamonds</p>
         ) : null}
-        <p>{item.timeLeftWords ? item.timeLeftWords : 'No Deadline Listed'}</p>
+        {item.timeLeftWords ? (
+          <p>{item.timeLeftWords}</p>
+        ) : item.deadlineListed === true ? null : (
+          <p>No Deadline Listed</p>
+        )}
         {total > 1 && (
           <span
             className="micro-task-history-row__progress"

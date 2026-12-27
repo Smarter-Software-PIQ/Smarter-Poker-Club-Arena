@@ -199,6 +199,7 @@ describe('LAW: Micro Tasks tell the truth', () => {
     // Both start (activity) and launch must carry the same headers.
     expect(feed.match(/\.\.\.microTaskFraudHeaders\(\)/g)).toHaveLength(2);
     expect(feed).toContain('payload.code === MICRO_TASK_FRAUD_BLOCKED');
+    expect(feed).toContain('body.code === MICRO_TASK_FRAUD_BLOCKED');
     expect(feed).toContain(
       "if ('blocked' in answer && answer.blocked) return refused(answer.blocked, false);"
     );
@@ -208,8 +209,10 @@ describe('LAW: Micro Tasks tell the truth', () => {
     const progress = readFileSync('src/components/lobby/MicroTaskProgressRow.tsx', 'utf8');
     expect(progress).toMatch(/Credited/);
     expect(progress).toMatch(/No Deadline Listed/);
+    expect(progress).toMatch(/deadlineListed === true/);
     expect(feed).toMatch(/creditedDiamonds/);
     expect(feed).toMatch(/timeLeftWords/);
+    expect(feed).toMatch(/deadlineListed/);
   });
 
   it('pins the missing-credit button, ticket fields and Holds list from the feed', () => {
