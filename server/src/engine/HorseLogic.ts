@@ -1917,6 +1917,7 @@ export { gtoV31ExecutionMatches };
 import { cashNlhThreeBetRaiseTo } from './HorseCashThreeBetSize.js';
 import { resolveHorseHybridSolverAdherence } from './HorseHybridProfile.js';
 import { analyzePreflopOrbit, analyzeV38CommittedPopulation } from './HorsePreflopOrbitState.js';
+import { omahaCommitZoneReraisePrice } from './HorseOmahaCommitZoneReraisePrice.js';
 import { computeSideGamePotOverlay } from './HorseSideGameOverlay.js';
 import {
   omahaPeoplePriorFlopPotOf,
@@ -39300,6 +39301,29 @@ export class HorseLogic {
       vs3BetShortJam: opts.vs3BetShortStack === true ? true : undefined,
       omahaCommitZoneThreeBetPriceRelief:
         opts.omahaCommitZoneThreeBetPriceRelief === true ? true : undefined,
+      // omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced (default OFF): absent unless on; HorseOmahaCommitZoneReraisePrice.ts
+      omahaCommitZoneReraisePrice:
+        opts.omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced === true
+          ? (ask) => {
+              const priced = omahaCommitZoneReraisePrice(player, gs, opts.mind !== false, ask);
+              if (priced === null) return null;
+              if (telemetryOn(opts)) {
+                noteFire('omaha_commit_zone_reraise_priced_seen');
+                if (priced.action !== ask.before) {
+                  noteFire('omaha_commit_zone_reraise_priced_changed');
+                  noteDecisionRuleReceipt(
+                    'omaha_commit_zone_reraise_priced_changed',
+                    { action: ask.before, amount: ask.before === 'raise' ? ask.raiseTo : null },
+                    {
+                      action: priced.action,
+                      amount: priced.action === 'raise' ? ask.raiseTo : null,
+                    }
+                  );
+                }
+              }
+              return priced.action;
+            }
+          : undefined,
       lightningParticipation:
         opts.lightningParticipationHoldem === true || opts.lightningParticipationOmaha === true
           ? lightningParticipationCtx(
