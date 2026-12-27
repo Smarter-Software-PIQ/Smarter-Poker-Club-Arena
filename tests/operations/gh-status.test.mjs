@@ -194,3 +194,20 @@ test('two pull requests, an old failure or a check with no test are not a shared
   const broken = { failedTests: () => { throw new Error('rate limited'); } };
   assert.deepEqual(readFailures(prs, {}, broken, now), {});
 });
+
+test('classifyAndSortRedChecks hides superseded cancelled Laws jobs once the Laws verdict is SUCCESS', () => {
+  const nodes = [
+    { name: 'Say the laws check has started', conclusion: 'CANCELLED', completedAt: '2026-12-27T08:00:01Z', detailsUrl: 'u1' },
+    { name: 'Run the laws on the merge', conclusion: 'CANCELLED', completedAt: '2026-12-27T08:00:02Z', detailsUrl: 'u2' },
+    { name: 'Post the laws verdict', conclusion: 'CANCELLED', completedAt: '2026-12-27T08:00:03Z', detailsUrl: 'u3' },
+    { context: 'Migration merge window', state: 'FAILURE', targetUrl: 'u-win' },
+    { context: 'Laws pass on the merge with current main', state: 'SUCCESS', targetUrl: 'u-ok' },
+  ];
+  assert.deepEqual(
+    classifyAndSortRedChecks(nodes).map((c) => [c.kind, c.name]),
+    [['FAILED', 'Migration merge window']]
+  );
+  // Without a passing Laws verdict, those cancelled jobs remain visible.
+  const withoutSuccess = nodes.slice(0, -1);
+  assert.equal(classifyAndSortRedChecks(withoutSuccess).length, 4);
+});

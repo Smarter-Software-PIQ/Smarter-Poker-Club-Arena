@@ -166,6 +166,43 @@ export function inReleaseSchemaFreeze(ms) {
   return from > until ? m >= from || m < until : m >= from && m < until;
 }
 
+/**
+ * First instant at or after `fromMs` (minute resolution, DST-aware) where
+ * RELEASE_SCHEMA_FREEZE_CHICAGO no longer holds. Single JS source of truth
+ * shared with release-freeze-admission.mjs.
+ */
+export function nightlyFreezeClearMs(fromMs) {
+  let t = Math.ceil(fromMs / 60_000) * 60_000;
+  for (let i = 0; i <= 360; i += 1) {
+    if (!inReleaseSchemaFreeze(t)) return t;
+    t += 60_000;
+  }
+  return fromMs;
+}
+
+/**
+ * Effective clear instant for an active three-hourly deferral window `cycle`:
+ * if its raw clearAtMs (e.g. 01:10 Chicago) lands inside the 23:45-04:15
+ * nightly freeze, chains to 04:15 America/Chicago so no caller ever reports
+ * a misleading 01:10 clear time.
+ */
+export function effectiveDeferralClear(cycle) {
+  const continuesIntoNightlyFreeze = inReleaseSchemaFreeze(cycle.clearAtMs);
+  const clearAtMs = continuesIntoNightlyFreeze
+    ? nightlyFreezeClearMs(cycle.clearAtMs)
+    : cycle.clearAtMs;
+  const [uh, um] = RELEASE_SCHEMA_FREEZE_CHICAGO.until;
+  const clearLabel = continuesIntoNightlyFreeze
+    ? `${String(uh).padStart(2, '0')}:${String(um).padStart(2, '0')}`
+    : cycle.clearLabel;
+  return {
+    clearAtMs,
+    clearAt: new Date(clearAtMs).toISOString(),
+    clearLabel,
+    continuesIntoNightlyFreeze,
+  };
+}
+
 /** True when `schedule` explicitly selects the three-hourly cutover cadence. */
 export function isThreeHourlySchedule(schedule) {
   if (!schedule) return false;
