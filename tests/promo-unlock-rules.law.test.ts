@@ -184,7 +184,7 @@ describe('the whole 4x, in one piece', () => {
     const unlocked = () =>
       Number(
         s.play(`select coalesce(sum((c->>'unlocked')::numeric),0)
-        from jsonb_array_elements(fn_ca_promo_daily_digest()->'clubs') c;`)
+        from jsonb_array_elements(fn_ca_promo_daily_digest(date '2026-12-25')->'clubs') c;`)
       );
     const before = unlocked();
     s.play(`update ca_promo_unlock_receipts set unlocked_at=unlocked_at-interval '1 day'
