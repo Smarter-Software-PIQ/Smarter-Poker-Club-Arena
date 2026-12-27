@@ -1,8 +1,0 @@
-{
-  "branch": "agent/claude-latehands/perf/a-record-signal-is-sent-once",
-  "feature": "record_changed signals: engine route only",
-  "holder": "claude-tournament-hand-delays-20261227",
-  "claimedAt": "2026-12-27T19:20:10.452Z",
-  "renewedAt": "2026-12-27T19:20:10.452Z",
-  "expiresAt": "2026-12-27T23:20:10.452Z"
-}
