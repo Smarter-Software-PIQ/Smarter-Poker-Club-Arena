@@ -477,10 +477,7 @@ function CashierWalletRow({
   return (
     <section className={styles.walletRow} aria-label={label}>
       <span className={styles.walletRowSlot} aria-hidden="true">
-        <img
-          src={`${import.meta.env.BASE_URL}assets/club-buttons/wallets/wallet-mark-v1.svg`}
-          alt=""
-        />
+        <img src={`${import.meta.env.BASE_URL}images/header-wallet-v4.png`} alt="" />
       </span>
       <span className={styles.walletRowPlate}>
         <span className={styles.walletRowLabel}>{label}</span>

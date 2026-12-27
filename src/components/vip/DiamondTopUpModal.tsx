@@ -486,7 +486,7 @@ export function DiamondTopUpModal({
                     <div className="diamond-package__amount">
                       <span
                         className="diamond-package__art"
-                        data-tier={Math.min(Math.max(index, 0), 5)}
+                        data-tier={Math.min(index, 7)}
                         style={
                           {
                             '--diamond-package-atlas': `url(${DIAMOND_PACKAGE_ATLAS})`,

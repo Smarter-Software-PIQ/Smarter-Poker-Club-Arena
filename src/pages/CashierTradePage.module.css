@@ -1632,7 +1632,13 @@ arrow says the direction in force. */
 
 .console .playerCard {
   aspect-ratio: 1280 / 315;
-  background: #03131d;
+  background:
+    linear-gradient(173deg, #c6e7ff26, transparent 46%, #0002 47%, transparent 78%),
+    radial-gradient(ellipse at 14% 60%, #104479, transparent 55%), #03131d;
+  box-shadow:
+    inset 0 2px 4px #b5e3ff52,
+    inset 0 -6px 10px #0008,
+    0 4px 9px #0006;
   border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp') 11 / 6px
     stretch;
 }
@@ -1640,7 +1646,13 @@ arrow says the direction in force. */
 .console .walletRow,
 .console .entryRow {
   aspect-ratio: 1280 / 274;
-  background: #03131d;
+  background:
+    linear-gradient(173deg, #c6e7ff26, transparent 46%, #0002 47%, transparent 78%),
+    radial-gradient(ellipse at 14% 60%, #104479, transparent 55%), #03131d;
+  box-shadow:
+    inset 0 2px 4px #b5e3ff52,
+    inset 0 -6px 10px #0008,
+    0 4px 9px #0006;
   border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
     stretch;
 }
@@ -1745,8 +1757,10 @@ arrow says the direction in force. */
 }
 
 .console .walletRowSlot img {
-  width: 70%;
-  height: 70%;
+  width: 95%;
+  height: 95%;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 3px #000b);
 }
 
 .console .entryRowSlot {
