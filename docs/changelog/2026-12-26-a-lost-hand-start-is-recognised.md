@@ -12,6 +12,7 @@ and that refusal was retried without a limit. The counter meant to stop a table 
 before every fused save, so it never reached three.
 
 **What changed.**
+
 - Migration 20261227013457: the call recognises its own exact repeat and answers with the first one's receipt.
 - The engine no longer reads "the hand is already there" as "no hand was saved"; that table goes to its successor.
 - The refusal counter is cleared by a save, not before it, and a table refused six times in a row behind a hand that
