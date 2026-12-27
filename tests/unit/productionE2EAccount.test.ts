@@ -2784,6 +2784,7 @@ describe('stale certification residue drains', () => {
       if (url.endsWith('/rest/v1/rpc/fn_ca_stale_certification_accounts_after')) {
         return Response.json(readerPage([...live.values()], init));
       }
+      if (url.includes('/rest/v1/club_welcome_reset_receipts?')) return Response.json([]);
       if (url.includes('/rest/v1/clubs?')) {
         const owner = kept.find((row) => url.includes(row.id));
         return Response.json(
