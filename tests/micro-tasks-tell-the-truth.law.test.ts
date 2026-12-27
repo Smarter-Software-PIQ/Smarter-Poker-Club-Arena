@@ -190,6 +190,22 @@ describe('LAW: Micro Tasks tell the truth', () => {
     }
   });
 
+  it('pins the missing-credit button, ticket fields and Holds list from the feed', () => {
+    const progress = readFileSync('src/components/lobby/MicroTaskProgressRow.tsx', 'utf8');
+    expect(feed).toContain("I Finished It But Didn't Get Paid");
+    expect(menu).toContain('MISSING_CREDIT_BUTTON');
+    expect(progress).toContain('MISSING_CREDIT_BUTTON');
+    expect(menu).not.toContain('Report Missing Diamonds');
+    expect(progress).not.toContain('Report Missing Diamonds');
+    expect(feed).toContain('ticketStatusWords');
+    expect(feed).toContain('source.holds');
+    expect(feed).toContain('answer.payload.ticket');
+    expect(menu).toContain('HOLD_EMPTY_WORDS');
+    expect(menu).toContain("['holds', 'Holds'");
+    expect(menu).not.toMatch(/partner.?support|routedTo/i);
+    expect(progress).not.toMatch(/partner.?support|window\.open|target="_blank"/);
+  });
+
   it('never calls raw fetchImpl outside waitedFetch and never puts aria-label on roleless spans', () => {
     // Every fetchImpl( call outside waitedFetch's body must go through waitedFetch
     const rawFetchCalls = feed.match(/\bfetchImpl\(/g) ?? [];

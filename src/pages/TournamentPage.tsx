@@ -116,6 +116,7 @@ import { InviteLinkIcon } from '../components/table/TableMenuIcons';
 import { uuid } from '../utils/uuid';
 import { DAY_COMPLETE_LABEL, isBaggedStatus } from '../utils/multiDaySchedule';
 import { featuredNow, hasStarted } from '../lib/featuredOnItsDay';
+import { compareTournamentLobbyRow } from './tournament/tournamentLobbyOrder';
 
 type TournFilter = 'all' | 'freeroll' | 'micro' | 'highroller';
 
@@ -1319,13 +1320,18 @@ export default function TournamentPage() {
       })),
     [tournaments]
   );
-  const sortedTournaments = useMemo(
-    () =>
-      [...filteredTournaments].sort(
-        (a, b) => Number(featuredToday.has(b)) - Number(featuredToday.has(a))
-      ),
-    [filteredTournaments, featuredToday]
-  );
+  const sortedTournaments = useMemo(() => {
+    const now = Date.now();
+    const toOrderRow = (t: (typeof filteredTournaments)[number]) => ({
+      ...(t as any),
+      isPinned: featuredToday.has(t),
+      status: String((t as any).status ?? ''),
+      startTime: String((t as any).start_time ?? ''),
+    });
+    return [...filteredTournaments].sort((a, b) =>
+      compareTournamentLobbyRow(toOrderRow(a), toOrderRow(b), now)
+    );
+  }, [filteredTournaments, featuredToday]);
 
   // ─── Countdown Timer Hook (Initiative 2) ───────────────────────────
   const [countdownStr, setCountdownStr] = useState<Record<string, string>>({});

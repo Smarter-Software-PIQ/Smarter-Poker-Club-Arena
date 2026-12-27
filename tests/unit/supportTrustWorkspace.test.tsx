@@ -2,7 +2,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import FeedbackForm from '../../src/components/support/FeedbackForm';
+import FeedbackForm, {
+  flushPendingFeedbackQueue,
+  readPendingFeedbackQueue,
+} from '../../src/components/support/FeedbackForm';
 import HelpPage from '../../src/pages/HelpPage';
 import FairGamingPage from '../../src/pages/legal/FairGamingPage';
 import PrivacyPolicyPage from '../../src/pages/legal/PrivacyPolicyPage';
@@ -12,7 +15,10 @@ import TermsOfServicePage from '../../src/pages/legal/TermsOfServicePage';
 import { resolveSeo } from '../../src/lib/seo';
 const mocks = vi.hoisted(() => ({
   insert: vi.fn(),
+  storageUpload: vi.fn(),
+  storagePublicUrl: vi.fn(),
   reportError: vi.fn(),
+  recentBreadcrumbs: [] as string[],
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -45,12 +51,26 @@ vi.mock('../../src/components/common/Toast', () => ({
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     from: () => ({ insert: mocks.insert }),
+    storage: {
+      from: () => ({
+        upload: mocks.storageUpload,
+        getPublicUrl: mocks.storagePublicUrl,
+      }),
+    },
   },
 }));
 
 vi.mock('../../src/utils/errorReporter', () => ({
   reportError: mocks.reportError,
 }));
+
+vi.mock('../../src/utils/diagnosticBreadcrumbs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/utils/diagnosticBreadcrumbs')>();
+  return {
+    ...actual,
+    getRecentErrorBreadcrumbs: () => mocks.recentBreadcrumbs,
+  };
+});
 
 function renderRoute(node: ReactNode, path: string) {
   return render(<MemoryRouter initialEntries={[path]}>{node}</MemoryRouter>);
@@ -59,7 +79,13 @@ function renderRoute(node: ReactNode, path: string) {
 describe('Support And Trust Workspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
+    mocks.recentBreadcrumbs = [];
     mocks.insert.mockResolvedValue({ error: null });
+    mocks.storageUpload.mockResolvedValue({ error: null });
+    mocks.storagePublicUrl.mockImplementation((objectPath: string) => ({
+      data: { publicUrl: `https://storage.smarter.poker/uploads/${objectPath}` },
+    }));
   });
 
   it.each([
@@ -244,5 +270,74 @@ describe('Support And Trust Workspace', () => {
     renderRoute(<HelpPage />, '/help');
     const expected = `${resolveSeo('/help').title} | Smarter.Poker`;
     await waitFor(() => expect(document.title).toBe(expected));
+  });
+
+  it('scrubs hole cards, JWTs, bearer tokens, and emails from breadcrumbs and attaches optional screenshots', async () => {
+    const actualBreadcrumbs = await vi.importActual<
+      typeof import('../../src/utils/diagnosticBreadcrumbs')
+    >('../../src/utils/diagnosticBreadcrumbs');
+    const scrubbed = actualBreadcrumbs.sanitizeDiagnosticBreadcrumbText(
+      'hole_cards=["Ah","Kd"] dealt A♠ K♦ AhKd player@smarter.poker Bearer secret.jwt.tok eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig access_token=topsecret'
+    );
+    expect(scrubbed).not.toContain('AhKd');
+    expect(scrubbed).not.toContain('A♠');
+    expect(scrubbed).not.toContain('K♦');
+    expect(scrubbed).not.toContain('player@smarter.poker');
+    expect(scrubbed).not.toContain('eyJhbGci');
+    expect(scrubbed).not.toContain('topsecret');
+    expect(scrubbed).toContain('hole_cards=[redacted]');
+
+    mocks.recentBreadcrumbs = ['02:15:00 ERROR TablePage Action Timeout'];
+    const { container } = render(<FeedbackForm isOpen onClose={vi.fn()} />);
+
+    const fileInput = container.querySelector('#support-request-screenshot') as HTMLInputElement;
+    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'table-freeze.png', {
+      type: 'image/png',
+    });
+    fireEvent.change(fileInput, { target: { files: [pngFile] } });
+    await screen.findByTestId('feedback-screenshot-preview');
+
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: 'Action buttons froze after reconnect.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send Support Request' }));
+
+    await screen.findByRole('heading', { name: 'Support Request Sent' });
+    expect(mocks.storageUpload).toHaveBeenCalledTimes(1);
+    const insertedPayload = mocks.insert.mock.calls[0][0];
+    expect(insertedPayload.screenshot_url).toMatch(
+      /^https:\/\/storage\.smarter\.poker\/uploads\/feedback\/player-1\/[0-9a-f-]+\.jpg$/
+    );
+    expect(insertedPayload.description).toContain(
+      'Breadcrumbs: 02:15:00 ERROR TablePage Action Timeout'
+    );
+    expect(insertedPayload.description).toContain(`Screenshot: ${insertedPayload.screenshot_url}`);
+  });
+
+  it('queues support requests in account-scoped localStorage on network drop and flushes idempotently on reconnect', async () => {
+    mocks.insert.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<FeedbackForm isOpen onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: 'Lost Wi-Fi mid-hand while reporting bug.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send Support Request' }));
+
+    await screen.findByRole('heading', { name: 'Support Request Saved Offline' });
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Support Request Saved Offline');
+    const queued = readPendingFeedbackQueue('player-1');
+    expect(queued).toHaveLength(1);
+
+    // Reconnect flush delivers the queued item with its stable UUID and clears the queue.
+    mocks.insert.mockResolvedValueOnce({ error: null });
+    const flushedCount = await flushPendingFeedbackQueue('player-1');
+    expect(flushedCount).toBe(1);
+    expect(readPendingFeedbackQueue('player-1')).toHaveLength(0);
+    expect(mocks.insert).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: queued[0].id,
+        user_id: 'player-1',
+      })
+    );
   });
 });
