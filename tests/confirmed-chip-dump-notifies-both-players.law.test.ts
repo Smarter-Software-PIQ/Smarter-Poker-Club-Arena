@@ -257,7 +257,9 @@ describe('confirmed chip dump official player notifications and surface hardenin
 
     const seatSlotSrc = readFileSync(join(ROOT, 'src/components/table/SeatSlot.tsx'), 'utf8');
     expect(seatSlotSrc).toContain('(player.showCards && (player.holeCards?.length ?? 0) > 0)');
-    expect(seatSlotSrc).toContain("player.status === 'folded' ? ' seat__cards--folded' : ''");
+    expect(seatSlotSrc).toContain(
+      "player.status === 'folded' && player.showCards && player.holeCards?.length ? ' seat__cards--folded' : ''"
+    );
 
     const chipReviewSrc = readFileSync(join(ROOT, 'src/pages/ChipReviewPage.tsx'), 'utf8');
     expect(chipReviewSrc).toContain('inspectAllCards: true');

@@ -3242,7 +3242,7 @@ export const SeatSlot = memo(
             const fanSpec = VILLAIN_FAN[fanCount] ?? VILLAIN_FAN[2];
             return (
               <div
-                className={`seat__cards seat__cards--opponent${player.showCards && player.holeCards?.length && !revealHeld ? ' seat__cards--revealed' : ''}${player.status === 'folded' ? ' seat__cards--folded' : ''}${isFolding || isMucking ? ' seat__cards--folding' : ''}${isShowdownFlip ? ' seat__cards--showdown' : ''}${isDealing ? ' seat__cards--dealing' : ''}${dealPending && !isDealing ? ' seat__cards--deal-pending' : ''}`}
+                className={`seat__cards seat__cards--opponent${player.showCards && player.holeCards?.length && !revealHeld ? ' seat__cards--revealed' : ''}${player.status === 'folded' && player.showCards && player.holeCards?.length ? ' seat__cards--folded' : ''}${isFolding || isMucking ? ' seat__cards--folding' : ''}${isShowdownFlip ? ' seat__cards--showdown' : ''}${isDealing ? ' seat__cards--dealing' : ''}${dealPending && !isDealing ? ' seat__cards--deal-pending' : ''}`}
                 data-card-count={opponentCardCount}
                 style={
                   {
