@@ -297,7 +297,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(diamondsCss).not.toContain('club-utility-shell.webp');
     expect(diamondsCss).toContain('chrome-stat.webp');
     expect(marketplaceCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
-    expect(marketplaceCss).toContain('outline: 1px solid #51799f');
+    expect(marketplaceCss).toContain('outline: 2px solid #a3b2be');
     expect(marketplaceCss).toContain('border-radius: 10px');
     expect(marketplaceCss).not.toContain('wallet-row-shell-e7964bb1791f.webp');
 
@@ -305,7 +305,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(marketplaceCss).toContain('chrome-active.webp');
     expect(marketplaceCss).not.toContain('border-left: 3px');
     expect(diamondsCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
-    expect(diamondsCss).toContain('outline: 1px solid #51799f');
+    expect(diamondsCss).toContain('outline: 2px solid #a3b2be');
     expect(diamondsCss).toContain('border-radius: 10px');
     expect(diamondsCss).not.toContain('border-left:');
     expect(marketplaceCss).toContain('linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89)');
@@ -364,7 +364,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(pageCss).not.toContain('wallet-row-shell-e7964bb1791f.webp');
     expect(pageCss).toContain('chrome-stat.webp');
     expect(pageCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
-    expect(pageCss).toContain('outline: 1px solid #51799f');
+    expect(pageCss).toContain('outline: 2px solid #a3b2be');
     expect(pageCss).toContain('border-radius: 10px');
     expect(pageCss).toContain('linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89)');
     expect(pageCss).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
@@ -386,7 +386,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(topUpCss).toContain('linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89)');
     expect(topUpCss).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
     expect(topUpCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
-    expect(topUpCss).toContain('outline: 1px solid #51799f');
+    expect(topUpCss).toContain('outline: 2px solid #a3b2be');
     expect(topUpCss).toContain('border-radius: 10px');
     expect(topUpCss).not.toContain('club-utility-shell.webp');
     expect(topUpCss).toContain('chrome-stat.webp');
@@ -424,7 +424,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(toast).toContain('className="toast__close-label"');
     expect(toastCss).toContain('body.marketplace-color-scope .toast');
     expect(toastCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
-    expect(toastCss).toContain('outline: 1px solid #51799f');
+    expect(toastCss).toContain('outline: 2px solid #a3b2be');
     expect(toastCss).toContain('border-radius: 10px');
     expect(toastCss).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
     expect(toastCss).toMatch(

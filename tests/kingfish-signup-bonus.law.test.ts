@@ -19,8 +19,9 @@
  *      themselves; nothing scheduled pays or repairs it (CLAUDE.md 10.12).
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { migrationNames, migrationsMentioning } from './helpers/migrationCorpus';
 
 const ROOT = resolve(__dirname, '..');
 const DIR = resolve(ROOT, 'supabase/migrations');
@@ -76,7 +77,7 @@ describe('every new player who signs up under KingFish gets 25 chips from the un
     // Dan, 2026-12-08: "they get the chips and diamonds and vip for verifying
     // there phone, not the email." The installed door drops the email gate in
     // 20261208223000, pinned by tests/kings-club-phone-offer-on-the-second-login.law.test.ts.
-    const retired = readdirSync(DIR).find((f) =>
+    const retired = migrationNames().find((f) =>
       f.endsWith('_the_signup_bonus_is_earned_by_the_phone_not_the_email.sql')
     );
     expect(retired).toBeTruthy();
@@ -133,9 +134,7 @@ describe('every new player who signs up under KingFish gets 25 chips from the un
   });
 
   it('nothing scheduled pays or repairs the bonus', () => {
-    for (const f of readdirSync(DIR).filter((x) => x.endsWith('.sql'))) {
-      const body = readFileSync(resolve(DIR, f), 'utf8');
-      if (!body.includes('fn_ca_kingfish_signup_bonus')) continue;
+    for (const { name: f, sql: body } of migrationsMentioning('fn_ca_kingfish_signup_bonus')) {
       expect(body, f).not.toMatch(/cron\.schedule\([\s\S]{0,400}fn_ca_kingfish_signup_bonus/);
     }
   });

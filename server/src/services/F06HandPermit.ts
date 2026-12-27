@@ -121,6 +121,10 @@ export class F06HandPermit {
   wasFusedPreInsertBeginRefusal(): boolean {
     return this.fusedPreInsertRefusal !== null;
   }
+  /** Why SQL refused this fused hand before any row, or null when it did not. */
+  fusedPreInsertReason(): string | null {
+    return this.fusedPreInsertRefusal;
+  }
   wasFusedNoDbRowCommitted(): boolean {
     return this.fusedNoDbRowCommitted;
   }
@@ -253,6 +257,17 @@ export class F06HandPermit {
       r.state === 'reserved'
     );
   }
+  /**
+   * A 55000 says this copy saved nothing. These two say it because the hand is
+   * already there: an earlier copy saved it and its answer was lost. Read as
+   * "no hand", the hand stayed open and every later one was refused for ever
+   * (2026-12-26). Its owner is the successor generation, as for any save whose
+   * outcome is unknown.
+   */
+  private static saysTheHandExists(error: unknown): boolean {
+    const message = String((error as { message?: unknown } | null)?.message ?? '');
+    return /HAND_CONTINUATION_(SEQUENCE_CHANGED|ORIGINAL_UNPROVEN)/.test(message);
+  }
   async executeFusedBeginAndSeq0(
     writerGeneration: string,
     payloadText: string,
@@ -321,7 +336,7 @@ export class F06HandPermit {
         return { status: 'fallback_to_seq0' };
       }
       const code = String((result.error as { code?: unknown }).code ?? '');
-      if (code === '55000') {
+      if (code === '55000' && !F06HandPermit.saysTheHandExists(result.error)) {
         this.fusedBeginPending = false;
         this.fusedNoDbRowCommitted = true;
         return { status: 'refused_no_row', sqlstate: '55000' };

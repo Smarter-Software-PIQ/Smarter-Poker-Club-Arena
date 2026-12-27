@@ -3243,6 +3243,7 @@ export const SeatSlot = memo(
           (player.status === 'active' ||
             player.status === 'all_in' ||
             player.status === 'disconnected' ||
+            (player.showCards && (player.holeCards?.length ?? 0) > 0) ||
             isFolding ||
             isMucking) &&
           /* A HAND, NOT FURNITURE (Dan 2026-08-28). See `handInPlay`. Every
@@ -3263,7 +3264,7 @@ export const SeatSlot = memo(
             const fanSpec = VILLAIN_FAN[fanCount] ?? VILLAIN_FAN[2];
             return (
               <div
-                className={`seat__cards seat__cards--opponent${player.showCards && player.holeCards?.length && !revealHeld ? ' seat__cards--revealed' : ''}${isFolding || isMucking ? ' seat__cards--folding' : ''}${isShowdownFlip ? ' seat__cards--showdown' : ''}${isDealing ? ' seat__cards--dealing' : ''}${dealPending && !isDealing ? ' seat__cards--deal-pending' : ''}`}
+                className={`seat__cards seat__cards--opponent${player.showCards && player.holeCards?.length && !revealHeld ? ' seat__cards--revealed' : ''}${player.status === 'folded' && player.showCards && player.holeCards?.length ? ' seat__cards--folded' : ''}${isFolding || isMucking ? ' seat__cards--folding' : ''}${isShowdownFlip ? ' seat__cards--showdown' : ''}${isDealing ? ' seat__cards--dealing' : ''}${dealPending && !isDealing ? ' seat__cards--deal-pending' : ''}`}
                 data-card-count={opponentCardCount}
                 style={
                   {

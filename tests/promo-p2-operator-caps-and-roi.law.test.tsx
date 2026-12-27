@@ -263,7 +263,7 @@ describe('UnionMinCashoutPanel & ClubMinCashoutPanel Track B controls', () => {
                   fn === 'fn_set_promo_campaign_preset' ? args.p_profit_multiplier : 2,
                 principal_multiplier:
                   fn === 'fn_set_promo_campaign_preset' ? args.p_principal_multiplier : 4,
-                expiry_days: fn === 'fn_set_promo_campaign_preset' ? args.p_expiry_days : 30,
+                expiry_days: fn === 'fn_set_promo_campaign_preset' ? args.p_expiry_days : null,
                 source: 'union',
               },
             },
@@ -316,7 +316,9 @@ describe('UnionMinCashoutPanel & ClubMinCashoutPanel Track B controls', () => {
     fireEvent.change(screen.getByTestId('union-preset-principal-input'), {
       target: { value: '5' },
     });
-    fireEvent.change(screen.getByTestId('union-preset-expiry-input'), { target: { value: '21' } });
+    expect((screen.getByTestId('union-preset-expiry-input') as HTMLInputElement).value).toBe(
+      'Never'
+    );
     fireEvent.click(screen.getByTestId('union-preset-save'));
 
     await waitFor(() =>
@@ -326,7 +328,7 @@ describe('UnionMinCashoutPanel & ClubMinCashoutPanel Track B controls', () => {
         p_preset_key: 'freeroll',
         p_profit_multiplier: 3,
         p_principal_multiplier: 5,
-        p_expiry_days: 21,
+        p_expiry_days: null,
       })
     );
 

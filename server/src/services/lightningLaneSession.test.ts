@@ -203,6 +203,26 @@ describe("Lightning's own database lane", () => {
     expect(f.clients.some((c) => c.release.mock.calls.some((a) => a[0] === true))).toBe(true);
   });
 
+  it('says why an outcome is unknown, and repeats no words from the database', async () => {
+    for (const [error, why] of [
+      [
+        Object.assign(new Error('permission denied for table clubs'), { code: '42501' }),
+        'database code 42501',
+      ],
+      [new Error('Connection terminated unexpectedly'), 'connection lost'],
+    ] as Array<[Error, string]>) {
+      const f = fixture(async (text) => {
+        if (text === 'COMMIT') throw error;
+        return { rows: [{ ok: true, result: {} }], command: 'SET' };
+      });
+      await f.session.start();
+      await f.session.call('fn_lightning_settle_hand', settleArgs);
+      const line = f.logs.find((l) => l.includes('outcome unknown'));
+      expect(line).toContain(`outcome unknown (${why})`);
+      expect(line).not.toContain(error.message);
+    }
+  });
+
   it('a COMMIT that does not answer COMMIT is an unknown outcome', async () => {
     const f = fixture(async (text) => {
       if (text === 'COMMIT') return { rows: [], command: 'ROLLBACK' };

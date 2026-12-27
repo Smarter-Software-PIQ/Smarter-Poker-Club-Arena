@@ -7,6 +7,9 @@
 # 2. December 26 again: without the four indexes on bought chips, the same paths are SLOWER and fn_ca_net_deposits is named.
 # 3. A trigger that starts reading a player's whole history inside a purchase is SLOWER, by name.
 # 4. An install that asks every member about every chip he ever moved is SLOWER.
+# 4b. Two self-checks that production refused at its 8 s limit are SLOWER on production's rows, and their bounded fixes
+#     are fine: a function asked of every tournament table (20261218170931) and every invoice joined to the ledger
+#     (20261218141053).
 # 5. A path that no longer plays is COULD NOT TELL, not fine.
 # 6. Three copies of one hand save move the chips once; with the per-hand lock taken away the race fails.
 set -euo pipefail
@@ -44,6 +47,40 @@ DO $$ BEGIN PERFORM fn_ca_net_deposits(club_id, user_id) FROM public.club_member
 SQL
 m install "$OUT/every-member.sql" "$OUT/every-member.json" > /dev/null
 expect 1 "SLOWER: every-member.sql" "an install that asks every member about his whole history is slower" m compare "$OUT/before.json" "$OUT/again.json" "$OUT/every-member.json"
+# The real shapes, cut down to their self-checks. They read almost nothing here; production has 1.1 million tables.
+cat > "$OUT/every-tournament-table.sql" <<'SQL'
+DO $probe$ BEGIN
+  IF EXISTS (SELECT 1 FROM public.tables t WHERE t.tournament_id IS NOT NULL AND public.fn_cash_horse_start_unpaced(t.id) LIMIT 1) THEN
+    RAISE NOTICE 'unpaced';
+  END IF;
+END $probe$;
+SQL
+cat > "$OUT/twenty-tournament-tables.sql" <<'SQL'
+DO $probe$ BEGIN
+  IF EXISTS (SELECT 1 FROM (SELECT x.id FROM public.tables x WHERE x.tournament_id IS NOT NULL LIMIT 20) t
+              WHERE public.fn_cash_horse_start_unpaced(t.id)) THEN
+    RAISE NOTICE 'unpaced';
+  END IF;
+END $probe$;
+SQL
+cat > "$OUT/every-invoice.sql" <<'SQL'
+DO $probe$ DECLARE n integer; BEGIN
+  SELECT count(*) INTO n FROM (SELECT i.id FROM public.settlement_invoices i JOIN public.chip_ledger l ON l.id = i.source_ledger_id
+     WHERE l.category = 'correction' AND i.invoice_type <> 'accounting_correction' ORDER BY i.id LIMIT 100) s;
+END $probe$;
+SQL
+cat > "$OUT/last-invoices.sql" <<'SQL'
+DO $probe$ DECLARE n integer; BEGIN
+  SELECT count(*) INTO n FROM (SELECT i.id FROM public.settlement_invoices i ORDER BY i.id DESC LIMIT 400) s;
+END $probe$;
+SQL
+for f in every-tournament-table twenty-tournament-tables every-invoice last-invoices; do m install "$OUT/$f.sql" "$OUT/$f.json" > /dev/null; done
+expect 1 "SLOWER: every-tournament-table.sql" "a self-check that asks every tournament table is slower on production's rows" m compare "$OUT/before.json" "$OUT/again.json" "$OUT/every-tournament-table.json"
+expect 1 "SLOWER: every-invoice.sql" "a self-check that joins every invoice to the ledger is slower on production's rows" m compare "$OUT/before.json" "$OUT/again.json" "$OUT/every-invoice.json"
+expect 0 "FINE" "their bounded fixes are fine" m compare "$OUT/before.json" "$OUT/again.json" "$OUT/twenty-tournament-tables.json" "$OUT/last-invoices.json"
+printf -- '-- @install-volume-ok: the self-test accepts this whole-table read on purpose\n' | cat - "$OUT/every-invoice.sql" > "$OUT/every-invoice-accepted.sql"
+m install "$OUT/every-invoice-accepted.sql" "$OUT/every-invoice-accepted.json" > /dev/null
+expect 1 "SLOWER: every-invoice-accepted.sql" "an accepted install that still reads too much on this copy is slower" m compare "$OUT/before.json" "$OUT/again.json" "$OUT/every-invoice-accepted.json"
 sql <<'SQL'
 DO $$ DECLARE d text; BEGIN FOR d IN SELECT indexdef FROM fullsize.taken LOOP EXECUTE d; END LOOP; END $$;
 CREATE FUNCTION public.fullsize_reads_everything() RETURNS trigger LANGUAGE plpgsql AS $$

@@ -486,8 +486,8 @@
 [data-choice-game='crossing'] .actions > button {
   border: 8px solid transparent;
   border-radius: 8px;
-  outline: 1px solid #3586c9;
-  outline-offset: -1px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
 
   padding: 4px 8px;
   box-shadow: none;
@@ -495,8 +495,8 @@
 }
 [data-choice-game='crossing'] .actions > .primary {
   border-radius: 8px;
-  outline: 1px solid #3586c9;
-  outline-offset: -1px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
 }
 
@@ -540,8 +540,8 @@
   letter-spacing: 0.06em;
   border: 8px solid transparent;
   border-radius: 8px;
-  outline: 1px solid #3586c9;
-  outline-offset: -1px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
 }
 [data-choice-game='mines'] .metrics {
@@ -557,8 +557,8 @@
   padding: 0.25em;
   border: 5px solid transparent;
   border-radius: 8px;
-  outline: 1px solid #3586c9;
-  outline-offset: -1px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   color: white;
   text-align: center;
   background: linear-gradient(155deg, #103a68, #051935 70%);
@@ -571,8 +571,8 @@
   width: min(100%, 20rem);
   border: 8px solid transparent;
   border-radius: 8px;
-  outline: 1px solid #3586c9;
-  outline-offset: -1px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
 }
 [data-choice-game='mines'] .bar:not(:has(button)) {
@@ -596,8 +596,8 @@
   padding: 4px 16px;
   border: 6px solid transparent;
   border-radius: 8px;
-  outline: 1px solid #3586c9;
-  outline-offset: -1px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   font-size: clamp(17px, 2.6vw, 24px);
   color: #eef7ff;
   background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
@@ -605,15 +605,15 @@
 [data-flight-cabinet] .actions > button {
   border: 8px solid transparent;
   border-radius: 8px;
-  outline: 1px solid #3586c9;
-  outline-offset: -1px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   padding: 4px 8px;
   background: linear-gradient(155deg, #103a68, #051935 70%);
 }
 [data-flight-cabinet] .actions > .primary {
   border-radius: 8px;
-  outline: 1px solid #3586c9;
-  outline-offset: -1px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
 }
 @media (min-width: 761px) and (min-height: 501px) {
@@ -659,8 +659,8 @@
   color: white;
   border: 7px solid transparent;
   border-radius: 8px;
-  outline: 1px solid #3586c9;
-  outline-offset: -1px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
 
   font:
     700 clamp(20px, 3vw, 30px)/1.05 Rajdhani,
@@ -748,8 +748,8 @@
   padding: 7px 12px;
   border: 9px solid transparent;
   border-radius: 8px;
-  outline: 1px solid #3586c9;
-  outline-offset: -1px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
 
   border-radius: 0;
   box-shadow: none;
@@ -760,8 +760,8 @@
 [data-flight-cabinet] .actions .primary[data-ink],
 [data-choice-game='crossing'] .actions .primary {
   border-radius: 8px;
-  outline: 1px solid #3586c9;
-  outline-offset: -1px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
 }
 [data-flight-cabinet] .actions button:focus-visible {

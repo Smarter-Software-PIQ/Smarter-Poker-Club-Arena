@@ -41,7 +41,10 @@
  */
 
 import { supabase } from './supabase.js';
-import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
+import {
+  runInBackgroundDbLane,
+  runOutsideBackgroundDbLane,
+} from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 
 /** One slot, as the database describes it. */
@@ -97,7 +100,11 @@ export class ReplicationMetrics {
   /** Never throws, never zeroes a good snapshot on failure. */
   async refresh(): Promise<void> {
     if (this.refreshing) return;
-    return runInBackgroundDbLane('ReplicationMetrics', async () => {
+    const run = <T>(work: () => Promise<T>): Promise<T> =>
+      this.snapshot.collectedAt === 0
+        ? runOutsideBackgroundDbLane(work)
+        : runInBackgroundDbLane('ReplicationMetrics', work);
+    return run(async () => {
       this.refreshing = true;
       try {
         const { data, error } = await supabase.rpc('fn_replication_slot_metrics');

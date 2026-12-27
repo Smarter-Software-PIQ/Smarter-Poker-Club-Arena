@@ -150,6 +150,16 @@ it('an empty copy of the database gets its settings row, with the limit in it', 
 });
 
 it('the database accepts the Terms this app shows', () => {
+  const newestTermsFn = migrationCorpus()
+    .map(
+      (m) =>
+        /CREATE OR REPLACE FUNCTION public\.fn_ca_accept_terms_revision\([\s\S]*?AS (\$\w*\$)[\s\S]*?\1;/.exec(
+          m.sql
+        )?.[0]
+    )
+    .filter(Boolean)
+    .at(-1);
+  if (newestTermsFn) now.play(newestTermsFn);
   now.play(`select l_new('t');`);
   expect(
     now.play(`select fn_ca_accept_terms_revision(lu('t'),'${TERMS_REVISION}')->>'termsRevision';`)

@@ -4,22 +4,22 @@
   --cobalt-text: #f4f7fb;
   --cobalt-muted: #b6c8d6;
   --cobalt-accent: #33daef;
-  --cobalt-line: rgb(51 218 239 / 64%);
-  --cobalt-silver: #8eabbf;
+  --cobalt-line: rgb(163 178 190 / 64%);
+  --cobalt-silver: #a3b2be;
 }
 
-/* One hairline on the dock, break card and inset controls. */
+/* One matte silver rim on the dock, break card and inset controls. */
 .tournament-cobalt__chrome {
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  border: 1px solid #789fc3;
+  border: 2px solid #a3b2be;
   border-radius: 9px;
   background: linear-gradient(110deg, #09274c, #031329 70%);
 }
 .tournament-cobalt__chrome--silver {
-  border-color: #358ee5;
+  border-color: #a3b2be;
   border-radius: 18px;
   background: linear-gradient(#1473db, #003e97);
 }
@@ -52,7 +52,7 @@
   left: 0;
   right: 0;
   height: 1px;
-  background: #4282b9;
+  background: #a3b2be;
   pointer-events: none;
 }
 

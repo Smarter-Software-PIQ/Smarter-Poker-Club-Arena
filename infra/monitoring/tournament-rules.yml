@@ -37,6 +37,7 @@ groups:
       - alert: TournamentNeverStarted
         expr: poker_tournaments_overdue_start > 0
         for: 5m
+        keep_firing_for: 10m
         labels:
           severity: critical
           component: tournament

@@ -16,6 +16,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readdirSync, readFileSync } from 'fs';
 import { resolve } from 'path';
 import { pathToFileURL } from 'url';
+import { migrationFiles, migrationNames } from './helpers/migrationCorpus';
 
 const ROOT = resolve(__dirname, '..');
 const DIR = resolve(ROOT, 'supabase/migrations');
@@ -267,11 +268,9 @@ describe('every bound migration on this branch proves what it redefines', () => 
 
   it('no bound migration redefines a definer function without a probe', () => {
     const offenders: string[] = [];
-    for (const file of readdirSync(DIR)
-      .filter((f) => f.endsWith('.sql'))
-      .sort()) {
-      if (!mod.bound(file)) continue;
-      for (const p of mod.missingProbes(readFileSync(resolve(DIR, file), 'utf8'))) {
+    const boundFiles = migrationNames().filter((f) => mod.bound(f));
+    for (const { name: file, sql } of migrationFiles(boundFiles)) {
+      for (const p of mod.missingProbes(sql)) {
         offenders.push(`${file}: ${p.fn} - ${p.reason}`);
       }
     }

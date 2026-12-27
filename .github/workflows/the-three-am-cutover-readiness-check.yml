@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - supabase/migrations/20261119234116_the_3_am_check_says_whether_the_4_am_cutover_will_ship.sql
+      - supabase/migrations/20261226144000_cutover_readiness_walks_past_late_night_bursts.sql
       - supabase/migrations/20261109024836_a_missed_engine_cutover_and_a_failing_lobby_close_page_the_o.sql
       - supabase/migrations/20261109182123_a_merged_migration_still_uninstalled_after_an_hour_pages_the.sql
       - scripts/ci/test-the-three-am-cutover-readiness-check.py

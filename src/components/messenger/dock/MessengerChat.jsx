@@ -300,6 +300,31 @@ function uploadDockFileWithProgress(
     xhr.send(file);
   });
 }
+const DOCK_URL_SPLIT_RE = /(https?:\/\/[^\s<>"')\]}]+)/g;
+const DOCK_URL_TEST_RE = /^https?:\/\/[^\s<>"')\]}]+$/i;
+
+function renderDockBodyWithLinks(body) {
+  if (typeof body !== 'string' || !body.includes('http')) return body;
+  const parts = body.split(DOCK_URL_SPLIT_RE);
+  if (parts.length <= 1) return body;
+  return parts.map((part, index) =>
+    DOCK_URL_TEST_RE.test(part) ? (
+      <a
+        key={`url-${index}`}
+        className="dock-message-link"
+        href={part}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {part}
+      </a>
+    ) : (
+      part
+    )
+  );
+}
+
 function extractReplyPrefix(content) {
   if (typeof content !== 'string') return { replyQuote: null, body: '' };
   const match = /^\[REPLY:([^\]]+)\]\s*/.exec(content);
@@ -1622,7 +1647,7 @@ export default function MessengerChat({
                 ) : (
                   <>
                     {replyQuote && <div className="dock-reply-quote">{replyQuote}</div>}
-                    {body}
+                    {renderDockBodyWithLinks(body)}
                   </>
                 )}
               </div>

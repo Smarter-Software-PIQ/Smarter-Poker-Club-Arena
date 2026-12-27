@@ -755,7 +755,7 @@
   padding: 10px 4%;
   aspect-ratio: auto;
   min-width: 0;
-  border: 1px solid #488bc4;
+  border: 2px solid #a3b2be;
   border-radius: 10px;
   background: radial-gradient(ellipse at left, #144574, #03132c 70%);
   overflow: hidden;
@@ -798,7 +798,7 @@
 .diamond-spins-entry .cb-action__indicator {
   background: linear-gradient(#1584f4, #004ec3 55%, #033d98);
   border-radius: 20px;
-  border: 1px solid #368ef9;
+  border: 2px solid #a3b2be;
   font:
     800 21px/1 Inter,
     system-ui,
