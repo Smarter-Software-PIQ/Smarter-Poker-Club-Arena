@@ -31,6 +31,9 @@ BEGIN;
 
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
+-- Deliberate: without its balance message this is what ran before 20261221203954, word for word.
+-- fn_publish_member_record_row below sends that message now, so nothing is lost.
+SET LOCAL ca.allow_function_rollback = 'public.fn_publish_club_roster,public.fn_publish_member_record_user';
 
 DO $preimage$
 DECLARE r record; v_actual text;
