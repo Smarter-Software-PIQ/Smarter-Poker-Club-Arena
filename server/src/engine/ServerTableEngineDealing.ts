@@ -6553,7 +6553,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         !this.lifecycleCanMutate()
       )
         return;
-      this.refusedOriginalsInARow = 0;
+      // A fused hand has saved nothing yet: its one save clears the count below.
+      if (!heldInMemory) this.refusedOriginalsInARow = 0;
       this.markRetainedPreparedOriginal(preparedController, original, preparedBatch);
     }
     // THE REST ENDS HERE when the hand was prepared and saved under it (hand
@@ -6925,8 +6926,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                 this.cashBreachSpan?.enter('deal_retain_start');
               }
               const persistStartMs = performance.now();
-              return this.retainOriginalBatch(original, seats, batch, controllerMeta).finally(
-                () => {
+              return this.retainOriginalBatch(original, seats, batch, controllerMeta)
+                .then(() => {
+                  if (!trackRetainStart) return;
+                  this.refusedOriginalsInARow = 0;
+                  this.handsBehindAnOpenOne = 0;
+                })
+                .finally(() => {
                   if (trackRetainStart && this.loopPhase === 'deal_retain_start') {
                     this.setLoopPhase?.('dealing');
                     this.cashBreachSpan?.enter('dealing');
@@ -6945,8 +6951,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                   } catch {
                     /* metrics must never affect gameplay */
                   }
-                }
-              );
+                });
             },
             dispatchOriginalEvent,
             () =>
@@ -6964,12 +6969,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                 this.running &&
                 this.isCurrentEngine()
               ) {
-                if (!this.f06CurrentPermit.wasFusedPreInsertBeginRefusal()) {
+                const reason = this.f06CurrentPermit.fusedPreInsertReason();
+                if (reason === null) {
                   this.refusedOriginalsInARow = (this.refusedOriginalsInARow ?? 0) + 1;
                 }
+                this.handsBehindAnOpenOne =
+                  reason === 'hand_permit_unresolved' ? (this.handsBehindAnOpenOne ?? 0) + 1 : 0;
                 if (
-                  this.f06CurrentPermit.wasFusedPreInsertBeginRefusal() ||
-                  this.refusedOriginalsInARow < ServerTableEngineBase.MAX_REFUSED_ORIGINALS
+                  this.refusedOriginalsInARow < ServerTableEngineBase.MAX_REFUSED_ORIGINALS &&
+                  this.handsBehindAnOpenOne < ServerTableEngineBase.MAX_HANDS_BEHIND_AN_OPEN_ONE
                 ) {
                   attempt.started = false;
                   attempt.cause = 'prepared_original_refused';
@@ -6997,7 +7005,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
                     this.finishTerminalBoundaryPersistence(persistenceGeneration, true);
                     persistenceGeneration = undefined;
                   }
-                  this.recordRecoveryEvent('prepared_hand_refused_and_redealt', refusal);
+                  this.recordRecoveryEvent(
+                    'prepared_hand_refused_and_redealt',
+                    reason === null ? refusal : `${refusal} reason=${reason}`
+                  );
                   releaseHandWait('fused_pre_insert_refused');
                   return;
                 }

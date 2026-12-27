@@ -3981,6 +3981,13 @@ export abstract class ServerTableEngineBase {
    * cannot be proved, and every refusal that is not this one.
    */
   static readonly MAX_REFUSED_ORIGINALS = 3;
+  /**
+   * How often a new hand may be refused because the last one is still open. A
+   * hand being settled closes within a refusal or two, seconds apart. One that
+   * never closes is only the successor generation's to resolve.
+   */
+  static readonly MAX_HANDS_BEHIND_AN_OPEN_ONE = 6;
+  protected handsBehindAnOpenOne = 0;
   protected refusedOriginalsInARow = 0;
   /**
    * Hand the refused original to dealHand's finally, the one place a saved or
