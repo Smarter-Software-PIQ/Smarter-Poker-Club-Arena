@@ -62,7 +62,7 @@ const GROUPS: Array<Omit<ClubOperationGroup, 'items'>> = [
     label: 'Finance & Risk',
     eyebrow: 'Ledger Circuit',
     description: 'Read Live Club Economics, Settle Balances, And Inspect Insurance Exposure.',
-    art: mediaUrl('assets/club-buttons/wallets/desktop/wallet-club-bank-v1.webp'),
+    art: mediaUrl('images/club-data/data-vault-hero-v1.webp'),
   },
   {
     id: 'control',

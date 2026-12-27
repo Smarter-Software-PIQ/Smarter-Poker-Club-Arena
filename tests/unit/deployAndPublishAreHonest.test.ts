@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { parse, stringify } from 'yaml';
+import { checkedOutOnce } from '../support/checkoutTwice';
 import { pinned } from '../support/pinnedActions';
 
 const read = (path: string) => readFileSync(resolve(__dirname, '../..', path), 'utf8');
@@ -73,7 +74,11 @@ describe('the required server check joins independent accounting and engine work
     expect(shards).toMatch(/^ {4}needs: changes$/m);
     expect(shards).not.toContain('needs.accounting_postgres');
     expect(shards).toMatch(/^ {8}shard: \[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14\]$/m);
-    expect(shards).not.toMatch(/^\s+(?:include|exclude|continue-on-error):/m);
+    expect(shards).not.toMatch(/^\s+(?:include|exclude):/m);
+    // The first code download may fail: the very next step asks again.
+    expect(JSON.stringify(checkedOutOnce(parse(ci)).jobs.server_shards)).not.toContain(
+      'continue-on-error'
+    );
     expect(shards).toMatch(
       /^\s+npm test -- --exclude src\/engine\/RetainedHistoricalCheckpointQualification\.test\.ts --shard="\$SERVER_TEST_SHARD\/14" --exclude src\/maintenance\/legacyCensusNativeQualification\.test\.ts --exclude src\/handlers\/playerHudLoad\.test\.ts\s*$/m
     );

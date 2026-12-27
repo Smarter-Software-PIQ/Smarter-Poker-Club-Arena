@@ -12,9 +12,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
+import { checkedOutOnce } from '../support/checkoutTwice';
 import { pinned } from '../support/pinnedActions';
 
-const ci = YAML.parse(readFileSync(resolve('.github/workflows/ci.yml'), 'utf8'));
+const ci = checkedOutOnce(YAML.parse(readFileSync(resolve('.github/workflows/ci.yml'), 'utf8')));
 const browser = ci.jobs['css-beats-e2e'];
 const gate = ci.jobs['css-beats-gate'];
 const step = (name: string) =>

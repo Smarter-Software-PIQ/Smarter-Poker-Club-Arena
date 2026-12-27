@@ -90,7 +90,7 @@ export function analyzePrMetadata(changedFiles, { rootDir = ROOT } = {}) {
   }
   if (needsSecurityReview) {
     lines.push(
-      `[pr-advisory] Sensitive path touched (${sensitiveHits.slice(0, 3).join(', ')}): include a \`## Security review:\` section in the PR description.`
+      `[pr-advisory] Sensitive path touched (${sensitiveHits.slice(0, 3).join(', ')}): include a \`Security review:\` section in the commit message. The pull request is opened from it.`
     );
   }
   if (!registerRead) {

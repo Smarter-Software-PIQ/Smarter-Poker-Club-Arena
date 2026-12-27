@@ -83,7 +83,7 @@ describe('the December 24 regression', () => {
   });
 
   it('passes on the engine that fixed it', () => {
-    expect(judge(measured.before, measured.fixed)).toEqual({ verdict: 'pass', reasons: [] });
+    expect(judge(measured.before, measured.fixed)).toMatchObject({ verdict: 'pass', reasons: [] });
   });
 });
 
@@ -171,6 +171,47 @@ describe('the check itself', () => {
     );
   });
 
+  it('loses every third answer of a stall, and none outside it', async () => {
+    const rest = createServer((_req, res) => res.end('ok')).listen(0, '127.0.0.1');
+    await new Promise((resolve) => rest.once('listening', resolve));
+    const probe = createServer().listen(0, '127.0.0.1');
+    await new Promise((resolve) => probe.once('listening', resolve));
+    const port = (probe.address() as { port: number }).port;
+    await new Promise((resolve) => probe.close(resolve));
+    const link = spawn(process.execPath, [
+      `${DIR}/link.mjs`,
+      String(port),
+      `http://127.0.0.1:${(rest.address() as { port: number }).port}`,
+      '0',
+    ]);
+    const answered = (withinMs: number) =>
+      new Promise<boolean>((resolve) => {
+        const req = request({ host: '127.0.0.1', port, path: '/rest/v1/x' }, (res) =>
+          res.resume().on('end', () => resolve(true))
+        );
+        req.setTimeout(withinMs, () => req.destroy());
+        req.on('error', () => resolve(false)).end();
+      });
+    try {
+      for (let i = 0; !(await answered(500)) && i < 100; i++)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      const six = async () => {
+        const got: boolean[] = [];
+        for (let i = 0; i < 6; i++) got.push(await answered(700));
+        return got;
+      };
+      expect(await six()).toEqual([true, true, true, true, true, true]);
+      const said = new Promise((resolve) => link.stdout.once('data', resolve));
+      link.kill('SIGUSR2');
+      await said;
+      expect(await six()).toEqual([true, true, false, true, true, false]);
+    } finally {
+      link.kill();
+      rest.closeAllConnections();
+      rest.close();
+    }
+  });
+
   it('puts the trip to the database back in', async () => {
     const rest = createServer((req, res) => res.end(req.url)).listen(0, '127.0.0.1');
     await new Promise((resolve) => rest.once('listening', resolve));
@@ -226,6 +267,117 @@ describe('the check itself', () => {
   });
 });
 
+/**
+ * THE PRACTICE STALL (2026-12-26). On December 25 at 9:49:50 PM Central the
+ * gateway lost database answers for seconds and tables stood for up to 18. No
+ * gate had ever lost an answer on purpose.
+ */
+describe('what the copy must hold before a build is played', () => {
+  it('waits for a missing change, and not for one that waits for the 4 AM window', () => {
+    const root = mkdtempSync(join(tmpdir(), 'missing-migrations-'));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+          cwd: root,
+          encoding: 'utf8',
+        }).trim();
+      git('init', '-q');
+      git('commit', '-q', '--allow-empty', '-m', 'serving');
+      const serving = git('rev-parse', 'HEAD');
+      const at = join(root, 'supabase/migrations');
+      mkdirSync(at, { recursive: true });
+      const add = (version: string, header: string) =>
+        writeFileSync(join(at, `${version}_x.sql`), `-- ${header}\nSELECT 1;\n`);
+      add('20261226000001', 'held by the copy');
+      add('20261226000002', '@install-window: daily-maintenance');
+      add('20261226000003', 'SUPERSEDED BY 20261226000009');
+      const evidence = join(root, 'schema-evidence.json');
+      writeFileSync(evidence, JSON.stringify({ migrations: [['20261226000001', 'x']] }));
+      const missing = () => {
+        git('add', 'supabase');
+        git('commit', '-q', '-m', 'candidate');
+        return execFileSync(
+          'bash',
+          [
+            join(process.cwd(), DIR, 'missing-migrations.sh'),
+            serving,
+            git('rev-parse', 'HEAD'),
+            evidence,
+          ],
+          { cwd: root, encoding: 'utf8' }
+        ).trim();
+      };
+      expect(missing()).toBe('');
+      add('20261226000004', 'an ordinary change the copy lacks');
+      expect(missing()).toBe('20261226000004');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('is asked before a build is played', () => {
+    const workflow = readFileSync('.github/workflows/tournament-load-check.yml', 'utf8');
+    expect(workflow).toContain(
+      'scripts/release/tournament-load/missing-migrations.sh "$SERVING" "$CANDIDATE"'
+    );
+  });
+});
+
+describe('the practice stall', () => {
+  const through = (stallFrozen: number, stallTables = 58) => ({
+    ...healthy,
+    stallTables,
+    stallFrozen,
+    stallLongestWaitMs: 9_000,
+  });
+
+  it('refuses an engine whose tables freeze when answers are lost', () => {
+    const result = judge(through(0), through(6));
+    expect(result.verdict).toBe('slow');
+    expect(result.reasons.join()).toContain(
+      '6 of 58 tables froze after database answers were lost'
+    );
+    const status = statusOf({ ...result, serving: through(0), candidate: through(6) }, SHA);
+    expect(status.state).toBe('failure');
+    expect(status.description).toContain('tables froze');
+    expect(status.description.length).toBeLessThanOrEqual(140);
+  });
+
+  it('is judged against the serving engine, with room for one table closing at the count', () => {
+    expect(judge(through(0), through(1)).verdict).toBe('pass');
+    expect(judge(through(6), through(6)).verdict).toBe('pass');
+  });
+
+  it('does not take a long hand for a stopped table', () => {
+    // Live, 2.3 of 138 healthy tables have finished no hand in 100 seconds; 0.03 in 220.
+    const seconds = [
+      ...readFileSync(`${DIR}/stall.sql`, 'utf8').matchAll(/now\(\) - interval '(\d+) seconds'/g),
+    ];
+    expect(seconds.length).toBeGreaterThan(0);
+    for (const [, n] of seconds) expect(Number(n)).toBeGreaterThanOrEqual(220);
+    const wait = /practice_a_stall\(\)[\s\S]*?sleep (\d+)/.exec(
+      readFileSync(`${DIR}/check.sh`, 'utf8')
+    );
+    expect(Number(wait![1])).toBeGreaterThanOrEqual(12 + 220);
+  });
+
+  it('says when it was not read, and an unread stall refuses nothing', () => {
+    for (const unread of [healthy, through(0, 0), { ...through(0), stallFrozen: null }]) {
+      const result = judge(through(0), unread);
+      expect(result.verdict).toBe('pass');
+      expect(result.notRead).toEqual(['the practice stall']);
+    }
+    expect(judge(through(0), through(0)).notRead).toBeUndefined();
+  });
+
+  it('is played after the event is measured, so it cannot move the figures compared above', () => {
+    const check = readFileSync(`${DIR}/check.sh`, 'utf8');
+    const play = check.slice(check.indexOf('play() {'));
+    expect(play.indexOf('measure.sql')).toBeGreaterThan(0);
+    expect(play.indexOf('practice_a_stall "$label"')).toBeGreaterThan(play.indexOf('measure.sql'));
+  });
+});
+
 it('refuses a slower build, not only names it', () => {
   // On since December 25, 2026, after correct answers on real candidates.
   expect(JSON.parse(readFileSync('scripts/ci/tournament-load-policy.json', 'utf8')).slower).toBe(
@@ -242,7 +394,7 @@ describe('the workflow', () => {
     expect(secret.map((step) => step.name)).toEqual(['The copy the Backup certified on']);
     expect(secret[0].run).toContain('rm -rf -- "$keys"');
     const play = steps.find((step) => step.id === 'play')!;
-    expect(Object.keys(play.env)).toEqual(['CANDIDATE', 'SERVING', 'COPY']);
+    expect(Object.keys(play.env)).toEqual(['CANDIDATE', 'SERVING', 'COPY', 'PLAYERS']);
   });
 
   it('only reads one file on the Backup host and never takes its turn', () => {

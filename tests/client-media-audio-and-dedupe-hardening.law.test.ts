@@ -157,7 +157,8 @@ describe('LAW: client media budgets, Web Audio graph cleanup, zero-I/O gates, an
     }
 
     const actionControllerCss = readText('src/components/table/ActionController.css');
-    expect(actionControllerCss).toContain('action-controller-v1/chassis-opt-v1.webp');
+    expect(actionControllerCss).not.toContain('action-controller-v1/chassis');
+    expect(actionControllerCss).toContain('linear-gradient(180deg, #1578e2');
     expect(actionControllerCss).toContain('action-controller-v1/slider-opt-v1.webp');
     expect(actionControllerCss).toContain('action-controller-v1/thumb-opt-v1.webp');
     expect(actionControllerCss).not.toMatch(

@@ -16,15 +16,17 @@
 }
 .action {
   color: #e4e7ec;
-  background: transparent;
+
   border: 8px solid transparent;
-  border-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png') 26 fill /
-    8px / 0 stretch;
+  border-radius: 8px;
+  outline: 1px solid #3586c9;
+  outline-offset: -1px;
   padding: 8px 16px;
   min-height: 44px;
   font-family: 'Roboto Condensed', sans-serif;
   font-weight: 700;
   cursor: pointer;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
 }
 .action:active {
   filter: brightness(1.15);
@@ -35,13 +37,15 @@
   min-width: 0;
   padding: 10px;
   color: #e4e7ec;
-  background: #000;
+
   border: 8px solid transparent;
-  border-image: url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png') 26 fill /
-    8px / 0 stretch;
+  border-radius: 8px;
+  outline: 1px solid #3586c9;
+  outline-offset: -1px;
   font:
     14px Inter,
     sans-serif;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
 }
 .action:disabled {
   color: #9aa5b3;

@@ -60,6 +60,10 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SEARCH_ROOTS = ("tests", "scripts", "supabase")
 BINDING_NAME = "source-binding.json"
+# The hosted qualification manifests pin the same live sources in their `files`
+# section. Until 2026-12-26 only a unit test read one of them, twenty minutes into
+# a run, so a change that restamped every binding this check names still failed.
+MANIFESTS = "scripts/qualification"
 SKIP_DIRS = {"node_modules", ".git", "dist", "build", "coverage"}
 DIGEST_LENGTH = 64
 HEX_CHARACTERS = set("0123456789abcdef")
@@ -76,7 +80,14 @@ def binding_files() -> list[Path]:
             if any(part in SKIP_DIRS for part in parts):
                 continue
             found.append(path)
-    return sorted(found)
+    return sorted(found) + sorted((REPO_ROOT / MANIFESTS).glob("*.manifest.json"))
+
+
+def pinned_sections(path: Path, document: dict) -> list:
+    """A manifest's other sections record history; only `files` pins today's bytes."""
+    if path.name == BINDING_NAME:
+        return list(document.items())
+    return [("files", document["files"])] if "files" in document else []
 
 
 def is_pin_map(value: object) -> bool:
@@ -114,7 +125,8 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def main() -> int:
+def main(stale: list | None = None) -> int:
+    """`stale` collects each mismatch for restamp-source-bindings.py."""
     findings = []
     verified = 0
     sections = 0
@@ -141,7 +153,7 @@ def main() -> int:
             findings.append(rel + ": binding is not an object")
             continue
 
-        for name, value in document.items():
+        for name, value in pinned_sections(binding_path, document):
             if name == "files" and isinstance(value, dict) and any(
                 isinstance(pin, dict) for pin in value.values()
             ) and not is_sized_pin_map(value):
@@ -188,6 +200,17 @@ def main() -> int:
                 if actual == expected_hash and size_matches:
                     verified += 1
                     continue
+                if stale is not None:
+                    stale.append(
+                        {
+                            "binding": binding_path,
+                            "section": name,
+                            "path": pinned,
+                            "file": root / pinned,
+                            "previous": expected_hash,
+                            "previousBytes": expected_bytes,
+                        }
+                    )
                 findings.append(
                     rel + " :: " + name + " :: " + pinned + " (" + label + ")\n"
                     "    pinned bytes sha256 " + expected_hash + "\n"
@@ -225,7 +248,9 @@ def main() -> int:
     print(
         "If the change is correct, restamp the pin in the same pull request that "
         "changes the file and record what changed and why in that binding's own "
-        "audit block. Never restamp a pin whose diff you have not read.",
+        "audit block: python3 scripts/ci/restamp-source-bindings.py --key <name> "
+        "--reason \"<what differs>\" does all of them. Never restamp a pin whose "
+        "diff you have not read.",
         file=sys.stderr,
     )
     return 1

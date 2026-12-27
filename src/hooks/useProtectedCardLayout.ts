@@ -1,4 +1,6 @@
 import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
+import { dealerSettledBox } from '../components/table/dealerButtonClearance';
+import { settleTable } from '../components/table/wagerSettlement';
 import { createLayoutPassBudget } from './layoutPassBudget';
 import { createFixedPoint, tablePicture } from './tablePicture';
 import {
@@ -46,7 +48,6 @@ import {
   insideClassicGreen,
   greedyProtectedWagers,
   packProtectedWagers,
-  slideClearOfNoteMarker,
   wagerBoxesOverlap,
 } from '../lib/protectedWagerPlacement';
 import {
@@ -70,6 +71,15 @@ type SettledCardRow = { translate: string; width: string; step: string };
 /** Layout belongs to the table that paints it; no global selectors or game-state writes. */
 /** Clocks count down for a whole turn and move nothing else. */
 const CLOCKS = '.seat__timer-ring, .seat__timer-wipe, .seat__timer-ink';
+
+/**
+ * Hard wall-clock cap on the synchronous wager-owner shift trial search inside
+ * one requestAnimationFrame pass (2026-12-26). Without a time budget, nested
+ * tryShiftOwnerForWager trials (affected x 32 shifts x 16 rival proposals)
+ * executed thousands of forced synchronous full-page layouts on mobile devices,
+ * blocking the main thread for 1.4s-7.7s and starving EngineStateClient.
+ */
+export const WAGER_SHIFT_SEARCH_BUDGET_MS = 24;
 
 export function useProtectedCardLayout(
   root: RefObject<HTMLDivElement | null>,
@@ -333,6 +343,9 @@ export function useProtectedCardLayout(
         );
       }
     };
+    const phonePortrait = () =>
+      window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
+      window.innerHeight > window.innerWidth;
     const wagerKind = (bet: HTMLElement) =>
       bet.dataset.wagerKind ?? (bet.querySelector('.seat__allin-puck') ? 'all-in' : 'chips');
     const sameWager = (bet: HTMLElement, stored: { owner: string | null; kind: string }) =>
@@ -365,69 +378,6 @@ export function useProtectedCardLayout(
         for (const name of ['--bet-offset-x', '--bet-offset-y', '--collect-dx', '--collect-dy'])
           bet.style.removeProperty(name);
       });
-    };
-    /* THE DEALER BUTTON OFF THE PHONE KEEPS CLEAR OF A SMARTER HUD SEAT BOX (2026-12-07) AND OF THE POT. The box stands where
-       a portrait stood but is wider, and a desktop button resting beside a bottom chair can touch it. The
-       button slides clear the shortest straight way that touches no plate, tag, board or wager, from its own
-       rest point on every pass (so it never compounds); with no box near it, nothing moves. */
-    let dealerHudSlide: string | null = null;
-    const clearDealerOfHudBoxes = () => {
-      const dealer = scaler.querySelector<HTMLElement>('.dealer-button');
-      if (!dealer) return;
-      if (dealerHudSlide !== null && dealer.style.translate === dealerHudSlide) {
-        dealer.style.removeProperty('translate');
-      }
-      dealerHudSlide = null;
-      const boxOf = (element: Element) => {
-        const r = element.getBoundingClientRect();
-        return { left: r.left, top: r.top, width: r.width, height: r.height };
-      };
-      const rest = boxOf(dealer);
-      if (!rest.width || !rest.height) return;
-      // And of the pot pill, which is drawn over it: a six-seat top chair's
-      // button rested half under the pot.
-      // An eighth of the pill is empty edge: touching that is not being under it.
-      const inkOf = (element: Element) => {
-        const box = boxOf(element);
-        if (!element.matches('.pot-display')) return box;
-        const edge = box.height / 8;
-        return {
-          left: box.left + edge,
-          top: box.top + edge,
-          width: box.width - 2 * edge,
-          height: box.height - 2 * edge,
-        };
-      };
-      const boxes = Array.from(scaler.querySelectorAll('.hud-box,.pot-display')).map(inkOf);
-      const others = Array.from(
-        page.querySelectorAll(
-          '.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__cards .seat__card,.seat__bet-chips,.community-area,.pot-display,.pot-display__pile,.table-brand,.hud-box'
-        )
-      )
-        .map(inkOf)
-        .filter((box) => box.width > 0 && box.height > 0);
-      const slide = { dx: 0, dy: 0 };
-      for (const target of boxes) {
-        if (!target.width || !target.height) continue;
-        const step = slideClearOfNoteMarker(
-          { ...rest, left: rest.left + slide.dx, top: rest.top + slide.dy },
-          target,
-          others.filter(
-            (other) =>
-              !(
-                other.left === target.left &&
-                other.top === target.top &&
-                other.width === target.width
-              )
-          )
-        );
-        slide.dx += step.dx;
-        slide.dy += step.dy;
-      }
-      if (!slide.dx && !slide.dy) return;
-      const scale = tableRenderScale(scaler);
-      dealerHudSlide = `${(slide.dx / scale).toFixed(1)}px ${(slide.dy / scale).toFixed(1)}px`;
-      dealer.style.translate = dealerHudSlide;
     };
     const hasPendingCardMotion = (rows: HTMLElement[]) => {
       const entering = rows
@@ -2922,7 +2872,11 @@ export function useProtectedCardLayout(
               0
             );
           let moved = false;
+          const searchDeadline = performance.now() + WAGER_SHIFT_SEARCH_BUDGET_MS;
+          const searchTimedOut = () => performance.now() >= searchDeadline;
+          const proposalObstacleSelector = `.community-area,.table-brand,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`;
           for (const entry of affected) {
+            if (searchTimedOut()) break;
             const owner = entry.bet.closest<HTMLElement>('.seat:not(.seat--hero)');
             const image = owner?.querySelector<HTMLImageElement>('.seat__avatar-img');
             const origin = owner && origins.get(owner);
@@ -2977,7 +2931,7 @@ export function useProtectedCardLayout(
               }
             }
             const evaluate = (ownerShift: number) => {
-              if (!withinBudget()) return false;
+              if (searchTimedOut() || !withinBudget()) return false;
               const fresh = entry;
               const mine = chairAt(chair);
               if (!mine) return false;
@@ -2986,11 +2940,7 @@ export function useProtectedCardLayout(
                 HTMLElement,
                 Map<number, { shift: number; candidate: CardBox }>
               >();
-              const proposalObstacles = Array.from(
-                page.querySelectorAll(
-                  `.community-area,.table-brand,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
-                )
-              )
+              const proposalObstacles = Array.from(page.querySelectorAll(proposalObstacleSelector))
                 .filter((element) => !compactNine || !element.matches('.table-brand'))
                 .map(visibleBox)
                 .filter((r): r is CardBox => r !== null)
@@ -3079,17 +3029,14 @@ export function useProtectedCardLayout(
                 .sort((a, b) => Math.abs(a.shift) - Math.abs(b.shift));
               for (const proposal of diverse(ranked, 16, (a, b) =>
                 a.seat === b.seat ? Math.abs(a.shift - b.shift) : Infinity
-              ).sort((a, b) => Math.abs(a.shift) - Math.abs(b.shift)))
+              ).sort((a, b) => Math.abs(a.shift) - Math.abs(b.shift))) {
+                if (searchTimedOut()) break;
                 artwork.tryShiftOwnerForWager(proposal.seat, proposal.shift, () => {
-                  if (!withinBudget()) return false;
+                  if (searchTimedOut() || !withinBudget()) return false;
                   const actual = chairAt(chair);
                   if (!actual || !standsWithOwner(boxCentre(proposal.candidate), actual, centres()))
                     return false;
-                  const keepouts = Array.from(
-                    page.querySelectorAll(
-                      `.community-area,.table-brand,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
-                    )
-                  )
+                  const keepouts = Array.from(page.querySelectorAll(proposalObstacleSelector))
                     .filter((element) => !compactNine || !element.matches('.table-brand'))
                     .map(visibleBox)
                     .filter((r): r is CardBox => r !== null)
@@ -3105,6 +3052,7 @@ export function useProtectedCardLayout(
                   });
                   return false;
                 });
+              }
               return false;
             };
             for (const shift of diverse(
@@ -3112,6 +3060,7 @@ export function useProtectedCardLayout(
               32,
               (a, b) => Math.abs(a - b)
             ).sort((a, b) => Math.abs(a) - Math.abs(b) || a - b)) {
+              if (searchTimedOut()) break;
               if (Math.abs(shift) < 0.0001) evaluate(shift);
               else artwork.tryShiftOwnerForWager(owner, shift, () => evaluate(shift));
             }
@@ -3138,6 +3087,7 @@ export function useProtectedCardLayout(
                 ? Math.hypot(a.ownerShift - b.ownerShift, a.rivalShift - b.rivalShift)
                 : Infinity
           ).sort((a, b) => a.cost - b.cost)) {
+            if (searchTimedOut()) break;
             const accept = () =>
               plan.rival && Math.abs(plan.rivalShift) > 0.0001
                 ? artwork.tryShiftOwnerForWager(plan.rival, plan.rivalShift, complete)
@@ -3248,7 +3198,12 @@ export function useProtectedCardLayout(
           );
       }
       if (!phoneMarkers) placeRows(true);
-      if (!phoneMarkers) clearSeatWagers(scaler);
+      if (!phoneMarkers) {
+        // Settled before the baseline below is taken: a marker recorded in its
+        // row and painted beside it pulled its landed stack along.
+        clearSeatWagers(scaler);
+        settleTable(scaler);
+      }
       // Once the original finite allocation is complete, later actions place
       // their own cards/chips around the chairs instead of moving a player.
       artwork.lock();
@@ -3303,15 +3258,9 @@ export function useProtectedCardLayout(
          happens to move. Measured in WebKit (CSS Beat, 2026-12-03): the
          desktop all-in pass returned early and the puck stayed on the note.
          Idempotent: each run starts again from the inherited rest point. */
-      if (
-        isDesktopStage() ||
-        !(
-          window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
-          window.innerHeight > window.innerWidth
-        )
-      ) {
+      if (isDesktopStage() || !phonePortrait()) {
         clearSeatWagers(scaler);
-        clearDealerOfHudBoxes();
+        settleTable(scaler);
       }
       if (
         paintReady &&
@@ -3356,6 +3305,10 @@ export function useProtectedCardLayout(
         carryOverPasses = 0;
       }
       placeCapAllIn();
+      // Last, once every wager stands: nothing covers a bet's figure.
+      if (!isDesktopStage() && phonePortrait()) {
+        settleTable(scaler, true);
+      }
       // The HUD tiles normalize their visible raster frames to the tile size.
       // Move the row and its hit targets together to the hero's card baseline.
       if (
@@ -3584,26 +3537,6 @@ export function useProtectedCardLayout(
     if (previous.handKey !== handKey || previous.revision === revision) return;
     placeRef.current?.();
   }, [revision, handKey]);
-}
-
-/**
- * Where the dealer button will stand once its left/top glide settles, in page
- * pixels, including any translate this hook gave it. Read from the inline
- * percentages rather than the live box, because during the 0.6s glide between
- * seats the live box is somewhere on the way.
- */
-function dealerSettledBox(scaler: HTMLElement, dealer: HTMLElement): CardBox | null {
-  const canvas = scaler.getBoundingClientRect();
-  const left = parseFloat(dealer.style.left);
-  const top = parseFloat(dealer.style.top);
-  if (!Number.isFinite(left) || !Number.isFinite(top) || canvas.width <= 0) return null;
-  const scale = tableRenderScale(scaler);
-  const size = (parseFloat(getComputedStyle(dealer).width) || dealer.offsetWidth || 0) * scale;
-  if (size <= 0) return null;
-  const shift = (dealer.style.translate || '0px 0px').split(/\s+/).map((v) => parseFloat(v) || 0);
-  const x = canvas.left + (left / 100) * canvas.width + (shift[0] || 0) * scale;
-  const y = canvas.top + (top / 100) * canvas.height + (shift[1] || 0) * scale;
-  return { left: x - size / 2, top: y - size / 2, width: size, height: size };
 }
 
 /**
