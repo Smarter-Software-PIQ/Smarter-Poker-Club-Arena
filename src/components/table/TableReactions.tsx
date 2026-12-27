@@ -44,6 +44,7 @@ const RATE_LIMIT_MS = 3000;
 export interface TableReactionsProps {
   tableId: string | undefined;
   userId: string;
+  onLocalReaction: (message: string, sender: string) => void;
   heroSeat: number;
   isOpen: boolean;
   onClose: () => void;
@@ -54,6 +55,7 @@ export interface TableReactionsProps {
 export function TableReactions({
   tableId,
   userId,
+  onLocalReaction,
   heroSeat,
   isOpen,
   onClose,
@@ -71,12 +73,16 @@ export function TableReactions({
 
       // Broadcast via room service chat channel (encoded format)
       if (tableId && userId) {
-        roomService.sendChat(tableId, userId, `[REACTION:${reaction.emoji}:${heroSeat}]`);
+        // TableWebSocket subscribes with self: false. Use the same parser on
+        // the sending seat that the other seats use when the message arrives.
+        const message = `[REACTION:${reaction.emoji}:${heroSeat}]`;
+        onLocalReaction(message, userId);
+        void roomService.sendChat(tableId, userId, message);
       }
 
       onClose();
     },
-    [tableId, userId, heroSeat, onClose]
+    [tableId, userId, heroSeat, onClose, onLocalReaction]
   );
 
   return (

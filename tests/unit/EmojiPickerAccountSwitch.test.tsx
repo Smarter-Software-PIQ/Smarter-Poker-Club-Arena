@@ -253,3 +253,35 @@ it('table reactions show only real keys and never charge to send a locked emoji'
   expect(send).toHaveBeenCalledWith(key);
   expect(mocks.purchaseFeature).not.toHaveBeenCalled();
 });
+
+vi.mock('../../src/services/RoomService', () => ({ roomService: { sendChat: vi.fn() } }));
+vi.mock('../../src/services/SoundService', () => ({ haptic: { medium: vi.fn() } }));
+
+it('plays the purchased reaction once locally and sends the same payload to other seats', async () => {
+  const { TableReactions } = await import('../../src/components/table/TableReactions');
+  const { roomService } = await import('../../src/services/RoomService');
+  mocks.currentUser = { id: 'buyer' };
+  mocks.checkFeatureAccess.mockResolvedValue({ hasAccess: true });
+  const local = vi.fn();
+  render(
+    <TableReactions
+      tableId="qa"
+      userId="buyer"
+      heroSeat={1}
+      isOpen
+      onClose={vi.fn()}
+      activeReactions={[]}
+      onLocalReaction={local}
+    />
+  );
+  await screen.findByText('Premium Emoji');
+  const key = String.fromCodePoint(0x1f911);
+  fireEvent.click(screen.getByRole('button', { name: key }));
+  expect(local).toHaveBeenCalledExactlyOnceWith(`[REACTION:${key}:1]`, 'buyer');
+  expect(roomService.sendChat).toHaveBeenCalledExactlyOnceWith(
+    'qa',
+    'buyer',
+    `[REACTION:${key}:1]`
+  );
+  expect(mocks.purchaseFeature).not.toHaveBeenCalled();
+});

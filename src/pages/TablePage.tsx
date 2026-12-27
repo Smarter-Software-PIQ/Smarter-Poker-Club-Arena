@@ -36643,6 +36643,7 @@ function LiveTablePage({
       {v8Settings.emoji_enabled && (
         <TableErrorBoundary componentName="TableReactions">
           <TableReactions
+            onLocalReaction={parseIncomingMessage}
             tableId={tableId}
             userId={userId}
             heroSeat={tableState.heroSeat}
