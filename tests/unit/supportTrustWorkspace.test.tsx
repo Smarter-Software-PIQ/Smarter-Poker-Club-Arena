@@ -163,7 +163,9 @@ describe('Support And Trust Workspace', () => {
       expect.objectContaining({
         user_id: 'player-1',
         category: 'bug',
-        description: 'The tournament registration button did not respond.',
+        description: expect.stringMatching(
+          /^The tournament registration button did not respond\.\n\nRoute: .+\nBuild: .+\nViewport: \d+x\d+ @/
+        ),
       })
     );
     expect(mocks.toastSuccess).toHaveBeenCalledWith('Support Request Sent');

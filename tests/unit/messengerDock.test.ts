@@ -5,9 +5,18 @@ import { resolve } from 'node:path';
 // the delivery checkpoint. These tests exercise the native Arena consumer.
 import {
   OFFICIAL_MESSENGER_IDS,
+  SMARTER_POKER_OFFICIAL_ID,
+  SMARTER_POKER_SUPPORT_ID,
   dockAccount,
   dockProfilePath,
+  formatBugReportHandoff,
+  isOfficialBroadcastAccount,
   isOfficialMessengerAccount,
+  officialBugReportControls,
+  officialConversationPreview,
+  parseOfficialBugReport,
+  reliabilityIncidentBadge,
+  reliabilityIncidentControls,
   dockCapacity,
   dockLayout,
   updateDock,
@@ -236,5 +245,117 @@ it('excludes official Smarter.Poker platform accounts from Kings Club admin path
   );
   expect(cssSource).toMatch(
     /\.dock-chat-messages\s*\{[\s\S]*?-webkit-overflow-scrolling:\s*touch;[\s\S]*?touch-action:\s*pan-y;/
+  );
+});
+
+it('separates Smarter.Poker Official read-only broadcaster from Support, parses structured alerts and bug reports, and wires dock parity with zero hover rules', () => {
+  expect(
+    isOfficialBroadcastAccount({
+      id: id(92),
+      otherUser: { id: SMARTER_POKER_OFFICIAL_ID, username: 'smarterpoker' },
+    })
+  ).toBe(true);
+  expect(
+    isOfficialBroadcastAccount({
+      id: id(93),
+      otherUser: { id: SMARTER_POKER_SUPPORT_ID, username: 'support' },
+    })
+  ).toBe(false);
+
+  expect(
+    officialConversationPreview(
+      'AI AGENT NEEDED\nSeverity: critical\nTitle: Engine Cutover Certificate Missing'
+    )
+  ).toEqual({
+    badge: 'CRITICAL',
+    tone: 'critical',
+    text: 'Engine Cutover Certificate Missing',
+  });
+  expect(
+    officialConversationPreview(
+      'Bug Report [HIGH]\nSubject: Seat 5 Bet Slider Clipped\nReference: CA-99887766'
+    )
+  ).toEqual({
+    badge: 'BUG',
+    tone: 'critical',
+    text: 'Seat 5 Bet Slider Clipped',
+  });
+
+  const ticketUuid = 'a656c500-b763-49d4-bcca-55638b339bf8';
+  const bugMessage = {
+    id: id(94),
+    sender_id: SMARTER_POKER_OFFICIAL_ID,
+    content: [
+      'Bug Report [HIGH]',
+      'Subject: Seat 5 Bet Slider Clipped',
+      'Reference: CA-99887766',
+      'Reporter: River Shark (@rivershark)',
+      'Priority: High',
+      'Page: /table/9',
+      '',
+      'Slider clips at 375x667.',
+      '',
+      'Route: /hub/club-arena/table/9',
+      'Build: d9e8766fae55',
+      'Viewport: 375x667 @2x',
+      '',
+      'Open Ticket Queue: https://smarter.poker/admin?tab=players',
+      `Record: user_feedback ${ticketUuid}`,
+      'Reporter Profile: https://smarter.poker/hub/user/rivershark',
+    ].join('\n'),
+  };
+
+  expect(officialBugReportControls(bugMessage)).toEqual({ queueHref: '/admin?tab=players' });
+  expect(officialBugReportControls({ ...bugMessage, sender_id: id(4) })).toBeNull();
+  const parsed = parseOfficialBugReport(bugMessage);
+  expect(parsed?.subject).toBe('Seat 5 Bet Slider Clipped');
+  expect(parsed?.page).toBe('/hub/club-arena/table/9');
+  expect(parsed?.buildSha).toBe('d9e8766fae55');
+  expect(parsed?.viewport).toBe('375x667 @2x');
+  expect(parsed?.description).toBe('Slider clips at 375x667.');
+
+  const handoff = formatBugReportHandoff(bugMessage);
+  expect(handoff).toContain('SMARTER.POKER BUG REPORT AI HANDOFF');
+  expect(handoff).toContain('Owning Repository: Smarter-Poker-Club-Arena');
+  expect(handoff).toContain('Client Build: d9e8766fae55');
+  expect(handoff).not.toContain('\u2014');
+
+  expect(
+    reliabilityIncidentControls({
+      id: id(95),
+      sender_id: SMARTER_POKER_OFFICIAL_ID,
+      content: 'AI AGENT NEEDED\nBody',
+      media_metadata: { kind: 'reliability_incident', incident_id: ticketUuid },
+    })
+  ).toEqual({
+    incidentId: ticketUuid,
+    href: `/hub/reliability/incidents/${ticketUuid}`,
+  });
+  expect(
+    reliabilityIncidentBadge({
+      state: 'ready',
+      incident: { status: 'resolved', lastResolvedAt: '2026-12-26T20:00:00Z' },
+    })
+  ).toEqual({
+    state: 'resolved',
+    label: 'Resolved',
+    resolvedAt: '2026-12-26T20:00:00Z',
+  });
+
+  const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+  const chatSource = read('src/components/messenger/dock/MessengerChat.jsx');
+  const dockSource = read('src/components/messenger/dock/MessengerDock.jsx');
+  const cssSource = read('src/components/messenger/dock/MessengerDock.css');
+
+  expect(chatSource).toContain('DockOfficialCard');
+  expect(chatSource).toContain('data-testid="dock-official-readonly"');
+  expect(chatSource).toContain('Copy AI Handoff');
+  expect(chatSource).toContain('Message Support');
+  expect(chatSource).toContain('New Alert Below');
+  expect(chatSource).toContain('sp:messenger-read-updated');
+  expect(dockSource).toContain('officialConversationPreview');
+  expect(cssSource).not.toMatch(/:hover\b/);
+  expect(cssSource).toMatch(
+    /\.dock-official-message\s+\.dock-message-bubble[\s\S]*?user-select:\s*text;/
   );
 });

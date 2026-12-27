@@ -93,9 +93,9 @@ const ALL_IN_PREPARE_MS = 100;
 const ALL_IN_SQUEEZE_MS = 113;
 const ALL_IN_REVEAL_MS = 112;
 const ALL_IN_SETTLE_MS = 75;
-const ALL_IN_HOLD_MS =
-  ALL_IN_SQUEEZE_CEILING_MS -
-  (ALL_IN_PREPARE_MS + ALL_IN_SQUEEZE_MS + ALL_IN_REVEAL_MS + ALL_IN_SETTLE_MS);
+// The spec already reserves the snap. Only materialization precedes input.
+// Every participant runs this same clock concurrently on their own device.
+const ALL_IN_HOLD_MS = ALL_IN_SQUEEZE_CEILING_MS - ALL_IN_PREPARE_MS;
 
 export const CARD_PRESENTATION_PROFILES = Object.freeze({
   /** Standard cash, desktop. Elegant. ~560ms. */
@@ -208,7 +208,7 @@ export const CARD_PRESENTATION_PROFILES = Object.freeze({
   }),
   /**
    * The VIP all-in squeeze, every mode and platform. The hold is the CEILING
-   * the player's own squeeze runs under, so durationMs ===
+   * the player's own squeeze runs under, so prepareMs + holdMs ===
    * ALL_IN_SQUEEZE_CEILING_MS; the engine's releaseHold() ends it early.
    */
   allIn: profile({

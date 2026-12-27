@@ -278,7 +278,10 @@ import { PotDisplay } from '../components/table/PotDisplay';
 import { tableHudControl } from '../components/table/tableHudControl';
 import { ClusterWaitlistCallToAction } from '../components/table/ClusterWaitlistCallToAction';
 import type { CardPresentationMode } from '../presentation/cardPresentation';
-import { viewerMaySqueeze } from '../presentation/cardPresentation/squeezeEligibility';
+import {
+  heroInTabledRunout,
+  viewerMaySqueeze,
+} from '../presentation/cardPresentation/squeezeEligibility';
 import { useSqueezeSession } from '../hooks/useSqueezeSession';
 import { useHeldValue } from '../hooks/useHeldValue';
 import { useVIPStatus } from '../hooks/useVIP';
@@ -12151,10 +12154,18 @@ function LiveTablePage({
    * the hero is a run-out participant if the equity broadcast names them
    * (by id, or by seat where the entry has no id), or their status says so.
    */
+  // Standalone equity is a detached worker request. The public runout
+  // snapshot can arrive first, and a card is only admitted once.
+  const tabledRunout =
+    (tableState.boardStage === 'turn' || tableState.boardStage === 'river') &&
+    heroInTabledRunout(tableState.players, tableState.heroSeat);
   const heroInRunout =
-    tableState.heroSeat > 0 &&
-    (tableState.players[tableState.heroSeat - 1]?.status === 'all_in' ||
-      allInEquities.some((e) => (e.userId ? e.userId === userId : e.seat === tableState.heroSeat)));
+    tabledRunout ||
+    (tableState.heroSeat > 0 &&
+      (tableState.players[tableState.heroSeat - 1]?.status === 'all_in' ||
+        allInEquities.some((e) =>
+          e.userId ? e.userId === userId : e.seat === tableState.heroSeat
+        )));
   const heroSqueezeEligible = viewerMaySqueeze({
     heroAllIn: heroInRunout,
     isVip: viewerIsVip || squeezeSession,
@@ -33753,7 +33764,7 @@ function LiveTablePage({
                     /* POKERBROS PARITY 2026-08-26: during the all-in
                            runout (equity overlay live) the turn/river land
                            face down and flip - the reference slowed reveal. */
-                    slowReveal={allInEquities.length > 0}
+                    slowReveal={tabledRunout || allInEquities.length > 0}
                     /* VIP ALL-IN SQUEEZE 2026-09-05: this viewer's right
                            to squeeze, and the run count so a re-run never
                            does (see heroSqueezeEligible). */

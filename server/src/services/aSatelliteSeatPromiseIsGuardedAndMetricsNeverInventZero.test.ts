@@ -108,8 +108,18 @@ describe('HorseOverlayGuard covers MTT guaranteed-seat satellites at buy_in_amou
         satellite_target_id: TARGET_ID,
         variant: 'satellite',
       },
+      {
+        id: 'dual-guarantee-sat',
+        guaranteed_prize: 100,
+        satellite_seats: 3,
+        satellite_target_id: TARGET_ID,
+        variant: 'satellite',
+      },
     ]);
     expect(promises.get(SAT_ID)).toBe(600);
+    // Even when guaranteed_prize > 0 (100), resolveSatelliteSeatPromises resolves the 600 seat promise
+    // so lateRegisterHorsesOnce / reportFundedOverlaysOnce / checkGuaranteeSupplyOnce take Math.max(100, 600) = 600:
+    expect(promises.get('dual-guarantee-sat')).toBe(600);
   });
 
   it('rescues missing satellite seat entries in the closing window using buy_in_amount (never fee)', async () => {
