@@ -132,10 +132,11 @@ CREATE TABLE fullsize.promo AS
     FROM fullsize.member m
     CROSS JOIN LATERAL generate_series(CASE WHEN g BETWEEN 101 AND 400 OR g BETWEEN 10 AND 15 THEN 0 ELSE 1 END,
                                        CASE WHEN horse THEN 45 ELSE 1 END) n;
+-- An open promo has no expiry date (ca_promo_open_grants_never_expire); closed ones kept theirs, as on production.
 INSERT INTO ca_promo_play_through_grants (id, club_id, user_id, amount, remaining, multiplier, source_kind, source_ref,
     cycle_started_at, granted_at, expires_at, closed_at, close_reason, created_at)
   SELECT id, fullsize.id('club'), player, amount, CASE WHEN open THEN amount ELSE 0 END, 4, 'club_promo', 'fullsize:' || id,
-         at, at, at + interval '30 days', CASE WHEN NOT open THEN at + interval '12 hours' END, CASE WHEN NOT open THEN 'spent' END, at
+         at, at, CASE WHEN NOT open THEN at + interval '30 days' END, CASE WHEN NOT open THEN at + interval '12 hours' END, CASE WHEN NOT open THEN 'spent' END, at
     FROM fullsize.promo ORDER BY random();
 INSERT INTO ca_promo_principal_custody (grant_id, kind, entity_id, amount)
   SELECT id, 'player_wallet', player, CASE WHEN open THEN amount ELSE 0 END FROM fullsize.promo;
