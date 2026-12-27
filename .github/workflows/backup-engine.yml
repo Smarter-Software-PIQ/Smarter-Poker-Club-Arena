@@ -491,12 +491,7 @@ jobs:
           # >>> keep-serving target is prequalified (2026-12-10)
           pq_none=0
           if [ "$EVENT" != push ] && [ "$EVENT" != repository_dispatch ] && [ -z "${INPUT_SHA:-}" ]; then
-            # ASK GITHUB FOR THE ANSWER, NOT A PAGE (2026-12-26). Ten newest runs
-            # were read and searched for a success; a window that merged ten
-            # pull requests filled the page with running runs and the answer
-            # was NONE although an older run had passed (run 51770172847, the
-            # 2026-12-25 04:00 cycle kept serving). GitHub filters by status
-            # itself: an empty list is NONE, an unreadable answer stays "".
+            # status=success: a page of runs is not an answer (2026-12-25 04:00).
             pq=$(gh_api_retry "repos/$GITHUB_REPOSITORY/actions/workflows/engine-release-prequalification.yml/runs?branch=main&event=push&status=success&per_page=1" --jq 'if (.workflow_runs | type) == "array" then (([.workflow_runs[]? | select((.head_sha // "") != "" and .conclusion == "success")][0].head_sha) // "NONE") else "" end' 2>/dev/null || :)
             if [ "$pq" = NONE ]; then
               pq_none=1

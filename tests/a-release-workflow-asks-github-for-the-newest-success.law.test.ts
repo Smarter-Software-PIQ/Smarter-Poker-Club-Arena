@@ -29,7 +29,7 @@ function offenders(text: string): string[] {
         /conclusion\s*==\s*"success"/.test(line) &&
         !/status=success/.test(line)
     )
-    .map(({ line, n }) => `${n}: ${line.trim().slice(0, 160)}`);
+    .map(({ line, n }) => `${n}: ${line.trim()}`);
 }
 
 describe('LAW: a release workflow asks GitHub for the newest success', () => {
