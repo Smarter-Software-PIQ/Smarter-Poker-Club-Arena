@@ -142,6 +142,9 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_promo_send_play_notices(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_promo_send_play_notices(integer) TO service_role;
 
+-- The acceptance endpoint translates current_terms_revision_required into
+-- "Terms have changed. Refresh Club Arena" for PlayersLockedOutByTerms.
+-- Preserve every earlier revision for clients still serving the old terms.
 CREATE OR REPLACE FUNCTION public.fn_ca_accept_terms_revision(p_user_id uuid, p_terms_revision text)
  RETURNS jsonb
  LANGUAGE plpgsql
