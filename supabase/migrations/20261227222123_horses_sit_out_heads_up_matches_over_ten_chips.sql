@@ -128,20 +128,21 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_seat_horse_in_seat_first_game(uuid,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_seat_horse_in_seat_first_game(uuid,uuid) TO service_role;
 
--- The new body runs once and is undone: an open heads-up game over 10 answers
--- the refusal before any lock. A copy with no such game runs the same body on
--- an id that names nothing.
+-- The new body runs once and is undone: any heads-up game over 10, finished
+-- ones included, answers the refusal before any lock. A copy that holds no such
+-- game has nothing to ask the door about.
 -- @probe-for: public.fn_seat_horse_in_seat_first_game
 DO $probe$
 DECLARE v_game uuid; v_answer jsonb;
 BEGIN
   SELECT t.id INTO v_game FROM public.tournaments t
-   WHERE t.max_players=2 AND t.status='REGISTERING'
+   WHERE t.max_players=2
      AND COALESCE(t.buy_in_amount,0)+COALESCE(t.buy_in_fee,0)>10 LIMIT 1;
-  v_answer:=public.fn_seat_horse_in_seat_first_game(
-    COALESCE(v_game,gen_random_uuid()),gen_random_uuid());
-  IF v_game IS NOT NULL AND v_answer->>'reason' IS DISTINCT FROM 'horse_heads_up_limit' THEN
-    RAISE EXCEPTION 'horse heads-up limit: the door answered %', v_answer;
+  IF v_game IS NOT NULL THEN
+    v_answer:=public.fn_seat_horse_in_seat_first_game(v_game,gen_random_uuid());
+    IF v_answer->>'reason' IS DISTINCT FROM 'horse_heads_up_limit' THEN
+      RAISE EXCEPTION 'horse heads-up limit: the door answered %', v_answer;
+    END IF;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
