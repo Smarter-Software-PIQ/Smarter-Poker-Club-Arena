@@ -2364,8 +2364,10 @@ export class ScheduledTournamentService {
         minPlayers = Math.max(minPlayers, Math.ceil(target.entryValue / buyInAmount));
         eventName = eventName.replace(/(Satellite)\s+\d+(?:\.\d+)?$/i, `$1 ${entry}`);
       }
-      const seats = clampInt(cfg.satelliteSeats ?? targetRecord.seatsAwarded, 1, 10000, 0);
-      satelliteSeats = seats > 0 ? seats : null;
+      // Non-Diamond satellites require satellite_seats >= 1 in fn_tournament_management_readiness_for_row;
+      // default omitted schedule seat counts to 1 (matching CreateTournamentModal and TournamentRecurringService)
+      // so a schedule missing satelliteSeats never spawns an unstartable satellite.
+      satelliteSeats = clampInt(cfg.satelliteSeats ?? targetRecord.seatsAwarded, 1, 10000, 1);
     }
 
     const isRebuy = type === 'rebuy' || asBool(cfg.isRebuy) || asBool(cfg.rebuy);

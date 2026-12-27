@@ -87,7 +87,13 @@ describe('profile table', () => {
     // VIP ALL-IN SQUEEZE 2026-09-05: the hold is the player's ceiling, derived
     // from the reveal gate plus the shorter server pause after it, less the
     // snap. It used to equal ALL_IN_STREET_REVEAL_MS; see handCompletionSpec.
-    expect(P.allIn.durationMs).toBe(ALL_IN_SQUEEZE_CEILING_MS);
+    for (const profile of [P.allIn, P.allInReduced]) {
+      expect(profile.prepareMs + profile.holdMs).toBe(ALL_IN_SQUEEZE_CEILING_MS);
+      expect(profile.durationMs).toBe(ALL_IN_SQUEEZE_CEILING_MS + flipMs(profile));
+      expect(profile.durationMs).toBeLessThan(
+        HAND_COMPLETION.ALL_IN_STREET_REVEAL_MS + HAND_COMPLETION.ALL_IN_PRE_SHOWDOWN_PAUSE_MS
+      );
+    }
     expect(P.allIn.durationMs).toBeGreaterThan(HAND_COMPLETION.ALL_IN_STREET_REVEAL_MS);
     expect(P.allIn.holdMs).toBeGreaterThan(P.allIn.squeezeMs);
     expect(P.allIn.interactive).toBe(true);

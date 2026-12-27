@@ -1,4 +1,5 @@
 import { isSatelliteEvent } from './isSatelliteEvent.js';
+import { BOUNTY_ONLY_FINAL_TWO_PARK_MS, isBountyOnlyPkoRow } from './bountyOnlyFinalTwo.js';
 import { emitInProcessTournamentWake } from './inProcessTournamentWakeBus.js';
 import { tournamentLaneCoordinator } from '../services/supabase/tournamentLaneCoordinator.js';
 import { startsFreshAfterDemandHold } from './demandHoldStarts.js';
@@ -898,7 +899,7 @@ export abstract class TournamentManagerBase {
   /** Prevent two async level/hand edges from opening the same persisted window. */
   protected addOnPeriodOpening: boolean = false;
   /** Current hands drain before a paid event starts its full stopped offer minute. */
-  private addOnDrainPending = false;
+  protected addOnDrainPending = false;
   private addOnClosingDrainOpening = false;
   /** One close check for the persisted window; re-arming replaces the old one. */
   private addOnPeriodEndTimer: NodeJS.Timeout | null = null;
@@ -2564,11 +2565,31 @@ export abstract class TournamentManagerBase {
   protected markPrizePoolFinalized(): void {
     const freezing = !this.prizePoolFinalized;
     this.prizePoolFinalized = true;
+    if (this.tournamentCache) {
+      this.tournamentCache.prize_pool_finalized = true;
+    }
     this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
-    if (!freezing || !this.running || !this.isCohortSatellite()) return;
-    this.satelliteFieldWatermark = null;
-    this.holdSatelliteQualifierBoundary();
-    this.requestUrgentEliminationSweepAfter(0);
+    if (!freezing || !this.running) return;
+    if (this.isCohortSatellite()) {
+      this.satelliteFieldWatermark = null;
+      this.holdSatelliteQualifierBoundary();
+      this.requestUrgentEliminationSweepAfter(0);
+      return;
+    }
+    if (isBountyOnlyPkoRow(this.tournamentCache) && !this.bountyOnlyFinalTwoOwnsPause()) {
+      // A bounty-only PKO that busted down to <= 2 survivors while late-reg or
+      // add-on was still open could not close at two before the pool finalized.
+      // Arm a bounded pre-next-hand hold on the lone table when <= 2 seats remain
+      // and wake the elimination sweep immediately so closeBountyOnlyPkoAtTwo
+      // runs before another heads-up hand can deal through two.
+      if (this.tableEngines.size === 1) {
+        const [engine] = this.tableEngines.values();
+        if (engine && engine.getOccupiedSeatNumbers().length <= 2) {
+          engine.pauseAfterHand(BOUNTY_ONLY_FINAL_TWO_PARK_MS, { beforeNextHand: true });
+        }
+      }
+      this.requestUrgentEliminationSweepAfter(0);
+    }
   }
 
   /**
@@ -6390,7 +6411,9 @@ export abstract class TournamentManagerBase {
       return;
     // An add-on that came due during the last hand of this break opens now,
     // inside the break, and runs to its end (see synchronizedBreakEndsAtMs).
-    if (this.pendingAddOnPeriod && !this.addOnPeriodTriggered) {
+    // If the platform is currently maintenance-frozen, keep pendingAddOnPeriod
+    // latched so resyncAddOnPeriodAfterMaintenanceThaw opens it on thaw.
+    if (this.pendingAddOnPeriod && !this.addOnPeriodTriggered && !isMaintenanceFrozen()) {
       this.pendingAddOnPeriod = false;
       await this.triggerAddOnPeriod();
     }
@@ -6824,6 +6847,19 @@ export abstract class TournamentManagerBase {
       // the break takes this remainder over instead of measuring a null timer.
       if (this.addOnDrainPending) this.addOnDrainHoldsLevelClock = true;
     }
+    if (
+      (this.addOnDrainPending || this.pendingAddOnPeriod) &&
+      !this.addOnPeriodTriggered &&
+      !this.prizePoolFinalized &&
+      !isMaintenanceFrozen() &&
+      typeof this.dispatchLifecycleCallback === 'function'
+    ) {
+      this.pendingAddOnPeriod = false;
+      this.dispatchLifecycleCallback(
+        () => this.triggerAddOnPeriod(),
+        'TournamentManagerBase.resume_from_break_addon_open_failed'
+      );
+    }
     // A day-ending event keeps its tables held: the break was never the
     // stage-end pause's owner and may not lift it.
     for (const engine of this.tableEngines.values()) {
@@ -6844,26 +6880,36 @@ export abstract class TournamentManagerBase {
       !this.mysteryActivationBoundaryPending &&
       !this.stageEndPause
     ) {
-      if (this.tableEngines.size > 2 && typeof this.resumeTableEnginesStaggered === 'function') {
-        this.resumeTableEnginesStaggered(
-          this.tableEngines.values(),
-          'TournamentManagerBase.resumeFromBreak_resume_engine',
-          {
-            canStillResume: () =>
-              !this.successorDrainRequested &&
-              !this.onBreak &&
-              !this.handForHandActive &&
-              !this.addOnBreakActive &&
-              !this.mysteryActivationBoundaryPending &&
-              !this.stageEndPause,
-          }
-        );
-      } else {
-        for (const engine of this.tableEngines.values()) {
-          try {
-            engine.resumeDealing();
-          } catch (err) {
-            reportError(err, 'TournamentManagerBase.resumeFromBreak_resume_engine');
+      const bountyFinalTwoHeld =
+        typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+        this.bountyOnlyFinalTwoOwnsPause();
+      if (!bountyFinalTwoHeld) {
+        if (this.tableEngines.size > 2 && typeof this.resumeTableEnginesStaggered === 'function') {
+          this.resumeTableEnginesStaggered(
+            this.tableEngines.values(),
+            'TournamentManagerBase.resumeFromBreak_resume_engine',
+            {
+              canStillResume: () =>
+                !this.successorDrainRequested &&
+                !this.onBreak &&
+                !this.handForHandActive &&
+                !this.addOnDrainPending &&
+                !this.addOnBreakActive &&
+                !(
+                  typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+                  this.bountyOnlyFinalTwoOwnsPause()
+                ) &&
+                !this.mysteryActivationBoundaryPending &&
+                !this.stageEndPause,
+            }
+          );
+        } else {
+          for (const engine of this.tableEngines.values()) {
+            try {
+              engine.resumeDealing();
+            } catch (err) {
+              reportError(err, 'TournamentManagerBase.resumeFromBreak_resume_engine');
+            }
           }
         }
       }
@@ -15457,19 +15503,29 @@ export abstract class TournamentManagerBase {
       !this.mysteryActivationBoundaryPending &&
       !this.stageEndPause
     ) {
-      this.resumeTableEnginesStaggered(
-        this.tableEngines.values(),
-        'TournamentManagerBase.addon_break_resume',
-        {
-          canStillResume: () =>
-            !this.successorDrainRequested &&
-            !this.onBreak &&
-            !this.addOnBreakActive &&
-            !this.handForHandActive &&
-            !this.mysteryActivationBoundaryPending &&
-            !this.stageEndPause,
-        }
-      );
+      const bountyFinalTwoHeld =
+        typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+        this.bountyOnlyFinalTwoOwnsPause();
+      if (!bountyFinalTwoHeld) {
+        this.resumeTableEnginesStaggered(
+          this.tableEngines.values(),
+          'TournamentManagerBase.addon_break_resume',
+          {
+            canStillResume: () =>
+              !this.successorDrainRequested &&
+              !this.onBreak &&
+              !this.addOnDrainPending &&
+              !this.addOnBreakActive &&
+              !this.handForHandActive &&
+              !(
+                typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+                this.bountyOnlyFinalTwoOwnsPause()
+              ) &&
+              !this.mysteryActivationBoundaryPending &&
+              !this.stageEndPause,
+          }
+        );
+      }
     }
 
     if (ownsLevelClock && !this.onBreak && !this.stageEndPause) {
@@ -16449,7 +16505,16 @@ export abstract class TournamentManagerBase {
    * the first table resumes. Active offers re-arm and every subscribed client
    * receives the new absolute deadline instead of counting down the old one. */
   public async resyncAddOnPeriodAfterMaintenanceThaw(): Promise<void> {
-    if (!this.running || !this.addOnPeriodTriggered) return;
+    if (!this.running) return;
+    if (!this.addOnPeriodTriggered) {
+      if ((this.addOnDrainPending || this.pendingAddOnPeriod) && !this.prizePoolFinalized) {
+        if (!this.onBreak || this.breakCountdownStarted) {
+          this.pendingAddOnPeriod = false;
+        }
+        await this.triggerAddOnPeriod();
+      }
+      return;
+    }
     await this.drivePersistedAddOnDeadline(true);
   }
 

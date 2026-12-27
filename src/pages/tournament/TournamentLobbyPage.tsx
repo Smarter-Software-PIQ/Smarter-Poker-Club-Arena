@@ -70,6 +70,7 @@ import { ClubPageSection } from '../../components/club/ClubPageSection';
 import { useTournamentStageViews } from '../../hooks/useTournamentStageView';
 import { dayCompleteLabel, lobbyDayNumber, nextDayStartsLabel } from '../../utils/multiDaySchedule';
 import { tournamentLobbyTimeGroup } from '../../utils/tournamentLobbyTimeGroup';
+import { compareTournamentLobbyRow, isClosedRunningTournamentRow } from './tournamentLobbyOrder';
 import {
   TOURNAMENT_SMART_FILTERS,
   groupMultiFlightSeries,
@@ -1018,35 +1019,18 @@ function TournamentLobbyBoard() {
       }
       return true;
     })
-    .sort((a, b) => {
-      // Pinned tournaments always first
-      if (a.isPinned && !b.isPinned) return -1;
-      if (!a.isPinned && b.isPinned) return 1;
-      // Then by status priority: RUNNING > REGISTERING > ANNOUNCED > COMPLETED
-      const statusPriority: Record<string, number> = {
-        LATE_REG: 0,
-        RUNNING: 0,
-        // Multi-day, between days: under way, just below the events dealing.
-        BAGGED: 1,
-        REGISTERING: 2,
-        ANNOUNCED: 3,
-        COMPLETED: 4,
-        CANCELLED: 5,
-      };
-      const aPriority = statusPriority[a.status] ?? 6;
-      const bPriority = statusPriority[b.status] ?? 6;
-      if (aPriority !== bPriority) return aPriority - bPriority;
-      // Then by start time
-      return new Date(a.startTime).getTime() - new Date(b.startTime).getTime();
-    });
+    .sort((a, b) => compareTournamentLobbyRow(a, b));
 
   const groupedTournaments = useMemo(() => {
+    const now = Date.now();
     const seriesEntries = groupMultiFlightSeries(filteredTournaments);
     return seriesEntries
       .reduce(
         (acc, entry) => {
           const lead = entry.kind === 'series' ? entry.tournaments[0] : entry.tournament;
-          const group = tournamentLobbyTimeGroup(lead.startTime);
+          const group = isClosedRunningTournamentRow(lead, now)
+            ? { label: 'Running', order: 999 }
+            : tournamentLobbyTimeGroup(lead.startTime);
           const entryCount = entry.kind === 'series' ? entry.tournaments.length : 1;
           const existing = acc.find((g) => g.label === group.label);
           if (existing) {

@@ -6329,15 +6329,19 @@ jobs:
     # the beats, on one worker for 7.1 of the job's 16 test minutes (run
     # 36886817861); it builds its own bundle and needs neither this build nor
     # the shared preview, so it runs beside this job instead of after it.
-    name: CSS Beat built client shard ${{ matrix.shard }}/4 (multi-table, animations, Table Studio)
-    # Four machines, one step group each, balanced on the measured step times of
-    # #14417: 1 Studio, Lightning and rebuy cards (292 s); 2 the moved seat and
-    # push opt-in (258 s); 3 the phone row and the cash street (279 s); 4 the
-    # beats that open the built client and the 375px decisions (266 s).
+    name: CSS Beat built client shard ${{ matrix.shard }}/5 (multi-table, animations, Table Studio)
+    # Five machines, one step group each, balanced on the measured step times of
+    # runs 52014557951, 52024771570 and 52036750432 (2026-12-26): 1 Studio,
+    # Lightning and rebuy cards (345 s); 2 the moved seat, push opt-in and the
+    # cash street (290 s); 3 the phone table except the dealer button (400 s);
+    # 4 the beats that open the built client and the 375px decisions (280 s);
+    # 5 the phone table's dealer button, eight sizes at 43 s each (340 s).
+    # 3 and 5 are one spec cut by one phrase, run here and skipped there, so a
+    # case added to it always lands on exactly one of them.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     # Free standard hosted runners retain every browser shard and the disk-capacity guard.
     runs-on: ubuntu-24.04
     # Run35289214041 needed 9.6m for beats, 7m for Studio, plus 3.3m
@@ -6700,7 +6704,7 @@ jobs:
       # Reuse this exact build for the isolated cash action/card regression.
       # It never reaches a live service or uses a player's account.
       - name: Cash street decision and board image gate
-        if: matrix.shard == 3
+        if: matrix.shard == 2
         env:
           LIVE_TURN_DIST: dist
         run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/cash-street-decision.pw.ts
@@ -6733,7 +6737,13 @@ jobs:
         if: matrix.shard == 3
         env:
           LIVE_TURN_DIST: dist
-        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium
+        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium --grep-invert "the dealer button never hides a bet"
+
+      - name: Phone table dealer button gate
+        if: matrix.shard == 5
+        env:
+          LIVE_TURN_DIST: dist
+        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium --grep "the dealer button never hides a bet"
 
       # The same build, watched frame by frame while the engine moves the
       # player's seat: the old felt gives way to the whole new one, once, in a
@@ -6778,11 +6788,11 @@ jobs:
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
         (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')))
-    name: CSS Beat components shard ${{ matrix.shard }}/8 (real components, no client build)
+    name: CSS Beat components shard ${{ matrix.shard }}/11 (real components, no client build)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -6992,7 +7002,7 @@ jobs:
           # The JSON report beside the line reporter feeds the flaky-case
           # summary step below: these suites have run with one retry since
           # before 2026-09-26, and a case that passed only on retry is named.
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --shard=${{ matrix.shard }}/8
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --shard=${{ matrix.shard }}/11
 
       # The CSS Beat suites run with one retry: a case that passed only on
       # retry is named, never counted as clean.

@@ -1068,6 +1068,33 @@
   overflow-wrap: normal;
 }
 
+/* What he is all in for (Dan 2026-12-26): the puck's red, two short lines, so
+   the amount beside it keeps the stack's own size. */
+.seat__stack-allin {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 2.15em;
+  /* Takes no line height of its own: a taller plate would move the table. */
+  margin: -0.75em 0.45em -0.75em 0;
+  padding-inline: 0.35em;
+  border-radius: 0.4em;
+  background: linear-gradient(180deg, #ef4444, #b91c1c);
+  color: #ffffff;
+  font-size: 0.5em;
+  vertical-align: middle;
+}
+.seat__stack-allin,
+.seat__stack-allin > span {
+  font-weight: 800;
+  line-height: 1;
+  text-transform: uppercase;
+}
+.seat__stack-allin > span {
+  font-size: 1em;
+}
+
 /* Stack depth classes — all white globally (owner direction 2026-12-18) */
 .seat__stack--normal {
   color: var(--stack-normal, #ffffff);

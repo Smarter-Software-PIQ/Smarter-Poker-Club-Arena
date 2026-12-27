@@ -275,7 +275,9 @@ it('keeps the history and the tasks on screen when a newer answer could not read
   expect(merged.historyUnread).toBeUndefined();
   const failures = [{ provider: 'ogads', error: 'timeout' }];
   const none = await readFeed({ offers: [], completed: [paidTask], failures });
-  expect(newerTasks(held, none).offers).toEqual(held.offers);
+  // An unread partner list is not a screened list, so yesterday's cards stay off.
+  expect(newerTasks(held, none).offers).toEqual([]);
+  expect(newerTasks(held, none).tasksUnread).toBe(true);
   // One partner down while others answered is a list like any other.
   expect((await readFeed({ offers: [task], failures })).tasksUnread).toBeUndefined();
   expect((await readFeed({ offers: [], failures })).status).toBe('error');
@@ -313,6 +315,42 @@ it('draws a dash for tasks that could not be read, and still counts the rest', a
   act(() => onSummary({ active: 9, upcoming: 2, micro: null }));
   const pills = screen.getByRole('group', { name: 'Offer View' });
   await waitFor(() => expect(pills.textContent).toBe('9Active2Upcoming-Micro Tasks-All Offers'));
+});
+
+it('does not revive a rejected, withheld or expired campaign from cache when the feed omitted it', () => {
+  rememberStartedMicroTask(
+    readEarnFeedBundle({
+      offers: [
+        {
+          id: 'offerwallgg:185385',
+          provider: 'offerwallgg',
+          title: 'eBay $500 Gift Card',
+          payoutDiamonds: 5000,
+          clickUrl: 'https://offerwall.gg/click/185385',
+        },
+      ],
+    }).offers[0],
+    'me'
+  );
+  const bundle = readEarnFeedBundle(
+    {
+      offers: [task],
+      completed: [
+        {
+          id: 'offerwallgg:185385',
+          provider: 'offerwallgg',
+          title: 'eBay $500 Gift Card',
+          diamonds: 5000,
+          status: 'credited',
+        },
+      ],
+    },
+    { userId: 'me' }
+  );
+  expect(bundle.offers.map((offer) => offer.id)).toEqual(['ogads:44']);
+  expect(bundle.inProgressOffers).toEqual([]);
+  expect(bundle.completedOffers[0].id).toBe('offerwallgg:185385');
+  expect(readLocalStartedMicroTasks('me')[0].id).toBe('offerwallgg:185385');
 });
 
 it('offers Try Again on the page with no club when the tasks could not be read', async () => {

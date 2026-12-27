@@ -652,3 +652,74 @@ it('the games carry the task line without the task list: it loads when a player 
   expect(line).toContain("import('../../lib/earnDiamondsFeed')");
   expect(line).not.toMatch(/^import (?!type )[^;]*earnDiamondsFeed/m);
 });
+
+it('does not open a stale saved or cached rejected campaign the screened feed dropped', async () => {
+  localStorage.setItem('sp_micro_tasks_saved_me', JSON.stringify(['offerwallgg:185385']));
+  localStorage.setItem(
+    'smarter_kings_started_micro_tasks:me',
+    JSON.stringify([
+      {
+        id: 'offerwallgg:185385',
+        offerId: 'offerwallgg:185385',
+        provider: 'offerwallgg',
+        title: 'eBay $500 Gift Card',
+        payoutDiamonds: 5000,
+        startedAt: new Date().toISOString(),
+        clickUrl: 'https://offerwall.gg/click/185385',
+        startUrl: 'https://offerwall.gg/click/185385',
+        category: 'games',
+        categoryLabel: 'Games',
+        image: '',
+        milestones: [],
+        estimatedMinutes: null,
+        canClaimMissing: false,
+        claimSubmitted: false,
+      },
+    ])
+  );
+  const dropped = readEarnFeedBundle({ offers: [weather, quiz, merge, phone] }, { userId: 'me' });
+  expect(dropped.offers.map((offer) => offer.id)).not.toContain('offerwallgg:185385');
+  expect(dropped.inProgressOffers.map((item) => item.id)).not.toContain('offerwallgg:185385');
+  menu({ status: 'ready', ...dropped, error: '' }, { openOfferId: 'offerwallgg:185385' });
+  expect(await screen.findByText('This Task Has Ended. Please Pick Another One.')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(titles()).not.toContain('eBay $500 Gift Card');
+});
+
+it('revalidates a newly expired campaign and a catalog-sync return before start', async () => {
+  const expired = offer('expired', 'Skincare Time', 120);
+  feed = () => new Response(JSON.stringify({ offers: [weather, quiz] }));
+  menu(state({ offers: [expired, weather, quiz] }));
+  fireEvent.click(cardOf('Skincare Time'));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Skincare Time' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Launch Task' }));
+  expect((await dialog.findByRole('alert')).textContent).toContain('This Task Has Ended');
+  expect(posts).toEqual([]);
+});
+
+it('keeps a legit historical claim after removal and ignores a duplicate advertiser callback as a new listing', () => {
+  const paid = {
+    id: 'ogads:weather',
+    provider: 'ogads',
+    title: 'Weather Now',
+    diamonds: 38,
+    status: 'credited',
+    completedAt: '2026-12-21T00:00:00Z',
+  };
+  const bundle = readEarnFeedBundle({
+    offers: [quiz],
+    completed: [paid, { ...paid }],
+    inProgress: [
+      {
+        id: 'ogads:weather',
+        provider: 'ogads',
+        title: 'Weather Now',
+        startedAt: '2026-12-20T00:00:00Z',
+        canClaimMissing: true,
+      },
+    ],
+  });
+  expect(bundle.offers.map((offer) => offer.id)).toEqual(['ogads:quiz']);
+  expect(bundle.completedOffers).toHaveLength(1);
+  expect(bundle.inProgressOffers).toEqual([]);
+});

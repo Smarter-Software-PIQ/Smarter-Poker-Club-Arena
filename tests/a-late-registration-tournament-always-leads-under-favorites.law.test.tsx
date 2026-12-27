@@ -22,6 +22,7 @@ import { sliceBlockAfter } from './helpers/sourceWindow';
 import LobbyTable from '../src/components/lobby/LobbyTable';
 import {
   isLateRegistrationTournament,
+  isStartingSoonTournament,
   prioritizeTournamentFavorites,
   runningLast,
 } from '../src/components/lobby/tournamentFavoriteOrder';
@@ -182,31 +183,127 @@ afterEach(() => {
 });
 
 describe('late registration tournaments always lead the game lobby under favorites', () => {
-  it('ranks pins, then floating favorites, then late-reg tournaments, then registering/cash, and closed running last', () => {
-    const pinned = mtt('pinned-today', { is_pinned: true, startsInMs: 60 * MINUTE });
+  it('ranks locked pins (35K & 100 Bounty), then floating favorites, then late-reg in time order, then starting-soon in time order, then registering/cash, and closed running last', () => {
+    const pinned35k = mtt('nightly-35k', {
+      is_pinned: true,
+      buy_in_amount: 35,
+      startsInMs: 5 * 60 * MINUTE,
+    });
+    const pinned100Bounty = mtt('100-chip-mystery-bounty', {
+      is_pinned: true,
+      buy_in_amount: 100,
+      startsInMs: 7 * 60 * MINUTE,
+    });
     const favSng = sng('favorite-sng');
-    const lateReg = liveLateRegMtt('late-reg-mtt', { buy_in_amount: 5 });
-    const registering = mtt('registering-soon', { startsInMs: 5 * MINUTE, buy_in_amount: 500 });
+    const lateRegEarlier = liveLateRegMtt('late-reg-earlier', {
+      startedAgoMs: 25 * MINUTE,
+      buy_in_amount: 5,
+    });
+    const lateRegLater = liveLateRegMtt('late-reg-later', {
+      startedAgoMs: 5 * MINUTE,
+      buy_in_amount: 50,
+    });
+    const startingSoon15 = mtt('afternoon-deep-stack-15', {
+      startsInMs: 32 * MINUTE,
+      buy_in_amount: 15,
+    });
+    const startingSoonLater = mtt('starting-soon-50m', {
+      startsInMs: 50 * MINUTE,
+      buy_in_amount: 40,
+    });
+    const registeringLaterHighBuyIn = mtt('registering-later-high', {
+      startsInMs: 180 * MINUTE,
+      buy_in_amount: 500,
+    });
     const cashRow = cash('cash-table', 10);
     const closed = closedRunningMtt('running-closed', { buy_in_amount: 1000 });
 
-    expect(isLateRegistrationTournament(lateReg)).toBe(true);
+    expect(isLateRegistrationTournament(lateRegEarlier)).toBe(true);
     expect(isLateRegistrationTournament(closed)).toBe(false);
-    expect(isLateRegistrationTournament(registering)).toBe(false);
+    expect(isStartingSoonTournament(startingSoon15)).toBe(true);
+    expect(isStartingSoonTournament(registeringLaterHighBuyIn)).toBe(false);
 
     const ordered = runningLast(
       prioritizeTournamentFavorites(
-        [closed, registering, cashRow, lateReg, favSng, pinned],
+        [
+          closed,
+          registeringLaterHighBuyIn,
+          startingSoonLater,
+          cashRow,
+          startingSoon15,
+          lateRegLater,
+          lateRegEarlier,
+          favSng,
+          pinned35k,
+          pinned100Bounty,
+        ],
         new Set([favSng.id])
       )
     );
     expect(ordered.map((e) => e.id)).toEqual([
-      'pinned-today',
+      'nightly-35k',
+      '100-chip-mystery-bounty',
       'favorite-sng',
-      'late-reg-mtt',
-      'registering-soon',
+      'late-reg-earlier',
+      'late-reg-later',
+      'afternoon-deep-stack-15',
+      'starting-soon-50m',
+      'registering-later-high',
       'cash-table',
       'running-closed',
+    ]);
+  });
+
+  it('never buries a 15-chip Starting Soon tournament below higher buy-in or later-starting events even under buy-in desc sort', () => {
+    localStorage.setItem(
+      `ca_player_preference:guest:lobby:headingSort:MTT:${CLUB_ID}`,
+      JSON.stringify({ key: 'buyin', dir: 'desc', chosen: true })
+    );
+    const pinned35k = mtt('nightly-35k', {
+      is_pinned: true,
+      buy_in_amount: 35,
+      startsInMs: 300 * MINUTE,
+    });
+    const pinned100 = mtt('100-chip-bounty', {
+      is_pinned: true,
+      buy_in_amount: 100,
+      startsInMs: 420 * MINUTE,
+    });
+    const lateReg = liveLateRegMtt('late-reg-sat', { buy_in_amount: 5 });
+    const startingSoon15 = mtt('afternoon-deep-stack-15', {
+      startsInMs: 32 * MINUTE,
+      buy_in_amount: 15,
+    });
+    const laterHighBuyIn = mtt('later-40-bounty', {
+      startsInMs: 360 * MINUTE,
+      buy_in_amount: 40,
+    });
+    const tomorrowHighBuyIn = mtt('tomorrow-200-deep', {
+      startsInMs: 24 * 60 * MINUTE,
+      buy_in_amount: 200,
+    });
+    const closedRunning = closedRunningMtt('midday-running', { buy_in_amount: 0 });
+
+    renderBoard(
+      [
+        tomorrowHighBuyIn,
+        laterHighBuyIn,
+        closedRunning,
+        startingSoon15,
+        lateReg,
+        pinned35k,
+        pinned100,
+      ],
+      { category: 'MTT' }
+    );
+    expectBothLayouts([
+      '100-chip-bounty',
+      'nightly-35k',
+      'late-reg-sat',
+      'afternoon-deep-stack-15',
+      'tomorrow-200-deep',
+      'later-40-bounty',
+      'midday-running',
     ]);
   });
 
@@ -311,10 +408,16 @@ describe('late registration tournaments always lead the game lobby under favorit
     const openFirstBody = sliceBlockAfter(page, 'function tournamentOpenFirst(');
     expect(openFirstBody).toContain('tournamentStatus(');
     expect(openFirstBody).toContain("if (key === 'late_reg') return 0;");
+    expect(openFirstBody).toContain("if (key === 'starting_soon') return 1;");
+    expect(page).toContain(
+      "const tournSortKey =\n      gameType === 'ALL' && viewPrefs.sortByTab.ALL == null ? 'recommended' : sortKey;"
+    );
 
     expect(order).toContain('export function isLateRegistrationTournament(');
+    expect(order).toContain('export function isStartingSoonTournament(');
     expect(order).toContain('else if (isLateRegistrationTournament(entry)) lateReg.push(entry);');
-    expect(order).toContain('pinned.concat(favorites, lateReg, rest)');
+    expect(order).toContain('else if (isStartingSoonTournament(entry)) startingSoon.push(entry);');
+    expect(order).toContain('pinned.concat(favorites, lateReg, startingSoon, rest)');
 
     expect(table).toContain('prioritizeTournamentFavorites(');
     expect(table.match(/runningLast\(/g)?.length ?? 0).toBeGreaterThanOrEqual(4);

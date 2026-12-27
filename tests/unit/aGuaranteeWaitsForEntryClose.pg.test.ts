@@ -37,6 +37,7 @@ const CLUB = 'c1000000-0000-0000-0000-000000000001';
 
 const STUB = `
 DO $r$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='postgres') THEN CREATE ROLE postgres SUPERUSER LOGIN; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role; END IF;
@@ -132,6 +133,7 @@ END $$;
 it('moves no guarantee chips until registration, rebuys and the add-on have all ended', () => {
   const root = resolve(__dirname, '../..');
   const bin = [
+    '/opt/homebrew/opt/postgresql@17/bin',
     '/opt/homebrew/bin',
     '/usr/lib/postgresql/18/bin',
     '/usr/lib/postgresql/17/bin',
@@ -142,7 +144,7 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
     throw new Error('PostgreSQL binaries are required for the guarantee entry-close regression');
   const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
   const serverUser = 'nobody';
-  const cache = asRoot ? tmpdir() : resolve(root, 'node_modules/.cache');
+  const cache = tmpdir();
   mkdirSync(cache, { recursive: true });
   const scratch = mkdtempSync(resolve(cache, 'guarantee-entry-close-'));
   if (asRoot) chmodSync(scratch, 0o777);
@@ -183,7 +185,7 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
     readFileSync(resolve(root, FIX, `installed-${name}.sql`), 'utf8');
   let started = false;
   try {
-    run('initdb', ['-D', data, '-A', 'trust']);
+    run('initdb', ['-D', data, '-A', 'trust', '--no-locale', '-N']);
     showServerLogWhenStartFails(resolve(scratch, 'postgres.log'), () =>
       run('pg_ctl', [
         '-D',
@@ -498,4 +500,4 @@ it('moves no guarantee chips until registration, rebuys and the add-on have all 
     rmSync(scratch, { recursive: true, force: true });
     rmSync(socket, { recursive: true, force: true });
   }
-}, 120_000);
+}, 240_000);

@@ -9,8 +9,20 @@
  * touching that page's source, not the build date.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parse } from 'yaml';
 import { buildSitemap, lastModFor, urlFor } from '../scripts/generate-arena-sitemap.mjs';
 import { PRERENDER_EXCEPTIONS } from '../src/prerender/entry-server';
 import { PUBLIC_PATHS } from '../src/lib/seo';
@@ -71,5 +83,94 @@ describe('the arena sitemap', () => {
     expect(a).toBeGreaterThan(-1);
     expect(b).toBeGreaterThan(a);
     expect(c).toBeGreaterThan(b);
+  });
+
+  /**
+   * 2026-12-26: a pull request's build cloned commits without folders, and the
+   * date question downloaded them one commit at a time: up to 519 seconds of a
+   * 600 second build on every browser machine, with nothing printed.
+   */
+  it(
+    'never downloads history to date a page: a clone without folders answers build-time',
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), 'arena-sitemap-'));
+      const git = (cwd: string, ...args: string[]) =>
+        execFileSync(
+          'git',
+          [
+            '-c',
+            'user.name=t',
+            '-c',
+            'user.email=t@example.invalid',
+            '-c',
+            'commit.gpgsign=false',
+            ...args,
+          ],
+          { cwd, stdio: ['ignore', 'pipe', 'ignore'] }
+        ).toString();
+      try {
+        const origin = join(dir, 'origin');
+        mkdirSync(join(origin, 'src/lib'), { recursive: true });
+        mkdirSync(join(origin, 'scripts'));
+        git(origin, 'init', '-q', '-b', 'main');
+        git(origin, 'config', 'uploadpack.allowFilter', 'true');
+        git(origin, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+        cpSync(
+          join(ROOT, 'scripts/generate-arena-sitemap.mjs'),
+          join(origin, 'scripts/generate-arena-sitemap.mjs')
+        );
+        writeFileSync(join(origin, 'src/lib/seo.ts'), 'old');
+        git(origin, 'add', '-A');
+        git(origin, 'commit', '-qm', 'the page');
+        for (const n of [1, 2, 3]) {
+          writeFileSync(join(origin, 'other'), String(n));
+          git(origin, 'add', '-A');
+          git(origin, 'commit', '-qm', `other ${n}`);
+        }
+        const evidenceOf = (filter: string) => {
+          const clone = join(dir, filter.replace(':', '-'));
+          git(dir, 'clone', '-q', `--filter=${filter}`, pathToFileURL(origin).href, clone);
+          mkdirSync(join(clone, 'dist'));
+          writeFileSync(
+            join(clone, 'dist/prerender-manifest.json'),
+            JSON.stringify({ routes: [{ route: '/help' }, { route: '/legal' }] })
+          );
+          const packs = () => readdirSync(join(clone, '.git/objects/pack')).length;
+          const before = packs();
+          // Git refuses a file:// download on its own; allowed here, so that only
+          // the script's own refusal can keep the history out.
+          const env: NodeJS.ProcessEnv = { ...process.env, GIT_ALLOW_PROTOCOL: 'file' };
+          delete env.VITE_NATIVE;
+          delete env.CA_DIST;
+          const out = execFileSync('node', ['scripts/generate-arena-sitemap.mjs'], {
+            cwd: clone,
+            env,
+          }).toString();
+          expect(packs(), `${filter} downloaded history`).toBe(before);
+          return [...out.matchAll(/\((git|build-time)\)/g)].map((m) => m[1]);
+        };
+        expect(evidenceOf('tree:0')).toEqual(['build-time', 'build-time']);
+        expect(evidenceOf('blob:none')).toEqual(['git', 'git']);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    GIT_IO_BUDGET_MS
+  );
+
+  it('the publisher clones with its folders, so the published dates are real', () => {
+    const jobs = Object.values<any>(
+      parse(readFileSync(join(ROOT, '.github/workflows/publish-club-arena-client.yml'), 'utf8'))
+        .jobs
+    ).filter((job) =>
+      job.steps?.some((step: any) => /npm run build(?::ci)?\s*$/m.test(step.run ?? ''))
+    );
+    expect(jobs.length).toBeGreaterThan(0);
+    for (const job of jobs)
+      for (const step of job.steps)
+        if (String(step.uses ?? '').startsWith('actions/checkout@')) {
+          expect(step.with['fetch-depth']).toBe(0);
+          expect(step.with.filter ?? 'none').not.toMatch(/^tree:/);
+        }
   });
 });

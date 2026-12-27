@@ -2,9 +2,11 @@
 // resolved through the authenticated workspace API before content is mounted.
 export const DOCK_STORAGE_PREFIX = 'sp-messenger-dock-v1:';
 export const DOCK_MAX_CHATS = 8;
+export const SMARTER_POKER_OFFICIAL_ID = '2d1cd6c3-5700-4af9-a271-d4863fdab20d';
+export const SMARTER_POKER_SUPPORT_ID = '7f5b582a-b07e-40c6-81cc-35fbfd74b885';
 export const OFFICIAL_MESSENGER_IDS = Object.freeze([
-  '2d1cd6c3-5700-4af9-a271-d4863fdab20d', // Smarter.Poker Official (@smarterpoker)
-  '7f5b582a-b07e-40c6-81cc-35fbfd74b885', // Smarter.Poker Support
+  SMARTER_POKER_OFFICIAL_ID, // Smarter.Poker Official (@smarterpoker)
+  SMARTER_POKER_SUPPORT_ID, // Smarter.Poker Support
 ]);
 const OFFICIAL_MESSENGER_ID_SET = new Set(OFFICIAL_MESSENGER_IDS);
 const OFFICIAL_MESSENGER_USERNAMES = new Set(['smarterpoker', 'smarterpokerofficial']);
@@ -22,6 +24,287 @@ export function isOfficialMessengerAccount(target) {
     if (normalized && OFFICIAL_MESSENGER_USERNAMES.has(normalized)) return true;
   }
   return false;
+}
+export function isOfficialBroadcastAccount(target) {
+  if (!target || typeof target !== 'object') return false;
+  if (target.is_group || target.isAccounting) return false;
+  const peer = target.otherUser && typeof target.otherUser === 'object' ? target.otherUser : target;
+  if (peer.is_club_identity) return false;
+  const peerId = typeof peer.id === 'string' ? peer.id.trim().toLowerCase() : '';
+  if (peerId === SMARTER_POKER_SUPPORT_ID) return false;
+  if (peerId === SMARTER_POKER_OFFICIAL_ID) return true;
+  for (const candidate of [peer.username, peer.alias, target.pokerAlias]) {
+    if (typeof candidate !== 'string') continue;
+    const normalized = candidate.trim().replace(/^@/, '').toLowerCase();
+    if (normalized && OFFICIAL_MESSENGER_USERNAMES.has(normalized)) return true;
+  }
+  return false;
+}
+export function officialConversationPreview(rawText, fallbackText = '') {
+  const raw = typeof rawText === 'string' ? rawText.replace(/\r\n/g, '\n').trim() : '';
+  const fallback = typeof fallbackText === 'string' && fallbackText ? fallbackText : raw;
+  if (!raw) return { badge: null, tone: null, text: fallback };
+  const firstLine = (raw.split('\n')[0] || '').trim();
+  if (/^AI AGENT NEEDED\b/i.test(firstLine) || /^RELIABILITY CONTROLLER\b/i.test(firstLine)) {
+    const titleMatch = raw.match(/(?:^|\n)Title:\s*([^\n]+)/i);
+    const alertMatch = raw.match(/(?:^|\n)Alert(?:\s+name)?:\s*([^\n]+)/i);
+    const sevMatch = raw.match(/(?:^|\n)Severity:\s*([^\n]+)/i);
+    const isCrit = /\bcritical\b/i.test(sevMatch ? sevMatch[1] : '');
+    const summary = (titleMatch?.[1] || alertMatch?.[1] || raw.split('\n').slice(1).find(l => l.trim()) || fallback).trim();
+    return { badge: isCrit ? 'CRITICAL' : 'INCIDENT', tone: isCrit ? 'critical' : 'warning', text: summary };
+  }
+  if (/^CRITICAL ALERT\b/i.test(firstLine)) {
+    const summary = (raw.split('\n').slice(1).find(l => l.trim()) || fallback).trim();
+    return { badge: 'CRITICAL', tone: 'critical', text: summary };
+  }
+  const bugHeader = firstLine.match(/^(Bug Report|Help Ticket|Support Request|Suggestion)(?:\s*\[([^\]]+)\])?$/i);
+  if (bugHeader) {
+    const kind = bugHeader[1].toLowerCase();
+    const prio = (bugHeader[2] || '').toUpperCase();
+    const subjMatch = raw.match(/(?:^|\n)Subject:\s*([^\n]+)/i);
+    const summary = (subjMatch?.[1] || fallback).trim();
+    const isBug = kind === 'bug report';
+    const tone = prio === 'CRITICAL' || prio === 'HIGH' ? 'critical' : (isBug ? 'warning' : 'info');
+    return { badge: isBug ? 'BUG' : 'TICKET', tone, text: summary };
+  }
+  return { badge: null, tone: null, text: fallback };
+}
+
+export const RELIABILITY_PLATFORM_SENDER_ID = SMARTER_POKER_OFFICIAL_ID;
+export const RELIABILITY_INCIDENT_KIND = 'reliability_incident';
+const ROUTED_BUG_RECORD_LINE = /\nRecord:\s+(?:live_help_tickets|user_feedback)\s+[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
+const ROUTED_BUG_RECORD_CAPTURE = /(?:^|\n)Record:\s+(live_help_tickets|user_feedback)\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i;
+const ROUTED_BUG_QUEUE_LINE = /\nOpen Ticket Queue:\s+https:\/\/smarter\.poker(\/admin[^\s<]*)/;
+const BUG_HEADER_FIELDS = {
+  Subject: 'subject',
+  Reference: 'reference',
+  Reporter: 'reporter',
+  Priority: 'priority',
+  Page: 'page',
+  Reported: 'reportedLabel',
+};
+const BUG_FOOTER_FIELDS = {
+  'Open Ticket Queue': 'queueUrl',
+  Record: 'recordLine',
+  'Reporter Profile': 'profileUrl',
+};
+const BUG_DIAGNOSTIC_FIELDS = {
+  Route: 'page',
+  Viewport: 'viewport',
+  Build: 'buildSha',
+  Screenshot: 'screenshotUrl',
+};
+const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const nonEmptyText = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+export function reliabilityIncidentControls(message) {
+  if (!isPlainObject(message) || message.is_deleted) return null;
+  const meta = message.media_metadata;
+  if (!isPlainObject(meta) || meta.kind !== RELIABILITY_INCIDENT_KIND) return null;
+  if (typeof message.sender_id !== 'string' || message.sender_id.toLowerCase() !== RELIABILITY_PLATFORM_SENDER_ID) return null;
+  const incidentId = dockId(meta.incident_id) ? meta.incident_id.toLowerCase() : null;
+  return { incidentId, href: incidentId ? `/hub/reliability/incidents/${incidentId}` : null };
+}
+
+export function officialBugReportControls(message) {
+  if (!isPlainObject(message) || message.is_deleted) return null;
+  if (typeof message.sender_id !== 'string' || message.sender_id.toLowerCase() !== RELIABILITY_PLATFORM_SENDER_ID) return null;
+  if (reliabilityIncidentControls(message)) return null;
+  const content = typeof message.content === 'string' ? message.content : (typeof message.text === 'string' ? message.text : '');
+  if (!ROUTED_BUG_RECORD_LINE.test(content)) return null;
+  const queueMatch = content.match(ROUTED_BUG_QUEUE_LINE);
+  return { queueHref: queueMatch ? queueMatch[1] : null };
+}
+
+export function reliabilityMessageParts(content) {
+  const value = typeof content === 'string' ? content : '';
+  const lines = value.replace(/^\s*\n/, '').split('\n');
+  const label = (lines[0] || '').trim().slice(0, 80) || 'AI AGENT NEEDED';
+  const body = lines.slice(1).join('\n').replace(/^\n+/, '');
+  return { label, body };
+}
+
+export function reliabilityIncidentBadge(result) {
+  if (!isPlainObject(result) || result.state !== 'ready' || !isPlainObject(result.incident)) return null;
+  const status = String(result.incident.status || '').trim().toLowerCase();
+  const resolution = String(result.incident.resolutionState || '').trim().toLowerCase();
+  if (status === 'resolved' || status === 'closed' || resolution === 'resolved') {
+    return { state: 'resolved', label: 'Resolved', resolvedAt: result.incident.lastResolvedAt || null };
+  }
+  if (['claimed', 'acknowledged', 'in_progress', 'mitigating'].includes(status)) {
+    return { state: 'claimed', label: 'Claimed', resolvedAt: null };
+  }
+  return { state: 'open', label: 'Open', resolvedAt: null };
+}
+
+const dockIncidentCache = new Map();
+let dockSettledRefusal = null;
+
+export function readReliabilityIncidentOnce(client, incidentId) {
+  if (!dockId(incidentId) || !client || typeof client.rpc !== 'function') {
+    return Promise.resolve({ state: 'invalid_id', incident: null });
+  }
+  if (dockSettledRefusal) return Promise.resolve({ state: dockSettledRefusal, incident: null });
+  const key = incidentId.toLowerCase();
+  if (!dockIncidentCache.has(key)) {
+    dockIncidentCache.set(
+      key,
+      Promise.resolve(client.rpc('fn_reliability_incident_for_owner', { p_incident_id: key }))
+        .then(({ data, error }) => {
+          if (error) {
+            const code = String(error.code || '');
+            const state = code === 'PGRST202' || code === '42883' ? 'function_missing'
+              : code === '42501' ? 'not_authorized'
+              : 'error';
+            if (state === 'not_authorized' || state === 'function_missing') dockSettledRefusal = state;
+            dockIncidentCache.delete(key);
+            return { state, incident: null };
+          }
+          if (!isPlainObject(data) || !dockId(data.incident_id)) {
+            return { state: 'not_found', incident: null };
+          }
+          return {
+            state: 'ready',
+            incident: {
+              id: data.incident_id,
+              status: nonEmptyText(data.status),
+              resolutionState: nonEmptyText(data.resolution_state),
+              lastResolvedAt: nonEmptyText(data.last_resolved_at),
+              handoff: nonEmptyText(data.handoff),
+            },
+          };
+        })
+        .catch(() => {
+          dockIncidentCache.delete(key);
+          return { state: 'error', incident: null };
+        })
+    );
+  }
+  return dockIncidentCache.get(key);
+}
+
+export function reliabilityHandoffText(result, messageContent) {
+  const fromIncident = result?.state === 'ready' ? nonEmptyText(result.incident?.handoff) : null;
+  return fromIncident || (typeof messageContent === 'string' ? messageContent : '');
+}
+
+function splitFieldPair(line) {
+  const at = line.indexOf(': ');
+  if (at <= 0) return null;
+  return [line.slice(0, at).trim(), line.slice(at + 2).trim()];
+}
+
+export function parseOfficialBugReport(message) {
+  const controls = officialBugReportControls(message);
+  if (!controls) return null;
+  const raw = typeof message.content === 'string' ? message.content : (typeof message.text === 'string' ? message.text : '');
+  const normalized = raw.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  const meta = isPlainObject(message.media_metadata) ? message.media_metadata : {};
+  const parsed = {
+    kind: 'Bug Report',
+    subject: '',
+    reference: nonEmptyText(meta.reference) || '',
+    reporter: '',
+    priority: nonEmptyText(meta.priority) || '',
+    page: '',
+    reportedLabel: '',
+    description: '',
+    queueUrl: '',
+    queueHref: controls.queueHref || null,
+    profileUrl: '',
+    recordLine: '',
+    sourceTable: nonEmptyText(meta.source_table) || '',
+    sourceId: dockId(meta.source_id) ? meta.source_id.toLowerCase() : '',
+    viewport: nonEmptyText(meta.viewport) || '',
+    buildSha: nonEmptyText(meta.build_sha) || '',
+    screenshotUrl: nonEmptyText(meta.screenshot_url) || '',
+    resolved: meta.resolved === true,
+  };
+  let index = 0;
+  const first = (lines[0] || '').trim();
+  if (first && !splitFieldPair(first)) {
+    const bracket = first.match(/\[([^\]]+)\]\s*$/);
+    if (bracket && !parsed.priority) parsed.priority = bracket[1].trim();
+    parsed.kind = first.replace(/\s*\[[^\]]*\]\s*$/, '').trim() || 'Bug Report';
+    index = 1;
+  }
+  for (; index < lines.length; index += 1) {
+    const pair = splitFieldPair(lines[index]);
+    if (!pair || !(pair[0] in BUG_HEADER_FIELDS)) break;
+    parsed[BUG_HEADER_FIELDS[pair[0]]] = pair[1];
+  }
+  let end = lines.length;
+  while (end > index) {
+    const line = lines[end - 1];
+    if (!line.trim()) { end -= 1; continue; }
+    const pair = splitFieldPair(line);
+    if (!pair || !(pair[0] in BUG_FOOTER_FIELDS)) break;
+    const key = BUG_FOOTER_FIELDS[pair[0]];
+    if (key === 'recordLine') parsed.recordLine = pair[1];
+    else if (key && /^https:\/\/smarter\.poker\//.test(pair[1])) parsed[key] = pair[1];
+    end -= 1;
+  }
+  while (end > index) {
+    const line = lines[end - 1];
+    if (!line.trim()) { end -= 1; continue; }
+    const pair = splitFieldPair(line);
+    if (!pair || !(pair[0] in BUG_DIAGNOSTIC_FIELDS)) break;
+    const diagKey = BUG_DIAGNOSTIC_FIELDS[pair[0]];
+    if (diagKey === 'page' && parsed.page && parsed.page !== 'Not Provided') {
+      parsed.page = pair[1];
+    } else if (!parsed[diagKey] || parsed[diagKey] === 'Not Provided') {
+      parsed[diagKey] = pair[1];
+    }
+    end -= 1;
+  }
+  const recordMatch = normalized.match(ROUTED_BUG_RECORD_CAPTURE);
+  if (recordMatch) {
+    if (!parsed.sourceTable) parsed.sourceTable = recordMatch[1].toLowerCase();
+    if (!parsed.sourceId) parsed.sourceId = recordMatch[2].toLowerCase();
+  }
+  parsed.description = lines.slice(index, end).join('\n').trim();
+  if (!parsed.subject) parsed.subject = 'No Subject';
+  if (parsed.priority === 'Not Provided') parsed.priority = '';
+  if (parsed.page === 'Not Provided') parsed.page = '';
+  return parsed;
+}
+
+export function formatBugReportHandoff(message) {
+  const parsed = parseOfficialBugReport(message);
+  if (!parsed) return typeof message?.content === 'string' ? message.content : '';
+  const isClubArena = parsed.sourceTable === 'user_feedback'
+    || /^CA-/i.test(parsed.reference || '')
+    || /club[- ]arena/i.test(parsed.page || '');
+  const owningRepo = isClubArena
+    ? 'Smarter-Poker-Club-Arena (check Smarter-Poker-World-Hub if /hub/club-arena shell or API)'
+    : 'Smarter-Poker-World-Hub';
+  const out = [
+    'SMARTER.POKER BUG REPORT AI HANDOFF',
+    `Kind: ${parsed.kind}`,
+    `Reference: ${parsed.reference || 'Unassigned'}`,
+    `Subject: ${parsed.subject}`,
+    `Priority: ${parsed.priority ? parsed.priority.toUpperCase() : 'MEDIUM'}`,
+    `Owning Repository: ${owningRepo}`,
+    `Page Route: ${parsed.page || 'Not Provided'}`,
+  ];
+  if (parsed.buildSha) out.push(`Client Build: ${parsed.buildSha}`);
+  if (parsed.viewport) out.push(`Client Viewport: ${parsed.viewport}`);
+  if (parsed.reporter) out.push(`Reporter: ${parsed.reporter}`);
+  if (parsed.reportedLabel) out.push(`Reported At: ${parsed.reportedLabel}`);
+  if (parsed.sourceTable && parsed.sourceId) out.push(`Database Record: ${parsed.sourceTable} ${parsed.sourceId}`);
+  if (parsed.profileUrl) out.push(`Reporter Profile: ${parsed.profileUrl}`);
+  out.push(
+    '',
+    'Player Report:',
+    parsed.description || 'No Description Provided',
+    '',
+    'Required Action:',
+    '1. Trace the root cause at the authoritative producer, storage, and consumer.',
+    '2. Implement a 100% hard-coded source fix with regression tests in required CI.',
+    '3. Deploy and verify live in production before marking resolved.',
+  );
+  return out.join('\n');
 }
 export const dockName = conversation => conversation?.title || conversation?.otherUser?.display_name || conversation?.otherUser?.full_name || conversation?.otherUser?.username || 'Conversation';
 // Only the verified viewer may render the staff field. Keep the public

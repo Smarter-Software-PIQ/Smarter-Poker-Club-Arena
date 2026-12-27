@@ -444,7 +444,7 @@ const normalizeTournamentCreateRequest = (job: { steps: Array<Record<string, unk
 
 const cashDecisionGate = {
   name: 'Cash street decision and board image gate',
-  if: 'matrix.shard == 3',
+  if: 'matrix.shard == 2',
   env: { LIVE_TURN_DIST: 'dist' },
   run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/cash-street-decision.pw.ts',
 };
@@ -493,7 +493,7 @@ const phoneTableLayoutGate = {
   name: 'Phone table bottom row, hero seat and notch gate',
   if: 'matrix.shard == 3',
   env: { LIVE_TURN_DIST: 'dist' },
-  run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium',
+  run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium --grep-invert "the dealer button never hides a bet"',
 };
 
 const normalizePhoneTableLayoutAddition = (job: { steps: Array<Record<string, unknown>> }) => {
@@ -508,6 +508,24 @@ const normalizePhoneTableLayoutAddition = (job: { steps: Array<Record<string, un
   job.steps.splice(start, 1);
 };
 
+const phoneTableDealerGate = {
+  name: 'Phone table dealer button gate',
+  if: 'matrix.shard == 5',
+  env: { LIVE_TURN_DIST: 'dist' },
+  run: 'npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium --grep "the dealer button never hides a bet"',
+};
+
+const normalizePhoneTableDealerAddition = (job: { steps: Array<Record<string, unknown>> }) => {
+  const start = job.steps.findIndex((step) => step.name === phoneTableDealerGate.name);
+  expect(job.steps.filter((step) => step.name === phoneTableDealerGate.name)).toHaveLength(1);
+  expect(job.steps[start - 1]?.name).toBe(phoneTableLayoutGate.name);
+  expect(job.steps[start]).toStrictEqual(phoneTableDealerGate);
+  expect(job.steps[start + 1]?.name).toBe('Stop the shared preview');
+  // Enforce the exact added browser gate (2026-12-26, the phone table's spec
+  // cut in two by one phrase), retaining every historical job hash.
+  job.steps.splice(start, 1);
+};
+
 const movedSeatGate = {
   name: 'Moved seat never flashes gate',
   if: 'matrix.shard == 2',
@@ -518,7 +536,7 @@ const movedSeatGate = {
 const normalizeMovedSeatAddition = (job: { steps: Array<Record<string, unknown>> }) => {
   const start = job.steps.findIndex((step) => step.name === movedSeatGate.name);
   expect(job.steps.filter((step) => step.name === movedSeatGate.name)).toHaveLength(1);
-  expect(job.steps[start - 1]?.name).toBe(phoneTableLayoutGate.name);
+  expect(job.steps[start - 1]?.name).toBe(phoneTableDealerGate.name);
   expect(job.steps[start]).toStrictEqual(movedSeatGate);
   expect(job.steps[start + 1]?.name).toBe('Stop the shared preview');
   // Enforce the exact added browser gate (2026-12-22, a moved seat changes
@@ -1816,6 +1834,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
         .digest('hex')
     ).toBe('5cafa0ce62a7e31478f2cbffb620b8d5760363388be02579f596e71852892ef1');
     normalizeMovedSeatAddition(browserJob);
+    normalizePhoneTableDealerAddition(browserJob);
     normalizePhoneTableLayoutAddition(browserJob);
     normalizeTournamentRebuyHeroCardsAddition(browserJob);
     normalizeLightningHeroCardsAddition(browserJob);
@@ -2072,10 +2091,11 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // run (tests/the-css-beat-runs-on-main-daily.law.test.ts).
       // 2026-12-25: and the real clicks on every chip amount
       // (tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts).
-      'css-beats-e2e': 'ab84a304f053201629de15aca22d0cf7e7d859aa9b8511155cc08501c96962a7',
-      // Added 2026-12-25: the 24 specs that need no built client, dealt to eight machines by
-      // measured time; css-beats-e2e keeps the nine that open it, and the step gates, on four.
-      'css-beats-components': '5ab3af8f6a55e9e8dfcac320510bb74ef436cd4b21920db5061a7a01552e2373',
+      'css-beats-e2e': 'd40ed01d0fd55e517b8feaf01d1445c7ef722673cde877fff14491107c109458',
+      // Added 2026-12-25: the 24 specs that need no built client, dealt to machines by
+      // measured time; css-beats-e2e keeps the nine that open it, and the step gates.
+      // 2026-12-26: eleven and five machines, from eight and four.
+      'css-beats-components': '66dc269ec7b063c0467f6faf7341bec175d352d11f910330107bbd8d2c04f3e4',
       'diamond-playfield-e2e': '4d1eeb6aebdceca8f411a52fa68c12aae92cedbeffc46a5beac0d5e46a32f5f8',
       'css-beats-gate': 'c5e87c58fa61b72a244e3b9d187d2871d7257479e5b2f092cc1a928a9bd7ff09',
       // 2026-11-19 (browser cache): build, live-e2e, css-beats-e2e and

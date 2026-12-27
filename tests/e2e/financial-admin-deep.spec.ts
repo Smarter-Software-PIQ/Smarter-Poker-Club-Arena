@@ -172,47 +172,34 @@ async function visibleRoot(page: Page, selector: string): Promise<Locator> {
   return root;
 }
 
-/* WHERE THE RIM IS PAINTED (2026-12-04). Both chrome cases paint their
- * chrome-case border-image on the case element itself, never on ::before:
- * iOS Safari dropped the ::before frames (SpadeConsole.css `.sc.sc--sd.sc--sd`,
- * ArenaWorkspace.css `.arena-case`, tests/border-image-declares-solid-border
- * .law.test.ts). The rim moved and these checks kept reading ::before, which
- * is `content: none` and answers "none". Pinned by
- * tests/a-chrome-case-proof-reads-where-the-rim-is-painted.law.test.ts. */
-// A wallet scope change can replace a visible case while a style is being
-// read. A detached element reports an empty computed style. Assert the live
-// locator's own border image for all three surfaces.
-// Matte Silver V2 (#14613, 2026-12-26): a case in a page body wears a thin silver
-// outline, and the chrome-case art is kept only in headers and footers.
-async function expectMatteSilverRim(surface: Locator): Promise<void> {
-  await expect(surface).toHaveCSS('border-image-source', 'none');
-  await expect(surface).toHaveCSS('outline-style', 'solid');
-  await expect(surface).toHaveCSS('outline-width', '2px');
-  await expect(surface).toHaveCSS('outline-color', 'rgb(163, 178, 190)');
+// A scope change can replace the wallet with an access refusal. Read the
+// live locator each time, including the positive paint and geometry checks.
+async function expectMatteSilverCase(frame: Locator): Promise<void> {
+  await expect(frame).toHaveCSS('border-image-source', 'none');
+  await expect(frame).toHaveCSS('outline-style', 'solid');
+  await expect(frame).toHaveCSS('outline-width', '2px');
+  await expect(frame).toHaveCSS('outline-color', 'rgb(163, 178, 190)');
+  await expect(frame).toHaveCSS('outline-offset', '-2px');
+  await expect(frame).toHaveCSS('border-radius', '10px');
 }
 
-/** A console page off the table (PR #12299, 2026-11-28): SpadeConsole renders in
- *  its #SmarterDesign skin, a thin chrome case whose rim is the smarterdesign
- *  chrome-case art. The painted head background it used to carry is gone by
- *  design; asserting it failed post-deploy run 46116364687. */
 async function expectSpadeConsoleCase(root: Locator): Promise<void> {
   const frame = root.locator('.sc:visible').first();
   await expect(frame).toBeVisible();
   await expect(frame).toHaveAttribute('data-console-skin', 'smarterdesign');
   await expect(frame.locator('.sc__head').first()).toBeVisible();
-  await expectMatteSilverRim(frame);
+  await expectMatteSilverCase(frame);
 }
 
-/** The arena chrome case: its rim is the Matte Silver outline. */
 async function expectArenaCase(root: Locator): Promise<void> {
   const page = root.locator('.arena-case:visible').first();
   await expect(page).toBeVisible();
-  await expectMatteSilverRim(page);
-  // The shared console keeps its title classes inside the arena's chrome case.
+  await expectMatteSilverCase(page);
+  // The shared console keeps its title classes inside the arena case.
   // Prove the nested skin and its real rim, rather than banning that title.
   for (const console of await root.locator('.sc:visible').all()) {
     await expect(console).toHaveAttribute('data-console-skin', 'smarterdesign');
-    await expectMatteSilverRim(console);
+    await expectMatteSilverCase(console);
   }
 }
 

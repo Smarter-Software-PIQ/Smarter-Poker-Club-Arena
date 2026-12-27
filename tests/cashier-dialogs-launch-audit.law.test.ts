@@ -317,17 +317,16 @@ describe('R-03 / R-07 / R-13: DynamicWallet', () => {
       expect(block, selector).not.toMatch(/gradient\(/);
     }
     expect(css).not.toContain('.dw__error-badge::before');
-    // Preserve the legacy limits outside the two explicitly scoped artwork rules.
-    const row = rule(css, '.dw__row.dw__row--wallet-art:has(.dw__row-picture)');
-    const banner = rule(css, 'img.dw__bbj-shell');
+    // Preserve the legacy limits outside the explicitly scoped non-BBJ artwork rule.
+    const row = rule(css, '.dw__row.dw__row--wallet-art:has(span.dw__row-picture)');
     expect(row).toContain('border-radius: 9px');
     expect(row).toContain('linear-gradient(110deg, #103966, #03132c 70%)');
-    expect(banner).toContain('border-radius: 10px');
-    const legacy = css.replace(row, '').replace(banner, '');
+    expect(css).not.toContain('img.dw__bbj-shell');
+    const legacy = css.replace(row, '');
     expect(count(legacy, /border-radius:\s*(?:50%|[1-9])/g)).toBe(5);
     expect(count(legacy, /gradient\(/g)).toBe(7);
-    expect(count(row + banner, /border-radius:/g)).toBe(2);
-    expect(count(row + banner, /gradient\(/g)).toBe(1);
+    expect(count(row, /border-radius:/g)).toBe(1);
+    expect(count(row, /gradient\(/g)).toBe(1);
   });
 });
 

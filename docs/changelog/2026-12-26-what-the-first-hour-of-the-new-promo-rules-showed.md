@@ -15,10 +15,6 @@ After a sign-out it kept sending the old account's events, the database refused 
 10 seconds: 183 refusals from 64 sessions in a day. Events of an account that is no longer signed in are dropped, and a
 refused batch is not sent again. A lost connection still is. Pinned in `tests/unit/BusEventLogger.test.ts`.
 
-**The Financial Admin release check asked for the old frame.** Matte Silver V2 (#14613) draws page bodies with a thin silver
-outline. The check still wanted the chrome-case art and failed after each release. It now asks for the outline, and its law
-reads the outline's width and color from the page's own tokens.
-
 **One owner's tabs re-read his wallet all day.** Since December 21 (#13925) the database pushes a wallet's new figures to
 its owner's browser. Every tab put them on screen, then announced "balance changed" to itself and to every other tab, and
 each announcement re-read balances, statements and totals. A club owner's wallet moves with nearly every hand: his browser

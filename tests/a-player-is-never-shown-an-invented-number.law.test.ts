@@ -34,8 +34,9 @@
  * IF THIS FILE GOES RED, YOUR CHANGE IS THE BUG. Do not widen the patterns,
  * do not add a category to the allowlist that lets a displayed value through.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 const ROOT = join(__dirname, '..');
@@ -106,10 +107,35 @@ const surfaceFiles = SURFACES.flatMap((s) => walk(join(ROOT, s)))
   .map((f) => relative(ROOT, f).replace(/\\/g, '/'))
   .sort();
 
-const usesRandom = (rel: string) =>
-  /Math\.random\(/.test(stripComments(readFileSync(join(ROOT, rel), 'utf8')));
+const strippedBySurface = new Map<string, string>();
+
+const readStrippedSurface = (rel: string) => {
+  const cached = strippedBySurface.get(rel);
+  if (cached !== undefined) return cached;
+  const computed = stripComments(readFileSync(join(ROOT, rel), 'utf8'));
+  strippedBySurface.set(rel, computed);
+  return computed;
+};
+
+const usesRandom = (rel: string) => /Math\.random\(/.test(readStrippedSurface(rel));
 
 describe('a player is never shown an invented number', () => {
+  beforeAll(async () => {
+    let cursor = 0;
+    const workerCount = Math.min(32, surfaceFiles.length || 1);
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (cursor < surfaceFiles.length) {
+          const idx = cursor;
+          cursor += 1;
+          const rel = surfaceFiles[idx];
+          const raw = await readFile(join(ROOT, rel), 'utf8');
+          strippedBySurface.set(rel, stripComments(raw));
+        }
+      })
+    );
+  }, 120_000);
+
   it('no render surface calls Math.random() unless listed with a non-data reason', () => {
     const offenders = surfaceFiles.filter((f) => !(f in ALLOWED) && usesRandom(f));
     expect(
@@ -142,7 +168,7 @@ describe('a player is never shown an invented number', () => {
   it('no render surface carries a sample-data generator or a mock data constant', () => {
     const offenders: string[] = [];
     for (const f of surfaceFiles) {
-      const code = stripComments(readFileSync(join(ROOT, f), 'utf8'));
+      const code = readStrippedSurface(f);
       const m = GENERATOR_RE.exec(code);
       if (m) offenders.push(`${f}: ${m[0]}`);
     }

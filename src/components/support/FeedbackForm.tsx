@@ -13,6 +13,7 @@ import { useAuthUser } from '../../hooks/useAuthUser';
 import { useToast } from '../common/Toast';
 import './FeedbackForm.css';
 import { reportError } from '../../utils/errorReporter';
+import { runningBuildId } from '../../lib/buildIdentity';
 
 export function FeedbackForm({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const { user } = useAuthUser();
@@ -111,10 +112,28 @@ export function FeedbackForm({ isOpen, onClose }: { isOpen: boolean; onClose: ()
         throw new Error('An authenticated account is required to send a support request.');
       }
 
+      const routeContext =
+        typeof window !== 'undefined'
+          ? `${window.location.pathname || '/'}${window.location.search || ''}`
+          : '';
+      const viewportContext =
+        typeof window !== 'undefined'
+          ? `${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio || 1}x`
+          : '';
+      const buildContext = runningBuildId();
+      const diagnosticLines = [
+        routeContext ? `Route: ${routeContext}` : '',
+        buildContext ? `Build: ${buildContext}` : '',
+        viewportContext ? `Viewport: ${viewportContext}` : '',
+      ].filter(Boolean);
+      const descriptionWithTelemetry = diagnosticLines.length
+        ? `${description.trim()}\n\n${diagnosticLines.join('\n')}`
+        : description.trim();
+
       const { error: insertError } = await supabase.from('user_feedback').insert({
         user_id: user.id,
         category,
-        description,
+        description: descriptionWithTelemetry,
         screenshot_url: null,
         status: 'new',
         created_at: new Date().toISOString(),

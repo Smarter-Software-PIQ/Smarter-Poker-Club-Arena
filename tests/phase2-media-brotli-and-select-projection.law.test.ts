@@ -4,7 +4,7 @@
  *
  * Permanently enforces the Phase 2 Wave C performance and zero-regression invariants:
  * 1. All 36 remaining `>=300 KB` UI-rendered PNGs across the 10 target UI surfaces
- *    (DiamondArenaCard, EmptyState, SpadeConsole, ClubLobbyCommandTop, PremiumMttRows,
+ *    (DiamondArenaCard, SpadeConsole, ClubLobbyCommandTop, PremiumMttRows,
  *    StickyLobbyFilters, ArenaGameCard, BuyInModal, InsuranceModal, and Marketplace/VIP
  *    All-Throwables art) load additive `*-opt-v1.webp` assets under strict byte ceilings
  *    (`41.05 MiB -> 4.83 MiB`), while every original `.png` remains byte-for-byte
@@ -372,10 +372,6 @@ describe('LAW: Phase 2 Wave 2B additive WebP media diet, static Brotli sidecars,
         expectedFragments: ['console/diamond-arena-card-v1/top-opt-v1.webp'],
       },
       {
-        file: 'src/components/common/EmptyState.module.css',
-        expectedFragments: ['lobby/lobby-command-chassis-v2-opt-v1.webp'],
-      },
-      {
         file: 'src/components/console/SpadeConsole.css',
         expectedFragments: [
           'console/spade-console-v2/top-opt-v1.webp',
@@ -449,6 +445,12 @@ describe('LAW: Phase 2 Wave 2B additive WebP media diet, static Brotli sidecars,
         ).not.toContain(legacyPngFragment);
       }
     }
+
+    // Access and error states must render even when the artwork cannot load.
+    const states = readText('src/components/common/EmptyState.module.css');
+    expect(states).not.toMatch(/url\(|clip-path:/);
+    expect(states).toContain('--sd-body-outline');
+    expect(states).toContain('--sd-body-radius');
 
     // The former raster plate is replaced by a resolution-independent control.
     for (const name of ['ClubLobbyCommandTop', 'StickyLobbyFilters', 'LobbyGameSections']) {
