@@ -5208,6 +5208,7 @@ function LiveTablePage({
   const deadTableRecoveryRef = useRef<DeadTableRecovery | null>(null);
   /* Read by the heartbeat effect without joining its dependency list. */
   const deadTableFollowRef = useRef<(tableId: string) => void>(() => {});
+  const verifyDurableTournamentExitRef = useRef<(() => Promise<void>) | null>(null);
   const deadTableExitRef = useRef<() => void>(() => {});
   const heartbeatRecoveryGuardRef = useRef(createHeartbeatRecoveryGuard());
   /* Read by the heartbeat below without joining its dependency list, which
@@ -6572,7 +6573,6 @@ function LiveTablePage({
   /* The pending tournament-exit navigation, so the subscription's cleanup can
      cancel it. See goToLobbyWithResult. */
   const tournamentExitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const verifyDurableTournamentExitRef = useRef<(() => Promise<void>) | null>(null);
   const goToLobbyWithResultRef = useRef<
     ((position: number, prize: number, delayMs: number) => void) | null
   >(null);
@@ -17889,6 +17889,7 @@ function LiveTablePage({
   // Load table info from Supabase on mount
   useEffect(() => {
     let isMounted = true;
+    let flushSngLoss: (() => void) | null = null;
     let durableCompletionRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let bountyMapPollTimer: ReturnType<typeof setInterval> | null = null;
     let bountyMapVisibilityHandler: (() => void) | null = null;
@@ -19199,7 +19200,10 @@ function LiveTablePage({
                player who closes this tab (or is moved off it) inside the 20s
                winner beat is force-navigated out of wherever they went next —
                which, in multi-table, is somebody else's live table. */
-            tournamentExitTimerRef.current = setTimeout(() => {
+            const confirmedSngLoss =
+              loadedReplayableSng && Number.isInteger(position) && position > 1;
+            const finishExit = () => {
+              if (flushSngLoss === finishExit) flushSngLoss = null;
               void (async () => {
                 /* Result detail is optional enrichment, not permission to
                    leave a table the settlement has already closed. A browser
@@ -19211,8 +19215,13 @@ function LiveTablePage({
                    close signals and navigation below. */
                 const enriched = await resultEnrichment;
                 const full = durableCancellationResult ?? enriched;
-                if (!isMounted || cancellationExitStarted) return;
+                if (cancellationExitStarted) return;
+                // Leave Table and the tab X can unmount a busted seat during
+                // the display delay. Only its signed-in owner keeps the card.
+                if (!isMounted && (!confirmedSngLoss || readLocalSession()?.userId !== userId))
+                  return;
                 if (isUnrankedTournamentCancellation(full)) {
+                  if (!isMounted) return;
                   exitStarted = false;
                   await exitFromDurableCancellation(full?.tournamentStatus);
                   return;
@@ -19288,6 +19297,7 @@ function LiveTablePage({
                   },
                 });
 
+                if (!isMounted) return;
                 /* ── Now actually leave. ──
                    The same four signals, in the same order, as every manual
                    leave above. Emitted AFTER the publish so the card is
@@ -19337,7 +19347,9 @@ function LiveTablePage({
                   navigate(`/tournament-results?id=${tid ?? ''}`);
                 }
               })();
-            }, delayMs);
+            };
+            flushSngLoss = confirmedSngLoss ? finishExit : null;
+            tournamentExitTimerRef.current = setTimeout(finishExit, delayMs);
           };
 
           /**
@@ -21178,6 +21190,7 @@ function LiveTablePage({
 
     return () => {
       isMounted = false;
+      flushSngLoss?.();
       if (durableCompletionRetryTimer) {
         clearTimeout(durableCompletionRetryTimer);
         durableCompletionRetryTimer = null;

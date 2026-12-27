@@ -1,10 +1,18 @@
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+import { sliceStatement } from '../helpers/sourceWindow';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, act, fireEvent } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import TournamentRankingHost from '../../src/components/tournament/TournamentRankingHost';
+import { isUnrankedTournamentCancellation } from '../../src/services/tournamentCancellationExit';
 import { reportRemovedTournamentSeats } from '../../src/services/tournamentSeatExitReport';
-import { clearSessionSummary, peekSessionSummary } from '../../src/services/pendingSessionSummary';
+import {
+  clearSessionSummary,
+  peekSessionSummary,
+  publishSessionSummary,
+} from '../../src/services/pendingSessionSummary';
 
 beforeAll(async () => {
   await import('../../src/components/tournament/TournamentRankingCard');
@@ -107,6 +115,60 @@ describe('closed tournament seats deliver their reports before prune', () => {
       }
     }
   );
+  it('keeps the confirmed SNG card when the tab closes during the exit delay, without late navigation', async () => {
+    const page = readFileSync('src/pages/TablePage.tsx', 'utf8');
+    const exit = ts.transpileModule(sliceStatement(page, 'const goToLobbyWithResult ='), {
+      compilerOptions: { target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const navigate = vi.fn();
+    const finish = new Function(
+      'publishSessionSummary',
+      'navigate',
+      'isUnrankedTournamentCancellation',
+      'owner',
+      'enrichment',
+      'place',
+      `
+      let isMounted=true, exitStarted=false, cancellationExitStarted=false, flushSngLoss=null;
+      const terminalCompletionWitnessed=true, terminalCelebrationStarted=true;
+      const table={tournament_id:'manual-sng'}, tableId='closed', userId='hero';
+      const readLocalSession=()=>({userId:owner}), loadedReplayableSng=true, loadedFinishedReportReady=false;
+      const loadedTournamentStatus='RUNNING', durableCancellationResult=null, committedSatelliteQualification=null;
+      const noop=()=>{}, setTournamentAutoRebuy=noop, setTournamentAutoAddOn=noop, setRebuyData=noop, setAddOnPeriod=noop;
+      const fetchTournamentResult=()=>undefined, awaitTournamentResultEnrichment=async()=>enrichment;
+      const tournamentExitTimerRef={current:null};
+      const tableState={arenaAsset:'chips'},tableStateRef={current:{tableName:'Six Seat SNG'}};
+      const zero={current:0}, sessionStartRef=zero,handsPlayedRef=zero,handsWonRef=zero,totalRebuysRef=zero,
+        biggestPotRef=zero,peakStackRef=zero,totalBuyInRef=zero,heroSeatRef=zero;
+      const setTableState=navigate,masterBus={emit:navigate},playerStatusService={clearPlayingAt:navigate},embeddedTableId='closed';
+      ${exit}
+      goToLobbyWithResult(place,0,2500);
+      isMounted=false;
+      clearTimeout(tournamentExitTimerRef.current);
+      flushSngLoss?.();
+    `
+    );
+    render(
+      <MemoryRouter>
+        <TournamentRankingHost />
+      </MemoryRouter>
+    );
+    const publish = vi.fn(publishSessionSummary);
+    const close = (owner: string, enrichment?: unknown, place = 3) =>
+      act(async () =>
+        finish(publish, navigate, isUnrankedTournamentCancellation, owner, enrichment, place)
+      );
+    await close('another-user');
+    await close('hero', { tournamentStatus: 'CANCELLED', finishPlace: null });
+    await close('hero', undefined, 0);
+    expect(publish).not.toHaveBeenCalled();
+    await close('hero');
+    expect(publish).toHaveBeenCalledOnce();
+    expect(peekSessionSummary()?.tournament?.finishPlace).toBe(3);
+    expect(await screen.findByRole('button', { name: /play again/i })).toBeTruthy();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(page).toMatch(/isMounted = false;\s*flushSngLoss\?\.\(\);/);
+  });
   it('releases an administratively cancelled null-rank seat without inventing a report', async () => {
     mocks.rows = [row];
     mocks.read.mockResolvedValue({ ...result, tournamentStatus: 'CANCELLED', finishPlace: null });
