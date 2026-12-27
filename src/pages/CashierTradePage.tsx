@@ -3726,11 +3726,7 @@ function CashierTradeWorkspace() {
       }}
     >
       {recipientSendWallets(target.role)
-        .filter(
-          (wallet) =>
-            target.userId !== user?.id ||
-            (sendSource === 'agent_wallet' ? wallet === 'player_wallet' : wallet !== sendSource)
-        )
+        .filter((wallet) => target.userId !== user?.id || wallet !== sendSource)
         .map((wallet) => (
           <option key={wallet} value={wallet}>
             {SEND_DESTINATION_LABELS[wallet]}:{' '}
@@ -3742,20 +3738,19 @@ function CashierTradeWorkspace() {
     </select>
   );
 
-  const transferDestination = (target: DownlineRow): SendDestination =>
-    target.userId === user?.id && sendSource === 'agent_wallet'
-      ? 'player_wallet'
-      : (() => {
-          const recovered =
-            transferRecovery?.submissionId === submissionIdRef.current
-              ? transferRecovery.destinations?.[target.userId]
-              : undefined;
-          if (recovered) return recovered;
-          const chosen = recipientWallets[target.userId];
-          // A source change must not retain a destination that is the same wallet.
-          if (target.userId === user?.id && chosen === sendSource) return 'agent_wallet';
-          return chosen || (canHoldAgentWallet(target.role) ? 'agent_wallet' : 'player_wallet');
-        })();
+  const transferDestination = (target: DownlineRow): SendDestination => {
+    const recovered =
+      transferRecovery?.submissionId === submissionIdRef.current
+        ? transferRecovery?.destinations?.[target.userId]
+        : undefined;
+    if (recovered) return recovered;
+    const chosen = recipientWallets[target.userId];
+    if (target.userId === user?.id && sendSource === 'agent_wallet') {
+      return chosen === 'promo_wallet' ? 'promo_wallet' : 'player_wallet';
+    }
+    if (target.userId === user?.id && chosen === sendSource) return 'agent_wallet';
+    return chosen || (canHoldAgentWallet(target.role) ? 'agent_wallet' : 'player_wallet');
+  };
 
   const selfRow = picked.find((row) => row.userId === user?.id);
   const selfBalances = selfRow && targetBalances[selfRow.userId];
@@ -3763,7 +3758,7 @@ function CashierTradeWorkspace() {
     amountModal === 'send' &&
     sendSource === 'player_wallet' &&
     selfRow &&
-    transferDestination(selfRow) === 'agent_wallet' &&
+    ['agent_wallet', 'promo_wallet'].includes(transferDestination(selfRow)) &&
     !transferRecovery
       ? agentTransferLimit(
           selfBalances?.player_wallet ?? null,
@@ -4873,7 +4868,9 @@ function CashierTradeWorkspace() {
       ? (claimWalletRead.balances[mgmtClaimSource] ?? null)
       : null;
   const claimLimit =
-    personalClaim && mgmtClaimSource === 'player_wallet' && claimDestination === 'agent_wallet'
+    personalClaim &&
+    mgmtClaimSource === 'player_wallet' &&
+    ['agent_wallet', 'promo_wallet'].includes(claimDestination)
       ? agentTransferLimit(
           claimWalletBalance,
           claimWalletRead?.transferable,

@@ -563,7 +563,11 @@ export default function WalletCashierModal({
   const tabs = cashierTabs(walletType, ownerView);
   // Every send honors the selected wallet. Eligibility is explained on each
   // roster row; the transaction validates it again before moving chips.
-  const destinations = cashierDestinations(ownerClaim ? 'club_bank' : spendWallet).filter(
+  const destinations = (
+    tab === 'send' && spendWallet === 'agent_wallet' && recipient && recipient.user_id === user?.id
+      ? (['player_wallet', 'promo_wallet'] as DestinationWallet[])
+      : cashierDestinations(ownerClaim ? 'club_bank' : spendWallet)
+  ).filter(
     (wallet) => !personalClaim || wallet !== 'player_wallet' || holdsPlayerWallet(viewerRole)
   );
   const shownDestination =
@@ -1160,8 +1164,8 @@ export default function WalletCashierModal({
   /**
    * NEVER OFFER A RECIPIENT THE SERVER WILL REFUSE.
    *
-   * Owner October 21: agent-wallet to own player-wallet is allowed. Other
-   * agent-wallet destinations and the agent's promo float still refuse self.
+   * Personal funds may go to the player's own playable or promo wallet.
+   * A promo float cannot send back to its holder.
    * Eligibility follows both the selected source and destination.
    *
    * The CLUB BANK is deliberately exempt: fn_club_bank_send has no self guard
@@ -1292,7 +1296,7 @@ export default function WalletCashierModal({
     tab === 'claim' &&
     recipient?.user_id === user?.id &&
     source === 'player_wallet' &&
-    effectiveClaimReturn === 'agent_wallet'
+    ['agent_wallet', 'promo_wallet'].includes(effectiveClaimReturn)
       ? agentTransferLimit(holderHeld, agentTransferable, amt)
       : null;
   const cap = tab === 'claim' ? holderHeld : spendBalance;
@@ -2037,6 +2041,7 @@ export default function WalletCashierModal({
 
             {(walletType === 'promo_wallet' ||
               (tab === 'send' && destination === 'promo_wallet')) &&
+              (!recipient || recipient.user_id !== user?.id) &&
               ['super_agent', 'agent', 'sub_agent'].includes(viewerRole ?? '') && (
                 <div className="cbc-note">
                   Each Downline Can Receive 50 Promo Chips Total From All Agents In Any 7 Days. All

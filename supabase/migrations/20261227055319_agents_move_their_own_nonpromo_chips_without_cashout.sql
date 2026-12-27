@@ -29,7 +29,7 @@ BEGIN
   RAISE EXCEPTION 'Unexpected promo custody writer';
  END IF;
  EXECUTE replace(d,anchor,$insert$
- IF NEW.from_type='player_wallet' AND NEW.to_type='agent_wallet'
+ IF NEW.from_type='player_wallet' AND NEW.to_type IN ('agent_wallet','promo_wallet')
     AND NEW.from_entity_id=NEW.to_entity_id AND EXISTS (
       SELECT FROM public.club_members m WHERE m.club_id=NEW.club_id AND m.user_id=NEW.from_entity_id
        AND m.role IN ('owner','co_owner','super_agent','agent','sub_agent') AND coalesce(m.status,'active') IN ('active','approved')) THEN
@@ -150,6 +150,7 @@ REVOKE ALL ON FUNCTION smarter_private.promo_side_door_guard(uuid) FROM PUBLIC, 
 REVOKE ALL ON FUNCTION public.fn_cashier_recipient_wallet_balances(uuid,uuid[]) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_cashier_recipient_wallet_balances(uuid,uuid[]) TO authenticated;
 
+-- @probe-exempt: public.fn_ca_promo_custody_on_ledger is a trigger only, exercised by real ledger inserts in tests/a-deposit-keeps-the-promo-rules.law.test.ts
 -- @probe-for: smarter_private.agent_transferable
 -- @probe-exempt: smarter_private.promo_side_door_guard requires a posted ledger leg, covered in a-deposit-keeps-the-promo-rules.law.test.ts
 -- @probe-exempt: public.fn_cashier_recipient_wallet_balances requires an authenticated club member, covered in a-deposit-keeps-the-promo-rules.law.test.ts

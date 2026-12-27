@@ -3408,11 +3408,14 @@ it('warns instead of showing a green success toast when an owner claim collects 
 
 it.each(
   ['super_agent', 'agent', 'sub_agent'].flatMap((role) =>
-    ['agent_wallet', 'player_wallet'].map((source) => [role, source])
+    ['agent_wallet', 'player_wallet'].flatMap((source) => [
+      [role, source, 'default'],
+      [role, source, 'promo_wallet'],
+    ])
   )
 )(
-  '%s can directly transfer from their %s without finding their roster row',
-  async (role, sourceWallet) => {
+  '%s can directly transfer from their %s to %s without finding their roster row',
+  async (role, sourceWallet, targetWallet) => {
     state.myRole = role;
     state.roster = [{ ...player(0, 250, 'My Account'), user_id: USER_ID, role }];
     mountCashier();
@@ -3435,6 +3438,11 @@ it.each(
     expect(destination).toHaveValue('agent_wallet');
     expect(within(destination).queryByRole('option', { name: /Player Wallet/ })).toBeNull();
     fireEvent.click(sendChoice(dialog, sourceWallet));
+    if (targetWallet === 'promo_wallet') {
+      fireEvent.change(destination, { target: { value: 'promo_wallet' } });
+      expect(destination).toHaveValue('promo_wallet');
+      expect(within(dialog).queryByText(/Each Downline Can Receive 50 Promo/)).toBeNull();
+    }
     fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), { target: { value: '5' } });
     fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() =>
@@ -3446,7 +3454,12 @@ it.each(
       expect.objectContaining({
         user_id: USER_ID,
         source: sourceWallet,
-        destination: sourceWallet === 'agent_wallet' ? 'player_wallet' : 'agent_wallet',
+        destination:
+          targetWallet === 'promo_wallet'
+            ? targetWallet
+            : sourceWallet === 'agent_wallet'
+              ? 'player_wallet'
+              : 'agent_wallet',
         amount: 5,
       }),
     ]);
