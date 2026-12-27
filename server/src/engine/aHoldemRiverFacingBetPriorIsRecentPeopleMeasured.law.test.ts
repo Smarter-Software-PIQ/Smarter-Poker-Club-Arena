@@ -335,7 +335,7 @@ describe('LAW: the recent river price is cheap where it applies', () => {
       () => {
         for (const st of spots) replayAt(st, prof, costSeeds, PROD);
       },
-      { warmupRounds: 4, rounds: 15, settle: { maxBlocks: 20 } }
+      { warmupRounds: 4, rounds: 15, settle: { maxBlocks: 100 } }
     );
   const n = spots.length * costSeeds.length;
 
