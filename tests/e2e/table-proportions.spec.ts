@@ -1462,6 +1462,32 @@ for (const [width, heightOverride] of occupiedViewports)
             );
           });
         }
+        const checkPuckCollection = async () => {
+          // Collection removes the other child of the flex row. Check each
+          // painted frame, including the one before deferred layout runs.
+          await expect(page.locator('.seat__allin-puck')).toHaveCount(count / 3);
+          await expect(page.locator('[data-wager-kind="chips"]')).toHaveCount(count);
+          const drift = await page.evaluate(async () => {
+            const pucks = Array.from(document.querySelectorAll('.seat__allin-puck'));
+            const initial = pucks.map((puck) => puck.getBoundingClientRect());
+            const distances: number[][] = [];
+            document.documentElement.dataset.bets = 'none';
+            document.dispatchEvent(new Event('fixture-runout'));
+            for (let frame = 0; frame < 12; frame++) {
+              await new Promise(requestAnimationFrame);
+              distances.push(
+                pucks.map((puck, index) => {
+                  const rect = puck.getBoundingClientRect();
+                  return Math.hypot(rect.left - initial[index].left, rect.top - initial[index].top);
+                })
+              );
+            }
+            return distances;
+          });
+          await expect(page.locator('[data-wager-kind="chips"]')).toHaveCount(0);
+          await expect(page.locator('.seat__allin-puck')).toHaveCount(count / 3);
+          expect(Math.max(...drift.flat()), JSON.stringify(drift)).toBeLessThan(0.5);
+        };
         if (sceneGroup.startsWith('focus')) {
           const permanent = () =>
             page.locator('.seat__cards--revealed').evaluateAll((rows) =>
@@ -1643,6 +1669,7 @@ for (const [width, heightOverride] of occupiedViewports)
               );
             }
           }
+          if (width === 1024) await checkPuckCollection();
           await page.evaluate(async () => {
             document
               .querySelectorAll('.seat')
@@ -1653,6 +1680,8 @@ for (const [width, heightOverride] of occupiedViewports)
               .querySelectorAll('.seat__avatar-wrap')
               .forEach((wrap) => wrap.classList.add('seat__avatar-wrap--fold'));
             document.documentElement.dataset.betAmount = '120000';
+            if (document.documentElement.dataset.bets === 'none')
+              delete document.documentElement.dataset.bets;
             document.dispatchEvent(new Event('fixture-next-hand'));
             await new Promise<void>((resolve) =>
               requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
@@ -2467,6 +2496,7 @@ for (const [width, heightOverride] of occupiedViewports)
             contentType: 'application/json',
           });
         }
+        if (width === 393 && state === 'all-in') await checkPuckCollection();
         await page.unroute('https://smarter.poker/hub/club-arena/__isolated_rail_fixture');
       }
       expect(scenesRun, 'Every admitted layout case must execute a scene').toBeGreaterThan(0);
