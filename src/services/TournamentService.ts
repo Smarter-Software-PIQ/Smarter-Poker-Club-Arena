@@ -102,7 +102,11 @@ import {
   recoveryFeeCents,
   tournamentPurchaseFeeRatio,
 } from '../../server/src/tournament/recoveryFee';
-import { tournamentPromoRefusal, withTournamentPurchaseIntent } from './TournamentPurchaseIntent';
+import {
+  tournamentAddOnRefusal,
+  tournamentPromoRefusal,
+  withTournamentPurchaseIntent,
+} from './TournamentPurchaseIntent';
 import {
   acceptPrivateGameInvite,
   isPrivateGameSeatHeldError,
@@ -2963,6 +2967,8 @@ class TournamentService {
   ): Promise<{ success: true; newStack: number }> {
     const clickedAtMs = Date.now();
     let addOnEndsAt: string | null | undefined;
+    // The quote is built only for a first request. A saved one may still commit.
+    let everyRequestWasAnswered = false;
     const newStack = await withTournamentPurchaseIntent(
       { tournamentId, userId, kind: 'addon' },
       async () => {
@@ -2977,6 +2983,7 @@ class TournamentService {
         if (!tournament) throw new Error('Tournament not found');
 
         addOnEndsAt = tournament.addon_period_ends_at;
+        everyRequestWasAnswered = true;
         // What the money core pays: addon_chips (the starting stack on every event
         // created or corrected since Dan's 2026-11-01 ruling).
         const addonChips = Number(tournament.addon_chips || tournament.starting_chips || 0);
@@ -3029,17 +3036,22 @@ class TournamentService {
           // purchase already made and can never make a second one.
           return await ask().catch((error) => {
             if (!addOnUnanswered(error)) throw error;
+            everyRequestWasAnswered = false;
             return ask();
           });
         } catch (error) {
           const refusal = tournamentPromoRefusal(error);
           if (refusal) throw refusal;
+          // The rule working is not an error. A person who asked in time and was
+          // told the period had closed still is, and is still counted.
+          const plainRefusal = everyRequestWasAnswered ? tournamentAddOnRefusal(error) : null;
           const code = addOnNotServedCode(error, clickedAtMs, addOnEndsAt);
+          if (plainRefusal && !code) throw plainRefusal;
           reportError(error, 'TournamentService.Addon_RPC_outcome_unconfirmed', {
             tournamentId,
             ...(code ? { code } : {}),
           });
-          throw error;
+          throw plainRefusal ?? error;
         }
       }
     );
