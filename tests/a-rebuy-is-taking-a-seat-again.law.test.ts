@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { heroHoleCardsAreForThisHand } from '../src/lib/tableCardDisplay';
 import { earlyHeroCardsReady } from '../src/utils/earlyHeroCards';
 import { heroIdentityUnknown } from '../src/lib/heroCardCustody';
+import { classifyEntryRefusalCode, entryRefusalCopy } from '../src/lib/entryRefusalCopy';
 
 /**
  * A REBUY IS TAKING A SEAT AGAIN (2026-11-10).
@@ -118,6 +119,9 @@ function table(opts: { rebuyTable?: string } = {}) {
     rebuyJustSucceededRef: { current: false },
     setRebuyProcessing: vi.fn(),
     setRebuyUnconfirmed: vi.fn(),
+    setRebuyErrorMessage: vi.fn(),
+    classifyEntryRefusalCode,
+    entryRefusalCopy,
     tournamentService: {
       processRebuy: vi.fn(async () => ({
         success: true,
