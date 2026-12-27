@@ -140,6 +140,9 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.fn_ca_mint_overview() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_ca_mint_overview() TO authenticated, service_role;
+
 DO $verify$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_ca_mint_overview()'::regprocedure)) IS DISTINCT FROM '50741088d5a5f4a1c139bd5899052180' THEN

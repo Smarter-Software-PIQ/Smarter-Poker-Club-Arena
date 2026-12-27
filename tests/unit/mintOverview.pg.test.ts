@@ -78,6 +78,7 @@ it('reconciles both assets at distinct cutoffs without repeated historical scans
     started = true;
 
     sql(`
+      CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
       CREATE SCHEMA auth;
       CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid';
       CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql AS $$SELECT current_setting('test.actor',true)$$;
@@ -109,6 +110,11 @@ it('reconciles both assets at distinct cutoffs without repeated historical scans
       'utf8'
     );
     sql(migration);
+    expect(
+      one(
+        "SELECT has_function_privilege('anon','public.fn_ca_mint_overview()','execute'),has_function_privilege('authenticated','public.fn_ca_mint_overview()','execute'),has_function_privilege('service_role','public.fn_ca_mint_overview()','execute')"
+      )
+    ).toBe('f|t|t');
     expect(JSON.parse(one('SELECT fn_ca_mint_overview()'))).toEqual({
       ok: false,
       reason: 'the_mint_is_admin_only',
