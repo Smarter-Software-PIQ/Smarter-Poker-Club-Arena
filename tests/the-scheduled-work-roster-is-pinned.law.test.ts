@@ -196,7 +196,9 @@ const ROSTER = join(ROOT, 'docs', 'attestation', 'cron-roster.tsv');
 // 20261224172057 (a Horse top-up is paid in bounded batches), listed in the roster header and body.
 // 2026-12-26: 209 -> 210 active: horse-hand-reviews-prune, scheduled by migration
 // 20261227023724 (Horse hand reviews older than 30 days are removed), listed in the roster header and body.
-const ACTIVE_JOBS = 210;
+// 2026-12-27: 210 -> 211 active: mystery-bounty-invite-5pm, scheduled by migration
+// 20261227214427 (past Mystery Bounty players are invited back), listed in the roster header and body.
+const ACTIVE_JOBS = 211;
 const RETAINED_INACTIVE = 2;
 const TOTAL_JOBS = ACTIVE_JOBS + RETAINED_INACTIVE;
 
