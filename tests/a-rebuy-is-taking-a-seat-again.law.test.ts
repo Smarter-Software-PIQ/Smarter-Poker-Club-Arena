@@ -134,6 +134,7 @@ function table(opts: { rebuyTable?: string } = {}) {
     setLeaveAttentionSuppressed: vi.fn(),
     requestEngineSnapshot: vi.fn(),
     TournamentPurchaseNotSubmittedError: class extends Error {},
+    TournamentPromoRefusal: class extends Error {},
     platformFrozenMessage: () => null,
     // The card door.
     engineSnapshotRef: { current: null },
