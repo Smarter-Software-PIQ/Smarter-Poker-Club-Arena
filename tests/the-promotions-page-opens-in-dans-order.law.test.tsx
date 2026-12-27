@@ -117,7 +117,18 @@ beforeEach(() => {
     vi.fn(async (input: RequestInfo) =>
       String(input).includes('/api/offerwall/feed')
         ? { ok: true, status: 200, json: async () => feed }
-        : { ok: true, status: 200, json: async () => ({ ok: true }) }
+        : String(input).includes('/api/offerwall/earn-consent')
+          ? {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                diamondsTermsAccepted: true,
+                surveyMatchOptIn: false,
+                privacyAccepted: true,
+                storeSafe: false,
+              }),
+            }
+          : { ok: true, status: 200, json: async () => ({ ok: true }) }
     )
   );
 });

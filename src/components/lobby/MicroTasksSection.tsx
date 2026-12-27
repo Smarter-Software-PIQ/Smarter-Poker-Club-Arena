@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { EarnFeedState } from '../../lib/earnDiamondsFeed';
 import MicroTasksMenu, { type MicroTasksMenuProps } from './MicroTasksMenu';
+import MicroTasksConsent from './MicroTasksConsent';
 import { HowItWorks } from './MicroTasksGuide';
 import './ClubPromotions.css';
 import './MicroTasksGuide.css';
@@ -111,6 +112,7 @@ export default function MicroTasksSection({
         </button>
       </div>
       {howOpen && <HowItWorks />}
+      {feed.status !== 'signed_out' && feed.status !== 'loading' && <MicroTasksConsent />}
       {feed.status === 'loading' && <div role="status">Reading Micro Tasks</div>}
       {feed.status === 'signed_out' && <div role="status">Sign In To See Micro Tasks</div>}
       {unread && (

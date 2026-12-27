@@ -11,13 +11,16 @@
  * listing pages are the only external destinations. Refuse exits before
  * recording a start.
  *
+ * Native Club Arena sends X-Smarter-Native-App: 1 on every /api/offerwall/*
+ * request. Query params never ask for the full feed. Store-safe mode hides
+ * game-install, CPI and app-install offers; surveys and first-party tasks stay.
  * A missing-credit claim opens a ticket and never credits Diamonds. Holds,
  * pending checks and reversals come from the feed's `holds` array. The client
  * never invents a payment, a postback or a partner support destination.
  */
 
 import { supabase } from './supabase';
-import { IS_NATIVE_BUILD } from './appBase';
+import { IS_NATIVE_BUILD, isNativePlatform, publicOrigin } from './appBase';
 import { reportError } from '../utils/errorReporter';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { titleCase } from '../utils/titleCase';
@@ -31,8 +34,16 @@ export const OFFERWALL_RATE_PATH = '/api/offerwall/rate';
 export const OFFERWALL_SAVED_PATH = '/api/offerwall/saved';
 export const OFFERWALL_HELP_PATH = '/api/offerwall/help';
 export const OFFERWALL_ART_PATH = '/api/offerwall/art';
+export const OFFERWALL_EARN_CONSENT_PATH = '/api/offerwall/earn-consent';
 export const PLAYER_SURVEY_PATH = '/hub/player-survey';
+export const NATIVE_APP_HEADER = 'X-Smarter-Native-App';
+export const DIAMONDS_TERMS_PATH = '/diamonds-terms';
+export const TERMS_PATH = '/terms';
+export const PRIVACY_PATH = '/privacy';
+export const HUB_SETTINGS_PATH = '/hub/settings';
 export const MICRO_TASK_PAGE_SIZE = 48;
+export const STORE_SAFE_BLOCKED = 'This Task Is Not Available In The App. Choose Another Task.';
+export const DIAMONDS_TERMS_NEEDED = 'Accept The Diamonds Terms Before Starting A Partner Task.';
 
 const STORE_HTTPS_HOSTS = new Set(['apps.apple.com', 'itunes.apple.com', 'play.google.com']);
 const APPLE_STORE_HOSTS = new Set(['apps.apple.com', 'itunes.apple.com']);
@@ -353,7 +364,16 @@ export type EarnFeedState = {
   historyUnread?: boolean;
   /** No task is listed because the partners could not be read. */
   tasksUnread?: boolean;
+  /** True when this answer is the native store-safe feed. */
+  storeSafe?: boolean;
   error: string;
+};
+
+export type EarnConsent = {
+  diamondsTermsAccepted: boolean;
+  surveyMatchOptIn: boolean;
+  privacyAccepted: boolean;
+  storeSafe: boolean;
 };
 
 export type PartnerLaunchOutcome =
@@ -376,6 +396,58 @@ function asList(value: unknown): unknown[] {
 
 function text(value: unknown): string {
   return String(value ?? '').trim();
+}
+
+/** True in the Capacitor app. The header is additive; it never unlocks more. */
+export function offerwallFromNativeApp(): boolean {
+  return IS_NATIVE_BUILD || isNativePlatform();
+}
+
+/** Headers for every /api/offerwall/* call. Native always names itself. */
+export function offerwallRequestHeaders(
+  token: string,
+  extra: Record<string, string> = {}
+): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+    ...extra,
+    ...(offerwallFromNativeApp() ? { [NATIVE_APP_HEADER]: '1' } : {}),
+  };
+}
+
+/**
+ * The feed path with no query. A query must never ask for the full list:
+ * store-safe is decided by Origin, UA and the native header alone.
+ */
+export function earnDiamondsFeedUrl(): string {
+  return EARN_DIAMONDS_FEED_PATH;
+}
+
+export function hubLegalHref(path: string): string {
+  const clean = path.startsWith('/') ? path : `/${path}`;
+  return `${publicOrigin()}${clean}`;
+}
+
+const STORE_SAFE_INSTALL =
+  /\bcpi\b|app[- ]installs?|install (?:the |this )?app|download (?:the |this )?app/i;
+
+/** Game-install, CPI and app-install offers stay off the native store-safe list. */
+export function offerHiddenInStoreSafe(
+  offer: Pick<EarnOffer, 'category' | 'title' | 'provider' | 'featured' | 'description'>
+): boolean {
+  if (isFeaturedPlayerSurvey(offer)) return false;
+  const provider = text(offer.provider).toLowerCase();
+  if (provider === 'smarterpoker' || provider === 'smarter') return false;
+  if (offer.category === 'surveys') return false;
+  if (offer.category === 'games' || offer.category === 'app-installs') return true;
+  return STORE_SAFE_INSTALL.test(`${offer.category} ${offer.title} ${offer.description ?? ''}`);
+}
+
+export function applyStoreSafeOffers(
+  offers: readonly EarnOffer[],
+  storeSafe: boolean
+): EarnOffer[] {
+  return storeSafe ? offers.filter((offer) => !offerHiddenInStoreSafe(offer)) : [...offers];
 }
 
 export function normalizeMicroTaskCategory(rawCategory: unknown): MicroTaskOfferCategory {
@@ -1799,7 +1871,7 @@ async function postOfferwall(
     const response = await waitedFetch(fetchImpl, path, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: offerwallRequestHeaders(token, { 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
     });
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
@@ -2063,7 +2135,7 @@ function normalizeReferralProgress(input: unknown): EarnFeedReferralProgress | n
 
 export function readEarnFeedBundle(
   payload: unknown,
-  opts: { userId?: string } = {}
+  opts: { userId?: string; storeSafe?: boolean } = {}
 ): {
   offers: EarnOffer[];
   inProgressOffers: EarnInProgressOffer[];
@@ -2079,8 +2151,11 @@ export function readEarnFeedBundle(
   surveysPending?: boolean;
   historyUnread?: boolean;
   tasksUnread?: boolean;
+  storeSafe?: boolean;
 } {
   const source = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+  const storeSafe =
+    opts.storeSafe === true || source.storeSafe === true || offerwallFromNativeApp();
   const done = completedIds(source);
   // The server lists a task again once its payment was taken back.
   const closed = completedIds(source, (status) => status !== 'reversed');
@@ -2108,7 +2183,7 @@ export function readEarnFeedBundle(
     rawOffers.forEach((offer, index) => (offer.serverRank = index));
   }
 
-  const offers = pinFeaturedSurvey([...rawOffers].sort(byReward));
+  const offers = pinFeaturedSurvey(applyStoreSafeOffers([...rawOffers].sort(byReward), storeSafe));
   const offerLookup = new Map<string, EarnOffer>();
   for (const offer of offers) {
     offerLookup.set(offer.id, offer);
@@ -2196,6 +2271,7 @@ export function readEarnFeedBundle(
     ...(Array.isArray(source.saved) && source.savedKnown !== false
       ? { saved: source.saved.map(text).filter(Boolean) }
       : {}),
+    ...(storeSafe ? { storeSafe: true } : {}),
   };
 }
 
@@ -2241,10 +2317,10 @@ export async function readEarnDiamondsFeed(
   }
 
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const response = await waitedFetch(fetchImpl, EARN_DIAMONDS_FEED_PATH, {
+  const response = await waitedFetch(fetchImpl, earnDiamondsFeedUrl(), {
     method: 'GET',
     credentials: 'same-origin',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: offerwallRequestHeaders(token),
     signal: opts.signal,
   });
   if (response.status === 401) {
@@ -2274,6 +2350,11 @@ export async function readEarnDiamondsFeed(
   }
   const bundle = readEarnFeedBundle(payload, {
     userId: opts.expectedUserId ?? session?.user?.id,
+    storeSafe:
+      (payload &&
+        typeof payload === 'object' &&
+        (payload as { storeSafe?: unknown }).storeSafe === true) ||
+      offerwallFromNativeApp(),
   });
   const totalItems =
     bundle.offers.length +
@@ -2332,11 +2413,90 @@ export function newerTasks(held: EarnFeedState | null | undefined, next: EarnFee
   return feed;
 }
 
-/** A player's tasks. The app stores do not allow paid tasks on other sites, so their
- *  builds never read them. */
+function consentFromPayload(payload: unknown): EarnConsent {
+  const raw = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+  return {
+    diamondsTermsAccepted: raw.diamondsTermsAccepted === true,
+    surveyMatchOptIn: raw.surveyMatchOptIn === true,
+    privacyAccepted: raw.privacyAccepted === true,
+    storeSafe: raw.storeSafe === true || offerwallFromNativeApp(),
+  };
+}
+
+async function offerwallSessionToken(): Promise<string | undefined> {
+  try {
+    const auth = supabase?.auth;
+    if (!auth || typeof auth.getSession !== 'function') return undefined;
+    const { data, error } = await auth.getSession();
+    if (error) {
+      reportError(error, 'earnDiamondsFeed.consent_session');
+      return undefined;
+    }
+    return data?.session?.access_token;
+  } catch (error) {
+    reportError(error, 'earnDiamondsFeed.consent_session');
+    return undefined;
+  }
+}
+
+/** GET /api/offerwall/earn-consent. A missing field is not accepted. */
+export async function readEarnConsent(
+  opts: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}
+): Promise<EarnConsent | null> {
+  const token = await offerwallSessionToken();
+  if (!token) return null;
+  try {
+    const response = await waitedFetch(opts.fetchImpl ?? fetch, OFFERWALL_EARN_CONSENT_PATH, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: offerwallRequestHeaders(token),
+      signal: opts.signal,
+    });
+    if (!response.ok) return null;
+    return consentFromPayload(await response.json().catch(() => ({})));
+  } catch {
+    return null;
+  }
+}
+
+async function postEarnConsent(
+  body: Record<string, unknown>,
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<EarnConsent | null> {
+  const token = await offerwallSessionToken();
+  if (!token) return null;
+  try {
+    const response = await waitedFetch(opts.fetchImpl ?? fetch, OFFERWALL_EARN_CONSENT_PATH, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: offerwallRequestHeaders(token, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) return null;
+    return consentFromPayload(await response.json().catch(() => ({})));
+  } catch {
+    return null;
+  }
+}
+
+/** POST { diamondsTerms: true } before the first partner offer. */
+export async function acceptDiamondsTerms(
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<EarnConsent | null> {
+  return postEarnConsent({ diamondsTerms: true }, opts);
+}
+
+/** Survey matching is a separate opt-in, default off. Never sends profile attributes. */
+export async function setSurveyMatchOptIn(
+  surveyMatchOptIn: boolean,
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<EarnConsent | null> {
+  return postEarnConsent({ surveyMatchOptIn }, opts);
+}
+
+/** A player's tasks. Native builds read the store-safe feed, never a full-feed query. */
 export function readPlayerTasks(userId: string): Promise<EarnFeedState> {
-  if (!IS_NATIVE_BUILD) return readEarnDiamondsFeed({ expectedUserId: userId });
-  return Promise.resolve({ ...NO_TASKS, status: 'empty' });
+  return readEarnDiamondsFeed({ expectedUserId: userId });
 }
 
 export const NO_TASKS: EarnFeedState = {
@@ -2356,11 +2516,10 @@ export async function recordMicroTaskStart(
     const response = await waitedFetch(fetchImpl, OFFERWALL_ACTIVITY_PATH, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: {
-        Authorization: `Bearer ${token}`,
+      headers: offerwallRequestHeaders(token, {
         'Content-Type': 'application/json',
         ...microTaskFraudHeaders(),
-      },
+      }),
       body: JSON.stringify({
         provider: offer.provider,
         offerId: offer.id,
@@ -2374,6 +2533,9 @@ export async function recordMicroTaskStart(
     });
     if (response.ok) return { ok: true };
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (response.status === 403 && payload.code === 'store_safe_blocked') {
+      return { ok: false, ended: STORE_SAFE_BLOCKED };
+    }
     if (taskHasEnded(response, payload)) {
       return { ok: false, ended: text(payload.error) || TASK_ENDED };
     }
@@ -2456,6 +2618,12 @@ export async function launchPartnerMicroTask(
     const stopped = await start();
     return stopped ?? { mode: 'internal', path: PLAYER_SURVEY_PATH };
   }
+  if (!token) return refused('');
+  const consent = await readEarnConsent({ fetchImpl, signal: opts.signal });
+  if (!consent?.diamondsTermsAccepted) return refused(DIAMONDS_TERMS_NEEDED, false);
+  if ((consent.storeSafe || offerwallFromNativeApp()) && offerHiddenInStoreSafe(offer)) {
+    return ended(STORE_SAFE_BLOCKED);
+  }
   const targetUrl = text(offer.clickUrl || offer.startUrl);
   if (
     offer.moneyTask ||
@@ -2471,7 +2639,6 @@ export async function launchPartnerMicroTask(
     };
   }
 
-  if (!token) return refused('');
   // Re-read the screened feed before a partner task can open. A cached, saved
   // or stale card the server no longer returns is not started.
   const screened = await readEarnDiamondsFeed({
@@ -2492,16 +2659,18 @@ export async function launchPartnerMicroTask(
     const response = await waitedFetch(fetchImpl, buildOfferLaunchPath(offer), {
       method: 'GET',
       credentials: 'same-origin',
-      headers: {
+      headers: offerwallRequestHeaders(token, {
         Accept: 'application/json',
-        Authorization: `Bearer ${token}`,
         ...microTaskFraudHeaders(),
-      },
+      }),
       signal: opts.signal,
     });
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
 
     if (taskHasEnded(response, body)) return ended(text(body.error));
+    if (response.status === 403 && body.code === 'store_safe_blocked') {
+      return ended(STORE_SAFE_BLOCKED);
+    }
     if (response.status === 403) {
       return refused(text(body.error) || 'This Micro Task Is Unavailable For Your Account.', false);
     }

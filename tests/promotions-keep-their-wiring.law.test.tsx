@@ -157,6 +157,16 @@ it('shows the server words when a start is refused as fraud, and never opens the
     if (url.startsWith('/api/offerwall/feed')) {
       return new Response(JSON.stringify({ offers: [task] }));
     }
+    if (url.startsWith('/api/offerwall/earn-consent')) {
+      return new Response(
+        JSON.stringify({
+          diamondsTermsAccepted: true,
+          surveyMatchOptIn: false,
+          privacyAccepted: true,
+          storeSafe: false,
+        })
+      );
+    }
     if (url.startsWith('/api/offerwall/launch')) {
       return new Response(JSON.stringify({ ok: true, mode: 'frame', frameUrl: task.clickUrl }));
     }

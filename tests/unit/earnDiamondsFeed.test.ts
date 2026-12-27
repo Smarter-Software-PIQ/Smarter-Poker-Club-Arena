@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   EARN_DIAMONDS_FEED_PATH,
   OFFERWALL_ACTIVITY_PATH,
+  OFFERWALL_EARN_CONSENT_PATH,
   OFFERWALL_LAUNCH_PATH,
   OFFERWALL_MISSING_CLAIM_PATH,
   PLAYER_SURVEY_PATH,
@@ -99,11 +100,21 @@ function feedBody(offers: unknown[], more: Record<string, unknown> = {}) {
   return { offers, ...more };
 }
 
+const acceptedConsent = {
+  diamondsTermsAccepted: true,
+  surveyMatchOptIn: false,
+  privacyAccepted: true,
+  storeSafe: false,
+};
+
 function listedFetch(offers: unknown[], answer: (url: string) => unknown | Promise<unknown>) {
   return vi.fn(async (input: RequestInfo) => {
     const url = String(input);
     if (url.startsWith(EARN_DIAMONDS_FEED_PATH)) {
       return { ok: true, status: 200, json: async () => feedBody(offers) };
+    }
+    if (url.startsWith(OFFERWALL_EARN_CONSENT_PATH)) {
+      return { ok: true, status: 200, json: async () => acceptedConsent };
     }
     return answer(url);
   });
@@ -426,7 +437,7 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
       expect(await launchPartnerMicroTask(partnerOffer, { fetchImpl: request })).toMatchObject({
         mode: 'refused',
       });
-      expect(request).toHaveBeenCalledTimes(2);
+      expect(request).toHaveBeenCalledTimes(3);
     }
     const noStart = listedFetch([partnerOffer], async (url) => {
       if (url.startsWith(OFFERWALL_LAUNCH_PATH)) {
@@ -439,11 +450,11 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
     expect(await launchPartnerMicroTask(partnerOffer, { fetchImpl: noStart })).toMatchObject({
       mode: 'refused',
     });
-    expect(noStart).toHaveBeenCalledTimes(3);
+    expect(noStart).toHaveBeenCalledTimes(4);
     expect(
       await launchPartnerMicroTask({ ...partnerOffer, moneyTask: true }, { fetchImpl: noStart })
     ).toMatchObject({ mode: 'refused' });
-    expect(noStart).toHaveBeenCalledTimes(3);
+    expect(noStart).toHaveBeenCalledTimes(5);
     for (const flags of [
       { openIn: 'tab', tabUrl: partnerOffer.clickUrl },
       { frameBlocked: true },
@@ -456,7 +467,7 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
       expect(await launchPartnerMicroTask(partnerOffer, { fetchImpl: request })).toMatchObject({
         mode: 'refused',
       });
-      expect(request).toHaveBeenCalledTimes(2);
+      expect(request).toHaveBeenCalledTimes(3);
     }
     // A start nobody recorded cannot be matched to its payment, so nothing opens (2026-12-25)
     const fallbackFetch = listedFetch([partnerOffer], async (url) => {

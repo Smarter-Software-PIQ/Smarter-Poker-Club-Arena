@@ -162,6 +162,17 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
+      if (String(path).startsWith('/api/offerwall/earn-consent')) {
+        if (init?.body) posts.push({ path: String(path), body: JSON.parse(String(init.body)) });
+        return new Response(
+          JSON.stringify({
+            diamondsTermsAccepted: true,
+            surveyMatchOptIn: false,
+            privacyAccepted: true,
+            storeSafe: false,
+          })
+        );
+      }
       if (init?.method !== 'POST') return new Response(JSON.stringify(payload));
       posts.push({ path, body: JSON.parse(String(init.body)) });
       const { status, body } = answer(path);
@@ -566,8 +577,10 @@ it('finds every card on the page by its name, from one box', async () => {
   fireEvent.change(box, { target: { value: 'harbor' } });
   fireEvent.click(screen.getByRole('button', { name: /Harbor Merge/ }));
   await waitFor(() => expect(titles()).toEqual(['Harbor Merge']));
-  // Still one box, and from here it still reaches a promo in another view.
-  expect(document.querySelectorAll('input')).toHaveLength(1);
+  // Still one search box, and from here it still reaches a promo in another view.
+  expect(
+    [...document.querySelectorAll('input')].filter((input) => input.type !== 'checkbox')
+  ).toHaveLength(1);
   fireEvent.change(box, { target: { value: 'weekly rake' } });
   fireEvent.click(screen.getByRole('button', { name: /Weekly Rakeback/ }));
   await waitFor(() => expect(seen).toHaveBeenLastCalledWith('all'));
@@ -575,12 +588,22 @@ it('finds every card on the page by its name, from one box', async () => {
   view.unmount();
 });
 
-it('has no partner task anywhere in an app store build', async () => {
+it('reads the store-safe feed in an app store build and hides install offers', async () => {
   mock.native = true;
   render(<Page />);
   await screen.findByText('Weekly Rakeback');
-  expect(screen.queryByRole('region', { name: 'Best For You Now' })).toBeNull();
-  expect(fetch).not.toHaveBeenCalled();
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  const feedCall = vi
+    .mocked(fetch)
+    .mock.calls.find(([path]) => String(path).startsWith('/api/offerwall/feed'));
+  expect(feedCall?.[0]).toBe('/api/offerwall/feed');
+  expect((feedCall?.[1] as RequestInit | undefined)?.headers).toMatchObject({
+    'X-Smarter-Native-App': '1',
+  });
+  fireEvent.click(screen.getByText('Micro Tasks', { selector: '.promo-card__name' }));
+  expect(await screen.findByText('Quick Quiz')).toBeTruthy();
+  expect(screen.queryByText('Weather Now')).toBeNull();
+  expect(screen.queryByText('Harbor Merge')).toBeNull();
 });
 
 it('opens the tasks to a player with no club, and asks no club for anything', async () => {
@@ -645,6 +668,16 @@ it('opens a partner task only once its start is on record', async () => {
         if (path.startsWith('/api/offerwall/feed')) {
           return new Response(JSON.stringify({ offers: [task] }));
         }
+        if (path.startsWith('/api/offerwall/earn-consent')) {
+          return new Response(
+            JSON.stringify({
+              diamondsTermsAccepted: true,
+              surveyMatchOptIn: false,
+              privacyAccepted: true,
+              storeSafe: false,
+            })
+          );
+        }
         return path.startsWith('/api/offerwall/launch')
           ? launchAnswer()
           : new Response('{}', { status: start });
@@ -660,7 +693,11 @@ it('opens a partner task only once its start is on record', async () => {
     retry: true,
   });
   // Nothing was started, so nothing is listed as started.
-  expect(calls).toEqual(['/api/offerwall/feed', '/api/offerwall/launch']);
+  expect(calls).toEqual([
+    '/api/offerwall/earn-consent',
+    '/api/offerwall/feed',
+    '/api/offerwall/launch',
+  ]);
   expect(readEarnFeedBundle({}, { userId: 'me' }).inProgressOffers).toEqual([]);
   expect(
     await launch(() => {
@@ -696,9 +733,18 @@ it('offers Try Again in the open task, and opens nothing until it works', async 
     vi.fn(async (path: string) =>
       String(path).startsWith('/api/offerwall/feed')
         ? new Response(JSON.stringify(payload))
-        : new Response(
-            JSON.stringify({ ok: true, mode: 'frame', frameUrl: 'https://x.example/game' })
-          )
+        : String(path).startsWith('/api/offerwall/earn-consent')
+          ? new Response(
+              JSON.stringify({
+                diamondsTermsAccepted: true,
+                surveyMatchOptIn: false,
+                privacyAccepted: true,
+                storeSafe: false,
+              })
+            )
+          : new Response(
+              JSON.stringify({ ok: true, mode: 'frame', frameUrl: 'https://x.example/game' })
+            )
     )
   );
   fireEvent.click(again);
