@@ -7,6 +7,8 @@
 --      and ef80591d (8:15 PM) while keeping b0b18d55 (11:15 AM, Satellite 25)
 --      and e7ffa8ec (5:45 PM, Satellite 30) active every day.
 --
+-- Dec 27 handoff: today's pool has already finalized. Preserve it and any
+-- accepted bookings. The existing Jan 3 booking and later schedules get 50K.
 -- periodic-work: none added.
 -- @live-proof: EXISTS (SELECT 1 FROM public.tournament_schedules WHERE id = '4a367d72-c992-44d1-a258-f093646e2c6f' AND active AND config->>'guaranteedPrize' = '50000' AND config#>>'{midwayWeeklyTerms,guaranteed_prize}' = '50000') AND (SELECT count(*) = 2 FROM public.tournament_schedules WHERE id IN ('b0b18d55-26de-428c-a016-6963e67433fe', 'e7ffa8ec-1748-4c3b-9a83-f4cc2de40ea4') AND active) AND (SELECT count(*) = 2 FROM public.tournament_schedules WHERE id IN ('048f4390-509c-4485-aa6d-cba7ce9960f5', 'ef80591d-882c-4f10-ac25-43218fa2a865') AND NOT active) AND NOT EXISTS (SELECT 1 FROM public.tournaments WHERE schedule_id = '4a367d72-c992-44d1-a258-f093646e2c6f' AND status IN ('ANNOUNCED', 'REGISTERING', 'RUNNING', 'LATE_REG') AND NOT coalesce(prize_pool_finalized, false) AND guaranteed_prize IS DISTINCT FROM 50000)
 
@@ -26,6 +28,7 @@ AS $function$
      AND current_setting('app.owner_sunday_200_50k', true) = p_old.id::text
      AND p_old.schedule_id = '4a367d72-c992-44d1-a258-f093646e2c6f'::uuid
      AND p_old.union_id = 'fade0000-0000-0000-0000-000000000001'::uuid
+     AND p_old.club_id = 'fade0000-0000-0000-0000-000000000001'::uuid
      AND p_old.status IN ('ANNOUNCED', 'REGISTERING', 'RUNNING', 'LATE_REG')
      AND p_new.status = p_old.status
      AND NOT coalesce(p_old.prize_pool_finalized, false)
@@ -120,6 +123,9 @@ BEGIN
     AS %L
   $ddl$, format('SELECT %L::jsonb', v_catalog::text));
 
+  IF public.fn_ca_midway_weekly_catalog() IS DISTINCT FROM v_catalog THEN
+    RAISE EXCEPTION 'MIDWAY_SUNDAY_200_CATALOG_POSTIMAGE_MISMATCH';
+  END IF;
   UPDATE public.tournament_schedules
      SET updated_at = clock_timestamp()
    WHERE union_id = v_union AND id = ANY(v_touched);
@@ -161,7 +167,7 @@ BEGIN
     PERFORM set_config('app.owner_sunday_200_50k', v_id::text, true);
     UPDATE public.tournaments
        SET guaranteed_prize = 50000, updated_at = clock_timestamp()
-     WHERE id = v_id
+     WHERE id = v_id AND schedule_id = v_series AND union_id = v_union AND club_id = v_union
        AND status IN ('ANNOUNCED', 'REGISTERING', 'RUNNING', 'LATE_REG')
        AND NOT coalesce(prize_pool_finalized, false)
        AND guaranteed_prize = 25000;

@@ -54,14 +54,14 @@ const PG = pgBin();
 const suite = PG ? describe : describe.skip;
 
 suite('Sunday 200 Deep Stack 50K guarantee and halved satellites (native PostgreSQL)', () => {
-  const dir = join(tmpdir(), `pg-s200-${process.pid}-${Date.now()}`);
+  const dir = join(process.env.PG_SCRATCH_PARENT || tmpdir(), `s2-${process.pid}`);
   const data = join(dir, 'data');
-  const port = String(54000 + ((process.pid + Date.now()) % 10000));
+  // One private socket directory per test cluster. No network listener.
 
   const run = (cmd: string, args: string[]) =>
     spawnSync(join(PG!, cmd), args, {
       encoding: 'utf8',
-      env: { ...process.env, PGHOST: '127.0.0.1', PGPORT: port, PGUSER: 'postgres' },
+      env: { ...process.env, PGHOST: dir, PGPORT: '5432', PGUSER: 'postgres' },
     });
 
   const psql = (db: string, sql: string) => {
@@ -252,6 +252,7 @@ suite('Sunday 200 Deep Stack 50K guarantee and halved satellites (native Postgre
     );
 
     CREATE TABLE public.tournaments (
+      club_id uuid NOT NULL DEFAULT '${UNION}',
       id uuid PRIMARY KEY,
       schedule_id uuid,
       union_id uuid NOT NULL,
@@ -314,16 +315,17 @@ suite('Sunday 200 Deep Stack 50K guarantee and halved satellites (native Postgre
   `;
 
   beforeAll(() => {
-    mkdirSync(dir, { recursive: true });
+    mkdirSync(dir, { mode: 0o700 });
     const init = run('initdb', ['-D', data, '-U', 'postgres', '-A', 'trust', '--no-sync']);
     if (init.status !== 0) throw new Error(init.stderr);
     writeFileSync(
       join(data, 'postgresql.conf'),
-      `listen_addresses = '127.0.0.1'\nport = ${port}\nunix_socket_directories = ''\nfsync = off\n`,
+      `listen_addresses = ''\nport = 5432\nunix_socket_directories = '${dir.replaceAll("'", "''")}'\nfsync = off\n`,
       { flag: 'a' }
     );
     const start = run('pg_ctl', ['-D', data, '-l', join(dir, 'pg.log'), 'start']);
-    if (start.status !== 0) throw new Error(start.stderr);
+    if (start.status !== 0)
+      throw new Error(start.stderr + readFileSync(join(dir, 'pg.log'), 'utf8'));
     for (const db of ['board', 'empty_board']) {
       ok('postgres', `CREATE DATABASE ${db}`);
       ok(db, bootstrap);
@@ -345,7 +347,7 @@ suite('Sunday 200 Deep Stack 50K guarantee and halved satellites (native Postgre
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('raises Sunday 200 to 50K for today and future events and halves its satellites', () => {
+  it('raises eligible Sunday 200 guarantees, preserves finalized pools and halves satellites', () => {
     const todayId = '62a564de-12ca-4dfa-9b01-9bb4bbfec898';
     const runningUnfinalizedId = '11111111-1111-4111-8111-111111111111';
     const finalizedId = '22222222-2222-4222-8222-222222222222';
@@ -407,6 +409,16 @@ suite('Sunday 200 Deep Stack 50K guarantee and halved satellites (native Postgre
     expect(
       ok('board', `SELECT satellite_target_id FROM public.tournaments WHERE id = '${satId}'`)
     ).toBe(todayId);
+
+    // The scope setting is transaction-local and grants no authority over a finalized pool.
+    expect(
+      ok(
+        'board',
+        `SELECT public.fn_ca_midway_sunday_200_50k_admitted(prior::public.tournaments,
+          jsonb_populate_record(prior::public.tournaments, '{"guaranteed_prize":50000}'))
+        FROM tournaments prior WHERE prior.id = '${finalizedId}' AND set_config('app.owner_sunday_200_50k', prior.id::text, true) = prior.id::text`
+      )
+    ).toBe('f');
 
     // Lock still holds after migration.
     expect(
