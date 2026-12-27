@@ -226,7 +226,6 @@ export function reportError(error: unknown, context: string, extra?: Record<stri
     }
     // Always log to console for dev visibility
     const reported = buildReport(error, context);
-    recordDiagnosticBreadcrumb('error', context, reported.message);
     if (extra === undefined) console.error(`[${context}]`, reported);
     else console.error(`[${context}]`, reported, extra);
     forwardToSink(reported, error, context, extra);
@@ -399,10 +398,8 @@ export function captureClientError(
   extra?: Record<string, any>
 ): void {
   try {
-    const built = buildReport(error, context);
-    recordDiagnosticBreadcrumb('error', context, built.message);
     if (!isClientErrorSinkEnabled()) return;
-    forwardToSink(built, error, context, extra);
+    forwardToSink(buildReport(error, context), error, context, extra);
   } catch {
     /* telemetry may never replace the caller's error */
   }
@@ -425,7 +422,6 @@ export function reportClientWarning(
   extra?: Record<string, any> & { code?: string }
 ): void {
   try {
-    recordDiagnosticBreadcrumb('warning', context, message);
     if (extra === undefined) console.warn(`[${context}] ${message}`);
     else console.warn(`[${context}] ${message}`, extra);
   } catch {
@@ -501,87 +497,4 @@ export function isTransientBackgroundTransportError(error: unknown): boolean {
   return /failed to fetch|load failed|networkerror when attempting|network connection was lost|fetch is aborted|signal is aborted|the user aborted a request/i.test(
     msg
   );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-//  SANITIZED DIAGNOSTIC BREADCRUMB RING BUFFER
-// ═══════════════════════════════════════════════════════════════════════════════
-//
-// Keeps a bounded in-memory ring of recent error, route, and socket events for
-// player-initiated FeedbackForm bug submissions. Every entry is scrubbed of
-// emails, JWTs, bearer/query tokens, opaque secrets, and poker hole cards.
-
-const MAX_DIAGNOSTIC_BREADCRUMBS = 12;
-const diagnosticBreadcrumbRing: string[] = [];
-
-export function sanitizeDiagnosticBreadcrumbText(input: unknown): string {
-  const raw = typeof input === 'string' ? input : safeString(input ?? '');
-  if (!raw) return '';
-  return raw
-    .replace(/[\r\n\t]+/g, ' ')
-    .replace(
-      /((?:hole_?cards|my_?cards|pocket_?cards|hand_?cards|dealt_?cards)\s*[:=]\s*)(?:\[[^\]]*\]|"[^"]*"|'[^']*'|\S+)/gi,
-      '$1[redacted]'
-    )
-    .replace(/(?:10|[2-9TJQKA])[♠♣♥♦]/g, '[card]')
-    .replace(/\b(?:10|[2-9TJQKA])[cdhs](?:[\s,/|-]+(?:10|[2-9TJQKA])[cdhs])+\b/g, '[cards]')
-    .replace(/\b(?:(?:10|[2-9TJQKA])[cdhs]){2,6}\b/g, '[cards]')
-    .replace(/(?:[["'])(?:10|[2-9TJQKA])[cdhs](?:[\]"'])/g, '[card]')
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
-    .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*)?/g, '[jwt]')
-    .replace(/(bearer)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [token]')
-    .replace(
-      /((?:access_token|refresh_token|id_token|token|apikey|api_key|password|passwd|secret|authorization|key)=)[^&\s"'\\]+/gi,
-      '$1[redacted]'
-    )
-    .replace(/(?=[A-Za-z_+/=]*[0-9])[A-Za-z0-9_+/=]{32,}/g, '[token]')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 140);
-}
-
-export function recordDiagnosticBreadcrumb(
-  kind: 'error' | 'warning' | 'route' | 'socket',
-  source: string,
-  detail = ''
-): void {
-  try {
-    const cleanSource = sanitizeDiagnosticBreadcrumbText(source).slice(0, 48);
-    let cleanDetail = detail;
-    if (cleanDetail.startsWith(`[${source}] `)) {
-      cleanDetail = cleanDetail.slice(source.length + 3);
-    }
-    const scrubbedDetail = sanitizeDiagnosticBreadcrumbText(cleanDetail).slice(0, 96);
-    const route = sanitizeDiagnosticBreadcrumbText(currentRoute().split(/[?#]/)[0]).slice(0, 48);
-    const stamp = new Date().toISOString().slice(11, 19);
-    const formatted = [
-      `${stamp} ${kind.toUpperCase()}`,
-      cleanSource || null,
-      route ? `@${route}` : null,
-      scrubbedDetail || null,
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .slice(0, 160);
-    if (!formatted) return;
-    if (diagnosticBreadcrumbRing[diagnosticBreadcrumbRing.length - 1] === formatted) return;
-    diagnosticBreadcrumbRing.push(formatted);
-    if (diagnosticBreadcrumbRing.length > MAX_DIAGNOSTIC_BREADCRUMBS) {
-      diagnosticBreadcrumbRing.splice(
-        0,
-        diagnosticBreadcrumbRing.length - MAX_DIAGNOSTIC_BREADCRUMBS
-      );
-    }
-  } catch {
-    /* breadcrumb capture must never throw */
-  }
-}
-
-export function getRecentErrorBreadcrumbs(limit = 3): string[] {
-  const count = Math.max(1, Math.min(MAX_DIAGNOSTIC_BREADCRUMBS, Math.floor(limit) || 3));
-  return diagnosticBreadcrumbRing.slice(-count);
-}
-
-export function clearDiagnosticBreadcrumbs(): void {
-  diagnosticBreadcrumbRing.length = 0;
 }

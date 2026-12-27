@@ -12,11 +12,11 @@ import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useToast } from '../common/Toast';
 import './FeedbackForm.css';
+import { reportError } from '../../utils/errorReporter';
 import {
-  reportError,
   getRecentErrorBreadcrumbs,
   sanitizeDiagnosticBreadcrumbText,
-} from '../../utils/errorReporter';
+} from '../../utils/diagnosticBreadcrumbs';
 import { runningBuildId } from '../../lib/buildIdentity';
 import { masterBus } from '../../core/MasterBus';
 
@@ -25,6 +25,9 @@ const MAX_QUEUED_FEEDBACK = 10;
 const MAX_SCREENSHOT_FILE_BYTES = 15 * 1024 * 1024;
 const MAX_INLINE_SCREENSHOT_CHARS = 380_000;
 const SAFE_BUS_BREADCRUMB_TYPES = new Set([
+  'SYSTEM_ERROR',
+  'COMPONENT_CRASH',
+  'HORSE_BUG_REPORT',
   'WS_CONNECTED',
   'WS_DISCONNECTED',
   'WS_RECONNECTING',
@@ -286,7 +289,9 @@ function collectSanitizedBreadcrumbs(): string[] {
         const codePart = typeof payload.code === 'string' ? ` ${payload.code}` : '';
         const tablePart =
           typeof payload.tableId === 'string' ? ` table:${payload.tableId.slice(0, 8)}` : '';
-        const summary = scrub(`${stamp} ${entry.type}${codePart}${tablePart}`);
+        const msgPart =
+          typeof payload.message === 'string' ? ` ${payload.message.slice(0, 64)}` : '';
+        const summary = scrub(`${stamp} ${entry.type}${codePart}${tablePart}${msgPart}`);
         if (summary) busCrumbs.unshift(summary);
       }
     }

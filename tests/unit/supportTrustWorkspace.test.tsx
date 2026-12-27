@@ -60,11 +60,14 @@ vi.mock('../../src/lib/supabase', () => ({
   },
 }));
 
-vi.mock('../../src/utils/errorReporter', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/utils/errorReporter')>();
+vi.mock('../../src/utils/errorReporter', () => ({
+  reportError: mocks.reportError,
+}));
+
+vi.mock('../../src/utils/diagnosticBreadcrumbs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/utils/diagnosticBreadcrumbs')>();
   return {
     ...actual,
-    reportError: mocks.reportError,
     getRecentErrorBreadcrumbs: () => mocks.recentBreadcrumbs,
   };
 });
@@ -270,10 +273,10 @@ describe('Support And Trust Workspace', () => {
   });
 
   it('scrubs hole cards, JWTs, bearer tokens, and emails from breadcrumbs and attaches optional screenshots', async () => {
-    const actualReporter = await vi.importActual<typeof import('../../src/utils/errorReporter')>(
-      '../../src/utils/errorReporter'
-    );
-    const scrubbed = actualReporter.sanitizeDiagnosticBreadcrumbText(
+    const actualBreadcrumbs = await vi.importActual<
+      typeof import('../../src/utils/diagnosticBreadcrumbs')
+    >('../../src/utils/diagnosticBreadcrumbs');
+    const scrubbed = actualBreadcrumbs.sanitizeDiagnosticBreadcrumbText(
       'hole_cards=["Ah","Kd"] dealt A♠ K♦ AhKd player@smarter.poker Bearer secret.jwt.tok eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig access_token=topsecret'
     );
     expect(scrubbed).not.toContain('AhKd');
