@@ -8,8 +8,8 @@
  * database (every decision of the hand lost), and the hand's list (noteHorseDecisionRecord) and the row step both
  * dropped records past the 400th with no trace. With every field #13805 now stores, the largest entry the record
  * functions can build WITHOUT a tournament context prints to 4,090 bytes (`so` is 12 of them); with the largest tournament context (`tc`,
- * 2026-12-25, tc40: a block of 1,500 stacks, 400 paid places and every figure at its longest, 52,466 bytes) it prints
- * to 56,564, and still fits the row alone; the row step stores a block once a hand and leaves blocks out before it
+ * 2026-12-25, tc40: a block of 1,500 stacks, 400 paid places and every figure at its longest, 52,466 bytes; 52,490
+ * with the open-offer count `pr`, 2026-12-26) it prints to 56,588, and still fits the row alone; the row step stores a block once a hand and leaves blocks out before it
  * cuts a record (4,040 before `ov.fl`, `el` and `rs`, 2026-12-25; 3,539 before `ov`, 2026-12-21; 3,621 before the branch fields `b`, `ba`,
  * `in`, 3,761 before `om` and `kh`, 2026-12-22): 16 such decisions fit, 17 do not (production 2026-12-20: largest
  * entry 559 bytes, largest hand 37 decisions in 373,362 stored hands; rare, not impossible: no-limit and pot-limit
@@ -232,7 +232,9 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       // read on the same database 2026-12-25 (replay35): the live draw seed at 4294967295
       rs: 10,
       // read on the same database 2026-12-25 (tc40): the largest tournament context, block included
-      tc: 52466,
+      // 2026-12-26 (sat29): 52,466 plus the open-offer count `pr` at its longest; read on the same database, the key
+      // adds 24 bytes (`, "pr": -999999999999999`)
+      tc: 52490,
       r: 98,
       rt: 1200,
       s: 2,
@@ -242,13 +244,13 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     expect(Object.keys(e).sort()).toEqual([...HORSE_DECISION_RECORD_ENTRY_FIELDS].sort());
     for (const [k, bytes] of Object.entries(field))
       expect(horseDecisionJsonbTextBytes(e[k])).toBe(bytes);
-    expect(horseDecisionJsonbTextBytes(e)).toBe(56564);
+    expect(horseDecisionJsonbTextBytes(e)).toBe(56588);
     // without its block (left out, `x: 1`; read on the same database: 247) the entry is 4,090 + 8 + 247
     const lean = { ...e, tc: { ...(e.tc as object), k: undefined, x: 1 } };
     expect(horseDecisionJsonbTextBytes(lean.tc)).toBe(247);
     expect(horseDecisionJsonbTextBytes(lean)).toBe(4345);
     // the largest entry alone still fits its row
-    expect(56564 + 2).toBeLessThanOrEqual(HORSE_DECISION_RECORDS_ROW_BYTES_MAX);
+    expect(56588 + 2).toBeLessThanOrEqual(HORSE_DECISION_RECORDS_ROW_BYTES_MAX);
   });
 
   it('B: 60 of the largest decisions: the row fits 65,536 bytes, keeps the first ones whole, and counts the rest', () => {

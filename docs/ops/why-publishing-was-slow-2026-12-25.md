@@ -61,16 +61,34 @@ the CI classifier itself.
 | World Hub browser checks failed by chance                                         | Three were real faults of the site that needed the right moment                                                                                                                                                                                                                                                               | World Hub #4842 (Trivia), #4843 (Home Games forms) | `a-trivia-reminder-never-moves-the-page.law`, `a-form-keeps-what-you-typed.law` |
 | Merges that change only Horse, release or monitoring tools republished the client | Every file under `scripts/` counted as part of it, and any JSON name containing "lock" ("unlock", "NoBlockerBet") as a lock file. 64 of the last 150 merges; 13 with the fix                                                                                                                                                  | #14568                                             | `tests/a-tool-is-not-the-client.law.test.ts`                                    |
 | One new law on main stopped every merge until the hour ended                      | Each re-check read the checks of every other ready pull request, about 100 requests a run: 112 runs in 36 minutes spent some 11,000 of the 15,000 an hour that all jobs share. Every workflow failed from 2:48 to 3:12 AM                                                                                                     | #14570                                             | `tests/one-law-does-not-spend-the-hours-requests.law.test.ts`                   |
-| A pull request with every check green never merged                                | GitHub sent nothing to one job's code download for its whole ten minutes, twice in 500 runs, and the check it owed was never posted (#14568). `ci.yml` had a guard since December 25; the seven other workflows that decide a merge did not                                                                                   | the pull request that adds this line               | `tests/a-required-check-never-waits-on-a-silent-download.law.test.ts`           |
-| The guard against a silent download ended nothing                                 | It gave up below 1 byte a second, and a server preparing its answer sends exactly that: a 5-byte "still here" every five seconds. Four checkouts hung for ten minutes with it on. And git has no limit while it is still connecting. The floor is now 1,024 bytes, and every checkout has three minutes and then a second try | the pull request that adds this line               | the same law                                                                    |
+| A pull request with every check green never merged                                | GitHub sent nothing to one job's code download for its whole ten minutes, twice in 500 runs, and the check it owed was never posted (#14568). `ci.yml` had a guard since December 25; the seven other workflows that decide a merge did not                                                                                   | #14584                                             | `tests/a-required-check-never-waits-on-a-silent-download.law.test.ts`           |
+| The guard against a silent download ended nothing                                 | It gave up below 1 byte a second, and a server preparing its answer sends exactly that: a 5-byte "still here" every five seconds. Four checkouts hung for ten minutes with it on. And git has no limit while it is still connecting. The floor is now 1,024 bytes, and every checkout has three minutes and then a second try | #14584                                             | the same law                                                                    |
 | A burst of merges starved its own publishing                                      | Each merge tested by itself, up to ten at once on sixteen machines each. 25 merges at 4:15 AM took until 4:49                                                                                                                                                                                                                 | #14578                                             | `tests/publishing-has-two-lanes.law.test.ts`                                    |
 
-**A frozen Vercel build.** World Hub build `dpl_9eHfRt626PnaREoziCrzL4zjWyib`
-stopped at its git clone at about 2:07 AM and held the only build slot for 26
-minutes; canceling it released the next one, which contained it. One of 538
-builds since December 15. Nothing in our code runs that early, so nothing here
-can prevent it. The sign is a build past ten minutes whose log ends at the clone:
-cancel that one build in Vercel.
+## Finished on the afternoon of December 26
+
+| Cause                                                                                        | How it got that way                                                                                                                                                    | Fix                                                                  | Guard                                                                    |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| A new pull request failed its first check                                                    | The machine that opens it wrote an empty description, and a check asks the description for a security note. 16 of 80 jobs started again by hand in four days were this | #14616: the description is the commit message                        | `tests/a-proposed-pull-request-says-what-its-commits-say.law.test.ts`    |
+| One changed line needed 13 copies of its fingerprint changed by hand                         | Each proof kept its own list of reviewed files                                                                                                                         | #14616: `scripts/ci/restamp-source-bindings.py`                      | `tests/one-command-restamps-every-pin.law.test.ts`                       |
+| A database change waited 22 minutes for one group of tests                                   | The group was given two machines when it was made, and kept them as it grew                                                                                            | #14619: five machines; four money suites moved to quieter ones       | `tests/a-database-change-runs-the-engine-tests-that-read-it.law.test.ts` |
+| An engine that could not be built merged (#14572)                                            | The check that knew ran only for engine files, so it could not be required                                                                                             | #14619: its eleven-second part is inside a required check            | `tests/server-dockerfile-smoke-ci.law.test.ts`                           |
+| Tests failed by chance                                                                       | Each for its own reason                                                                                                                                                | #14626, [the list](random-test-failures.md)                          | `tests/a-test-fails-for-what-changed.law.test.ts`                        |
+| An engine release stood still on a code download (24 to 28 minutes, four times in one night) | The release workflows had no limit on it                                                                                                                               | #14620; #14623 for the Backup Engine                                 | `tests/a-required-check-never-waits-on-a-silent-download.law.test.ts`    |
+| A database install or a live proof could do the same                                         | As above                                                                                                                                                               | #14629                                                               | the same law                                                             |
+| A change that only files an alert waited hours for a database slot                           | The list of what the engine never reads did not name that table                                                                                                        | #14622                                                               | `tests/non-engine-migrations-skip-engine-cutover-wait.law.test.ts`       |
+| A World Hub build frozen at Vercel's download held the only slot for 26 and 31 minutes       | It happens before any command of ours runs                                                                                                                             | World Hub #4879, #4885: the next merge cancels it after five minutes | `a-frozen-build-ends.law`                                                |
+
+**Proof that yesterday's and this morning's fixes hold.** Seven code downloads have hung
+since each got a second try. Six recovered by themselves; in the seventh both
+tries hung on the same machine. Seven merges landed within 50 seconds at 1:10 PM and all were
+live 11 minutes later; four merges in 20 seconds at 4:10 PM were published 11 minutes later too.
+Since merges publish in two lanes (11 AM), the median wait from merge
+to live fell from 12.8 to 10.6 minutes and the slowest tenth from 31 to 17.
+
+**Finished to live, by day.** Club Arena: `node scripts/push-to-live.mjs`. World Hub has the
+same command. World Hub medians: 74 minutes on December 22, 57, 35, 24, and 28 on December 26;
+its testing went from 44 minutes to 14.
 
 ## Looked at and left alone
 
@@ -89,3 +107,18 @@ Shard balance (perfect balance saves about 1.5 seconds), dependency install (a
 cache hit already skips it), superseded publish runs (ending them would strand
 good work behind an unproven newer run), repeat tests after a merge (GitHub holds
 no record that proves the merged tree).
+
+**A merge queue.** Not switched on. A queue tests each merge again in line, which would add a
+full run of about 20 minutes to every change. What it protects against is already covered:
+"Laws pass on the merge with current main" judges the combined result, and a green pull
+request now waits a tenth of a minute (median) to merge.
+
+**A shorter hold on database changes before a cutover.** It is 150 minutes because 90 was not
+enough: four migrations in four days each cost a cycle its engine release (November 2026).
+Certification still takes 40 to 120 minutes. The way to wait less is to be on the list of
+changes the engine never reads, which goes at any minute; 82 of 349 did in the last week.
+
+**Retrying a failed test automatically.** It would hide the failure that is real.
+
+**A second World Hub build slot.** It would end the waiting behind a frozen or a long build.
+Vercel charges for it by the minute.

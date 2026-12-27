@@ -7,8 +7,9 @@
 // <path> is a repository path. `#<region>` limits the item to the lines between the markers
 // `// graded-region:<region>:begin` and `// graded-region:<region>:end` in that file (for a call site inside a large
 // shared file). The hash is over the listed items in the order written: for each item its name, a newline, its
-// normalised text and a newline. Normalised = every line trimmed, blank lines and comment-only lines (starting with
-// `//`, `/*`, `*` or `*/`) dropped, so a comment or formatting edit does not stale a grade and any change of code does.
+// normalised text and a newline. Normalised = every line trimmed, blank lines and comment-only lines dropped (a line
+// that starts with `//`, `/*`, `*` or `*/` AND holds nothing but comment: see normaliseGradedSource), so a comment or
+// formatting edit does not stale a grade and any change of code does.
 //
 // tests/an-authority-doc-grade-is-not-older-than-its-code.law.test.ts recomputes the hash. A doc that still says
 // "Evidence MET" while its graded source has changed fails the build: re-grade and write the new line, or change the
@@ -37,12 +38,79 @@ export function hasGradedCodeLine(text) {
   return /^- Graded-Code:/m.test(String(text ?? ''));
 }
 
+/**
+ * CODE BEHIND A COMMENT TOKEN IS CODE (review29 / sat29, 2026-12-26).
+ *
+ * Until then a line was dropped whenever it STARTED with `//`, `/*`, `*` or `*\/`. So `/**\/ playersLeft = 1;` was a
+ * "comment" in every graded file: the line could be added to the decision source of an option that is ON and the hash,
+ * this law and the early check all stayed green (none existed: 0 such lines in the 46 graded files, 94,705 lines).
+ * A line that starts with a comment token is now dropped only when it holds nothing else:
+ *   - `/* ... *\/ code`, `*\/ code` and `* ... *\/ code` are code (the whole trimmed line is hashed);
+ *   - a `*` line is a comment only inside a block comment that a line-leading `/*` opened and nothing closed yet;
+ *     anywhere else it is code (a continued multiplication, or anything dressed as one).
+ * Nothing that was hashed before is dropped now: a line the old rule kept is still kept, byte for byte, so every
+ * Graded-Code line written before the change recomputes to the same sha256 (pinned by the law's own cases).
+ * What this does not see: a block comment opened in the MIDDLE of a code line (the following `*` lines then count as
+ * code: a comment edit there stales a grade, which is the safe side), and text inside a template literal.
+ */
+/**
+ * A LINE ENDS WHERE JAVASCRIPT SAYS IT ENDS (review29 round 2 / sat29, 2026-12-26).
+ *
+ * The source was split on "\n" only. ECMAScript ends a line, and with it a `//` comment, at a carriage return alone
+ * and at U+2028 and U+2029 too. So `// note<CR>playersLeft = 1;` was ONE comment line to the hash and two lines, the
+ * second of them code, to the compiler: it passed the hash, the law and the slot law, and changed what deriveContext
+ * returned (the reviewer's N06, N07, N11, N12, N13, N23). None existed: 0 such characters in the 46 graded files.
+ * Lines are now split exactly as the language's LineTerminator does: CR LF, CR, LF, U+2028, U+2029.
+ * tests/an-authority-doc-grade-is-not-older-than-its-code.law.test.ts also refuses any of the three unusual ones in a
+ * file named on a Graded-Code line, so the two readings cannot differ again.
+ */
+export const SOURCE_LINE_END = /\r\n|[\r\n\u2028\u2029]/;
+/** A carriage return that no line feed follows, U+2028 or U+2029: a line end an editor does not show as one. */
+export const UNUSUAL_LINE_END = /\r(?!\n)|[\u2028\u2029]/;
+export function splitSourceLines(text) {
+  return String(text).split(SOURCE_LINE_END);
+}
+
+function codeAfterComments(rest, state) {
+  let s = rest.trim();
+  for (;;) {
+    if (s === '' || s.startsWith('//')) return false;
+    if (!s.startsWith('/*')) return true;
+    const e = s.indexOf('*/', 2);
+    if (e < 0) {
+      state.open = true;
+      return false;
+    }
+    s = s.slice(e + 2).trim();
+  }
+}
+
 export function normaliseGradedSource(text) {
-  return String(text)
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l !== '' && !/^(\/\/|\/\*|\*\/|\*)/.test(l))
-    .join('\n');
+  const state = { open: false };
+  const kept = [];
+  for (const raw of splitSourceLines(text)) {
+    const l = raw.trim();
+    if (l === '') continue;
+    const comment = /^(\/\/|\/\*|\*\/|\*)/.test(l);
+    let code = !comment;
+    if (state.open) {
+      const e = l.indexOf('*/');
+      if (e >= 0) {
+        state.open = false;
+        if (codeAfterComments(l.slice(e + 2), state)) code = true;
+      }
+    } else if (l.startsWith('//')) {
+      code = false;
+    } else if (l.startsWith('/*')) {
+      const e = l.indexOf('*/', 2);
+      if (e < 0) state.open = true;
+      else if (codeAfterComments(l.slice(e + 2), state)) code = true;
+    } else if (l.startsWith('*')) {
+      code = true;
+    }
+    if (code) kept.push(l);
+  }
+  return kept.join('\n');
 }
 
 /** The text of one item (`path` or `path#region`), normalised. Throws when the file or the region is missing. */
@@ -52,7 +120,7 @@ export function gradedItemText(item, read) {
   if (region === undefined) return normaliseGradedSource(text);
   const begin = `// graded-region:${region}:begin`;
   const end = `// graded-region:${region}:end`;
-  const lines = text.split('\n');
+  const lines = splitSourceLines(text);
   const a = lines.findIndex((l) => l.trim() === begin);
   const b = lines.findIndex((l) => l.trim() === end);
   if (a < 0 || b < 0 || b <= a)
