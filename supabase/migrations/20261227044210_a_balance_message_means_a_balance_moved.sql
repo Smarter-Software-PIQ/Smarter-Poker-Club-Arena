@@ -217,6 +217,22 @@ END $function$;
 REVOKE ALL ON FUNCTION public.fn_publish_member_record_row()
   FROM PUBLIC, anon, authenticated, service_role;
 
+DO $post_images$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_publish_club_roster_wallet(uuid)'::regprocedure)) IS DISTINCT FROM '85bd49acb06f5b152b79582d00743d4a' THEN
+    RAISE EXCEPTION 'Post-image differs for public.fn_publish_club_roster_wallet(uuid)';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_publish_club_roster(uuid)'::regprocedure)) IS DISTINCT FROM '65c52e3958752e29ae2bfe51337a6274' THEN
+    RAISE EXCEPTION 'Post-image differs for public.fn_publish_club_roster(uuid)';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_publish_member_record_user(uuid)'::regprocedure)) IS DISTINCT FROM 'f5e3ce4a575d1270cef849679ec7e309' THEN
+    RAISE EXCEPTION 'Post-image differs for public.fn_publish_member_record_user(uuid)';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_publish_member_record_row()'::regprocedure)) IS DISTINCT FROM 'b1c334ed9ada46f9abe65b11374479c5' THEN
+    RAISE EXCEPTION 'Post-image differs for public.fn_publish_member_record_row()';
+  END IF;
+END $post_images$;
+
 UPDATE public.ca_private_record_transport_state
    SET source_fingerprints = (
          SELECT jsonb_object_agg(signature, md5(pg_get_functiondef(signature::regprocedure)))
