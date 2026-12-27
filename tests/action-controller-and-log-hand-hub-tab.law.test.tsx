@@ -66,7 +66,7 @@ describe('action controller geometry and logged-hand hub-tab law (2026-12-13)', 
   it('ActionController.css removes rectangular overlay/corner boxes behind action buttons and centers full-box +/- and presets', () => {
     const css = read('src/components/table/ActionController.css');
 
-    // No generic rectangular glass overlay on top of rounded action buttons
+    // No generic rectangular glass overlay on top of octagonal action buttons
     expect(css).toMatch(
       /\.action-panel\[data-controller-color\] \.action-btn::after\s*\{\s*display:\s*none;\s*\}/
     );
@@ -74,7 +74,7 @@ describe('action controller geometry and logged-hand hub-tab law (2026-12-13)', 
       /\.action-panel\[data-controller-color\] \.action-btn\s*\{[\s\S]*?border-radius:\s*0;/
     );
     expect(css).toMatch(
-      /\.action-panel\[data-controller-color\] \.action-btn::before\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px #a3b2be;[^}]*border-radius:\s*8px;/
+      /\.action-panel\[data-controller-color\] \.action-btn::before\s*\{[\s\S]*?clip-path:\s*polygon\(/
     );
 
     // Full-box clickable +/- buttons with dead-center large typography and no dark shadow box on disabled
