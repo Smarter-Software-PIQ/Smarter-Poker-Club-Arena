@@ -192,7 +192,8 @@ BEGIN
   RETURN jsonb_build_object('termsRevision', revision, 'acceptedAt', accepted_at);
 END;
 $function$;
-
+REVOKE ALL ON FUNCTION public.fn_ca_accept_terms_revision(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_accept_terms_revision(uuid, text) TO service_role;
 
 -- @probe-for: public.fn_ca_promo_send_play_notices
 -- @probe-exempt: public.fn_ca_accept_terms_revision writes a real player's agreement; tests/the-promo-limit-is-one-number.law.test.ts exercises the acceptance on isolated PostgreSQL
@@ -212,6 +213,7 @@ INSERT INTO public.ca_promo_only_policy (id) VALUES (true)
 ON CONFLICT (id) DO UPDATE SET promo_max_tournament_entry = 0, promo_only_max_big_blind = 0;
 
 ALTER TABLE public.ca_promo_only_policy ADD CONSTRAINT promo_play_is_unlimited
-  CHECK (promo_max_tournament_entry = 0 AND promo_only_max_big_blind = 0);
+  CHECK (promo_max_tournament_entry = 0 AND promo_only_max_big_blind = 0) NOT VALID;
+ALTER TABLE public.ca_promo_only_policy VALIDATE CONSTRAINT promo_play_is_unlimited;
 
 COMMIT;
