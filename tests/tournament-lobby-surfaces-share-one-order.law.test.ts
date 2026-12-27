@@ -189,6 +189,9 @@ describe('TournamentLobbyPage (/tournaments) shares the exact club lobby order',
     expect(tourneyPage).toContain('isClosedRunningTournamentRow');
     expect(tourneyPage).toContain("{ label: 'Running', order: 999 }");
 
+    const clubTourneyPage = readFileSync('src/pages/TournamentPage.tsx', 'utf8');
+    expect(clubTourneyPage).toContain('compareTournamentLobbyRow');
+
     const clubHome = readFileSync('src/pages/ClubHomePage.tsx', 'utf8');
     expect(clubHome).toContain('const liveStatusKey = tournamentStatus(row, scheduleNow).key;');
     const allBranch = sliceBlockAfter(clubHome, "if (gameType === 'ALL') {");
