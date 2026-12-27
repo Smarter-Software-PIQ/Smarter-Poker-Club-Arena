@@ -2,6 +2,7 @@
 -- ENABLE ALWAYS. Origin-only triggers never see the session they must refuse.
 -- Preserve origin writes, permissions, receipts and all balances.
 -- @live-proof: (SELECT count(*)=4 AND bool_and(tgenabled='A' AND tgfoid='public.fn_ca_refuse_replica_money_write()'::regprocedure AND tgqual IS NULL AND tgtype=CASE tgname WHEN 'aaa_ca_refuse_replica_money_write' THEN 30 ELSE 34 END) FROM pg_catalog.pg_trigger WHERE tgrelid IN ('public.cash_rake_pending'::regclass,'public.hand_bank_obligation_pending'::regclass) AND tgname IN ('aaa_ca_refuse_replica_money_write','aaa_ca_refuse_replica_money_truncate'))
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_refuse_replica_money_write()'::regprocedure)) = '42ed613371ddac424b618f5ac767a733'
 BEGIN;
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '5s';

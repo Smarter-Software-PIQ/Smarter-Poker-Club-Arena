@@ -125,6 +125,71 @@ SELECT p->>'p_hand_number' AS hand_number,
  AND metadata->>'hand_number'=p->>'p_hand_number') AS banked
 FROM lost WHERE (p->>'p_rake')::numeric>0;
 
+-- Net supply above register in September, from separate sources:
+-- 56 draws returned after refunds = 4,479.48 retained contributions + 851.52
+-- unclosed escrow. The 5,331.00 is one effect, not three.
+-- Cash: 387.41 duplicate rake records less 3.00 not banked, plus 60.33
+-- duplicate BBJ deposits, plus 77.94 + 182.05 - 238.66 unmatched drops,
+-- plus 6.77 opening add-on float = 472.84. The 2.78 unposted treasury
+-- credits are in the banked figure. The two lost examples above are part
+-- of the 25 failed settlements, never extra adjustments.
+-- Cross-check: 967,325.44 non-drop journal + 6.77 pending - 983,440.05
+-- settled drops = -16,107.84 measured change on the felt.
+-- Nothing here asserts a debt or authorizes a payment.
+WITH cash AS (
+  SELECT sum(CASE WHEN to_type='table_stack' THEN amount ELSE -amount END)
+           FILTER (WHERE category NOT IN ('rake','bbj_contribution')
+             AND NOT (category='correction' AND to_type='bbj_pool')) AS non_drop,
+         sum(amount) FILTER (WHERE category='rake' AND from_type='table_stack') rake_legs,
+         sum(amount) FILTER (WHERE category='bbj_contribution') bbj_legs
+  FROM public.chip_ledger WHERE created_at>'2026-09-05 09:05:01.025254+00' and created_at<='2026-09-12 05:05:00.174953+00'
+  AND 'table_stack' IN (from_type,to_type)
+)
+SELECT * FROM cash;
+
+-- Cash hand keys were md5('ca-hand:<table>:<number>') during this interval.
+-- Compare each named rake record to the committed stack drop. A missing
+-- receipt proves an unmatched booking, not the identity of a creditor.
+-- Replays can cross midnight. Match the full interval before aggregating.
+WITH hands AS MATERIALIZED (
+  SELECT table_id,hand_id,
+    CASE WHEN status='succeeded' THEN (result->>'rake')::numeric END AS rake,
+    CASE WHEN status='succeeded' THEN (result->>'bbj')::numeric END AS bbj,
+    status
+  FROM public.settlement_idempotency_keys
+  WHERE first_attempt_at>'2026-09-05 09:05:01.025254+00'
+    AND first_attempt_at<='2026-09-12 05:05:00.174953+00'
+    AND (status='failed' OR (result->>'rake')::numeric>0 OR (result->>'bbj')::numeric>0)
+), named AS MATERIALIZED (
+  SELECT table_id,md5('ca-hand:'||table_id||':'||(metadata->>'hand_number'))::uuid hand_id,
+         rake_amount,bbj_contribution
+  FROM public.rake_records WHERE created_at>'2026-09-05 09:05:01.025254+00' and created_at<='2026-09-12 05:05:00.174953+00'
+    AND NOT is_tournament AND hand_id IS NOT NULL
+), bbj_only AS MATERIALIZED (
+  SELECT b.table_id,md5('ca-hand:'||b.table_id||':'||b.hand_number)::uuid hand_id,b.amount
+  FROM public.bbj_contributions b
+  WHERE b.created_at>'2026-09-05 09:05:01.025254+00' and b.created_at<='2026-09-12 05:05:00.174953+00'
+    AND b.hand_id IS NOT NULL AND b.amount=0.01 AND b.hand_number IS NOT NULL
+), matches AS (
+  SELECT CASE
+      WHEN h.status='failed' THEN 'rejected settlement'
+      WHEN h.status IS NULL THEN 'no positive drop receipt'
+      WHEN n.rake_amount IS NULL AND h.rake=0 AND h.bbj=b.amount THEN 'jackpot only'
+      WHEN n.rake_amount IS NULL THEN 'drop without named booking'
+      WHEN n.rake_amount=h.rake AND n.bbj_contribution=h.bbj THEN 'matched'
+      ELSE 'different amounts' END AS kind,
+    coalesce(n.rake_amount,0)-coalesce(h.rake,0) AS rake_gap,
+    coalesce(n.bbj_contribution,CASE WHEN h.rake=0 AND b.amount=h.bbj THEN b.amount END,0)
+      -coalesce(h.bbj,0) AS bbj_gap
+  FROM hands h FULL JOIN named n USING(table_id,hand_id)
+  LEFT JOIN bbj_only b USING(table_id,hand_id)
+  JOIN public.tables t ON t.id=coalesce(h.table_id,n.table_id)
+  WHERE t.tournament_id IS NULL AND (h.status IS DISTINCT FROM 'failed' OR n.rake_amount IS NOT NULL)
+)
+SELECT kind,count(*) AS hands,sum(rake_gap) AS rake,sum(bbj_gap) AS bbj,
+ sum(rake_gap+bbj_gap) AS variance
+FROM matches GROUP BY kind ORDER BY kind;
+
 -- A later issuance raises both meter and register and cannot cancel the
 -- original unjournalled reduction. Match the later credits independently.
 -- Read only. Each row must resolve exactly once, no compensation is issued.
