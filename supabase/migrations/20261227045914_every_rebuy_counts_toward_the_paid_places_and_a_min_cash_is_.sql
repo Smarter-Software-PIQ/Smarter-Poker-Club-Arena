@@ -180,4 +180,53 @@ $n$]),
   END LOOP;
 END $callers$;
 
+-- Run the new bodies on a real upcoming event, reading only: the ladder pays 15
+-- percent of its entries, sums to 100.00 in order, and the provisional caller
+-- returns the same one. An event before the cutoff is not this function's.
+-- @probe-for: public.fn_ca_entry_payout_structure
+DO $probe$
+DECLARE
+  v_id uuid;
+  v_ladder jsonb;
+  v_entries int;
+BEGIN
+  SELECT t.id INTO v_id FROM public.tournaments t
+   WHERE t.start_time >= TIMESTAMPTZ '2026-12-27 18:00:00+00'
+     AND t.status = 'REGISTERING' AND t.tournament_type = 'MTT'
+     AND lower(COALESCE(t.variant, '')) NOT IN ('spin', 'sng', 'satellite')
+     AND t.satellite_target_id IS NULL AND t.satellite_target IS NULL
+     AND NOT COALESCE(t.is_premium_spin, false)
+     AND NOT COALESCE(t.prize_pool_finalized, false)
+     AND COALESCE(t.current_players, 0) > 0
+   ORDER BY t.current_players DESC LIMIT 1;
+  v_ladder := public.fn_ca_entry_payout_structure(COALESCE(v_id, gen_random_uuid()), 15);
+  IF v_id IS NOT NULL THEN
+    SELECT count(*) + COALESCE(sum(GREATEST(COALESCE(tp.rebuys, 0), 0)), 0) INTO v_entries
+      FROM public.tournament_players tp WHERE tp.tournament_id = v_id;
+    IF jsonb_array_length(v_ladder) IS DISTINCT FROM GREATEST(1, floor(v_entries * 0.15)::int)
+       OR (SELECT sum((e ->> 'percentage')::numeric) FROM jsonb_array_elements(v_ladder) e) <> 100
+       OR EXISTS (SELECT 1 FROM (
+            SELECT (e ->> 'percentage')::numeric AS pct,
+                   lag((e ->> 'percentage')::numeric) OVER (ORDER BY (e ->> 'place')::int) AS prev
+              FROM jsonb_array_elements(v_ladder) e) x WHERE pct > prev OR pct <= 0) THEN
+      RAISE EXCEPTION 'the entry ladder of % is wrong for % entries: %', v_id, v_entries, v_ladder;
+    END IF;
+    IF public.fn_ca_provisional_payout_structure(v_id) IS DISTINCT FROM v_ladder THEN
+      RAISE EXCEPTION 'the provisional ladder of % is not the entry ladder', v_id;
+    END IF;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.tournaments t
+              WHERE t.start_time BETWEEN now() - interval '2 days' AND TIMESTAMPTZ '2026-12-27 17:59:59+00'
+                AND public.fn_ca_entry_payout_structure(t.id, 15) IS NOT NULL) THEN
+    RAISE EXCEPTION 'an event before the cutoff was given the new ladder';
+  END IF;
+  IF public.fn_finalize_tournament_entry_pool_locked(gen_random_uuid(), 'probe', 'addon') ->> 'reason'
+     IS DISTINCT FROM 'not_found' THEN
+    RAISE EXCEPTION 'the entry close no longer answers for an unknown event';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
