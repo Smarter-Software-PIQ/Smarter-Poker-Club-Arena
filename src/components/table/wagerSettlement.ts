@@ -1,11 +1,6 @@
 import { chairBody, boxCentre } from '../../lib/seatOwnership';
 import type { CardBox } from '../../lib/protectedCardPlacement';
 import { tableRenderScale } from './avatarCrownBounds';
-import {
-  wagerAnchor,
-  retainedWagerCorrection,
-  type WagerAnchor,
-} from '../../lib/retainedWagerAnchor';
 import { rememberSlide } from './wagerClearance';
 import { clearDealerButton, clearSpot } from './dealerButtonClearance';
 
@@ -53,40 +48,6 @@ function step(bet: HTMLElement, dx: number, dy: number, scale: number, phone: bo
       `${(parseFloat(css.getPropertyValue(VARS[i])) || 0) + by / scale}px`
     )
   );
-}
-
-// A flex row recentres when its contribution changes or is collected. The
-// marker belongs to the chair, not the row. Remember its final clear centre,
-// including any correction made after the initial card/wager allocation.
-const puckSpots = new WeakMap<
-  HTMLElement,
-  { owner: string; width: number; height: number; anchor: WagerAnchor }
->();
-
-export function forgetPuck(bet: HTMLElement) {
-  puckSpots.delete(bet);
-}
-
-export function restoreRowPuck(scaler: HTMLElement, bet: HTMLElement) {
-  const spot = puckSpots.get(bet);
-  if (!spot) return;
-  const canvas = scaler.getBoundingClientRect();
-  const group = bet.closest<HTMLElement>('.seat__wager-group');
-  const box = bet.getBoundingClientRect();
-  if (!box.width || !box.height || !canvas.width) return;
-  if (
-    !group ||
-    getComputedStyle(group).display === 'contents' ||
-    spot.owner !== bet.closest('.seat')?.getAttribute('data-player-id') ||
-    spot.width !== canvas.width ||
-    spot.height !== canvas.height
-  ) {
-    forgetPuck(bet);
-    return;
-  }
-  const scale = tableRenderScale(scaler);
-  const { x, y } = retainedWagerCorrection(spot.anchor, box, canvas, scale);
-  if (x || y) step(bet, x * scale, y * scale, scale, false);
 }
 
 function settleBets(scaler: HTMLElement, phone: boolean): void {
@@ -145,9 +106,6 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     const sliver = phone && !puck ? 4 * scale : 0.5;
     const seat = bet.closest('.seat');
     const button = seat?.classList.contains('seat--hero') ? heroButton : [];
-    // The stack has now landed. Try the last painted marker position first,
-    // subject to the same ownership, pot and collision checks as a fresh one.
-    if (puck && !phone) restoreRowPuck(scaler, bet);
     const box = bet.getBoundingClientRect() as CardBox;
     const owner = chairs.find(({ chair }) => chair.contains(bet))?.body;
     if (!owner) continue;
@@ -216,17 +174,4 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
 export function settleTable(scaler: HTMLElement, phone = false): void {
   settleBets(scaler, phone);
   clearDealerButton(scaler, phone);
-  if (phone) return;
-  for (const bet of scaler.querySelectorAll<HTMLElement>('[data-wager-kind="all-in"]')) {
-    const owner = bet.closest('.seat')?.getAttribute('data-player-id');
-    const box = bet.getBoundingClientRect();
-    if (!owner || !box.width || !box.height) continue;
-    const canvas = scaler.getBoundingClientRect();
-    puckSpots.set(bet, {
-      owner,
-      width: canvas.width,
-      height: canvas.height,
-      anchor: wagerAnchor(box, canvas, tableRenderScale(scaler)),
-    });
-  }
 }

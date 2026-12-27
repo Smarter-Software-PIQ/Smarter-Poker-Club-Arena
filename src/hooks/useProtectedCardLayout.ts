@@ -1,6 +1,6 @@
 import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
 import { dealerSettledBox } from '../components/table/dealerButtonClearance';
-import { settleTable, forgetPuck, restoreRowPuck } from '../components/table/wagerSettlement';
+import { settleTable } from '../components/table/wagerSettlement';
 import { createLayoutPassBudget } from './layoutPassBudget';
 import { createFixedPoint, tablePicture } from './tablePicture';
 import {
@@ -375,7 +375,6 @@ export function useProtectedCardLayout(
       for (const bet of ownedTranslations.keys()) restoreTranslation(bet);
       ownedTranslations.clear();
       wagers().forEach((bet) => {
-        forgetPuck(bet);
         for (const name of ['--bet-offset-x', '--bet-offset-y', '--collect-dx', '--collect-dy'])
           bet.style.removeProperty(name);
       });
@@ -3461,7 +3460,26 @@ export function useProtectedCardLayout(
         if (type !== 'childList' || !(target instanceof Element)) continue;
         const row = target.closest('.seat__wager-group--allin');
         const puck = row?.querySelector<HTMLElement>('[data-wager-kind="all-in"]');
-        if (puck) restoreRowPuck(scaler, puck);
+        if (!puck) continue;
+        const stored = settled.current.wagers.get(puck);
+        if (!stored?.landed || !stored.translation || !sameWager(puck, stored)) continue;
+        // Clearance discards the previous row transform on the next pass.
+        // Measure without it now so that pass cannot undo half the correction.
+        puck.style.removeProperty('transform');
+        const box = puck.getBoundingClientRect();
+        if (!box.width || !box.height) continue;
+        const correction = retainedWagerCorrection(
+          stored.anchor,
+          box,
+          scaler.getBoundingClientRect(),
+          tableRenderScale(scaler)
+        );
+        if (!correction.x && !correction.y) continue;
+        stored.translation = [
+          stored.translation[0] + correction.x,
+          stored.translation[1] + correction.y,
+        ];
+        translateWager(puck, stored.translation);
       }
       placeInitialWagers();
       placeCapAllIn();
