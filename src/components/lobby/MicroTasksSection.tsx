@@ -91,6 +91,19 @@ export default function MicroTasksSection({
               {feed.streak.activeToday && (
                 <span className="micro-tasks-streak-pill__today">Active</span>
               )}
+              {(feed.streak.nextDailyDiamonds ?? 0) > 0 && (
+                <small>
+                  +{(feed.streak.nextDailyDiamonds ?? 0).toLocaleString('en-US')} Diamonds Each
+                  Further Day
+                </small>
+              )}
+              {(feed.streak.nextBonusDiamonds ?? 0) > 0 &&
+                (feed.streak.nextMilestoneDays ?? 0) > 0 && (
+                  <small>
+                    +{(feed.streak.nextBonusDiamonds ?? 0).toLocaleString('en-US')} Diamonds At{' '}
+                    {feed.streak.nextMilestoneDays} Days
+                  </small>
+                )}
             </span>
           )}
         </h2>
