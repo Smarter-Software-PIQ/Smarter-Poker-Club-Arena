@@ -161,7 +161,7 @@ describe('the squeeze on the board', () => {
     // reveal. The hold belongs to the viewer with `squeezeEligible`, and its
     // length is the player's ceiling, not the equity gate.
     const p = CARD_PRESENTATION_PROFILES.allIn;
-    expect(p.durationMs).toBe(ALL_IN_SQUEEZE_CEILING_MS);
+    expect(p.prepareMs + p.holdMs).toBe(ALL_IN_SQUEEZE_CEILING_MS);
     const { container, rerender } = render(
       <CommunityCards
         {...props()}
@@ -293,6 +293,39 @@ describe('the squeeze on the board', () => {
       vi.advanceTimersByTime(p.squeezeMs + 10);
     });
     expect(played).toContain('playCommunityCard');
+  });
+
+  it('keeps a squeeze local to the board, conceals the name and accepts a tap', () => {
+    const swipe = vi.fn();
+    const board = (river: boolean) => (
+      <div onTouchStart={swipe}>
+        <CommunityCards
+          {...props()}
+          cards={river ? BOARD : BOARD.slice(0, 4)}
+          stage={river ? 'river' : 'turn'}
+          slowReveal
+          squeezeEligible
+        />
+      </div>
+    );
+    const { container, rerender } = render(board(false));
+    rerender(board(true));
+    const card = riverCard(container)!;
+    const region = container.querySelector('[role="region"]')!;
+    expect.soft(region.getAttribute('aria-label')).toContain('Face Down');
+    fireEvent.touchStart(card);
+    expect.soft(swipe).not.toHaveBeenCalled();
+    const pointer = { pointerId: 1, pointerType: 'touch', clientX: 8, clientY: 10 };
+    fireEvent.pointerDown(card, pointer);
+    fireEvent.pointerCancel(window, pointer);
+    expect(card.dataset.rsHold).toBe('drag');
+    fireEvent.pointerDown(card, pointer);
+    fireEvent.pointerUp(window, pointer);
+    expect(card.dataset.rsHold).toBe('released');
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(region.getAttribute('aria-label')).not.toContain('Face Down');
   });
 
   it('a keyboard user opens the held card with Enter or Space (audit 2026-09-05)', () => {
