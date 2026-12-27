@@ -25,8 +25,10 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readSurface, recordedSurface } from '../scripts/ci/engine-database-surface.mjs';
 import {
   NON_ENGINE_DOMAIN_PATTERNS,
+  engineObjectsChanged,
   isNonEngineMigration,
 } from '../scripts/ci/non-engine-migration.mjs';
 import { mergeWindowVerdict, ordinaryMigrations } from '../scripts/ci/migration-merge-window.mjs';
@@ -192,30 +194,70 @@ COMMIT;
 `,
 };
 
-const ENGINE_OR_AMBIGUOUS_CASES: Record<string, string> = {
-  'digest plus an engine edit': REPORT_PATCH + 'ALTER TABLE public.tournaments ADD COLUMN x int;',
+/** The rule until December 27 held all of these: nothing here is the engine's. */
+const OUTSIDE_CASES: Record<string, string> = {
+  'generic SELECT 1': 'BEGIN;\nSELECT 1;\nCOMMIT;\n',
+  'standalone DO block': 'DO $$ BEGIN PERFORM 1; END $$;',
+  'unknown public table': 'CREATE TABLE IF NOT EXISTS public.mystery_table (id INT);',
+  'club figures the weekly invoices read':
+    'CREATE OR REPLACE FUNCTION public.ca_club_data_screen(p uuid) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;',
+  'the alert table the money checks write':
+    'ALTER TABLE public.operational_alert_events ADD COLUMN x int;',
   'digest plus a write inside its block': REPORT_PATCH.replace(
     'EXECUTE',
     'DELETE FROM public.tables; EXECUTE'
   ),
+  'a promo rule and its notice': `
+BEGIN;
+CREATE OR REPLACE FUNCTION public.fn_ca_promo_only_heater_scan() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN UPDATE public.hands SET id = id; END $$;
+INSERT INTO public.notifications (user_id) SELECT user_id FROM public.club_members;
+COMMIT;
+`,
+  'a rewrite of a report, proved with a throwaway row': `
+DO $edit$ DECLARE d text := pg_get_functiondef('public.fn_vip_funnel_report(date)'::regprocedure);
+BEGIN EXECUTE replace(d, 'a', 'b'); INSERT INTO public.tournaments (id) VALUES (gen_random_uuid());
+RAISE EXCEPTION 'undone'; EXCEPTION WHEN raise_exception THEN NULL; END $edit$;
+`,
+};
+
+const ENGINE_OR_AMBIGUOUS_CASES: Record<string, string> = {
+  'a function the engine calls, in a change about promos': `
+CREATE OR REPLACE FUNCTION public.fn_ca_promo_only_heater_scan() RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;
+CREATE OR REPLACE FUNCTION public.atomic_table_buyin(p uuid) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;
+`,
+  'an engine function rewritten from its own text': `
+DO $edit$ BEGIN EXECUTE replace(pg_get_functiondef('public.atomic_table_buyin(uuid)'::regprocedure), 'a', 'b'); END $edit$;
+`,
+  'an engine function named to a helper': `
+CREATE FUNCTION pg_temp.swap(p text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE pg_get_functiondef(p::regprocedure); END $$;
+SELECT pg_temp.swap('public.atomic_table_buyin(uuid)');
+`,
+  'functions found by a pattern': `
+DO $all$ DECLARE r record; BEGIN FOR r IN SELECT oid::regprocedure AS f FROM pg_proc WHERE proname LIKE 'fn_cash%' LOOP
+EXECUTE format('ALTER FUNCTION %s SET work_mem = %L', r.f, '64MB'); END LOOP; END $all$;
+`,
+  'rights taken from the engine': `REVOKE EXECUTE ON FUNCTION public.atomic_table_buyin(uuid) FROM service_role;`,
+  'a rule on a table of play': `CREATE TRIGGER t AFTER INSERT ON public.hand_history FOR EACH ROW EXECUTE FUNCTION public.fn_x();`,
+  'a link to a table of play': `CREATE TABLE public.notes (id int REFERENCES public.hand_history(id));`,
+  'a table renamed to one of the engine': `ALTER TABLE public.notes RENAME TO hand_history;`,
+  'a command hidden behind an escaped quote': String.raw`INSERT INTO public.notes VALUES (E'a\''); DROP TABLE public.hand_history; -- ');`,
+  'the freeze itself': `CREATE OR REPLACE FUNCTION public.fn_platform_frozen() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;`,
+  'a Horse switch turned on': `UPDATE public.ca_horse_style_switch SET state = 'on';`,
+  'a file nobody can read': `CREATE TABLE public.notes (note text DEFAULT 'open);`,
+  'digest plus an engine edit': REPORT_PATCH + 'ALTER TABLE public.tournaments ADD COLUMN x int;',
   'digest patched alongside another function': REPORT_PATCH.replace(
     'fn_sp_digest_promo_chips',
-    'fn_take_seat'
+    'atomic_table_buyin'
   ),
   'UI label on a game function':
     'CREATE FUNCTION public.fn_ui_move_chips() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;',
-  'generic SELECT 1': 'BEGIN;\nSELECT 1;\nCOMMIT;\n',
-  'standalone DO block': 'DO $$ BEGIN PERFORM 1; END $$;',
   'an alert class beside a change to how alerts are taken in': `
 BEGIN;
 INSERT INTO smarter_private.reliability_alert_classes (priority) VALUES (1);
 CREATE OR REPLACE FUNCTION smarter_private.reliability_classify(p text) RETURNS text LANGUAGE sql AS $$ SELECT p $$;
 COMMIT;
 `,
-  'club figures the weekly invoices read':
-    'CREATE OR REPLACE FUNCTION public.ca_club_data_screen(p uuid) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;',
-  'the alert table the money checks write':
-    'ALTER TABLE public.operational_alert_events ADD COLUMN x int;',
   'a report beside a money function': `
 CREATE OR REPLACE FUNCTION public.fn_vip_funnel_report() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;
 CREATE OR REPLACE FUNCTION public.fn_credit_and_log(p uuid) RETURNS void LANGUAGE plpgsql AS $$ BEGIN NULL; END; $$;
@@ -248,7 +290,6 @@ BEGIN EXECUTE s; END;
 $bad$;
 COMMIT;
 `,
-  'unknown public table': 'CREATE TABLE IF NOT EXISTS public.mystery_table (id INT);',
 };
 
 describe('non-engine migrations skip engine cutover wait across all 4 layers', () => {
@@ -318,6 +359,15 @@ describe('non-engine migrations skip engine cutover wait across all 4 layers', (
       expect(pyNonEngine[i], `Python should classify non-engine: ${label}`).toBe(true);
     });
 
+    const outside = Object.values(OUTSIDE_CASES);
+    const pyOutside = classifyPython(outside);
+    Object.keys(OUTSIDE_CASES).forEach((label, i) => {
+      expect(isNonEngineMigration(outside[i]), `JS holds what is not the engine's: ${label}`).toBe(
+        true
+      );
+      expect(pyOutside[i], `Python holds what is not the engine's: ${label}`).toBe(true);
+    });
+
     const engineLabels = Object.keys(ENGINE_OR_AMBIGUOUS_CASES);
     const engineSqls = Object.values(ENGINE_OR_AMBIGUOUS_CASES);
     const pyEngine = classifyPython(engineSqls);
@@ -325,6 +375,38 @@ describe('non-engine migrations skip engine cutover wait across all 4 layers', (
       expect(isNonEngineMigration(engineSqls[i]), `JS should fail closed: ${label}`).toBe(false);
       expect(pyEngine[i], `Python should fail closed: ${label}`).toBe(false);
     });
+  });
+
+  it('every name the engine uses is recorded, so a change to it waits', () => {
+    const recorded = recordedSurface()!;
+    const missing = readSurface(ROOT).filter((name: string) => !recorded.has(name));
+    expect(missing, 'run: node scripts/ci/engine-database-surface.mjs --write').toEqual([]);
+    for (const name of [
+      'atomic_table_buyin',
+      'hand_history',
+      'table_seats',
+      'tournaments',
+      'fn_ca_guarantee_funding',
+      'weekly_payout_next_round',
+    ])
+      expect(recorded.has(name), name).toBe(true);
+  });
+
+  it('both languages give one answer on the migrations of the last weeks, and most do not wait', () => {
+    const dir = join(ROOT, 'supabase/migrations');
+    const files = readdirSync(dir)
+      .filter((name) => name.endsWith('.sql'))
+      .sort()
+      .slice(-600);
+    const texts = files.map((name) => readFileSync(join(dir, name), 'utf8'));
+    const python = classifyPython(texts);
+    expect(files.filter((_, i) => isNonEngineMigration(texts[i]) !== python[i])).toEqual([]);
+    // The owner's order in one number.
+    expect(python.filter(Boolean).length / files.length).toBeGreaterThan(0.5);
+  });
+
+  it('a list that cannot be read lets nothing new through', () => {
+    expect(engineObjectsChanged('SELECT 1;', null)).toEqual(['?']);
   });
 
   it('admits every verified independent change at every minute, even during breaks and freezes', () => {

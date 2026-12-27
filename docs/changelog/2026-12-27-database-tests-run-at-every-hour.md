@@ -11,6 +11,10 @@ holds no lock and no state. It is built in a second by the compiler every runner
 refuses to pass when the clock did not move. History is still fetched at the real time, so a
 certificate cannot look out of date.
 
-**Database changes.** `isNonEngineMigration` and its Python twin know eleven more families: reports,
-offer cards and watch jobs. Each was checked in the live catalog. The law now fails when anything
-outside the list starts to use one of them.
+**Database changes.** Owner order: "ONLY FOR THE ENGINE CUT OVER ... REMOVE THE RESTRICTIONS FOR NORMAL CLUB
+ARENA MERGES THAT DO NOT TOUCH THE POKER ENGINE". The rule was a list of harmless names and everything else
+waited. Now a change waits only when it alters something the engine uses: a table, view or function that
+`server/src` names, a function a trigger runs on a table of play, what a release compares, or the release
+machinery. `scripts/ci/engine-database-surface.mjs --write` reads that list from the code. The engine release
+script leaves the same changes out of its comparison, and now also recognises a copy taken between two of
+them. Both programs give the same answer on all 8,245 migrations.
