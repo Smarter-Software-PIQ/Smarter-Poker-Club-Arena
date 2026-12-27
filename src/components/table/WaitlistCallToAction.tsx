@@ -95,6 +95,7 @@ export function WaitlistCallToAction({
     <button
       type="button"
       className="waitlist-cta"
+      data-lightning={lightning || undefined}
       data-on-list={onList ? 'true' : 'false'}
       onClick={onClick}
       aria-label={onList ? `${eyebrow}, ${title}` : `${eyebrow}. ${title}`}

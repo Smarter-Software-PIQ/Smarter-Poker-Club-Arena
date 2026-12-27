@@ -12,7 +12,8 @@ import { resolveVipStatus } from '../utils/vipStatus';
 import { reportError } from '../utils/errorReporter';
 import { useMasterBusBroadcastChannel } from './useMasterBusBroadcastChannel';
 import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
-import { applyDirectWalletSnapshot } from '../lib/walletLiveSync';
+import { applyDirectWalletSnapshot, subscribeDirectWalletSnapshots } from '../lib/walletLiveSync';
+import { paceWalletPushes } from '../lib/walletPushPace';
 
 type Domain = 'metadata' | 'settings' | 'diamonds';
 const DOMAINS: Domain[] = ['metadata', 'settings', 'diamonds'];
@@ -279,6 +280,28 @@ export function ProfileAccountSync() {
     };
   }, [announceScope, userId]);
 
+  /* A PUSHED BALANCE IS ALREADY ON SCREEN (2026-12-26). The snapshot carries the figures and
+     every tab applies them itself. What is left is the screens that show more than the figures
+     (statements, totals), which re-read when they hear BALANCE_UPDATED. A club owner's wallet
+     moves with nearly every hand: announced each time, and repeated by every tab to every other
+     tab, one owner's browser sent 18 requests a second and logged 343,000 events in a day. So
+     each tab tells only itself, at once and then at most every 5 seconds, and a hidden tab waits
+     until it is looked at. */
+  useEffect(() => {
+    if (!userId) return;
+    const pace = paceWalletPushes(() => {
+      if (useUserStore.getState().user?.id !== userId) return;
+      masterBus.emit('BALANCE_UPDATED', { source: 'profile-account-direct', userId }, true);
+    });
+    const stop = subscribeDirectWalletSnapshots((snapshot) => {
+      if (snapshot.userId === userId) pace.push();
+    });
+    return () => {
+      stop();
+      pace.stop();
+    };
+  }, [userId]);
+
   useMasterBusBroadcastChannel({
     channelName: userId ? `profile-account:${userId}` : null,
     event: 'account_changed',
@@ -307,7 +330,8 @@ export function ProfileAccountSync() {
         (typeof payload.tx_seq === 'string' || typeof payload.tx_seq === 'number')
       ) {
         const w = payload.wallet;
-        const accepted = applyDirectWalletSnapshot({
+        // Every tab hears it through subscribeDirectWalletSnapshots, this one included.
+        applyDirectWalletSnapshot({
           userId,
           clubId: payload.club_id.toLowerCase(),
           txSeq: payload.tx_seq,
@@ -330,12 +354,6 @@ export function ProfileAccountSync() {
             ...(Number.isFinite(Number(w.diamonds)) ? { diamonds: Number(w.diamonds) } : {}),
           },
         });
-        if (accepted) {
-          masterBus.emit('BALANCE_UPDATED', {
-            source: 'profile-account-direct',
-            userId,
-          });
-        }
       }
       if (!Array.isArray(payload.domains)) return;
       /* The database opened a Lightning pool session for this player

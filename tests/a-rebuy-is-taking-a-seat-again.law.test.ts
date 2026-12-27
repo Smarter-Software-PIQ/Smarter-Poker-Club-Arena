@@ -118,6 +118,7 @@ function table(opts: { rebuyTable?: string } = {}) {
     rebuyJustSucceededRef: { current: false },
     setRebuyProcessing: vi.fn(),
     setRebuyUnconfirmed: vi.fn(),
+    setRebuyRefusal: vi.fn(),
     tournamentService: {
       processRebuy: vi.fn(async () => ({
         success: true,
@@ -133,6 +134,7 @@ function table(opts: { rebuyTable?: string } = {}) {
     setLeaveAttentionSuppressed: vi.fn(),
     requestEngineSnapshot: vi.fn(),
     TournamentPurchaseNotSubmittedError: class extends Error {},
+    TournamentPromoRefusal: class extends Error {},
     platformFrozenMessage: () => null,
     // The card door.
     engineSnapshotRef: { current: null },

@@ -30,6 +30,7 @@ import DiamondWalletModal, { diamondTxLabel } from '../components/wallet/Diamond
 import './VIPPage.css';
 import '../components/ops/ArenaOps.css';
 import './VIPPageArena.css';
+import vipPanorama from '../components/lobby/console-art/vegas-fountains.webp';
 import PageSkeleton from '../components/common/PageSkeleton';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import RewardsOverlayPortal from '../components/rewards/RewardsOverlayPortal';
@@ -52,6 +53,17 @@ const FEATURE_ACRONYMS: Record<string, string> = {
 };
 
 const ALL_THROWABLES_ART = `${MEDIA_BASE}images/marketplace/throwables/all-throwables-access-v1-opt-v1.webp`;
+
+// The same purchase and benefit share an illustration, regardless of price or eligibility.
+const FEATURE_ART: Record<Exclude<VIPFeature, 'theme_unlock' | 'club_creation'>, string> = {
+  rabbit_hunt: `${MEDIA_BASE}rewards/daily-v2/rabbit.webp`,
+  show_stack_bb: `${MEDIA_BASE}assets/club-buttons/lobby/chrome-arena-mtt-v1/deepstack-opt-v1.webp`,
+  all_in_squeeze: `${MEDIA_BASE}rewards/daily-v2/boardlayout.webp`,
+  time_bank_seconds: `${MEDIA_BASE}rewards/daily-v2/legacy/Time-Bank.webp`,
+  throwable: ALL_THROWABLES_ART,
+  emoji_pack: `${MEDIA_BASE}rewards/daily-v2/reaction.webp`,
+  tag_pack: `${MEDIA_BASE}rewards/daily-v2/bookmark.webp`,
+};
 
 const formatFeatureName = (feature: string) =>
   feature
@@ -132,6 +144,7 @@ export default function VIPPage() {
     const perks: VIPPerk[] = [
       {
         id: 'rabbit',
+        artworkSrc: FEATURE_ART.rabbit_hunt,
         icon: 'rabbit',
         title: 'Rabbit Hunt',
         description: isLifetime
@@ -141,6 +154,7 @@ export default function VIPPage() {
       },
       {
         id: 'timebank',
+        artworkSrc: FEATURE_ART.time_bank_seconds,
         icon: 'timer',
         title: 'Time Bank',
         description: isLifetime
@@ -150,6 +164,7 @@ export default function VIPPage() {
       },
       {
         id: 'emojis',
+        artworkSrc: FEATURE_ART.emoji_pack,
         icon: 'chat',
         title: 'Emojis',
         description: isLifetime
@@ -159,6 +174,7 @@ export default function VIPPage() {
       },
       {
         id: 'tags',
+        artworkSrc: FEATURE_ART.tag_pack,
         icon: 'stats',
         title: 'Player Tags',
         description: isLifetime
@@ -178,6 +194,7 @@ export default function VIPPage() {
       },
       {
         id: 'stack',
+        artworkSrc: FEATURE_ART.show_stack_bb,
         icon: 'stats',
         title: 'Show Stack In Big Blinds',
         description: 'Included For Every Player',
@@ -185,6 +202,7 @@ export default function VIPPage() {
       },
       {
         id: 'offline',
+        artworkSrc: `${MEDIA_BASE}rewards/daily-v2/legacy/Streak-Shield.webp`,
         icon: 'settings',
         title: 'Offline Protection',
         description: 'Included For Every Player',
@@ -192,6 +210,7 @@ export default function VIPPage() {
       },
       {
         id: 'autobank',
+        artworkSrc: `${MEDIA_BASE}rewards/daily-v2/watch.webp`,
         icon: 'timer',
         title: 'Auto Time Bank',
         description: 'Included For Every Player',
@@ -203,6 +222,7 @@ export default function VIPPage() {
       perks.push(
         {
           id: 'table-cosmetics',
+          artworkSrc: `${MEDIA_BASE}rewards/daily-v2/carbonfelt.webp`,
           icon: 'settings',
           title: 'Table Skins And Backgrounds',
           description: 'All Cataloged Digital Options Included',
@@ -210,6 +230,7 @@ export default function VIPPage() {
         },
         {
           id: 'card-cosmetics',
+          artworkSrc: `${MEDIA_BASE}rewards/daily-v2/cobaltdeck.webp`,
           icon: 'spade',
           title: 'Card Backs And Dealer Buttons',
           description: 'All Cataloged Digital Options Included',
@@ -217,6 +238,7 @@ export default function VIPPage() {
         },
         {
           id: 'avatar-cosmetics',
+          artworkSrc: `${MEDIA_BASE}rewards/daily-v2/profilepin.webp`,
           icon: 'info',
           title: 'VIP Avatars, Frames, And Auras',
           description: 'All VIP-Only Digital Options Included',
@@ -493,6 +515,14 @@ export default function VIPPage() {
       <div className="vip-page arena-workspace">
         <ArenaWorkspaceHeader
           area="finance"
+          panoramaSrc={vipPanorama}
+          emblem={
+            <img
+              className="vip-membership-crown"
+              src={`${MEDIA_BASE}rewards/daily-v2/legacy/VIP-Bonus.webp`}
+              alt=""
+            />
+          }
           title="VIP Membership"
           summary="Manage Your Membership And Included Benefits."
         />
@@ -522,6 +552,14 @@ export default function VIPPage() {
     <div className="vip-page arena-workspace">
       <ArenaWorkspaceHeader
         area="finance"
+        panoramaSrc={vipPanorama}
+        emblem={
+          <img
+            className="vip-membership-crown"
+            src={`${MEDIA_BASE}rewards/daily-v2/legacy/VIP-Bonus.webp`}
+            alt=""
+          />
+        }
         title="VIP Membership"
         summary="Manage Your Membership And Included Benefits."
       />
@@ -700,6 +738,14 @@ export default function VIPPage() {
               .map(([feature, pricing]) => (
                 <div key={feature} className="purchase-card arena-ledger-row">
                   <div className="purchase-info">
+                    {FEATURE_ART[feature as keyof typeof FEATURE_ART] && (
+                      <img
+                        className="purchase-feature-art"
+                        src={FEATURE_ART[feature as keyof typeof FEATURE_ART]}
+                        alt=""
+                        decoding="async"
+                      />
+                    )}
                     <span className="purchase-name">{formatFeatureName(feature)}</span>
                     <span className="purchase-desc">{formatPopupText(pricing.description)}</span>
                   </div>

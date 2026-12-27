@@ -17,6 +17,20 @@
   gap: 12px;
   align-items: start;
 }
+/* Preserve the case and live ink. The image occupies only the copy area
+   and cannot obscure the links, badges, or focus targets. */
+.groups > section > .groupArt {
+  position: absolute;
+  z-index: 0;
+  top: 3px;
+  right: 3px;
+  width: 70%;
+  height: 96px;
+  object-fit: cover;
+  object-position: right center;
+  opacity: 0.42;
+  pointer-events: none;
+}
 .toolGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

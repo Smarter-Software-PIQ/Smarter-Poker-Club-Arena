@@ -8,7 +8,14 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { normalizeEarnOffer } from '../src/lib/earnDiamondsFeed';
+import {
+  listMicroTasks,
+  microTaskShownTime,
+  microTaskSuccessLine,
+  microTaskTimeLine,
+  normalizeEarnOffer,
+  readEarnFeedBundle,
+} from '../src/lib/earnDiamondsFeed';
 
 const feed = readFileSync('src/lib/earnDiamondsFeed.ts', 'utf8');
 const menu = readFileSync('src/components/lobby/MicroTasksMenu.tsx', 'utf8');
@@ -28,6 +35,82 @@ describe('LAW: Micro Tasks tell the truth', () => {
     });
     // A rating the server cannot tie to a player is not a rating.
     expect(offer({ rating: 5, ratingCount: 11 })).toMatchObject({ rating: null, ratingCount: 0 });
+  });
+
+  it('never shows a partner time as if it were measured, and never invents a missing time', () => {
+    const partner = offer({
+      estimatedMinutes: 12,
+      timeSource: 'partner',
+      timeLabel: 'Partner: 12 Min',
+    });
+    expect(microTaskShownTime(partner)).toBe('Partner: 12 Min');
+    expect(microTaskTimeLine(partner)).toContain('Partner: 12 Min');
+    expect(microTaskShownTime(partner)).not.toBe('12 Min');
+
+    const measured = offer({
+      estimatedMinutes: 12,
+      timeSource: 'measured',
+      timeLabel: '12 Min',
+    });
+    expect(microTaskShownTime(measured)).toBe('12 Min');
+    expect(microTaskShownTime(measured)).not.toMatch(/Partner/i);
+
+    const unknown = offer({ estimatedMinutes: 12, timeSource: 'unknown', timeLabel: '' });
+    expect(unknown.estimatedMinutes).toBeNull();
+    expect(microTaskShownTime(unknown)).toBe('');
+    expect(microTaskTimeLine(unknown)).toBe(unknown.categoryLabel);
+
+    const missing = offer();
+    expect(missing.estimatedMinutes).toBeNull();
+    expect(microTaskShownTime(missing)).toBe('');
+    expect(feed).not.toMatch(/FALLBACK_MINUTES|estimatedMinutes:\s*\d+/);
+    expect(card).toContain('microTaskTimeLine(offer)');
+    expect(card).toContain('microTaskSuccessLine(offer)');
+  });
+
+  it('shows a success label only when the server sent one, never from payout', () => {
+    expect(microTaskSuccessLine(offer({ payoutDiamonds: 9000 }))).toBe('');
+    expect(
+      microTaskSuccessLine(
+        offer({
+          payoutDiamonds: 9000,
+          successRate: 0.42,
+          successSource: 'measured',
+          successLabel: 'Measured: 42%',
+        })
+      )
+    ).toBe('Measured: 42%');
+    expect(feed).not.toMatch(/successLabel:\s*[`'"].*%/);
+    expect(card).not.toMatch(/payoutDiamonds[\s\S]{0,80}success/i);
+  });
+
+  it('keeps Highest Pay on advertised payoutDiamonds', () => {
+    const { offers } = readEarnFeedBundle({
+      offers: [
+        {
+          id: 'p:low',
+          provider: 'p',
+          title: 'Low Pay High Score',
+          payoutDiamonds: 20,
+          valueScore: 100,
+          effort: 'easy',
+        },
+        {
+          id: 'p:high',
+          provider: 'p',
+          title: 'High Pay Low Score',
+          payoutDiamonds: 500,
+          valueScore: 1,
+          effort: 'easy',
+        },
+      ],
+    });
+    expect(listMicroTasks(offers, { key: 'top' }).tasks.map((row) => row.id)).toEqual([
+      'p:high',
+      'p:low',
+    ]);
+    expect(feed).toContain('b.payoutDiamonds - a.payoutDiamonds');
+    expect(menu).toContain('b.payoutDiamonds - a.payoutDiamonds');
   });
 
   it('never fills a count or a clock to look busy', () => {

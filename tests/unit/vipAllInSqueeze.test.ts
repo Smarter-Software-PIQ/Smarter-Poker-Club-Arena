@@ -25,6 +25,7 @@ import { CardPresentationEngine } from '../../src/presentation/cardPresentation/
 import { CARD_PRESENTATION_PROFILES } from '../../src/presentation/cardPresentation/profiles';
 import { resolveCardAnimationProfile } from '../../src/presentation/cardPresentation/resolveProfile';
 import {
+  drawingDeadBeforeRiver,
   heroInTabledRunout,
   viewerMaySqueeze,
   boardMaySqueeze,
@@ -502,4 +503,55 @@ it('admits the tabled caller and shover before async equity, never a live side p
   const page = read('src/pages/TablePage.tsx');
   expect(page).toContain('slowReveal={tabledRunout || allInEquities.length > 0}');
   expect(page).toMatch(/heroInRunout =\s*tabledRunout \|\|/);
+});
+
+describe('a dead player gets a normal river independently of the caller', () => {
+  const board = ['Ah', 'Kd', 'Qc', 'Js', 'Ts'].map((code) => ({ rank: code[0], suit: code[1] }));
+  const dead = {
+    handNumber: 7,
+    userId: 'short',
+    exact: true,
+    equity: 0,
+    boardKey: 'Ahearts,Kdiamonds,Qclubs,Jspades',
+  };
+  const live = { ...dead, userId: 'caller', equity: 0.001 };
+  const allowed = {
+    heroAllIn: true,
+    isVip: true,
+    settingOn: true,
+    runItMultiple: false,
+    bombPot: false,
+  };
+  it('only skips the exact zero, even if a tiny positive share displays as zero', () => {
+    const entries = [dead, live];
+    expect(
+      viewerMaySqueeze({
+        ...allowed,
+        drawingDead: drawingDeadBeforeRiver(board, 7, 'short', entries),
+      })
+    ).toBe(false);
+    expect(
+      viewerMaySqueeze({
+        ...allowed,
+        drawingDead: drawingDeadBeforeRiver(board, 7, 'caller', entries),
+      })
+    ).toBe(true);
+    expect(
+      drawingDeadBeforeRiver(board, 7, 'short', [{ ...dead, boardKey: 'Ahearts,Kdiamonds,Qclubs' }])
+    ).toBe(true);
+  });
+  it('never uses the final winner, another hand, another board, unknown equity or a turn reveal', () => {
+    for (const change of [
+      { exact: false },
+      { handNumber: 6 },
+      { boardKey: dead.boardKey + ',Tspades' },
+      { boardKey: dead.boardKey + '|2hearts' },
+      { userId: 'other' },
+      { boardKey: 'Ahearts,Kdiamonds,Qclubs,2clubs' },
+    ]) {
+      expect(drawingDeadBeforeRiver(board, 7, 'short', [{ ...dead, ...change }])).toBe(false);
+    }
+    expect(drawingDeadBeforeRiver(board, 7, 'short', [])).toBe(false);
+    expect(drawingDeadBeforeRiver(board.slice(0, 4), 7, 'short', [dead])).toBe(false);
+  });
 });

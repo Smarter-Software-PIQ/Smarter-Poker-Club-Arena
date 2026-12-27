@@ -153,6 +153,7 @@ import { horseRebuyAllowance } from '../services/FreeBuy.js';
 import {
   horseChoosesTournamentRebuy,
   horseTournamentRebuyShareFor,
+  rebuyFieldIsThin,
 } from './horseTournamentRebuyChoice.js';
 import {
   reportHorseRebuyDecision,
@@ -1495,7 +1496,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           if (sweepStopped()) return;
 
           this.noteEliminationSweepStep('tryTournamentRebuys');
-          const { rebought, deferredUntil } = await this.tryTournamentRebuys(
+          const { rebought, deferredUntil, queued } = await this.tryTournamentRebuys(
             busted.map((b) => b.user_id),
             bustHandNumbers,
             bustOfferTimings
@@ -1697,6 +1698,11 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                   !this.horseRebuyPending?.has(JSON.stringify([b.user_id, hand]))
                 );
               });
+            }
+            // The same for a yes that is only waiting for a purchase slot: those
+            // ahead of it settle and wake the next pass (2026-12-27).
+            if (queued && queued.size > 0) {
+              busted = busted.filter((b) => !queued.has(b.user_id));
             }
             const nextDeadline = [...openUntilMs.values()].filter((ms) => ms > nowMs);
             if (nextDeadline.length > 0) {
@@ -3254,6 +3260,26 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
   /** Short-lived dedupe cache of settled (userId, bustHandNumber) purchase outcomes so concurrent sweeps or 2s retries never fire duplicate process_tournament_rebuy RPCs. */
   private horseRebuyResolved?: Map<string, { outcome: 'purchased' | 'declined'; atMs: number }>;
   private horseRebuyDiagnosticSeen?: Set<string>;
+  /** Busts answered yes because the field was thin when they were asked. */
+  private horseRebuyThinFieldYes?: Set<string>;
+
+  /** Is this field near its paid places? Null when it could not be read. */
+  private async readRebuyFieldIsThin(): Promise<boolean | null> {
+    try {
+      const { data, error } = await supabase.rpc('fn_ca_rebuy_field_depth', {
+        p_tournament_id: this.tournamentId,
+      });
+      if (error) throw error;
+      const thin = rebuyFieldIsThin(data);
+      if (thin === null) throw new Error('rebuy field depth is malformed');
+      return thin;
+    } catch (error) {
+      reportError(error, 'Tournament.rebuy_field_depth_unread', {
+        tournamentId: this.tournamentId,
+      });
+      return null;
+    }
+  }
   private horseRebuyInputAgain = false;
   private horseRebuyInputTimer: ReturnType<typeof setTimeout> | null = null;
   private horseRebuyInputTimerAtMs = Number.POSITIVE_INFINITY;
@@ -3429,14 +3455,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       for (const due of deferredUntil.values()) {
         if (nextDueAtMs === null || due < nextDueAtMs) nextDueAtMs = due;
       }
-      // A human's click is their own; only a horse that chose to rebuy, is
-      // due, and was not answered yet is worth asking again.
-      // Midway Free Buys draw at 90% (2026-11-04); every other event at 70%.
-      const rebuyShare = horseTournamentRebuyShareFor(this.tournamentCache);
+      // A human's click is their own. A horse that said no is answered, and
+      // one that is not due is deferred; any other is worth asking again.
       for (const userId of batch) {
-        if (!horses.has(userId) || answered.has(userId) || deferredUntil.has(userId)) continue;
-        const hand = handNumbers.get(userId);
-        if (horseChoosesTournamentRebuy(this.tournamentId, userId, hand, rebuyShare)) {
+        if (horses.has(userId) && !answered.has(userId) && !deferredUntil.has(userId)) {
           stillOpen = true;
         }
       }
@@ -3551,6 +3573,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     answered: Set<string>;
     horses: Set<string>;
     deferredUntil: Map<string, number>;
+    /** Willing horses whose purchase waits only for a free purchase slot. */
+    queued?: Set<string>;
     identificationUnproven?: boolean;
   }> {
     const rebought = new Set<string>();
@@ -3565,6 +3589,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     const answered = new Set<string>();
     /** The ids in this batch the profile read identified as horses. */
     const horses = new Set<string>();
+    const queued = new Set<string>();
     // The database maintenance trigger intentionally exempts service_role.
     // This manager uses that role, so the application boundary must freeze
     // before even identifying horses to charge. The durable decision deadline
@@ -3668,6 +3693,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // must not spend a different player's decision window. Bound in-flight
       // requests; the unchanged database transaction serializes money/seat locks.
       let nextHorse = 0;
+      // One read of the field for the whole batch, and only if a draw says no.
+      let fieldRead: Promise<boolean | null> | null = null;
+      const fieldIsThin = (): Promise<boolean | null> =>
+        (fieldRead ??= this.readRebuyFieldIsThin());
       const answer = async (h: { id: string }): Promise<void> => {
         if (!mayMutate()) return;
         const bustHandNumber = bustHandNumbers.get(h.id);
@@ -3678,13 +3707,36 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           return;
         }
         // Midway Free Buys draw at 90% (2026-11-04); every other event at 70%.
-        const choiceShare = horseTournamentRebuyShareFor(t);
-        const choice = horseChoosesTournamentRebuy(
+        let choiceShare = horseTournamentRebuyShareFor(t);
+        let choice = horseChoosesTournamentRebuy(
           this.tournamentId,
           h.id,
           bustHandNumber,
           choiceShare
         );
+        // A NO IS FINAL ONLY IN A DEEP FIELD (2026-12-27). Near the paid
+        // places every eligible bust buys back in. An unread field is not a
+        // deep one: the offer stays open and the field is read again.
+        const bustKey = JSON.stringify([h.id, bustHandNumber]);
+        const thinYes = (this.horseRebuyThinFieldYes ??= new Set());
+        if (!choice) {
+          const thin = thinYes.has(bustKey) || (await fieldIsThin());
+          if (!mayMutate()) return;
+          if (thin === null) {
+            this.requestUrgentEliminationSweepAfter(TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS);
+            return;
+          }
+          if (thin) {
+            // Kept for this bust, so its own rebuy count cannot flip it back.
+            if (thinYes.size >= TournamentManagerEliminations.HORSE_REBUY_RESOLVED_MAX_ENTRIES) {
+              const oldest = thinYes.values().next().value;
+              if (oldest !== undefined) thinYes.delete(oldest);
+            }
+            thinYes.add(bustKey);
+            choice = true;
+            choiceShare = 1;
+          }
+        }
         const timing = offerTimings.get(h.id);
         let dueAtMs: number | null = null;
         const diagnosticSeen = (this.horseRebuyDiagnosticSeen ??= new Set());
@@ -3724,7 +3776,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           // whole decision; the hashed 0..5 allowance would silently cut it
           // (an allowance-0 horse would never rebuy). Keep only the 5 upper
           // bound there when the event sets no max_rebuys, to bound drain.
-          if (used >= horseRebuyAllowance(h.id, this.tournamentId, t)) {
+          if (
+            used >= horseRebuyAllowance(h.id, this.tournamentId, t) &&
+            used >= horseRebuyAllowance(h.id, this.tournamentId, t, (await fieldIsThin()) !== false)
+          ) {
             await this.declineHorseRebuyOffer(h.id, mayMutate);
             answered.add(h.id);
             return;
@@ -3754,14 +3809,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           deferredUntil.set(h.id, dueAtMs);
           return;
         }
-        if (
-          timing?.promptUntilMs !== null &&
-          timing?.promptUntilMs !== undefined &&
-          Date.now() >= timing.promptUntilMs
-        ) {
-          diagnostic('expired');
-          return;
-        }
+        // THE CLOCK DOES NOT ANSWER FOR A WILLING HORSE (2026-12-27). A busy
+        // server used to reach this horse after its 30 seconds and send
+        // nothing, so a yes was recorded as a knockout. The purchase door takes
+        // an unrecorded bust while the event still sells rebuys, for everyone.
         const pending = (this.horseRebuyPending ??= new Map());
         const resolved = (this.horseRebuyResolved ??= new Map());
         const key = JSON.stringify([h.id, bustHandNumber]);
@@ -3806,6 +3857,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         }
         if (pending.size >= TournamentManagerEliminations.HORSE_REBUY_INPUT_CONCURRENCY) {
           diagnostic('capacity_deferred');
+          queued.add(h.id);
           return;
         }
         let startedAtMs: number | undefined;
@@ -3826,14 +3878,6 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                 // State can change between reservation and this queued callback.
                 // service_role is not protected by the ordinary database freeze trigger.
                 if (!mayMutate() || isMaintenanceFrozen()) return;
-                if (
-                  timing?.promptUntilMs !== null &&
-                  timing?.promptUntilMs !== undefined &&
-                  Date.now() >= timing.promptUntilMs
-                ) {
-                  diagnostic('expired');
-                  return;
-                }
                 startedAtMs = Date.now();
                 diagnostic('purchase_started', undefined, startedAtMs);
                 const request = {
@@ -3859,8 +3903,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                 // 500 ms lock bound (or whose player keys were busy) is refused
                 // with 55P03 TOURNAMENT_PURCHASE_PLAYER_BUSY before anything is
                 // written. It is the same idempotent request, so it is sent again
-                // in place, bounded, and only while the freeze gate, the
-                // mutation gate and the decision window still allow a purchase.
+                // in place, bounded, and only while the freeze gate and the
+                // mutation gate still allow a purchase.
                 if (isTournamentPurchasePlayerBusy(error)) {
                   ({ data, error } = await resendBusyTournamentPurchase(
                     { data, error },
@@ -3870,14 +3914,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                             supabase.rpc('process_tournament_rebuy', request)
                           )
                         : supabase.rpc('process_tournament_rebuy', request),
-                    () =>
-                      mayMutate() &&
-                      !isMaintenanceFrozen() &&
-                      !(
-                        timing?.promptUntilMs !== null &&
-                        timing?.promptUntilMs !== undefined &&
-                        Date.now() >= timing.promptUntilMs
-                      ),
+                    () => mayMutate() && !isMaintenanceFrozen(),
                     TournamentManagerEliminations.HORSE_REBUY_BUSY_RETRIES
                   ));
                 }
@@ -3991,7 +4028,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     } catch (err) {
       reportError(err, 'Tournament.tournament_rebuy_threw');
     }
-    return { rebought, answered, horses, deferredUntil };
+    return { rebought, answered, horses, deferredUntil, queued };
   }
 
   /**

@@ -28,6 +28,8 @@ import {
   readSavedMicroTaskIds,
   recordMicroTaskStart,
   rememberStartedMicroTask,
+  microTaskShownTime,
+  microTaskSuccessLine,
   microTaskTimeLine,
   reportedMicroTaskMinutes,
   savedMicroTasksStorageKey,
@@ -1175,6 +1177,140 @@ describe('screened feed is the only listing the client may show or start', () =>
         fetchImpl: gone as unknown as typeof fetch,
       })
     ).toMatchObject({ mode: 'refused', ended: true });
+  });
+});
+
+describe('measured and partner offer stats from the World Hub feed', () => {
+  const base = {
+    id: 'ogads:stats-1',
+    provider: 'ogads',
+    title: 'Harbor Merge',
+    category: 'games',
+    payoutDiamonds: 240,
+    clickUrl: 'https://ogads.com/click/stats-1',
+  };
+
+  it("keeps today's time and success behavior when the new fields are missing", () => {
+    const stated = normalizeEarnOffer({ ...base, estimatedMinutes: 12 })!;
+    expect(stated.estimatedMinutes).toBe(12);
+    expect(stated.timeSource).toBeUndefined();
+    expect(stated.successLabel).toBeUndefined();
+    expect(microTaskTimeLine(stated)).toBe('Games · 12 Min');
+    expect(microTaskSuccessLine(stated)).toBe('');
+
+    const silent = normalizeEarnOffer({ ...base, estimatedMinutes: null, conversion: null })!;
+    expect(silent.estimatedMinutes).toBeNull();
+    expect(silent.conversion).toBeNull();
+    expect(microTaskTimeLine(silent)).toBe('Games');
+    expect(microTaskSuccessLine(silent)).toBe('');
+    expect(silent.description).not.toMatch(/\bmin/i);
+  });
+
+  it('shows a partner time as the partner figure, never as a measured time', () => {
+    const partner = normalizeEarnOffer({
+      ...base,
+      estimatedMinutes: 12,
+      timeSource: 'partner',
+      timeLabel: 'Partner: 12 Min',
+    })!;
+    expect(microTaskShownTime(partner)).toBe('Partner: 12 Min');
+    expect(microTaskTimeLine(partner)).toBe('Games · Partner: 12 Min');
+    expect(microTaskShownTime(partner)).toMatch(/Partner/);
+    expect(microTaskShownTime(partner)).not.toBe('12 Min');
+  });
+
+  it('shows a measured time without calling it a partner estimate', () => {
+    const measured = normalizeEarnOffer({
+      ...base,
+      estimatedMinutes: 12,
+      timeSource: 'measured',
+      timeLabel: '12 Min',
+    })!;
+    expect(microTaskShownTime(measured)).toBe('12 Min');
+    expect(microTaskTimeLine(measured)).toBe('Games · 12 Min');
+    expect(microTaskShownTime(measured)).not.toMatch(/Partner/i);
+  });
+
+  it('shows no time when the source is unknown, and never invents a missing time', () => {
+    const unknown = normalizeEarnOffer({
+      ...base,
+      estimatedMinutes: 12,
+      timeSource: 'unknown',
+      timeLabel: '',
+    })!;
+    expect(unknown.estimatedMinutes).toBeNull();
+    expect(microTaskShownTime(unknown)).toBe('');
+    expect(microTaskTimeLine(unknown)).toBe('Games');
+
+    const missing = normalizeEarnOffer({ ...base })!;
+    expect(missing.estimatedMinutes).toBeNull();
+    expect(microTaskShownTime(missing)).toBe('');
+  });
+
+  it('shows the server success label and never invents a rate from payout', () => {
+    const labeled = normalizeEarnOffer({
+      ...base,
+      payoutDiamonds: 9000,
+      successRate: 0.42,
+      successSource: 'measured',
+      successLabel: 'Measured: 42%',
+    })!;
+    expect(labeled.successRate).toBe(0.42);
+    expect(microTaskSuccessLine(labeled)).toBe('Measured: 42%');
+
+    const unlabeled = normalizeEarnOffer({
+      ...base,
+      payoutDiamonds: 9000,
+      conversion: null,
+    })!;
+    expect(unlabeled.successRate).toBeUndefined();
+    expect(microTaskSuccessLine(unlabeled)).toBe('');
+    expect(microTaskSuccessLine(unlabeled)).not.toMatch(/%/);
+  });
+
+  it('keeps Highest Pay on advertised payoutDiamonds and Recommended on serverRank', () => {
+    const { offers } = readEarnFeedBundle({
+      offers: [
+        {
+          ...base,
+          id: 'ogads:cheap',
+          title: 'Cheap High Score',
+          payoutDiamonds: 40,
+          valueScore: 99,
+          serverRank: 2,
+          effort: 'easy',
+        },
+        {
+          ...base,
+          id: 'ogads:rich',
+          title: 'Rich Low Score',
+          payoutDiamonds: 800,
+          valueScore: 1,
+          serverRank: 1,
+          effort: 'easy',
+        },
+        {
+          ...base,
+          id: 'ogads:mid',
+          title: 'Mid Rank',
+          payoutDiamonds: 200,
+          valueScore: 50,
+          serverRank: 0,
+          effort: 'easy',
+        },
+      ],
+    });
+    expect(listMicroTasks(offers, { key: 'top' }).tasks.map((offer) => offer.id)).toEqual([
+      'ogads:rich',
+      'ogads:mid',
+      'ogads:cheap',
+    ]);
+    expect(listMicroTasks(offers, { key: 'easy' }).tasks.map((offer) => offer.id)).toEqual([
+      'ogads:mid',
+      'ogads:rich',
+      'ogads:cheap',
+    ]);
+    expect(offers.find((offer) => offer.id === 'ogads:rich')?.payoutDiamonds).toBe(800);
   });
 });
 

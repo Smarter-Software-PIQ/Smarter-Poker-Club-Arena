@@ -7,23 +7,54 @@
 // <path> is a repository path. `#<region>` limits the item to the lines between the markers
 // `// graded-region:<region>:begin` and `// graded-region:<region>:end` in that file (for a call site inside a large
 // shared file). The hash is over the listed items in the order written: for each item its name, a newline, its
-// normalised text and a newline. Normalised = every line trimmed, blank lines and comment-only lines dropped (a line
-// that starts with `//`, `/*`, `*` or `*/` AND holds nothing but comment: see normaliseGradedSource), so a comment or
-// formatting edit does not stale a grade and any change of code does.
+// normalised text and a newline. Normalised = the lines the compiler holds code on (the file is parsed with the
+// repository's TypeScript: see gradedSourceLines), each trimmed; a line with nothing but comment or white space is
+// dropped, so a comment or formatting edit does not stale a grade and any change of code does.
 //
 // tests/an-authority-doc-grade-is-not-older-than-its-code.law.test.ts recomputes the hash. A doc that still says
 // "Evidence MET" while its graded source has changed fails the build: re-grade and write the new line, or change the
 // doc to "Evidence NOT MET". Print a line with: node scripts/ops/horse-option-graded-code.mjs <item> [<item> ...]
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
+
+/**
+ * TYPESCRIPT IS LOADED WHEN A HASH IS COMPUTED, NEVER WHEN A TOOL STARTS (review31 on N08, 2026-12-26). The switch
+ * tool, the error reader, the shadow watch, the preflight and the early check all import this file; with a static
+ * import none of them started in a checkout without node_modules, and the switch tool is how an option is turned OFF
+ * (which computes no graded hash). tests/unit/horseOpsToolsStartWithoutTypescript.test.ts holds it.
+ */
+let loadedTypescript = null;
+function typescript() {
+  if (loadedTypescript) return loadedTypescript;
+  try {
+    loadedTypescript = createRequire(import.meta.url)('typescript');
+  } catch (e) {
+    throw new Error(
+      `the graded-code hash needs the repository's "typescript" package and it cannot be loaded here (${e?.code ?? e?.message ?? e}): run npm ci at the repository root. Turning an option off does not need it.`
+    );
+  }
+  return loadedTypescript;
+}
 
 export const GRADED_CODE_UNPINNED_FILE = 'docs/horse-option-graded-code-unpinned.json';
 const LINE =
   /^- Graded-Code: sha256 ([0-9a-f]{64}); files ([^;]+); graded (\d{4}-\d{2}-\d{2}) on ([0-9a-f]{7,40})\b.*$/m;
 
-/** The Graded-Code line of a doc: { sha256, items, graded, commit }, or null when it has none (or a malformed one). */
+/** How many lines of a doc start like a Graded-Code line (well formed or not). */
+export function gradedCodeLineCount(text) {
+  return (String(text ?? '').match(/^- Graded-Code:/gm) ?? []).length;
+}
+
+/**
+ * The Graded-Code line of a doc: { sha256, items, graded, commit }, or null when it has none, a malformed one, or
+ * MORE THAN ONE. One doc states one grade: with two lines only the first was ever read, so a second line could say
+ * anything (or the first could be a decoy over a few untouched files) and nothing compared it with the tree
+ * (review31, 2026-12-26). A doc with two lines now has no readable line at all: a doc that says MET over it is stale.
+ */
 export function parseGradedCode(text) {
+  if (gradedCodeLineCount(text) > 1) return null;
   const m = LINE.exec(String(text ?? ''));
   if (!m) return null;
   const items = m[2]
@@ -39,19 +70,9 @@ export function hasGradedCodeLine(text) {
 }
 
 /**
- * CODE BEHIND A COMMENT TOKEN IS CODE (review29 / sat29, 2026-12-26).
- *
- * Until then a line was dropped whenever it STARTED with `//`, `/*`, `*` or `*\/`. So `/**\/ playersLeft = 1;` was a
- * "comment" in every graded file: the line could be added to the decision source of an option that is ON and the hash,
- * this law and the early check all stayed green (none existed: 0 such lines in the 46 graded files, 94,705 lines).
- * A line that starts with a comment token is now dropped only when it holds nothing else:
- *   - `/* ... *\/ code`, `*\/ code` and `* ... *\/ code` are code (the whole trimmed line is hashed);
- *   - a `*` line is a comment only inside a block comment that a line-leading `/*` opened and nothing closed yet;
- *     anywhere else it is code (a continued multiplication, or anything dressed as one).
- * Nothing that was hashed before is dropped now: a line the old rule kept is still kept, byte for byte, so every
- * Graded-Code line written before the change recomputes to the same sha256 (pinned by the law's own cases).
- * What this does not see: a block comment opened in the MIDDLE of a code line (the following `*` lines then count as
- * code: a comment edit there stales a grade, which is the safe side), and text inside a template literal.
+ * (History: on 2026-12-26 a first repair kept the line rule and taught it that code behind a leading comment token is
+ * code; the same day the rule was replaced by the parser below. docs/horse-root-causes.d/
+ * a-change-to-graded-code-was-named-late-and-without-a-way-out.md has the three rounds.)
  */
 /**
  * A LINE ENDS WHERE JAVASCRIPT SAYS IT ENDS (review29 round 2 / sat29, 2026-12-26).
@@ -71,75 +92,305 @@ export function splitSourceLines(text) {
   return String(text).split(SOURCE_LINE_END);
 }
 
-function codeAfterComments(rest, state) {
-  let s = rest.trim();
-  for (;;) {
-    if (s === '' || s.startsWith('//')) return false;
-    if (!s.startsWith('/*')) return true;
-    const e = s.indexOf('*/', 2);
-    if (e < 0) {
-      state.open = true;
-      return false;
-    }
-    s = s.slice(e + 2).trim();
-  }
+/**
+ * THE HASH COVERS WHAT THE COMPILER TREATS AS CODE (n08, PLO lead-27, 2026-12-26).
+ *
+ * Until then "comment or code" was decided line by line from how a line starts, with a little state. Three review
+ * rounds each found a line the rule read differently from the compiler, and the last family could not be closed by
+ * another line rule:
+ *   - GRADED CODE COMMENTED OUT. A line inside a block comment that did not start with a star was hashed as code (so
+ *     that prose in old comments kept its hash). Putting a `/*` line before a graded line and a `*\/` line after it,
+ *     or ONE added `/*` or `/**` line that the next JSDoc block closes, removed the line from the program and left the
+ *     sha256 where it was (review29 N08, review31 V1 to V3).
+ *   - a `//` line added inside a multi-line template literal was dropped as a comment while it changed the string;
+ *   - `// *\/ code /*` inside a block comment that opened in the middle of a code line was dropped while `code` ran.
+ * The file is now PARSED with the repository's own TypeScript (ts.createSourceFile; a scanner alone cannot tell a
+ * regular expression from a division, and `/[/*]/` would open a comment for it). A character is code when it belongs
+ * to a token of the syntax tree: an identifier, a keyword, a literal, a template part, punctuation. Comments, JSDoc
+ * and white space belong to none. A LINE is hashed when it holds at least one character of a token:
+ *   - the line is hashed trimmed, as before, trailing comment included (so every line the old rule hashed for a
+ *     reason the compiler agrees with hashes to the same text);
+ *   - a line that begins INSIDE a token (the later lines of a template literal) is hashed exactly as written, blank
+ *     ones included: its white space is part of the string;
+ *   - a line inside a block comment is never hashed, whatever it starts with: this is the one deliberate change of
+ *     what is hashed, and it moves the hash of files that hold comment prose without leading stars.
+ * A file that does not parse cannot be graded code: the item is an error (a doc that says MET over it is stale).
+ * Only TypeScript / JavaScript and JSON files can be named on a line; any other extension is an error until this
+ * function is taught its comments. A JSON file must be JSON to JSON.parse too (TypeScript accepts comments in it).
+ *
+ * THE PROPERTY (review31 on N08, 2026-12-26): TWO VERSIONS WITH THE SAME HASH HAVE THE SAME TOKENS. Choosing which
+ * LINES to hash is not enough: a line is hashed with its comments, and one `/*` added above
+ * `x = 2; /* note *\/ out.push(x);` comments out the front half of a line that still holds a token, so the same line
+ * was hashed for another program (A1 to A5); and the trimmed first line of a template literal hid spaces that are in
+ * the string (B1, B3). So the text to be hashed is READ BACK (`tokensOfHashedText`, a fixed function of that text
+ * alone) and compared with the tokens the compiler holds for the lines it came from:
+ *   - it gives the same tokens (every graded file today): the text is hashed as always. Then the tokens ARE a
+ *     function of the hashed text, and equal text means equal tokens;
+ *   - it does not (a comment or a string crosses the lines in a way the text does not show, or the reader is not
+ *     clever enough): the tokens themselves are hashed, in a form no hashed text can take (gradedCodeHash).
+ * Either way the hash determines the tokens, by construction and not by a list of cases. A token here is its text,
+ * its class (template part, string, number, regular expression, JSX text, anything else) and whether a line ends
+ * before it (`return` / value). For a whole file that is everything the parser reads except comments. For a region
+ * it is the tokens between the markers; what stands outside is not in the hash, by design. Not covered: a comment
+ * that instructs the compiler (`@jsx`, `@ts-nocheck`); no graded file is .tsx or .jsx.
+ */
+const SCRIPT_KINDS = [
+  [/\.tsx$/, 'TSX'],
+  [/\.jsx$/, 'JSX'],
+  [/\.(ts|mts|cts)$/, 'TS'],
+  [/\.(js|mjs|cjs)$/, 'JS'],
+  [/\.json$/, 'JSON'],
+];
+function scriptKindOf(path) {
+  const hit = SCRIPT_KINDS.find(([re]) => re.test(path));
+  if (!hit)
+    throw new Error(
+      `${path}: only TypeScript, JavaScript and JSON files can be graded code (the hash reads comments with the TypeScript parser)`
+    );
+  return typescript().ScriptKind[hit[1]];
 }
 
-export function normaliseGradedSource(text) {
-  const state = { open: false };
-  const kept = [];
-  for (const raw of splitSourceLines(text)) {
-    const l = raw.trim();
-    if (l === '') continue;
-    const comment = /^(\/\/|\/\*|\*\/|\*)/.test(l);
-    let code = !comment;
-    if (state.open) {
-      const e = l.indexOf('*/');
-      if (e >= 0) {
-        state.open = false;
-        if (codeAfterComments(l.slice(e + 2), state)) code = true;
-      }
-    } else if (l.startsWith('//')) {
-      code = false;
-    } else if (l.startsWith('/*')) {
-      const e = l.indexOf('*/', 2);
-      if (e < 0) state.open = true;
-      else if (codeAfterComments(l.slice(e + 2), state)) code = true;
-    } else if (l.startsWith('*')) {
-      code = true;
-    }
-    if (code) kept.push(l);
+const LINE_END_BETWEEN = new RegExp(SOURCE_LINE_END.source);
+/** Words after which a `/` opens a regular expression; after any other word it divides. */
+const REGEX_AFTER = new Set(
+  'return typeof case in of instanceof new delete void throw else do await yield'.split(' ')
+);
+function tokenClass(ts, kind) {
+  const K = ts.SyntaxKind;
+  if (kind >= K.NoSubstitutionTemplateLiteral && kind <= K.TemplateTail) return 'template';
+  if (kind === K.StringLiteral) return 'string';
+  if (kind === K.NumericLiteral || kind === K.BigIntLiteral) return 'number';
+  if (kind === K.RegularExpressionLiteral) return 'regex';
+  if (kind === K.JsxText || kind === K.JsxTextAllWhiteSpaces) return 'jsx';
+  return '';
+}
+/**
+ * [{ cls, text, start, end }] in source order -> [[cls, text, lineEndBefore]]. Two notes: CR LF and CR inside a
+ * token are one line feed, as the language reads them in a template; and `>` characters that touch are one token
+ * here (`>>`, `>=`): whether they close two type lists or shift is the parser's reading of the same tokens.
+ */
+function tokenStream(source, tokens) {
+  const out = [];
+  let end = -1;
+  for (const t of tokens) {
+    const text = t.text.replace(/\r\n?/g, '\n');
+    const last = out[out.length - 1];
+    if (last && t.start === end && last[0] === '' && /^>+$/.test(last[1]) && /^[>=]/.test(text))
+      last[1] += text;
+    else
+      out.push([t.cls, text, out.length > 0 && LINE_END_BETWEEN.test(source.slice(end, t.start))]);
+    end = t.end;
   }
-  return kept.join('\n');
+  return out;
+}
+/**
+ * The tokens a hashed text reads as: a fixed function of the text ALONE. It need not be right about every program
+ * (a `/` after `)` is taken as a division): where it differs from the compiler the tokens are hashed instead.
+ */
+function tokensOfHashedText(text) {
+  const ts = typescript();
+  const K = ts.SyntaxKind;
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, text);
+  const tokens = [];
+  const braces = []; // true: this brace is a template's `${`
+  let operand = false; // the token before ends a value: a `/` divides
+  for (let kind = scanner.scan(); kind !== K.EndOfFileToken; kind = scanner.scan()) {
+    if ((kind === K.SlashToken || kind === K.SlashEqualsToken) && !operand)
+      kind = scanner.reScanSlashToken();
+    if (kind === K.CloseBraceToken && braces.pop() === true) {
+      kind = scanner.reScanTemplateToken(false);
+      if (kind === K.TemplateMiddle) braces.push(true);
+    } else if (kind === K.OpenBraceToken) braces.push(false);
+    else if (kind === K.TemplateHead) braces.push(true);
+    const start = scanner.getTokenStart();
+    const end = scanner.getTokenEnd();
+    const word = text.slice(start, end);
+    tokens.push({ cls: tokenClass(ts, kind), text: word, start, end });
+    if (kind === K.ExclamationToken) continue; // `x! / 2` divides, `!/re/` does not
+    operand =
+      (kind >= K.NumericLiteral && kind <= K.NoSubstitutionTemplateLiteral) ||
+      kind === K.TemplateTail ||
+      kind === K.PrivateIdentifier ||
+      kind === K.CloseParenToken ||
+      kind === K.CloseBracketToken ||
+      kind === K.CloseBraceToken ||
+      kind === K.PlusPlusToken ||
+      kind === K.MinusMinusToken ||
+      (kind >= K.Identifier && !REGEX_AFTER.has(word));
+  }
+  return tokenStream(text, tokens);
 }
 
-/** The text of one item (`path` or `path#region`), normalised. Throws when the file or the region is missing. */
-export function gradedItemText(item, read) {
+/** [start, end) of every line of `text`, split where the language ends a line. */
+function lineRanges(text) {
+  const out = [];
+  const re = new RegExp(SOURCE_LINE_END.source, 'g');
+  let start = 0;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    out.push([start, m.index]);
+    start = m.index + m[0].length;
+  }
+  out.push([start, text.length]);
+  return out;
+}
+
+/**
+ * The lines of a source the compiler holds code on. Returns { lines: [{ n, text, code, blockComment }] } for EVERY
+ * line (n from 0): `code` is true when the line holds a character of a token, `text` is what is hashed for it, and
+ * `blockComment` is true when the line's first character that is not white space lies inside a block comment.
+ * `tokensBetween(after, before)` gives the tokens of the lines between two line numbers. Throws when the file does not
+ * parse or its type is not known.
+ */
+export function gradedSourceLines(text, path = 'source.ts') {
+  const source = String(text);
+  const kind = scriptKindOf(path);
+  const ts = typescript();
+  const sf = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, false, kind);
+  const errors = sf.parseDiagnostics ?? [];
+  if (errors.length > 0) {
+    const first = errors[0];
+    const where = sf.getLineAndCharacterOfPosition(first.start ?? 0);
+    throw new Error(
+      `${path} does not parse (${errors.length} syntax error(s); first at line ${where.line + 1}: ${ts.flattenDiagnosticMessageText(first.messageText, ' ')}): a file the compiler refuses cannot be graded code`
+    );
+  }
+  if (kind === ts.ScriptKind.JSON) {
+    try {
+      JSON.parse(source);
+    } catch (e) {
+      throw new Error(`${path} does not parse as JSON (${e.message}): it cannot be graded code`);
+    }
+  }
+  // every token of the tree, in source order
+  const tokens = [];
+  const stack = [sf];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode)
+      continue;
+    const children = node.getChildren(sf);
+    if (children.length === 0) {
+      if (node.kind === ts.SyntaxKind.EndOfFileToken) continue;
+      const start = node.getStart(sf, false);
+      const end = node.getEnd();
+      if (end > start) tokens.push([start, end, tokenClass(ts, node.kind)]);
+      continue;
+    }
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+  }
+  tokens.sort((a, b) => a[0] - b[0]);
+  // block comments: scanned in the gaps between tokens, where only white space and comments can be
+  const blocks = [];
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard);
+  let from = 0;
+  for (const [start, end] of [...tokens, [source.length, source.length]]) {
+    if (start > from) {
+      scanner.setText(source, from, start - from);
+      for (let t = scanner.scan(); t !== ts.SyntaxKind.EndOfFileToken; t = scanner.scan())
+        if (t === ts.SyntaxKind.MultiLineCommentTrivia)
+          blocks.push([scanner.getTokenStart(), scanner.getTokenEnd()]);
+    }
+    from = Math.max(from, end);
+  }
+  const lines = [];
+  let ti = 0;
+  let bi = 0;
+  lineRanges(source).forEach(([ls, le], n) => {
+    while (ti < tokens.length && tokens[ti][1] <= ls) ti++;
+    const token = ti < tokens.length && tokens[ti][0] < Math.max(le, ls + 1) ? tokens[ti] : null;
+    const inside = token !== null && token[0] < ls && token[1] > ls;
+    // an empty line holds code only when a token runs through it
+    const code = token !== null && (inside || token[0] < le);
+    const raw = source.slice(ls, le);
+    let hashed = raw.trim();
+    if (inside) hashed = token[1] <= le ? raw.trimEnd() : raw;
+    const first = ls + (raw.length - raw.trimStart().length);
+    while (bi < blocks.length && blocks[bi][1] <= first) bi++;
+    const blockComment =
+      !code && bi < blocks.length && blocks[bi][0] < first && first < blocks[bi][1];
+    lines.push({ n, text: hashed, code, blockComment });
+  });
+  /** The tokens on the lines after `after` and before `before`. */
+  const tokensBetween = (after, before) => {
+    const ranges = lineRanges(source);
+    const lo = after < 0 ? 0 : ranges[after][1];
+    const hi = before >= ranges.length ? source.length : ranges[before][0];
+    return tokenStream(
+      source,
+      tokens
+        .filter(([a, b]) => a >= lo && b <= hi)
+        .map(([a, b, cls]) => ({ cls, text: source.slice(a, b), start: a, end: b }))
+    );
+  };
+  return { lines, tokensBetween };
+}
+
+/** The hashed text of a whole source: its code lines, one per line. `path` says how to parse it (default: TypeScript). */
+export function normaliseGradedSource(text, path = 'source.ts') {
+  return gradedSourceLines(text, path)
+    .lines.filter((l) => l.code)
+    .map((l) => l.text)
+    .join('\n');
+}
+
+/**
+ * One item (`path` or `path#region`): { text, tokens }. `text` is its normalised text; `tokens` is null when that text
+ * gives the item's tokens back (THE PROPERTY above), else the tokens. Throws when the file or the region is missing.
+ */
+export function gradedItem(item, read) {
   const [path, region] = item.split('#');
-  const text = read(path);
-  if (region === undefined) return normaliseGradedSource(text);
+  const { lines, tokensBetween } = gradedSourceLines(read(path), path);
+  const between = (from, to) => {
+    const text = lines
+      .filter((l) => l.code && l.n > from && l.n < to)
+      .map((l) => l.text)
+      .join('\n');
+    const tokens = tokensBetween(from, to);
+    const readBack = JSON.stringify(tokensOfHashedText(text)) === JSON.stringify(tokens);
+    return { text, tokens: readBack ? null : tokens };
+  };
+  if (region === undefined) return between(-1, lines.length);
   const begin = `// graded-region:${region}:begin`;
   const end = `// graded-region:${region}:end`;
-  const lines = splitSourceLines(text);
-  const a = lines.findIndex((l) => l.trim() === begin);
-  const b = lines.findIndex((l) => l.trim() === end);
-  if (a < 0 || b < 0 || b <= a)
+  // a marker is a line comment of its own: not text inside a string, and not a line of a block comment
+  const marked = (marker) =>
+    lines.filter((l) => !l.code && !l.blockComment && l.text === marker).map((l) => l.n);
+  const as = marked(begin);
+  const bs = marked(end);
+  if (as.length === 0 || bs.length === 0 || (as.length === 1 && bs.length === 1 && bs[0] <= as[0]))
     throw new Error(
       `graded region "${region}" not found (or empty) in ${path}: expected "${begin}" ... "${end}"`
     );
-  if (
-    lines.filter((l) => l.trim() === begin).length !== 1 ||
-    lines.filter((l) => l.trim() === end).length !== 1
-  )
+  if (as.length !== 1 || bs.length !== 1)
     throw new Error(`graded region "${region}" is marked more than once in ${path}`);
-  const body = normaliseGradedSource(lines.slice(a + 1, b).join('\n'));
-  if (body === '') throw new Error(`graded region "${region}" in ${path} holds no code`);
+  const body = between(as[0], bs[0]);
+  if (body.text === '') throw new Error(`graded region "${region}" in ${path} holds no code`);
   return body;
 }
 
+/** The normalised text of one item. Two items with the same text can still hash differently: see gradedItem. */
+export function gradedItemText(item, read) {
+  return gradedItem(item, read).text;
+}
+
+/**
+ * The hash of a line's items. The usual form is each item's name, a line feed, its text and a line feed. When one
+ * item's text does not give its tokens back, or holds a line that is itself the name of an item (so the text would not
+ * say where one item ends), the whole line is hashed as JSON of names, texts and tokens behind a NUL, a character no
+ * item name starts with: neither form can be mistaken for the other.
+ */
 export function gradedCodeHash(items, read) {
+  const parts = items.map((item) => [item, gradedItem(item, read)]);
+  const plain = parts.every(
+    ([, { text, tokens }]) =>
+      tokens === null && !text.split('\n').some((line) => items.includes(line))
+  );
   const h = createHash('sha256');
-  for (const item of items) h.update(`${item}\n${gradedItemText(item, read)}\n`);
+  if (plain) for (const [item, { text }] of parts) h.update(`${item}\n${text}\n`);
+  else
+    h.update(
+      `\0graded-code-tokens\n${JSON.stringify(parts.map(([item, { text, tokens }]) => [item, text, tokens]))}`
+    );
   return h.digest('hex');
 }
 
@@ -153,7 +404,14 @@ export function gradedCodeStatus({ evidence, text, read }) {
   if (evidence !== 'met') return { status: 'not_claimed' };
   if (!hasGradedCodeLine(text)) return { status: 'unpinned' };
   const line = parseGradedCode(text);
-  if (!line) return { status: 'stale', why: 'the Graded-Code line is malformed' };
+  if (!line)
+    return {
+      status: 'stale',
+      why:
+        gradedCodeLineCount(text) > 1
+          ? `the doc carries ${gradedCodeLineCount(text)} Graded-Code lines: one doc states one grade (keep the line of the grade the status paragraph claims)`
+          : 'the Graded-Code line is malformed',
+    };
   if (line.items.length === 0)
     return { status: 'stale', why: 'the Graded-Code line names no file' };
   let now;

@@ -246,6 +246,64 @@ describe('confirmed chip dump official player notifications and surface hardenin
     expect(convFlags).toBe('2:false:false');
   });
 
+  it('leaves a notice that was already sent as it was worded, and sends a new one through the same door', () => {
+    // Production's fn_send_message_once: one request is one message, and the same request with
+    // other words is refused. This world had no such function, so the install that met it on
+    // December 26 (both players told by hand the day before) was refused and held every engine swap.
+    now.play(`
+      create table public.messenger_send_requests(
+        sender_id uuid, request_id uuid, conversation_id uuid, payload_hash text, message_id uuid,
+        created_at timestamptz default now(), primary key (sender_id, request_id));
+      create function public.fn_send_message_once(p_conversation_id uuid, p_sender_id uuid, p_request_id uuid,
+        p_content text, p_message_type text default 'text', p_metadata jsonb default '{}'::jsonb)
+      returns jsonb language plpgsql as $f$
+      declare r public.messenger_send_requests; h text := md5(p_conversation_id::text || p_content || p_metadata::text); m uuid;
+      begin
+        insert into public.messenger_send_requests(sender_id, request_id, conversation_id, payload_hash)
+          values (p_sender_id, p_request_id, p_conversation_id, h) on conflict do nothing;
+        select * into strict r from public.messenger_send_requests
+         where sender_id = p_sender_id and request_id = p_request_id for update;
+        if r.payload_hash <> h or r.conversation_id <> p_conversation_id then
+          raise exception 'Message Request Conflicts With Previous Send' using errcode = '23505';
+        end if;
+        if r.message_id is not null then return jsonb_build_object('message_id', r.message_id); end if;
+        insert into public.social_messages(conversation_id, sender_id, content, message_type, media_metadata)
+          values (p_conversation_id, p_sender_id, p_content, p_message_type, p_metadata) returning id into m;
+        update public.messenger_send_requests set message_id = m
+         where sender_id = p_sender_id and request_id = p_request_id;
+        return jsonb_build_object('message_id', m);
+      end $f$;
+    `);
+    const id = caseId('h_zero_held');
+    const sent = `select count(*) || ':' || md5(string_agg(m.content, '|' order by m.id::text)) from public.social_messages m
+       where m.media_metadata->>'kind' = 'chip_dump_confirmed_notice' and m.media_metadata->>'case_id' = '${id}'`;
+    now.play(`
+      insert into public.messenger_send_requests(sender_id, request_id, conversation_id, payload_hash, message_id)
+      select m.sender_id, md5('chip-dump-confirmed-official:${id}:' || p.user_id)::uuid, m.conversation_id, 'other words', m.id
+        from public.social_messages m
+        join public.social_conversation_participants p on p.conversation_id = m.conversation_id and p.user_id <> m.sender_id
+       where m.media_metadata->>'kind' = 'chip_dump_confirmed_notice' and m.media_metadata->>'case_id' = '${id}';`);
+    const before = now.play(sent + ';');
+    expect(before.startsWith('2:')).toBe(true);
+    expect(
+      JSON.parse(now.play(`select public.fn_ca_chip_dump_notify_confirmed_players('${id}');`))
+    ).toMatchObject({ notified: 2 });
+    expect(now.play(sent + ';')).toBe(before);
+
+    now.play(hand('h_through_the_door', 'p3', 'p4', 25));
+    const fresh = caseId('h_through_the_door');
+    expect(as(uid('dan'), `select fn_ca_chip_dump_confirm('${fresh}');`)).toMatchObject({
+      success: true,
+      notified_players: 2,
+    });
+    as(uid('dan'), `select fn_ca_chip_dump_confirm('${fresh}');`);
+    expect(
+      now.play(`select count(*) || ':' || count(r.message_id) from public.social_messages m
+        left join public.messenger_send_requests r on r.message_id = m.id
+       where m.media_metadata->>'kind' = 'chip_dump_confirmed_notice' and m.media_metadata->>'case_id' = '${fresh}';`)
+    ).toBe('2:2');
+  });
+
   it('pins the hardened client route, stale-build reload, folded-seat replayer reveal, and dock URL links', () => {
     const appSrc = readFileSync(join(ROOT, 'src/App.tsx'), 'utf8');
     expect(appSrc).toContain('path="chip-review/:caseId"');

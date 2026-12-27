@@ -37,8 +37,9 @@
  *
  * A RELEASE-CONTROL CHANGE MERGES IN THE SAME WINDOW (2026-11-26, release
  * custody). A merge that changes one file of the release-control projection
- * (scripts/ci/read-engine-prequalification.py CONTROL_INPUTS, minus its
- * exclusions) makes every existing Backup certificate unselectable, exactly as
+ * (scripts/ci/read-engine-prequalification.py CONTROL_INPUTS, minus pure tests
+ * and the server/scripts files RELEASE_SERVER_SCRIPTS does not list;
+ * see that file) makes every existing Backup certificate unselectable, exactly as
  * an installed migration does, and a new certificate takes about an hour. That
  * cost two cycles in two days (O27 merged 22:50 Chicago on 11-25; the O31
  * batch at 12:40 on 11-26), each time against a written rule nothing enforced. A pull request that changes a projected

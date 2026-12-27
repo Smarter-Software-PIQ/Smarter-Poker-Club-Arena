@@ -3,6 +3,13 @@ import { readLocalSession } from '../../lib/authUtils';
 import type { EarnOffer } from '../../lib/earnDiamondsFeed';
 import './EasyTaskOffer.css';
 
+function easyTaskTimeWords(task: EarnOffer, shownTime: (offer: EarnOffer) => string): string {
+  if (!task.timeSource && task.estimatedMinutes !== null) {
+    return `In About ${task.estimatedMinutes} ${task.estimatedMinutes === 1 ? 'Minute' : 'Minutes'}`;
+  }
+  return shownTime(task);
+}
+
 /** The task page would take a player off a table still being played. */
 const playingATable = () => Number(document.body?.getAttribute('data-ca-live-tables') ?? '0') > 0;
 
@@ -25,7 +32,9 @@ export default function EasyTaskOffer({
   onOpen: (path: string) => void;
 }) {
   const player = userId ?? readLocalSession()?.userId;
-  const [offer, setOffer] = useState<{ task: EarnOffer; path: string } | null>(null);
+  const [offer, setOffer] = useState<{ task: EarnOffer; path: string; timeWords: string } | null>(
+    null
+  );
   useEffect(() => {
     setOffer(null);
     if (!player) return;
@@ -33,10 +42,15 @@ export default function EasyTaskOffer({
     // Loaded here, not with the page: the games and the table results carry this
     // line, and a player who is not short must not download the task list for it.
     import('../../lib/earnDiamondsFeed')
-      .then(async ({ easyTaskNow, microTaskPath, readPlayerTasks }) => {
+      .then(async ({ easyTaskNow, microTaskPath, microTaskShownTime, readPlayerTasks }) => {
         if (!current) return; // The surface closed while the code was on its way.
         const task = easyTaskNow(await readPlayerTasks(player));
-        if (current && task) setOffer({ task, path: microTaskPath(task.id, clubId) });
+        if (current && task)
+          setOffer({
+            task,
+            path: microTaskPath(task.id, clubId),
+            timeWords: easyTaskTimeWords(task, microTaskShownTime),
+          });
       })
       .catch(() => undefined);
     return () => {
@@ -47,16 +61,16 @@ export default function EasyTaskOffer({
   const task = offer?.task;
   return (
     <div className="easy-task">
-      {task && (
+      {task && offer && (
         <button type="button" onClick={() => onOpen(offer.path)}>
           <b>
             Earn {task.payoutDiamonds.toLocaleString('en-US')}{' '}
             {task.payoutDiamonds === 1 ? 'Diamond' : 'Diamonds'}{' '}
-            {task.estimatedMinutes === null
-              ? task.effort === 'medium' || task.effort === 'long'
+            {offer.timeWords
+              ? offer.timeWords
+              : task.effort === 'medium' || task.effort === 'long'
                 ? 'With This Task'
-                : 'With An Easy Task'
-              : `In About ${task.estimatedMinutes} ${task.estimatedMinutes === 1 ? 'Minute' : 'Minutes'}`}
+                : 'With An Easy Task'}
           </b>
           <span>{task.title}</span>
         </button>
