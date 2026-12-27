@@ -1,5 +1,9 @@
 # omahaPreflopReraiseDefencePricedInPosition: authority for the switch
 
+Evidence NOT MET for the current source as of 2026-12-26. After the 2026-11-19 grade, `8ece47e777b` (2026-11-21) removed the condition that the raiser is a person from `HorseOmahaPreflopReraiseDefenceRule.ts` and `411db3de958` (2026-12-26) changed who counts as a person there. Live by the lead's ruling of 2026-12-26 (PLO lead-27; no switch change) pending a re-grade on the current source or the randomized live trial (lane record onreplay31/TRIAL-CANDIDATES.tsv). The grade and the replay rows below describe the code before that change. A plain switch to on is refused for this file (the switch tool's check 11, AUTHORITY_EVIDENCE_NOT_MET, and the database's authority function); a `--rollback` restore that cites the sha256 of an earlier on row is admitted by design (migration 20261201101524), and by the lead's ruling of 2026-12-26 that restore is acceptable for this option: restoring the state the owner's rulings put live is not a new activation.
+
+## Historical grade
+
 THREEBET-2 lane (WooWoo audit programme), 2026-11-19. Default OFF in source (read `=== true`). Registered on/off: the
 owner preflop range hold is lifted for this name alone, in source (HorseOptionSwitch.OPTION_SWITCH_PREFLOP_HOLD_LIFTED).
 Its parent omahaPreflopReraiseDefencePriced stays off-only under that hold, as does every other held name.

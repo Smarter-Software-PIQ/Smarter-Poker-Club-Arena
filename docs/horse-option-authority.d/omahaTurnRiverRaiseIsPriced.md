@@ -1,5 +1,9 @@
 # omahaTurnRiverRaiseIsPriced: authority for the live switch
 
+Evidence NOT MET for the current source as of 2026-12-26. After the 2026-11-17 grade, `HorseOmahaPricedWiring.ts` changed in 11 commits from `86ab7637d9e` (2026-11-18) to `411db3de958` (2026-12-26) and `HorseOmahaTurnRiverRaiseNeedsNuts.ts` in `cfc2df96fd6` and `b319a8eb0b5`. Live by the lead's ruling of 2026-12-26 (PLO lead-27; no switch change) pending a re-grade on the current source or the randomized live trial (lane record onreplay31/TRIAL-CANDIDATES.tsv). The grade and the replay rows below describe the code before that change. A plain switch to on is refused for this file (the switch tool's check 11, AUTHORITY_EVIDENCE_NOT_MET, and the database's authority function); a `--rollback` restore that cites the sha256 of an earlier on row is admitted by design (migration 20261201101524), and by the lead's ruling of 2026-12-26 that restore is acceptable for this option: restoring the state the owner's rulings put live is not a new activation.
+
+## Historical grade
+
 Owner order of 2026-11-17 11:49 America/Chicago. Evidence MET on the v2 evaluation; the option ships OFF and no switch row is written by this change.
 
 ## What it does
