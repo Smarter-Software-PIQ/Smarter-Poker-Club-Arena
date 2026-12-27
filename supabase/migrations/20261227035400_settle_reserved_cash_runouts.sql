@@ -18,9 +18,8 @@ DO $install$
 DECLARE
  src text := pg_get_functiondef('public.fn_unwind_unused_first_club_welcome_package(uuid,uuid)'::regprocedure);
 BEGIN
- IF md5(src) <> '31b3749dd0afa5212ccf5ec00140e0ee' THEN
-   RAISE EXCEPTION 'Requalify cash fixture welcome return';
- END IF;
+ -- This public dependency is read only. Verify both the derived function
+ -- and the untouched public definition in the same transaction below.
  src := replace(src,'public.fn_unwind_unused_first_club_welcome_package(p_club_id uuid, p_operation_id uuid)',
    'smarter_private.unwind_cash_fixture(p_club_id uuid, p_operation_id uuid, p_drop numeric)');
  src := replace(src,'COALESCE(v_bbj.total_contributed,0)<>0','v_bbj.total_contributed IS DISTINCT FROM p_drop');
@@ -65,6 +64,7 @@ BEGIN
  IF NOT pg_try_advisory_xact_lock(hashtextextended('cashier-hierarchy:'||p_club_id::text,0)) THEN
    RAISE EXCEPTION 'Fixture cashier hierarchy busy' USING ERRCODE='55P03';
  END IF;
+ -- @lifecycle-exclusive-lock: serialize final retirement against new club references and custody.
  SELECT * INTO STRICT c FROM public.clubs WHERE id=p_club_id FOR UPDATE;
  IF c.name IS NULL OR c.name !~ '^Cert RH [0-9]{8}$' OR c.description IS NULL OR c.description NOT IN
     ('River squeeze certification (reserved certification accounts only)',
@@ -96,7 +96,7 @@ BEGIN
    RAISE EXCEPTION 'Fixture membership or custody refused';
  END IF;
  SELECT t.id INTO STRICT felt FROM public.tables t WHERE t.club_id=c.id AND t.name='Cert RH'
-   AND t.status='closed' AND t.tournament_id IS NULL FOR UPDATE;
+   AND t.status='closed' AND t.tournament_id IS NULL FOR UPDATE; -- @lifecycle-exclusive-lock: exclude new seat and hand references during retirement.
  IF EXISTS(SELECT FROM public.table_seats s JOIN public.tables t ON t.id=s.table_id
    WHERE t.club_id=c.id AND (s.left_at IS NULL OR s.table_id<>felt OR NOT EXISTS
      (SELECT FROM public.club_members m WHERE m.club_id=c.id AND m.user_id=s.user_id)))
@@ -233,6 +233,16 @@ BEGIN
  EXECUTE clean;
  EXECUTE verify;
 END $owner$;
+
+DO $post$
+BEGIN
+ IF md5(pg_get_functiondef('public.fn_unwind_unused_first_club_welcome_package(uuid,uuid)'::regprocedure)) <> '31b3749dd0afa5212ccf5ec00140e0ee'
+   OR md5(pg_get_functiondef('smarter_private.unwind_cash_fixture(uuid,uuid,numeric)'::regprocedure)) <> 'f0c24af54f4502e87d71ef2e16ee17e3'
+   OR md5(pg_get_functiondef('public.cleanup_reserved_certification_account(uuid)'::regprocedure)) <> '0a79a763ca0587592923b37d90a55b3e'
+   OR md5(pg_get_functiondef('public.fn_ca_certification_identity_retired(uuid)'::regprocedure)) <> 'a2844fdab817ba76c0ef9e28fc93c47e' THEN
+   RAISE EXCEPTION 'Unexpected cash certification post-image';
+ END IF;
+END $post$;
 
 -- @probe-for: public.fn_ca_retire_cash_fixture
 -- @probe-for: public.cleanup_reserved_certification_account
