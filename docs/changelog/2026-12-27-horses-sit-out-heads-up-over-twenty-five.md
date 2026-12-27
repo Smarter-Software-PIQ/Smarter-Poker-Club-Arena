@@ -11,8 +11,9 @@ nobody is charged and no game is created.
 
 **Two steps.** The limit of 10 was installed directly at 16:21:38 with the documented one-transaction override, because
 the owner ordered it at once and the next merge window was 19:10. (A first attempt that also created a settings table was
-refused by the live-table guard and applied nothing; the table was not needed.) Migration 20261227222123 raises it to 25
-through the ordinary route.
+refused by the live-table guard and applied nothing; the table was not needed.) The limit of 25 was
+installed the same way just after 17:29, on his order to "JUST CHANGE THE SETTING IN THE SUPABASE". Migration
+20261227222123 carries the identical door.
 
 **Waiting horse.** One horse was alone in "NLH Heads-Up 50" (aed2a698). Its 50.00 was returned through
 `fn_ca_unregister_tournament_player_exact` (47.50 entry and 2.50 fee), after a rolled-back proof. A PLO4 Heads-Up 100

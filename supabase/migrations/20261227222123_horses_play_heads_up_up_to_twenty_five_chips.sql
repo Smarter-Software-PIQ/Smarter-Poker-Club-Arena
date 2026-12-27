@@ -1,16 +1,20 @@
 -- 20261227222123_horses_play_heads_up_up_to_twenty_five_chips.sql
 --
--- @replaces-md5: public.fn_seat_horse_in_seat_first_game(uuid,uuid)=9d38f6dfaba3c3c04d19fef4358bac06
+-- @replaces-md5: public.fn_seat_horse_in_seat_first_game(uuid,uuid)=4effb196322832d3ce6ea1d03c39f85a
 -- @live-proof: md5(pg_get_functiondef('public.fn_seat_horse_in_seat_first_game(uuid,uuid)'::regprocedure)) = '4effb196322832d3ce6ea1d03c39f85a'
 --
 -- A HORSE PLAYS HEADS-UP UP TO 25 CHIPS (owner orders, December 27, 2026).
 --
 -- 16:15 Chicago: "SHUT OFF ALL HORSES FROM PLAYING ANY HEADS UP MATCHES OVER 10
--- CHIPS UNTIL THE FIXES FOR RICK ARE IN AND WORKING", at once. Installed
--- directly at 16:21:38 with the documented one-transaction override (recorded in
--- ca_break_window_migration_overrides); that door is the pre-image here.
+-- CHIPS UNTIL THE FIXES FOR RICK ARE IN AND WORKING", at once.
 -- 17:10 Chicago: keep the horses off "UNTIL FURTHER NOTICE. YOU CAN INCREASE IT
 -- TO 25 CHIPS, THATS THE MAX A HORSE CAN PLAY", and 17:11: "OFF THE 50 AND 100".
+-- 17:29 Chicago: "JUST CHANGE THE SETTING IN THE SUPABASE".
+--
+-- ALREADY LIVE. Both steps (10 at 16:21:38, 25 just after 17:29) were installed
+-- directly at the owner's order with the documented one-transaction override,
+-- recorded in ca_break_window_migration_overrides. This file writes the identical
+-- door again and records the version, so its pre-image is its own post-image.
 --
 -- Every horse, a Play Again rematch included, buys a seat in a seat-first game
 -- through fn_seat_horse_in_seat_first_game. It answers horse_heads_up_limit for a
@@ -27,7 +31,7 @@ SET LOCAL statement_timeout = '8s';
 DO $pre$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_seat_horse_in_seat_first_game(uuid,uuid)'::regprocedure))
-       <> '9d38f6dfaba3c3c04d19fef4358bac06' THEN
+       <> '4effb196322832d3ce6ea1d03c39f85a' THEN
     RAISE EXCEPTION 'horse heads-up limit: the seat-first horse door changed; read it again'
       USING ERRCODE = '55000';
   END IF;
