@@ -26,7 +26,7 @@
 -- @replaces-md5: public.fn_ca_promo_campaign_presets(text,uuid)=5d122b0f38865eddf7e891d77c022cc9
 -- @replaces-md5: public.fn_set_promo_campaign_preset(text,uuid,text,numeric,numeric,integer)=00694f136f45f921185ae380451ebd39
 -- @replaces-md5: public.fn_ca_accept_terms_revision(uuid,text)=73437a4d303749cd9532e8bafb436c2f
--- @live-proof: EXISTS (SELECT 1 FROM public.ca_promo_play_through_settings WHERE id AND expiry_days IS NULL) AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.ca_promo_play_through_settings'::regclass AND conname = 'ca_promo_play_through_settings_no_expiry' AND convalidated) AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.ca_promo_play_through_grants'::regclass AND conname = 'ca_promo_open_grants_never_expire' AND convalidated) AND position('PROMO_NEVER_EXPIRE_20261226' IN pg_get_functiondef('public.fn_set_promo_campaign_preset(text,uuid,text,numeric,numeric,integer)'::regprocedure)) > 0 AND position('2026-12-29-ca4c1f3f27a805e6' IN pg_get_functiondef('public.fn_ca_accept_terms_revision(uuid,text)'::regprocedure)) > 0
+-- @live-proof: EXISTS (SELECT 1 FROM public.ca_promo_play_through_settings WHERE id AND expiry_days IS NULL) AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.ca_promo_play_through_settings'::regclass AND conname = 'ca_promo_play_through_settings_no_expiry' AND convalidated) AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.ca_promo_play_through_grants'::regclass AND conname = 'ca_promo_open_grants_never_expire') AND NOT EXISTS (SELECT 1 FROM public.ca_promo_play_through_grants WHERE closed_at IS NULL AND expires_at IS NOT NULL) AND position('PROMO_NEVER_EXPIRE_20261226' IN pg_get_functiondef('public.fn_set_promo_campaign_preset(text,uuid,text,numeric,numeric,integer)'::regprocedure)) > 0 AND position('2026-12-29-ca4c1f3f27a805e6' IN pg_get_functiondef('public.fn_ca_accept_terms_revision(uuid,text)'::regprocedure)) > 0
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -73,8 +73,24 @@ END $constraint_settings$;
 ALTER TABLE public.ca_promo_play_through_settings
   VALIDATE CONSTRAINT ca_promo_play_through_settings_no_expiry;
 
--- 2. Clear expiration dates on all open grants (constraint added in Transaction 2
---    after this UPDATE commits, so no pending AFTER UPDATE trigger events block ALTER TABLE).
+-- 2. Add NOT VALID no-expiry CHECK BEFORE updating open grants so no pending
+--    AFTER UPDATE trigger events on ca_promo_play_through_grants block ALTER TABLE,
+--    and so the entire migration executes in ONE single applier transaction.
+--    PostgreSQL immediately enforces NOT VALID constraints on all new/updated rows.
+DO $constraint_grants$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+      FROM pg_constraint
+     WHERE conrelid = 'public.ca_promo_play_through_grants'::regclass
+       AND conname = 'ca_promo_open_grants_never_expire'
+  ) THEN
+    ALTER TABLE public.ca_promo_play_through_grants
+      ADD CONSTRAINT ca_promo_open_grants_never_expire
+      CHECK (closed_at IS NOT NULL OR expires_at IS NULL) NOT VALID;
+  END IF;
+END $constraint_grants$;
+
 UPDATE public.ca_promo_play_through_grants
    SET expires_at = NULL
  WHERE closed_at IS NULL
@@ -419,30 +435,5 @@ BEGIN
     RAISE EXCEPTION 'promo-never-expire-20261226: post-image drift on fn_ca_accept_terms_revision';
   END IF;
 END $postimage$;
-
-COMMIT;
-
--- Transaction 2: enforce no-expiry CHECK on open grants after Transaction 1's UPDATE
--- has committed and flushed all AFTER UPDATE trigger events on ca_promo_play_through_grants.
-BEGIN;
-SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '8s';
-
-DO $constraint_grants$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1
-      FROM pg_constraint
-     WHERE conrelid = 'public.ca_promo_play_through_grants'::regclass
-       AND conname = 'ca_promo_open_grants_never_expire'
-  ) THEN
-    ALTER TABLE public.ca_promo_play_through_grants
-      ADD CONSTRAINT ca_promo_open_grants_never_expire
-      CHECK (closed_at IS NOT NULL OR expires_at IS NULL) NOT VALID;
-  END IF;
-END $constraint_grants$;
-
-ALTER TABLE public.ca_promo_play_through_grants
-  VALIDATE CONSTRAINT ca_promo_open_grants_never_expire;
 
 COMMIT;
