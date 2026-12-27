@@ -563,12 +563,18 @@ export default function WalletCashierModal({
   const tabs = cashierTabs(walletType, ownerView);
   // Every send honors the selected wallet. Eligibility is explained on each
   // roster row; the transaction validates it again before moving chips.
-  const destinations = (
-    tab === 'send' && spendWallet === 'agent_wallet' && recipient && recipient.user_id === user?.id
-      ? (['player_wallet', 'promo_wallet'] as DestinationWallet[])
-      : cashierDestinations(ownerClaim ? 'club_bank' : spendWallet)
-  ).filter(
-    (wallet) => !personalClaim || wallet !== 'player_wallet' || holdsPlayerWallet(viewerRole)
+  const destinations = useMemo(
+    () =>
+      (tab === 'send' &&
+      spendWallet === 'agent_wallet' &&
+      recipient &&
+      recipient.user_id === user?.id
+        ? (['player_wallet', 'promo_wallet'] as DestinationWallet[])
+        : cashierDestinations(ownerClaim ? 'club_bank' : spendWallet)
+      ).filter(
+        (wallet) => !personalClaim || wallet !== 'player_wallet' || holdsPlayerWallet(viewerRole)
+      ),
+    [tab, spendWallet, recipient, user?.id, ownerClaim, personalClaim, viewerRole]
   );
   const shownDestination =
     !ownerClaim && spendWallet === 'promo_wallet' && destination === 'agent_wallet'
@@ -617,9 +623,7 @@ export default function WalletCashierModal({
   });
   useEffect(() => {
     if (!destinations.includes(destination)) setDestination(destinations[0]);
-    // The destination list is derived only from the selected source.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spendWallet, destination, ownerClaim]);
+  }, [destinations, destination]);
   useEffect(() => {
     if (!isOpen) {
       setOwnerClaimsAutoExpand(0);

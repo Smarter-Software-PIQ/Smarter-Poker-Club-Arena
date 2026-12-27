@@ -558,6 +558,38 @@ describe('the confirm box is still the same box', () => {
 });
 
 describe('The Sender Chooses The Recipient Wallet', () => {
+  it('drops the self-only Promo destination when changing recipients', async () => {
+    fx.agentRow = { agent_wallet_balance: 1000, is_prepaid: true, credit_used: 0 };
+    fx.members = [
+      {
+        data: [
+          {
+            ...kingfish,
+            name: 'Self',
+            user_id: '11111111-1111-4111-8111-111111111111',
+            role: 'agent',
+          },
+          { ...kingfish, role: 'agent' },
+        ],
+        error: null,
+      },
+    ];
+    openCashier({ role: 'agent', walletType: 'agent_wallet' });
+    const own = await screen.findByRole('button', { name: 'To My Player Wallet' });
+    await waitFor(() => expect(own).toBeEnabled());
+    fireEvent.click(own);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Send Into' }), {
+      target: { value: 'promo_wallet' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Change Recipient' }));
+    await pick(/Kingfish/);
+    typeAmount('1');
+    await waitFor(() => expect(plate('Send Chips')).toBeEnabled());
+    fireEvent.click(plate('Send Chips'));
+    await waitFor(() => expect(sends('fn_agent_wallet_send')).toHaveLength(1));
+    expect(sends('fn_agent_wallet_send')[0].args.p_destination).toBe('player_wallet');
+  });
+
   it.each(['owner', 'co_owner', 'super_agent', 'agent', 'sub_agent'])(
     'sends to the player wallet of a %s without replacing the selection',
     async (role) => {

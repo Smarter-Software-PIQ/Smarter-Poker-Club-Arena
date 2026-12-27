@@ -197,6 +197,16 @@ describe('every other way out of the wallet', () => {
     }
   );
 
+  it('keeps fresh agent funds transferable after losing previously unlocked chips', () => {
+    now.play(`${finished('lost', 20)}
+      update club_members set role='agent' where user_id=lu('lost');
+      select l_buy('lost','small',15); select l_hand('lost','small',15,-15); select l_leave('lost','small');
+      select l_dep('lost',10.13,'agent_send','self');`);
+    expect(side('lost', 10.14)).toContain('5.00 are promo chips');
+    expect(side('lost', 10.13)).toBe('ALLOWED');
+    expect(side('lost', 0.01)).toContain('5.00 are promo chips');
+  });
+
   it('changes nothing before the day the Terms name', () => {
     inForce(`now()+interval '1 day'`);
     now.play(`${finished('s0', 25, 975)} select l_dep('s0',100);

@@ -8,15 +8,43 @@ BEGIN;
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '8s';
 
-CREATE FUNCTION smarter_private.agent_transferable(p_club uuid, p_user uuid, p_balance numeric)
+CREATE FUNCTION smarter_private.agent_transferable(p_club uuid, p_user uuid, p_balance numeric, p_leg uuid DEFAULT NULL)
 RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public'
 AS $function$
- SELECT trunc(greatest(0, p_balance
-   - public.fn_ca_promo_restricted_at(p_club,p_user,'player_wallet',p_user)
-   - public.fn_ca_promo_unlocked_unpaid(p_club,p_user)),2);
+ -- Unpaid unlock receipts outlive losses. Prove a floor from fresh purchases
+ -- and agent funding, consuming those credits first on every later debit.
+ -- The immediate trigger sees its own leg, the balance preview does not.
+ WITH wallet AS MATERIALIZED (
+   SELECT greatest(0,p_balance-public.fn_ca_promo_restricted_at(p_club,p_user,'player_wallet',p_user)) AS free,
+          public.fn_ca_promo_unlocked_unpaid(p_club,p_user) AS unpaid
+ ), cutoff AS (
+   SELECT greatest(
+     (SELECT max(u.unlocked_at) FROM public.ca_promo_unlock_receipts u
+       JOIN public.ca_promo_play_through_grants g ON g.id=u.grant_id
+       WHERE g.club_id=p_club AND g.user_id=p_user),
+     (SELECT max(c.created_at) FROM public.cashout_requests c
+       WHERE c.club_id=p_club AND c.player_id=p_user AND c.status IN ('pending','approved','completed'))
+   ) AS since
+ ), movements AS (
+   SELECT i.created_at, i.amount AS delta FROM public.chip_ledger i
+    WHERE i.club_id=p_club AND i.to_entity_id=p_user AND i.to_type='player_wallet'
+      AND i.from_type IN ('agent_wallet','club_treasury')
+      AND i.category IN ('agent_send','club_bank_send','deposit','buyin_deposit','transfer')
+      AND coalesce(i.status,'posted')='posted' AND i.created_at > (SELECT since FROM cutoff)
+   UNION ALL
+   SELECT o.created_at, -o.amount FROM public.chip_ledger o
+    WHERE o.club_id=p_club AND o.from_entity_id=p_user AND o.from_type='player_wallet'
+      AND o.id IS DISTINCT FROM p_leg AND coalesce(o.status,'posted')='posted'
+      AND o.created_at > (SELECT since FROM cutoff)
+ ), remaining AS (
+   SELECT sum(delta) OVER (ORDER BY created_at DESC RANGE UNBOUNDED PRECEDING) AS net FROM movements
+ )
+ SELECT trunc(CASE WHEN unpaid<=0 THEN free
+   ELSE least(free,greatest(0,free-unpaid,(SELECT max(net) FROM remaining))) END,2)
+ FROM wallet;
 $function$;
-REVOKE ALL ON FUNCTION smarter_private.agent_transferable(uuid,uuid,numeric) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.agent_transferable(uuid,uuid,numeric,uuid) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Both Claim Back and Send Out post the leg after the locked debit. Check it
 -- immediately, before the claim writer can relocate any principal custody.
@@ -37,7 +65,7 @@ BEGIN
    BEGIN
      SELECT m.chip_balance + NEW.amount INTO STRICT held FROM public.club_members m
       WHERE m.club_id=NEW.club_id AND m.user_id=NEW.from_entity_id;
-     available := smarter_private.agent_transferable(NEW.club_id,NEW.from_entity_id,held);
+     available := smarter_private.agent_transferable(NEW.club_id,NEW.from_entity_id,held,NEW.id);
      IF NEW.amount > available THEN
        RAISE EXCEPTION '% chips can be moved. % are promo chips that can''t be moved to another wallet.',
          round(available,2),round(held-available,2) USING ERRCODE='P0001', HINT='agent_transfer_promo';
