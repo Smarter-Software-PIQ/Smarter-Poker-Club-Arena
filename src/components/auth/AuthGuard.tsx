@@ -17,7 +17,7 @@
  *    to prevent race conditions from transient store resets
  */
 
-import { ReactNode, useEffect, useState, useRef } from 'react';
+import { ReactNode, Suspense, lazy, useEffect, useState, useRef } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { useUserStore } from '../../stores/useUserStore';
@@ -25,6 +25,9 @@ import { readLocalSession, hasLocalSession, SPA_AUTH_BREADCRUMB } from '../../li
 import { reportError } from '../../utils/errorReporter';
 import { IS_NATIVE_BUILD } from '../../lib/appBase';
 import { signInUrl } from '../../lib/signIn';
+import { isDiscoverableAppPath, normalisePath } from '../../lib/seo';
+
+const PublicDiscoverPage = lazy(() => import('../../pages/PublicDiscoverPage'));
 
 const SESSION_CHECK_TIMEOUT = 5000; // 5s max wait for getSession (increased from 3s)
 
@@ -318,8 +321,17 @@ export function AuthGuard({ children, publicFallback, loadingFallback }: AuthGua
   }, [storeAuthenticated, storeUser, isLoading, isAuthenticated]);
 
   const back = location.pathname + location.search + location.hash;
+  const discoverFallback =
+    publicFallback === undefined &&
+    !IS_NATIVE_BUILD &&
+    isDiscoverableAppPath(normalisePath(location.pathname)) ? (
+      <Suspense fallback={null}>
+        <PublicDiscoverPage />
+      </Suspense>
+    ) : undefined;
+  const signedOutFallback = publicFallback !== undefined ? publicFallback : discoverFallback;
   const needsWebSignInRedirect =
-    !isLoading && !isAuthenticated && publicFallback === undefined && !IS_NATIVE_BUILD;
+    !isLoading && !isAuthenticated && signedOutFallback === undefined && !IS_NATIVE_BUILD;
 
   useEffect(() => {
     if (!needsWebSignInRedirect) return;
@@ -354,7 +366,7 @@ export function AuthGuard({ children, publicFallback, loadingFallback }: AuthGua
 
   // Redirect to auth ONLY if not authenticated
   if (!isAuthenticated) {
-    if (publicFallback !== undefined) return <>{publicFallback}</>;
+    if (signedOutFallback !== undefined) return <>{signedOutFallback}</>;
     const back = location.pathname + location.search + location.hash;
     if (IS_NATIVE_BUILD) {
       // NATIVE (2026-09-07): there is no World Hub in the bundle, so the

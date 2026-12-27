@@ -44,6 +44,8 @@ import PrivacyPolicyPage from '../pages/legal/PrivacyPolicyPage';
 import FairGamingPage from '../pages/legal/FairGamingPage';
 import PromoChipRulesPage from '../pages/legal/PromoChipRulesPage';
 import ClubPromotionRulesPage from '../pages/legal/PromotionsPage';
+import PublicDiscoverPage from '../pages/PublicDiscoverPage';
+import { DISCOVERABLE_APP_PATHS } from '../seo/publicPages';
 
 const PAGES: Record<string, () => React.JSX.Element> = {
   '/': () => <PokerArenaLandingPage />,
@@ -55,6 +57,10 @@ const PAGES: Record<string, () => React.JSX.Element> = {
   '/legal/promo-chips': () => <PromoChipRulesPage />,
   '/legal/promotions': () => <ClubPromotionRulesPage />,
 };
+
+for (const path of DISCOVERABLE_APP_PATHS) {
+  PAGES[path] = () => <PublicDiscoverPage path={path} />;
+}
 
 /**
  * Indexable routes that are deliberately NOT prerendered, each with the

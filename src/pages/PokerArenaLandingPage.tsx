@@ -77,11 +77,37 @@ const STEPS = [
 ];
 
 const RESOURCES = [
+  { label: 'Tools And Features', to: '/features' },
+  { label: 'Cash Games', to: '/play' },
+  { label: 'Tournaments', to: '/tournaments' },
   { label: 'Help Center', to: '/help' },
   { label: 'Fair Gaming', to: '/legal/fair-gaming' },
   { label: 'Terms Of Service', to: '/legal/tos' },
   { label: 'Privacy Policy', to: '/legal/privacy' },
   { label: 'Promotion Rules', to: '/legal/promotions' },
+];
+
+const LANDING_FACTS = [
+  { label: 'Product', value: 'Private Online Poker Clubs On Smarter.Poker' },
+  { label: 'Signup', value: 'Every Player Gets 500+ Free Diamonds When They Sign Up' },
+  { label: 'Account', value: 'No Buy In Necessary To Create An Account' },
+  { label: 'Rooms', value: 'Club Commander Is Not Free For Rooms' },
+];
+
+const LANDING_FAQ = [
+  {
+    question: 'What Is Poker Arena?',
+    answer:
+      'Poker Arena Is The Private Online Poker Club Product On Smarter.Poker. Players Create Or Join A Club, Then Play Real Time Cash Games And Tournaments.',
+  },
+  {
+    question: 'Do New Players Receive Diamonds?',
+    answer: 'Every Player Gets 500+ Free Diamonds When They Sign Up.',
+  },
+  {
+    question: 'Is A Buy In Required To Create An Account?',
+    answer: 'No Buy In Necessary To Create An Account And Read The Public Rules.',
+  },
 ];
 
 const LANDING_VIEWED = 'landing_viewed';
@@ -177,6 +203,36 @@ export default function PokerArenaLandingPage() {
               </li>
             ))}
           </ol>
+        </section>
+
+        <section className="arena-case arena-ops-case" aria-labelledby="facts-heading">
+          <div className="arena-section-title">
+            <h2 id="facts-heading">Facts</h2>
+            <small>{LANDING_FACTS.length}</small>
+          </div>
+          <ul className={styles.rows}>
+            {LANDING_FACTS.map((fact) => (
+              <li key={fact.label} className={styles.row}>
+                <h3 className={styles.rowTitle}>{fact.label}</h3>
+                <p className={styles.copy}>{fact.value}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="arena-case arena-ops-case" aria-labelledby="faq-heading">
+          <div className="arena-section-title">
+            <h2 id="faq-heading">Frequently Asked Questions</h2>
+            <small>{LANDING_FAQ.length}</small>
+          </div>
+          <ul className={styles.rows}>
+            {LANDING_FAQ.map((item) => (
+              <li key={item.question} className={styles.row}>
+                <h3 className={styles.rowTitle}>{item.question}</h3>
+                <p className={styles.copy}>{item.answer}</p>
+              </li>
+            ))}
+          </ul>
         </section>
 
         <section className="arena-case arena-ops-case" aria-labelledby="trust-heading">

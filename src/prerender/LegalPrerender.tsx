@@ -20,6 +20,19 @@ export default function LegalPrerender() {
     <section className={styles.page}>
       <PageBar title={LEGAL_CENTER.title} summary={LEGAL_CENTER.description} />
 
+      <section aria-labelledby="legal-answer">
+        <h2 id="legal-answer">What The Legal Center Covers</h2>
+        <p>
+          The Poker Arena Legal Center Publishes The Terms Of Service, Privacy Policy, Fair Gaming
+          Standards And Club Promotion Rules. A Visitor Can Read Every Document Without Signing In.
+        </p>
+        <ul>
+          <li>Terms Of Service Cover Accounts And Club Play</li>
+          <li>Fair Gaming Covers The Server Side Shuffle And Dispute Review</li>
+          <li>Promotion Rules Cover Club Offers, Bonuses And Jackpots</li>
+        </ul>
+      </section>
+
       <section className={styles.grid} aria-label={`${LEGAL_CENTER.title} Tools`}>
         {LEGAL_CENTER_ENTRIES.map((item, index) => (
           <Link to={item.path} className={styles.card} key={item.path}>

@@ -11,11 +11,12 @@ import { arenaDisplayText } from './arenaDisplay/text';
  * defaults for the landing page; `applySeo` rewrites title, description,
  * canonical, robots and JSON-LD as the router moves, so:
  *
- *   - the public surfaces (landing, help centre, legal documents) are
- *     indexable with their own title, description, canonical and schema;
- *   - every signed-in surface (lobby data, cashier, wallet, tables, club
- *     dashboards, messages...) is `noindex` and carries no canonical, so a
- *     crawler that renders the app never files a player's private page.
+ *   - the public surfaces (landing, help centre, legal documents, and every
+ *     tool page a signed-out visitor can read) are indexable with their own
+ *     title, description, canonical and schema;
+ *   - every private surface (wallet, tables, club dashboards, messages,
+ *     admin) is `noindex` and carries no canonical, so a crawler that renders
+ *     the app never files a player's private page.
  *
  * Googlebot renders JavaScript and honours robots meta set at render time as
  * long as the raw HTML does not already say noindex. Bing and the AI crawlers
@@ -25,6 +26,9 @@ import { arenaDisplayText } from './arenaDisplay/text';
  */
 import { WEB_APP_URL, WEB_ORIGIN } from './appBase';
 import { FAQ_ITEMS } from '../pages/helpContent';
+import { DISCOVERABLE_APP_PATHS, PUBLIC_PAGES, isDiscoverableAppPath } from '../seo/publicPages';
+
+export { DISCOVERABLE_APP_PATHS, isDiscoverableAppPath };
 
 export const SITE_NAME = 'Smarter.Poker';
 /**
@@ -122,6 +126,34 @@ function helpFaqPage(): JsonLd {
   };
 }
 
+function faqPage(path: string, faqs: Array<{ question: string; answer: string }>): JsonLd {
+  return {
+    '@type': 'FAQPage',
+    '@id': `${canonicalUrl(path)}#faq`,
+    mainEntity: faqs.map((item) => ({
+      '@type': 'Question',
+      name: item.question,
+      acceptedAnswer: { '@type': 'Answer', text: item.answer },
+    })),
+  };
+}
+
+const LANDING_FAQ = [
+  {
+    question: 'What Is Poker Arena?',
+    answer:
+      'Poker Arena Is The Private Online Poker Club Product On Smarter.Poker. Players Create Or Join A Club, Then Play Real Time Cash Games And Tournaments.',
+  },
+  {
+    question: 'Do New Players Receive Diamonds?',
+    answer: 'Every Player Gets 500+ Free Diamonds When They Sign Up.',
+  },
+  {
+    question: 'Is A Buy In Required To Create An Account?',
+    answer: 'No Buy In Necessary To Create An Account And Read The Public Rules.',
+  },
+];
+
 /*
  * AEO phase 3 (2026-09-18): these five titles were the bare document name,
  * so with " | Smarter.Poker" appended they read exactly like the World Hub's
@@ -141,7 +173,7 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
     description:
       'Create Or Join A Private Online Poker Club On Smarter.Poker. Real Time Cash Games, Tournaments, Hand Histories, Player Stats, Leaderboards, Unions And Full Club Management.',
     canonicalPath: '/',
-    jsonLd: [ORGANIZATION, POKER_ARENA_APP, breadcrumbs([ARENA_CRUMB])],
+    jsonLd: [ORGANIZATION, POKER_ARENA_APP, breadcrumbs([ARENA_CRUMB]), faqPage('/', LANDING_FAQ)],
   },
   '/help': {
     title: 'Poker Arena Help Center',
@@ -214,6 +246,21 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
     ]),
   },
 };
+
+for (const path of DISCOVERABLE_APP_PATHS) {
+  const page = PUBLIC_PAGES[path];
+  PUBLIC_ROUTES[path] = {
+    title: page.title,
+    description: page.description,
+    canonicalPath: path,
+    jsonLd: [
+      ORGANIZATION,
+      POKER_ARENA_APP,
+      breadcrumbs([ARENA_CRUMB, { name: page.heading, path }]),
+      faqPage(path, page.faqs),
+    ],
+  };
+}
 
 const PRIVATE_DEFAULT: SeoEntry = {
   title: 'Poker Arena',
