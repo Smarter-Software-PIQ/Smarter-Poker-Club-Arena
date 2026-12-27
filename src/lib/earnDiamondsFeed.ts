@@ -14,6 +14,9 @@
  * Native Club Arena sends X-Smarter-Native-App: 1 on every /api/offerwall/*
  * request. Query params never ask for the full feed. Store-safe mode hides
  * game-install, CPI and app-install offers; surveys and first-party tasks stay.
+ * A missing-credit claim opens a ticket and never credits Diamonds. Holds,
+ * pending checks and reversals come from the feed's `holds` array. The client
+ * never invents a payment, a postback or a partner support destination.
  */
 
 import { supabase } from './supabase';
@@ -74,7 +77,19 @@ export const MICRO_TASK_KEY_LABELS: Record<MicroTaskKey, string> = {
   saved: 'Saved',
 };
 
-export type MicroTaskStatusTab = 'available' | 'in_progress' | 'completed';
+export type MicroTaskStatusTab = 'available' | 'in_progress' | 'holds' | 'completed';
+
+/** The missing-credit button. Title Case, and the same words on the row and in the open task. */
+export const MISSING_CREDIT_BUTTON = "I Finished It But Didn't Get Paid";
+
+export const HOLD_EMPTY_WORDS = 'No Diamonds Are On Hold, Pending, Or Reversed.';
+
+export const HOLD_STATUS_WORDS = {
+  held: 'On Hold',
+  pending: 'Pending',
+  reversed: 'Reversed',
+} as const;
+export type EarnHoldStatus = keyof typeof HOLD_STATUS_WORDS;
 
 const CATEGORY_LABELS: Record<string, string> = {
   surveys: 'Surveys',
@@ -268,6 +283,33 @@ export type EarnInProgressOffer = EarnTaskStanding & {
   startUrl: string;
   milestones: EarnMilestone[];
   paidMilestones?: string[];
+  ticket?: string;
+  ticketStatus?: string;
+  ticketStatusWords?: string;
+};
+
+/** One Diamond amount the partner has not released, from the feed's holds list. */
+export type EarnHold = {
+  id: string;
+  provider: string;
+  offerId: string;
+  title: string;
+  diamonds: number;
+  status: EarnHoldStatus;
+  releaseAt: string;
+  createdAt: string;
+  transactionId: string;
+};
+
+export type MissingClaimAnswer = {
+  ok: boolean;
+  error: string;
+  duplicate?: boolean;
+  status?: string;
+  ticket?: string;
+  ticketStatus?: string;
+  ticketStatusWords?: string;
+  routedTo?: string;
 };
 
 export type EarnFeedStatus = 'loading' | 'ready' | 'empty' | 'signed_out' | 'error';
@@ -277,6 +319,8 @@ export type EarnFeedState = {
   offers: EarnOffer[];
   inProgressOffers: EarnInProgressOffer[];
   completedOffers: EarnCompletedOffer[];
+  /** Held, pending and reversed Diamonds from the feed. Absent only before a read. */
+  holds?: EarnHold[];
   streak?: EarnFeedStreak | null;
   referralProgress?: EarnFeedReferralProgress | null;
   /** Up to three tasks for a first win. */
@@ -1361,7 +1405,62 @@ function normalizeInProgressOffer(
         ? { paidMilestones: matched.paidMilestones }
         : {}),
     ...normalizeStanding(raw),
+    ...normalizeTicket(raw),
   };
+}
+
+function normalizeTicket(raw: Record<string, unknown>): {
+  ticket?: string;
+  ticketStatus?: string;
+  ticketStatusWords?: string;
+} {
+  const ticket = text(raw.ticket);
+  const ticketStatus = text(raw.ticketStatus || raw.ticket_status);
+  const ticketStatusWords = text(raw.ticketStatusWords || raw.ticket_status_words);
+  return {
+    ...(ticket ? { ticket } : {}),
+    ...(ticketStatus ? { ticketStatus } : {}),
+    ...(ticketStatusWords ? { ticketStatusWords } : {}),
+  };
+}
+
+function normalizeHold(input: unknown): EarnHold | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Record<string, unknown>;
+  const id = text(raw.id);
+  const title = text(raw.title);
+  const status = text(raw.status).toLowerCase() as EarnHoldStatus;
+  if (!id || !title || !(status in HOLD_STATUS_WORDS)) return null;
+  const diamonds = finiteNumber(raw.diamonds ?? raw.payoutDiamonds);
+  const releaseAt = text(raw.releaseAt || raw.release_at);
+  const createdAt = text(raw.createdAt || raw.created_at);
+  return {
+    id,
+    provider: text(raw.provider),
+    offerId: text(raw.offerId || raw.offer_id),
+    title,
+    diamonds: diamonds === null ? 0 : Math.max(0, Math.floor(diamonds)),
+    status,
+    releaseAt: Number.isFinite(Date.parse(releaseAt)) ? releaseAt : '',
+    createdAt: Number.isFinite(Date.parse(createdAt)) ? createdAt : '',
+    transactionId: text(raw.transactionId || raw.transaction_id),
+  };
+}
+
+/** Words after a missing-credit claim. A claim never credits Diamonds. */
+export function missingClaimFeedback(answer: MissingClaimAnswer): string {
+  const ticket = text(answer.ticket);
+  const words = text(answer.ticketStatusWords);
+  const ticketBit = ticket ? ` Your Ticket Is ${ticket}.` : '';
+  const wordsBit = words ? ` ${words}` : '';
+  if (answer.duplicate) {
+    return `You Already Have A Request Open For This Task.${ticketBit}${wordsBit}`.trim();
+  }
+  return `We Have Your Request.${ticketBit}${wordsBit}`.trim();
+}
+
+export function holdUnlockLine(hold: Pick<EarnHold, 'releaseAt'>): string | null {
+  return hold.releaseAt ? `Unlock Date: ${monthDay(hold.releaseAt)}` : null;
 }
 
 function localStartedStorageKey(userId?: string): string {
@@ -1869,6 +1968,7 @@ export function readEarnFeedBundle(
   offers: EarnOffer[];
   inProgressOffers: EarnInProgressOffer[];
   completedOffers: EarnCompletedOffer[];
+  holds: EarnHold[];
   streak?: EarnFeedStreak | null;
   referralProgress?: EarnFeedReferralProgress | null;
   starters?: string[];
@@ -1966,11 +2066,20 @@ export function readEarnFeedBundle(
   const goal = normalizeGoal(source.goal);
   const because = normalizeBecause(source.because);
   const recentPayouts = normalizeRecentPayouts(source.recentPayouts);
+  const holds: EarnHold[] = [];
+  const seenHolds = new Set<string>();
+  for (const entry of asList(source.holds)) {
+    const normalized = normalizeHold(entry);
+    if (!normalized || seenHolds.has(normalized.id)) continue;
+    seenHolds.add(normalized.id);
+    holds.push(normalized);
+  }
 
   return {
     offers,
     inProgressOffers,
     completedOffers,
+    holds,
     ...(streak ? { streak } : {}),
     ...(referralProgress ? { referralProgress } : {}),
     ...(starters.length > 0 ? { starters } : {}),
@@ -2070,7 +2179,10 @@ export async function readEarnDiamondsFeed(
       offerwallFromNativeApp(),
   });
   const totalItems =
-    bundle.offers.length + bundle.inProgressOffers.length + bundle.completedOffers.length;
+    bundle.offers.length +
+    bundle.inProgressOffers.length +
+    bundle.completedOffers.length +
+    bundle.holds.length;
   if (totalItems === 0 && bundle.tasksUnread) {
     return { ...NO_TASKS, status: 'error', error: 'Micro Tasks Could Not Be Loaded' };
   }
@@ -2112,6 +2224,7 @@ export function newerTasks(held: EarnFeedState | null | undefined, next: EarnFee
         ),
       ],
       completedOffers: held.completedOffers,
+      holds: held.holds,
       streak: held.streak,
       starters: held.starters,
       because: held.because,
@@ -2394,13 +2507,31 @@ export async function launchPartnerMicroTask(
 export async function submitMissingDiamondsClaim(
   item: Pick<EarnInProgressOffer, 'id' | 'offerId' | 'provider' | 'title'>,
   opts: { fetchImpl?: typeof fetch } = {}
-): Promise<{ ok: boolean; error: string }> {
-  const { ok, error } = await postOfferwall(
+): Promise<MissingClaimAnswer> {
+  const answer = await postOfferwall(
     OFFERWALL_MISSING_CLAIM_PATH,
     { provider: item.provider, offerId: item.offerId || item.id, title: item.title },
     opts.fetchImpl
   );
-  return { ok, error: ok ? '' : error || 'Your Report Was Not Sent. Please Try Again.' };
+  if (!answer.ok) {
+    return { ok: false, error: answer.error || 'Your Report Was Not Sent. Please Try Again.' };
+  }
+  // A claim opens a ticket. It never credits Diamonds, and the client never invents a payment.
+  const ticket = text(answer.payload.ticket);
+  const ticketStatus = text(answer.payload.ticketStatus);
+  const ticketStatusWords = text(answer.payload.ticketStatusWords);
+  const status = text(answer.payload.status);
+  const routedTo = text(answer.payload.routedTo);
+  return {
+    ok: true,
+    error: '',
+    duplicate: answer.payload.duplicate === true,
+    ...(status ? { status } : {}),
+    ...(ticket ? { ticket } : {}),
+    ...(ticketStatus ? { ticketStatus } : {}),
+    ...(ticketStatusWords ? { ticketStatusWords } : {}),
+    ...(routedTo ? { routedTo } : {}),
+  };
 }
 
 export async function submitMicroTaskRating(

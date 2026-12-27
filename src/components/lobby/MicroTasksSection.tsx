@@ -50,7 +50,10 @@ export default function MicroTasksSection({
   }, [pending]);
   const [howOpen, setHowOpen] = useState(false);
   const listed =
-    feed.offers.length > 0 || feed.inProgressOffers.length > 0 || feed.completedOffers.length > 0;
+    feed.offers.length > 0 ||
+    feed.inProgressOffers.length > 0 ||
+    feed.completedOffers.length > 0 ||
+    (feed.holds?.length ?? 0) > 0;
   const read = feed.status === 'ready' || feed.status === 'empty';
   const unread =
     feed.status === 'error'

@@ -24,3 +24,16 @@ export function claimReturnWallets(source: string, role: string): ClaimDestinati
     ...(staff ? ['club_bank' as const, 'club_promo_wallet' as const] : []),
   ];
 }
+
+/** The cashier reads both values together. Never infer promo from prior grants. */
+export function agentTransferLimit(balance: number | null, transferable: unknown, amount: number) {
+  if (balance === null || transferable == null || transferable === '') return null;
+  const available = Number(transferable);
+  if (!Number.isFinite(available) || available < 0 || available > balance) return null;
+  const promo = (Math.round(balance * 100) - Math.round(available * 100)) / 100;
+  const over = amount > available && promo > 0;
+  const message =
+    `${available.toFixed(2)} chips can be moved.` +
+    (over ? ` ${promo.toFixed(2)} are promo chips that can't be moved to another wallet.` : '');
+  return { available, over, message };
+}

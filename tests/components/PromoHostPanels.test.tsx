@@ -36,7 +36,7 @@ it('lists who asked, and puts one away through the same door', async () => {
   expect(screen.getByText('Waiting For You')).toBeTruthy();
   answer({ allowed: true, scope: 'club', waiting: 0, requests: [] });
   fireEvent.click(screen.getByRole('button', { name: 'Put Away' }));
-  await screen.findByText(/Nobody Has Asked Yet/);
+  await screen.findByText(/Check Your Phone For Deposit Texts/);
   expect(rpc).toHaveBeenLastCalledWith('fn_club_promo_deposit_requests', {
     p_club_id: 'c1',
     p_dismiss: 'q1',

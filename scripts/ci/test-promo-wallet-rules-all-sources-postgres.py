@@ -560,6 +560,25 @@ try:
     r_nonpromo_ag = rpc_json(agent, f"public.fn_agent_wallet_send_core_20260830('{club}','{down_agent}',100,'agent_wallet',NULL,'{uuid.uuid4()}')")
     r_nonpromo_pw = rpc_json(agent, f"public.fn_cashier_player_wallet_send('{club}','{down_agent}',100,'player_wallet',NULL,'{uuid.uuid4()}')")
     check('non-promo sends remain uncapped by promo limit', r_nonpromo_ag['success'] is True and r_nonpromo_pw['success'] is True)
+    # Both guards must agree, including after the downline has exhausted its allowance.
+    q(extract_fn('supabase/migrations/20261021172828_agent_wallet_can_fund_own_player_wallet.sql', 'fn_agent_wallet_send_phase2_core_20260831'))
+    self_sql = (ROOT / 'supabase/migrations/20261227060058_agents_fund_their_own_promo_wallet_from_agent_chips.sql').read_text()
+    self_call = f"public.fn_agent_wallet_send_phase2_core_20260831('{club}','{agent}',75.13,'promo_wallet','Self fund','{uuid.uuid4()}')"
+    check('old guard reproduces refusal', not rpc_json(agent, self_call)['success'])
+    q(self_sql)
+    for expr in re.findall(r'^-- @live-proof: (.+)$', self_sql, re.M):
+        check('self promo live proof', q(f'SELECT {expr};') == 't')
+    check('contract pins self promo writer and migration', hashlib.md5(self_sql.encode()).hexdigest() in contract_sql and
+          q("SELECT md5(prosrc) FROM pg_proc WHERE oid='public.fn_agent_wallet_send_core_20260830(uuid,uuid,numeric,text,text,uuid)'::regprocedure;") in contract_sql)
+    balances = f"SELECT agent_wallet_balance,promo_wallet_balance FROM agents WHERE club_id='{club}' AND user_id='{agent}'"
+    from decimal import Decimal
+    before = list(map(Decimal, q(balances).split('|')))
+    sent = rpc_json(agent, self_call)
+    check('agent to own promo succeeds', sent.get('success') is True)
+    check('own promo replay is idempotent', rpc_json(agent,self_call)['replayed'])
+    check('own promo conserves chips', list(map(Decimal,q(balances).split('|'))) == [before[0]-Decimal('75.13'),before[1]+Decimal('75.13')])
+    check('agent to same wallet remains refused', not rpc_json(agent,self_call.replace('promo_wallet','agent_wallet'))['success'])
+
     # Self move player_wallet -> self promo_wallet does not consume downline cap.
     r_self = rpc_json(agent, f"public.fn_cashier_player_wallet_send('{club}','{agent}',75,'promo_wallet','Self fund','{uuid.uuid4()}')")
     check('self player_wallet -> promo_wallet succeeds and does not hit 50/7d', r_self['success'] is True)

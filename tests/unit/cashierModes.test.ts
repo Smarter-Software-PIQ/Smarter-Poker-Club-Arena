@@ -157,10 +157,10 @@ describe('claimNeedsConfirm', () => {
 
 // Owner October 21: an agent may fund their own playable wallet.
 describe('agent self funding uses distinct wallets', () => {
-  it('allows agent-wallet to own player wallet and retains the other self refusals', () => {
+  it('allows own player and promo destinations and refuses same-wallet and promo-source sends', () => {
     expect(cashierRefusesSelfSend('agent_wallet', 'own_float', 'player_wallet')).toBe(false);
     expect(cashierRefusesSelfSend('agent_wallet', 'own_float', 'agent_wallet')).toBe(true);
-    expect(cashierRefusesSelfSend('agent_wallet', 'own_float', 'promo_wallet')).toBe(true);
+    expect(cashierRefusesSelfSend('agent_wallet', 'own_float', 'promo_wallet')).toBe(false);
     expect(cashierRefusesSelfSend('promo_wallet', 'own_float', 'player_wallet')).toBe(true);
   });
 });

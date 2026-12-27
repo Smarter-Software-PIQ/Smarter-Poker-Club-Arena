@@ -3,11 +3,15 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('./supabase/client.js', () => ({ supabase: { rpc: vi.fn() } }));
 import {
   createLightningLaneSession,
+  F06_LANE_POOL_MAX,
   isLightningLaneFunction,
   LIGHTNING_LANE_ACQUIRE_MS,
   LIGHTNING_LANE_POOL_MAX,
   LIGHTNING_LANE_SQL,
   LIGHTNING_LANE_STATEMENT_TIMEOUT_MS,
+  LANE_CONNECTION_LIFE_MS,
+  LANE_RETIRE_SQL,
+  MONEY_LANE_POOL_MAX,
   verifiedLaneConnectionString,
   type LightningLaneClient,
 } from './lightningLaneSession.js';
@@ -487,5 +491,73 @@ describe('The Lightning lane survives losing a socket that is in use', () => {
     expect(order.indexOf('on:connect')).toBeGreaterThanOrEqual(0);
     expect(order.indexOf('on:connect')).toBeLessThan(order.indexOf('connect'));
     await f.session.stop();
+  });
+});
+
+describe('a dedicated connection ends itself instead of growing for ever (2026-12-26)', () => {
+  const settle = (f: ReturnType<typeof fixture>) =>
+    f.session.call('fn_lightning_settle_hand', settleArgs);
+  const ends = (f: ReturnType<typeof fixture>) =>
+    f.queries.filter((q) => q.text === LANE_RETIRE_SQL).length;
+
+  it('is kept while young, ended once old, and replaced before the next call needs it', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-27T03:30:00Z') });
+    try {
+      const f = fixture();
+      await f.session.start();
+      const opened = f.connect.mock.calls.length;
+      // The fixture's pool hands out a new object every time; a real pool hands the same one back.
+      const kept = f.clients[0] as Awaited<ReturnType<typeof f.connect>>;
+      f.connect.mockImplementation(async () => kept);
+      await settle(f);
+      vi.advanceTimersByTime(LANE_CONNECTION_LIFE_MS / 2 - 1);
+      await settle(f);
+      expect(ends(f)).toBe(0);
+      expect(kept.release).toHaveBeenLastCalledWith(false);
+
+      vi.advanceTimersByTime(LANE_CONNECTION_LIFE_MS / 2 + 1);
+      expect(await settle(f)).toMatchObject({ error: null });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ends(f)).toBe(1);
+      expect(kept.release).toHaveBeenCalledWith(true);
+      expect(f.connect.mock.calls.length).toBe(opened + 4); // three calls and the successor
+      expect(f.session.toPrometheus()).toContain('poker_lightning_lane_retired_total 1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers first: an ending that hangs or fails never reaches the caller', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-27T03:30:00Z') });
+    try {
+      const f = fixture();
+      await f.session.start();
+      const old = f.clients[0] as Awaited<ReturnType<typeof f.connect>>;
+      f.connect.mockImplementation(async () => old);
+      await settle(f);
+      vi.advanceTimersByTime(LANE_CONNECTION_LIFE_MS);
+      f.setWork(async (text) => {
+        if (text === LANE_RETIRE_SQL) return new Promise(() => {});
+        if (text === 'COMMIT') return { rows: [], command: 'COMMIT' };
+        return { rows: [{ result: { ok: true } }] };
+      });
+      expect(await settle(f)).toEqual({ data: { ok: true }, error: null });
+      // One at a time: a second old connection is handed back while the first is ending.
+      expect(await settle(f)).toEqual({ data: { ok: true }, error: null });
+      expect(ends(f)).toBe(1);
+      expect(old.release).not.toHaveBeenCalledWith(true);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(old.release).toHaveBeenCalledWith(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the lanes together stay inside what the database server can hold', () => {
+    // PostgREST's 40 plus these. More needs memory measured on production first.
+    expect(LIGHTNING_LANE_POOL_MAX + F06_LANE_POOL_MAX + MONEY_LANE_POOL_MAX).toBeLessThanOrEqual(
+      20
+    );
+    expect(LANE_CONNECTION_LIFE_MS).toBeLessThanOrEqual(600_000);
   });
 });
