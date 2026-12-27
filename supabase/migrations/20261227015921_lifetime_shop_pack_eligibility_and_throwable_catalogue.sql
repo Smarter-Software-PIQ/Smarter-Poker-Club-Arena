@@ -76,9 +76,12 @@ BEGIN
       END IF;
     END LOOP;
   END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
-COMMIT;
 
 -- Rollback requires a reviewed forward migration with the pinned old bodies.
 -- Restore the previous description constraint, active copy and seed together.
 -- Never unwind grants, inventory or purchase history.
+COMMIT;
