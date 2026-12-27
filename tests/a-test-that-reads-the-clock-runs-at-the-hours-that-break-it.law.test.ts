@@ -98,6 +98,10 @@ describe('the tests', () => {
       writeFileSync(join(root, 'tests/plain.test.ts'), 'expect(1)');
       // A file keeps its real age, so a test of ages is not moved.
       writeFileSync(join(root, 'tests/age.test.ts'), 'utimesSync(p, Date.now() / 1000 - 90, 0)');
+      // PostgreSQL's set-up hangs under the moved clock on the test machines.
+      mkdirSync(join(root, 'tests/helpers'));
+      writeFileSync(join(root, 'tests/helpers/db.ts'), "run('initdb')");
+      writeFileSync(join(root, 'tests/db.test.ts'), "import './helpers/db'; new Date()");
       const all = ['tests/a.test.ts', 'tests/unit/b.test.tsx'];
       expect(
         chooseClockTests(root, ['tests/a.test.ts', 'src/x.ts', 'tests/plain.test.ts'])

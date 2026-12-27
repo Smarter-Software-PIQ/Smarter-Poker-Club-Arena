@@ -196,10 +196,13 @@ describe('ClubDataSimplePage', () => {
     rpcMock.mockResolvedValue({ data: { ...live, rows }, error: null });
     render(<ClubDataSimplePage />);
     const list = await screen.findByRole('list', { name: 'Games' });
+    // The list is on the page before its first cards are.
     for (const game of games) {
-      expect(
-        list.querySelector('[data-board-scene="spin-' + game.toLowerCase() + '"]')
-      ).toHaveTextContent('Spin ' + game);
+      await waitFor(() =>
+        expect(
+          list.querySelector('[data-board-scene="spin-' + game.toLowerCase() + '"]')
+        ).toHaveTextContent('Spin ' + game)
+      );
     }
     fireEvent.click(screen.getByRole('button', { name: 'Game Ledger' }));
     expect(list).toHaveAttribute('data-view', 'ledger');

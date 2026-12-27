@@ -23,8 +23,8 @@
  * libfaketime, unreadable change): never a pass (CLAUDE.md 10.86).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DAY = 86_400_000;
@@ -70,6 +70,28 @@ export const readsTheClock = (source) =>
 export const judgesFileAge = (source) =>
   /\b(?:utimes|lutimes|mtime|birthtime)|-mmin\b|\btouch -/.test(source);
 
+/**
+ * PostgreSQL's set-up never returns under the moved clock on the test machines
+ * (Ubuntu 26.04, `initdb` waiting on `locale`; December 27, five of eight
+ * machines stood still), so a test that starts a database of its own, itself or
+ * through the files it names, is not moved. Its dates are the database's.
+ */
+export function startsADatabase(root, path, source, depth = 2) {
+  const DATABASE = /\binitdb\b|\bpg_ctl\b/;
+  if (DATABASE.test(source)) return true;
+  const names = source.match(/(?:\.{1,2}\/|scripts\/|tests\/|infra\/|server\/)[\w./-]+/g) ?? [];
+  if (!depth) return false;
+  return [...new Set(names)].some((name) => {
+    const from = name.startsWith('.') ? join(dirname(path), name) : name;
+    return ['', '.ts', '.tsx', '.mjs', '.js']
+      .map((end) => from + end)
+      .filter((file) => existsSync(join(root, file)) && statSync(join(root, file)).isFile())
+      .some((file) =>
+        startsADatabase(root, file, readFileSync(join(root, file), 'utf8'), depth - 1)
+      );
+  });
+}
+
 const isClientTest = (path) => /^tests\/(?!_archive\/).*\.test\.tsx?$/.test(path);
 
 export function everyClockTest(root) {
@@ -88,7 +110,9 @@ export function chooseClockTests(root, changed) {
     .filter((path) => existsSync(join(root, path)))
     .filter((path) => {
       const source = readFileSync(join(root, path), 'utf8');
-      return readsTheClock(source) && !judgesFileAge(source);
+      return (
+        readsTheClock(source) && !judgesFileAge(source) && !startsADatabase(root, path, source)
+      );
     })
     .sort();
 }
