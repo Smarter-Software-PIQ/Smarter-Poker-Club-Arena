@@ -4918,9 +4918,19 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
        * button) and heads-up, where the block above already holds. A drawn
        * first button is hand one by definition, so the two never meet.
        */
+      /**
+       * CASH, THREE OR MORE (2026-12-26): THE BIG BLIND ANCHOR. A cash table
+       * walked the button and derived the blinds from it, so a blind seat that
+       * emptied made the next player skip the big blind and a player dealt in
+       * between the blinds made the previous big blind pay it twice (102 of
+       * 4,077 neighbouring pairs, PLO Strategy lane 2026-12-22). cashBlindSeats
+       * moves the big blind one seat and lets the button follow; its small
+       * blind and button are always live seats. Same entry point as the
+       * tournament rule (anchoredBlindSeats), shared with every predictor.
+       */
       const deadButton: BlindSeats | null =
         !drawnIsSeated && headsUpFirstButton === null
-          ? this.tournamentDeadButtonSeats(players)
+          ? (this.tournamentDeadButtonSeats(players) ?? this.cashBlindSeats(players))
           : null;
       if (deadButton) {
         dealerSeat = deadButton.button;
@@ -4931,7 +4941,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // this a played seat, a spent opening draw or a completed orbit.
       const regularButtonSeat = dealerSeat;
       let separateBombButton = false;
-      const orbitComplete = prevButtonSeat > 0 && dealerSeat <= prevButtonSeat && !buttonStays;
+      // The cash big blind anchor keeps the button one hand when the small
+      // blind's seat empties; a button that stayed has not wrapped.
+      const anchoredStay = deadButton !== null && dealerSeat === prevButtonSeat;
+      const orbitComplete =
+        prevButtonSeat > 0 && dealerSeat <= prevButtonSeat && !buttonStays && !anchoredStay;
       const commitRotation = (dealerSeat: number) => {
         this.forcedFirstButtonSeat = null;
         this.lastButtonSeat = dealerSeat;
@@ -5602,7 +5616,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
          * has: the published cash rule is the moving button, and its entry
          * hold-outs are built on that walk.
          */
-        blindSeats: this.isTournamentTable() ? { smallBlind: sbSeat, bigBlind: bbSeat } : undefined,
+        blindSeats:
+          this.isTournamentTable() || deadButton
+            ? { smallBlind: sbSeat, bigBlind: bbSeat }
+            : undefined,
         // RAKE-AUDIT 2026-07-24: tournament pots are NEVER raked and never pay a
         // BBJ fee — the house take for tournaments/SNGs is the 10% entry fee at
         // buy-in. Pre-fix the cash schedule (10% + cap) was deducted from every

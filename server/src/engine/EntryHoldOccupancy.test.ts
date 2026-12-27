@@ -240,8 +240,10 @@ describe('entry hold targets the occupancy observed at enqueue', () => {
     const f = fixture(),
       gate = barrier();
     f.e.entryHoldWriteChains.set(id(4), gate.promise);
-    vi.spyOn(f.e, 'getSBSeatIndex').mockReturnValue(2);
-    vi.spyOn(f.e, 'getButtonSeatIndex').mockReturnValue(3);
+    // The entrant's seat 1 is clear of the button (2), the small blind (3)
+    // and every seat between them (the 2026-12-26 behind-the-button hold).
+    vi.spyOn(f.e, 'getSBSeatIndex').mockReturnValue(3);
+    vi.spyOn(f.e, 'getButtonSeatIndex').mockReturnValue(2);
     f.e.registerWaitForBB(id(4));
     expect(f.e.waitingForBB.has(id(4))).toBe(true);
     const result = f.e.postBBToEnter(id(4));

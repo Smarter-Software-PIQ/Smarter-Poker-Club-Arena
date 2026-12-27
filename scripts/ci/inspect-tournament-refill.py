@@ -1567,9 +1567,9 @@ def tournament_diagnostic(value):
 ADDON_POLICY_JS = r"""
 import {createHash} from 'node:crypto';
 export function inspectMttAddonPolicy(api) {
-  // Owner October 25, 2026: every seated, funded horse adds on outside a
-  // Midway Free Buy, so the default selector accepts all 1000 buckets.
-  if (api.HORSE_ADDON_PARTICIPATION_RATE !== 1 || typeof api.horseTakesAddOn !== 'function')
+  // Owner December 26, 2026: 80% of the horses, at random, add on outside a
+  // Midway Free Buy, so the default selector accepts exactly buckets 0-799.
+  if (api.HORSE_ADDON_PARTICIPATION_RATE !== 0.8 || typeof api.horseTakesAddOn !== 'function')
     throw new Error('mtt_addon_policy_mismatch');
   const eventA='00000000-0000-4000-8000-000000000001';
   const eventB='00000000-0000-4000-8000-000000000002';
@@ -1582,12 +1582,13 @@ export function inspectMttAddonPolicy(api) {
   }
   if (horses.size!==1000) throw new Error('mtt_addon_bucket_coverage_refused');
   let selected=0;
-  for (const [,horse] of horses) {
+  for (const [b,horse] of horses) {
+    const takes=b<800;
     for (let repeat=0;repeat<8;repeat++) {
-      if (api.horseTakesAddOn(horse,eventA)!==true) throw new Error('mtt_addon_policy_mismatch');
+      if (api.horseTakesAddOn(horse,eventA)!==takes) throw new Error('mtt_addon_policy_mismatch');
     }
-    if (api.horseTakesAddOn(horse,eventB)!==true) throw new Error('mtt_addon_event_policy_mismatch');
-    selected+=1;
+    if (api.horseTakesAddOn(horse,eventB)!==(bucket(horse,eventB)<800)) throw new Error('mtt_addon_event_policy_mismatch');
+    if (takes) selected+=1;
   }
   return {rate:api.HORSE_ADDON_PARTICIPATION_RATE,buckets:1000,selected,declined:1000-selected,
     repeatsPerPair:8,stableOnRepeat:true,everyEvent:true,verified:true};
@@ -1603,7 +1604,7 @@ if (process.argv.includes('--inspect-mtt-addon-policy')) {
 
 
 def addon_policy_result(value):
-    expected = {'rate': 1, 'buckets': 1000, 'selected': 1000, 'declined': 0,
+    expected = {'rate': 0.8, 'buckets': 1000, 'selected': 800, 'declined': 200,
                 'repeatsPerPair': 8, 'stableOnRepeat': True, 'everyEvent': True, 'verified': True}
     if (not isinstance(value, dict) or set(value) != set(expected) | {'moduleSha256'}
             or any(type(value.get(key)) is not type(wanted) or value[key] != wanted for key, wanted in expected.items())

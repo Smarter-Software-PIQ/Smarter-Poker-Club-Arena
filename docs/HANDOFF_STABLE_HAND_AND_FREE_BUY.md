@@ -244,8 +244,7 @@ exotic canonicalisation + `planExoticTrim`; limit games + `planLimitGames`;
 bankroll (`isLicensed`, `commitAllows`, `buyInFor`, step up/down, spread, broke,
 `mayRebuyInSeat`); booking (`stayUpSatisfied`, `mayBookWin`, `mustColorUp`,
 `forceLeaveReason`, `bookStaggerMs`); yield (`yieldDelayMs`, `yieldCount`,
-`pickYieldVictims`); caps (`gameKey`, `maySitOnKey`, `mttBulletsAllowed`,
-`addOnDecision`); the mutex (`evaluateSit`, `pickWallet`); freerolls; flags.
+`pickYieldVictims`); caps (`gameKey`, `maySitOnKey`, `mttBulletsAllowed`); the mutex (`evaluateSit`, `pickWallet`); freerolls; flags.
 
 ### Workstream B — floor planner (`StableHandController.ts`)
 
