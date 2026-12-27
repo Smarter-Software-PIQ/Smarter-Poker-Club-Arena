@@ -267,7 +267,17 @@ test.describe('the river squeeze, with a real mouse', () => {
     ).toBeCloseTo(1 / 3, 1);
     // Only the pop-up should expose the face.
     expect(Math.abs(await rotationY(page, HOST + ' .card-squeeze'))).toBeLessThan(15);
-    expect(initial).toMatch(/polygon/);
+    // The left side is exposed from top to bottom. The right edge stays covered.
+    const corners = initial.match(/-?[\d.]+/g)?.map(Number) ?? [];
+    expect(corners).toHaveLength(8);
+    expect(corners[0]).toBeCloseTo(36, -1);
+    expect(corners.slice(1, 6)).toEqual([0, 100, 0, 100, 100]);
+    expect(corners[6]).toBeCloseTo(28, -1);
+    expect(corners[7]).toBe(100);
+    await page.mouse.move(cx + box.width * 0.12, cy + box.height * 0.2, { steps: 4 });
+    expect(
+      await peel.evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--peel')))
+    ).toBeCloseTo(0.12 / 0.9, 1);
     // Past the release threshold and let go: it opens the rest of the way.
     await page.mouse.move(cx + box.width * 1.1, cy, { steps: 8 });
     expect(

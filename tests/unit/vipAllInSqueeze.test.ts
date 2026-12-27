@@ -324,11 +324,12 @@ describe('the markup carries the hold, and the pixels follow the hand', () => {
     expect(squeezeHostProps(P.mobile, 0, true, 'drag')['data-rs-hold']).toBeUndefined();
     expect(squeezeHostProps(P.allIn, 0, true)['data-rs-hold']).toBeUndefined();
   });
-  it('drag progress is a fraction of the card width, clamped, in any direction', () => {
+  it('drag progress is a fraction of the card width, clamped to rightward movement', () => {
     expect(squeezeDragProgress(0, 0, 100)).toBe(0);
     expect(squeezeDragProgress(45, 0, 100)).toBeCloseTo(0.5, 5);
-    expect(squeezeDragProgress(-45, 0, 100)).toBeCloseTo(0.5, 5);
-    expect(squeezeDragProgress(0, 45, 100)).toBeCloseTo(0.5, 5);
+    expect(squeezeDragProgress(-45, 0, 100)).toBe(0);
+    expect(squeezeDragProgress(0, 45, 100)).toBe(0);
+    expect(squeezeDragProgress(45, 80, 100)).toBeCloseTo(0.5, 5);
     expect(squeezeDragProgress(500, 500, 100)).toBe(1);
     expect(SQUEEZE_RELEASE_THRESHOLD).toBeGreaterThan(0.5);
     expect(SQUEEZE_RELEASE_THRESHOLD).toBeLessThan(1);

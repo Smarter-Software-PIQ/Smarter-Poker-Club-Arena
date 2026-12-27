@@ -290,9 +290,11 @@ export const SQUEEZE_DRAG_TRAVEL = 0.9;
 export const SQUEEZE_RELEASE_THRESHOLD = 0.6;
 
 /** Pointer travel -> --rs-drag, clamped. Exported so the arithmetic is pinned. */
-export function squeezeDragProgress(dx: number, dy: number, cardWidth: number): number {
+export function squeezeDragProgress(dx: number, _dy: number, cardWidth: number): number {
   const travel = Math.max(1, cardWidth * SQUEEZE_DRAG_TRAVEL);
-  const p = Math.hypot(dx, dy) / travel;
+  // Vertical thumb drift must not reveal more of the rank. Moving left
+  // returns the fold towards its starting edge, including past the origin.
+  const p = dx / travel;
   return p < 0 ? 0 : p > 1 ? 1 : p;
 }
 
@@ -562,7 +564,7 @@ function CardFace({
                   <div className="river-peel__curl" />
                 </div>
                 <div className="river-peel__caption">Peel The River</div>
-                <div className="river-peel__action">Drag Or Tap To Open</div>
+                <div className="river-peel__action">Peel Right → Or Tap</div>
                 <div className="river-peel__clock" />
               </div>,
               document.body

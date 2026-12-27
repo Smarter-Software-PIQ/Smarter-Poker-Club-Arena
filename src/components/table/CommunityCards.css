@@ -1046,31 +1046,36 @@
 }
 .river-peel__cover {
   background: #112c53;
+  /* Top of the fold leads the bottom by 8% of the card width.
+     The back stays still. Only the curled edge moves with the finger. */
   clip-path: polygon(
-    0 calc(var(--peel, 0) * 124%),
-    100% calc(var(--peel, 0) * 124% - 24%),
+    calc(var(--peel, 0) * 108%) 0,
+    100% 0,
     100% 100%,
-    0 100%
+    calc(var(--peel, 0) * 108% - 8%) 100%
   );
-  transition: clip-path 180ms ease-out;
+  transition: clip-path 240ms ease-out;
 }
 .river-peel__curl {
   position: absolute;
-  inset: 0 -20%;
+  inset: -10% 0;
   background: linear-gradient(
-    to bottom,
-    transparent 44%,
-    #03112844 47%,
-    #08162ccc 49.6%,
-    #fff 50%,
-    #e0effc 51%,
-    #8395ac 54%,
-    #142544c9 55%,
-    transparent 58%
+    to right,
+    transparent 39%,
+    #03112833 43%,
+    #06162b99 48%,
+    #06162bcc 49.8%,
+    #8fa7be 50%,
+    #f4f9ff 50.6%,
+    #fff 52%,
+    #d4e1ed 55%,
+    #7288a0 58%,
+    #071526cc 58.3%,
+    transparent 61%
   );
-  transform: translateY(calc(var(--peel, 0) * 124% - 62%)) rotate(-18.57deg);
+  transform: translateX(calc(var(--peel, 0) * 108% - 54%)) rotate(3.27deg);
   transition:
-    transform 180ms ease-out,
+    transform 240ms ease-out,
     opacity 120ms;
   opacity: clamp(0, min(calc(var(--peel, 0) * 15), calc(15 - var(--peel, 0) * 15)), 1);
 }
