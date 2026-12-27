@@ -33778,6 +33778,7 @@ function LiveTablePage({
                            to squeeze, and the run count so a re-run never
                            does (see heroSqueezeEligible). */
                     squeezeEligible={heroSqueezeEligible}
+                    revealRiverNow={winnerBandActive || !heroSqueezeEligible}
                     runs={ritRunsThisHand}
                     onSqueezeHold={setSqueezeHolding}
                     /* RIVER SQUEEZE 2026-09-04: presentation identity and
