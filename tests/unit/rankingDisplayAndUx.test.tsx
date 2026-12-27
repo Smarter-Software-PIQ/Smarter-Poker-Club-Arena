@@ -430,3 +430,15 @@ describe('RankingTab UX upgrades and railbird wiring', () => {
     expect(details).toMatch(/followedPlayer\?: FollowTournamentPlayer/);
   });
 });
+
+it('compacts ranking readouts and keeps the exact chip counts available', () => {
+  const entries = Array.from({ length: 30 }, (_, i) => makeEntry(i + 1, { chips: 79_928 }));
+  const { container, rerender } = render(<RankingTab {...baseProps({ entries })} />);
+  const values = () => container.querySelectorAll('.rk-stats .tl-stat__value');
+  expect(values()[1].textContent).toBe('79.9K');
+  expect(values()[1].getAttribute('title')).toBe('79,928');
+  const updated = entries.map((e, i) => ({ ...e, chips: i === 0 ? 60_000 : 80_000 }));
+  rerender(<RankingTab {...baseProps({ entries: updated })} />);
+  expect(values()[2].textContent).toBe('2.38M');
+  expect(values()[2].getAttribute('title')).toBe('2,380,000');
+});
