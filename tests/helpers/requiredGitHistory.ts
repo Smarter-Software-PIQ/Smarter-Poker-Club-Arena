@@ -54,7 +54,13 @@ const REPOSITORY_SELECTORS = [
 ];
 
 function git(root: string, args: string[], timeout = 30_000): Run {
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: '0',
+    // At a moved hour (scripts/ci/clock-tests.mjs) GitHub's certificate can look
+    // out of date; history has no hour, so it is read at the real time.
+    CLOCK_MOVED_SECONDS: '0',
+  };
   for (const name of REPOSITORY_SELECTORS) delete env[name];
   const r = spawnSync('git', ['-C', root, ...args], {
     encoding: 'utf8',

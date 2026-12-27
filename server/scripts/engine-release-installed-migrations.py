@@ -182,7 +182,8 @@ INERT_HINT = (
     r'|fn_ca_promo_emit_|fn_ca_promo_integrity_release_notice|fn_ca_promo_notice_|fn_ca_promo_refund_notice|fn_ca_promo_send_expiry_reminders|promo_notice_|promo_copy_'
     r'|fn_sp_daily_|sp_daily_|daily_digest_|daily_metrics_|vip_signup_promo_|vip_renewal'
     r'|fn_ui_|downline_lobby_messages|fn_(get|set)_downline_lobby_message|fn_sp_digest_promo_chips'
-    r'|hub_|poker_news|daily_mission|user_mission|achievement_|store_|support_|help_|feedback_|faq_|banner_|newsletter_|onboarding_|marketing_|campaign_|reliability_alert_classes\b)'
+    r'|hub_|poker_news|daily_mission|user_mission|achievement_|store_|support_|help_|feedback_|faq_|banner_|newsletter_|onboarding_|marketing_|campaign_|reliability_alert_classes\b|ca_player_stats_overview|fn_cashier_history_search_summary|fn_ca_mint_overview|fn_vip_funnel_report|vip_week_offers|fn_vip_week_offer_|fn_vip_free_month_end'
+    r'|fn_list_my_post_targets|fn_my_club_welcome_messages|bus_event_log|fn_prune_bus_event_log|fn_ca_merged_migration_install_watch|ca_migration_hold_clears_at|fn_ca_cutover_readiness_watch|fn_ca_cron_result_is_a_finding)'
 )
 
 # ---- STRICTLY NON-ENGINE TABLE MIGRATIONS (Wave B-2, fail-closed) ----
@@ -558,6 +559,22 @@ _NON_ENGINE_DOMAIN_PATTERNS = (
     re.compile(r'^downline_lobby_messages$'),
     re.compile(r'^fn_(?:get|set)_downline_lobby_message$'),
     re.compile(r'^reliability_alert_classes$'),
+    # Reports, offer cards and watch jobs: see non-engine-migration.mjs.
+    re.compile(r'^ca_player_stats_overview[a-z0-9_]*$'),
+    re.compile(r'^fn_cashier_history_search_summary$'),
+    re.compile(r'^fn_ca_mint_overview$'),
+    re.compile(r'^fn_vip_funnel_report$'),
+    re.compile(r'^vip_week_offers$'),
+    re.compile(r'^fn_vip_week_offer_(?:due|show)$'),
+    re.compile(r'^fn_vip_free_month_end$'),
+    re.compile(r'^fn_list_my_post_targets$'),
+    re.compile(r'^fn_my_club_welcome_messages$'),
+    re.compile(r'^bus_event_log$'),
+    re.compile(r'^fn_prune_bus_event_log$'),
+    re.compile(r'^fn_ca_merged_migration_install_watch$'),
+    re.compile(r'^ca_migration_hold_clears_at$'),
+    re.compile(r'^fn_ca_cutover_readiness_watch$'),
+    re.compile(r'^fn_ca_cron_result_is_a_finding$'),
 )
 _DOMAIN_ENGINE_DENY_RE = re.compile(
     r'(?:^|_)(?:hands?|tables?|tournaments?|chips?|wallets?|escrows?|ledgers?|seats?|'

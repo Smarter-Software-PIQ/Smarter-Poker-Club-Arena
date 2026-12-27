@@ -106,6 +106,24 @@ export const NON_ENGINE_DOMAIN_PATTERNS = Object.freeze([
   /^campaign_[a-z0-9_]+$/,
   // Which lane an alert is filed under (2026-12-26): read by the alert intake, never by the engine
   /^reliability_alert_classes$/,
+  // Reports, offer cards and watch jobs (2026-12-27). Read from the live catalog: no
+  // trigger, and no function outside this list uses them. A new user fails the law test.
+  // ca_club_data_* is NOT here: weekly invoices read it. Nor are the alert tables.
+  /^ca_player_stats_overview[a-z0-9_]*$/,
+  /^fn_cashier_history_search_summary$/,
+  /^fn_ca_mint_overview$/,
+  /^fn_vip_funnel_report$/,
+  /^vip_week_offers$/,
+  /^fn_vip_week_offer_(?:due|show)$/,
+  /^fn_vip_free_month_end$/,
+  /^fn_list_my_post_targets$/,
+  /^fn_my_club_welcome_messages$/,
+  /^bus_event_log$/,
+  /^fn_prune_bus_event_log$/,
+  /^fn_ca_merged_migration_install_watch$/,
+  /^ca_migration_hold_clears_at$/,
+  /^fn_ca_cutover_readiness_watch$/,
+  /^fn_ca_cron_result_is_a_finding$/,
 ]);
 
 // Engine/money/maintenance/gameplay tokens that NEVER qualify as non-engine.

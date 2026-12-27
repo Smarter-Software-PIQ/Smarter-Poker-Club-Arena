@@ -172,6 +172,18 @@ BEGIN EXECUTE s; END;
 $digest$;
 COMMIT;
 `,
+  'a stats report the screens read': `
+BEGIN;
+CREATE OR REPLACE FUNCTION public.ca_player_stats_overview_separated(p_user uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$;
+COMMIT;
+`,
+  'the offer card after a free week': `
+CREATE TABLE public.vip_week_offers (user_id uuid PRIMARY KEY);
+CREATE FUNCTION public.fn_vip_week_offer_due() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+`,
+  'a job that watches installs': `
+CREATE OR REPLACE FUNCTION public.fn_ca_merged_migration_install_watch() RETURNS void LANGUAGE plpgsql AS $$ BEGIN NULL; END; $$;
+`,
   'O33 horse option register': `
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -199,6 +211,14 @@ BEGIN;
 INSERT INTO smarter_private.reliability_alert_classes (priority) VALUES (1);
 CREATE OR REPLACE FUNCTION smarter_private.reliability_classify(p text) RETURNS text LANGUAGE sql AS $$ SELECT p $$;
 COMMIT;
+`,
+  'club figures the weekly invoices read':
+    'CREATE OR REPLACE FUNCTION public.ca_club_data_screen(p uuid) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;',
+  'the alert table the money checks write':
+    'ALTER TABLE public.operational_alert_events ADD COLUMN x int;',
+  'a report beside a money function': `
+CREATE OR REPLACE FUNCTION public.fn_vip_funnel_report() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;
+CREATE OR REPLACE FUNCTION public.fn_credit_and_log(p uuid) RETURNS void LANGUAGE plpgsql AS $$ BEGIN NULL; END; $$;
 `,
   'alters tournaments': 'ALTER TABLE public.tournaments ADD COLUMN IF NOT EXISTS note TEXT;',
   'alters hand_history': 'CREATE INDEX IF NOT EXISTS idx_hh ON public.hand_history (created_at);',
@@ -248,6 +268,42 @@ describe('non-engine migrations skip engine cutover wait across all 4 layers', (
       }
     }
     expect(hits).toEqual([]);
+  });
+
+  it('PREMISE: a report, offer card or watch job is used by nothing outside its own list', () => {
+    const list = readFileSync(join(ROOT, 'scripts/ci/non-engine-migration.mjs'), 'utf8')
+      .split('// Reports, offer cards and watch jobs')[1]
+      .split(']);')[0];
+    const names = [...list.matchAll(/^ {2}\/\^(.+)\$\/,$/gm)].map((m) => m[1]);
+    expect(names.length).toBeGreaterThan(10);
+    const inList = new RegExp(`^(?:${names.join('|')})$`);
+    const used = new RegExp(`\\b(?:${names.join('|')})\\b`);
+    // Deleting an account also deletes that person's browser events.
+    const known = ['fn_delete_user_gdpr'];
+
+    const engine = walkTs(join(ROOT, 'server/src')).filter((file) =>
+      used.test(readFileSync(file, 'utf8'))
+    );
+    expect(engine, 'the engine names one of them: take it off the list').toEqual([]);
+
+    const dir = join(ROOT, 'supabase/migrations');
+    const functions =
+      /\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.|smarter_private\.)?"?(\w+)"?\s*\([\s\S]*?(\$\w*\$)([\s\S]*?)\2/gi;
+    const latest = new Map<string, string>();
+    const triggers: string[] = [];
+    for (const file of readdirSync(dir).sort()) {
+      if (!file.endsWith('.sql')) continue;
+      const sql = readFileSync(join(dir, file), 'utf8').replace(/--[^\n]*/g, '');
+      if (!used.test(sql)) continue;
+      for (const m of sql.matchAll(functions)) latest.set(m[1].toLowerCase(), m[3]);
+      for (const m of sql.matchAll(/\bCREATE\s+(?:CONSTRAINT\s+)?TRIGGER\b[^;]*;/gi))
+        if (used.test(m[0])) triggers.push(`${file}: ${m[0]}`);
+    }
+    const callers = [...latest]
+      .filter(([name, body]) => !inList.test(name) && !known.includes(name) && used.test(body))
+      .map(([name]) => name);
+    expect(callers, 'something outside the list now depends on it: take it off').toEqual([]);
+    expect(triggers).toEqual([]);
   });
 
   it('JS and Python classifiers agree on every non-engine and engine/ambiguous case', () => {
