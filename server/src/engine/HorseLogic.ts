@@ -573,6 +573,7 @@ import {
   OMAHA_TOURNAMENT_SCOPE_OFF,
   omahaCashOnlyExcludes,
   omahaCategoricalCashOnlyExcludes,
+  omahaRestrainingCashOnlyExcludes,
   omahaTournamentExtensionSpot,
   omahaTournamentIcmPremium,
   omahaTournamentIcmRisk,
@@ -16511,7 +16512,8 @@ function pairedBoardFold(
   // 60% in: the reference decision stands.
   if (
     opts.omahaPairedBoardFoldRespectsPrice === true &&
-    !omahaCashOnlyExcludes(player, gs) &&
+    // the restraining scope: the price exception only ever keeps the reference call
+    !omahaRestrainingCashOnlyExcludes(player, gs) &&
     // The facing-bet expected value, when it answers this spot, is the single decider.
     omahaFacingBetEvOf(player, gs, opts) === null &&
     ploPairedBoardFoldRespectsPrice({
