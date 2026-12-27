@@ -38,6 +38,8 @@ describe('the hours', () => {
         list.some(({ at }) => day(at, zone) !== day(new Date(at.getTime() + 120_000), zone));
       expect(crosses('UTC')).toBe(true);
       expect(list.some(({ at }) => day(at, 'America/Chicago').endsWith('12-31'))).toBe(true);
+      // And old enough for a fixed date to leave a window of 90 days.
+      expect(Math.max(...list.map(({ at }) => +at)) - +now).toBeGreaterThan(40 * 86_400_000);
     }
   );
 
@@ -67,6 +69,8 @@ describe('the tests', () => {
       writeFileSync(join(root, 'tests/a.test.ts'), 'new Date()');
       writeFileSync(join(root, 'tests/unit/b.test.tsx'), 'Date.now()');
       writeFileSync(join(root, 'tests/plain.test.ts'), 'expect(1)');
+      // A file keeps its real age, so a test of ages is not moved.
+      writeFileSync(join(root, 'tests/age.test.ts'), 'utimesSync(p, Date.now() / 1000 - 90, 0)');
       const all = ['tests/a.test.ts', 'tests/unit/b.test.tsx'];
       expect(
         chooseClockTests(root, ['tests/a.test.ts', 'src/x.ts', 'tests/plain.test.ts'])

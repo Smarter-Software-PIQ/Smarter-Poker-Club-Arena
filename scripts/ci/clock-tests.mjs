@@ -49,6 +49,11 @@ export function moments(now) {
       name: 'the last evening of the year in Chicago',
       at: new Date(Date.UTC(now.getUTCFullYear() + 1, 0, 1, 3, 0)),
     },
+    // A fixed date in a fixture, read by a page that takes the past 90 days.
+    {
+      name: 'six weeks from now, when a fixture has grown old',
+      at: new Date(+at(20, 0) + 42 * DAY),
+    },
   ];
 }
 
@@ -56,6 +61,13 @@ export const readsTheClock = (source) =>
   /\bnew Date\(\s*\)|\bDate\.now\b|setSystemTime|useFakeTimers|Intl\.DateTimeFormat\([^)]*\)\s*\.format\(\s*\)/.test(
     source
   );
+
+/**
+ * A file keeps the real time it was written, whatever the clock says, so a test
+ * about the age of a file (a lock, a clean-up by days) means nothing here.
+ */
+export const judgesFileAge = (source) =>
+  /\b(?:utimes|lutimes|mtime|birthtime)|-mmin\b|\btouch -/.test(source);
 
 const isClientTest = (path) => /^tests\/(?!_archive\/).*\.test\.tsx?$/.test(path);
 
@@ -73,7 +85,10 @@ export function chooseClockTests(root, changed) {
   const files = every ? everyClockTest(root) : changed.filter(isClientTest);
   return files
     .filter((path) => existsSync(join(root, path)))
-    .filter((path) => readsTheClock(readFileSync(join(root, path), 'utf8')))
+    .filter((path) => {
+      const source = readFileSync(join(root, path), 'utf8');
+      return readsTheClock(source) && !judgesFileAge(source);
+    })
     .sort();
 }
 

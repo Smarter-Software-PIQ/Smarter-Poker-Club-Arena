@@ -76,7 +76,7 @@ const ONE_QUERY = `query($owner:String!,$name:String!,$number:Int!){
 export const SHARED_FROM = 3;
 export const SHARED_WITHIN_MS = 6 * 3_600_000;
 /** New failed heads read per refresh; the rest are read by the next one. */
-const FAILURES_PER_READ = 12;
+const FAILURES_PER_READ = 8;
 
 /** gh signs in as itself on the Mac; a cloud session only has the ambient token. */
 function ghEnv() {
@@ -123,10 +123,13 @@ function github() {
       const runs = gh([
         `repos/${OWNER}/${NAME}/commits/${sha}/check-runs?status=completed&per_page=100`,
       ]).check_runs.filter((check) => check.conclusion === 'failure');
-      return runs
-        .slice(0, 6)
-        .flatMap((check) => gh([`repos/${OWNER}/${NAME}/check-runs/${check.id}/annotations`]))
-        .map((note) => note.path);
+      return {
+        at: Math.max(0, ...runs.map((check) => Date.parse(check.completed_at) || 0)),
+        tests: runs
+          .slice(0, 6)
+          .flatMap((check) => gh([`repos/${OWNER}/${NAME}/check-runs/${check.id}/annotations`]))
+          .map((note) => note.path),
+      };
     },
     onePr: (number) =>
       graphql(ONE_QUERY, { owner: OWNER, name: NAME, number }).repository.pullRequest,
@@ -199,6 +202,7 @@ export function readRollup(node) {
     armed: Boolean(node.autoMergeRequest),
     branch: node.headRefName,
     head: node.headRefOid,
+    updated: node.updatedAt,
     ...count,
     total: rollup?.contexts?.totalCount ?? 0,
   };
@@ -216,11 +220,15 @@ export function readFailures(prs, known, api, now = Date.now) {
     Object.entries(known ?? {}).filter(([, seen]) => now() - seen.at < SHARED_WITHIN_MS)
   );
   if (!api.failedTests) return kept;
-  const due = Object.values(prs).filter((pr) => pr.failed > 0 && pr.head && !kept[pr.head]);
+  // A pull request nobody has touched in that time has no failure from it.
+  const recent = (pr) => now() - Date.parse(pr.updated) < SHARED_WITHIN_MS;
+  const due = Object.values(prs)
+    .filter((pr) => pr.failed > 0 && pr.head && recent(pr) && !kept[pr.head])
+    .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
   for (const pr of due.slice(0, FAILURES_PER_READ)) {
     try {
-      const tests = [...new Set(api.failedTests(pr.head).filter(isTest))].sort();
-      kept[pr.head] = { pr: pr.number, at: now(), tests };
+      const { at, tests } = api.failedTests(pr.head);
+      kept[pr.head] = { pr: pr.number, at, tests: [...new Set(tests.filter(isTest))].sort() };
     } catch {
       break;
     }

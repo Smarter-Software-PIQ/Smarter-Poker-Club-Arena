@@ -878,6 +878,13 @@ it('retains a pinned historical day after remount and returns to a rolling day f
    invoice's 02:00 Chicago accounting day and say so; the screen counts,
    selects and labels the window by that answer. */
 describe('the union invoice basis', () => {
+  // The page takes the past 90 days, and these weeks are fixed: without a date of
+  // their own the first of them failed every pull request from December 30, 2026.
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-16T18:00:00Z'));
+  });
+
   const unionLive = {
     ...live,
     range: { start: '2026-11-02', end: '2026-11-08', days: 7 },

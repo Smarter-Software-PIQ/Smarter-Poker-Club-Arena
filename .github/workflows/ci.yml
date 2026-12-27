@@ -1956,7 +1956,7 @@ jobs:
       # this change edits that read the clock run again at the hours that break
       # them; the daily run of main does it for every one (2026-12-26).
       - name: The tests that read the clock, at other hours of the day
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}

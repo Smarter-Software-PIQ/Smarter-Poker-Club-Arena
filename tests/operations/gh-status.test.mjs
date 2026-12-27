@@ -150,7 +150,8 @@ test('one test failing on three pull requests is named as shared, to its authors
       live: async () => 'f'.repeat(40),
       failedTests: (sha) => {
         asked.push(sha[0]);
-        return ['.github', clock, sha[0] === '1' ? 'tests/only-mine.test.ts' : '.github'];
+        const tests = ['.github', clock, sha[0] === '1' ? 'tests/only-mine.test.ts' : '.github'];
+        return { at: Date.parse('2026-12-27T00:10:00Z'), tests };
       },
     };
     let time = Date.parse('2026-12-27T00:30:00Z');
@@ -169,7 +170,7 @@ test('one test failing on three pull requests is named as shared, to its authors
     // The next refresh reads no head again.
     time += 200_000;
     await ask([]);
-    assert.deepEqual(asked, ['1', '2', '3']);
+    assert.deepEqual(asked.sort(), ['1', '2', '3']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -182,8 +183,13 @@ test('two pull requests, an old failure or a check with no test are not a shared
   assert.deepEqual(sharedFailures({ a: seen(1, ['t']), b: seen(2, ['t']) }, now), []);
   assert.deepEqual(sharedFailures({ a: seen(1, ['t']), b: seen(1, ['t']), c: seen(1, ['t']) }, now), []);
   assert.deepEqual(sharedFailures({ a: seen(1, ['t']), b: seen(2, ['t']), c: seen(3, ['t'], 0) }, now), []);
-  const prs = { 7: { number: 7, failed: 1, head: 'x' } };
-  assert.deepEqual(readFailures(prs, {}, { failedTests: () => ['.github', undefined] }, now).x.tests, []);
+  const touched = new Date(now() - 5000).toISOString();
+  const prs = { 7: { number: 7, failed: 1, head: 'x', updated: touched } };
+  const read = { failedTests: () => ({ at, tests: ['.github', undefined] }) };
+  assert.deepEqual(readFailures(prs, {}, read, now).x, { pr: 7, at, tests: [] });
+  // A failure keeps its own time, and a pull request left alone since is not read.
+  const stale = { 8: { ...prs[7], number: 8, head: 'y', updated: new Date(0).toISOString() } };
+  assert.deepEqual(readFailures(stale, {}, read, now), {});
   // One that cannot be read is left for the next refresh.
   const broken = { failedTests: () => { throw new Error('rate limited'); } };
   assert.deepEqual(readFailures(prs, {}, broken, now), {});
