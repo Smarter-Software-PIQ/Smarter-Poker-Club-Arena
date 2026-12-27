@@ -262,6 +262,10 @@ describe('the engine and the trigger agree on who owns what', () => {
       'config,midwayWeeklyTerms,guaranteed_prize',
       'config,satelliteTargetName',
     ],
+    '20261227194312_sunday_10k_follows_start_order.sql': [
+      'config,isFeatured',
+      'config,midwayWeeklyTerms,is_pinned',
+    ],
     '20261222055000_midway_paid_guarantees_floor.sql': [
       'config,guaranteedPrize',
       'config,midwayWeeklyTerms,guaranteed_prize',
