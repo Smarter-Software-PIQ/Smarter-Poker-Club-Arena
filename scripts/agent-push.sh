@@ -590,6 +590,18 @@ if [ "$BRANCH" = "main" ] || [ "$BRANCH" = "master" ]; then
 fi
 HEAD_SHA=$(git rev-parse HEAD)
 
+# A HOOK THAT IS NOT WIRED IN SAYS NOTHING (2026-12-26). `npm ci --ignore-scripts`
+# skips the script that points git at .husky, so in a clone made by hand, every
+# cloud session among them, git ran no hook at all and this helper announced a
+# pre-push check that never happened. Wire it, prove it, or do not push.
+if [ -f "$SCRIPT_DIR/ensure-hooks.sh" ] && [ -f .husky/pre-push ]; then
+  if ! HOOKS_SAID=$(bash "$SCRIPT_DIR/ensure-hooks.sh" 2>&1); then
+    say "REFUSED: git would run no hooks here, and they could not be wired in:"
+    printf '%s\n' "$HOOKS_SAID" >&2
+    exit 1
+  fi
+fi
+
 say "fetching $REMOTE main (the pre-push hook compares against it)"
 rc=0
 for fetch_attempt in 1 2 3; do
