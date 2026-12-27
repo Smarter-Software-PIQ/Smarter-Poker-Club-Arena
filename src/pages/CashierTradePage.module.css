@@ -1632,9 +1632,7 @@ arrow says the direction in force. */
 
 .console .playerCard {
   aspect-ratio: 1280 / 315;
-  background:
-    linear-gradient(173deg, #c6e7ff26, transparent 46%, #0002 47%, transparent 78%),
-    radial-gradient(ellipse at 14% 60%, #104479, transparent 55%), #03131d;
+  background: var(--arena-panel, #03131d);
   box-shadow:
     inset 0 2px 4px #b5e3ff52,
     inset 0 -6px 10px #0008,
@@ -1646,9 +1644,7 @@ arrow says the direction in force. */
 .console .walletRow,
 .console .entryRow {
   aspect-ratio: 1280 / 274;
-  background:
-    linear-gradient(173deg, #c6e7ff26, transparent 46%, #0002 47%, transparent 78%),
-    radial-gradient(ellipse at 14% 60%, #104479, transparent 55%), #03131d;
+  background: var(--arena-panel, #03131d);
   box-shadow:
     inset 0 2px 4px #b5e3ff52,
     inset 0 -6px 10px #0008,
