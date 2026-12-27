@@ -22,12 +22,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { checkedOutOnce } from './support/checkoutTwice';
 import { sameAction } from './support/pinnedActions';
 
 const root = join(__dirname, '..');
 const SCRIPT = join(root, 'scripts/release/next-election-keeper.py');
 const POLICY = join(root, 'server/src/maintenance/maintenanceSchedulePolicy.json');
-const stage = parse(readFileSync(join(root, '.github/workflows/stage-engine-release.yml'), 'utf8'));
+const stage = checkedOutOnce(
+  parse(readFileSync(join(root, '.github/workflows/stage-engine-release.yml'), 'utf8'))
+);
 const backup = parse(readFileSync(join(root, '.github/workflows/backup-engine.yml'), 'utf8'));
 const EVALUATE = 'next-election-evaluate';
 const DISPATCH = 'next-election-dispatch';

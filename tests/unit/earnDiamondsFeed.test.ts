@@ -384,9 +384,42 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
     expect(storeOutcome).toMatchObject({
-      mode: 'refused',
-      error: expect.stringContaining('Inside Smarter.Poker'),
+      mode: 'store',
+      storeUrl: 'https://play.google.com/store/apps/details?id=com.puzzle.king',
     });
+    for (const storeUrl of [
+      'https://play.google.com/store/apps/details',
+      'https://play.google.com/store/apps/details?id=com.fake&id=com.swap',
+      'https://apps.apple.com/us/redirect?url=https://example.com',
+      'https://apps.apple.com.example.com/us/app/id123',
+      'https://apps.apple.com:444/us/app/id123',
+      'https://user@play.google.com/store/apps/details?id=com.fake',
+      'http://apps.apple.com/us/app/id123',
+      'market://details?id=com.fake',
+      'javascript:alert(1)',
+    ]) {
+      const request = vi.fn(async () => new Response(JSON.stringify({ mode: 'store', storeUrl })));
+      expect(await launchPartnerMicroTask(partnerOffer, { fetchImpl: request })).toMatchObject({
+        mode: 'refused',
+      });
+      expect(request).toHaveBeenCalledTimes(1);
+    }
+    const noStart = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ mode: 'store', storeUrl: 'https://apps.apple.com/us/app/game/id123' })
+        )
+      )
+      .mockResolvedValueOnce(new Response('{}', { status: 500 }));
+    expect(await launchPartnerMicroTask(partnerOffer, { fetchImpl: noStart })).toMatchObject({
+      mode: 'refused',
+    });
+    expect(noStart).toHaveBeenCalledTimes(2);
+    expect(
+      await launchPartnerMicroTask({ ...partnerOffer, moneyTask: true }, { fetchImpl: noStart })
+    ).toMatchObject({ mode: 'refused' });
+    expect(noStart).toHaveBeenCalledTimes(2);
     for (const flags of [
       { openIn: 'tab', tabUrl: partnerOffer.clickUrl },
       { frameBlocked: true },

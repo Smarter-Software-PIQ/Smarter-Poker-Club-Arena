@@ -226,6 +226,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # A fetch that goes silent is dropped after two minutes and asked for again, as
+  # in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
+  GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
   # The Backup Engine host (club-arena-engine-standby-cx53, Hetzner CX53 nbg1, ID 180302815). Firewall: SSH key-only.
   STANDBY_HOST: 49.13.232.218
   # Pinned host key, so the lane never trusts a substituted machine.
