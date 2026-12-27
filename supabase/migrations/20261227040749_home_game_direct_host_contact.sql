@@ -4,6 +4,12 @@
 -- @live-proof: md5(pg_get_functiondef('public.get_user_home_games_calendar(uuid,integer)'::regprocedure)) = 'a3bb8a5da10e24daf66c3997c2a1949c'
 -- @live-proof: md5(pg_get_functiondef('public.hg_planner(uuid,uuid,text,jsonb)'::regprocedure)) = 'd3448fb0f5010d552cfe824ff4580af6'
 -- @live-proof: NOT has_column_privilege('authenticated','public.commander_home_games','address','SELECT') AND NOT has_column_privilege('anon','public.commander_home_groups','latitude','SELECT')
+-- @live-proof: md5(pg_get_functiondef('public.compute_home_group_quality_score(uuid)'::regprocedure)) = '82d7fe99be9ef52027f86de9b477f106'
+-- @live-proof: md5(pg_get_functiondef('public.get_daily_tournaments_unified(date,text,text,boolean,integer,integer)'::regprocedure)) = 'b63ce1e63172932ef025794e49df70bf'
+-- @live-proof: md5(pg_get_functiondef('public.get_poker_near_me_unified(numeric,numeric,numeric,boolean,boolean,text,integer,integer)'::regprocedure)) = 'e8471a1a70f2c9dfed0fc21b90829482'
+-- @live-proof: md5(pg_get_functiondef('public.rpc_hg_list_public_tournaments(uuid)'::regprocedure)) = '36e546b5b1aed830270b0171b5f5657e'
+-- @live-proof: md5(pg_get_functiondef('public.compute_group_vitality_score(uuid)'::regprocedure)) = 'f64fab6e97b995a214bdf26cf6d7d5eb'
+-- @live-proof: to_regprocedure('public.hg_general_area(uuid)') IS NOT NULL
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 
@@ -57,6 +63,80 @@ BEGIN
   EXECUTE s;
   IF md5(pg_get_functiondef('public.hg_planner(uuid,uuid,text,jsonb)'::regprocedure)) IS DISTINCT FROM 'd3448fb0f5010d552cfe824ff4580af6' THEN RAISE EXCEPTION 'hg_planner update mismatch'; END IF;
 END $edit3$;
+
+-- General area matches the Hub grid. Invoker queries for distance, rank
+-- and radius all see the same cell, never a distance to the actual home.
+CREATE FUNCTION public.hg_general_area(p_group uuid) RETURNS numeric[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $area$
+  SELECT ARRAY[round(g.latitude::numeric * 200) / 200, round(g.longitude::numeric * 200) / 200]
+    FROM public.commander_home_groups g
+   WHERE g.id = p_group AND g.is_active AND g.is_private IS FALSE
+     AND g.latitude BETWEEN -90 AND 90 AND g.longitude BETWEEN -180 AND 180
+$area$;
+REVOKE ALL ON FUNCTION public.hg_general_area(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.hg_general_area(uuid) TO anon, authenticated, service_role;
+
+DO $compat0$
+DECLARE s text := pg_get_functiondef('public.compute_home_group_quality_score(uuid)'::regprocedure);
+BEGIN
+  IF md5(s) IS DISTINCT FROM '5d5f2302d30ce9078b5cbd97ca5d1d63' THEN RAISE EXCEPTION 'compute_home_group_quality_score changed, requalify'; END IF;
+  s := replace(s, $old$SELECT * INTO v_group$old$, $new$SELECT profile_photo_url, description, tagline, city, state, member_count, games_hosted, last_activity_at, created_at, tags, is_private, public.hg_general_area(id) AS area INTO v_group$new$);
+  s := replace(s, $old$v_group.location_geog$old$, $new$v_group.area$new$);
+  EXECUTE s;
+  IF md5(pg_get_functiondef('public.compute_home_group_quality_score(uuid)'::regprocedure)) IS DISTINCT FROM '82d7fe99be9ef52027f86de9b477f106' THEN RAISE EXCEPTION 'compute_home_group_quality_score update mismatch'; END IF;
+END $compat0$;
+
+DO $compat1$
+DECLARE s text := pg_get_functiondef('public.get_daily_tournaments_unified(date,text,text,boolean,integer,integer)'::regprocedure);
+BEGIN
+  IF md5(s) IS DISTINCT FROM '31182516272312a108a33c483c143261' THEN RAISE EXCEPTION 'get_daily_tournaments_unified changed, requalify'; END IF;
+  s := replace(s, $old$grp.latitude AS venue_lat$old$, $new$NULL::numeric AS venue_lat$new$);
+  s := replace(s, $old$grp.longitude AS venue_lng$old$, $new$NULL::numeric AS venue_lng$new$);
+  EXECUTE s;
+  IF md5(pg_get_functiondef('public.get_daily_tournaments_unified(date,text,text,boolean,integer,integer)'::regprocedure)) IS DISTINCT FROM 'b63ce1e63172932ef025794e49df70bf' THEN RAISE EXCEPTION 'get_daily_tournaments_unified update mismatch'; END IF;
+END $compat1$;
+
+DO $compat2$
+DECLARE s text := pg_get_functiondef('public.get_poker_near_me_unified(numeric,numeric,numeric,boolean,boolean,text,integer,integer)'::regprocedure);
+BEGIN
+  IF md5(s) IS DISTINCT FROM '069dfb2e09bc21c57f7e0940749802d0' THEN RAISE EXCEPTION 'get_poker_near_me_unified changed, requalify'; END IF;
+  s := replace(s, $old$grp.latitude::numeric, grp.longitude::numeric$old$, $new$area.point[1], area.point[2]$new$);
+  s := replace(s, $old$grp.location_geog IS NOT NULL$old$, $new$area.point IS NOT NULL$new$);
+  s := replace(s, $old$grp.location_geog$old$, $new$ST_SetSRID(ST_MakePoint(area.point[2], area.point[1]),4326)::geography$new$);
+  s := replace(s, $old$FROM commander_home_groups grp$old$, $new$FROM commander_home_groups grp
+        CROSS JOIN LATERAL (SELECT public.hg_general_area(grp.id) AS point OFFSET 0) area$new$);
+  EXECUTE s;
+  IF md5(pg_get_functiondef('public.get_poker_near_me_unified(numeric,numeric,numeric,boolean,boolean,text,integer,integer)'::regprocedure)) IS DISTINCT FROM 'e8471a1a70f2c9dfed0fc21b90829482' THEN RAISE EXCEPTION 'get_poker_near_me_unified update mismatch'; END IF;
+END $compat2$;
+
+DO $compat3$
+DECLARE s text := pg_get_functiondef('public.rpc_hg_list_public_tournaments(uuid)'::regprocedure);
+BEGIN
+  IF md5(s) IS DISTINCT FROM '4dd7a62a316ec80e71b3405724ce432c' THEN RAISE EXCEPTION 'rpc_hg_list_public_tournaments changed, requalify'; END IF;
+  s := replace(s, $old$CASE WHEN g.address_visible_to = 'all' THEN g.address ELSE NULL END$old$, $new$NULL::text$new$);
+  EXECUTE s;
+  IF md5(pg_get_functiondef('public.rpc_hg_list_public_tournaments(uuid)'::regprocedure)) IS DISTINCT FROM '36e546b5b1aed830270b0171b5f5657e' THEN RAISE EXCEPTION 'rpc_hg_list_public_tournaments update mismatch'; END IF;
+END $compat3$;
+
+DO $compat4$
+DECLARE s text := pg_get_functiondef('public.compute_group_vitality_score(uuid)'::regprocedure);
+BEGIN
+  IF md5(s) IS DISTINCT FROM '24263744dc0afff59a20145daad916e5' THEN RAISE EXCEPTION 'compute_group_vitality_score changed, requalify'; END IF;
+  s := replace(s, $old$SELECT * INTO v_group$old$, $new$SELECT last_activity_at, created_at INTO v_group$new$);
+  EXECUTE s;
+  IF md5(pg_get_functiondef('public.compute_group_vitality_score(uuid)'::regprocedure)) IS DISTINCT FROM 'f64fab6e97b995a214bdf26cf6d7d5eb' THEN RAISE EXCEPTION 'compute_group_vitality_score update mismatch'; END IF;
+END $compat4$;
+
+-- @probe-for: public.rpc_hg_list_public_tournaments
+DO $probe$
+BEGIN
+  IF public.rpc_hg_list_public_tournaments(gen_random_uuid()) IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'Unexpected tournament'; END IF;
+  IF public.hg_general_area(gen_random_uuid()) IS NOT NULL THEN RAISE EXCEPTION 'Unexpected location'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 -- Preserve RLS and service-role access. Browser roles receive no street, arrival or point fields.
 REVOKE SELECT ON public.commander_home_games FROM anon, authenticated;
