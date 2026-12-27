@@ -190,6 +190,14 @@ describe('LAW: Micro Tasks tell the truth', () => {
     }
   });
 
+  it('shows credited Diamonds and a listed deadline from the feed, never a guessed clock', () => {
+    const progress = readFileSync('src/components/lobby/MicroTaskProgressRow.tsx', 'utf8');
+    expect(progress).toMatch(/Credited/);
+    expect(progress).toMatch(/No Deadline Listed/);
+    expect(feed).toMatch(/creditedDiamonds/);
+    expect(feed).toMatch(/timeLeftWords/);
+  });
+
   it('pins the missing-credit button, ticket fields and Holds list from the feed', () => {
     const progress = readFileSync('src/components/lobby/MicroTaskProgressRow.tsx', 'utf8');
     expect(feed).toContain("I Finished It But Didn't Get Paid");

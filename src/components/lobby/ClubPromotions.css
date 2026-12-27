@@ -971,7 +971,8 @@
   font:
     700 12px/1 Inter,
     sans-serif;
-  white-space: nowrap;
+  white-space: normal;
+  flex-wrap: wrap;
 }
 
 .micro-tasks-streak-pill small {
