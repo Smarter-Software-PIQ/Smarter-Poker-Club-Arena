@@ -1,40 +1,33 @@
--- 20261227222123_horses_sit_out_heads_up_matches_over_ten_chips.sql
+-- 20261227222123_horses_play_heads_up_up_to_twenty_five_chips.sql
 --
 -- @replaces-md5: public.fn_seat_horse_in_seat_first_game(uuid,uuid)=9d38f6dfaba3c3c04d19fef4358bac06
--- @live-proof: position('horse_heads_up_limit' IN pg_get_functiondef('public.fn_seat_horse_in_seat_first_game(uuid,uuid)'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('public.fn_seat_horse_in_seat_first_game(uuid,uuid)'::regprocedure)) = '4effb196322832d3ce6ea1d03c39f85a'
 --
--- HORSES SIT OUT HEADS-UP MATCHES OVER 10 CHIPS (owner order, December 27, 2026).
+-- A HORSE PLAYS HEADS-UP UP TO 25 CHIPS (owner orders, December 27, 2026).
 --
--- Dan, 16:15 Chicago: "SHUT OFF ALL HORSES FROM PLAYING ANY HEADS UP MATCHES
--- OVER 10 CHIPS UNTIL THE FIXES FOR RICK ARE IN AND WORKING", then "MAKE THAT
--- HAPPEN NOW! NOT IN AN HOUR, BUT NOW".
+-- 16:15 Chicago: "SHUT OFF ALL HORSES FROM PLAYING ANY HEADS UP MATCHES OVER 10
+-- CHIPS UNTIL THE FIXES FOR RICK ARE IN AND WORKING", at once. Installed
+-- directly at 16:21:38 with the documented one-transaction override (recorded in
+-- ca_break_window_migration_overrides); that door is the pre-image here.
+-- 17:10 Chicago: keep the horses off "UNTIL FURTHER NOTICE. YOU CAN INCREASE IT
+-- TO 25 CHIPS, THATS THE MAX A HORSE CAN PLAY", and 17:11: "OFF THE 50 AND 100".
 --
 -- Every horse, a Play Again rematch included, buys a seat in a seat-first game
--- through fn_seat_horse_in_seat_first_game. It now answers horse_heads_up_limit
--- for a two-seat game whose whole price (fee included) is over 10. Nothing else
--- about the door changes, and no money path is added.
+-- through fn_seat_horse_in_seat_first_game. It answers horse_heads_up_limit for a
+-- two-seat game whose whole price (fee included) is over 25. Nothing else about
+-- the door changes, and no money path is added.
 --
--- ALREADY LIVE. At the owner's order this door was installed directly at
--- 16:21:38 Chicago with the documented one-transaction override (recorded in
--- ca_break_window_migration_overrides). This file is that change: installing it
--- writes the identical door again and records the version. It therefore accepts
--- the door from before the order or its own.
---
--- TEMPORARY, and not a precedent for CLAUDE.md 10.5. When the heads-up fixes for
--- Rick0461 are live and proven, delete the first IF block of the function and
--- tests/horses-sit-out-heads-up-over-ten.law.test.ts in one pull request.
+-- Until the owner lifts it, and not a precedent for CLAUDE.md 10.5. Lifting it is
+-- deleting the first IF block of the function and
+-- tests/horses-sit-out-heads-up-over-twenty-five.law.test.ts in one pull request.
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
 
 DO $pre$
 BEGIN
-  -- The door as it stood before this file, or this file's own door (it was
-  -- installed at the owner's order before it was merged).
   IF md5(pg_get_functiondef('public.fn_seat_horse_in_seat_first_game(uuid,uuid)'::regprocedure))
-       <> '4d1b39d73009691be55fa433b14c435e'
-     AND position('horse_heads_up_limit' IN
-       pg_get_functiondef('public.fn_seat_horse_in_seat_first_game(uuid,uuid)'::regprocedure)) = 0 THEN
+       <> '9d38f6dfaba3c3c04d19fef4358bac06' THEN
     RAISE EXCEPTION 'horse heads-up limit: the seat-first horse door changed; read it again'
       USING ERRCODE = '55000';
   END IF;
@@ -52,14 +45,14 @@ DECLARE
   v_status text;
   v_finalized boolean;
 BEGIN
-  -- OWNER ORDER December 27, 2026: no horse plays a heads-up match over 10 chips
-  -- (fee included) until the heads-up fixes for Rick0461 are in and working.
+  -- OWNER ORDER December 27, 2026: 25 chips (fee included) is the most a horse
+  -- plays heads-up until further notice.
   -- Read before the platform-wide lock below. A horse already in its chair
   -- still reaches the replay answer. Lifting it: delete this one IF block.
   IF EXISTS (
        SELECT 1 FROM public.tournaments t
         WHERE t.id=p_tournament_id AND t.max_players=2
-          AND COALESCE(t.buy_in_amount,0)+COALESCE(t.buy_in_fee,0)>10
+          AND COALESCE(t.buy_in_amount,0)+COALESCE(t.buy_in_fee,0)>25
      )
      AND NOT EXISTS (
        SELECT 1 FROM public.table_seats s
@@ -128,7 +121,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_seat_horse_in_seat_first_game(uuid,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_seat_horse_in_seat_first_game(uuid,uuid) TO service_role;
 
--- The new body runs once and is undone: an open heads-up game over 10
+-- The new body runs once and is undone: an open heads-up game over 25
 -- answers the refusal before any lock. A copy that holds no such
 -- game has nothing to ask the door about.
 -- @probe-for: public.fn_seat_horse_in_seat_first_game
@@ -137,7 +130,7 @@ DECLARE v_game uuid; v_answer jsonb;
 BEGIN
   SELECT t.id INTO v_game FROM public.tournaments t
    WHERE t.status='REGISTERING' AND t.max_players=2
-     AND COALESCE(t.buy_in_amount,0)+COALESCE(t.buy_in_fee,0)>10 LIMIT 1;
+     AND COALESCE(t.buy_in_amount,0)+COALESCE(t.buy_in_fee,0)>25 LIMIT 1;
   IF v_game IS NOT NULL THEN
     v_answer:=public.fn_seat_horse_in_seat_first_game(v_game,gen_random_uuid());
     IF v_answer->>'reason' IS DISTINCT FROM 'horse_heads_up_limit' THEN
@@ -152,7 +145,7 @@ END $probe$;
 DO $post$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_seat_horse_in_seat_first_game(uuid,uuid)'::regprocedure))
-       <> '9d38f6dfaba3c3c04d19fef4358bac06' THEN
+       <> '4effb196322832d3ce6ea1d03c39f85a' THEN
     RAISE EXCEPTION 'horse heads-up limit: the installed door is not the one in this file'
       USING ERRCODE = '55000';
   END IF;
