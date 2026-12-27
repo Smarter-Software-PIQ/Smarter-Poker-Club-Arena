@@ -147,4 +147,18 @@ BEGIN
   END IF;
 END;
 $verify$;
+-- The installer has no operator session. Check the refusal without changing identity.
+-- The isolated PostgreSQL test also executes the full authorized reconciliation.
+-- @probe-for: public.fn_ca_mint_overview
+DO $probe$
+DECLARE result jsonb;
+BEGIN
+  SELECT public.fn_ca_mint_overview() INTO result;
+  IF result IS DISTINCT FROM '{"ok":false,"reason":"the_mint_is_admin_only"}'::jsonb THEN
+    RAISE EXCEPTION 'Unexpected overview access';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 COMMIT;
