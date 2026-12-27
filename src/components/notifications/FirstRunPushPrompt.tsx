@@ -49,6 +49,7 @@
  */
 import { supabase } from '../../lib/supabase';
 import { reportError } from '../../utils/errorReporter';
+import { masterBus } from '../../core/MasterBus';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
@@ -151,6 +152,10 @@ const COPY: Record<NudgeMoment, { title: string; body: string }> = {
     title: 'Never Miss Free Chips Again',
     body: 'Turn On Notifications And We Will Tell You The Moment Chips Land In Your Wallet, A Seat Opens, Or A Tournament You Registered For Starts. You Can Change This Any Time In Settings.',
   },
+  first_hand: {
+    title: 'You Have Played Your First Hands',
+    body: 'Turn On Notifications And We Will Tell You When A Seat Opens, A Tournament You Registered For Starts, Or Chips Land In Your Wallet. You Can Change This Any Time In Settings.',
+  },
   invoice_workspace: {
     title: 'Get Invoice Updates On This Device',
     body: 'Turn On Notifications And We Will Tell You When A New Invoice Or Club Statement Arrives. You Can Change This Any Time In Settings.',
@@ -170,11 +175,14 @@ type PendingAsk = null | {
 export default function FirstRunPushPrompt() {
   const { user } = useAuthUser();
   const [verifiedOwner, setVerifiedOwner] = useState<string | null>(null);
+  const [accountCreatedAt, setAccountCreatedAt] = useState<string | null>(null);
   const { pathname } = useLocation();
+  // Forgotten only for a different account. Until 2026-12-26 every page change forgot
+  // it too, which unmounted the prompt below and lost the ask it was holding.
+  useEffect(() => setVerifiedOwner(null), [user?.id]);
   useEffect(() => {
     let live = true;
     let version = 0;
-    setVerifiedOwner(null);
     const read = async () => {
       if (!user?.id) return;
       const request = ++version;
@@ -187,10 +195,12 @@ export default function FirstRunPushPrompt() {
         if (error) reportError(error, 'FirstRunPushPrompt.phone');
         // The phone step is settled (verified, skipped, or past day one): the
         // ask may run. See src/lib/pushAskGate.ts.
-        if (live && request === version)
+        if (live && request === version) {
+          setAccountCreatedAt(data?.created_at ?? null);
           setVerifiedOwner(
             !error && pushAskMaySettle(data, { skipped: phonePromptSkipped() }) ? user.id : null
           );
+        }
       } catch (error) {
         reportError(error, 'FirstRunPushPrompt.phone');
         if (live && request === version) setVerifiedOwner(null);
@@ -203,10 +213,12 @@ export default function FirstRunPushPrompt() {
       window.removeEventListener('profile-updated', read);
     };
   }, [user?.id, pathname]);
-  return user?.id && verifiedOwner === user.id ? <VerifiedPhonePushPrompt /> : null;
+  return user?.id && verifiedOwner === user.id ? (
+    <VerifiedPhonePushPrompt accountCreatedAt={accountCreatedAt} />
+  ) : null;
 }
 
-function VerifiedPhonePushPrompt() {
+function VerifiedPhonePushPrompt({ accountCreatedAt }: { accountCreatedAt: string | null }) {
   // Nothing renders until somebody is signed in: the subscribe endpoint is
   // authenticated, so prompting a signed-out visitor could only ever fail.
   const { user } = useAuthUser();
@@ -281,6 +293,7 @@ function VerifiedPhonePushPrompt() {
         userId,
         moment: requested,
         now: Date.now(),
+        accountCreatedAt,
         device,
         ...stored,
       });
@@ -305,7 +318,7 @@ function VerifiedPhonePushPrompt() {
           : { userId, generation: requestGeneration, moment: requested, variant: decision.variant }
       );
     },
-    [userId, markDone]
+    [userId, markDone, accountCreatedAt]
   );
 
   /* A different account, or none, starts over: nothing decided for the last
@@ -339,6 +352,18 @@ function VerifiedPhonePushPrompt() {
     const early = takePendingNudge();
     if (early) void consider(early);
     return () => window.removeEventListener(NUDGE_EVENT, onNudge);
+  }, [userId, consider]);
+
+  /* The first hand played on this visit. The ask waits off the felt with every
+     other one, so it appears when the player leaves the table, never over a hand. */
+  useEffect(() => {
+    if (!userId) return undefined;
+    let asked = false;
+    return masterBus.subscribe('HAND_COMPLETED', () => {
+      if (asked) return;
+      asked = true;
+      void consider('first_hand');
+    });
   }, [userId, consider]);
 
   /* ── Decide WHEN to ask. Re-arms on every route change. ──────────────── */

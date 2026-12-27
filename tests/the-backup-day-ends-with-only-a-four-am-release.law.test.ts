@@ -13,6 +13,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
 import { afterAll, describe, expect, it } from 'vitest';
+import { isSecondTryOf } from './support/checkoutTwice';
 // A pre-push hook exports GIT_DIR and friends; a step reading a disposable
 // fixture repository must not be pointed at the repository being pushed.
 const hookFreeEnv = (): NodeJS.ProcessEnv =>
@@ -1361,7 +1362,10 @@ gh() {
     const inherit = backup.jobs.plan.steps.find((s: any) => s.id === 'inherit');
     // The candidate's checkout is the step right before the inherit step (the
     // plan job also checks out its own commit for a post-seal run, O24).
-    const checkout = backup.jobs.plan.steps[backup.jobs.plan.steps.indexOf(inherit) - 1];
+    // The code is asked for twice (run 51983736116): the first try, then this one.
+    const [checkout, again] = backup.jobs.plan.steps.slice(
+      backup.jobs.plan.steps.indexOf(inherit) - 2
+    );
     const identityScript = read('scripts/ci/engine-source-identity.sh');
     const repoDockerignore = read('server/.dockerignore');
     const candidate = 'a'.repeat(40);
@@ -1465,6 +1469,7 @@ gh() {
         planStep.run.indexOf('inherit_eligible=true')
       );
       expect(checkout.if).toBe("steps.plan.outputs.inherit_eligible == 'true'");
+      expect(isSecondTryOf(checkout, again)).toBe(true);
       expect(checkout.with.ref).toBe('${{ steps.plan.outputs.sha }}');
       expect(checkout.with.filter).toBe('blob:none');
       expect(inherit.if).toBe("steps.plan.outputs.inherit_eligible == 'true'");

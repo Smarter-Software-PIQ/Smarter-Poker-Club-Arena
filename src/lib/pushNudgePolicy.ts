@@ -37,6 +37,8 @@ export const NUDGE_MOMENTS = [
   // Dan 2026-11-04: a player arriving from the welcome-back chips email or text
   // (/?welcome=chips). None of the first 21 paid players had a device enrolled.
   'welcome_chips',
+  // 2026-12-26: the player's first hands on this device, asked once they leave the felt.
+  'first_hand',
 ] as const;
 export type NudgeMoment = (typeof NUDGE_MOMENTS)[number];
 const RECEIPT_MOMENTS = new Set<string>(['rakeback_receipt', 'invoice_workspace']);
@@ -45,6 +47,9 @@ const DAY = 24 * 60 * 60 * 1000;
 export const COOLDOWNS_MS = [7 * DAY, 30 * DAY] as const;
 export const MAX_DISMISSALS = 3;
 export const MIN_GAP_BETWEEN_ASKS_MS = DAY;
+// The first visit to a brand-new account is not asked at once: the first hand is
+// the better moment, and a Not Now given to a stranger blocks that ask for a week.
+export const FIRST_HAND_HOLD_MS = 2 * 60 * 60 * 1000;
 
 export const ledgerKey = (userId: string) => `sp_push_nudge_v1_${userId}`;
 /** Written by the original one-time prompt in both apps; read for continuity. */
@@ -110,6 +115,7 @@ export function decideNudge(input: {
   ledger?: NudgeLedger;
   legacyAskedAt?: number;
   legacyInstallAt?: number;
+  accountCreatedAt?: string | null;
   device: NudgeDevice;
 }): NudgeDecision {
   const {
@@ -119,6 +125,7 @@ export function decideNudge(input: {
     ledger = EMPTY,
     legacyAskedAt = 0,
     legacyInstallAt = 0,
+    accountCreatedAt = null,
     device,
   } = input;
   if (!userId) return { show: false, reason: 'signed_out' };
@@ -149,6 +156,9 @@ export function decideNudge(input: {
 
   if (moment === 'first_run' && (dismissals > 0 || ledger.lastShownAt > 0)) {
     return { show: false, reason: 'first_run_already_asked' };
+  }
+  if (moment === 'first_run' && now - Date.parse(accountCreatedAt || '') < FIRST_HAND_HOLD_MS) {
+    return { show: false, reason: 'waits_for_first_hand' };
   }
   if (dismissals >= MAX_DISMISSALS) return { show: false, reason: 'declined_repeatedly' };
   if (dismissals > 0) {

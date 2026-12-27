@@ -24,6 +24,17 @@ export const GAINED_EIGHT = [
   'decide',
   'report',
   'watch',
+  'report-refusal',
+  'prepare-backup-wakeup',
+  'release-gameplay-readback',
+  'private-record-client-proof',
+  'stats-pagination-proof',
+  'publication-gate',
+  'seo-contract',
+  'phase1-customization-cutover-seal',
+  'post-deploy-verdict',
+  'live-entry-verdict',
+  'record-production-check-outcomes',
 ];
 
 export const isCheckout = (step?: Step) =>

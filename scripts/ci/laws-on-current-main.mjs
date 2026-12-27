@@ -25,6 +25,8 @@
 //              no number: compares every open pull request's verdict with the
 //              main it would merge into NOW, and starts a new run where main
 //              has gained a law since and the pull request is otherwise ready.
+//   local      the same merge and the same run on this machine, before a push:
+//              see "ASKED BEFORE THE PUSH" below. No token, no network, no status.
 //
 // ONLY WHAT CAN MERGE SOON IS RUN AGAIN BY A PUSH TO MAIN (2026-12-25). A run is
 // three jobs and a full checkout, and 393 of them were started in 21 hours. A
@@ -64,16 +66,25 @@
 // writes. Every rule below is driven with a fake GitHub by
 // tests/a-laws-verdict-renews-itself.law.test.ts.
 //
-// Exit: 0 done, 1 bad input, 3 COULD NOT TELL.
+// Exit: 0 done, 1 bad input, 3 COULD NOT TELL. `local` also: 2 refused (a law fails
+// on the merge, or the merge conflicts).
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const CONTEXT = 'Laws pass on the merge with current main';
 export const WORKFLOW = 'laws-on-current-main.yml';
-export const OUTCOME = Object.freeze({ DONE: 0, USAGE: 1, UNKNOWN: 3 });
+export const OUTCOME = Object.freeze({ DONE: 0, USAGE: 1, REFUSED: 2, UNKNOWN: 3 });
 
 /**
  * A pull request touched this recently, or armed to merge, is renewed by a push
@@ -918,13 +929,24 @@ function mergeCompanions(main, companions) {
   return { alone, together: before, companions: kept, paths };
 }
 
+/**
+ * What each side changed since their merge base. The hosted merge and the local
+ * one both choose their laws from this, so they cannot choose differently.
+ */
+export function sidesOfTheMerge(main, head, { run = git } = {}) {
+  const base = run(['merge-base', main, head]);
+  return {
+    base,
+    mainSide: changedPaths(run(['diff', '--name-status', '-M', base, main])),
+    prSide: changedPaths(run(['diff', '--name-status', '-M', base, head])),
+  };
+}
+
 /** Merge the head into current main, in the working tree, then its companions beside it. */
 export function mergeWithMain(head, companions = []) {
   git(['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main', head]);
   const main = git(['rev-parse', 'origin/main^{commit}']);
-  const base = git(['merge-base', main, head]);
-  const mainSide = changedPaths(git(['diff', '--name-status', '-M', base, main]));
-  const prSide = changedPaths(git(['diff', '--name-status', '-M', base, head]));
+  const { base, mainSide, prSide } = sidesOfTheMerge(main, head);
   git(['checkout', '--quiet', '--force', '--detach', main]);
   fetchContents([main, head, base]);
   if (!mergeCommit(head)) return { main, conflict: true, laws: [], packagesAreMains: false };
@@ -1031,6 +1053,199 @@ export function judgeTogether({ alone, together, companions, laws, allLaws, ...r
   return { ...judgeMerge({ ...rest, laws }), companions: [] };
 }
 
+// ── Asked before the push: the same merge and the same run, on this machine ─
+
+/**
+ * ASKED BEFORE THE PUSH (2026-12-26). On 2026-12-25 #14549's identity law
+ * (server/src/engine/noDecisionReadsWhoIsAPerson.law.test.ts keeps exact
+ * counts) passed on its head and on main and failed on their merge: #14540 had
+ * landed in between. This check said so 45 minutes after the push, because it
+ * starts when the other required checks are done. Nobody could ask sooner:
+ * `merge` and `run` fetch from GitHub and check main out IN the caller's
+ * working tree, so they were never run by hand.
+ *
+ * `local` asks the same question of commits this clone already has:
+ *   - the merge is made without a working tree (git merge-tree) and checked
+ *     out in a scratch worktree beside the caller's. The caller's files, index
+ *     and branch are never touched, and the scratch tree is removed afterwards;
+ *   - the laws are chosen by `sidesOfTheMerge` and `lawsToRun`, run by
+ *     `failingLaws` and judged by `judgeMerge`: the hosted functions, so the two
+ *     cannot drift;
+ *   - nothing is fetched, no API is called and no status is written. "Current
+ *     main" is origin/main as this clone has it, or --base: fetch first if it
+ *     matters. Companions are other open pull requests, so they stay hosted;
+ *   - packages: the hosted job installs from the merged lockfile. Here, where
+ *     the merged package files are byte for byte the caller's, the caller's
+ *     installed node_modules is copied (copy-on-write where the disk can);
+ *     otherwise npm installs from the merged lockfile, without install scripts.
+ */
+export const LOCAL_USAGE =
+  'usage: laws-on-current-main.mjs local [--head <commit>] [--base <commit>] [--scratch <dir>] [--keep]';
+
+/** The arguments after `local`; null for anything it does not know. */
+export function localArguments(argv) {
+  const options = { head: 'HEAD', main: 'origin/main', scratch: null, keep: false };
+  const named = { '--head': 'head', '--base': 'main', '--main': 'main', '--scratch': 'scratch' };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--keep') options.keep = true;
+    else if (named[argv[i]] && argv[i + 1] && !argv[i + 1].startsWith('-'))
+      options[named[argv[i]]] = argv[++i];
+    else return null;
+  }
+  return options;
+}
+
+const sameBytes = (a, b) => {
+  const [x, y] = [a, b].map((path) => (existsSync(path) ? readFileSync(path) : null));
+  return x === null || y === null ? x === y : x.equals(y);
+};
+
+/** The packages of one root ('.' or 'server') for the scratch tree `to`, from the caller's tree `from`. */
+export function givePackages({ from, to, root, log = console.log, spawn = spawnSync }) {
+  const mine = join(from, root, 'node_modules');
+  const same = ['package.json', 'package-lock.json', '.npmrc'].every((file) =>
+    sameBytes(join(from, root, file), join(to, root, file))
+  );
+  const name = root === '.' ? 'client' : root;
+  let run;
+  if (same && existsSync(mine)) {
+    log(`${name} packages: the merge has this tree's own package files; copying its node_modules`);
+    const copy = process.platform === 'darwin' ? ['-c', '-R'] : ['-R', '--reflink=auto'];
+    run = spawn('cp', [...copy, realpathSync(mine), join(to, root, 'node_modules')], {
+      stdio: 'inherit',
+    });
+  } else {
+    log(
+      `${name} packages: the merge's package files are not this tree's installed ones; installing`
+    );
+    run = spawn('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
+      cwd: join(to, root),
+      stdio: 'inherit',
+      env: testEnvironment(process.env),
+    });
+  }
+  if (run.error) throw run.error;
+  if (run.status !== 0)
+    throw new Error(`the ${name} packages could not be made (exit ${run.status})`);
+}
+
+/**
+ * Merge `head` with `main` in a scratch worktree and judge the laws there, as
+ * the hosted check would. Answers the hosted verdict's fields plus `head` and
+ * the `laws` it ran.
+ */
+export function lawsLocally({
+  head: headRef = 'HEAD',
+  main: mainRef = 'origin/main',
+  scratch = null,
+  keep = false,
+  log = console.log,
+  packages = givePackages,
+  runLaws = failingLaws,
+} = {}) {
+  const at = (ref) => git(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]);
+  const top = git(['rev-parse', '--show-toplevel']);
+  const head = at(headRef);
+  const main = at(mainRef);
+  const verdict = {
+    main,
+    head,
+    conflict: false,
+    failing: [],
+    mainFails: [],
+    headFails: [],
+    laws: [],
+  };
+  const { mainSide, prSide } = sidesOfTheMerge(main, head);
+  const merge = spawnSync(
+    'git',
+    ['-c', 'core.hooksPath=/dev/null', 'merge-tree', '--write-tree', '--no-messages', main, head],
+    { encoding: 'utf8', maxBuffer: 256 << 20, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } }
+  );
+  // Exit 1 is a conflict; anything else is git failing to answer.
+  if (merge.status === 1) return { ...verdict, conflict: true };
+  if (merge.status !== 0) throw new Error(`git merge-tree ended ${merge.status}: ${merge.stderr}`);
+  const tree = merge.stdout.trim().split('\n')[0];
+  const merged = new Set(git(['ls-tree', '-r', '-z', '--name-only', tree]).split('\0'));
+  const laws = lawsToRun({ mainSide, prSide, present: (path) => merged.has(path) });
+  if (!laws.length) return verdict;
+  const who = ['-c', 'user.name=laws-on-current-main', '-c', 'user.email=ci@invalid'];
+  const commit = git([
+    ...who,
+    'commit-tree',
+    tree,
+    '-p',
+    main,
+    '-p',
+    head,
+    '-m',
+    `laws-on-current-main local: ${short(head)} on main ${short(main)}`,
+  ]);
+  const where = resolve(
+    scratch ?? join(dirname(top), `.laws-on-current-main-${short(commit)}-${process.pid}`)
+  );
+  if (existsSync(where)) throw new Error(`${where} exists already: name another --scratch`);
+  const back = process.cwd();
+  git(['worktree', 'add', '--quiet', '--detach', where, commit]);
+  try {
+    for (const [root, prefix] of [
+      ['.', 'tests/'],
+      ['server', 'server/'],
+    ])
+      if (laws.some((law) => law.startsWith(prefix))) packages({ from: top, to: where, root, log });
+    process.chdir(where);
+    const judged = judgeMerge({
+      main,
+      head,
+      laws,
+      runLaws,
+      checkout: (sha) => git(['checkout', '--quiet', '--force', '--detach', sha]),
+      existsAt: (sha, path) => git(['ls-tree', '--name-only', sha, '--', path]) === path,
+    });
+    return { ...verdict, ...judged, laws };
+  } finally {
+    process.chdir(back);
+    if (keep) log(`kept the scratch tree ${where}`);
+    else
+      try {
+        git(['worktree', 'remove', '--force', where]);
+      } catch (error) {
+        // Never `git worktree prune` here: it would also drop other trees whose disk is away.
+        rmSync(where, { recursive: true, force: true });
+        log(`the scratch tree ${where} was deleted but is still registered: ${error.message}`);
+      }
+  }
+}
+
+/** What `local` prints, and the exit code it ends with. */
+export function localReport(verdict) {
+  const on = `the merge of ${short(verdict.head)} with main ${short(verdict.main)}`;
+  const lines = [];
+  if (verdict.conflict)
+    lines.push(
+      `REFUSED: ${short(verdict.head)} conflicts with main ${short(verdict.main)}. Merge main into the branch and ask again.`
+    );
+  else if (verdict.failing.length)
+    lines.push(
+      `REFUSED: ${verdict.failing.length} law(s) fail on ${on} and pass without it:`,
+      ...verdict.failing.map((law) => `  ${law}`),
+      'Merge main into the branch, make them pass, and ask again.'
+    );
+  else if (!verdict.laws.length)
+    lines.push(`PASS: neither side changed a law, and they merge cleanly (${on}).`);
+  else lines.push(`PASS: ${verdict.laws.length} law(s) pass on ${on}.`);
+  for (const [list, tree] of [
+    ['mainFails', 'main alone'],
+    ['headFails', 'the head alone'],
+  ])
+    for (const law of verdict[list])
+      lines.push(`not this check's to refuse: ${law} also fails on ${tree}`);
+  return {
+    lines,
+    code: verdict.conflict || verdict.failing.length ? OUTCOME.REFUSED : OUTCOME.DONE,
+  };
+}
+
 // ── Command line ───────────────────────────────────────────────────────────
 
 const output = (values) => {
@@ -1042,6 +1257,18 @@ const output = (values) => {
 };
 
 async function main(mode, env) {
+  if (mode === 'local') {
+    const options = localArguments(process.argv.slice(3));
+    if (!options) {
+      console.log(LOCAL_USAGE);
+      return OUTCOME.USAGE;
+    }
+    const verdict = lawsLocally(options);
+    console.log(`verdict=${JSON.stringify(verdict)}`);
+    const { lines, code } = localReport(verdict);
+    for (const line of lines) console.log(line);
+    return code;
+  }
   const head = env.HEAD_SHA || null;
   const number = env.PR_NUMBER || null;
   if ((head && !SHA.test(head)) || (number && !/^[1-9][0-9]*$/.test(number))) {
@@ -1121,7 +1348,7 @@ async function main(mode, env) {
     const { unreadable } = await status.reconcile({ head });
     return unreadable ? OUTCOME.UNKNOWN : OUTCOME.DONE;
   }
-  console.log('usage: laws-on-current-main.mjs decide | merge | run | report | reconcile');
+  console.log('usage: laws-on-current-main.mjs decide | merge | run | report | reconcile | local');
   return OUTCOME.USAGE;
 }
 

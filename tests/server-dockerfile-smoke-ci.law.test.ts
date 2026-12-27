@@ -52,6 +52,16 @@ describe('server/Dockerfile shift-left build and hist215 native smoke check', ()
     expect(smokeStep, 'server-dockerfile-smoke.sh step missing').toBeTruthy();
     expect(smokeStep['continue-on-error']).toBeUndefined();
 
+    // The engine must compile inside its image's memory BEFORE it merges (2026-12-26):
+    // #14572 merged with only engine-build-resource-proof.yml red, which nothing waits for.
+    const memory = job.steps.find((step: { run?: string }) =>
+      step.run?.includes('node scripts/ci/engine-emit-heap-headroom.mjs')
+    );
+    expect(memory, 'the engine memory check is not in a required job').toBeTruthy();
+    expect(memory.if).toBeUndefined();
+    expect(memory['continue-on-error']).toBeUndefined();
+    expect(memory.run).not.toContain('||');
+
     // Required Server Engine rollup must depend on server_dockerfile_smoke and fail closed.
     expect(ci.jobs.server.needs).toContain('server_dockerfile_smoke');
     const gate = ci.jobs.server.steps.find(
