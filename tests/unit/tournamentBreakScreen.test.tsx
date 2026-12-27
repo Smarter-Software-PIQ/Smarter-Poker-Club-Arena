@@ -317,6 +317,15 @@ describe('the tournament break card', () => {
     expect(screen.getByRole('button', { name: 'Open Break Screen' })).toBeVisible();
   });
 
+  it('waits for the field without inventing a countdown or progress', () => {
+    render(<TournamentBreakScreen {...props} phase="last_hand" tablesFinishing={1} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const card = screen.getByRole('button', { name: 'Open Break Screen' });
+    expect(card).toHaveTextContent('Waiting');
+    expect(card).toHaveTextContent('1 Table Left');
+    expect(card.querySelector('progress')).toBeNull();
+  });
+
   it('keeps each minimized clock inside its owning table and reopens the same screen', () => {
     const table = document.createElement('div');
     const otherTable = document.createElement('div');
@@ -445,6 +454,9 @@ describe('the closed popup keeps the real-time add-on tally on the table (Dan 20
       vi.advanceTimersByTime(1000);
     });
     expect(clockButton).toHaveTextContent('Add-On Closes In 0:41');
+    const progress = clockButton.querySelector('progress');
+    expect(progress).toHaveAttribute('max', '42');
+    expect(progress).toHaveAttribute('value', '41');
     // A committed purchase reaches the closed popup without reopening it.
     reads.result = Promise.resolve(field(3));
     await act(async () => standings.listener!());

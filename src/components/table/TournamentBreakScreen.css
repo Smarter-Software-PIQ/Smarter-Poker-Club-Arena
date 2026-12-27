@@ -812,6 +812,10 @@
   cursor: default;
   pointer-events: none;
 }
+/* Only center the clock after this table finishes its hand. */
+.break-screen__minimized--notice.break-screen__minimized--on-table {
+  top: 65%;
+}
 .break-screen__minimized--notice .break-screen__mini-badge {
   font-size: clamp(14px, 5.8cqw, 18px);
 }

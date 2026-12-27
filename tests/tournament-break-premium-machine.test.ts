@@ -145,6 +145,9 @@ describe('tournament break console', () => {
     expect(CSS).toMatch(/\.break-screen__minimized\s*\{[^}]*width:\s*min\(\d+px,\s*\d+%\)/s);
     expect(CSS).toContain("background: #031226 url('/assets/break-clock-v1.webp')");
     expect(CSS).toContain('.table-scaler:has(> .break-screen__clock-card) .table-brand');
+    expect(CSS).toMatch(
+      /\.break-screen__minimized--notice\.break-screen__minimized--on-table\s*\{[^}]*top:\s*65%/s
+    );
     expect(SCREEN).toContain('createPortal(button, tableAnchor)');
     expect(PAGE).toContain('tableAnchorRef={tableScalerRef}');
     expect(MODALS).toContain('tableAnchorRef={tableAnchorRef}');
