@@ -42,7 +42,7 @@ test('jackpot screens retain the original rim, tabs and readouts', () => {
 test('the table entry, tracker, watch and diamond controls use the Arena matte silver rim', () => {
   for (const [file, selector] of [
     ['table/TournamentLateRegCallToAction', '.tournament-entry-holder'],
-    ['tournament/TournamentCobalt', '.tournament-cobalt__chrome'],
+    ['tournament/TournamentCobalt', '.tournament-cobalt__chrome--dashboard'],
     ['club-buttons/club-buttons', '.cb-action.diamond-spins-entry'],
     ['club/WatchAtTableButton', '.watch-cta.watch-cta'],
   ]) {

@@ -112,10 +112,18 @@ describe('Cobalt Phase 3 hardening — sprites, FitText pause, preload, formatti
     );
     expect(container.querySelectorAll('svg').length).toBe(0);
     const sprites = container.querySelectorAll<HTMLElement>('.tournament-cobalt__art');
-    // Only the wordmark and close glyph use the sprite. Each frame is a single hairline.
-    expect(container.querySelectorAll('.tournament-cobalt__chrome:empty')).toHaveLength(4);
-    expect(container.querySelectorAll('.tournament-cobalt__slice')).toHaveLength(0);
-    expect(sprites.length).toBe(2);
+    // The dashboard stays matte silver. The break, button and status each have nine slices.
+    expect(container.querySelectorAll('.tournament-cobalt__chrome--dashboard:empty')).toHaveLength(
+      1
+    );
+    for (const variant of ['break', 'silver', 'status']) {
+      expect(
+        container.querySelectorAll(
+          '.tournament-cobalt__chrome--' + variant + ' .tournament-cobalt__slice'
+        )
+      ).toHaveLength(9);
+    }
+    expect(sprites.length).toBe(28);
     for (const sprite of Array.from(sprites)) {
       expect(sprite.style.backgroundImage).toContain('approved-reference.webp');
       expect(sprite.style.backgroundSize).toContain('%');

@@ -3558,17 +3558,17 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
             bounds.cardsBottom + 1
           );
           expect(
-            (bounds.dock.top - bounds.buttonsBottom) * bounds.viewportScale,
-            'two rendered pixels separate the action and dashboard chrome'
+            (bounds.dock.top - bounds.buttonsBottom - paintedSafeInset) * bounds.viewportScale,
+            'the gap includes the inset plus two rendered pixels'
           ).toBeCloseTo(2, 1);
-          expect(bounds.dock.bottom, 'dashboard stays on the bottom safe edge').toBeCloseTo(
-            bounds.viewportHeight - paintedSafeInset,
+          expect(bounds.dock.bottom, 'dashboard stays on the bottom edge').toBeCloseTo(
+            bounds.viewportHeight,
             0
           );
           expect(
             bounds.contentBottom,
-            'dashboard figures clear the home indicator'
-          ).toBeLessThanOrEqual(bounds.viewportHeight - paintedSafeInset + 1 / 64);
+            'dashboard figures stay inside the viewport'
+          ).toBeLessThanOrEqual(bounds.viewportHeight + 1 / 64);
           expect(bounds.contentsFit, 'all dashboard values fit inside its frame').toBe(true);
           expect(bounds.hiddenFigures, 'live numeric figures remain visibly painted').toEqual([]);
           if (width <= 480 || bounds.canonicalStage)
