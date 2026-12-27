@@ -1,4 +1,5 @@
 -- 20261227013457_a_repeated_hand_start_is_recognised_as_saved.sql
+-- @live-proof: (position('F06_FUSED_SEQ1_NOT_OK' in pg_get_functiondef('public.fn_f06_begin_and_retain_hand(uuid,uuid,uuid,bigint,uuid,bigint,uuid,text,text,text,text)'::regprocedure)) > 0 AND position('hand_continuations c' in pg_get_functiondef('public.fn_f06_begin_and_retain_hand(uuid,uuid,uuid,bigint,uuid,bigint,uuid,text,text,text,text)'::regprocedure)) > 0)
 --
 -- WHAT THIS CHANGES, AND WHY:
 --
@@ -24,6 +25,7 @@
 -- not that exact repeat goes the way it went before.
 
 BEGIN;
+SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION public.fn_f06_begin_and_retain_hand(
   p_tournament_id uuid, p_lease_generation uuid, p_table_id uuid, p_lifecycle bigint, p_permit_id uuid,
