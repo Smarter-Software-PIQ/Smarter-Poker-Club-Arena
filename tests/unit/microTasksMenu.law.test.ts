@@ -593,8 +593,11 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     const modal = await screen.findByRole('dialog', { name: 'Lightning Poker Quiz' });
     expect(modal.querySelector('img.micro-task-modal__banner')).toBeTruthy();
     expect(within(modal).getByText('Fast Credit')).toBeTruthy();
+    expect(
+      modal.querySelector('.micro-task-card__badges .micro-task-card__badge--fast-credit')
+    ).toBeTruthy();
     expect(within(modal).getByText(/Disable VPNs And Ad-Blockers/i)).toBeTruthy();
-    expect(within(modal).getByLabelText('Paid')).toBeTruthy();
+    expect(within(modal).getByText('Paid')).toBeTruthy();
     fireEvent.click(within(modal).getByRole('button', { name: 'Close Task Drawer' }));
 
     // 8. In Progress tab shows partner ETA and exact Xh Ym countdown until Missing Diamonds unlocks

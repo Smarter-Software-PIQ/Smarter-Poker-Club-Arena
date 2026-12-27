@@ -176,15 +176,23 @@ export default function MicroTasksMenu({
      presses on top. What could not be sent goes with the next read. */
   const accountSaves = feed.saved;
   const sending = useRef(false);
+  const pendingDrain = useRef(false);
   const [saveRefused, setSaveRefused] = useState('');
   const sendSaves = useCallback(async () => {
-    if (sending.current) return;
+    if (sending.current) {
+      pendingDrain.current = true;
+      return;
+    }
     sending.current = true;
     try {
-      const refused = await sendPendingSaves(userId);
-      if (!refused) return;
-      setSaveRefused(refused);
-      setSavedIds(readSavedMicroTaskIds(userId));
+      do {
+        pendingDrain.current = false;
+        const refused = await sendPendingSaves(userId);
+        if (refused) {
+          setSaveRefused(refused);
+          setSavedIds(readSavedMicroTaskIds(userId));
+        }
+      } while (pendingDrain.current);
     } finally {
       sending.current = false;
     }
@@ -875,12 +883,12 @@ export default function MicroTasksMenu({
                       {modal.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds ·{' '}
                       {microTaskTimeLine(modal.offer)} · {partnerLabel(modal.offer.provider)}
                     </p>
-                    {isFastCreditOffer(modal.offer) && (
-                      <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
-                        Fast Credit
-                      </span>
-                    )}
                     <span className="micro-task-card__badges">
+                      {isFastCreditOffer(modal.offer) && (
+                        <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
+                          Fast Credit
+                        </span>
+                      )}
                       <EffortLabel offer={modal.offer} />
                       <OfferFlagBadges offer={modal.offer} />
                     </span>
@@ -969,7 +977,7 @@ export default function MicroTasksMenu({
                           >
                             <span className="micro-task-milestone__label">
                               {paid && (
-                                <span className="micro-task-milestone__paid" aria-label="Paid">
+                                <span className="micro-task-milestone__paid">
                                   <CheckSvg />
                                   <span>Paid</span>
                                 </span>

@@ -67,4 +67,19 @@ describe('LAW: Micro Tasks tell the truth', () => {
   it('wears no yellow', () => {
     expect(css).not.toMatch(/#(?:f59e0b|fbbf24|fde68a|fcd34d|ffd700)|rgba\(245, ?158, ?11/i);
   });
+
+  it('never calls raw fetchImpl outside waitedFetch and never puts aria-label on roleless spans', () => {
+    // Every fetchImpl( call outside waitedFetch's body must go through waitedFetch
+    const rawFetchCalls = feed.match(/\bfetchImpl\(/g) ?? [];
+    expect(rawFetchCalls).toHaveLength(1);
+
+    // No roleless <span> with aria-label in MicroTasksMenu, MicroTaskCard, or MicroTaskProgressRow
+    const progress = readFileSync('src/components/lobby/MicroTaskProgressRow.tsx', 'utf8');
+    for (const src of [menu, card, progress]) {
+      const spans = src.match(/<span\b[^>]*aria-label=[^>]*>/g) ?? [];
+      for (const tag of spans) {
+        expect(tag).toMatch(/\brole=/);
+      }
+    }
+  });
 });
