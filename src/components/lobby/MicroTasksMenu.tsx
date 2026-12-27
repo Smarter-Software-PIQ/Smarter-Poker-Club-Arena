@@ -20,6 +20,7 @@ import {
   needsPhone,
   phoneLine,
   mergeSavedMicroTasks,
+  microTaskSuccessLine,
   microTaskTimeLine,
   partnerLabel,
   queueSavedMicroTask,
@@ -490,6 +491,8 @@ export default function MicroTasksMenu({
         categoryLabel: item.categoryLabel,
         payoutDiamonds: item.payoutDiamonds,
         estimatedMinutes: item.estimatedMinutes,
+        ...(item.timeSource ? { timeSource: item.timeSource } : {}),
+        ...(item.timeLabel ? { timeLabel: item.timeLabel } : {}),
         devices: [],
         rating: null,
         ratingCount: 0,
@@ -891,7 +894,11 @@ export default function MicroTasksMenu({
                     <p>
                       {modal.offer.milestones.length > 1 && 'Up To '}
                       {modal.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds ·{' '}
-                      {microTaskTimeLine(modal.offer)} · {partnerLabel(modal.offer.provider)}
+                      {microTaskTimeLine(modal.offer)}
+                      {microTaskSuccessLine(modal.offer)
+                        ? ` · ${microTaskSuccessLine(modal.offer)}`
+                        : ''}{' '}
+                      · {partnerLabel(modal.offer.provider)}
                     </p>
                     <span className="micro-task-card__badges">
                       {isFastCreditOffer(modal.offer) && (

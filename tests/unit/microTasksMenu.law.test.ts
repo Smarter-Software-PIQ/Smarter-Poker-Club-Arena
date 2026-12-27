@@ -158,7 +158,83 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
   it('has one row of keys and none of the controls it replaced', () => {
     const menuSrc = readFileSync(join(ROOT, 'src/components/lobby/MicroTasksMenu.tsx'), 'utf8');
     expect(menuSrc).toContain('Sort By');
+    expect(menuSrc).toContain('Recommended');
+    expect(menuSrc).toContain('Highest Pay');
+    expect(menuSrc).toContain('Shortest Time');
+    expect(menuSrc).toContain('Easiest First');
+    expect(menuSrc).toContain('A To Z');
+    expect(menuSrc).toContain('MICRO_TASK_KEY_LABELS');
     expect(menuSrc).not.toMatch(/role="radio"|quickFilter|sortBy|viewMode/);
+  });
+
+  it('shows partner time as partner time, measured time as measured, and a server success label', () => {
+    const partner = buildOffer({
+      id: 'offery:partner-time',
+      provider: 'offery',
+      title: 'Partner Clock Survey',
+      category: 'surveys',
+      payoutDiamonds: 80,
+      estimatedMinutes: 12,
+      timeSource: 'partner',
+      timeLabel: 'Partner: 12 Min',
+      successSource: 'partner',
+      successLabel: 'Partner: 80%',
+    });
+    const measured = buildOffer({
+      id: 'offery:measured-time',
+      provider: 'offery',
+      title: 'Measured Clock Survey',
+      category: 'surveys',
+      payoutDiamonds: 90,
+      estimatedMinutes: 8,
+      timeSource: 'measured',
+      timeLabel: '8 Min',
+      successSource: 'measured',
+      successLabel: 'Measured: 42%',
+    });
+    const silent = buildOffer({
+      id: 'offery:silent-time',
+      provider: 'offery',
+      title: 'Silent Clock Survey',
+      category: 'surveys',
+      payoutDiamonds: 70,
+      estimatedMinutes: null,
+      timeSource: 'unknown',
+      timeLabel: '',
+    });
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-42',
+          feed: {
+            status: 'ready',
+            offers: [partner, measured, silent],
+            inProgressOffers: [],
+            completedOffers: [],
+            error: '',
+          },
+          onRefresh: vi.fn(),
+        })
+      )
+    );
+    const partnerCard = screen
+      .getByText('Partner Clock Survey', { selector: '.micro-task-card__title' })
+      .closest('.micro-task-card') as HTMLElement;
+    const measuredCard = screen
+      .getByText('Measured Clock Survey', { selector: '.micro-task-card__title' })
+      .closest('.micro-task-card') as HTMLElement;
+    const silentCard = screen
+      .getByText('Silent Clock Survey', { selector: '.micro-task-card__title' })
+      .closest('.micro-task-card') as HTMLElement;
+    expect(partnerCard.textContent).toContain('Partner: 12 Min');
+    expect(partnerCard.textContent).toContain('Partner: 80%');
+    expect(measuredCard.textContent).toContain('8 Min');
+    expect(measuredCard.textContent).toContain('Measured: 42%');
+    expect(measuredCard.textContent).not.toMatch(/Partner:/);
+    expect(silentCard.textContent).not.toMatch(/\d+\s*Min/);
+    expect(silentCard.textContent).not.toMatch(/%/);
   });
 
   it('windows 120+ micro tasks at 48 per page, searches them all, opens the in-place Kings Club Offer Detail Modal', async () => {

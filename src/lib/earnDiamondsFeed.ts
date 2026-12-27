@@ -106,6 +106,11 @@ export const EFFORT_LABELS: Record<EarnEffort, string> = {
   long: 'Long Haul',
 };
 
+/** Who supplied a time or a success rate. Absent when the feed did not say. */
+export type EarnStatSource = 'measured' | 'partner' | 'unknown';
+
+const STAT_SOURCES: ReadonlySet<string> = new Set(['measured', 'partner', 'unknown']);
+
 /** The only cautions the server sends. Anything else is not shown. */
 const OFFER_WARNINGS: ReadonlySet<string> = new Set([
   'New Users Only',
@@ -177,6 +182,10 @@ export type EarnOffer = {
   buys?: string;
   /** Null when no partner said how long it takes. Never a guess. */
   estimatedMinutes: number | null;
+  /** Who supplied the time. Absent when the feed did not send timeSource. */
+  timeSource?: EarnStatSource;
+  /** The server's time words, such as "12 Min" or "Partner: 12 Min". Empty when unknown. */
+  timeLabel?: string;
   typicalCreditMinutes?: number | null;
   fastCredit?: boolean;
   devices: string[];
@@ -185,6 +194,13 @@ export type EarnOffer = {
   ratingCount: number;
   userRating?: number | null;
   conversion: number | null;
+  /** 0-1 when the feed sent a real successRate. Null when nobody supplied one. */
+  successRate?: number | null;
+  successSource?: EarnStatSource;
+  /** The server's success words, such as "Measured: 42%". Empty when unknown. */
+  successLabel?: string;
+  /** The server's value score. Stored when sent; Highest Pay still sorts by payout. */
+  valueScore?: number;
   recommended: boolean;
   /** Real partner-reported flags from /api/offerwall/feed; never invented client-side. */
   payoutBoosted?: boolean;
@@ -244,6 +260,8 @@ export type EarnInProgressOffer = EarnTaskStanding & {
   payoutDiamonds: number;
   /** Null when no partner said how long it takes. Never a guess. */
   estimatedMinutes: number | null;
+  timeSource?: EarnStatSource;
+  timeLabel?: string;
   typicalCreditMinutes?: number | null;
   category: MicroTaskOfferCategory;
   categoryLabel: string;
@@ -356,13 +374,48 @@ export function reportedMicroTaskMinutes(explicitMinutes?: unknown): number | nu
   return parsed !== null && parsed > 0 ? Math.max(1, Math.round(parsed)) : null;
 }
 
+function statedMinutesLabel(minutes: number | null | undefined): string {
+  return minutes === null || minutes === undefined ? '' : `${minutes.toLocaleString('en-US')} Min`;
+}
+
+/**
+ * The time words a player may see. A partner figure is named as the partner's.
+ * A measured figure is not called a partner estimate. Unknown or missing time
+ * is shown as nothing. Never invents minutes.
+ */
+export function microTaskShownTime(
+  offer: Pick<EarnOffer, 'estimatedMinutes' | 'timeSource' | 'timeLabel'>
+): string {
+  if (offer.timeSource === 'unknown') return '';
+  const label = text(offer.timeLabel);
+  const minutes = statedMinutesLabel(offer.estimatedMinutes);
+  if (offer.timeSource === 'partner') {
+    if (label) return /partner/i.test(label) ? label : `Partner: ${label}`;
+    return minutes ? `Partner: ${minutes}` : '';
+  }
+  if (offer.timeSource === 'measured') {
+    if (label) return label.replace(/^partner:\s*/i, '');
+    return minutes;
+  }
+  // New fields missing: today's behavior. A stated time only when minutes are real.
+  if (label) return label;
+  return minutes;
+}
+
 /** "Surveys · 12 Min", or just "Surveys" when nobody said how long it takes. */
 export function microTaskTimeLine(
-  offer: Pick<EarnOffer, 'categoryLabel' | 'estimatedMinutes'>
+  offer: Pick<EarnOffer, 'categoryLabel' | 'estimatedMinutes' | 'timeSource' | 'timeLabel'>
 ): string {
-  return offer.estimatedMinutes === null
-    ? offer.categoryLabel
-    : `${offer.categoryLabel} · ${offer.estimatedMinutes.toLocaleString('en-US')} Min`;
+  const time = microTaskShownTime(offer);
+  return time ? `${offer.categoryLabel} · ${time}` : offer.categoryLabel;
+}
+
+/** The server's success words, or nothing. Never a rate computed from payout. */
+export function microTaskSuccessLine(
+  offer: Pick<EarnOffer, 'successLabel' | 'successSource'>
+): string {
+  if (offer.successSource === 'unknown') return '';
+  return text(offer.successLabel);
 }
 
 /**
@@ -559,6 +612,25 @@ function normalizeConversion(value: unknown): number | null {
   return null;
 }
 
+function normalizeStatSource(value: unknown): EarnStatSource | undefined {
+  const key = text(value).toLowerCase();
+  return STAT_SOURCES.has(key) ? (key as EarnStatSource) : undefined;
+}
+
+function normalizeSuccessRate(value: unknown): number | null {
+  return normalizeConversion(value);
+}
+
+function normalizeServerRank(value: unknown): number | undefined {
+  const rank = finiteNumber(value);
+  return rank === null ? undefined : Math.floor(rank);
+}
+
+function normalizeValueScore(value: unknown): number | undefined {
+  const score = finiteNumber(value);
+  return score === null ? undefined : score;
+}
+
 function normalizeRating(value: unknown): number | null {
   const num = finiteNumber(value);
   if (num === null || num <= 0 || num > 5) return null;
@@ -607,6 +679,7 @@ function normalizeGuidance(raw: Record<string, unknown>): Partial<EarnOffer> {
     OFFER_WARNINGS.has(w)
   );
   const holdDays = Math.floor(finiteNumber(raw.holdDays) ?? 0);
+  const serverRank = normalizeServerRank(raw.serverRank ?? raw.server_rank);
   // Already in Title Case, with names such as iPhone spelled their own way.
   const toDo = asList(raw.toDo).map(text).filter(Boolean).slice(0, 3);
   return {
@@ -620,6 +693,7 @@ function normalizeGuidance(raw: Record<string, unknown>): Partial<EarnOffer> {
     ...(raw.paidBefore === true ? { paidBefore: true } : {}),
     ...(holdDays > 0 ? { holdDays } : {}),
     ...(typeof raw.deviceMatch === 'boolean' ? { deviceMatch: raw.deviceMatch } : {}),
+    ...(serverRank !== undefined ? { serverRank } : {}),
   };
 }
 
@@ -1074,9 +1148,19 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
   const effectiveDiamonds = featured && payoutDiamonds <= 0 ? 1000 : payoutDiamonds;
   const rawCategory = text(raw.category) || (featured ? 'surveys' : 'other');
   const category = normalizeMicroTaskCategory(rawCategory);
-  const estimatedMinutes = reportedMicroTaskMinutes(
-    raw.estimatedMinutes ?? raw.estimated_minutes ?? raw.lengthMinutes ?? raw.loi
-  );
+  const timeSource = normalizeStatSource(raw.timeSource ?? raw.time_source);
+  const timeLabel = text(raw.timeLabel ?? raw.time_label);
+  const estimatedMinutes =
+    timeSource === 'unknown'
+      ? null
+      : reportedMicroTaskMinutes(
+          raw.estimatedMinutes ?? raw.estimated_minutes ?? raw.lengthMinutes ?? raw.loi
+        );
+  const successSource = normalizeStatSource(raw.successSource ?? raw.success_source);
+  const successLabel = text(raw.successLabel ?? raw.success_label);
+  const successRate =
+    successSource === 'unknown' ? null : normalizeSuccessRate(raw.successRate ?? raw.success_rate);
+  const valueScore = normalizeValueScore(raw.valueScore ?? raw.value_score);
   const milestones = normalizeMilestones(raw);
   const paidMilestones = normalizePaidMilestones(raw);
   const partnerImg = text(raw.partnerImage || raw.partner_image || raw.iconUrl || raw.icon_url);
@@ -1123,6 +1207,8 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     payoutDiamonds: effectiveDiamonds,
     ...(text(raw.buys) ? { buys: text(raw.buys) } : {}),
     estimatedMinutes,
+    ...(timeSource ? { timeSource } : {}),
+    ...(timeLabel ? { timeLabel } : {}),
     ...(typicalCreditMinutes !== null ? { typicalCreditMinutes } : {}),
     ...(fastCredit ? { fastCredit: true } : {}),
     devices: normalizeDevices(raw),
@@ -1130,6 +1216,12 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     ratingCount,
     ...(userRating !== null ? { userRating } : {}),
     conversion: normalizeConversion(raw.conversion ?? raw.cvr ?? raw.successRate ?? raw.likelihood),
+    ...(raw.successRate !== undefined || raw.success_rate !== undefined || successRate !== null
+      ? { successRate }
+      : {}),
+    ...(successSource ? { successSource } : {}),
+    ...(successLabel ? { successLabel } : {}),
+    ...(valueScore !== undefined ? { valueScore } : {}),
     recommended: Boolean(raw.recommended || raw.matched || text(raw.matchReason)),
     ...(flag(raw.payoutBoosted ?? raw.payout_boosted ?? raw.boosted)
       ? { payoutBoosted: true }
@@ -1259,6 +1351,17 @@ function normalizeInProgressOffer(
       ? Math.max(1, Math.round(typicalCreditRaw))
       : null;
   const paidMilestones = normalizePaidMilestones(raw);
+  const timeSource = normalizeStatSource(raw.timeSource ?? raw.time_source) ?? matched?.timeSource;
+  const timeLabel = text(raw.timeLabel ?? raw.time_label) || matched?.timeLabel || '';
+  const estimatedMinutes =
+    timeSource === 'unknown'
+      ? null
+      : reportedMicroTaskMinutes(
+          raw.estimatedMinutes ??
+            raw.claimedMinutes ??
+            raw.claimed_minutes ??
+            matched?.estimatedMinutes
+        );
   return {
     id: matched?.id || compositeId,
     offerId: rawOfferId,
@@ -1266,9 +1369,9 @@ function normalizeInProgressOffer(
     title: text(raw.title) || matched?.title || rawOfferId,
     payoutDiamonds:
       diamonds !== null && diamonds > 0 ? Math.floor(diamonds) : (matched?.payoutDiamonds ?? 0),
-    estimatedMinutes: reportedMicroTaskMinutes(
-      raw.estimatedMinutes ?? raw.claimedMinutes ?? raw.claimed_minutes ?? matched?.estimatedMinutes
-    ),
+    estimatedMinutes,
+    ...(timeSource ? { timeSource } : {}),
+    ...(timeLabel ? { timeLabel } : {}),
     ...(typicalCreditMinutes !== null ? { typicalCreditMinutes } : {}),
     category,
     categoryLabel: categoryLabel(rawCategory),
@@ -1326,6 +1429,8 @@ export function rememberStartedMicroTask(
     title: offer.title,
     payoutDiamonds: offer.payoutDiamonds,
     estimatedMinutes: offer.estimatedMinutes,
+    ...(offer.timeSource ? { timeSource: offer.timeSource } : {}),
+    ...(offer.timeLabel ? { timeLabel: offer.timeLabel } : {}),
     category: offer.category,
     categoryLabel: offer.categoryLabel,
     startedAt,
@@ -1824,8 +1929,14 @@ export function readEarnFeedBundle(
     seen.add(offer.id);
     rawOffers.push(offer);
   }
-  // Only a server that weighs effort sends its list easy first.
-  if (effortIsKnown(rawOffers)) {
+  // A server that sent ranks keeps them. An older server that weighs effort is
+  // listed easy first, so its place in that list is the rank.
+  const rankedByServer = rawOffers.some((offer) => offer.serverRank !== undefined);
+  if (rankedByServer) {
+    rawOffers.forEach((offer, index) => {
+      if (offer.serverRank === undefined) offer.serverRank = index;
+    });
+  } else if (effortIsKnown(rawOffers)) {
     rawOffers.forEach((offer, index) => (offer.serverRank = index));
   }
 
