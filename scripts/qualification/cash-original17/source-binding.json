@@ -483,7 +483,7 @@
     },
     "scripts/qualification/ci-accounting-inputs.json": {
       "bytes": 159200,
-      "sha256": "8e2940f9e963bf47a6461112d7b10d57f8b901b454d70ecc00958dbf01500e57"
+      "sha256": "6e49f38b570839d975be733106ddbe478ba7ebc51989ee4d08ab772877c4dc9c"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
@@ -3471,6 +3471,21 @@
         "previous": "bd0aabd56e628e2d267b7471d13335bb7b9c7ce4d2d828634e3d94432fbe048d",
         "current": "8e2940f9e963bf47a6461112d7b10d57f8b901b454d70ecc00958dbf01500e57",
         "previousBytes": 157863,
+        "currentBytes": 159200
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "theMoneySuitesShareTheLoad_20261226": {
+    "reason": "Reviewed exact diff: four accounting steps of ci.yml and the evidence uploads of two of them run on another shard of the same ten. Spin expiry lock order moves from shard 8 to 7, Agent statements from 9 to 7, and Durable variant-scoped opponent memory and Concurrent hands preserve shared F06 custody lanes from 2 to 6. Every step still runs exactly once on every accounting run with the same command, environment, time limit and database tools; no assertion, fixture, permission or result changes.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "8e2940f9e963bf47a6461112d7b10d57f8b901b454d70ecc00958dbf01500e57",
+        "current": "6e49f38b570839d975be733106ddbe478ba7ebc51989ee4d08ab772877c4dc9c",
+        "previousBytes": 159200,
         "currentBytes": 159200
       }
     ],

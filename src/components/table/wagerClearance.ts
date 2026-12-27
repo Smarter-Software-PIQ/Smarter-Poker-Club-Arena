@@ -5,6 +5,8 @@ import { clearWagerPosition } from '../../lib/protectedWagerPlacement';
 
 const names = ['--bet-offset-x', '--bet-offset-y', '--collect-dx', '--collect-dy'];
 const displaced = new WeakSet<HTMLElement>();
+/** A slide given after this pass (wagerSettlement.ts) is taken back by the next one too. */
+export const rememberSlide = (wager: HTMLElement) => void displaced.add(wager);
 function release(wager: HTMLElement) {
   if (displaced.delete(wager)) names.forEach((name) => wager.style.removeProperty(name));
 }
@@ -45,7 +47,6 @@ export function clearSeatWagers(scaler: HTMLElement) {
     if (displaced.has(group) && getComputedStyle(group).display === 'contents') release(group);
   }
   const placed = new Set<HTMLElement>();
-  const markers: HTMLElement[] = [];
   for (const bet of scaler.querySelectorAll<HTMLElement>('.seat__bet-chips')) {
     const group = bet.closest<HTMLElement>('.seat__wager-group');
     if (!group || getComputedStyle(group).display === 'contents') {
@@ -54,7 +55,6 @@ export function clearSeatWagers(scaler: HTMLElement) {
       placed.add(group);
       if (bet.dataset.wagerKind === 'all-in') {
         bet.style.removeProperty('transform');
-        markers.push(bet);
       }
     }
   }
@@ -220,7 +220,8 @@ export function clearSeatWagers(scaler: HTMLElement) {
     }
     // No such spot either (a short window leaves the top chair a few pixels
     // between its plate and the pot): beside its own chair box, clear of
-    // everything. A stack is never hidden behind chips.
+    // everything. Asked the same way before and after a puck joins, so the stack
+    // already there does not shift. What is still wrong settleTable corrects.
     target ??= overRail;
     target ??= clearWagerPosition(
       rest,
@@ -251,26 +252,5 @@ export function clearSeatWagers(scaler: HTMLElement) {
     const next = [base[0] + dx, base[1] + dy, base[2] - dx, base[3] - dy];
     names.forEach((name, index) => wager.style.setProperty(name, next[index] + 'px'));
     displaced.add(wager);
-  }
-  // A marker can join a tower which already landed. The retained tower
-  // translates inside the flex row, so clear its actual paint independently
-  // without pulling the tower off its established spot.
-  if (!markers.length) return;
-  const occupied: CardBox[] = boxes('.seat__bet-chips[data-wager-kind="chips"]');
-  for (const marker of markers) {
-    const box = marker.getBoundingClientRect();
-    const target = clearWagerPosition(
-      box,
-      [...plates, ...occupied],
-      [...details, ...blockers],
-      canvas,
-      scale,
-      chairs.find((c) => c.element.contains(marker))?.box,
-      chairs.map((c) => c.box),
-      [box]
-    );
-    if (target !== box)
-      marker.style.transform = `translate(${(target.left - box.left) / scale}px,${(target.top - box.top) / scale}px)`;
-    occupied.push(target);
   }
 }

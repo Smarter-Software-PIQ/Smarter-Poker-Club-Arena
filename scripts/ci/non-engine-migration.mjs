@@ -100,6 +100,8 @@ export const NON_ENGINE_DOMAIN_PATTERNS = Object.freeze([
   /^onboarding_[a-z0-9_]+$/,
   /^marketing_[a-z0-9_]+$/,
   /^campaign_[a-z0-9_]+$/,
+  // Which lane an alert is filed under (2026-12-26): read by the alert intake, never by the engine
+  /^reliability_alert_classes$/,
 ]);
 
 // Engine/money/maintenance/gameplay tokens that NEVER qualify as non-engine.

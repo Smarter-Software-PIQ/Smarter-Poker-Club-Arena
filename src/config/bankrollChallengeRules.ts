@@ -8,6 +8,7 @@
  * (fn_ca_signup_bonus).
  */
 
+import { PROMO_CASHOUT_LIMIT_TIMES } from '../components/legal/promoPlayThroughTerms';
 import { vipUsd } from '../lib/arenaDisplay/vipUsd';
 export const BANKROLL_CHALLENGE = {
   startAmount: 25,
@@ -36,7 +37,7 @@ export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[
   },
   {
     title: 'Cashing Out What You Win',
-    line: 'The Bonus Has No Fees To Pay. Your Cashouts Follow The Promo Chip Rules: Until You Have Deposited 100 Chips, They Can Total 10 Times The Free Chips You Were Given. Deposit After You Finish, Because A Deposit During The Challenge Ends It.',
+    line: `The Bonus Has No Fees To Pay. Your Cashouts Follow The Promo Chip Rules: Until You Have Deposited 100 Chips, They Can Total ${PROMO_CASHOUT_LIMIT_TIMES} Times The Free Chips You Were Given. Deposit After You Finish, Because A Deposit During The Challenge Ends It.`,
   },
   {
     title: '45-Day Time Limit',

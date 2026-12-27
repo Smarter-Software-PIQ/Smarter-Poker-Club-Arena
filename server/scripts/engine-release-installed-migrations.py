@@ -181,7 +181,7 @@ INERT_HINT = (
     r'|referrals?\b|referral_|fn_referral_|fn_ca_referral_|fn_claim_referral_|fn_settle_signup_referral|fn_club_invite_|club_invite_|signup_record_referrer'
     r'|fn_ca_promo_emit_|fn_ca_promo_integrity_release_notice|fn_ca_promo_notice_|fn_ca_promo_refund_notice|fn_ca_promo_send_expiry_reminders|promo_notice_|promo_copy_'
     r'|fn_sp_daily_|sp_daily_|daily_digest_|daily_metrics_|vip_signup_promo_|vip_renewal'
-    r'|hub_|poker_news|daily_mission|user_mission|achievement_|store_|support_|help_|feedback_|faq_|banner_|newsletter_|onboarding_|marketing_|campaign_)'
+    r'|hub_|poker_news|daily_mission|user_mission|achievement_|store_|support_|help_|feedback_|faq_|banner_|newsletter_|onboarding_|marketing_|campaign_|reliability_alert_classes\b)'
 )
 
 # ---- STRICTLY NON-ENGINE TABLE MIGRATIONS (Wave B-2, fail-closed) ----
@@ -553,6 +553,7 @@ _NON_ENGINE_DOMAIN_PATTERNS = (
     re.compile(r'^onboarding_[a-z0-9_]+$'),
     re.compile(r'^marketing_[a-z0-9_]+$'),
     re.compile(r'^campaign_[a-z0-9_]+$'),
+    re.compile(r'^reliability_alert_classes$'),
 )
 _DOMAIN_ENGINE_DENY_RE = re.compile(
     r'(?:^|_)(?:hands?|tables?|tournaments?|chips?|wallets?|escrows?|ledgers?|seats?|'

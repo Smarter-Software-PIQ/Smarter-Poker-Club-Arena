@@ -50,7 +50,7 @@ describe('promo cashout rules', () => {
     expect(FEES).not.toMatch(/SET\s+unlocked_at\s*=\s*NULL/i);
   });
 
-  it('checks age, the 10x cap and owner approval on the cashout row itself', () => {
+  it('checks age, the cashout cap and owner approval on the cashout row itself', () => {
     const guard = body(RULES, 'fn_ca_promo_cashout_eligibility_guard');
     for (const hint of [
       'cashier_promo_account_age_min',

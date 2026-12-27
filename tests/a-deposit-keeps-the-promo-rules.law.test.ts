@@ -3,7 +3,7 @@
  *
  * WHY THIS BROKE: every rule asked "has he deposited?" of the account, so 25 chips
  * switched them all off and a promo run up to 1,000 left in a day. Dan: the rules
- * stay on after a deposit, and the 10x limit ends once he has deposited 100. Each
+ * stay on after a deposit, and the promo cashout limit ends once he has deposited 100. Each
  * rule now follows the promo chips. His own chips are never held to one.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -108,7 +108,7 @@ describe('from that day', () => {
     expect(waits(old, 'a')).toBe(false);
   });
 
-  it('the 10x limit stays below 100 deposited, with his deposits on top', () => {
+  it('the promo cashout limit stays below 100 deposited, with his deposits on top', () => {
     now.play(`${finished('a', 25, 975)} select l_dep('a',25);`);
     expect(cap('a')).toBe('275.00/0.00');
     expect(ask(now, 'a', 276)).toContain('cashier_promo_only_max_cap');
@@ -199,7 +199,7 @@ describe('every other way out of the wallet', () => {
     expect(side('s3', 100)).toContain('Through A Cashout Request');
   });
 
-  it('chips that left by a side door use up the 10x limit', () => {
+  it('chips that left by a side door use up the promo cashout limit', () => {
     now.play(`select l_new('s4'); select l_promo('s4',10); select l_dep('s4',50);
       select l_buy('s4','small',20); select l_hand('s4','small',20,0); select l_leave('s4','small');
       update club_members set chip_balance=chip_balance+500 where user_id=lu('s4');`);
