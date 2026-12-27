@@ -85,9 +85,9 @@ BEGIN
     OR NOT EXISTS(SELECT FROM public.club_members WHERE club_id=c.id AND user_id=c.owner_id AND role='owner')
     OR EXISTS(SELECT FROM public.club_members m LEFT JOIN auth.users u ON u.id=m.user_id
        LEFT JOIN public.profiles p ON p.id=m.user_id
-       WHERE m.club_id=c.id AND (coalesce(u.email,'') NOT LIKE 'ca-customization-cert-postdeploy-%@example.invalid'
+       WHERE m.club_id=c.id AND (coalesce(u.email,'') !~ '^ca-customization-cert-postdeploy-[a-z0-9-]+@example[.]invalid$'
          OR u.deleted_at IS NOT NULL OR p.email IS DISTINCT FROM u.email OR p.role IS DISTINCT FROM 'user'
-         OR p.is_admin OR p.is_horse OR m.role IS DISTINCT FROM CASE WHEN m.user_id=c.owner_id THEN 'owner' ELSE 'player' END
+         OR p.is_admin OR p.status IS DISTINCT FROM 'active' OR m.role IS DISTINCT FROM CASE WHEN m.user_id=c.owner_id THEN 'owner' ELSE 'player' END
          OR m.chip_balance IS DISTINCT FROM 0 OR m.promo_balance IS DISTINCT FROM 0
          OR m.credit_used IS DISTINCT FROM 0 OR m.credit_limit IS DISTINCT FROM 0
          OR m.locked_chips IS DISTINCT FROM 0 OR m.held_chips IS DISTINCT FROM 0))

@@ -5,7 +5,7 @@ create schema auth;
 create schema smarter_private;
 create function auth.role() returns text language sql as $$select 'service_role'::text$$;
 create table auth.users(id uuid,email text, deleted_at timestamptz);
-create table profiles(id uuid,email text,role text,status text,is_admin bool default false,is_horse bool default false);
+create table profiles(id uuid,email text,role text,status text,is_admin bool default false);
 create table clubs(id uuid primary key,name text,description text,asset text,is_public bool,lifecycle_status text,owner_id uuid,chip_treasury numeric,promo_balance numeric,union_id uuid,is_union bool,is_platform bool,updated_at timestamptz);
 create table club_creation_requests(club_id uuid,user_id uuid);
 create table club_welcome_package_receipts(club_id uuid,actor_id uuid);

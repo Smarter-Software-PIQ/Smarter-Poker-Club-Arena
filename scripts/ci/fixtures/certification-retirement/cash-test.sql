@@ -23,6 +23,11 @@ insert into chip_ledger(club_id,performed_by,category,amount,from_type,to_type,t
 (cid,uid,'bbj_contribution',.01,'table_stack','bbj_pool','bbj_pools.promo_balance',fid,bid,fid),
 (cid,uid,'promo',.01,'bbj_pool','promo_wallet',null,bid,cid,null);
 begin
+ update auth.users set email='real@example.invalid' where id=uid;
+ perform fn_ca_retire_cash_fixture(cid);
+ raise exception 'unreserved identity accepted';
+exception when raise_exception then if sqlerrm<>'Fixture membership or custody refused' then raise;end if;end;
+begin
  update clubs set is_public=true where id=cid;
  perform fn_ca_retire_cash_fixture(cid);
  raise exception 'public club accepted';
