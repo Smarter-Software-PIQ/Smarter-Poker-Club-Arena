@@ -256,6 +256,18 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
           }),
         };
       }
+      if (url.startsWith('/api/offerwall/earn-consent')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            diamondsTermsAccepted: true,
+            surveyMatchOptIn: false,
+            privacyAccepted: true,
+            storeSafe: false,
+          }),
+        };
+      }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -388,6 +400,18 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
               mode: 'frame',
               frameUrl: 'https://offery.io/click/web-survey',
               frameBlocked: false,
+            }),
+          };
+        }
+        if (url.startsWith('/api/offerwall/earn-consent')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              diamondsTermsAccepted: true,
+              surveyMatchOptIn: false,
+              privacyAccepted: true,
+              storeSafe: false,
             }),
           };
         }
@@ -867,6 +891,18 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
             json: async () => ({ offers: [legit] }),
           };
         }
+        if (url.startsWith('/api/offerwall/earn-consent')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              diamondsTermsAccepted: true,
+              surveyMatchOptIn: false,
+              privacyAccepted: true,
+              storeSafe: false,
+            }),
+          };
+        }
         return { ok: true, status: 200, json: async () => ({ ok: true }) };
       })
     );
@@ -922,6 +958,18 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
           }
           if (url.startsWith('/api/offerwall/launch')) {
             return { ok: true, status: 200, json: async () => ({ mode: 'store', storeUrl }) };
+          }
+          if (url.startsWith('/api/offerwall/earn-consent')) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                diamondsTermsAccepted: true,
+                surveyMatchOptIn: false,
+                privacyAccepted: true,
+                storeSafe: false,
+              }),
+            };
           }
           return { ok: true, status: 200, json: async () => ({ ok: true }) };
         })

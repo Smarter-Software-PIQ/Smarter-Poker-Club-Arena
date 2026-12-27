@@ -92,6 +92,17 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
       if (path === '/api/offerwall/feed') return feed();
+      if (String(path).startsWith('/api/offerwall/earn-consent')) {
+        if (init?.body) posts.push({ path: String(path), body: JSON.parse(String(init.body)) });
+        return new Response(
+          JSON.stringify({
+            diamondsTermsAccepted: true,
+            surveyMatchOptIn: false,
+            privacyAccepted: true,
+            storeSafe: false,
+          })
+        );
+      }
       if (init?.body) posts.push({ path, body: JSON.parse(String(init.body)) });
       const { status, body } = answer(path);
       return new Response(JSON.stringify(body), { status });
@@ -136,7 +147,7 @@ it('offers one easy task with its real reward, and opens that task', async () =>
   );
 });
 
-it('says nothing with no easy task, no answer, another table running, or an app store build', async () => {
+it('says nothing with no easy task, no answer, another table running, or a store-safe app with no allowed task', async () => {
   const quiet = async (expected: number) => {
     vi.mocked(fetch).mockClear();
     render(<EasyTaskOffer onOpen={vi.fn()} />);
@@ -161,7 +172,7 @@ it('says nothing with no easy task, no answer, another table running, or an app 
   await quiet(1);
   document.body.removeAttribute('data-ca-live-tables');
   mock.native = true;
-  await quiet(0);
+  await quiet(1);
 });
 
 const bust: TournamentResult = {

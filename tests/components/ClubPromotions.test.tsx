@@ -101,6 +101,18 @@ beforeEach(() => {
           json: async () => ({ offers: [], featured: null }),
         };
       }
+      if (url.includes('/api/offerwall/earn-consent')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            diamondsTermsAccepted: true,
+            surveyMatchOptIn: false,
+            privacyAccepted: true,
+            storeSafe: false,
+          }),
+        };
+      }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     })
   );
@@ -251,6 +263,18 @@ it('asks for the email link and reports a refusal in its own words', async () =>
   const fetcher = vi.fn(async (input: RequestInfo) => {
     if (String(input).includes('/api/offerwall/feed')) {
       return { ok: true, status: 200, json: async () => ({ offers: [], featured: null }) };
+    }
+    if (String(input).includes('/api/offerwall/earn-consent')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          diamondsTermsAccepted: true,
+          surveyMatchOptIn: false,
+          privacyAccepted: true,
+          storeSafe: false,
+        }),
+      };
     }
     return emailAnswers.shift() ?? { ok: true, json: async () => ({ ok: true }) };
   });
@@ -452,6 +476,18 @@ it('lists Earn Diamonds offers as Micro Tasks and counts them on the page summar
                 clickUrl: '/hub/player-survey',
               },
             ],
+          }),
+        };
+      }
+      if (url.includes('/api/offerwall/earn-consent')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            diamondsTermsAccepted: true,
+            surveyMatchOptIn: false,
+            privacyAccepted: true,
+            storeSafe: false,
           }),
         };
       }
