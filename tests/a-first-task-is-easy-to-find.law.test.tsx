@@ -598,7 +598,8 @@ it('opens the tasks to a player with no club, and asks no club for anything', as
   expect(best.getByText('Weather Now')).toBeTruthy();
   // The first task says what to do here too.
   for (const step of weatherSteps) expect(best.getByText(step)).toBeTruthy();
-  expect(count).toHaveBeenLastCalledWith(5);
+  // Told in an effect after the list is drawn, so it is waited for.
+  await waitFor(() => expect(count).toHaveBeenLastCalledWith(5));
   fireEvent.click(best.getByText('Micro Tasks'));
   const tasks = within(await screen.findByRole('region', { name: 'Micro Tasks' }));
   press('Games');

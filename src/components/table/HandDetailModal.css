@@ -1059,7 +1059,7 @@
   border: 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
-  background-image: url('/assets/club-buttons/game-cards/nlh/spade-nlh-premium-v1/buttons/view-plate-10e21c24e5d6.png') !important;
+  background: linear-gradient(155deg, #103a68, #051935 70%) !important;
   background-position: center !important;
   background-size: contain !important;
   background-repeat: no-repeat !important;

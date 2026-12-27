@@ -481,7 +481,9 @@ transaction requirement from the production DDL policy in section 2.
 3. No emoji in source files (breaks SWC compiler)
 4. VIP levels must be validated before rendering badges
 5. Format numbers with `.toLocaleString()`, never `.padStart()`
-6. TypeScript: run `npx tsc --noEmit` before committing. Fix ALL errors first.
+6. TypeScript: run `bash scripts/dev/typecheck.sh [client|server]` before committing. Fix ALL errors first.
+   Never run `tsc` directly on the Mac: one check takes up to 10 GB, and fourteen at once restarted the Mac on
+   2026-12-25. The script waits in a line sized by the machine's memory.
 7. POPUPS (Dan 2026-08-20, binding): every popup/toast message renders with
    the First Letter Of Every Word Capitalized, and em dashes are FORBIDDEN in
    popup text. Enforced centrally in `src/utils/popupStyle.ts` via the Toast

@@ -59,6 +59,13 @@ const HERO_CARDS: Card[] = [
   { rank: 'T', suit: 'h' },
   { rank: '4', suit: 'c' },
 ];
+const HERO_SIX: Card[] = [
+  ...HERO_CARDS,
+  { rank: '2', suit: 'd' },
+  { rank: '2', suit: 'h' },
+  { rank: '9', suit: 's' },
+  { rank: 'J', suit: 'd' },
+];
 const villain = (n: number) => `0bb0ffee-0000-4000-8000-0000000000${String(60 + n)}`;
 const NAMES = [
   'KingFish',
@@ -81,6 +88,9 @@ interface Scenario {
   lightning?: boolean;
   plo4?: boolean;
   plo5?: boolean;
+  /** A full ring of another game: Omaha by its card count, a second board (a
+   *  double-board bomb pot), a saved note on every opponent. */
+  game?: { cards: 2 | 4 | 5 | 6; boards?: 2; notes?: true };
   pricedOffTurn?: boolean;
   heroAlias?: string;
   heroStack?: number;
@@ -99,10 +109,20 @@ const PORTRAIT_URL: Record<Portrait, string> = {
   initials: '',
 };
 
+function variantOf(s: Scenario): string {
+  if (s.game && s.game.cards > 2) return `plo${s.game.cards}`;
+  return s.plo5 ? 'plo5' : s.plo4 ? 'plo4' : 'nlh';
+}
+const SECOND_BOARD: Card[] = [
+  { rank: 'Q', suit: 'h' },
+  { rank: '7', suit: 's' },
+  { rank: '3', suit: 'd' },
+];
+
 function snapshot(s: Scenario, heroSeat: number) {
   const id = s.lightning ? ROOM : TABLE;
   const omaha = s.plo4 || s.plo5;
-  const variant = s.plo5 ? 'plo5' : s.plo4 ? 'plo4' : 'nlh';
+  const variant = variantOf(s);
   let v = 0;
   const fullRing = Array.from({ length: s.seats }, (_, i) => {
     const seat = i + 1;
@@ -164,7 +184,7 @@ function snapshot(s: Scenario, heroSeat: number) {
       { rank: '8', suit: 'd' },
       { rank: '2', suit: 'c' },
     ],
-    community_cards2: [],
+    community_cards2: s.game?.boards === 2 ? SECOND_BOARD : [],
     community_cards3: [],
     hand_variant: variant,
     bomb_pot_in: s.bombPot ? 3 : null,
@@ -182,7 +202,7 @@ function snapshot(s: Scenario, heroSeat: number) {
     winners: [],
     min_raise: 5,
     last_raise: 5,
-    betting_structure: s.plo5 ? 'pot_limit' : 'no_limit',
+    betting_structure: s.plo5 || (s.game?.cards ?? 2) > 2 ? 'pot_limit' : 'no_limit',
     action_context: `4a4d0000-0000-4000-8000-000000000101:flop:0:${heroSeat}:0`,
     turn_start_time_ms: now,
     turn_duration_ms: 600_000,
@@ -433,6 +453,7 @@ class TableEngine {
       stage,
       dealer_seat: dealerSeat,
       community_cards: stage === 'preflop' ? [] : this.state.community_cards,
+      community_cards2: stage === 'preflop' ? [] : this.state.community_cards2,
       current_bet: Math.max(0, ...Object.values(wagers).map(({ bet }) => bet)),
       players: this.state.players.map((p) => ({
         ...p,
@@ -504,16 +525,18 @@ class TableEngine {
             user_id: PLAYER,
             seat_number: this.heroSeat,
             hand_number: this.state.hand_number,
-            cards: this.s.plo5
-              ? [
-                  ...HERO_CARDS,
-                  { rank: '2', suit: 'd' },
-                  { rank: '2', suit: 'h' },
-                  { rank: 'Q', suit: 's' },
-                ]
-              : this.s.plo4
-                ? [...HERO_CARDS, { rank: '2', suit: 'd' }, { rank: '2', suit: 'h' }]
-                : HERO_CARDS,
+            cards: this.s.game
+              ? HERO_SIX.slice(0, this.s.game.cards)
+              : this.s.plo5
+                ? [
+                    ...HERO_CARDS,
+                    { rank: '2', suit: 'd' },
+                    { rank: '2', suit: 'h' },
+                    { rank: 'Q', suit: 's' },
+                  ]
+                : this.s.plo4
+                  ? [...HERO_CARDS, { rank: '2', suit: 'd' }, { rank: '2', suit: 'h' }]
+                  : HERO_CARDS,
           },
         },
       })
@@ -633,9 +656,9 @@ function backendFor(s: Scenario, heroSeat: number) {
               arena,
               union_id: null,
               tournament_id: null,
-              name: 'NLH 2/5',
+              name: s.game ? `${variantOf(s).toUpperCase()} 2/5` : 'NLH 2/5',
               ...(s.feeder ? { cluster_id: CLUSTER } : {}),
-              game_variant: 'nlh',
+              game_variant: s.game ? variantOf(s) : 'nlh',
               game_type: 'cash',
               status: 'running',
               small_blind: 2,
@@ -684,6 +707,17 @@ function backendFor(s: Scenario, heroSeat: number) {
         { club_id: CLUB, user_id: PLAYER, role: 'member', status: 'active', chip_balance: 5000 },
       ],
       user_table_settings: [{ user_id: PLAYER, auto_time_bank: false }],
+      ...(s.game?.notes
+        ? {
+            player_notes: Array.from({ length: s.seats - 1 }, (_, i) => ({
+              user_id: PLAYER,
+              target_user_id: villain(i + 1),
+              notes: 'Shoves light',
+              color_label: 'red',
+              tags: [],
+            })),
+          }
+        : {}),
       table_seats: s.lightning
         ? []
         : [
@@ -1367,11 +1401,13 @@ test.describe('the action pill', () => {
       const fold = await paint('.pre-action-btn.fold');
       const call = await paint('.pre-action-btn.call');
       /* Dan 2026-12-13: Fold is red, Call is green and Call Any is blue (the
-         chassis art's own colour). Same art, size and weight on all three. */
+         cobalt gradient's own colour). Same art, size and weight on all three. */
       expect(await paint('.pre-action-btn.call-any')).toEqual({ ...call, filter: 'none' });
       expect(call.filter).toBe('hue-rotate(265deg)');
       expect(fold.filter).toBe('hue-rotate(130deg)');
-      expect(fold.art).toContain('chassis-opt-v1.webp');
+      expect(fold.art).toBe(
+        'linear-gradient(rgb(21, 120, 226), rgb(0, 74, 182) 56%, rgb(4, 59, 137))'
+      );
       expect(Number.parseFloat(fold.size)).toBeGreaterThanOrEqual(24);
       engine.giveHeroTurn();
       await expect(pre).toHaveCount(0);
@@ -1888,13 +1924,82 @@ test.describe('a bet reads as the player who made it', () => {
     ['nine players, a phone browser with its bars showing', 390, 700, 9],
     ['nine players, a tall installed app', 430, 932, 9],
     ['six players, a small phone', 375, 667, 6],
+    // 2026-12-26: a D over the figure. Every desktop table did it, and a phone
+    // squeezed as far as the tournament panel squeezes one.
+    ['nine players, the shortest phone felt', 390, 560, 9],
+    ['nine players, a desktop', 1440, 900, 9],
+    ['six players, a laptop', 1280, 800, 6],
+    ['nine players, a tablet on its side', 1024, 768, 9],
+    ['nine players, a tablet upright', 820, 1180, 9],
   ] as const)
     test.describe(label, () => {
       test.use({
         viewport: { width, height },
-        isMobile: true,
-        hasTouch: true,
-        deviceScaleFactor: SHOT_DPR,
+        isMobile: width < 600,
+        hasTouch: width < 600,
+        deviceScaleFactor: width < 600 ? SHOT_DPR : 1,
+      });
+      test('the dealer button never hides a bet, and never hops when one lands', async ({
+        page,
+      }) => {
+        test.setTimeout(240_000);
+        const engine = await openTable(page, {
+          name: label,
+          width,
+          height,
+          seats,
+          art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+        });
+        const clear = (what: string) =>
+          expect
+            .poll(async () => (await page.evaluate(misreadWagers)).join('; '), {
+              message: `${label}: ${what}`,
+              timeout: 12_000,
+              intervals: [500],
+            })
+            .toBe('');
+        // Where it comes to rest: its glide between seats takes 0.6s, and longer on a busy runner.
+        const button = async () => {
+          let last = (await page.locator('.dealer-button').boundingBox())!;
+          for (let still = 0, looks = 0; still < 3 && looks < 60; looks++) {
+            await page.waitForTimeout(150);
+            const next = (await page.locator('.dealer-button').boundingBox())!;
+            still = Math.hypot(next.x - last.x, next.y - last.y) < 0.1 ? still + 1 : 0;
+            last = next;
+          }
+          return last;
+        };
+        try {
+          for (let dealer = 1; dealer <= seats; dealer++) {
+            engine.freshHand(dealer);
+            await expect(page.locator('.seat__bet-chips')).toHaveCount(0);
+            // Let the glide begin before asking where it ends.
+            await page.waitForTimeout(1_000);
+            const before = await button();
+            engine.street({ [dealer]: { bet: 25 } }, dealer);
+            await expect(page.locator('.seat__bet-chips')).toHaveCount(1);
+            await page.waitForTimeout(700);
+            await clear(`seat ${dealer} bets on the button`);
+            const after = await button();
+            if (width >= 600)
+              expect(
+                Math.hypot(after.x - before.x, after.y - before.y),
+                `${label}: the button hopped when seat ${dealer} bet`
+              ).toBeLessThan(2);
+            engine.street({ [dealer]: { bet: 1_000, allIn: true } }, dealer);
+            await expect(page.locator('.seat__allin-puck')).toHaveCount(1);
+            await page.waitForTimeout(700);
+            await clear(`seat ${dealer} raises all in on the button`);
+            engine.freshHand(dealer);
+            await expect(page.locator('.seat__bet-chips')).toHaveCount(0);
+            engine.street({ [dealer]: { bet: 1_000, allIn: true } }, dealer);
+            await expect(page.locator('.seat__allin-puck')).toHaveCount(1);
+            await page.waitForTimeout(700);
+            await clear(`seat ${dealer} open shoves on the button`);
+          }
+        } finally {
+          engine.dispose();
+        }
       });
       test('blinds, then each player in turn all in', async ({ page }) => {
         test.setTimeout(240_000);
@@ -1914,17 +2019,31 @@ test.describe('a bet reads as the player who made it', () => {
             })
             .toBe('');
         };
+        const heights = () =>
+          page
+            .locator('.seat > .seat__info')
+            .evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height));
         try {
           for (let seat = 1; seat <= seats; seat++) {
             const before = seat === 1 ? seats : seat - 1;
             engine.freshHand(before);
             await expect(page.locator('.seat__bet-chips')).toHaveCount(0);
+            const rest = await heights();
             engine.street({ [before]: { bet: 5 } }, before);
             await expect(page.locator('.seat__bet-chips')).toHaveCount(1);
             engine.street({ [before]: { bet: 5 }, [seat]: { bet: 34, allIn: true } }, before);
             await expect(page.locator('.seat__allin-puck')).toHaveCount(1);
             await page.waitForTimeout(700);
             await settled(`seat ${seat} all in over seat ${before}'s blind`);
+            // And his own plate says so, wherever his chips had to stand.
+            const plate = page.locator('.seat__info:has(.seat__stack-allin)');
+            await expect(plate).toHaveCount(1);
+            await expect(plate.locator('.seat__stack')).toContainText('34');
+            const grown = await heights();
+            expect(
+              Math.max(...grown.map((height, i) => Math.abs(height - rest[i]))),
+              'the tag never makes a plate taller'
+            ).toBeLessThanOrEqual(0.5);
             if (process.env.PHONE_LAYOUT_SHOTS)
               await page.screenshot({
                 path: resolve(
@@ -1946,5 +2065,79 @@ test.describe('a bet reads as the player who made it', () => {
           engine.dispose();
         }
       });
+    });
+});
+
+/* 2026-12-26: every bet test above deals Hold'em. Four, five and six cards, a
+ * second board and a note on every opponent leave the least room at a seat. */
+test.describe('a bet reads as the player who made it, whatever the game', () => {
+  const GAMES = [
+    ['PLO4 with notes', { cards: 4, notes: true }],
+    ['a double-board PLO5 bomb pot', { cards: 5, boards: 2 }],
+    ['PLO6 with notes', { cards: 6, notes: true }],
+  ] as const;
+  for (const [width, height, seats] of [
+    [390, 700, 9],
+    [1280, 800, 6],
+  ] as const)
+    test.describe(`${width}x${height}`, () => {
+      test.use({
+        viewport: { width, height },
+        isMobile: width < 600,
+        hasTouch: width < 600,
+        deviceScaleFactor: 1,
+      });
+      for (const [name, game] of GAMES)
+        test(`${name}, ${seats} players`, async ({ page }) => {
+          test.setTimeout(240_000);
+          const engine = await openTable(page, {
+            name,
+            width,
+            height,
+            seats,
+            art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+            game,
+          });
+          const clear = async (what: string) => {
+            await page.waitForTimeout(700);
+            await expect
+              .poll(async () => (await page.evaluate(misreadWagers)).join('; '), {
+                message: `${name} at ${width}x${height}: ${what}`,
+                timeout: 12_000,
+                intervals: [500],
+              })
+              .toBe('');
+          };
+          const everyone = Object.fromEntries(
+            Array.from({ length: seats }, (_, i) => [i + 1, { bet: 25 }])
+          );
+          try {
+            // The scene is the game it says it is, or this proves nothing.
+            await expect(page.locator('.seat:not(.seat--hero) .seat__card')).toHaveCount(
+              (seats - 1) * game.cards
+            );
+            if ('notes' in game)
+              await expect(page.locator('.seat__note-marker')).toHaveCount(seats - 1);
+            if ('boards' in game)
+              await expect(page.locator('.community-cards__card')).toHaveCount(6);
+            for (let dealer = 1; dealer <= seats; dealer++) {
+              const next = (dealer % seats) + 1;
+              engine.freshHand(dealer);
+              await expect(page.locator('.seat__bet-chips')).toHaveCount(0);
+              engine.street({ [dealer]: { bet: 25 }, [next]: { bet: 1_000, allIn: true } }, dealer);
+              await expect(page.locator('.seat__allin-puck')).toHaveCount(1);
+              await clear(`seat ${next} all in over the button's bet`);
+            }
+            for (const dealer of [1, 4, 5]) {
+              engine.freshHand(dealer);
+              await expect(page.locator('.seat__bet-chips')).toHaveCount(0);
+              engine.street({ ...everyone, [dealer]: { bet: 1_000, allIn: true } }, dealer, 'flop');
+              await expect(page.locator('.seat__allin-puck')).toHaveCount(1);
+              await clear(`everyone in on the flop, seat ${dealer} all in on the button`);
+            }
+          } finally {
+            engine.dispose();
+          }
+        });
     });
 });

@@ -317,16 +317,16 @@ describe('R-03 / R-07 / R-13: DynamicWallet', () => {
       expect(block, selector).not.toMatch(/gradient\(/);
     }
     expect(css).not.toContain('.dw__error-badge::before');
-    /* What remains is the pre-art chassis: `.dw__bbj`, `.dw__bbj::after`,
-       `.dw__bbj-label`, `.dw__bbj-amount`, `.dw__row`, `.dw__row--actionable`,
-       `.dw__plus`, `.dw--union .dw__bbj-label` and `.dw--lobby-board .dw__row`.
-       Every row and the banner carry the wallet-art classes whose later rules
-       set radius 0 and a transparent background, the labels are visually
-       hidden and the plus is an invisible hotspot, so none of these paint.
-       They stay referenced by the TSX, so they are pinned by exact count
-       rather than deleted: the numbers may only fall. */
-    expect(count(css, /border-radius:\s*(?:50%|[1-9])/g)).toBe(5);
-    expect(count(css, /gradient\(/g)).toBe(7);
+    // Preserve the legacy limits outside the explicitly scoped non-BBJ artwork rule.
+    const row = rule(css, '.dw__row.dw__row--wallet-art:has(span.dw__row-picture)');
+    expect(row).toContain('border-radius: 9px');
+    expect(row).toContain('linear-gradient(110deg, #103966, #03132c 70%)');
+    expect(css).not.toContain('img.dw__bbj-shell');
+    const legacy = css.replace(row, '');
+    expect(count(legacy, /border-radius:\s*(?:50%|[1-9])/g)).toBe(5);
+    expect(count(legacy, /gradient\(/g)).toBe(7);
+    expect(count(row, /border-radius:/g)).toBe(1);
+    expect(count(row, /gradient\(/g)).toBe(1);
   });
 });
 

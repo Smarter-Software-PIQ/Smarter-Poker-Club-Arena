@@ -336,7 +336,7 @@ export const STILL_KEYED: Readonly<
   >
 > = {
   'src/engine/HorseMind.ts': {
-    endsWith: 'no option yet',
+    endsWith: 'opponentRaiseReferenceCountsEverySeat',
     what: 'the rate a raise rate is compared with counts only Horse seats of hands with a person',
     uses: { _legacyHumanRoster: 1, horseSeatsOf: 2, styleHasHuman: 4 },
   },
@@ -346,7 +346,7 @@ export const STILL_KEYED: Readonly<
     uses: { "'horse_fallback'": 1, "'horse_policy'": 1, "'person'": 5, HORSE_ORIGINS: 2 },
   },
   'src/engine/HorseOpponentStyle.ts': {
-    endsWith: 'no option yet',
+    endsWith: 'opponentRaiseReferenceCountsEverySeat',
     what: 'the rate a raise rate is compared with counts only Horse seats of hands with a person',
     uses: { "'horse_policy'": 1, horseSeatsOf: 1 },
   },
@@ -363,12 +363,12 @@ export const STILL_KEYED: Readonly<
     uses: { human: 7, humanIds: 4, savedProfileHumanIds: 4 },
   },
   'src/engine/horseDecision/styleEvidenceFloor.ts': {
-    endsWith: 'no option yet',
+    endsWith: 'opponentRaiseReferenceCountsEverySeat',
     what: 'the rate a raise rate is compared with counts only Horse seats of hands with a person',
     uses: { hasHuman: 2 },
   },
   'src/engine/horseDecision/workerRuntime.ts': {
-    endsWith: 'no option yet',
+    endsWith: 'opponentRaiseReferenceCountsEverySeat',
     what: 'the rate a raise rate is compared with counts only Horse seats of hands with a person; the third use writes the durable bet-record rows of hands with a person (read only by default-OFF windows)',
     uses: { hasHuman: 1, styleHasHuman: 3 },
   },

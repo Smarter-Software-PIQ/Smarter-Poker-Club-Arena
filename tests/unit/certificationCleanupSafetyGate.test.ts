@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import YAML from 'yaml';
 import { describe, expect, it } from 'vitest';
 
-const workflow = YAML.parse(readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8'));
+const workflow = checkedOutOnce(
+  YAML.parse(readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8'))
+);
 const fixtureJobs = [
   'private-record-client-proof',
   'stats-pagination-proof',
@@ -328,6 +330,7 @@ import {
   closeReadOnlyClient,
   safeFailure,
 } from '../../scripts/ci/await-certification-cleanup-safety.mjs';
+import { checkedOutOnce } from '../support/checkoutTwice';
 it('does not disclose transport errors, URLs, credentials or arbitrary database messages', () => {
   expect(safeFailure(Error('postgresql://user:password@example.invalid/postgres'))).not.toMatch(
     /password|postgresql|example/

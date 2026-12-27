@@ -51,6 +51,7 @@
 import { createWriteStream, readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
+import { readJsonOfAnySize } from '../src/engine/HorseReplayJsonOfAnySize.js';
 import {
   AsOfOpponentMemory,
   decisionTimeMs,
@@ -127,7 +128,8 @@ interface Job {
   set: string;
   hands: { hand: ExtractedHand; nodes: JobNode[] }[];
 }
-const job = JSON.parse(readFileSync(need('job'), 'utf8')) as Job;
+// Every node of the window: read member by member, never as one string (HorseReplayJsonOfAnySize).
+const job = readJsonOfAnySize(need('job')) as Job;
 const rows = JSON.parse(readFileSync(need('switch'), 'utf8')) as {
   option: string;
   state: string;

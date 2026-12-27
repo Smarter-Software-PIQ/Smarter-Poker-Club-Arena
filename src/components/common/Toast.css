@@ -453,16 +453,10 @@ body.marketplace-color-scope .toast {
   border-radius: 0;
   color: #eaf6fb;
   background-color: #020508;
-  background-image:
-    url('/assets/club-buttons/lobby/shark-panel-v1/top.png'),
-    url('/assets/club-buttons/lobby/shark-panel-v1/bottom.png'),
-    url('/assets/club-buttons/lobby/shark-panel-v1/mid.png');
-  background-position:
-    center top,
-    center bottom,
-    center;
-  background-repeat: no-repeat, no-repeat, repeat-y;
-  background-size: 100% auto;
+  background-image: linear-gradient(145deg, #0c2b4d, #03132c 68%);
+  border-radius: 10px;
+  outline: 1px solid #51799f;
+  outline-offset: -1px;
   box-shadow: none;
   font-family: 'Roboto Condensed', 'Arial Narrow', Arial, sans-serif;
 }
@@ -502,8 +496,7 @@ body.marketplace-color-scope .toast__close {
   border: 0;
   border-radius: 0;
   color: #dce8ee;
-  background: transparent url('/assets/club-buttons/lobby/shark-panel-v1/button-secondary.png')
-    center / 100% 100% no-repeat;
+  background: transparent linear-gradient(155deg, #103a68, #051935 70%) center / 100% 100% no-repeat;
   text-shadow: 0 2px 3px #000;
 }
 

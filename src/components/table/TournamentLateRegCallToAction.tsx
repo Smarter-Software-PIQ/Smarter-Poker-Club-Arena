@@ -218,7 +218,9 @@ export function TournamentLateRegCallToAction({
         </span>
       </span>
       <span className="tournament-entry-holder__face" aria-hidden="true">
-        <span className="tournament-entry-holder__label">Tournament Spectating</span>
+        <span className="tournament-entry-holder__label">
+          {target?.phase === 'add_on' || addOnStarting ? 'Tournament Add-On' : 'Late Registration'}
+        </span>
         <span className="tournament-entry-holder__title-line">
           <span ref={titleRef} className="tournament-entry-holder__title">
             {title}

@@ -152,3 +152,33 @@ tests:
       - alertname: DatabaseRepliesLate
         eval_time: 17m
         exp_alerts: []
+
+  # 2026-12-24, 7:12 PM Central: the tournament lane closed for 168 minutes.
+  - name: a lane that stays closed is named, a swap is not
+    interval: 1m
+    input_series:
+      - series: 'poker_f06_lane_ready{job="engine_game_server"}'
+        values: '1x10 0x1 1x10 0x30'
+      - series: 'poker_lightning_lane_ready{job="engine_game_server"}'
+        values: '1x60'
+      - series: 'poker_money_lane_ready{job="engine_game_server"}'
+        values: '1x60'
+    alert_rule_test:
+      - alertname: DatabaseLaneClosed
+        eval_time: 18m
+        exp_alerts: []
+      - alertname: DatabaseLaneClosed
+        eval_time: 32m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: database
+              job: engine_game_server
+              lane: tournament hands
+            exp_annotations:
+              summary: 'The database lane for tournament hands is closed'
+              description: |
+                The game server's own database connections for tournament hands
+                are not in use, so those calls go through the gateway. Tables still
+                play. Expect slower hand starts or purchases until it reopens.
+              runbook: 'docs/runbooks/database-replies-lost.md'

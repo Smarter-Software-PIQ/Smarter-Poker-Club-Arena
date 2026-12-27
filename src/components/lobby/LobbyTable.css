@@ -651,8 +651,7 @@ abbr.lt-variant[title] {
   min-height: 24px;
   padding: 2px 8px;
   border: 0;
-  background: url('/assets/club-buttons/game-cards/nlh/spade-nlh-premium-v1/buttons/join-plate.png')
-    center / contain no-repeat;
+  background: linear-gradient(155deg, #103a68, #051935 70%);
   color: #d9edff;
   font:
     700 0.64rem/1 'Roboto Condensed',

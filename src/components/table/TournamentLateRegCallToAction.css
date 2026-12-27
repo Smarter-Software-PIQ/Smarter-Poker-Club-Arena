@@ -1,6 +1,7 @@
-/* Approved two-bay holder. Only live ink is rendered in CSS; all chrome is art. */
+/* Keep the live labels inside the Spotlight control. */
 .tournament-entry-holder {
   position: relative;
+  isolation: isolate;
   display: block;
   flex-shrink: 0;
   width: min(calc(100vw - 24px), calc(var(--sp-bottom-row-h, 56px) * 4.6127), 420px);
@@ -8,9 +9,11 @@
   aspect-ratio: 2108 / 457;
   margin: 0 auto;
   padding: 0;
-  border: 0;
-  background: url('/assets/club-buttons/tournament-spectating-holder-v1.webp') center / contain
-    no-repeat;
+  box-sizing: border-box;
+  border: 1px solid #288ad1;
+  border-radius: 9px;
+  background:
+    radial-gradient(ellipse at 10% 50%, #104479, transparent 68%), linear-gradient(#061c36, #020f23);
   color: #e4e7ec;
   font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
   cursor: pointer;
@@ -19,7 +22,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 .tournament-entry-holder:focus-visible {
-  outline: 2px solid #45adff;
+  outline: 2px solid #86daff;
   outline-offset: 3px;
 }
 .tournament-entry-holder:active {
@@ -39,19 +42,20 @@
   min-width: 0;
 }
 .tournament-entry-holder__clock {
-  left: 8%;
-  width: 21%;
+  left: 21%;
+  width: 26%;
+  border-right: 1px solid rgb(51 218 239 / 64%);
 }
 .tournament-entry-holder__face {
-  left: 38%;
-  width: 54%;
+  left: 48%;
+  width: 50%;
 }
 .tournament-entry-holder__label {
-  color: #45adff;
-  font-size: 2.4cqw;
+  color: #86daff;
+  font-size: clamp(9px, 3.45cqw, 13px);
   line-height: 1.1;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.015em;
   text-transform: none;
   white-space: nowrap;
 }
@@ -65,18 +69,19 @@
 }
 .tournament-entry-holder__time {
   display: inline-block;
-  color: #45adff;
-  font-size: calc(7.4cqw * var(--fit, 1));
+  color: #86daff;
+  font-size: calc(6.6cqw * var(--fit, 1));
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
-  text-shadow: 0 0 1cqw rgb(49 168 255 / 55%);
+  text-shadow: 0 1px 2px #03131d;
 }
 .tournament-entry-holder__title {
+  font-style: italic;
   display: inline-block;
   color: #f4f7fb;
-  font-size: calc(6.2cqw * var(--fit, 1));
+  font-size: calc(5.6cqw * var(--fit, 1));
   font-weight: 800;
   line-height: 1.1;
   text-transform: none;
@@ -84,4 +89,13 @@
   text-shadow:
     0 1px 0 #6d747c,
     0 2px 0 #050607;
+}
+
+.tournament-entry-holder::before {
+  content: '';
+  position: absolute;
+  inset: 5% 79% 5% 1%;
+  background: url('/assets/promotions/promo-icon-free-buy-ticket-v1.webp') center / contain
+    no-repeat;
+  pointer-events: none;
 }

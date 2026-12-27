@@ -40,6 +40,25 @@ sends the request again after one second and uses whichever answer arrives first
 same steps. Many `asked` with few `copy_won` means the database itself is slow,
 not the gateway.
 
+## `DatabaseLaneClosed`
+
+The engine opens database connections of its own for three kinds of work. The
+alert names the one that is off:
+
+| Lane                     | Metric                       | Without it                      |
+| ------------------------ | ---------------------------- | ------------------------------- |
+| tournament hands         | `poker_f06_lane_ready`       | hands start through the gateway |
+| Lightning                | `poker_lightning_lane_ready` | the same, for Lightning         |
+| hand saves and purchases | `poker_money_lane_ready`     | slower purchases, one way in    |
+
+Play goes on through the gateway. `/health` shows `disabled` for the lane:
+
+- `disabled: true`: the database refused the lane's own function. Search the
+  engine log for `disabled (` to see which lane and why. It reopens with the
+  next engine, so fix the cause before the next swap.
+- `disabled: false`: the lane cannot connect and tries again every minute. Look
+  at the pooler and at the connections of `engine_lightning_lane` (24 at most).
+
 ## What to look at
 
 1. Which kind: in Prometheus,

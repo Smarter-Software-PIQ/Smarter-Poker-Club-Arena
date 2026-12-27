@@ -66,27 +66,48 @@ describe('a public asset url names a file that ships', () => {
 
   it('every literal public asset reference under src/ resolves to a file in public/', () => {
     const missing: string[] = [];
+    const retired: string[] = [];
+    const oldFrame =
+      /\/club-buttons\/(?:(?:action-primary|wallet-row|club-nav|club-utility)-shell|tournament-spectating-holder)/;
     for (const file of sourceFiles(join(ROOT, 'src'))) {
       for (const ref of publicAssetReferences(readFileSync(file, 'utf8'))) {
+        if (oldFrame.test(ref)) retired.push(file + ' -> ' + ref);
         if (!existsSync(join(ROOT, 'public', ref))) {
           missing.push(`${file.slice(ROOT.length + 1)} -> ${ref}`);
         }
       }
     }
+    expect(retired, 'Use Cobalt or the slim Arena chrome for controls').toEqual([]);
     expect(
       missing,
       'these url()/mediaUrl()/src references name files public/ does not ship'
     ).toEqual([]);
   });
 
-  it('the wallet row shell points at its sealed file', () => {
+  it('preserves the original BBJ hero, lobby strip and responsive reserve', () => {
+    const source = (path: string) => readFileSync(join(ROOT, 'src', 'components', path), 'utf8');
+    expect(source('club-buttons/club-buttons.css')).toContain(
+      '/assets/club-buttons/jackpot-hero-shell.webp'
+    );
+    expect(source('lobby/ClubMembershipCard.css')).toContain('./console-art/jackpot-strip.webp');
+    const wallet = source('wallet/ClubWalletArtwork.tsx');
+    for (const layout of ['mobile', 'desktop']) {
+      const path = 'club-buttons/wallets/' + layout + '/wallet-backup-bbj-wallet-v1.webp';
+      expect(wallet).toContain(path);
+      expect(existsSync(join(ROOT, 'public/assets', path))).toBe(true);
+    }
+    expect(wallet).toContain('union_backup_bbj: reserve');
+    expect(wallet).toContain('backup_bbj: reserve');
+  });
+
+  it('wallet rows use the shipped slim chrome', () => {
     expect(
       readFileSync(join(ROOT, 'src/components/vip/VIPMembershipPlate.css'), 'utf8')
     ).not.toContain('wallet-row-shell');
     for (const file of ['src/pages/VIPPage.css', 'src/pages/MarketplacePage.module.css']) {
       const css = readFileSync(join(ROOT, file), 'utf8');
-      expect(css, file).toContain('/assets/club-buttons/wallet-row-shell-e7964bb1791f.webp');
-      expect(css, file).not.toContain('/assets/club-buttons/wallet-row-shell.webp');
+      expect(css, file).toContain('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp');
+      expect(css, file).not.toContain('/assets/club-buttons/wallet-row-shell');
     }
   });
 });

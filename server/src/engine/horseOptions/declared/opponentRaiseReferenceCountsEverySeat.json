@@ -1,0 +1,79 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "opponentRaiseReferenceCountsEverySeat",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-25 PLO lane lead-26 worker identity44 (owner rule: whether an opponent is a person or a Horse never selects a strategy). Default off (read === true). The style read compares how often a player raises on a street with a reference rate (option #4 raise respect, #4b value raise). That reference counted only Horse seats, and only in hands a person was dealt into. On, it counts every seat of every hand learned, live and in the boot rebuild. Same learner, same thresholds, no database read and no random draw added. The boot rebuild's own hands are still those with a person unless opponentMemoryCountsEveryHand is on too.",
+    "since": "2026-12-25",
+    "consumer": "HorseLogic.decide + HorseMind.styleRead (opponentRaiseReferenceCountsEverySeat)",
+    "receipts": [
+      {
+        "key": "opponent_every_seat_reference_changed",
+        "consumer": "HorseLogic.decide (opponentRaiseReferenceCountsEverySeat)",
+        "note": "the decision with the reference counted from every seat differs in action from the same decision with the option off, same RNG position (opponentRaiseReferenceCountsEverySeat)",
+        "since": "2026-12-25"
+      },
+      {
+        "key": "opponent_every_seat_reference_read",
+        "consumer": "HorseLogic.decide (opponentRaiseReferenceCountsEverySeat)",
+        "note": "a raise signal of a style read moved, or existed at all, because the reference counts every seat (opponentRaiseReferenceCountsEverySeat)",
+        "since": "2026-12-25"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["opponent_every_seat_reference_changed"]
+  },
+  "costLaw": "engine/anOpponentRaiseReferenceFromEverySeatIsFast.law.test.ts",
+  "actedReceipts": {
+    "prefixes": ["opponent_every_seat_reference_read", "opponent_every_seat_reference_changed"]
+  },
+  "league": [
+    {
+      "name": "{variant}_opponent_raise_reference_every_seat",
+      "variants": ["nlh"],
+      "pairs": 200,
+      "productionStyles": true,
+      "a": {
+        "opponentRaiseReferenceCountsEverySeat": true
+      },
+      "b": {}
+    }
+  ],
+  "secondLookIsNotLive": {
+    "calls": {
+      "restoreFastRandom": [
+        2,
+        "the per-hand receipt counterfactual of opponentRaiseReferenceCountsEverySeat: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "saveFastRandom": [
+        1,
+        "the per-hand receipt counterfactual of opponentRaiseReferenceCountsEverySeat: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "withBrainTelemetrySuspended": [
+        1,
+        "the per-hand receipt counterfactual of opponentRaiseReferenceCountsEverySeat: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "withHorseDeepDiveCapture": [
+        1,
+        "the per-hand receipt counterfactual of opponentRaiseReferenceCountsEverySeat: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ]
+    },
+    "methods": {
+      "HorseLogic.decide": [
+        1,
+        "the per-hand receipt counterfactual of opponentRaiseReferenceCountsEverySeat: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ]
+    },
+    "assigns": {
+      "null": [
+        1,
+        "the per-hand receipt counterfactual of opponentRaiseReferenceCountsEverySeat: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "off": [
+        2,
+        "the per-hand receipt counterfactual of opponentRaiseReferenceCountsEverySeat: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ]
+    }
+  }
+}
