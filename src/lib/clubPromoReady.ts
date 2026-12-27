@@ -201,7 +201,7 @@ export function recordOfferTap(clubId: string, offer: string): void {
   ).catch(() => undefined);
 }
 
-/** Sends a count or a request without ever delaying or breaking the press it is about. */
+/** Sends a count without ever delaying or breaking the press it is about. */
 function sendQuietly(door: string, args: Record<string, unknown>): void {
   try {
     void Promise.resolve(supabase.rpc(door, args)).catch(() => undefined);
@@ -213,10 +213,6 @@ function sendQuietly(door: string, args: Record<string, unknown>): void {
 /** The player opened one offer's card. */
 export const recordCampaignOpened = (clubId: string, campaignId: string) =>
   sendQuietly('fn_club_promo_opened', { p_club_id: clubId, p_campaign_id: campaignId });
-
-/** Text Now was pressed: the host sees who asked, whether or not the text is sent. */
-export const recordDepositRequest = (clubId: string, campaignId: string) =>
-  sendQuietly('fn_club_promo_deposit_request', { p_club_id: clubId, p_campaign_id: campaignId });
 
 /** Who asked this host to deposit. `dismiss` puts one request away first. */
 export async function readDepositRequests(
