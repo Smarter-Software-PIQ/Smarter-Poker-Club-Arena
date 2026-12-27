@@ -17,7 +17,7 @@
 --
 -- @replaces-md5: public.fn_sp_digest_promo_chips(date)=d110535d8815e3d236730620cb14d569
 -- @probe-for: public.fn_sp_digest_promo_chips
--- @live-proof: SELECT public.fn_sp_digest_promo_chips(date '2026-12-26') -> 'violation_count' = 0 and md5(pg_get_functiondef('public.fn_sp_digest_promo_chips(date)'::regprocedure)) = 'ba4dc3fb0fca2da72efc36b172c7d45c'
+-- @live-proof: SELECT (public.fn_sp_digest_promo_chips(date '2026-12-26') ->> 'violation_count') = '0' AND md5(pg_get_functiondef('public.fn_sp_digest_promo_chips(date)'::regprocedure)) = 'ba4dc3fb0fca2da72efc36b172c7d45c'
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
