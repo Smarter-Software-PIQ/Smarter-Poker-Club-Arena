@@ -35,14 +35,15 @@ const LOCK_STALE_MS = 90_000;
 const OWNER = 'Smarter-Software-PIQ';
 const NAME = 'Smarter-Poker-Club-Arena';
 const LIVE = 'https://smarter.poker/hub/club-arena/build-info.json';
-const RED = new Set([
+const FAILED_STATES = new Set([
   'FAILURE',
   'ERROR',
   'TIMED_OUT',
-  'CANCELLED',
   'ACTION_REQUIRED',
   'STARTUP_FAILURE',
 ]);
+const CANCELLED_STATES = new Set(['CANCELLED']);
+const RED = new Set([...FAILED_STATES, ...CANCELLED_STATES]);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** Open pull requests nobody has touched for longer are read only when named. */
@@ -128,6 +129,7 @@ function github() {
                             ... on CheckRun {
                               name
                               conclusion
+                              completedAt
                               detailsUrl
                             }
                             ... on StatusContext {
@@ -152,13 +154,18 @@ function github() {
 
 export function readRollup(node) {
   const rollup = node.commits?.nodes?.[0]?.commit?.statusCheckRollup;
-  const count = { red: 0, running: 0, passed: 0 };
+  const count = { red: 0, failed: 0, cancelled: 0, running: 0, passed: 0 };
   for (const { state, count: n } of [
     ...(rollup?.contexts?.checkRunCountsByState || []),
     ...(rollup?.contexts?.statusContextCountsByState || []),
   ]) {
-    if (RED.has(state)) count.red += n;
-    else if (['SUCCESS', 'NEUTRAL', 'SKIPPED', 'STALE'].includes(state)) count.passed += n;
+    if (FAILED_STATES.has(state)) {
+      count.failed += n;
+      count.red += n;
+    } else if (CANCELLED_STATES.has(state)) {
+      count.cancelled += n;
+      count.red += n;
+    } else if (['SUCCESS', 'NEUTRAL', 'SKIPPED', 'STALE'].includes(state)) count.passed += n;
     else count.running += n;
   }
   return {
@@ -307,13 +314,18 @@ export function describe(pr) {
   if (pr.state === 'MERGED')
     return `#${pr.number} MERGED ${String(pr.merged).slice(0, 10)}  ${pr.title}`;
   if (pr.state === 'CLOSED') return `#${pr.number} CLOSED  ${pr.title}`;
-  const checks = pr.red
-    ? `${pr.red} RED, ${pr.running} running, ${pr.passed} passed`
-    : pr.total === 0
-      ? 'no checks yet'
-      : pr.running
-        ? `${pr.running} running, ${pr.passed} passed`
-        : `all ${pr.passed} passed`;
+  const failed = Number.isFinite(pr.failed) ? pr.failed : pr.red;
+  const cancelled = Number.isFinite(pr.cancelled) ? pr.cancelled : 0;
+  const checks =
+    cancelled > 0
+      ? `${failed} FAILED (${cancelled} cancelled), ${pr.running} running, ${pr.passed} passed`
+      : pr.red
+        ? `${pr.red} RED, ${pr.running} running, ${pr.passed} passed`
+        : pr.total === 0
+          ? 'no checks yet'
+          : pr.running
+            ? `${pr.running} running, ${pr.passed} passed`
+            : `all ${pr.passed} passed`;
   const notes = [
     pr.draft && 'draft',
     pr.mergeable === 'CONFLICTING' && 'CONFLICTS WITH MAIN',
@@ -328,20 +340,47 @@ export const settled = (pr) =>
   pr.mergeable === 'CONFLICTING' ||
   (pr.total > 0 && pr.running === 0);
 
+/**
+ * Split true FAILED checks from CANCELLED cascade checks and sort true FAILED
+ * checks first, ordered by earliest `completedAt` so the root-cause failing
+ * shard is always line 1.
+ */
+export function classifyAndSortRedChecks(nodes) {
+  const items = [];
+  for (const c of nodes || []) {
+    const rawState = String(c?.conclusion ?? c?.state ?? '').toUpperCase();
+    if (!RED.has(rawState)) continue;
+    const kind = CANCELLED_STATES.has(rawState) ? 'CANCELLED' : 'FAILED';
+    const completedMs = c?.completedAt ? Date.parse(c.completedAt) : Number.POSITIVE_INFINITY;
+    items.push({
+      kind,
+      state: rawState,
+      name: c?.name ?? c?.context ?? '(unnamed)',
+      url: c?.detailsUrl ?? c?.targetUrl ?? '',
+      completedAt: c?.completedAt ?? null,
+      completedMs: Number.isFinite(completedMs) ? completedMs : Number.POSITIVE_INFINITY,
+    });
+  }
+  items.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'FAILED' ? -1 : 1;
+    if (a.completedMs !== b.completedMs) return a.completedMs - b.completedMs;
+    return a.name.localeCompare(b.name);
+  });
+  return items;
+}
+
 async function redChecks(number, api) {
-  const names = [];
+  const nodes = [];
   let after = null;
   for (let page = 0; page < 5; page += 1) {
     const data = await api.checks(number, after);
     const contexts =
       data.repository.pullRequest.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
-    for (const c of contexts?.nodes || [])
-      if (RED.has(c.conclusion ?? c.state))
-        names.push(`${c.name ?? c.context}  ${c.detailsUrl ?? c.targetUrl ?? ''}`);
+    for (const c of contexts?.nodes || []) nodes.push(c);
     if (!contexts?.pageInfo.hasNextPage) break;
     after = contexts.pageInfo.endCursor;
   }
-  return names;
+  return classifyAndSortRedChecks(nodes);
 }
 
 export async function run(argv, { cache, api, now = Date.now, pause = sleep, say = console.log }) {
@@ -393,7 +432,8 @@ export async function run(argv, { cache, api, now = Date.now, pause = sleep, say
       for (const pr of prs) {
         say(describe(pr));
         if (pr.red && argv.includes('--failing'))
-          for (const name of await redChecks(pr.number, api)) say(`    RED  ${name}`);
+          for (const check of await redChecks(pr.number, api))
+            say(`    ${check.kind.padEnd(9)}  ${check.name}  ${check.url}`);
       }
       if (!numbers.length) {
         say(`Live client ${held.live ? held.live.slice(0, 10) : 'could not be read'}`);
