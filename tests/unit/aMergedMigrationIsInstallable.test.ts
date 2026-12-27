@@ -179,6 +179,17 @@ describe('the shared shape rule', () => {
     expect(shape.ok).toBe(false);
   });
 
+  it('refuses a file with two transactions inside, as the applier would (20261227002853)', () => {
+    const one = 'BEGIN;\nDO $a$ BEGIN\n  PERFORM 1;\nEND $a$;\nCOMMIT;\n';
+    expect(migrationTransactionShape('one.sql', one).ok).toBe(true);
+    const two = migrationTransactionShape('two.sql', `${one}\nBEGIN;\nSELECT 1;\nCOMMIT;\n`);
+    expect(two.ok ? '' : two.reason).toContain('holds 2 COMMIT; statements');
+    // A COMMIT; inside a function body is that body's text, not a second transaction.
+    const body =
+      'BEGIN;\nCREATE PROCEDURE p() LANGUAGE plpgsql AS $p$ BEGIN\nCOMMIT;\nEND $p$;\nCOMMIT;\n';
+    expect(migrationTransactionShape('body.sql', body).ok).toBe(true);
+  });
+
   it('still refuses a file with no transaction of its own', () => {
     expect(migrationTransactionShape('x.sql', 'SELECT 1;\n').ok).toBe(false);
     expect(migrationTransactionShape('x.sql', 'BEGIN;\nSELECT 1;\n').ok).toBe(false);
