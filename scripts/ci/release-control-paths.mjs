@@ -38,11 +38,15 @@ export const CONTROL_LIST_NAMES = [
   'CONTROL_INPUTS',
   'CONTROL_INPUT_TEST_EXCLUDED_DIRS',
   'PURE_TEST_FILE_SUFFIXES',
-  'NON_RELEASE_SERVER_SCRIPT_PREFIXES',
-  'NON_RELEASE_SERVER_SCRIPT_EXACT',
+  'RELEASE_SERVER_SCRIPTS',
 ];
 
-/** Held when the Python constants cannot be read: no exclusion applies. */
+/**
+ * Held when the Python constants cannot be read: no exclusion applies. Its
+ * RELEASE_SERVER_SCRIPTS is null, which means "every server/scripts file is a
+ * control" (an empty allow-list would mean the opposite, so the parser refuses
+ * one).
+ */
 export const FALLBACK_CONTROL_LISTS = Object.freeze({
   CONTROL_INPUTS: Object.freeze([
     '.github/workflows/engine-release-prequalification.yml',
@@ -55,13 +59,12 @@ export const FALLBACK_CONTROL_LISTS = Object.freeze({
   ]),
   CONTROL_INPUT_TEST_EXCLUDED_DIRS: Object.freeze([]),
   PURE_TEST_FILE_SUFFIXES: Object.freeze([]),
-  NON_RELEASE_SERVER_SCRIPT_PREFIXES: Object.freeze([]),
-  NON_RELEASE_SERVER_SCRIPT_EXACT: Object.freeze([]),
+  RELEASE_SERVER_SCRIPTS: null,
   fallback: true,
 });
 
 /**
- * The five lists, parsed from the Python source text. Each is a top-level
+ * The four lists, parsed from the Python source text. Each is a top-level
  * `NAME = [ ... ]` or `NAME = ( ... )` of double-quoted strings; comments are
  * dropped first. Throws when a list is missing or empty where it may not be.
  */
@@ -83,6 +86,9 @@ export function parseControlLists(pythonSource) {
     lists[name] = [...body.matchAll(/"([^"\\\n]*)"/g)].map((m) => m[1]);
   }
   if (lists.CONTROL_INPUTS.length === 0) throw new Error('CONTROL_INPUTS is empty');
+  if (lists.RELEASE_SERVER_SCRIPTS.length === 0) throw new Error('RELEASE_SERVER_SCRIPTS is empty');
+  if (!lists.RELEASE_SERVER_SCRIPTS.every((path) => path.startsWith('server/scripts/')))
+    throw new Error('RELEASE_SERVER_SCRIPTS names a path outside server/scripts/');
   return lists;
 }
 
@@ -110,13 +116,10 @@ function isPureTest(path, lists) {
   return name.startsWith('test_') && name.endsWith('.py') && name.length > 'test_.py'.length;
 }
 
-/** Mirrors _is_non_release_server_script_path. */
-function isNonReleaseServerScript(path, lists) {
-  if (!path.startsWith('server/scripts/')) return false;
-  if (lists.NON_RELEASE_SERVER_SCRIPT_EXACT.includes(path)) return true;
-  return lists.NON_RELEASE_SERVER_SCRIPT_PREFIXES.some(
-    (prefix) => path.startsWith(prefix) && path.length > prefix.length
-  );
+/** Mirrors _is_server_script_outside_release. Without an allow-list nothing is outside. */
+function isServerScriptOutsideRelease(path, lists) {
+  if (!Array.isArray(lists.RELEASE_SERVER_SCRIPTS)) return false;
+  return path.startsWith('server/scripts/') && !lists.RELEASE_SERVER_SCRIPTS.includes(path);
 }
 
 /** True when a change to `path` changes projection() and so stales every certificate. */
@@ -126,7 +129,7 @@ export function isReleaseControlPath(path, lists = controlLists()) {
     (input) => path === input || path.startsWith(`${input}/`)
   );
   if (!inside) return false;
-  return !isPureTest(path, lists) && !isNonReleaseServerScript(path, lists);
+  return !isPureTest(path, lists) && !isServerScriptOutsideRelease(path, lists);
 }
 
 /**

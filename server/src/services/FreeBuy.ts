@@ -354,8 +354,11 @@ export const HORSE_MAX_REBUYS = 5;
 export function horseRebuyAllowance(
   horseId: string,
   eventId: string,
-  tournament?: Record<string, unknown> | null
+  tournament?: Record<string, unknown> | null,
+  // A field near its paid places lifts it too (owner 2026-12-27).
+  thinField = false
 ): number {
+  if (thinField) return HORSE_MAX_REBUYS;
   if (tournament && isMidwayFreeBuy(tournament)) return HORSE_MAX_REBUYS;
   // A short guarantee lifts the hashed allowance to its upper bound (owner 2026-11-13).
   if (guaranteeShortNow(eventId)) return HORSE_MAX_REBUYS;

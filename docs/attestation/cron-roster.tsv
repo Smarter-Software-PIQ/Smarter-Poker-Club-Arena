@@ -342,9 +342,11 @@
 #   daily/weekly jobs via cron.alter_job (migration 20261221124932).
 # 2026-12-26: active count unchanged. sp_prune_hand_history_10m 1-51/10 * * * * -> 1-59 * * * *
 #   via cron.alter_job (migration 20261226143514): 10,800 hands a day could not keep up with 75,000.
+# 2026-12-26: active count unchanged. bus-event-log-retention-daily 41 6 * * * -> 11,41 * * * *
+#   via cron.alter_job (migration 20261226224551): one timed-out run a day never caught up.
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
-bus-event-log-retention-daily	41 6 * * *
+bus-event-log-retention-daily	11,41 * * * *
 ca-alarm-drill-weekly	7 11 * * 1
 ca-bbj-threshold-notify-5m	4-59/5 * * * *
 ca-bound-outside-snapshots-1m	* * * * *
