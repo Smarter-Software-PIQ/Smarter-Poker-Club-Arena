@@ -89,7 +89,7 @@ describe('tournament break console', () => {
       resolve(ROOT, 'src/components/tournament/TournamentHUD.css'),
       'utf8'
     );
-    expect(cobaltCss).toMatch(/\.tournament-cobalt__chrome\s*\{[^}]*border:\s*1px solid/);
+    expect(cobaltCss).toMatch(/\.tournament-cobalt__chrome\s*\{[^}]*border:\s*2px solid #a3b2be/);
     expect(cobaltCss).toMatch(/\.tournament-cobalt__chrome\s*\{[^}]*z-index:\s*-1;/s);
     expect(dockCss).toMatch(/\.tournament-dock\s*\{[^}]*isolation:\s*isolate;/s);
     expect(CSS).toMatch(/\.break-screen__my-position\s*\{[^}]*isolation:\s*isolate;/s);

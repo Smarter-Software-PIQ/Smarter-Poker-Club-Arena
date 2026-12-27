@@ -962,7 +962,8 @@ async function assertLobbyControlsInsidePaint(page: Page) {
               const wrongFrame =
                 !surface.backgroundImage.includes('linear-gradient') ||
                 !surface.boxShadow.includes('inset') ||
-                !surface.boxShadow.includes('0px 1px');
+                !surface.boxShadow.includes('0px 2px') ||
+                !surface.boxShadow.includes('rgb(163, 178, 190)');
               const wrongPaintBounds =
                 box.height < 44 ||
                 box.width < 1 ||

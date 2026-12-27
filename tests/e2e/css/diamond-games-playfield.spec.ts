@@ -1197,7 +1197,7 @@ test('a single tap on the fighter launches Crash and opens cashout in the same c
     })),
   }));
   expect(cabinetPaint.title).toContain('linear-gradient(155deg');
-  expect(cabinetPaint.edge).toBe('1px');
+  expect(cabinetPaint.edge).toBe('2px');
   expect(cabinetPaint.frame).toBe('none');
   expect(cabinetPaint.deck).toContain('crash-cockpit-deck-v1.webp');
   expect(cabinetPaint.buttons.length).toBeGreaterThan(0);
