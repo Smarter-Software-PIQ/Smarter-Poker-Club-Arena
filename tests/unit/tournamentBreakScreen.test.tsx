@@ -326,7 +326,9 @@ describe('the tournament break card', () => {
     const clockButton = within(table).getByRole('button', { name: 'Open Break Screen' });
     expect(clockButton).toHaveClass('break-screen__minimized--on-table');
     expect(within(otherTable).queryByRole('button')).toBeNull();
-    expect(clockButton).toHaveTextContent('Break: 4:01');
+    expect(clockButton).toHaveTextContent('4:01');
+    expect(clockButton).toHaveClass('break-screen__clock-card');
+    expect(clockButton.querySelector('progress')).toHaveAttribute('value', '241');
     fireEvent.click(clockButton);
     expect(screen.getByRole('dialog')).toBeVisible();
     expect(within(table).queryByRole('button')).toBeNull();
