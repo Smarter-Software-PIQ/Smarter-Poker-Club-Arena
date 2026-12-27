@@ -65,7 +65,7 @@ function deferredTriggers(files: { name: string; sql: string }[]) {
     .map(([trigger, fn]) => `${trigger} runs ${fn}`);
 }
 
-const FIX = '_a_check_that_runs_at_commit_has_its_own_rights.sql';
+const FIX = '_a_rule_that_runs_at_commit_has_its_own_rights.sql';
 const FN = 'trg_fn_close_session_when_seat_vacated';
 const PG_BIN = [
   process.env.PG_BIN,
@@ -178,10 +178,7 @@ describe('a check that runs at commit has its own rights', () => {
       expect(play('select count(*) from table_seats where left_at is not null;')).toBe('0');
     }
 
-    // The scratch copy's body is the corpus's; production's hash is checked where it installs.
-    play(
-      corpus.find((m) => m.name.endsWith(FIX))!.sql.replace(/DO \$check\$[\s\S]*?\$check\$;/, '')
-    );
+    play(corpus.find((m) => m.name.endsWith(FIX))!.sql);
     const saved = psql('begin; select leave(); commit;', 'engine_lane');
     expect(saved.stderr).toBe('');
     expect(

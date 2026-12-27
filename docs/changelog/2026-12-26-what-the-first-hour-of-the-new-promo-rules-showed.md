@@ -3,12 +3,10 @@
 A full check after the promo rules started (4:12 PM Central, December 26), from the live database log, the players'
 own error reports and the release alerts.
 
-**A save in which a player left the table was made twice.** The 4:00 PM engine release put hand saves on the engine's
-own database login, which may read no table. A deferred trigger runs at COMMIT as that login, and one of them,
-`trg_fn_close_session_when_seat_vacated`, had no rights of its own. Each such save was refused, undone and saved again
-through the gateway: 54 in the first half hour. No chips were lost or moved twice. The function now has its own rights.
-The proof that shipped with the login used stand-ins without triggers; `tests/a-check-at-commit-has-its-own-rights.law.test.ts`
-reads every deferred trigger and plays this one on a login with no table rights.
+**A save in which a player left the table was made twice.** The 4:00 PM engine release put hand saves on the engine's own
+database login, which may read no table, and one deferred trigger ran at COMMIT without rights of its own. #14635 gave
+them to it (`20261226222605`). `tests/a-check-at-commit-has-its-own-rights.law.test.ts` here reads every deferred trigger
+any migration creates, so the next one is caught before it merges.
 
 **One event nobody may write held back the rest.** The app's event log queues what happens in a tab and sends it in batches.
 After a sign-out it kept sending the old account's events, the database refused the whole batch, and it was sent again every
