@@ -101,12 +101,12 @@ export const PUBLIC_PAGES: Record<string, PublicPageContent> = {
   '/play': page(
     '/play',
     'Poker Arena Cash Games',
-    'Play Real Time Cash Games In A Private Poker Club: Hold Them, Omaha, Short Deck And Pineapple, With Club Stakes Such As $2/$5.',
+    'Play Real Time Cash Games In A Private Poker Club: Hold Them, Omaha, Short Deck And Pineapple, With Club Stakes Such As 2/5.',
     'Poker Arena Cash Games',
-    'Cash Games In Poker Arena Run In Real Time Inside A Private Club. A Club Sets Its Own Stakes, Such As $2/$5, And Players Sit From A Browser Or The Mobile App.',
+    'Cash Games In Poker Arena Run In Real Time Inside A Private Club. A Club Sets Its Own Stakes, Such As 2/5, And Players Sit From A Browser Or The Mobile App.',
     [
       { label: 'Games', value: "Hold'em, Omaha, Short Deck And Pineapple" },
-      { label: 'Stakes', value: 'Club Stakes Use Dollar Signs, Such As $2/$5' },
+      { label: 'Stakes', value: 'Club Stakes Are Written As 2/5' },
       { label: 'Tables', value: 'Live Tables Stay Private To Seated Players' },
     ],
     [
@@ -215,7 +215,7 @@ export const PUBLIC_PAGES: Record<string, PublicPageContent> = {
     'VIP Is The Membership Track On Smarter.Poker. Every Player Gets 500+ Free Diamonds When They Sign Up. Live VIP Status Opens After Sign In.',
     [
       { label: 'Signup', value: 'Every Player Gets 500+ Free Diamonds When They Sign Up' },
-      { label: 'Prices', value: 'VIP Prices Use Dollar Signs, Such As $1 And $20' },
+      { label: 'Prices', value: 'VIP Prices Are 1 And 20' },
     ],
     [
       {

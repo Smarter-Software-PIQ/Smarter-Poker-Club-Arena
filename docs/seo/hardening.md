@@ -74,6 +74,7 @@ in-app login. The new law pins that branch.
 
 Public copy is Title Case, uses no hyphens between words, no em dashes, no
 `18+`, no `play chips`, no BB amounts, and no `no real money`. Account copy
-says `No Buy In Necessary`. Stakes use dollar signs such as `$2/$5`. Diamonds
-copy is exactly `Every Player Gets 500+ Free Diamonds When They Sign Up`.
-Club Commander is not free for rooms.
+says `No Buy In Necessary`. Club Arena displayed text does not use a dollar
+sign; cash stakes are written as `2/5`. Diamonds copy is exactly
+`Every Player Gets 500+ Free Diamonds When They Sign Up`. Club Commander is
+not free for rooms.
