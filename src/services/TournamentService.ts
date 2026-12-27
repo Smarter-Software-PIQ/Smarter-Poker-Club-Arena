@@ -102,7 +102,7 @@ import {
   recoveryFeeCents,
   tournamentPurchaseFeeRatio,
 } from '../../server/src/tournament/recoveryFee';
-import { withTournamentPurchaseIntent } from './TournamentPurchaseIntent';
+import { tournamentPromoRefusal, withTournamentPurchaseIntent } from './TournamentPurchaseIntent';
 import {
   acceptPrivateGameInvite,
   isPrivateGameSeatHeldError,
@@ -2000,6 +2000,8 @@ class TournamentService {
       const registrationId = res?.registration_id;
       // Maintenance break refusal is definitive (2026-10-16).
       if (isPlatformFrozenError(rpcError)) throw registerRefusal('platform_frozen');
+      const promoRefusal = tournamentPromoRefusal(rpcError);
+      if (promoRefusal) throw promoRefusal;
       const ticketRefusal = freeBuyTicketRefusalReason(rpcError);
       if (ticketRefusal) throw new Error(registerReasonText(ticketRefusal));
       // The entry guard refused a seat held for an invited friend: say so.
@@ -2906,6 +2908,8 @@ class TournamentService {
             return ask();
           });
         } catch (error) {
+          const refusal = tournamentPromoRefusal(error);
+          if (refusal) throw refusal;
           reportError(error, 'TournamentService.Rebuy_RPC_outcome_unconfirmed');
           throw error;
         }
@@ -2934,10 +2938,10 @@ class TournamentService {
 
     if (!tournament.add_on_available) return { allowed: false, reason: 'Add-ons not available' };
     const now = serverNow();
+    if (tournament.prize_pool_finalized)
+      return { allowed: false, reason: 'Add-On Period Has Ended' };
     if (!tournamentAddOnEntryBoundaryPassed(tournament as unknown as Record<string, unknown>, now))
       return { allowed: false, reason: 'Add-On Period Has Not Begun' };
-    if (tournament.prize_pool_finalized)
-      return { allowed: false, reason: 'The prize pool is finalized' };
 
     const startsAt = Date.parse(String(tournament.addon_period_started_at || ''));
     const endsAt = Date.parse(String(tournament.addon_period_ends_at || ''));
@@ -3028,6 +3032,8 @@ class TournamentService {
             return ask();
           });
         } catch (error) {
+          const refusal = tournamentPromoRefusal(error);
+          if (refusal) throw refusal;
           const code = addOnNotServedCode(error, clickedAtMs, addOnEndsAt);
           reportError(error, 'TournamentService.Addon_RPC_outcome_unconfirmed', {
             tournamentId,

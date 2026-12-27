@@ -1,3 +1,4 @@
+import { TournamentPromoRefusal } from '../../src/services/TournamentPurchaseIntent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import AddOnModal from '../../src/components/table/AddOnModal';
@@ -207,4 +208,29 @@ describe('Add-on popup verified behavior', () => {
     act(() => vi.advanceTimersByTime(3000));
     expect(onDecline).toHaveBeenCalledTimes(2);
   });
+});
+
+it('shows the exact wallet total and a definitive promo refusal, then expires normally', async () => {
+  const message =
+    'Promo Chips Were Refused In Error. No Chips Were Charged. Please Contact Support.';
+  const decline = vi.fn();
+  const accept = vi.fn().mockRejectedValue(new TournamentPromoRefusal(message));
+  render(
+    <AddOnModal
+      {...offer}
+      arenaAsset="chips"
+      walletBalance={141.5}
+      addOnCost={100}
+      onAccept={accept}
+      onDecline={decline}
+    />
+  );
+  expect(screen.getByText('141.50 Chips')).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Accept For 100' })));
+  expect(screen.getByRole('alert')).toHaveTextContent(message);
+  expect(screen.queryByText(/Retry Confirmation/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Decline' })).toBeEnabled();
+  act(() => vi.advanceTimersByTime(4000));
+  expect(decline).toHaveBeenCalledOnce();
+  expect(accept).toHaveBeenCalledOnce();
 });
