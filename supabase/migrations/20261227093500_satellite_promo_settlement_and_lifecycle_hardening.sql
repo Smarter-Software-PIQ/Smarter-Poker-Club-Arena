@@ -1,4 +1,6 @@
--- 20261227055647_satellite_single_winner_promo_settlement_and_lifecycle_hardening.sql
+-- 20261227093500_satellite_promo_settlement_and_lifecycle_hardening.sql
+-- @seat-before-table: public.fn_credit_maintenance_thaw_targets shifts independent frozen table_seats and tables timer batches while maintenance freeze blocks all cash seat writers
+-- @seat-before-table: public.fn_thaw_platform_checkpointed shifts independent frozen table_seats and tables timer steps while maintenance freeze blocks all cash seat writers
 --
 -- SATELLITE SINGLE-WINNER PROMO SETTLEMENT, BUST-REMAINDER PARITY, TARGET/READINESS
 -- GUARDS, BOUNTY-ONLY FINAL-TWO AUTO-CLOSE, OVERLAY RISK VISIBILITY & FREE-BUY THAW

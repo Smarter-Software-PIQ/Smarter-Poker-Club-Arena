@@ -95,7 +95,7 @@ describe('the mounted tournament purchase callbacks preserve unknown outcomes', 
       rebuyPurchasePendingRef: { current: false },
       setRebuyProcessing: vi.fn(),
       setRebuyUnconfirmed: vi.fn(),
-      setRebuyErrorMessage: vi.fn(),
+      setRebuyRefusal: vi.fn(),
       tournamentService: { processAddOn: vi.fn(), processRebuy: vi.fn() },
       toast: { success: vi.fn(), error: vi.fn() },
       addOnPresentationEpochRef: { current: 0 },
@@ -296,7 +296,7 @@ describe('the mounted tournament purchase callbacks preserve unknown outcomes', 
     await tableCallback('onConfirmRebuy', f)();
     expect(f.rebuyPurchasePendingRef.current).toBe(false);
     expect(f.setRebuyUnconfirmed).toHaveBeenLastCalledWith(false);
-    expect(f.setRebuyErrorMessage).toHaveBeenLastCalledWith(
+    expect(f.setRebuyRefusal).toHaveBeenLastCalledWith(
       formatEntryRefusalCopy('rebuy_period_closed')
     );
     await tableCallback('onCloseRebuyModal', f)();

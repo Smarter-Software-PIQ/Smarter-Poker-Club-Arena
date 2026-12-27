@@ -163,7 +163,7 @@ describe('Law: engine breaking-table permit recovery, movement pause ownership, 
     expect(infoPanel).toContain('t?.is_mystery_bounty');
 
     const tablePage = readRepo('src/pages/TablePage.tsx');
-    expect(tablePage).toContain('rebuyErrorMessage={rebuyErrorMessage}');
+    expect(tablePage).toContain('rebuyRefusal={rebuyRefusal}');
     expect(tablePage).toContain("if (rebuyRefusalCode !== null && rebuyRefusalCode !== 'TIMEOUT')");
   });
 });

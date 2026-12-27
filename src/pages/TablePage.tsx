@@ -6645,6 +6645,7 @@ function LiveTablePage({
   const BUST_HOLD_MODAL_MS = 120_000;
   const rebuyPromptDeadlineRef = useRef<number | null>(null);
   const rebuyPromptTokenRef = useRef<string | null>(null);
+  const [rebuyRefusal, setRebuyRefusal] = useState<string | null>(null);
   const beginRebuyPrompt = useCallback((): string => {
     if (rebuyPromptTokenRef.current) return rebuyPromptTokenRef.current;
     const token = uuid();
@@ -6652,6 +6653,7 @@ function LiveTablePage({
     return token;
   }, []);
   const endRebuyPrompt = useCallback(() => {
+    setRebuyRefusal(null);
     rebuyPromptTokenRef.current = null;
     rebuyPromptDeadlineRef.current = null;
   }, []);
@@ -13430,7 +13432,6 @@ function LiveTablePage({
   const rebuyProcessingRef = useRef(false);
   const rebuyPurchasePendingRef = useRef(false);
   const [rebuyUnconfirmed, setRebuyUnconfirmed] = useState(false);
-  const [rebuyErrorMessage, setRebuyErrorMessage] = useState<string | null>(null);
   const tournamentPurchaseContext = useMemo(
     () => ({ active: true, bound: !!tableId && !!tableState.tournamentId && !!userId }),
     [tableId, tableState.tournamentId, userId]
@@ -13455,7 +13456,7 @@ function LiveTablePage({
     addOnPurchasePendingRef.current = false;
     setRebuyProcessing(false);
     setRebuyUnconfirmed(false);
-    setRebuyErrorMessage(null);
+    setRebuyRefusal(null);
     rebuyJustSucceededRef.current = false;
     bustPromptFiredRef.current = false;
     setShowRebuyModal(false);
@@ -32360,8 +32361,8 @@ function LiveTablePage({
       rebuyPromptTokenRef.current === token;
     if (!isCurrentPurchase()) return;
     rebuyProcessingRef.current = true;
+    setRebuyRefusal(null);
     rebuyPurchasePendingRef.current = true;
-    setRebuyErrorMessage(null);
     setRebuyProcessing(true);
     try {
       const purchase = await tournamentService.processRebuy(
@@ -32374,7 +32375,7 @@ function LiveTablePage({
       if (purchase?.success !== true) throw new Error('Rebuy Receipt Not Confirmed');
       rebuyPurchasePendingRef.current = false;
       setRebuyUnconfirmed(false);
-      setRebuyErrorMessage(null);
+      setRebuyRefusal(null);
       /* Set BEFORE anything else can run. The stack that proves this
          purchase arrives over the engine feed a moment from now, and
          `exitIfBusted` must not be allowed to look at the stale zero in
@@ -32431,7 +32432,7 @@ function LiveTablePage({
         const refusalText = classifyEntryRefusalCode(error)
           ? formatEntryRefusalCopy(error)
           : 'The Purchase Was Not Submitted. Please Try Again.';
-        setRebuyErrorMessage(refusalText);
+        setRebuyRefusal(refusalText);
         toast?.error(refusalText);
         return;
       }
@@ -32440,7 +32441,7 @@ function LiveTablePage({
       if (frozenRebuy) {
         rebuyPurchasePendingRef.current = false;
         setRebuyUnconfirmed(false);
-        setRebuyErrorMessage(frozenRebuy);
+        setRebuyRefusal(frozenRebuy);
         toast?.error(frozenRebuy);
         return;
       }
@@ -32453,7 +32454,7 @@ function LiveTablePage({
         rebuyPurchasePendingRef.current = false;
         setRebuyUnconfirmed(false);
         const refusalText = formatEntryRefusalCopy(error);
-        setRebuyErrorMessage(refusalText);
+        setRebuyRefusal(refusalText);
         toast?.error(refusalText);
         return;
       }
@@ -38235,8 +38236,8 @@ function LiveTablePage({
         // Rebuy
         showRebuyModal={presentRebuy}
         rebuyData={rebuyData}
+        rebuyRefusal={rebuyRefusal}
         rebuyUnconfirmed={rebuyUnconfirmed}
-        rebuyErrorMessage={rebuyErrorMessage}
         onConfirmRebuy={confirmTournamentRebuy}
         onCloseRebuyModal={async () => {
           if (rebuyProcessingRef.current || rebuyPurchasePendingRef.current) return;
@@ -38267,7 +38268,7 @@ function LiveTablePage({
               setRebuyProcessing(false);
             }
           }
-          setRebuyErrorMessage(null);
+          setRebuyRefusal(null);
           setShowRebuyModal(false);
           endRebuyPrompt();
           /* Declined: "unless the user declines the rebuy, then it starts the

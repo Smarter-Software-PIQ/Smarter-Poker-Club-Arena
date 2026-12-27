@@ -119,7 +119,7 @@ function table(opts: { rebuyTable?: string } = {}) {
     rebuyJustSucceededRef: { current: false },
     setRebuyProcessing: vi.fn(),
     setRebuyUnconfirmed: vi.fn(),
-    setRebuyErrorMessage: vi.fn(),
+    setRebuyRefusal: vi.fn(),
     classifyEntryRefusalCode,
     entryRefusalCopy,
     tournamentService: {
