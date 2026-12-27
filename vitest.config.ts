@@ -80,7 +80,7 @@ export default defineConfig({
     // more CPUs than the process can actually use; local uncapped runs remain
     // unchanged. Vitest 4 reads this top-level option, not poolOptions.
     maxWorkers: clientVitestWorkerBudget({
-      requested: process.env.VITEST_MAX_THREADS,
+      requested: process.env.VITEST_MAX_WORKERS || process.env.VITEST_MAX_THREADS,
       ci: Boolean(process.env.CI),
       availableCpus: availableParallelism(),
     }),

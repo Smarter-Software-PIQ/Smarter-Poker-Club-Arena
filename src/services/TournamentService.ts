@@ -498,11 +498,15 @@ async function executeTournamentUnregisterRpc(
   metadata: Record<string, string>
 ): Promise<TournamentUnregisterResult> {
   // The database stores an immutable receipt by request_id. Repeating this
-  // exact request once is therefore the only safe answer to a response that
-  // may have been lost after commit. Never mint a second id for the retry.
+  // exact request once is therefore the only safe answer to an unanswered
+  // timeout or transport drop (no DB error.code). A definitive DB refusal
+  // carrying error.code stops immediately and is never retried.
   let rpcCall = await invokeTournamentUnregisterRpc(invoke);
   rejectObsoleteTournamentUnregistration(rpcCall.error);
-  if (rpcCall.error) rpcCall = await invokeTournamentUnregisterRpc(invoke);
+  const firstCode = (rpcCall.error as { code?: unknown } | null)?.code;
+  if (rpcCall.error && !firstCode && !isPlatformFrozenError(rpcCall.error)) {
+    rpcCall = await invokeTournamentUnregisterRpc(invoke);
+  }
   rejectObsoleteTournamentUnregistration(rpcCall.error);
   const { data, error } = rpcCall;
 
@@ -1961,12 +1965,15 @@ class TournamentService {
       let rpcCall = await withTournamentRegistrationReadBoundary((signal) =>
         invokeAdmission(requestId, signal)
       );
-      // A Free Buy ticket refusal rolled the whole registration back; asking
-      // again cannot pass, so it is not retried (owner, 2026-11-06). Nor is a
-      // seat held for an invited friend or a maintenance/platform freeze: the
-      // rule gives the same definitive answer immediately.
+      // A database refusal carrying an error.code (Free Buy ticket refusal,
+      // seat held for an invited friend, maintenance/platform freeze, four-table
+      // cap, or any Postgres/PostgREST error code) is a definitive answer and
+      // is never retried. Only an unanswered timeout or transport drop (no code)
+      // replays the exact same p_request_id once.
+      const firstRegCode = (rpcCall.error as { code?: unknown } | null)?.code;
       if (
         rpcCall.error &&
+        !firstRegCode &&
         !isPlatformFrozenError(rpcCall.error) &&
         !freeBuyTicketRefusalReason(rpcCall.error) &&
         !isPrivateGameSeatHeldError(rpcCall.error) &&
