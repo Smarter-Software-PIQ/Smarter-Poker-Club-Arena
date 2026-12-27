@@ -60,16 +60,30 @@ export function isLateRegistrationTournament(entry: LobbyEntry): boolean {
   return entry.kind !== 'cash' && entry.status === 'late_reg';
 }
 
+/** A tournament in its starting-soon window (imminent start, open for entry). */
+export function isStartingSoonTournament(entry: LobbyEntry): boolean {
+  return entry.kind !== 'cash' && entry.status === 'starting_soon';
+}
+
+function byStartTimeAsc(a: LobbyEntry, b: LobbyEntry): number {
+  const sa = Number.isFinite(a.startValue) ? a.startValue : Infinity;
+  const sb = Number.isFinite(b.startValue) ? b.startValue : Infinity;
+  if (sa === sb) return 0;
+  return sa === Infinity ? 1 : sb === Infinity ? -1 : sa - sb;
+}
+
 /**
  * Stable priority over an already sorted schedule; cash stars never rank rows.
  *
  * Tier order (Dan 2026-11-05, 2026-12-26):
- *   1. Today's host pins (`pinned`)
+ *   1. Today's locked host pins (`pinned` — e.g. Nightly 35K, 100 Chip Mystery Bounty)
  *   2. Seat-first favorites (`favorites`)
- *   3. Tournaments in late registration (`lateReg`) — always at the very top
- *      of the game lobby under pins/favorites until late reg closes (when
- *      `status` becomes `'running'` and `runningLast` sinks them to the bottom)
- *   4. Remaining rows in their sorted order (`rest`)
+ *   3. Tournaments in late registration (`lateReg`), in start-time order — always
+ *      at the top under pins/favorites until late reg closes (when `status`
+ *      becomes `'running'` and `runningLast` sinks them to the bottom)
+ *   4. Tournaments starting soon (`startingSoon`), in start-time order — never
+ *      buried below higher buy-in or later-starting events
+ *   5. Remaining rows in their sorted order (`rest`)
  */
 export function prioritizeTournamentFavorites(
   rows: LobbyEntry[],
@@ -88,15 +102,19 @@ export function prioritizeTournamentFavorites(
   const pinned: LobbyEntry[] = [];
   const favorites: LobbyEntry[] = [];
   const lateReg: LobbyEntry[] = [];
+  const startingSoon: LobbyEntry[] = [];
   const rest: LobbyEntry[] = [];
   for (const entry of rows) {
     if (entry.kind !== 'cash' && pins.has(entry)) pinned.push(entry);
     else if (floatsAsFavorite(entry, favoriteIds)) favorites.push(entry);
     else if (isLateRegistrationTournament(entry)) lateReg.push(entry);
+    else if (isStartingSoonTournament(entry)) startingSoon.push(entry);
     else rest.push(entry);
   }
-  return pinned.length || favorites.length || lateReg.length
-    ? pinned.concat(favorites, lateReg, rest)
+  if (lateReg.length > 1) lateReg.sort(byStartTimeAsc);
+  if (startingSoon.length > 1) startingSoon.sort(byStartTimeAsc);
+  return pinned.length || favorites.length || lateReg.length || startingSoon.length
+    ? pinned.concat(favorites, lateReg, startingSoon, rest)
     : rows;
 }
 

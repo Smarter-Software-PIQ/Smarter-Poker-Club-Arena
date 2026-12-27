@@ -250,10 +250,10 @@ describe('tournament sheet sort honors its real board', () => {
     localStorage.clear();
     const rows = [
       event('later', 'mtt-v1', 5, 0, {
-        start_time: new Date(Date.now() + 60 * 60_000).toISOString(),
+        start_time: new Date(Date.now() + 180 * 60_000).toISOString(),
       }),
       event('sooner', 'mtt-v1', 10, 0, {
-        start_time: new Date(Date.now() + 10 * 60_000).toISOString(),
+        start_time: new Date(Date.now() + 90 * 60_000).toISOString(),
       }),
       event('late-open', 'mtt-v1', 25, 10, {
         status: 'RUNNING',
