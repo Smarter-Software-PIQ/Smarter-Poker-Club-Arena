@@ -54,9 +54,14 @@ beforeAll(() => {
       migration('_promo_notices_name_the_quarters')
   );
   s.migrate('_promo_chips_unlock_five_percent_at_a_time.sql');
-  // A player the 5% rule had already freed 30 of 100 chips for.
+  // The old 30-chip receipt predates the 2026-12-27 Chicago cutoff, even
+  // when this scratch database runs years later. Restore the normal default
+  // before the migration validates the historical rows.
+
   s.play(
-    `select l_new('old'); select l_promo('old',100); select l_fee('old',130); select l_settle('old');`
+    `alter table ca_promo_unlock_receipts alter column unlocked_at set default timestamptz '2026-12-26 12:00-06';
+     select l_new('old'); select l_promo('old',100); select l_fee('old',130); select l_settle('old');
+     alter table ca_promo_unlock_receipts alter column unlocked_at set default clock_timestamp();`
   );
   s.migrate('_promo_chips_cash_out_at_4x_in_one_piece.sql');
 }, 240_000);
@@ -180,6 +185,14 @@ describe('the whole 4x, in one piece', () => {
   });
 
   it('the daily report still counts the steps that were freed before the change', () => {
+    // Replay the report as of the historical day. Its default is the previous
+    // Chicago day and it only accepts closed days within the last year.
+    s.play(
+      pick(
+        migration('_promo_chips_unlock_five_percent_at_a_time.sql'),
+        'public.fn_ca_promo_daily_digest'
+      ).replaceAll('clock_timestamp()', "timestamptz '2026-12-26 18:00-06'")
+    );
     const unlocked = () =>
       Number(
         s.play(`select coalesce(sum((c->>'unlocked')::numeric),0)
