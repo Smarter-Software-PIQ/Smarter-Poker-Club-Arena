@@ -22,7 +22,7 @@
  * It asserts the whole chain, in the order a player experiences it:
  *   1. the river card is HELD FACE DOWN (rotateY ~0), not face up
  *   2. it is the interactive host, and it accepts pointer events
- *   3. dragging turns it - the transform actually changes under the mouse
+ *   3. dragging right uncovers the left side while the board stays face down
  *   4. releasing past the threshold OPENS it (face up, rotateY 180)
  *   5. a short drag springs it back face down
  *   6. left alone, it opens itself before the next street could land
@@ -131,7 +131,7 @@ async function openRiver(
      MEASURED 2026-09-05, ten runs: a press dispatched in the card's first
      ~100ms - while the host is still running ccCardMaterialize - lands about
      one time in three; from 150ms on it landed 7 times out of 7. That window
-     is not one a player can act in (the card then holds for 2.25 SECONDS and
+     is not one a player can act in (the card then holds for five seconds and
      a human reaction is ~200ms), so it is a robot-only race and this wait is
      the test behaving like a person rather than a defect being hidden. It is
      recorded in the changelog as a known window, not swept up. */
@@ -152,7 +152,7 @@ async function openRiver(
 test.describe('with Reduce Motion on, the perk survives - only the motion collapses', () => {
   test('the river still holds face down and still opens under the finger', async ({ page }) => {
     // Freeze the independent auto-open ceiling while Playwright is driving
-    // the gesture. A saturated CI runner can otherwise spend the whole 2.55s
+    // the gesture. A saturated CI runner can otherwise spend the whole five-second
     // allowance between mouse steps and remove the host mid-drag. The real
     // ceiling remains covered by the dedicated "left alone" test below.
     await openRiver(page, { reduce: true, manualClock: true });
@@ -268,6 +268,7 @@ test.describe('the river squeeze, with a real mouse', () => {
     // Only the pop-up should expose the face.
     expect(Math.abs(await rotationY(page, HOST + ' .card-squeeze'))).toBeLessThan(15);
     // The left side is exposed from top to bottom. The right edge stays covered.
+    await expect(peel.locator('.river-peel__index').first()).toHaveText('4♠');
     const corners = initial.match(/-?[\d.]+/g)?.map(Number) ?? [];
     expect(corners).toHaveLength(8);
     expect(corners[0]).toBeCloseTo(36, -1);
@@ -348,6 +349,7 @@ test.describe('the river squeeze, with a real mouse', () => {
     await page.clock.runFor(1000);
     await expect(page.locator('.community-cards__card')).toHaveCount(5);
     await expect(host).toHaveCount(0);
+    await expect(page.locator('.river-peel')).toHaveCount(0);
   });
 
   test('left alone it opens itself, before the next street could land', async ({ page }) => {
@@ -366,7 +368,7 @@ test.describe('touchscreen river', () => {
     await openRiver(page, { manualClock: true });
     const host = page.locator(HOST);
     const popup = page.locator('.river-peel');
-    await expect(popup.getByText('Drag Or Tap To Open')).toBeVisible();
+    await expect(popup.getByText('Peel Right → Or Tap')).toBeVisible();
     expect((await popup.boundingBox())!.width).toBeGreaterThan(190);
     // openRiver already advanced the clock by 200 ms. The covering
     // caller can still tap at 4.7s without extending anyone else's hand.
