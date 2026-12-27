@@ -181,8 +181,13 @@ describe('the eviction runs where the table actually is', () => {
     // 2026-11-13 (HU-EXE-002): the one hand the cash button STAYS for, when a
     // heads-up game goes back to three or more, is not a wrap. The button did
     // not move, so it is excluded here by name.
+    // 2026-12-26: the cash big blind anchor keeps the button one hand when the
+    // small blind's seat empties; that hand is not a wrap either.
     expect(DEALING).toMatch(
-      /const orbitComplete =\s*prevButtonSeat > 0 && dealerSeat <= prevButtonSeat && !buttonStays;/
+      /const orbitComplete =\s*prevButtonSeat > 0 && dealerSeat <= prevButtonSeat && !buttonStays && !anchoredStay;/
+    );
+    expect(DEALING).toMatch(
+      /const anchoredStay = deadButton !== null && dealerSeat === prevButtonSeat;/
     );
     expect(DEALING).toMatch(/if \(orbitComplete && !this\.isTournamentTable\(\)\)/);
     const after = sliceEnclosingBlock(DEALING, 'orbitComplete && !this.isTournamentTable()');
