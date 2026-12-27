@@ -501,7 +501,7 @@ describe('a dedicated connection ends itself instead of growing for ever (2026-1
     f.queries.filter((q) => q.text === LANE_RETIRE_SQL).length;
 
   it('is kept while young, ended once old, and replaced before the next call needs it', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date('2026-12-27T03:30:00Z') });
     try {
       const f = fixture();
       await f.session.start();
@@ -528,7 +528,7 @@ describe('a dedicated connection ends itself instead of growing for ever (2026-1
   });
 
   it('answers first: an ending that hangs or fails never reaches the caller', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date('2026-12-27T03:30:00Z') });
     try {
       const f = fixture();
       await f.session.start();
