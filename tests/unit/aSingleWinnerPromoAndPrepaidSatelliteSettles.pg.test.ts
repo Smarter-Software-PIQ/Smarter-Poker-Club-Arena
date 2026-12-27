@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -25,15 +25,22 @@ const WINNER = '11111111-1111-4111-8111-111111111111';
 const RUNNER_UP = '22222222-2222-4222-8222-222222222222';
 const THIRD = '33333333-3333-4333-8333-333333333333';
 
-function pgBin(tool: string): string {
-  for (const dir of [
+function findPgBinDir(): string {
+  const bin = [
     '/opt/homebrew/opt/postgresql@17/bin',
+    '/opt/homebrew/bin',
+    '/usr/lib/postgresql/18/bin',
     '/usr/lib/postgresql/17/bin',
+    '/usr/lib/postgresql/16/bin',
+    '/usr/lib/postgresql/15/bin',
     '/usr/local/opt/postgresql@17/bin',
-  ]) {
-    if (existsSync(join(dir, tool))) return join(dir, tool);
+    '/usr/local/bin',
+    '/usr/bin',
+  ].find((dir) => ['initdb', 'pg_ctl', 'psql'].every((name) => existsSync(join(dir, name))));
+  if (!bin) {
+    throw new Error('PostgreSQL binaries (initdb, pg_ctl, psql) are required');
   }
-  return tool;
+  return bin;
 }
 
 function sliceSql(file: string, startMarker: string, endMarker: string): string {
@@ -1009,16 +1016,36 @@ it(
   'proves fail-before and pass-after on isolated PG17 for single-winner promo/prepaid satellite settlement and all 11 lifecycle functions',
   { timeout: 120_000 },
   () => {
+    const bin = findPgBinDir();
+    const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+    const serverUser = 'nobody';
     const baseTmp = process.env.TMPDIR || tmpdir();
     const pgDir = mkdtempSync(join(baseTmp, 'pg-sat-single-'));
+    if (asRoot) chmodSync(pgDir, 0o777);
     const sockDir = scratchPostgresSocket();
     const dataDir = join(pgDir, 'data');
     const logFile = join(pgDir, 'pg.log');
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      LC_ALL: process.env.LC_ALL || 'C',
+      PGSSLMODE: 'disable',
+    };
+    delete env.PGSERVICE;
+    delete env.PGSERVICEFILE;
     let started = false;
+
+    const runPgServer = (cmd: 'initdb' | 'pg_ctl', args: string[]) =>
+      asRoot
+        ? execFileSync('runuser', ['-u', serverUser, '--', join(bin, cmd), ...args], {
+            cwd: pgDir,
+            env,
+            stdio: 'ignore',
+          })
+        : execFileSync(join(bin, cmd), args, { env, stdio: 'ignore' });
 
     const psql = (sql: string): string =>
       execFileSync(
-        pgBin('psql'),
+        join(bin, 'psql'),
         [
           '-X',
           '-qAt',
@@ -1033,7 +1060,7 @@ it(
           '-d',
           'postgres',
         ],
-        { input: sql, encoding: 'utf8' }
+        { env, input: sql, encoding: 'utf8' }
       ).trim();
 
     const psqlExpectError = (sql: string): string => {
@@ -1047,28 +1074,18 @@ it(
     };
 
     try {
-      execFileSync(
-        pgBin('initdb'),
-        ['-D', dataDir, '-U', 'postgres', '-A', 'trust', '--no-locale'],
-        {
-          stdio: 'ignore',
-        }
-      );
+      runPgServer('initdb', ['-D', dataDir, '-U', 'postgres', '-A', 'trust', '--no-locale', '-N']);
       showServerLogWhenStartFails(logFile, () => {
-        execFileSync(
-          pgBin('pg_ctl'),
-          [
-            '-D',
-            dataDir,
-            '-l',
-            logFile,
-            '-o',
-            scratchPostgresListenOptions(sockDir),
-            '-w',
-            'start',
-          ],
-          { stdio: 'ignore' }
-        );
+        runPgServer('pg_ctl', [
+          '-D',
+          dataDir,
+          '-l',
+          logFile,
+          '-o',
+          scratchPostgresListenOptions(sockDir),
+          '-w',
+          'start',
+        ]);
       });
       started = true;
 
@@ -1657,9 +1674,7 @@ it(
       });
     } finally {
       if (started) {
-        execFileSync(pgBin('pg_ctl'), ['-D', dataDir, '-m', 'immediate', 'stop'], {
-          stdio: 'ignore',
-        });
+        runPgServer('pg_ctl', ['-D', dataDir, '-m', 'immediate', 'stop']);
       }
       rmSync(pgDir, { recursive: true, force: true });
       rmSync(sockDir, { recursive: true, force: true });
