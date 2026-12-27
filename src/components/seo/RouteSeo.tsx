@@ -5,12 +5,25 @@
  */
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { applySeo, resolveSeo } from '../../lib/seo';
+import { applySeo, isDiscoverableAppPath, normalisePath, resolveSeo } from '../../lib/seo';
 
 export default function RouteSeo() {
   const { pathname, search } = useLocation();
   useEffect(() => {
-    applySeo(resolveSeo(pathname, search));
+    const path = normalisePath(pathname);
+    const seo = resolveSeo(pathname, search);
+    applySeo(seo);
+    if (path !== '/' && path !== '/help' && !isDiscoverableAppPath(path)) return;
+    let cancelled = false;
+    void import('../../seo/routeDiscoverSeo').then(async (mod) => {
+      if (cancelled) return;
+      if (path === '/') await mod.applyLandingSeo(seo);
+      else if (path === '/help') await mod.applyHelpSeo(pathname, search);
+      else await mod.applyDiscoverPathSeo(pathname, search, path);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [pathname, search]);
   return null;
 }

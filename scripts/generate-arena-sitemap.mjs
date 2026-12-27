@@ -46,10 +46,21 @@ const SOURCES = {
   '/legal/promotions': ['src/pages/legal/PromotionsPage.tsx'],
   '/legal/promo-chips': ['src/pages/legal/PromoChipRulesPage.tsx'],
 };
-const SHARED_SOURCES = ['src/lib/seo.ts', 'src/seo/publicPages.ts', 'src/pages/PublicDiscoverPage.tsx'];
+const SHARED_SOURCES = [
+  'src/lib/seo.ts',
+  'src/seo/publicPageMeta.ts',
+  'src/seo/publicPages.ts',
+  'src/pages/PublicDiscoverPage.tsx',
+];
 
 function sourcesFor(route) {
-  return SOURCES[route] || ['src/seo/publicPages.ts', 'src/pages/PublicDiscoverPage.tsx'];
+  return (
+    SOURCES[route] || [
+      'src/seo/publicPageMeta.ts',
+      'src/seo/publicPages.ts',
+      'src/pages/PublicDiscoverPage.tsx',
+    ]
+  );
 }
 
 const PRIORITY = {

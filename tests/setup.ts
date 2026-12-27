@@ -1,6 +1,12 @@
 import './setupProcess';
 import '@testing-library/jest-dom';
 import { cleanup } from '@testing-library/react';
+import { registerDiscoverSeo, registerHelpFaq } from '../src/lib/seo';
+import { PUBLIC_PAGE_META } from '../src/seo/publicPageMeta';
+import { FAQ_ITEMS } from '../src/pages/helpContent';
+
+registerDiscoverSeo(PUBLIC_PAGE_META);
+registerHelpFaq(FAQ_ITEMS);
 
 /**
  * Unmount between tests.

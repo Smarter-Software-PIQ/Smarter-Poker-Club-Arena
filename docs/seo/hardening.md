@@ -78,3 +78,22 @@ says `No Buy In Necessary`. Club Arena displayed text does not use a dollar
 sign; cash stakes are written as `2/5`. Diamonds copy is exactly
 `Every Player Gets 500+ Free Diamonds When They Sign Up`. Club Commander is
 not free for rooms.
+
+## 7. The Discover Catalog Entered First Paint
+
+**What broke.** CI refused the client build: initial load was 324kB gzipped
+against a 320kB gate, and `src/seo/publicPages.ts` had entered the entry
+chunk. Every player would have downloaded the full answer, facts, FAQ and
+link catalog before first paint.
+
+**Why.** `src/lib/seo.ts` imported that catalog so `resolveSeo` could name
+each new public route. `RouteSeo` and `AuthGuard` import `seo.ts` on every
+page, so the catalog rode along.
+
+**Guard.** First paint keeps only the discover path list in `src/lib/seo.ts`.
+Titles live in `src/seo/publicPageMeta.ts` and load with the discover
+catalog. Help FAQ schema also loads with the Help Center. `seo.ts` imports
+neither the meta table, `publicPages.ts`, nor `helpContent.ts`. The
+prerender registers titles and FAQ schema before it writes HTML. The
+discoverability law refuses those static imports. Main already sat on the
+320kB first-paint gate, so the Help FAQ left the entry chunk to make room.

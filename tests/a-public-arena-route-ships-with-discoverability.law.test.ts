@@ -9,8 +9,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PUBLIC_PATHS, resolveSeo, canonicalUrl } from '../src/lib/seo';
+import { PUBLIC_PATHS, attachDiscoverFaq, resolveSeo, canonicalUrl } from '../src/lib/seo';
 import { PUBLIC_PAGES } from '../src/seo/publicPages';
+import { PUBLIC_PAGE_META } from '../src/seo/publicPageMeta';
 
 const ROOT = join(__dirname, '..');
 const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
@@ -28,6 +29,14 @@ describe('a public arena route ships with discoverability', () => {
       expect(graph.length, path).toBeGreaterThan(0);
       const types = graph.map((node) => (node as { '@type'?: string })?.['@type']);
       expect(types, path).toContain('BreadcrumbList');
+      if (path in PUBLIC_PAGES) {
+        const withFaq = attachDiscoverFaq(seo, PUBLIC_PAGES[path].faqs);
+        const faqTypes = (Array.isArray(withFaq.jsonLd) ? withFaq.jsonLd : [withFaq.jsonLd]).map(
+          (node) => (node as { '@type'?: string })?.['@type']
+        );
+        expect(faqTypes, path).toContain('FAQPage');
+        expect(PUBLIC_PAGE_META[path].title, path).toBe(PUBLIC_PAGES[path].title);
+      }
       const orgs = graph.filter(
         (node) => (node as { '@type'?: string })?.['@type'] === 'Organization'
       );
@@ -50,6 +59,12 @@ describe('a public arena route ships with discoverability', () => {
   it('the sitemap generator dates every public route and writes llms.txt', () => {
     const sitemap = read('scripts/generate-arena-sitemap.mjs');
     expect(sitemap).toContain('src/seo/publicPages.ts');
+    expect(sitemap).toContain('src/seo/publicPageMeta.ts');
+    expect(read('src/lib/seo.ts')).not.toContain("from '../seo/publicPages'");
+    expect(read('src/lib/seo.ts')).not.toContain("from '../seo/publicPageMeta'");
+    expect(read('src/lib/seo.ts')).toContain("'/bankroll-challenge'");
+    expect(read('src/prerender/entry-server.tsx')).toContain('attachDiscoverFaq');
+    expect(read('src/prerender/entry-server.tsx')).toContain('registerDiscoverSeo');
     expect(sitemap).toContain("writeFileSync(path.join(DIST, 'llms.txt')");
     expect(sitemap).not.toContain('prerendered route(s) with no sitemap entry');
   });

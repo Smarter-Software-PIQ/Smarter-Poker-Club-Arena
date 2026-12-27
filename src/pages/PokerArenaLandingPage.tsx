@@ -31,6 +31,7 @@ import styles from './PokerArenaLandingPage.module.css';
 import { signInUrl } from '../lib/signIn';
 import { WEB_ORIGIN } from '../lib/appBase';
 import { capture } from '../lib/analytics';
+import { LANDING_FAQ } from '../seo/landingFaq';
 
 const SIGN_UP_URL = `${WEB_ORIGIN}/auth/signup?redirect=${encodeURIComponent('/hub/club-arena')}`;
 
@@ -92,22 +93,6 @@ const LANDING_FACTS = [
   { label: 'Signup', value: 'Every Player Gets 500+ Free Diamonds When They Sign Up' },
   { label: 'Account', value: 'No Buy In Necessary To Create An Account' },
   { label: 'Rooms', value: 'Club Commander Is Not Free For Rooms' },
-];
-
-const LANDING_FAQ = [
-  {
-    question: 'What Is Poker Arena?',
-    answer:
-      'Poker Arena Is The Private Online Poker Club Product On Smarter.Poker. Players Create Or Join A Club, Then Play Real Time Cash Games And Tournaments.',
-  },
-  {
-    question: 'Do New Players Receive Diamonds?',
-    answer: 'Every Player Gets 500+ Free Diamonds When They Sign Up.',
-  },
-  {
-    question: 'Is A Buy In Required To Create An Account?',
-    answer: 'No Buy In Necessary To Create An Account And Read The Public Rules.',
-  },
 ];
 
 const LANDING_VIEWED = 'landing_viewed';

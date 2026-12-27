@@ -10,7 +10,12 @@
  * no 18+, no "play chips", no BB amounts, no "no real money" (use
  * "No Buy In Necessary"), dollar signs for stakes, Club Commander is not
  * free for rooms, diamonds line is exact.
+ *
+ * Titles and descriptions live in publicPageMeta.ts so the entry chunk can
+ * name every public route without downloading this catalog.
  */
+
+import { PUBLIC_PAGE_META } from './publicPageMeta';
 
 export interface PublicFaq {
   question: string;
@@ -480,12 +485,26 @@ export const PUBLIC_PAGES: Record<string, PublicPageContent> = {
   ),
 };
 
-export const DISCOVERABLE_APP_PATHS: readonly string[] = Object.keys(PUBLIC_PAGES);
+export { DISCOVERABLE_APP_PATHS, isDiscoverableAppPath } from './publicPageMeta';
 
 export function publicPageFor(path: string): PublicPageContent | undefined {
   return PUBLIC_PAGES[path];
 }
 
-export function isDiscoverableAppPath(path: string): boolean {
-  return path in PUBLIC_PAGES;
+for (const path of Object.keys(PUBLIC_PAGES)) {
+  const page = PUBLIC_PAGES[path];
+  const meta = PUBLIC_PAGE_META[path];
+  if (
+    !meta ||
+    meta.title !== page.title ||
+    meta.description !== page.description ||
+    meta.heading !== page.heading
+  ) {
+    throw new Error(`public page meta drifted from the discover catalog at ${path}`);
+  }
+}
+for (const path of Object.keys(PUBLIC_PAGE_META)) {
+  if (!(path in PUBLIC_PAGES)) {
+    throw new Error(`public page meta names ${path} with no discover catalog entry`);
+  }
 }

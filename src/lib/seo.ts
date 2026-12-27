@@ -25,10 +25,39 @@ import { arenaDisplayText } from './arenaDisplay/text';
  * Only DOM is touched here. No dependency, no context, no React import.
  */
 import { WEB_APP_URL, WEB_ORIGIN } from './appBase';
-import { FAQ_ITEMS } from '../pages/helpContent';
-import { DISCOVERABLE_APP_PATHS, PUBLIC_PAGES, isDiscoverableAppPath } from '../seo/publicPages';
+export const DISCOVERABLE_APP_PATHS: readonly string[] = [
+  '/features',
+  '/play',
+  '/tournaments',
+  '/leaderboard',
+  '/hand-history',
+  '/stats',
+  '/vip',
+  '/rewards',
+  '/cashier',
+  '/search',
+  '/clubs-list',
+  '/unions',
+  '/community',
+  '/advertise',
+  '/smarter-hud',
+  '/achievements',
+  '/challenges',
+  '/promotions',
+  '/rakeback',
+  '/bonuses',
+  '/bankroll-challenge',
+];
 
-export { DISCOVERABLE_APP_PATHS, isDiscoverableAppPath };
+export function isDiscoverableAppPath(path: string): boolean {
+  return DISCOVERABLE_APP_PATHS.includes(path);
+}
+
+export interface DiscoverSeoMeta {
+  title: string;
+  description: string;
+  heading: string;
+}
 
 export const SITE_NAME = 'Smarter.Poker';
 /**
@@ -114,19 +143,22 @@ const ARENA_CRUMB = { name: 'Poker Arena', path: '/' };
  * FAQ_ITEMS the page (and its prerender) renders, so the schema can never
  * say something the page does not. Answers are plain text already.
  */
-function helpFaqPage(): JsonLd {
-  return {
-    '@type': 'FAQPage',
-    '@id': `${canonicalUrl('/help')}#faq`,
-    mainEntity: FAQ_ITEMS.map((item) => ({
-      '@type': 'Question',
-      name: item.question,
-      acceptedAnswer: { '@type': 'Answer', text: item.answer },
-    })),
-  };
+function helpFaqPage(
+  faqs: Array<{ question: string; answer: string }>
+): JsonLd {
+  return faqPage('/help', faqs);
 }
 
-function faqPage(path: string, faqs: Array<{ question: string; answer: string }>): JsonLd {
+/** Help FAQ schema loads with the Help Center, not with first paint. */
+export function registerHelpFaq(faqs: Array<{ question: string; answer: string }>): void {
+  const help = PUBLIC_ROUTES['/help'];
+  if (!help) return;
+  const graph = Array.isArray(help.jsonLd) ? help.jsonLd : help.jsonLd ? [help.jsonLd] : [];
+  if (graph.some((node) => (node as { '@type'?: string })['@type'] === 'FAQPage')) return;
+  help.jsonLd = [...graph, helpFaqPage(faqs)];
+}
+
+export function faqPage(path: string, faqs: Array<{ question: string; answer: string }>): JsonLd {
   return {
     '@type': 'FAQPage',
     '@id': `${canonicalUrl(path)}#faq`,
@@ -138,21 +170,16 @@ function faqPage(path: string, faqs: Array<{ question: string; answer: string }>
   };
 }
 
-const LANDING_FAQ = [
-  {
-    question: 'What Is Poker Arena?',
-    answer:
-      'Poker Arena Is The Private Online Poker Club Product On Smarter.Poker. Players Create Or Join A Club, Then Play Real Time Cash Games And Tournaments.',
-  },
-  {
-    question: 'Do New Players Receive Diamonds?',
-    answer: 'Every Player Gets 500+ Free Diamonds When They Sign Up.',
-  },
-  {
-    question: 'Is A Buy In Required To Create An Account?',
-    answer: 'No Buy In Necessary To Create An Account And Read The Public Rules.',
-  },
-];
+/** Attach FAQPage schema after the discover catalog loads, without putting that catalog in first paint. */
+export function attachDiscoverFaq(
+  seo: SeoEntry,
+  faqs: Array<{ question: string; answer: string }>
+): SeoEntry {
+  const graph = Array.isArray(seo.jsonLd) ? [...seo.jsonLd] : seo.jsonLd ? [seo.jsonLd] : [];
+  if (graph.some((node) => (node as { '@type'?: string })['@type'] === 'FAQPage')) return seo;
+  const path = seo.canonicalPath || '/';
+  return { ...seo, jsonLd: [...graph, faqPage(path, faqs)] };
+}
 
 /*
  * AEO phase 3 (2026-09-18): these five titles were the bare document name,
@@ -173,14 +200,14 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
     description:
       'Create Or Join A Private Online Poker Club On Smarter.Poker. Real Time Cash Games, Tournaments, Hand Histories, Player Stats, Leaderboards, Unions And Full Club Management.',
     canonicalPath: '/',
-    jsonLd: [ORGANIZATION, POKER_ARENA_APP, breadcrumbs([ARENA_CRUMB]), faqPage('/', LANDING_FAQ)],
+    jsonLd: [ORGANIZATION, POKER_ARENA_APP, breadcrumbs([ARENA_CRUMB])],
   },
   '/help': {
     title: 'Poker Arena Help Center',
     description:
       'Answers To The Most Common Poker Arena Questions: Accounts, Joining And Running Clubs, Cash Games And Tournaments, Rewards, Fair Gaming And Player Safety.',
     canonicalPath: '/help',
-    jsonLd: [breadcrumbs([ARENA_CRUMB, { name: 'Help Center', path: '/help' }]), helpFaqPage()],
+    jsonLd: [breadcrumbs([ARENA_CRUMB, { name: 'Help Center', path: '/help' }])],
   },
   '/legal': {
     title: 'Poker Arena Legal Center',
@@ -247,19 +274,22 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
   },
 };
 
-for (const path of DISCOVERABLE_APP_PATHS) {
-  const page = PUBLIC_PAGES[path];
-  PUBLIC_ROUTES[path] = {
-    title: page.title,
-    description: page.description,
-    canonicalPath: path,
-    jsonLd: [
-      ORGANIZATION,
-      POKER_ARENA_APP,
-      breadcrumbs([ARENA_CRUMB, { name: page.heading, path }]),
-      faqPage(path, page.faqs),
-    ],
-  };
+/** Fill unique titles after the slim meta table loads. First paint keeps only the path list. */
+export function registerDiscoverSeo(meta: Record<string, DiscoverSeoMeta>): void {
+  for (const path of DISCOVERABLE_APP_PATHS) {
+    const page = meta[path];
+    if (!page) continue;
+    PUBLIC_ROUTES[path] = {
+      title: page.title,
+      description: page.description,
+      canonicalPath: path,
+      jsonLd: [
+        ORGANIZATION,
+        POKER_ARENA_APP,
+        breadcrumbs([ARENA_CRUMB, { name: page.heading, path }]),
+      ],
+    };
+  }
 }
 
 const PRIVATE_DEFAULT: SeoEntry = {
@@ -270,7 +300,10 @@ const PRIVATE_DEFAULT: SeoEntry = {
 };
 
 /** In-app paths the sitemap and the landing page link to. */
-export const PUBLIC_PATHS: readonly string[] = Object.keys(PUBLIC_ROUTES);
+export const PUBLIC_PATHS: readonly string[] = [
+  ...Object.keys(PUBLIC_ROUTES),
+  ...DISCOVERABLE_APP_PATHS,
+];
 
 /** Canonical absolute URL for an in-app path, with no trailing slash. */
 export function canonicalUrl(inAppPath: string): string {
@@ -350,8 +383,22 @@ export function resolveSeo(pathname: string, search = ''): SeoEntry {
     KINGS_IDENTIFIERS.has(identifier.toLowerCase())
   )
     return kingsSeo(false, false);
-  const entry = PUBLIC_ROUTES[normalisePath(pathname)];
-  return entry ? { ...entry, index: true } : PRIVATE_DEFAULT;
+  const entry = PUBLIC_ROUTES[path];
+  if (entry) return { ...entry, index: true };
+  if (isDiscoverableAppPath(path)) {
+    return {
+      title: 'Poker Arena',
+      description: PUBLIC_ROUTES['/'].description,
+      canonicalPath: path,
+      index: true,
+      jsonLd: [
+        ORGANIZATION,
+        POKER_ARENA_APP,
+        breadcrumbs([ARENA_CRUMB, { name: 'Poker Arena', path }]),
+      ],
+    };
+  }
+  return PRIVATE_DEFAULT;
 }
 
 // ─── DOM ────────────────────────────────────────────────────────────────────

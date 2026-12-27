@@ -5,8 +5,10 @@ Round 2, 2026-12-27.
 Public Poker Arena tool pages are now readable without a session and without
 JavaScript. Signed-in players still get the live app at the same address.
 
-- `src/seo/publicPages.ts` holds the answer, facts, FAQ and links for each
-  newly public tool page.
+- `src/lib/seo.ts` keeps only the discover path list in first paint.
+  `src/seo/publicPageMeta.ts` holds each unique title, description and
+  heading. `src/seo/publicPages.ts` holds the answer, facts, FAQ and links.
+  The catalog stays out of the entry chunk.
 - AuthGuard shows that page only when there is no session on web.
 - The prerender writes each public route, the sitemap lists it, and
   `dist/llms.txt` names it.
