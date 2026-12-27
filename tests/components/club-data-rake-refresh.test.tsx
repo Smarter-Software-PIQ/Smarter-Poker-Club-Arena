@@ -396,6 +396,9 @@ it('does not amplify failed rake reads through successful ledger invalidations',
       );
     return ledger(fn, args);
   });
+  // Noon in Pacific time. The two minutes below once ran past midnight there (11:59 PM,
+  // December 25, 2026): a new day is a new period, and the page rightly read it.
+  vi.setSystemTime(new Date(new Date().toISOString().slice(0, 10) + 'T20:00:00Z'));
   render(<ClubDataPage />);
   await screen.findByText('Shark Table One');
   fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));

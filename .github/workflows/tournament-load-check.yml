@@ -194,10 +194,7 @@ jobs:
           # A build whose migration is not in the copy yet would be judged on a
           # database it will never meet. The Backup certifies it once it is, and
           # that starts this check again.
-          missing="$(git diff --name-only --diff-filter=A "$SERVING" "$CANDIDATE" -- supabase/migrations | { grep -oE '[0-9]{14}' || true; } \
-            | while read -r version; do
-                jq -e --arg v "$version" 'any(.migrations[]; .[0] == $v)' "$RUNNER_TEMP/bundle/schema-evidence.json" >/dev/null || echo "$version"
-              done | paste -sd' ' -)"
+          missing="$(bash scripts/release/tournament-load/missing-migrations.sh "$SERVING" "$CANDIDATE" "$RUNNER_TEMP/bundle/schema-evidence.json")"
           [ -z "$missing" ] || echo "Not played yet: the copy lacks $missing"
           echo "missing=$missing" >> "$GITHUB_OUTPUT"
       - name: Play the event on both

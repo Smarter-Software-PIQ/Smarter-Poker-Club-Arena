@@ -349,3 +349,46 @@ describe('4. it fails where it has to', () => {
       expect(namesWhoIsAPerson(n), n).toBe(true);
   });
 });
+
+describe('5. the reference that counts every seat', () => {
+  it('is the same whoever played the hands, and today`s is not', () => {
+    const learn = (person: boolean): { every: string; today: string } => {
+      HorseMind.reset();
+      const scope = readScopeOf('nlh', 6);
+      for (let h = 0; h < 40; h++)
+        HorseMind.observeHandComplete(
+          `r:${h}`,
+          ['a', 'b', 'c'].flatMap((userId, j) => [
+            {
+              userId,
+              stage: 'flop',
+              action: j === h % 3 ? 'bet' : j === (h + 1) % 3 ? 'raise' : 'call',
+              amount: 4 * (j + 1),
+              isFullRaise: true,
+              timestamp: h,
+              origin: person ? 'player' : 'horse_policy',
+            },
+          ]) as never,
+          2,
+          null,
+          scope,
+          false,
+          { variant: 'nlh', boardCount: 1 } as never,
+          undefined,
+          'cash',
+          person
+        );
+      const size = scope.split(':')[1] as never;
+      return {
+        every: JSON.stringify(HorseMind.everySeatReferenceOf('nlh', 'cash', size)),
+        today: JSON.stringify(HorseMind.styleHorseReferenceOf('nlh', 'cash', size)),
+      };
+    };
+    const people = learn(true);
+    const horses = learn(false);
+    expect(people.every).not.toBe('null');
+    expect(people.every).toBe(horses.every);
+    HorseMind.reset();
+    expect(HorseMind.everySeatReferenceOf('nlh', 'cash', 'full')).toBeNull();
+  });
+});

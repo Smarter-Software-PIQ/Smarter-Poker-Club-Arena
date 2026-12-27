@@ -176,6 +176,13 @@ describe('LAW: the desktop table is measured live after every publish', () => {
     ).toHaveLength(5);
   });
 
+  it('watches live bets instead of accepting one frame that may have none', () => {
+    const live = read('tests/e2e/support/desktopLiveTableLayout.ts');
+    expect(live).toContain('await watchWagers(page)');
+    expect(live).toMatch(/bets\.standing,[\s\S]{0,240}\.toEqual\(\[\]\)/);
+    expect(live).toContain('looksWithBets');
+  });
+
   it('clicks a real stack at a live cash table and a live tournament table (Dan 2026-12-25)', () => {
     const spec = read(SPEC);
     expect(spec).toContain("for (const kind of ['cash', 'tournament'] as const)");

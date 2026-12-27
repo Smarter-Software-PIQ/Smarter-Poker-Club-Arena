@@ -103,6 +103,9 @@ def main() -> int:
             code = verifier.main(stale)
         if code == 0:
             print(f"Every pin holds. {total} restamped under {args.key}.")
+            # Its job digests are a reviewer's record, not a pin this tool may write.
+            print("If .github/workflows/ci.yml changed, also run: npx vitest run "
+                  "tests/unit/requiredCiRunnerRecovery.test.ts (it prints the digest to record).")
             return 0
         if not stale:
             print(said.getvalue(), file=sys.stderr)

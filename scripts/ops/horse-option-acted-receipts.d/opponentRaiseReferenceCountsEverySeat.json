@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of opponentRaiseReferenceCountsEverySeat (do not edit by hand)",
+  "option": "opponentRaiseReferenceCountsEverySeat",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": ["opponent_every_seat_reference_changed", "opponent_every_seat_reference_read"],
+    "prefixes": ["opponent_every_seat_reference_changed", "opponent_every_seat_reference_read"],
+    "unlessOn": []
+  }
+}

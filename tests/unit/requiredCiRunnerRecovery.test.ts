@@ -1498,12 +1498,12 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       ['Preserve weekly accounting qualification evidence', 2, 6],
       ['Certified V31 PostgreSQL 17 behavior gate', 4, 7],
       // November 7 + December 2 (Wave G + Wave H) rebalances: unchanged suites moved across 10 shards.
-      ['Agent statements isolate clubs and use posted evidence', 1, 9],
+      ['Agent statements isolate clubs and use posted evidence', 1, 7],
       ['Deleted cashier accounts conserve their bank returns', 1, 9],
       ['Cashier withdrawn authority retains original operation receipts', 1, 7],
       ['Cashier statements follow the trade ledger scope and export what is on screen', 1, 9],
-      ['Spin expiry lock order and committed refund contracts', 1, 8],
-      ['Retain Spin expiry PostgreSQL evidence', 1, 8],
+      ['Spin expiry lock order and committed refund contracts', 1, 7],
+      ['Retain Spin expiry PostgreSQL evidence', 1, 7],
       ['Accounting and Diamond entries commit exact invoices and private delivery receipts', 1, 8],
       ['On-time starts prepare a full certified thaw without early entry or chip movement', 1, 8],
       // Wave H (2026-12-02) Shard 1 trim -> Shard 4 (non-header, non-BBJ suites).
@@ -1523,8 +1523,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       ['Agent wallet signals preserve scoped access', 1, 4],
       // November 6 + December 2 (Wave G + Wave H) rebalances: unchanged suites and their evidence steps.
       ['Backed payout discovery preserves every conservation term', 3, 9],
-      ['Concurrent hands preserve shared F06 custody lanes', 3, 2],
-      ['Retain F06 hand and generation disposition proof', 3, 2],
+      ['Concurrent hands preserve shared F06 custody lanes', 3, 6],
+      ['Retain F06 hand and generation disposition proof', 3, 6],
       ['The accepted actor roster is produced inside the settlement transaction', 3, 10],
       ['Retain accepted actor roster proof', 3, 10],
       ['Superseded horse requests retire only their certified action copy', 3, 10],
@@ -1598,6 +1598,9 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       ['Retain roster fee window index qualification', 4, 9],
       ['Settlement conservation preserves full results through a narrow online index', 4, 9],
       ['Adaptive membership batch ranges use their exact covering index', 4, 9],
+      // December 26 rebalance: shards 2 and 8 took 17-18 minutes while 6 and 7 took 8-10.
+      // The opponent memory suite moves here; four older entries above name their new shard.
+      ['Durable variant-scoped opponent memory PostgreSQL regression', 2, 6],
     ] as const) {
       const selected = accounting.steps.filter((step: { name: string }) => step.name === name);
       expect(selected).toHaveLength(1);
@@ -2038,7 +2041,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // place of the shards when nothing under server/ changed
       // (tests/a-database-change-runs-the-engine-tests-that-read-it.law.test.ts).
       // Moved 2026-12-25: the drivers' TMPDIR, and the two native qualifications alone first.
-      server_repository_readers: '97f8b0f297b375e6ee0b9e3b4293a960fc8aab0435401d08494665dd4eea8449',
+      // Moved 2026-12-26: five shards in place of two; every command still runs once per file.
+      server_repository_readers: '8b66890a8c98be30020e4a03df80bef12494a08ffd9b40e01f1c9a239787fa86',
       // Added 2026-12-25: the engine tests that read a changed client file, in place of the
       // whole server side when nothing else server-bound changed. `changes` publishes the
       // answer; accounting, the readers and the Dockerfile smoke stand down on it, and
@@ -2050,7 +2054,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       native_qualification_image:
         'bfa42b6b249314ab3191e5a4c8b5bc09ed3da27edbfdd25cf0669bc71a453c9a',
       // Added 2026-11-28 (Wave A-1): builds server/Dockerfile and runs offline hist215 native smoke on server PRs.
-      server_dockerfile_smoke: 'db784a0eb43d883ca49baf0c049062b7333ff9530d992acf27d007f5f6853fed',
+      // Moved 2026-12-26: it also compiles the engine inside its release image's memory.
+      server_dockerfile_smoke: '6a89e5baea5ac0ffcc28e878f43aa002ef295fef392c6666111d37cd7be909b8',
       // Moved 2026-11-19: `server` also requires native_qualification_image.
       // Moved 2026-11-28 (Wave A-1): `server` also requires server_dockerfile_smoke.
       server: '3d1cadfba58f2dc07ea65dd32117e76d626efaf2a0309b6fc53a3a0696e751c2',
