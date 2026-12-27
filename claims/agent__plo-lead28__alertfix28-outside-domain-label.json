@@ -1,0 +1,8 @@
+{
+  "branch": "agent/plo-lead28/alertfix28-outside-domain-label",
+  "feature": "HorseBrainOutsideDomainSurge counts a label: ledger counter and alert text",
+  "holder": "alertfix28",
+  "claimedAt": "2026-12-27T20:11:33.214Z",
+  "renewedAt": "2026-12-27T20:11:33.214Z",
+  "expiresAt": "2026-12-28T00:11:33.214Z"
+}
