@@ -56,6 +56,8 @@ export const MICRO_TASK_FRAUD_BLOCKED = 'micro_task_fraud_blocked';
 const LOCAL_SAVED_STORAGE_PREFIX = 'sp_micro_tasks_saved_';
 const LOCAL_SAVED_PENDING_PREFIX = 'sp_micro_tasks_saved_pending_';
 const LOCAL_COMPLETED_SNAPSHOT_PREFIX = 'sp_micro_tasks_completed_snapshot_';
+/** Offer ids whose cards were already recorded as viewed in this browser session. */
+export const MICRO_TASK_VIEWED_SESSION_KEY = 'sp_micro_tasks_viewed';
 const MISSING_CLAIM_WAIT_MS = 24 * 60 * 60 * 1000;
 const FAST_CREDIT_MAX_MINUTES = 15;
 /** A server that says nothing for this long is treated as one that cannot be reached. */
@@ -179,6 +181,15 @@ export type EarnBecause = { title: string; offerIds: string[] };
 
 export type EarnRecentPayout = { name: string; diamonds: number; at: string };
 
+export type EarnOfferFunnel = {
+  viewed: number;
+  clicked: number;
+  started: number;
+  credited: number;
+};
+
+export type MicroTaskThumb = 'up' | 'down';
+
 export type EarnFeedStreak = {
   currentDays: number;
   bestDays: number;
@@ -235,6 +246,13 @@ export type EarnOffer = {
   successLabel?: string;
   /** The server's value score. Stored when sent; Highest Pay still sorts by payout. */
   valueScore?: number;
+  /** The server's quality score. Stored when sent; the default list keeps the server's order. */
+  qualityScore?: number;
+  /** Funnel counts the feed sent. Absent when the feed did not send them. */
+  funnel?: EarnOfferFunnel;
+  /** Real thumbs the feed counted. Absent when the feed did not send them. */
+  thumbsUp?: number;
+  thumbsDown?: number;
   recommended: boolean;
   /** Real partner-reported flags from /api/offerwall/feed; never invented client-side. */
   payoutBoosted?: boolean;
@@ -773,6 +791,35 @@ function normalizeValueScore(value: unknown): number | undefined {
   return score === null ? undefined : score;
 }
 
+function normalizeCount(value: unknown): number | undefined {
+  const count = finiteNumber(value);
+  if (count === null || count < 0) return undefined;
+  return Math.floor(count);
+}
+
+function normalizeFunnel(value: unknown): EarnOfferFunnel | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const viewed = normalizeCount(raw.viewed);
+  const clicked = normalizeCount(raw.clicked);
+  const started = normalizeCount(raw.started);
+  const credited = normalizeCount(raw.credited);
+  if (
+    viewed === undefined &&
+    clicked === undefined &&
+    started === undefined &&
+    credited === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    viewed: viewed ?? 0,
+    clicked: clicked ?? 0,
+    started: started ?? 0,
+    credited: credited ?? 0,
+  };
+}
+
 function normalizeRating(value: unknown): number | null {
   const num = finiteNumber(value);
   if (num === null || num <= 0 || num > 5) return null;
@@ -1303,6 +1350,10 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
   const successRate =
     successSource === 'unknown' ? null : normalizeSuccessRate(raw.successRate ?? raw.success_rate);
   const valueScore = normalizeValueScore(raw.valueScore ?? raw.value_score);
+  const qualityScore = normalizeValueScore(raw.qualityScore ?? raw.quality_score);
+  const funnel = normalizeFunnel(raw.funnel);
+  const thumbsUp = normalizeCount(raw.thumbsUp ?? raw.thumbs_up);
+  const thumbsDown = normalizeCount(raw.thumbsDown ?? raw.thumbs_down);
   const milestones = normalizeMilestones(raw);
   const paidMilestones = normalizePaidMilestones(raw);
   const partnerImg = text(raw.partnerImage || raw.partner_image || raw.iconUrl || raw.icon_url);
@@ -1364,6 +1415,10 @@ export function normalizeEarnOffer(input: unknown): EarnOffer | null {
     ...(successSource ? { successSource } : {}),
     ...(successLabel ? { successLabel } : {}),
     ...(valueScore !== undefined ? { valueScore } : {}),
+    ...(qualityScore !== undefined ? { qualityScore } : {}),
+    ...(funnel ? { funnel } : {}),
+    ...(thumbsUp !== undefined ? { thumbsUp } : {}),
+    ...(thumbsDown !== undefined ? { thumbsDown } : {}),
     recommended: Boolean(raw.recommended || raw.matched || text(raw.matchReason)),
     ...(flag(raw.payoutBoosted ?? raw.payout_boosted ?? raw.boosted)
       ? { payoutBoosted: true }
@@ -2597,6 +2652,129 @@ export async function recordMicroTaskStart(
   }
 }
 
+const viewedThisSession = new Set<string>();
+
+function viewedOfferKey(offer: Pick<EarnOffer, 'id' | 'provider'>): string {
+  return `${offer.provider}:${offer.id}`.toLowerCase();
+}
+
+function readViewedSession(): Set<string> {
+  const seen = new Set(viewedThisSession);
+  try {
+    const raw = sessionStorage.getItem(MICRO_TASK_VIEWED_SESSION_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        const key = text(item).toLowerCase();
+        if (key) seen.add(key);
+      }
+    }
+  } catch {
+    // Private mode can refuse storage; the in-memory set still holds this page.
+  }
+  return seen;
+}
+
+function rememberViewedOffer(key: string): void {
+  viewedThisSession.add(key);
+  try {
+    sessionStorage.setItem(MICRO_TASK_VIEWED_SESSION_KEY, JSON.stringify([...readViewedSession()]));
+  } catch {
+    // The in-memory set still stops a second view on this page.
+  }
+}
+
+function forgetViewedOffer(key: string): void {
+  viewedThisSession.delete(key);
+  try {
+    const next = [...readViewedSession()].filter((item) => item !== key);
+    sessionStorage.setItem(MICRO_TASK_VIEWED_SESSION_KEY, JSON.stringify(next));
+  } catch {
+    // A failed write leaves the next intersection free to try again.
+  }
+}
+
+/** Tests start each case with a clean session of recorded views. */
+export function resetMicroTaskViewsForTests(): void {
+  viewedThisSession.clear();
+  try {
+    sessionStorage.removeItem(MICRO_TASK_VIEWED_SESSION_KEY);
+  } catch {
+    // Nothing stored.
+  }
+}
+
+/**
+ * Record that a task card was shown. Once per offer per session. The featured
+ * Player Survey is not recorded here: that card is not tracked on the page today.
+ * A refused or unread answer is left unmarked so a later showing can try again.
+ */
+export async function recordMicroTaskView(
+  offer: Pick<EarnOffer, 'id' | 'provider' | 'title' | 'category' | 'listingProof'>,
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<{ ok: boolean }> {
+  if (isFeaturedPlayerSurvey(offer)) return { ok: false };
+  const key = viewedOfferKey(offer);
+  if (!offer.id || !offer.provider || readViewedSession().has(key)) return { ok: false };
+  rememberViewedOffer(key);
+  const token = await offerwallSessionToken();
+  if (!token) {
+    forgetViewedOffer(key);
+    return { ok: false };
+  }
+  try {
+    const response = await waitedFetch(opts.fetchImpl ?? fetch, OFFERWALL_ACTIVITY_PATH, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: offerwallRequestHeaders(token, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        provider: offer.provider,
+        offerId: offer.id,
+        event: 'view',
+        title: offer.title,
+        category: offer.category,
+        ...(offer.listingProof ? { listingProof: offer.listingProof } : {}),
+      }),
+    });
+    if (response.ok) return { ok: true };
+    forgetViewedOffer(key);
+    return { ok: false };
+  } catch {
+    forgetViewedOffer(key);
+    return { ok: false };
+  }
+}
+
+/**
+ * Watch a task card and record one view when it is on screen. Without
+ * IntersectionObserver the card is treated as shown once it is mounted.
+ */
+export function watchMicroTaskCardView(
+  node: Element,
+  offer: Pick<EarnOffer, 'id' | 'provider' | 'title' | 'category' | 'listingProof'>,
+  opts: { fetchImpl?: typeof fetch } = {}
+): () => void {
+  if (isFeaturedPlayerSurvey(offer)) return () => {};
+  const send = () => {
+    void recordMicroTaskView(offer, opts);
+  };
+  if (typeof IntersectionObserver === 'undefined') {
+    send();
+    return () => {};
+  }
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        send();
+        observer.disconnect();
+      }
+    },
+    { threshold: 0.4 }
+  );
+  observer.observe(node);
+  return () => observer.disconnect();
+}
+
 function httpsUrl(value: unknown): string | null {
   try {
     const url = new URL(text(value));
@@ -2785,9 +2963,26 @@ export async function submitMicroTaskRating(
   rating: number,
   opts: { fetchImpl?: typeof fetch } = {}
 ): Promise<{ ok: boolean; rating?: number; ratingCount?: number; error: string }> {
+  return submitMicroTaskRateBody(offer, { rating }, opts);
+}
+
+/** Thumb up stores rating 5; thumb down stores rating 1. Stars still use submitMicroTaskRating. */
+export async function submitMicroTaskThumb(
+  offer: Pick<EarnOffer, 'id' | 'provider'>,
+  thumb: MicroTaskThumb,
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<{ ok: boolean; rating?: number; ratingCount?: number; error: string }> {
+  return submitMicroTaskRateBody(offer, { thumb }, opts);
+}
+
+async function submitMicroTaskRateBody(
+  offer: Pick<EarnOffer, 'id' | 'provider'>,
+  body: { rating: number } | { thumb: MicroTaskThumb },
+  opts: { fetchImpl?: typeof fetch } = {}
+): Promise<{ ok: boolean; rating?: number; ratingCount?: number; error: string }> {
   const answer = await postOfferwall(
     OFFERWALL_RATE_PATH,
-    { provider: offer.provider, offerId: offer.id, rating },
+    { provider: offer.provider, offerId: offer.id, ...body },
     opts.fetchImpl
   );
   if (!answer.ok) {
@@ -2799,4 +2994,9 @@ export async function submitMicroTaskRating(
     ...(next.rating !== null ? { rating: next.rating, ratingCount: next.ratingCount } : {}),
     error: '',
   };
+}
+
+/** A player may rate only a task they opened or finished. */
+export function playerMayRateMicroTask(opts: { opened: boolean; finished: boolean }): boolean {
+  return opts.opened || opts.finished;
 }
