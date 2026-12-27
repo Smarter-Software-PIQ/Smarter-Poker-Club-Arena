@@ -30,8 +30,8 @@ import {
 
 const ROOT = resolve(__dirname, '..');
 const AUTH_DIR = join(ROOT, 'docs/horse-option-authority.d');
-/** The size of the closed list when the law was written (2026-12-08). NEVER raise it. */
-const UNPINNED_CEILING = 28;
+/** The closed list held 28 names when the law was written (2026-12-08); 4 are left since 2026-12-26 (four were pinned, eighteen say NOT MET). NEVER raise it. */
+const UNPINNED_CEILING = 4;
 
 function authorityDocs(): Record<string, string> {
   const docs: Record<string, string> = {};
