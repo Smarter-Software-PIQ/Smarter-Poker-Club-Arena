@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 /**
  * A TEST THAT READS THE CLOCK RUNS AT THE HOURS THAT BREAK IT (2026-12-26).
  *
@@ -50,6 +51,32 @@ describe('the hours', () => {
     expect(env.LD_PRELOAD).toBe('/lib/x.so');
     expect(env.NO_FAKE_STAT).toBe('1');
   });
+});
+
+it('a program a test starts with its own environment gets the moved clock too', () => {
+  const child = "require('node:child_process')";
+  const print = JSON.stringify(
+    'process.stdout.write([process.env.FAKETIME, process.env.A].join())'
+  );
+  const run = (call: string) =>
+    execFileSync(
+      process.execPath,
+      ['--require', join(process.cwd(), 'scripts/ci/clock-children.cjs'), '-e', call],
+      { encoding: 'utf8', env: { PATH: process.env.PATH, FAKETIME: '+5s' } }
+    );
+  expect(
+    run(
+      `process.stdout.write(${child}.execFileSync(process.execPath, ['-e', ${print}], { env: { A: '1' } }))`
+    )
+  ).toBe('+5s,1');
+  expect(
+    run(
+      `require('node:util').promisify(${child}.execFile)(process.execPath, ['-e', ${print}], { env: { A: '2' } }).then((r) => process.stdout.write(r.stdout))`
+    )
+  ).toBe('+5s,2');
+  expect(readFileSync('scripts/ci/clock-tests.mjs', 'utf8')).toMatch(
+    /--require \$\{resolve\(root, CHILDREN\)\}/
+  );
 });
 
 describe('the tests', () => {

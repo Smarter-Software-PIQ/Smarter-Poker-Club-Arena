@@ -33,7 +33,8 @@ const LIBRARIES = [
   '/usr/lib/aarch64-linux-gnu/faketime/libfaketimeMT.so.1',
 ];
 /** Changing one of these runs every clock test. */
-const OWN = ['scripts/ci/clock-tests.mjs'];
+const CHILDREN = 'scripts/ci/clock-children.cjs';
+const OWN = ['scripts/ci/clock-tests.mjs', CHILDREN];
 
 /** The hours, as UTC instants after `now`. Chicago and Pacific differ from UTC by date there. */
 export function moments(now) {
@@ -156,7 +157,11 @@ export function main(root, argv, env = process.env) {
     console.log(`\n${files.length} test files as if it were ${when}: ${moment.name}`);
     const run = spawnSync(resolve(root, 'node_modules/.bin/vitest'), ['run', ...files], {
       cwd: root,
-      env: { ...env, ...movedClock(library, moment.at) },
+      env: {
+        ...env,
+        ...movedClock(library, moment.at),
+        NODE_OPTIONS: `${env.NODE_OPTIONS ?? ''} --require ${resolve(root, CHILDREN)}`.trim(),
+      },
       stdio: 'inherit',
     });
     if (run.status === 0) continue;
