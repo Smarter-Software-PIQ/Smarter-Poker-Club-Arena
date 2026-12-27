@@ -23,9 +23,9 @@ type LayeredRenderer = (props: {
   actions: ArenaGameCardActions;
 }) => ReactNode;
 
-/** Skin id -> layered mobile renderer. Keyed by skin, not family, so a
+/** Skin id -> layered renderer. Keyed by skin, not family, so a
     family can keep an older CSS skin registered and selectable. */
-const LAYERED_RENDERERS: Record<string, LayeredRenderer> = {
+const LAYERED_RENDERERS: Partial<Record<string, LayeredRenderer>> = {
   'shark-mtt-v2': MttPremiumCard,
   'spade-nlh-premium-v1': NlhPremiumCard,
   'shark-plo-four-bay-v1': PloFourBayCard,
