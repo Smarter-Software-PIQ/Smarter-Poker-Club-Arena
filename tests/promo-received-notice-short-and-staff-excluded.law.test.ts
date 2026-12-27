@@ -83,7 +83,7 @@ beforeAll(() => {
     story.play(pick(sql('_promo_chips_cash_out_at_4x_in_one_piece'), name));
   story.migrate('_promo_notices_say_what_the_cashier_will_do.sql');
   story.migrate('_a_horses_promo_notice_is_not_written.sql');
-  story.migrate('_promo_received_notice_short_and_staff_excluded_from_referrals.sql');
+  story.migrate('_promo_received_notice_short_and_staff_excluded.sql');
 }, 240_000);
 afterAll(() => story?.stop(), 120_000);
 
