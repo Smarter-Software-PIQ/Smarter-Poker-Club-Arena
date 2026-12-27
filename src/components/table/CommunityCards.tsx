@@ -53,6 +53,7 @@ import {
 import { formatPopupText } from '../../utils/popupStyle';
 import '../../styles/table-design-tokens.css';
 import './CommunityCards.css';
+import '../../presentation/cardPresentation/cardSqueeze.css';
 import { cardsWords } from '../../utils/cardWords';
 
 // ═══════════════════════════════════════════════════════════════════════════════
