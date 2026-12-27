@@ -20,6 +20,7 @@ function SectionButton({
     <button
       type="button"
       className="lobby-game-sections__button"
+      data-section={section}
       aria-expanded={expanded}
       aria-controls="lobby-game-section-controls"
       onClick={() => {

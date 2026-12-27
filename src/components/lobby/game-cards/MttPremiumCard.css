@@ -32,11 +32,16 @@
   white-space: nowrap;
 }
 .agc-mtt-premium__header h3[data-fit-wrap='true'] {
+  width: 100%;
   font-size: calc(4.2cqw * var(--fit, 1));
   white-space: normal;
 }
 .agc-mtt-premium__fit {
+  /* A full-width block can round above its fractional parent at every
+     font size. Only the actual label should drive the fit calculation. */
   display: block;
+  width: max-content;
+  margin-inline: auto;
   font-size: calc(1em * var(--fit, 1));
   white-space: nowrap;
 }
@@ -152,7 +157,8 @@
 .agc-mtt-premium__header h3 {
   position: absolute;
   top: 0;
-  width: 100%;
+  align-self: center;
+  width: max-content;
   height: 60%;
   display: flex;
   align-items: center;

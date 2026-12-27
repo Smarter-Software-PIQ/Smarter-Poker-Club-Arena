@@ -225,7 +225,9 @@
   border-radius: 4px;
   color: inherit;
   text-align: left;
-  background: #03131d;
+  background:
+    linear-gradient(100deg, #031126e8 18%, #04152cce 51%, #03102044),
+    url('/images/account/identity-vault-hero-v1.webp') right center / cover no-repeat #03131d;
   border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') 11 / 6px
     stretch;
   box-shadow:

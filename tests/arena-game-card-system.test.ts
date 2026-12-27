@@ -36,6 +36,64 @@ const CARD_CSS = readFileSync(
 );
 const TABLE_CSS = readFileSync(resolve(ROOT, 'src/components/lobby/LobbyTable.css'), 'utf8');
 
+describe('card artwork matches the game and survives presentation changes', () => {
+  it('fits the text itself instead of the rounded width of an entire card cell', () => {
+    // On a 230px card, a 97.8px grid cell rounds to 98px in scrollWidth.
+    // A stretched label then always overflows at scaleX(1.04), even at the minimum size.
+    const sheet = (name: string) =>
+      readFileSync(
+        resolve(ROOT, 'src/components/lobby/game-cards', name + 'PremiumCard.css'),
+        'utf8'
+      );
+    expect(sheet('Nlh')).toMatch(/\.agc-nlh-premium__title\s*\{[^}]*justify-items: start/);
+    const mtt = sheet('Mtt');
+    expect(mtt).toMatch(/\.agc-mtt-premium__fit\s*\{[^}]*width: max-content/);
+    expect(mtt).toMatch(/\.agc-mtt-premium__header h3\s*\{[^}]*width: max-content/);
+    expect(mtt).toMatch(/h3\[data-fit-wrap='true'\]\s*\{[^}]*width: 100%/);
+  });
+
+  it('keeps a distinct scene and crest for every layered game', () => {
+    const directory = resolve(ROOT, 'src/components/lobby/game-cards');
+    for (const [family, scene, crest] of [
+      ['nlh', 'poker-spin-nlh.webp', 'cash-spade.webp'],
+      ['plo', 'vegas-lounge.webp', 'cobaltdeck.webp'],
+      ["plo[data-skin='shark-plo-four-bay-v1']", 'vegas-fountains.webp', 'icedeck.webp'],
+      ['spins', 'spin-blue.webp', 'spin-chip.webp'],
+      ['heads-up', 'heads-up-duel.webp', 'royalbutton.webp'],
+      ['mtt', 'final-table-stage.webp', 'mtt.png'],
+    ]) {
+      const art = CARD_CSS.split(`.arena-game-card--${family} {`).at(-1)!.split('}')[0];
+      for (const [token, file] of [
+        ['scene', scene],
+        ['crest', crest],
+      ]) {
+        const url = art.match(new RegExp(`--card-${token}: url\\('([^']+)'\\)`))?.[1] ?? '';
+        expect(url.endsWith('/' + file), family).toBe(true);
+        const asset = url.startsWith('/')
+          ? resolve(ROOT, 'public', url.slice(1))
+          : resolve(directory, url);
+        expect(existsSync(asset), url).toBe(true);
+      }
+    }
+    for (const [surface, token] of [
+      ['before', 'scene'],
+      ['after', 'crest'],
+    ]) {
+      const paint = CARD_CSS.split('.arena-game-card--layered::' + surface + ' {')[1]?.split(
+        '}'
+      )[0];
+      expect(paint).toContain('var(--card-' + token + ')');
+      expect(paint).toContain('pointer-events: none');
+    }
+    const lightning = readFileSync(
+      resolve(ROOT, 'src/components/lightning/LightningCashEntryCard.css'),
+      'utf8'
+    );
+    expect(lightning).toContain('cash-bolt.webp');
+    expect(lightning).not.toContain('cash-spade.webp');
+  });
+});
+
 const rule = (key: string, label = key): RuleMedallion => ({ key, label, tip: label });
 
 function cashEntry(gameLabel: string, rules: RuleMedallion[] = []): LobbyEntry {
