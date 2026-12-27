@@ -169,6 +169,11 @@ describe('Kings Club Micro Tasks player extras', () => {
       { username: 'Ace', diamonds: 40, rank: 1 },
       { username: 'Bee', diamonds: 12, rank: 2 },
     ]);
+    expect(
+      parseLeaderboardRows({
+        rows: [{ username: 'kingfish', alias: 'KingFish', diamonds: 8 }],
+      })
+    ).toEqual([{ username: 'kingfish', alias: 'KingFish', diamonds: 8, rank: 1 }]);
   });
 
   it('keeps chips, Kings Club perks and prize tournament entries, and refuses VIP', () => {

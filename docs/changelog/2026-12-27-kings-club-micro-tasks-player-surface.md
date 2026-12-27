@@ -17,3 +17,5 @@ Payment rules stay: $1 = 100 Diamonds, holds and caps stay, nothing credits befo
 The Help Center FAQ copy no longer rides in first paint. `seo.ts` stays on the entry chunk; `/help` and the prerender attach the FAQPage schema from `helpContent.ts` after that.
 
 The player-surface law imports `clearUserCaches` and runs sign-out: every `sp_mt_feed_` key is removed, and the feed-cache module stays a dynamic import so it does not enter first paint. Chip milestone claims stay on POST `/api/offerwall/chip-milestones`.
+
+Weekly top-earner rows render through `playerDisplayName`. World Hub still returns username only; the Club Arena screen shows the arena alias when the row carries one.

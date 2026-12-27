@@ -35,6 +35,7 @@ export type PlayerReadStatus = 'ready' | 'empty' | 'unavailable' | 'signed_out' 
 
 export type LeaderboardRow = {
   username: string;
+  alias?: string;
   diamonds: number;
   rank: number;
 };
@@ -242,8 +243,10 @@ export function parseLeaderboardRows(payload: unknown): LeaderboardRow[] {
     if (diamonds === null) continue;
     seen.add(username.toLowerCase());
     const rank = finiteNumber(raw.rank) ?? index + 1;
+    const alias = text(raw.alias);
     rows.push({
       username,
+      ...(alias ? { alias } : {}),
       diamonds: Math.max(0, Math.floor(diamonds)),
       rank: Math.max(1, Math.floor(rank)),
     });

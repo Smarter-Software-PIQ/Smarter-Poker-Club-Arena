@@ -141,6 +141,8 @@ describe('LAW: Kings Club Micro Tasks player surface', () => {
     expect(problem).toContain('clickTime');
     expect(section).toContain('MicroTasksPlayerPanel');
     expect(panel).toContain('Hide My Name On This Board');
+    expect(panel).toContain('playerDisplayName');
+    expect(panel).not.toMatch(/\{\s*row\.username\s*\}/);
     expect(panel).toContain('Stop These Reminders');
     expect(panel).not.toMatch(/sms|text message/i);
   });

@@ -13,6 +13,7 @@ import {
   type LeaderboardRow,
   type SpendOption,
 } from '../../lib/microTasksPlayer';
+import { playerDisplayName } from '../../utils/playerDisplayName';
 import './ClubPromotions.css';
 
 function Retry({ words, onRetry }: { words: string; onRetry: () => void }) {
@@ -154,14 +155,17 @@ export default function MicroTasksPlayerPanel({
         {leaderStatus === 'empty' && <div role="status">No Weekly Top Earners Yet</div>}
         {leaderStatus === 'ready' && (
           <ol className="micro-leaders__list">
-            {leaders.map((row) => (
-              <li key={`${row.rank}-${row.username}`}>
-                <span>
-                  {row.rank}. {row.username}
-                </span>
-                <b>{row.diamonds.toLocaleString('en-US')} Diamonds</b>
-              </li>
-            ))}
+            {leaders.map((row) => {
+              const name = playerDisplayName(row);
+              return (
+                <li key={`${row.rank}-${name}`}>
+                  <span>
+                    {row.rank}. {name}
+                  </span>
+                  <b>{row.diamonds.toLocaleString('en-US')} Diamonds</b>
+                </li>
+              );
+            })}
           </ol>
         )}
       </section>
