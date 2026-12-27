@@ -30,6 +30,7 @@ import {
   savedMicroTasksStorageKey,
   sendPendingSaves,
   listMicroTasks,
+  offerListedOnFeed,
   submitMissingDiamondsClaim,
   toggleSavedMicroTaskId,
   type EarnOffer,
@@ -88,6 +89,20 @@ function makeOffer(overrides: Partial<EarnOffer> & { id: string; title: string }
   });
   if (!normalized) throw new Error(`Failed to normalize fixture ${overrides.id}`);
   return normalized;
+}
+
+function feedBody(offers: unknown[], more: Record<string, unknown> = {}) {
+  return { offers, ...more };
+}
+
+function listedFetch(offers: unknown[], answer: (url: string) => unknown | Promise<unknown>) {
+  return vi.fn(async (input: RequestInfo) => {
+    const url = String(input);
+    if (url.startsWith(EARN_DIAMONDS_FEED_PATH)) {
+      return { ok: true, status: 200, json: async () => feedBody(offers) };
+    }
+    return answer(url);
+  });
 }
 
 beforeEach(() => {
@@ -351,8 +366,7 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
       clickUrl: 'https://offerwall.gg/click/install-77',
     });
 
-    const fetchImpl = vi.fn(async (input: RequestInfo) => {
-      const url = String(input);
+    const fetchImpl = listedFetch([partnerOffer], async (url) => {
       if (url.startsWith(OFFERWALL_LAUNCH_PATH)) {
         return {
           ok: true,
@@ -401,44 +415,48 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
       'market://details?id=com.fake',
       'javascript:alert(1)',
     ]) {
-      const request = vi.fn(async () => new Response(JSON.stringify({ mode: 'store', storeUrl })));
+      const request = listedFetch(
+        [partnerOffer],
+        async () => new Response(JSON.stringify({ mode: 'store', storeUrl }))
+      );
       expect(await launchPartnerMicroTask(partnerOffer, { fetchImpl: request })).toMatchObject({
         mode: 'refused',
       });
-      expect(request).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledTimes(2);
     }
-    const noStart = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
+    const noStart = listedFetch([partnerOffer], async (url) => {
+      if (url.startsWith(OFFERWALL_LAUNCH_PATH)) {
+        return new Response(
           JSON.stringify({ mode: 'store', storeUrl: 'https://apps.apple.com/us/app/game/id123' })
-        )
-      )
-      .mockResolvedValueOnce(new Response('{}', { status: 500 }));
+        );
+      }
+      return new Response('{}', { status: 500 });
+    });
     expect(await launchPartnerMicroTask(partnerOffer, { fetchImpl: noStart })).toMatchObject({
       mode: 'refused',
     });
-    expect(noStart).toHaveBeenCalledTimes(2);
+    expect(noStart).toHaveBeenCalledTimes(3);
     expect(
       await launchPartnerMicroTask({ ...partnerOffer, moneyTask: true }, { fetchImpl: noStart })
     ).toMatchObject({ mode: 'refused' });
-    expect(noStart).toHaveBeenCalledTimes(2);
+    expect(noStart).toHaveBeenCalledTimes(3);
     for (const flags of [
       { openIn: 'tab', tabUrl: partnerOffer.clickUrl },
       { frameBlocked: true },
     ]) {
-      const request = vi.fn(
+      const request = listedFetch(
+        [partnerOffer],
         async () =>
           new Response(JSON.stringify({ mode: 'frame', frameUrl: partnerOffer.clickUrl, ...flags }))
       );
       expect(await launchPartnerMicroTask(partnerOffer, { fetchImpl: request })).toMatchObject({
         mode: 'refused',
       });
-      expect(request).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledTimes(2);
     }
     // A start nobody recorded cannot be matched to its payment, so nothing opens (2026-12-25)
-    const fallbackFetch = vi.fn(async (input: RequestInfo) => {
-      if (String(input).startsWith(OFFERWALL_LAUNCH_PATH)) {
+    const fallbackFetch = listedFetch([partnerOffer], async (url) => {
+      if (url.startsWith(OFFERWALL_LAUNCH_PATH)) {
         return { ok: false, status: 404, json: async () => ({}) };
       }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
@@ -529,7 +547,7 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
       data: { session: null },
       error: sessionErr,
     });
-    const fetchImpl = vi.fn(async () => ({
+    const fetchImpl = listedFetch([videoRaw], async () => ({
       ok: true,
       status: 200,
       json: async () => ({ mode: 'frame', frameUrl: 'https://offery.io/click/1' }),
@@ -818,5 +836,310 @@ describe('v5 feed flags and eligibility', () => {
       { offerId: 'offery:bad-409', saved: true },
       { offerId: 'offery:midflight-2', saved: true },
     ]);
+  });
+});
+
+describe('screened feed is the only listing the client may show or start', () => {
+  const legit = {
+    id: 'ogads:legit-game',
+    provider: 'ogads',
+    title: 'Harbor Merge',
+    category: 'games',
+    payoutDiamonds: 240,
+    clickUrl: 'https://ogads.com/click/legit-game',
+  };
+  const rejectedShapes = [
+    {
+      name: 'rejected campaign under another provider',
+      stale: {
+        id: 'admantum:ebay-copy',
+        provider: 'admantum',
+        title: 'eBay $500 Gift Card',
+        category: 'games',
+        payoutDiamonds: 5000,
+        clickUrl: 'https://admantum.com/click/ebay-copy',
+      },
+    },
+    {
+      name: 'rejected campaign under another publisher account',
+      stale: {
+        id: 'offerwallgg:185385-acct-b',
+        provider: 'offerwallgg',
+        title: 'eBay $500 Gift Card',
+        category: 'games',
+        payoutDiamonds: 5000,
+        clickUrl: 'https://offerwall.gg/click/185385-acct-b',
+      },
+    },
+    {
+      name: 'changed campaign ID',
+      stale: {
+        id: 'offerwallgg:999001',
+        provider: 'offerwallgg',
+        title: 'eBay $500 Gift Card',
+        category: 'games',
+        payoutDiamonds: 5000,
+        clickUrl: 'https://offerwall.gg/click/999001',
+      },
+    },
+    {
+      name: 'renamed gift-card promo',
+      stale: {
+        id: 'offerwallgg:renamed-gift',
+        provider: 'offerwallgg',
+        title: 'Shop And Win A Shopping Card',
+        category: 'games',
+        payoutDiamonds: 5000,
+        clickUrl: 'https://offerwall.gg/click/renamed-gift',
+      },
+    },
+    {
+      name: 'new title hiding a purchase funnel',
+      stale: {
+        id: 'offerwallgg:funnel-title',
+        provider: 'offerwallgg',
+        title: 'Quick Opinion Rewards',
+        category: 'surveys',
+        payoutDiamonds: 800,
+        clickUrl: 'https://offerwall.gg/click/funnel-title',
+      },
+    },
+    {
+      name: 'purchase added to a later milestone',
+      stale: {
+        id: 'offerwallgg:later-buy',
+        provider: 'offerwallgg',
+        title: 'Harbor Merge',
+        category: 'games',
+        payoutDiamonds: 240,
+        clickUrl: 'https://offerwall.gg/click/later-buy',
+        milestones: [
+          { id: 'm1', title: 'Install', payoutDiamonds: 40 },
+          { id: 'm2', title: 'Buy The Starter Pack', payoutDiamonds: 200 },
+        ],
+      },
+    },
+    {
+      name: 'optional purchase becoming mandatory',
+      stale: {
+        id: 'offerwallgg:must-buy',
+        provider: 'offerwallgg',
+        title: 'Harbor Merge',
+        category: 'games',
+        payoutDiamonds: 240,
+        clickUrl: 'https://offerwall.gg/click/must-buy',
+        warnings: ['Purchase Needed'],
+        moneyTask: true,
+      },
+    },
+    {
+      name: 'changed reward',
+      stale: {
+        id: 'ogads:reward-changed',
+        provider: 'ogads',
+        title: 'Harbor Merge',
+        category: 'games',
+        payoutDiamonds: 9000,
+        clickUrl: 'https://ogads.com/click/reward-changed',
+      },
+    },
+    {
+      name: 'false game category',
+      stale: {
+        id: 'offerwallgg:fake-game',
+        provider: 'offerwallgg',
+        title: 'eBay Deals',
+        category: 'games',
+        payoutDiamonds: 5000,
+        clickUrl: 'https://offerwall.gg/click/fake-game',
+      },
+    },
+    {
+      name: 'three-account eBay example',
+      stale: {
+        id: 'offerwallgg:185385',
+        provider: 'offerwallgg',
+        title: 'eBay $500 Gift Card',
+        category: 'games',
+        payoutDiamonds: 5000,
+        clickUrl: 'https://offerwall.gg/click/185385',
+      },
+    },
+  ];
+
+  it.each(rejectedShapes)(
+    'does not list or start a $name the screened feed no longer returns',
+    async ({ stale }) => {
+      rememberStartedMicroTask(
+        makeOffer({ id: stale.id, title: stale.title, ...stale }),
+        'player-1'
+      );
+      toggleSavedMicroTaskId('player-1', stale.id);
+      const bundle = readEarnFeedBundle({ offers: [legit] }, { userId: 'player-1' });
+      expect(bundle.offers.map((offer) => offer.id)).toEqual(['ogads:legit-game']);
+      expect(bundle.offers[0].payoutDiamonds).toBe(240);
+      expect(bundle.inProgressOffers.map((item) => item.id)).not.toContain(stale.id);
+      expect(
+        listMicroTasks(bundle.offers, { key: 'saved', saved: new Set([stale.id]) }).tasks
+      ).toEqual([]);
+      const launch = listedFetch([legit], async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ mode: 'frame', frameUrl: stale.clickUrl }),
+      }));
+      expect(
+        await launchPartnerMicroTask(makeOffer({ id: stale.id, title: stale.title, ...stale }), {
+          userId: 'player-1',
+          fetchImpl: launch as unknown as typeof fetch,
+        })
+      ).toMatchObject({ mode: 'refused' });
+      expect(launch.mock.calls.some(([url]) => String(url).startsWith(OFFERWALL_LAUNCH_PATH))).toBe(
+        false
+      );
+    }
+  );
+
+  it('keeps a legit historical claim after the campaign is removed from the list', () => {
+    const bundle = readEarnFeedBundle(
+      {
+        offers: [legit],
+        inProgress: [
+          {
+            id: 'offerwallgg:185385',
+            provider: 'offerwallgg',
+            title: 'eBay $500 Gift Card',
+            payoutDiamonds: 5000,
+            startedAt: '2026-12-20T00:00:00Z',
+            canClaimMissing: true,
+            startUrl: 'https://offerwall.gg/click/185385',
+          },
+        ],
+        completed: [
+          {
+            id: 'offerwallgg:185385',
+            provider: 'offerwallgg',
+            title: 'eBay $500 Gift Card',
+            diamonds: 5000,
+            status: 'credited',
+            completedAt: '2026-12-21T00:00:00Z',
+          },
+        ],
+      },
+      { userId: 'player-1' }
+    );
+    expect(bundle.offers.map((offer) => offer.id)).toEqual(['ogads:legit-game']);
+    expect(bundle.completedOffers[0]).toMatchObject({
+      id: 'offerwallgg:185385',
+      payoutDiamonds: 5000,
+    });
+  });
+
+  it('drops a newly expired campaign and a rejected campaign that reappears during catalog sync', () => {
+    const expired = {
+      id: 'admantum:100615',
+      provider: 'admantum',
+      title: 'Skincare Time',
+      category: 'games',
+      payoutDiamonds: 120,
+      clickUrl: 'https://admantum.com/click/100615',
+      status: 'expired',
+      blocked: true,
+    };
+    const syncReturn = {
+      id: 'offerwallgg:1783',
+      provider: 'offerwallgg',
+      title: 'Earn Haus',
+      category: 'surveys',
+      payoutDiamonds: 300,
+      clickUrl: 'https://offerwall.gg/click/1783',
+    };
+    rememberStartedMicroTask(makeOffer({ id: syncReturn.id, title: syncReturn.title }), 'player-1');
+    const bundle = readEarnFeedBundle({ offers: [legit, expired] }, { userId: 'player-1' });
+    expect(bundle.offers.map((offer) => offer.id)).toEqual(['ogads:legit-game']);
+    expect(bundle.inProgressOffers).toEqual([]);
+    expect(offerListedOnFeed(bundle, syncReturn.id)).toBe(false);
+  });
+
+  it('opens only a validated App Store or Google Play listing and refuses lookalikes and unrestricted redirects', async () => {
+    const offer = makeOffer({
+      id: 'offerwallgg:install-77',
+      title: 'Puzzle King',
+      clickUrl: 'https://offerwall.gg/click/install-77',
+    });
+    const apple = listedFetch([offer], async (url) => {
+      if (url.startsWith(OFFERWALL_LAUNCH_PATH)) {
+        return new Response(
+          JSON.stringify({ mode: 'store', storeUrl: 'https://apps.apple.com/us/app/game/id123' })
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }));
+    });
+    expect(
+      await launchPartnerMicroTask(offer, { fetchImpl: apple as unknown as typeof fetch })
+    ).toMatchObject({
+      mode: 'store',
+      storeUrl: 'https://apps.apple.com/us/app/game/id123',
+      storeName: 'Apple App Store',
+    });
+    const play = listedFetch([offer], async (url) => {
+      if (url.startsWith(OFFERWALL_LAUNCH_PATH)) {
+        return new Response(
+          JSON.stringify({
+            mode: 'store',
+            storeUrl: 'https://play.google.com/store/apps/details?id=com.puzzle.king',
+          })
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }));
+    });
+    expect(
+      await launchPartnerMicroTask(offer, { fetchImpl: play as unknown as typeof fetch })
+    ).toMatchObject({
+      mode: 'store',
+      storeName: 'Google Play',
+    });
+    for (const storeUrl of [
+      'https://apps.apple.com.example.com/us/app/id123',
+      'https://play.google.com.evil.test/store/apps/details?id=com.puzzle.king',
+      'https://apps.apple.com/us/redirect?url=https://example.com',
+      'https://bit.ly/not-a-store',
+    ]) {
+      const request = listedFetch(
+        [offer],
+        async () => new Response(JSON.stringify({ mode: 'store', storeUrl }))
+      );
+      expect(
+        await launchPartnerMicroTask(offer, { fetchImpl: request as unknown as typeof fetch })
+      ).toMatchObject({ mode: 'refused' });
+    }
+  });
+
+  it('refuses a blocked iframe and never starts from a cached rejected offer', async () => {
+    const offer = makeOffer({
+      id: 'offerwallgg:install-77',
+      title: 'Puzzle King',
+      clickUrl: 'https://offerwall.gg/click/install-77',
+    });
+    const blocked = listedFetch(
+      [offer],
+      async () =>
+        new Response(
+          JSON.stringify({ mode: 'frame', frameUrl: offer.clickUrl, frameBlocked: true })
+        )
+    );
+    expect(
+      await launchPartnerMicroTask(offer, { fetchImpl: blocked as unknown as typeof fetch })
+    ).toMatchObject({ mode: 'refused' });
+    rememberStartedMicroTask(offer, 'player-1');
+    const gone = listedFetch(
+      [legit],
+      async () => new Response(JSON.stringify({ mode: 'frame', frameUrl: offer.clickUrl }))
+    );
+    expect(
+      await launchPartnerMicroTask(offer, {
+        userId: 'player-1',
+        fetchImpl: gone as unknown as typeof fetch,
+      })
+    ).toMatchObject({ mode: 'refused', ended: true });
   });
 });
