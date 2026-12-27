@@ -115,6 +115,7 @@ $create$;
   END IF;
 END
 $daily$;
+REVOKE ALL ON FUNCTION public.sp_prune_horse_hand_reviews() FROM PUBLIC, anon, authenticated;
 
 -- periodic-work: retention is the product here: reviews are kept 30 days and old ones are removed on a clock; nothing upstream failed or is being caught up.
 DO $cron$
