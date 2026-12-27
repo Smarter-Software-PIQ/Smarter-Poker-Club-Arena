@@ -14,10 +14,14 @@
  */
 
 /** The Terms of Service page and the acceptance modal that summarises them. */
-export const TERMS_LAST_UPDATED = 'December 27, 2026';
+export const TERMS_LAST_UPDATED = 'December 26, 2026';
 
-/** Exact rendered Terms revision acknowledged by the canonical acceptance endpoint. */
-export const TERMS_REVISION = '2026-12-27-933ec00bf051248d';
+/**
+ * Exact rendered Terms revision acknowledged by the canonical acceptance endpoint. Its date only
+ * puts revisions in order (coversPublishedTerms), so it is later than the one before it, which
+ * was stamped December 27 on December 26. The date players read is the one above.
+ */
+export const TERMS_REVISION = '2026-12-28-c47fc49f60793053';
 
 const REVISION_FORM = /^(\d{4}-\d{2}-\d{2})-[0-9a-f]{16}$/;
 
@@ -43,4 +47,4 @@ export function coversPublishedTerms(accepted: string | null | undefined): boole
 export const PRIVACY_LAST_UPDATED = 'December 3, 2026';
 
 /** The Promotion Rules page (/legal/promotions). */
-export const PROMOTIONS_LAST_UPDATED = 'December 27, 2026';
+export const PROMOTIONS_LAST_UPDATED = 'December 26, 2026';

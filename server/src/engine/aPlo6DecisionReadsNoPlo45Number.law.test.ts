@@ -121,8 +121,12 @@ interface Reads {
   decisions: number;
   errors: string[];
   reads: Record<string, number>;
+  /** Which Node API installed the read hook: registerHooks (Node 22.15+) or register (Node 20.6+). */
+  door: string;
 }
-function plo6Reads(on: string[] = []): Reads {
+/** The think-time roll: drawn outside the seeded stream, so which decisions read it differs from run to run. */
+const ROLLED_UNSEEDED = 'horsePublicActionTime.ts#HORSE_PUBLIC_THINK_TIMEBANK_SENTINEL';
+function plo6Reads(on: string[] = [], door = ''): Reads {
   const dir = join(HERE, '..', 'testing', 'numberReach');
   const out = execFileSync(
     process.execPath,
@@ -138,7 +142,13 @@ function plo6Reads(on: string[] = []): Reads {
       cwd: join(HERE, '..', '..'),
       encoding: 'utf8',
       maxBuffer: 1 << 26,
-      env: { ...process.env, ENGINE_DIR: HERE, EQUITY_GOVERNOR: 'off', NODE_OPTIONS: '' },
+      env: {
+        ...process.env,
+        ENGINE_DIR: HERE,
+        EQUITY_GOVERNOR: 'off',
+        NODE_OPTIONS: '',
+        NUMBER_READ_HOOK_DOOR: door,
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     }
   );
@@ -223,6 +233,21 @@ describe('LAW: no number measured on PLO4 / PLO5 reaches a PLO6 decision', () =>
     expect(live.errors).toEqual([]);
     expect(live.decisions).toBeGreaterThanOrEqual(60);
     const ids = Object.keys(live.reads);
+    // The hook has two doors (numberReadHook.mjs): module.registerHooks, and module.register for a Node without it
+    // (the hosted docs-readers step runs this law on Node 20). Whichever this Node took, the other door, where this
+    // Node has it, reports the same constants: the Node 20 door cannot rot unseen on a newer Node.
+    const seeded = (r: Reads): string[] =>
+      Object.keys(r.reads)
+        .filter((id) => id !== ROLLED_UNSEEDED)
+        .sort();
+    expect(['registerHooks', 'register']).toContain(live.door);
+    const oldDoor = plo6Reads([], 'register');
+    expect(oldDoor.door).toBe('register');
+    expect(oldDoor.errors).toEqual([]);
+    expect(oldDoor.decisions).toBe(live.decisions);
+    expect(seeded(oldDoor), 'the two doors of the read hook report different constants').toEqual(
+      seeded(live)
+    );
     expect(ids.filter((id) => MEASURED_ON_PLO45[id] && !LIVE_KNOWN[id])).toEqual([]);
     for (const id of Object.keys(LIVE_KNOWN))
       expect(ids, `${id} is no longer read: take it off LIVE_KNOWN`).toContain(id);

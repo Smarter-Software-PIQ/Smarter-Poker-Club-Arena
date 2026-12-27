@@ -42,7 +42,20 @@ const paths = [
   ),
   laws,
   'migration-merge-window.yml',
+  // What installs a merged database change, and what proves a release live (2026-12-26).
+  'apply-merged-migration.yml',
+  'dispatch-merged-migrations.yml',
+  'post-deploy-e2e.yml',
 ];
+// Not a merge check, but a hung download here costs a three-hour cutover: four
+// "Qualify exact engine" jobs hung for 24 to 28 minutes on 2026-12-25 and 26.
+const RELEASE = [
+  'stage-engine-release.yml',
+  'auto-deploy-hetzner.yml',
+  'backup-engine.yml',
+  'engine-release-prequalification.yml',
+];
+paths.push(...RELEASE);
 
 describe('every workflow that decides a merge', () => {
   it('is on the list', () => {
@@ -130,13 +143,43 @@ describe('a checkout that did not finish is asked for again', () => {
       const steps = job.steps ?? [];
       steps.forEach((step: any, i: number) => {
         if (!isCheckout(step) || isSecondTryOf(steps[i - 1], step)) return;
+        // cycle-look-back: reports only, may not hold its run open, and the next run looks again.
+        if (job['continue-on-error'] === true && job['timeout-minutes'] <= 4) return;
+        // Optional by design, answered by the step after it: only its limit matters.
+        if (RELEASE.includes(file) && step['continue-on-error'] && !step.id) {
+          expect(step['timeout-minutes'], key).toBeLessThanOrEqual(4);
+          return;
+        }
         found += 1;
         expect(isSecondTryOf(step, steps[i + 1]), `${key} has no second try`).toBe(true);
         // Three and five minutes must fit, with time left for the work.
-        if (job['timeout-minutes']) expect(job['timeout-minutes'], key).toBeGreaterThan(11);
+        if (typeof job['timeout-minutes'] === 'number')
+          expect(job['timeout-minutes'], key).toBeGreaterThan(11);
       });
     }
     expect(found).toBeGreaterThan(0);
+  });
+
+  // Run 51983736116, 2026-12-26 11:41 AM Central: the plan job had three minutes in
+  // all, its one download hung, and an engine candidate lost its turn on the host.
+  it('and in the Backup Engine, whose lost turn can cost an engine cycle', () => {
+    const { plan, refresh, certify } = read('backup-engine.yml').jobs;
+    for (const [key, job] of Object.entries<any>({ plan, refresh, certify })) {
+      const steps = job.steps;
+      const pairs = steps.filter((step: any, i: number) => isSecondTryOf(step, steps[i + 1]));
+      expect(pairs, key).toHaveLength(1);
+      const alone = steps.filter(
+        (step: any, i: number) =>
+          isCheckout(step) && !pairs.includes(step) && !isSecondTryOf(steps[i - 1], step)
+      );
+      // The post-seal history read alone falls back without the code, so it only needs a limit.
+      expect(alone, key).toHaveLength(key === 'plan' ? 1 : 0);
+      for (const step of alone) {
+        expect(step['continue-on-error']).toBe(true);
+        expect(step['timeout-minutes']).toBe(3);
+      }
+      expect(job['timeout-minutes'], key).toBeGreaterThan(alone.length * 3 + 8);
+    }
   });
 
   it('because git alone waits on a connection that is never answered', async () => {
