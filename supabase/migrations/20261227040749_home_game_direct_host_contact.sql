@@ -147,31 +147,83 @@ GRANT SELECT (id, name, description, owner_id, club_code, invite_code, qr_code_u
 -- @probe-for: public.generate_home_group_ical
 DO $probe$
 BEGIN
-  IF public.generate_home_group_ical(gen_random_uuid(), 1) IS DISTINCT FROM '' THEN RAISE EXCEPTION 'Unexpected group'; END IF;
+  IF public.generate_home_group_ical(gen_random_uuid(),1) IS DISTINCT FROM '' THEN RAISE EXCEPTION 'Unexpected group'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 -- @probe-for: public.get_home_game_tournaments_for_date
 DO $probe$
 BEGIN
-  PERFORM public.get_home_game_tournaments_for_date('1900-01-01'::date, NULL, 45);
+  PERFORM public.get_home_game_tournaments_for_date('1900-01-01'::date,NULL,45);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 -- @probe-for: public.get_user_home_games_calendar
 DO $probe$
 BEGIN
-  PERFORM public.get_user_home_games_calendar(gen_random_uuid());
-  RAISE EXCEPTION 'Expected authentication check';
+  BEGIN
+    PERFORM public.get_user_home_games_calendar(gen_random_uuid());
+    RAISE EXCEPTION 'Expected authentication check';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'UNAUTHORIZED' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'UNAUTHORIZED' THEN RAISE; END IF;
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 -- @probe-for: public.hg_planner
 DO $probe$
 BEGIN
-  PERFORM public.hg_planner(gen_random_uuid());
-  RAISE EXCEPTION 'Expected authentication check';
+  BEGIN
+    PERFORM public.hg_planner(gen_random_uuid());
+    RAISE EXCEPTION 'Expected authentication check';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'INVALID_REQUEST' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'INVALID_REQUEST' THEN RAISE; END IF;
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.compute_home_group_quality_score
+DO $probe$
+BEGIN
+  PERFORM public.compute_home_group_quality_score(gen_random_uuid());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.get_daily_tournaments_unified
+DO $probe$
+BEGIN
+  PERFORM public.get_daily_tournaments_unified('1900-01-01'::date,'ZZ',NULL,true,45,1);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.get_poker_near_me_unified
+DO $probe$
+BEGIN
+  PERFORM public.get_poker_near_me_unified(0,0,1,false,true,'ZZ',45,1);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.compute_group_vitality_score
+DO $probe$
+BEGIN
+  PERFORM public.compute_group_vitality_score(gen_random_uuid());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 DO $privacy$
