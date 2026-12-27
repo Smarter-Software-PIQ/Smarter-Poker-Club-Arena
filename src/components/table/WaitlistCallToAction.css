@@ -19,7 +19,11 @@
   border: 2px solid #a3b2be;
   border-radius: 9px;
   background:
-    radial-gradient(ellipse at 10% 50%, #104479, transparent 68%), linear-gradient(#061c36, #020f23);
+    linear-gradient(90deg, rgb(3 19 41 / 45%), rgb(3 19 41 / 88%)),
+    url('/images/club-management/table-command-hero-v1.webp') center / cover #031329;
+  box-shadow:
+    inset 0 2px 5px rgb(116 223 255 / 30%),
+    inset 0 -4px 8px #050607;
   color: #e4e7ec;
   font: inherit;
   cursor: pointer;
@@ -57,9 +61,12 @@
   justify-content: center;
 }
 
+.waitlist-cta__socket:has(.waitlist-cta__socket-text:not(:empty)) {
+  background: url('../lobby/console-art/seating-rail.webp') center / contain no-repeat;
+}
 .waitlist-cta__socket-text {
   font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
-  font-size: calc(6.4cqw * var(--fit, 1));
+  font-size: calc(5.1cqw * var(--fit, 1));
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
@@ -131,7 +138,11 @@
 .waitlist-cta:has(.waitlist-cta__socket-text:empty) .waitlist-cta__socket {
   border-right: none;
 }
-.waitlist-cta:has(.waitlist-cta__socket-text:empty) .waitlist-cta__face {
+.waitlist-cta[data-lightning='true'] .waitlist-cta__socket {
+  background: url('/game-card-icons/lightning-chip-v1-opt-v1.webp') center / contain no-repeat;
+  filter: drop-shadow(0 2px 2px #050607);
+}
+.waitlist-cta:not([data-lightning]):has(.waitlist-cta__socket-text:empty) .waitlist-cta__face {
   left: 6%;
   width: 88%;
 }

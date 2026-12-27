@@ -29,7 +29,15 @@
  * Both originals FAIL, reconstructed byte for byte; both fixed files PASS.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -240,29 +248,31 @@ function rehearse(copy: string, captureDir: string, name: string, sql: string) {
   return { status: r.status, summary: readFileSync(join(work, 'evidence', 'summary.md'), 'utf8') };
 }
 
+// PostgreSQL refuses to run as root (a cloud session's user): drop to nobody.
+const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+const server = (cmd: 'initdb' | 'pg_ctl', args: string[]) =>
+  execFileSync(
+    asRoot ? 'runuser' : `${bin}/${cmd}`,
+    asRoot ? ['-u', 'nobody', '--', `${bin}/${cmd}`, ...args] : args,
+    { env, stdio: 'pipe', cwd: scratch }
+  );
+
 beforeAll(() => {
   if (!bin) throw new Error('PostgreSQL binaries are required for the DDL-guard pre-merge proof');
   scratch = mkdtempSync(join(tmpdir(), 'guards-premerge-'));
-  execFileSync(
-    `${bin}/initdb`,
-    ['-D', join(scratch, 'd'), '-U', 'postgres', '-A', 'trust', '--no-locale'],
-    { env, stdio: 'pipe' }
-  );
-  execFileSync('mkdir', [join(scratch, 's')]);
-  execFileSync(
-    `${bin}/pg_ctl`,
-    [
-      '-D',
-      join(scratch, 'd'),
-      '-l',
-      join(scratch, 'log'),
-      '-o',
-      `-k ${join(scratch, 's')} -p 5432 -c listen_addresses=`,
-      '-w',
-      'start',
-    ],
-    { env, stdio: 'pipe' }
-  );
+  mkdirSync(join(scratch, 's'));
+  if (asRoot) for (const dir of [scratch, join(scratch, 's')]) chmodSync(dir, 0o777);
+  server('initdb', ['-D', join(scratch, 'd'), '-U', 'postgres', '-A', 'trust', '--no-locale']);
+  server('pg_ctl', [
+    '-D',
+    join(scratch, 'd'),
+    '-l',
+    join(scratch, 'log'),
+    '-o',
+    `-k ${join(scratch, 's')} -p 5432 -c listen_addresses=`,
+    '-w',
+    'start',
+  ]);
   started = true;
   ok('postgres', 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;');
   build('rakeprod', { production: true, bank: false });
@@ -272,10 +282,7 @@ beforeAll(() => {
 }, 300_000);
 
 afterAll(() => {
-  if (started)
-    spawnSync(`${bin}/pg_ctl`, ['-D', join(scratch, 'd'), '-m', 'immediate', '-w', 'stop'], {
-      env,
-    });
+  if (started) server('pg_ctl', ['-D', join(scratch, 'd'), '-m', 'immediate', '-w', 'stop']);
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -391,7 +398,8 @@ describe('seeded production-like control fixtures catch broken $probe$ blocks be
     CREATE TABLE IF NOT EXISTS public.ca_promo_play_through_settings (
       id boolean PRIMARY KEY DEFAULT true CHECK (id),
       multiplier numeric NOT NULL DEFAULT 4,
-      expiry_days integer NOT NULL DEFAULT 30,
+      -- As in production since 2026-12-27: promo chips never expire.
+      expiry_days integer CONSTRAINT ca_promo_play_through_settings_no_expiry CHECK (expiry_days IS NULL),
       enforced_from timestamptz,
       updated_at timestamptz NOT NULL DEFAULT now()
     );

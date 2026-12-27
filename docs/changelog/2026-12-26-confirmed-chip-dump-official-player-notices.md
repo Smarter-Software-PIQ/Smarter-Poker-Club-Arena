@@ -14,3 +14,11 @@
 4. **Clickable Alert Links In Floating Messenger Dock (`src/components/messenger/dock/MessengerChat.jsx`):**
    - **Why It Could Regress:** Unlike `/hub/messenger` (`MessageBubble.js`), the floating Messenger Dock rendered plain-text URLs unlinked.
    - **Permanent Fix:** Linkify `http(s)://` URLs in `MessengerChat.jsx` into `.dock-message-link` anchors.
+
+## The install was refused, and why (2026-12-27)
+
+`20261227013435` was refused at 1:22 AM Chicago with `Message Request Conflicts With Previous Send`, and no engine build
+made after it could be certified. Both players of the first case had been told by hand on December 25 at 9:14 PM under the
+same request id, in slightly different words, and `fn_send_message_once` refuses one request with two texts. The function
+now asks for the receipt first and leaves a notice that was sent exactly as it was. The test world had no
+`fn_send_message_once`, so the only path production takes was never played; it is now.

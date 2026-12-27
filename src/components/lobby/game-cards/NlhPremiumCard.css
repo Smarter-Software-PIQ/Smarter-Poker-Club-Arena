@@ -115,6 +115,8 @@
 }
 
 .agc-nlh-premium__title {
+  /* Measure the title, not the entire stretched grid cell. */
+  justify-items: start;
   align-items: center;
   padding-left: 0;
 }

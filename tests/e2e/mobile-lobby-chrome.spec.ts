@@ -1198,6 +1198,10 @@ test.describe('mobile lobby chrome', () => {
       document.body.replaceChildren(cashier);
     });
     const trigger = page.locator('.lobby-wallets-trigger');
+    await expect(page.locator('.cashier-my-wallets.arena-case')).toHaveCSS(
+      'background-image',
+      /value-vault-hero-v1/
+    );
     for (const [width, count] of [
       [320, 4],
       [393, 6],

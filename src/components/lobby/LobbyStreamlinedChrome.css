@@ -18,15 +18,8 @@
   --sc-blue: #4db4ff;
   --sc-blue-soft: #9ed7ff;
   --sc-ink: #f4f7fb;
-  --sc-chrome: linear-gradient(
-    180deg,
-    #f3f6fa 0%,
-    #8d98a6 28%,
-    #3c444e 52%,
-    #cbd3dc 78%,
-    #6a7480 100%
-  );
-  --sc-glass: linear-gradient(180deg, #13181f 0%, #05070a 100%);
+  --sc-chrome: linear-gradient(#a3b2be, #a3b2be);
+  --sc-glass: linear-gradient(#234268, #0e2035 46%, #041125 52%, #102849);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -80,16 +73,15 @@
   max-width: none;
   min-height: 54px;
   margin: 0;
-  padding: 3px;
-  border: 2px solid transparent;
-  border-radius: 12px;
-  background:
-    var(--sc-glass) padding-box,
-    var(--sc-chrome) border-box;
-  box-shadow:
-    0 0 0 1px #000,
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
-    0 3px 10px rgba(0, 0, 0, 0.72);
+  padding: 5px 0;
+}
+.lobby-controls[data-layout='streamlined'] [data-section='cash'] {
+  --section-icon: url('./console-art/cash-spade.webp');
+  --section-scene: url('./console-art/vegas-strip.webp');
+}
+.lobby-controls[data-layout='streamlined'] [data-section='tournaments'] {
+  --section-icon: url('/game-card-icons/mtt.png');
+  --section-scene: url('./console-art/vegas-fountains.webp');
 }
 
 .club-home
@@ -100,10 +92,13 @@
   width: 100%;
   min-height: 46px;
   height: 46px;
-  padding: 0 8px;
-  border: 1.5px solid transparent;
-  border-radius: 9px;
-  background: linear-gradient(180deg, #1b2028 0%, #0b0e13 55%, #12171f 100%);
+  padding: 0 6px 0 clamp(32px, 10vw, 48px);
+  border: 0;
+  border-radius: 8px;
+  background:
+    var(--section-icon) 6px center / clamp(22px, 7vw, 32px) auto no-repeat,
+    linear-gradient(110deg, #0010254d, #02112eda 52%, #010a1d96),
+    var(--section-scene) center / cover no-repeat #051935;
   color: var(--sc-ink);
   filter: none;
   overflow: visible;
@@ -113,12 +108,14 @@
 .club-home
   .lobby-controls[data-layout='streamlined']:not(#sc1):not(#sc2)
   .lobby-game-sections__button[aria-expanded='true'] {
-  border-color: #82cbff;
   background:
-    radial-gradient(ellipse at 50% 115%, rgba(77, 180, 255, 0.65), transparent 68%),
-    linear-gradient(180deg, #154577 0%, #0b2b50 52%, #0f3a69 100%);
+    var(--section-icon) 6px center / clamp(22px, 7vw, 32px) auto no-repeat,
+    radial-gradient(ellipse at 50% 115%, #4db4ffbf, transparent 61%),
+    linear-gradient(110deg, #08377850, #00479ada 52%, #07367e99),
+    var(--section-scene) center / cover no-repeat #0f3a69;
   box-shadow:
-    0 0 14px rgba(77, 180, 255, 0.72),
+    inset 0 0 0 2px #a3b2be,
+    0 0 10px #0977db77,
     inset 0 0 10px rgba(130, 203, 255, 0.45),
     inset 0 1px 0 rgba(255, 255, 255, 0.38);
   color: #e4f4ff;
@@ -161,7 +158,9 @@
   .lobby-game-sections__button[aria-expanded='true']
   .lobby-game-sections__well
   > span {
-  text-shadow: 0 0 12px rgba(77, 180, 255, 0.85);
+  text-shadow:
+    0 2px 3px #001125,
+    0 0 12px rgba(77, 180, 255, 0.85);
 }
 
 /* ── 2. Continuous category tab strip ───────────────────────────────────── */
@@ -185,9 +184,9 @@
   margin: 0;
   padding: 0;
   overflow: hidden;
-  border: 1px solid #3c4550;
+  border: 1px solid #a3b2be;
   border-radius: 8px;
-  background: linear-gradient(180deg, #10141a 0%, #05070a 100%);
+  background: linear-gradient(180deg, #193351, #041125 72%, #0d2039);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 1px 0 rgba(0, 0, 0, 0.9);
@@ -268,7 +267,7 @@
   .lobby-controls[data-layout='streamlined']:not(#sc1):not(#sc2)
   .game-bar__types
   .game-bar__type.is-active {
-  background: linear-gradient(180deg, transparent 35%, rgba(77, 180, 255, 0.2) 100%);
+  background: radial-gradient(ellipse at bottom, #0c52a1, transparent 85%);
   color: var(--sc-blue);
 }
 
@@ -356,7 +355,9 @@
     var(--sc-chrome) border-box;
   box-shadow:
     0 0 0 1px #000,
-    inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    inset 0 2px 4px #e4f6ff40,
+    inset 0 -3px 4px #0006,
+    0 3px 5px #000a;
   color: var(--sc-ink);
   filter: none;
   transform: none;

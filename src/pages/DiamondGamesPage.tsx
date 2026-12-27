@@ -299,6 +299,14 @@ export default function DiamondGamesPage() {
       <ArenaWorkspaceHeader
         area="challenges"
         title="Diamond Spins"
+        panoramaSrc={`${import.meta.env.BASE_URL}assets/diamond-spins/result-plinko.webp`}
+        emblem={
+          <img
+            src={`${import.meta.env.BASE_URL}images/daily-bonus/blue-diamond-v1.webp`}
+            style={{ width: '72%', height: '72%', objectFit: 'contain' }}
+            alt=""
+          />
+        }
         context="Bonus Games"
         subtitle={
           <>

@@ -41,8 +41,7 @@ function usePanel<T>(read: (clubId: string) => Promise<T>, { clubId, round, onRe
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-/** WHO ASKED TO DEPOSIT. Text Now opens the player's own messages app, so until
- *  2026-12-24 a host could not tell who had asked from who had only looked. */
+/** Keep historical requests readable. New SMS drafts stay on the player's phone. */
 export function DepositRequestsPanel(props: PanelProps) {
   const [view, setView] = usePanel<DepositRequests | null>(readDepositRequests, props);
   const [busy, setBusy] = useState(false);
@@ -70,9 +69,7 @@ export function DepositRequestsPanel(props: PanelProps) {
       <h2 className="arena-section-title">
         Deposit Requests <small>{promoChips(view.waiting)} Waiting</small>
       </h2>
-      {view.requests.length === 0 && (
-        <p>Nobody Has Asked Yet. A Player Who Presses Text Now Is Listed Here.</p>
-      )}
+      {view.requests.length === 0 && <p>No Requests Here. Check Your Phone For Deposit Texts.</p>}
       <ul className="promo-engine__list promo-asks">
         {view.requests.map((r) => (
           <li key={r.id} data-status={r.status}>

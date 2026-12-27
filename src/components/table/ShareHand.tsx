@@ -823,13 +823,15 @@ export function ShareHand({
   onShared,
 }: ShareHandProps) {
   const staggerTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const [copied, setCopied] = useState(false);
   /*
    * A copy that did not happen is said on screen (2026-11-15). Until then a
    * refused copy only reached the error log and the Copy button looked like
    * it had done nothing. The link is selected so it can be copied by hand.
    */
-  const [copyFailed, setCopyFailed] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const copied = copyState === 'copied';
+  const copyFailed = copyState === 'failed';
+  const copyAttempt = useRef(0);
   const [embedState, setEmbedState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const urlInputRef = useRef<HTMLInputElement | null>(null);
   const embedRef = useRef<HTMLTextAreaElement | null>(null);
@@ -841,15 +843,12 @@ export function ShareHand({
       /* the text is still on screen */
     }
   };
-  // CA-2 BUG FIX: track the "Copied" dismiss timer so it can be cancelled on
-  // unmount — was calling setCopied on an already-unmounted component.
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeTab, setActiveTab] = useState<'link' | 'social' | 'embed'>('link');
   const [visibleSocial, setVisibleSocial] = useState<boolean[]>([]);
 
   useEffect(() => {
     return () => {
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
       staggerTimersRef.current.forEach(clearTimeout);
     };
   }, []);
@@ -877,6 +876,27 @@ export function ShareHand({
     return `Check out this ${potStr} pot hand from ${hand.stakes} ${hand.variant}!\n\nWatch the video replay on ${clubName}! `;
   }, [hand, clubName]);
 
+  // A clipboard fallback and a native share can resolve out of order.
+  // Only the current attempt owns the label, alert, selection and timer.
+  useEffect(() => {
+    setCopyState('idle');
+    return () => {
+      copyAttempt.current++;
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, [isOpen, shareUrl]);
+
+  const showCopyOutcome = useCallback((attempt: number, result: 'copied' | 'failed' | 'shared') => {
+    if (attempt !== copyAttempt.current) return;
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    setCopyState(result === 'shared' ? 'idle' : result);
+    if (result === 'copied') {
+      copiedTimerRef.current = setTimeout(() => setCopyState('idle'), 2000);
+    } else if (result === 'failed') {
+      selectForHand(urlInputRef.current);
+    }
+  }, []);
+
   // Copy link
   const handleCopy = useCallback(async () => {
     if (!linkReady) return;
@@ -884,17 +904,14 @@ export function ShareHand({
     // copyText falls back to a selection copy when the Clipboard API is
     // present but refused, reports a copy that did not happen, and counts the
     // outcome. Only a copy that happened counts as sent.
+    const attempt = ++copyAttempt.current;
     if (await copyText(shareUrl, 'ShareHand.copy')) {
       onShared?.();
-      setCopyFailed(false);
-      setCopied(true);
-      clearTimeout(copiedTimerRef.current!);
-      copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
+      showCopyOutcome(attempt, 'copied');
     } else {
-      setCopyFailed(true);
-      selectForHand(urlInputRef.current);
+      showCopyOutcome(attempt, 'failed');
     }
-  }, [shareUrl, onShared, linkReady]);
+  }, [shareUrl, onShared, linkReady, showCopyOutcome]);
 
   // Share to social platforms
   const handleSocialShare = useCallback(
@@ -919,6 +936,7 @@ export function ShareHand({
   // Native share (mobile)
   const handleNativeShare = useCallback(async () => {
     if (!linkReady) return;
+    const attempt = ++copyAttempt.current;
     const outcome = await shareLink({
       source: 'ShareHand.share',
       title: 'Hand Replay - ' + clubName,
@@ -927,16 +945,10 @@ export function ShareHand({
     });
     // Sent means the sheet took it or the link reached the clipboard.
     if (outcome === 'shared' || outcome === 'copied') onShared?.();
-    if (outcome === 'copied') {
-      setCopyFailed(false);
-      setCopied(true);
-      clearTimeout(copiedTimerRef.current!);
-      copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
-    } else if (outcome === 'failed') {
-      setCopyFailed(true);
-      selectForHand(urlInputRef.current);
+    if (outcome === 'copied' || outcome === 'failed' || outcome === 'shared') {
+      showCopyOutcome(attempt, outcome);
     }
-  }, [shareText, shareUrl, clubName, onShared, linkReady]);
+  }, [shareText, shareUrl, clubName, onShared, linkReady, showCopyOutcome]);
 
   // Embed code
   const embedCode = useMemo(() => {
@@ -970,6 +982,7 @@ export function ShareHand({
         aria-modal="true"
         aria-label="Share Hand"
         className="share-hand-modal"
+        data-popup-chassis="none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

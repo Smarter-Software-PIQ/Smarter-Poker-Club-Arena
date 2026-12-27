@@ -155,8 +155,8 @@ export function coercesToAgentWallet(
 /**
  * Which cashiers will have a self-send refused by the server.
  *
- * fn_agent_wallet_send and fn_promo_wallet_send both refuse
- * `p_to_user_id = auth.uid()` outright. fn_club_bank_send deliberately does
+ * An agent may fund their own Player or Promo Wallet. An agent's promo
+ * float cannot fund their own account. fn_club_bank_send deliberately does
  * NOT: an owner funding their own agent float out of the treasury is how an
  * owner gets a float at all, and removing themselves from that list would cut
  * the funding route the whole hierarchy hangs off.
@@ -171,7 +171,11 @@ export function cashierRefusesSelfSend(
   destination?: string
 ): boolean {
   if (walletType === 'club_bank') return false;
-  if (walletType === 'agent_wallet' && destination === 'player_wallet') return false;
+  if (
+    walletType === 'agent_wallet' &&
+    (destination === 'player_wallet' || destination === 'promo_wallet')
+  )
+    return false;
   /* The CLUB'S promo pot is club money, and an owner moving it into their own
      promo float is the same funding route the Club Bank keeps open for the
      agent float. fn_club_promo_wallet_send accepts the caller as recipient;

@@ -20,6 +20,7 @@ import {
   DEFAULT_TEARDOWN_TIMEOUT_MS,
   STALL_EXIT_CODE,
   createOutputTracker,
+  filterLiveNonZombiePids,
   injectVisibleReporter,
   injectVitestTimeouts,
   runWithStallGuard,
@@ -44,13 +45,10 @@ function bufferStream() {
   return { stream, text: () => text };
 }
 
+// Ended but not yet collected is ended: a container's first process may never
+// collect it (every cloud session), and signal 0 still finds it.
 function pidExists(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err?.code === 'EPERM';
-  }
+  return filterLiveNonZombiePids([pid]).length > 0;
 }
 
 test('injectVitestTimeouts adds bounded --teardownTimeout for vitest binaries without overriding explicit caller flags', () => {

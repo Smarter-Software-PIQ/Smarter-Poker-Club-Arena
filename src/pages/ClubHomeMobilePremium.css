@@ -92,12 +92,16 @@
     overflow: hidden;
     border: 0;
     background:
-      url('/assets/club-buttons/wallets/wallet-mark-v1.svg') 6% center / 23% auto no-repeat,
-      radial-gradient(ellipse at left, #104479, #03132c 77%);
+      url('/images/header-wallet-v4.png') 6% center / 23% auto no-repeat,
+      linear-gradient(100deg, #06265640, #03132ce6 54%, #03132c55),
+      #03132c url('/images/wallet/value-vault-hero-v1.webp') left center / cover no-repeat;
     outline: 2px solid #a3b2be;
     outline-offset: -2px;
     border-radius: 10px;
-    box-shadow: none;
+    box-shadow:
+      inset 0 2px 4px #b5e3ff52,
+      inset 0 -6px 10px #0008,
+      0 4px 9px #0006;
     color: #edf2f6;
   }
 

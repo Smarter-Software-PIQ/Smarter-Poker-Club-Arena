@@ -1626,6 +1626,8 @@ printf '{"running":true,"releaseSha":"${B_SHA}","liveness":"ok","instanceId":"%s
     ).toBe('sealed');
   });
 
+  // Here the announcement's age is the mtime of its receipt, which no moved clock moves:
+  // scripts/ci/clock-tests.mjs leaves this file out for that reason.
   it('reserves one recovery window only for a named emergency, never for a failed or missed release', () => {
     expect(
       runSeal([

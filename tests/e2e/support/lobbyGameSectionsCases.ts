@@ -20,6 +20,14 @@ export function registerLobbyGameSectionsCases(lobbyGameSectionsFixture: () => P
       ]
         .map((p) => readFileSync(p, 'utf8'))
         .join('\n');
+      for (const file of ['cash-spade.webp', 'vegas-strip.webp', 'vegas-fountains.webp']) {
+        await page.route('https://fixture.invalid/console-art/' + file, (route) =>
+          route.fulfill({ path: 'src/components/lobby/console-art/' + file })
+        );
+      }
+      await page.route('https://fixture.invalid/game-card-icons/mtt.png', (route) =>
+        route.fulfill({ path: 'public/game-card-icons/mtt.png' })
+      );
       await page.setContent(
         `<meta name="viewport" content="width=device-width,initial-scale=1"><base href="https://fixture.invalid/"><style>*{box-sizing:border-box}body{margin:0;background:#000;color:#e4e7ec}.club-home{width:100%;max-width:100%;padding:0}${css}</style><div id="root"></div>`
       );
@@ -31,6 +39,37 @@ export function registerLobbyGameSectionsCases(lobbyGameSectionsFixture: () => P
       await expect(cash).toHaveAttribute('aria-expanded', 'false');
       await expect(tournaments).toHaveAttribute('aria-expanded', 'false');
       await expect(page.getByRole('tablist')).toHaveCount(0);
+
+      // The high-specificity streamlined rules must not hide either scene or
+      // put the artwork over the fitted label, even on the narrowest phone.
+      for (const [button, crest, scene] of [
+        [cash, 'cash-spade.webp', 'vegas-strip.webp'],
+        [tournaments, 'mtt.png', 'vegas-fountains.webp'],
+      ] as const) {
+        const paint = await button.evaluate(async (el) => {
+          const label = el.querySelector('.lobby-game-sections__well > span')!;
+          const face = el.getBoundingClientRect();
+          const text = label.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          const images = [...style.backgroundImage.matchAll(/url\(["']?([^"')]+)["']?\)/g)];
+          await Promise.all(
+            images.map(async ([, url]) => {
+              const image = new Image();
+              image.src = url;
+              await image.decode();
+            })
+          );
+          return {
+            art: style.backgroundImage,
+            rim: style.boxShadow,
+            fits: text.left >= face.left + 30 && text.right <= face.right - 2,
+          };
+        });
+        expect(paint.art).toContain(crest);
+        expect(paint.art).toContain(scene);
+        expect(paint.rim).toContain('rgb(163, 178, 190)');
+        expect(paint.fits).toBe(true);
+      }
 
       // Joined Cash Games / Tournaments chrome selector sits on one horizontal row with >=44px targets.
       const cashBox = await cash.boundingBox();
