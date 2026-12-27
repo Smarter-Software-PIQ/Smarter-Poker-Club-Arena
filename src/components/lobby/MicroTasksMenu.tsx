@@ -29,7 +29,9 @@ import {
   queueSavedMicroTask,
   readSavedMicroTaskIds,
   sendPendingSaves,
+  playerMayRateMicroTask,
   submitMicroTaskRating,
+  submitMicroTaskThumb,
   submitMissingDiamondsClaim,
   toggleSavedMicroTaskId,
   type EarnCompletedOffer,
@@ -37,6 +39,7 @@ import {
   type EarnInProgressOffer,
   type EarnOffer,
   type MicroTaskStatusTab,
+  type MicroTaskThumb,
   type PartnerLaunchOutcome,
   effortIsKnown,
   listMicroTasks,
@@ -169,8 +172,10 @@ export default function MicroTasksMenu({
   const [postCreditToast, setPostCreditToast] = useState<{
     offer: EarnCompletedOffer;
     ratedStars: number;
+    ratedThumb: MicroTaskThumb | null;
     ratingFeedback: string;
   } | null>(null);
+  const openedOfferIds = useRef<Set<string>>(new Set());
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const modalRef = useRef<HTMLDivElement | null>(null);
@@ -224,6 +229,7 @@ export default function MicroTasksMenu({
       setPostCreditToast({
         offer: newlyCompleted,
         ratedStars: 0,
+        ratedThumb: null,
         ratingFeedback: '',
       });
     }
@@ -422,6 +428,7 @@ export default function MicroTasksMenu({
   const handleSelectOffer = useCallback(
     async (offer: EarnOffer) => {
       onOfferTap?.();
+      openedOfferIds.current.add(offer.id);
 
       const matchingInProgress =
         feed.inProgressOffers.find((row) => row.id === offer.id || row.offerId === offer.id) ??
@@ -437,6 +444,23 @@ export default function MicroTasksMenu({
       });
     },
     [feed.inProgressOffers, onOfferTap]
+  );
+
+  const finishedOfferIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of feed.completedOffers) {
+      ids.add(item.id);
+    }
+    return ids;
+  }, [feed.completedOffers]);
+
+  const mayRateOffer = useCallback(
+    (offerId: string) =>
+      playerMayRateMicroTask({
+        opened: openedOfferIds.current.has(offerId),
+        finished: finishedOfferIds.has(offerId),
+      }),
+    [finishedOfferIds]
   );
 
   const handleLaunchFromModal = useCallback(
@@ -463,36 +487,43 @@ export default function MicroTasksMenu({
     [drop, userId]
   );
 
-  const handleRateOffer = useCallback(async (offer: EarnOffer, stars: number) => {
-    setRatingBusy(true);
-    setRatingFeedback('');
-    const result = await submitMicroTaskRating(offer, stars);
-    setRatingBusy(false);
-    if (result.ok) {
-      const nextRating = result.rating ?? offer.rating;
-      const nextCount = result.ratingCount ?? offer.ratingCount;
-      setRatingOverrides((prev) => ({
-        ...prev,
-        [offer.id]: { rating: nextRating, ratingCount: nextCount, userRating: stars },
-      }));
-      setModal((current) =>
-        current && current.offer.id === offer.id
-          ? {
-              ...current,
-              offer: {
-                ...current.offer,
-                rating: nextRating,
-                ratingCount: nextCount,
-                userRating: stars,
-              },
-            }
-          : current
-      );
-      setRatingFeedback(`Saved Your ${stars}-Star Rating!`);
-    } else {
-      setRatingFeedback(result.error);
-    }
-  }, []);
+  const handleRateOffer = useCallback(
+    async (offer: EarnOffer, stars: number) => {
+      if (!mayRateOffer(offer.id)) {
+        setRatingFeedback('Open Or Finish This Micro Task Before You Rate It.');
+        return;
+      }
+      setRatingBusy(true);
+      setRatingFeedback('');
+      const result = await submitMicroTaskRating(offer, stars);
+      setRatingBusy(false);
+      if (result.ok) {
+        const nextRating = result.rating ?? offer.rating;
+        const nextCount = result.ratingCount ?? offer.ratingCount;
+        setRatingOverrides((prev) => ({
+          ...prev,
+          [offer.id]: { rating: nextRating, ratingCount: nextCount, userRating: stars },
+        }));
+        setModal((current) =>
+          current && current.offer.id === offer.id
+            ? {
+                ...current,
+                offer: {
+                  ...current.offer,
+                  rating: nextRating,
+                  ratingCount: nextCount,
+                  userRating: stars,
+                },
+              }
+            : current
+        );
+        setRatingFeedback(`Saved Your ${stars}-Star Rating!`);
+      } else {
+        setRatingFeedback(result.error);
+      }
+    },
+    [mayRateOffer]
+  );
 
   const handleOpenInProgressItem = useCallback(
     (item: EarnInProgressOffer) => {
@@ -522,6 +553,7 @@ export default function MicroTasksMenu({
         completed: false,
         blocked: false,
       };
+      openedOfferIds.current.add(matchedOffer.id);
       setClaimFeedback('');
       setRatingFeedback('');
       setModal({
@@ -550,6 +582,14 @@ export default function MicroTasksMenu({
 
   const handleRatePostCreditOffer = useCallback(
     async (completed: EarnCompletedOffer, stars: number) => {
+      if (!mayRateOffer(completed.id) && !finishedOfferIds.has(completed.id)) {
+        setPostCreditToast((current) =>
+          current && current.offer.id === completed.id
+            ? { ...current, ratingFeedback: 'Open Or Finish This Micro Task Before You Rate It.' }
+            : current
+        );
+        return;
+      }
       setRatingBusy(true);
       const result = await submitMicroTaskRating(
         { id: completed.id, provider: completed.provider },
@@ -562,6 +602,32 @@ export default function MicroTasksMenu({
           ...current,
           ratedStars: result.ok ? stars : current.ratedStars,
           ratingFeedback: result.ok ? `Thanks! Saved Your ${stars}-Star Rating.` : result.error,
+        };
+      });
+    },
+    [finishedOfferIds, mayRateOffer]
+  );
+
+  const handleThumbPostCreditOffer = useCallback(
+    async (completed: EarnCompletedOffer, thumb: MicroTaskThumb) => {
+      setRatingBusy(true);
+      const result = await submitMicroTaskThumb(
+        { id: completed.id, provider: completed.provider },
+        thumb
+      );
+      setRatingBusy(false);
+      const stars = thumb === 'up' ? 5 : 1;
+      setPostCreditToast((current) => {
+        if (!current || current.offer.id !== completed.id) return current;
+        return {
+          ...current,
+          ratedThumb: result.ok ? thumb : current.ratedThumb,
+          ratedStars: result.ok ? stars : current.ratedStars,
+          ratingFeedback: result.ok
+            ? thumb === 'up'
+              ? 'Thanks! Saved Your Thumbs Up.'
+              : 'Thanks! Saved Your Thumbs Down.'
+            : result.error,
         };
       });
     },
@@ -643,6 +709,40 @@ export default function MicroTasksMenu({
             </button>
           </div>
           <div className="micro-task-post-credit-toast__actions">
+            <div
+              className="micro-task-post-credit-toast__thumbs"
+              role="group"
+              aria-label={`Quick Rate ${taskWords(postCreditToast.offer.title)}`}
+            >
+              <button
+                type="button"
+                disabled={ratingBusy}
+                aria-label="Thumbs Up"
+                aria-pressed={postCreditToast.ratedThumb === 'up'}
+                className={
+                  postCreditToast.ratedThumb === 'up'
+                    ? 'micro-task-post-credit-toast__thumb micro-task-post-credit-toast__thumb--on'
+                    : 'micro-task-post-credit-toast__thumb'
+                }
+                onClick={() => void handleThumbPostCreditOffer(postCreditToast.offer, 'up')}
+              >
+                Thumbs Up
+              </button>
+              <button
+                type="button"
+                disabled={ratingBusy}
+                aria-label="Thumbs Down"
+                aria-pressed={postCreditToast.ratedThumb === 'down'}
+                className={
+                  postCreditToast.ratedThumb === 'down'
+                    ? 'micro-task-post-credit-toast__thumb micro-task-post-credit-toast__thumb--on'
+                    : 'micro-task-post-credit-toast__thumb'
+                }
+                onClick={() => void handleThumbPostCreditOffer(postCreditToast.offer, 'down')}
+              >
+                Thumbs Down
+              </button>
+            </div>
             <div
               className="micro-task-modal__rating-stars"
               role="group"
@@ -1000,28 +1100,30 @@ export default function MicroTasksMenu({
                       </span>
                     </span>
                   )}
-                  <div
-                    className="micro-task-modal__rating-stars"
-                    role="group"
-                    aria-label="Rate This Micro Task"
-                  >
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <button
-                        key={star}
-                        type="button"
-                        disabled={ratingBusy}
-                        aria-label={`Rate ${star} Stars`}
-                        className={
-                          (modal.offer.userRating ?? 0) >= star
-                            ? 'micro-task-modal__star micro-task-modal__star--on'
-                            : 'micro-task-modal__star'
-                        }
-                        onClick={() => void handleRateOffer(modal.offer, star)}
-                      >
-                        <StarSvg filled={(modal.offer.userRating ?? 0) >= star} size={15} />
-                      </button>
-                    ))}
-                  </div>
+                  {mayRateOffer(modal.offer.id) && (
+                    <div
+                      className="micro-task-modal__rating-stars"
+                      role="group"
+                      aria-label="Rate This Micro Task"
+                    >
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          disabled={ratingBusy}
+                          aria-label={`Rate ${star} Stars`}
+                          className={
+                            (modal.offer.userRating ?? 0) >= star
+                              ? 'micro-task-modal__star micro-task-modal__star--on'
+                              : 'micro-task-modal__star'
+                          }
+                          onClick={() => void handleRateOffer(modal.offer, star)}
+                        >
+                          <StarSvg filled={(modal.offer.userRating ?? 0) >= star} size={15} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {ratingFeedback && <small role="status">{ratingFeedback}</small>}
                 </div>
 

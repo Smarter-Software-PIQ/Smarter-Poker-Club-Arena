@@ -699,6 +699,22 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     // 2. Post-credit "Rate & Next Best Task" toast fires for newly completed offer
     const postToast = screen.getByRole('status', { name: 'Rate And Next Best Task' });
     expect(within(postToast).getByText(/Just Credited Survey/)).toBeTruthy();
+    expect(within(postToast).getByRole('button', { name: 'Thumbs Up' })).toBeTruthy();
+    expect(within(postToast).getByRole('button', { name: 'Thumbs Down' })).toBeTruthy();
+    fireEvent.click(within(postToast).getByRole('button', { name: 'Thumbs Up' }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/offerwall/rate',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            provider: 'offery',
+            offerId: 'offery:newly-paid',
+            thumb: 'up',
+          }),
+        })
+      )
+    );
     fireEvent.click(within(postToast).getByRole('button', { name: 'Rate Completed Task 5 Stars' }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(

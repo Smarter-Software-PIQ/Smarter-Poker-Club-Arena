@@ -1132,6 +1132,31 @@
   gap: 8px;
 }
 
+.micro-task-post-credit-toast__thumbs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.micro-task-post-credit-toast__thumb {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid rgba(134, 218, 255, 0.45);
+  border-radius: 8px;
+  background: #041122;
+  color: #dce5ef;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  cursor: pointer;
+}
+
+.micro-task-post-credit-toast__thumb--on {
+  border-color: #86daff;
+  background: rgba(56, 189, 248, 0.22);
+  color: #86daff;
+}
+
 .micro-task-post-credit-toast__next {
   min-height: 44px;
   padding: 0 12px;
