@@ -261,6 +261,11 @@ jobs:
           echo "::warning::UNKNOWN: production serves $SERVED, not the requested $LIVE_SHA"
           echo "NON-VERDICT: production already serves \`$SERVED\`; that publish's own dispatch proves the celebration." >> "$GITHUB_STEP_SUMMARY"
           echo 'ready=false' >> "$GITHUB_OUTPUT"
+      - name: Align legal terms revision with the served client
+        if: steps.live.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          git checkout "$LIVE_SHA" -- src/components/legal/legalDates.ts
       - name: Install Chromium only
         if: steps.live.outputs.ready == 'true'
         timeout-minutes: 10
@@ -391,6 +396,11 @@ jobs:
           else
             echo 'ready=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Align legal terms revision with the served client
+        if: steps.live.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          git checkout "$LIVE_SHA" -- src/components/legal/legalDates.ts
       - name: Install Chromium only
         if: steps.live.outputs.ready == 'true'
         timeout-minutes: 10
@@ -427,12 +437,27 @@ jobs:
           DESKTOP_TABLE_LAYOUT_CERTIFICATION: '1'
           ENGINE_HEALTH_URL: https://engine.smarter.poker/health
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/desktop-table-layout.json
-        run: >-
-          npx playwright test tests/e2e/production-desktop-table-layout.spec.ts
-          --config=playwright.desktop-table-layout.config.ts --workers=1 --retries=0 --reporter=line,json
-          --output=test-results/desktop-table-layout
+        run: |
+          set +e
+          npx playwright test tests/e2e/production-desktop-table-layout.spec.ts \
+            --config=playwright.desktop-table-layout.config.ts --workers=1 --retries=0 --reporter=line,json \
+            --output=test-results/desktop-table-layout
+          code=$?
+          set -e
+          if [ "$code" = 0 ]; then
+            echo 'verdict=passed' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          SERVED=$(curl -fsS --max-time 20 "https://smarter.poker/hub/club-arena/build-info.json?cb=$(date +%s)" \
+            | node scripts/ci/production-e2e-provenance.mjs build-info) || exit "$code"
+          [ "$SERVED" != "$LIVE_SHA" ] || exit "$code"
+          git fetch --no-tags --filter=blob:none origin main
+          git merge-base --is-ancestor "$LIVE_SHA" "$SERVED" || exit "$code"
+          echo "::warning::UNKNOWN: production moved from $LIVE_SHA to $SERVED during the desktop layout proof"
+          echo "NON-VERDICT: production moved to \`$SERVED\` during this proof; that publish's own dispatch measures the desktop table." >> "$GITHUB_STEP_SUMMARY"
+          echo 'verdict=superseded' >> "$GITHUB_OUTPUT"
       - name: Require at least one measured seat count
-        if: steps.live.outputs.ready == 'true' && steps.measure.outcome != 'skipped'
+        if: steps.live.outputs.ready == 'true' && steps.measure.outputs.verdict == 'passed'
         run: node scripts/ci/assert-e2e-actually-ran.mjs e2e-report/desktop-table-layout.json
       # The full suite's phone cases are replaced by the next publish; this is not.
       - name: Watch a live full ring and six-max table on a phone
@@ -450,12 +475,27 @@ jobs:
           PHONE_TABLE_LAYOUT_CERTIFICATION: '1'
           ENGINE_HEALTH_URL: https://engine.smarter.poker/health
           PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-report/phone-table-layout.json
-        run: >-
-          npx playwright test tests/e2e/production-phone-table-layout.spec.ts
-          --config=playwright.phone-table-layout.config.ts --workers=1 --retries=0 --reporter=line,json
-          --output=test-results/phone-table-layout
+        run: |
+          set +e
+          npx playwright test tests/e2e/production-phone-table-layout.spec.ts \
+            --config=playwright.phone-table-layout.config.ts --workers=1 --retries=0 --reporter=line,json \
+            --output=test-results/phone-table-layout
+          code=$?
+          set -e
+          if [ "$code" = 0 ]; then
+            echo 'verdict=passed' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          SERVED=$(curl -fsS --max-time 20 "https://smarter.poker/hub/club-arena/build-info.json?cb=$(date +%s)" \
+            | node scripts/ci/production-e2e-provenance.mjs build-info) || exit "$code"
+          [ "$SERVED" != "$LIVE_SHA" ] || exit "$code"
+          git fetch --no-tags --filter=blob:none origin main
+          git merge-base --is-ancestor "$LIVE_SHA" "$SERVED" || exit "$code"
+          echo "::warning::UNKNOWN: production moved from $LIVE_SHA to $SERVED during the phone layout proof"
+          echo "NON-VERDICT: production moved to \`$SERVED\` during this proof; that publish's own dispatch watches the phone table." >> "$GITHUB_STEP_SUMMARY"
+          echo 'verdict=superseded' >> "$GITHUB_OUTPUT"
       - name: Require at least one phone table watched
-        if: ${{ !cancelled() && steps.live.outputs.ready == 'true' && steps.phone.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.live.outputs.ready == 'true' && steps.phone.outputs.verdict == 'passed' }}
         run: node scripts/ci/assert-e2e-actually-ran.mjs e2e-report/phone-table-layout.json
       - name: Hard-delete the isolated production E2E spectator
         if: always() && steps.live.outputs.ready == 'true'
