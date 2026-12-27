@@ -28,6 +28,9 @@ SELECT json_build_object(
   'stallFrozenTables', (SELECT coalesce(json_agg(json_build_object(
        'id', t.id, 'table', tb.name, 'status', tb.status, 'handsDealt', tb.hands_dealt,
        'lastHandSecondsAgo', (SELECT round(extract(epoch FROM now() - max(h.created_at))) FROM hand h WHERE h.table_id = t.id),
+       'recovery', (SELECT json_agg(r.said) FROM (
+          SELECT e.event || ': ' || e.detail || ' x' || count(*) AS said FROM public.engine_recovery_events e
+           WHERE e.table_id = t.id GROUP BY e.event, e.detail ORDER BY count(*) DESC LIMIT 5) r),
        'stacks', (SELECT json_agg(s.stack ORDER BY s.seat_number) FROM public.table_seats s
                    WHERE s.table_id = t.id AND s.left_at IS NULL))), '[]'::json)
       FROM open_table t JOIN public.tables tb ON tb.id = t.id

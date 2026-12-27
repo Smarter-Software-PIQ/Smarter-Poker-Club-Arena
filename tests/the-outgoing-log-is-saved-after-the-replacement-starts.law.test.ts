@@ -62,6 +62,8 @@ describe('engine-up starts the replacement before it saves the outgoing log', ()
     expect(retire).toBeGreaterThan(run);
   });
 
+  // Here old logs are removed by their mtime, which no moved clock moves:
+  // scripts/ci/clock-tests.mjs leaves this file out for that reason.
   it('returns from the Docker start receipt even when a subsequent inspection stalls, then keeps the log', () => {
     const sandbox = mkdtempSync(join(tmpdir(), 'engine-up-outgoing-'));
     try {

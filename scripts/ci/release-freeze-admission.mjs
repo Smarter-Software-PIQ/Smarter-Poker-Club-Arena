@@ -71,6 +71,21 @@ export const RELEASE_FREEZE_OVERRIDE_MIN_LENGTH = 20;
 
 const hhmm = ([h, m]) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 
+/**
+ * First instant at or after `fromMs` (minute resolution, DST-aware) where the
+ * nightly release schema freeze no longer holds. Used when a three-hourly
+ * deferral's raw clear time (01:10 America/Chicago) lands inside the 23:45-04:15
+ * nightly freeze so callers never see a misleading 01:10 clear time.
+ */
+function nightlyFreezeClearMs(fromMs) {
+  let t = Math.ceil(fromMs / 60_000) * 60_000;
+  for (let i = 0; i <= 360; i += 1) {
+    if (!inReleaseSchemaFreeze(t)) return t;
+    t += 60_000;
+  }
+  return fromMs;
+}
+
 export function releaseFreezeAdmission({
   nowMs,
   dryRun = false,
@@ -91,28 +106,40 @@ export function releaseFreezeAdmission({
   if (why.length >= RELEASE_FREEZE_OVERRIDE_MIN_LENGTH) {
     return { admit: true, basis: 'outage_override', override: why };
   }
+  const window = `${hhmm(RELEASE_SCHEMA_FREEZE_CHICAGO.from)}-${hhmm(RELEASE_SCHEMA_FREEZE_CHICAGO.until)} America/Chicago`;
   if (cycle) {
+    const continuesIntoFreeze = inReleaseSchemaFreeze(cycle.clearAtMs);
+    const effectiveClearMs = continuesIntoFreeze
+      ? nightlyFreezeClearMs(cycle.clearAtMs)
+      : cycle.clearAtMs;
+    const effectiveClearAt = new Date(effectiveClearMs).toISOString();
+    const effectiveClearLabel = continuesIntoFreeze
+      ? hhmm(RELEASE_SCHEMA_FREEZE_CHICAGO.until)
+      : cycle.clearLabel;
     return {
       admit: false,
       basis: why ? 'override_too_short' : 'inside_cycle_hold',
       cycle: cycle.cycleLabel,
-      clearAt: cycle.clearAt,
+      clearAt: effectiveClearAt,
+      continuesIntoNightlyFreeze: continuesIntoFreeze,
       reason:
         `it is inside the ${cycle.cycleLabel} America/Chicago engine cutover hold (from ` +
         `${THREE_HOURLY_PRE_CUTOFF_DEFER_MINUTES} minutes before the cycle to ` +
         `${THREE_HOURLY_POST_SEAL_CLEAR_MINUTE} minutes after it` +
+        (continuesIntoFreeze
+          ? `, continuing into the nightly release schema freeze (${window})`
+          : '') +
         (cadence === 'unknown'
           ? '; the cutover cadence could not be read, so the hold applies'
           : '') +
         `); an install now makes the copy that cycle's candidate certified on lack it and the cycle ` +
-        `keeps serving. The merge dispatcher sends held files at ${cycle.clearLabel} (${cycle.clearAt}). ` +
+        `keeps serving. The merge dispatcher sends held files at ${effectiveClearLabel} (${effectiveClearAt}). ` +
         `Only an outage that cannot wait installs now, with ` +
         `--release-freeze-override "<at least ${RELEASE_FREEZE_OVERRIDE_MIN_LENGTH} characters naming the outage>"` +
         (why ? ` (the given justification is too short)` : '') +
         '. Nothing was sent.',
     };
   }
-  const window = `${hhmm(RELEASE_SCHEMA_FREEZE_CHICAGO.from)}-${hhmm(RELEASE_SCHEMA_FREEZE_CHICAGO.until)} America/Chicago`;
   return {
     admit: false,
     basis: why ? 'override_too_short' : 'inside_freeze',

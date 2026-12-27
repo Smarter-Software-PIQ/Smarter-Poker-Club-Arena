@@ -43,11 +43,17 @@ afterEach(() => {
   vi.useRealTimers();
   setMaintenanceFrozen(false);
 });
-function field(count: number, fail?: string) {
-  const ids = Array.from(
-    { length: count },
-    (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
-  );
+// Owner, December 26, 2026: 80% of the horses, at random, add on outside a
+// Midway Free Buy. `count` is the horses that drew the add-on, so the load on
+// the break stays the one these cases were written for.
+function field(count: number, failFirst = false) {
+  const ids: string[] = [];
+  for (let i = 0; ids.length < count; i++) {
+    const id = `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+    const draw = createHash('sha256').update(`${id}|${eventId}|addon-participation`).digest();
+    if (draw.readUInt32BE(0) % 1000 < 800) ids.push(id);
+  }
+  const fail = failFirst ? ids[0] : undefined;
   const receipts = new Set<string>();
   const calls: string[] = [];
   const load = { inFlight: 0, max: 0 };
@@ -92,15 +98,7 @@ function field(count: number, fail?: string) {
     receipts.add(id);
     return { data: { success: true }, error: null } as any;
   }) as any);
-  // Owner, October 25, 2026: every seated, funded horse adds on outside a
-  // Midway Free Buy (ruling change from PR #8408's 74% draw, lead-20, Dec 14).
-  // Every participation bucket is selected, so the whole field is expected.
-  const selected = ids.filter(
-    (id) =>
-      createHash('sha256').update(`${id}|${eventId}|addon-participation`).digest().readUInt32BE(0) %
-        1000 <
-      1000
-  );
+  const selected = ids.slice();
   expect(selected).toHaveLength(count);
   return { ids, receipts, calls, selected, load };
 }
@@ -131,7 +129,7 @@ it('serves a 500-player field in bounded admissions inside sixty seconds', async
 it('an ambiguous early player does not starve later identities', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-23T06:30:00Z'));
-  const f = field(100, '00000000-0000-4000-8000-000000000000'),
+  const f = field(100, true),
     m = new Harness();
   for (let i = 0; i < 10; i++) {
     const offered = m.offer();

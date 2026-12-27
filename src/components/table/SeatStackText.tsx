@@ -9,20 +9,15 @@ export function SeatStackText({
   pending,
 }: {
   text: string;
-  /** `text` is what he is all in for, not what he has left: say so beside it. */
+  /** The action replaces the amount for the duration of the all-in. */
   allIn?: boolean;
   className: string;
   pending?: boolean;
 }) {
-  const ref = useFitText<HTMLSpanElement>(allIn ? `all-in ${text}` : text, 1, 0.05);
+  const ref = useFitText<HTMLSpanElement>(text, 1, 0.05);
   return (
     <span className={className} translate="no" aria-busy={!!pending}>
-      <span ref={ref} className="seat__stack-text">
-        {allIn && (
-          <span className="seat__stack-allin">
-            All <span>In</span>{' '}
-          </span>
-        )}
+      <span ref={ref} className={allIn ? 'seat__stack-text seat__stack-allin' : 'seat__stack-text'}>
         {text}
       </span>
     </span>

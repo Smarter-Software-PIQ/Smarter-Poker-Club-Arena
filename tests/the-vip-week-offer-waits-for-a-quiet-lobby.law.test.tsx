@@ -100,13 +100,41 @@ describe('where and when it opens', () => {
     await wait(4_100);
     expect(asked).toHaveBeenCalledWith(
       '/api/store/vip-week-offer',
-      expect.objectContaining({ method: 'POST', headers: { Authorization: 'Bearer token' } })
+      expect.objectContaining({
+        method: 'POST',
+        headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+        // The World Hub keeps the end of a free month from an app that does not say it can draw it.
+        body: JSON.stringify({ shows: ['month_ended'] }),
+      })
     );
     expect(card()?.getAttribute('aria-modal')).toBe('true');
     fireEvent.click(screen.getByText('Not Now'));
     expect(card()).toBeNull();
     await wait(60_000);
     expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('a free month that ended opens the same card, with no week in it', async () => {
+    asked.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        offer: {
+          ...answer,
+          moment: 'month_ended',
+          recap: { rabbitHunts: 0, timeBanks: 0, throwables: 0 },
+        },
+      }),
+    });
+    await lobby();
+    await wait(4_100);
+    const text = plain(card()!.textContent)!;
+    expect(text).toContain('Your Free VIP Month Has Ended');
+    expect(text).toContain('Start VIP For $1');
+    expect(text).not.toMatch(/week/i);
+    fireEvent.click(screen.getByText('Not Now'));
+    await wait(60_000);
+    expect(card()).toBeNull();
   });
 
   it('is one showing across the two lobbies of one page load', async () => {

@@ -875,12 +875,14 @@ export function GameRulesModal({
                     <h3 className="rules-modal__section-title">Cash Button And Blinds</h3>
                     <ul className="rules-modal__bullet-list">
                       <li>
-                        With Three Or More Players, The Button Moves Clockwise Among Eligible
-                        Players, Skipping Empty Seats. New Players Wait For The Big Blind Or Post A
-                        Live Big Blind To Enter, And Cannot Enter On The Button Or Small Blind In An
-                        Established Game. A Sole Eligible Player Keeps The Button Until Other
-                        Players Have Been Dealt In. A New Table Assigns Its First Button; At A New
-                        Heads-Up Table, The First Button Is Drawn At Random.
+                        With Three Or More Players, The Big Blind Moves To The Next Player Every
+                        Hand And The Small Blind And Button Follow It, So Every Player Posts One Big
+                        Blind Each Orbit. The Button Skips Empty Seats And Players Not Yet Dealt In,
+                        And May Stay One Hand When A Player Leaves. New Players Wait For The Big
+                        Blind Or Post A Live Big Blind To Enter, And Cannot Enter On The Button Or
+                        Small Blind In An Established Game. A Sole Eligible Player Keeps The Button
+                        Until Other Players Have Been Dealt In. A New Table Assigns Its First
+                        Button; At A New Heads-Up Table, The First Button Is Drawn At Random.
                       </li>
                       <li>
                         Heads-Up, The Button Posts The Small Blind, Acts First Before The Flop, And

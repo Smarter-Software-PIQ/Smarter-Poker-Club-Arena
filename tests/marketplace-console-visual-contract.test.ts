@@ -297,7 +297,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(diamondsCss).not.toContain('club-utility-shell.webp');
     expect(diamondsCss).toContain('chrome-stat.webp');
     expect(marketplaceCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
-    expect(marketplaceCss).toContain('outline: 1px solid #51799f');
+    expect(marketplaceCss).toContain('outline: 2px solid #a3b2be');
     expect(marketplaceCss).toContain('border-radius: 10px');
     expect(marketplaceCss).not.toContain('wallet-row-shell-e7964bb1791f.webp');
 
@@ -305,7 +305,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(marketplaceCss).toContain('chrome-active.webp');
     expect(marketplaceCss).not.toContain('border-left: 3px');
     expect(diamondsCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
-    expect(diamondsCss).toContain('outline: 1px solid #51799f');
+    expect(diamondsCss).toContain('outline: 2px solid #a3b2be');
     expect(diamondsCss).toContain('border-radius: 10px');
     expect(diamondsCss).not.toContain('border-left:');
     expect(marketplaceCss).toContain('linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89)');
@@ -364,7 +364,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(pageCss).not.toContain('wallet-row-shell-e7964bb1791f.webp');
     expect(pageCss).toContain('chrome-stat.webp');
     expect(pageCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
-    expect(pageCss).toContain('outline: 1px solid #51799f');
+    expect(pageCss).toContain('outline: 2px solid #a3b2be');
     expect(pageCss).toContain('border-radius: 10px');
     expect(pageCss).toContain('linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89)');
     expect(pageCss).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
@@ -386,7 +386,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(topUpCss).toContain('linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89)');
     expect(topUpCss).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
     expect(topUpCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
-    expect(topUpCss).toContain('outline: 1px solid #51799f');
+    expect(topUpCss).toContain('outline: 2px solid #a3b2be');
     expect(topUpCss).toContain('border-radius: 10px');
     expect(topUpCss).not.toContain('club-utility-shell.webp');
     expect(topUpCss).toContain('chrome-stat.webp');
@@ -424,7 +424,7 @@ describe('Marketplace Console Visual Contract', () => {
     expect(toast).toContain('className="toast__close-label"');
     expect(toastCss).toContain('body.marketplace-color-scope .toast');
     expect(toastCss).toContain('linear-gradient(145deg, #0c2b4d, #03132c 68%)');
-    expect(toastCss).toContain('outline: 1px solid #51799f');
+    expect(toastCss).toContain('outline: 2px solid #a3b2be');
     expect(toastCss).toContain('border-radius: 10px');
     expect(toastCss).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
     expect(toastCss).toMatch(
@@ -473,5 +473,51 @@ describe('Marketplace Console Visual Contract', () => {
     expect(css).not.toContain(':hover');
     expect(css).not.toMatch(/#4ade80|#22c55e|#15803d|rgba\(74,\s*222,\s*128/i);
     expect(css).not.toMatch(/prefers-reduced-motion[\s\S]*animation:\s*none/i);
+  });
+});
+
+describe('Arena storefront artwork coverage', () => {
+  it('pairs a vault scene with a sapphire, keeping Diamond Spins artwork out of the store', () => {
+    const tab = text('src/pages/marketplace/DiamondsTab.module.css');
+    expect(tab).not.toContain('diamond-showcase.webp');
+    for (const asset of [
+      'images/wallet/value-vault-hero-v1.webp',
+      'assets/diamond-spins/mines-cut-sapphire-v2.webp',
+    ]) {
+      expect(tab).toContain(asset);
+      expect(existsSync(resolve(root, 'public', asset))).toBe(true);
+    }
+  });
+
+  it('resolves a distinct illustration for every VIP perk and paid feature', () => {
+    const source = text('src/pages/VIPPage.tsx');
+    const perks = source.slice(
+      source.indexOf('const membershipPerks'),
+      source.indexOf('// VIP entrance animation')
+    );
+    const ids = [...perks.matchAll(/id: '([\w-]+)'/g)];
+    const art = [...perks.matchAll(/artworkSrc: ([^,]+),/g)].map((match) => match[1]);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(art).size).toBe(ids.length);
+    for (const [, path] of source.matchAll(/\$\{MEDIA_BASE\}([^\s`]+\.webp)`/g)) {
+      expect(existsSync(resolve(root, 'public', path)), path).toBe(true);
+    }
+    expect(source.match(/panoramaSrc=\{vipPanorama\}/g)).toHaveLength(2);
+    expect(source).toContain('chrome-arena-mtt-v1/deepstack-opt-v1.webp');
+    const inventory = source.slice(
+      source.indexOf('const FEATURE_ART:'),
+      source.indexOf('const formatFeatureName')
+    );
+    for (const feature of [
+      'rabbit_hunt',
+      'time_bank_seconds',
+      'throwable',
+      'emoji_pack',
+      'tag_pack',
+      'all_in_squeeze',
+    ]) {
+      expect(inventory).toContain(feature + ':');
+    }
+    expect(source).toContain('FEATURE_ART[feature as keyof typeof FEATURE_ART]');
   });
 });

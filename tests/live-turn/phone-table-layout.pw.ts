@@ -1401,13 +1401,11 @@ test.describe('the action pill', () => {
       const fold = await paint('.pre-action-btn.fold');
       const call = await paint('.pre-action-btn.call');
       /* Dan 2026-12-13: Fold is red, Call is green and Call Any is blue (the
-         cobalt gradient's own colour). Same art, size and weight on all three. */
+         chassis art's own colour). Same art, size and weight on all three. */
       expect(await paint('.pre-action-btn.call-any')).toEqual({ ...call, filter: 'none' });
       expect(call.filter).toBe('hue-rotate(265deg)');
       expect(fold.filter).toBe('hue-rotate(130deg)');
-      expect(fold.art).toBe(
-        'linear-gradient(rgb(21, 120, 226), rgb(0, 74, 182) 56%, rgb(4, 59, 137))'
-      );
+      expect(fold.art).toContain('chassis-opt-v1.webp');
       expect(Number.parseFloat(fold.size)).toBeGreaterThanOrEqual(24);
       engine.giveHeroTurn();
       await expect(pre).toHaveCount(0);
@@ -2033,16 +2031,16 @@ test.describe('a bet reads as the player who made it', () => {
             await expect(page.locator('.seat__bet-chips')).toHaveCount(1);
             engine.street({ [before]: { bet: 5 }, [seat]: { bet: 34, allIn: true } }, before);
             await expect(page.locator('.seat__allin-puck')).toHaveCount(1);
-            await page.waitForTimeout(700);
-            await settled(`seat ${seat} all in over seat ${before}'s blind`);
-            // And his own plate says so, wherever his chips had to stand.
+            // No call or runout has arrived. The stack is already replaced.
             const plate = page.locator('.seat__info:has(.seat__stack-allin)');
             await expect(plate).toHaveCount(1);
-            await expect(plate.locator('.seat__stack')).toContainText('34');
+            expect(await plate.locator('.seat__stack').textContent()).toBe('ALL IN');
+            await page.waitForTimeout(700);
+            await settled(`seat ${seat} all in over seat ${before}'s blind`);
             const grown = await heights();
             expect(
               Math.max(...grown.map((height, i) => Math.abs(height - rest[i]))),
-              'the tag never makes a plate taller'
+              `the tag never makes a plate taller (seat ${seat}, before ${rest}, after ${grown})`
             ).toBeLessThanOrEqual(0.5);
             if (process.env.PHONE_LAYOUT_SHOTS)
               await page.screenshot({

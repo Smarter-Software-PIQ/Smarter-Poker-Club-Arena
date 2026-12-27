@@ -50,6 +50,7 @@ beforeAll(() => {
   now.migrate('_promo_notices_say_what_the_cashier_will_do.sql');
   now.migrate(RULE);
   now.migrate(DOORS);
+  now.migrate('_agents_move_their_own_nonpromo_chips_without_cashout.sql');
   now.play(`create or replace function side(l text, a numeric) returns text language plpgsql as $$ begin
       begin
         update club_members set chip_balance = chip_balance - a where user_id = lu(l);
@@ -169,6 +170,42 @@ describe('every other way out of the wallet', () => {
     now.play(`select smarter_private.promo_cashout_next_words(cl(),lu('${who}'));`);
 
   beforeEach(() => inForce(`now()-interval '1 minute'`));
+
+  it.each(['agent', 'super_agent', 'sub_agent'])(
+    'moves only the nonpromo cents for %s without a cashout',
+    (role) => {
+      const who = 'own_' + role;
+      now.play(`select l_new('${who}',1); update club_members set role='${role}' where user_id=lu('${who}');
+      select l_promo('${who}',25);
+      update club_members set chip_balance=chip_balance+1125.13 where user_id=lu('${who}');`);
+      expect(
+        now.play(`begin;
+      create or replace function auth.uid() returns uuid language sql as $$select lu('${who}')$$;
+      create or replace function fn_club_bank_role(uuid) returns text language sql as $$select '${role}'::text$$;
+      select fn_cashier_recipient_wallet_balances(cl(),array[lu('${who}')])->0->>'agent_transferable';
+      rollback;`)
+      ).toBe('1125.13');
+      expect(side(who, 1125.14)).toContain(
+        "25.00 are promo chips that can't be moved to another wallet."
+      );
+      expect(now.play(`select bal('${who}');`)).toBe('1150.13');
+      expect(side(who, 1125.13)).toBe('ALLOWED');
+      expect(now.play(`select bal('${who}');`)).toBe('25.00');
+      expect(now.play(`select count(*) from cashout_requests where player_id=lu('${who}');`)).toBe(
+        '0'
+      );
+    }
+  );
+
+  it('keeps fresh agent funds transferable after losing previously unlocked chips', () => {
+    now.play(`${finished('lost', 20)}
+      update club_members set role='agent' where user_id=lu('lost');
+      select l_buy('lost','small',15); select l_hand('lost','small',15,-15); select l_leave('lost','small');
+      select l_dep('lost',10.13,'agent_send','self');`);
+    expect(side('lost', 10.14)).toContain('5.00 are promo chips');
+    expect(side('lost', 10.13)).toBe('ALLOWED');
+    expect(side('lost', 0.01)).toContain('5.00 are promo chips');
+  });
 
   it('changes nothing before the day the Terms name', () => {
     inForce(`now()+interval '1 day'`);

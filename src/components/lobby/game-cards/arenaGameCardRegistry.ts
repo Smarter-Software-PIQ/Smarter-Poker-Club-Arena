@@ -186,41 +186,41 @@ const mttV1 = skin(
   'mtt',
   'shark-mtt-v1',
   'Shark MTT V1 - Draft',
-  presentation('mtt', 'desktop', 'mtt/desktop.png', '754 / 944', 360),
-  presentation('mtt', 'mobile', 'mtt/mobile.png', '754 / 944', 280)
+  presentation('mtt', 'desktop', 'cobalt-board-v1.svg', '754 / 944', 360),
+  presentation('mtt', 'mobile', 'cobalt-board-v1.svg', '754 / 944', 280)
 );
 const mttV2 = skin(
   'mtt',
   'shark-mtt-v2',
   'Shark MTT V2 - Premium Approved',
-  presentation('mtt', 'desktop', 'mtt/cash-style-v3/chassis-opt-v1.webp', '1086 / 1448', 360, 'v2'),
-  presentation('mtt', 'mobile', 'mtt/cash-style-v3/chassis-opt-v1.webp', '1086 / 1448', 280, 'v4'),
+  presentation('mtt', 'desktop', 'mtt/cash-style-v3/cobalt-v1.svg', '1086 / 1448', 360, 'v2'),
+  presentation('mtt', 'mobile', 'mtt/cash-style-v3/cobalt-v1.svg', '1086 / 1448', 280, 'v4'),
   'approved'
 );
 const nlhV1 = skin(
   'nlh',
   'shark-nlh-v1',
   'Shark NLH V1 - Draft',
-  presentation('nlh', 'desktop', 'nlh/desktop.png', '722 / 930', 360),
-  presentation('nlh', 'mobile', 'nlh/mobile.png', '754 / 823', 280)
+  presentation('nlh', 'desktop', 'cobalt-board-v1.svg', '722 / 930', 360),
+  presentation('nlh', 'mobile', 'cobalt-board-v1.svg', '754 / 823', 280)
 );
 const nlhV2 = skin(
   'nlh',
   'shark-nlh-v2',
   'Shark NLH V2 - Premium Approved',
-  presentation('nlh', 'desktop', 'nlh/shell-desktop-v2.webp', '1109 / 1418', 360, 'v2'),
-  presentation('nlh', 'mobile', 'nlh/shell-mobile-v4-reference-clean.png', '1 / 1', 280, 'v4'),
+  presentation('nlh', 'desktop', 'cobalt-board-v1.svg', '1109 / 1418', 360, 'v2'),
+  presentation('nlh', 'mobile', 'cobalt-board-v1.svg', '1 / 1', 280, 'v4'),
   'approved'
 );
 const nlhPremiumV1 = skin(
   'nlh',
   'spade-nlh-premium-v1',
   'Spade NLH Premium V1 - Approved',
-  presentation('nlh', 'desktop', 'nlh/shell-desktop-v2.webp', '1109 / 1418', 360, 'v2'),
+  presentation('nlh', 'desktop', 'cobalt-board-v1.svg', '1109 / 1418', 360, 'v2'),
   presentation(
     'nlh',
     'mobile',
-    'nlh/spade-nlh-premium-v1/chassis-alpha-v2-opt-v1.webp',
+    'nlh/spade-nlh-premium-v1/cobalt-v1.svg',
     '1101 / 1429',
     280,
     'premium-v1'
@@ -231,37 +231,23 @@ const nlhTallV2 = skin(
   'nlh',
   'shark-nlh-tall-v2',
   'Shark NLH Tall Reference V2',
-  presentation('nlh', 'desktop', 'nlh/shell-desktop-v2.webp', '1109 / 1418', 360, 'v2'),
-  presentation(
-    'nlh',
-    'mobile',
-    'nlh/shell-mobile-v4-tall-reference.png',
-    '1099 / 1431',
-    280,
-    'v4-tall'
-  ),
+  presentation('nlh', 'desktop', 'cobalt-board-v1.svg', '1109 / 1418', 360, 'v2'),
+  presentation('nlh', 'mobile', 'cobalt-board-v1.svg', '1099 / 1431', 280, 'v4-tall'),
   'approved'
 );
 const ploV1 = skin(
   'plo',
   'shark-plo-v1',
   'Shark PLO V1 - Draft',
-  presentation('plo', 'desktop', 'plo/desktop.png', '706 / 856', 360),
-  presentation('plo', 'mobile', 'plo/mobile.png', '754 / 944', 280)
+  presentation('plo', 'desktop', 'cobalt-board-v1.svg', '706 / 856', 360),
+  presentation('plo', 'mobile', 'cobalt-board-v1.svg', '754 / 944', 280)
 );
 const ploV2 = skin(
   'plo',
   'shark-plo-v2',
   'Shark PLO V2 - Premium Approved',
-  presentation('plo', 'desktop', 'plo/shell-desktop-v2.webp', '1148 / 1370', 360, 'v2'),
-  presentation(
-    'plo',
-    'mobile',
-    'plo/shell-mobile-v4-reference-clean.png',
-    '1117 / 1408',
-    280,
-    'v4'
-  ),
+  presentation('plo', 'desktop', 'cobalt-board-v1.svg', '1148 / 1370', 360, 'v2'),
+  presentation('plo', 'mobile', 'cobalt-board-v1.svg', '1117 / 1408', 280, 'v4'),
   'approved'
 );
 /* THE FOUR-BAY OMAHA CONSOLE (Dan 2026-09-03): every PLO / PLO5 / PLO6 / PLO8
@@ -272,8 +258,8 @@ const ploFourBayV1 = skin(
   'plo',
   'shark-plo-four-bay-v1',
   'Shark PLO Four-Bay V1 - Layered',
-  presentation('plo', 'desktop', 'plo/shell-desktop-v2.webp', '1148 / 1370', 360, 'v2'),
-  presentation('plo', 'mobile', 'plo/shark-four-bay-v1/chassis.png', '1 / 1', 280, 'four-bay-v1'),
+  presentation('plo', 'desktop', 'cobalt-board-v1.svg', '1148 / 1370', 360, 'v2'),
+  presentation('plo', 'mobile', 'plo/shark-four-bay-v1/cobalt-v1.svg', '1 / 1', 280, 'four-bay-v1'),
   'approved'
 );
 /* Dan 2026-09-04: "THE TOPS OF THE PLO FRAMES ARE DISTORTED, USE THIS NEW
@@ -283,11 +269,11 @@ const spadePloV1 = skin(
   'plo',
   'spade-plo-premium-v1',
   'Spade PLO Premium V1 - Approved',
-  presentation('plo', 'desktop', 'plo/shell-desktop-v2.webp', '1148 / 1370', 360, 'v2'),
+  presentation('plo', 'desktop', 'cobalt-board-v1.svg', '1148 / 1370', 360, 'v2'),
   presentation(
     'plo',
     'mobile',
-    'plo/spade-plo-premium-v1/chassis-5df05c9d8f72.png',
+    'plo/spade-plo-premium-v1/cobalt-v1.svg',
     '1177 / 1337',
     280,
     'spade-premium-v1'
@@ -298,22 +284,15 @@ const spinsV1 = skin(
   'spins',
   'shark-spins-v1',
   'Shark Spins V1 - Draft',
-  presentation('spins', 'desktop', 'spins/desktop.png', '754 / 944', 360),
-  presentation('spins', 'mobile', 'spins/mobile.png', '754 / 944', 280)
+  presentation('spins', 'desktop', 'cobalt-board-v1.svg', '754 / 944', 360),
+  presentation('spins', 'mobile', 'cobalt-board-v1.svg', '754 / 944', 280)
 );
 const spinsV2 = skin(
   'spins',
   'shark-spins-v2',
   'Shark Spins V2 - Premium Approved',
-  presentation('spins', 'desktop', 'spins/shell-desktop-v2.webp', '1111 / 1416', 360, 'v2'),
-  presentation(
-    'spins',
-    'mobile',
-    'spins/shell-mobile-v4-reference-clean.png',
-    '1122 / 1402',
-    280,
-    'v4'
-  ),
+  presentation('spins', 'desktop', 'cobalt-board-v1.svg', '1111 / 1416', 360, 'v2'),
+  presentation('spins', 'mobile', 'cobalt-board-v1.svg', '1122 / 1402', 280, 'v4'),
   'approved'
 );
 /* The approved Spins master, dynamic words lifted out (SpinsPremiumCard.tsx). */
@@ -321,11 +300,11 @@ const spinsPremiumV1 = skin(
   'spins',
   'shark-spins-premium-v1',
   'Shark Spins Premium V1 - Layered',
-  presentation('spins', 'desktop', 'spins/shell-desktop-v2.webp', '1111 / 1416', 360, 'v2'),
+  presentation('spins', 'desktop', 'cobalt-board-v1.svg', '1111 / 1416', 360, 'v2'),
   presentation(
     'spins',
     'mobile',
-    'spins/shark-spins-premium-v1/chassis.png',
+    'spins/shark-spins-premium-v1/cobalt-v1.svg',
     '734 / 949',
     280,
     'premium-v1'
@@ -336,22 +315,15 @@ const headsUpV1 = skin(
   'heads-up',
   'shark-headsup-v1',
   'Shark Heads-Up V1 - Draft',
-  presentation('heads-up', 'desktop', 'heads-up/desktop.png', '754 / 944', 360),
-  presentation('heads-up', 'mobile', 'heads-up/mobile.png', '754 / 944', 280)
+  presentation('heads-up', 'desktop', 'cobalt-board-v1.svg', '754 / 944', 360),
+  presentation('heads-up', 'mobile', 'cobalt-board-v1.svg', '754 / 944', 280)
 );
 const headsUpV2 = skin(
   'heads-up',
   'shark-headsup-v2',
   'Shark Heads-Up V2 - Premium Approved',
-  presentation('heads-up', 'desktop', 'heads-up/shell-desktop-v2.webp', '1085 / 1450', 360, 'v2'),
-  presentation(
-    'heads-up',
-    'mobile',
-    'heads-up/shell-mobile-v4-reference-clean.png',
-    '1087 / 1447',
-    280,
-    'v4'
-  ),
+  presentation('heads-up', 'desktop', 'cobalt-board-v1.svg', '1085 / 1450', 360, 'v2'),
+  presentation('heads-up', 'mobile', 'cobalt-board-v1.svg', '1087 / 1447', 280, 'v4'),
   'approved'
 );
 
@@ -360,11 +332,11 @@ const headsUpPremiumV1 = skin(
   'heads-up',
   'shark-headsup-premium-v1',
   'Shark Heads-Up Premium V1 - Layered',
-  presentation('heads-up', 'desktop', 'heads-up/shell-desktop-v2.webp', '1085 / 1450', 360, 'v2'),
+  presentation('heads-up', 'desktop', 'cobalt-board-v1.svg', '1085 / 1450', 360, 'v2'),
   presentation(
     'heads-up',
     'mobile',
-    'heads-up/shark-headsup-premium-v1/chassis.png',
+    'heads-up/shark-headsup-premium-v1/cobalt-v1.svg',
     '733 / 979',
     280,
     'premium-v1'

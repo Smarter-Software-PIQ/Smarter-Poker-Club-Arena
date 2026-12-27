@@ -162,7 +162,7 @@ export interface PromoAuditExportPayload {
 export interface PromoCampaignPreset {
   profitMultiplier: number;
   principalMultiplier: number;
-  expiryDays: number;
+  expiryDays: number | null;
   source: 'club' | 'union' | 'union_default' | 'standard_default';
 }
 
@@ -214,7 +214,7 @@ export function promoPresetRefusalText(reason: string): string {
     case 'principal_below_profit':
       return 'Principal Multiplier Must Be Greater Than Or Equal To Profit Multiplier.';
     case 'invalid_expiry_days':
-      return 'Expiry Window Must Be Between 7 And 90 Days.';
+      return 'Promo Chips Do Not Expire.';
     default:
       return 'Promo Campaign Preset Could Not Be Saved.';
   }
@@ -722,7 +722,7 @@ function parsePresetsPayload(
     presets[key] = {
       profitMultiplier: finiteNumber(p.profit_multiplier, 2),
       principalMultiplier: finiteNumber(p.principal_multiplier, 4),
-      expiryDays: countInt(p.expiry_days) || 30,
+      expiryDays: p.expiry_days == null ? null : countInt(p.expiry_days) || null,
       source: src,
     };
   }
@@ -760,7 +760,7 @@ export async function savePromoCampaignPreset(
   presetKey: string,
   profitMultiplier: number,
   principalMultiplier: number,
-  expiryDays: number
+  expiryDays: number | null = null
 ): Promise<
   | { ok: true; snapshot: PromoCampaignPresetsSnapshot }
   | { ok: false; reason: string; error: string }

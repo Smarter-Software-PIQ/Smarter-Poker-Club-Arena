@@ -18,10 +18,10 @@ export const TERMS_LAST_UPDATED = 'December 26, 2026';
 
 /**
  * Exact rendered Terms revision acknowledged by the canonical acceptance endpoint. Its date only
- * puts revisions in order (coversPublishedTerms), so it is later than the one before it, which
- * was stamped December 27 on December 26. The date players read is the one above.
+ * puts revisions in order (coversPublishedTerms), so it is later than the one before it
+ * (2026-12-28-c47fc49f60793053). The date players read is the one above.
  */
-export const TERMS_REVISION = '2026-12-28-c47fc49f60793053';
+export const TERMS_REVISION = '2026-12-29-ca4c1f3f27a805e6';
 
 const REVISION_FORM = /^(\d{4}-\d{2}-\d{2})-[0-9a-f]{16}$/;
 

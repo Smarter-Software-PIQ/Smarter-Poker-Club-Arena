@@ -54,12 +54,26 @@ export const F06_LANE_ROLE = 'engine_lightning_lane';
 export const F06_LANE_SQL =
   'SELECT smarter_private.fn_engine_f06_lane($1::text,$2::jsonb,$3::jsonb) AS result';
 
+/* A DATABASE CONNECTION IS NOT KEPT FOR EVER (2026-12-26). Every connection holds
+   what it has planned and looked up, and never gives it back: about 150 to 250 MB
+   on production. PostgREST's 40 are renewed every ten minutes for that reason
+   (cron 477, after the October 3 out-of-memory stops). These lanes added up to 20
+   more that nothing renewed; the pooler kept them across engine releases, some for
+   seven hours. On December 26 at 9:30:42 PM Chicago the server had 1.2 GB of 33
+   left and its swap was full, and at 9:31:33 PM the whole database stood still for
+   37 seconds. So each connection ends itself between two calls, five to ten minutes
+   after the lane first used it, one at a time. It has to be ended in the database:
+   closing our side only hands it back to the pooler. */
+export const LANE_CONNECTION_LIFE_MS = 600_000;
+export const LANE_RETIRE_SQL = 'SELECT pg_terminate_backend(pg_backend_pid())';
+const LANE_RETIRE_MAX_MS = 2_000;
+
 const DB_TIMEOUT_MS = resolveClientTimeoutMs();
 
 /* The money lane (2026-12-26, ./supabase/moneyLane.ts). The login may open 24
-   connections: 6 Lightning, 8 F06, 6 here. An idle connection is kept half an
-   hour, not two minutes: what a purchase saves is the planning a warm
-   connection has already done. */
+   connections: 6 Lightning, 8 F06, 6 here. An idle connection is not
+   dropped after two minutes: what a purchase saves is the planning a warm
+   connection has already done. LANE_CONNECTION_LIFE_MS ends it all the same. */
 export const MONEY_LANE_POOL_MAX = 6;
 export const MONEY_LANE_ACQUIRE_MS = 50;
 export const MONEY_LANE_IDLE_TIMEOUT_MS = 1_800_000;
@@ -245,6 +259,9 @@ function createSharedPgLane<
   let rolledBack = 0;
   let unknown = 0;
   let admissionRefused = 0;
+  let retired = 0;
+  let retiring = false;
+  const endsAt = new WeakMap<LightningLaneClient, number>();
   const log = deps.log ?? ((line: string) => console.log(line));
   const safeLog = (msg: string) => {
     try {
@@ -345,6 +362,38 @@ function createSharedPgLane<
       }
     })();
     return starting;
+  }
+
+  /** Is this connection due? Its end is drawn when it is first seen, so they never fall together. */
+  function isSpent(client: LightningLaneClient): boolean {
+    const due = endsAt.get(client);
+    if (due !== undefined) return Date.now() >= due;
+    endsAt.set(client, Date.now() + LANE_CONNECTION_LIFE_MS * (0.5 + Math.random() / 2));
+    return false;
+  }
+
+  /** End a connection whose call is already answered, then open its successor. Never rejects. */
+  async function retire(client: LightningLaneClient, from: LightningLanePool): Promise<void> {
+    retiring = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      // The database cuts the line instead of answering, so an error here is the success.
+      await Promise.race([
+        client.query(LANE_RETIRE_SQL).catch(() => undefined),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, LANE_RETIRE_MAX_MS);
+          timer.unref?.();
+        }),
+      ]);
+      retired++;
+      client.release(true);
+      if (!stopped && pool === from) (await from.connect()).release();
+    } catch {
+      /* no successor yet: the next call opens one */
+    } finally {
+      if (timer) clearTimeout(timer);
+      retiring = false;
+    }
   }
 
   function disable(reason: string): void {
@@ -471,14 +520,22 @@ function createSharedPgLane<
         return null;
       }
       unknown++;
-      safeLog(`[${cfg.tag}] ${fn} outcome unknown; reported as a transport failure`);
+      // The reason, never the values: a SQLSTATE is five characters, and our own words are fixed.
+      const why = hasSqlState(error)
+        ? `database code ${(error as { code: string }).code}`
+        : error instanceof Error && /^lane_[a-z_]+$/.test(error.message)
+          ? error.message
+          : 'connection lost';
+      safeLog(`[${cfg.tag}] ${fn} outcome unknown (${why}); reported as a transport failure`);
       return { data: null, error: cfg.unknownErr } as TResult;
     } finally {
       admitted = false;
       if (acquireTimer) clearTimeout(acquireTimer);
       if (requestTimer) clearTimeout(requestTimer);
-      client?.release(destroy);
       active--;
+      if (client && !destroy && isSpent(client) && !retiring && !stopped && pool === selected)
+        void retire(client, selected);
+      else client?.release(destroy);
     }
   }
 
@@ -505,6 +562,7 @@ function createSharedPgLane<
       rolledBack,
       unknown,
       admissionRefused,
+      retired,
     };
   }
 
@@ -517,6 +575,7 @@ function createSharedPgLane<
       ['rolled_back_total', 'counter', rolledBack],
       ['unknown_total', 'counter', unknown],
       ['admission_refused_total', 'counter', admissionRefused],
+      ['retired_total', 'counter', retired],
     ];
     return [
       `# TYPE ${cfg.readyMetricName} gauge`,

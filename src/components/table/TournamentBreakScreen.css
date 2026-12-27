@@ -21,23 +21,6 @@
   max-height: 100%;
   min-height: 0;
 }
-.break-screen__frame > .tournament-cobalt__chrome--break {
-  background:
-    linear-gradient(180deg, #01112955, #041630 100%),
-    url('/images/final-table-stage.webp') center 68% / cover no-repeat;
-  background-size:
-    100% 100%,
-    100% clamp(66px, 19cqw, 100px);
-  background-position:
-    top,
-    center top;
-  background-color: #041630;
-}
-.break-screen__minimized .tournament-cobalt__chrome--break {
-  background:
-    url('/rewards/daily-v2/legacy/Time-Bank.webp') 5% center / 22% auto no-repeat,
-    radial-gradient(ellipse at left, #104479, #02132b 80%);
-}
 .break-screen__content {
   position: relative;
   display: flex;
@@ -64,12 +47,12 @@
   width: 56.5%;
 }
 .break-screen__brand .tournament-cobalt__header-art {
-  height: 1px;
+  height: 3cqw;
 }
 .break-screen__header {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 12cqw minmax(0, 1fr) auto;
   align-items: center;
   gap: 2cqw;
   padding-block: 1.6cqw 1.4cqw;
@@ -80,10 +63,10 @@
   margin: 0;
   color: var(--cobalt-text, #f4f7fb);
   font:
-    800 clamp(25px, 8cqw, 44px)/1.05 'Roboto Condensed',
+    800 clamp(20px, 6.7cqw, 36px)/1.05 'Roboto Condensed',
     Inter,
     sans-serif;
-  text-shadow: 0 1px #050607;
+  text-shadow: 0 2px 2px #050607;
   overflow-wrap: anywhere;
 }
 .break-screen__body {
@@ -539,9 +522,12 @@
 .break-screen__quick-link {
   min-height: 32px;
   padding: 4px 10px;
-  border: 1px solid rgb(51 218 239 / 38%);
+  border: 1px solid #a3b2be;
   border-radius: 6px;
-  background: rgb(9 22 38 / 82%);
+  background: linear-gradient(#152639, #06111e 65%);
+  box-shadow:
+    inset 0 2px 4px rgb(116 223 255 / 20%),
+    0 2px 3px #050607;
   color: var(--cobalt-text, #f4f7fb);
   font:
     700 clamp(11px, 3cqw, 13px)/1.1 'Roboto Condensed',
@@ -676,14 +662,21 @@
   z-index: 70;
 }
 .break-screen__mini-face {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 22cqw minmax(0, 1fr);
+  justify-items: center;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 1.6cqw;
-  padding: 5cqw 4cqw 5cqw 27cqw;
+  padding: max(17px, 6cqw) max(18px, 7cqw) max(20px, 7cqw);
   text-align: center;
 }
+.break-screen__mini-face > * {
+  grid-column: 2;
+}
 .break-screen__mini-face .break-screen__brand {
+  grid-column: 1 / -1;
+  grid-row: 1;
   width: 100%;
   min-height: 0;
   margin-bottom: 0.5cqw;
@@ -854,4 +847,48 @@
   .break-screen__progress path:last-child {
     stroke: Highlight !important;
   }
+}
+
+/* Keep each emblem inside the existing Cobalt glass. The live header and
+   clock own their space even when a translated or custom title wraps. */
+.break-screen[data-break-art],
+.break-screen__minimized[data-break-art] {
+  --break-emblem: url('/rewards/daily-v2/legacy/Time-Bank.webp');
+}
+.break-screen[data-break-art='extended'],
+.break-screen__minimized[data-break-art='extended'] {
+  --break-emblem: url('/rewards/daily-v2/watch.webp');
+}
+.break-screen[data-break-art='addon'],
+.break-screen__minimized[data-break-art='addon'] {
+  --break-emblem: url('/game-card-icons/rebuy-addon-chip-stack-v1.webp');
+}
+.break-screen__minimized[data-break-art='hand'] {
+  --break-emblem: url('/rewards/daily-v2/cobaltdeck.webp');
+}
+.break-screen__header::before,
+.break-screen__mini-face::before {
+  content: '';
+  background: var(--break-emblem) center / contain no-repeat;
+  filter: drop-shadow(0 3px 3px #050607);
+  pointer-events: none;
+}
+.break-screen__header::before {
+  height: 12cqw;
+}
+.break-screen__mini-face::before {
+  width: 100%;
+  height: 22cqw;
+  grid-column: 1;
+  grid-row: 2 / span 2;
+  align-self: end;
+}
+.break-screen__stats,
+.break-screen__resumption {
+  background: radial-gradient(ellipse at 50% 0%, rgb(69 173 255 / 18%), transparent 78%);
+}
+.break-screen__view-table,
+.break-screen__addon-btn,
+.break-screen__waiting {
+  text-shadow: 0 2px 2px #050607;
 }

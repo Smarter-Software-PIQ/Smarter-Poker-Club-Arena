@@ -940,21 +940,23 @@ export default function StoreTab({
             const soldOut = blocked === 'sold_out';
             const onSale = isOnSale(item);
             const buyLabel =
-              blocked === 'owned'
-                ? 'Owned'
-                : blocked === 'sold_out'
-                  ? 'Sold Out'
-                  : blocked === 'not_yet'
-                    ? 'Not Yet Available'
-                    : blocked === 'ended'
-                      ? 'Ended'
-                      : blocked === 'limit_reached'
-                        ? 'Limit Reached'
-                        : blocked === 'unavailable'
-                          ? 'Unavailable'
-                          : stackable && alreadyOwned
-                            ? 'Buy Again'
-                            : 'Buy';
+              blocked === 'included'
+                ? 'Included With Lifetime VIP'
+                : blocked === 'owned'
+                  ? 'Owned'
+                  : blocked === 'sold_out'
+                    ? 'Sold Out'
+                    : blocked === 'not_yet'
+                      ? 'Not Yet Available'
+                      : blocked === 'ended'
+                        ? 'Ended'
+                        : blocked === 'limit_reached'
+                          ? 'Limit Reached'
+                          : blocked === 'unavailable'
+                            ? 'Unavailable'
+                            : stackable && alreadyOwned
+                              ? 'Buy Again'
+                              : 'Buy';
             // Missing is not approval. Older or partial API responses must not
             // expose a Card action without a verified server quote.
             const cardCheckoutUnavailable = item.card_checkout_available !== true;

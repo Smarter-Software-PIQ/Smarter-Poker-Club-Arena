@@ -10,7 +10,9 @@ import {
   detectCurrentDevice,
   detectNewlyCompletedOffer,
   formatMissingClaimCountdown,
+  holdUnlockLine,
   isFastCreditOffer,
+  missingClaimFeedback,
   isFeaturedPlayerSurvey,
   isMilestonePaid,
   launchPartnerMicroTask,
@@ -25,6 +27,8 @@ import {
   readSavedMicroTaskIds,
   recordMicroTaskStart,
   rememberStartedMicroTask,
+  microTaskShownTime,
+  microTaskSuccessLine,
   microTaskTimeLine,
   reportedMicroTaskMinutes,
   savedMicroTasksStorageKey,
@@ -474,7 +478,15 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
     const claimFetch = vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ ok: true }),
+      json: async () => ({
+        ok: true,
+        duplicate: false,
+        status: 'open',
+        ticket: 'T-100',
+        ticketStatus: 'open',
+        ticketStatusWords: 'Waiting On Review',
+        routedTo: 'kings-club',
+      }),
     }));
     const claimRes = await submitMissingDiamondsClaim(
       {
@@ -485,7 +497,20 @@ describe('Earn Diamonds feed & deterministic lists for Kings Club Micro Tasks', 
       },
       { fetchImpl: claimFetch as unknown as typeof fetch }
     );
-    expect(claimRes).toEqual({ ok: true, error: '' });
+    expect(claimRes).toEqual({
+      ok: true,
+      error: '',
+      duplicate: false,
+      status: 'open',
+      ticket: 'T-100',
+      ticketStatus: 'open',
+      ticketStatusWords: 'Waiting On Review',
+      routedTo: 'kings-club',
+    });
+    expect(claimRes.ticket).toBeTruthy();
+    expect(missingClaimFeedback(claimRes)).toBe(
+      'We Have Your Request. Your Ticket Is T-100. Waiting On Review'
+    );
     expect(claimFetch).toHaveBeenCalledWith(
       OFFERWALL_MISSING_CLAIM_PATH,
       expect.objectContaining({ method: 'POST' })
@@ -1141,5 +1166,254 @@ describe('screened feed is the only listing the client may show or start', () =>
         fetchImpl: gone as unknown as typeof fetch,
       })
     ).toMatchObject({ mode: 'refused', ended: true });
+  });
+});
+
+describe('measured and partner offer stats from the World Hub feed', () => {
+  const base = {
+    id: 'ogads:stats-1',
+    provider: 'ogads',
+    title: 'Harbor Merge',
+    category: 'games',
+    payoutDiamonds: 240,
+    clickUrl: 'https://ogads.com/click/stats-1',
+  };
+
+  it("keeps today's time and success behavior when the new fields are missing", () => {
+    const stated = normalizeEarnOffer({ ...base, estimatedMinutes: 12 })!;
+    expect(stated.estimatedMinutes).toBe(12);
+    expect(stated.timeSource).toBeUndefined();
+    expect(stated.successLabel).toBeUndefined();
+    expect(microTaskTimeLine(stated)).toBe('Games · 12 Min');
+    expect(microTaskSuccessLine(stated)).toBe('');
+
+    const silent = normalizeEarnOffer({ ...base, estimatedMinutes: null, conversion: null })!;
+    expect(silent.estimatedMinutes).toBeNull();
+    expect(silent.conversion).toBeNull();
+    expect(microTaskTimeLine(silent)).toBe('Games');
+    expect(microTaskSuccessLine(silent)).toBe('');
+    expect(silent.description).not.toMatch(/\bmin/i);
+  });
+
+  it('shows a partner time as the partner figure, never as a measured time', () => {
+    const partner = normalizeEarnOffer({
+      ...base,
+      estimatedMinutes: 12,
+      timeSource: 'partner',
+      timeLabel: 'Partner: 12 Min',
+    })!;
+    expect(microTaskShownTime(partner)).toBe('Partner: 12 Min');
+    expect(microTaskTimeLine(partner)).toBe('Games · Partner: 12 Min');
+    expect(microTaskShownTime(partner)).toMatch(/Partner/);
+    expect(microTaskShownTime(partner)).not.toBe('12 Min');
+  });
+
+  it('shows a measured time without calling it a partner estimate', () => {
+    const measured = normalizeEarnOffer({
+      ...base,
+      estimatedMinutes: 12,
+      timeSource: 'measured',
+      timeLabel: '12 Min',
+    })!;
+    expect(microTaskShownTime(measured)).toBe('12 Min');
+    expect(microTaskTimeLine(measured)).toBe('Games · 12 Min');
+    expect(microTaskShownTime(measured)).not.toMatch(/Partner/i);
+  });
+
+  it('shows no time when the source is unknown, and never invents a missing time', () => {
+    const unknown = normalizeEarnOffer({
+      ...base,
+      estimatedMinutes: 12,
+      timeSource: 'unknown',
+      timeLabel: '',
+    })!;
+    expect(unknown.estimatedMinutes).toBeNull();
+    expect(microTaskShownTime(unknown)).toBe('');
+    expect(microTaskTimeLine(unknown)).toBe('Games');
+
+    const missing = normalizeEarnOffer({ ...base })!;
+    expect(missing.estimatedMinutes).toBeNull();
+    expect(microTaskShownTime(missing)).toBe('');
+  });
+
+  it('shows the server success label and never invents a rate from payout', () => {
+    const labeled = normalizeEarnOffer({
+      ...base,
+      payoutDiamonds: 9000,
+      successRate: 0.42,
+      successSource: 'measured',
+      successLabel: 'Measured: 42%',
+    })!;
+    expect(labeled.successRate).toBe(0.42);
+    expect(microTaskSuccessLine(labeled)).toBe('Measured: 42%');
+
+    const unlabeled = normalizeEarnOffer({
+      ...base,
+      payoutDiamonds: 9000,
+      conversion: null,
+    })!;
+    expect(unlabeled.successRate).toBeUndefined();
+    expect(microTaskSuccessLine(unlabeled)).toBe('');
+    expect(microTaskSuccessLine(unlabeled)).not.toMatch(/%/);
+  });
+
+  it('keeps Highest Pay on advertised payoutDiamonds and Recommended on serverRank', () => {
+    const { offers } = readEarnFeedBundle({
+      offers: [
+        {
+          ...base,
+          id: 'ogads:cheap',
+          title: 'Cheap High Score',
+          payoutDiamonds: 40,
+          valueScore: 99,
+          serverRank: 2,
+          effort: 'easy',
+        },
+        {
+          ...base,
+          id: 'ogads:rich',
+          title: 'Rich Low Score',
+          payoutDiamonds: 800,
+          valueScore: 1,
+          serverRank: 1,
+          effort: 'easy',
+        },
+        {
+          ...base,
+          id: 'ogads:mid',
+          title: 'Mid Rank',
+          payoutDiamonds: 200,
+          valueScore: 50,
+          serverRank: 0,
+          effort: 'easy',
+        },
+      ],
+    });
+    expect(listMicroTasks(offers, { key: 'top' }).tasks.map((offer) => offer.id)).toEqual([
+      'ogads:rich',
+      'ogads:mid',
+      'ogads:cheap',
+    ]);
+    expect(listMicroTasks(offers, { key: 'easy' }).tasks.map((offer) => offer.id)).toEqual([
+      'ogads:mid',
+      'ogads:rich',
+      'ogads:cheap',
+    ]);
+    expect(offers.find((offer) => offer.id === 'ogads:rich')?.payoutDiamonds).toBe(800);
+  });
+});
+
+describe('missing-credit tickets and holds from the World Hub feed', () => {
+  const hold = {
+    id: 'hold-1',
+    provider: 'offery',
+    offerId: 'vid-1',
+    title: 'Watch A Clip',
+    diamonds: 40,
+    status: 'held',
+    releaseAt: '2026-12-30T12:00:00Z',
+    createdAt: '2026-12-27T12:00:00Z',
+    transactionId: 'tx-1',
+  };
+
+  it('reads holds from the real payload and fails if the holds array is dropped', () => {
+    const bundle = readEarnFeedBundle({
+      offers: [videoRaw],
+      holds: [
+        hold,
+        { ...hold, id: 'hold-2', status: 'pending', diamonds: 12, title: 'Pending Survey' },
+        { ...hold, id: 'hold-3', status: 'reversed', diamonds: 8, title: 'Taken Back' },
+      ],
+    });
+    expect(bundle.holds).toHaveLength(3);
+    expect(bundle.holds[0]).toMatchObject({
+      id: 'hold-1',
+      title: 'Watch A Clip',
+      diamonds: 40,
+      status: 'held',
+      releaseAt: '2026-12-30T12:00:00Z',
+      transactionId: 'tx-1',
+    });
+    expect(bundle.holds.map((item) => item.status)).toEqual(['held', 'pending', 'reversed']);
+    expect(holdUnlockLine(bundle.holds[0])).toBe('Unlock Date: December 30');
+    // A dropped holds array is not an empty list the player asked for: the reader must keep it.
+    expect(readEarnFeedBundle({ offers: [videoRaw] }).holds).toEqual([]);
+    expect(
+      Object.prototype.hasOwnProperty.call(readEarnFeedBundle({ offers: [videoRaw] }), 'holds')
+    ).toBe(true);
+  });
+
+  it('reads ticket fields on in-progress items and returns them from a missing-credit claim', async () => {
+    const bundle = readEarnFeedBundle({
+      offers: [videoRaw],
+      inProgress: [
+        {
+          id: 'offery:vid-1',
+          provider: 'offery',
+          title: 'Watch A Clip',
+          payoutDiamonds: 40,
+          startedAt: '2026-12-20T00:00:00Z',
+          canClaimMissing: true,
+          claimSubmitted: true,
+          ticket: 'T-77',
+          ticketStatus: 'open',
+          ticketStatusWords: 'Waiting On Review',
+        },
+      ],
+    });
+    expect(bundle.inProgressOffers[0]).toMatchObject({
+      ticket: 'T-77',
+      ticketStatus: 'open',
+      ticketStatusWords: 'Waiting On Review',
+    });
+
+    const claimFetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        duplicate: true,
+        status: 'open',
+        ticket: 'T-77',
+        ticketStatus: 'open',
+        ticketStatusWords: 'Waiting On Review',
+        routedTo: 'kings-club',
+      }),
+    }));
+    const answer = await submitMissingDiamondsClaim(
+      { id: 'offery:vid-1', offerId: 'vid-1', provider: 'offery', title: 'Watch A Clip' },
+      { fetchImpl: claimFetch as unknown as typeof fetch }
+    );
+    expect(answer.ticket).toBe('T-77');
+    expect(answer.ticketStatusWords).toBe('Waiting On Review');
+    expect(answer.duplicate).toBe(true);
+    expect(missingClaimFeedback(answer)).toContain('Your Ticket Is T-77');
+    expect(missingClaimFeedback(answer)).toContain('Waiting On Review');
+    // A claim never reports a credit.
+    expect(JSON.stringify(answer)).not.toMatch(/credited|diamondsAdded|payout/i);
+  });
+
+  it('fails when a successful claim body has no ticket field', async () => {
+    const claimFetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        duplicate: false,
+        status: 'open',
+        ticketStatus: 'open',
+        ticketStatusWords: 'Waiting On Review',
+        routedTo: 'kings-club',
+      }),
+    }));
+    const answer = await submitMissingDiamondsClaim(
+      { id: 'offery:vid-1', offerId: 'vid-1', provider: 'offery', title: 'Watch A Clip' },
+      { fetchImpl: claimFetch as unknown as typeof fetch }
+    );
+    // The reader returns what the body held. A missing ticket stays missing, so a
+    // screen that requires the reference cannot invent one.
+    expect(answer.ok).toBe(true);
+    expect(answer.ticket).toBeUndefined();
+    expect(missingClaimFeedback(answer)).not.toMatch(/Your Ticket Is/);
   });
 });

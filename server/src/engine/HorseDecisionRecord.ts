@@ -395,6 +395,79 @@ export interface HorseDecisionRecordEntry {
    * others, `x: 1` when the block was left out so that every record fits the row. No decision reads it.
    */
   readonly tc?: HorseDecisionRecordTournamentContext;
+  /**
+   * THE TRIAL STATE THE DECISION RAN UNDER (2026-12-26, PLO lead-27 worker trialsafe31). RECORD ONLY; only a decision
+   * inside a running randomised option trial (HorseOptionTrial.ts) carries it: `[trial, applied, treated]`.
+   *   trial    "t-" + the trial id (the prefix keeps the string clear of the row's no-card CHECK, which refuses any JSON
+   *            string that starts with a rank and a suit: a bare id may start "7d");
+   *   applied  1 = the Horse ACTED on the decision made with the trial's option flipped; 0 = it acted with the option as
+   *            switched (an untreated hand, or a treated one whose change the screen refused or whose verdict was unread);
+   *   treated  1 = the hand's arm is the flipped one.
+   * It is the worker's own trial receipt of the acted answer (after a second look: the receipt
+   * trialReceiptAfterSecondLook keeps), so it names what was acted on, decision by decision. Before it the applied
+   * state was kept per HAND only (ca_horse_trial_receipts, one detached row for a hand the option changed), so a replay
+   * could not tell which decisions of a treated hand ran flipped, and a lost receipt hid a treated hand. A decision
+   * outside a trial (every decision while none runs) has none. No decision reads it.
+   * Record: docs/horse-root-causes.d/a-decision-record-did-not-name-the-trial-state-it-ran-under.md
+   */
+  readonly tr?: HorseDecisionRecordTrialState;
+}
+
+/** `tr`: "t-<trial uuid>", applied (0 | 1), treated (0 | 1). */
+export type HorseDecisionRecordTrialState = readonly [string, 0 | 1, 0 | 1];
+
+const TRIAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const HORSE_DECISION_TRIAL_ID_PREFIX = 't-';
+
+/**
+ * `tr` from the worker's trial receipt of the acted answer ({ trialId, treated, applied }: the table side) or from a
+ * stored `tr`; undefined when there is none or anything is malformed (a record never guesses a trial state).
+ */
+function cleanTrialState(value: unknown): HorseDecisionRecordTrialState | undefined {
+  try {
+    if (Array.isArray(value)) {
+      const [t, ap, tr] = value as unknown[];
+      if (
+        value.length !== 3 ||
+        typeof t !== 'string' ||
+        !t.startsWith(HORSE_DECISION_TRIAL_ID_PREFIX) ||
+        !TRIAL_UUID.test(t.slice(HORSE_DECISION_TRIAL_ID_PREFIX.length)) ||
+        (ap !== 0 && ap !== 1) ||
+        (tr !== 0 && tr !== 1) ||
+        // an untreated hand is never flipped
+        (ap === 1 && tr === 0)
+      )
+        return undefined;
+      return [t, ap, tr];
+    }
+    if (!value || typeof value !== 'object') return undefined;
+    const v = value as { trialId?: unknown; treated?: unknown; applied?: unknown };
+    if (
+      typeof v.trialId !== 'string' ||
+      !TRIAL_UUID.test(v.trialId) ||
+      typeof v.treated !== 'boolean' ||
+      typeof v.applied !== 'boolean' ||
+      (v.applied && !v.treated)
+    )
+      return undefined;
+    return [`${HORSE_DECISION_TRIAL_ID_PREFIX}${v.trialId}`, v.applied ? 1 : 0, v.treated ? 1 : 0];
+  } catch {
+    return undefined;
+  }
+}
+
+/** A stored `tr` read back: the trial id, whether the acted decision ran flipped, whether the hand was treated. */
+export function horseDecisionTrialStateOf(
+  tr: unknown
+): { trialId: string; applied: boolean; treated: boolean } | null {
+  const clean = Array.isArray(tr) ? cleanTrialState(tr) : undefined;
+  return clean
+    ? {
+        trialId: clean[0].slice(HORSE_DECISION_TRIAL_ID_PREFIX.length),
+        applied: clean[1] === 1,
+        treated: clean[2] === 1,
+      }
+    : null;
 }
 
 /** The largest draw seed a record may hold: the worker's stream state is one unsigned 32-bit value, never 0. */
@@ -1170,6 +1243,8 @@ export function horseDecisionRecordEntry(
     satOutSeats?: unknown;
     /** RECORD ONLY: the tournament context this decision read (horseTournamentContextRecordOf of its game state) */
     tournamentContext?: unknown;
+    /** RECORD ONLY: the worker's trial receipt of the acted answer, when the decision was inside a running trial */
+    trial?: unknown;
   }
 ): HorseDecisionRecordEntry | null {
   try {
@@ -1216,6 +1291,7 @@ export function horseDecisionRecordEntry(
     const tc = cleanHorseTournamentContextRecord(node.tournamentContext);
     const kh = cleanOpponentRecords(node.knowledgeHeld);
     const so = cleanSatOutSeats(node.satOutSeats);
+    const tr = cleanTrialState(node.trial);
     const b = isHorseDecisionBranch(c?.b) ? c.b : undefined;
     const ba = b === undefined ? null : horseDecisionActionKind(c?.ba);
     const inputs = b === undefined ? undefined : cleanInputs(c?.in);
@@ -1245,6 +1321,7 @@ export function horseDecisionRecordEntry(
       ...(so !== undefined ? { so } : {}),
       ...(rs !== undefined ? { rs } : {}),
       ...(tc !== undefined ? { tc } : {}),
+      ...(tr !== undefined ? { tr } : {}),
     };
   } catch {
     return null;
@@ -1425,6 +1502,9 @@ const ENTRY_FIELD_INPUTS: {
   tc: (v, into) => {
     into.node.tournamentContext = v;
   },
+  tr: (v, into) => {
+    into.node.trial = v;
+  },
 };
 
 /**
@@ -1441,6 +1521,8 @@ const ENTRY_FIELD_INPUTS: {
  * is classed when_it_applies and its share is read by the read-back plan of the PR that added it.
  * `tc` (2026-12-25): tournament decisions only (a cash decision has no tournament context), so when_it_applies; the
  * read-back judges it on tournament hands alone.
+ * `tr` (2026-12-26): only a decision inside a running option trial carries it, so when_it_applies; with no trial
+ * running it is stored on no decision, and that is not a fault.
  * No comment line inside the object: the read-back parses it line by line.
  */
 export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
@@ -1471,6 +1553,7 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   so: 'when_it_applies',
   rs: 'when_it_applies',
   tc: 'when_it_applies',
+  tr: 'when_it_applies',
 });
 
 /** Every key a stored entry may carry, in the order they are declared. */

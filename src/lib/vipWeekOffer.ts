@@ -16,17 +16,19 @@ import {
   VIP_MONTHLY_TIME_BANKS,
 } from '../constants/vipMonthlyAllowances';
 
-export type VipWeekMoment = 'day_5' | 'day_6' | 'day_7' | 'ended' | 'day_14';
+export type VipWeekMoment = 'day_5' | 'day_6' | 'day_7' | 'ended' | 'day_14' | 'month_ended';
 export type VipWeekPrice = 'intro' | 'verify' | 'regular';
 export interface VipWeekOffer {
   moment: VipWeekMoment;
   price: VipWeekPrice;
   endsAt: string;
-  /** What the player used in the week; null when they used none of it. */
+  /** What the player used in the week; null when they used none of it, and at the end of a free month. */
   recap: { rabbitHunts: number; timeBanks: number; throwables: number } | null;
 }
 
-const MOMENTS: readonly string[] = ['day_5', 'day_6', 'day_7', 'ended', 'day_14'];
+const MOMENTS: readonly string[] = ['day_5', 'day_6', 'day_7', 'ended', 'day_14', 'month_ended'];
+/** Said when asking. The server keeps a showing this app could not draw: a tab from before it shows nothing. */
+export const VIP_WEEK_OFFER_SHOWS = ['month_ended'] as const;
 const PRICES: readonly string[] = ['intro', 'verify', 'regular'];
 const whole = (value: unknown): number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
@@ -83,7 +85,7 @@ export function vipWeekOfferCopy(
 ): VipWeekOfferCopy {
   const when = endText(offer.endsAt, timeZone);
   const left = Math.max(1, Math.ceil((Date.parse(offer.endsAt) - now) / 86_400_000));
-  const running = offer.moment !== 'ended' && offer.moment !== 'day_14';
+  const running = ['day_5', 'day_6', 'day_7'].includes(offer.moment);
   const intro = offer.price === 'intro';
   const terms = [
     // Joining early does not add the days that are left to the paid month.
@@ -98,6 +100,9 @@ export function vipWeekOfferCopy(
   let line = `Your Free Week Ends ${when}. Nothing Is Charged When It Ends.`;
   if (offer.moment === 'ended') {
     title = 'Your VIP Week Has Ended';
+    line = `It Ended ${when}. Nothing Was Charged.`;
+  } else if (offer.moment === 'month_ended') {
+    title = 'Your Free VIP Month Has Ended';
     line = `It Ended ${when}. Nothing Was Charged.`;
   } else if (offer.moment === 'day_14') {
     title = 'VIP Is Still Open To You';

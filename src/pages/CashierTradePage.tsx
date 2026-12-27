@@ -198,6 +198,7 @@ import { rememberLastClub } from '../utils/clubQuickLink';
 import { CashierWorkspace } from '../components/wallet/CashierWorkspace';
 import { useFitText } from '../components/lobby/game-cards/useFitText';
 import {
+  agentTransferLimit,
   claimReturnWallets,
   CLAIM_DESTINATION_LABELS,
   type ClaimDestination,
@@ -477,10 +478,7 @@ function CashierWalletRow({
   return (
     <section className={styles.walletRow} aria-label={label}>
       <span className={styles.walletRowSlot} aria-hidden="true">
-        <img
-          src={`${import.meta.env.BASE_URL}assets/club-buttons/wallets/wallet-mark-v1.svg`}
-          alt=""
-        />
+        <img src={`${import.meta.env.BASE_URL}images/header-wallet-v4.png`} alt="" />
       </span>
       <span className={styles.walletRowPlate}>
         <span className={styles.walletRowLabel}>{label}</span>
@@ -1045,6 +1043,7 @@ function CashierTradeWorkspace() {
     useState<ClaimDestination>('agent_wallet');
   const [claimWalletRead, setClaimWalletRead] = useState<{
     key: string;
+    transferable?: number;
     balances: Partial<Record<ClaimSource, number>>;
     error: string | null;
   } | null>(null);
@@ -1121,7 +1120,7 @@ function CashierTradeWorkspace() {
     club: null,
   });
   const [targetBalances, setTargetBalances] = useState<
-    Record<string, Partial<Record<SendDestination, number>>>
+    Record<string, Partial<Record<SendDestination | 'agent_transferable', number>>>
   >({});
   const [walletBalancesError, setWalletBalancesError] = useState<string | null>(null);
   const [recipientWallets, setRecipientWallets] = useState<Record<string, SendDestination>>({});
@@ -3476,7 +3475,10 @@ function CashierTradeWorkspace() {
     const ids = [...new Set([...(JSON.parse(pickedWalletKey) as string[]), user.id])];
     const balanceRead = ++myBalanceReads.current.started;
     void (async () => {
-      const result: Record<string, Partial<Record<SendDestination, number>>> = {};
+      const result: Record<
+        string,
+        Partial<Record<SendDestination | 'agent_transferable', number>>
+      > = {};
       try {
         const chunks: string[][] = [];
         for (let offset = 0; offset < ids.length; offset += 25) {
@@ -3498,7 +3500,12 @@ function CashierTradeWorkspace() {
             if (!Array.isArray(data)) throw new Error('Recipient Balance Response Missing');
             for (const row of data) {
               result[row.user_id] = {};
-              for (const wallet of ['player_wallet', 'agent_wallet', 'promo_wallet'] as const) {
+              for (const wallet of [
+                'player_wallet',
+                'agent_wallet',
+                'promo_wallet',
+                'agent_transferable',
+              ] as const) {
                 if (
                   row[wallet] !== null &&
                   row[wallet] !== undefined &&
@@ -3716,11 +3723,7 @@ function CashierTradeWorkspace() {
       }}
     >
       {recipientSendWallets(target.role)
-        .filter(
-          (wallet) =>
-            target.userId !== user?.id ||
-            (sendSource === 'agent_wallet' ? wallet === 'player_wallet' : wallet !== sendSource)
-        )
+        .filter((wallet) => target.userId !== user?.id || wallet !== sendSource)
         .map((wallet) => (
           <option key={wallet} value={wallet}>
             {SEND_DESTINATION_LABELS[wallet]}:{' '}
@@ -3732,20 +3735,34 @@ function CashierTradeWorkspace() {
     </select>
   );
 
-  const transferDestination = (target: DownlineRow): SendDestination =>
-    target.userId === user?.id && sendSource === 'agent_wallet'
-      ? 'player_wallet'
-      : (() => {
-          const recovered =
-            transferRecovery?.submissionId === submissionIdRef.current
-              ? transferRecovery.destinations?.[target.userId]
-              : undefined;
-          if (recovered) return recovered;
-          const chosen = recipientWallets[target.userId];
-          // A source change must not retain a destination that is the same wallet.
-          if (target.userId === user?.id && chosen === sendSource) return 'agent_wallet';
-          return chosen || (canHoldAgentWallet(target.role) ? 'agent_wallet' : 'player_wallet');
-        })();
+  const transferDestination = (target: DownlineRow): SendDestination => {
+    const recovered =
+      transferRecovery?.submissionId === submissionIdRef.current
+        ? transferRecovery?.destinations?.[target.userId]
+        : undefined;
+    if (recovered) return recovered;
+    const chosen = recipientWallets[target.userId];
+    if (target.userId === user?.id && sendSource === 'agent_wallet') {
+      return chosen === 'promo_wallet' ? 'promo_wallet' : 'player_wallet';
+    }
+    if (target.userId === user?.id && chosen === sendSource) return 'agent_wallet';
+    return chosen || (canHoldAgentWallet(target.role) ? 'agent_wallet' : 'player_wallet');
+  };
+
+  const selfRow = picked.find((row) => row.userId === user?.id);
+  const selfBalances = selfRow && targetBalances[selfRow.userId];
+  const sendLimit =
+    amountModal === 'send' &&
+    sendSource === 'player_wallet' &&
+    selfRow &&
+    ['agent_wallet', 'promo_wallet'].includes(transferDestination(selfRow)) &&
+    !transferRecovery
+      ? agentTransferLimit(
+          selfBalances?.player_wallet ?? null,
+          selfBalances?.agent_transferable,
+          batchPlan.ok ? batchPlan.amounts[selfRow.userId] : 0
+        )
+      : null;
 
   const sendKindNote = (target: DownlineRow) => {
     const line = sendKindLine({
@@ -3904,6 +3921,10 @@ function CashierTradeWorkspace() {
     }
     if (kind === 'send' && selectedSourceBalance === null) {
       toast?.error?.('Selected Wallet Could Not Be Verified');
+      return;
+    }
+    if (kind === 'send' && sendLimit?.over) {
+      toast?.error?.(sendLimit.message);
       return;
     }
     const total = parsedAmount.total;
@@ -4843,6 +4864,17 @@ function CashierTradeWorkspace() {
     claimWalletRead?.key === claimWalletKey
       ? (claimWalletRead.balances[mgmtClaimSource] ?? null)
       : null;
+  const claimLimit =
+    personalClaim &&
+    mgmtClaimSource === 'player_wallet' &&
+    ['agent_wallet', 'promo_wallet'].includes(claimDestination)
+      ? agentTransferLimit(
+          claimWalletBalance,
+          claimWalletRead?.transferable,
+          requestedClaim.ok ? requestedClaim.value : 0
+        )
+      : null;
+  const claimAllBalance = claimLimit?.available ?? claimWalletBalance;
   const claimQueuePreview =
     ownerQueuedClaim && requestedClaim.ok && claimWalletBalance !== null
       ? ownerClaimQueuePreview(
@@ -4887,7 +4919,13 @@ function CashierTradeWorkspace() {
           )
             balances[wallet] = Number(row[wallet]);
         }
-        if (live) setClaimWalletRead({ key: claimWalletKey, balances, error: null });
+        if (live)
+          setClaimWalletRead({
+            key: claimWalletKey,
+            balances,
+            transferable: row.agent_transferable,
+            error: null,
+          });
       } catch (error) {
         reportError(error, 'CashierTradePage.claimWalletBalances');
         if (live)
@@ -5025,6 +5063,10 @@ function CashierTradeWorkspace() {
     }
     if (claimWalletBalance === null) {
       toast?.error?.('Wallet Balance Could Not Be Verified');
+      return;
+    }
+    if (claimLimit?.over) {
+      toast?.error?.(claimLimit.message);
       return;
     }
     if (!ownerQueuedClaim && parsed.value > claimWalletBalance) {
@@ -8289,6 +8331,7 @@ function CashierTradeWorkspace() {
                           picked.length === 0 ||
                           hiddenSelectionIds.length > 0 ||
                           cashierAuthorityBlocked ||
+                          Boolean(sendLimit?.over) ||
                           (amountModal === 'send' && selectedSourceBalance === null) ||
                           (amountModal === 'ticket' &&
                             ticketSource === 'promo_wallet' &&
@@ -8402,6 +8445,9 @@ function CashierTradeWorkspace() {
                               </section>
                             );
                           })}
+                          {sendLimit && (
+                            <p role={sendLimit.over ? 'alert' : 'status'}>{sendLimit.message}</p>
+                          )}
                           {selfSelected && (
                             <p>
                               Your Promo Wallet Cannot Fund Your Own Account. Select Other Players
@@ -8847,6 +8893,7 @@ function CashierTradeWorkspace() {
                           mgmtClaiming ||
                           cashierAuthorityBlocked ||
                           claimWalletBalance === null ||
+                          Boolean(claimLimit?.over) ||
                           (!ownerQueuedClaim && claimWalletBalance <= 0) ||
                           !parseTradeAmount(mgmtClaimAmount).ok,
                         onClick: () => void claimToBank(managementClaimTarget),
@@ -8953,6 +9000,11 @@ function CashierTradeWorkspace() {
                         {exactChipFigure(claimWalletBalance)} In This Wallet. {claimQueuePreview}
                       </p>
                     )}
+                    {claimLimit && (
+                      <p className={styles.modalHint} role={claimLimit.over ? 'alert' : 'status'}>
+                        {claimLimit.message}
+                      </p>
+                    )}
                     {claimWalletError && (
                       <div className={styles.modalHint} role="alert">
                         {claimWalletError}{' '}
@@ -8990,17 +9042,13 @@ function CashierTradeWorkspace() {
                     <button
                       type="button"
                       className={styles.claimAll}
-                      disabled={
-                        mgmtClaiming || claimWalletBalance === null || claimWalletBalance <= 0
-                      }
-                      onClick={() =>
-                        setMgmtClaimAmount(ownerClaimExactInput(claimWalletBalance ?? 0))
-                      }
+                      disabled={mgmtClaiming || claimAllBalance === null || claimAllBalance <= 0}
+                      onClick={() => setMgmtClaimAmount(ownerClaimExactInput(claimAllBalance ?? 0))}
                     >
                       Claim All{' '}
-                      {claimWalletBalance === null
+                      {claimAllBalance === null
                         ? 'Unavailable'
-                        : formatWalletChips(claimWalletBalance)}
+                        : formatWalletChips(claimAllBalance)}
                     </button>
                   </>
                 )}

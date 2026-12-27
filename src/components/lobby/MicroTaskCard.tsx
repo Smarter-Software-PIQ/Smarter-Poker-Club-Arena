@@ -5,6 +5,7 @@ import {
   holdLine,
   taskWords,
   microTaskImageSrcSet,
+  microTaskSuccessLine,
   microTaskTimeLine,
   needsPhone,
   payLine,
@@ -236,6 +237,7 @@ export default function MicroTaskCard({
 
           <EffortLabel offer={offer} />
           <span>{microTaskTimeLine(offer)}</span>
+          {microTaskSuccessLine(offer) ? <span>{microTaskSuccessLine(offer)}</span> : null}
           <OfferFlagBadges offer={offer} />
         </div>
         <div className="micro-task-card__says" id={`${id}-says`}>

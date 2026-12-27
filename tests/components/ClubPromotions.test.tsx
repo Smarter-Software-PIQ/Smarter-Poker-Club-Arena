@@ -501,7 +501,7 @@ it('tells the owner when their controls could not be read, and reads them again'
   await waitFor(() => expect(screen.queryByText('Some Offers Could Not Be Checked')).toBeNull());
 });
 
-it('opens the text at once and tells the host, even when the request door is down', async () => {
+it('opens a native SMS draft without creating a platform request', async () => {
   answers.fn_club_promo_ready = () => ({
     data: {
       ...ready,
@@ -518,18 +518,12 @@ it('opens the text at once and tells the host, even when the request door is dow
       ],
     },
   });
-  answers.fn_club_promo_deposit_request = () => {
-    throw new Error('down');
-  };
   page();
   const link = (await screen.findByText('25% First Deposit Bonus')).closest('a')!;
   expect(link.getAttribute('href')).toMatch(/^sms:\+17085550100/);
   // True means nothing on the press stopped the link from opening.
   expect(fireEvent.click(link)).toBe(true);
-  expect(mock.rpc).toHaveBeenCalledWith('fn_club_promo_deposit_request', {
-    p_club_id: 'club',
-    p_campaign_id: 'dep',
-  });
+  expect(mock.rpc.mock.calls.map(([name]) => name)).not.toContain('fn_club_promo_deposit_request');
   // A computer with no messages app does nothing with the link, so the page says it.
   expect(await screen.findByText(/Text 708-555-0100 From Your Phone/)).toBeTruthy();
 });

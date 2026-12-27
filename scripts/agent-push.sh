@@ -590,6 +590,18 @@ if [ "$BRANCH" = "main" ] || [ "$BRANCH" = "master" ]; then
 fi
 HEAD_SHA=$(git rev-parse HEAD)
 
+# A HOOK THAT IS NOT WIRED IN SAYS NOTHING (2026-12-26). `npm ci --ignore-scripts`
+# skips the script that points git at .husky, so in a clone made by hand, every
+# cloud session among them, git ran no hook at all and this helper announced a
+# pre-push check that never happened. Wire it, prove it, or do not push.
+if [ -f "$SCRIPT_DIR/ensure-hooks.sh" ] && [ -f .husky/pre-push ]; then
+  if ! HOOKS_SAID=$(bash "$SCRIPT_DIR/ensure-hooks.sh" 2>&1); then
+    say "REFUSED: git would run no hooks here, and they could not be wired in:"
+    printf '%s\n' "$HOOKS_SAID" >&2
+    exit 1
+  fi
+fi
+
 say "fetching $REMOTE main (the pre-push hook compares against it)"
 rc=0
 for fetch_attempt in 1 2 3; do
@@ -659,6 +671,19 @@ fi
 # Any other push from a linked tree, and a node_modules that is merely
 # incomplete, get the warning as before: the hook stays the judge of those.
 TREE_TOP=$(git rev-parse --show-toplevel)
+# Auto-tune Vitest cold-start idle timeout on /Volumes/ external SSD worktrees
+# (2026-12-26): cold external-SSD module graphs can take >240s before printing
+# their first test result; default to 600s unless the caller explicitly set
+# CA_VITEST_IDLE_TIMEOUT_SECONDS or CA_VITEST_IDLE_TIMEOUT_MS.
+ca_resolved_tree=$(cd "$TREE_TOP" 2>/dev/null && pwd -P) || ca_resolved_tree="$TREE_TOP"
+if [ -z "${CA_VITEST_IDLE_TIMEOUT_SECONDS:-}" ] && [ -z "${CA_VITEST_IDLE_TIMEOUT_MS:-}" ]; then
+  case "$ca_resolved_tree" in
+    "${CA_VOLUMES:-/Volumes}"/?*)
+      export CA_VITEST_IDLE_TIMEOUT_SECONDS=600
+      say "external SSD worktree ($ca_resolved_tree): defaulting CA_VITEST_IDLE_TIMEOUT_SECONDS=600"
+      ;;
+  esac
+fi
 CA_CLIENT_COMPILE_PATHS='^(src/.*\.tsx?|tsconfig[^/]*\.json|package(-lock)?\.json)$'
 CA_SERVER_COMPILE_PATHS='^server/(src/.*\.ts|tsconfig[^/]*\.json|package(-lock)?\.json)$'
 # The paths the hook will judge: what this push adds to the branch on the
@@ -880,17 +905,26 @@ elif [ "$PUSH_QUEUES" = 1 ]; then
     say "WARNING: scripts/lib/heavy-queue.sh is missing or unreadable; pushing without the heavy-job queue (no check is skipped)."
   fi
   cores=$(sysctl -n hw.ncpu 2>/dev/null || echo 0)
-  # Cap local Vitest workers to this heavy-queue slot's CPU share when the
-  # caller did not set VITEST_MAX_THREADS explicitly (concurrent heavy jobs
-  # spawning uncapped workers drove load >40 and timed out spawnSync tests).
-  if [ -z "${VITEST_MAX_THREADS:-}" ] && [ "${cores:-0}" -gt 0 ]; then
-    hq_slots=$(( cores / 7 ))
-    [ "$hq_slots" -ge 1 ] || hq_slots=1
-    per_slot=$(( cores / hq_slots ))
-    [ "$per_slot" -ge 2 ] || per_slot=2
-    [ "$per_slot" -le 6 ] || per_slot=6
+  # Cap local Vitest workers using dynamic Ops Mac memory/swap/worktree cap
+  # (scripts/lib/ops-mac-worker-cap.mjs) when neither VITEST_MAX_WORKERS nor
+  # VITEST_MAX_THREADS was explicitly set by the caller.
+  if [ -z "${VITEST_MAX_WORKERS:-}" ] && [ -z "${VITEST_MAX_THREADS:-}" ] && [ "${cores:-0}" -gt 0 ]; then
+    per_slot=
+    if [ -f "$SCRIPT_DIR/lib/ops-mac-worker-cap.mjs" ] && command -v node >/dev/null 2>&1; then
+      per_slot=$(node "$SCRIPT_DIR/lib/ops-mac-worker-cap.mjs" 2>/dev/null | tr -d '[:space:]')
+    fi
+    case "$per_slot" in
+      '' | *[!0-9]* | 0)
+        hq_slots=$(( cores / 7 ))
+        [ "$hq_slots" -ge 1 ] || hq_slots=1
+        per_slot=$(( cores / hq_slots ))
+        [ "$per_slot" -ge 2 ] || per_slot=2
+        [ "$per_slot" -le 6 ] || per_slot=6
+        ;;
+    esac
     export VITEST_MAX_THREADS="$per_slot"
-    say "capping local Vitest workers to VITEST_MAX_THREADS=$VITEST_MAX_THREADS for this heavy-queue slot ($cores cores / $hq_slots slots)"
+    export VITEST_MAX_WORKERS="$per_slot"
+    say "capping local Vitest workers to VITEST_MAX_WORKERS=$VITEST_MAX_WORKERS (VITEST_MAX_THREADS=$VITEST_MAX_THREADS) on Ops Mac"
   fi
   budget=${AGENT_PUSH_LOAD_WAIT_SECONDS:-900}
   waited=0

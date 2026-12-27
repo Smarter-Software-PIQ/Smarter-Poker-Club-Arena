@@ -122,6 +122,23 @@ describe('scripts/agent-push.sh', () => {
     expect(git(tree, 'rev-parse', 'refs/remotes/origin/main')).toBe(remoteRef('main'));
   });
 
+  // Every cloud session's clone (2026-12-26): git knew of no hooks, ran none and
+  // said nothing, and the helper announced a pre-push check that never happened.
+  it('wires the hooks in when the clone has none, and the push runs them', () => {
+    git(clone, 'config', '--unset', 'core.hooksPath');
+    mkdirSync(join(tree, '.husky'));
+    writeFileSync(join(tree, '.husky/pre-push'), `#!/usr/bin/env bash\necho ran >> "${hookLog}"\n`);
+    writeFileSync(join(tree, '.husky/pre-commit'), '#!/usr/bin/env bash\n');
+    for (const hook of ['pre-push', 'pre-commit']) chmodSync(join(tree, '.husky', hook), 0o755);
+    git(tree, 'add', '.husky');
+    git(tree, 'commit', '-m', 'hooks');
+    rmSync(hookLog, { force: true });
+    const result = push(tree);
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(hookLog, 'utf8').trim()).toBe('ran');
+    expect(git(tree, 'config', 'core.hooksPath')).toBe('.husky');
+  });
+
   it('reuses an exact remote commit without running its hook again', () => {
     expect(push(tree).status).toBe(0);
     const before = readFileSync(hookLog, 'utf8');

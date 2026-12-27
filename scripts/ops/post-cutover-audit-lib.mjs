@@ -1135,6 +1135,35 @@ function isMissingSchemaError(err) {
   return /\b(42P01|42703)\b/i.test(msg) || /does not exist/i.test(msg);
 }
 
+/**
+ * The engine's own scheduled break (a two-minute last hand, then the countdown) runs every cycle, a
+ * keep-serving cycle included. A sweep that started inside it read `last_hand` as a fault
+ * (2026-12-27 00:59 CST). While the engine reports one of these phases, wait for it to end, re-reading
+ * every 15 s for at most 8 minutes, then judge the last reading. A break that does not end inside that
+ * still fails, so a stuck break is still reported.
+ */
+export const SCHEDULED_BREAK_PHASES = Object.freeze(['last_hand', 'counting_down']);
+export const SCHEDULED_BREAK_WAIT_MS = 8 * 60_000;
+export const SCHEDULED_BREAK_POLL_MS = 15_000;
+
+export function isScheduledBreakPhase(body) {
+  const phase = body && typeof body === 'object' ? body.maintenance?.phase : null;
+  return SCHEDULED_BREAK_PHASES.includes(phase);
+}
+
+export async function readHealthAfterScheduledBreak(deps, healthUrl) {
+  const now = () => (deps.now ? deps.now() : Date.now());
+  const sleep =
+    deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const deadline = now() + SCHEDULED_BREAK_WAIT_MS;
+  let res = await deps.fetchHealth(healthUrl);
+  while (res.status === 200 && isScheduledBreakPhase(res.body) && now() < deadline) {
+    await sleep(Math.min(SCHEDULED_BREAK_POLL_MS, Math.max(0, deadline - now())));
+    res = await deps.fetchHealth(healthUrl);
+  }
+  return res;
+}
+
 export async function runPostCutoverAudit(options, deps) {
   const {
     expectShas = [],
@@ -1156,7 +1185,7 @@ export async function runPostCutoverAudit(options, deps) {
   // 1. Live /health check
   let liveHealthCheck;
   try {
-    const res = await deps.fetchHealth(healthUrl);
+    const res = await readHealthAfterScheduledBreak(deps, healthUrl);
     liveHealthCheck = evaluateLiveHealth(res.body, res.status, { strictLatency });
   } catch (err) {
     liveHealthCheck = {

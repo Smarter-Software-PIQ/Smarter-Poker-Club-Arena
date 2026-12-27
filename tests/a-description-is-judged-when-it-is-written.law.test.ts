@@ -40,8 +40,11 @@ describe('a description is judged when it is written', () => {
 
   it('refuses a sensitive change with no review and passes one that has it', () => {
     const dir = mkdtempSync(join(tmpdir(), 'description-'));
-    const judge = (files: string, body: string) => {
-      writeFileSync(join(dir, 'gh'), `#!/bin/sh\nprintf '${files}'\n`);
+    const judge = (files: string, body: string, commits = 'a commit') => {
+      writeFileSync(
+        join(dir, 'gh'),
+        `#!/bin/sh\ncase "$*" in *commits*) printf '%s' "$COMMITS" ;; *) printf '${files}' ;; esac\n`
+      );
       chmodSync(join(dir, 'gh'), 0o755);
       return spawnSync('bash', ['-c', early.run], {
         cwd: ROOT,
@@ -52,6 +55,7 @@ describe('a description is judged when it is written', () => {
           GITHUB_REPOSITORY: 'o/r',
           PR_NUMBER: '1',
           PR_BODY: body,
+          COMMITS: commits,
         },
       });
     };
@@ -60,7 +64,8 @@ describe('a description is judged when it is written', () => {
     try {
       const missing = judge('.github/workflows/ci.yml\\n', 'Lane: ci-and-agent-tooling');
       expect(missing.status).toBe(1);
-      expect(missing.stderr).toContain('has no "Security review:" section');
+      expect(missing.stderr).toContain('has a "Security review:" section');
+      expect(judge('.github/workflows/ci.yml\\n', 'no', review).status, 'in a commit').toBe(0);
       expect(judge('.github/workflows/ci.yml\\n', review).status).toBe(0);
       expect(judge('src/pages/LobbyPage.tsx\\n', 'a page').status).toBe(0);
       expect(judge('', review).status, 'no file list is not a pass').not.toBe(0);

@@ -89,6 +89,10 @@ try:
     endpoint = json.loads(query("select json_build_object('address',inet_server_addr(),'data',current_setting('data_directory'),'listen',current_setting('listen_addresses'));"))
     assert endpoint == {'address': None, 'data': str(data), 'listen': ''}
     query((FIXTURE/'setup.sql').read_text())
+    # Provision the empty sibling before the shared history test restricts postgres.
+    # The cash proof runs at the end with that same restricted role.
+    if not args.original_only:
+        query("CREATE DATABASE certification_cash;")
     captured = json.loads((FIXTURE/'baseline.json').read_text())
     assert query("SELECT md5(pg_get_functiondef('public.cleanup_reserved_certification_account(uuid)'::regprocedure));") == captured['definition_md5']
     seed()
@@ -240,6 +244,10 @@ try:
         runpy.run_path(str(FIXTURE/'qualify-spectator.py'))['qualify'](ROOT, FIXTURE, query)
         runpy.run_path(str(FIXTURE/'qualify-residue.py'))['qualify'](ROOT, FIXTURE, query)
         runpy.run_path(str(FIXTURE/'qualify-shared-cash-history.py'))['qualify'](ROOT, FIXTURE, query)
+        runpy.run_path(str(FIXTURE/'qualify-cash.py'))['qualify'](
+            ROOT/'supabase/migrations/20261227035400_settle_reserved_cash_runouts.sql',
+            FIXTURE/'cash-fixture.sql', FIXTURE/'cash-test.sql', query,
+        )
     print('certification-retirement-native-acceptance-passed')
 finally:
     if start_attempted and (data/'postmaster.pid').exists():

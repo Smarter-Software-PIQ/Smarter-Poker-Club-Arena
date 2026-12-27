@@ -121,6 +121,10 @@ describe('the spectating holder counts down on an add-on event', () => {
     // Level 10 has 9 of its 10 minutes left, then the engine's fixed minute.
     expect(screen.getByText('10:00')).toBeTruthy();
     expect(screen.getByText('Reg Closes In')).toBeTruthy();
+    expect(screen.getByTestId('tournament-late-reg-cta')).toHaveAttribute(
+      'data-entry',
+      'registration'
+    );
     expect(screen.queryByText('Open')).toBeNull();
     await act(async () => {
       vi.advanceTimersByTime(1000);
@@ -138,6 +142,7 @@ describe('the spectating holder counts down on an add-on event', () => {
     );
     await mount();
     expect(screen.getByText('Add-On Ends In')).toBeTruthy();
+    expect(screen.getByTestId('tournament-late-reg-cta')).toHaveAttribute('data-entry', 'addon');
     expect(screen.getByText('0:50')).toBeTruthy();
     expect(screen.queryByText('Open')).toBeNull();
   });

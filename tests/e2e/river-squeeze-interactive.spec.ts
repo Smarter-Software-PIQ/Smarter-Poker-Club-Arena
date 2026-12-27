@@ -303,6 +303,25 @@ test.describe('the river squeeze, with a real mouse', () => {
     expect(Math.abs(deg), `sprung back face down, got ${deg}deg`).toBeLessThan(15);
   });
 
+  test('the deadline reveals even while the player is still holding a partial drag', async ({
+    page,
+  }) => {
+    await openRiver(page, { manualClock: true });
+    const host = page.locator(HOST);
+    const box = (await host.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2);
+    await expect(host).toHaveAttribute('data-rs-dragging', 'on');
+    await page.clock.runFor(1800);
+    await expect(host).toHaveAttribute('data-rs-hold', 'released');
+    await expect(host).toHaveAttribute('data-rs-dragging', 'off');
+    await page.mouse.up();
+    await page.clock.runFor(1000);
+    await expect(page.locator('.community-cards__card')).toHaveCount(5);
+    await expect(host).toHaveCount(0);
+  });
+
   test('left alone it opens itself, before the next street could land', async ({ page }) => {
     await openRiver(page, { watchHolds: true });
     // The input deadline is 1950ms and the earliest showdown cannot

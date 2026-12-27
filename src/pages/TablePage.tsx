@@ -279,6 +279,7 @@ import { tableHudControl } from '../components/table/tableHudControl';
 import { ClusterWaitlistCallToAction } from '../components/table/ClusterWaitlistCallToAction';
 import type { CardPresentationMode } from '../presentation/cardPresentation';
 import {
+  drawingDeadBeforeRiver,
   heroInTabledRunout,
   viewerMaySqueeze,
 } from '../presentation/cardPresentation/squeezeEligibility';
@@ -12168,6 +12169,14 @@ function LiveTablePage({
         )));
   const heroSqueezeEligible = viewerMaySqueeze({
     heroAllIn: heroInRunout,
+    drawingDead:
+      heroInRunout &&
+      drawingDeadBeforeRiver(
+        tableState.communityCards,
+        tableState.handNumber ?? 0,
+        userId,
+        allInEquities
+      ),
     isVip: viewerIsVip || squeezeSession,
     settingOn: v8Settings.all_in_squeeze,
     runItMultiple: ritRunsThisHand > 1 || (ritResult?.boards?.length ?? 0) > 1,
@@ -13651,12 +13660,20 @@ function LiveTablePage({
               purchaseContext.active &&
               tournamentPurchaseContextRef.current === purchaseContext &&
               rebuyPromptTokenRef.current === promptToken;
-            hold.deadline = setTimeout(async () => {
+            hold.deadline = setTimeout(async function unanswered() {
               if (!isCurrentPurchase()) return;
               bustHoldRef.current.deadline = null;
               // Submitted/unknown purchases keep their exact receipt recovery.
               // No later timeout may decline them or replay the deferred exit.
               if (rebuyProcessingRef.current || rebuyPurchasePendingRef.current) return;
+              // The server holds this offer over an engine break and asks again
+              // when play resumes (2026-12-27); two minutes of a break is not a no.
+              const pause = maintenanceBreakRef.current;
+              if (pause.active) {
+                const resumesInMs = Math.max(0, (pause.breakEndsAtMs ?? 0) - serverNow());
+                bustHoldRef.current.deadline = setTimeout(unanswered, resumesInMs + 30_000);
+                return;
+              }
               // Unanswered for two minutes is a decline. Close the prompt and
               // tell the server, exactly as the Cancel button would.
               if (tableId) {
@@ -33769,6 +33786,7 @@ function LiveTablePage({
                            to squeeze, and the run count so a re-run never
                            does (see heroSqueezeEligible). */
                     squeezeEligible={heroSqueezeEligible}
+                    revealRiverNow={winnerBandActive || !heroSqueezeEligible}
                     runs={ritRunsThisHand}
                     onSqueezeHold={setSqueezeHolding}
                     /* RIVER SQUEEZE 2026-09-04: presentation identity and

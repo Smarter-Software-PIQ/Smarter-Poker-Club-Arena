@@ -14,16 +14,22 @@
  * `in`, 3,761 before `om` and `kh`, 2026-12-22): 16 such decisions fit, 17 do not (production 2026-12-20: largest
  * entry 559 bytes, largest hand 37 decisions in 373,362 stored hands; rare, not impossible: no-limit and pot-limit
  * hands have no raise cap).
+ * The trial state (`tr`, 2026-12-26, trialsafe31) adds 56 bytes to a decision made inside a running option trial and
+ * none to any other. Trials are cash only and `tc` is tournament only, so no real decision holds both; the largest entry
+ * here does, as the function's own worst case: 56,644 bytes, still inside the row alone, and 14 such decisions fit where
+ * 15 did. The largest decision a trial can really hold (cash, no `tc`) is 4,146 bytes: 15 fit, 16 without `tr`.
  *
  *   A  the byte count is the database's own: horseDecisionJsonbTextBytes equals Postgres's
  *      octet_length(x::jsonb::text) on values read from the production database on 2026-12-20 (exponents, escapes,
- *      unicode, empty containers, every field of the largest entry);
+ *      unicode, empty containers, every field of the largest entry); a declared field with no pinned count fails;
  *   B  a hand of 60 largest entries: the row prints to at most 65,536 bytes, keeps the first records in order and
  *      whole, and ends with { cut: n } where kept + n = 60;
  *   C  a hand of 450 noted decisions: the hand's list keeps 400 and counts the other 50 on its last record; the
  *      settlement copy keeps that count; the row keeps at most 399 records and its marker counts every one left out;
  *   D  an ordinary hand (37 decisions of today's size) is stored exactly as before: every record, no marker;
- *   E  the writer counts the cut decisions apart from the written ones.
+ *   E  the writer counts the cut decisions apart from the written ones;
+ *   G  a hand inside an option trial: an ordinary one keeps every record, and the largest its trial state allows is
+ *      cut by count, never refused.
  * The old row step fails B (a 212 KB row, no marker) and C (no count of the 50).
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -63,6 +69,11 @@ import {
   horseDecisionRecordEntryInputs,
   type PendingHorseDecisionRecord,
 } from '../engine/HorseDecisionRecord.js';
+import {
+  optionTrialReceiptOf,
+  parseOptionTrialConfig,
+  type OptionTrialReceipt,
+} from '../engine/HorseOptionTrial.js';
 import { largestTournamentContextRecord } from '../engine/HorseTournamentContextRecord.largest.test-support.js';
 import { resolveHorseTournamentContextRecords } from '../engine/HorseTournamentContextRecord.js';
 import {
@@ -113,6 +124,36 @@ function largestCore(): Record<string, unknown> {
     rs: HORSE_DECISION_RNG_SEED_MAX,
   };
 }
+/** The worker's own receipt of a decision a trial flipped: the engine's parse of a trial row, then its receipt. */
+function trialReceipt(): OptionTrialReceipt {
+  const { trial } = parseOptionTrialConfig(
+    {
+      version: 2,
+      trials: [
+        {
+          trial_id: '7d1f3a52-6c1e-4b7a-9e55-2f0a8c4d9b11',
+          option: 'omahaCardImpact',
+          game: 'plo45',
+          direction: 'turn_off',
+          streets: ['turn', 'river'],
+          share_bp: 2000,
+          extended: false,
+          starts_at: '2026-12-20T00:00:00.000Z',
+          expires_at: '2027-01-10T00:00:00.000Z',
+          declared_changes: ['bet>check'],
+        },
+      ],
+    },
+    Date.parse('2026-12-21T00:00:00.000Z')
+  );
+  if (trial === null) throw new Error('the trial fixture was refused');
+  return optionTrialReceiptOf(
+    { trial, treated: true, arm: 'off', game: 'plo5', handKey: `${HAND}:41` },
+    { action: 'bet', amount: 244 },
+    { action: 'check', amount: 0 },
+    true
+  );
+}
 function largestNode(ordinal: number) {
   return {
     seat: HORSE_DECISION_RECORD_SEAT_MAX,
@@ -142,6 +183,8 @@ function largestNode(ordinal: number) {
     satOutSeats: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
     // the tournament context at its largest (2026-12-25, tc40): every figure at its longest, every list at its cap
     tournamentContext: largestTournamentContextRecord(),
+    // the trial state (2026-12-26, trialsafe31): the engine's own receipt of a flipped decision (`tr` has one size)
+    trial: trialReceipt(),
   };
 }
 function largestEntry(ordinal: number): HorseDecisionRecordEntry {
@@ -235,6 +278,8 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       // 2026-12-26 (sat29): 52,466 plus the open-offer count `pr` at its longest; read on the same database, the key
       // adds 24 bytes (`, "pr": -999999999999999`)
       tc: 52490,
+      // read on the same database 2026-12-26 (trialsafe31): the trial state, `["t-<uuid>", 1, 1]`; it has one size
+      tr: 48,
       r: 98,
       rt: 1200,
       s: 2,
@@ -242,15 +287,19 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       w: 2,
     };
     expect(Object.keys(e).sort()).toEqual([...HORSE_DECISION_RECORD_ENTRY_FIELDS].sort());
+    // a new field needs its own count, read from the database: without it this names the field
+    expect(Object.keys(field).sort()).toEqual([...HORSE_DECISION_RECORD_ENTRY_FIELDS].sort());
     for (const [k, bytes] of Object.entries(field))
       expect(horseDecisionJsonbTextBytes(e[k])).toBe(bytes);
-    expect(horseDecisionJsonbTextBytes(e)).toBe(56588);
-    // without its block (left out, `x: 1`; read on the same database: 247) the entry is 4,090 + 8 + 247
+    // the whole entry, and the two below, read whole on the same database 2026-12-26
+    expect(horseDecisionJsonbTextBytes(e)).toBe(56644);
+    expect(horseDecisionJsonbTextBytes({ ...e, tc: undefined })).toBe(4146);
+    // without its block (left out, `x: 1`; read on the same database: 247) the entry is 4,146 + 8 + 247
     const lean = { ...e, tc: { ...(e.tc as object), k: undefined, x: 1 } };
     expect(horseDecisionJsonbTextBytes(lean.tc)).toBe(247);
-    expect(horseDecisionJsonbTextBytes(lean)).toBe(4345);
+    expect(horseDecisionJsonbTextBytes(lean)).toBe(4401);
     // the largest entry alone still fits its row
-    expect(56588 + 2).toBeLessThanOrEqual(HORSE_DECISION_RECORDS_ROW_BYTES_MAX);
+    expect(56644 + 2).toBeLessThanOrEqual(HORSE_DECISION_RECORDS_ROW_BYTES_MAX);
   });
 
   it('B: 60 of the largest decisions: the row fits 65,536 bytes, keeps the first ones whole, and counts the rest', () => {
@@ -264,8 +313,9 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     const last = d[d.length - 1];
     expect(isMarker(last)).toBe(true);
     const kept = d.slice(0, -1) as HorseDecisionRecordEntry[];
-    // 16 before `tc`: each kept record now also carries its own 247-byte tournament part; the 52 KB block is left out
-    expect(kept.length).toBe(15);
+    // 16 before `tc` (each kept record also carries its own 247-byte tournament part; the 52 KB block is left out),
+    // 15 before `tr` (56 bytes each)
+    expect(kept.length).toBe(14);
     expect(kept.length + (last as { cut: number }).cut).toBe(60);
     // no field of a kept record but the block is touched: the block is left out (x: 1) before any record is cut
     expect(kept.every((e) => e.tc?.x === 1 && e.tc.k === undefined)).toBe(true);
@@ -376,6 +426,46 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     expect(row.decisions.some(isMarker)).toBe(false);
   });
 
+  it('G: a hand inside an option trial: an ordinary one keeps every record, the largest is cut by count', () => {
+    const inTrial = (e: HorseDecisionRecordEntry): HorseDecisionRecordEntry => {
+      const inputs = horseDecisionRecordEntryInputs(e)!;
+      return horseDecisionRecordEntry(inputs.core, { ...inputs.node, trial: trialReceipt() })!;
+    };
+    // the largest hand production has stored had 37 decisions
+    const ordinary = Array.from({ length: 37 }, (_, i) => inTrial(ordinaryEntry(i)));
+    expect(ordinary.every((e) => e.tr?.[1] === 1)).toBe(true);
+    const row = horseDecisionRecordRow(HAND, META, pending(ordinary), ROSTER)!;
+    expect(row.decisions).toEqual(ordinary);
+    // 56 bytes a decision, and only there
+    expect(horseDecisionJsonbTextBytes(ordinary)).toBe(
+      horseDecisionJsonbTextBytes(Array.from({ length: 37 }, (_, i) => ordinaryEntry(i))) + 37 * 56
+    );
+    // the largest cash decisions, with and without the trial state
+    const cash = (i: number, trial: boolean) =>
+      ({
+        ...largestEntry(i),
+        tc: undefined,
+        ...(trial ? {} : { tr: undefined }),
+      }) as HorseDecisionRecordEntry;
+    for (const [trial, fit] of [
+      [true, 15],
+      [false, 16],
+    ] as const) {
+      const d = horseDecisionRecordRow(
+        HAND,
+        META,
+        pending(Array.from({ length: 60 }, (_, i) => cash(i, trial))),
+        ROSTER
+      )!.decisions;
+      expect(horseDecisionJsonbTextBytes(d)).toBeLessThanOrEqual(
+        HORSE_DECISION_RECORDS_ROW_BYTES_MAX
+      );
+      expect(d.length - 1).toBe(fit);
+      expect((d[d.length - 1] as { cut: number }).cut).toBe(60 - fit);
+      expect(d.slice(0, -1).every((e) => 'tr' in e === trial)).toBe(true);
+    }
+  });
+
   it('E: the writer counts cut decisions apart from written ones', async () => {
     resetHorseDecisionRecordsWriterForTest();
     await writeHorseDecisionRecords(
@@ -385,7 +475,7 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       ROSTER
     );
     const t = horseDecisionRecordsTally() as unknown as Record<string, number>;
-    expect(t.decisionsWritten).toBe(15);
-    expect(t.decisionsCut).toBe(45);
+    expect(t.decisionsWritten).toBe(14);
+    expect(t.decisionsCut).toBe(46);
   });
 });

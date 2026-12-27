@@ -233,7 +233,15 @@ describe('the rabbit-hunt club is settled by one cleanup the run and the stale s
   const reservedEmail = (n: string) =>
     `ca-customization-cert-postdeploy-1794083358063-${n}@example.invalid`;
 
-  function world(opts: { seated?: unknown[]; grants?: unknown[]; retire?: boolean } = {}) {
+  function world(
+    opts: {
+      seated?: unknown[];
+      grants?: unknown[];
+      retire?: boolean;
+      economicRefusal?: boolean;
+      receipt?: string;
+    } = {}
+  ) {
     const calls: string[] = [];
     let retired = false;
     const c = {
@@ -252,6 +260,10 @@ describe('the rabbit-hunt club is settled by one cleanup the run and the stale s
       },
       svcRpc: async (fn: string, args: Record<string, unknown>) => {
         calls.push(`svcRpc ${fn} ${args.p_user_id}`);
+        if (fn === 'fn_ca_retire_cash_fixture') {
+          expect(args).toEqual({ p_club_id: CLUB });
+          return { success: true, club_id: opts.receipt };
+        }
         return { ok: true };
       },
       sessionFor: async (email: string) => {
@@ -271,6 +283,14 @@ describe('the rabbit-hunt club is settled by one cleanup the run and the stale s
           return { status: 200, body: { ok: true } };
         }
         if (fn === 'fn_retire_settled_club') {
+          if (opts.economicRefusal)
+            return {
+              status: 200,
+              body: {
+                success: false,
+                welcome_unwind: { reason: 'WELCOME_PACKAGE_ECONOMICS_ARE_NOT_PRISTINE' },
+              },
+            };
           retired = opts.retire !== false;
           return {
             status: 200,
@@ -292,6 +312,31 @@ describe('the rabbit-hunt club is settled by one cleanup the run and the stale s
       },
     };
   }
+
+  it('only a matching jackpot retirement receipt releases the owner to Auth cleanup', async () => {
+    for (const [economicRefusal, receipt] of [
+      [true, CLUB],
+      [true, TABLE],
+      [false, CLUB],
+    ] as const) {
+      const w = world({ economicRefusal, receipt, retire: false });
+      const result = await settleRabbitHuntClub({
+        c: w.c,
+        clubId: CLUB,
+        clubName: 'Cert RH 12345678',
+        ownerEmail: reservedEmail('owner'),
+        memberIds: [VIP, PLAIN, OWNER],
+        tableIds: [TABLE],
+        note: w.note,
+        sleep: async () => {},
+      });
+      expect(result.settled).toBe(economicRefusal && receipt === CLUB);
+      expect(!!result.retireOwner).toBe(result.settled);
+      expect(w.calls.filter((call) => call.includes('fn_ca_retire_cash_fixture'))).toHaveLength(
+        economicRefusal ? 1 : 0
+      );
+    }
+  });
 
   it('ends the VIP, returns every balance to the bank, closes the run tables, retires the club, in that order, and touches no account', async () => {
     const w = world();

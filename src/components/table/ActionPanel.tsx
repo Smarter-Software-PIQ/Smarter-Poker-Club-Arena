@@ -1741,6 +1741,10 @@ function ActionPanelImpl({
       <div ref={raiseLayoutRef} className="raise-layout">
         <div className={`raise-main${showBetSizePresets ? '' : ' raise-main--no-presets'}`}>
           <div className="action-controller-paint" aria-hidden="true" />
+          {!showBetSizePresets && (
+            <div className="action-controller-bottom-paint" aria-hidden="true" />
+          )}
+          <div className="action-controller-allin-paint" aria-hidden="true" />
           {/* Amount Display with +/- */}
           <div className="raise-header">
             <button

@@ -46,7 +46,10 @@
  */
 
 import { supabase } from './supabase.js';
-import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
+import {
+  runInBackgroundDbLane,
+  runOutsideBackgroundDbLane,
+} from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 import { HUMAN_ARRIVAL_MAX_MS, SPIN_LADDER } from '../config/seatFirstLadder.js';
 import { spinSeatFirstBookingRefusalPrometheusLines } from './seatFirstPrecheckMetrics.js';
@@ -241,7 +244,11 @@ export class SpinMetrics {
   /** Never throws, never zeroes a good snapshot on failure. */
   async refresh(): Promise<void> {
     if (this.refreshing) return;
-    return runInBackgroundDbLane('SpinMetrics', async () => {
+    const run = <T>(work: () => Promise<T>): Promise<T> =>
+      this.snapshot.collectedAt === 0
+        ? runOutsideBackgroundDbLane(work)
+        : runInBackgroundDbLane('SpinMetrics', work);
+    return run(async () => {
       this.refreshing = true;
       try {
         const { data, error } = await supabase.rpc('fn_spin_metrics', {

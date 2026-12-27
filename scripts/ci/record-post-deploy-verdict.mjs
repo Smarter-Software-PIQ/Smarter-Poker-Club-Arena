@@ -121,6 +121,66 @@ export const CLOSED = ['verified_fixed', 'historical'];
 export const SUCCESS = 'success';
 
 /**
+ * Deterministic failure classifier for Post-Deploy E2E verification records.
+ * Maps raw error/diagnostic text to one of six machine-readable classes:
+ *   ws_grace_exhausted | network_offline | cdn_stale_sha | auth_timeout | ui_assertion | unknown
+ */
+export function classifyVerificationFailure(errorMessage) {
+  const text = String(errorMessage ?? '').trim();
+  if (!text) return 'unknown';
+
+  if (
+    /\bonline=false\b/i.test(text) ||
+    /\b(?:ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_REFUSED|ECONNREFUSED|ENOTFOUND|EAI_AGAIN)\b/i.test(text) ||
+    /\bnetwork\s+offline\b/i.test(text) ||
+    /\bfailed to fetch\b/i.test(text)
+  ) {
+    return 'network_offline';
+  }
+
+  if (
+    /\bcdn_stale_sha\b/i.test(text) ||
+    /\bstale\s+sha\b/i.test(text) ||
+    /\bbuild-info\.json\b.*\b(?:mismatch|stale|expected|served)\b/i.test(text) ||
+    /\b(?:ca_sha|served\s+sha|origin\s+serves)\b.*\b(?:mismatch|stale|expected|older|!=)\b/i.test(text)
+  ) {
+    return 'cdn_stale_sha';
+  }
+
+  if (
+    /\bws_grace_exhausted\b/i.test(text) ||
+    /\bbecame visible after its grace period\b/i.test(text) ||
+    /\bbecame visible as the guarded operation completed\b/i.test(text) ||
+    /\btable-conn(?:ection)?-banner\b/i.test(text) ||
+    /\bwebsocket\b.*\b(?:grace|disconnect|closed|reconnecting)\b/i.test(text)
+  ) {
+    return 'ws_grace_exhausted';
+  }
+
+  if (
+    /\bauth_timeout\b/i.test(text) ||
+    /\b(?:auth|login|sign[- ]?in|session|jwt|token)\b.*\b(?:timeout|timed?\s*out|expired|401|403)\b/i.test(text) ||
+    /\b(?:timeout|timed?\s*out)\b.*\b(?:auth|login|sign[- ]?in|session)\b/i.test(text)
+  ) {
+    return 'auth_timeout';
+  }
+
+  if (
+    /\bui_assertion\b/i.test(text) ||
+    /\bAssertionError\b/i.test(text) ||
+    /\bexpect\([^)]*\)\./i.test(text) ||
+    /\b(?:toBeVisible|toHaveText|toContainText|toBeHidden|toHaveCount|toBeEnabled)\b/.test(text) ||
+    /\bstrict mode violation\b/i.test(text) ||
+    /\belement\(s\) not found\b/i.test(text) ||
+    /\blocator\.waitFor:/i.test(text)
+  ) {
+    return 'ui_assertion';
+  }
+
+  return 'unknown';
+}
+
+/**
  * Pure decision, exported for the regression test.
  *
  * verdict = { workflow, source, alertName, runId, runAttempt, runUrl, headSha,
@@ -189,7 +249,15 @@ export function decide(verdict, previous, history = {}) {
       && !CLOSED.includes(previous.investigation_status);
     const eventKey = reusable ? previous.event_key : createHash('sha256').update(identity).digest('hex');
     const nothingVerified = gateFailed && skipped.length > 0 && failed.length === 1;
-    const described = describeIncomplete(verdict, { failed, skipped, couldNotTell, gate, nothingVerified });
+    const failureClass = classifyVerificationFailure((verdict.detail || []).join('\n'));
+    const described = describeIncomplete(verdict, {
+      failed,
+      skipped,
+      couldNotTell,
+      gate,
+      nothingVerified,
+      failureClass,
+    });
     return {
       action: 'fire',
       exitCode: 0,
@@ -206,6 +274,7 @@ export function decide(verdict, previous, history = {}) {
         run_attempt: String(verdict.runAttempt ?? ''),
         run_url: verdict.runUrl || null,
         head_sha: verdict.headSha || null,
+        failure_class: failureClass,
         failed_jobs: failed.slice().sort(),
         skipped_jobs: skipped.slice().sort(),
         // Named so a reader can tell "it broke" from "I could not read whether
@@ -293,7 +362,10 @@ export function decide(verdict, previous, history = {}) {
  * run (id, attempt, URL), the release it verified, the gate and its result,
  * and each lane that failed, was skipped or could not be read.
  */
-export function describeIncomplete(verdict, { failed, skipped, couldNotTell, gate, nothingVerified }) {
+export function describeIncomplete(
+  verdict,
+  { failed, skipped, couldNotTell, gate, nothingVerified, failureClass }
+) {
   const run = `${verdict.runId}${verdict.runAttempt ? `/${verdict.runAttempt}` : ''}`;
   const release = verdict.headSha ? verdict.headSha.slice(0, 8) : 'an unnamed release';
   const parts = [];
@@ -303,10 +375,13 @@ export function describeIncomplete(verdict, { failed, skipped, couldNotTell, gat
     `${verdict.workflow} run ${run} on ${release} did not complete verification` +
     (parts.length ? ` (${parts.join('; ')})` : '')
   ).slice(0, 300);
+  const resolvedClass =
+    failureClass || classifyVerificationFailure((verdict.detail || []).join('\n'));
   const lines = [
     `Workflow: ${verdict.workflow}`,
     `Run: ${run}${verdict.runUrl ? ` ${verdict.runUrl}` : ''}`,
     `Release: ${verdict.headSha || 'not named by the run'}`,
+    `Failure class: ${resolvedClass}`,
     gate ? `Gate: ${gate.name} ended ${gate.result || 'unknown'}` : 'Gate: none',
     `Failed steps: ${failed.length ? failed.slice().sort().join(', ') : 'none'}`,
     `Skipped steps: ${skipped.length ? skipped.slice().sort().join(', ') : 'none'}`,

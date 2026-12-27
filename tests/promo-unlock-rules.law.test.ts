@@ -54,10 +54,16 @@ beforeAll(() => {
       migration('_promo_notices_name_the_quarters')
   );
   s.migrate('_promo_chips_unlock_five_percent_at_a_time.sql');
-  // A player the 5% rule had already freed 30 of 100 chips for (before the Dec 27 cutover).
+  // A player the 5% rule had already freed 30 of 100 chips for.
   s.play(
-    `select l_new('old'); select l_promo('old',100); select l_fee('old',130); select l_settle('old');
-     update ca_promo_unlock_receipts set unlocked_at = timestamptz '2026-12-26 12:00:00-06' where step not in ('final', 'winnings');`
+    `select l_new('old'); select l_promo('old',100); select l_fee('old',130); select l_settle('old');`
+  );
+  // It happened while that rule was in force: the next file admits a part-unlock only
+  // before December 27, 2026, and from that midnight on "now" was too late for it.
+  s.play(
+    `set session_replication_role = replica;
+     update public.ca_promo_unlock_receipts set unlocked_at = '2026-12-26 12:00:00-06'
+      where step not in ('final', 'winnings');`
   );
   s.migrate('_promo_chips_cash_out_at_4x_in_one_piece.sql');
 }, 240_000);
@@ -181,15 +187,13 @@ describe('the whole 4x, in one piece', () => {
   });
 
   it('the daily report still counts the steps that were freed before the change', () => {
-    const unlocked = () =>
+    const unlocked = (day: string) =>
       Number(
         s.play(`select coalesce(sum((c->>'unlocked')::numeric),0)
-        from jsonb_array_elements(fn_ca_promo_daily_digest(date '2026-12-25')->'clubs') c;`)
+        from jsonb_array_elements(fn_ca_promo_daily_digest('${day}')->'clubs') c;`)
       );
-    const before = unlocked();
-    s.play(`update ca_promo_unlock_receipts set unlocked_at=unlocked_at-interval '1 day'
-      where step='step_6' and grant_id=(select id from ca_promo_play_through_grants where user_id=lu('old'));`);
-    expect(unlocked() - before).toBe(30);
+    expect(unlocked('2026-12-25')).toBe(0);
+    expect(unlocked('2026-12-26')).toBe(30);
   });
 });
 

@@ -2156,6 +2156,7 @@ export async function retireProductionCreateClubFixtures({
       throw new Error(`Refusing to retire unrecognized club ${String(club.id || 'unknown')}.`);
     }
   }
+  const cashOwners = new Set();
   const staleSweep = !terminalFixtureOnly && Array.isArray(retainedRetiredClubs);
   const retained = [];
   for (const club of clubs) {
@@ -2316,7 +2317,42 @@ export async function retireProductionCreateClubFixtures({
     if (!Array.isArray(retainedRetiredClubs)) {
       throw new Error('Terminal Fixture Retired With History; Retained Owner Receipt Is Required.');
     }
-    retainedRetiredClubs.push(...retained);
+    // A crash can occur after club retirement but before Auth revocation.
+    // The durable receipt covers that retry too. SQL rechecks the owner,
+    // custody and the receipt before allowing the GoTrue soft delete.
+    if (staleSweep) {
+      for (const club of clubs) {
+        if (
+          !String(club.name).startsWith(RABBIT_HUNT_CLUB_NAME_PREFIX) ||
+          !retained.includes(club.id)
+        )
+          continue;
+        const receipts = await serviceRequest(
+          configuration,
+          '/rest/v1/club_welcome_reset_receipts?' +
+            new URLSearchParams({
+              club_id: 'eq.' + club.id,
+              actor_id: 'eq.' + account.id,
+              select: 'club_id,actor_id,result',
+            }),
+          {},
+          fetchImpl
+        );
+        if (!Array.isArray(receipts))
+          throw new Error('Unreadable cash certification retirement receipt');
+        if (
+          receipts.some(
+            (r) =>
+              r.club_id === club.id &&
+              r.actor_id === account.id &&
+              r.result?.ok === true &&
+              Number(r.result.certification_cash_drop) > 0
+          )
+        )
+          cashOwners.add(club.id);
+      }
+    }
+    retainedRetiredClubs.push(...retained.filter((id) => !cashOwners.has(id)));
   }
   console.log(
     `[production-e2e-account] retired and verified ${clubs.length - retained.length} Create Club fixture(s)` +

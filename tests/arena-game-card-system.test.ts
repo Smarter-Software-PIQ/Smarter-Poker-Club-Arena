@@ -36,6 +36,64 @@ const CARD_CSS = readFileSync(
 );
 const TABLE_CSS = readFileSync(resolve(ROOT, 'src/components/lobby/LobbyTable.css'), 'utf8');
 
+describe('card artwork matches the game and survives presentation changes', () => {
+  it('fits the text itself instead of the rounded width of an entire card cell', () => {
+    // On a 230px card, a 97.8px grid cell rounds to 98px in scrollWidth.
+    // A stretched label then always overflows at scaleX(1.04), even at the minimum size.
+    const sheet = (name: string) =>
+      readFileSync(
+        resolve(ROOT, 'src/components/lobby/game-cards', name + 'PremiumCard.css'),
+        'utf8'
+      );
+    expect(sheet('Nlh')).toMatch(/\.agc-nlh-premium__title\s*\{[^}]*justify-items: start/);
+    const mtt = sheet('Mtt');
+    expect(mtt).toMatch(/\.agc-mtt-premium__fit\s*\{[^}]*width: max-content/);
+    expect(mtt).toMatch(/\.agc-mtt-premium__header h3\s*\{[^}]*width: max-content/);
+    expect(mtt).toMatch(/h3\[data-fit-wrap='true'\]\s*\{[^}]*width: 100%/);
+  });
+
+  it('keeps a distinct scene and crest for every layered game', () => {
+    const directory = resolve(ROOT, 'src/components/lobby/game-cards');
+    for (const [family, scene, crest] of [
+      ['nlh', 'poker-spin-nlh.webp', 'cash-spade.webp'],
+      ['plo', 'vegas-lounge.webp', 'cobaltdeck.webp'],
+      ["plo[data-skin='shark-plo-four-bay-v1']", 'vegas-fountains.webp', 'icedeck.webp'],
+      ['spins', 'spin-blue.webp', 'spin-chip.webp'],
+      ['heads-up', 'heads-up-duel.webp', 'royalbutton.webp'],
+      ['mtt', 'final-table-stage.webp', 'mtt.png'],
+    ]) {
+      const art = CARD_CSS.split(`.arena-game-card--${family} {`).at(-1)!.split('}')[0];
+      for (const [token, file] of [
+        ['scene', scene],
+        ['crest', crest],
+      ]) {
+        const url = art.match(new RegExp(`--card-${token}: url\\('([^']+)'\\)`))?.[1] ?? '';
+        expect(url.endsWith('/' + file), family).toBe(true);
+        const asset = url.startsWith('/')
+          ? resolve(ROOT, 'public', url.slice(1))
+          : resolve(directory, url);
+        expect(existsSync(asset), url).toBe(true);
+      }
+    }
+    for (const [surface, token] of [
+      ['before', 'scene'],
+      ['after', 'crest'],
+    ]) {
+      const paint = CARD_CSS.split('.arena-game-card--layered::' + surface + ' {')[1]?.split(
+        '}'
+      )[0];
+      expect(paint).toContain('var(--card-' + token + ')');
+      expect(paint).toContain('pointer-events: none');
+    }
+    const lightning = readFileSync(
+      resolve(ROOT, 'src/components/lightning/LightningCashEntryCard.css'),
+      'utf8'
+    );
+    expect(lightning).toContain('cash-bolt.webp');
+    expect(lightning).not.toContain('cash-spade.webp');
+  });
+});
+
 const rule = (key: string, label = key): RuleMedallion => ({ key, label, tip: label });
 
 function cashEntry(gameLabel: string, rules: RuleMedallion[] = []): LobbyEntry {
@@ -167,8 +225,9 @@ describe('Arena game-card creation', () => {
   it('renders the raised-pill chassis through its new URL and the same registry entry', () => {
     /* Dan 2026-10-16: raise the PLO Running / Empty pill away from the style
        note. Same master, pill block moved up; the status zone moved with it. */
-    const file = 'plo/spade-plo-premium-v1/chassis-5df05c9d8f72.png';
-    const bytes = readFileSync(resolve(ROOT, 'public/assets/club-buttons/game-cards', file));
+    const file = 'plo/spade-plo-premium-v1/cobalt-v1.svg';
+    const previous = 'plo/spade-plo-premium-v1/chassis-5df05c9d8f72.png';
+    const bytes = readFileSync(resolve(ROOT, 'public/assets/club-buttons/game-cards', previous));
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
       '5df05c9d8f72d821261889d3fdb23c256cf90b368a2ec7cf67e48eac8004b617'
     );
@@ -229,27 +288,27 @@ describe('Arena game-card creation', () => {
       mtt: {
         id: 'shark-mtt-v2',
         version: 2,
-        mobileAsset: /mtt\/cash-style-v3\/chassis-opt-v1\.webp$/,
+        mobileAsset: /mtt\/cash-style-v3\/cobalt-v1\.svg$/,
       },
       nlh: {
         id: 'spade-nlh-premium-v1',
         version: 1,
-        mobileAsset: /nlh\/spade-nlh-premium-v1\/chassis-alpha-v2-opt-v1\.webp$/,
+        mobileAsset: /nlh\/spade-nlh-premium-v1\/cobalt-v1\.svg$/,
       },
       plo: {
         id: 'spade-plo-premium-v1',
         version: 1,
-        mobileAsset: /plo\/spade-plo-premium-v1\/chassis-5df05c9d8f72\.png$/,
+        mobileAsset: /plo\/spade-plo-premium-v1\/cobalt-v1\.svg$/,
       },
       spins: {
         id: 'shark-spins-premium-v1',
         version: 1,
-        mobileAsset: /spins\/shark-spins-premium-v1\/chassis\.png$/,
+        mobileAsset: /spins\/shark-spins-premium-v1\/cobalt-v1\.svg$/,
       },
       'heads-up': {
         id: 'shark-headsup-premium-v1',
         version: 1,
-        mobileAsset: /heads-up\/shark-headsup-premium-v1\/chassis\.png$/,
+        mobileAsset: /heads-up\/shark-headsup-premium-v1\/cobalt-v1\.svg$/,
       },
     } as const;
 
@@ -262,9 +321,15 @@ describe('Arena game-card creation', () => {
       expect(resolved.skin.lifecycle).toBe('approved');
       expect(resolved.skin.version).toBe(approved.version);
       expect(resolved.skin.desktop.asset).toMatch(
-        family === 'mtt' ? /cash-style-v3\/chassis-opt-v1\.webp$/ : /shell-desktop-v2\.webp$/
+        family === 'mtt' ? /cash-style-v3\/cobalt-v1\.svg$/ : /cobalt-board-v1\.svg$/
       );
       expect(resolved.skin.mobile.asset).toMatch(approved.mobileAsset);
+      for (const skin of Object.values(ARENA_GAME_CARD_TEMPLATE_REGISTRY[family].skins)) {
+        for (const { asset } of [skin.desktop, skin.mobile]) {
+          expect(asset).toMatch(/cobalt(?:-board)?-v1\.svg$/);
+          expect(existsSync(resolve(ROOT, 'public/assets', asset.split('assets/')[1]))).toBe(true);
+        }
+      }
       expect(Object.keys(resolved.template.zones).length).toBeGreaterThanOrEqual(5);
     }
   });

@@ -485,8 +485,10 @@ export interface HandConfig {
    * present HandController posts from exactly these seats instead of walking
    * from the button: `smallBlind` is null when the small blind is DEAD (the
    * seat that posted the big blind last hand has emptied, nobody posts it),
-   * and the button may sit on an empty seat. Absent on a cash table, whose
-   * published rule is the moving button and whose controller walk is exact.
+   * and the button may sit on an empty seat. A cash table of three or more
+   * with a previous big blind is told its seats too (the big blind anchor,
+   * 2026-12-26): both are live there, the small blind the dealt seat before
+   * the big blind. Absent on a cash table's first hand and heads-up.
    */
   blindSeats?: { smallBlind: number | null; bigBlind: number };
   /** Bible V8 §1.9 / Appendix A: BBJ config for this hand */
