@@ -39,6 +39,7 @@ import type { Card, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
 import { variantInfo } from './HorseEval.js';
 import { preflopRaiseCount } from './HorseOmahaReraisedPot.js';
+import { postedBlindSeatsOf, seatRing } from './HorseSeatRoles.js';
 import {
   omahaPreflopDefenceEquity,
   omahaPreflopDefenceRangeWidth,
@@ -164,11 +165,6 @@ function pricedVerdict(
   return { action, evCall, evRaise, equity, width, realization, price, sprAfter };
 }
 
-const order = (seat: number, dealerSeat: number | undefined): number => {
-  const d = seat - (dealerSeat ?? 0);
-  return d <= 0 ? d + 1024 : d;
-};
-
 const isRaise = (action: string): boolean =>
   action === 'raise' || action === 'bet' || action === 'all_in';
 
@@ -222,7 +218,16 @@ export function omahaCommitZoneReraisePrice(
         (!p.is_sitting_out || p.is_all_in)
     );
     if (others.length > 0) return null;
-    const inPosition = order(player.seat, gs.dealerSeat) > order(raiserSeat, gs.dealerSeat);
+    // Position after the flop, from the shared seat ring (small blind first, the button last; heads-up the button last).
+    const dealtSeats = (gs.players ?? [])
+      .filter((p) => !p.is_sitting_out || p.is_all_in)
+      .map((p) => p.seat)
+      .sort((x, y) => x - y);
+    const ring = seatRing(gs.dealerSeat ?? 0, dealtSeats, postedBlindSeatsOf(gs, dealtSeats));
+    const heroAt = ring.indexOf(player.seat);
+    const raiserAt = ring.indexOf(raiserSeat);
+    if (heroAt < 0 || raiserAt < 0) return null;
+    const inPosition = heroAt > raiserAt;
     const dealt =
       gs.dealtSeatIds !== undefined
         ? gs.dealtSeatIds.length
