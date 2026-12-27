@@ -194,7 +194,7 @@ describe('the first deposit bonus leads when the club offers one', () => {
     maxBonus: 250,
     contactPhone: '+17085551234',
   } as PromoCampaign;
-  const offer = { campaign, textHref: 'sms:+17085551234?&body=Hi' };
+  const offer = { campaign, textHref: 'sms:+17085551234?body=Hi' };
   function bust(entry: NonNullable<typeof state.entry>) {
     state.entry = funded;
     const view = render(<DiamondBustPrompt clubId="club-a" />);
@@ -204,11 +204,13 @@ describe('the first deposit bonus leads when the club offers one', () => {
     return view;
   }
 
-  it('tells the host who asked, as the Promotions page does', () => {
+  it('leaves the SMS link active without notifying the host', () => {
     state.deposit = { settled: true, offer };
     bust({ bust_prompt: true, member_chips: 0, diamonds: 40 });
-    fireEvent.click(screen.getByRole('link', { name: 'Text To Deposit' }));
-    expect(state.request).toHaveBeenCalledExactlyOnceWith('club-a', 'dep');
+    const link = screen.getByRole('link', { name: 'Text To Deposit' });
+    expect(fireEvent.click(link)).toBe(true);
+    expect(link.isConnected).toBe(true);
+    expect(state.request).not.toHaveBeenCalled();
   });
 
   it('opens the written text and keeps Diamond Spins as the second choice', () => {

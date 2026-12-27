@@ -5,6 +5,8 @@ import { masterBus } from '../../core/MasterBus';
 import {
   MICRO_TASK_KEY_LABELS,
   MICRO_TASK_PAGE_SIZE,
+  HOLD_EMPTY_WORDS,
+  MISSING_CREDIT_BUTTON,
   TASK_ENDED,
   becausePicks,
   completedWasPaid,
@@ -21,6 +23,7 @@ import {
   phoneLine,
   mergeSavedMicroTasks,
   microTaskTimeLine,
+  missingClaimFeedback,
   partnerLabel,
   queueSavedMicroTask,
   readSavedMicroTaskIds,
@@ -45,7 +48,7 @@ import MicroTaskCard, {
   TaskPicture,
   TaskSteps,
 } from './MicroTaskCard';
-import { CompletedRow, InProgressRow } from './MicroTaskProgressRow';
+import { CompletedRow, HoldRow, InProgressRow } from './MicroTaskProgressRow';
 import RewardsOverlayPortal from '../rewards/RewardsOverlayPortal';
 import './ClubPromotions.css';
 import './MicroTasksGuide.css';
@@ -286,7 +289,8 @@ export default function MicroTasksMenu({
     };
   }, [modalOpen]);
 
-  const started = feed.inProgressOffers.length + feed.completedOffers.length > 0;
+  const holds = feed.holds ?? [];
+  const started = feed.inProgressOffers.length + feed.completedOffers.length + holds.length > 0;
   const tab: MicroTaskStatusTab = started ? statusTab : 'available';
 
   const savedIdSet = useMemo(() => new Set(savedIds), [savedIds]);
@@ -523,7 +527,7 @@ export default function MicroTasksMenu({
     setClaimingId(null);
     if (result.ok) {
       setClaimedIds((prev) => ({ ...prev, [item.id]: true }));
-      setClaimFeedback('Missing Diamonds Claim Submitted');
+      setClaimFeedback(missingClaimFeedback(result));
       void onRefreshRef.current();
     } else {
       setClaimFeedback(result.error);
@@ -671,6 +675,7 @@ export default function MicroTasksMenu({
               [
                 ['available', 'Available', feed.offers.length],
                 ['in_progress', 'In Progress', feed.inProgressOffers.length],
+                ['holds', 'Holds', holds.length],
                 ['completed', 'Completed', feed.completedOffers.length],
               ] as const
             ).map(([id, label, total]) => (
@@ -816,6 +821,18 @@ export default function MicroTasksMenu({
                 onClaim={(row) => void handleMissingClaim(row)}
               />
             ))
+          )}
+        </div>
+      )}
+
+      {tab === 'holds' && (
+        <div className="micro-tasks-history" role="tabpanel" aria-label="Holds">
+          {holds.length === 0 ? (
+            <div className="micro-tasks-empty" role="status">
+              {HOLD_EMPTY_WORDS}
+            </div>
+          ) : (
+            holds.map((item) => <HoldRow key={item.id} item={item} />)
           )}
         </div>
       )}
@@ -1087,10 +1104,22 @@ export default function MicroTasksMenu({
 
               {modal.outcome?.mode !== 'frame' &&
                 modal.outcome?.mode !== 'internal' &&
-                modal.inProgressItem?.canClaimMissing && (
+                modal.inProgressItem &&
+                (modal.inProgressItem.canClaimMissing ||
+                  modal.inProgressItem.ticket ||
+                  Boolean(claimFeedback)) && (
                   <div className="micro-task-modal__footer">
                     {claimFeedback && <span role="status">{claimFeedback}</span>}
-                    {!modal.inProgressItem.claimSubmitted &&
+                    {!claimFeedback && modal.inProgressItem.ticket && (
+                      <span role="status">
+                        Your Ticket Is {modal.inProgressItem.ticket}
+                        {modal.inProgressItem.ticketStatusWords
+                          ? `. ${modal.inProgressItem.ticketStatusWords}`
+                          : ''}
+                      </span>
+                    )}
+                    {modal.inProgressItem.canClaimMissing &&
+                      !modal.inProgressItem.claimSubmitted &&
                       !claimedIds[modal.inProgressItem.id] && (
                         <button
                           type="button"
@@ -1102,7 +1131,7 @@ export default function MicroTasksMenu({
                         >
                           {claimingId === modal.inProgressItem.id
                             ? 'Sending...'
-                            : 'Report Missing Diamonds'}
+                            : MISSING_CREDIT_BUTTON}
                         </button>
                       )}
                   </div>

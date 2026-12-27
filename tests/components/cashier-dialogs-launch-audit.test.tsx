@@ -375,7 +375,15 @@ describe('agents reclaim from their own wallets at any time', () => {
       fx.rpc.mockImplementation(async (name, args) =>
         name === 'fn_cashier_recipient_wallet_balances'
           ? {
-              data: [{ user_id: USER, player_wallet: 250, agent_wallet: 500, promo_wallet: 20 }],
+              data: [
+                {
+                  user_id: USER,
+                  player_wallet: 250,
+                  agent_transferable: 225.13,
+                  agent_wallet: 500,
+                  promo_wallet: 20,
+                },
+              ],
               error: null,
             }
           : name === 'fn_agent_wallet_reversible'
@@ -388,6 +396,14 @@ describe('agents reclaim from their own wallets at any time', () => {
       await waitFor(() =>
         expect(screen.getByRole('region', { name: 'Selected Player' })).toHaveTextContent('250.00')
       );
+      expect(screen.getByText(/225.13 chips can be moved/)).toBeVisible();
+      fireEvent.change(screen.getByLabelText('Chips To Claim Back'), {
+        target: { value: '225.14' },
+      });
+      expect(
+        screen.getByText(/24.87 are promo chips that can't be moved to another wallet/)
+      ).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Claim Chips', exact: true })).toBeDisabled();
       const returns = screen.getByRole('combobox', { name: 'Claim Into' });
       expect(returns).toHaveValue('agent_wallet');
       expect(within(returns).getByRole('option', { name: 'My Promo Wallet' })).toBeTruthy();
