@@ -292,7 +292,10 @@ import {
   writeClubDataCache,
 } from '../../src/lib/clubDataCache';
 
-afterEach(() => cleanup());
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+});
 
 beforeEach(() => {
   localStorage.clear();
@@ -396,8 +399,9 @@ it('does not amplify failed rake reads through successful ledger invalidations',
       );
     return ledger(fn, args);
   });
-  // Use the fixture’s Pacific date even after UTC midnight. Advancing from 11:59 PM
-  // Pacific on December 25 once crossed into a new reporting period.
+  // Noon in Pacific time. The two minutes below once ran past midnight there (11:59 PM,
+  // December 25, 2026): a new day is a new period, and the page rightly read it.
+  // After UTC midnight, the fixture's Pacific reporting date can still be yesterday.
   vi.setSystemTime(new Date(TEST_END_DATE + 'T20:00:00Z'));
   render(<ClubDataPage />);
   await screen.findByText('Shark Table One');
