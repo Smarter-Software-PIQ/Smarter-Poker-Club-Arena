@@ -225,17 +225,27 @@ async function resolveFeedbackScreenshotUpload(
   if (!screenshotDataUrl) {
     return { screenshotColumnUrl: null, publicHttpUrl: null };
   }
-  const storageApi = (client as unknown as { storage?: { from?: (bucket: string) => any } })
-    ?.storage;
+  const typedClient = client as unknown as {
+    storage?: {
+      from: (bucket: string) => {
+        upload: (
+          path: string,
+          body: Blob,
+          opts: { contentType: string; upsert: boolean }
+        ) => Promise<{ error?: unknown }>;
+        getPublicUrl?: (path: string) => { data?: { publicUrl?: string } };
+      };
+    };
+  };
   if (
-    typeof storageApi?.from === 'function' &&
+    typeof typedClient?.storage?.from === 'function' &&
     !(typeof navigator !== 'undefined' && navigator.onLine === false)
   ) {
     const blob = dataUrlToBlob(screenshotDataUrl);
     if (blob) {
       const objectPath = `feedback/${userId}/${submissionId}.jpg`;
       try {
-        const bucket = storageApi.from('uploads');
+        const bucket = typedClient.storage.from('uploads');
         const { error: uploadErr } = await bucket.upload(objectPath, blob, {
           contentType: 'image/jpeg',
           upsert: false,
