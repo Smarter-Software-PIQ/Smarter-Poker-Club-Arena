@@ -81,8 +81,6 @@ export interface PromoOperatorHealthSummary {
   humanOpenGrants: number;
   humanLockedPrincipal: number;
   humanProfitLocked: number;
-  humanExpiring7dAmount: number;
-  humanExpiring7dGrants: number;
   horseOpenGrants: number;
   horseLockedPrincipal: number;
   pendingCashoutsCount: number;
@@ -519,8 +517,6 @@ export async function fetchPromoOperatorHealth(
       humanOpenGrants: finiteCount(row.human_open_grants),
       humanLockedPrincipal: finiteMoney(row.human_locked_principal),
       humanProfitLocked: finiteMoney(row.human_profit_locked),
-      humanExpiring7dAmount: finiteMoney(row.human_expiring_7d_amount),
-      humanExpiring7dGrants: finiteCount(row.human_expiring_7d_grants),
       horseOpenGrants: finiteCount(row.horse_open_grants),
       horseLockedPrincipal: finiteMoney(row.horse_locked_principal),
       pendingCashoutsCount: finiteCount(row.pending_cashouts_count),

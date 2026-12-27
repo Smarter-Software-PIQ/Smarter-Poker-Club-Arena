@@ -20,7 +20,7 @@ const player = (n: number, row: object) => ({
   ...row,
 });
 const PLAYERS = [
-  player(1, { kind: 'expiring', chips: 10, expires_at: '2026-12-28T20:00:00Z' }),
+  player(1, { kind: 'unplayed', chips: 10 }),
   player(2, {
     kind: 'close',
     chips: 5,
@@ -52,7 +52,7 @@ describe('the follow-up list on screen', () => {
   it('gives each player one plain reason, the figure and the days, in Chicago time', async () => {
     answer({ ok: true, total: 34, players: PLAYERS });
     render(<AgentFollowUpCase clubId={CLUB} />);
-    expect(await screen.findByText('10 Promo Chips Expire Dec 28')).toBeInTheDocument();
+    expect(await screen.findByText('Got 10 Promo Chips, Not Played Yet')).toBeInTheDocument();
     expect(
       screen.getByText('4.25 More In Fees To Cash Out Their 5 Free Chips')
     ).toBeInTheDocument();
