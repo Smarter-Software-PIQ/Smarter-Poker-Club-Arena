@@ -391,7 +391,8 @@ describe('seeded production-like control fixtures catch broken $probe$ blocks be
     CREATE TABLE IF NOT EXISTS public.ca_promo_play_through_settings (
       id boolean PRIMARY KEY DEFAULT true CHECK (id),
       multiplier numeric NOT NULL DEFAULT 4,
-      expiry_days integer NOT NULL DEFAULT 30,
+      -- As in production since 2026-12-27: promo chips never expire.
+      expiry_days integer CONSTRAINT ca_promo_play_through_settings_no_expiry CHECK (expiry_days IS NULL),
       enforced_from timestamptz,
       updated_at timestamptz NOT NULL DEFAULT now()
     );
