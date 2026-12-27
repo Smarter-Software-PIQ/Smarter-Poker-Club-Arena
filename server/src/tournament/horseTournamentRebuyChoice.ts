@@ -47,3 +47,23 @@ export function horseChoosesTournamentRebuy(
     .readUInt32BE(0);
   return draw / 0x1_0000_0000 < share;
 }
+
+/** Owner rule, 2026-12-27: "THAT SHOULD NEVER ... HAPPEN EVER WHERE RE ENTRY IS
+ * OVER AND PLAYERS ARE IN THE MONEY OR CLOSE TO IT". While fewer players are
+ * left than this many times the places the event's entries will pay, every
+ * eligible bust buys back in. The shares above are for a field deeper than
+ * that. They were a coin flipped the same way with 200 players left or 20:
+ * the December 24 PLO closed with 22 players left and 28 places to pay. */
+export const THIN_FIELD_PLACES_MULTIPLE = 3;
+
+/** fn_ca_rebuy_field_depth: true thin, false deep, null when it was not read.
+ * Not read is its own answer: it is never a reason to turn a rebuy down. */
+export function rebuyFieldIsThin(depth: unknown): boolean | null {
+  if (!depth || typeof depth !== 'object') return null;
+  const row = depth as { players_left?: unknown; paid_places?: unknown };
+  const left = row.players_left;
+  const places = row.paid_places;
+  if (typeof left !== 'number' || !Number.isFinite(left) || left < 0) return null;
+  if (typeof places !== 'number' || !Number.isFinite(places) || places < 1) return null;
+  return left < places * THIN_FIELD_PLACES_MULTIPLE;
+}

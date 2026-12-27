@@ -334,8 +334,19 @@ async function seatA() {
 }
 async function reconnect() {
   const before = state.reads.length;
-  await act(async () => masterBus.emit('WS_CONNECTED', {}));
-  await waitFor(() => expect(state.reads.length).toBe(before + 1));
+  // Drive the 150ms reconnect debounce, independent of the host's wall clock.
+  await act(async () => {
+    const real = !vi.isFakeTimers();
+    if (real) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      masterBus.emit('WS_CONNECTED', {});
+      expect(state.reads.length).toBe(before);
+      await vi.advanceTimersByTimeAsync(150);
+    } finally {
+      if (real) vi.useRealTimers();
+    }
+  });
+  expect(state.reads.length).toBe(before + 1);
   return state.reads.at(-1)!;
 }
 

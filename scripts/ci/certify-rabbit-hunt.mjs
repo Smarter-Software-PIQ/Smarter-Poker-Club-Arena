@@ -452,7 +452,7 @@ export async function settleRabbitHuntClub({
     }
     if (closedAny) await pause(4000);
   }
-  const retirement = retireHeadsUpFixture
+  let retirement = retireHeadsUpFixture
     ? await c.svcRpc('fn_ca_retire_heads_up_fixture', { p_club_id: clubId, p_reason: reason })
     : (
         await c.rpc(O.token, 'fn_retire_settled_club', {
@@ -461,9 +461,20 @@ export async function settleRabbitHuntClub({
           p_reason: reason,
         })
       ).body;
-  const retired = retirement?.success === true;
+  // A played cash hand can have a receipted jackpot drop. Only the exact
+  // economic refusal admits the service check. It independently proves the
+  // accounts, closed table, receipts and every cent of the opening grant.
+  const cashDrop =
+    !retireHeadsUpFixture &&
+    /^Cert RH [0-9]{8}$/.test(clubName) &&
+    retirement?.success === false &&
+    retirement?.welcome_unwind?.reason === 'WELCOME_PACKAGE_ECONOMICS_ARE_NOT_PRISTINE';
+  if (cashDrop) {
+    retirement = await c.svcRpc('fn_ca_retire_cash_fixture', { p_club_id: clubId });
+  }
+  const retired = retirement?.success === true && (!cashDrop || retirement.club_id === clubId);
   note('retire the certification club', retired, retirement?.error ?? retirement?.message);
-  return { settled: retired, seated: [] };
+  return { settled: retired, seated: [], ...(cashDrop && retired ? { retireOwner: true } : {}) };
 }
 
 /**
@@ -675,7 +686,7 @@ async function main() {
             note(`retire the ${role} account`, true);
           } catch (e) {
             let retainedOwner = false;
-            if (role === 'owner' && S.clubId) {
+            if (role === 'owner' && S.clubId && !outcome.retireOwner) {
               try {
                 const club = (
                   await svc(`clubs?id=eq.${S.clubId}&select=id,owner_id,lifecycle_status`)

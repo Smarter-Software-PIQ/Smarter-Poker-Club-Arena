@@ -17,6 +17,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const fixture = vi.hoisted(() => ({
+  depth: async (): Promise<{ data: unknown; error: unknown }> => ({
+    data: { players_left: 500, entries: 1000, paid_places: 100 },
+    error: null,
+  }),
   frozen: false,
   rpc: vi.fn(),
   from: vi.fn(),
@@ -28,7 +32,12 @@ const fixture = vi.hoisted(() => ({
   }>,
 }));
 vi.mock('../services/supabase/client.js', () => ({
-  supabase: { rpc: fixture.rpc, from: fixture.from },
+  // A deep field unless a test says otherwise, so the draw itself decides.
+  supabase: {
+    rpc: (name: string, args: unknown) =>
+      name === 'fn_ca_rebuy_field_depth' ? fixture.depth() : fixture.rpc(name, args),
+    from: fixture.from,
+  },
   maintenanceSupabase: { rpc: fixture.rpc, from: fixture.from },
 }));
 vi.mock('../maintenance/freezeState.js', () => ({
@@ -306,7 +315,7 @@ describe('the elimination sweep path obeys the same moment', () => {
   it('reads the bust moment with the bust order and wakes the device when due', () => {
     const elim = readFileSync(join(here, 'TournamentManagerEliminations.ts'), 'utf8');
     expect(elim).toMatch(
-      /const \{ rebought, deferredUntil \} = await this\.tryTournamentRebuys\(\s*busted\.map\(\(b\) => b\.user_id\),\s*bustHandNumbers,\s*bustOfferTimings\s*\);/
+      /const \{ rebought, deferredUntil, queued \} = await this\.tryTournamentRebuys\(\s*busted\.map\(\(b\) => b\.user_id\),\s*bustHandNumbers,\s*bustOfferTimings\s*\);/
     );
     expect(elim).toMatch(
       /if \(deferredUntil\.size > 0\) \{\s*this\.armHorseRebuyInput\(Math\.min\(\.\.\.deferredUntil\.values\(\)\), 0\);/

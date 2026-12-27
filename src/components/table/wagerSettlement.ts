@@ -16,7 +16,7 @@ import { clearDealerButton, clearSpot } from './dealerButtonClearance';
  * here. Whatever is already right does not move.
  *
  * A bet is wrong when its drawn pieces cover a name, the board or another bet,
- * when it reads as another player's, or when a puck is under the pot or its own
+ * when it reads as another player's, or when the pot hides a figure or a puck touches its own
  * chips. It steps to the nearest clear spot that reads as its player's. The
  * button is put down last and gives way to every bet but the hero's own.
  */
@@ -76,13 +76,18 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       ? '.seat__info,.hud-box,.community-area'
       : '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area'
   );
-  // The pot pill is drawn over the chips: past its rim it hides a puck.
-  const pot = measure('.pot-display').map((pill) => ({
-    left: pill.left + pill.height / 4,
-    top: pill.top + pill.height / 4,
-    width: pill.width - pill.height / 2,
-    height: pill.height / 2,
-  }));
+  // Heads-up on a wide table has room to spare below the pot. Its opaque
+  // rim alone can hide half a blind. Crowded rings still yield the padding.
+  const headsUp = !phone && scaler.closest('[data-seats]')?.getAttribute('data-seats') === '2';
+  const pills = measure('.pot-display');
+  const pot = headsUp
+    ? pills
+    : pills.map((pill) => ({
+        left: pill.left + pill.height / 4,
+        top: pill.top + pill.height / 4,
+        width: pill.width - pill.height / 2,
+        height: pill.height / 2,
+      }));
   // The button never moves for the hero's own phone bet (#10976), so that bet
   // steps off it. Everyone else's placed chips stay and the button gives way.
   const heroButton = phone ? measure('.dealer-button') : [];
@@ -112,8 +117,13 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     ).filter((piece) => piece.width > 0 && piece.height > 0);
     const covers = (other: CardBox) =>
       (drawn.length ? drawn : [box]).some((piece) => meet(piece, other, sliver));
-    // A placed stack stays where it landed; a puck under the pot steps out.
-    const underPot = puck && pot.some((pill) => meet(box, pill, 0.5));
+    // Only the printed amount matters here, not the tower's empty corner.
+    const figure = puck
+      ? box
+      : headsUp
+        ? (bet.querySelector('.cp-amount')?.getBoundingClientRect() ?? box)
+        : null;
+    const underPot = !!figure && pot.some((pill) => meet(figure, pill, 0.5));
     const from = (body: CardBox) => {
       const a = boxCentre(box);
       const b = boxCentre(body);
@@ -134,7 +144,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         [
           [...walls, ...hard, ...soft!],
           [...walls, ...hard],
-          [...walls, ...plates],
+          [...walls, ...plates, ...(headsUp ? pot : [])],
         ],
         canvas,
         scale / 2,

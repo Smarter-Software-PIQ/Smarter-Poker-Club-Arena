@@ -782,6 +782,7 @@ import {
   tournamentUnregisterWasAlreadyStarted,
 } from '../services/TournamentService';
 import {
+  TournamentPromoRefusal,
   readResolvedAddOnReceipt,
   TournamentPurchaseNotSubmittedError,
 } from '../services/TournamentPurchaseIntent';
@@ -6644,6 +6645,7 @@ function LiveTablePage({
   const BUST_HOLD_MODAL_MS = 120_000;
   const rebuyPromptDeadlineRef = useRef<number | null>(null);
   const rebuyPromptTokenRef = useRef<string | null>(null);
+  const [rebuyRefusal, setRebuyRefusal] = useState<string | null>(null);
   const beginRebuyPrompt = useCallback((): string => {
     if (rebuyPromptTokenRef.current) return rebuyPromptTokenRef.current;
     const token = uuid();
@@ -6651,6 +6653,7 @@ function LiveTablePage({
     return token;
   }, []);
   const endRebuyPrompt = useCallback(() => {
+    setRebuyRefusal(null);
     rebuyPromptTokenRef.current = null;
     rebuyPromptDeadlineRef.current = null;
   }, []);
@@ -13660,12 +13663,20 @@ function LiveTablePage({
               purchaseContext.active &&
               tournamentPurchaseContextRef.current === purchaseContext &&
               rebuyPromptTokenRef.current === promptToken;
-            hold.deadline = setTimeout(async () => {
+            hold.deadline = setTimeout(async function unanswered() {
               if (!isCurrentPurchase()) return;
               bustHoldRef.current.deadline = null;
               // Submitted/unknown purchases keep their exact receipt recovery.
               // No later timeout may decline them or replay the deferred exit.
               if (rebuyProcessingRef.current || rebuyPurchasePendingRef.current) return;
+              // The server holds this offer over an engine break and asks again
+              // when play resumes (2026-12-27); two minutes of a break is not a no.
+              const pause = maintenanceBreakRef.current;
+              if (pause.active) {
+                const resumesInMs = Math.max(0, (pause.breakEndsAtMs ?? 0) - serverNow());
+                bustHoldRef.current.deadline = setTimeout(unanswered, resumesInMs + 30_000);
+                return;
+              }
               // Unanswered for two minutes is a decline. Close the prompt and
               // tell the server, exactly as the Cancel button would.
               if (tableId) {
@@ -32319,7 +32330,10 @@ function LiveTablePage({
       return true;
     } catch (error) {
       if (!isCurrentPurchase()) return false;
-      if (error instanceof TournamentPurchaseNotSubmittedError) {
+      if (
+        error instanceof TournamentPurchaseNotSubmittedError ||
+        error instanceof TournamentPromoRefusal
+      ) {
         addOnPurchasePendingRef.current = false;
         throw error;
       }
@@ -32349,6 +32363,7 @@ function LiveTablePage({
       rebuyPromptTokenRef.current === token;
     if (!isCurrentPurchase()) return;
     rebuyProcessingRef.current = true;
+    setRebuyRefusal(null);
     rebuyPurchasePendingRef.current = true;
     setRebuyProcessing(true);
     try {
@@ -32416,6 +32431,12 @@ function LiveTablePage({
         rebuyPurchasePendingRef.current = false;
         setRebuyUnconfirmed(false);
         toast?.error('The Purchase Was Not Submitted. Please Try Again.');
+        return;
+      }
+      if (error instanceof TournamentPromoRefusal) {
+        rebuyPurchasePendingRef.current = false;
+        setRebuyUnconfirmed(false);
+        setRebuyRefusal(error.message);
         return;
       }
       // Maintenance break refusal is definitive (2026-10-16).
@@ -38204,6 +38225,7 @@ function LiveTablePage({
         // Rebuy
         showRebuyModal={presentRebuy}
         rebuyData={rebuyData}
+        rebuyRefusal={rebuyRefusal}
         rebuyUnconfirmed={rebuyUnconfirmed}
         onConfirmRebuy={confirmTournamentRebuy}
         onCloseRebuyModal={async () => {

@@ -370,7 +370,11 @@ export function Review({
                         onToggleDisplayMode={chipDisplay.toggle}
                       />
                     ) : (
-                      <PotDisplay mainPot={82.01} bigBlind={2} />
+                      <PotDisplay
+                        mainPot={Number(document.documentElement.dataset.potAmount ?? 82.01)}
+                        streetBets={Number(document.documentElement.dataset.streetBets ?? 0)}
+                        bigBlind={2}
+                      />
                     )}
                   </div>
                   {seats.map((p, i) => {

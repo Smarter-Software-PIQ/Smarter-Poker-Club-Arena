@@ -202,6 +202,32 @@
       "cta": "Join VIP",
       "terms": null,
       "recapTitle": "Your Week With VIP"
+    },
+    {
+      "moment": "month_ended",
+      "price": "intro",
+      "now": "2026-12-26T09:00:00Z",
+      "title": "Your Free VIP Month Has Ended",
+      "line": "It Ended Friday, December 25, At 7:42 PM. Nothing Was Charged.",
+      "price_line": "$1 Today",
+      "then": "Then $20 A Month, Cancel Anytime",
+      "verify": null,
+      "cta": "Start VIP For $1",
+      "terms": "Next Month Your Card Is Charged $20. Every $20 Charge Includes 20 Promo Chips, 500 Diamonds And 1 Month Of VIP. Cancel Anytime. 25 Chips Available Once Per Account With Verified Phone. One $1 Signup Per Account And Payment Method. If Your Payment Method Was Used Before, We Refund The $1 And Cancel The New Subscription.",
+      "recapTitle": "Your Week With VIP"
+    },
+    {
+      "moment": "month_ended",
+      "price": "verify",
+      "now": "2026-12-26T09:00:00Z",
+      "title": "Your Free VIP Month Has Ended",
+      "line": "It Ended Friday, December 25, At 7:42 PM. Nothing Was Charged.",
+      "price_line": "$20 A Month",
+      "then": "Cancel Anytime",
+      "verify": "Verify Your Email To Unlock The $1 First Month",
+      "cta": "Join VIP",
+      "terms": null,
+      "recapTitle": "Your Week With VIP"
     }
   ]
 }
