@@ -68,6 +68,45 @@ describe('LAW: Micro Tasks tell the truth', () => {
     expect(css).not.toMatch(/#(?:f59e0b|fbbf24|fde68a|fcd34d|ffd700)|rgba\(245, ?158, ?11/i);
   });
 
+  it('lists only what the screened feed returned, with no client registry or keyword filter', () => {
+    expect(feed).not.toMatch(/rejectionRegistry|listing-decisions|185385|Earn Haus|Fun Surveys/);
+    expect(feed).not.toMatch(/gift.?card|purchase funnel|keyword/i);
+    expect(menu).not.toMatch(/rejectionRegistry|listing-decisions|185385/);
+    const dropped = [
+      {
+        id: 'offerwallgg:185385',
+        provider: 'offerwallgg',
+        title: 'eBay $500 Gift Card',
+        category: 'games',
+        payoutDiamonds: 5000,
+      },
+      {
+        id: 'admantum:19670839',
+        provider: 'admantum',
+        title: 'Fun Surveys',
+        category: 'surveys',
+        payoutDiamonds: 90,
+      },
+      {
+        id: 'offerwallgg:1783',
+        provider: 'offerwallgg',
+        title: 'Earn Haus',
+        category: 'surveys',
+        payoutDiamonds: 120,
+      },
+    ];
+    // A title that merely mentions coins or an optional purchase is not a client-side reject.
+    expect(
+      offer({
+        title: 'Collect Coins And Optional Boosts',
+        description: 'Optional purchases speed play. Every milestone has a free path.',
+      }).title
+    ).toBe('Collect Coins And Optional Boosts');
+    for (const row of dropped) {
+      expect(normalizeEarnOffer(row)?.id).toBe(row.id);
+    }
+  });
+
   it('never calls raw fetchImpl outside waitedFetch and never puts aria-label on roleless spans', () => {
     // Every fetchImpl( call outside waitedFetch's body must go through waitedFetch
     const rawFetchCalls = feed.match(/\bfetchImpl\(/g) ?? [];

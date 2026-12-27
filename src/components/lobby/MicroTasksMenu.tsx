@@ -15,6 +15,7 @@ import {
   isMilestonePaid,
   keepPlaces,
   launchPartnerMicroTask,
+  offerListedOnFeed,
   taskWords,
   needsPhone,
   phoneLine,
@@ -564,11 +565,20 @@ export default function MicroTasksMenu({
     // One that came late never replaces a task the player has opened since.
     if (modal) setGone(false);
     else if (wanted) void handleSelectOffer(wanted);
-    else if (going?.clickUrl) handleOpenInProgressItem(going);
+    else if (going) handleOpenInProgressItem(going);
     else setGone(true);
     onOpenedOffer?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openOfferId, feed.offers, surveysComing]);
+
+  // A card the latest screened feed no longer returns cannot stay open to start.
+  useEffect(() => {
+    if (!modal) return;
+    if (offerListedOnFeed(feed, modal.offer.id)) return;
+    if (modal.inProgressItem) return;
+    setModal(null);
+    setGone(true);
+  }, [feed, modal]);
 
   // A caution is shown as a caution, never as a tick.
   const eligibilityChecklist = modal

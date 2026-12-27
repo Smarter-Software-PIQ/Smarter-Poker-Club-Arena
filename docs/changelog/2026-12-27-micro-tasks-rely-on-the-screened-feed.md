@@ -1,0 +1,12 @@
+# 2026-12-27 - Micro Tasks rely on the screened feed
+
+World Hub now screens every Micro Task listing so a rejected campaign cannot return under another provider, publisher account, offer ID, title or image. The Club Arena client still kept three local copies that could outlive that screen: a start remembered on this device, a saved id, and yesterday's cards when a later read could not list partners.
+
+| Fault                                                                  | Why                                                                 | Fix                                                                                     | Guard                                                                                |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| A locally started task stayed in In Progress after the feed dropped it | `readEarnFeedBundle` merged every remembered start                  | Keep a local start only while the feed still returns it as available or in progress     | `earnDiamondsFeed`, `promotions-keep-their-wiring`, `tasks-come-at-the-right-moment` |
+| A saved rejected id could still be treated as a listing                | Saved ids were kept even when the screened feed omitted them        | The Saved key already lists only current feed offers; a start now re-reads that feed    | `microTasksMenu`, `earnDiamondsFeed`                                                 |
+| An unread partner list put yesterday's cards back                      | `newerTasks` restored held offers when `tasksUnread`                | An unread list is not a screened list, so those cards stay off                          | `promotions-keep-their-wiring`                                                       |
+| Launch trusted the card on screen                                      | A stale modal could start a task the latest feed no longer returned | `launchPartnerMicroTask` re-reads `/api/offerwall/feed` and refuses a task that is gone | `earnDiamondsFeed`, `tasks-come-at-the-right-moment`                                 |
+
+The client still does not keep a rejection registry or a keyword filter. Rewards, settlement, historical claims and the store-listing / restricted-iframe navigation rules are unchanged.
