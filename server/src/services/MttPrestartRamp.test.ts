@@ -82,14 +82,21 @@ describe('paid MTTs build a small field from eight hours before start', () => {
     expect(mtt(11 * MIN)).toBeGreaterThan(0);
   });
 
-  it('trickles progressively closer to start instead of buying a hundred seats', () => {
+  it('trickles progressively: 3-5 at T-8h, 1-3/hr until T-3h, 1-5/hr until T-1h, then full opening field', () => {
     const opening = curveAt(8 * HOUR);
-    const halfway = curveAt(4 * HOUR);
+    const t3 = curveAt(3 * HOUR);
+    const t1 = curveAt(1 * HOUR);
     const closing = curveAt(1);
     expect(opening).toBeGreaterThanOrEqual(3);
-    expect(opening).toBeLessThanOrEqual(7);
-    expect(halfway).toBeGreaterThanOrEqual(opening);
-    expect(closing).toBeGreaterThan(halfway);
+    expect(opening).toBeLessThanOrEqual(5);
+    // 5 hours of 1-3/hr -> +5 to +15 between T-8h and T-3h
+    expect(t3 - opening).toBeGreaterThanOrEqual(5);
+    expect(t3 - opening).toBeLessThanOrEqual(15);
+    // 2 hours of 1-5/hr -> +2 to +10 between T-3h and T-1h
+    expect(t1 - t3).toBeGreaterThanOrEqual(2);
+    expect(t1 - t3).toBeLessThanOrEqual(10);
+    // Final hour builds to the full 32-48 prestart field
+    expect(closing).toBeGreaterThan(t1);
     expect(closing).toBeGreaterThanOrEqual(32);
     expect(closing).toBeLessThanOrEqual(48);
     let previous = 0;
