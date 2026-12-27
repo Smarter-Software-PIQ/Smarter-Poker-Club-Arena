@@ -642,6 +642,9 @@ it('opens a partner task only once its start is on record', async () => {
       userId: 'me',
       fetchImpl: (async (path: string) => {
         calls.push(path.split('?')[0]);
+        if (path.startsWith('/api/offerwall/feed')) {
+          return new Response(JSON.stringify({ offers: [task] }));
+        }
         return path.startsWith('/api/offerwall/launch')
           ? launchAnswer()
           : new Response('{}', { status: start });
@@ -657,7 +660,7 @@ it('opens a partner task only once its start is on record', async () => {
     retry: true,
   });
   // Nothing was started, so nothing is listed as started.
-  expect(calls).toEqual(['/api/offerwall/launch']);
+  expect(calls).toEqual(['/api/offerwall/feed', '/api/offerwall/launch']);
   expect(readEarnFeedBundle({}, { userId: 'me' }).inProgressOffers).toEqual([]);
   expect(
     await launch(() => {
@@ -671,7 +674,7 @@ it('opens a partner task only once its start is on record', async () => {
     error: 'Restricted.',
   });
   expect(await launch(frame)).toMatchObject({ mode: 'frame' });
-  expect(readEarnFeedBundle({}, { userId: 'me' }).inProgressOffers).toHaveLength(1);
+  expect(readEarnFeedBundle({ offers: [task] }, { userId: 'me' }).inProgressOffers).toHaveLength(1);
 });
 
 it('offers Try Again in the open task, and opens nothing until it works', async () => {
@@ -690,11 +693,12 @@ it('offers Try Again in the open task, and opens nothing until it works', async 
   expect(out).not.toHaveBeenCalled();
   vi.stubGlobal(
     'fetch',
-    vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({ ok: true, mode: 'frame', frameUrl: 'https://x.example/game' })
-        )
+    vi.fn(async (path: string) =>
+      String(path).startsWith('/api/offerwall/feed')
+        ? new Response(JSON.stringify(payload))
+        : new Response(
+            JSON.stringify({ ok: true, mode: 'frame', frameUrl: 'https://x.example/game' })
+          )
     )
   );
   fireEvent.click(again);

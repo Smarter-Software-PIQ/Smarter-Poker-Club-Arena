@@ -82,7 +82,7 @@ describe('the lobby board', () => {
     const club = read('src/pages/ClubHomePage.tsx');
     expect(club).toMatch(/LOBBY_TOURNAMENT_STATUSES = \[[^\]]*'BAGGED'/);
     expect(club).toMatch(
-      /key === 'running' \|\| key === 'waitlist' \|\| key === 'full'\) return 2/
+      /key === 'running' \|\| key === 'waitlist' \|\| key === 'full'\) return 3/
     );
     const lobby = read('src/pages/tournament/TournamentLobbyPage.tsx');
     expect(lobby).toMatch(

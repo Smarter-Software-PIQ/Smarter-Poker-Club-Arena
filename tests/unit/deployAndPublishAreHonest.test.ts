@@ -1,3 +1,4 @@
+import { checkedOutOnceText } from '../support/checkoutTwice';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -270,13 +271,13 @@ describe('engine deployment reports what actually happened', () => {
   });
 
   it('keeps npm verification on a separate runner from root SSH release authority', () => {
-    const preflight = uncommented(job(deploy, 'preflight'));
+    const preflight = checkedOutOnceText(uncommented(job(deploy, 'preflight')));
     const doors = uncommented(job(deploy, 'engine-doors'));
     const release = uncommented(job(deploy, 'deploy'));
     const receipt = uncommented(job(deploy, 'record-receipt'));
 
-    const shards = uncommented(
-      job(read('.github/workflows/engine-release-prequalification.yml'), 'qualify')
+    const shards = checkedOutOnceText(
+      uncommented(job(read('.github/workflows/engine-release-prequalification.yml'), 'qualify'))
     );
     expect(shards).toMatch(/^ {4}runs-on: ubuntu-24.04$/m);
     expect(shards).toMatch(/^ {8}working-directory: server$/m);

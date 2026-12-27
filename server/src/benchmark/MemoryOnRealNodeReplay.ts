@@ -68,6 +68,11 @@ import {
   styleSwitchDecisionOpts,
 } from '../engine/HorseStyleSwitch.js';
 import {
+  replayTrialArmSet,
+  type ReplayTrialHands,
+  type ReplayTrialMark,
+} from './ReplayTrialState.js';
+import {
   OMAHA_BET_READ_EVERY_HAND_GAMES,
   OPPONENT_RECORD_RECENT_HOURS,
   omahaBetReadEveryHandBuilder,
@@ -705,6 +710,9 @@ export interface ReplayLine {
   street: string;
   ord: number;
   tag: string | null;
+  /** the hand is one an option trial flipped (ReplayTrialState; --trial-hands): the trial, the hand's recorded state and,
+   *  on a flipped node, the option's state every arm was decided with. Absent for every other hand. */
+  trial?: ReplayTrialMark;
   learned?: number;
   /** with --observer-memory: the hands the deciding Horse's observer view has learned */
   observerLearned?: number;
@@ -893,6 +901,9 @@ export function replayJob(
     } | null;
     /** the published runtime settings (horse-memory-replay.ts --runtime-settings); absent: the compiled defaults */
     runtimeSettings?: Readonly<Record<string, number>> | null;
+    /** the hands an option trial flipped and what to do with them (ReplayTrialState; --trial-hands with
+     *  --trial-treated honour | exclude); absent: every hand is decided with the one switch set, as before */
+    trial?: ReplayTrialHands | null;
   }
 ): {
   meta: MemoryMode & {
@@ -924,6 +935,8 @@ export function replayJob(
     memoryArm: ReplayMemoryArm;
     /** 'none' = every Horse read the one floor memory; else the observer views' window and counts (ReplayObserverMemory) */
     observer: 'none' | { window: number; views: number; rebuilds: number; viewKey?: string };
+    /** present only with --trial-hands: the mode, the trials, and the nodes flipped, refused and kept */
+    trial?: ReturnType<ReplayTrialHands['meta']>;
     /** present only with style evidence arms: the floor hands given and learned, the arms, the floor arm's
      *  counters and every engine boot's seed report */
     styleEvidence?: {
@@ -981,6 +994,19 @@ export function replayJob(
     };
     try {
       if (!node) throw new Error(`no action ord ${n.ord}`);
+      // THE HAND'S OWN TRIAL STATE (trialsafe31, 2026-12-26; ReplayTrialState.ts). A hand an option trial flipped ran
+      // with that option in its other state, which no switch row says. Named mode: `exclude` refuses the hand,
+      // `honour` flips the one decision the hand's receipt names and refuses every trial-street node it cannot
+      // know. The memories still learn the hand in its turn: it was played.
+      const trialAt = opts.trial ? opts.trial.at(hand.handId, n.street, n.ord) : null;
+      if (trialAt) {
+        line.trial = trialAt.mark;
+        if (trialAt.do === 'refuse') {
+          line.refused = trialAt.why;
+          opts.onLine(line);
+          continue;
+        }
+      }
       const ob = decisionTrafficBand(
         opts.bands ?? null,
         hand.variant,
@@ -1191,7 +1217,11 @@ export function replayJob(
       const order = Object.entries(arms);
       if (nodeIndex++ % 2 === 1) order.reverse();
       const done: NonNullable<ReplayLine['arms']> = {};
-      for (const [arm, set] of order) {
+      for (const [arm, armSet] of order) {
+        const set =
+          trialAt?.do === 'flip'
+            ? replayTrialArmSet(armSet, trialAt.trial, opts.armSpecs?.[arm])
+            : armSet;
         const o = {
           ...brainOpts(set, node.userId ?? ''),
           ...phaseOpts,
@@ -1343,6 +1373,7 @@ export function replayJob(
       storedHudProfiles: storedProfiles?.size ?? 0,
       planCarried,
       memoryArm: !opts.memory.history ? 'off' : opts.memory.observer ? 'per-horse' : 'pooled',
+      ...(opts.trial ? { trial: opts.trial.meta() } : {}),
       observer: opts.memory.observer
         ? {
             window: opts.memory.observer.window,

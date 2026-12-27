@@ -62,6 +62,32 @@ describe('only a case that opens the built client waits for one', () => {
   });
 });
 
+describe('the phone table is cut in two and loses nothing', () => {
+  it('one machine runs the dealer button cases and another runs exactly the rest', () => {
+    const cut = built.steps.filter((step: any) =>
+      String(step.run ?? '').includes('tests/live-turn/phone-table-layout.pw.ts')
+    );
+    expect(cut).toHaveLength(2);
+    const [rest, dealer] = cut;
+    expect(rest.if).not.toBe(dealer.if);
+    for (const step of cut) {
+      const machine = Number(/^matrix\.shard == (\d+)$/.exec(step.if)![1]);
+      expect(built.strategy.matrix.shard).toContain(machine);
+    }
+    const phrase = /^(.*) --grep "([^"]+)"$/.exec(dealer.run)!;
+    expect(rest.run).toBe(`${phrase[1]} --grep-invert "${phrase[2]}"`);
+    expect(read('tests/live-turn/phone-table-layout.pw.ts')).toContain(phrase[2]);
+  });
+
+  it('every machine of the job has work, and every step names a machine that exists', () => {
+    const named = built.steps
+      .map((step: any) => /^matrix\.shard == (\d+)$/.exec(step.if ?? '')?.[1])
+      .filter(Boolean)
+      .map(Number);
+    expect([...new Set<number>(named)].sort()).toEqual(built.strategy.matrix.shard);
+  });
+});
+
 describe('a browser job does not write the evidence archives to disk', () => {
   const FOLDERS = ['docs/evidence', 'server/release-evidence', 'art-source'];
   const BROWSER = [

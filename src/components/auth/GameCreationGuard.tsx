@@ -61,7 +61,10 @@ export default function GameCreationGuard({ children }: { children: ReactNode })
     return (
       <PermissionState
         description="Sign In And Select A Club To Create Games."
-        onBack={() => navigate(clubId ? `/clubs/${clubId}` : '/', { replace: true })}
+        action={{
+          label: clubId ? 'Game Lobby' : 'Poker Arena',
+          onClick: () => navigate(clubId ? `/clubs/${clubId}` : '/', { replace: true }),
+        }}
       />
     );
   }
@@ -80,7 +83,10 @@ export default function GameCreationGuard({ children }: { children: ReactNode })
             ? 'This Club Is Managed By A Union. Create Games From The Union Console.'
             : gameCreationDeniedMessage(access)
         }
-        onBack={() => navigate(`/clubs/${clubId}`, { replace: true })}
+        action={{
+          label: 'Game Lobby',
+          onClick: () => navigate(`/clubs/${clubId}`, { replace: true }),
+        }}
       />
     );
   }

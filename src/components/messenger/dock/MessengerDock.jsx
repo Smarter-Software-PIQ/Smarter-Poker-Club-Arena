@@ -13,6 +13,8 @@ import {
   dockFailureText,
   dockPreviewLayout,
   isDockResolutionCurrent,
+  isOfficialBroadcastAccount,
+  officialConversationPreview,
   restoreDock,
   updateDock,
   updateDockPreviews,
@@ -658,29 +660,48 @@ export default function MessengerDock({ services }) {
                 {!loading && !error && !inboxError && !conversations.length && (
                   <p>No Conversations Yet</p>
                 )}
-                {conversations.map((conversation) => (
-                  <div className="dock-conversation" key={conversation.id}>
-                    <button
-                      type="button"
-                      className="dock-open-chat"
-                      aria-label={`Open Conversation With ${dockAccountLabel(conversation, actorId)}`}
-                      onClick={() => resolve(conversation.id)}
-                    />
-                    <Portrait conversation={conversation} />
-                    <span>
-                      <strong data-user-content title={dockAccountLabel(conversation, actorId)}>
-                        <AccountLabel
-                          conversation={conversation}
-                          account={dockAccount(conversation, actorId)}
-                        />
-                      </strong>
-                      <small>{conversation.last_message_preview || 'Open Conversation'}</small>
-                    </span>
-                    {conversation.unreadCount > 0 && (
-                      <b className="dock-count">{conversation.unreadCount}</b>
-                    )}
-                  </div>
-                ))}
+                {conversations.map((conversation) => {
+                  const officialPreview = isOfficialBroadcastAccount(conversation)
+                    ? officialConversationPreview(
+                        conversation.last_message_preview || '',
+                        conversation.last_message_preview || ''
+                      )
+                    : null;
+                  return (
+                    <div className="dock-conversation" key={conversation.id}>
+                      <button
+                        type="button"
+                        className="dock-open-chat"
+                        aria-label={`Open Conversation With ${dockAccountLabel(conversation, actorId)}`}
+                        onClick={() => resolve(conversation.id)}
+                      />
+                      <Portrait conversation={conversation} />
+                      <span>
+                        <strong data-user-content title={dockAccountLabel(conversation, actorId)}>
+                          <AccountLabel
+                            conversation={conversation}
+                            account={dockAccount(conversation, actorId)}
+                          />
+                        </strong>
+                        <small>
+                          {officialPreview?.badge && (
+                            <em
+                              className={`dock-preview-pill dock-preview-pill-${officialPreview.tone || 'info'}`}
+                            >
+                              {officialPreview.badge}
+                            </em>
+                          )}
+                          {(officialPreview
+                            ? officialPreview.text
+                            : conversation.last_message_preview) || 'Open Conversation'}
+                        </small>
+                      </span>
+                      {conversation.unreadCount > 0 && (
+                        <b className="dock-count">{conversation.unreadCount}</b>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
               <button type="button" className="dock-open-full" onClick={() => openMessenger()}>
                 Open Messenger <ExternalLink size={16} />

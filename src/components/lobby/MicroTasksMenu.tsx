@@ -15,6 +15,7 @@ import {
   isMilestonePaid,
   keepPlaces,
   launchPartnerMicroTask,
+  offerListedOnFeed,
   taskWords,
   needsPhone,
   phoneLine,
@@ -176,15 +177,23 @@ export default function MicroTasksMenu({
      presses on top. What could not be sent goes with the next read. */
   const accountSaves = feed.saved;
   const sending = useRef(false);
+  const pendingDrain = useRef(false);
   const [saveRefused, setSaveRefused] = useState('');
   const sendSaves = useCallback(async () => {
-    if (sending.current) return;
+    if (sending.current) {
+      pendingDrain.current = true;
+      return;
+    }
     sending.current = true;
     try {
-      const refused = await sendPendingSaves(userId);
-      if (!refused) return;
-      setSaveRefused(refused);
-      setSavedIds(readSavedMicroTaskIds(userId));
+      do {
+        pendingDrain.current = false;
+        const refused = await sendPendingSaves(userId);
+        if (refused) {
+          setSaveRefused(refused);
+          setSavedIds(readSavedMicroTaskIds(userId));
+        }
+      } while (pendingDrain.current);
     } finally {
       sending.current = false;
     }
@@ -556,11 +565,20 @@ export default function MicroTasksMenu({
     // One that came late never replaces a task the player has opened since.
     if (modal) setGone(false);
     else if (wanted) void handleSelectOffer(wanted);
-    else if (going?.clickUrl) handleOpenInProgressItem(going);
+    else if (going) handleOpenInProgressItem(going);
     else setGone(true);
     onOpenedOffer?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openOfferId, feed.offers, surveysComing]);
+
+  // A card the latest screened feed no longer returns cannot stay open to start.
+  useEffect(() => {
+    if (!modal) return;
+    if (offerListedOnFeed(feed, modal.offer.id)) return;
+    if (modal.inProgressItem) return;
+    setModal(null);
+    setGone(true);
+  }, [feed, modal]);
 
   // A caution is shown as a caution, never as a tick.
   const eligibilityChecklist = modal
@@ -875,12 +893,12 @@ export default function MicroTasksMenu({
                       {modal.offer.payoutDiamonds.toLocaleString('en-US')} Diamonds ·{' '}
                       {microTaskTimeLine(modal.offer)} · {partnerLabel(modal.offer.provider)}
                     </p>
-                    {isFastCreditOffer(modal.offer) && (
-                      <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
-                        Fast Credit
-                      </span>
-                    )}
                     <span className="micro-task-card__badges">
+                      {isFastCreditOffer(modal.offer) && (
+                        <span className="micro-task-card__badge micro-task-card__badge--fast-credit">
+                          Fast Credit
+                        </span>
+                      )}
                       <EffortLabel offer={modal.offer} />
                       <OfferFlagBadges offer={modal.offer} />
                     </span>
@@ -969,7 +987,7 @@ export default function MicroTasksMenu({
                           >
                             <span className="micro-task-milestone__label">
                               {paid && (
-                                <span className="micro-task-milestone__paid" aria-label="Paid">
+                                <span className="micro-task-milestone__paid">
                                   <CheckSvg />
                                   <span>Paid</span>
                                 </span>
@@ -1016,6 +1034,22 @@ export default function MicroTasksMenu({
                   </div>
                 )}
 
+                {modal.outcome?.mode === 'store' && (
+                  <div className="micro-task-modal__notice">
+                    <p>
+                      Install Only If Free. Stop If Asked To Pay. Return Here To Check Your
+                      Diamonds.
+                    </p>
+                    <a
+                      className="micro-task-modal__cta"
+                      href={modal.outcome.storeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open {modal.outcome.storeName}
+                    </a>
+                  </div>
+                )}
                 {(modal.outcome?.mode === 'frame' || modal.outcome?.mode === 'internal') && (
                   <TaskFrame
                     title={taskWords(modal.offer.title)}

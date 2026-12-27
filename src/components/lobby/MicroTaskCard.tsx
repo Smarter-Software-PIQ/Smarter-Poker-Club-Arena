@@ -91,7 +91,7 @@ export function OfferFacts({ offer }: { offer: EarnOffer }) {
       {hold && <span>{hold}</span>}
       {offer.paidBefore && <span>Players Have Been Paid For This</span>}
       {!offer.featured && !offer.moneyTask && (
-        <span>Check Partner Terms For Any Costs Before You Start</span>
+        <span>Never Pay To Earn Diamonds. Stop If Asked To Buy Anything.</span>
       )}
       {offer.warnings && (
         <span className="micro-facts__warnings">

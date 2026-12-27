@@ -2,7 +2,7 @@
    tiles, switch, rows and wells come from ArenaWorkspace.css and ArenaOps.css;
    this sheet lays out the parts the Diamond Wheel, Diamond Games and Diamond
    Costs consoles share and dresses them in the smarter.poker chrome inks only:
-   chrome blues, gold #ffd700 and red #ff5a6a. */
+   chrome blues, silver #d5e5f3 and red #ff5a6a. */
 
 .arena-workspace.dops-page {
   display: flex;
@@ -82,7 +82,7 @@
   color: #45adff;
 }
 .arena-workspace .dops-case__pill[data-ink='gold'] {
-  color: #ffd700;
+  color: #d5e5f3;
 }
 .arena-workspace .dops-case__pill[data-ink='red'] {
   color: #ff5a6a;
@@ -96,7 +96,7 @@
   color: #ff5a6a;
 }
 .arena-workspace .arena-switch > button[data-ink='gold'] {
-  color: #ffd700;
+  color: #d5e5f3;
 }
 .arena-workspace .arena-switch > button[data-ink='muted'] {
   color: #9fbacc;
@@ -106,7 +106,7 @@
   background: linear-gradient(#087cfa, #0044ac 55%, #002b68);
 }
 .arena-workspace .arena-switch > button.dops-key--primary[data-ink='gold'] {
-  color: #ffd700;
+  color: #d5e5f3;
 }
 .arena-workspace .arena-switch > button.dops-key--primary::after {
   border-image-source: var(--arena-active);
@@ -180,7 +180,7 @@
   color: #74dfff;
 }
 .arena-workspace .dops-row[data-ink='gold'] .dops-row__value {
-  color: #ffd700;
+  color: #d5e5f3;
 }
 .arena-workspace .dops-row[data-ink='red'] .dops-row__value {
   color: #ff5a6a;
@@ -326,7 +326,7 @@
   color: #74dfff;
 }
 .arena-workspace .dops-grid__cell[data-ink='gold'] {
-  color: #ffd700;
+  color: #d5e5f3;
 }
 .arena-workspace .dops-grid__cell[data-ink='red'] {
   color: #ff5a6a;

@@ -247,7 +247,12 @@ export class CardPresentationEngine {
     // describe it (see FLOP_FAN_TOTAL_MS).
     const expectedMs = event.street === 'flop' ? FLOP_FAN_TOTAL_MS : profile.durationMs;
     const prepare = profile.prepareMs * s;
-    const hold = prepare + profile.holdMs * s;
+    // Animation speed controls movement. Keep the human input deadline
+    // on the server clock even at 0.25x duration (formerly just 413ms).
+    const hold =
+      profile.interactive && event.street !== 'flop'
+        ? profile.prepareMs + profile.holdMs
+        : prepare + profile.holdMs * s;
     const squeeze = hold + profile.squeezeMs * s;
     const reveal = squeeze + profile.revealMs * s;
     const settle = reveal + profile.settleMs * s;

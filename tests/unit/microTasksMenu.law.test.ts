@@ -123,8 +123,12 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     // Zero <iframe> tags in MicroTasksMenu (HubFrame is the single sanctioned iframe in src/)
     expect(menuSrc).not.toMatch(/<iframe\b/i);
     expect(menuSrc).toContain('<TaskFrame');
-    expect(menuSrc).not.toMatch(
-      /window\.open|location\.assign|target="_blank"|OPEN_HUB_TAB|sendTaskToPhone/
+    // The only external link must be a player-selected, validated store listing.
+    const storeLink =
+      /<a\s+className="micro-task-modal__cta"\s+href=\{modal\.outcome\.storeUrl\}\s+target="_blank"\s+rel="noopener noreferrer"\s*>/;
+    expect(menuSrc).toMatch(storeLink);
+    expect(menuSrc.replace(storeLink, '')).not.toMatch(
+      /<a\s|window\.open|location\.assign|target="_blank"|OPEN_HUB_TAB|sendTaskToPhone/
     );
     // Neither payment table is published to Realtime, so listening to one is a promise nobody keeps.
     expect(menuSrc).not.toContain('postgres_changes');
@@ -234,6 +238,13 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
 
     const fetchMock = vi.fn(async (input: RequestInfo) => {
       const url = String(input);
+      if (url.startsWith('/api/offerwall/feed')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ offers: bulkOffers }),
+        };
+      }
       if (url.startsWith('/api/offerwall/launch')) {
         return {
           ok: true,
@@ -315,7 +326,7 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     unmount();
   });
 
-  it('keeps the survey and web tasks in the drawer and refuses store exits', async () => {
+  it('keeps the survey and web tasks in the drawer and offers only an explicit store link after a successful start', async () => {
     const survey = buildOffer({
       id: 'smarter:survey',
       provider: 'smarterpoker',
@@ -352,6 +363,13 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
       'fetch',
       vi.fn(async (input: RequestInfo) => {
         const url = String(input);
+        if (url.startsWith('/api/offerwall/feed')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ offers: [survey, storeTask, webTask] }),
+          };
+        }
         if (url.startsWith('/api/offerwall/launch') && url.includes('store-1')) {
           return {
             ok: true,
@@ -421,8 +439,11 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     fireEvent.click(cards[1] as HTMLElement);
     const storeDialog = await screen.findByRole('dialog', { name: 'Install Poker Companion' });
     fireEvent.click(within(storeDialog).getByRole('button', { name: 'Launch Task' }));
-    expect(await within(storeDialog).findByText(/Cannot Open Inside/)).toBeTruthy();
-    expect(storeDialog.querySelector('a,iframe')).toBeNull();
+    const link = await within(storeDialog).findByRole('link', { name: 'Open Apple App Store' });
+    expect(link.getAttribute('href')).toBe('https://apps.apple.com/us/app/id999999');
+    expect(link.getAttribute('rel')).toContain('noopener');
+    expect(storeDialog.querySelector('iframe')).toBeNull();
+    expect(onAssignOut).not.toHaveBeenCalled();
     fireEvent.click(within(storeDialog).getByRole('button', { name: 'Close Task Drawer' }));
     fireEvent.click(cards[2] as HTMLElement);
     const webDialog = await screen.findByRole('dialog', { name: 'Opinion Web Survey' });
@@ -593,8 +614,11 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     const modal = await screen.findByRole('dialog', { name: 'Lightning Poker Quiz' });
     expect(modal.querySelector('img.micro-task-modal__banner')).toBeTruthy();
     expect(within(modal).getByText('Fast Credit')).toBeTruthy();
+    expect(
+      modal.querySelector('.micro-task-card__badges .micro-task-card__badge--fast-credit')
+    ).toBeTruthy();
     expect(within(modal).getByText(/Disable VPNs And Ad-Blockers/i)).toBeTruthy();
-    expect(within(modal).getByLabelText('Paid')).toBeTruthy();
+    expect(within(modal).getByText('Paid')).toBeTruthy();
     fireEvent.click(within(modal).getByRole('button', { name: 'Close Task Drawer' }));
 
     // 8. In Progress tab shows partner ETA and exact Xh Ym countdown until Missing Diamonds unlocks
@@ -811,6 +835,140 @@ describe('LAW: Kings Club Micro Tasks never regresses to an unsorted dump, raw i
     );
     expect(screen.getByRole('button', { name: 'Save Task Two' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Remove Task One From Saved' })).toBeTruthy();
+  });
+
+  it('never shows a saved, cached or stale rejected campaign the screened feed omitted', async () => {
+    const legit = buildOffer({
+      id: 'ogads:legit-game',
+      provider: 'ogads',
+      title: 'Harbor Merge',
+      category: 'games',
+      payoutDiamonds: 240,
+      clickUrl: 'https://ogads.com/click/legit-game',
+    });
+    const stale = [
+      ['offerwallgg:185385', 'eBay $500 Gift Card'],
+      ['admantum:ebay-copy', 'eBay $500 Gift Card'],
+      ['offerwallgg:185385-acct-b', 'eBay $500 Gift Card'],
+      ['offerwallgg:999001', 'eBay $500 Gift Card'],
+      ['offerwallgg:renamed-gift', 'Shop And Win A Shopping Card'],
+    ] as const;
+    for (const [id] of stale) {
+      localStorage.setItem('sp_micro_tasks_saved_player-42', JSON.stringify([id, legit.id]));
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo) => {
+        const url = String(input);
+        if (url.startsWith('/api/offerwall/feed')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ offers: [legit] }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      })
+    );
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MicroTasksMenu, {
+          userId: 'player-42',
+          feed: {
+            status: 'ready',
+            offers: [legit],
+            inProgressOffers: [],
+            completedOffers: [],
+            saved: stale.map(([id]) => id),
+            error: '',
+          },
+          onRefresh: vi.fn(),
+        })
+      )
+    );
+    expect(shownTitles()).toEqual(['Harbor Merge']);
+    expect(screen.queryByText(/eBay/i)).toBeNull();
+    expect(screen.queryByText(/Shopping Card/i)).toBeNull();
+    pressKey('Saved');
+    expect(shownTitles()).toEqual(['Harbor Merge']);
+  });
+
+  it('opens a legit App Store listing and refuses a lookalike store domain or unrestricted redirect', async () => {
+    const storeTask = buildOffer({
+      id: 'admantum:store-1',
+      provider: 'admantum',
+      title: 'Install Poker Companion',
+      category: 'app-installs',
+      payoutDiamonds: 450,
+      clickUrl: 'https://admantum.com/click/store-1',
+    });
+    const playTask = buildOffer({
+      id: 'admantum:store-2',
+      provider: 'admantum',
+      title: 'Install Puzzle Companion',
+      category: 'app-installs',
+      payoutDiamonds: 450,
+      clickUrl: 'https://admantum.com/click/store-2',
+    });
+    const show = (storeUrl: string, task: EarnOffer) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo) => {
+          const url = String(input);
+          if (url.startsWith('/api/offerwall/feed')) {
+            return { ok: true, status: 200, json: async () => ({ offers: [task] }) };
+          }
+          if (url.startsWith('/api/offerwall/launch')) {
+            return { ok: true, status: 200, json: async () => ({ mode: 'store', storeUrl }) };
+          }
+          return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        })
+      );
+      return render(
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(MicroTasksMenu, {
+            userId: 'player-42',
+            feed: {
+              status: 'ready',
+              offers: [task],
+              inProgressOffers: [],
+              completedOffers: [],
+              error: '',
+            },
+            onRefresh: vi.fn(),
+          })
+        )
+      );
+    };
+    show('https://apps.apple.com/us/app/id999999', storeTask);
+    fireEvent.click(document.querySelector('.micro-task-card') as HTMLElement);
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch Task' }));
+    expect(
+      (await screen.findByRole('link', { name: 'Open Apple App Store' })).getAttribute('href')
+    ).toBe('https://apps.apple.com/us/app/id999999');
+    cleanup();
+    show('https://play.google.com/store/apps/details?id=com.puzzle.king', playTask);
+    fireEvent.click(document.querySelector('.micro-task-card') as HTMLElement);
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch Task' }));
+    expect(
+      (await screen.findByRole('link', { name: 'Open Google Play' })).getAttribute('href')
+    ).toBe('https://play.google.com/store/apps/details?id=com.puzzle.king');
+    cleanup();
+    for (const storeUrl of [
+      'https://apps.apple.com.example.com/us/app/id123',
+      'https://apps.apple.com/us/redirect?url=https://example.com',
+    ]) {
+      show(storeUrl, storeTask);
+      fireEvent.click(document.querySelector('.micro-task-card') as HTMLElement);
+      fireEvent.click(await screen.findByRole('button', { name: 'Launch Task' }));
+      expect(await screen.findByText(/Cannot Open Inside/)).toBeTruthy();
+      expect(screen.queryByRole('link')).toBeNull();
+      cleanup();
+    }
   });
 
   it('v5 source laws: no Math.random, no iframes, focus trap present', () => {

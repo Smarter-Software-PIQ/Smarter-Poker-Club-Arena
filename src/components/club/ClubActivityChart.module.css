@@ -1,5 +1,5 @@
 /* Club Activity Chart in #SmarterDesign (Dan 2026-11-27): hands in chrome
-   blue #45adff, rake bars in gold #ffd700, grid and axes in chrome greys. The
+   blue #45adff, rake bars in silver #d5e5f3, grid and axes in chrome greys. The
    height is the caller's, so it stays on the element. */
 .chart {
   width: 100%;

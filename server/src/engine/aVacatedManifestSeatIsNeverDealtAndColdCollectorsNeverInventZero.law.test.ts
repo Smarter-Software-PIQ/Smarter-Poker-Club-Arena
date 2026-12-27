@@ -388,13 +388,33 @@ describe('early-decided entry_open cohort satellites and guaranteed-seat overlay
       satellite_target_id: nextUuid(),
       prize_pool_finalized: false,
     };
-    manager.gameServer = { isTournamentWakeFeedClean: () => true };
+    const tableId = nextUuid();
+    const parkedEngine = {
+      isRunning: () => true,
+      parkForTerminalCloseout: vi.fn(async () => true),
+      isPreparedOriginalHeldAtTerminalCloseout: vi.fn(() => false),
+      releaseTerminalCloseoutPause: vi.fn(),
+      pauseAfterHand: vi.fn(),
+      getOccupiedSeatNumbers: vi.fn(() => [1, 2]),
+      resumeDealing: vi.fn(),
+    };
+    manager.tableEngines.set(tableId, parkedEngine);
+    manager.gameServer = {
+      isTournamentWakeFeedClean: () => true,
+      getTableEngine: () => parkedEngine,
+    };
     manager.resumeCommittedTerminalCleanup = vi.fn(async () => false);
     manager.addOnOfferWindowOpen = () => false;
     manager.isCohortSatellite = () => true;
     manager.isRunning = () => true;
     manager.eliminationMutationAllowed = () => true;
     manager.eliminationWorkBudgetExpired = () => manager.eliminationSweepCursor.nextStage >= 3;
+    manager.requestUrgentEliminationSweepAfter = vi.fn();
+    manager.declareConsolidationOutstanding = vi.fn();
+    manager.advanceHandForHandBarrier = vi.fn();
+    manager.bountyOnlyPkoClosesAtTwo = () => false;
+    manager.maybeActivateMysteryBounty = vi.fn(async () => false);
+    manager.cleanupCommittedSatelliteQualifiers = vi.fn(async () => true);
     manager.rearmIfTheFinishWasRefused = () => {};
     manager.serveParkedBoundaryBalanceWithinSweep = vi.fn(async () => undefined);
     manager.finishTournament = vi.fn(async () => undefined);
@@ -402,14 +422,25 @@ describe('early-decided entry_open cohort satellites and guaranteed-seat overlay
     // Mock readSatelliteQualifierState RPC (`fn_get_satellite_qualifier_state` / `fn_check_satellite_qualifiers`)
     // by driving checkSatelliteQualifierCompletion's underlying RPC or setting up runEliminationSweep stage 2.
     let remainingPlaying = 5;
+    let countQueries = 0;
     clientFrom.mockImplementation((table: string) => {
+      if (table === 'tables') {
+        const q: any = {};
+        for (const step of ['select', 'eq', 'in', 'order', 'limit', 'gt']) q[step] = () => q;
+        q.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
+          Promise.resolve({ data: [{ id: tableId }], error: null }).then(resolve, reject);
+        return q;
+      }
       if (table === 'tournament_players') {
         const chain: any = {
           select: (_cols: string, opts?: { count?: string; head?: boolean }) => {
             if (opts?.head) {
               return {
                 eq: () => ({
-                  eq: async () => ({ count: remainingPlaying, error: null }),
+                  eq: async () => {
+                    countQueries += 1;
+                    return { count: remainingPlaying, error: null };
+                  },
                 }),
               };
             }
@@ -441,14 +472,14 @@ describe('early-decided entry_open cohort satellites and guaranteed-seat overlay
       throw new Error(`unexpected rpc ${fn}`);
     });
 
-    // 1. Field has 5 players left while entry_open: real checkSatelliteQualifierCompletion runs, continues dealing, does NOT call finishTournament
+    // 1. Field has 5 players left while entry_open: real checkSatelliteQualifierCompletion short-circuits finishStage without querying tournament_players
     manager.eliminationSweepCursor.reset();
     manager.eliminationSweepCursor.advanceTo(2);
     await manager.runEliminationSweep(new AbortController().signal);
-    expect(manager.lastSatelliteQualifierEntryOpen).toBe(true);
+    expect(countQueries).toBe(0);
     expect(manager.finishTournament).not.toHaveBeenCalled();
 
-    // 2. Non-entry_open ('continuing') cohort satellite stays strictly owned by checkSatelliteQualifierCompletion
+    // 2. Multi-seat ('continuing', full_ticket_count = 3) cohort satellite stays strictly owned by checkSatelliteQualifierCompletion
     qualifierState = {
       ok: true,
       tournament_id: tournamentId,
@@ -460,21 +491,23 @@ describe('early-decided entry_open cohort satellites and guaranteed-seat overlay
     manager.eliminationSweepCursor.reset();
     manager.eliminationSweepCursor.advanceTo(2);
     await manager.runEliminationSweep(new AbortController().signal);
-    expect(manager.lastSatelliteQualifierEntryOpen).toBe(false);
+    expect(countQueries).toBe(0);
     expect(manager.finishTournament).not.toHaveBeenCalled();
 
-    // 3. Field busted down to 1 survivor while entry_open: proceeds to finishTournament(winnerId)
+    // 3. 1-seat early-decided cohort satellite ('continuing', full_ticket_count = 1) with 1 survivor falls through to finishTournament(winnerId)
     manager.satelliteContinuation = null;
     qualifierState = {
       ok: true,
       tournament_id: tournamentId,
-      state: 'entry_open',
+      state: 'continuing',
+      full_ticket_count: 1,
+      qualifier_ids: [winnerId],
     };
     remainingPlaying = 1;
     manager.eliminationSweepCursor.reset();
     manager.eliminationSweepCursor.advanceTo(2);
     await manager.runEliminationSweep(new AbortController().signal);
-    expect(manager.lastSatelliteQualifierEntryOpen).toBe(true);
+    expect(countQueries).toBe(1);
     expect(manager.finishTournament).toHaveBeenCalledTimes(1);
     expect(manager.finishTournament).toHaveBeenCalledWith(winnerId);
   });

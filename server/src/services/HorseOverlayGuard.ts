@@ -414,20 +414,16 @@ function satelliteTargetIdOf(row: SatellitePromiseInput): string | null {
 
 /**
  * Resolve guaranteed-seat promises (satellite_seats * (target.buy_in_amount + target.buy_in_fee))
- * for MTT satellites that advertise guaranteed seats rather than a cash guaranteed_prize.
- * Makes zero database reads when no row carries satellite_seats > 0 without guaranteed_prize.
+ * for MTT satellites that advertise guaranteed seats (including rows that also carry a cash
+ * guaranteed_prize, so callers match SQL GREATEST(guaranteed_prize, seat_promise)).
+ * Makes zero database reads when no row carries satellite_seats > 0.
  */
 export async function resolveSatelliteSeatPromises(
   rows: ReadonlyArray<SatellitePromiseInput>
 ): Promise<Map<string, number>> {
   const promises = new Map<string, number>();
   const targetIds = [
-    ...new Set(
-      rows
-        .filter((r) => Math.floor(Number(r.satellite_seats) || 0) > 0)
-        .map(satelliteTargetIdOf)
-        .filter((id): id is string => id !== null)
-    ),
+    ...new Set(rows.map(satelliteTargetIdOf).filter((id): id is string => id !== null)),
   ];
   if (targetIds.length === 0) return promises;
   const { data, error } = await supabase
