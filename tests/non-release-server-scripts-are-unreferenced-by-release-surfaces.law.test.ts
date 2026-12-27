@@ -1,26 +1,29 @@
 /**
- * LAW: non-release server scripts excluded from CONTROL_INPUTS projection()
- * are never referenced by any engine release surface, and unknown scripts
- * under server/scripts/ fail closed (remain hashed).
+ * LAW: the server/scripts files outside RELEASE_SERVER_SCRIPTS are never
+ * referenced by any engine release surface, so projection() can leave them
+ * out, and server/scripts stays a CONTROL_INPUTS directory.
  *
- * Background (O9, 2026-11-22):
+ * Background (O9, 2026-11-22; allow-list since 2026-12-26):
  * Edits to offline HUD/horse/benchmark/probe/generator scripts under
- * server/scripts/ (specifically opponent-hud-build.ts, opponent-hud-asof.ts,
+ * server/scripts/ (opponent-hud-build.ts, opponent-hud-asof.ts,
  * opponent-hud-dump.ts) twice falsely disqualified certified engine candidates
- * with RC=3 ("qualification inputs differ from selected control") even though
- * no release workflow, Dockerfile, standby script, CI selector, or engine
- * release script invokes them.
+ * with RC=3 ("qualification inputs differ from selected control"). O9 answered
+ * with a deny-list; O31 and the 2026-12-26 07:00 cycle (plo6-equity-scale.ts)
+ * showed a deny-list always trails the next research script. projection() now
+ * hashes only the allow-list RELEASE_SERVER_SCRIPTS, which
+ * tests/the-release-projection-names-only-release-files.law.test.ts proves
+ * equal to the transitive release closure.
  *
- * This law pins three invariants:
- *   1. server/scripts stays in CONTROL_INPUTS so every new or unknown script
- *      defaults to INCLUDED (fail-closed), and all top-level literal constants
- *      remain ast.literal_eval-parseable (PR #11732 compatibility).
- *   2. Zero files currently matched by NON_RELEASE_SERVER_SCRIPT_PREFIXES or
- *      NON_RELEASE_SERVER_SCRIPT_EXACT are referenced anywhere across the
- *      engine release surfaces (workflows, server/Dockerfile, server/standby/**,
- *      scripts/ci release helpers, and server/scripts engine release scripts).
- *   3. Must-keep runtime/release scripts are never matched by the exclusion
- *      predicate, and tests/operations/engine-prequalification.test.py passes.
+ * This law is the second, independent witness with a different scanner (a
+ * direct whole-word reference search, no transitive walk):
+ *   1. server/scripts stays in CONTROL_INPUTS and every top-level literal
+ *      constant stays ast.literal_eval-parseable (PR #11732 compatibility).
+ *   2. Zero server/scripts files outside RELEASE_SERVER_SCRIPTS are referenced
+ *      anywhere across the engine release surfaces (workflows,
+ *      server/Dockerfile, server/standby/**, scripts/ci release helpers, and
+ *      every listed release script).
+ *   3. The scripts the cutover itself runs stay listed, and
+ *      tests/operations/engine-prequalification.test.py passes.
  */
 import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -35,8 +38,7 @@ interface ParsedConstants {
   CONTROL_INPUTS: string[];
   CONTROL_INPUT_TEST_EXCLUDED_DIRS: string[];
   PURE_TEST_FILE_SUFFIXES: string[];
-  NON_RELEASE_SERVER_SCRIPT_PREFIXES: string[];
-  NON_RELEASE_SERVER_SCRIPT_EXACT: string[];
+  RELEASE_SERVER_SCRIPTS: string[];
   stripLineRanges: Array<[number, number]>;
 }
 
@@ -49,8 +51,7 @@ function parsePrequalConstantsViaAst(): ParsedConstants {
     '    "CONTROL_INPUTS",',
     '    "CONTROL_INPUT_TEST_EXCLUDED_DIRS",',
     '    "PURE_TEST_FILE_SUFFIXES",',
-    '    "NON_RELEASE_SERVER_SCRIPT_PREFIXES",',
-    '    "NON_RELEASE_SERVER_SCRIPT_EXACT",',
+    '    "RELEASE_SERVER_SCRIPTS",',
     '}',
     'found = {}',
     'ranges = []',
@@ -59,7 +60,7 @@ function parsePrequalConstantsViaAst(): ParsedConstants {
     '        for target in node.targets:',
     '            if isinstance(target, ast.Name) and target.id in wanted:',
     '                found[target.id] = list(ast.literal_eval(node.value))',
-    '                if target.id in ("NON_RELEASE_SERVER_SCRIPT_PREFIXES", "NON_RELEASE_SERVER_SCRIPT_EXACT"):',
+    '                if target.id == "RELEASE_SERVER_SCRIPTS":',
     '                    ranges.append([node.lineno, node.end_lineno])',
     'missing = sorted(wanted - set(found))',
     'assert not missing, f"missing AST literal constants: {missing}"',
@@ -117,21 +118,23 @@ function stripLineRanges(source: string, ranges: Array<[number, number]>): strin
     .join('\n');
 }
 
-function isNonReleaseScript(relPath: string, prefixes: string[], exact: string[]): boolean {
-  if (!relPath.startsWith('server/scripts/')) return false;
-  if (exact.includes(relPath)) return true;
-  return prefixes.some((prefix) => relPath.startsWith(prefix) && relPath.length > prefix.length);
+function isOutsideRelease(relPath: string, releaseScripts: string[]): boolean {
+  return relPath.startsWith('server/scripts/') && !releaseScripts.includes(relPath);
 }
 
-describe('non-release server scripts excluded from CONTROL_INPUTS never enter release surfaces (O9)', () => {
+function isPureTestName(relPath: string, suffixes: string[]): boolean {
+  const name = basename(relPath);
+  if (suffixes.some((suffix) => name.endsWith(suffix) && name.length > suffix.length)) return true;
+  return name.startsWith('test_') && name.endsWith('.py') && name.length > 'test_.py'.length;
+}
+
+describe('server scripts outside RELEASE_SERVER_SCRIPTS never enter release surfaces (O9, allow-list)', () => {
   const constants = parsePrequalConstantsViaAst();
   const allServerScripts = walkFiles(join(ROOT, 'server/scripts'));
-  const excludedScripts = allServerScripts.filter((relPath) =>
-    isNonReleaseScript(
-      relPath,
-      constants.NON_RELEASE_SERVER_SCRIPT_PREFIXES,
-      constants.NON_RELEASE_SERVER_SCRIPT_EXACT
-    )
+  const unlistedScripts = allServerScripts.filter(
+    (relPath) =>
+      isOutsideRelease(relPath, constants.RELEASE_SERVER_SCRIPTS) &&
+      !isPureTestName(relPath, constants.PURE_TEST_FILE_SUFFIXES)
   );
 
   it('keeps server/scripts, manifest, and workflows in CONTROL_INPUTS and preserves AST-parseable literal constants', () => {
@@ -151,77 +154,55 @@ describe('non-release server scripts excluded from CONTROL_INPUTS never enter re
     ]);
     expect(constants.PURE_TEST_FILE_SUFFIXES.length).toBeGreaterThan(0);
 
-    for (const prefix of constants.NON_RELEASE_SERVER_SCRIPT_PREFIXES) {
+    expect(constants.RELEASE_SERVER_SCRIPTS.length).toBeGreaterThan(40);
+    for (const listed of constants.RELEASE_SERVER_SCRIPTS) {
       expect(
-        prefix.startsWith('server/scripts/'),
-        `prefix must stay under server/scripts/: ${prefix}`
+        listed.startsWith('server/scripts/'),
+        `listed path outside server/scripts/: ${listed}`
       ).toBe(true);
-      const matched = allServerScripts.filter(
-        (p) => p.startsWith(prefix) && p.length > prefix.length
-      );
-      expect(matched.length, `prefix matched no tracked files: ${prefix}`).toBeGreaterThan(0);
+      expect(existsSync(join(ROOT, listed)), `listed release script missing: ${listed}`).toBe(true);
     }
-    for (const exactPath of constants.NON_RELEASE_SERVER_SCRIPT_EXACT) {
-      expect(
-        exactPath.startsWith('server/scripts/'),
-        `exact path must stay under server/scripts/: ${exactPath}`
-      ).toBe(true);
-      expect(existsSync(join(ROOT, exactPath)), `exact excluded path missing: ${exactPath}`).toBe(
-        true
-      );
+    // The O9, O31 and 2026-12-26 incident scripts are outside the projection.
+    for (const incident of [
+      'server/scripts/opponent-hud-asof.ts',
+      'server/scripts/opponent-hud-build.ts',
+      'server/scripts/opponent-hud-dump.ts',
+      'server/scripts/oop-reraise-range/league.ts',
+      'server/scripts/plo6-equity-scale.ts',
+    ]) {
+      expect(unlistedScripts).toContain(incident);
     }
-    expect(excludedScripts).toContain('server/scripts/opponent-hud-asof.ts');
-    expect(excludedScripts).toContain('server/scripts/opponent-hud-build.ts');
-    expect(excludedScripts).toContain('server/scripts/opponent-hud-dump.ts');
   });
 
-  it('never excludes any release, runtime, qualification, or unknown server/scripts file', () => {
-    const mustKeepPrefixes = [
-      'server/scripts/engine-',
-      'server/scripts/build-engine-',
-      'server/scripts/install-',
-      'server/scripts/launch-',
-      'server/scripts/observe-',
-      'server/scripts/retain-',
-      'server/scripts/collect-monitoring-',
-      'server/scripts/legacy-',
-      'server/scripts/main-inspector-',
-      'server/scripts/phase',
-      'server/scripts/qualify-',
-      'server/scripts/prewarm-',
-      'server/scripts/quarantine-',
-      'server/scripts/reconcile-',
-      'server/scripts/retained-',
-      'server/scripts/retire-',
-      'server/scripts/verify-recovery-',
-      'server/scripts/build-public-hist215-',
-      'server/scripts/privateRecordGateway',
+  it('lists every script the cutover itself runs', () => {
+    const cutoverScripts = [
+      'server/scripts/build-engine-image.sh',
+      'server/scripts/collect-monitoring-health.sh',
+      'server/scripts/engine-release-activation-floor.py',
+      'server/scripts/engine-release-database-proof.py',
+      'server/scripts/engine-release-inflight-hands.py',
+      'server/scripts/engine-release-installed-migrations.py',
+      'server/scripts/engine-release-intake.sh',
+      'server/scripts/engine-release-recover.sh',
+      'server/scripts/engine-release-seal.py',
+      'server/scripts/engine-release-transaction.sh',
+      'server/scripts/engine-release-window-doors.py',
+      'server/scripts/engine-supervisor.sh',
+      'server/scripts/install-engine-supervisor.sh',
+      'server/scripts/launch-engine-release.sh',
+      'server/scripts/legacy-engine-checkpoint.sh',
+      'server/scripts/observe-engine-release.sh',
+      'server/scripts/prewarm-engine-image.sh',
+      'server/scripts/retain-engine-images.sh',
+      'server/scripts/verify-recovery-stack.sh',
     ];
-    const mustKeepExact = [
-      'server/scripts/runtime-settings-publish.ts',
-      'server/scripts/switch-list-fresh-at-merge.ts',
-      'server/scripts/brand-new-unknown-script.ts',
-    ];
-
-    const mustKeepFiles = new Set<string>(mustKeepExact);
-    for (const file of allServerScripts) {
-      if (mustKeepPrefixes.some((prefix) => file.startsWith(prefix))) {
-        mustKeepFiles.add(file);
-      }
-    }
-    expect(mustKeepFiles.size).toBeGreaterThan(20);
-
-    const wronglyExcluded = [...mustKeepFiles].filter((file) =>
-      isNonReleaseScript(
-        file,
-        constants.NON_RELEASE_SERVER_SCRIPT_PREFIXES,
-        constants.NON_RELEASE_SERVER_SCRIPT_EXACT
-      )
+    const missing = cutoverScripts.filter(
+      (path) => !constants.RELEASE_SERVER_SCRIPTS.includes(path)
     );
-    expect(wronglyExcluded).toEqual([]);
+    expect(missing).toEqual([]);
   });
 
-  it('proves ZERO excluded scripts are referenced by any engine release surface', () => {
+  it('proves ZERO unlisted scripts are referenced by any engine release surface', () => {
     const releaseSurfaces = new Set<string>([
       '.github/workflows/auto-deploy-hetzner.yml',
       '.github/workflows/stage-engine-release.yml',
@@ -242,22 +223,12 @@ describe('non-release server scripts excluded from CONTROL_INPUTS never enter re
     ])) {
       releaseSurfaces.add(file);
     }
-    for (const file of listMatchingPrefixFiles('server/scripts', [
-      'engine-',
-      'build-engine-',
-      'install-engine-',
-      'launch-engine-',
-      'observe-engine-',
-      'retain-engine-',
-      'collect-monitoring-',
-      'legacy-engine-checkpoint',
-      'prewarm-engine-',
-      'verify-recovery-',
-    ])) {
+    for (const file of constants.RELEASE_SERVER_SCRIPTS) {
       releaseSurfaces.add(file);
     }
 
     expect(releaseSurfaces.size).toBeGreaterThan(25);
+    expect(unlistedScripts.length).toBeGreaterThan(50);
 
     const violations: string[] = [];
     for (const surface of [...releaseSurfaces].sort()) {
@@ -270,12 +241,15 @@ describe('non-release server scripts excluded from CONTROL_INPUTS never enter re
       if (surface === PREQUAL_REL) {
         content = stripLineRanges(content, constants.stripLineRanges);
       }
-      for (const excluded of excludedScripts) {
-        const serverRel = excluded.replace(/^server\//, '');
-        const base = basename(excluded);
+      for (const unlisted of unlistedScripts) {
+        const serverRel = unlisted.replace(/^server\//, '');
+        const base = basename(unlisted);
         const tokenRe = new RegExp(`(?<![A-Za-z0-9._-])${escapeRegex(base)}(?![A-Za-z0-9._-])`);
-        if (content.includes(excluded) || content.includes(serverRel) || tokenRe.test(content)) {
-          violations.push(`${surface} references excluded script ${excluded}`);
+        if (content.includes(unlisted) || content.includes(serverRel) || tokenRe.test(content)) {
+          violations.push(
+            `${surface} references ${unlisted}, which RELEASE_SERVER_SCRIPTS does not list: ` +
+              `add it to ${PREQUAL_REL}`
+          );
         }
       }
     }
@@ -283,7 +257,7 @@ describe('non-release server scripts excluded from CONTROL_INPUTS never enter re
     expect(violations).toEqual([]);
   });
 
-  it('passes the Python engine-prequalification regression suite including O9 projection checks', () => {
+  it('passes the Python engine-prequalification regression suite including the projection checks', () => {
     const res = spawnSync('python3', ['-B', 'tests/operations/engine-prequalification.test.py'], {
       cwd: ROOT,
       encoding: 'utf8',
