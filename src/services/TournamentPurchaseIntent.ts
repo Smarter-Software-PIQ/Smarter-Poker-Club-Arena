@@ -24,7 +24,63 @@ export class TournamentPurchaseNotSubmittedError extends Error {
 // a missing receipt cannot establish this outcome.
 export class TournamentPromoRefusal extends Error {
   readonly name = 'TournamentPromoRefusal';
-  readonly reason = 'promo_only_entry_cap';
+  constructor(
+    message: string,
+    /** Also carries an add-on's other plain refusals (tournamentAddOnRefusal). */
+    readonly reason: string = 'promo_only_entry_cap'
+  ) {
+    super(message);
+  }
+}
+
+const ADD_ON_REFUSALS: ReadonlyArray<[RegExp, string, string]> = [
+  [
+    /^Add-on already taken/i,
+    'already_taken',
+    'You Already Have The Add-On In This Tournament. You Were Not Charged Again.',
+  ],
+  [
+    /^Add-On Period Is Closed/i,
+    'period_closed',
+    'The Add-On Period Has Ended. No Chips Were Charged.',
+  ],
+  [
+    /^(No Live Seat For This addon|Add-on requires (exactly )?one |Only one live positive tournament entry)/i,
+    'no_live_seat',
+    'You Need A Seat And Chips In This Tournament To Add On. No Chips Were Charged.',
+  ],
+  [
+    /^Add-ons are not offered/i,
+    'not_offered',
+    'This Tournament Does Not Offer An Add-On. No Chips Were Charged.',
+  ],
+];
+
+/**
+ * An add-on the database refused for a reason a player can read (2026-12-27).
+ *
+ * In the 100 Chip Mystery Bounty of December 26 the one person at the add-on
+ * break was refused three times and told "Add-On Not Confirmed. Retry To Check
+ * The Same Purchase." each time. These raises roll the purchase back, so the
+ * answer is final. Anything not named here stays unconfirmed: a busy lock, a
+ * timeout or an unknown error proves nothing.
+ *
+ * Only for a first request that was itself answered. While an earlier copy is
+ * unanswered it may still commit, and "No Chips Were Charged" could be false.
+ */
+export function tournamentAddOnRefusal(error: unknown): TournamentPromoRefusal | null {
+  const { code, message } = (error ?? {}) as Record<string, unknown>;
+  if (!code || typeof message !== 'string') return null;
+  const short = /^Insufficient club chips: need ([\d.]+), have ([\d.]+)/i.exec(message);
+  if (short) {
+    const chips = (value: string) => Number(value).toLocaleString('en-US');
+    return new TournamentPromoRefusal(
+      `This Add-On Costs ${chips(short[1])} Chips And You Have ${chips(short[2])}. No Chips Were Charged.`,
+      'insufficient_chips'
+    );
+  }
+  const known = ADD_ON_REFUSALS.find(([pattern]) => pattern.test(message));
+  return known ? new TournamentPromoRefusal(known[2], known[1]) : null;
 }
 
 export function tournamentPromoRefusal(error: unknown): TournamentPromoRefusal | null {
