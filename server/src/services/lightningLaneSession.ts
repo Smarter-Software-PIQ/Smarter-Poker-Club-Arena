@@ -533,12 +533,9 @@ function createSharedPgLane<
       if (acquireTimer) clearTimeout(acquireTimer);
       if (requestTimer) clearTimeout(requestTimer);
       active--;
-      if (client) {
-        if (destroy) client.release(true);
-        else if (isSpent(client) && !retiring && !stopped && pool === selected)
-          void retire(client, selected);
-        else client.release(false);
-      }
+      if (client && !destroy && isSpent(client) && !retiring && !stopped && pool === selected)
+        void retire(client, selected);
+      else client?.release(destroy);
     }
   }
 
