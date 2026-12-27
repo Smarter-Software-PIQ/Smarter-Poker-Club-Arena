@@ -32,7 +32,8 @@ SET LOCAL statement_timeout = '8s';
 
 ALTER TABLE public.vip_week_offers DROP CONSTRAINT vip_week_offers_moment_check;
 ALTER TABLE public.vip_week_offers ADD CONSTRAINT vip_week_offers_moment_check
-  CHECK (moment IN ('day_5', 'day_6', 'day_7', 'ended', 'day_14', 'month_ended'));
+  CHECK (moment IN ('day_5', 'day_6', 'day_7', 'ended', 'day_14', 'month_ended')) NOT VALID;
+ALTER TABLE public.vip_week_offers VALIDATE CONSTRAINT vip_week_offers_moment_check;
 COMMENT ON TABLE public.vip_week_offers IS
   'Each time a player was shown the VIP card at the end of their free week, or of the free month before it (month_ended): one row a showing, never updated. price is what the offer said: intro ($1 first month), verify ($20, $1 after a contact is verified) or regular ($20).';
 
