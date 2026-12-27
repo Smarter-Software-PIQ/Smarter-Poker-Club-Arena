@@ -55,7 +55,7 @@ describe('Club Shop Signature checkout', () => {
       'public.deduct_diamonds(',
       "debit->>'charged'",
       "debit->>'reference_id'",
-      'end if; end if; insert into public.signature_shop_orders',
+      'end if; available := available-due; end if; insert into public.signature_shop_orders',
       'from jsonb_each_text(p_cart)',
     ];
     let cursor = -1;
