@@ -52,7 +52,8 @@ ALTER TABLE public.club_shop_items
       AND COALESCE(stackable, false)
       AND per_user_limit IS NULL
     )
-  );
+  ) NOT VALID;
+ALTER TABLE public.club_shop_items VALIDATE CONSTRAINT club_shop_active_throwable_is_all_access;
 
 -- @probe-exempt: public.fn_seed_all_throwables_shop_item A club insert is not a migration probe. Verify the exact trigger body instead.
 -- @probe-for: public.fn_shop_item_availability
