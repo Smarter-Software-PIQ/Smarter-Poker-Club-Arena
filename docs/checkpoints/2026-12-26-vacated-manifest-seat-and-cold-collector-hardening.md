@@ -3,8 +3,8 @@
 ## Ownership, Scope & Policy Reading Receipt
 
 - **Owner request**: Hard-code fix every issue shown in the Dec 25, 2026 owner Messenger alerts (`MONEY INTEGRITY DAILY SUMMARY` for `ServerTableEngine.authoritative_hand_semantic_refusal` and `TABLES HAVE STOPPED DEALING: 1 MTT(s) past their start time and never started`) at their authoritative source without patches, find and hard-code fix all similar sibling issues, audit why and how each broke/regressed, and permanently harden every fixed class so none can break or regress again.
-- **Worktree**: `/Volumes/SmarterWork/agent-work/extreme-capacity/agy-root-hardening-de58c2a6/agy-de58c2a6` (SSD2)
-- **Branch**: `agent/agy-de58c2a6/fix/vacated-manifest-seat-and-cold-collector-hardening` (rebased cleanly onto `origin/main` `e1ab0d92855a6e34bcbf06fdff80cd309056d399`, preserving overnight merges `#14513`, `#14525`, `#14530`, `#14548`, `#14565`, and superseding `#14489`)
+- **Worktree**: `/Volumes/SmarterWork/agent-work/shared-capacity/agy-root-hardening-de58c2a6/agy-de58c2a6-v2` (external SSD1 `shared-capacity`)
+- **Branch**: `agent/agy-de58c2a6-v2/fix/vacated-manifest-seat-and-cold-collector-hardening` (rebased cleanly onto `origin/main`, preserving `#14513`, `#14525`, `#14530`, `#14548`, `#14565`, `#14541`, `#14628`, and superseding `#14489`)
 - **Lane / Alert / Incident Class**: `Lane: table-engine`, `Takes over: #14489`, `Alert: ServerTableEngine.authoritative_hand_semantic_refusal`, `Incident class: money_integrity`
 - **Active reliability incident claim** (`kuklfnapbkmacvwxktbh`):
   - `540eae25-6bbe-4d2c-9ec1-ebd0abc238ca` (`ServerTableEngine.authoritative_hand_semantic_refusal`)
@@ -12,7 +12,7 @@
 - **Fresh policy reading receipt** (`node docs/agent-policy/agent-policy.mjs read` + canonical `/Users/smarter.poker/Documents/{AGENTS.md,AGENT-OPERATING-LAW.md,AGENT-HARDENING-STANDARD.md,AGENT-REFERENCE-INDEX.md}` + `CLAUDE.md` + `AGENT-PLAYBOOK.md` + `PUBLISHING.md`):
   - `policyVersion`: `2.9`
   - `manifestSHA256`: `dc5f397ae48569c86bcdfd7597f51705d5f42af82e903aa4c712f5371e14d038`
-  - `emittedAt`: `2026-12-26T14:30:25.150Z`
+  - `emittedAt`: `2026-12-26T20:45:49.847Z`
 
 ## Close-Out Audit: Per-Fix Root Cause, Why/How It Broke, Fail-Before/Pass-After & Permanent Hardening
 

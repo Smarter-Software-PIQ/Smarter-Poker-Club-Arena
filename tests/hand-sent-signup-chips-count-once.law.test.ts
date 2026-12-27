@@ -18,6 +18,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { loadAwareTestTimeout } from '../scripts/ci/load-aware-test-timeout.mjs';
 import {
   SCRATCH_POSTGRES_PORT,
   scratchPostgresListenOptions,
@@ -115,14 +116,27 @@ beforeAll(() => {
   socketDir = scratchPostgresSocket();
   const data = join(scratch, 'd');
   const log = join(scratch, 'pg.log');
-  execFileSync(`${PG_BIN}/initdb`, ['-D', data, '-U', 'postgres', '-A', 'trust', '--no-locale'], {
-    env,
-    stdio: 'pipe',
-  });
+  execFileSync(
+    `${PG_BIN}/initdb`,
+    ['--no-sync', '-D', data, '-U', 'postgres', '-A', 'trust', '--no-locale'],
+    {
+      env,
+      stdio: 'pipe',
+    }
+  );
   showServerLogWhenStartFails(log, () =>
     execFileSync(
       `${PG_BIN}/pg_ctl`,
-      ['-D', data, '-l', log, '-o', scratchPostgresListenOptions(socketDir), '-w', 'start'],
+      [
+        '-D',
+        data,
+        '-l',
+        log,
+        '-o',
+        `${scratchPostgresListenOptions(socketDir)} -F -c synchronous_commit=off -c full_page_writes=off`,
+        '-w',
+        'start',
+      ],
       { env, stdio: 'pipe' }
     )
   );
@@ -198,7 +212,7 @@ beforeAll(() => {
     REVOKE ALL ON FUNCTION public.fn_ca_signup_bonus(uuid) FROM PUBLIC;
     REVOKE ALL ON FUNCTION public.fn_sp_vip_signup_promo_claim_chips(uuid) FROM PUBLIC;
   `);
-}, 120_000);
+}, loadAwareTestTimeout(180_000));
 
 afterAll(() => {
   if (started) {
@@ -206,7 +220,7 @@ afterAll(() => {
   }
   if (scratch) rmSync(scratch, { recursive: true, force: true });
   if (socketDir) rmSync(socketDir, { recursive: true, force: true });
-});
+}, loadAwareTestTimeout(180_000));
 
 describe('what the doors did before', () => {
   it('paid a player the owner had already paid by hand', () => {
