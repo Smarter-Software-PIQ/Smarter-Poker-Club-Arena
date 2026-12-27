@@ -409,7 +409,7 @@ test('exact Git proof refuses missing inputs, executable companions, deletes and
     });
     assert.equal(
       readFileSync(output, 'utf8'),
-      'presentation_only=true\nisolated_simulations_unchanged=true\n'
+      'presentation_only=true\nisolated_simulations_unchanged=true\nalert_rules_unchanged=true\n'
     );
     runSelection(root, ['scope'], {
       ...process.env,
@@ -420,7 +420,7 @@ test('exact Git proof refuses missing inputs, executable companions, deletes and
     });
     assert.ok(
       readFileSync(output, 'utf8').endsWith(
-        'presentation_only=false\nisolated_simulations_unchanged=false\n'
+        'presentation_only=false\nisolated_simulations_unchanged=false\nalert_rules_unchanged=false\n'
       )
     );
     assert.equal(selectionInputs(root, undefined, head).focused, false);
@@ -673,7 +673,7 @@ test('isolated simulations accept exact CSS and binary artwork without narrowing
     });
     assert.equal(
       readFileSync(output, 'utf8'),
-      'presentation_only=false\nisolated_simulations_unchanged=true\n'
+      'presentation_only=false\nisolated_simulations_unchanged=true\nalert_rules_unchanged=true\n'
     );
     for (const file of ['src/styles/global.css', 'public/assets/table.png', 'server/guard.ts']) {
       write(root, file, 'dirty candidate');
@@ -799,7 +799,7 @@ test('a complete client diff outside every simulation input omits only the unrel
     });
     assert.equal(
       readFileSync(output, 'utf8'),
-      'presentation_only=false\nisolated_simulations_unchanged=true\n'
+      'presentation_only=false\nisolated_simulations_unchanged=true\nalert_rules_unchanged=true\n'
     );
     // The pull request merge checkout proves the same diff.
     git('checkout', '-q', '-b', 'main-moved', base);

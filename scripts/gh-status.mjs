@@ -20,6 +20,11 @@
  *   node scripts/gh-status.mjs pr 14269 --wait 10   until it settles, up to 10 minutes
  *   add --json for the data
  *
+ * SHARED FAILURE: one test that failed on three or more pull requests in six
+ * hours is named, with them. On December 26 a test that read the wrong day
+ * failed 14 pull requests in 52 minutes, and each author looked for the cause in
+ * their own change. It is almost always main, the hour, or something outside.
+ *
  * exit 0 answered; 1 a named pull request has a red check; 3 could not tell
  * (CLAUDE.md 10.86). An answer read before a failed refresh is still printed,
  * with its age and the words COULD NOT REFRESH.
@@ -67,6 +72,12 @@ const PR_QUERY = `query($owner:String!,$name:String!,$after:String){
 const ONE_QUERY = `query($owner:String!,$name:String!,$number:Int!){
   repository(owner:$owner,name:$name){pullRequest(number:$number){${PR_FIELDS}}}}`;
 
+/** One test, this many pull requests, inside this time: not their changes. */
+export const SHARED_FROM = 3;
+export const SHARED_WITHIN_MS = 6 * 3_600_000;
+/** New failed heads read per refresh; the rest are read by the next one. */
+const FAILURES_PER_READ = 12;
+
 /** gh signs in as itself on the Mac; a cloud session only has the ambient token. */
 function ghEnv() {
   const own = { ...process.env };
@@ -107,6 +118,16 @@ function github() {
     live: async () =>
       (await (await fetch(LIVE, { signal: AbortSignal.timeout(10_000), cache: 'no-store' })).json())
         .ca_sha,
+    /** The test files that failed on a commit, from the failed checks' own annotations. */
+    failedTests: (sha) => {
+      const runs = gh([
+        `repos/${OWNER}/${NAME}/commits/${sha}/check-runs?status=completed&per_page=100`,
+      ]).check_runs.filter((check) => check.conclusion === 'failure');
+      return runs
+        .slice(0, 6)
+        .flatMap((check) => gh([`repos/${OWNER}/${NAME}/check-runs/${check.id}/annotations`]))
+        .map((note) => note.path);
+    },
     onePr: (number) =>
       graphql(ONE_QUERY, { owner: OWNER, name: NAME, number }).repository.pullRequest,
     checks: (number, after) =>
@@ -183,8 +204,48 @@ export function readRollup(node) {
   };
 }
 
+const isTest = (path) => /\.(?:test|spec|pw)\.[cm]?tsx?$/.test(path ?? '');
+
+/**
+ * What failed on each failed head: `{ sha: { pr, at, tests } }`. A head is read
+ * once, whoever asks. One that cannot be read is tried again by the next refresh
+ * and never spoils the feed.
+ */
+export function readFailures(prs, known, api, now = Date.now) {
+  const kept = Object.fromEntries(
+    Object.entries(known ?? {}).filter(([, seen]) => now() - seen.at < SHARED_WITHIN_MS)
+  );
+  if (!api.failedTests) return kept;
+  const due = Object.values(prs).filter((pr) => pr.failed > 0 && pr.head && !kept[pr.head]);
+  for (const pr of due.slice(0, FAILURES_PER_READ)) {
+    try {
+      const tests = [...new Set(api.failedTests(pr.head).filter(isTest))].sort();
+      kept[pr.head] = { pr: pr.number, at: now(), tests };
+    } catch {
+      break;
+    }
+  }
+  return kept;
+}
+
+/** `[{ test, prs }]`, the most shared first. */
+export function sharedFailures(failures, now = Date.now) {
+  const by = new Map();
+  for (const seen of Object.values(failures ?? {})) {
+    if (now() - seen.at >= SHARED_WITHIN_MS) continue;
+    for (const test of seen.tests) by.set(test, (by.get(test) ?? new Set()).add(seen.pr));
+  }
+  return [...by]
+    .filter(([, prs]) => prs.size >= SHARED_FROM)
+    .map(([test, prs]) => ({ test, prs: [...prs].sort((a, b) => a - b) }))
+    .sort((a, b) => b.prs.length - a.prs.length || (a.test < b.test ? -1 : 1));
+}
+
+const tellShared = ({ test, prs }) =>
+  `SHARED FAILURE: ${test} failed on ${prs.length} pull requests (${prs.map((n) => `#${n}`).join(', ')}). Look at main, the hour and outside services before your own change; one repair on main frees them all.`;
+
 /** Reads GitHub once for everybody. Throws when any part cannot be read. */
-export async function refresh(api, now = Date.now) {
+export async function refresh(api, now = Date.now, known = {}) {
   const prs = {};
   let after = null;
   let allowance = null;
@@ -218,7 +279,8 @@ export async function refresh(api, now = Date.now) {
   } catch {
     live = null;
   }
-  return { readAt: now(), prs, main: latest, live, graphql: { ...allowance, cost } };
+  const failures = readFailures(prs, known, api, now);
+  return { readAt: now(), prs, main: latest, live, failures, graphql: { ...allowance, cost } };
 }
 
 export function store(dir) {
@@ -282,7 +344,7 @@ export async function feed(cache, api, { now = Date.now, pause = sleep, fresh = 
   try {
     held = current();
     if (held) return { feed: held };
-    const read = await refresh(api, now);
+    const read = await refresh(api, now, cache.read()?.failures);
     cache.write(read);
     return { feed: read };
   } catch (error) {
@@ -429,8 +491,12 @@ export async function run(argv, { cache, api, now = Date.now, pause = sleep, say
       );
     else {
       say(`Read ${age} s ago${problem ? `. COULD NOT REFRESH: ${problem}` : ''}`);
+      const shared = sharedFailures(held.failures, now);
+      if (!numbers.length) for (const one of shared) say(tellShared(one));
       for (const pr of prs) {
         say(describe(pr));
+        const own = held.failures?.[pr.head]?.tests ?? [];
+        for (const one of shared) if (own.includes(one.test)) say(`    ${tellShared(one)}`);
         if (pr.red && argv.includes('--failing'))
           for (const check of await redChecks(pr.number, api))
             say(`    ${check.kind.padEnd(9)}  ${check.name}  ${check.url}`);

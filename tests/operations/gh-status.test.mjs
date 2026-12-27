@@ -6,8 +6,10 @@ import { join } from 'node:path';
 import {
   classifyAndSortRedChecks,
   describe as describePr,
+  readFailures,
   readRollup,
   run,
+  sharedFailures,
   store,
 } from '../../scripts/gh-status.mjs';
 
@@ -128,4 +130,61 @@ test('run --failing prints root-cause FAILED job on line 1 before CANCELLED casc
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('one test failing on three pull requests is named as shared, to its authors and to everybody', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gh-status-shared-'));
+  try {
+    const nodes = [1, 2, 3, 4].map((n) => ({
+      ...makeNode(n, n === 4 ? { SUCCESS: 9 } : { FAILURE: 2, SUCCESS: 7 }),
+      headRefOid: String(n).repeat(40),
+    }));
+    const asked = [];
+    const clock = 'tests/components/club-data-rake-refresh.test.tsx';
+    const api = {
+      openPrs: async () => ({
+        rateLimit: { cost: 1, remaining: 4000 },
+        repository: { pullRequests: { pageInfo: { hasNextPage: false }, nodes } },
+      }),
+      lastRun: async () => null,
+      live: async () => 'f'.repeat(40),
+      failedTests: (sha) => {
+        asked.push(sha[0]);
+        return ['.github', clock, sha[0] === '1' ? 'tests/only-mine.test.ts' : '.github'];
+      },
+    };
+    let time = Date.parse('2026-12-27T00:30:00Z');
+    const say = [];
+    const ask = (argv) =>
+      run(argv, { cache: store(dir), api, now: () => time, say: (line) => say.push(line) });
+    assert.equal(await ask([]), 0);
+    assert.match(say.join('\n'), /SHARED FAILURE: tests\/components\/club-data-rake-refresh\.test\.tsx failed on 3 pull requests \(#1, #2, #3\)/);
+    say.length = 0;
+    assert.equal(await ask(['pr', '1']), 1);
+    assert.equal(say.filter((line) => line.includes('SHARED FAILURE')).length, 1);
+    assert.doesNotMatch(say.join('\n'), /only-mine/);
+    say.length = 0;
+    assert.equal(await ask(['pr', '4']), 0);
+    assert.doesNotMatch(say.join('\n'), /SHARED FAILURE/);
+    // The next refresh reads no head again.
+    time += 200_000;
+    await ask([]);
+    assert.deepEqual(asked, ['1', '2', '3']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('two pull requests, an old failure or a check with no test are not a shared failure', () => {
+  const now = () => 10 * 3_600_000;
+  const at = now() - 1000;
+  const seen = (pr, tests, when = at) => ({ pr, at: when, tests });
+  assert.deepEqual(sharedFailures({ a: seen(1, ['t']), b: seen(2, ['t']) }, now), []);
+  assert.deepEqual(sharedFailures({ a: seen(1, ['t']), b: seen(1, ['t']), c: seen(1, ['t']) }, now), []);
+  assert.deepEqual(sharedFailures({ a: seen(1, ['t']), b: seen(2, ['t']), c: seen(3, ['t'], 0) }, now), []);
+  const prs = { 7: { number: 7, failed: 1, head: 'x' } };
+  assert.deepEqual(readFailures(prs, {}, { failedTests: () => ['.github', undefined] }, now).x.tests, []);
+  // One that cannot be read is left for the next refresh.
+  const broken = { failedTests: () => { throw new Error('rate limited'); } };
+  assert.deepEqual(readFailures(prs, {}, broken, now), {});
 });
