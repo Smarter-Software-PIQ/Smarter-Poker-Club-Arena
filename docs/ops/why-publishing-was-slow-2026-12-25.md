@@ -79,6 +79,29 @@ the CI classifier itself.
 | A change that only files an alert waited hours for a database slot                           | The list of what the engine never reads did not name that table                                                                                                        | #14622                                                               | `tests/non-engine-migrations-skip-engine-cutover-wait.law.test.ts`       |
 | A World Hub build frozen at Vercel's download held the only slot for 26 and 31 minutes       | It happens before any command of ours runs                                                                                                                             | World Hub #4879, #4885: the next merge cancels it after five minutes | `a-frozen-build-ends.law`                                                |
 
+## Finished on the evening of December 26
+
+A client change waited a median 23 minutes for one group of browser checks, the longest of its
+checks. Two causes, both on the machines that check the built client.
+
+**The site map downloaded history, one commit at a time.** The build writes a date beside each
+public page: the last commit that touched it. On December 24 (#14362) these machines stopped
+downloading folders with their commits, to start sooner. Asked for a date, git then does not fail;
+it fetches each missing folder by itself, and the script throws git's messages away. That was 311
+to 519 seconds of a build of about 600, on up to five machines per run, with nothing printed. The
+date now comes only from history that is already there, and a build nobody is served says
+build-time. The publisher downloads its folders, so its dates were and are real, and its step
+takes no time. Guard: `tests/the-arena-sitemap-lists-what-it-prerenders.law.test.ts` clones a small
+repository without folders and fails if anything is downloaded.
+
+**One machine ran the whole phone table.** Its spec grew to 11 to 13 minutes, half of it the
+dealer button at eight sizes. It runs on two machines now, cut by one phrase that one runs and the
+other skips. Guard: `tests/the-browser-cases-build-only-what-they-open.law.test.ts`.
+
+The other browser group, eight machines of up to 11 minutes, would have been the longest next. It
+runs on eleven: its cases were already dealt by measured time, and the build that no longer
+stands still gives back far more machine time than three more machines use.
+
 **Proof that yesterday's and this morning's fixes hold.** Seven code downloads have hung
 since each got a second try. Six recovered by themselves; in the seventh both
 tries hung on the same machine. Seven merges landed within 50 seconds at 1:10 PM and all were

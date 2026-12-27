@@ -140,10 +140,10 @@ describe('browser qualification parallel delivery', () => {
 
   it('names every browser spec once across the built-client job and the components job, without waivers', () => {
     const components = ci.jobs['css-beats-components'];
-    expect(browser.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2, 3, 4] } });
+    expect(browser.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2, 3, 4, 5] } });
     expect(components.strategy).toEqual({
       'fail-fast': false,
-      matrix: { shard: [1, 2, 3, 4, 5, 6, 7, 8] },
+      matrix: { shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
     });
     expect(browser['timeout-minutes']).toBe(60);
     expect(components['timeout-minutes']).toBe(45);
@@ -165,13 +165,13 @@ describe('browser qualification parallel delivery', () => {
       expect(evidence.with.name).toContain('${{ matrix.shard }}');
       expect(evidence.with.path).toBe('test-results/');
     }
-    // One machine runs the built-client beats, unsharded; eight share the rest.
+    // One machine runs the built-client beats, unsharded; eleven share the rest.
     const built = browser.steps.find((value: { id?: string }) => value.id === 'css-beats');
     expect(built.if).toBe('matrix.shard == 4');
     expect(built.run).not.toContain('--shard');
     const dealt = components.steps.find((value: { id?: string }) => value.id === 'css-beats');
     expect(dealt.if).toBeUndefined();
-    expect(dealt.run.trim()).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/8$/);
+    expect(dealt.run.trim()).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/11$/);
     expect(specs).toHaveLength(33);
     expect(new Set(specs).size).toBe(33);
     for (const spec of [
