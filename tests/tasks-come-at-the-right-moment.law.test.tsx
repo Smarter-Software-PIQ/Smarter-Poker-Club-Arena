@@ -103,7 +103,10 @@ beforeEach(() => {
           })
         );
       }
-      if (init?.body) posts.push({ path, body: JSON.parse(String(init.body)) });
+      if (init?.body) {
+        const posted = JSON.parse(String(init.body)) as Record<string, unknown>;
+        if (posted.event !== 'view') posts.push({ path, body: posted });
+      }
       const { status, body } = answer(path);
       return new Response(JSON.stringify(body), { status });
     })
