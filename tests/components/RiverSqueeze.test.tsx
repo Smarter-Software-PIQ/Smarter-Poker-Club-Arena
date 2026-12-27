@@ -500,6 +500,36 @@ describe('the squeeze on the board', () => {
     }
   });
 
+  it('opens on an early result without waiting for the hold timer or paying a second snap', () => {
+    const holds: boolean[] = [];
+    const shared = {
+      ...props(),
+      slowReveal: true,
+      squeezeEligible: true,
+      onSqueezeHold: (held: boolean) => holds.push(held),
+    };
+    const { container, rerender } = render(
+      <CommunityCards {...shared} cards={BOARD.slice(0, 4)} stage="turn" />
+    );
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    played.length = 0;
+    rerender(<CommunityCards {...shared} cards={BOARD} stage="river" />);
+    act(() => {
+      vi.advanceTimersByTime(1750);
+    });
+    expect(holds).toEqual([true]);
+    rerender(<CommunityCards {...shared} cards={BOARD} stage="river" revealRiverNow />);
+    expect(squeezing(container)).toBeNull();
+    expect(holds).toEqual([true, false]);
+    expect(cardPresentationEngine.activeCount).toBe(0);
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(played.filter((cue) => cue === 'playCommunityCard')).toHaveLength(1);
+  });
+
   it('a new hand interrupts a squeeze in flight and the new board is authoritative', () => {
     const { container, rerender } = render(
       <CommunityCards {...props()} cards={BOARD.slice(0, 4)} stage="turn" />
