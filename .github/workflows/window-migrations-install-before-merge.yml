@@ -265,6 +265,14 @@ jobs:
             -c "SELECT COALESCE(json_agg(row_to_json(t) ORDER BY t.schemaname, t.relname), '[]'::json) FROM (SELECT s.schemaname, s.relname, GREATEST(COALESCE(c.reltuples, 0)::bigint, s.n_live_tup)::bigint AS est_rows, pg_relation_size(s.relid)::bigint AS rel_bytes, GREATEST(COALESCE(c.relpages, 0), 0)::bigint AS rel_pages FROM pg_stat_user_tables s JOIN pg_catalog.pg_class c ON c.oid = s.relid WHERE s.schemaname IN ('public', 'smarter_private')) t" \
             > "$RUNNER_TEMP/out/table-stats.json"
           [ -s "$RUNNER_TEMP/out/table-stats.json" ]
+          # Production's share of NULLs and of each named state per column of its large tables (2026-12-26;
+          # scripts/ci/sql/column-shape.sql: numbers, and only values the schema itself spells). The full-ledger copy
+          # invents its rows in that shape, so a migration's self-check selects there the share it would select here.
+          # Unreadable is an empty list: the copy keeps the old shape and says so.
+          PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15s' \
+            /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -Atq -v ON_ERROR_STOP=1 \
+            -f scripts/ci/sql/column-shape.sql > "$RUNNER_TEMP/out/column-shape.json" \
+            || { echo '::warning::the column shape could not be read; the full copy keeps the old shape'; echo '[]' > "$RUNNER_TEMP/out/column-shape.json"; }
           # The few code-pinning rows a migration's own guard reads (function
           # signatures and md5s only; scripts/ci/rehearsal-reference-rows.json).
           PSQL=/usr/lib/postgresql/17/bin/psql python3 scripts/ci/rehearsal_reference_rows.py capture "$RUNNER_TEMP/out/reference-rows.json"
@@ -289,6 +297,7 @@ jobs:
             ${{ runner.temp }}/out/installed.txt
             ${{ runner.temp }}/out/installed-rows.txt
             ${{ runner.temp }}/out/table-stats.json
+            ${{ runner.temp }}/out/column-shape.json
             ${{ runner.temp }}/out/reference-rows.json
             ${{ runner.temp }}/out/lightning-prime-time-rows.json
           if-no-files-found: error
