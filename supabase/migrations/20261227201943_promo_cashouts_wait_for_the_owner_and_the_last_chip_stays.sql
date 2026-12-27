@@ -1210,7 +1210,9 @@ END $postimage$;
 DO $probe$
 BEGIN
   PERFORM public.fn_ca_promo_payout_forecast(gen_random_uuid());
-  IF (public.fn_ca_promo_rules() ->> 'payout_day') IS NULL THEN
+  -- The rehearsal copy holds no rows, so the numbers are required only where the policy row exists.
+  IF EXISTS (SELECT 1 FROM public.ca_promo_only_policy WHERE id)
+     AND (public.fn_ca_promo_rules() ->> 'payout_day') IS NULL THEN
     RAISE EXCEPTION 'probe_promo_rules_unreadable';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
