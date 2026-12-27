@@ -29,7 +29,8 @@ nobody moved. Eight cutovers a day since November 21 turned a rare loss into a n
 
 Fix: an offer open at the notice is held. Both knockout doors, the decision read and the decline ask
 `fn_ca_rebuy_offer_held_until`, and a trigger on the break row re-dates both copies in the transaction that clears it,
-so the offer runs its own length from the moment play resumes.
+so the offer runs its own length from the moment play resumes. The table's own two-minute prompt no longer answers no
+for a person while the break is running.
 
 ## 3. A slow server answered no for a Horse that had said yes
 

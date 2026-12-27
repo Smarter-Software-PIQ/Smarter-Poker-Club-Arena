@@ -71,4 +71,14 @@ describe('a rebuy offer is held over an engine break', () => {
         /DROP TRIGGER[^;]*zz_return_held_rebuy_offers/i
       );
   });
+
+  it('the rebuy prompt on the table never answers no for a player during a break', () => {
+    const page = readFileSync(resolve(__dirname, '../src/pages/TablePage.tsx'), 'utf8');
+    const at = page.indexOf('hold.deadline = setTimeout(async function unanswered()');
+    expect(at).toBeGreaterThan(0);
+    const backstop = page.slice(at, page.indexOf('BUST_HOLD_MODAL_MS', at));
+    const wait = backstop.indexOf('setTimeout(unanswered, resumesInMs + 30_000)');
+    expect(wait).toBeGreaterThan(backstop.indexOf('if (pause.active) {'));
+    expect(wait).toBeLessThan(backstop.indexOf('notifyServerRejectRebuy(tableId)'));
+  });
 });
