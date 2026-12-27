@@ -76,6 +76,9 @@ AS $area$
 $area$;
 REVOKE ALL ON FUNCTION public.hg_general_area(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.hg_general_area(uuid) TO anon, authenticated, service_role;
+INSERT INTO public.ca_browser_definer_allowlist(proname,reason)
+VALUES ('hg_general_area','Public discovery reads only the coarse map cell of an active public group. Private locations, exact coordinates, player identity and all writes are excluded.')
+ON CONFLICT(proname) DO NOTHING;
 
 DO $compat0$
 DECLARE s text := pg_get_functiondef('public.compute_home_group_quality_score(uuid)'::regprocedure);
