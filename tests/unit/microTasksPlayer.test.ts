@@ -11,6 +11,7 @@ import {
   parseComebackNudge,
   parseLeaderboardRows,
   parseSpendOptions,
+  claimMicroTasksChipMilestone,
   readMicroTasksChipMilestones,
   readMicroTasksLeaderboard,
   spendKindOf,
@@ -225,5 +226,26 @@ describe('Kings Club Micro Tasks player extras', () => {
       status: 'unavailable',
       milestones: [],
     });
+  });
+
+  it('claims a chip milestone on POST /api/offerwall/chip-milestones', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(claimMicroTasksChipMilestone('m1', 'req-1')).resolves.toMatchObject({
+      ok: true,
+      requestId: 'req-1',
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/offerwall/chip-milestones',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ milestoneId: 'm1', requestId: 'req-1' }),
+      })
+    );
+    expect(String(fetchMock.mock.calls[0]?.[0])).not.toContain('/claim');
   });
 });

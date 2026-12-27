@@ -16,6 +16,7 @@ const section = readFileSync('src/components/lobby/MicroTasksSection.tsx', 'utf8
 const panel = readFileSync('src/components/lobby/MicroTasksPlayerPanel.tsx', 'utf8');
 const problem = readFileSync('src/components/lobby/MicroTaskProblem.tsx', 'utf8');
 const app = readFileSync('src/App.tsx', 'utf8');
+const purge = readFileSync('src/utils/clearUserCaches.ts', 'utf8');
 const css = readFileSync('src/components/lobby/ClubPromotions.css', 'utf8');
 
 describe('LAW: Kings Club Micro Tasks player surface', () => {
@@ -25,7 +26,7 @@ describe('LAW: Kings Club Micro Tasks player surface', () => {
     expect(player).toContain("'/api/offerwall/spend-options'");
     expect(player).toContain("'/api/offerwall/spend'");
     expect(player).toContain("'/api/offerwall/chip-milestones'");
-    expect(player).toContain("'/api/offerwall/chip-milestones/claim'");
+    expect(player).not.toContain('/api/offerwall/chip-milestones/claim');
     expect(player).toContain("'/api/offerwall/comeback'");
     expect(player).toContain("'/api/offerwall/offer-problem'");
     expect(player).toContain('status: 404');
@@ -43,6 +44,9 @@ describe('LAW: Kings Club Micro Tasks player surface', () => {
 
   it('preloads the screened feed and never starts a cached rejected offer', () => {
     expect(app).toContain('preloadMicroTasksFeed');
+    expect(purge).toContain("MICRO_TASKS_FEED_CACHE_PREFIX = 'sp_mt_feed_'");
+    expect(purge).toContain("import('../lib/microTasksFeedCache')");
+    expect(purge).not.toMatch(/from ['"]\.\.\/lib\/microTasksFeedCache['"]/);
     expect(cache).toContain('rememberScreenedMicroTasksFeed');
     expect(feed).toContain('readEarnDiamondsFeed');
     expect(feed).toContain('offerListedOnFeed');

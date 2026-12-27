@@ -1,6 +1,6 @@
 # 2026-12-27 - Kings Club Micro Tasks player surface
 
-Kings Club Micro Tasks now consume the World Hub player extras. The client does not keep a second catalog or payout engine. If an extra is not on World Hub yet, the page shows an empty or retry state and never fills in sample rows.
+Kings Club Micro Tasks now consume the World Hub player extras. The client does not keep a second catalog or payout engine. Unsigned calls to those extras return 401. If a read fails, the page shows an empty or retry state and never fills in sample rows.
 
 | Item                         | What the player sees                                                                                             | Source                                                                        |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -9,7 +9,7 @@ Kings Club Micro Tasks now consume the World Hub player extras. The client does 
 | Spend Diamonds               | Chips, Kings Club perks and prize tournament entries at the server price. VIP is refused                         | `GET /api/offerwall/spend-options`, `POST /api/offerwall/spend`               |
 | Comeback reminder            | Server words such as a remaining Diamond step, with Stop These Reminders. No SMS                                 | `GET/POST /api/offerwall/comeback`                                            |
 | Featured offer of the day    | Under the Player Survey while that survey is still open. A bonus shows only when the server sends it             | Feed `featuredDaily`                                                          |
-| Diamonds to chips milestones | Whatever levels `GET /api/offerwall/chip-milestones` returns. This client does not invent a conversion rate      | `POST /api/offerwall/chip-milestones/claim`                                   |
+| Diamonds to chips milestones | Whatever levels `GET /api/offerwall/chip-milestones` returns. This client does not invent a conversion rate      | `POST /api/offerwall/chip-milestones` `{ milestoneId, requestId }`            |
 | Problem with this offer      | On every card, prefilled with offer id, click time, provider and player, and linked to the missing-credit ticket | `POST /api/offerwall/offer-problem`                                           |
 
 Payment rules stay: $1 = 100 Diamonds, holds and caps stay, nothing credits before a partner confirms, and the Player Survey still pays 1,000 Diamonds.

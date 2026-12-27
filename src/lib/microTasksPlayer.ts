@@ -7,7 +7,7 @@
  * GET  /api/offerwall/spend-options
  * POST /api/offerwall/spend { optionId, requestId }
  * GET  /api/offerwall/chip-milestones
- * POST /api/offerwall/chip-milestones/claim { milestoneId, requestId }
+ * POST /api/offerwall/chip-milestones { milestoneId, requestId }
  * GET  /api/offerwall/comeback
  * POST /api/offerwall/comeback { optOut }
  * POST /api/offerwall/offer-problem { provider, offerId, clickTime, note }
@@ -26,7 +26,6 @@ export const OFFERWALL_LEADERBOARD_PRIVACY_PATH = '/api/offerwall/leaderboard-pr
 export const OFFERWALL_SPEND_OPTIONS_PATH = '/api/offerwall/spend-options';
 export const OFFERWALL_SPEND_PATH = '/api/offerwall/spend';
 export const OFFERWALL_CHIP_MILESTONES_PATH = '/api/offerwall/chip-milestones';
-export const OFFERWALL_CHIP_MILESTONE_CLAIM_PATH = '/api/offerwall/chip-milestones/claim';
 export const OFFERWALL_COMEBACK_PATH = '/api/offerwall/comeback';
 export const OFFERWALL_OFFER_PROBLEM_PATH = '/api/offerwall/offer-problem';
 
@@ -377,7 +376,7 @@ export async function claimMicroTasksChipMilestone(
   milestoneId: string,
   requestId: string = uuid()
 ): Promise<{ ok: boolean; error: string; requestId: string }> {
-  const answer = await postOfferwall(OFFERWALL_CHIP_MILESTONE_CLAIM_PATH, {
+  const answer = await postOfferwall(OFFERWALL_CHIP_MILESTONES_PATH, {
     milestoneId,
     requestId,
   });

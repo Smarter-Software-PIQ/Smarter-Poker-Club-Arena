@@ -45,10 +45,8 @@ import { WALLET_CACHE_PREFIX, clearWalletMemoryCache } from '../lib/walletCache'
 import { CLUB_UUID_MAP_KEY, clearClubUUIDCache } from './clubIdResolver';
 import { STATS_CACHE_PREFIX, clearStatsRangeMemo } from '../lib/statsCache';
 import { CLUB_WORKSPACE_CACHE_KEY } from '../lib/clubWorkspaceCache';
-import {
-  MICRO_TASKS_FEED_CACHE_PREFIX,
-  clearMicroTasksFeedCache,
-} from '../lib/microTasksFeedCache';
+/** Same prefix as microTasksFeedCache. Kept here so sign-out does not pull that module into first paint. */
+export const MICRO_TASKS_FEED_CACHE_PREFIX = 'sp_mt_feed_';
 /** Written by ClubHomePage; imported there so writer and purger cannot drift. */
 export const CLUB_HOME_CACHE_PREFIX = 'club_home_cache_';
 /**
@@ -213,10 +211,13 @@ export function clearUserCaches(): void {
     // above: purging only the persisted copy left the previous account's data
     // resident in the tab.
     clearStatsRangeMemo();
-    clearMicroTasksFeedCache();
   } catch {
     /* never let a cache purge break sign-out */
   }
+  // Memory purge is lazy: the cache module must not enter the entry chunk.
+  void import('../lib/microTasksFeedCache')
+    .then(({ clearMicroTasksFeedCache }) => clearMicroTasksFeedCache())
+    .catch(() => undefined);
   let local = 0;
   let session = 0;
   try {
