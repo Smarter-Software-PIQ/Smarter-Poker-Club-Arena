@@ -94,6 +94,24 @@ export function installerClaimRisks(file, sql) {
         '(scripts/ci/migration-installer-claim-shape.mjs).'
     );
   }
+  // ONE FILE, ONE TRANSACTION (2026-12-27). A COMMIT on the install path ends
+  // the applier's transaction early in the same way: the deferred claim check
+  // runs at that COMMIT, before the history row exists. 20261227002853 (#14655)
+  // ran a second BEGIN/COMMIT to validate a CHECK after an UPDATE and was refused
+  // at 04:14 UTC with migration_applier_claim_unrecorded, holding the two files
+  // merged behind it. Add the rule NOT VALID before the UPDATE and validate it in
+  // a later file instead.
+  const commits = (text.match(/(?:^|;)\s*commit(?:\s+(?:work|transaction))?\s*;/gi) || []).length;
+  if (commits > 1) {
+    reasons.push(
+      `${file}: the install path runs ${commits} COMMITs. The applier installs the file and its history row ` +
+        'in one transaction; a COMMIT inside the file fires its deferred claim check ' +
+        '(ca_migration_applier_claim_is_recorded) before the history row exists, and production refuses the ' +
+        'install with migration_applier_claim_unrecorded (20261227002853, 2026-12-27 04:14 UTC). Keep one ' +
+        'BEGIN/COMMIT; work that needs its own transaction goes in its own migration file ' +
+        '(scripts/ci/migration-installer-claim-shape.mjs).'
+    );
+  }
   return reasons;
 }
 

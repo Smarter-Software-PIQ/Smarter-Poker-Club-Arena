@@ -156,6 +156,30 @@ describe('a migration cannot force the installer claim check', () => {
     expect(lines[at + 1]).toMatch(/^\s*RAISE\s+EXCEPTION\b/i);
   });
 
+  it('refuses a second COMMIT on the install path, as merged in 20261227002853 (2026-12-27 04:14 UTC)', () => {
+    const two = [
+      'BEGIN;',
+      'UPDATE public.t SET a = NULL WHERE b;',
+      "DO $x$ BEGIN RAISE NOTICE 'one'; END $x$;",
+      'COMMIT;',
+      'BEGIN;',
+      'ALTER TABLE public.t VALIDATE CONSTRAINT c;',
+      'COMMIT;',
+    ].join('\n');
+    const reasons = installerClaimRisks('20261227002853_x.sql', two);
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain('2 COMMITs');
+    // One transaction, a function body that says COMMIT, and a comment or string that does: none counts.
+    const one = [
+      '-- COMMIT; in a comment',
+      'BEGIN;',
+      "CREATE OR REPLACE FUNCTION public.p() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN PERFORM 'COMMIT;'; END $f$;",
+      "DO $x$ BEGIN RAISE NOTICE 'COMMIT;'; END $x$;",
+      'COMMIT;',
+    ].join('\n');
+    expect(installerClaimRisks('20261227002853_x.sql', one)).toEqual([]);
+  });
+
   it('counts every occurrence', () => {
     const sql = wrap(
       '  SET CONSTRAINTS ALL IMMEDIATE;\n  PERFORM 1;\n  SET CONSTRAINTS ALL IMMEDIATE;'
