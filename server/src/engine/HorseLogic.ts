@@ -1557,6 +1557,12 @@ import {
   HOLDEM_CLASSES,
 } from './HorseHoldemTournamentAllInCall.js';
 import {
+  JAM_RATE_MAX_BB,
+  jamRateCallPrice,
+  jamRateOpenPrice,
+} from './HorseHoldemTournamentOpponentJamRate.js';
+import { jamCallRateRead, jamRateRead, type JamRateRead } from './HorseOpponentJamRate.js';
+import {
   holdemEstimateBand,
   holdemExactClassIndex,
   holdemExactHeadsUpEquity,
@@ -30356,6 +30362,197 @@ function holdemJammersShownJamsReference(
 }
 
 /**
+ * holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate (default OFF, read `=== true`;
+ * HorseHoldemTournamentOpponentJamRate.ts; root cause
+ * docs/horse-root-causes.d/a-player-who-moves-all-in-every-hand-was-priced-like-everyone-else.md). Preflop, two-card
+ * no-limit hold'em tournaments (never All-In-Or-Fold, never a satellite), 25 big blinds effective or less, exactly one
+ * opponent left in the hand, and only where the deciding Horse's own memory holds a counted all-in of his:
+ *   (a) the standing fold facing his lone all-in (his open jam, or his re-jam over the Horse's open) is priced
+ *       against the top `rate` of hands by the engine's own all-in call price and becomes the call where it says so;
+ *   (b) first in, the standing small raise the Horse would fold to his re-jam becomes the open jam or the fold
+ *       (the check when nothing is owed) where jamRateOpenPrice says so;
+ *   (c) first in, the standing fold becomes the open jam where his own record of calling all-ins makes it win chips.
+ * It runs after the all-in call prices, on the answer they left standing. No identity (one rule keeps the record
+ * for every player), no random draw, no card of his.
+ */
+function holdemOpponentJamRateReference(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts,
+  tele: boolean,
+  phase6Ref: Phase6ReferenceObservation | null
+): HorseDecision {
+  if (opts.holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate !== true) return decision;
+  if (gs.stage !== 'preflop' || opts.mind === false) return decision;
+  if (decision.action !== 'fold' && decision.action !== 'raise') return decision;
+  if (!holdemAllInCallScope(player, gs, vi) || gs.allInOrFold === true) return decision;
+  if (trustedTournamentContext(gs)?.satellite === true) return decision;
+  const bb = gs.bigBlind;
+  if (!(bb > 0) || !(player.stack > 0)) return decision;
+  const live = gs.players.filter(
+    (p) => p.seat !== player.seat && !p.is_folded && (p.is_sitting_out !== true || p.is_all_in)
+  );
+  if (live.length !== 1) return decision;
+  const him = live[0];
+  const effective = Math.min(player.stack + player.bet, him.stack + him.bet);
+  const depthBB = effective / bb;
+  if (!(depthBB > 0) || depthBB > JAM_RATE_MAX_BB) return decision;
+  const record = HorseMind.jamRecordOf(him.user_id);
+  if (record === null) return decision;
+  const toCall = Math.max(0, gs.currentBet - player.bet);
+  const legal = gs.legalActions;
+  const history: Array<{ seat: number; action: string; amount: number }> = (gs.actionHistory ?? [])
+    .filter((a) => a.stage === 'preflop')
+    .map((a) => ({ seat: a.seat, action: a.action, amount: Number(a.amount) || 0 }));
+  const allInSeats = new Set(gs.players.filter((p) => p.is_all_in === true).map((p) => p.seat));
+  const roles = preflopRoles(history, allInSeats, bb);
+  const mine = roles.get(player.seat);
+  const his = roles.get(him.seat);
+  const anteBB = anteOrbitCostBB(
+    gs.ante ?? 0,
+    dealtHorseTableSize(gs, player.seat),
+    bb,
+    gs.bigBlindAnte === true
+  );
+  const ownerRoute = (): void => {
+    // The priced answer takes ownership: a named route that could not have returned it hands the receipt to the
+    // active preflop reference owner, as the all-in call price does (AReferenceNodeRuleIsAReferenceReturn).
+    if (
+      phase6Ref &&
+      (phase6Ref.route === 'chart_open_jam' ||
+        phase6Ref.route === 'chart_bb_defend' ||
+        phase6Ref.route === 'variant_price')
+    ) {
+      phase6Ref.route = (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop';
+      phase6Ref.lookup = null;
+    }
+  };
+
+  // (a) his lone all-in, the Horse's fold standing
+  if (him.is_all_in === true) {
+    if (decision.action !== 'fold' || !(toCall > 0)) return decision;
+    if (!(him.bet >= gs.currentBet - 1e-9)) return decision;
+    if (Array.isArray(legal) && !legal.includes('call') && !legal.includes('all_in'))
+      return decision;
+    if (!his) return decision;
+    let read: JamRateRead | null = null;
+    if (his.kind === 'open_jam' && his.raiseIndex === 1 && (!mine || mine.kind === 'limper')) {
+      const behind = preflopPlayersBehind(him.seat, gs, opts.v13 !== false);
+      if (behind === null) return decision;
+      read = jamRateRead(
+        record,
+        'open',
+        depthBB,
+        holdemRangeWidth(holdemOpenJamRange(Math.max(1, behind), depthBB, anteBB))
+      );
+    } else if (
+      his.kind === 'rejam' &&
+      his.raiseIndex === 2 &&
+      mine &&
+      mine.kind === 'raise' &&
+      mine.raiseIndex === 1
+    ) {
+      read = jamRateRead(record, 'rejam', depthBB, rejamWidth(depthBB));
+    }
+    if (read === null) return decision;
+    const call = Math.min(toCall, player.stack);
+    const priced = jamRateCallPrice({
+      hero: player.cards,
+      read,
+      call,
+      winnable: holdemCallWinnable(player, gs, call),
+      bubbleFactor: payJumpBubbleFactor(gs, player.stack, player.user_id, call) ?? 1,
+    });
+    if (priced === null) return decision;
+    if (tele) noteFire('holdem_tournament_opponent_jam_rate_seen');
+    if (!priced.calls) return decision;
+    const calls = holdemPricedCall(player, gs, decision.thinkTime);
+    ownerRoute();
+    if (tele) {
+      noteFire('holdem_tournament_opponent_jam_rate_call');
+      noteDecisionRuleReceipt('holdem_tournament_opponent_jam_rate_call', decision, calls);
+    }
+    return calls;
+  }
+
+  // (b) and (c): the Horse first in, he has not acted and nobody has raised
+  if (!(him.stack > 0)) return decision;
+  if (mine !== undefined || his !== undefined) return decision;
+  if (history.some((a) => a.seat === him.seat && MANIAC_VOLUNTARY.has(a.action))) return decision;
+  if (gs.currentBet > bb + 1e-9) return decision;
+  if (Array.isArray(legal) && !legal.includes('all_in')) return decision;
+  const standing = decision.action === 'fold' ? ('fold' as const) : ('raise' as const);
+  if (standing === 'fold' && !(toCall > 0)) return decision;
+  const raiseTo = standing === 'raise' ? Number(decision.amount) : NaN;
+  if (standing === 'raise' && (!Number.isFinite(raiseTo) || raiseTo >= player.stack + player.bet))
+    return decision;
+  const hisBehind = preflopPlayersBehind(him.seat, gs, opts.v13 !== false);
+  const myBehind = preflopPlayersBehind(player.seat, gs, opts.v13 !== false);
+  if (hisBehind === null || myBehind === null || myBehind < 1) return decision;
+  const callerKind: NashCallerKind = hisBehind === 0 ? 'bb' : hisBehind === 1 ? 'sb' : 'open';
+  const callerWidth = holdemRangeWidth(
+    holdemFirstCallerRange(Math.max(1, myBehind), callerKind, depthBB, anteBB)
+  );
+  const callRead = jamCallRateRead(record, depthBB, callerWidth);
+  const rejamRead =
+    standing === 'raise' ? jamRateRead(record, 'rejam', depthBB, rejamWidth(depthBB)) : null;
+  if (standing === 'raise' && rejamRead === null) return decision;
+  if (standing === 'fold' && callRead === null) return decision;
+  const pot = Math.max(0, gs.pot ?? 0);
+  const dead = Math.max(0, pot - player.bet - him.bet);
+  const risk = effective - player.bet;
+  const bubbleFactor = payJumpBubbleFactor(gs, player.stack, player.user_id, risk) ?? 1;
+  let callsTheRejam = false;
+  if (rejamRead !== null) {
+    const callOfRejam = jamRateCallPrice({
+      hero: player.cards,
+      read: rejamRead,
+      call: effective - raiseTo,
+      winnable: raiseTo + effective + dead,
+      bubbleFactor,
+    });
+    callsTheRejam = callOfRejam !== null && callOfRejam.calls;
+  }
+  const priced = jamRateOpenPrice({
+    hero: player.cards,
+    standing,
+    pot,
+    posted: player.bet,
+    raiseTo,
+    effective,
+    dead,
+    bubbleFactor,
+    rejamRate: rejamRead?.rate ?? null,
+    callsTheRejam,
+    callRate: callRead?.rate ?? callerWidth,
+    callRateIsHis: callRead !== null,
+  });
+  if (tele) noteFire('holdem_tournament_opponent_jam_rate_seen');
+  if (priced.verdict === 'keep') return decision;
+  if (priced.verdict === 'jam') {
+    const jams: HorseDecision = { action: 'all_in', thinkTime: decision.thinkTime };
+    ownerRoute();
+    if (tele) {
+      noteFire('holdem_tournament_opponent_jam_rate_open_jam');
+      noteDecisionRuleReceipt('holdem_tournament_opponent_jam_rate_open_jam', decision, jams);
+    }
+    return jams;
+  }
+  const out: HorseDecision =
+    toCall > 0
+      ? { action: 'fold', thinkTime: decision.thinkTime }
+      : { action: 'check', thinkTime: decision.thinkTime };
+  ownerRoute();
+  if (tele) {
+    noteFire('holdem_tournament_opponent_jam_rate_open_fold');
+    noteDecisionRuleReceipt('holdem_tournament_opponent_jam_rate_open_fold', decision, out);
+  }
+  return out;
+}
+
+/**
  * The end of the reference (holdemTournamentAllInCallIsPriced). Preflop, runs after the reference chooses its
  * action so a raise or raising all-in is never removed and exact Nash V2 / PioSolver chart_bb_defend answers
  * on lone open-jams stay intact; every other in-scope fold or call is answered by its price (clearing any
@@ -33217,6 +33414,12 @@ export class HorseLogic {
       // jam over the Horse's 3-bet, that the prices above left standing is priced on the jammer's own shown jams.
       decision = namedStep('holdem_tournament_jammers_shown_jams', decision, (stepIn) =>
         holdemJammersShownJamsReference(stepIn, player, gs, vi, opts, tele, phase6Reference)
+      );
+      // holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate (default OFF): against one opponent whose own all-ins
+      // the Horse's memory holds, the fold to his all-in, the raise it would fold to his re-jam and the first-in fold
+      // are priced on his all-in rate.
+      decision = namedStep('holdem_tournament_opponent_jam_rate', decision, (stepIn) =>
+        holdemOpponentJamRateReference(stepIn, player, gs, vi, opts, tele, phase6Reference)
       );
       // Hold'em tournament raise defence (three options, default OFF; HorseHoldemTournamentRaiseDefenceWiring), and
       // holdemTournamentShortHandedBlindsArePriced after them in the same wiring (default OFF).

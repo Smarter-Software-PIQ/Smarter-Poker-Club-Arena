@@ -184,6 +184,13 @@ import {
   type OpponentExploitRead,
 } from './HorseOpponentExploit.js';
 import {
+  JAM_RECORD_ROW_CAP,
+  addJamEvidence,
+  copyJamCounters,
+  jamHandIncrements,
+  type OpponentJamCounters,
+} from './HorseOpponentJamRate.js';
+import {
   fastCalldownRead,
   observeFastCalldownRiver,
   type FastCalldownRead,
@@ -1002,6 +1009,10 @@ export interface HorseMindSandbox {
   exploit: Map<string, ExploitCounters>;
   /** V86 flop-only checked-to stab counters, keyed `${scope}|${userId}`. */
   flopStab?: Map<string, FlopStabCounters>;
+  /** How often each opponent moves all in before the flop (HorseHoldemTournamentOpponentJamRate), keyed
+   *  `${scope}|${userId}`. Memory only; read only by holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate (default
+   *  OFF). Absent on a sandbox built before it: created on first use. */
+  jam?: Map<string, OpponentJamCounters>;
   /** Items 21 and 23 (2026-11-05): the contender and stack-exposure
    *  fingerprint a planned barrel expects to meet on the next street, keyed
    *  like outlooks. Absent only on predecessor snapshots. */
@@ -1620,6 +1631,8 @@ export class HorseMind {
   private static exploitCounters = new Map<string, ExploitCounters>();
   /** V86: decayed flop-only checked-to stab counters, `${scope}|${userId}`. */
   private static flopStabCounters = new Map<string, FlopStabCounters>();
+  /** Preflop all-in record per (scope, player): HorseHoldemTournamentOpponentJamRate. Memory only. */
+  private static jamCounters = new Map<string, OpponentJamCounters>();
   /** Boot-hydrated hand keys so repeated hydration calls are 100% idempotent. */
   private static hydratedHandKeys = new Set<string>();
   private static readonly MAX_HYDRATED_HAND_KEYS = 50_000;
@@ -2316,6 +2329,30 @@ export class HorseMind {
       );
     for (const [userId, fInc] of exploitFlopStabIncrements(actions, true))
       observeFlopStabRow(this.flopStabCounters, `${scope}|${userId}`, fInc, EXPLOIT_ROW_CAP);
+  }
+
+  /** One completed hand's preflop all-in record (jamHandIncrements), under the hand's scope. Public actions only. */
+  private static observeJamHand(
+    actions: Parameters<typeof jamHandIncrements>[0],
+    scope: ReadScope,
+    bigBlind: number
+  ): void {
+    for (const [userId, inc] of jamHandIncrements(actions, bigBlind)) {
+      const key = `${scope}|${userId}`;
+      const row = this.jamCounters.get(key);
+      this.jamCounters.set(key, addJamEvidence(row, inc));
+      if (!row) evictOldest(this.jamCounters, JAM_RECORD_ROW_CAP);
+    }
+  }
+
+  /**
+   * This opponent's preflop all-in record in the scope of the decision in flight (a copy), or null where the memory
+   * holds none. Read only by holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate (default OFF).
+   */
+  static jamRecordOf(userId: string): OpponentJamCounters | null {
+    if (!this.decisionScope) return null;
+    const row = this.jamCounters.get(`${this.decisionScope}|${userId}`);
+    return row ? copyJamCounters(row) : null;
   }
 
   /** The decayed exploit counters for (scope, player), for tests and the read frame. */
@@ -4701,6 +4738,7 @@ export class HorseMind {
     this.dirtyScoped.clear();
     this.exploitCounters.clear();
     this.flopStabCounters.clear();
+    this.jamCounters.clear();
     this.hydratedHandKeys.clear();
     this.styleBootHandKeys.clear();
     this.durableOpponentVersions.clear();
@@ -5042,6 +5080,7 @@ export class HorseMind {
       dirtyScoped: new Set(),
       exploit: new Map(),
       flopStab: new Map(),
+      jam: new Map(),
       planFingerprints: new Map(),
     };
   }
@@ -5090,6 +5129,8 @@ export class HorseMind {
           if (exploit) view.exploit.set(key, { ...exploit });
           const flop = this.flopStabCounters.get(key);
           if (flop) (view.flopStab ??= new Map()).set(key, { ...flop });
+          const jam = this.jamCounters.get(key);
+          if (jam) (view.jam ??= new Map()).set(key, copyJamCounters(jam));
         }
       }
       const game = memoryContext ? memoryVariant(memoryContext.variant) : null;
@@ -5231,6 +5272,7 @@ export class HorseMind {
       dirtyScoped: this.dirtyScoped,
       exploit: this.exploitCounters,
       flopStab: this.flopStabCounters,
+      jam: this.jamCounters,
       planFingerprints: this.planFingerprints,
       donorStaleness: this.donorStaleness,
       pooledProvenance: this.pooledProvenance,
@@ -5262,6 +5304,7 @@ export class HorseMind {
     // knows the older fields) reads as "no exploit memory", never as live.
     this.exploitCounters = sandbox.exploit ?? new Map();
     this.flopStabCounters = sandbox.flopStab ?? new Map();
+    this.jamCounters = sandbox.jam ??= new Map();
     this.scoped = sandbox.scoped;
     this.dirtyScoped = sandbox.dirtyScoped;
     this.seenActions = sandbox.seenActions;
@@ -5330,6 +5373,7 @@ export class HorseMind {
       this.dirtyScoped = live.dirtyScoped;
       this.exploitCounters = live.exploit;
       this.flopStabCounters = live.flopStab;
+      this.jamCounters = live.jam;
       this.sandboxDepth = 0;
       this.decisionScope = liveScope;
       this.decisionVariant = liveVariant;
@@ -7567,6 +7611,8 @@ export class HorseMind {
       // per-(scope, player) counters the exploit read is built from. Scoped
       // hands only: a read is always for the game it was learned in.
       if (scope && !durableExploit) this.observeExploitHand(actions, scope);
+      // The preflop all-in record of the same hand (memory only; read by a default-OFF option).
+      if (scope) this.observeJamHand(actions, scope, bb);
     } catch {
       /* full-hand observation is best-effort by contract */
     } finally {
