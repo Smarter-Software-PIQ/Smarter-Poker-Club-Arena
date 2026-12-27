@@ -279,7 +279,7 @@ BEGIN
            )
      WHERE id = p_scope_id;
   ELSE
-    SELECT c.settings INTO v_old_settings FROM public.clubs c WHERE c.id = p_scope_id FOR UPDATE;
+    SELECT c.settings INTO v_old_settings FROM public.clubs c WHERE c.id = p_scope_id FOR NO KEY UPDATE;
     IF NOT FOUND THEN
       RETURN jsonb_build_object('ok', false, 'reason', 'club_not_found');
     END IF;
@@ -412,7 +412,7 @@ BEGIN
   IF md5(pg_get_functiondef('public.fn_ca_promo_campaign_presets(text,uuid)'::regprocedure)) IS DISTINCT FROM '0f128d90afbebea7fc90642d5a37dede' THEN
     RAISE EXCEPTION 'promo-never-expire-20261226: post-image drift on fn_ca_promo_campaign_presets';
   END IF;
-  IF md5(pg_get_functiondef('public.fn_set_promo_campaign_preset(text,uuid,text,numeric,numeric,integer)'::regprocedure)) IS DISTINCT FROM 'cbce7b29c61cb63efc1b81df5cbf7a64' THEN
+  IF md5(pg_get_functiondef('public.fn_set_promo_campaign_preset(text,uuid,text,numeric,numeric,integer)'::regprocedure)) IS DISTINCT FROM '3ac3a089b06333f4888542594bfd5f50' THEN
     RAISE EXCEPTION 'promo-never-expire-20261226: post-image drift on fn_set_promo_campaign_preset';
   END IF;
   IF md5(pg_get_functiondef('public.fn_ca_accept_terms_revision(uuid,text)'::regprocedure)) IS DISTINCT FROM '6e107f02fbb5c97559f429ed9e0afe27' THEN
