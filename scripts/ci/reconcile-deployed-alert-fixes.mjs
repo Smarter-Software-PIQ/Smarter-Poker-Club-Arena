@@ -167,44 +167,53 @@ export function buildAlertVerificationPlan({
 }
 
 /**
- * Build parameterized idempotent SQL queries for `public.operational_alert_events`.
- * Numeric IDs match `id = $1::bigint`; UUIDs match `event_key = $1` or `id::text = $1`.
+ * Build append-only lookup & resolution-receipt descriptors for `public.operational_alert_events`.
+ * Never issues raw UPDATE/DELETE against `operational_alert_events`; instead reads the target
+ * alert row and appends a `:resolved` twin through `public.fn_record_operational_alert(...)`.
  */
-export function buildIdempotentUpdateQueries(plan, verifiedAtIso = new Date().toISOString()) {
+export function buildAppendOnlyResolvePlans(plan, verifiedAtIso = new Date().toISOString()) {
   return (plan?.updates || []).map((item) => {
     const isNumeric = /^[0-9]+$/.test(item.alertId);
     const metadata = {
+      kind: 'deployed_fixes_alert_trailer',
       auto_verified_by: 'reconcile-deployed-alert-fixes',
+      resolves_alert_id: item.alertId,
       verified_fixed_at: verifiedAtIso,
       verified_live_sha: item.liveSha,
       previous_live_sha: item.previousLiveSha,
       fixed_by_sha: item.fixedBySha,
       fixing_shas: item.allFixingShas,
     };
-    const sql = isNumeric
-      ? `UPDATE public.operational_alert_events
-            SET investigation_status = 'verified_fixed',
-                payload = COALESCE(payload, '{}'::jsonb) || $2::jsonb
+    const lookupSql = isNumeric
+      ? `SELECT id, source, event_key, alertname, status, severity, investigation_status
+           FROM public.operational_alert_events
           WHERE id = $1::bigint
             AND investigation_status IS DISTINCT FROM 'verified_fixed'
-          RETURNING id, investigation_status`
-      : `UPDATE public.operational_alert_events
-            SET investigation_status = 'verified_fixed',
-                payload = COALESCE(payload, '{}'::jsonb) || $2::jsonb
+            AND investigation_status IS DISTINCT FROM 'historical'
+            AND status IS DISTINCT FROM 'resolved'
+          LIMIT 1`
+      : `SELECT id, source, event_key, alertname, status, severity, investigation_status
+           FROM public.operational_alert_events
           WHERE (event_key = $1 OR id::text = $1)
             AND investigation_status IS DISTINCT FROM 'verified_fixed'
-          RETURNING id, investigation_status`;
+            AND investigation_status IS DISTINCT FROM 'historical'
+            AND status IS DISTINCT FROM 'resolved'
+          ORDER BY id DESC
+          LIMIT 1`;
     return {
       alertId: item.alertId,
-      sql,
-      params: [item.alertId, JSON.stringify(metadata)],
+      lookupSql,
+      lookupParams: [item.alertId],
+      recordSql:
+        'SELECT public.fn_record_operational_alert($1, $2, $3, $4, $5, $6::jsonb) AS id',
+      metadata,
     };
   });
 }
 
 /**
- * Reconcile alert fixes for a live deploy.
- * In `dryRun` mode (or when `dbClient` is omitted), returns the plan and SQL without mutating DB.
+ * Reconcile alert fixes for a live deploy via append-only `fn_record_operational_alert`.
+ * In `dryRun` mode (or when `dbClient` is omitted), returns the plan without mutating DB.
  */
 export async function reconcileDeployedAlertFixes({
   prevLiveSha = null,
@@ -222,7 +231,7 @@ export async function reconcileDeployedAlertFixes({
     commits,
     isAncestor: (commitSha, liveSha) => verifyLineage(commitSha, liveSha, execGit, { cwd }),
   });
-  const queries = buildIdempotentUpdateQueries(plan, verifiedAtIso);
+  const resolvePlans = buildAppendOnlyResolvePlans(plan, verifiedAtIso);
 
   if (dryRun || !dbClient) {
     return {
@@ -230,19 +239,35 @@ export async function reconcileDeployedAlertFixes({
       dryRun: true,
       applied: [],
       alreadyVerifiedOrMissing: [],
-      queries,
+      resolvePlans,
     };
   }
 
   const applied = [];
   const alreadyVerifiedOrMissing = [];
-  for (const q of queries) {
-    const res = await dbClient.query(q.sql, q.params);
-    if (res?.rows?.length > 0) {
-      applied.push({ alertId: q.alertId, rows: res.rows });
-    } else {
-      alreadyVerifiedOrMissing.push(q.alertId);
+  for (const entry of resolvePlans) {
+    const found = await dbClient.query(entry.lookupSql, entry.lookupParams);
+    const row = found?.rows?.[0];
+    if (!row || !row.event_key) {
+      alreadyVerifiedOrMissing.push(entry.alertId);
+      continue;
     }
+    const resolvedEventKey = row.event_key.endsWith(':resolved')
+      ? row.event_key
+      : `${row.event_key}:resolved`;
+    const receipt = await dbClient.query(entry.recordSql, [
+      row.source || 'deploy-reconciler',
+      resolvedEventKey,
+      row.alertname || 'DeployedAlertFix',
+      'resolved',
+      row.severity || 'info',
+      JSON.stringify({ ...entry.metadata, original_alert_id: row.id }),
+    ]);
+    applied.push({
+      alertId: entry.alertId,
+      resolvedEventKey,
+      receiptId: receipt?.rows?.[0]?.id ?? null,
+    });
   }
 
   return {
@@ -250,7 +275,7 @@ export async function reconcileDeployedAlertFixes({
     dryRun: false,
     applied,
     alreadyVerifiedOrMissing,
-    queries,
+    resolvePlans,
   };
 }
 

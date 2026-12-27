@@ -4,7 +4,7 @@ import {
   parseFixesAlertTrailers,
   collectAlertFixesFromLog,
   buildAlertVerificationPlan,
-  buildIdempotentUpdateQueries,
+  buildAppendOnlyResolvePlans,
   reconcileDeployedAlertFixes,
 } from '../../scripts/ci/reconcile-deployed-alert-fixes.mjs';
 
@@ -61,7 +61,7 @@ test('buildAlertVerificationPlan requires git ancestry under newLiveSha', () => 
   assert.equal(plan.skippedUnverifiedAncestry[0].alertId, '5002');
 });
 
-test('buildIdempotentUpdateQueries guards against duplicate updates with IS DISTINCT FROM', () => {
+test('buildAppendOnlyResolvePlans uses SELECT + fn_record_operational_alert (never UPDATE/DELETE)', () => {
   const plan = buildAlertVerificationPlan({
     prevLiveSha: SHA_PREV,
     newLiveSha: SHA_LIVE,
@@ -70,17 +70,18 @@ test('buildIdempotentUpdateQueries guards against duplicate updates with IS DIST
     ],
     isAncestor: () => true,
   });
-  const queries = buildIdempotentUpdateQueries(plan, '2026-12-27T00:00:00Z');
-  assert.equal(queries.length, 2);
-  assert.match(queries[0].sql, /WHERE id = \$1::bigint/);
-  assert.match(queries[0].sql, /investigation_status IS DISTINCT FROM 'verified_fixed'/);
-  assert.match(queries[1].sql, /WHERE \(event_key = \$1 OR id::text = \$1\)/);
-  const meta = JSON.parse(queries[0].params[1]);
-  assert.equal(meta.verified_live_sha, SHA_LIVE);
-  assert.equal(meta.fixed_by_sha, SHA_FIX_A);
+  const resolvePlans = buildAppendOnlyResolvePlans(plan, '2026-12-27T00:00:00Z');
+  assert.equal(resolvePlans.length, 2);
+  assert.match(resolvePlans[0].lookupSql, /WHERE id = \$1::bigint/);
+  assert.match(resolvePlans[0].lookupSql, /investigation_status IS DISTINCT FROM 'verified_fixed'/);
+  assert.match(resolvePlans[1].lookupSql, /WHERE \(event_key = \$1 OR id::text = \$1\)/);
+  assert.match(resolvePlans[0].recordSql, /public\.fn_record_operational_alert/);
+  assert.doesNotMatch(resolvePlans[0].lookupSql, /\b(UPDATE|DELETE)\b/i);
+  assert.equal(resolvePlans[0].metadata.verified_live_sha, SHA_LIVE);
+  assert.equal(resolvePlans[0].metadata.fixed_by_sha, SHA_FIX_A);
 });
 
-test('reconcileDeployedAlertFixes applies idempotent updates through dbClient', async () => {
+test('reconcileDeployedAlertFixes appends :resolved receipts through fn_record_operational_alert', async () => {
   const executed = [];
   const execGit = (args) => {
     if (args[0] === 'log') {
@@ -94,8 +95,28 @@ test('reconcileDeployedAlertFixes applies idempotent updates through dbClient', 
   const dbClient = {
     async query(sql, params) {
       executed.push({ sql, params });
-      // Simulate 777 updated, 888 already verified_fixed (0 rows returned)
-      return params[0] === '777' ? { rows: [{ id: 777, investigation_status: 'verified_fixed' }] } : { rows: [] };
+      if (sql.includes('FROM public.operational_alert_events')) {
+        // Simulate 777 open, 888 already verified_fixed or missing (0 rows returned)
+        return params[0] === '777'
+          ? {
+              rows: [
+                {
+                  id: 777,
+                  source: 'post-deploy-e2e',
+                  event_key: 'post-deploy:777',
+                  alertname: 'PostDeployFailed',
+                  status: 'firing',
+                  severity: 'critical',
+                  investigation_status: 'open',
+                },
+              ],
+            }
+          : { rows: [] };
+      }
+      if (sql.includes('fn_record_operational_alert')) {
+        return { rows: [{ id: 9001 }] };
+      }
+      throw new Error(`unexpected sql: ${sql}`);
     },
   };
 
@@ -109,10 +130,10 @@ test('reconcileDeployedAlertFixes applies idempotent updates through dbClient', 
   });
 
   assert.equal(result.dryRun, false);
-  assert.equal(executed.length, 2);
+  assert.equal(executed.length, 3); // 2 lookups + 1 append-only resolve
   assert.deepEqual(
-    result.applied.map((a) => a.alertId),
-    ['777']
+    result.applied.map((a) => ({ alertId: a.alertId, resolvedEventKey: a.resolvedEventKey, receiptId: a.receiptId })),
+    [{ alertId: '777', resolvedEventKey: 'post-deploy:777:resolved', receiptId: 9001 }]
   );
   assert.deepEqual(result.alreadyVerifiedOrMissing, ['888']);
 });
