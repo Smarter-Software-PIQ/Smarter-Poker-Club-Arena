@@ -63,16 +63,33 @@ export function urlFor(route) {
   return `${SITE}${WEB_BASE}${route === '/' ? '' : route}`;
 }
 
+/**
+ * HISTORY THAT IS NOT HERE IS NOT DOWNLOADED (2026-12-26).
+ *
+ * A pull request's build machine clones commits without their folders
+ * (filter: tree:0, since 2026-12-24). `git log -- <file>` on such a clone does
+ * not fail: it quietly downloads the missing folders one commit at a time. That
+ * took 311 to 519 seconds of a 600 second build, on every machine that built,
+ * and printed nothing. With lazy fetching off git refuses at once and the entry
+ * says build-time, which is right for a build nobody is served. The publisher
+ * clones with its folders (blob:none), so its dates still come from git.
+ * One refusal answers for every route: the folders are missing for all of them.
+ */
+let historyIsHere = true;
+
 function gitDate(files) {
+  if (!historyIsHere) return null;
   try {
     const out = execFileSync('git', ['log', '-1', '--format=%cI', '--', ...files], {
       cwd: ROOT,
       stdio: ['ignore', 'pipe', 'ignore'],
+      env: { ...process.env, GIT_NO_LAZY_FETCH: '1' },
     })
       .toString()
       .trim();
     return out || null;
   } catch {
+    historyIsHere = false;
     return null;
   }
 }

@@ -13,6 +13,9 @@ import { roomService } from '../../services/RoomService';
 import { haptic } from '../../services/SoundService';
 import type { ReactionEvent } from '../../hooks/useTableChat';
 import './TableReactions.css';
+const EquippedPicker = React.lazy(() =>
+  import('./EmojiPicker').then(({ EmojiPicker }) => ({ default: EmojiPicker }))
+);
 
 // Re-export for convenience
 export type { ReactionEvent };
@@ -41,6 +44,7 @@ const RATE_LIMIT_MS = 3000;
 export interface TableReactionsProps {
   tableId: string | undefined;
   userId: string;
+  onLocalReaction: (message: string, sender: string) => void;
   heroSeat: number;
   isOpen: boolean;
   onClose: () => void;
@@ -51,6 +55,7 @@ export interface TableReactionsProps {
 export function TableReactions({
   tableId,
   userId,
+  onLocalReaction,
   heroSeat,
   isOpen,
   onClose,
@@ -68,33 +73,32 @@ export function TableReactions({
 
       // Broadcast via room service chat channel (encoded format)
       if (tableId && userId) {
-        roomService.sendChat(tableId, userId, `[REACTION:${reaction.emoji}:${heroSeat}]`);
+        // TableWebSocket subscribes with self: false. Use the same parser on
+        // the sending seat that the other seats use when the message arrives.
+        const message = `[REACTION:${reaction.emoji}:${heroSeat}]`;
+        onLocalReaction(message, userId);
+        void roomService.sendChat(tableId, userId, message);
       }
 
       onClose();
     },
-    [tableId, userId, heroSeat, onClose]
+    [tableId, userId, heroSeat, onClose, onLocalReaction]
   );
 
   return (
     <>
       {/* Reaction Picker (opens from quick action or seat tap) */}
       {isOpen && (
-        <div className="tr-picker-overlay" onClick={onClose}>
-          <div className="tr-picker" onClick={(e) => e.stopPropagation()}>
-            {REACTIONS.map((r) => (
-              <button
-                key={r.label}
-                className="tr-picker__btn"
-                onClick={() => handleReaction(r)}
-                title={r.label}
-              >
-                <span className="tr-picker__emoji">{r.emoji}</span>
-                <span className="tr-picker__label">{r.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <React.Suspense fallback={null}>
+          <EquippedPicker
+            key={userId}
+            isOpen
+            includedOnly
+            quick={REACTIONS.map((r) => r.emoji)}
+            onSelect={(emoji) => handleReaction({ emoji, label: emoji })}
+            onClose={onClose}
+          />
+        </React.Suspense>
       )}
 
       {/* Floating Reactions — rendered at seat positions (mounted only when reactions exist) */}
