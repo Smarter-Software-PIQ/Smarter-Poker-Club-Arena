@@ -13661,7 +13661,7 @@ function LiveTablePage({
               // when play resumes (2026-12-27); two minutes of a break is not a no.
               const pause = maintenanceBreakRef.current;
               if (pause.active) {
-                const resumesInMs = Math.max(0, (pause.breakEndsAtMs ?? 0) - Date.now());
+                const resumesInMs = Math.max(0, (pause.breakEndsAtMs ?? 0) - serverNow());
                 bustHoldRef.current.deadline = setTimeout(unanswered, resumesInMs + 30_000);
                 return;
               }
