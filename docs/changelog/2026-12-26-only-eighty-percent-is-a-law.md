@@ -18,6 +18,9 @@ buy at sit-down, which no path does).
   then batch purchase) on 900 seated horses and requires exactly the drawn set,
   also with a short guarantee, a second offer and a restarted engine. It refuses
   a second purchase path that skips the draw.
+- The ruling is in the owner rules registry
+  (`docs/owner-rules.d/only-eighty-percent-of-horses-add-on.json`). It never was,
+  which is why older quotes kept winning.
 - Removed, with their tests, because nothing in the engine called them:
   `addOnDecision`, `horseAddOnTiming`, `horseAddsOnImmediately`, `horseMayRebuy`
   (the live path uses `horseRebuyAllowance`) and `auditCompletedRebuyAddOns`.
