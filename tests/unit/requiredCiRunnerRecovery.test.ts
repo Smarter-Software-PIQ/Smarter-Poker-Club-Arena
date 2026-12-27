@@ -489,6 +489,59 @@ const normalizeTournamentRebuyHeroCardsAddition = (job: {
   job.steps.splice(start, 1);
 };
 
+/**
+ * The step limits of 2026-12-26 (tests/a-stalled-step-stops-and-says-its-name),
+ * judged here exactly and taken off, so every historical job hash still holds.
+ */
+const STEP_LIMITS: Array<[string, string, number]> = [
+  ['typecheck_chip_journal', 'Chip journal transactions survive failures and replays', 18],
+  ['typecheck_fleet_throughput', 'Evaluate fleet throughput against live dealing capacity', 20],
+  ['unit_shards', 'Run Test Suite', 15],
+  ['server_shards', 'Build the exact server tree (as engine prequalification does)', 9],
+  ['server_shards', 'Full server test suite', 27],
+  ['server_repository_readers', 'Every engine test that reads the repository outside server/', 25],
+  ['build', 'Build', 6],
+  ['css-beats-build', 'Build this commit', 6],
+  ['css-beats-e2e', 'Build this commit', 6],
+  ['css-beats-e2e', "Run the beats against this commit's CSS", 18],
+  ['css-beats-e2e', 'Phone table bottom row, hero seat and notch gate', 15],
+  ['css-beats-e2e', 'Phone table dealer button gate', 12],
+  ['css-beats-components', "Run the beats against this commit's CSS", 18],
+  ['diamond-playfield-e2e', 'Run the Diamond playfields', 18],
+];
+type Jobs = Record<string, { steps: Array<Record<string, any>> }>;
+const takeOffStepLimits = (jobs: Jobs) => {
+  for (const [job, name, minutes] of STEP_LIMITS) {
+    const found = jobs[job].steps.filter((step) => step.name === name);
+    expect(found, `${job}: ${name}`).toHaveLength(1);
+    expect(found[0]['timeout-minutes'], `${job}: ${name}`).toBe(minutes);
+    delete found[0]['timeout-minutes'];
+  }
+  // The build download that is asked for twice.
+  const steps = jobs['css-beats-e2e'].steps;
+  const at = steps.findIndex((step) => step.name === "Download this run's browser build");
+  const [first, second] = [steps[at], steps[at + 1]];
+  expect(second.name).toBe(
+    'Download the browser build once more when the first try did not finish'
+  );
+  expect(second.if).toBe(`steps.browser_build_load.outcome == 'failure' && ${first.if}`);
+  expect([second.uses, second.with]).toEqual([first.uses, first.with]);
+  expect([first.id, first['continue-on-error'], first['timeout-minutes']]).toEqual([
+    'browser_build_load',
+    true,
+    2,
+  ]);
+  for (const key of ['id', 'continue-on-error', 'timeout-minutes']) delete first[key];
+  steps.splice(at + 1, 1);
+  // The tests that read the clock run in the unit job (2026-12-26); their law:
+  // a-test-that-reads-the-clock-runs-at-the-hours-that-break-it.
+  const unit = jobs.unit_shards.steps;
+  const clock = unit.findIndex((step) => String(step.run).includes('scripts/ci/clock-tests.mjs'));
+  expect(unit[clock - 1].name).toBe('Run Test Suite');
+  unit.splice(clock, 1);
+};
+takeOffStepLimits(ci.jobs);
+
 const phoneTableLayoutGate = {
   name: 'Phone table bottom row, hero seat and notch gate',
   if: 'matrix.shard == 3',
@@ -1676,7 +1729,12 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
         ? "steps.compile_scope.outputs.instructions_only != 'true' && steps.compile_scope.outputs.presentation_only != 'true'"
         : "steps.compile_scope.outputs.presentation_only != 'true'";
       expect(selected[0].if).toBe(
-        previous.replace('presentation_only', 'isolated_simulations_unchanged')
+        previous.replace(
+          'presentation_only',
+          name.startsWith('Chip journal')
+            ? 'isolated_simulations_unchanged'
+            : 'alert_rules_unchanged'
+        )
       );
       selected[0].if = previous;
     }
