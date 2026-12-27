@@ -250,6 +250,7 @@ import {
   type LobbyTabKey,
 } from '../components/lobby/lobbyViewPrefs';
 import { LobbyPlayerWalletRow } from '../components/lobby/LobbyPlayerWalletRow';
+import { useDownlineMessage } from '../hooks/useDownlineMessage';
 import { LobbyClubMessageRow } from '../components/lobby/LobbyClubMessageRow';
 import { useUserStore } from '../stores/useUserStore';
 import ClubLobbyCommandTop from '../components/lobby/ClubLobbyCommandTop';
@@ -1098,6 +1099,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
      the BBJ currently is"). The range the mini pays across this club's
      stakes, from the one feed per club (lib/bbjMiniFeed). */
   const currentUser = useUserStore((state) => state.user);
+  const downlineMessage = useDownlineMessage(club?.id, currentUser?.id);
   const diamondJackpotOwner = `${clubId}:${currentUser?.id ?? ''}:${isAutomaticArena}`;
   const [diamondJackpotRead, setDiamondJackpotRead] = useState<{
     owner: string;
@@ -6532,6 +6534,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
               display of the club message (the entry popup was permanently retired
               on 2026-12-12). Staff tap it to edit. */}
             <LobbyClubMessageRow
+              downline={downlineMessage}
               userId={currentUser?.id}
               clubId={club.id}
               clubName={club.name}

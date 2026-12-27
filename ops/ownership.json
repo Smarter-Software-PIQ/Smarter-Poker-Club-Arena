@@ -607,10 +607,15 @@
         "docs/changelog/2026-12-09-spectator-entry-recovery.md",
         "scripts/ci/test-account-settings-contract.mjs",
         "tests/fixtures/account-settings-contract/**",
+        "supabase/migrations/20261227181316_lobby_downline_club_message.sql",
         "supabase/migrations/20261210190356_account_settings_accept_color_blind_deck.sql",
         "docs/changelog/2026-12-10-account-settings-contract-and-navigation-proof.md"
       ],
-      "functions": ["fn_patch_account_settings"]
+      "functions": [
+        "fn_patch_account_settings",
+        "fn_get_downline_lobby_message",
+        "fn_set_downline_lobby_message"
+      ]
     },
     {
       "lane": "database-and-hosts",
