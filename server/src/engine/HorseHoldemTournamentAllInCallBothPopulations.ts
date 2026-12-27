@@ -15,6 +15,8 @@
  * opponent: nothing here, and nothing that calls it, knows or asks who is a person. Where a population's cell is not measured
  * the next broader cell of the SAME population is read; where none is, there is no price and the answer stands. It never
  * makes a call, a raise or an all in. Pure: no clock, no random draw, no identity, no unshown card.
+ * PLAYERS BEHIND: all of them, up to three opponents, as the one price reads them (priceAllInCallOnPrize), at each population's
+ * own measured rates, and in the two mixed pots at the other population's.
  */
 import {
   holdemClassComboCount,
