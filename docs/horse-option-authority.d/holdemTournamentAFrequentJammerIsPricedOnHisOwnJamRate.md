@@ -48,4 +48,4 @@ Not graded. On the complaint's 20 hands with the option on, 1 of the 14 complain
 
 ## Off Status
 
-- Off status: not booked. Built 2026-12-27 on the owner's complaint; the lane lead (lead-28) rules on the switch and books a grade on fresh hands with bars of its own. Until then it stays off.
+- Off status: needs a test. Built 2026-12-27 on the owner's complaint and proved only on the complaint's 20 hands (1 changed decision) and on seven earlier days of heads-up Sit & Gos (0 changed of 970); no grade is booked and no bars were hashed before the code. The lane lead (lead-28) rules on the switch or books a grade on fresh hands with bars of its own.
