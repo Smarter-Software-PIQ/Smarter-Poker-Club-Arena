@@ -342,7 +342,12 @@ export default function ClubOperationsPage() {
               key={group.id}
               aria-labelledby={`ops-${group.id}`}
             >
-              <img className={styles.groupArt} src={group.art} alt="" loading="lazy" />
+              <img
+                className={`arena-mast-panorama ${styles.groupArt}`}
+                src={group.art}
+                alt=""
+                loading="lazy"
+              />
               <p className="arena-ops-eyebrow">{group.eyebrow}</p>
               <h2 id={`ops-${group.id}`} className="arena-section-title">
                 {group.label}
