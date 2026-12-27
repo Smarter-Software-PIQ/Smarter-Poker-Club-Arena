@@ -8,9 +8,11 @@
  * such files for real.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { builtinEnvironments, type Environment } from 'vitest/runtime';
+import page from './environment/page';
 
 const ROOT = resolve(__dirname, '..');
 mkdirSync(join(ROOT, 'node_modules/.cache'), { recursive: true });
@@ -19,15 +21,11 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 /** Runs one file whose background work goes on after its only test. */
 function run(afterwards: string, { environment = 'happy-dom', quiet = false } = {}) {
-  const seen = join(folder, 'seen.txt');
-  rmSync(seen, { force: true });
   writeFileSync(
     join(folder, 'late.test.ts'),
     `import { it } from 'vitest';
-     import { appendFileSync } from 'node:fs';
      import { setImmediate as next } from 'node:timers';
      ${quiet ? `import { quietAfterTheLastTest } from ${JSON.stringify(join(ROOT, 'tests/helpers/quietAfterTheLastTest.ts'))}; quietAfterTheLastTest();` : ''}
-     const note = (text: string) => appendFileSync(${JSON.stringify(seen)}, text + '\\n');
      it('passes and leaves work behind', () => {
        const late = () => { next(late); ${afterwards} };
        next(late);
@@ -50,19 +48,23 @@ function run(afterwards: string, { environment = 'happy-dom', quiet = false } = 
   return {
     failed: done.status !== 0,
     out: done.stdout + done.stderr,
-    seen: existsSync(seen) ? readFileSync(seen, 'utf8') : '',
   };
 }
-const page = join(ROOT, 'tests/environment/page.ts');
+const pageFile = join(ROOT, 'tests/environment/page.ts');
 
 describe('work a finished file left running', () => {
-  it('can still read its page, which plain happy-dom takes away', () => {
-    const look = "note(typeof window === 'undefined' ? 'gone' : 'open');";
-    expect(run(look).seen).toContain('gone');
-    const ours = run(look, { environment: page });
-    expect(ours.seen).toContain('open');
-    expect(ours.seen).not.toContain('gone');
-  }, 120_000);
+  it('can still read its page, which plain happy-dom takes away', async () => {
+    // Asked directly: how long a finished process lives differs from machine to machine.
+    const afterClosing = async (environment: Environment) => {
+      const scope = { console } as unknown as typeof globalThis;
+      const { teardown } = await environment.setup(scope, {});
+      expect('window' in scope).toBe(true);
+      await teardown(scope);
+      return 'window' in scope && 'document' in scope && typeof scope.window.location.href;
+    };
+    expect(await afterClosing(builtinEnvironments['happy-dom'])).toBe(false);
+    expect(await afterClosing(page)).toBe('string');
+  });
 
   it('can print without failing the run, five times of five', () => {
     for (let i = 0; i < 5; i += 1) {
@@ -72,7 +74,7 @@ describe('work a finished file left running', () => {
   }, 120_000);
 
   it('still fails the run when it breaks', () => {
-    const ours = run("throw new Error('a real fault');", { environment: page, quiet: true });
+    const ours = run("throw new Error('a real fault');", { environment: pageFile, quiet: true });
     expect(ours.failed).toBe(true);
     expect(ours.out).toContain('a real fault');
   }, 120_000);
