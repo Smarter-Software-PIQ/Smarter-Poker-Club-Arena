@@ -121,8 +121,16 @@ fi
 for f in "${ORDINARY[@]}"; do
   if is_changed "$f"; then
     check_file_plans "$f"
+    rehearsal_cmd() {
+      node "$ROOT/scripts/ci/window-queue-rehearsal.mjs" ordinary-sql "$MIG_DIR" "$f" \
+        | "${PSQL[@]}" -X -q -v ON_ERROR_STOP=1 > "$EVIDENCE/$f.log" 2>&1
+    }
+  else
+    rehearsal_cmd() {
+      "${PSQL[@]}" -X -q -v ON_ERROR_STOP=1 < "$MIG_DIR/$f" > "$EVIDENCE/$f.log" 2>&1
+    }
   fi
-  if "${PSQL[@]}" -X -q -v ON_ERROR_STOP=1 < "$MIG_DIR/$f" > "$EVIDENCE/$f.log" 2>&1; then
+  if rehearsal_cmd; then
     say "- prerequisite \`$f\`: installed"
     NEEDS_RESEED=1
     disarm_session_guards
