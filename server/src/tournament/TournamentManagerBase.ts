@@ -15850,14 +15850,11 @@ export abstract class TournamentManagerBase {
         this.requestUrgentEliminationSweepAfter(TournamentManagerBase.ADD_ON_RETRY_MS);
         return;
       }
-      // Owner, October 25, 2026, verbatim: "EVERY HORSE, IF THEY ARE IN THE
-      // TOURNAMENT, AND HAVE THE CHIPS AVAILABLE TO ADD ON, SHOULD 100% BE ADDING
-      // ON IN EVERY SINGLE TOURNAMENT IF THEY ARE STILL HAVE THERE SEAT!" Every
-      // seated Horse is offered (rate 1); the purchase RPC refuses a seatless or
-      // unfunded one before any chip moves. Midway Free Buys keep the owner's
-      // November 4 rate of 90%. PR #8408 (October 27) had set every other event
-      // to 74% with no owner quote found for it; lane lead-20 restored the
-      // October 25 rule on December 14, 2026 (FreeBuy.ts carries the numbers).
+      // Owner, December 26, 2026, verbatim: "CHANGE IT SO ONLY 80% OF THE HORSES
+      // AT RANDOM TAKE THE ADD ON." A stable draw per horse and event picks them
+      // (FreeBuy.ts); the rest are never offered. Midway Free Buys keep the
+      // owner's November 4 rate of 90%. The purchase RPC refuses a seatless or
+      // unfunded horse before any chip moves.
       const addOnRate = horseAddOnRateFor(this.tournamentCache);
       const eligibleHorseRows = horseRead.rows.filter((horse) =>
         horseTakesAddOn(horse.id, this.tournamentId, addOnRate)

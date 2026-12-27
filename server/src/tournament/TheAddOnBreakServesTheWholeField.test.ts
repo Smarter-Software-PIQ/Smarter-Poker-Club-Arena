@@ -68,14 +68,13 @@ afterEach(() => {
   setMaintenanceFrozen(false);
 });
 
-// Owner, October 25, 2026: every seated, funded horse adds on outside a Midway
-// Free Buy. Ruling change from PR #8408's 74% draw (lead-20, December 14): every
-// participation bucket is selected.
+// Owner, December 26, 2026: 80% of the horses, at random, add on outside a
+// Midway Free Buy (ruling change from October 25's every horse).
 function selected(id: string): boolean {
   return (
     createHash('sha256').update(`${id}|${eventId}|addon-participation`).digest().readUInt32BE(0) %
       1000 <
-    1000
+    800
   );
 }
 
@@ -395,12 +394,13 @@ it('reuses an ambiguous purchase identity without duplicating its committed rece
   expect(f.load.reads).toBe(8);
 });
 
-it('offers every seated horse once and never repeats a purchase on another offer', async () => {
+it('offers the drawn 80% of the seated horses once, never the rest, and never repeats a purchase on another offer', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-27T02:30:42.886Z'));
   const f = field(500, 10, 0, false, false);
-  const expected = f.ids.slice().sort();
-  expect(expected).toHaveLength(500);
+  const expected = f.ids.filter(selected).sort();
+  expect(expected.length).toBeGreaterThan(360);
+  expect(expected.length).toBeLessThan(440);
   const m = new Harness(60_000, 'addon_break');
   for (let offer = 0; offer < 2; offer++) {
     const pass = m.offer();

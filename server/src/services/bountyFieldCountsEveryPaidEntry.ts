@@ -117,10 +117,15 @@ export function bountyGuaranteeArrivals(p: {
    (Chicago): 0.75 to 1.12 rebuys an entrant; add-ons from 0.84 to 1.00 of the
    players still in when entry closed. The rebuy and live-player rates sit
    below every one of those, and the estimate gives way to real counts as the
-   window runs: at the close only rebuys already paid are counted. */
+   window runs: at the close only rebuys already paid are counted.
+
+   Owner 2026-12-26: 80% of the horses add on, at random, instead of all of
+   them. Those add-on figures were taken at 100%, so both add-on rates came
+   down (0.55 to 0.48, 0.8 to 0.7) and sit below the 80% draw again: a draw
+   that lands low must not leave a guarantee short. */
 export const EXPECTED_REBUYS_PER_ENTRANT = 0.7;
-export const EXPECTED_ADDONS_PER_ENTRANT = 0.55;
-export const EXPECTED_ADDONS_PER_LIVE_PLAYER = 0.8;
+export const EXPECTED_ADDONS_PER_ENTRANT = 0.48;
+export const EXPECTED_ADDONS_PER_LIVE_PLAYER = 0.7;
 
 /**
  * Entrants still needed for the guarantee to be covered once the expected
