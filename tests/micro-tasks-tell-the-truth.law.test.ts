@@ -107,6 +107,14 @@ describe('LAW: Micro Tasks tell the truth', () => {
     }
   });
 
+  it('shows credited Diamonds and a listed deadline from the feed, never a guessed clock', () => {
+    const progress = readFileSync('src/components/lobby/MicroTaskProgressRow.tsx', 'utf8');
+    expect(progress).toMatch(/Credited/);
+    expect(progress).toMatch(/No Deadline Listed/);
+    expect(feed).toMatch(/creditedDiamonds/);
+    expect(feed).toMatch(/timeLeftWords/);
+  });
+
   it('never calls raw fetchImpl outside waitedFetch and never puts aria-label on roleless spans', () => {
     // Every fetchImpl( call outside waitedFetch's body must go through waitedFetch
     const rawFetchCalls = feed.match(/\bfetchImpl\(/g) ?? [];

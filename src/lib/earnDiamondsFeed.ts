@@ -147,6 +147,9 @@ export type EarnFeedStreak = {
   currentDays: number;
   bestDays: number;
   activeToday: boolean;
+  nextDailyDiamonds?: number;
+  nextBonusDiamonds?: number;
+  nextMilestoneDays?: number;
 };
 
 export type EarnFeedReferralProgress = {
@@ -256,6 +259,9 @@ export type EarnInProgressOffer = EarnTaskStanding & {
   startUrl: string;
   milestones: EarnMilestone[];
   paidMilestones?: string[];
+  creditedDiamonds?: number;
+  timeLeftWords?: string;
+  deadlineListed?: boolean;
 };
 
 export type EarnFeedStatus = 'loading' | 'ready' | 'empty' | 'signed_out' | 'error';
@@ -1259,6 +1265,9 @@ function normalizeInProgressOffer(
       ? Math.max(1, Math.round(typicalCreditRaw))
       : null;
   const paidMilestones = normalizePaidMilestones(raw);
+  const creditedRaw = finiteNumber(raw.creditedDiamonds ?? raw.credited_diamonds);
+  const timeLeft = text(raw.timeLeftWords ?? raw.time_left_words);
+  const deadlineListed = raw.deadlineListed ?? raw.deadline_listed;
   return {
     id: matched?.id || compositeId,
     offerId: rawOfferId,
@@ -1287,6 +1296,15 @@ function normalizeInProgressOffer(
       : matched?.paidMilestones && matched.paidMilestones.length > 0
         ? { paidMilestones: matched.paidMilestones }
         : {}),
+    ...(creditedRaw !== null ? { creditedDiamonds: Math.max(0, Math.floor(creditedRaw)) } : {}),
+    ...(timeLeft ? { timeLeftWords: timeLeft } : {}),
+    ...(deadlineListed === true || deadlineListed === false
+      ? { deadlineListed }
+      : deadlineListed === 'true' || deadlineListed === 1
+        ? { deadlineListed: true }
+        : deadlineListed === 'false' || deadlineListed === 0
+          ? { deadlineListed: false }
+          : {}),
     ...normalizeStanding(raw),
   };
 }
@@ -1759,6 +1777,9 @@ function normalizeStreak(input: unknown): EarnFeedStreak | null {
   if (currentDays === null && bestDays === null) return null;
   const earnedToday = finiteNumber(raw.earnedTodayCount ?? raw.earned_today_count);
   const explicitActive = raw.activeToday ?? raw.active_today;
+  const nextDailyDiamonds = finiteNumber(raw.nextDailyDiamonds ?? raw.next_daily_diamonds);
+  const nextBonusDiamonds = finiteNumber(raw.nextBonusDiamonds ?? raw.next_bonus_diamonds);
+  const nextMilestoneDays = finiteNumber(raw.nextMilestoneDays ?? raw.next_milestone_days);
   return {
     currentDays: Math.max(0, Math.floor(currentDays ?? 0)),
     bestDays: bestDays !== null ? Math.max(0, Math.floor(bestDays)) : 0,
@@ -1766,6 +1787,15 @@ function normalizeStreak(input: unknown): EarnFeedStreak | null {
       explicitActive !== undefined && explicitActive !== null
         ? Boolean(explicitActive)
         : (earnedToday ?? 0) > 0,
+    ...(nextDailyDiamonds !== null
+      ? { nextDailyDiamonds: Math.max(0, Math.floor(nextDailyDiamonds)) }
+      : {}),
+    ...(nextBonusDiamonds !== null
+      ? { nextBonusDiamonds: Math.max(0, Math.floor(nextBonusDiamonds)) }
+      : {}),
+    ...(nextMilestoneDays !== null
+      ? { nextMilestoneDays: Math.max(0, Math.floor(nextMilestoneDays)) }
+      : {}),
   };
 }
 
