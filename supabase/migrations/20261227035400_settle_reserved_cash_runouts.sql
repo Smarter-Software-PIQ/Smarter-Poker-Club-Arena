@@ -4,7 +4,7 @@
 -- @live-proof: to_regprocedure('public.fn_ca_retire_cash_fixture(uuid)') IS NOT NULL
 BEGIN;
 SET LOCAL lock_timeout='2s';
-SET LOCAL statement_timeout='15s';
+SET LOCAL statement_timeout='10s';
 
 INSERT INTO public.ca_money_rpc_registry(proname,status,notes) VALUES
  ('unwind_cash_fixture','system','Private verified certification cash fixture only. Return welcome principal after journalled jackpot settlement.'),
@@ -49,6 +49,7 @@ DECLARE
  promo_part numeric;
  rake_paid numeric;
  treasury numeric;
+ retired_total numeric;
  impact jsonb;
  result jsonb;
  saved jsonb;
@@ -141,14 +142,16 @@ BEGIN
             AND l.from_type='table_stack' AND l.to_type='chip_retirement'),0)=rake_paid
        AND sum(l.amount) FILTER(WHERE l.category='bbj_contribution')=drops
        AND coalesce(sum(l.amount) FILTER(WHERE l.category='promo' AND l.from_entity_id=b.id
-          AND l.to_type='promo_wallet' AND l.to_entity_id=c.id),0)=promo_part)
-   OR EXISTS(
-     SELECT 1 FROM (VALUES ('bbj_pools.main_balance',main_part),('bbj_pools.backup_balance',backup_part),
-                           ('bbj_pools.promo_balance',promo_part)) AS portions(label,amount)
-     WHERE portions.amount IS DISTINCT FROM
-       (SELECT coalesce(sum(l.amount),0) FROM public.chip_ledger l
-         WHERE l.club_id=c.id AND l.status='posted' AND l.category='bbj_contribution' AND l.table_id=felt
-           AND l.from_type='table_stack' AND l.to_type='bbj_pool' AND l.to_entity_id=b.id AND l.to_label=portions.label))
+          AND l.to_type='promo_wallet' AND l.to_entity_id=c.id),0)=promo_part
+       AND coalesce(sum(l.amount) FILTER(WHERE l.category='bbj_contribution' AND l.table_id=felt
+            AND l.from_type='table_stack' AND l.to_type='bbj_pool' AND l.to_entity_id=b.id
+            AND l.to_label='bbj_pools.main_balance'),0)=main_part
+       AND coalesce(sum(l.amount) FILTER(WHERE l.category='bbj_contribution' AND l.table_id=felt
+            AND l.from_type='table_stack' AND l.to_type='bbj_pool' AND l.to_entity_id=b.id
+            AND l.to_label='bbj_pools.backup_balance'),0)=backup_part
+       AND coalesce(sum(l.amount) FILTER(WHERE l.category='bbj_contribution' AND l.table_id=felt
+            AND l.from_type='table_stack' AND l.to_type='bbj_pool' AND l.to_entity_id=b.id
+            AND l.to_label='bbj_pools.promo_balance'),0)=promo_part)
    THEN RAISE EXCEPTION 'Fixture opening grant or posted charges disagree'; END IF;
 
  -- Same service-only owner attribution as the heads-up certifier. No transfer
@@ -182,8 +185,9 @@ BEGIN
  UPDATE public.clubs SET chip_treasury=0,updated_at=now() WHERE id=c.id AND chip_treasury=treasury;
  IF NOT FOUND THEN RAISE EXCEPTION 'Fixture treasury changed'; END IF;
  PERFORM public.fn_ca_ledger_declaration_restore(saved);
- IF (SELECT sum(l.amount) FROM public.chip_ledger l WHERE l.club_id=c.id AND l.status='posted'
-     AND l.category='burn' AND l.to_type='chip_retirement') IS DISTINCT FROM 100000 THEN
+ SELECT sum(l.amount) INTO retired_total FROM public.chip_ledger l WHERE l.club_id=c.id AND l.status='posted'
+     AND l.category='burn' AND l.to_type='chip_retirement';
+ IF retired_total IS DISTINCT FROM 100000 THEN
    RAISE EXCEPTION 'Certification grant was not fully retired';
  END IF;
  result := public.fn_retire_settled_club(c.id,c.name,'Closed cash certification, jackpot and rake reconciled');
