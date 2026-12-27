@@ -107,7 +107,12 @@ class BusEventLoggerService {
       // The database takes an event from the account it names, or one that names nobody. A
       // player who signed out, or whose session ended, left events no later request may write,
       // and one of them refused its whole batch every 10 seconds for as long as the tab was open.
-      const { data } = await supabase.auth.getSession();
+      const { data, error: unread } = await supabase.auth.getSession();
+      if (unread) {
+        // Who is signed in could not be read, so nothing is sent or dropped: the next flush asks.
+        this.batch = [...queued.slice(-10), ...this.batch].slice(0, MAX_BATCH_SIZE);
+        return;
+      }
       const signedIn = data.session?.user.id ?? null;
       toFlush = queued.filter((e) => e.user_id === null || e.user_id === signedIn);
       if (toFlush.length === 0) return;

@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const sent = vi.hoisted(() => ({
   signedIn: 'test-user' as string | null,
+  unread: null as null | Error,
   from: null as null | ((...args: unknown[]) => unknown),
 }));
 
@@ -33,6 +34,7 @@ vi.mock('../../src/lib/supabase', () => {
       auth: {
         getSession: async () => ({
           data: { session: sent.signedIn ? { user: { id: sent.signedIn } } : null },
+          error: sent.unread,
         }),
       },
     },
@@ -116,6 +118,17 @@ describe('one event nobody may write never holds back the rest (2026-12-26)', ()
     await busEventLogger.flush();
     expect(rows).toHaveLength(0);
     expect(busEventLogger.getBatchSize()).toBe(0);
+  });
+
+  it('keeps the events when it cannot read who is signed in', async () => {
+    sent.unread = new Error('offline');
+    busEventLogger.record('SHARE_OUTCOME', { source: 'x', outcome: 'copied' });
+    await busEventLogger.flush();
+    sent.unread = null;
+    expect(rows).toHaveLength(0);
+    expect(busEventLogger.getBatchSize()).toBe(1);
+    await busEventLogger.flush();
+    expect(rows).toHaveLength(1);
   });
 
   it('never sends a refused batch again, and does send a lost one again', async () => {
