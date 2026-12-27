@@ -407,7 +407,8 @@ import {
   recordCtaSuccess,
   recordLiveHandModalDismiss,
 } from '../lib/uiFrictionTracker';
-import { useTournamentAddOnBreak } from '../hooks/useTournamentAddOnBreak';
+import { useTournamentAddOnBreak, type UpcomingAddOn } from '../hooks/useTournamentAddOnBreak';
+import { useAddOnHeadsUp } from '../hooks/useAddOnHeadsUp';
 import {
   foldRevealed,
   hasCommittedSeatFold,
@@ -7302,8 +7303,10 @@ function LiveTablePage({
   const [tournamentFormat, setTournamentFormat] = useState<'spin' | 'sng' | 'mtt' | null>(
     () => knownTableScene(tableId)?.tournamentFormat ?? null
   );
+  const addOnIsNextRef = useRef<((offer: UpcomingAddOn) => void) | null>(null);
   const addOnBreakNotice = useTournamentAddOnBreak(
-    tableState.isTournament ? (tableState.tournamentId ?? null) : null
+    tableState.isTournament ? (tableState.tournamentId ?? null) : null,
+    (offer) => addOnIsNextRef.current?.(offer)
   );
   /* Dan 2026-10-04: what this tournament costs to enter (buy-in plus fee), for
      the tab pill - "MTT AND BUY IN AMOUNT UNDER IT FOR QUICK REFERENCE".
@@ -32485,6 +32488,18 @@ function LiveTablePage({
   const automaticRebuy =
     tournamentAutoRebuy && canSetTournamentAutoPurchase && !!rebuyData?.autoEligible;
   const automaticAddOn = tournamentAutoAddOn && canSetTournamentAutoPurchase;
+  addOnIsNextRef.current = useAddOnHeadsUp({
+    tournamentId: tableState.isTournament ? (tableState.tournamentId ?? null) : null,
+    seated:
+      tableState.heroSeat > 0 && (tableState.players[tableState.heroSeat - 1]?.stack ?? 0) > 0,
+    quiet: isActive && !heroHasLiveHand,
+    alreadyOwned: heroPurchasedAddOn,
+    balance: accountBalance,
+    units: seatUnits(tableState.arenaAsset),
+    automatic: automaticAddOn,
+    refreshBalance: retryAccountBalance,
+    show: (text) => toast?.info(text, { vital: true, duration: 9000 }),
+  });
   const rebuyPrice = rebuyData ? rebuyData.cost + rebuyData.fee : null;
   const addOnPrice = addOnPeriod.addOnCost + addOnPeriod.addOnFee;
   const rebuyAffordable =
