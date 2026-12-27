@@ -19,10 +19,13 @@ import { create } from 'zustand';
 
 export interface ClubMessageEditorTarget {
   clubId: string;
+  downlineViewer?: string;
   clubName?: string | null;
 }
 
 interface ClubMessageState {
+  downlineVersion: number;
+  refreshDownline: () => void;
   /** The club whose message is being edited, or null when the editor is closed. */
   editor: ClubMessageEditorTarget | null;
   /** The latest message saved in this session, by club. Null means cleared. */
@@ -42,6 +45,8 @@ interface ClubMessageState {
 export const clubMessageAccessKey = (viewerId: string, clubId: string) => `${viewerId}:${clubId}`;
 
 export const useClubMessageStore = create<ClubMessageState>((set) => ({
+  downlineVersion: 0,
+  refreshDownline: () => set((state) => ({ downlineVersion: state.downlineVersion + 1 })),
   editor: null,
   saved: {},
   access: {},

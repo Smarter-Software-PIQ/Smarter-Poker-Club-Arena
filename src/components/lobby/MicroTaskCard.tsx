@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { promoBannerUrl, showFallbackArt } from '../../lib/promoArt';
 import {
   EFFORT_LABELS,
@@ -10,6 +10,7 @@ import {
   needsPhone,
   payLine,
   phoneLine,
+  watchMicroTaskCardView,
   type EarnOffer,
 } from '../../lib/earnDiamondsFeed';
 import './ClubPromotions.css';
@@ -191,9 +192,18 @@ export default function MicroTaskCard({
   onToggleSave?: (offerId: string) => void;
 }) {
   const id = useId();
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const toPhone = needsPhone(offer);
   const rating = offer.rating === null ? null : offer.rating.toFixed(1);
   const ratingWords = `Rated ${rating} Out Of 5 From ${offer.ratingCount} Player ${offer.ratingCount === 1 ? 'Rating' : 'Ratings'}`;
+
+  useEffect(() => {
+    const node = cardRef.current;
+    if (!node) return;
+    return watchMicroTaskCardView(node, offer);
+    // The card is the same task while its id stays; a newer feed row must not send a second view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offer.id, offer.provider, offer.title, offer.category, offer.listingProof]);
 
   const handleCardKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
@@ -205,6 +215,7 @@ export default function MicroTaskCard({
 
   const card = (
     <div
+      ref={cardRef}
       role="button"
       tabIndex={0}
       className="micro-task-card micro-task-card-v3"

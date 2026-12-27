@@ -377,3 +377,75 @@ describe('promo-funded tournament refusals', () => {
     });
   });
 });
+
+describe('an add-on the database refuses says why (2026-12-27)', () => {
+  const offer = (id: string) =>
+    vi.spyOn(tournamentService, 'getTournament').mockResolvedValue({
+      ...(tournament('addon', id) as object),
+      addon_cost: 100,
+    } as never);
+  const refused = (message: string, code = 'P0001') => ({ data: null, error: { code, message } });
+
+  it.each([
+    ['Insufficient club chips: need 1100.00, have 25.50', /Costs 1,100 Chips And You Have 25\.5\./],
+    ['Add-on already taken', /^You Already Have The Add-On/],
+    ['No Live Seat For This addon - Aborting So No Charge Is Made', /^You Need A Seat/],
+    ['Add-on requires exactly one locked live tournament seat', /^You Need A Seat/],
+    ['Add-On Period Is Closed Or The Prize Pool Is Already Finalized', /Period Has Ended/],
+  ])('%s', async (raw, shown) => {
+    offer('plain-refusal');
+    rpc.mockResolvedValue(refused(raw));
+    await expect(call('addon', 'plain-refusal')).rejects.toMatchObject({
+      name: 'TournamentPromoRefusal',
+      message: expect.stringMatching(shown),
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(emit).not.toHaveBeenCalledWith('BALANCE_UPDATED', expect.anything());
+    // Nothing is left to retry: the next tap asks at the current price.
+    expect(localStorage.length + sessionStorage.length).toBe(0);
+  });
+
+  it.each([
+    ['55P03', 'TOURNAMENT_PURCHASE_PLAYER_BUSY: retry this same purchase request'],
+    ['57014', 'canceling statement due to statement timeout'],
+    ['P0404', 'atomic add-on seat/roster proof is not exact'],
+  ])('%s proves nothing and stays unconfirmed', async (code, raw) => {
+    offer('no-proof');
+    rpc.mockResolvedValue(refused(raw, code));
+    await expect(call('addon', 'no-proof')).rejects.not.toMatchObject({
+      name: 'TournamentPromoRefusal',
+    });
+    expect(localStorage.length).toBe(1);
+  });
+
+  it('still counts a person who asked in time and was told the period had closed', async () => {
+    vi.spyOn(tournamentService, 'getTournament').mockResolvedValue({
+      ...(tournament('addon', 'late-line') as object),
+      addon_period_ends_at: new Date(Date.now() + 5_000).toISOString(),
+    } as never);
+    rpc.mockResolvedValue(
+      refused('Add-On Period Is Closed Or The Prize Pool Is Already Finalized')
+    );
+    await expect(call('addon', 'late-line')).rejects.toThrow(/Period Has Ended/);
+    expect(reportError).toHaveBeenCalledWith(
+      expect.anything(),
+      'TournamentService.Addon_RPC_outcome_unconfirmed',
+      expect.objectContaining({ code: 'ADDON_NOT_SERVED' })
+    );
+  });
+
+  it('never says "No Chips Were Charged" while an earlier request is unanswered', async () => {
+    offer('unanswered');
+    rpc
+      .mockRejectedValueOnce(new Error('Failed to fetch'))
+      .mockResolvedValue(refused('Insufficient club chips: need 100, have 0'));
+    // The same tap asks again, then the player taps again: the first may still commit.
+    for (let tap = 0; tap < 2; tap++) {
+      await expect(call('addon', 'unanswered')).rejects.not.toMatchObject({
+        name: 'TournamentPromoRefusal',
+      });
+      expect(localStorage.length).toBe(1);
+    }
+    expect(rpc).toHaveBeenCalledTimes(3);
+  });
+});

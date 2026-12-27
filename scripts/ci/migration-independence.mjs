@@ -150,7 +150,8 @@ const UNREADABLE = [
 const IRREGULAR_NAME = /"[^"]*[^a-z0-9_$"][^"]*"/;
 const CATALOG_READ =
   /\b(?:from|join)\s+(?:only\s+)?(?:pg_catalog\s*\.\s*)?(pg_[a-z_]+|information_schema)\b([^;]*)/g;
-const NAMED_OID = /\boid\s*=\s*(?:to_reg[a-z]+\s*\(\s*'|'[^']+'\s*::\s*reg)/;
+const NAMED_OID =
+  /\b(?:oid|conrelid|tgrelid|indrelid|attrelid)\s*=\s*(?:to_reg[a-z]+\s*\(\s*'|'[^']+'\s*::\s*reg)/;
 
 /**
  * Split `text` into comment-free code. Dollar-quoted bodies are read the same

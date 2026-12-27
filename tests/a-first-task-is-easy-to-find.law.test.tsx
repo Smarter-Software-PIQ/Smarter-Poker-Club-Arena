@@ -174,7 +174,9 @@ beforeEach(() => {
         );
       }
       if (init?.method !== 'POST') return new Response(JSON.stringify(payload));
-      posts.push({ path, body: JSON.parse(String(init.body)) });
+      const posted = JSON.parse(String(init.body)) as Record<string, unknown>;
+      // Card views are counted separately; these cases watch starts, saves and help.
+      if (posted.event !== 'view') posts.push({ path, body: posted });
       const { status, body } = answer(path);
       return new Response(JSON.stringify(body), { status });
     })
@@ -494,7 +496,10 @@ const withSurvey = () =>
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
-      if (init?.method === 'POST') posts.push({ path, body: JSON.parse(String(init.body)) });
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        if (body.event !== 'view') posts.push({ path, body });
+      }
       return new Response(JSON.stringify({ ...payload, featured: survey }));
     })
   );

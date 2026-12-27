@@ -150,3 +150,42 @@ it('reserves a full touch target for each SMS link above the staff edit surface'
     'sms:+13125550123',
   ]);
 });
+
+it('opens only the downline editor for an agent and never carries their number into another account', () => {
+  const downline = { viewer: 'agent', can_edit: true, message: 'Text 312-555-0100' };
+  const { rerender } = render(
+    <LobbyClubMessageRow clubId="club" userId="agent" message="Default" downline={downline} />
+  );
+  expect(screen.getByRole('link').getAttribute('href')).toBe('sms:+13125550100');
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Club Message' }));
+  expect(useClubMessageStore.getState().editor?.downlineViewer).toBe('agent');
+  rerender(
+    <LobbyClubMessageRow clubId="club" userId="other" message="Default" downline={downline} />
+  );
+  expect(screen.getByText('Default')).toBeTruthy();
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('automatically offers new agents the default until an override exists and keeps players read only', () => {
+  const { rerender } = render(
+    <LobbyClubMessageRow
+      clubId="club"
+      userId="new"
+      message="Default"
+      downline={{ viewer: 'new', can_edit: true, message: null }}
+    />
+  );
+  expect(screen.getByText('Default')).toBeTruthy();
+  expect(screen.getByRole('button')).toBeTruthy();
+  rerender(
+    <LobbyClubMessageRow
+      clubId="club"
+      userId="player"
+      message="Default"
+      downline={{ viewer: 'player', can_edit: false, message: 'My Agent' }}
+    />
+  );
+  expect(screen.getByText('My Agent')).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+});
