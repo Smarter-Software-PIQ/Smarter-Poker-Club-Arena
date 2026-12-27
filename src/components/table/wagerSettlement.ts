@@ -118,8 +118,12 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     const covers = (other: CardBox) =>
       (drawn.length ? drawn : [box]).some((piece) => meet(piece, other, sliver));
     // Only the printed amount matters here, not the tower's empty corner.
-    const figure = puck ? box : (bet.querySelector('.cp-amount')?.getBoundingClientRect() ?? box);
-    const underPot = pot.some((pill) => meet(figure, pill, 0.5));
+    const figure = puck
+      ? box
+      : headsUp
+        ? (bet.querySelector('.cp-amount')?.getBoundingClientRect() ?? box)
+        : null;
+    const underPot = !!figure && pot.some((pill) => meet(figure, pill, 0.5));
     const from = (body: CardBox) => {
       const a = boxCentre(box);
       const b = boxCentre(body);
@@ -140,7 +144,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         [
           [...walls, ...hard, ...soft!],
           [...walls, ...hard],
-          [...walls, ...plates, ...pot],
+          [...walls, ...plates, ...(headsUp ? pot : [])],
         ],
         canvas,
         scale / 2,
