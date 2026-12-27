@@ -144,6 +144,7 @@ const page = () =>
         userId="me"
         triviaHref={null}
         onInvite={vi.fn()}
+        diamondSpins={<span className="promo-card__name">Diamond Spins</span>}
         tracked
         onTournament={vi.fn()}
       />
@@ -154,14 +155,14 @@ const names = (region: HTMLElement) =>
 const loaded = () =>
   waitFor(() => expect(screen.queryByText('Checking Available Rewards')).toBeNull());
 
-it('opens on Verify Your Phone, the $1 VIP, Refer A Friend, then the survey', async () => {
+it('opens with VIP, deposit, referral and Diamond Spins in that order', async () => {
   page();
   const top = await screen.findByRole('region', { name: 'Start Here' });
   await waitFor(() =>
     expect(names(top)).toEqual([
-      'Verify Your Phone',
-      'Sign Up For VIP',
       'Refer A Friend',
+      'Diamond Spins',
+      'Verify Your Phone',
       'Smarter.Poker Player Survey',
     ])
   );
@@ -172,8 +173,10 @@ it('opens on Verify Your Phone, the $1 VIP, Refer A Friend, then the survey', as
   );
   expect(new Set(art).size).toBe(art.length);
   expect(art.join(' ')).not.toContain('promo-banner-micro-tasks');
-  // The real deposit is the top promo; everything else comes after those four.
+  const vip = screen.getByRole('region', { name: 'VIP Intro' });
+  expect(names(vip)).toEqual(['Sign Up For VIP']);
   const lead = screen.getByRole('region', { name: 'First Deposit Bonus' });
+  expect(vip.compareDocumentPosition(lead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(lead.textContent).toContain('25% First Deposit Bonus');
   expect(lead.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   for (const later of ['Ready For You', 'More Ways To Earn']) {
@@ -181,7 +184,7 @@ it('opens on Verify Your Phone, the $1 VIP, Refer A Friend, then the survey', as
     expect(top.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
   const first = document.querySelector('[hidden] ~ div .club-offers-list, .club-offers-list');
-  expect(first?.getAttribute('aria-label')).toBe('First Deposit Bonus');
+  expect(first?.getAttribute('aria-label')).toBe('VIP Intro');
 });
 
 it('drops the 25% deposit bonus for good once it was used, and shows a later one', async () => {
@@ -191,6 +194,7 @@ it('drops the 25% deposit bonus for good once it was used, and shows a later one
   await loaded();
   expect(screen.queryByRole('region', { name: 'First Deposit Bonus' })).toBeNull();
   expect(screen.queryByText(/First Deposit Bonus/)).toBeNull();
+  expect(screen.getByText('Sign Up For VIP')).toBeTruthy();
   cleanup();
   clearClubPromoReady();
   const reload = {
@@ -207,12 +211,12 @@ it('drops the 25% deposit bonus for good once it was used, and shows a later one
   expect(lead.textContent).not.toContain('25%');
 });
 
-it('closes the rest up when the phone is verified, and leads with the $1 VIP', async () => {
+it('closes the rest up when the phone is verified, and keeps referral and spins first', async () => {
   answer = { ...ready, verify_phone: false };
   page();
   const top = await screen.findByRole('region', { name: 'Start Here' });
-  await waitFor(() => expect(names(top)[0]).toBe('Sign Up For VIP'));
-  expect(names(top)).toEqual(['Sign Up For VIP', 'Refer A Friend', 'Smarter.Poker Player Survey']);
+  await waitFor(() => expect(names(top)[0]).toBe('Refer A Friend'));
+  expect(names(top)).toEqual(['Refer A Friend', 'Diamond Spins', 'Smarter.Poker Player Survey']);
 });
 
 it('never shows the VIP card again once the $1 month was used, or to a member', async () => {
@@ -222,6 +226,7 @@ it('never shows the VIP card again once the $1 month was used, or to a member', 
     await loaded();
     await screen.findByText('Refer A Friend');
     expect(screen.queryByText('Sign Up For VIP'), state).toBeNull();
+    expect(screen.getByRole('region', { name: 'First Deposit Bonus' })).toBeTruthy();
     expect(screen.queryByText('Keep Your VIP'), state).toBeNull();
     expect(screen.queryByText('Update Your Card'), state).toBeNull();
     cleanup();

@@ -196,6 +196,14 @@ COMMIT;
 
 /** The rule until December 27 held all of these: nothing here is the engine's. */
 const OUTSIDE_CASES: Record<string, string> = {
+  'an alert class beside a change to how alerts are taken in': `
+BEGIN;
+INSERT INTO smarter_private.reliability_alert_classes (priority) VALUES (1);
+CREATE OR REPLACE FUNCTION smarter_private.reliability_classify(p text) RETURNS text LANGUAGE sql AS $$ SELECT p $$;
+COMMIT;
+`,
+  'a screen function with chips in its name':
+    'CREATE FUNCTION public.fn_ui_move_chips() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;',
   'generic SELECT 1': 'BEGIN;\nSELECT 1;\nCOMMIT;\n',
   'standalone DO block': 'DO $$ BEGIN PERFORM 1; END $$;',
   'unknown public table': 'CREATE TABLE IF NOT EXISTS public.mystery_table (id INT);',
@@ -250,14 +258,6 @@ EXECUTE format('ALTER FUNCTION %s SET work_mem = %L', r.f, '64MB'); END LOOP; EN
     'fn_sp_digest_promo_chips',
     'atomic_table_buyin'
   ),
-  'UI label on a game function':
-    'CREATE FUNCTION public.fn_ui_move_chips() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;',
-  'an alert class beside a change to how alerts are taken in': `
-BEGIN;
-INSERT INTO smarter_private.reliability_alert_classes (priority) VALUES (1);
-CREATE OR REPLACE FUNCTION smarter_private.reliability_classify(p text) RETURNS text LANGUAGE sql AS $$ SELECT p $$;
-COMMIT;
-`,
   'a report beside a money function': `
 CREATE OR REPLACE FUNCTION public.fn_vip_funnel_report() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;
 CREATE OR REPLACE FUNCTION public.fn_credit_and_log(p uuid) RETURNS void LANGUAGE plpgsql AS $$ BEGIN NULL; END; $$;
