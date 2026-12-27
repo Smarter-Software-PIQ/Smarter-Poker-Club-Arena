@@ -63,6 +63,7 @@ export function noteMarkerSurfacesFixture(family) {
         },
         external: [
           '/arena-motion/*',
+          '/game-card-icons/*',
           '/images/*',
           '/rewards/*',
           '/assets/*',

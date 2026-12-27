@@ -482,7 +482,8 @@ describe('Club Arena <-> Personal Assistant Leak Finder wiring & anti-regression
       (rule) => declared(rule, 'min-height') === '44px'
     );
     expect(analyzeRule).toBeDefined();
-    expect(declared(analyzeRule!, 'border')).toContain('#56d8ff');
+    expect(declared(analyzeRule!, 'border')).toContain('2px solid #a3b2be');
+    expect(declared(analyzeRule!, 'box-shadow')).toContain('inset');
   });
 
   it('HandHistoryPage returnToPersonalAssistant preserves format, uses same-tab return when unseated, keeps custom seated toast, and handles popup blocks safely', () => {

@@ -62,6 +62,29 @@ afterEach(() => {
 });
 
 describe('the tournament break card', () => {
+  it('carries the current break artwork through minimize, live changes and reopen', () => {
+    const view = render(<TournamentBreakScreen {...props} />);
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-break-art', 'clock');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const mini = () => screen.getByRole('button', { name: 'Open Break Screen' });
+    expect(mini()).toHaveAttribute('data-break-art', 'clock');
+    view.rerender(<TournamentBreakScreen {...props} extendedForDailyUpdate />);
+    expect(mini()).toHaveAttribute('data-break-art', 'extended');
+    view.rerender(
+      <TournamentBreakScreen
+        {...props}
+        extendedForDailyUpdate
+        addOnNotice={{ cost: 100, chips: 10000, asset: 'chips' }}
+      />
+    );
+    // A new add-on window opens expanded, even if the last break was minimized.
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-break-art', 'addon');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(mini()).toHaveAttribute('data-break-art', 'addon');
+    fireEvent.click(mini());
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-break-art', 'addon');
+  });
+
   it('keeps the phase and next blinds primary while player details open on demand', () => {
     const view = render(<TournamentBreakScreen {...props} phase="last_hand" />);
     const details = document.querySelector('details')!;

@@ -1362,6 +1362,7 @@ function TournamentBreakScreenImpl({
     addOnNotice?.asset,
   ]);
 
+  const breakArt = addOnNotice ? 'addon' : extendedForDailyUpdate ? 'extended' : 'clock';
   const resolvedBreakTitle = breakConsoleTitle(!!addOnNotice, extendedForDailyUpdate, {
     isFinalTable,
     breakTitle,
@@ -1404,6 +1405,7 @@ function TournamentBreakScreenImpl({
       <div
         className={`break-screen__minimized tournament-cobalt break-screen__minimized--notice${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
         role="status"
+        data-break-art={addOnNotice ? 'addon' : 'hand'}
       >
         <TournamentCobaltFrame variant="break" />
         <span className="break-screen__mini-face">
@@ -1436,6 +1438,7 @@ function TournamentBreakScreenImpl({
         ref={minimizedBtnRef}
         type="button"
         className={`break-screen__minimized tournament-cobalt break-screen__minimized--addon${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
+        data-break-art={breakArt}
         onClick={expandScreen}
         aria-label="Open Break Screen"
       >
@@ -1467,6 +1470,7 @@ function TournamentBreakScreenImpl({
         ref={minimizedBtnRef}
         type="button"
         className={`break-screen__minimized tournament-cobalt${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
+        data-break-art={breakArt}
         onClick={expandScreen}
         aria-label="Open Break Screen"
       >
@@ -1522,6 +1526,7 @@ function TournamentBreakScreenImpl({
       className="break-screen tournament-cobalt"
       role="dialog"
       data-popup-chassis="none"
+      data-break-art={breakArt}
       aria-modal="false"
       aria-labelledby={breakTitleId}
       onKeyDown={(event) => {

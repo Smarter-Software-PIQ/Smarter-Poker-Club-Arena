@@ -22,13 +22,14 @@ Each publication's own figures are also on the summary page of its `Push To Live
 
 ## The Columns (Minutes)
 
-| Column       | From                                                                                  | Until                                            | Budget          |
-| ------------ | ------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------- |
-| CI           | the push of the commit that merged                                                    | the last required check run ended on that commit | 12              |
-| wait         | that moment                                                                           | the merge on main                                | none            |
-| publish      | the merge on main                                                                     | the origin served the bundle                     | 6               |
-| total        | the push of the commit that merged                                                    | the origin served the bundle                     | 30, client-only |
-| CI runs(att) | how many CI workflow runs the pull request took, and how many attempts of them in all |
+| Column       | From                                                                                                      | Until                                            | Budget          |
+| ------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------- |
+| CI           | the push of the commit that merged                                                                        | the last required check run ended on that commit | 12              |
+| wait         | that moment                                                                                               | the merge on main                                | none            |
+| publish      | the merge on main                                                                                         | the origin served the bundle                     | 6               |
+| total        | the push of the commit that merged                                                                        | the origin served the bundle                     | 30, client-only |
+| first try    | in the summary lines and with `--by-day`: changes that went in on one CI run that was never started again |
+| CI runs(att) | how many CI workflow runs the pull request took, and how many attempts of them in all                     |
 
 - **Live** is the end of the publisher's step `Verify the origin serves this bundle`: the bundle was read back
   from the origin.

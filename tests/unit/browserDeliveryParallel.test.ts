@@ -157,7 +157,15 @@ describe('browser qualification parallel delivery', () => {
       expect(beats.run).not.toContain('--grep');
       expect(beats.run).not.toContain('--pass-with-no-tests');
       specs.push(...beats.run.match(/tests\/e2e\/[\w./-]+\.spec\.ts/g));
-      for (const value of job.steps) expect(value['continue-on-error']).toBeUndefined();
+      // Only a first try that a second one answers for may fail (2026-12-26).
+      for (const value of job.steps)
+        if (value['continue-on-error'])
+          expect(
+            job.steps.some((next: { if?: string }) =>
+              next.if?.startsWith(`steps.${value.id}.outcome `)
+            ),
+            value.name
+          ).toBe(true);
       const evidence = job.steps.find(
         (value: { name?: string }) => value.name === 'Preserve failed CSS beat browser evidence'
       );
@@ -454,9 +462,7 @@ describe('eight client shards retain the required verdict and unchanged safeguar
   ] as const)('%s runs unless GitHub recognizes the positive proof', (name, jobName) => {
     const guarded = ci.jobs[jobName].steps.find((value: { name: string }) => value.name === name);
     const key =
-      name === 'No asset ships a white matte'
-        ? 'presentation_only'
-        : 'isolated_simulations_unchanged';
+      name === 'No asset ships a white matte' ? 'presentation_only' : 'alert_rules_unchanged';
     expect(guarded.if).toBe(`steps.compile_scope.outputs.${key} != 'true'`);
     const evaluate = new Function('steps', `return (${guarded.if});`);
     for (const [presentation, expected] of [

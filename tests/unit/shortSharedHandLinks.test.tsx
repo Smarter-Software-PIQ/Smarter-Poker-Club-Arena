@@ -331,6 +331,66 @@ describe('the Share sheet', () => {
     expect(onShared).not.toHaveBeenCalled();
   });
 
+  it('replaces a recent Copied result with the failed retry and keeps the alert until success', async () => {
+    const onShared = vi.fn();
+    const writeText = vi
+      .fn<() => Promise<void>>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'))
+      .mockResolvedValueOnce(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    (document as unknown as { execCommand: unknown }).execCommand = vi.fn(() => false);
+    render(
+      <ShareHand
+        isOpen
+        onClose={() => {}}
+        hand={hand()}
+        shortUrl="https://smarter.poker/h/AbCd2345"
+        onShared={onShared}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Link' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Link Copied' }));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Link Copied' })).toBeNull();
+    expect(onShared).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Link' }));
+    expect(await screen.findByRole('button', { name: 'Link Copied' })).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(onShared).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not let a slower earlier copy overwrite the latest failed attempt', async () => {
+    const onShared = vi.fn();
+    let finishFirst!: () => void;
+    const first = new Promise<void>((resolve) => {
+      finishFirst = resolve;
+    });
+    const writeText = vi
+      .fn<() => Promise<void>>()
+      .mockReturnValueOnce(first)
+      .mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    (document as unknown as { execCommand: unknown }).execCommand = vi.fn(() => false);
+    render(
+      <ShareHand
+        isOpen
+        onClose={() => {}}
+        hand={hand()}
+        shortUrl="https://smarter.poker/h/AbCd2345"
+        onShared={onShared}
+      />
+    );
+    const copy = screen.getByRole('button', { name: 'Copy Link' });
+    fireEvent.click(copy);
+    fireEvent.click(copy);
+    expect(await screen.findByRole('alert')).toBeVisible();
+    finishFirst();
+    await waitFor(() => expect(onShared).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Link Copied' })).toBeNull();
+  });
+
   it('a short link embeds with ?embed=true, a long one with &embed=true', () => {
     const share = src('src/components/table/ShareHand.tsx');
     expect(share).toContain("const sep = shareUrl.includes('?') ? '&' : '?';");
@@ -494,6 +554,11 @@ describe('a share never sends the long link while the short one is on its way (D
 
   it('a reservation that really failed is the only time the long link is sent', () => {
     render(<ShareHand isOpen onClose={() => {}} hand={hand()} />);
+    // Global popup chrome must not erase the deck scene on this panel.
+    expect(screen.getByRole('dialog', { name: 'Share Hand' })).toHaveAttribute(
+      'data-popup-chassis',
+      'none'
+    );
     const box = screen.getByLabelText('Hand Link') as HTMLInputElement;
     expect(box.value).toContain('/replay?h=');
     expect(box.getAttribute('data-link-state')).toBe('long');

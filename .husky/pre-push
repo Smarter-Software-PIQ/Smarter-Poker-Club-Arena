@@ -1124,6 +1124,22 @@ if [ "$CASH_INPUT_CHANGED" = yes ]; then
   fi
 fi
 
+# WHAT CI WOULD REFUSE IN SECONDS IS REFUSED HERE (2026-12-26): every command of
+# ci.yml's own "Invariant guards" step, and the required security note, judged by
+# the required check's own function. Nineteen of the 24 guards ran only on
+# GitHub, so an agent met them one push at a time. Stops before the suites.
+# Exit 3 (could not tell) is said and is not a refusal: CI still judges it.
+if [ -n "$FILES" ] && [ -f "$CA_TREE_TOP/scripts/ci/first-try-checks.mjs" ]; then
+  CA_FIRST_TRY=0
+  # shellcheck disable=SC2086
+  node "$CA_TREE_TOP/scripts/ci/first-try-checks.mjs" $FILES || CA_FIRST_TRY=$?
+  case "$CA_FIRST_TRY" in
+    0) ;;
+    1) echo "[club-arena pre-push] BLOCKED: CI would refuse this push; see [first try] above."; exit 1 ;;
+    *) echo "[club-arena pre-push] first-try checks could not tell (exit $CA_FIRST_TRY); CI still runs every guard." ;;
+  esac
+fi
+
 # FAST NEW-MIGRATION LAW INVARIANT CHECK (2026-12-02): catch banned dashes,
 # the install-budget cost shape CI's required vitest check refuses (2026-12-08,
 # migration-cost-shape.mjs) and referencing migration-corpus law tests in ~2s
@@ -1442,6 +1458,16 @@ if printf '%s\n' $FILES | grep -qE '^supabase/migrations/[^/]+\.sql$'; then
     if [ -f "$t" ]; then
       case " $CHANGED_TESTS " in *" $t "*) ;; *) CHANGED_TESTS="$CHANGED_TESTS $t" ;; esac
     fi
+  done
+fi
+# RULES THAT READ A FOLDER, FOUND BY WHAT THEY READ (2026-12-26). The three
+# blocks above are lists somebody extended after losing a hosted run to each.
+# The other thousand such rules are found here from the tests themselves: the
+# ones that list a folder holding a changed file, those that refused somebody
+# lately first, inside a time limit; it says aloud how many did not fit (scripts/ci/first-try-checks.mjs).
+if [ -f "$CA_TREE_TOP/scripts/ci/first-try-checks.mjs" ]; then
+  for t in $(node "$CA_TREE_TOP/scripts/ci/first-try-checks.mjs" --folder-rules $FILES); do
+    case " $CHANGED_TESTS " in *" $t "*) ;; *) CHANGED_TESTS="$CHANGED_TESTS $t" ;; esac
   done
 fi
 # A changed test can also be found as a source contract; execute it once.
