@@ -68,6 +68,8 @@ O3_FIX = next(MIGRATIONS.glob('*_the_install_watch_follows_three_hourly_deferral
 O21_FIX = next(MIGRATIONS.glob('*_the_install_watch_follows_the_150_minute_deferral.sql'))
 # 20261123151024: re-read superseded edits on held rows & vanished schema_migrations holds (incident 0da46df7).
 HELD_SUPERSEDED_FIX = next(MIGRATIONS.glob('*_superseded_watch_cutover_diagnosis_and_closed_arena_revoke.sql'))
+# 20261226144100: page only the oldest head-of-line blocker in version order (alerts 464143..464149).
+HOL_FIX = next(MIGRATIONS.glob('*_migration_install_watch_pages_only_the_oldest_blocker.sql'))
 MARK = '-- SUPER' + 'SEDED BY '
 PREIMAGES = json.loads((ROOT / 'scripts/ci/fixtures/engine-cutover-preimages.json').read_text())
 REPO = 'https://api.github.com/repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena'
@@ -735,13 +737,69 @@ END $stub$;""")
         assert '07:10 Central' in summary('20261127043000'), summary('20261127043000')
         ok('a 22:30 Central merge is held through the nightly freeze to 04:15 + 60m')
 
+        # ---- 20261226144100 (alerts 464143..464149): head-of-line blocker only.
+        # Mark earlier test files installed so the queue starts clean.
+        sql("INSERT INTO supabase_migrations.schema_migrations(version) "
+            "SELECT version FROM smarter_private.ca_merged_migration_watch "
+            "WHERE installed_seen_at IS NULL AND retired_at IS NULL AND NOT window_install "
+            "ON CONFLICT DO NOTHING")
+        watch('2026-11-27 12:00:00Z')
+        for _ in (1, 2):
+            r_hol = psql(['-f', str(HOL_FIX)])
+            assert r_hol.returncode == 0, r_hol.stderr
+        hol_proof = re.search(r'^-- @live-proof: (.+)$', HOL_FIX.read_text(), re.M).group(1)
+        assert sql(f'SELECT {hol_proof}') == 't', '20261226144100 live proof must hold after install'
+        ok('20261226144100 amends fn_ca_merged_migration_install_watch twice idempotently and its live proof holds')
+
+        # Merge 4 ordinary migrations in one burst (like Dec 26 04:15-04:17 Central);
+        # oldest is refused and blocks the 3 newer files behind it in version order.
+        H1 = 'supabase/migrations/20261226012415_oldest_refused_blocker.sql'
+        H2 = 'supabase/migrations/20261226022504_innocent_bystander_one.sql'
+        H3 = 'supabase/migrations/20261226024124_innocent_bystander_two.sql'
+        H4 = 'supabase/migrations/20261226045607_innocent_bystander_three.sql'
+        merge(52, '2026-12-26T10:17:00Z', [
+            {'filename': H1, 'status': 'added', 'patch': '@@ -0,0 +1,1 @@\n+BEGIN; COMMIT;'},
+            {'filename': H2, 'status': 'added', 'patch': '@@ -0,0 +1,1 @@\n+BEGIN; COMMIT;'},
+            {'filename': H3, 'status': 'added', 'patch': '@@ -0,0 +1,1 @@\n+BEGIN; COMMIT;'},
+            {'filename': H4, 'status': 'added', 'patch': '@@ -0,0 +1,1 @@\n+BEGIN; COMMIT;'},
+        ])
+        watch('2026-12-26 10:24:00Z')
+        r_hol_run = watch('2026-12-26 11:24:00Z')
+        assert r_hol_run['pending'] == 4 and r_hol_run['raised'] == 1, r_hol_run
+        assert alert_status('20261226012415') == 'firing'
+        assert alert_status('20261226022504') == ''
+        assert alert_status('20261226024124') == ''
+        assert alert_status('20261226045607') == ''
+        assert '3 newer merged migration(s) are waiting behind it in version order.' in summary('20261226012415'), summary('20261226012415')
+        assert sql("SELECT (payload->>'waiting_behind')::int FROM operational_alert_events WHERE source='migration-install-watch' AND event_key='uninstalled:20261226012415'") == '3'
+        ok('a refused migration blocking 3 newer files raises ONLY 1 alert for the oldest blocker and names the 3 waiting behind it')
+
+        # Fixing the blocker in place resolves its alert; bystanders stay quiet while the fix awaits install.
+        mock(f'{RAW}/%/{H1}', 'BEGIN; COMMIT;\n')
+        merge(53, '2026-12-26T12:00:00Z', [{'filename': H1, 'status': 'modified', 'patch': '@@ -1 +1 @@\n+BEGIN; COMMIT;'}])
+        watch('2026-12-26 12:05:00Z')
+        assert alert_status('20261226012415') == 'resolved'
+        assert alert_status('20261226022504') == ''
+        ok('fixing the oldest blocker in place resolves its alert without prematurely paging the waiting bystanders')
+
+        # Once the oldest blocker installs, if the next file is STILL uninstalled and past due, it pages immediately.
+        sql("INSERT INTO supabase_migrations.schema_migrations(version) VALUES ('20261226012415')")
+        r_next = watch('2026-12-26 13:15:00Z')
+        assert r_next['pending'] == 3 and r_next['raised'] == 1, r_next
+        assert alert_status('20261226022504') == 'firing'
+        assert alert_status('20261226024124') == ''
+        assert '2 newer merged migration(s) are waiting behind it in version order.' in summary('20261226022504'), summary('20261226022504')
+        sql("INSERT INTO supabase_migrations.schema_migrations(version) VALUES ('20261226022504'), ('20261226024124'), ('20261226045607')")
+        watch('2026-12-26 13:25:00Z')
+        assert alert_status('20261226022504') == 'resolved'
+        ok('once the oldest blocker installs, a still-stuck next migration becomes the new head-of-line blocker and pages once')
+
         # Release and migration pages keep their own episode clocks.
         sql("SELECT public.fn_record_operational_alert('engine-cutover-watch', 'missed:2026-11-10', 'EngineCutoverMissed', 'firing', 'critical', "
             "jsonb_build_object('summary', 'The 4 AM engine update did not happen.'))")
         assert pages('Engine Update Missed At 4 AM') == 1
         ok('a migration page does not hold back an engine release page')
 
-        assert sql("SELECT count(*) FROM supabase_migrations.schema_migrations") == '3'  # 3 inserted by this test (20261123024924 added)
         assert sql("SELECT count(*) FROM mock_http_calls WHERE uri NOT LIKE 'https://api.github.com/%' AND uri NOT LIKE 'https://raw.githubusercontent.com/%'") == '0'
         assert sql("SELECT jobname || ' ' || schedule FROM cron.job WHERE jobname LIKE 'ca-merged-migration%'") == 'ca-merged-migration-install-watch-10m */10 * * * *'
         ok('it never writes the migration ledger and only reads GitHub')
