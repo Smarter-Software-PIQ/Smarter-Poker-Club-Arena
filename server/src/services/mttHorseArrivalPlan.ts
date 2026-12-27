@@ -101,7 +101,12 @@ export function mttArrivalTarget(
   return lower;
 }
 
-/** A handful at window opening, then an increasingly busy random trickle. */
+/**
+ * Owner December 27, 2026: paid scheduled MTTs open 8 hours ahead with a small
+ * handful (3-5), trickle 1-3 per hour from T-8h to T-3h, 1-5 per hour from
+ * T-3h to T-1h, and build unrestricted to the full opening field in the final
+ * hour (T-1h to T-0). Free entries retain their 24-hour curve.
+ */
 export function mttPrestartArrivalTarget(
   tournamentId: string,
   total: number,
@@ -110,31 +115,62 @@ export function mttPrestartArrivalTarget(
 ): number {
   if (!Number.isSafeInteger(total) || total <= 0 || !Number.isFinite(elapsed) || elapsed < 0)
     return 0;
-  const opening = Math.min(
-    total,
-    free
-      ? Math.ceil(total * (0.6 + arrivalUnit(tournamentId, 'free-opening') * 0.2))
-      : 3 + Math.floor(arrivalUnit(tournamentId, 'regular-opening') * 5)
-  );
-  const remaining = total - opening;
-  if (!free) {
-    // One random instant in each equal time slice. Unlike a convex curve,
-    // this keeps the opening handful from sitting unchanged for many minutes.
-    const progress = Math.min(1, elapsed);
-    let arrived = 0;
-    while (arrived < remaining) {
-      const instant =
-        (arrived + arrivalUnit(tournamentId, `regular-prestart-entry:${arrived}`)) / remaining;
-      if (instant > progress) break;
-      arrived++;
-    }
-    return opening + arrived;
+  if (free) {
+    const opening = Math.min(
+      total,
+      Math.ceil(total * (0.6 + arrivalUnit(tournamentId, 'free-opening') * 0.2))
+    );
+    const remaining = total - opening;
+    const exponent = 1.6 + arrivalUnit(tournamentId, 'free-prestart-shape') * 0.6;
+    return (
+      opening +
+      mttArrivalTarget(tournamentId, 'prestart', remaining, Math.min(1, elapsed) ** exponent)
+    );
   }
-  const exponent = 1.6 + arrivalUnit(tournamentId, 'free-prestart-shape') * 0.6;
-  return (
-    opening +
-    mttArrivalTarget(tournamentId, 'prestart', remaining, Math.min(1, elapsed) ** exponent)
-  );
+  const opening = Math.min(total, 3 + Math.floor(arrivalUnit(tournamentId, 'regular-opening') * 3));
+  const hoursElapsed = Math.min(8, Math.max(0, elapsed * 8));
+  let plannedBeforeFinal = opening;
+  let arrived = opening;
+  // T-8h to T-3h (hours 0..4): 1-3 more horses per hour at random instants.
+  for (let h = 0; h < 5; h++) {
+    const perHour = 1 + Math.floor(arrivalUnit(tournamentId, `regular-early-hour:${h}`) * 3);
+    const budget = Math.min(perHour, Math.max(0, total - plannedBeforeFinal));
+    plannedBeforeFinal += budget;
+    if (hoursElapsed >= h + 1) {
+      arrived += budget;
+    } else if (hoursElapsed > h && budget > 0) {
+      const hourProgress = hoursElapsed - h;
+      for (let i = 0; i < budget; i++) {
+        const instant = (i + arrivalUnit(tournamentId, `regular-early-entry:${h}:${i}`)) / budget;
+        if (instant <= hourProgress) arrived++;
+      }
+    }
+  }
+  // T-3h to T-1h (hours 5..6): 1-5 more horses per hour at random instants.
+  for (let h = 5; h < 7; h++) {
+    const perHour = 1 + Math.floor(arrivalUnit(tournamentId, `regular-mid-hour:${h}`) * 5);
+    const budget = Math.min(perHour, Math.max(0, total - plannedBeforeFinal));
+    plannedBeforeFinal += budget;
+    if (hoursElapsed >= h + 1) {
+      arrived += budget;
+    } else if (hoursElapsed > h && budget > 0) {
+      const hourProgress = hoursElapsed - h;
+      for (let i = 0; i < budget; i++) {
+        const instant = (i + arrivalUnit(tournamentId, `regular-mid-entry:${h}:${i}`)) / budget;
+        if (instant <= hourProgress) arrived++;
+      }
+    }
+  }
+  // T-1h to T-0 (hour 7..8): unrestricted ramp to the full opening field.
+  const finalRemaining = Math.max(0, total - plannedBeforeFinal);
+  if (finalRemaining > 0 && hoursElapsed > 7) {
+    const finalProgress = Math.min(1, hoursElapsed - 7);
+    for (let i = 0; i < finalRemaining; i++) {
+      const instant = (i + arrivalUnit(tournamentId, `regular-final-entry:${i}`)) / finalRemaining;
+      if (instant <= finalProgress) arrived++;
+    }
+  }
+  return Math.min(total, arrived);
 }
 
 /** Stored schedules use JSON text and durationMinutes; legacy ladders use seconds. */
