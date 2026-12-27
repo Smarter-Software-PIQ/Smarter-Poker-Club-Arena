@@ -145,6 +145,8 @@ export interface CommunityCardsProps {
    * reveal - identical to what every non-squeezing seat sees.
    */
   squeezeEligible?: boolean;
+  /** An authoritative result or exact zero arrived before the hold ended. */
+  revealRiverNow?: boolean;
   /** How many times this hand is being run. 1 (default) is the only value that squeezes. */
   runs?: number;
   /**
@@ -664,6 +666,7 @@ function CommunityCardsComponent({
   playSounds = true,
   slowReveal = false,
   squeezeEligible = false,
+  revealRiverNow = false,
   runs = 1,
   onSqueezeHold,
   tableId,
@@ -1072,6 +1075,14 @@ function CommunityCardsComponent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleCount, slowReveal, newlyDealtIndices]);
 
+  // Insurance can deliver the result before the ordinary river deadline.
+  // Reuse the interrupt path so the face, sound and equity all release once,
+  // before paint, including a late exact zero during a pointer hold.
+  useLayoutEffect(() => {
+    if (revealRiverNow && visibleCount === 5 && holdingRef.current)
+      cancelActiveSqueeze('river-result');
+  }, [revealRiverNow, visibleCount]);
+
   // RIVER SQUEEZE 2026-09-04 (spec 66): a table that leaves the screen mid
   // squeeze renders its final card; nothing half-flipped is ever left behind.
   useEffect(() => {
@@ -1479,6 +1490,7 @@ export const CommunityCards = memo(CommunityCardsComponent, (prev, next) => {
   // VIP ALL-IN SQUEEZE 2026-09-05: the viewer's right and the run count feed
   // the engine's decision for the NEXT street; the hold callback is read
   // through a ref and needs no invalidation.
+  if (prev.revealRiverNow !== next.revealRiverNow) return false;
   if (prev.squeezeEligible !== next.squeezeEligible) return false;
   if (prev.runs !== next.runs) return false;
   // RIVER SQUEEZE 2026-09-04: identity and focus feed the engine's decision.
