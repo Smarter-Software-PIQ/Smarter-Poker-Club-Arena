@@ -41,13 +41,23 @@ export function handReviewAwardsFixture() {
       'import.meta.env':
         '{"DEV":false,"BASE_URL":"/","VITE_NATIVE":"0","VITE_SUPABASE_URL":"https://fixture.invalid","VITE_SUPABASE_ANON_KEY":"fixture"}',
     },
-    external: ['/assets/*', '/fonts/*', 'https://*', '@capacitor/haptics'],
+    external: [
+      '/images/*',
+      '/rewards/*',
+      '/assets/*',
+      '/fonts/*',
+      'https://*',
+      '@capacitor/haptics',
+    ],
     plugins: [
       {
         name: 'no-account-io',
         setup(b) {
           b.onResolve({ filter: /useAuthUser$/ }, () => ({ path: 'auth', namespace: 'fixture' }));
-          b.onResolve({ filter: /\/SoundService$/ }, () => ({ path: 'sound', namespace: 'fixture' }));
+          b.onResolve({ filter: /\/SoundService$/ }, () => ({
+            path: 'sound',
+            namespace: 'fixture',
+          }));
           b.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({
             contents:
               path === 'auth'
@@ -60,7 +70,11 @@ export function handReviewAwardsFixture() {
     logLevel: 'silent',
   }).then((result) => ({
     javascript: result.outputFiles.find((f) => f.path.endsWith('.js')).text,
-    assets: Object.fromEntries(result.outputFiles.filter((f) => f.path.includes('/table-art/')).map((f) => [f.path.slice(f.path.lastIndexOf('/table-art/')), Buffer.from(f.contents)])),
+    assets: Object.fromEntries(
+      result.outputFiles
+        .filter((f) => f.path.includes('/table-art/'))
+        .map((f) => [f.path.slice(f.path.lastIndexOf('/table-art/')), Buffer.from(f.contents)])
+    ),
     css: result.outputFiles.find((f) => f.path.endsWith('.css')).text,
   })));
 }
