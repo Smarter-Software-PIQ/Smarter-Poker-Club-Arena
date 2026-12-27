@@ -1150,6 +1150,108 @@ describe('screened feed is the only listing the client may show or start', () =>
     }
   });
 
+  it('sends a reused first-party device id on start and launch, and names automation', async () => {
+    const offer = makeOffer({
+      id: 'offerwallgg:install-77',
+      title: 'Puzzle King',
+      clickUrl: 'https://offerwall.gg/click/install-77',
+    });
+    const headersOf = (call: unknown) =>
+      ((call as [string, RequestInit])[1].headers ?? {}) as Record<string, string>;
+    Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => false });
+    const first = listedFetch([offer], async (url) => {
+      if (url.startsWith(OFFERWALL_LAUNCH_PATH)) {
+        return new Response(JSON.stringify({ ok: true, mode: 'frame', frameUrl: offer.clickUrl }));
+      }
+      return new Response(JSON.stringify({ ok: true }));
+    });
+    await recordMicroTaskStart(offer, 'tok', first as unknown as typeof fetch);
+    const startHeaders = headersOf(first.mock.calls[0]);
+    expect(startHeaders['X-Sp-Device']).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(startHeaders['X-Sp-Webdriver']).toBeUndefined();
+    expect(window.localStorage.getItem('sp-mt-device')).toBe(startHeaders['X-Sp-Device']);
+
+    const second = listedFetch([offer], async (url) => {
+      if (url.startsWith(OFFERWALL_LAUNCH_PATH)) {
+        return new Response(JSON.stringify({ ok: true, mode: 'frame', frameUrl: offer.clickUrl }));
+      }
+      return new Response(JSON.stringify({ ok: true }));
+    });
+    expect(
+      await launchPartnerMicroTask(offer, { fetchImpl: second as unknown as typeof fetch })
+    ).toMatchObject({ mode: 'frame' });
+    const launchCall = second.mock.calls.find(([url]) =>
+      String(url).startsWith(OFFERWALL_LAUNCH_PATH)
+    );
+    const activityCall = second.mock.calls.find(([url]) =>
+      String(url).startsWith(OFFERWALL_ACTIVITY_PATH)
+    );
+    expect(headersOf(launchCall)['X-Sp-Device']).toBe(startHeaders['X-Sp-Device']);
+    expect(headersOf(activityCall)['X-Sp-Device']).toBe(startHeaders['X-Sp-Device']);
+
+    Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => true });
+    const automated = vi.fn(async () => new Response(JSON.stringify({ ok: true })));
+    await recordMicroTaskStart(offer, 'tok', automated as unknown as typeof fetch);
+    expect(headersOf(automated.mock.calls[0])['X-Sp-Webdriver']).toBe('1');
+    expect(headersOf(automated.mock.calls[0])['X-Sp-Device']).toBe(startHeaders['X-Sp-Device']);
+    Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => false });
+  });
+
+  it('surfaces a fraud block from activity and never starts the partner task', async () => {
+    const offer = makeOffer({
+      id: 'offerwallgg:install-77',
+      title: 'Puzzle King',
+      clickUrl: 'https://offerwall.gg/click/install-77',
+    });
+    const said = 'This Device Cannot Start Micro Tasks Right Now.';
+    const blocked = listedFetch([offer], async (url) => {
+      if (url.startsWith(OFFERWALL_LAUNCH_PATH)) {
+        return new Response(JSON.stringify({ ok: true, mode: 'frame', frameUrl: offer.clickUrl }));
+      }
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          code: 'micro_task_fraud_blocked',
+          error: said,
+          reasons: ['device'],
+        }),
+        { status: 403 }
+      );
+    });
+    expect(
+      await launchPartnerMicroTask(offer, {
+        userId: 'player-1',
+        fetchImpl: blocked as unknown as typeof fetch,
+      })
+    ).toEqual({ mode: 'refused', error: said });
+    expect(
+      blocked.mock.calls.some(([url]) => String(url).startsWith(OFFERWALL_ACTIVITY_PATH))
+    ).toBe(true);
+    expect(window.localStorage.getItem('smarter_kings_started_micro_tasks:player-1')).toBeNull();
+
+    const launchBlocked = listedFetch(
+      [offer],
+      async () =>
+        new Response(
+          JSON.stringify({
+            ok: false,
+            code: 'micro_task_fraud_blocked',
+            error: said,
+            reasons: ['webdriver'],
+          }),
+          { status: 403 }
+        )
+    );
+    expect(
+      await launchPartnerMicroTask(offer, {
+        fetchImpl: launchBlocked as unknown as typeof fetch,
+      })
+    ).toEqual({ mode: 'refused', error: said });
+    expect(
+      launchBlocked.mock.calls.some(([url]) => String(url).startsWith(OFFERWALL_ACTIVITY_PATH))
+    ).toBe(false);
+  });
+
   it('refuses a blocked iframe and never starts from a cached rejected offer', async () => {
     const offer = makeOffer({
       id: 'offerwallgg:install-77',

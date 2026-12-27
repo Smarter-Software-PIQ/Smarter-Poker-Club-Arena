@@ -74,6 +74,7 @@ import {
   readEarnFeedBundle,
   newerTasks,
   readLocalStartedMicroTasks,
+  launchPartnerMicroTask,
   recordMicroTaskStart,
   rememberStartedMicroTask,
   submitMicroTaskRating,
@@ -139,11 +140,58 @@ it('never tells the server what a task pays, and hands its signature back', asyn
   const [offer] = readEarnFeedBundle({ offers: [{ ...task, listingProof: '240.abc' }] }).offers;
   const fetchImpl = vi.fn(async () => new Response('{}'));
   await recordMicroTaskStart(offer, 't', fetchImpl as unknown as typeof fetch);
-  const sent = JSON.parse(
-    (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string
-  );
+  const started = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+  const sent = JSON.parse(started[1].body as string);
   expect(sent.listingProof).toBe('240.abc');
   expect(Object.keys(sent).join()).not.toMatch(/diamonds|payout|minutes/i);
+  const startHeaders = started[1].headers as Record<string, string>;
+  expect(startHeaders['X-Sp-Device']).toBeTruthy();
+  expect(localStorage.getItem('sp-mt-device')).toBe(startHeaders['X-Sp-Device']);
+});
+
+it('shows the server words when a start is refused as fraud, and never opens the partner', async () => {
+  const [offer] = readEarnFeedBundle({ offers: [task] }).offers;
+  const said = 'This Device Cannot Start Micro Tasks Right Now.';
+  const fetchImpl = vi.fn(async (input: RequestInfo) => {
+    const url = String(input);
+    if (url.startsWith('/api/offerwall/feed')) {
+      return new Response(JSON.stringify({ offers: [task] }));
+    }
+    if (url.startsWith('/api/offerwall/earn-consent')) {
+      return new Response(
+        JSON.stringify({
+          diamondsTermsAccepted: true,
+          surveyMatchOptIn: false,
+          privacyAccepted: true,
+          storeSafe: false,
+        })
+      );
+    }
+    if (url.startsWith('/api/offerwall/launch')) {
+      return new Response(JSON.stringify({ ok: true, mode: 'frame', frameUrl: task.clickUrl }));
+    }
+    return new Response(
+      JSON.stringify({
+        ok: false,
+        code: 'micro_task_fraud_blocked',
+        error: said,
+        reasons: ['device'],
+      }),
+      { status: 403 }
+    );
+  });
+  expect(
+    await launchPartnerMicroTask(offer, {
+      userId: 'me',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+  ).toEqual({ mode: 'refused', error: said });
+  const launch = fetchImpl.mock.calls.find(([url]) =>
+    String(url).startsWith('/api/offerwall/launch')
+  );
+  expect((launch?.[1] as RequestInit).headers).toEqual(
+    expect.objectContaining({ 'X-Sp-Device': localStorage.getItem('sp-mt-device') })
+  );
 });
 
 it('takes the server at its word on a missing-Diamonds claim, and never offers one on our survey', () => {
