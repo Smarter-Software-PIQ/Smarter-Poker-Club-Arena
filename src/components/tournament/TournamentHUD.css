@@ -1,5 +1,5 @@
 /* Dan, December 15: the complete painted tracker is one action-button high.
-   Safe-area space stays outside the artwork. One static reserve owns felt,
+   The inset separates the actions from the bottom-aligned tracker. One static reserve owns felt,
    actions and dock; only the user's explicit collapse preference changes it. */
 .table-page--tournament {
   --sp-tdock-safe: var(--sp-bar-inset, env(safe-area-inset-bottom, 0px));
@@ -77,7 +77,7 @@
   isolation: isolate;
   left: 0;
   right: 0;
-  bottom: var(--sp-tdock-safe, env(safe-area-inset-bottom, 0px));
+  bottom: 0;
   z-index: 101;
   width: min(calc(100% - 12px), 760px);
   height: calc(var(--sp-tdock-now, 70px) - var(--sp-tdock-safe, 0px));

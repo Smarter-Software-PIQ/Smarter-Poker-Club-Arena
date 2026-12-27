@@ -302,40 +302,35 @@ export function rebuysOpen(nowMs: number, startMs: number, cfg: FreeBuyConfig): 
 /* Horse behaviour                                                     */
 /* ------------------------------------------------------------------ */
 
-/** THE OWNER'S ADD-ON RULE (Dan, October 25, 2026, verbatim): "EVERY HORSE,
- * IF THEY ARE IN THE TOURNAMENT, AND HAVE THE CHIPS AVAILABLE TO ADD ON, SHOULD
- * 100% BE ADDING ON IN EVERY SINGLE TOURNAMENT IF THEY ARE STILL HAVE THERE
- * SEAT!" So the participation rate is 1: every seated Horse is offered the
- * add-on, and the canonical purchase RPC (fn_ca_process_tournament_chip_purchase
- * _money_v1) refuses a Horse with no live seat ("No Live Seat ... No Charge Is
- * Made") or without the chips ("Insufficient club chips"), so "has the chips"
- * and "still has the seat" are enforced where the money moves.
- *
- * History. PR #8408 (October 27) set this to 0.74, citing "The owner requested
- * a 74% random chance instead"; no owner quote for a 74% rate was ever found in
- * the repository or the owner's chats. Measured November 29 - December 13 in
- * paid events: 15,241 add-on chances, 11,296 taken (0.741), 3,945 not taken,
- * 3,943 of them declined by the 74% draw although every one had the chips
- * (lowest wallet 286 against an add-on of about 110). The only later owner ruling
- * on add-ons is November 4 (Midway Free Buys, 90%, below). Lane lead-20 ruling
- * December 14, 2026: the October 25 rule is restored for every event that is
- * not a Midway Free Buy. The per-horse/event hash below is kept so a Midway
- * Free Buy's 90% choice is stable across repeat offers and engine restarts. */
+/** THE OWNER'S ADD-ON RULE (Dan, December 26, 2026, verbatim): "not every horse
+ * is supposed to take the add on, only 80% of them are...  in the 100 chip
+ * mystery bounty 100% of the horses in the field took the add on. CHANGE IT SO
+ * ONLY 80% OF THE HORSES AT RANDOM TAKE THE ADD ON." This supersedes his
+ * October 25 rule that every seated, funded Horse adds on. Each Horse is drawn
+ * by a hash of (horse, event): a fresh random 80% in every event, and the same
+ * answer on every repeat offer and after an engine restart, so a Horse that
+ * passed is never asked again until it says yes. The canonical purchase RPC
+ * (fn_ca_process_tournament_chip_purchase_money_v1) still refuses a Horse with
+ * no live seat or without the chips. */
 export const HORSE_ADDON_IMMEDIATE_RATE = 0.35;
-export const HORSE_ADDON_PARTICIPATION_RATE = 1;
+export const HORSE_ADDON_PARTICIPATION_RATE = 0.8;
 
 /** Owner rule 2026-11-04: in the Midway Union's daily Free Buys that offer an
  * add-on (Morning 08:30, Prime Time 20:30) horses take it at a 90% clip. Every
- * other event follows the October 25 rule above: every seated, funded Horse. */
+ * other event follows the December 26 rule above: 80%. */
 export const MIDWAY_FREE_BUY_HORSE_ADDON_RATE = 0.9;
 
 /** The participation rate for a tournament row (the manager's cached row). */
 export function horseAddOnRateFor(row: Record<string, unknown> | null | undefined): number {
-  // Owner 2026-11-13: every horse in an event whose guarantee is still short adds on.
-  if (row && guaranteeShortNow(typeof row.id === 'string' ? row.id : null)) return 1;
-  return row && isMidwayFreeBuy(row)
-    ? MIDWAY_FREE_BUY_HORSE_ADDON_RATE
-    : HORSE_ADDON_PARTICIPATION_RATE;
+  // 80% holds even while a paid event's guarantee is short (owner 2026-12-26,
+  // "ONLY 80%"): the short mark outlives the cover it asked for by up to five
+  // minutes, long enough to send every horse at the break. Entrants and rebuys
+  // cover a short guarantee, and their forecast counts add-ons below 80%.
+  if (!row || !isMidwayFreeBuy(row)) return HORSE_ADDON_PARTICIPATION_RATE;
+  // Owner 2026-11-13: a Midway Free Buy whose guarantee is still short lifts all.
+  return guaranteeShortNow(typeof row.id === 'string' ? row.id : null)
+    ? 1
+    : MIDWAY_FREE_BUY_HORSE_ADDON_RATE;
 }
 
 export function horseTakesAddOn(
@@ -353,8 +348,8 @@ export function horseAddsOnImmediately(horseId: string, eventId: string): boolea
 export type AddOnTiming = 'immediate' | 'at_break' | 'busted_before_break' | 'declined';
 
 /**
- * When this horse takes its add-on. Outside a Midway Free Buy every Horse
- * takes it (rate 1); a Midway Free Buy keeps its stable 90% cohort. Busted entries
+ * When this horse takes its add-on. Outside a Midway Free Buy a stable 80%
+ * cohort takes it; a Midway Free Buy keeps its stable 90% cohort. Busted entries
  * cannot buy chips, and the canonical purchase RPC still owns funding checks.
  */
 export function horseAddOnTiming(
