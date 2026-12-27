@@ -325,6 +325,18 @@ describe('the felt reserves stay fixed through hand and action states', () => {
     expect(
       declarationsOf('--sp-table-top').filter((d) => d.selector === desktopRingSelector)
     ).toEqual([{ selector: desktopRingSelector, value: crownReserve }]);
+    // Heads-up SNG capacity is fixed on entry. Only these two static
+    // reserves may use that selector, never a hand or action state.
+    const headsUpSelector = ".table-page.table-page--short-match[data-seats='2'] .table-container";
+    const headsUpReserves = new Map([
+      ['--sp-table-top', 'calc(var(--sp-page-inset-top) + clamp(76px, 23vw, 116px))'],
+      ['--sp-hero-clear', 'clamp(56px, 16vw, 86px)'],
+    ]);
+    for (const [prop, value] of headsUpReserves) {
+      expect(declarationsOf(prop).filter((d) => d.selector === headsUpSelector)).toEqual([
+        { selector: headsUpSelector, value },
+      ]);
+    }
     const sixSeatSelector = ".table-page[data-seats='6'] .table-container";
     const sixSeatReserves = [
       '64px',
@@ -349,6 +361,7 @@ describe('the felt reserves stay fixed through hand and action states', () => {
           d.selector === desktopRingSelector &&
           d.value === crownReserve;
         if (
+          !(d.selector === headsUpSelector && headsUpReserves.get(prop) === d.value) &&
           !fixedDesktopRing &&
           !fixedShortRing &&
           !observerUsesSeatedRow &&
