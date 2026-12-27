@@ -19,8 +19,8 @@
   background:
     url('/assets/club-buttons/wallets/wallet-mark-v1.svg') 6% center / 23% auto no-repeat,
     radial-gradient(ellipse at left, #104479, #03132c 77%);
-  outline: 1px solid #3286cb;
-  outline-offset: -1px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   border-radius: 10px;
   box-shadow: none;
   color: #edf2f6;

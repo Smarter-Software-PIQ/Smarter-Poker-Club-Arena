@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 734 949" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="navy" x2="0" y2="1"><stop stop-color="#164780"/><stop offset="1" stop-color="#06182e"/></linearGradient>
+    <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#147dfa"/><stop offset=".52" stop-color="#074eb5"/><stop offset="1" stop-color="#062e77"/></linearGradient>
+  </defs>
+  <path d="M44 267L690 267" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M44 543L690 543" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M44 738L690 738" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M253 300L253 515" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M479 300L479 515" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M367 572L367 710" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <text x="95" y="351" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="20">GAME</text>
+  <text x="190" y="351" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="20">BUY-IN</text>
+  <text x="540" y="351" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="18">ENTRIES</text>
+  <text x="645" y="351" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="20">STACK</text>
+  <text x="185" y="613" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="23">BLINDS</text>
+  <text x="545" y="613" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="23">FORMAT</text>
+</svg>

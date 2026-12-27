@@ -533,8 +533,8 @@
   box-sizing: border-box;
   border: 10px solid transparent;
   border-radius: 8px;
-  outline: 1px solid #3586c9;
-  outline-offset: -1px;
+  outline: 2px solid #a3b2be;
+  outline-offset: -2px;
   padding: 6px 8px;
   min-width: 0;
   background: linear-gradient(155deg, #103a68, #051935 70%);

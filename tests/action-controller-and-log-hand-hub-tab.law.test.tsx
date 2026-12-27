@@ -74,7 +74,7 @@ describe('action controller geometry and logged-hand hub-tab law (2026-12-13)', 
       /\.action-panel\[data-controller-color\] \.action-btn\s*\{[\s\S]*?border-radius:\s*0;/
     );
     expect(css).toMatch(
-      /\.action-panel\[data-controller-color\] \.action-btn::before\s*\{[^}]*box-shadow:\s*inset 0 0 0 1px #3586c9;[^}]*border-radius:\s*8px;/
+      /\.action-panel\[data-controller-color\] \.action-btn::before\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px #a3b2be;[^}]*border-radius:\s*8px;/
     );
 
     // Full-box clickable +/- buttons with dead-center large typography and no dark shadow box on disabled

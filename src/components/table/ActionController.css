@@ -3,7 +3,7 @@
   position: absolute;
   inset: 0;
   background: linear-gradient(145deg, #0c2b4d, #03132c 68%);
-  border: 1px solid #3586c9;
+  border: 2px solid #a3b2be;
   border-radius: 10px;
   pointer-events: none;
   filter: var(--controller-filter, none);
@@ -328,7 +328,7 @@
   inset: 0;
   z-index: -1;
   background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
-  box-shadow: inset 0 0 0 1px #3586c9;
+  box-shadow: inset 0 0 0 2px #a3b2be;
   border-radius: 8px;
   filter: var(--controller-filter, none);
 }
@@ -355,7 +355,7 @@
   z-index: -1;
   pointer-events: none;
   background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
-  box-shadow: inset 0 0 0 1px #3586c9;
+  box-shadow: inset 0 0 0 2px #a3b2be;
   border-radius: 8px;
   filter: var(--controller-filter, none);
 }
@@ -455,7 +455,7 @@
   inset: 0;
   z-index: -1;
   background: linear-gradient(180deg, #1578e2, #004ab6 56%, #043b89);
-  box-shadow: inset 0 0 0 1px #3586c9;
+  box-shadow: inset 0 0 0 2px #a3b2be;
   border-radius: 8px;
   filter: hue-rotate(130deg);
 }
