@@ -33,7 +33,7 @@ BEGIN
   CREATE TRIGGER probe_vacated AFTER UPDATE OF left_at ON probe_seat
     FOR EACH ROW EXECUTE FUNCTION public.trg_fn_close_session_when_seat_vacated();
   INSERT INTO probe_seat VALUES (gen_random_uuid(), gen_random_uuid(), 10, NULL);
-  UPDATE probe_seat SET left_at = now();
+  UPDATE probe_seat SET left_at = now() WHERE left_at IS NULL;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
