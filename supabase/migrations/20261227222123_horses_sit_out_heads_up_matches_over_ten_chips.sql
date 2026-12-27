@@ -128,15 +128,15 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_seat_horse_in_seat_first_game(uuid,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_seat_horse_in_seat_first_game(uuid,uuid) TO service_role;
 
--- The new body runs once and is undone: any heads-up game over 10, finished
--- ones included, answers the refusal before any lock. A copy that holds no such
+-- The new body runs once and is undone: an open heads-up game over 10
+-- answers the refusal before any lock. A copy that holds no such
 -- game has nothing to ask the door about.
 -- @probe-for: public.fn_seat_horse_in_seat_first_game
 DO $probe$
 DECLARE v_game uuid; v_answer jsonb;
 BEGIN
   SELECT t.id INTO v_game FROM public.tournaments t
-   WHERE t.max_players=2
+   WHERE t.status='REGISTERING' AND t.max_players=2
      AND COALESCE(t.buy_in_amount,0)+COALESCE(t.buy_in_fee,0)>10 LIMIT 1;
   IF v_game IS NOT NULL THEN
     v_answer:=public.fn_seat_horse_in_seat_first_game(v_game,gen_random_uuid());
