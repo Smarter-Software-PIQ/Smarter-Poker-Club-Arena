@@ -8,7 +8,11 @@
  */
 type Step = Record<string, any>;
 export const SECOND_TRY = 'Check out once more when the first try did not finish';
-export const [FIRST_LIMIT, SECOND_LIMIT] = [3, 5];
+/** Minutes for the first try and the second. The engine release fetches the whole history: 4 and 6. */
+export const LIMITS = [
+  [3, 5],
+  [4, 6],
+];
 
 /** Jobs whose own limit left no room for a second try; each gained eight minutes. */
 export const GAINED_EIGHT = [
@@ -37,6 +41,17 @@ export const GAINED_EIGHT = [
   'record-production-check-outcomes',
 ];
 
+/** The same for the four engine release workflows; each gained ten. */
+export const GAINED_TEN = [
+  'selection',
+  'cutover-outcome-record',
+  'withdraw-waiting-release',
+  'preflight',
+  'correlate-cutover-spectator',
+  'engine-doors',
+  'record-receipt',
+];
+
 export const isCheckout = (step?: Step) =>
   String(step?.uses ?? '').startsWith('actions/checkout@') ||
   String(step?.uses ?? '') === 'actions/checkout';
@@ -48,13 +63,14 @@ export function isSecondTryOf(first?: Step, second?: Step) {
   return (
     Boolean(first.id) &&
     first['continue-on-error'] === true &&
-    first['timeout-minutes'] === FIRST_LIMIT &&
     second.name === SECOND_TRY &&
     second.uses === first.uses &&
     JSON.stringify(second.with) === JSON.stringify(first.with) &&
     JSON.stringify(second.env) === JSON.stringify(first.env) &&
     second['continue-on-error'] === undefined &&
-    second['timeout-minutes'] === SECOND_LIMIT &&
+    LIMITS.some(
+      ([one, two]) => first['timeout-minutes'] === one && second['timeout-minutes'] === two
+    ) &&
     second.if === (first.if ? `(${unwrapped(first.if)}) && ${when}` : when)
   );
 }
@@ -68,17 +84,33 @@ export function checkedOutOnce<T>(workflow: T): T {
   const copy = structuredClone(workflow) as any;
   for (const [key, job] of Object.entries<any>(copy.jobs ?? {})) {
     let folded = false;
+    let release = false;
     for (let i = 0; i < (job.steps?.length ?? 0); i++) {
       if (!isSecondTryOf(job.steps[i], job.steps[i + 1])) continue;
       const first = job.steps[i];
-      delete first.id;
+      release = first['timeout-minutes'] === 4;
+      if (first.id === 'source') delete first.id;
       delete first['continue-on-error'];
-      first['timeout-minutes'] = 10;
+      if (release) delete first['timeout-minutes'];
+      else first['timeout-minutes'] = 10;
       if (first.name === 'Check out the code') delete first.name;
       job.steps.splice(i + 1, 1);
       folded = true;
     }
-    if (folded && GAINED_EIGHT.includes(key)) job['timeout-minutes'] -= 8;
+    if (folded && !release && GAINED_EIGHT.includes(key)) job['timeout-minutes'] -= 8;
+    if (folded && release && GAINED_TEN.includes(key)) job['timeout-minutes'] -= 10;
   }
   return copy;
 }
+
+/** The same for a test that reads a job as text: a pair of downloads leaves one plain checkout. */
+export const checkedOutOnceText = (text: string) =>
+  text
+    .replace(
+      /^ {6}- name: Check out once more when the first try did not finish\n(?: {8}.*\n| *\n)+/gm,
+      ''
+    )
+    .replace(
+      /^ {8}continue-on-error: true\n {8}timeout-minutes: [34]\n(?= {8}uses: actions\/checkout@)/gm,
+      ''
+    );
