@@ -34,6 +34,7 @@ on:
       - scripts/ci/fixtures/rebuy-off-tournament-row/**
       - scripts/ci/fixtures/remaining-tournament-row-locks/**
       - scripts/ci/test-money-has-its-own-lane.py
+      - supabase/migrations/20261226222605_a_rule_that_runs_at_commit_has_its_own_rights.sql
       - supabase/migrations/20261226172507_*.sql
       - scripts/ci/test-rebuy-never-pauses-the-tournament.py
       - scripts/ci/test-a-late-purchase-is-charged-once.py

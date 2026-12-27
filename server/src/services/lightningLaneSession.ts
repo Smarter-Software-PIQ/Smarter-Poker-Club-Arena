@@ -471,7 +471,13 @@ function createSharedPgLane<
         return null;
       }
       unknown++;
-      safeLog(`[${cfg.tag}] ${fn} outcome unknown; reported as a transport failure`);
+      // The reason, never the values: a SQLSTATE is five characters, and our own words are fixed.
+      const why = hasSqlState(error)
+        ? `database code ${(error as { code: string }).code}`
+        : error instanceof Error && /^lane_[a-z_]+$/.test(error.message)
+          ? error.message
+          : 'connection lost';
+      safeLog(`[${cfg.tag}] ${fn} outcome unknown (${why}); reported as a transport failure`);
       return { data: null, error: cfg.unknownErr } as TResult;
     } finally {
       admitted = false;
