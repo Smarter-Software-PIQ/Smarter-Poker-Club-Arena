@@ -76,7 +76,7 @@ DECLARE
   v_has_conv boolean := to_regclass('public.social_conversations') IS NOT NULL
                         AND to_regclass('public.social_conversation_participants') IS NOT NULL;
   v_has_blocked boolean := to_regclass('public.messenger_blocked') IS NOT NULL;
-  v_has_send_once boolean := to_regprocedure('public.fn_send_message_once(uuid,uuid,uuid,text,text,jsonb)') IS NOT NULL;
+  v_has_send_once boolean;
   v_has_notif_actor boolean;
   v_has_notif_is_read boolean;
   v_has_push_mirror boolean;
@@ -140,6 +140,15 @@ BEGIN
 
   v_amount_txt := regexp_replace(to_char(k.amount, 'FM999999999990.00'), '\.00$', '');
   v_when_txt := to_char(k.created_at AT TIME ZONE 'America/Chicago', 'Mon FMDD, FMHH12:MI AM') || ' Chicago';
+
+  SELECT EXISTS (
+    SELECT 1
+      FROM pg_proc p
+      JOIN pg_namespace ns ON ns.oid = p.pronamespace
+     WHERE ns.nspname = 'public'
+       AND p.proname = 'fn_send_message_once'
+       AND p.pronargs = 6
+  ) INTO v_has_send_once;
 
   SELECT EXISTS (
     SELECT 1 FROM information_schema.columns
@@ -254,9 +263,9 @@ BEGIN
             OR (b.blocker_id = v_sender AND b.blocked_id = rec.user_id)
       ) THEN
         IF v_has_send_once AND v_has_conv THEN
-          EXECUTE 'SELECT public.fn_send_message_once($1, $2, $3, $4, $5, $6)'
-            INTO v_send
-            USING v_conv, v_sender, v_req, v_dm_body, 'system'::text, v_meta;
+          v_send := public.fn_send_message_once(
+            v_conv, v_sender, v_req, v_dm_body, 'system'::text, v_meta
+          );
           v_msg_id := (v_send->>'message_id')::uuid;
         ELSIF to_regclass('public.social_messages') IS NOT NULL THEN
           SELECT m.id INTO v_msg_id
