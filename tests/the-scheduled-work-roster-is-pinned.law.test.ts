@@ -242,8 +242,8 @@ describe('the scheduled-work roster is pinned', () => {
     expect(Number(headerValue('retained-inactive'))).toBe(RETAINED_INACTIVE);
   });
 
-  it('212 total is 210 active plus the two rows cron.job keeps inactive', () => {
-    expect(TOTAL_JOBS).toBe(212);
+  it('213 total is 211 active plus the two rows cron.job keeps inactive', () => {
+    expect(TOTAL_JOBS).toBe(213);
     // The two bust sweeps 20260910073355 restored disabled are both of them
     // again: union-weekly-rakeback-close was the third until 20261003101805
     // re-armed jobid 272, and it is now an ACTIVE row of the body instead.
