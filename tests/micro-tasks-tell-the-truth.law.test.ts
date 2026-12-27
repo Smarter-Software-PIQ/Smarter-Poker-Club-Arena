@@ -107,6 +107,20 @@ describe('LAW: Micro Tasks tell the truth', () => {
     }
   });
 
+  it('sends the first-party device id on every start and launch, and never ignores a fraud block', () => {
+    expect(feed).toContain("MICRO_TASK_DEVICE_STORAGE_KEY = 'sp-mt-device'");
+    expect(feed).toContain("'X-Sp-Device'");
+    expect(feed).toContain("'X-Sp-Webdriver'");
+    expect(feed).toContain('micro_task_fraud_blocked');
+    expect(feed).toContain('navigator.webdriver === true');
+    // Both start (activity) and launch must carry the same headers.
+    expect(feed.match(/\.\.\.microTaskFraudHeaders\(\)/g)).toHaveLength(2);
+    expect(feed).toContain('payload.code === MICRO_TASK_FRAUD_BLOCKED');
+    expect(feed).toContain(
+      "if ('blocked' in answer && answer.blocked) return refused(answer.blocked, false);"
+    );
+  });
+
   it('never calls raw fetchImpl outside waitedFetch and never puts aria-label on roleless spans', () => {
     // Every fetchImpl( call outside waitedFetch's body must go through waitedFetch
     const rawFetchCalls = feed.match(/\bfetchImpl\(/g) ?? [];
