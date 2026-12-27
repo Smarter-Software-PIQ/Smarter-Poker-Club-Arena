@@ -499,6 +499,7 @@ beforeEach(async () => {
         data: state.roster.map((row) => ({
           user_id: row.user_id,
           player_wallet: row.chip_balance,
+          agent_transferable: row.user_id === USER_ID ? row.chip_balance : null,
           member_promo_wallet: 14.5,
           agent_wallet: row.role !== 'player' ? 340 : null,
           promo_wallet: row.role !== 'player' ? 80 : null,
@@ -3095,6 +3096,7 @@ it.each(['agent', 'super_agent', 'sub_agent'])(
     const dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Claim From My Wallets' }));
     await within(dialog).findByRole('button', { name: 'Claim All 250.00' });
+    expect(dialog).toHaveTextContent('250.00 chips can be moved');
     expect(dialog).toHaveTextContent('Any Time');
     const source = within(dialog).getByRole('combobox', { name: 'Claim From' });
     expect(source).toHaveValue('player_wallet');
@@ -3429,6 +3431,7 @@ it.each(
       within(dialog).getByText(/Your Promo Wallet Cannot Fund Your Own Account/)
     ).toBeVisible();
     fireEvent.click(sendChoice(dialog, 'player_wallet'));
+    expect(await within(dialog).findByText(/250.00 chips can be moved/)).toBeVisible();
     expect(destination).toHaveValue('agent_wallet');
     expect(within(destination).queryByRole('option', { name: /Player Wallet/ })).toBeNull();
     fireEvent.click(sendChoice(dialog, sourceWallet));

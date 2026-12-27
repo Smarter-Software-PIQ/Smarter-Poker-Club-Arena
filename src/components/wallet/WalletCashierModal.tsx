@@ -15,6 +15,7 @@ import PromoPlayThroughHelp from './PromoPlayThroughHelp';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import { holdUnsavedWork } from '../../lib/navigationGuard';
 import {
+  agentTransferLimit,
   claimReturnWallets,
   CLAIM_DESTINATION_LABELS,
   type ClaimDestination,
@@ -413,6 +414,7 @@ export default function WalletCashierModal({
    * stays disabled until it is known, because "take an amount we could not
    * read" is not a button this cashier offers.
    */
+  const [agentTransferable, setAgentTransferable] = useState<number | null>(null);
   const [holderHeld, setHolderHeld] = useState<number | null>(null);
 
   /**
@@ -1069,7 +1071,10 @@ export default function WalletCashierModal({
           const value = row?.[shownDestination];
           if (value === null || value === undefined || !Number.isFinite(Number(value)))
             throw new Error('Your Wallet Balance Could Not Be Verified');
-          if (!cancelled && isMounted.current) setHolderHeld(Number(value));
+          if (!cancelled && isMounted.current) {
+            setHolderHeld(Number(value));
+            setAgentTransferable(row?.agent_transferable ?? null);
+          }
         } catch (error) {
           if (!cancelled && isMounted.current) {
             setHolderHeld(null);
@@ -1283,6 +1288,13 @@ export default function WalletCashierModal({
       ? fundingBalance
       : bank;
   const exactRequest = canQueue && parsedAmount.ok ? ownerClaimAmount(amount, amt) : amt;
+  const ownLimit =
+    tab === 'claim' &&
+    recipient?.user_id === user?.id &&
+    source === 'player_wallet' &&
+    effectiveClaimReturn === 'agent_wallet'
+      ? agentTransferLimit(holderHeld, agentTransferable, amt)
+      : null;
   const cap = tab === 'claim' ? holderHeld : spendBalance;
   const queuePreview =
     canQueue && parsedAmount.ok && cap !== null ? ownerClaimQueuePreview(exactRequest, cap) : '';
@@ -1294,6 +1306,7 @@ export default function WalletCashierModal({
     Boolean(recipient && !blockFor(recipient)) &&
     amountIsValid &&
     cap !== null &&
+    !ownLimit?.over &&
     (!overCap || canQueue) &&
     !sending;
   const needsConfirm =
@@ -2597,7 +2610,15 @@ export default function WalletCashierModal({
                           : `Sending ${fmtMovement(amt)}. The Wallet Would Hold ${fmtWallet(spendBalance - amt)} Afterwards.`}
                       </div>
                     )}
-                    {overCap && (
+                    {ownLimit && (
+                      <div
+                        role={ownLimit.over ? 'alert' : 'status'}
+                        className={ownLimit.over ? 'cbc-warn' : 'cbc-blurb'}
+                      >
+                        {ownLimit.message}
+                      </div>
+                    )}
+                    {overCap && !ownLimit?.over && (
                       <div className="cbc-warn">
                         {canQueue
                           ? `${fmtWallet(cap ?? 0)} In This Wallet. ${queuePreview}`
