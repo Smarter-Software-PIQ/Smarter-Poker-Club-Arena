@@ -1,9 +1,6 @@
 import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
-import {
-  clearSpot,
-  clearDealerButton,
-  dealerSettledBox,
-} from '../components/table/dealerButtonClearance';
+import { dealerSettledBox } from '../components/table/dealerButtonClearance';
+import { settleTable } from '../components/table/wagerSettlement';
 import { createLayoutPassBudget } from './layoutPassBudget';
 import { createFixedPoint, tablePicture } from './tablePicture';
 import {
@@ -74,6 +71,15 @@ type SettledCardRow = { translate: string; width: string; step: string };
 /** Layout belongs to the table that paints it; no global selectors or game-state writes. */
 /** Clocks count down for a whole turn and move nothing else. */
 const CLOCKS = '.seat__timer-ring, .seat__timer-wipe, .seat__timer-ink';
+
+/**
+ * Hard wall-clock cap on the synchronous wager-owner shift trial search inside
+ * one requestAnimationFrame pass (2026-12-26). Without a time budget, nested
+ * tryShiftOwnerForWager trials (affected x 32 shifts x 16 rival proposals)
+ * executed thousands of forced synchronous full-page layouts on mobile devices,
+ * blocking the main thread for 1.4s-7.7s and starving EngineStateClient.
+ */
+export const WAGER_SHIFT_SEARCH_BUDGET_MS = 24;
 
 export function useProtectedCardLayout(
   root: RefObject<HTMLDivElement | null>,
@@ -340,116 +346,6 @@ export function useProtectedCardLayout(
     const phonePortrait = () =>
       window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
       window.innerHeight > window.innerWidth;
-    /* THE LAST WORD ON EVERY PHONE BET (2026-12-26). A landed stack keeps its
-       spot, but its figure grows with a raise ("25" to "1,000"), and on a small
-       phone it then lay over its player's own stack or read as the next
-       player's; and on the shortest felt the solver can run out of spots and
-       leave an ALL IN puck on its own chips. Whatever is still wrong once the
-       table is painted steps to the nearest clear spot that reads as its
-       player's. Anything already right does not move. */
-    const settleWagers = () => {
-      const measure = (selector: string) =>
-        Array.from(
-          scaler.querySelectorAll(selector),
-          (element) => element.getBoundingClientRect() as CardBox
-        ).filter((box) => box.width > 0 && box.height > 0);
-      // A pill's empty edge is not its figure: a landed stack stays put for a sliver.
-      const sliver = 4 * tableRenderScale(scaler);
-      const meets = (a: CardBox, b: CardBox) =>
-        Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left) > sliver &&
-        Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top) > sliver;
-      // The smallest page has no strictly owned spot for everyone; the solver
-      // settles there for the nearest chair box (nearestByEdge), and so does this.
-      const smallest = window.innerWidth <= 340;
-      const all = wagers().filter((bet) => bet.getBoundingClientRect().width > 0);
-      if (!all.length) return;
-      const scale = tableRenderScale(scaler);
-      const canvas = scaler.getBoundingClientRect();
-      const hard = measure('.seat__info,.hud-box,.seat__action,.community-area,.pot-display');
-      const plates = measure('.seat__info,.hud-box,.community-area');
-      // The button never moves for the hero's own bet (#10976), so his
-      // bet steps off it. Everyone else's placed chips stay and the button gives
-      // way (clearDealerButton, next).
-      const heroButton = measure('.dealer-button');
-      const chairs = Array.from(scaler.querySelectorAll('.seat-wrapper')).flatMap((chair) => {
-        const body = chairBody(chair);
-        return body ? [{ chair, body }] : [];
-      });
-      let soft: CardBox[] | null = null;
-      // Stacks first: a puck goes where its stack is not.
-      const ordered = [
-        ...all.filter((bet) => wagerKind(bet) !== 'all-in'),
-        ...all.filter((bet) => wagerKind(bet) === 'all-in'),
-      ];
-      for (const bet of ordered) {
-        const puck = wagerKind(bet) === 'all-in';
-        const seat = bet.closest('.seat');
-        const button = seat?.classList.contains('seat--hero') ? heroButton : [];
-        const box = bet.getBoundingClientRect() as CardBox;
-        const owner = chairs.find(({ chair }) => chair.contains(bet))?.body;
-        if (!owner) continue;
-        const rivals = chairs.filter(({ body }) => body !== owner).map(({ body }) => body);
-        const others = all
-          .filter((other) => other !== bet && (puck || other.closest('.seat') !== seat))
-          .map((other) => other.getBoundingClientRect() as CardBox);
-        // What is drawn: a tall tower beside a low figure leaves an empty corner.
-        const drawn = Array.from(
-          bet.querySelectorAll('.cp-chip,.cp-amount'),
-          (piece) => piece.getBoundingClientRect() as CardBox
-        ).filter((piece) => piece.width > 0 && piece.height > 0);
-        const covers = (other: CardBox) =>
-          (drawn.length ? drawn : [box]).some((piece) => meets(piece, other));
-        const from = (body: CardBox) => {
-          const a = boxCentre(box);
-          const b = boxCentre(body);
-          return Math.hypot(a.x - b.x, a.y - b.y);
-        };
-        if (
-          (smallest || rivals.every((rival) => from(owner) < from(rival) + sliver)) &&
-          !plates.concat(others, button).some(covers)
-        )
-          continue;
-        soft ??= measure(
-          '.seat__avatar-img,.seat__cards .seat__card,.seat__bounty,.seat__position-badge,.table-brand'
-        );
-        const steps = (walls: CardBox[]) =>
-          clearSpot(
-            box,
-            [
-              [...walls, ...hard, ...soft!],
-              [...walls, ...hard],
-              [...walls, ...plates],
-            ],
-            canvas,
-            scale / 2,
-            owner,
-            rivals
-          );
-        const short = (to: CardBox) =>
-          to !== box && Math.hypot(to.left - box.left, to.top - box.top) <= box.height * 1.5;
-        let spot = steps([...others, ...button]);
-        // A bet does not cross the felt to spare the button: that one gives way.
-        if (button.length && !short(spot)) {
-          const wrong =
-            rivals.some((rival) => from(owner) >= from(rival)) ||
-            plates.concat(others).some(covers);
-          spot = wrong ? steps(others) : box;
-        }
-        if (spot === box) continue;
-        const css = getComputedStyle(bet);
-        for (const [name, by] of [
-          ['--bet-offset-x', spot.left - box.left],
-          ['--bet-offset-y', spot.top - box.top],
-          // It flies to the pot from where it now stands.
-          ['--collect-dx', box.left - spot.left],
-          ['--collect-dy', box.top - spot.top],
-        ] as const)
-          bet.style.setProperty(
-            name,
-            `${(parseFloat(css.getPropertyValue(name)) || 0) + by / scale}px`
-          );
-      }
-    };
     const wagerKind = (bet: HTMLElement) =>
       bet.dataset.wagerKind ?? (bet.querySelector('.seat__allin-puck') ? 'all-in' : 'chips');
     const sameWager = (bet: HTMLElement, stored: { owner: string | null; kind: string }) =>
@@ -2976,7 +2872,11 @@ export function useProtectedCardLayout(
               0
             );
           let moved = false;
+          const searchDeadline = performance.now() + WAGER_SHIFT_SEARCH_BUDGET_MS;
+          const searchTimedOut = () => performance.now() >= searchDeadline;
+          const proposalObstacleSelector = `.community-area,.table-brand,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`;
           for (const entry of affected) {
+            if (searchTimedOut()) break;
             const owner = entry.bet.closest<HTMLElement>('.seat:not(.seat--hero)');
             const image = owner?.querySelector<HTMLImageElement>('.seat__avatar-img');
             const origin = owner && origins.get(owner);
@@ -3031,7 +2931,7 @@ export function useProtectedCardLayout(
               }
             }
             const evaluate = (ownerShift: number) => {
-              if (!withinBudget()) return false;
+              if (searchTimedOut() || !withinBudget()) return false;
               const fresh = entry;
               const mine = chairAt(chair);
               if (!mine) return false;
@@ -3040,11 +2940,7 @@ export function useProtectedCardLayout(
                 HTMLElement,
                 Map<number, { shift: number; candidate: CardBox }>
               >();
-              const proposalObstacles = Array.from(
-                page.querySelectorAll(
-                  `.community-area,.table-brand,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
-                )
-              )
+              const proposalObstacles = Array.from(page.querySelectorAll(proposalObstacleSelector))
                 .filter((element) => !compactNine || !element.matches('.table-brand'))
                 .map(visibleBox)
                 .filter((r): r is CardBox => r !== null)
@@ -3133,17 +3029,14 @@ export function useProtectedCardLayout(
                 .sort((a, b) => Math.abs(a.shift) - Math.abs(b.shift));
               for (const proposal of diverse(ranked, 16, (a, b) =>
                 a.seat === b.seat ? Math.abs(a.shift - b.shift) : Infinity
-              ).sort((a, b) => Math.abs(a.shift) - Math.abs(b.shift)))
+              ).sort((a, b) => Math.abs(a.shift) - Math.abs(b.shift))) {
+                if (searchTimedOut()) break;
                 artwork.tryShiftOwnerForWager(proposal.seat, proposal.shift, () => {
-                  if (!withinBudget()) return false;
+                  if (searchTimedOut() || !withinBudget()) return false;
                   const actual = chairAt(chair);
                   if (!actual || !standsWithOwner(boxCentre(proposal.candidate), actual, centres()))
                     return false;
-                  const keepouts = Array.from(
-                    page.querySelectorAll(
-                      `.community-area,.table-brand,.seat__avatar-img,.hud-box,.seat__info,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,${markerCards},.pot-display,.pot-display__pile,.bbj-widget,.bbj-mini-plate,.chat-collapsed,.mtp-lobby-btn`
-                    )
-                  )
+                  const keepouts = Array.from(page.querySelectorAll(proposalObstacleSelector))
                     .filter((element) => !compactNine || !element.matches('.table-brand'))
                     .map(visibleBox)
                     .filter((r): r is CardBox => r !== null)
@@ -3159,6 +3052,7 @@ export function useProtectedCardLayout(
                   });
                   return false;
                 });
+              }
               return false;
             };
             for (const shift of diverse(
@@ -3166,6 +3060,7 @@ export function useProtectedCardLayout(
               32,
               (a, b) => Math.abs(a - b)
             ).sort((a, b) => Math.abs(a) - Math.abs(b) || a - b)) {
+              if (searchTimedOut()) break;
               if (Math.abs(shift) < 0.0001) evaluate(shift);
               else artwork.tryShiftOwnerForWager(owner, shift, () => evaluate(shift));
             }
@@ -3192,6 +3087,7 @@ export function useProtectedCardLayout(
                 ? Math.hypot(a.ownerShift - b.ownerShift, a.rivalShift - b.rivalShift)
                 : Infinity
           ).sort((a, b) => a.cost - b.cost)) {
+            if (searchTimedOut()) break;
             const accept = () =>
               plan.rival && Math.abs(plan.rivalShift) > 0.0001
                 ? artwork.tryShiftOwnerForWager(plan.rival, plan.rivalShift, complete)
@@ -3302,7 +3198,12 @@ export function useProtectedCardLayout(
           );
       }
       if (!phoneMarkers) placeRows(true);
-      if (!phoneMarkers) clearSeatWagers(scaler);
+      if (!phoneMarkers) {
+        // Settled before the baseline below is taken: a marker recorded in its
+        // row and painted beside it pulled its landed stack along.
+        clearSeatWagers(scaler);
+        settleTable(scaler);
+      }
       // Once the original finite allocation is complete, later actions place
       // their own cards/chips around the chairs instead of moving a player.
       artwork.lock();
@@ -3359,7 +3260,7 @@ export function useProtectedCardLayout(
          Idempotent: each run starts again from the inherited rest point. */
       if (isDesktopStage() || !phonePortrait()) {
         clearSeatWagers(scaler);
-        clearDealerButton(scaler);
+        settleTable(scaler);
       }
       if (
         paintReady &&
@@ -3406,8 +3307,7 @@ export function useProtectedCardLayout(
       placeCapAllIn();
       // Last, once every wager stands: nothing covers a bet's figure.
       if (!isDesktopStage() && phonePortrait()) {
-        settleWagers();
-        clearDealerButton(scaler, true);
+        settleTable(scaler, true);
       }
       // The HUD tiles normalize their visible raster frames to the tile size.
       // Move the row and its hit targets together to the hero's card baseline.

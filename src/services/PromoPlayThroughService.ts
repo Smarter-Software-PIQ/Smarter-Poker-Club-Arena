@@ -78,7 +78,7 @@ export interface PlayerCashoutTimeline {
   /** A depositor holding unlocked promo money: what he can cash out on ordinary terms. */
   ownCashableNow?: number | null;
   promoPartOpensAt?: string | null;
-  /** Net deposits that end the 10x limit, while it applies. */
+  /** Net deposits that end the promo cashout limit, while it applies. */
   promoCapLiftsAtDeposit?: number | null;
   payoutOpensAt?: string | null;
   items: CashoutTimelineItem[];

@@ -176,7 +176,7 @@ describe('Club Arena Tournament Board lobby design', () => {
     expect(wallet).toContain('ClubWalletShell');
     expect(walletArtwork).toContain('CLUB_WALLET_ARTWORK');
     expect(walletArtwork).toContain('wallets/emblems/wallet-emblem-${name}-v1.webp');
-    expect(walletArtwork).toContain('promo-icon-bad-beat-jackpot-v1.webp');
+    expect(walletArtwork).toContain('wallet-backup-bbj-wallet-v1.webp');
     expect(pageCss).toContain('grid-column: 2');
 
     const lobbyWalletCss = walletCss.slice(
@@ -192,7 +192,7 @@ describe('Club Arena Tournament Board lobby design', () => {
 
   it('uses the approved BBJ plaque without baking the live jackpot amount into the image', () => {
     expect(page).toContain('<ClubBBJShell className="lobby-bbj__shell" />');
-    expect(walletArtwork).toContain('promo-banner-bad-beat-jackpot-v1.webp');
+    expect(walletArtwork).toContain('bbj-dynamic-plaque-v1.webp');
     expect(page).toContain('className="lobby-bbj__amount"');
     expect(pageCss).toContain('aspect-ratio: 1600 / 560');
   });

@@ -55,7 +55,13 @@ for (const name of readdirSync(dir)
     for (const id of now) reads.set(id, (reads.get(id) ?? 0) + 1);
   }
 }
-console.log(
-  `PLO6-READS ${JSON.stringify({ decisions, errors, reads: Object.fromEntries(reads) })}`
-);
-process.exit(0);
+const report = `PLO6-READS ${JSON.stringify({
+  decisions,
+  errors,
+  reads: Object.fromEntries(reads),
+  node: process.version,
+  door: (globalThis as Record<string, unknown>).__numberReadDoor,
+})}\n`;
+// Leave only when the line is out. To a pipe (the law reads one) a write this long is not finished when write()
+// returns; process.exit() right after it cut the line at 8,181 bytes on Node 20 (2026-12-26) and the law read half a JSON.
+process.stdout.write(report, () => process.exit(0));

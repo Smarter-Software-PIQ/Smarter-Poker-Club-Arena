@@ -1,7 +1,8 @@
 import type { TrendPoint } from '../../utils/leaderboardTrend';
-import React, { useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 
 export function TrophyCrestIcon({ className = '' }: { className?: string }) {
+  const gradId = `lb-trophy-metal-${useId().replace(/:/g, '')}`;
   return (
     <svg
       className={className}
@@ -12,14 +13,7 @@ export function TrophyCrestIcon({ className = '' }: { className?: string }) {
       aria-hidden="true"
     >
       <defs>
-        <linearGradient
-          id="lb-trophy-metal"
-          x1="5"
-          y1="3"
-          x2="23"
-          y2="24"
-          gradientUnits="userSpaceOnUse"
-        >
+        <linearGradient id={gradId} x1="5" y1="3" x2="23" y2="24" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#FFFFFF" />
           <stop offset="38%" stopColor="#C8D8E8" />
           <stop offset="100%" stopColor="#586C82" />
@@ -27,7 +21,7 @@ export function TrophyCrestIcon({ className = '' }: { className?: string }) {
       </defs>
       <path
         d="M8.5 5H19.5V10.8C19.5 13.95 17.04 16.5 14 16.5C10.96 16.5 8.5 13.95 8.5 10.8V5Z"
-        fill="url(#lb-trophy-metal)"
+        fill={`url(#${gradId})`}
         stroke="#ECF4FC"
         strokeWidth="1.1"
       />
@@ -40,7 +34,7 @@ export function TrophyCrestIcon({ className = '' }: { className?: string }) {
       <path d="M14 16.5V20.5" stroke="#D5E3F0" strokeWidth="2.1" strokeLinecap="round" />
       <path
         d="M9.8 20.8H18.2L19.4 23.5H8.6L9.8 20.8Z"
-        fill="url(#lb-trophy-metal)"
+        fill={`url(#${gradId})`}
         stroke="#ECF4FC"
         strokeWidth="0.9"
       />
@@ -49,6 +43,7 @@ export function TrophyCrestIcon({ className = '' }: { className?: string }) {
 }
 
 export function PrizeTrophyIcon({ className = '' }: { className?: string }) {
+  const gradId = `lb-prize-trophy-metal-${useId().replace(/:/g, '')}`;
   return (
     <svg
       className={className}
@@ -59,14 +54,7 @@ export function PrizeTrophyIcon({ className = '' }: { className?: string }) {
       aria-hidden="true"
     >
       <defs>
-        <linearGradient
-          id="lb-prize-trophy-metal"
-          x1="3"
-          y1="2"
-          x2="21"
-          y2="22"
-          gradientUnits="userSpaceOnUse"
-        >
+        <linearGradient id={gradId} x1="3" y1="2" x2="21" y2="22" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#c8e3ff" />
           <stop offset="42%" stopColor="#4b9ef2" />
           <stop offset="100%" stopColor="#104d8a" />
@@ -74,7 +62,7 @@ export function PrizeTrophyIcon({ className = '' }: { className?: string }) {
       </defs>
       <path
         d="M7 3.8H17V9.4C17 12.2 14.76 14.5 12 14.5C9.24 14.5 7 12.2 7 9.4V3.8Z"
-        fill="url(#lb-prize-trophy-metal)"
+        fill={`url(#${gradId})`}
         stroke="#b8dcff"
         strokeWidth="1.1"
       />
@@ -87,7 +75,7 @@ export function PrizeTrophyIcon({ className = '' }: { className?: string }) {
       <path d="M12 14.5V18" stroke="#4b9ef2" strokeWidth="2" strokeLinecap="round" />
       <path
         d="M8.4 18.4H15.6L16.6 21H7.4L8.4 18.4Z"
-        fill="url(#lb-prize-trophy-metal)"
+        fill={`url(#${gradId})`}
         stroke="#b8dcff"
         strokeWidth="0.9"
       />
@@ -479,6 +467,12 @@ export function StandingSparkline({
   formatPointValue?: (value: number) => string;
 }) {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const sparkGradId = `lb-spark-area-${useId().replace(/:/g, '')}`;
+
+  // Clear any inspected snapshot when switching clubs, periods, or metrics.
+  useEffect(() => {
+    setSelectedDate(null);
+  }, [points, dates]);
 
   const plotted = React.useMemo(() => {
     const width = 168;
@@ -536,7 +530,7 @@ export function StandingSparkline({
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id="lb-spark-area" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={sparkGradId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#00E5FF" stopOpacity="0.34" />
             <stop offset="100%" stopColor="#00E5FF" stopOpacity="0.01" />
           </linearGradient>
@@ -550,7 +544,7 @@ export function StandingSparkline({
         ))}
         {line.length > 1 && (
           <>
-            <path d={areaPath} fill="url(#lb-spark-area)" />
+            <path d={areaPath} fill={`url(#${sparkGradId})`} />
             <path d={linePath} className="lb-spark-glow" />
             <path d={linePath} className="lb-spark-line" />
           </>
@@ -564,6 +558,7 @@ export function StandingSparkline({
               style={{ cursor: 'pointer' }}
               onClick={() => setSelectedDate((curr) => (curr === pt.date ? null : pt.date))}
             >
+              <circle cx={pt.x} cy={pt.y} r={9} fill="transparent" />
               {(isEnd || isSelected) && (
                 <circle cx={pt.x} cy={pt.y} r={6} className="lb-spark-halo" />
               )}

@@ -751,6 +751,27 @@ function formatSeatWager(amount: number, inBB: boolean, bigBlind: number): strin
   return (inBB && formatBigBlinds(amount, bigBlind)) || formatWager(amount);
 }
 
+/**
+ * WHAT HE IS ALL IN FOR, ON HIS OWN PLATE (Dan 2026-12-26).
+ *
+ * ChrisMorgan21 folded to a bet nobody had made: he read a short all-in's 6.8
+ * BB as the bet of the player above. A bet, call or raise is also written over
+ * its player's portrait, but an all-in is not (Dan 2026-10-22: ALL IN belongs
+ * on the felt), so the one seat that had shoved said only "0". That zero says
+ * nothing: the line now says what he put in, on the same line and in the same
+ * size, wherever the chips had to stand. Once the chips are in the pot it says
+ * "All In". A seat with chips behind, or a hand that is over, keeps its stack.
+ */
+export function allInPlateText(
+  allIn: boolean,
+  stack: number,
+  inFront: number | undefined,
+  fmt: (n: number) => string
+): string | null {
+  if (!allIn || stack > 0) return null;
+  return inFront && inFront > 0 ? fmt(inFront) : 'All In';
+}
+
 function getActionLabel(
   action: LastAction,
   amount?: number,
@@ -3116,6 +3137,7 @@ export const SeatSlot = memo(
     // Only while the hand is still being played out: not once a result is on
     // the table (winner presentation), when "all in" no longer means anything.
     const showAllInPuck = player.status === 'all_in' && !isWinner && !winnerDisplayActive;
+    const allInText = allInPlateText(showAllInPuck, player.stack, lastBetAmount, wagerFmt);
     const shownAction: LastAction =
       player.status === 'all_in' || lastAction === 'all_in' ? null : lastAction;
 
@@ -3142,7 +3164,7 @@ export const SeatSlot = memo(
         /* isActingNow: a screen reader must not keep announcing a folded seat
            as "acting now" for the round trip it takes the snapshot to move the
            turn along - the same stale-turn window the countdown ring had. */
-        aria-label={`Seat ${seatNumber}: ${player.name}${isActingNow ? ' (Acting Now)' : ''}${player.status === 'folded' ? ' (Folded)' : ''}${player.status === 'all_in' ? ' (All In)' : ''}, Stack ${player.stackPending ? 'Unavailable' : (showStackInBB && formatBigBlinds(player.stack, bigBlind)) || player.stack}`}
+        aria-label={`Seat ${seatNumber}: ${player.name}${isActingNow ? ' (Acting Now)' : ''}${player.status === 'folded' ? ' (Folded)' : ''}${player.status === 'all_in' ? ' (All In)' : ''}, Stack ${player.stackPending ? 'Unavailable' : allInText ? `All In${allInText === 'All In' ? '' : ` For ${allInText}`}` : (showStackInBB && formatBigBlinds(player.stack, bigBlind)) || player.stack}`}
         aria-live={isActingNow ? 'polite' : 'off'}
         onContextMenu={
           !player.isHero && onQuickNote
@@ -3775,12 +3797,14 @@ export const SeatSlot = memo(
           <SeatStackText
             className={`seat__stack notranslate${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}${!player.stackPending && isTopTenPercentStack ? ' seat__stack--top-ten' : ''}`}
             pending={player.stackPending}
+            allIn={!player.stackPending && allInText !== null && allInText !== 'All In'}
             text={
               player.stackPending
                 ? '...'
-                : showStackInBB
-                  ? formatStackAsBB(player.stack, bigBlind)
-                  : formatStack(player.stack)
+                : (allInText ??
+                  (showStackInBB
+                    ? formatStackAsBB(player.stack, bigBlind)
+                    : formatStack(player.stack)))
             }
           />
 

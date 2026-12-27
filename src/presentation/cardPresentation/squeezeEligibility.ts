@@ -85,3 +85,32 @@ export function squeezeSessionOffer(diamonds: number): string | null {
     ? `The All In Squeeze Needs A VIP Card, Or ${diamonds} Diamonds A Session On The VIP Page.`
     : null;
 }
+
+type RunoutSeat = {
+  status?: string;
+  showCards?: boolean;
+  holeCards?: readonly unknown[] | null;
+};
+
+/** projectHandState exposes opponents before showdown only once action is closed.
+ * A short stack alone cannot start a squeeze while others can still bet. */
+export function heroInTabledRunout(
+  players: readonly (RunoutSeat | null | undefined)[],
+  heroSeat: number
+): boolean {
+  const hero = players[heroSeat - 1];
+  if (
+    !hero ||
+    !['active', 'all_in', 'disconnected'].includes(hero.status ?? '') ||
+    !hero.holeCards?.length
+  )
+    return false;
+  return players.some(
+    (seat, index) =>
+      index !== heroSeat - 1 &&
+      seat?.showCards &&
+      seat.holeCards?.length &&
+      seat.status !== 'folded' &&
+      (hero.status === 'all_in' || seat.status === 'all_in')
+  );
+}
