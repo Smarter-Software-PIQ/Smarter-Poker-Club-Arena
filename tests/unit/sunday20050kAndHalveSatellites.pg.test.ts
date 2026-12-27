@@ -14,6 +14,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  SCRATCH_POSTGRES_PORT,
+  scratchPostgresListenOptions,
+  scratchPostgresSocket,
+  showServerLogWhenStartFails,
+} from '../helpers/scratchPostgres';
 
 const ROOT = join(__dirname, '..', '..');
 const MIG = readFileSync(
@@ -56,12 +62,12 @@ const suite = PG ? describe : describe.skip;
 suite('Sunday 200 Deep Stack 50K guarantee and halved satellites (native PostgreSQL)', () => {
   const dir = join(process.env.PG_SCRATCH_PARENT || tmpdir(), `s2-${process.pid}`);
   const data = join(dir, 'data');
-  // One private socket directory per test cluster. No network listener.
+  let sock = '';
 
   const run = (cmd: string, args: string[]) =>
     spawnSync(join(PG!, cmd), args, {
       encoding: 'utf8',
-      env: { ...process.env, PGHOST: dir, PGPORT: '5432', PGUSER: 'postgres' },
+      env: { ...process.env, PGHOST: sock, PGPORT: SCRATCH_POSTGRES_PORT, PGUSER: 'postgres' },
     });
 
   const psql = (db: string, sql: string) => {
@@ -316,16 +322,23 @@ suite('Sunday 200 Deep Stack 50K guarantee and halved satellites (native Postgre
 
   beforeAll(() => {
     mkdirSync(dir, { mode: 0o700 });
+    sock = scratchPostgresSocket();
     const init = run('initdb', ['-D', data, '-U', 'postgres', '-A', 'trust', '--no-sync']);
     if (init.status !== 0) throw new Error(init.stderr);
-    writeFileSync(
-      join(data, 'postgresql.conf'),
-      `listen_addresses = ''\nport = 5432\nunix_socket_directories = '${dir.replaceAll("'", "''")}'\nfsync = off\n`,
-      { flag: 'a' }
-    );
-    const start = run('pg_ctl', ['-D', data, '-l', join(dir, 'pg.log'), 'start']);
-    if (start.status !== 0)
-      throw new Error(start.stderr + readFileSync(join(dir, 'pg.log'), 'utf8'));
+    writeFileSync(join(data, 'postgresql.conf'), `fsync = off\n`, { flag: 'a' });
+    const log = join(dir, 'pg.log');
+    showServerLogWhenStartFails(log, () => {
+      const start = run('pg_ctl', [
+        '-D',
+        data,
+        '-l',
+        log,
+        '-o',
+        scratchPostgresListenOptions(sock),
+        'start',
+      ]);
+      if (start.status !== 0) throw new Error(start.stderr);
+    });
     for (const db of ['board', 'empty_board']) {
       ok('postgres', `CREATE DATABASE ${db}`);
       ok(db, bootstrap);
@@ -345,6 +358,7 @@ suite('Sunday 200 Deep Stack 50K guarantee and halved satellites (native Postgre
   afterAll(() => {
     run('pg_ctl', ['-D', data, '-m', 'immediate', 'stop']);
     rmSync(dir, { recursive: true, force: true });
+    if (sock) rmSync(sock, { recursive: true, force: true });
   });
 
   it('raises eligible Sunday 200 guarantees, preserves finalized pools and halves satellites', () => {
