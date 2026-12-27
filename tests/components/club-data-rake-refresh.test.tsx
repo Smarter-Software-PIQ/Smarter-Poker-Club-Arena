@@ -399,8 +399,9 @@ it('does not amplify failed rake reads through successful ledger invalidations',
       );
     return ledger(fn, args);
   });
-  // Noon in Pacific time on TEST_END_DATE (never UTC's slice(0, 10), which advances
-  // to tomorrow's calendar day from 00:00-08:00 UTC while Pacific is still TEST_END_DATE).
+  // Noon in Pacific time. The two minutes below once ran past midnight there (11:59 PM,
+  // December 25, 2026): a new day is a new period, and the page rightly read it.
+  // After UTC midnight, the fixture's Pacific reporting date can still be yesterday.
   vi.setSystemTime(new Date(TEST_END_DATE + 'T20:00:00Z'));
   render(<ClubDataPage />);
   await screen.findByText('Shark Table One');
