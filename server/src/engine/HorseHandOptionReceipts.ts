@@ -202,6 +202,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // PLO lead-16 plo6-facing 2026-12-08: PLO6 turn/river facing-bet price against the bettor line (and the V58/V59 /
   // paired-board folds standing aside for it)
   plo6_facing_bet_line_priced_changed: 'plo6FacingBetIsLinePriced',
+  // nashPushFoldIcm (2026-12-27): the decision with the option off, compared in HorseLogic.decide
+  pay_jump_push_fold_changed: 'nashPushFoldIcm',
   // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
   ...DECLARED_HAND_RULE_RECEIPTS,
 } as const;
@@ -319,6 +321,8 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   // lead-14 AGGREAD 2026-12-04: the two-sided wager-frequency price
   'opponentWagerFrequencyPricesTheCall',
   'plo6FacingBetIsLinePriced',
+  // 2026-12-27: built 2026-11-15 and off-only until its hold was lifted; it names its changes now that it can be switched
+  'nashPushFoldIcm',
   // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
   ...DECLARED_HAND_RECEIPT_OPTIONS,
 ] as const;

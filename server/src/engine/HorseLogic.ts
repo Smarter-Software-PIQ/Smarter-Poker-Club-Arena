@@ -4964,6 +4964,14 @@ export function payJumpBubbleFactor(
  * bounty). Off: every reader decides exactly as before.
  */
 let opponentPrizeEquityOn = false;
+/**
+ * nashPushFoldIcm PER-HAND OPTION RECEIPT (2026-12-27). payJumpReadsOfNashPushFoldIcm counts the pay-jump reads the
+ * option made (the two places that note pay_jump_push_fold_seen); nashPushFoldIcmReceiptOpen is true while
+ * HorseLogic.decide is inside the receipt's own frame, so the frame is opened once per decision. Measurement only:
+ * no decision reads either.
+ */
+let payJumpReadsOfNashPushFoldIcm = 0;
+let nashPushFoldIcmReceiptOpen = false;
 const OPPONENT_PRIZE_EQUITY_OPTION = 'holdemTournamentAllInIsPricedOnOpponentPrizeEquity' as const;
 /**
  * The ICM cache scopes of one decision. holdemTournamentIcmCacheIsTableShared (default OFF) as before; and OPTION
@@ -32118,6 +32126,63 @@ export class HorseLogic {
       if (telemetryOn(opts)) noteFire('lightning_fold_through_released');
       return through;
     }
+    // nashPushFoldIcm (default OFF) PER-HAND OPTION RECEIPT (2026-12-27; telemetry armed, preflop, and only when the
+    // decision made a pay-jump read): the same decision is made again with the option off, on the same RNG position
+    // (rewound), telemetry suspended and the deep-dive collector detached; it decides nothing, and a different action
+    // records pay_jump_push_fold_changed (off action > on action), as omahaBetReadIsLifetime does. Both places the
+    // option acts (the folded-to all in and the call of a lone all in) are covered, because the two final actions
+    // are compared. Off, or telemetry not armed: nothing here runs.
+    if (
+      opts.nashPushFoldIcm === true &&
+      !nashPushFoldIcmReceiptOpen &&
+      gameState.stage === 'preflop' &&
+      telemetryOn(opts)
+    ) {
+      const payJumpRng0 = saveFastRandom();
+      const payJumpReads0 = payJumpReadsOfNashPushFoldIcm;
+      let on: HorseDecision;
+      nashPushFoldIcmReceiptOpen = true;
+      try {
+        on = HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        );
+      } finally {
+        nashPushFoldIcmReceiptOpen = false;
+      }
+      if (payJumpReadsOfNashPushFoldIcm !== payJumpReads0) {
+        const payJumpRng1 = saveFastRandom();
+        let off: HorseDecision | null = null;
+        nashPushFoldIcmReceiptOpen = true;
+        try {
+          restoreFastRandom(payJumpRng0);
+          off = withHorseDeepDiveCapture(undefined, false, () =>
+            withBrainTelemetrySuspended(() =>
+              HorseLogic.decide(player, gameState, style, mods, {
+                ...opts,
+                nashPushFoldIcm: false,
+              })
+            )
+          );
+        } catch {
+          off = null;
+        } finally {
+          restoreFastRandom(payJumpRng1);
+          nashPushFoldIcmReceiptOpen = false;
+        }
+        if (off && off.action !== on.action) {
+          noteFire('pay_jump_push_fold_changed');
+          noteDecisionRuleReceipt('pay_jump_push_fold_changed', off, on);
+        }
+      }
+      return on;
+    }
     // icmBustPaysPlace (2026-11-15, default OFF): the paid-bust ICM valuation for
     // this decision only. It also covers the survival premium read below.
     // nashPushFoldIcm implies it (Hand Analysis D1): its payout read prices through the same bubble factor.
@@ -36683,8 +36748,10 @@ export class HorseLogic {
           (opts.nashPushFoldIcm === true || shortBountyNash
             ? payJumpBubbleFactor(gs, player.stack, player.user_id, depth * bb, shortBountyNash)
             : null);
-        if (payJumpCall !== null && opts.nashPushFoldIcm === true && telemetryOn(opts))
+        if (payJumpCall !== null && opts.nashPushFoldIcm === true && telemetryOn(opts)) {
           noteFire('pay_jump_push_fold_seen');
+          payJumpReadsOfNashPushFoldIcm++;
+        }
         const bubble = satelliteCall ?? payJumpCall ?? 1;
         const handCls = gtoHandClass(player.cards[0], player.cards[1]);
         if (
@@ -36939,7 +37006,10 @@ export class HorseLogic {
           }
           if (opts.nashPushFoldIcm === true) {
             const payJump71 = payJumpBubbleFactor(gs, player.stack, player.user_id);
-            if (payJump71 !== null && telemetryOn(opts)) noteFire('pay_jump_push_fold_seen');
+            if (payJump71 !== null && telemetryOn(opts)) {
+              noteFire('pay_jump_push_fold_seen');
+              payJumpReadsOfNashPushFoldIcm++;
+            }
             return nashV2JamProbability({
               hand,
               behind: behind71,

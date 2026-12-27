@@ -65,6 +65,7 @@ describe('the owner preflop range hold lift', () => {
       'omahaPreflopReraiseDefencePricedInPosition',
       'huBbDefendsUnreadToPrice',
       'holdemPremiumFourBetIsOneSize',
+      'nashPushFoldIcm',
     ]);
     for (const lifted of Object.values(OPTION_SWITCH_PREFLOP_HOLD_LIFTED))
       expect(lifted.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -131,6 +132,29 @@ describe('the owner preflop range hold lift', () => {
     expect(lift.file).toBe('plo-lead7-01TLQer8/LEAD14-STATE.md');
     expect(lift.sha256).toMatch(/^29ebca6b18f02daf[0-9a-f]{48}$/);
     expect(Object.isFrozen(lift)).toBe(true);
+  });
+
+  it('nashPushFoldIcm is lifted by name (2026-12-27); it is switchable, default OFF, and its sibling stays held', () => {
+    const name = 'nashPushFoldIcm';
+    expect(optionSwitchOffOnly(name)).toBeNull();
+    expect(Object.hasOwn(OPTION_SWITCH_OFF_ONLY, name)).toBe(false);
+    expect(OPTION_SWITCH_PREFLOP_HELD_NAMES).not.toContain(name);
+    expect(OPTION_SWITCH_REGISTRY.find((e) => e.name === name)?.releaseDefault).toBe('off');
+    expect(optionSwitchStatesOf(name)).toEqual(['off', 'shadow', 'on_shadow', 'on']);
+    expect(optionSwitchDecisionOpts({ [name]: 'on' })).toEqual({ [name]: true });
+    expect(optionSwitchDecisionOpts({ [name]: 'off' })).toEqual({ [name]: false });
+    // no row, and watch-only, reach no acted decision
+    expect(optionSwitchDecisionOpts({})).toEqual({});
+    expect(optionSwitchDecisionOpts({ [name]: 'shadow' })).toEqual({});
+    const lift = OPTION_SWITCH_PREFLOP_HOLD_LIFTED[name]!;
+    expect(lift.source).toContain('THESE ARE ALL AND HAVE ALWAYS BEEN 100% ON YOU');
+    expect(lift.source).toContain('turned on only by its evidence');
+    expect(lift.source).toContain('by name, alone');
+    expect(lift.sha256).toMatch(/^0474465df253758f[0-9a-f]{48}$/);
+    expect(Object.isFrozen(lift)).toBe(true);
+    const sibling = 'holdemTournamentAllInIsPricedOnOpponentPrizeEquity';
+    expect(OPTION_SWITCH_PREFLOP_HELD_NAMES).toContain(sibling);
+    expect(optionSwitchStatesOf(sibling)).toEqual(['off']);
   });
 
   it('every other preflop-held name is still off-only', () => {
