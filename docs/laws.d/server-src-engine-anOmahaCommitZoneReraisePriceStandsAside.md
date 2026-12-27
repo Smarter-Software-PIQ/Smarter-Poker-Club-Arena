@@ -1,0 +1,3 @@
+# server/src/engine/anOmahaCommitZoneReraisePriceStandsAside.law.test.ts
+
+Where the commit-zone re-raise price of `omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced` stands aside, the decision is the one with the option off: in a satellite (PLO4, PLO5 and PLO6, in and out of position, one seat or five paid) the price is null and `HorseLogic.decide` answers as it does without the option, while the same node in an ordinary event is still priced and its fold still changes. The nodes are the recorded node of hand 63564886 built by `HorseComplaintReplay.stateAt` with a captured tournament stage.

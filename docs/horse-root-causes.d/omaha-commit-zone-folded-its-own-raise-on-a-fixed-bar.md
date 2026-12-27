@@ -1,7 +1,11 @@
 ---
 group: Heads-Up And Commitment (lead-28, 2026-12-27)
 options: [omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced]
-guards: [server/src/engine/anOmahaOwnRaiseReraisedInTheCommitZoneIsPriced.law.test.ts]
+guards:
+  [
+    server/src/engine/anOmahaOwnRaiseReraisedInTheCommitZoneIsPriced.law.test.ts,
+    server/src/engine/anOmahaCommitZoneReraisePriceStandsAside.law.test.ts,
+  ]
 ---
 
 ### The Omaha commitment zone folded the Horse's own raise on a fixed bar, while the same spot was priced on another path (plocommit28, 2026-12-27)
@@ -15,3 +19,4 @@ Owner complaint of 2026-12-27, PLO4 heads-up Sit & Go `478e5a7e`: "the Horse rai
 - Guard: the law builds the recorded nodes of the two folds with the engine's own state builder and decides them through `HorseLogic.decide`: folds with the option off, never a fold on any seed or playing style with it on; the same cards fold when the price is worse; out of position never continues where in position folds.
 - Gap (open): the opening raise is unchanged. With the option on a raise that is later folded is folded on its price; the open itself is not yet chosen on the price of the re-raise it invites.
 - Gap (open): the V38 gate still reads the Horse's stack alone. A call between the zone's gate and that gate is priced by this option only when the Horse raised first.
+- Where it stands aside, satellites (plohead28, 2026-12-27): the first build priced the node in a satellite too. Why it broke: the price is in chips, and in a satellite a chip won is not worth what a chip lost costs (the event pays seats); the module named Hi-Lo, bomb pots, All-In-Or-Fold and multiway pots and never read the tournament's satellite flag. Which check missed it: the option's law built every node with no captured tournament stage, so no satellite was ever decided. Fix: `gs.tournament.satellite === true` returns null before anything is priced, so the zone's bar decides as before. Guard: `anOmahaCommitZoneReraisePriceStandsAside.law.test.ts` builds the complained node with a captured stage (the recorder's own shape) as a satellite, in PLO4, PLO5 and PLO6, in and out of position: the price is null and the decision is the one with the option off; the same node in an ordinary event is still priced. It fails on the build before (the price answered). The change only takes changes away.

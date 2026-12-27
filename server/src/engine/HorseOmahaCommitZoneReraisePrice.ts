@@ -33,7 +33,9 @@
  *
  * STANDS ASIDE (null: the zone's bar decides as before): every game that is not Omaha high with four to six cards, a bomb pot,
  * more than one board, an All-In-Or-Fold table, anybody else in for the price or still to act, a Horse that has not
- * raised in this hand, a hand whose equity cannot be taken.
+ * raised in this hand, a hand whose equity cannot be taken, and A SATELLITE (plohead28, 2026-12-27; bar B9 / S1 of the
+ * option's declared grade): a satellite pays seats, so a chip won there is not worth what a chip lost costs, and this
+ * price is in chips. Standing aside only takes changes away: every decision outside a satellite is the one before.
  */
 import type { Card, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
@@ -188,6 +190,8 @@ export function omahaCommitZoneReraisePrice(
       return null;
     if (gs.communityCards2?.length || gs.communityCards3?.length) return null;
     if (gs.bombPot === true || gs.allInOrFold === true) return null;
+    // A satellite pays seats, not chips: the chip price below does not hold there. The zone's bar decides as before.
+    if (gs.tournament?.satellite === true) return null;
     const history = gs.actionHistory ?? [];
     const preflopRaises = preflopRaiseCount(history);
     if (preflopRaises < 2) return null;

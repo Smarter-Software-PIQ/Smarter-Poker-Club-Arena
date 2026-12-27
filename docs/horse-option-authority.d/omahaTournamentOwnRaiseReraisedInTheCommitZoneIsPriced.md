@@ -21,7 +21,7 @@ PLO4, PLO5 and PLO6 tournaments, preflop, inside the commitment zone, the Horse 
 - The tournament survival premium of the zone's bar, scaled by the root of the share of the stack at risk. No rake.
 - Fold, call, or the zone's pot re-raise when it is worth at least the call.
 
-It stands aside (the bar decides as before) in Omaha Hi-Lo, bomb pots, All-In-Or-Fold tables, multiway pots, and where the Horse has not raised. Cash games never enter the zone. The opening raise is not changed.
+It stands aside (the bar decides as before) in Omaha Hi-Lo, bomb pots, All-In-Or-Fold tables, multiway pots, satellites (a satellite pays seats; the price is in chips), and where the Horse has not raised. Cash games never enter the zone. The opening raise is not changed.
 
 Receipts: `omaha_commit_zone_reraise_priced_seen` (occurrence counter), `omaha_commit_zone_reraise_priced_changed` (per hand, the change).
 
@@ -42,7 +42,7 @@ Not graded. Development replay (this pull request's description carries the tabl
 
 ## Tests
 
-`server/src/engine/anOmahaOwnRaiseReraisedInTheCommitZoneIsPriced.law.test.ts` (the two recorded folds off and on, every playing style, the price against a deeper re-raiser and a dearer premium, position, PLO5 and PLO6, the stand-asides, no identity label, cost).
+`server/src/engine/anOmahaCommitZoneReraisePriceStandsAside.law.test.ts` (in a satellite the decision is the one with the option off) and `server/src/engine/anOmahaOwnRaiseReraisedInTheCommitZoneIsPriced.law.test.ts` (the two recorded folds off and on, every playing style, the price against a deeper re-raiser and a dearer premium, position, PLO5 and PLO6, the stand-asides, no identity label, cost).
 
 ## Off Status
 
