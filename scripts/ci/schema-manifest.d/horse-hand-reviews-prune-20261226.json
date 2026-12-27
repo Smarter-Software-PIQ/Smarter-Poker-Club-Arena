@@ -1,0 +1,7 @@
+{
+  "_owner": "agent/promo/horse-hand-reviews-older-than-thirty-days-are-removed",
+  "_comment": "Horse hand reviews older than 30 days are removed a page at a time by pg_cron; the cursor remembers where the last page stopped. In the same pull request.",
+  "tables": ["horse_hand_review_prune_cursor"],
+  "functions": ["smarter_private.prune_horse_hand_reviews"],
+  "columns": { "horse_hand_review_prune_cursor": ["id", "played_at"] }
+}

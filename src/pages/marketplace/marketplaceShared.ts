@@ -214,7 +214,15 @@ export function unavailableReason(
   },
   owned: boolean,
   stackable: boolean
-): 'sold_out' | 'not_yet' | 'ended' | 'owned' | 'limit_reached' | 'unavailable' | null {
+):
+  | 'sold_out'
+  | 'not_yet'
+  | 'ended'
+  | 'owned'
+  | 'included'
+  | 'limit_reached'
+  | 'unavailable'
+  | null {
   if (item.available === false) {
     switch (item.availability_reason) {
       case 'sold_out':
@@ -227,6 +235,8 @@ export function unavailableReason(
         return 'ended';
       case 'limit_reached':
         return 'limit_reached';
+      case 'lifetime_included':
+        return 'included';
       case 'already_owned':
         return 'owned';
       default:
@@ -267,7 +277,7 @@ export function describeGrant(
     case 'time_bank':
       return `+${qty * secondsPerUse}s Table Time (${qty} ${qty === 1 ? 'Use' : 'Uses'})`;
     case 'throwable':
-      return `${qty} ${qty === 1 ? 'Use' : 'Uses'} Across All 49 Table Throwables`;
+      return `${qty} ${qty === 1 ? 'Use' : 'Uses'} Across All 79 Table Throwables`;
     case 'emote_pack':
       return 'Unlocks The Emote Pack';
     case 'table_skin':

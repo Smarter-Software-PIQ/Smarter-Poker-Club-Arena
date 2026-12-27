@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1177 1337" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="navy" x2="0" y2="1"><stop stop-color="#164780"/><stop offset="1" stop-color="#06182e"/></linearGradient>
+    <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#147dfa"/><stop offset=".52" stop-color="#074eb5"/><stop offset="1" stop-color="#062e77"/></linearGradient>
+  </defs>
+  <path d="M95 410L1082 410" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M95 810L1082 810" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M348 450L348 770" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M590 450L590 770" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M830 450L830 770" stroke="#a3b2be" stroke-opacity=".64" stroke-width="2"/>
+  <text x="226" y="535" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="37">GAME</text>
+  <text x="470" y="535" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="37">STAKES</text>
+  <text x="710" y="535" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="37">PLAYERS</text>
+  <text x="950" y="535" fill="#85d4ff" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="37">BUY-IN</text>
+  <rect x="612" y="878" width="448" height="152" rx="24" fill="url(#blue)" stroke="#a3b2be" stroke-width="2" vector-effect="non-scaling-stroke"/>
+</svg>

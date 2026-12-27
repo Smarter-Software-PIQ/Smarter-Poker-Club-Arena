@@ -16,7 +16,7 @@
   margin: 0 auto;
   padding: 0;
   box-sizing: border-box;
-  border: 1px solid #288ad1;
+  border: 2px solid #a3b2be;
   border-radius: 9px;
   background:
     radial-gradient(ellipse at 10% 50%, #104479, transparent 68%), linear-gradient(#061c36, #020f23);
@@ -51,7 +51,7 @@
   top: 19%;
   width: 18%;
   height: 62%;
-  border-right: 1px solid rgb(51 218 239 / 64%);
+  border-right: 1px solid rgb(163 178 190 / 64%);
   display: flex;
   align-items: center;
   justify-content: center;

@@ -12,17 +12,10 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { migrationCorpus } from './helpers/migrationCorpus';
 import {
   SCRATCH_POSTGRES_PORT,
   scratchPostgresListenOptions,
@@ -341,10 +334,8 @@ s = http.server.HTTPServer(('127.0.0.1', 0), H); print(s.server_port); s.serve_f
 
 describe('the two places stay wired', () => {
   const newest = (name: string) => {
-    const src = readdirSync(DIR)
-      .filter((f) => f.endsWith('.sql'))
-      .sort()
-      .map((f) => readFileSync(join(DIR, f), 'utf8'))
+    const src = migrationCorpus()
+      .map((m) => m.sql)
       .filter((s) => s.includes(`FUNCTION public.${name}(`) && s.includes('$function$'))
       .filter((s) => new RegExp(`CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`).test(s))
       .at(-1)!;

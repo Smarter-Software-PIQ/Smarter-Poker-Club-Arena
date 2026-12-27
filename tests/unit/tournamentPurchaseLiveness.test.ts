@@ -247,3 +247,79 @@ describe('purchase payload preparation has a bounded read', () => {
     }
   );
 });
+
+describe('idempotency and refusal-stop contract across all tournament money RPCs', () => {
+  it.each(['unregister', 'seat'] as const)(
+    '%s stops immediately on a DB error.code refusal without retrying',
+    async (kind) => {
+      rpc.mockResolvedValue({
+        data: null,
+        error: { code: '55000', message: 'Tournament already started' },
+      });
+      await expect(call(kind, 'db-refusal-' + kind)).rejects.toThrow(
+        /Could Not Confirm Tournament Unregistration/i
+      );
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(reportError).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each(['unregister', 'seat'] as const)(
+    '%s replays once with the exact same p_request_id when unanswered',
+    async (kind) => {
+      rpc
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockImplementationOnce((_name, request) => receipt(kind, request));
+      const pending = call(kind, 'unanswered-' + kind);
+      await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_DEADLINE_MS + 1);
+      const res = await pending;
+      expect(res).toMatchObject({ refundedChips: 10 });
+      expect(rpc).toHaveBeenCalledTimes(2);
+      expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[0]);
+      expect(rpc.mock.calls[0][1]).toHaveProperty('p_request_id');
+      expect(reportError).not.toHaveBeenCalled();
+    }
+  );
+
+  it('registerPlayer stops immediately on a DB error.code refusal without retrying', async () => {
+    vi.spyOn(tournamentService, 'getTournament').mockResolvedValue({
+      id: 'reg-refused',
+      club_id: 'club-1',
+      status: 'REGISTERING',
+      buy_in_amount: 10,
+      buy_in_fee: 1,
+      is_private: false,
+    } as never);
+    rpc.mockResolvedValue({
+      data: null,
+      error: { code: 'P0001', message: 'Insufficient balance' },
+    });
+    await expect(tournamentService.registerPlayer('reg-refused', 'player', 'Hero')).rejects.toThrow(
+      /Could Not Confirm Tournament Registration/i
+    );
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[0][0]).toBe('fn_register_for_tournament_request');
+    expect(rpc.mock.calls[0][1]).toHaveProperty('p_request_id');
+  });
+
+  it('registerPlayer replays once with the exact same p_request_id on an unanswered transport drop', async () => {
+    vi.spyOn(tournamentService, 'getTournament').mockResolvedValue({
+      id: 'reg-unanswered',
+      club_id: 'club-1',
+      status: 'REGISTERING',
+      buy_in_amount: 10,
+      buy_in_fee: 1,
+      is_private: false,
+    } as never);
+    rpc.mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValueOnce({
+      data: null,
+      error: { code: 'P0001', message: 'already_registered' },
+    });
+    await expect(
+      tournamentService.registerPlayer('reg-unanswered', 'player', 'Hero')
+    ).rejects.toThrow(/Could Not Confirm Tournament Registration/i);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.calls[1][0]).toBe('fn_register_for_tournament_request');
+    expect(rpc.mock.calls[1][1]).toEqual(rpc.mock.calls[0][1]);
+  });
+});

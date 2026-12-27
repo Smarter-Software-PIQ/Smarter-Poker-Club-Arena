@@ -60,7 +60,10 @@
  */
 
 import { supabase } from './supabase.js';
-import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
+import {
+  runInBackgroundDbLane,
+  runOutsideBackgroundDbLane,
+} from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 
 export interface HorseFleetSnapshot {
@@ -140,7 +143,11 @@ export class HorseFleetMetrics {
   /** Read the counts. Never throws, never zeroes a good snapshot on failure. */
   async refresh(): Promise<void> {
     if (this.refreshing || this.stopped) return;
-    return runInBackgroundDbLane('HorseFleetMetrics', async () => {
+    const run = <T>(work: () => Promise<T>): Promise<T> =>
+      this.snapshot.collectedAt === 0
+        ? runOutsideBackgroundDbLane(work)
+        : runInBackgroundDbLane('HorseFleetMetrics', work);
+    return run(async () => {
       const generation = this.generation;
       this.refreshing = true;
       try {

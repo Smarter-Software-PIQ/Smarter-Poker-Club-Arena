@@ -430,7 +430,11 @@ export async function resolveSatelliteSeatPromises(
     .from('tournaments')
     .select('id, buy_in_amount, buy_in_fee')
     .in('id', targetIds);
-  if (error || !Array.isArray(data)) return promises;
+  if (error) {
+    reportError(error, 'HorseOverlayGuard.resolveSatelliteSeatPromises');
+    return promises;
+  }
+  if (!Array.isArray(data)) return promises;
   const ticketByTarget = new Map<string, number>();
   for (const target of data as Array<Record<string, unknown>>) {
     const tid = typeof target.id === 'string' ? target.id : '';

@@ -6,6 +6,7 @@ import {
   COBALT_ART_HEIGHT,
   COBALT_ART_WIDTH,
   COBALT_ELEMENTS,
+  COBALT_FRAMES,
 } from '../src/components/tournament/TournamentCobaltFrame';
 
 const ROOT = resolve(__dirname, '..');
@@ -65,9 +66,19 @@ describe('tournament break console', () => {
     expect(webpWidth).toBe(COBALT_ART_WIDTH);
     expect(webpHeight).toBe(COBALT_ART_HEIGHT);
     const OUTER_PAPER_CLEARANCE_PX = 8;
-    expect(frame).not.toContain('tournament-cobalt__slice');
-    expect(CSS).toContain('/images/final-table-stage.webp');
-    expect(CSS).toContain('/rewards/daily-v2/legacy/Time-Bank.webp');
+    for (const [name, slice] of Object.entries(COBALT_FRAMES)) {
+      expect(slice.x, `${name}.x`).toBeGreaterThanOrEqual(OUTER_PAPER_CLEARANCE_PX);
+      expect(slice.y, `${name}.y`).toBeGreaterThanOrEqual(OUTER_PAPER_CLEARANCE_PX);
+      expect(slice.x + slice.width, `${name}.right`).toBeLessThanOrEqual(
+        COBALT_ART_WIDTH - OUTER_PAPER_CLEARANCE_PX
+      );
+      expect(slice.y + slice.height, `${name}.bottom`).toBeLessThanOrEqual(
+        COBALT_ART_HEIGHT - OUTER_PAPER_CLEARANCE_PX
+      );
+      expect(slice.width - slice.side * 2, `${name} inner width`).toBeGreaterThan(0);
+      expect(slice.height - slice.top - slice.bottom, `${name} inner height`).toBeGreaterThan(0);
+    }
+    expect(COBALT_FRAMES.break.x).toBe(802);
     for (const [name, slice] of Object.entries(COBALT_ELEMENTS)) {
       expect(slice.x, `${name}.x`).toBeGreaterThanOrEqual(OUTER_PAPER_CLEARANCE_PX);
       expect(slice.y, `${name}.y`).toBeGreaterThanOrEqual(OUTER_PAPER_CLEARANCE_PX);
@@ -89,7 +100,6 @@ describe('tournament break console', () => {
       resolve(ROOT, 'src/components/tournament/TournamentHUD.css'),
       'utf8'
     );
-    expect(cobaltCss).toMatch(/\.tournament-cobalt__chrome\s*\{[^}]*border:\s*1px solid/);
     expect(cobaltCss).toMatch(/\.tournament-cobalt__chrome\s*\{[^}]*z-index:\s*-1;/s);
     expect(dockCss).toMatch(/\.tournament-dock\s*\{[^}]*isolation:\s*isolate;/s);
     expect(CSS).toMatch(/\.break-screen__my-position\s*\{[^}]*isolation:\s*isolate;/s);

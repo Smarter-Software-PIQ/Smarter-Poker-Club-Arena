@@ -9,18 +9,18 @@ export const NLH_PREMIUM_CANVAS = {
 
 export const NLH_PREMIUM_ASSETS = {
   reference: `${assetRoot}/source/approved-reference.png`,
-  chassis: `${assetRoot}/chassis-alpha-v2-opt-v1.webp`,
-  statusRunning: `${assetRoot}/statuses/running.png`,
+  chassis: `${assetRoot}/cobalt-v1.svg`,
+  statusRunning: `${assetRoot}/statuses/running-cobalt-v1.svg`,
   liveDot: `${assetRoot}/statuses/live-dot.png`,
-  gameTypeNlh: `${assetRoot}/types/nlh.png`,
+  gameTypeNlh: `${assetRoot}/types/nlh-cobalt-v1.svg`,
   viewTable: `${assetRoot}/buttons/view-table.png`,
   joinTable: `${assetRoot}/buttons/join-table.png`,
   /* The same two plates with their painted words lifted out (2026-09-04),
      so the label the card prints is the action it performs: a full table
      used to read JOIN TABLE while the action was Join Waitlist, and a seat
      of your own read JOIN TABLE while it was Return To Game. */
-  viewPlate: `${assetRoot}/buttons/view-plate-10e21c24e5d6.png`,
-  joinPlate: `${assetRoot}/buttons/join-plate.png`,
+  viewPlate: `${assetRoot}/buttons/view-cobalt-v1.svg`,
+  joinPlate: `${assetRoot}/buttons/join-cobalt-v1.svg`,
 } as const;
 
 export interface NlhPremiumZone {

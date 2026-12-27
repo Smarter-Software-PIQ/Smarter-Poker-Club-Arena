@@ -1,0 +1,3 @@
+# tests/confirmed-chip-dump-notifies-both-players.law.test.ts
+
+Confirming a promo chip dump (`public.fn_ca_chip_dump_confirm`) idempotently notifies both the promo-chip sender (`source_user_id`) and recipient (`recipient_id`) through **Smarter.Poker Official** (`invoice_reminder_settings.system_sender_id` / `bug_report_routing.sender_user_id`) via direct main-inbox Messenger messages, in-app bell notifications, and push outbox intents even when held custody has moved to zero; and the `/chip-review/:caseId` route, stale-build `NotFoundPage` reload, multi-board & folded-card Hand Replayer inspection, and floating Messenger Dock links remain permanently hardened against regression (Dan, 2026-12-26).

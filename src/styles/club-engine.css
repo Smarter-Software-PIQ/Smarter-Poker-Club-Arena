@@ -1589,7 +1589,17 @@ html.ca-native .table-scaler {
   .sp-training-head,
   .sp-hero,
   .bottom-nav,
-  .trivia-play-topbar
+  .trivia-play-topbar,
+  /* Jackpot pages and dialogs retain the original console and its controls. */
+  .bbj-page,
+  .bbjc,
+  .bbj-rules,
+  .bbj-threshold-panel,
+  .bbj-admin,
+  .bbj-hit__card,
+  .lobby-bbj,
+  .dw__bbj,
+  .cb-jackpot
 ) {
   --sd-body-image: initial;
   --sd-body-radius: initial;

@@ -168,7 +168,7 @@ export default function ChipReviewPage() {
   const winner = review?.winner || 'Unknown Player';
   const loserCards = review ? playerCardsFor(replaySource, review.loser_id) : [];
   const winnerCards = review ? playerCardsFor(replaySource, review.winner_id) : [];
-  const boardCards = replaySource?.model.boards[0] ?? [];
+  const boards = (replaySource?.model.boards ?? []).filter((cards) => cards.length > 0);
   const loserOutcome = review ? playerOutcomeFor(replaySource, review.loser_id) : '';
   const winnerOutcome = review ? playerOutcomeFor(replaySource, review.winner_id) : '';
 
@@ -256,8 +256,8 @@ export default function ChipReviewPage() {
               {review.status === 'released'
                 ? 'The Chips Were Released. Both Players Can Use Promos Again.'
                 : review.status === 'confirmed'
-                  ? 'Confirmed As A Chip Dump. The Chips Stay On Hold, And Neither Player Can Get Signup Chips Or Join The Bankroll Challenge.'
-                  : 'Release Frees The Chips And Clears Both Players. Confirm Keeps The Chips On Hold And Both Players Out Of Signup Chips And The Bankroll Challenge.'}
+                  ? 'Confirmed As A Chip Dump. Both Players Were Notified By Smarter.Poker Official, The Chips Stay On Hold, And Neither Player Can Get Signup Chips Or Join The Bankroll Challenge.'
+                  : 'Release Frees The Chips And Clears Both Players. Confirm Notifies Both Players Via Smarter.Poker Official, Keeps The Chips On Hold, And Bars Both Players From Signup Chips And The Bankroll Challenge.'}
               {review.decided_at ? ` ${when(review.decided_at)}.` : ''}
             </p>
             {review.status !== 'released' && (
@@ -313,19 +313,23 @@ export default function ChipReviewPage() {
                     )}
                   </div>
                 </div>
-                {boardCards.length > 0 && (
-                  <div className="chip-review__hand-box">
+                {boards.map((boardCards, boardIndex) => (
+                  <div className="chip-review__hand-box" key={`board-${boardIndex}`}>
                     <div className="chip-review__hand-meta">
-                      <strong>Final Board</strong>
-                      <span>Pot {formatWalletChips(replaySource.model.potTotal)}</span>
+                      <strong>
+                        {boards.length > 1 ? `Board ${boardIndex + 1}` : 'Final Board'}
+                      </strong>
+                      {boardIndex === 0 && (
+                        <span>Pot {formatWalletChips(replaySource.model.potTotal)}</span>
+                      )}
                     </div>
                     <div className="chip-review__cards">
                       {boardCards.map((card, index) => (
-                        <CardImage key={`board-${index}`} card={card} size="xs" />
+                        <CardImage key={`board-${boardIndex}-${index}`} card={card} size="xs" />
                       ))}
                     </div>
                   </div>
-                )}
+                ))}
               </div>
               <div className="chip-review__replayer-frame">
                 <HandReplay source={replaySource} />
@@ -343,8 +347,13 @@ export default function ChipReviewPage() {
               <ul className="chip-review__others">
                 {review.between_them.map((other) => (
                   <li key={other.case_id}>
-                    {other.loser_id === review.loser_id ? loser : winner} Lost{' '}
-                    {formatWalletChips(other.amount)}, {when(other.created_at)}
+                    <span>
+                      {other.loser_id === review.loser_id ? loser : winner} Lost{' '}
+                      {formatWalletChips(other.amount)}, {when(other.created_at)}
+                    </span>{' '}
+                    <Link className="chip-review__other-link" to={`/chip-review/${other.case_id}`}>
+                      Replay Hand
+                    </Link>
                   </li>
                 ))}
               </ul>
