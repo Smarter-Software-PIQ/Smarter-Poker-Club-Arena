@@ -6573,7 +6573,7 @@ jobs:
       # Six seconds as a rule, fifteen minutes once (2026-12-26): a download that
       # stands still is stopped and asked for again, like the checkouts above.
       - name: Download this run's browser build
-        id: browser-build
+        id: browser_build_load
         continue-on-error: true
         timeout-minutes: 2
         if: needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
@@ -6584,7 +6584,7 @@ jobs:
 
       - name: Download the browser build once more when the first try did not finish
         timeout-minutes: 5
-        if: steps.browser-build.outcome == 'failure' && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
+        if: steps.browser_build_load.outcome == 'failure' && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ needs.css-beats-build.outputs.artifact_name }}

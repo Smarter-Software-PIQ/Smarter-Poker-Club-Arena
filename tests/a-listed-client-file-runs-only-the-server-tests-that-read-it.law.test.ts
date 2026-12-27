@@ -323,7 +323,7 @@ describe('what the workflow runs', () => {
     });
     for (const step of gated) {
       // The second try of the build download runs only after a first one that failed.
-      const tried = { 'browser-build': { outcome: 'failure' } };
+      const tried = { browser_build_load: { outcome: 'failure' } };
       const on = (server: string, listed: string) =>
         new Function('needs', 'steps', `return Boolean(${step.if});`)(
           outputs(server, listed),

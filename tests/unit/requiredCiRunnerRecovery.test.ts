@@ -524,10 +524,10 @@ const takeOffStepLimits = (jobs: Jobs) => {
   expect(second.name).toBe(
     'Download the browser build once more when the first try did not finish'
   );
-  expect(second.if).toBe(`steps.browser-build.outcome == 'failure' && ${first.if}`);
+  expect(second.if).toBe(`steps.browser_build_load.outcome == 'failure' && ${first.if}`);
   expect([second.uses, second.with]).toEqual([first.uses, first.with]);
   expect([first.id, first['continue-on-error'], first['timeout-minutes']]).toEqual([
-    'browser-build',
+    'browser_build_load',
     true,
     2,
   ]);
