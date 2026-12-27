@@ -1,4 +1,4 @@
--- 20261227033500_post_commit_f06_lock_order_promo_sweep_budget_money_summary_and_due_at.sql
+-- 20261227033500_f06_lock_order_promo_sweep_summary_and_due_at.sql
 --
 -- ============================================================================
 -- FOUR ROOT-CAUSE FIXES FROM DEC 26 PRODUCTION INCIDENTS
@@ -548,9 +548,9 @@ DECLARE
 BEGIN
   v_res := public.fn_ca_hand_post_commit_with_f06_receipt(
     gen_random_uuid(),
-    gen_random_uuid(),
-    gen_random_uuid(),
-    gen_random_uuid()
+    NULL,
+    NULL,
+    NULL
   );
   IF COALESCE((v_res->>'ok')::boolean, true) IS NOT FALSE THEN
     RAISE EXCEPTION 'F06_POST_COMMIT_PROBE_UNEXPECTED: %', v_res;
