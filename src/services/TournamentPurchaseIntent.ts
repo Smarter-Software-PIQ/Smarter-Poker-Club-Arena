@@ -20,6 +20,23 @@ export class TournamentPurchaseNotSubmittedError extends Error {
   }
 }
 
+// The entry cap aborts the transaction. A generic P0001, a timeout or
+// a missing receipt cannot establish this outcome.
+export class TournamentPromoRefusal extends Error {
+  readonly name = 'TournamentPromoRefusal';
+  readonly reason = 'promo_only_entry_cap';
+}
+
+export function tournamentPromoRefusal(error: unknown): TournamentPromoRefusal | null {
+  const { code, hint } = (error ?? {}) as Record<string, unknown>;
+  if (code !== 'P0001' || hint !== 'promo_only_entry_cap') return null;
+  // The policy prohibits this cap. Never tell a player to deposit or retry
+  // if an older database refuses the purchase during a release.
+  return new TournamentPromoRefusal(
+    'Promo Chips Were Refused In Error. No Chips Were Charged. Please Contact Support.'
+  );
+}
+
 function read(raw: string | null, scope: Scope): Intent | null {
   if (raw === null) return null;
   const value = JSON.parse(raw) as Intent;
@@ -115,7 +132,23 @@ export function withTournamentPurchaseIntent<T>(
         if (storage.getItem(key) !== pending)
           throw new Error('The Tournament Purchase Could Not Be Saved.');
       }
-      const stack = await submit({ ...intent.request });
+      let stack: T;
+      try {
+        stack = await submit({ ...intent.request });
+      } catch (error) {
+        if (error instanceof TournamentPromoRefusal) {
+          // A refused quote must not bind a later prompt to this price or level.
+          // Never remove another tab's request or a confirmed receipt.
+          for (const store of [session, storage]) {
+            try {
+              if (store.getItem(key) === pending) store.removeItem(key);
+            } catch {
+              // Storage can become unavailable. Preserve the authoritative refusal.
+            }
+          }
+        }
+        throw error;
+      }
       // submit validates the database receipt before returning. Storage cleanup
       // failure cannot turn a confirmed charge into a new operation.
       try {

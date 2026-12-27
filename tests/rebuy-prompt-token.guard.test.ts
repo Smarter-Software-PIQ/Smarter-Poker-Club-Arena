@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import ts from 'typescript';
 import { tournamentService } from '../src/services/TournamentService';
 import { supabase } from '../src/lib/supabase';
-import { TournamentPurchaseNotSubmittedError } from '../src/services/TournamentPurchaseIntent';
+import {
+  TournamentPromoRefusal,
+  TournamentPurchaseNotSubmittedError,
+} from '../src/services/TournamentPurchaseIntent';
 import { platformFrozenMessage, PLATFORM_FROZEN_MESSAGE } from '../src/utils/platformFrozen';
 import { classifyEntryRefusalCode, formatEntryRefusalCopy } from '../src/lib/entryRefusalCopy';
 
@@ -83,6 +86,7 @@ describe('the mounted tournament purchase callbacks preserve unknown outcomes', 
       previousTournamentPurchaseContextRef: {
         current: null as { active: boolean; bound: boolean } | null,
       },
+      TournamentPromoRefusal,
       TournamentPurchaseNotSubmittedError,
       platformFrozenMessage,
       classifyEntryRefusalCode,
@@ -251,6 +255,19 @@ describe('the mounted tournament purchase callbacks preserve unknown outcomes', 
     expect(f.endRebuyPrompt).toHaveBeenCalledOnce();
   });
 
+  it('releases both table prompts on a promo refusal without suggesting receipt recovery', async () => {
+    const f = fixture();
+    const refusal = new TournamentPromoRefusal('Your Own Chips Do Not Cover This Entry.');
+    f.tournamentService.processAddOn.mockRejectedValueOnce(refusal);
+    await expect(tableCallback('onAddOnAccept', f)()).rejects.toBe(refusal);
+    expect(f.addOnPurchasePendingRef.current).toBe(false);
+    f.tournamentService.processRebuy.mockRejectedValueOnce(refusal);
+    await tableCallback('onConfirmRebuy', f)();
+    expect(f.rebuyPurchasePendingRef.current).toBe(false);
+    expect(f.setRebuyUnconfirmed).toHaveBeenLastCalledWith(false);
+    expect(f.setRebuyRefusal).toHaveBeenLastCalledWith(refusal.message);
+    expect(f.toast.error).not.toHaveBeenCalledWith(expect.stringMatching(/Not Confirmed/));
+  });
   it('treats a maintenance break refusal as definitive, never as an unconfirmed purchase', async () => {
     const frozen = Object.assign(new Error('PLATFORM_FROZEN: maintenance'), { code: '55006' });
     const f = fixture();

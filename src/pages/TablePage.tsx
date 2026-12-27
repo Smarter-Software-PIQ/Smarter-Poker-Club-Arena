@@ -782,6 +782,7 @@ import {
   tournamentUnregisterWasAlreadyStarted,
 } from '../services/TournamentService';
 import {
+  TournamentPromoRefusal,
   readResolvedAddOnReceipt,
   TournamentPurchaseNotSubmittedError,
 } from '../services/TournamentPurchaseIntent';
@@ -32331,7 +32332,10 @@ function LiveTablePage({
       return true;
     } catch (error) {
       if (!isCurrentPurchase()) return false;
-      if (error instanceof TournamentPurchaseNotSubmittedError) {
+      if (
+        error instanceof TournamentPurchaseNotSubmittedError ||
+        error instanceof TournamentPromoRefusal
+      ) {
         addOnPurchasePendingRef.current = false;
         throw error;
       }
@@ -32434,6 +32438,12 @@ function LiveTablePage({
           : 'The Purchase Was Not Submitted. Please Try Again.';
         setRebuyRefusal(refusalText);
         toast?.error(refusalText);
+        return;
+      }
+      if (error instanceof TournamentPromoRefusal) {
+        rebuyPurchasePendingRef.current = false;
+        setRebuyUnconfirmed(false);
+        setRebuyRefusal(error.message);
         return;
       }
       // Maintenance break refusal is definitive (2026-10-16).
