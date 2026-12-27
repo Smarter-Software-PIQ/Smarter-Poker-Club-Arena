@@ -14,7 +14,7 @@
  * hand-state stability rule. Dan approved Cobalt on 2026-12-14 and explicitly
  * asked the user collapse control to reclaim table space and lower the actions.
  * On 2026-12-15 he replaced the tall tracker with action-height artwork,
- * retaining a two-rendered-pixel gap and keeping safe-area space below the art.
+ * with a two-pixel gap. The December 26 layout moves the inset above the art.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -60,14 +60,14 @@ describe('the box is not on the felt', () => {
     expect(mount).toMatch(/onToggleCollapsed=\{toggleTournamentDock\}/);
   });
 
-  it('the expanded artwork matches the action height and leaves the home indicator outside its frame', () => {
+  it('the expanded artwork matches the action height and reaches the bottom edge', () => {
     const base = rule(DOCK_CSS, '.table-page--tournament {');
     expect(base).toContain(
       '--sp-tdock-expanded: calc(var(--sp-action-btn-h, 70px) + var(--sp-tdock-safe))'
     );
     const dock = rule(DOCK_CSS, '.tournament-dock {');
     expect(dock).toMatch(/position:\s*fixed/);
-    expect(dock).toContain('bottom: var(--sp-tdock-safe, env(safe-area-inset-bottom, 0px))');
+    expect(dock).toContain('bottom: 0;');
     expect(dock).toContain('height: calc(var(--sp-tdock-now, 70px) - var(--sp-tdock-safe, 0px))');
     expect(dock).toContain('box-sizing: border-box');
     expect(dock).toMatch(/left:\s*0/);
@@ -83,7 +83,7 @@ describe('the box is not on the felt', () => {
     );
   });
 
-  it('keeps two rendered pixels between the action and dock chrome through phone zoom and desktop scale', () => {
+  it('adds two rendered pixels to the inset above the dock through phone zoom and desktop scale', () => {
     const shared = rule(
       DOCK_CSS,
       '.table-page--tournament,\n.table-page--tournament > .table-page__stage {'

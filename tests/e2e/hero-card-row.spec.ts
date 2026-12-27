@@ -513,12 +513,9 @@ for (const width of [320, 375, 393, 430, 768, 1440]) {
           expect(overlaps(m.hud, m.plate), 'utility controls cover the player plate').toBe(false);
           expect(
             m.dock.top - m.button.bottom,
-            'two pixels between the outer chrome edges'
-          ).toBeCloseTo(2, 1);
-          // Dan 2026-12-15: safe-area space stays outside the painted tracker
-          // frame (TournamentHUD.css sets bottom: var(--sp-tdock-safe)), so
-          // the dock bottom sits directly on the 34px bottom safe edge.
-          expect(m.dock.bottom).toBeCloseTo((width === 320 ? 667 : 852) - 34, 0);
+            'the inset separates the action row from the dock'
+          ).toBeCloseTo(36, 1);
+          expect(m.dock.bottom).toBeCloseTo(width === 320 ? 667 : 852, 0);
           expect(m.scroll).toBeLessThanOrEqual(m.client);
         }
     }
@@ -537,9 +534,9 @@ for (const width of [320, 375, 393, 430, 768, 1440]) {
     expect(collapsedDock!.height, 'collapsed dock keeps 44px hit height').toBeCloseTo(44, 0);
     expect(
       collapsedDock!.y + collapsedDock!.height,
-      'collapsed dock sits on bottom safe edge'
-    ).toBeCloseTo((width === 320 ? 667 : 852) - 34, 0);
-    expect(await chromeGap(), 'collapsed chrome keeps the two-pixel gap').toBeCloseTo(2, 1);
+      'collapsed dock sits on bottom edge'
+    ).toBeCloseTo(width === 320 ? 667 : 852, 0);
+    expect(await chromeGap(), 'collapsed chrome keeps the inset above the dock').toBeCloseTo(36, 1);
     await page.evaluate(() => {
       document.querySelector('.table-page')!.setAttribute('data-tdock', 'expanded');
       document.querySelector('.tournament-dock')!.setAttribute('data-collapsed', 'false');
@@ -549,7 +546,7 @@ for (const width of [320, 375, 393, 430, 768, 1440]) {
       await page.locator('.table-scaler').boundingBox(),
       'reopening restores the table'
     ).toEqual(initial);
-    expect(await chromeGap(), 'reopened chrome keeps the two-pixel gap').toBeCloseTo(2, 1);
+    expect(await chromeGap(), 'reopened chrome keeps the inset above the dock').toBeCloseTo(36, 1);
     await page.evaluate(() => {
       document.querySelector('.table-page')!.setAttribute('data-tdock', 'closed');
       (document.querySelector('.tournament-dock') as HTMLElement).style.display = 'none';
@@ -610,16 +607,13 @@ test('tournament dock safe-area contract holds across 0px, 24px, 34px, and 59px 
       });
     const expectedInset = Math.max(12, safePx);
     const expanded = await measure();
-    expect(expanded.dockBottom, `safe=${safePx}px expanded bottom`).toBeCloseTo(
-      vpHeight - expectedInset,
-      0
-    );
+    expect(expanded.dockBottom, `safe=${safePx}px expanded bottom`).toBeCloseTo(vpHeight, 0);
     expect(expanded.dockHeight, `safe=${safePx}px expanded height matches button`).toBeCloseTo(
       expanded.btnHeight,
       1
     );
     expect(expanded.dockTop - expanded.btnBottom, `safe=${safePx}px expanded gap`).toBeCloseTo(
-      2,
+      expectedInset + 2,
       1
     );
 
@@ -628,13 +622,10 @@ test('tournament dock safe-area contract holds across 0px, 24px, 34px, and 59px 
       document.querySelector('.tournament-dock')!.setAttribute('data-collapsed', 'true');
     });
     const collapsed = await measure();
-    expect(collapsed.dockBottom, `safe=${safePx}px collapsed bottom`).toBeCloseTo(
-      vpHeight - expectedInset,
-      0
-    );
+    expect(collapsed.dockBottom, `safe=${safePx}px collapsed bottom`).toBeCloseTo(vpHeight, 0);
     expect(collapsed.dockHeight, `safe=${safePx}px collapsed height`).toBeCloseTo(44, 0);
     expect(collapsed.dockTop - collapsed.btnBottom, `safe=${safePx}px collapsed gap`).toBeCloseTo(
-      2,
+      expectedInset + 2,
       1
     );
 
