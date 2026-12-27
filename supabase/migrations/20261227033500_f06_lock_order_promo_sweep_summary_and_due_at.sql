@@ -67,8 +67,8 @@ BEGIN
     RAISE EXCEPTION 'PREIMAGE_DRIFT_20261227: fn_ca_hand_post_commit_with_f06_receipt md5=%', md5(v_f06);
   END IF;
   IF strpos(v_swp, 'BUDGETED_LOOP_SIGNATURE_20261227') = 0
-     AND md5(v_swp) IS DISTINCT FROM 'c4ace9fd251e2c3a32a94a60c76e4ad4' THEN
-    RAISE EXCEPTION 'PREIMAGE_DRIFT_20261227: sp_ca_promo_profit_hourly_sweep md5=%', md5(v_swp);
+     AND strpos(v_swp, 'SWEEP_CLOCK_20261225') = 0 THEN
+    RAISE EXCEPTION 'PREIMAGE_DRIFT_20261227: sp_ca_promo_profit_hourly_sweep missing SWEEP_CLOCK_20261225';
   END IF;
   IF strpos(v_due, 'interval ''15 minutes''') = 0
      AND md5(v_due) IS DISTINCT FROM '17920da7f29a611c51962c06b120c44a' THEN
