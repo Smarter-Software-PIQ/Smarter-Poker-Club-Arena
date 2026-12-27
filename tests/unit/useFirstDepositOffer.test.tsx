@@ -23,7 +23,10 @@ const read = (wanted = true) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.profile.mockResolvedValue({ data: { player_number: 4821 }, error: null });
+  mocks.profile.mockResolvedValue({
+    data: { player_number: 4821, alias: 'Ace & King' },
+    error: null,
+  });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -37,8 +40,11 @@ describe('the first deposit offer', () => {
     mocks.ready.mockResolvedValue({ campaigns: [{ ...deposit, state: 'claimed' }, deposit] });
     const { result } = read();
     await waitFor(() => expect(result.current.settled).toBe(true));
-    expect(result.current.offer?.textHref).toMatch(/^sms:\+17085551234\?&body=/);
-    expect(decodeURIComponent(result.current.offer!.textHref)).toContain('25% First Deposit Bonus');
+    expect(result.current.offer?.textHref).toMatch(/^sms:\+17085551234\?body=/);
+    const body = new URL(result.current.offer!.textHref).searchParams.get('body');
+    expect(body).toContain('25% First Deposit Bonus');
+    expect(body).toContain('My Poker Alias Is Ace & King');
+    expect(body).not.toContain('4821');
   });
 
   it('has no offer when the club has not published a number', async () => {

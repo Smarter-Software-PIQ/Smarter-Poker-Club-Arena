@@ -34,5 +34,17 @@ export function migrationTransactionShape(file, sql) {
   }
   const shape = splitConcurrentPreamble(sql);
   if (!shape.ok) return { ok: false, reason: `${file}: ${shape.reason}` };
+  // The applier records the file in the same transaction it sends, so a second one inside the
+  // file commits the first without its history row and the database refuses the whole install.
+  // 20261227002853 (2026-12-26) opened and closed correctly and still held two, and every later
+  // migration waited behind it. A control statement stands on a line of its own; a PL/pgSQL
+  // block is dollar-quoted, and its BEGIN has no semicolon.
+  const inside = shape.body.replace(/(\$\w*\$)[\s\S]*?\1/g, '').match(/^\s*COMMIT\s*;/gim) ?? [];
+  if (inside.length !== 1) {
+    return {
+      ok: false,
+      reason: `${file} holds ${inside.length} COMMIT; statements - one migration is one transaction. To add a constraint after an UPDATE, SET CONSTRAINTS <schema>.<the waiting trigger> IMMEDIATE; instead of committing between them`,
+    };
+  }
   return { ok: true, indexes: shape.indexes, body: shape.body };
 }
