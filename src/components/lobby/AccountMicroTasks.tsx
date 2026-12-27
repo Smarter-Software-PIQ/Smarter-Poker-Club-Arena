@@ -7,6 +7,7 @@ import {
   visibleStarters,
   type EarnFeedState,
 } from '../../lib/earnDiamondsFeed';
+import { peekScreenedMicroTasksFeed } from '../../lib/microTasksFeedCache';
 import MicroTaskCard from './MicroTaskCard';
 import MicroTasksDoor from './MicroTasksDoor';
 import MicroTasksSection from './MicroTasksSection';
@@ -36,7 +37,9 @@ export default function AccountMicroTasks({
   openTask?: string | null;
   onOpenedTask?: () => void;
 }) {
-  const [feed, setFeed] = useState<EarnFeedState>(NO_TASKS);
+  const [feed, setFeed] = useState<EarnFeedState>(
+    () => peekScreenedMicroTasksFeed(userId) ?? NO_TASKS
+  );
   const [openTask, setOpenTask] = useState<string | null>(null);
   const latest = useRef(0);
   const reload = useCallback(async () => {

@@ -49,6 +49,7 @@ import MicroTaskCard, {
   TaskPicture,
   TaskSteps,
 } from './MicroTaskCard';
+import MicroTaskProblem from './MicroTaskProblem';
 import { CompletedRow, HoldRow, InProgressRow } from './MicroTaskProgressRow';
 import RewardsOverlayPortal from '../rewards/RewardsOverlayPortal';
 import './ClubPromotions.css';
@@ -341,8 +342,18 @@ export default function MicroTasksMenu({
       lit === 'easy' && !searching && order === 'default' ? becausePicks({ ...feed, because }) : [],
     [feed, because, lit, searching, order]
   );
+  const surveyOffer = feed.offers.find((offer) => offer.featured) ?? null;
+  const daily = feed.featuredDaily ?? null;
+  const dailyStillListed =
+    daily && feed.offers.some((offer) => offer.id === daily.offer.id) ? daily : null;
+  const featuredSlotIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!searching && surveyOffer) ids.add(surveyOffer.id);
+    if (!searching && dailyStillListed) ids.add(dailyStillListed.offer.id);
+    return ids;
+  }, [searching, surveyOffer, dailyStillListed]);
   const shownOffers = useMemo(() => {
-    const next = listed.filter((offer) => !picks.includes(offer));
+    const next = listed.filter((offer) => !picks.includes(offer) && !featuredSlotIds.has(offer.id));
     if (order !== 'default')
       return dedupeAdjacentOfferArt(
         next.sort((a, b) => {
@@ -365,7 +376,7 @@ export default function MicroTasksMenu({
     ).length;
     // ref-read-in-memo: what was on screen when this newer list arrived
     return dedupeAdjacentOfferArt(keepPlaces(next, held.current.ids, reached));
-  }, [listed, picks, asked, order]);
+  }, [listed, picks, asked, order, featuredSlotIds]);
   useEffect(() => {
     held.current = { asked, ids: shownOffers.map((offer) => offer.id) };
   }, [asked, shownOffers]);
@@ -597,6 +608,8 @@ export default function MicroTasksMenu({
       offer={{ ...offer, ...ratingOverrides[offer.id] }}
       saved={savedIdSet.has(offer.id)}
       onToggleSave={handleToggleSave}
+      player={userId}
+      clickTime={new Date().toISOString()}
       onStart={(item) => {
         setRatingFeedback('');
         void handleSelectOffer(item);
@@ -747,6 +760,23 @@ export default function MicroTasksMenu({
             <p className="micro-line micro-line--goal" role="status">
               {saveRefused}
             </p>
+          )}
+
+          {!searching && surveyOffer && (
+            <section className="micro-featured-slot" aria-label="Smarter.Poker Player Survey">
+              {card(surveyOffer)}
+            </section>
+          )}
+          {!searching && dailyStillListed && (
+            <section className="micro-featured-daily" aria-label="Featured Offer Of The Day">
+              <h3 className="micro-subhead">Featured Offer Of The Day</h3>
+              {card(dailyStillListed.offer)}
+              {dailyStillListed.bonusDiamonds !== undefined && (
+                <p className="micro-line">
+                  Bonus {dailyStillListed.bonusDiamonds.toLocaleString('en-US')} Diamonds
+                </p>
+              )}
+            </section>
           )}
 
           {picks.length > 0 && because && (
@@ -994,6 +1024,14 @@ export default function MicroTasksMenu({
                   </div>
                   {ratingFeedback && <small role="status">{ratingFeedback}</small>}
                 </div>
+
+                <MicroTaskProblem
+                  offer={modal.offer}
+                  player={userId}
+                  clickTime={new Date().toISOString()}
+                  inProgressItem={modal.inProgressItem}
+                  onMissingCredit={(item) => void handleMissingClaim(item)}
+                />
 
                 {modal.offer.milestones.length > 0 && (
                   <div className="micro-task-modal__milestones">

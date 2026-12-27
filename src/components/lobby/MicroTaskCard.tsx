@@ -12,6 +12,7 @@ import {
   phoneLine,
   type EarnOffer,
 } from '../../lib/earnDiamondsFeed';
+import MicroTaskProblem from './MicroTaskProblem';
 import './ClubPromotions.css';
 import './MicroTasksGuide.css';
 
@@ -183,12 +184,16 @@ export default function MicroTaskCard({
   onStart,
   saved = false,
   onToggleSave,
+  player,
+  clickTime,
 }: {
   offer: EarnOffer;
   onStart: (offer: EarnOffer) => void;
   saved?: boolean;
   /** Without it the card has no save key. */
   onToggleSave?: (offerId: string) => void;
+  player?: string;
+  clickTime?: string;
 }) {
   const id = useId();
   const toPhone = needsPhone(offer);
@@ -251,24 +256,34 @@ export default function MicroTaskCard({
       </div>
     </div>
   );
-  if (!onToggleSave) return card;
+  const problem = player ? (
+    <MicroTaskProblem
+      offer={offer}
+      player={player}
+      clickTime={clickTime || new Date().toISOString()}
+    />
+  ) : null;
+  if (!onToggleSave && !problem) return card;
   // Beside the card, not inside it: a key inside a key cannot be reached by a screen reader.
   return (
     <div className="micro-task-slot">
       {card}
-      <button
-        type="button"
-        className={
-          saved ? 'micro-task-card__save micro-task-card__save--saved' : 'micro-task-card__save'
-        }
-        aria-label={
-          saved ? `Remove ${taskWords(offer.title)} From Saved` : `Save ${taskWords(offer.title)}`
-        }
-        aria-pressed={saved}
-        onClick={() => onToggleSave(offer.id)}
-      >
-        <BookmarkIcon saved={saved} />
-      </button>
+      {onToggleSave && (
+        <button
+          type="button"
+          className={
+            saved ? 'micro-task-card__save micro-task-card__save--saved' : 'micro-task-card__save'
+          }
+          aria-label={
+            saved ? `Remove ${taskWords(offer.title)} From Saved` : `Save ${taskWords(offer.title)}`
+          }
+          aria-pressed={saved}
+          onClick={() => onToggleSave(offer.id)}
+        >
+          <BookmarkIcon saved={saved} />
+        </button>
+      )}
+      {problem}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { EarnFeedState } from '../../lib/earnDiamondsFeed';
 import MicroTasksMenu, { type MicroTasksMenuProps } from './MicroTasksMenu';
 import MicroTasksConsent from './MicroTasksConsent';
+import MicroTasksPlayerPanel from './MicroTasksPlayerPanel';
 import { HowItWorks } from './MicroTasksGuide';
 import './ClubPromotions.css';
 import './MicroTasksGuide.css';
@@ -37,6 +38,7 @@ export default function MicroTasksSection({
   const { onRefresh } = menu;
   const refresh = useRef(onRefresh);
   refresh.current = onRefresh;
+  const [panelOffer, setPanelOffer] = useState<string | null>(null);
   const readAgain = useRef(false);
   const [lastRead, setLastRead] = useState(false);
   const pending = feed.surveysPending === true;
@@ -124,8 +126,20 @@ export default function MicroTasksSection({
         </div>
       )}
       {read && count === 0 && !listed && <div role="status">No Micro Tasks Available Yet</div>}
+      {feed.status !== 'signed_out' && menu.userId && (
+        <MicroTasksPlayerPanel userId={menu.userId} onOpenOffer={setPanelOffer} />
+      )}
       {read && listed && (
-        <MicroTasksMenu feed={feed} surveysComing={pending && !lastRead} {...menu} />
+        <MicroTasksMenu
+          feed={feed}
+          surveysComing={pending && !lastRead}
+          {...menu}
+          openOfferId={panelOffer ?? menu.openOfferId}
+          onOpenedOffer={() => {
+            setPanelOffer(null);
+            menu.onOpenedOffer?.();
+          }}
+        />
       )}
       {children}
     </section>

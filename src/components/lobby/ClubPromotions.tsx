@@ -54,6 +54,7 @@ import {
   type EarnFeedState,
   type EarnOffer,
 } from '../../lib/earnDiamondsFeed';
+import { peekScreenedMicroTasksFeed } from '../../lib/microTasksFeedCache';
 import MicroTasksDoor from './MicroTasksDoor';
 import MicroTasksSection from './MicroTasksSection';
 import PromoSearch, { type PromoFind } from './PromoSearch';
@@ -334,7 +335,7 @@ export default function ClubPromotions({
     .filter((c) => c.kind !== 'micro_task' || !IS_NATIVE_BUILD);
   const lead = campaigns.filter(campaignLeads);
   const tasks = campaigns.filter((c) => c.kind === 'micro_task');
-  const feed = data?.feed ?? NO_TASKS;
+  const feed = data?.feed ?? peekScreenedMicroTasksFeed(userId) ?? NO_TASKS;
   const feedOffers = feed.offers;
   const microCount = tasks.length + feedOffers.length;
   // Tasks that could not be read are not zero tasks.

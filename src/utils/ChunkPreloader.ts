@@ -243,6 +243,7 @@ const ROUTE_CHUNKS: Record<string, () => Promise<any>> = {
     void import('../pages/MultiTableSurface').catch(() => {});
     return import('../pages/TablePage');
   },
+  '/promotions': () => import('../pages/PromotionsPage'),
   '/clubs/': () => import('../pages/ClubHomePage'),
   '/unions': () => import('../pages/UnionsPage'),
   '/achievements': () => import('../pages/AchievementsPage'),

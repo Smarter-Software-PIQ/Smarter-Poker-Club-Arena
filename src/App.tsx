@@ -615,6 +615,13 @@ function FullApp() {
         // Preload critical page chunks during idle time so they're cached
         // for instant re-entry when navigating back from the World Hub
         preloader.preloadCriticalChunks();
+        void supabase.auth.getSession().then(({ data, error }) => {
+          const userId = data.session?.user?.id;
+          if (error || !userId) return;
+          void import('./lib/microTasksPlayer')
+            .then(({ preloadMicroTasksFeed }) => preloadMicroTasksFeed(userId))
+            .catch(() => undefined);
+        });
 
         return { logger, watchdog, bootstrap };
       })
