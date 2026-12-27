@@ -9,7 +9,7 @@ In a heads-up Sit & Go a person moved all in on every button and over every rais
 ## What changed
 
 - A shared, game-neutral record of each opponent's preflop all-ins and raises over his chances (`server/src/engine/HorseOpponentJamRate.ts`), kept in the deciding Horse's own memory from public actions, for every game. It changes no decision by itself.
-- New option `holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate`, default OFF: in no-limit hold'em tournaments, against one opponent at 25 big blinds or less, his rate (shrunk to the engine's own width, read from the first counted raise, no hand floor) prices the fold facing his all-in and removes a small raise the Horse would fold to his re-jam.
+- New option `holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate`, default OFF: in no-limit hold'em tournaments, against one opponent at 25 big blinds or less, his rate (shrunk to the engine's own width, read from the first counted raise, no hand floor) prices the fold facing his all-in and removes a small raise the Horse would fold to his re-jam where that raise loses even at its best case.
 - On the complaint's 20 hands with the option on: 1 of the 14 complained decisions changes (the fold of A3o to his re-jam becomes the call). The rest are folds that are right on the cards or decisions where two to three raises were all the Horse had seen.
 
 ## What is next

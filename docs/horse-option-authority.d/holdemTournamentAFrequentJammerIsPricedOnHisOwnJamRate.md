@@ -21,12 +21,11 @@ With the option on, after the all-in call prices have answered (`HorseLogic` ste
 his rate is `(counted + 6 x w0) / (chances + 6)`, w0 the width the engine prices the spot at today (the Nash open-jam range of his seat, or the all-in call price's re-jam width), and only a rate above w0 is read. Then:
 
 - (a) the standing fold facing his lone all-in (his open jam, or his re-jam over the Horse's open) is priced by the engine's own all-in call price (`priceAllInCall`, the Horse's exact equity against the top `rate` of hands, the bubble factor where a pay jump is live) and becomes the call where that says call;
-- (b) first in, the standing small raise that the Horse would fold to his re-jam is valued at its best case, `(1 - rate) x pot - rate x (raise - posted)` (he folds every time he does not move all in). Where the open jam beats that and the fold, the raise becomes the jam; where the best case loses and the jam does not win, it becomes the fold (the check when nothing is owed). The jam is priced against the top `c` of hands, c the engine's caller width, and, with no record of his calls, again at his re-jam rate, the lower value standing;
-- (c) first in, the standing fold becomes the open jam only where his own record of calling all-ins of this size is under the engine's caller width and the jam wins chips.
+- (b) first in, the standing small raise that the Horse would fold to his re-jam is valued at its best case, `(1 - rate) x pot - rate x (raise - posted)` (he folds every time he does not move all in). Where even that loses, the raise becomes the fold (the check when nothing is owed).
 
-A hand that calls his re-jam keeps its raise. A limp is never chosen (not valued). It never changes a call. Cash games, Omaha, All-In-Or-Fold tables, satellites, three or more players in the hand and stacks above 25 big blinds are untouched. Hold'em heads-up CASH: nothing (the all-in call price it rides on is a tournament price; the cash game's deeper stacks need their own price).
+A hand that calls his re-jam keeps its raise. A limp and the open jam are not priced here and are never chosen: a first build priced the open jam on a top-of-range caller, and on seven earlier days of heads-up Sit & Gos (970 decisions, 5 people) it turned 22 chart folds into jams against ONE person on as little as one all-in he had folded to; that part was removed before the push. It never changes a call. Cash games, Omaha, All-In-Or-Fold tables, satellites, three or more players in the hand and stacks above 25 big blinds are untouched. Hold'em heads-up CASH: nothing (the all-in call price it rides on is a tournament price; the cash game's deeper stacks need their own price).
 
-Receipts: `holdem_tournament_opponent_jam_rate_seen` (occurrence counter), `holdem_tournament_opponent_jam_rate_call`, `holdem_tournament_opponent_jam_rate_open_jam`, `holdem_tournament_opponent_jam_rate_open_fold` (per hand).
+Receipts: `holdem_tournament_opponent_jam_rate_seen` (occurrence counter), `holdem_tournament_opponent_jam_rate_call`, `holdem_tournament_opponent_jam_rate_open_fold` (per hand).
 
 ## Prior anchor
 
@@ -41,7 +40,7 @@ Not graded. On the complaint's 20 hands with the option on, 1 of the 14 complain
 
 ## Replay
 
-- Replay: the complaint's 20 hands only (lane record `maniacjam28/r20`, live switch rows of 2026-12-27, the deciding Horse's own memory, seeds 1, 7, 42): off arm equals the live action on 26 of 26 preflop decisions; on arm changes 1.
+- Replay: NOT RUN (the audited-decision scorer was not run; the complaint's 20 hands were replayed with the live switch rows of 2026-12-27 and the deciding Horse's own memory, seeds 1, 7, 42, lane record maniacjam28/r20: the off arm equals the live action on 26 of 26 preflop decisions and the on arm changes 1)
 
 ## Tests
 

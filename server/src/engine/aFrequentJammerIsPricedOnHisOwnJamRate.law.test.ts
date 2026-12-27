@@ -14,8 +14,8 @@
  *      counts; only the side asked for is returned;
  *   3. the decision, each with its RED arm (no option; no record; a record of crumbs only): (a) the opener's fold to
  *      his re-jam and the big blind's fold to his open jam become calls and nothing else changes; (b) first in, a
- *      raise the Horse would fold to his re-jam becomes the jam or the fold, and a hand that calls the re-jam keeps
- *      its raise;
+ *      raise the Horse would fold to his re-jam becomes the fold where it loses even at its best case, and a hand
+ *      that calls the re-jam keeps its raise;
  *   4. off, absent and a truthy non-boolean are the same; a third player, an All-In-Or-Fold table and a deep stack
  *      decide exactly as before; nobody's identity is read; the same request gives the same answer.
  */
@@ -47,9 +47,9 @@ import {
 import {
   JAM_RATE_MAX_BB,
   OPPONENT_JAM_RATE_OPTION,
-  jamRateOpenPrice,
+  raiseFoldPrice,
 } from './HorseHoldemTournamentOpponentJamRate.js';
-import type { Card, SeatPlayer } from '../types.js';
+import type { SeatPlayer } from '../types.js';
 
 const H = '00000000-0000-4000-8066-000000000001';
 const V = '00000000-0000-4000-8066-000000000002';
@@ -278,78 +278,25 @@ describe('the read', () => {
   });
 });
 
-describe('the first-in price', () => {
-  const SUIT: Record<string, Card['suit']> = {
-    c: 'clubs',
-    d: 'diamonds',
-    h: 'hearts',
-    s: 'spades',
-  };
-  const cards = (t: string): Card[] =>
-    [t.slice(0, 2), t.slice(2, 4)].map((c) => ({ rank: c[0], suit: SUIT[c[1]!] }) as Card);
-  const base = {
-    hero: cards('9d8c'),
-    pot: 150,
-    posted: 50,
-    raiseTo: 220,
-    effective: 1500,
-    dead: 0,
-    bubbleFactor: 1,
-    callRate: 0.25,
-    callRateIsHis: false,
-  };
-  it('values the raise at its best case and changes it only where that case is beaten', () => {
-    // he re-jams 10% of the time: the raise is kept
-    const rare = jamRateOpenPrice({
-      ...base,
-      standing: 'raise',
-      rejamRate: 0.1,
-      callsTheRejam: false,
-    });
+describe('the first-in raise at its best case', () => {
+  const base = { pot: 150, posted: 50, raiseTo: 220, bubbleFactor: 1 };
+  it('is (1 - r) x pot - r x (raise - posted), and the raise is removed only where even that loses', () => {
+    const rare = raiseFoldPrice({ ...base, rejamRate: 0.1 })!;
     expect(rare.raiseBestEv).toBeCloseTo(0.9 * 150 - 0.1 * 170, 9);
     expect(rare.verdict).toBe('keep');
-    // he re-jams 70%: the best case of the raise loses; it becomes the jam where the jam wins, else the fold
-    const often = jamRateOpenPrice({
-      ...base,
-      standing: 'raise',
-      rejamRate: 0.7,
-      callsTheRejam: false,
-    });
+    const often = raiseFoldPrice({ ...base, rejamRate: 0.7 })!;
     expect(often.raiseBestEv).toBeCloseTo(0.3 * 150 - 0.7 * 170, 9);
-    expect(often.raiseBestEv!).toBeLessThan(0);
-    expect(often.verdict).toBe(often.jamEv! > 0 ? 'jam' : 'fold');
-    const junk = jamRateOpenPrice({
-      ...base,
-      hero: cards('7d2c'),
-      callRate: 0.9,
-      standing: 'raise',
-      rejamRate: 0.7,
-      callsTheRejam: false,
-    });
-    expect(junk.jamEv!).toBeLessThan(0);
-    expect(junk.verdict).toBe('fold');
-    // a hand that calls his re-jam is not raising to fold: kept; no read of his re-jams: kept
-    for (const kept of [
-      { rejamRate: 0.7, callsTheRejam: true },
-      { rejamRate: null, callsTheRejam: false },
-    ])
-      expect(jamRateOpenPrice({ ...base, standing: 'raise', ...kept }).verdict).toBe('keep');
-    // prize pressure makes the jam worth less
-    const pressed = jamRateOpenPrice({
-      ...base,
-      bubbleFactor: 1.6,
-      standing: 'raise',
-      rejamRate: 0.7,
-      callsTheRejam: false,
-    });
-    expect(pressed.jamEv!).toBeLessThan(often.jamEv!);
-  });
-  it('turns a fold into the jam only on his own record of folding to all-ins', () => {
-    const args = { ...base, standing: 'fold' as const, rejamRate: null, callsTheRejam: false };
-    const his = jamRateOpenPrice({ ...args, callRate: 0.1, callRateIsHis: true });
-    expect(his.jamEv!).toBeGreaterThan(0);
-    expect(his.verdict).toBe('jam');
-    expect(jamRateOpenPrice({ ...args, callRate: 0.1, callRateIsHis: false }).verdict).toBe('keep');
+    expect(often.verdict).toBe('fold');
+    // the line between them is pot / (pot + raise - posted)
+    const line = 150 / (150 + 170);
+    expect(raiseFoldPrice({ ...base, rejamRate: line - 0.01 })!.verdict).toBe('keep');
+    expect(raiseFoldPrice({ ...base, rejamRate: line + 0.01 })!.verdict).toBe('fold');
+    // prize pressure weighs the chips the raise loses
+    expect(raiseFoldPrice({ ...base, bubbleFactor: 1.6, rejamRate: 0.45 })!.verdict).toBe('fold');
+    expect(raiseFoldPrice({ ...base, rejamRate: 0.45 })!.verdict).toBe('keep');
+    for (const bad of [0, 1.2, Number.NaN])
+      expect(raiseFoldPrice({ ...base, rejamRate: bad })).toBeNull();
+    expect(raiseFoldPrice({ ...base, raiseTo: 50, rejamRate: 0.7 })).toBeNull();
   });
 });
 
@@ -487,7 +434,7 @@ describe('the decision', () => {
       expect(ask(spot('8d3c', 13, line), true, maniac(13))).toBe('fold');
     });
 
-  it('(b) first in: a raise the Horse would fold to his re-jam becomes the fold or the jam; RED without the option or the record', () => {
+  it('(b) first in: a raise the Horse would fold to his re-jam becomes the fold; RED without the option or the record', () => {
     // six re-jams of six raises: (6 + 6 x 0.123) / 12 = 0.56 of his answers to a raise are all-ins
     const sixOfSix = times(6, () => reJamHand(16));
     let changed = 0;
@@ -497,7 +444,7 @@ describe('the decision', () => {
       const after = ask(s, true, sixOfSix);
       if (after !== before) {
         expect(before, cls).toBe('raise');
-        expect(['all_in', 'fold'], cls).toContain(after);
+        expect(after, cls).toBe('fold');
         changed++;
         // RED: no record; 4 bb crumbs only; two of two (two or three raises do not flip it)
         expect(ask(s, true, null), cls).toBe(before);

@@ -1,0 +1,6 @@
+{
+  "source": "src/engine/HorseOpponentJamRate.ts",
+  "assumed": {
+    "JAM_DEPTH_SHARE": "not measured: a past raise counts toward an opponent's all-in rate at a decision only when its size band starts at half the effective depth now or more (an all-in that large, or a raise to half the stacks in play, commits him); stated in the module header, pinned by aFrequentJammerIsPricedOnHisOwnJamRate.law.test.ts, lane maniacjam28 2026-12-27; a fit on people's all-in rates by depth would replace it"
+  }
+}

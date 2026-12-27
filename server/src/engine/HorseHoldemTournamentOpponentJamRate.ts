@@ -32,13 +32,12 @@
  *       the top `rate` of hands in the engine's strength order by the engine's own all-in call price, and becomes
  *       the call where that says call;
  *   (b) first in against him alone, the Horse's small raise that it would fold to his re-jam is valued at its BEST
- *       case (he folds whenever he does not move all in): (1 - rate) x pot - rate x (raise - posted). Where the open
- *       jam, priced against the top `callRate` of hands, beats that best case and the fold, the raise becomes the
- *       jam; where the best case itself loses and the jam does not win, the raise becomes the fold (the check when
- *       nothing is owed);
- *   (c) first in against him alone, the Horse's fold becomes the open jam where his record of calling all-ins is
- *       below the engine's caller width and the jam priced against the top `callRate` of hands wins chips.
- * A limp is not valued (its value is made after the flop) and is never chosen here.
+ *       case (he folds whenever he does not move all in): (1 - rate) x pot - rate x (raise - posted). Where even
+ *       that loses, the raise becomes the fold (the check when nothing is owed). A hand that calls his re-jam keeps
+ *       its raise.
+ * Not priced here, and so never chosen: a limp (its value is made after the flop) and the open jam as the
+ * alternative to that raise (a first build priced it on a top-of-range caller and it disagreed with the solved
+ * push chart on hands the chart folds; the chart keeps the open jam).
  *
  * One rule for every player: nothing here reads who he is. Pure: no clock, no random draw, no identity, no card of
  * his. The functions below take counts and chips and return numbers.
@@ -86,82 +85,31 @@ export function jamRateCallPrice(args: {
   return { read: args.read, equity, price, calls: price.verdict === 'call' };
 }
 
-export interface JamRateOpenPrice {
-  /** chips, against folding now: the open jam; null where it could not be priced */
-  readonly jamEv: number | null;
+export interface RaiseFoldPrice {
   /** chips, against folding now: the small raise at its best case (he folds whenever he does not move all in) */
-  readonly raiseBestEv: number | null;
-  readonly verdict: 'jam' | 'fold' | 'keep';
+  readonly raiseBestEv: number;
+  readonly verdict: 'fold' | 'keep';
 }
 
 /**
- * (b) and (c): the Horse first in against one opponent. Chips are measured against folding now (0).
- *   jam   = (1 - c) x pot + c x (e x (total - risk) - BF x (1 - e) x risk), e the Horse's equity against the top c of
- *           hands, `total` the pot when both are all in, `risk` what the Horse adds to get there, BF the bubble
- *           factor; with no record of his calls it is the lower of that at the engine's caller width and at his
- *           re-jam rate (a player who re-jams that often is not assumed to call an all-in less often);
- *   raise = (1 - r) x pot - r x (raiseTo - posted) at its best case, only where the Horse folds to his re-jam.
- * `rejam` null: no read of his re-jams (the raise is kept). `callRate` is his record where there is one, else the
- * engine's caller width.
+ * (b) The Horse first in against one opponent, about to make a small raise it would fold to his re-jam. Chips are
+ * measured against folding now (0). The raise at its BEST case, where he folds every time he does not move all in:
+ *   (1 - r) x pot - BF x r x (raiseTo - posted),   r his re-jam rate, BF the bubble factor.
+ * Where even that loses, the raise is removed. Null where the figures are not usable (the raise is kept).
  */
-export function jamRateOpenPrice(args: {
-  hero: readonly Card[];
-  standing: 'raise' | 'fold';
+export function raiseFoldPrice(args: {
   /** the pot now, and what the Horse has posted of it */
   pot: number;
   posted: number;
   /** the raise the Horse was about to make (street total) */
   raiseTo: number;
-  /** the smaller of the two whole stacks, and dead chips neither of them posted */
-  effective: number;
-  dead: number;
   bubbleFactor: number;
-  rejamRate: number | null;
-  /** true where the Horse's hand calls his re-jam at `rejamRate` (then the raise is not a raise-fold) */
-  callsTheRejam: boolean;
-  callRate: number;
-  /** true where callRate is his own record (required for (c)) */
-  callRateIsHis: boolean;
-}): JamRateOpenPrice {
-  const keep: JamRateOpenPrice = { jamEv: null, raiseBestEv: null, verdict: 'keep' };
-  const { pot, posted, effective, dead } = args;
-  if (![pot, posted, effective, dead, args.callRate].every(fin)) return keep;
-  if (!(pot > 0) || !(effective > posted) || !(args.callRate > 0) || !(args.callRate <= 1))
-    return keep;
+  rejamRate: number;
+}): RaiseFoldPrice | null {
+  const { pot, posted, raiseTo, rejamRate: r } = args;
+  if (![pot, posted, raiseTo, r].every(fin)) return null;
+  if (!(pot > 0) || !(raiseTo > posted) || !(r > 0) || !(r <= 1)) return null;
   const bf = fin(args.bubbleFactor) && args.bubbleFactor >= 1 ? args.bubbleFactor : 1;
-  const risk = effective - posted;
-  const total = 2 * effective + Math.max(0, dead);
-  const jamAt = (c: number): number | null => {
-    const e = holdemExactHeadsUpEquity(args.hero, holdemTopRange(c));
-    return e === null ? null : (1 - c) * pot + c * (e * (total - risk) - bf * (1 - e) * risk);
-  };
-  let jamEv = jamAt(args.callRate);
-  if (jamEv === null) return keep;
-  // Without his own record of calling all-ins, a player who re-jams `rejamRate` of the time is not assumed to call
-  // an all-in less often than that: the jam is priced at the engine's caller width AND at his re-jam rate, and the
-  // lower value stands.
-  if (
-    !args.callRateIsHis &&
-    args.rejamRate !== null &&
-    fin(args.rejamRate) &&
-    args.rejamRate > args.callRate
-  ) {
-    const wide = jamAt(Math.min(1, args.rejamRate));
-    if (wide === null) return keep;
-    jamEv = Math.min(jamEv, wide);
-  }
-  if (args.standing === 'fold') {
-    return {
-      jamEv,
-      raiseBestEv: null,
-      verdict: args.callRateIsHis && jamEv > 0 ? 'jam' : 'keep',
-    };
-  }
-  const r = args.rejamRate;
-  if (r === null || !fin(r) || args.callsTheRejam || !fin(args.raiseTo) || !(args.raiseTo > posted))
-    return { jamEv, raiseBestEv: null, verdict: 'keep' };
-  const raiseBestEv = (1 - r) * pot - bf * r * (args.raiseTo - posted);
-  if (jamEv > raiseBestEv && jamEv > 0) return { jamEv, raiseBestEv, verdict: 'jam' };
-  if (raiseBestEv < 0 && !(jamEv > 0)) return { jamEv, raiseBestEv, verdict: 'fold' };
-  return { jamEv, raiseBestEv, verdict: 'keep' };
+  const raiseBestEv = (1 - r) * pot - bf * r * (raiseTo - posted);
+  return { raiseBestEv, verdict: raiseBestEv < 0 ? 'fold' : 'keep' };
 }

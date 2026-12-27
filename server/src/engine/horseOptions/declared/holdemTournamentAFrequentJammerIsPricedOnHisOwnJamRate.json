@@ -3,7 +3,7 @@
   "name": "holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate",
   "releaseDefault": "off",
   "ledger": {
-    "note": "2026-12-27 PLO/NLH lane worker maniacjam28, on the owner's complaint of Dec 27 (heads-up Sit & Go 63482f63, hands 63565454-73: the person moved all in on 9 of 9 buttons and re-raised 6 of the Horse's 6 raises, 5 all in; the Horse raised small and folded 5 times). The owner's order of 2026-10-22 (recognise a player who moves all in every hand, call lighter, never raise with the intention of folding) is built on a raise width that the sample gate (holdemManiacSampleGate, on) withholds under 15 decayed hands, and where that width exists the all-in call price reprices his re-jam at one fixed width: replayed on the match with the live switches, 26 of 26 preflop decisions reproduce, and with the gate off 3 of 3 priced calls of his re-jam are folded again by the all-in call price. Nothing counted how often THIS player moves all in when he can. The deciding Horse's own memory now keeps that (HorseMind.jamRecordOf: per opponent, first voluntary preflop action of each hand: chances and all-ins first in, facing a raise, and calls of an all-in, by size band; public actions only). Default off (read === true): no-limit hold'em tournaments, preflop, 25 big blinds effective or less, one opponent left, and only where a jam of his counts at this depth (its band starts at half the depth or more): rate = (jams + 6 x the engine's own width) / (chances + 6). (a) The fold facing his lone all-in is priced against the top `rate` of hands by the engine's own all-in call price and becomes the call where that says call. (b) First in, the small raise the Horse would fold to his re-jam becomes the open jam where the jam beats the raise's best case and the fold, or the fold where that best case loses and the jam does not win. (c) First in, the fold becomes the open jam where his own record of calling all-ins is under the engine's caller width and the jam wins chips. It only widens; no hand floor; a limp is never chosen (not valued). Cash games, Omaha, All-In-Or-Fold tables and satellites: untouched. No identity, no random draw. Not graded.",
+    "note": "2026-12-27 PLO/NLH lane worker maniacjam28, on the owner's complaint of Dec 27 (heads-up Sit & Go 63482f63, hands 63565454-73: the person moved all in on 9 of 9 buttons and re-raised 6 of the Horse's 6 raises, 5 all in; the Horse raised small and folded 5 times). The owner's order of 2026-10-22 (recognise a player who moves all in every hand, call lighter, never raise with the intention of folding) is built on a raise width that the sample gate (holdemManiacSampleGate, on) withholds under 15 decayed hands, and where that width exists the all-in call price reprices his re-jam at one fixed width: replayed on the match with the live switches, 26 of 26 preflop decisions reproduce, and with the gate off 3 of 3 priced calls of his re-jam are folded again by the all-in call price. Nothing counted how often THIS player moves all in when he can. The deciding Horse's own memory now keeps that (HorseMind.jamRecordOf: per opponent, first voluntary preflop action of each hand: chances and raises first in and facing a raise, by size band, and calls of an all-in; public actions only). Default off (read === true): no-limit hold'em tournaments, preflop, 25 big blinds effective or less, one opponent left, and only where a raise of his counts at this depth (its band starts at half the depth or more): rate = (counted raises + 6 x the engine's own width) / (chances + 6). (a) The fold facing his lone all-in is priced against the top `rate` of hands by the engine's own all-in call price and becomes the call where that says call. (b) First in, the small raise the Horse would fold to his re-jam becomes the fold (the check when nothing is owed) where that raise loses even at its best case, (1 - rate) x pot - rate x (raise - posted); a hand that calls his re-jam keeps its raise. It only widens; no hand floor; a limp and the open jam are not priced here and never chosen. Cash games, Omaha, All-In-Or-Fold tables and satellites: untouched. No identity, no random draw. Not graded.",
     "since": "Hold'em Strategy",
     "receipts": [
       {
@@ -19,12 +19,6 @@
         "since": "Hold'em Strategy"
       },
       {
-        "key": "holdem_tournament_opponent_jam_rate_open_jam",
-        "consumer": "HorseLogic.holdemOpponentJamRateReference (holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate)",
-        "note": "per-hand rule receipt: first in against him alone, the standing small raise (or fold) became the open jam on his own re-jam and call rates (before: raise or fold, after: all in)",
-        "since": "Hold'em Strategy"
-      },
-      {
         "key": "holdem_tournament_opponent_jam_rate_open_fold",
         "consumer": "HorseLogic.holdemOpponentJamRateReference (holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate)",
         "note": "per-hand rule receipt: first in against him alone, the small raise the Horse would fold to his re-jam became the fold (the check when nothing is owed): its best case loses on his own re-jam rate and the jam does not win",
@@ -35,7 +29,6 @@
   "handReceipts": {
     "ruleReceipts": [
       "holdem_tournament_opponent_jam_rate_call",
-      "holdem_tournament_opponent_jam_rate_open_jam",
       "holdem_tournament_opponent_jam_rate_open_fold"
     ]
   },
@@ -90,7 +83,7 @@
     }
   ],
   "referenceDecisionSources": {
-    "src/engine/HorseHoldemTournamentOpponentJamRate.ts": "the default-off price of a preflop decision against one opponent on his own all-in rate (PLO/NLH lane maniacjam28, 2026-12-27, holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate): the record's increments, the rate (prior strength 6 at the engine's width, jams counted from half the depth), the call priced by the engine's all-in call price against the top rate of hands, the first-in jam against the raise's best case",
+    "src/engine/HorseHoldemTournamentOpponentJamRate.ts": "the default-off price of a preflop decision against one opponent on his own all-in rate (PLO/NLH lane maniacjam28, 2026-12-27, holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate): the call of his lone all-in priced by the engine's all-in call price against the top rate of hands, and the first-in small raise valued at its best case",
     "src/engine/HorseOpponentJamRate.ts": "the shared, game-neutral record and read of how often one opponent moves all in or raises before the flop (PLO/NLH lane maniacjam28, 2026-12-27; read by the default-off holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate): the per-hand increments from public actions, and rate = (counted + K x the caller's prior) / (chances + K)"
   },
   "secondLookIsNotLive": {

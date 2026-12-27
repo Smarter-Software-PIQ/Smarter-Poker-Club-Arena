@@ -8,7 +8,6 @@
     "keys": [
       "holdem_tournament_opponent_jam_rate_call",
       "holdem_tournament_opponent_jam_rate_open_fold",
-      "holdem_tournament_opponent_jam_rate_open_jam",
       "holdem_tournament_opponent_jam_rate_seen"
     ],
     "prefixes": [],
