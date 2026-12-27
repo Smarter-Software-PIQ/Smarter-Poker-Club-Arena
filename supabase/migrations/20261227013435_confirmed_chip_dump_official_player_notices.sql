@@ -40,6 +40,11 @@
 --    chip dump is confirmed, and backfills any confirmed case in
 --    public.ca_chip_dump_confirmations idempotently on install.
 --
+-- REFUSED AT INSTALL 2026-12-27 01:22 Chicago (23505, nothing applied), then
+-- edited in place: both players of case ab1db8c4 had been sent the notice by hand
+-- on 2026-12-25 21:14 Chicago under this same request key with other punctuation.
+-- A delivered notice is now recognised by its receipt.
+--
 -- @replaces-md5: public.fn_ca_chip_dump_confirm(uuid,text)=ac46a5ea0b7f22d3812f668f5cd51470
 -- @live-proof: to_regprocedure('public.fn_ca_chip_dump_notify_confirmed_players(uuid)') IS NOT NULL AND position('fn_ca_chip_dump_notify_confirmed_players' in pg_get_functiondef('public.fn_ca_chip_dump_confirm(uuid,text)'::regprocedure)) > 0
 
@@ -263,10 +268,19 @@ BEGIN
             OR (b.blocker_id = v_sender AND b.blocked_id = rec.user_id)
       ) THEN
         IF v_has_send_once AND v_has_conv THEN
-          v_send := public.fn_send_message_once(
-            v_conv, v_sender, v_req, v_dm_body, 'system'::text, v_meta
-          );
-          v_msg_id := (v_send->>'message_id')::uuid;
+          -- One notice per case and player, whatever its wording. The body
+          -- carries names that can change, and fn_send_message_once refuses the
+          -- same request with other text (23505), so a delivered notice is
+          -- found by its receipt and never offered again.
+          SELECT r.message_id INTO v_msg_id
+            FROM public.messenger_send_requests r
+           WHERE r.sender_id = v_sender AND r.request_id = v_req;
+          IF v_msg_id IS NULL THEN
+            v_send := public.fn_send_message_once(
+              v_conv, v_sender, v_req, v_dm_body, 'system'::text, v_meta
+            );
+            v_msg_id := (v_send->>'message_id')::uuid;
+          END IF;
         ELSIF to_regclass('public.social_messages') IS NOT NULL THEN
           SELECT m.id INTO v_msg_id
             FROM public.social_messages m

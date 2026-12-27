@@ -30,6 +30,19 @@ const BEFORE = readFileSync(
   'utf8'
 );
 
+// The live send function, so a notice meets the real request receipts.
+const SEND_ONCE = (() => {
+  const sql = readFileSync(
+    join(ROOT, 'scripts/ci/fixtures/messenger-notification/live-functions.sql'),
+    'utf8'
+  );
+  const from = sql.indexOf('CREATE OR REPLACE FUNCTION public.fn_send_message_once(');
+  const quote = sql.slice(from).match(/AS (\$\w*\$)/)![1];
+  const close = sql.indexOf(quote, sql.indexOf(quote, from) + quote.length);
+  return `${sql.slice(from, close + quote.length)};`;
+})();
+const HAND_SENT = 'OFFICIAL NOTICE (sent by hand) Transferred To hbre';
+
 let now: PromoStory;
 
 const hand = (key: string, from: string, to: string, lost: number) => `
@@ -131,6 +144,41 @@ beforeAll(() => {
   `);
   as(uid('dan'), `select fn_ca_chip_dump_confirm('${preId}');`);
 
+  // The sender's notice was already delivered by hand, under the same request key
+  // and with other wording (production, 2026-12-25; the first install refused it).
+  now.play(`
+    create table public.messenger_send_requests(
+      sender_id uuid not null,
+      request_id uuid not null,
+      conversation_id uuid not null,
+      payload_hash text not null,
+      message_id uuid,
+      notification_ids uuid[],
+      created_at timestamptz default now(),
+      primary key (sender_id, request_id)
+    );
+    alter table public.social_messages add column if not exists request_id uuid;
+    create or replace function public.fn_messenger_send_allowed(uuid, uuid)
+      returns boolean language sql as 'select true';
+    ${SEND_ONCE}
+    with c as (
+      insert into public.social_conversations default values returning id
+    ), s as (
+      select system_sender_id as id from public.invoice_reminder_settings where id
+    ), p as (
+      insert into public.social_conversation_participants(conversation_id, user_id)
+      select c.id, s.id from c, s union all select c.id, lu('shawn') from c
+    )
+    select 1;
+    select public.fn_send_message_once(
+      (select conversation_id from public.social_conversation_participants where user_id = lu('shawn')),
+      (select system_sender_id from public.invoice_reminder_settings where id),
+      md5('chip-dump-confirmed-official:' || '${preId}' || ':' || lu('shawn')::text)::uuid,
+      '${HAND_SENT}', 'system',
+      jsonb_build_object('kind', 'chip_dump_confirmed_notice', 'case_id', '${preId}', 'role', 'source')
+    );
+  `);
+
   // Install the official-notice upgrade (backfills already-confirmed cases too).
   now.migrate(CONFIRM_NOTICE_RULE);
 }, 240_000);
@@ -166,7 +214,8 @@ describe('confirmed chip dump official player notifications and surface hardenin
     expect(dms[0].content).toContain('Received From shawn');
     expect(dms[1].sender_id).toBe(officialSender);
     expect(dms[1].role).toBe('source');
-    expect(dms[1].content).toContain('Transferred To hbre');
+    // Already delivered: kept exactly as sent, not refused and not sent twice.
+    expect(dms[1].content).toBe(HAND_SENT);
 
     const bells = JSON.parse(
       now.play(`
