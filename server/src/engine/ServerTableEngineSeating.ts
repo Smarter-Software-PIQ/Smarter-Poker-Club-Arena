@@ -3614,9 +3614,21 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
       // BOTH hold-outs, not just the small blind. Otherwise a player could post
       // their way into the button on their first hand, which is the rule the
       // button hold-out exists to enforce.
+      // Behind the button, before the small blind: under the cash big blind
+      // anchor (2026-12-26) the button is the eligible seat before the small
+      // blind, so an arrival can sit between them. Dealt in there they would
+      // come in behind the blinds and split the button from its small blind.
+      const behindTheButton =
+        sbSeatIndex > 0 &&
+        buttonSeatIndex > 0 &&
+        (buttonSeatIndex < sbSeatIndex
+          ? seat.seat_number > buttonSeatIndex && seat.seat_number < sbSeatIndex
+          : buttonSeatIndex > sbSeatIndex &&
+            (seat.seat_number > buttonSeatIndex || seat.seat_number < sbSeatIndex));
       if (
         (sbSeatIndex > 0 && seat.seat_number === sbSeatIndex) ||
         (buttonSeatIndex > 0 && seat.seat_number === buttonSeatIndex) ||
+        behindTheButton ||
         displacesAnotherEntrant
       ) {
         // HELD, NOT REFUSED. The player has answered; the seat has not
