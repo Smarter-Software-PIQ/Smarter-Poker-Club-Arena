@@ -166,9 +166,15 @@ export default function PromoChipRulesPage() {
             <details>
               <summary className="arena-ledger-row">Does A Deposit End The Promo Rules?</summary>
               <p>
-                No. The Rules Stay On Your Free Chips And What You Win With Them. Until Their Fees
-                Are Paid, Free Chips Play Stakes Up To 0.25/0.50 And Events Up To 50 Chips. Once You
-                Have Deposited 25 Chips, Your Own Chips Can Play Anything.
+                No. Cashout Rules Still Apply. You Can Play At Any Stakes And Use Promo Chips For
+                Entries, Rebuys, Re-Entries And Add-Ons Of Any Price Without A Deposit.
+              </p>
+            </details>
+            <details>
+              <summary className="arena-ledger-row">Can I Have More Than 50 Promo Chips?</summary>
+              <p>
+                Yes. All Agents Combined Can Send You Up To 50 Promo Chips Per Club In Any 7 Days.
+                You Can Keep And Play More Than 50 Promo Chips.
               </p>
             </details>
             <details>

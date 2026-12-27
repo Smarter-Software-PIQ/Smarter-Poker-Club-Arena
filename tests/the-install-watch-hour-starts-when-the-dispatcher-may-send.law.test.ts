@@ -225,4 +225,17 @@ describe("the install watch's hour starts when the dispatcher may send", () => {
     expect(hol!.sql).toContain('CONTINUE WHEN v_pending > 1;');
     expect(hol!.sql).toContain('newer merged migration(s) are waiting behind it in version order.');
   });
+
+  it('chains the 01:00 deferral (22:30-23:44 Central) into the 04:15 nightly freeze instead of reporting 01:10 (20261227070343)', () => {
+    const corpus = migrationCorpus();
+    const handoff = corpus.find(({ name }) =>
+      name.includes('migration_install_watch_chains_0110_into_nightly_freeze')
+    );
+    expect(handoff, 'nightly handoff migration must exist').toBeDefined();
+    expect(handoff!.sql).toContain('01:10->04:15 NIGHTLY HANDOFF 20261227070343');
+    expect(handoff!.sql).toContain(
+      'ca_release_schema_freeze_holds(smarter_private.ca_three_hourly_deferral_clears_at(p_at))'
+    );
+    expect(handoff!.sql).toContain('Dispatch Merged Migrations installs it at 04:15 Central.');
+  });
 });

@@ -14,9 +14,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * These pins keep the horse's answer on its own immediate path.
  */
 
-const fixture = vi.hoisted(() => ({ frozen: false, rpc: vi.fn(), from: vi.fn() }));
+const fixture = vi.hoisted(() => ({
+  depth: async (): Promise<{ data: unknown; error: unknown }> => ({
+    data: { players_left: 500, entries: 1000, paid_places: 100 },
+    error: null,
+  }),
+  frozen: false,
+  rpc: vi.fn(),
+  from: vi.fn(),
+}));
 vi.mock('../services/supabase/client.js', () => ({
-  supabase: { rpc: fixture.rpc, from: fixture.from },
+  // A deep field unless a test says otherwise, so the draw itself decides.
+  supabase: {
+    rpc: (name: string, args: unknown) =>
+      name === 'fn_ca_rebuy_field_depth' ? fixture.depth() : fixture.rpc(name, args),
+    from: fixture.from,
+  },
   maintenanceSupabase: { rpc: fixture.rpc, from: fixture.from },
 }));
 vi.mock('../maintenance/freezeState.js', () => ({
@@ -258,7 +271,7 @@ describe('a horse answers its rebuy offer like a click', () => {
   });
 
   it('does not let one slow purchase response consume another ready offer deadline', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: 1_800_000_000_000 });
     try {
       const users = willing.slice(0, 2);
       const manager = setup({ offers: users });
@@ -340,7 +353,7 @@ describe('a horse answers its rebuy offer like a click', () => {
     expect(purchases().sort()).toEqual([...willing].sort());
   });
 
-  it('submits an already-due answer just before cutoff, never a new input at or after cutoff', async () => {
+  it('submits an already-due answer before its deadline, and still sends a yes the server reached late (2026-12-27)', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
     const user = willing[0];
     const manager = setup({ offers: [user] });
@@ -350,15 +363,26 @@ describe('a horse answers its rebuy offer like a click', () => {
       new Map([[user, { handNumber: HAND, bustAtMs: now - 29_900, promptUntilMs: until }]]);
     const before = await manager.tryTournamentRebuys([user], hands, timing(now + 100), () => true);
     expect(before.rebought.has(user)).toBe(true);
-    const count = purchases().length;
     for (const until of [now - 1, now]) {
-      const expired = await manager.tryTournamentRebuys([user], hands, timing(until), () => true);
-      expect(expired.rebought.size).toBe(0);
+      const late = setup({ offers: [user] });
+      const result = await late.tryTournamentRebuys([user], hands, timing(until), () => true);
+      expect(result.rebought.has(user)).toBe(true);
     }
+    // The event no longer sells rebuys: nothing is sent, however recent the bust.
+    const closed = setup({ offers: [user] });
+    const count = purchases().length;
+    const open = fixture.rpc.getMockImplementation()!;
+    fixture.rpc.mockImplementation(async (name: string, ...rest: unknown[]) =>
+      name === 'fn_ca_tournament_rebuy_window'
+        ? { data: { open: false, reason: 'rebuy_window_closed' }, error: null }
+        : open(name, ...rest)
+    );
+    const shut = await closed.tryTournamentRebuys([user], hands, timing(now + 100), () => true);
+    expect(shut.rebought.size).toBe(0);
     expect(purchases()).toHaveLength(count);
   });
 
-  it.each(['stop', 'freeze', 'cutoff'])(
+  it.each(['stop', 'freeze'])(
     'rechecks %s after reserving a queued input and releases the reservation',
     async (change) => {
       vi.useFakeTimers();
@@ -373,7 +397,6 @@ describe('a horse answers its rebuy offer like a click', () => {
           Map.prototype.set.call(pending, key, promise);
           if (change === 'stop') manager.running = false;
           if (change === 'freeze') fixture.frozen = true;
-          if (change === 'cutoff') vi.setSystemTime(now + 10_000);
           return pending;
         });
         const result = await manager.tryTournamentRebuys(
@@ -476,7 +499,10 @@ describe('a horse answers its rebuy offer like a click', () => {
   it.each(['freeze', 'stop'] as const)(
     'does not start a later purchase when %s wins during a decline',
     async (mode) => {
-      const manager = setup({ offers: [declining[0]!, willing[0]!] });
+      // Every input slot holds a decline, so the purchase can only come after one.
+      const slots = TournamentManagerEliminations.HORSE_REBUY_INPUT_CONCURRENCY;
+      expect(declining.length).toBeGreaterThanOrEqual(slots);
+      const manager = setup({ offers: [...declining.slice(0, slots), willing[0]!] });
       fixture.rpc.mockImplementation(async (name: string) => {
         if (name === 'fn_ca_tournament_rebuy_window') return { data: { open: true }, error: null };
         if (name === 'fn_decline_tournament_rebuy') {
@@ -615,7 +641,7 @@ describe('a horse answers its rebuy offer like a click', () => {
           {
             handNumber: HAND,
             bustAtMs: 0,
-            promptUntilMs: Number.MAX_SAFE_INTEGER,
+            promptUntilMs: 30_000,
           },
         ],
       ]);
@@ -708,7 +734,7 @@ describe('a horse answers its rebuy offer like a click', () => {
           {
             handNumber: HAND,
             bustAtMs: 0,
-            promptUntilMs: Number.MAX_SAFE_INTEGER,
+            promptUntilMs: 30_000,
           },
         ],
       ]);

@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CHOICES,
   authorityDocsOf,
+  AUTHORITY_DIR,
   formatGradedCodeTouch,
   gradedCodeTouchReport,
   switchStatesOf,
@@ -226,5 +227,41 @@ describe('on the real tree', () => {
     const readers = ci.indexOf('run: node scripts/ci/run-docs-readers.mjs');
     expect(readers).toBeGreaterThan(0);
     expect(ci.slice(readers, at)).not.toMatch(/\n {2}[a-z_]+:\n/);
+  });
+  it('refuses what the line-end law refuses: a lone CR, U+2028 or U+2029 in a graded file (n08)', () => {
+    for (const end of ['\r', '\u2028', '\u2029']) {
+      const tree = { ...TREE, [A]: `// the head${end}// and more\nexport const head = 1;\n` };
+      // the hash does not move (the character sits in a comment); the early check still stops
+      const r = run(tree, [A]);
+      expect(r.ok, JSON.stringify(end)).toBe(false);
+      expect(r.failures.map((f) => f.kind)).toEqual(['line_end']);
+      expect(r.failures[0].why).toContain(A);
+      expect(formatGradedCodeTouch(r).join('\n')).toContain('a line end the hash law refuses');
+      // every line is read, whether or not its doc still claims the grade
+      expect(run(tree, [A], { status: '**State: OFF.** **Evidence NOT MET**' }).ok).toBe(false);
+      // a file this change did not touch is not its failure; unreadable changes report it, as the law would
+      expect(run(tree, [B]).ok).toBe(true);
+      expect(run(tree, null).ok).toBe(false);
+    }
+    expect(run({ ...TREE, [A]: TREE[A].replace(/\n/g, '\r\n') }, [A]).ok).toBe(true);
+  });
+
+  it('refuses a doc that says MET and carries two Graded-Code lines (n08)', () => {
+    const one = doc([A, B]);
+    const two = `${one}- Graded-Code: sha256 ${'f'.repeat(64)}; files ${A}; graded 2026-12-23 on abcdef012345\n`;
+    const report = (changedPaths: string[] | null) =>
+      gradedCodeTouchReport({
+        docs: { fixtureOption: two },
+        read: reader(TREE),
+        changedPaths,
+        states: { known: true, states: { fixtureOption: 'on' } },
+      });
+    const r = report([`${AUTHORITY_DIR}/fixtureOption.md`]);
+    expect(r.ok).toBe(false);
+    expect(r.failures[0].kind).toBe('two_lines');
+    expect(formatGradedCodeTouch(r).join('\n')).toContain('more than one Graded-Code line');
+    expect(report(null).ok).toBe(false);
+    // a change that does not touch the doc is not told about it here (the law is)
+    expect(report([A]).ok).toBe(true);
   });
 });

@@ -365,6 +365,63 @@ export const HORSE_DRAW_KEY_ADDED_TOURNAMENT_FIELDS: Readonly<Record<string, str
   Object.freeze({});
 
 /**
+ * WHAT IS INSIDE THE FIELDS THAT ARE NOT ONE VALUE (n08, 2026-12-26). The lists above name the projection's own keys.
+ * A field added INSIDE one of them (`m.newFigure`, an entry of `stackByUser` that is not a player) is in the draw's
+ * key just the same, and no list named it. Every field of the projection that is in the draw and is not a single
+ * number, string, flag or null is one of these, and aTournamentDecisionRecordsTheContextItRead holds each delivered
+ * projection to it:
+ *   - LISTS: every element is one value;
+ *   - MAPS: number by player id; the delivered ids are never more than the ids of the context the engine read;
+ *   - SHAPES: the exact nested keys (`*` stands for every element of a list).
+ * A field of the excluded list is not held to a shape: nothing inside it reaches the draw.
+ */
+export const HORSE_DRAW_KEY_LIST_TOURNAMENT_FIELDS = Object.freeze([
+  'contextIssues',
+  'stacks',
+  'payoutPct',
+] as const);
+export const HORSE_DRAW_KEY_MAP_TOURNAMENT_FIELDS = Object.freeze([
+  'stackByUser',
+  'bountyByUser',
+  'bountyByUserAfterKnockouts',
+] as const);
+export const HORSE_DRAW_KEY_SHAPED_TOURNAMENT_FIELDS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    m: Object.freeze([
+      'schemaVersion',
+      'orbitCostChips',
+      'realM',
+      'effectiveM',
+      'projectedOrbitCostChips',
+      'projectedM',
+      'projectedEffectiveM',
+      'projectedStackBB',
+      'velocityMPerMinute',
+      'coveringOpponentM',
+      'coveringOpponents',
+      'coveringOpponents.*',
+      'coveringOpponents.*.userId',
+      'coveringOpponents.*.stackChips',
+      'coveringOpponents.*.realM',
+      'coveringOpponents.*.effectiveM',
+      'zone',
+      'previousZone',
+    ]),
+    satelliteProvisional: Object.freeze([
+      'version',
+      'seats',
+      'paidLine',
+      'handForHandLine',
+      'payoutPct',
+      'payoutPct.*',
+      'inMoney',
+      'nearBubble',
+      'pool',
+      'ticketValue',
+    ]),
+  });
+
+/**
  * Sampling excludes observational evidence; the FULL decision key above still
  * validates it. Empty option/modifier bags normalize to absent, so adding only
  * review metadata cannot choose another mixed strategy. Authored modifiers,
