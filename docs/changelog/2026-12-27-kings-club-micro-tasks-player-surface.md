@@ -13,3 +13,5 @@ Kings Club Micro Tasks now consume the World Hub player extras. The client does 
 | Problem with this offer      | On every card, prefilled with offer id, click time, provider and player, and linked to the missing-credit ticket | `POST /api/offerwall/offer-problem`                                           |
 
 Payment rules stay: $1 = 100 Diamonds, holds and caps stay, nothing credits before a partner confirms, and the Player Survey still pays 1,000 Diamonds.
+
+The Help Center FAQ copy no longer rides in first paint. `seo.ts` stays on the entry chunk; `/help` and the prerender attach the FAQPage schema from `helpContent.ts` after that.
