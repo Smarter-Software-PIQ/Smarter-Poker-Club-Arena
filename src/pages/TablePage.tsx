@@ -279,6 +279,7 @@ import { tableHudControl } from '../components/table/tableHudControl';
 import { ClusterWaitlistCallToAction } from '../components/table/ClusterWaitlistCallToAction';
 import type { CardPresentationMode } from '../presentation/cardPresentation';
 import {
+  drawingDeadBeforeRiver,
   heroInTabledRunout,
   viewerMaySqueeze,
 } from '../presentation/cardPresentation/squeezeEligibility';
@@ -12168,6 +12169,14 @@ function LiveTablePage({
         )));
   const heroSqueezeEligible = viewerMaySqueeze({
     heroAllIn: heroInRunout,
+    drawingDead:
+      heroInRunout &&
+      drawingDeadBeforeRiver(
+        tableState.communityCards,
+        tableState.handNumber ?? 0,
+        userId,
+        allInEquities
+      ),
     isVip: viewerIsVip || squeezeSession,
     settingOn: v8Settings.all_in_squeeze,
     runItMultiple: ritRunsThisHand > 1 || (ritResult?.boards?.length ?? 0) > 1,
