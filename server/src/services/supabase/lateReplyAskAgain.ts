@@ -233,6 +233,7 @@ export const ASK_AGAIN_SAFE_RPCS: ReadonlySet<string> = new Set([
   'fn_get_satellite_qualifier_state',
   // Pure reads of the elimination and balance sweep.
   'fn_ca_tournament_rebuy_window',
+  'fn_ca_rebuy_field_depth',
   'fn_ca_read_tournament_balancer_board',
   // Pure reads of the cash hand boundary.
   'fn_cash_seat_moves_pending',
