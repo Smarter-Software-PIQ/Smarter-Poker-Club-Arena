@@ -58,10 +58,13 @@ beforeAll(() => {
   s.play(
     `select l_new('old'); select l_promo('old',100); select l_fee('old',130); select l_settle('old');`
   );
-  // This receipt predates the ban on partial unlocks. Wall time crossed the
-  // grandfathering cutoff on Dec 27, making the historical fixture impossible.
-  s.play(`update ca_promo_unlock_receipts set unlocked_at='2026-12-26 18:00Z'
-    where step='step_6' and grant_id=(select id from ca_promo_play_through_grants where user_id=lu('old'));`);
+  // It happened while that rule was in force: the next file admits a part-unlock only
+  // before December 27, 2026, and from that midnight on "now" was too late for it.
+  s.play(
+    `set session_replication_role = replica;
+     update public.ca_promo_unlock_receipts set unlocked_at = '2026-12-26 12:00:00-06'
+      where step not in ('final', 'winnings');`
+  );
   s.migrate('_promo_chips_cash_out_at_4x_in_one_piece.sql');
 }, 240_000);
 afterAll(() => s?.stop());
@@ -184,33 +187,13 @@ describe('the whole 4x, in one piece', () => {
   });
 
   it('the daily report still counts the steps that were freed before the change', () => {
-    const day = "date '2026-12-25'";
-    // The digest itself refuses dates more than a year back. Once the day
-    // ages out, prove that boundary and the preserved original amount.
-    if (
-      s.play(`select ${day} < (clock_timestamp() at time zone 'America/Chicago')::date-366;`) ===
-      't'
-    ) {
-      expect(s.refusal(`select fn_ca_promo_daily_digest(${day});`)).toContain(
-        'promo_digest_requires_closed_day_within_year'
-      );
-      expect(
-        Number(
-          s.play(`select chips from ca_promo_unlock_receipts where step='step_6'
-        and grant_id=(select id from ca_promo_play_through_grants where user_id=lu('old'));`)
-        )
-      ).toBe(30);
-      return;
-    }
-    const unlocked = () =>
+    const unlocked = (day: string) =>
       Number(
         s.play(`select coalesce(sum((c->>'unlocked')::numeric),0)
-        from jsonb_array_elements(fn_ca_promo_daily_digest(${day})->'clubs') c;`)
+        from jsonb_array_elements(fn_ca_promo_daily_digest('${day}')->'clubs') c;`)
       );
-    const before = unlocked();
-    s.play(`update ca_promo_unlock_receipts set unlocked_at=unlocked_at-interval '1 day'
-      where step='step_6' and grant_id=(select id from ca_promo_play_through_grants where user_id=lu('old'));`);
-    expect(unlocked() - before).toBe(30);
+    expect(unlocked('2026-12-25')).toBe(0);
+    expect(unlocked('2026-12-26')).toBe(30);
   });
 });
 

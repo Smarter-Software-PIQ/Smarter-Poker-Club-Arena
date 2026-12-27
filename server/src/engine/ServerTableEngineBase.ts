@@ -297,7 +297,7 @@ import {
   type TurnFSMState,
 } from './StateMachine.js';
 import { headsUpButtonSeat } from './headsUpButton.js';
-import { deadButtonPositions, type BlindSeats } from './deadButton.js';
+import { cashBlindPositions, deadButtonPositions, type BlindSeats } from './deadButton.js';
 import { isFixedLimitVariant } from './BettingStructure.js';
 import {
   KILL_OFF,
@@ -14076,10 +14076,10 @@ export abstract class ServerTableEngineBase {
    * emptied). See deadButton.ts for the worked examples. Returns null when the
    * rule does not apply and the caller keeps the moving-button rotation:
    *
-   *   - a CASH table. GameRulesModal publishes the moving-button convention
-   *     for cash ("The Button Moves Clockwise Among Eligible Players, Skipping
-   *     Empty Seats") and its entry rules (wait for the big blind or post,
-   *     never enter on the button or the small blind) are built on it;
+   *   - a CASH table, whose big blind anchor (cashBlindSeats, 2026-12-26)
+   *     never leaves a dead button or a dead small blind, so its entry rules
+   *     (wait for the big blind or post, never enter on the button or the
+   *     small blind) keep their meaning;
    *   - heads-up, which headsUpButtonSeat already handles;
    *   - a table with no previous blinds to advance from (its first hand, or a
    *     restart whose history could not be read).
@@ -14090,6 +14090,38 @@ export abstract class ServerTableEngineBase {
       roster.map((p) => p.seat_number),
       { smallBlind: this.lastSmallBlindSeat, bigBlind: this.lastBigBlindSeat }
     );
+  }
+
+  /**
+   * CASH, THREE OR MORE: THE BIG BLIND ADVANCES ONE SEAT AND THE BUTTON
+   * FOLLOWS IT (2026-12-26, see cashBlindPositions in deadButton.ts).
+   *
+   * The big blind is the first occupied seat past the seat that posted it
+   * last hand, the small blind the occupied seat before it, the button the
+   * button-eligible seat before that. Walking the button instead let a seat
+   * that emptied beside the blinds make the next player skip the big blind,
+   * and a player dealt in between the blinds make the previous big blind pay
+   * it again (102 of 4,077 neighbouring cash hand pairs, 2026-12-22).
+   *
+   * Null for a tournament (tournamentDeadButtonSeats owns it), heads-up
+   * (headsUpButtonSeat) and a table with no previous big blind (first hand).
+   */
+  protected cashBlindSeats(roster: SeatedPlayer[]): BlindSeats | null {
+    if (this.isTournamentTable() || roster.length < 3) return null;
+    return cashBlindPositions(
+      roster.map((p) => p.seat_number),
+      this.buttonEligible(roster).map((p) => p.seat_number),
+      this.lastBigBlindSeat
+    );
+  }
+
+  /**
+   * The blind seats the table's rule fixes for this roster, before any
+   * fallback rotation: the tournament dead button, or the cash big blind
+   * anchor. ONE entry point for the deal and every predictor.
+   */
+  protected anchoredBlindSeats(roster: SeatedPlayer[]): BlindSeats | null {
+    return this.tournamentDeadButtonSeats(roster) ?? this.cashBlindSeats(roster);
   }
 
   /**
@@ -14105,8 +14137,8 @@ export abstract class ServerTableEngineBase {
    */
   protected predictBlindSeats(roster: SeatedPlayer[]): BlindSeats | null {
     if (roster.length < 2) return null;
-    const dead = this.tournamentDeadButtonSeats(roster);
-    if (dead) return dead;
+    const anchored = this.anchoredBlindSeats(roster);
+    if (anchored) return anchored;
     const button = this.predictButtonSeat(roster);
     if (button <= 0) return null;
     const smallBlind = roster.length === 2 ? button : this.getNextSeat(button, roster);
@@ -14177,10 +14209,11 @@ export abstract class ServerTableEngineBase {
    * computation in the dealing loop was introduced to kill.
    */
   protected predictButtonSeat(roster: SeatedPlayer[]): number {
-    // Tournament, three or more: the button follows the blinds (TDA Rule 30,
-    // tournamentDeadButtonSeats). Everything below is the moving button.
-    const dead = this.tournamentDeadButtonSeats(roster);
-    if (dead) return dead.button;
+    // Three or more with a previous big blind: the button follows the big
+    // blind (tournament: TDA Rule 30, tournamentDeadButtonSeats; cash:
+    // cashBlindSeats). Everything below is the first-hand and heads-up walk.
+    const anchored = this.anchoredBlindSeats(roster);
+    if (anchored) return anchored.button;
     const eligible = this.buttonEligible(roster);
     const sortedSeats = eligible.map((p) => p.seat_number).sort((a, b) => a - b);
     if (sortedSeats.length === 0) return -1;
@@ -14240,6 +14273,11 @@ export abstract class ServerTableEngineBase {
           this.dealsInWhileSittingOut(p.user_id))
     );
     if (roster.length < 2) return -1;
+    // The big blind anchor counts waiting players on purpose: when the seat
+    // after the last big blind is a waiting player's, the big blind has
+    // reached them and they are released to post it as their own.
+    const anchored = this.cashBlindSeats(roster);
+    if (anchored) return anchored.bigBlind;
     if (!this.isTournamentTable() && this.waitingForBB.size > 0) {
       const playing = roster.filter((p) => !this.waitingForBB.has(p.user_id));
       if (playing.length >= 2) {

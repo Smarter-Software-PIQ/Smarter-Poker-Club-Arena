@@ -2549,6 +2549,9 @@ export class LightningHandHost {
           satOutSeats,
           // a Lightning hand is a cash hand: it has no tournament context (record `tc`; record-field pass-through only)
           tournamentContext: undefined,
+          // a Lightning decision is never inside an option trial (HorseOptionTrial: tables only; record `tr`;
+          // record-field pass-through only)
+          trial: undefined,
         });
         return;
       }

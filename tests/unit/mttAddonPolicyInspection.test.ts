@@ -46,15 +46,22 @@ const actualApi = ts.transpileModule(
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }
 ).outputText;
 
-// Owner October 25, 2026: every seated, funded horse adds on (rate 1). The
-// retired 74% draw (PR #8408, no owner quote found) is now a refused mutation.
-it.each(['actual', 'old-74', 'always-no', 'unstable', 'drops-one-bucket', 'drops-other-event'])(
+// Owner December 26, 2026: 80% of the horses add on, at random. The retired
+// every-horse rule (October 25) is now a refused mutation.
+it.each([
+  'actual',
+  'every-horse',
+  'always-no',
+  'unstable',
+  'drops-one-bucket',
+  'drops-other-event',
+])(
   'runs the actual selector declarations against the independent full-bucket witness: %s',
   (mode) => {
     const code = `const {inspectMttAddonPolicy}=await import(${JSON.stringify(dataUrl(program))});
 const original=await import(${JSON.stringify(dataUrl(actualApi))});
 let api=original,n=0;
-if (${JSON.stringify(mode)}==='old-74') api={...original,HORSE_ADDON_PARTICIPATION_RATE:0.74,horseTakesAddOn:(h,e)=>original.horseTakesAddOn(h,e,0.74)};
+if (${JSON.stringify(mode)}==='every-horse') api={...original,HORSE_ADDON_PARTICIPATION_RATE:1,horseTakesAddOn:(h,e)=>original.horseTakesAddOn(h,e,1)};
 if (${JSON.stringify(mode)}==='always-no') api={...original,horseTakesAddOn:()=>false};
 if (${JSON.stringify(mode)}==='unstable') api={...original,horseTakesAddOn:(...args)=>++n%2?original.horseTakesAddOn(...args):!original.horseTakesAddOn(...args)};
 if (${JSON.stringify(mode)}==='drops-one-bucket') api={...original,horseTakesAddOn:(h,e)=>h.endsWith('0000000003e8')?false:original.horseTakesAddOn(h,e)};
@@ -71,10 +78,10 @@ console.log(JSON.stringify(inspectMttAddonPolicy(api)));`;
     }
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({
-      rate: 1,
+      rate: 0.8,
       buckets: 1000,
-      selected: 1000,
-      declined: 0,
+      selected: 800,
+      declined: 200,
       repeatsPerPair: 8,
       stableOnRepeat: true,
       everyEvent: true,
@@ -98,7 +105,7 @@ it.each([
 ])('the fixed read-only host mode refuses unknown runtime or policy evidence: %s', (mode) => {
   const fixture = `import contextlib,io,json,runpy,sys
 m=runpy.run_path(sys.argv[1]);g=m['cli'].__globals__;mode=sys.argv[2];calls=[];identities=0
-value={'rate':1,'buckets':1000,'selected':1000,'declined':0,'repeatsPerPair':8,'stableOnRepeat':True,'everyEvent':True,'verified':True,'moduleSha256':'a'*64}
+value={'rate':0.8,'buckets':1000,'selected':800,'declined':200,'repeatsPerPair':8,'stableOnRepeat':True,'everyEvent':True,'verified':True,'moduleSha256':'a'*64}
 if mode=='bad-rate':value['rate']=0.74
 if mode=='truthy-verified':value['verified']=1
 if mode=='extra-field':value['private-token']='secret'
@@ -129,7 +136,7 @@ print(json.dumps({'status':status,'stdout':out.getvalue(),'stderr':err.getvalue(
     expect(observed.runtimeStable).toBe(true);
     expect(observed.purchasesPerformed).toBe(false);
     expect(observed.naturalPurchaseCohortVerified).toBe(false);
-    expect(observed.policy.selected).toBe(1000);
+    expect(observed.policy.selected).toBe(800);
   } else {
     expect(result.status).toBe(1);
     expect(result.stdout).toBe('');

@@ -5025,10 +5025,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         // name a different next button than the deal actually uses — and this
         // one decides when a horse stands up to dodge the big blind, so
         // disagreeing means it leaves on the wrong hand.
-        const nextButtonSeat = this.predictButtonSeat(players);
-        const nextSbSeat =
-          players.length === 2 ? nextButtonSeat : this.getNextSeat(nextButtonSeat, players);
-        const nextBbSeat = this.getNextSeat(nextSbSeat, players);
+        // predictBlindSeats is the deal's own answer (the cash big blind anchor
+        // included, 2026-12-26), so the horse leaves before the big blind the
+        // deal will actually bill it.
+        const nextBbSeat = this.predictBlindSeats(players)?.bigBlind ?? -1;
         const nextBbPlayer = players.find((p) => p.seat_number === nextBbSeat);
 
         /* BANK THE WIN (owner 2026-11-10, HorseBankTheWin). The line is 4-6x
