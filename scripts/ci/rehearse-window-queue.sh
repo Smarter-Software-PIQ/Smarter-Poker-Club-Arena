@@ -118,6 +118,27 @@ if [ -n "${TABLE_STATS:-}" ] && [ -s "$TABLE_STATS" ]; then
   fi
 fi
 
+# THE HISTORY THE APPLIER'S CLAIM READS EXISTS HERE TOO (2026-12-27). A changed
+# ordinary file is rehearsed inside production's real applier claim, whose
+# trigger reads supabase_migrations.schema_migrations. That schema belongs to
+# the platform and is not dumped, so every pull request that added an ordinary
+# migration was refused 42P01 for a relation production has. Give the copy the
+# same relation, empty and with production's columns, only when it is missing
+# (as plpgsql-check-changed.sh does).
+if [ "${#ORDINARY[@]}" -gt 0 ]; then
+  if ! "${PSQL[@]}" -X -q -v ON_ERROR_STOP=1 > "$EVIDENCE/history-table.log" 2>&1 <<'SQL'
+CREATE SCHEMA IF NOT EXISTS supabase_migrations;
+CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
+  version text PRIMARY KEY, statements text[], name text,
+  created_by text, idempotency_key text UNIQUE, rollback text[]
+);
+SQL
+  then
+    FAIL=1
+    say "- **REFUSED** the copy could not be given a migration history table ($(grep -m1 -E 'ERROR' "$EVIDENCE/history-table.log" | cut -c1-200))"
+  fi
+fi
+
 for f in "${ORDINARY[@]}"; do
   if is_changed "$f"; then
     check_file_plans "$f"

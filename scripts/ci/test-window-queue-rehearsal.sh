@@ -92,3 +92,14 @@ printf '%s\n' "supabase/migrations/$EXEMPT_ORD" > "$dir/changed.txt"
 rehearse exempt_ord "$dir" 2> "$EVIDENCE_ROOT/6.log" || fail "an explicitly @rehearsal-schema-only-exempt ordinary migration failed"
 grep -q "ordinary \`$EXEMPT_ORD\` (this pull request, @rehearsal-schema-only-exempt:" "$EVIDENCE_ROOT/exempt_ord/summary.md" || fail 'the exemption reason was not recorded'
 pass 'an explicitly @rehearsal-schema-only-exempt ordinary migration documents its reason and continues'
+
+# 7 - 2026-12-27: the restored schema holds the applier's claim but not the platform's
+# supabase_migrations schema. A changed ordinary file still installs, inside the claim, and is recorded.
+CLAIMED_ORD=20991231100007_ordinary_rehearsal_inside_the_claim.sql
+dir="$(case_db claimed_ord "${GOOD[@]}" "$CLAIMED_ORD")"
+as_pg "$PG_BIN/psql" -X -q -h "$WORK" -p "$PORT" -U postgres -d claimed_ord -v ON_ERROR_STOP=1 -f "$FIX/applier-claim.sql"
+printf '%s\n' "supabase/migrations/$CLAIMED_ORD" > "$dir/changed.txt"
+rehearse claimed_ord "$dir" 2> "$EVIDENCE_ROOT/7.log" || fail "a changed ordinary migration did not install inside the applier claim (see 7.log)"
+row="$(as_pg "$PG_BIN/psql" -X -Atq -h "$WORK" -p "$PORT" -U postgres -d claimed_ord -c "SELECT (SELECT count(*) FROM supabase_migrations.schema_migrations WHERE version = '20991231100007') || ':' || (SELECT count(*) FROM smarter_private.ca_migration_applier_claims)")"
+[ "$row" = 1:1 ] || fail "the claimed ordinary migration was not claimed and recorded ($row)"
+pass 'a changed ordinary migration installs inside the real applier claim on a copy without supabase_migrations'
