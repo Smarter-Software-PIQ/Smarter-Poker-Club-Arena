@@ -3111,6 +3111,9 @@ export interface HorseGameStateV2 extends HorseGameState {
       pool: number;
       ticketValue: number;
     } | null;
+    /** The busted players whose rebuy prompt has not expired (TournamentBrainContext.pendingRecoveryPlayers; present
+     *  only above 0). Data only; read by satelliteDecisionContext alone, under satellite options that are OFF. */
+    pendingRecoveryPlayers?: number;
     /** satelliteContextReadsThePlanThePoolFundsNow (default OFF): this context was completed from that plan while entry
      *  is still open, so the field and the seats can both still grow. */
     satelliteEntryStillOpen?: boolean;
@@ -3574,6 +3577,34 @@ const SATELLITE_PROVISIONAL_ALLOWED_ISSUES: readonly string[] = [
   'satellite_award_depth_unavailable',
   'live_field_recovery_pending',
 ];
+/**
+ * AN OPEN REBUY OFFER NAMES TWO ISSUES, NEVER ONE (sat29, PLO lead-27, 2026-12-26; docs/horse-root-causes.d/
+ * a-satellite-hand-had-no-stage-until-entry-closed.md, third section). The list above allows a pending rebuy answer
+ * ("the stacks are known"), but the context of a satellite never names it alone: the player holding the offer is
+ * counted in playersLeft and has no stack, so `live_field_stack_cardinality_mismatch` always arrives with it
+ * (TournamentBrainContext.deriveContext). The companion was not allowed, so with any offer open the context below was
+ * never completed and the allowance above could not act once. The companion is accepted only as that pair and only when
+ * the missing stacks are exactly the open offers (`pendingRecoveryPlayers`, the loader's own count): the same rule as the
+ * recorded stage (HorsePublicTournamentStage.provisionalStageOf). A larger or smaller gap, a mismatch with no open
+ * offer and a context without the count keep the context closed. Reached only under the satellite options that call
+ * satelliteDecisionContext, all default OFF.
+ */
+const SATELLITE_PENDING_REBUY_ISSUE = 'live_field_recovery_pending';
+const SATELLITE_PENDING_REBUY_COMPANION_ISSUE = 'live_field_stack_cardinality_mismatch';
+function satelliteOpenRebuyOffersAreTheWholeGap(
+  t: NonNullable<HorseGameStateV2['tournament']>,
+  issues: readonly string[]
+): boolean {
+  return (
+    t.satellite === true &&
+    issues.includes(SATELLITE_PENDING_REBUY_ISSUE) &&
+    Array.isArray(t.stacks) &&
+    Number.isSafeInteger(t.playersLeft) &&
+    Number.isSafeInteger(t.pendingRecoveryPlayers) &&
+    (t.pendingRecoveryPlayers as number) > 0 &&
+    (t.playersLeft as number) - t.stacks.length === t.pendingRecoveryPlayers
+  );
+}
 export function satelliteDecisionContext(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
@@ -3599,8 +3630,11 @@ export function satelliteDecisionContext(
   )
     return gs;
   const issues = (t.contextIssues ?? []).filter((i) => i !== TOURNAMENT_CONTEXT_INCOMPLETE);
-  if (issues.length === 0 || !issues.every((i) => SATELLITE_PROVISIONAL_ALLOWED_ISSUES.includes(i)))
-    return gs;
+  const allowed = (i: string) =>
+    SATELLITE_PROVISIONAL_ALLOWED_ISSUES.includes(i) ||
+    (i === SATELLITE_PENDING_REBUY_COMPANION_ISSUE &&
+      satelliteOpenRebuyOffersAreTheWholeGap(t, issues));
+  if (issues.length === 0 || !issues.every(allowed)) return gs;
   if (!Array.isArray(t.stacks) || t.stacks.length < 2) return gs;
   return {
     ...gs,
@@ -4612,6 +4646,8 @@ function satelliteFirstIn(player: SeatPlayer, gs: HorseGameStateV2): boolean {
 let satelliteSeatFrameOpen = false;
 /** omahaBettorRecordCoversRaisesAndEveryHand: its frame is open (the decision it asks is not framed again). */
 let bettorRecordFrameOpen = false;
+/** opponentRaiseReferenceCountsEverySeat: its frame is open (the decision it asks is not framed again). */
+let everySeatFrameOpen = false;
 /** opponentMemoryCountsEveryHand: its frame is open (the decision it asks is not framed again). */
 let everyHandFrameOpen = false;
 /** satelliteSeatEquityReachesEveryStack: the field just built was a stack under the seat line (telemetry only). */
@@ -30809,6 +30845,10 @@ export class HorseLogic {
       ...(opts.opponentMemoryCountsEveryHand === true && opts.mind !== false
         ? { styleReferenceCountsEveryHand: true }
         : {}),
+      // opponentRaiseReferenceCountsEverySeat (2026-12-25): only an explicit true adds the key (HorseMind.styleRead).
+      ...(opts.opponentRaiseReferenceCountsEverySeat === true && opts.mind !== false
+        ? { raiseReferenceCountsEverySeat: true }
+        : {}),
       // PROFILE COMPLETENESS CAP (2026-11-15): only an explicit true adds the key.
       ...(opts.holdemProfileCompletenessCap === true && opts.mind !== false
         ? { holdemProfileCompletenessCap: true }
@@ -31738,6 +31778,59 @@ export class HorseLogic {
         }
       }
       return on;
+    }
+    // opponentRaiseReferenceCountsEverySeat (2026-12-25, default OFF; HorseMind styleReferenceEverySeat): the rate a
+    // player's raise rate is compared with is counted from every seat of every hand learned, never from the seats of one
+    // kind of player. PER-HAND RECEIPT (telemetry armed, and only when a raise signal moved): the same decision again with
+    // the option off on the same RNG position, telemetry suspended and the deep-dive collector detached; it decides
+    // nothing. Off: nothing here runs.
+    if (
+      opts.opponentRaiseReferenceCountsEverySeat === true &&
+      opts.mind !== false &&
+      !everySeatFrameOpen
+    ) {
+      const everySeatRng0 = saveFastRandom();
+      const everySeatDiffered0 = HorseMind.everySeatReferenceDiffered();
+      everySeatFrameOpen = true;
+      try {
+        const on = HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        );
+        if (telemetryOn(opts) && HorseMind.everySeatReferenceDiffered() !== everySeatDiffered0) {
+          noteFire('opponent_every_seat_reference_read');
+          const everySeatRng1 = saveFastRandom();
+          let off: HorseDecision | null = null;
+          try {
+            restoreFastRandom(everySeatRng0);
+            off = withHorseDeepDiveCapture(undefined, false, () =>
+              withBrainTelemetrySuspended(() =>
+                HorseLogic.decide(player, gameState, style, mods, {
+                  ...opts,
+                  opponentRaiseReferenceCountsEverySeat: false,
+                })
+              )
+            );
+          } catch {
+            off = null;
+          } finally {
+            restoreFastRandom(everySeatRng1);
+          }
+          if (off && off.action !== on.action) {
+            noteFire('opponent_every_seat_reference_changed');
+            noteDecisionRuleReceipt('opponent_every_seat_reference_changed', off, on);
+          }
+        }
+        return on;
+      } finally {
+        everySeatFrameOpen = false;
+      }
     }
     // opponentMemoryCountsEveryHand (2026-12-22, default OFF; HorseHoldemBetRead "EVERY HAND OF THE BOOT WINDOW",
     // HorseMind styleReferenceOtherHands): the decision is made with the hands no person was dealt into added to every

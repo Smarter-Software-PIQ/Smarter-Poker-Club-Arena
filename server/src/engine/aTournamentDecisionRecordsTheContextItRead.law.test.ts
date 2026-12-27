@@ -19,6 +19,12 @@
  *      and hands it to the hand's record list; nothing else reads it.
  *   D  a record holds no id and nothing that reads as a card; what is past a cap is counted and the rebuilt context
  *      says it is not exact.
+ *   E  (sat29, 2026-12-26) ONE CHAIN, REAL PRODUCERS: the service's own deriveContext (a satellite row, players holding
+ *      an open rebuy prompt and no stack) -> the real table engine's projection -> HorseLogic.satelliteDecisionContext.
+ *      The count of open offers reaches the decision, its record and the context completion, and the completion acts
+ *      only when the missing stacks are exactly the open offers. No link is a fixture that sets the field by hand.
+ *   F  (review29 round 2) every capture above also holds that each key of the delivered projection is in a draw-key
+ *      list, so a field assigned after the projection literal cannot move the strategy draw unseen.
  * On the code before the field: there is no `tc` on any entry (B, C fail), and the projection has no record at all.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,12 +33,25 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import type { HandController } from './HandController.js';
-import type { HorseGameStateV2 } from './HorseLogic.js';
+import {
+  satelliteContextOnTheCurrentPool,
+  satelliteDecisionContext,
+  type HorseGameStateV2,
+} from './HorseLogic.js';
 import type {
   FastHorseDecisionResult,
   LiveHorseDecisionSnapshot,
 } from './horseDecision/protocol.js';
 import * as tournamentContext from '../services/TournamentBrainContext.js';
+import {
+  buildHorseDecisionKey,
+  validatedHorsePolicySamplingKey,
+} from './horseDecision/protocol.js';
+import {
+  HORSE_DRAW_KEY_ADDED_TOURNAMENT_FIELDS,
+  HORSE_DRAW_KEY_BASELINE_TOURNAMENT_FIELDS,
+  HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS,
+} from './horseDecision/protocol.js';
 import {
   horseDecisionRecordEntry,
   horseDecisionRecordRow,
@@ -247,6 +266,113 @@ function paused() {
   cached.contextProvenance.issues = [...issues];
   return cached;
 }
+/** `o` without `key` (key order kept). */
+const without = <T extends object>(o: T, key: string): T =>
+  Object.fromEntries(Object.entries(o).filter(([k]) => k !== key)) as T;
+/** The cache snapshot of a context, as the service publishes one. */
+function snapshotOf(
+  context: tournamentContext.TournamentBrainContext
+): tournamentContext.TournamentBrainContextSnapshot {
+  const now = FIXED_NOW;
+  const status = context.contextStatus;
+  const issues = [...context.contextIssues];
+  return {
+    context,
+    status,
+    issues,
+    ageMs: 4120,
+    contextProvenance: {
+      version: 1,
+      readAtMs: now,
+      status,
+      issues: [...issues],
+      ageMs: 4120,
+      source: {
+        version: 1,
+        tournamentId: TID,
+        cacheId: 'aaaaaaaa-0000-4000-8000-000000000002',
+        generation: 1,
+        readStartedAtMs: now - 10,
+        readCompletedAtMs: now,
+        contextDigest: createHash('sha256').update(JSON.stringify(context)).digest('hex'),
+        contextStatus: status,
+        contextIssues: [...issues],
+      },
+    },
+  } as tournamentContext.TournamentBrainContextSnapshot;
+}
+/** A rebuy satellite before entry closes, on this table's blinds: no frozen award plan yet, a ticket worth 75. */
+const rebuySatelliteRow = {
+  format_contract: 'mtt-v1',
+  effective_max_players: 400,
+  tournament_type: 'MTT',
+  status: 'RUNNING',
+  game_type: 'NLH',
+  variant: 'satellite',
+  max_players: 400,
+  table_size: 6,
+  payout_structure: null,
+  prize_pool: 31 * 18,
+  bounty_pool: 0,
+  buy_in_amount: 18,
+  buy_in_fee: 2,
+  starting_chips: 5000,
+  rebuy_cost: 20,
+  rebuy_chips: 5000,
+  is_pko: false,
+  is_bounty: false,
+  is_mystery_bounty: false,
+  blind_structure: structure,
+  current_level: 0,
+  level_started_at: new Date(FIXED_NOW - 60_000).toISOString(),
+  started_at: new Date(FIXED_NOW - 120_000).toISOString(),
+  late_reg_mins: 0,
+  late_reg_levels: 0,
+  is_reentry: false,
+  max_reentries: 0,
+  is_rebuy: true,
+  rebuy_levels: 3,
+  max_rebuys: 2,
+  add_on_available: false,
+  addon_cost: 0,
+  addon_chips: 0,
+  addon_levels: 0,
+  addon_period_triggered: false,
+  addon_period_started_at: null,
+  addon_period_ends_at: null,
+  prize_pool_finalized: false,
+  on_break: false,
+  accelerated_mtt: false,
+  big_blind_ante: false,
+  authorized_to_register: true,
+  satellite_seats: 2,
+  satellite_target_id: '05d8b904-2264-4627-9bb2-811111016e07',
+  satellite_target: null,
+};
+/**
+ * THE REAL PRODUCER of a satellite context with rebuy offers open: the service's own deriveContext, called the way
+ * its loader calls it. `playersLeft` counts every stack plus every zero stack whose prompt is open, `stacks` holds the
+ * positive stacks only, `openOffers` is the loader's count of open prompts. Nothing on the context is set by hand.
+ */
+function realSatellite(playersLeft: number, stacks: number, openOffers: number) {
+  const live = Array.from({ length: stacks }, (_, i) => 1000 + i * 37);
+  const context = tournamentContext.deriveContext(
+    rebuySatelliteRow as never,
+    playersLeft,
+    31,
+    live.reduce((sum, v) => sum + v, 0),
+    live,
+    [],
+    [],
+    75,
+    {},
+    FIXED_NOW,
+    undefined,
+    { pendingRecoveryPlayers: openOffers }
+  );
+  expect(context.satellite).toBe(true);
+  return snapshotOf(context);
+}
 /** A 419-player progressive knockout field: heads at this table and at others, a long payout curve, entry terms. */
 function knockoutField() {
   const cached = cachedContext();
@@ -281,6 +407,21 @@ function knockoutField() {
   return cached;
 }
 
+/**
+ * The keys of a delivered projection that no draw-key list names (horseDecision/protocol.ts). The
+ * source reading of aTournamentFieldNeverMovesTheStrategyDrawUnseen sees the keys the projection LITERAL writes; this
+ * sees what the real engine actually handed over, so a field assigned after the literal, or added by another function
+ * on the way to the worker, is found too (review29 round 2).
+ */
+function unlistedDrawKeyFields(tournament: object | undefined): string[] {
+  const listed = new Set<string>([
+    ...HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS,
+    ...HORSE_DRAW_KEY_BASELINE_TOURNAMENT_FIELDS,
+    ...Object.keys(HORSE_DRAW_KEY_ADDED_TOURNAMENT_FIELDS),
+  ]);
+  return Object.keys(tournament ?? {}).filter((k) => !listed.has(k));
+}
+
 /** The request the real engine hands the decision worker for the seat to act. */
 async function captured(cached: tournamentContext.TournamentBrainContextSnapshot) {
   const { engine, seats, deal } = fixture();
@@ -297,7 +438,10 @@ async function captured(cached: tournamentContext.TournamentBrainContextSnapshot
     state
   );
   expect(decideFast).toHaveBeenCalledOnce();
-  return decideFast.mock.calls[0]![0] as LiveHorseDecisionSnapshot;
+  const request = decideFast.mock.calls[0]![0] as LiveHorseDecisionSnapshot;
+  // every capture of this file: no field of the delivered projection is outside the draw-key lists
+  expect(unlistedDrawKeyFields(request.gameState.tournament)).toEqual([]);
+  return request;
 }
 
 /** request -> record -> entry -> the hand's row -> the JSON the database stores -> a reader's resolve -> rebuilt. */
@@ -401,6 +545,10 @@ describe('a tournament decision records the context it read (tc)', () => {
     ['a hand played into a break (incomplete, paused clock)', paused],
     ['a hand one level behind the published level', () => cachedContext(1)],
     ['a 419-player knockout field', knockoutField],
+    [
+      'a satellite with two rebuy offers open (the real deriveContext)',
+      () => realSatellite(28, 26, 2),
+    ],
   ] as const)(
     'B: %s: the stored record rebuilds the projection the decision read',
     async (_name, make) => {
@@ -447,6 +595,168 @@ describe('a tournament decision records the context it read (tc)', () => {
     expect(k.ci).toEqual(['TOURNAMENT_CONTEXT_INCOMPLETE', 'level_timing_paused']);
     expect(k.ob).toBe(1);
     for (const clock of ['ns', 'nx', 'na', 'ni']) expect(k[clock]).toBeUndefined();
+  });
+
+  it('B3: the number of open rebuy offers reaches the decision and its record (`pr`); a record without it rebuilds as before', async () => {
+    const request = await captured(realSatellite(28, 26, 2));
+    const t = request.gameState.tournament!;
+    // the table engine hands the context's count through, with the field and the stacks it is read against
+    expect(t.pendingRecoveryPlayers).toBe(2);
+    expect((t.playersLeft ?? 0) - (t.stacks ?? []).length).toBe(2);
+    const { tc, stored } = throughTheRow(request);
+    expect((tc.k as Record<string, unknown>).pr).toBe(2);
+    // a record written before the key existed (the same block without `pr`): everything else rebuilds, and the field
+    // is absent, as it is on a context with no offer open
+    const seats = request.gameState.players.map((p) => ({
+      seat: p.seat,
+      userId: p.user_id,
+      stack: p.stack,
+    }));
+    const withKey = horseTournamentContextFromRecord(
+      stored[0]!.tc,
+      seats,
+      request.player.seat,
+      TID
+    )!;
+    const blockWithoutKey = without(stored[0]!.tc!.k as Record<string, unknown>, 'pr');
+    const old = horseTournamentContextFromRecord(
+      { ...stored[0]!.tc, k: blockWithoutKey },
+      seats,
+      request.player.seat,
+      TID
+    )!;
+    expect(old.exact).toBe(true);
+    expect(old.inexact).toEqual([]);
+    expect(old.tournament).not.toHaveProperty('pendingRecoveryPlayers');
+    const { pendingRecoveryPlayers: count, ...rest } = withKey.tournament;
+    expect(count).toBe(2);
+    expect(old.tournament).toEqual(rest);
+    // the count is newly captured data: the full request key binds it, and it never moves the strategy draw (the
+    // sampling key of a decision with an offer open is the one it had before the field existed)
+    const keyed = { ...request, decisionKey: buildHorseDecisionKey(request) };
+    const before = without(t, 'pendingRecoveryPlayers');
+    const prior = { ...request, gameState: { ...request.gameState, tournament: before } };
+    const priorKeyed = { ...prior, decisionKey: buildHorseDecisionKey(prior) };
+    expect(keyed.decisionKey).not.toBe(priorKeyed.decisionKey);
+    expect(validatedHorsePolicySamplingKey(keyed)).toBe(
+      validatedHorsePolicySamplingKey(priorKeyed)
+    );
+    // no offer open: the projection has no count and the record holds no key
+    const plain = horseTournamentContextRecordOf(
+      { ...request.gameState, tournament: before },
+      request.player.user_id
+    )!;
+    expect(plain.k as object).not.toHaveProperty('pr');
+  });
+
+  /** A second capture inside one test: retire the engine of the first, then capture again. */
+  const recapture = async (cached: tournamentContext.TournamentBrainContextSnapshot) => {
+    for (const engine of engines.splice(0)) {
+      engine.cancelHorseDecisionWork();
+      engine.running = false;
+      (ServerTableEngine as any).releaseCurrentEngine(engine.tableId, engine);
+      engine.preciseTimer.dispose();
+      engine.engineTelemetry.dispose();
+    }
+    loadTournamentBlinds.mockReset();
+    loadSeatedPlayers.mockReset();
+    decideFast.mockClear();
+    vi.restoreAllMocks();
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
+    return captured(cached);
+  };
+  const SEAT_OPTIONS = [
+    'satelliteSeatEquityDecidesBeforeChips',
+    'satelliteSeatEquityDecidesOnce',
+    'satelliteSeatEquityDecidesExactly',
+    'satelliteSeatEquityReachesEveryStack',
+  ] as const;
+  const PLAN = 'satellite_award_depth_unavailable';
+  const PENDING = 'live_field_recovery_pending';
+  const GAP = 'live_field_stack_cardinality_mismatch';
+  const completions = (gs: HorseGameStateV2) => [
+    ...SEAT_OPTIONS.map((option) => satelliteDecisionContext(gs, { [option]: true })),
+    satelliteContextOnTheCurrentPool(gs),
+  ];
+
+  it('E: real deriveContext -> real table engine -> satelliteDecisionContext: completed exactly when the missing stacks are the open offers', async () => {
+    // [players left, stacks, open offers]
+    for (const [playersLeft, stacks, openOffers] of [
+      [28, 27, 1],
+      [28, 26, 2],
+      [28, 23, 5],
+    ] as const) {
+      const cached = realSatellite(playersLeft, stacks, openOffers);
+      // the producer names the pending answer AND the missing stack, and carries its own count
+      expect(cached.context!.contextIssues).toEqual(expect.arrayContaining([PLAN, PENDING, GAP]));
+      expect(cached.context!.pendingRecoveryPlayers).toBe(openOffers);
+      const gs = (await recapture(cached)).gameState;
+      const t = gs.tournament!;
+      // the table engine hands all three through unchanged
+      expect(t.pendingRecoveryPlayers).toBe(openOffers);
+      expect(t.playersLeft).toBe(playersLeft);
+      expect(t.stacks).toHaveLength(stacks);
+      expect(t.contextStatus).toBe('incomplete');
+      expect([...(t.contextIssues ?? [])].sort()).toEqual(
+        ['TOURNAMENT_CONTEXT_INCOMPLETE', PLAN, PENDING, GAP].sort()
+      );
+      for (const read of completions(gs)) {
+        expect(read, `${openOffers} open`).not.toBe(gs);
+        expect(read.tournament).toMatchObject({
+          contextStatus: 'complete',
+          contextIssues: [],
+          satelliteSeats: 7,
+          spotsPaid: 7,
+          playersLeft,
+        });
+        expect(read.tournament!.stacks).toHaveLength(stacks);
+      }
+      // every satellite option off: untouched
+      expect(satelliteDecisionContext(gs, {})).toBe(gs);
+      expect(
+        satelliteDecisionContext(gs, Object.fromEntries(SEAT_OPTIONS.map((o) => [o, false])))
+      ).toBe(gs);
+    }
+    // no offer open: the plan is the one gap, and the context is completed as it always was
+    const none = (await recapture(realSatellite(28, 28, 0))).gameState;
+    expect(none.tournament).not.toHaveProperty('pendingRecoveryPlayers');
+    for (const read of completions(none)) expect(read).not.toBe(none);
+  });
+
+  it('E: the same chain keeps the context closed on a larger gap, a smaller gap, a gap with no offer, and every shape a count cannot explain', async () => {
+    for (const [name, playersLeft, stacks, openOffers] of [
+      ['gap 3, 1 open (a stack is missing for another reason)', 28, 25, 1],
+      ['gap 1, 2 open (an offer is counted that the field does not hold)', 28, 27, 2],
+      ['gap 1, none open', 28, 27, 0],
+      ['more stacks than players, 1 open', 28, 29, 1],
+    ] as const) {
+      const gs = (await recapture(realSatellite(playersLeft, stacks, openOffers))).gameState;
+      const gap = (gs.tournament!.playersLeft ?? 0) - (gs.tournament!.stacks ?? []).length;
+      expect(openOffers > 0 && gap === openOffers, name).toBe(false);
+      for (const read of completions(gs)) expect(read, name).toBe(gs);
+    }
+    // from one real projection with the exact gap: what no producer writes stays closed too
+    const exact = (await recapture(realSatellite(28, 27, 1))).gameState;
+    const t = exact.tournament!;
+    for (const read of completions(exact)) expect(read).not.toBe(exact);
+    const shapes: Array<[string, HorseGameStateV2['tournament']]> = [
+      [
+        'no count on the projection (a hand recorded before the field existed)',
+        without(t, 'pendingRecoveryPlayers'),
+      ],
+      ['a count that is not whole', { ...t, pendingRecoveryPlayers: 1.5 }],
+      ['a count of zero', { ...t, pendingRecoveryPlayers: 0 }],
+      ['not a satellite', { ...t, satellite: false }],
+      [
+        'a third missing input',
+        { ...t, contextIssues: [...(t.contextIssues ?? []), 'level_timing_stale'] },
+      ],
+      ['the stacks not readable', { ...t, stacks: undefined }],
+    ];
+    for (const [name, tournament] of shapes) {
+      const gs = { ...exact, tournament } as HorseGameStateV2;
+      for (const read of completions(gs)) expect(read, name).toBe(gs);
+    }
   });
 
   it('C: the table engine takes the record from the state it hands the worker and gives it to the hand list; nothing else reads it', () => {
