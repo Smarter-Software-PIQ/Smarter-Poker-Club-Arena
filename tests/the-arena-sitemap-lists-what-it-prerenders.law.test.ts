@@ -21,6 +21,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import { buildSitemap, lastModFor, urlFor } from '../scripts/generate-arena-sitemap.mjs';
 import { PRERENDER_EXCEPTIONS } from '../src/prerender/entry-server';
@@ -128,7 +129,7 @@ describe('the arena sitemap', () => {
         }
         const evidenceOf = (filter: string) => {
           const clone = join(dir, filter.replace(':', '-'));
-          git(dir, 'clone', '-q', `--filter=${filter}`, `file://${origin}`, clone);
+          git(dir, 'clone', '-q', `--filter=${filter}`, pathToFileURL(origin).href, clone);
           mkdirSync(join(clone, 'dist'));
           writeFileSync(
             join(clone, 'dist/prerender-manifest.json'),
