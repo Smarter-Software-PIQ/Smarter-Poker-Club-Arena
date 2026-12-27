@@ -514,7 +514,7 @@ export function evaluateTriviaLiveBanner({
     secondsRemaining,
     clockText,
     valueBadge,
-    eyebrow: `${resolved.eventLabel.replace(/^Trivia /, '')} at ${resolved.slotClockLabel}`,
+    eyebrow: `${resolved.eventLabel.replace(/^Trivia /, '')} At ${resolved.slotClockLabel}`,
     headline: valueBadge ? `${title} - ${valueBadge}` : title,
     ctaLabel: resolved.entered ? 'Open My Run' : 'Play',
     href: buildTriviaTournamentsHref(resolved.tournamentId, origin),

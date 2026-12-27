@@ -206,7 +206,7 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     );
     const banner = screen.getByTestId('trivia-live-banner');
     expect(banner.textContent).toContain('12:00');
-    expect(banner.textContent).toContain('Matinee at 1:00 PM CT');
+    expect(banner.textContent).toContain('Matinee At 1:00 PM CT');
     expect(banner.textContent).not.toMatch(/diamond|prize pool/i);
     const cta = screen.getByTestId('trivia-live-banner-cta');
     expect(cta.getAttribute('href')).toContain(

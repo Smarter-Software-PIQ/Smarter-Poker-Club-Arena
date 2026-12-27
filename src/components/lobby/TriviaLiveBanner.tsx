@@ -146,7 +146,7 @@ export function TriviaLiveBanner({ signedIn = false, userId = null }: TriviaLive
               </strong>
             </span>
             <span className="trivia-live-banner__detail">
-              {model.kind === 'round_open' ? 'Round open · Tap to play' : model.eyebrow}
+              {model.kind === 'round_open' ? 'Round Open · Tap To Play' : model.eyebrow}
             </span>
             {model.kind === 'upcoming' && model.valueBadge && (
               <span className="trivia-live-banner__benefit">{model.valueBadge}</span>
