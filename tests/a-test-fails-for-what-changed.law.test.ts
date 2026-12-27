@@ -38,9 +38,11 @@ describe('what made a test fail by chance stays gone', () => {
     );
   });
 
-  it('a test that moves the clock two minutes does not cross midnight', () => {
+  it('a test that moves the clock two minutes does not cross midnight or drift across UTC midnight', () => {
     const test = read('tests/components/club-data-rake-refresh.test.tsx');
-    expect(test).toMatch(/vi\.setSystemTime\([^\n]*T20:00:00Z'\)\);\n {2}render\(/);
+    expect(test).toMatch(
+      /vi\.setSystemTime\(new Date\(TEST_END_DATE \+ 'T20:00:00Z'\)\);\n {2}render\(/
+    );
   });
 });
 
