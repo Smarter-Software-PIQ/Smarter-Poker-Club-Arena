@@ -29,7 +29,34 @@
  * vip-is-not-a-ladder.md). There is no other rung to hold.
  */
 
+import { allInEquityBoardKey, allInEquityHandMatches } from '../../lib/allInEquityDisplay';
+
+/** Only the equity BEFORE the river can prove a player had no outs.
+ * Exact raw shares include chops and eligible side pots. A rounded badge
+ * or the final result would incorrectly skip a live player's last card. */
+export function drawingDeadBeforeRiver(
+  board: readonly unknown[],
+  hand: number,
+  userId: string | undefined | null,
+  entries: readonly {
+    userId: string;
+    handNumber: number;
+    boardKey: string;
+    exact?: boolean;
+    equity: number;
+  }[]
+): boolean {
+  if (!userId || board.length !== 5) return false;
+  const hero = entries.find((e) => e.userId === userId);
+  if (!hero?.exact || hero.equity !== 0 || !allInEquityHandMatches(hand, hero.handNumber))
+    return false;
+  // A zero on the flop also proves there was no possible winning turn/river
+  // pair when the detached turn calculation hasn't arrived.
+  return [4, 3].some((n) => hero.boardKey === allInEquityBoardKey([board.slice(0, n)]));
+}
+
 export interface SqueezeEligibilityInput {
+  readonly drawingDead?: boolean;
   /** The viewer is seated and their status this hand is all_in. */
   readonly heroAllIn: boolean;
   /**
@@ -51,7 +78,7 @@ export interface SqueezeEligibilityInput {
 
 /** True when THIS viewer may squeeze the run-out cards of THIS hand. */
 export function viewerMaySqueeze(i: SqueezeEligibilityInput): boolean {
-  return i.heroAllIn && i.isVip && i.settingOn && !i.runItMultiple && !i.bombPot;
+  return !i.drawingDead && i.heroAllIn && i.isVip && i.settingOn && !i.runItMultiple && !i.bombPot;
 }
 
 /**
