@@ -52,6 +52,20 @@ type RunRecord = {
   conclusion: string | null;
 };
 
+/**
+ * GitHub's own answer to a runs query: status=success filters on the server and
+ * per_page cuts the page. Applied to every fake answer, so a block that reads a
+ * page of runs and searches it is judged exactly as GitHub would answer it
+ * (2026-12-26: per_page=10 over ten running runs answered NONE).
+ */
+const GITHUB_RUNS_FILTER = `github_runs() {
+  local ep="$1" body="$2" n
+  case "$ep" in *status=success*) body=$(printf '%s' "$body" | jq -c '{workflow_runs: [.workflow_runs[]? | select(.status == "completed" and .conclusion == "success")]}' 2>/dev/null || printf '%s' "$body") ;; esac
+  n=$(printf '%s' "$ep" | sed -n 's/.*per_page=\\([0-9]*\\).*/\\1/p')
+  [ -n "$n" ] && body=$(printf '%s' "$body" | jq -c --argjson n "$n" '{workflow_runs: (.workflow_runs[:$n])}' 2>/dev/null || printf '%s' "$body")
+  printf '%s' "$body"
+}`;
+
 function runPlanEndToEnd(
   env: Record<string, string>,
   opts: {
@@ -86,6 +100,7 @@ function runPlanEndToEnd(
       `#!/usr/bin/env bash
 set -euo pipefail
 if [ "$1" = "api" ]; then shift; fi
+${GITHUB_RUNS_FILTER}
 jq_expr=""
 endpoint=""
 while [ "$#" -gt 0 ]; do
@@ -98,7 +113,7 @@ done
 payload=""
 case "$endpoint" in
   *commits/main) payload='{"sha":"${opts.mainHead ?? MAIN_HEAD}"}' ;;
-  *engine-release-prequalification.yml/runs*) payload='${runsJson}' ;;
+  *engine-release-prequalification.yml/runs*) payload=$(github_runs "$endpoint" '${runsJson}') ;;
   *compare/${HEAD}...*) payload='{"status":"${headToPqRel}"}' ;;
   *compare/*) payload='{"status":"${opts.rel}"}' ;;
   *contents/scripts/ci/backup-freeze-baseline.py*) exit 1 ;;
@@ -173,6 +188,7 @@ function runBlock(
       : JSON.stringify({ workflow_runs: answers.pq });
   const sh = `
 set -euo pipefail
+${GITHUB_RUNS_FILTER}
 gh_api_retry() {
   local ep="$1"; shift
   local jq_expr=""
@@ -181,7 +197,7 @@ gh_api_retry() {
   done
   local payload=""
   case "$ep" in
-    *engine-release-prequalification.yml/runs*) payload='${runsPayload}' ;;
+    *engine-release-prequalification.yml/runs*) payload=$(github_runs "$ep" '${runsPayload}') ;;
     *compare/*) payload='{"status":"${answers.rel}"}' ;;
     *) return 1 ;;
   esac
@@ -204,7 +220,7 @@ echo "TARGET=$sha"
 }
 
 describe('LAW: a keep-serving Backup certifies a prequalified commit', () => {
-  it('the block sits right after schedule main-HEAD resolution, never calls git ls-remote, and scans per_page=10', () => {
+  it('the block sits right after schedule main-HEAD resolution, never calls git ls-remote, and asks GitHub for the newest success', () => {
     expect(block.length).toBeGreaterThan(START.length + END.length);
     expect(script.indexOf('sha="${INPUT_SHA:-$GITHUB_SHA}"')).toBeLessThan(script.indexOf(START));
     expect(script.indexOf('repos/$GITHUB_REPOSITORY/commits/main')).toBeGreaterThan(
@@ -217,7 +233,7 @@ describe('LAW: a keep-serving Backup certifies a prequalified commit', () => {
     expect(plan.env.INPUT_AFTER_CYCLE).toBe('${{ github.event.inputs.after_cycle }}');
     expect(plan.env.INPUT_WAKEUP_REASON).toBe('${{ github.event.inputs.wakeup_reason }}');
     expect(block).toContain(
-      'engine-release-prequalification.yml/runs?branch=main&event=push&per_page=10'
+      'engine-release-prequalification.yml/runs?branch=main&event=push&status=success&per_page=1'
     );
   });
 
@@ -230,6 +246,40 @@ describe('LAW: a keep-serving Backup certifies a prequalified commit', () => {
         { pq: PQ, rel: 'ahead' }
       )
     ).toBe(PQ);
+  });
+
+  it('ten or more running runs in front of an older success still find it (2026-12-25 04:00, run 51770172847)', () => {
+    const running = Array.from({ length: 12 }, (_, i) => ({
+      head_sha: (i + 10).toString(16).repeat(40).slice(0, 40),
+      status: 'in_progress',
+      conclusion: null,
+    }));
+    const env = { EVENT: 'workflow_dispatch', INPUT_SHA: '', INPUT_AFTER_CYCLE: '2026-12-25T04' };
+    expect(
+      runBlock(env, {
+        pq: [
+          ...running,
+          { head_sha: PQ, status: 'completed', conclusion: 'success' },
+        ] as RunRecord[],
+        rel: 'ahead',
+      })
+    ).toBe(PQ);
+    const e2e = runPlanEndToEnd(
+      { EVENT: 'schedule' },
+      {
+        mainHead: MAIN_HEAD,
+        runs: [
+          ...running,
+          { head_sha: PQ, status: 'completed', conclusion: 'success' },
+        ] as RunRecord[],
+        rel: 'ahead',
+      }
+    );
+    expect(e2e.status, e2e.stderr).toBe(0);
+    expect(e2e.sha).toBe(PQ);
+    expect(e2e.stdout).not.toContain(
+      'DEFERRED: no passing Engine release prequalification run on main'
+    );
   });
 
   it('a head that is itself prequalified, a non-ancestor, or an unreadable answer keeps main', () => {
