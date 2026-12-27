@@ -8202,12 +8202,22 @@ export abstract class ServerTableEngineBase {
   private seatedHorseIds = new Set<string>();
 
   /**
-   * A roster read may be answered before a cash-out that has committed since
-   * (2026-12-25). A stay with a cash-out receipt is not on the roster.
+   * A roster read may be answered before a cash-out or tournament seat move
+   * that has committed since (2026-12-25). A stay recorded as ended is not on
+   * the roster for either cash or tournament tables.
    */
-  private withoutCashedOutStays(roster: SeatedPlayer[]): SeatedPlayer[] {
-    if (this.isTournamentTable()) return roster;
+  protected withoutCashedOutStays(roster: SeatedPlayer[]): SeatedPlayer[] {
     return roster.filter((p) => !isOccupancyCashedOut(p.occupancy_id));
+  }
+
+  /** Read the current seated occupancy_id for a player (optionally pinned to a seat number). */
+  public getSeatedOccupancyId(userId: string, seatNumber?: number): string | null {
+    const match = this.seatedPlayers.find(
+      (p) => p.user_id === userId && (seatNumber === undefined || p.seat_number === seatNumber)
+    );
+    return typeof match?.occupancy_id === 'string' && match.occupancy_id.length > 0
+      ? match.occupancy_id
+      : null;
   }
 
   /** Retire departed/replaced cash stays; return only replacements for arrival detection. */
