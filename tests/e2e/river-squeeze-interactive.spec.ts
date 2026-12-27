@@ -100,6 +100,7 @@ async function openRiver(
     await page.waitForTimeout(120);
   }
   expect(await page.locator('.community-cards__card').count(), 'the turn is on the felt').toBe(4);
+  await expect(page.locator('.river-peel, [data-rs-hold="drag"]')).toHaveCount(0);
   // Record every data-rs-hold transition from the moment the river mounts.
   // The auto-open is only on screen for ~350ms before the mount window
   // closes, which a polling assertion loses; an observer cannot miss it.
@@ -179,15 +180,20 @@ test.describe('with Reduce Motion on, the perk survives - only the motion collap
     expect(start.front, 'face down: the front is not showing').toBeLessThan(0.05);
     expect(start.back, 'face down: the back is').toBeGreaterThan(0.9);
 
-    const box = (await host.boundingBox())!;
+    const box = (await page.locator('.river-peel').boundingBox())!;
     const cx = box.x + box.width / 2;
     const cy = box.y + box.height / 2;
     await page.mouse.move(cx, cy);
     await page.mouse.down();
     await page.mouse.move(cx + box.width * 0.5, cy, { steps: 6 });
     const mid = await faces();
-    expect(mid.front, 'it opens under the finger, by fading not turning').toBeGreaterThan(0.15);
-    expect(mid.back).toBeLessThan(0.9);
+    expect(mid.front, 'the board must not give away the peeled face').toBeLessThan(0.05);
+    expect(mid.back).toBeGreaterThan(0.9);
+    expect(
+      await page
+        .locator('.river-peel')
+        .evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--peel')))
+    ).toBeGreaterThan(0.4);
 
     await page.mouse.move(cx + box.width * 1.2, cy, { steps: 6 });
     await page.mouse.up();
@@ -224,42 +230,52 @@ test.describe('the river squeeze, with a real mouse', () => {
     expect(Math.abs(deg), `held face down, got rotateY ${deg}deg`).toBeLessThan(15);
     // And nothing is covering it: the point that would be dragged must
     // actually hit the card.
-    const box = (await host.boundingBox())!;
+    const box = (await page.locator('.river-peel').boundingBox())!;
+    expect(box.width).toBeGreaterThan((await host.boundingBox())!.width * 2);
     const hit = await page.evaluate(
       ([x, y]) => {
         const el = document.elementFromPoint(x, y);
-        return el
-          ? el.closest('.card-squeeze-host')
-            ? 'card'
-            : el.className || el.tagName
-          : 'none';
+        return el ? (el.closest('.river-peel') ? 'card' : el.className || el.tagName) : 'none';
       },
       [box.x + box.width / 2, box.y + box.height / 2]
     );
     expect(hit, 'a pointer at the centre of the card must reach the card').toBe('card');
   });
 
-  test('a drag turns it, and letting go past the threshold opens it', async ({ page }) => {
+  test('a drag peels the large card, and letting go past the threshold opens it', async ({
+    page,
+  }) => {
     // Keep the server-paced ceiling from racing the deliberately stepped
     // synthetic pointer. Automatic opening is verified separately below.
     await openRiver(page, { manualClock: true });
     const host = page.locator(HOST);
     await expect(host).toHaveCount(1, { timeout: 4000 });
-    const box = (await host.boundingBox())!;
+    const box = (await page.locator('.river-peel').boundingBox())!;
     const cx = box.x + box.width / 2;
     const cy = box.y + box.height / 2;
 
     await page.mouse.move(cx, cy);
     await page.mouse.down();
     await page.mouse.move(cx + box.width * 0.3, cy, { steps: 6 });
-    const mid = await rotationY(page, `${HOST} .card-squeeze`);
+    const peel = page.locator('.river-peel');
+    const initial = await peel.evaluate(
+      (el) => getComputedStyle(el.querySelector('.river-peel__cover')!).clipPath
+    );
+    expect(initial).not.toBe('none');
     expect(
-      Math.abs(mid),
-      `a third of a card of travel must turn it, got ${mid}deg`
-    ).toBeGreaterThan(10);
+      await peel.evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--peel')))
+    ).toBeCloseTo(1 / 3, 1);
+    // Only the pop-up should expose the face.
+    expect(Math.abs(await rotationY(page, HOST + ' .card-squeeze'))).toBeLessThan(15);
+    expect(initial).toMatch(/polygon/);
     // Past the release threshold and let go: it opens the rest of the way.
     await page.mouse.move(cx + box.width * 1.1, cy, { steps: 8 });
-    expect(Math.abs(await rotationY(page, HOST + ' .card-squeeze'))).toBeGreaterThan(150);
+    expect(
+      await peel.evaluate(
+        (el) => getComputedStyle(el.querySelector('.river-peel__cover')!).clipPath
+      )
+    ).not.toBe(initial);
+    expect(Math.abs(await rotationY(page, HOST + ' .card-squeeze'))).toBeLessThan(15);
     await page.mouse.up();
     await expect(host).toHaveAttribute('data-rs-hold', 'released', { timeout: 2000 });
     await page.waitForTimeout(700);
@@ -290,7 +306,7 @@ test.describe('the river squeeze, with a real mouse', () => {
     await openRiver(page, { manualClock: true });
     const host = page.locator(HOST);
     await expect(host).toHaveCount(1, { timeout: 4000 });
-    const box = (await host.boundingBox())!;
+    const box = (await page.locator('.river-peel').boundingBox())!;
     const cx = box.x + box.width / 2;
     const cy = box.y + box.height / 2;
     await page.mouse.move(cx, cy);
@@ -308,12 +324,14 @@ test.describe('the river squeeze, with a real mouse', () => {
   }) => {
     await openRiver(page, { manualClock: true });
     const host = page.locator(HOST);
-    const box = (await host.boundingBox())!;
+    const box = (await page.locator('.river-peel').boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2);
     await expect(host).toHaveAttribute('data-rs-dragging', 'on');
-    await page.clock.runFor(1800);
+    await page.clock.runFor(4700);
+    await expect(host).toHaveAttribute('data-rs-hold', 'drag');
+    await page.clock.runFor(150);
     await expect(host).toHaveAttribute('data-rs-hold', 'released');
     await expect(host).toHaveAttribute('data-rs-dragging', 'off');
     await page.mouse.up();
@@ -324,10 +342,8 @@ test.describe('the river squeeze, with a real mouse', () => {
 
   test('left alone it opens itself, before the next street could land', async ({ page }) => {
     await openRiver(page, { watchHolds: true });
-    // The input deadline is 1950ms and the earliest showdown cannot
-    // land before 2350ms, so by 3s the card must have opened ON ITS OWN and
-    // the board must be showing five settled cards.
-    await page.waitForTimeout(3000);
+    // Five seconds for input, then the automatic reveal and mount margin.
+    await page.waitForTimeout(5600);
     const holds = await page.evaluate(() => (window as unknown as { __holds: string[] }).__holds);
     expect(holds, `hold transitions were ${JSON.stringify(holds)}`).toContain('released');
     expect(await page.locator('.community-cards__card').count()).toBe(5);
@@ -339,12 +355,14 @@ test.describe('touchscreen river', () => {
   test('tap opens the card without dragging', async ({ page }) => {
     await openRiver(page, { manualClock: true });
     const host = page.locator(HOST);
-    await expect(host.getByText('Drag Or Tap')).toBeVisible();
+    const popup = page.locator('.river-peel');
+    await expect(popup.getByText('Drag Or Tap To Open')).toBeVisible();
+    expect((await popup.boundingBox())!.width).toBeGreaterThan(190);
     // openRiver already advanced the clock by 200 ms. The covering
-    // caller can still tap at 1.9s without extending anyone else's hand.
-    await page.clock.runFor(1700);
+    // caller can still tap at 4.7s without extending anyone else's hand.
+    await page.clock.runFor(4500);
     await expect(host).toHaveAttribute('data-rs-hold', 'drag');
-    await host.tap();
+    await popup.tap();
     await expect(host).toHaveAttribute('data-rs-hold', 'released');
   });
 });

@@ -993,3 +993,170 @@
   position: static;
   margin-bottom: 3px;
 }
+
+/* One private pop-up per focused all-in river. Its box alone receives
+   gestures, leaving other tables and their action controls reachable. */
+.river-peel {
+  position: fixed;
+  z-index: 9900;
+  translate: -50% -50%;
+  aspect-ratio: 5 / 7;
+  border-radius: 6% / 4.3%;
+  box-shadow:
+    0 0 0 2px #cde8ff,
+    0 0 0 5px #173862,
+    0 14px 50px 12px #020c20e6;
+  background: #fff;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+  pointer-events: auto;
+  container-type: inline-size;
+  color: white;
+  font:
+    700 14px/1.2 system-ui,
+    sans-serif;
+  text-align: center;
+}
+.river-peel * {
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+.river-peel[data-moving='on'] {
+  cursor: grabbing;
+}
+.river-peel__paper,
+.river-peel__cover {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  background: white;
+}
+.river-peel .card-image,
+.river-peel .card-image__img,
+.river-peel .card-back {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  object-fit: fill;
+  border-radius: inherit;
+}
+.river-peel__cover {
+  background: #112c53;
+  clip-path: polygon(
+    0 calc(var(--peel, 0) * 124%),
+    100% calc(var(--peel, 0) * 124% - 24%),
+    100% 100%,
+    0 100%
+  );
+  transition: clip-path 180ms ease-out;
+}
+.river-peel__curl {
+  position: absolute;
+  inset: 0 -20%;
+  background: linear-gradient(
+    to bottom,
+    transparent 44%,
+    #03112844 47%,
+    #08162ccc 49.6%,
+    #fff 50%,
+    #e0effc 51%,
+    #8395ac 54%,
+    #142544c9 55%,
+    transparent 58%
+  );
+  transform: translateY(calc(var(--peel, 0) * 124% - 62%)) rotate(-18.57deg);
+  transition:
+    transform 180ms ease-out,
+    opacity 120ms;
+  opacity: clamp(0, min(calc(var(--peel, 0) * 15), calc(15 - var(--peel, 0) * 15)), 1);
+}
+.river-peel[data-moving='on'] :is(.river-peel__cover, .river-peel__curl) {
+  transition: none;
+}
+.river-peel__caption,
+.river-peel__action {
+  position: absolute;
+  inset-inline: 0;
+  padding: 0.55em 0;
+  border-radius: 0.65em;
+  background: #081c37f5;
+  box-shadow:
+    0 0 0 1px #87b8e6a8,
+    0 4px 10px #02112688;
+  font-size: clamp(11px, 6.4cqw, 17px);
+  white-space: nowrap;
+}
+.river-peel__caption {
+  bottom: calc(100% + 14px);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.river-peel__action {
+  top: calc(100% + 16px);
+}
+.river-peel__clock {
+  position: absolute;
+  inset: calc(100% + 6px) 0 auto;
+  height: 4px;
+  border-radius: 4px;
+  background: #aff1ff;
+  transform-origin: left;
+  animation: riverPeelDeadline var(--peel-window) linear forwards;
+}
+@keyframes riverPeelDeadline {
+  to {
+    transform: scaleX(0);
+  }
+}
+.river-peel[data-state='released'] {
+  --peel: 1 !important;
+  pointer-events: none;
+}
+.river-peel[data-state='released']
+  :is(.river-peel__clock, .river-peel__action, .river-peel__caption) {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .river-peel :is(.river-peel__cover, .river-peel__curl) {
+    transition: none;
+  }
+  .river-peel__curl {
+    display: none;
+  }
+}
+
+/* No miniature second face can spoil the partial reveal. */
+.community-cards__card[data-rs-hold='drag'] .card-squeeze {
+  --rs-drag: 0;
+}
+
+.river-peel__face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font:
+    800 69cqw/1 Arial,
+    sans-serif;
+  background: linear-gradient(135deg, #fff 40%, #edf1f7);
+}
+.river-peel__index {
+  position: absolute;
+  top: 3%;
+  left: 3%;
+  width: 23%;
+  font-size: 19cqw;
+  letter-spacing: -0.055em;
+}
+.river-peel__index b {
+  display: block;
+  font-size: 16cqw;
+}
+.river-peel__index:last-child {
+  inset: auto 3% 3% auto;
+  transform: rotate(180deg);
+}

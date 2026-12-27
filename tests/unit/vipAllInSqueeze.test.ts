@@ -133,15 +133,11 @@ describe('the run-out looks NORMAL to everyone who is not squeezing (R7)', () =>
 });
 
 describe('the ceiling is derived from the server pacing, and the pacing is pinned', () => {
-  it('ceiling = reveal gate + the shorter following pause - the snap reserve', () => {
-    const H = HAND_COMPLETION;
-    expect(ALL_IN_SQUEEZE_CEILING_MS).toBe(
-      H.ALL_IN_STREET_REVEAL_MS +
-        Math.min(H.ALL_IN_STREET_PAUSE_MS, H.ALL_IN_PRE_SHOWDOWN_PAUSE_MS) -
-        H.ALL_IN_SQUEEZE_SNAP_RESERVE_MS
+  it('leaves five seconds before the snap, even without an insurance showdown pause', () => {
+    expect(ALL_IN_SQUEEZE_CEILING_MS).toBe(5000);
+    expect(HAND_COMPLETION.ALL_IN_RIVER_REVEAL_MS).toBe(
+      ALL_IN_SQUEEZE_CEILING_MS + HAND_COMPLETION.ALL_IN_SQUEEZE_SNAP_RESERVE_MS
     );
-    // 1750 + min(1000, 600) - 400 since the 2026-11-06 run-out pause halving.
-    expect(ALL_IN_SQUEEZE_CEILING_MS).toBe(1950);
   });
   it('the spec copies of the two engine pauses equal the engine literals', () => {
     const runout = read('server/src/engine/ServerTableEngineRunout.ts');
@@ -157,12 +153,9 @@ describe('the ceiling is derived from the server pacing, and the pacing is pinne
     );
     expect(p.prepareMs + p.holdMs).toBe(ALL_IN_SQUEEZE_CEILING_MS);
   });
-  it('the ceiling leaves the card face up before the next street or the pot can land', () => {
-    const H = HAND_COMPLETION;
-    expect(P.allIn.durationMs).toBeLessThan(H.ALL_IN_STREET_REVEAL_MS + H.ALL_IN_STREET_PAUSE_MS);
-    expect(P.allIn.durationMs).toBeLessThan(
-      H.ALL_IN_STREET_REVEAL_MS + H.ALL_IN_PRE_SHOWDOWN_PAUSE_MS
-    );
+  it('the ceiling leaves the card face up before the earliest settlement', () => {
+    expect(P.allIn.durationMs).toBeLessThan(HAND_COMPLETION.ALL_IN_RIVER_REVEAL_MS);
+    expect(P.allInReduced.durationMs).toBeLessThan(HAND_COMPLETION.ALL_IN_RIVER_REVEAL_MS);
   });
   it('the engine mirror of the spec is byte-identical', () => {
     expect(read('server/src/config/handCompletionSpec.ts')).toBe(
@@ -274,10 +267,10 @@ describe("the engine's hold is the player's (releaseHold)", () => {
     };
     advance(300);
     expect(views[0].engine.releaseHold(views[0].key)).toBe(true);
-    advance(1600);
+    advance(4600);
     expect(views[1].engine.releaseHold(views[1].key)).toBe(true);
     expect(views[2].engine.phaseAt(views[2].key)).toBe('hold');
-    advance(50);
+    advance(100);
     expect(views[2].engine.phaseAt(views[2].key)).toBe('squeeze');
     advance(400);
     for (const { engine, key } of views) {
@@ -359,7 +352,9 @@ describe('the markup carries the hold, and the pixels follow the hand', () => {
   });
   it('the board hands the engine both halves of the rule and releases through it', () => {
     const tsx = read('src/components/table/CommunityCards.tsx');
-    expect(tsx).toContain('squeeze: boardMaySqueeze(squeezeEligible, runs, boardIndex)');
+    expect(tsx).toMatch(
+      /squeeze:\s*street === 'river' &&\s*isFocused &&\s*boardMaySqueeze\(squeezeEligible, runs, boardIndex\)/
+    );
     expect(tsx).toContain('cardPresentationEngine.releaseHold(key)');
     expect(tsx).toContain("if (phase === 'squeeze' && key === activeSqueezeRef.current)");
     // The memo must not swallow the inputs.
