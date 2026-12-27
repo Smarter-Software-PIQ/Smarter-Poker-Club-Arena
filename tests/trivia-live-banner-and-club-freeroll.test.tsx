@@ -119,7 +119,8 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     );
     expect(
       resolveTriviaValueBadge({ viewer: { firstNightlyFree: false, seatTicket: false } }, true)
-    ).toBe('23,040+ Diamond Prize Pool');
+    ).toBe('');
+    expect(resolveTriviaValueBadge(null, true)).toBe('');
 
     const roundOpen = evaluateTriviaLiveBanner({
       nowMs: Date.parse('2026-12-20T02:06:00Z'),
@@ -205,6 +206,8 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     );
     const banner = screen.getByTestId('trivia-live-banner');
     expect(banner.textContent).toContain('12:00');
+    expect(banner.textContent).toContain('Matinee at 1:00 PM CT');
+    expect(banner.textContent).not.toMatch(/diamond|prize pool/i);
     const cta = screen.getByTestId('trivia-live-banner-cta');
     expect(cta.getAttribute('href')).toContain(
       '/hub/trivia/tournaments?tournamentId=22222222-2222-4222-8222-222222222222'
