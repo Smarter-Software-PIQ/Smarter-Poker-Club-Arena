@@ -24,6 +24,8 @@ import {
 import LobbyFilterLabel from '../components/lobby/LobbyFilterLabel';
 import LobbyGameSections from '../components/lobby/LobbyGameSections';
 import {
+  isLateRegistrationTournament,
+  isStartingSoonTournament,
   prioritizeTournamentFavorites,
   withoutFavoritesBeyondHorizon,
 } from '../components/lobby/tournamentFavoriteOrder';
@@ -5518,11 +5520,17 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     const clubKey = `${club?.id ?? ''}:${Object.keys(clubNames).length}`;
     const prev = entryCacheRef.current;
     const next = new Map<string, { sig: string; entry: LobbyEntry }>();
-    const stable = <R extends { id: string }>(row: R, build: (r: R) => LobbyEntry): LobbyEntry => {
+    const stable = <R extends { id: string }>(
+      row: R,
+      build: (r: R) => LobbyEntry,
+      extraKey = ''
+    ): LobbyEntry => {
       /* The waitlist count is not on the row, so it has to be part of the
          signature or a card would keep a stale "Waitlist 2" after the third
-         player joined. */
-      const sig = `${JSON.stringify(row)}|${waitingFor(row as { id: string; cluster_id?: string | null })}|${clubKey}`;
+         player joined. For tournaments, `extraKey` carries the live derived
+         status key at `scheduleNow` so Registering -> Starting Soon and
+         Late Reg -> Running transitions update immediately on ALL too. */
+      const sig = `${JSON.stringify(row)}|${waitingFor(row as { id: string; cluster_id?: string | null })}|${clubKey}|${extraKey}`;
       const hit = prev.get(row.id);
       const entry =
         hit && hit.sig === sig ? hit.entry : withClubLabel(build(row), club?.id, clubNames);
@@ -5530,9 +5538,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       return entry;
     };
 
-    let tourns = filteredTournaments.map((t) =>
-      stable(t as unknown as LobbyTournamentRow, (r) => tournamentEntry(r, classifyTournament(r)))
-    );
+    let tourns = filteredTournaments.map((t) => {
+      const row = t as unknown as LobbyTournamentRow;
+      const liveStatusKey = tournamentStatus(row, scheduleNow).key;
+      return stable(row, (r) => tournamentEntry(r, classifyTournament(r)), liveStatusKey);
+    });
     /* R10 (Dan 2026-09-04): a must-move game is ONE row on the board - its
        Main 1 - carrying the count of players inside the whole game. Its
        other tables are never rows of their own. */
@@ -5593,9 +5603,16 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         tourns.filter((t) => isMtt(t) && isLateRegOrStarting(t)),
         favoriteGameIds
       );
-      // Rank before the cap so today's host pins cannot disappear beyond row ten.
+      // Rank before the cap so today's host pins, late-reg, and starting-soon
+      // tournaments can never disappear beyond row ten (Dan 2026-12-26).
       const prioritized = prioritizeTournamentFavorites(candidates, favoriteGameIds);
-      const selectedTourns = prioritized.slice(0, ALL_TAB_MTT_CAP);
+      const urgentCount = prioritized.filter(
+        (e) =>
+          (e.kind !== 'cash' && e.featured) ||
+          isLateRegistrationTournament(e) ||
+          isStartingSoonTournament(e)
+      ).length;
+      const selectedTourns = prioritized.slice(0, Math.max(ALL_TAB_MTT_CAP, urgentCount));
 
       return [...selectedTourns, ...cash];
     }
@@ -5626,6 +5643,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     club?.id,
     clubNames,
     linkedGameId,
+    scheduleNow,
     privateLobbyState.myMatches,
   ]);
 
