@@ -1,6 +1,9 @@
 import './setupProcess';
 import '@testing-library/jest-dom';
 import { cleanup } from '@testing-library/react';
+import { quietAfterTheLastTest } from './helpers/quietAfterTheLastTest';
+
+quietAfterTheLastTest();
 
 /**
  * Unmount between tests.
