@@ -2038,7 +2038,7 @@ test.describe('a bet reads as the player who made it', () => {
             // And his own plate says so, wherever his chips had to stand.
             const plate = page.locator('.seat__info:has(.seat__stack-allin)');
             await expect(plate).toHaveCount(1);
-            await expect(plate.locator('.seat__stack')).toContainText('34');
+            await expect(plate.locator('.seat__stack')).toHaveText('All In 0.00');
             const grown = await heights();
             expect(
               Math.max(...grown.map((height, i) => Math.abs(height - rest[i]))),

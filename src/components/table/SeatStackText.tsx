@@ -9,7 +9,7 @@ export function SeatStackText({
   pending,
 }: {
   text: string;
-  /** `text` is what he is all in for, not what he has left: say so beside it. */
+  /** Mark the zero remaining stack while the hand runs out. */
   allIn?: boolean;
   className: string;
   pending?: boolean;

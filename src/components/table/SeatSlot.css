@@ -1068,8 +1068,7 @@
   overflow-wrap: normal;
 }
 
-/* What he is all in for (Dan 2026-12-26): the puck's red, two short lines, so
-   the amount beside it keeps the stack's own size. */
+/* Match the felt puck in two short lines beside the remaining stack. */
 .seat__stack-allin {
   display: inline-flex;
   flex-direction: column;
