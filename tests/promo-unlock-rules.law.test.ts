@@ -54,9 +54,10 @@ beforeAll(() => {
       migration('_promo_notices_name_the_quarters')
   );
   s.migrate('_promo_chips_unlock_five_percent_at_a_time.sql');
-  // A player the 5% rule had already freed 30 of 100 chips for.
+  // A player the 5% rule had already freed 30 of 100 chips for (before the Dec 27 cutover).
   s.play(
-    `select l_new('old'); select l_promo('old',100); select l_fee('old',130); select l_settle('old');`
+    `select l_new('old'); select l_promo('old',100); select l_fee('old',130); select l_settle('old');
+     update ca_promo_unlock_receipts set unlocked_at = timestamptz '2026-12-26 12:00:00-06' where step not in ('final', 'winnings');`
   );
   s.migrate('_promo_chips_cash_out_at_4x_in_one_piece.sql');
 }, 240_000);
