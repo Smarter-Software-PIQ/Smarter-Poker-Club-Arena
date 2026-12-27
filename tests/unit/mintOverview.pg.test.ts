@@ -144,6 +144,8 @@ it('reconciles both assets at distinct cutoffs without repeated historical scans
       resolve(files, '20261227200645_the_mint_accounts_for_meter_basis_and_late_retirements.sql'),
       'utf8'
     );
+    // The installer must not aggregate the full production register under DDL locks.
+    expect(historyMigration).not.toMatch(/FROM\s+public\.fn_ca_mint_register_vs_supply\s*\(/i);
     sql(historyMigration);
     expect(
       one(

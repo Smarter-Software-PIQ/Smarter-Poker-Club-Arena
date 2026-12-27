@@ -291,18 +291,20 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
--- @probe-for: public.fn_ca_mint_register_vs_supply
-DO $probe$
-DECLARE reading record;
+-- This SQL reader aggregates the entire register. Check its contract and
+-- grants here without scanning a live ledger under the DDL transaction.
+-- mintOverview.pg.test.ts executes the actual reader against both revisions.
+DO $contract$
 BEGIN
-  SELECT * INTO reading FROM public.fn_ca_mint_register_vs_supply();
-  IF FOUND AND reading.unexplained_since_baseline IS NULL THEN
-    RAISE EXCEPTION 'Incomplete meter history';
+  IF pg_get_function_result('public.fn_ca_mint_register_vs_supply()'::regprocedure)
+     IS DISTINCT FROM 'TABLE(register_net numeric, register_net_at_meter numeric, meter_total numeric, meter_taken_at timestamp with time zone, difference numeric, unexplained_since_baseline numeric)'
+     OR has_function_privilege('authenticated','public.fn_ca_mint_register_vs_supply()','execute')
+     OR has_function_privilege('anon','public.fn_ca_mint_register_vs_supply()','execute')
+     OR NOT has_function_privilege('service_role','public.fn_ca_mint_register_vs_supply()','execute') THEN
+    RAISE EXCEPTION 'Unexpected register reader contract or grants';
   END IF;
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
+END;
+$contract$;
 
 -- @probe-for: public.fn_ca_mint_overview
 DO $probe$
