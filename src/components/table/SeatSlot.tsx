@@ -3116,8 +3116,10 @@ export const SeatSlot = memo(
     // Only while the hand is still being played out: not once a result is on
     // the table (winner presentation), when "all in" no longer means anything.
     const showAllInPuck = player.status === 'all_in' && !isWinner && !winnerDisplayActive;
-    // The wager belongs on the felt. Keep the zero and tag through the runout.
-    const allInText = showAllInPuck && player.stack === 0 ? '0.00' : null;
+    // The shove is authoritative before the call or the next stack snapshot.
+    const stackLabel = showAllInPuck
+      ? ' (All In)'
+      : `, Stack ${player.stackPending ? 'Unavailable' : (showStackInBB && formatBigBlinds(player.stack, bigBlind)) || player.stack}`;
     const shownAction: LastAction =
       player.status === 'all_in' || lastAction === 'all_in' ? null : lastAction;
 
@@ -3144,7 +3146,7 @@ export const SeatSlot = memo(
         /* isActingNow: a screen reader must not keep announcing a folded seat
            as "acting now" for the round trip it takes the snapshot to move the
            turn along - the same stale-turn window the countdown ring had. */
-        aria-label={`Seat ${seatNumber}: ${player.name}${isActingNow ? ' (Acting Now)' : ''}${player.status === 'folded' ? ' (Folded)' : ''}${player.status === 'all_in' ? ' (All In)' : ''}, Stack ${player.stackPending ? 'Unavailable' : (allInText ?? ((showStackInBB && formatBigBlinds(player.stack, bigBlind)) || player.stack))}`}
+        aria-label={`Seat ${seatNumber}: ${player.name}${isActingNow ? ' (Acting Now)' : ''}${player.status === 'folded' ? ' (Folded)' : ''}${stackLabel}`}
         aria-live={isActingNow ? 'polite' : 'off'}
         onContextMenu={
           !player.isHero && onQuickNote
@@ -3156,8 +3158,8 @@ export const SeatSlot = memo(
             : undefined
         }
       >
-        {/* Ordinary actions stay above the avatar. ALL IN is printed only on
-            the felt puck below, in front of its own player. */}
+        {/* Ordinary actions stay above the avatar. ALL IN replaces the stack
+            and marks the wager on the felt. */}
         {shownAction && (
           <div
             className={`seat__action seat__action--${shownAction} notranslate`}
@@ -3776,15 +3778,16 @@ export const SeatSlot = memo(
           <SeatPlayerName name={player.name?.trim() ?? ''} />
           <SeatStackText
             className={`seat__stack notranslate${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}${!player.stackPending && isTopTenPercentStack ? ' seat__stack--top-ten' : ''}`}
-            pending={player.stackPending}
-            allIn={!player.stackPending && allInText !== null}
+            pending={!showAllInPuck && player.stackPending}
+            allIn={showAllInPuck}
             text={
-              player.stackPending
-                ? '...'
-                : (allInText ??
-                  (showStackInBB
+              showAllInPuck
+                ? 'ALL IN'
+                : player.stackPending
+                  ? '...'
+                  : showStackInBB
                     ? formatStackAsBB(player.stack, bigBlind)
-                    : formatStack(player.stack)))
+                    : formatStack(player.stack)
             }
           />
 
@@ -4172,8 +4175,7 @@ export const SeatSlot = memo(
 
         {/* All-In Badge: retired 2026-10-21. It hung below the plate, in the
             next seat's airspace, and printed over that player's bounty and
-            action tag. ALL IN is now only the puck on
-            the felt in front of the player (see `.seat__allin-puck`). */}
+            action tag. ALL IN stays inside the plate and on the felt. */}
 
         {/* The per-seat "BOMB" pill that used to sit here is gone (Dan
             2026-09-04, see the `bombPotAnte` tombstone on the props). The

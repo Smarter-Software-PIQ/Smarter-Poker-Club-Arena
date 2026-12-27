@@ -36,31 +36,37 @@ const seat = (over: Partial<SeatPlayer>, props: Record<string, unknown> = {}) =>
 };
 afterEach(cleanup);
 
-describe('an all-in plate shows only the remaining stack beside the tag', () => {
+describe('the shove replaces the stack with ALL IN before anyone calls', () => {
   it('keeps the wager on the felt in BB and chip modes', () => {
     expect(seat({}, { showStackInBB: true, lastBetAmount: 101120 })).toMatchObject({
-      line: 'All In 0.00',
+      line: 'ALL IN',
       tag: true,
       wager: '31.6 BB',
     });
     cleanup();
-    expect(seat({})).toMatchObject({ line: 'All In 0.00', tag: true, wager: '21,760' });
+    expect(seat({})).toMatchObject({ line: 'ALL IN', tag: true, wager: '21,760' });
   });
 
-  it('keeps the zero through the runout and announces it as the stack', () => {
-    expect(seat({}, { lastBetAmount: 0 })).toMatchObject({ line: 'All In 0.00', tag: true });
+  it('keeps the label through the runout without announcing a stack', () => {
+    expect(seat({}, { lastBetAmount: 0 })).toMatchObject({ line: 'ALL IN', tag: true });
     cleanup();
-    expect(seat({}, { showStackInBB: true }).label).toMatch(/\(All In\), Stack 0\.00$/);
+    expect(seat({}, { showStackInBB: true }).label).toMatch(/\(All In\)$/);
+  });
+
+  it('uses the shove immediately even before the balance refreshes', () => {
+    expect(seat({ stack: 101120, isHero: true }).line).toBe('ALL IN');
+    cleanup();
+    expect(seat({ stackPending: true }).line).toBe('ALL IN');
   });
 
   it('preserves real stacks, results and pending states', () => {
-    expect(seat({ stack: 5 }).line).toBe('5.00');
+    expect(seat({ status: 'active', stack: 5 }).line).toBe('5.00');
     cleanup();
     expect(seat({ status: 'active', stack: 172800 }, { showStackInBB: true }).line).toBe('54 BB');
     cleanup();
     expect(seat({}, { isWinner: true }).tag).toBe(false);
     cleanup();
-    expect(seat({ stackPending: true }).line).toBe('...');
+    expect(seat({ status: 'active', stackPending: true }).line).toBe('...');
   });
 
   it('keeps ALL IN off the space above the portrait (Dan 2026-10-22)', () => {

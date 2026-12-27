@@ -2033,16 +2033,16 @@ test.describe('a bet reads as the player who made it', () => {
             await expect(page.locator('.seat__bet-chips')).toHaveCount(1);
             engine.street({ [before]: { bet: 5 }, [seat]: { bet: 34, allIn: true } }, before);
             await expect(page.locator('.seat__allin-puck')).toHaveCount(1);
-            await page.waitForTimeout(700);
-            await settled(`seat ${seat} all in over seat ${before}'s blind`);
-            // And his own plate says so, wherever his chips had to stand.
+            // No call or runout has arrived. The stack is already replaced.
             const plate = page.locator('.seat__info:has(.seat__stack-allin)');
             await expect(plate).toHaveCount(1);
-            await expect(plate.locator('.seat__stack')).toHaveText('All In 0.00');
+            expect(await plate.locator('.seat__stack').textContent()).toBe('ALL IN');
+            await page.waitForTimeout(700);
+            await settled(`seat ${seat} all in over seat ${before}'s blind`);
             const grown = await heights();
             expect(
               Math.max(...grown.map((height, i) => Math.abs(height - rest[i]))),
-              'the tag never makes a plate taller'
+              `the tag never makes a plate taller (seat ${seat}, before ${rest}, after ${grown})`
             ).toBeLessThanOrEqual(0.5);
             if (process.env.PHONE_LAYOUT_SHOTS)
               await page.screenshot({

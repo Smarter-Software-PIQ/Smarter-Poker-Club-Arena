@@ -1041,7 +1041,10 @@
   color: var(--stack-healthy, #ffffff);
   font-family: var(--sp-amount-font);
   font-variant-numeric: tabular-nums;
-  display: block;
+  /* Fitting the all-in label may shrink the digits. Keep the normal row height. */
+  min-block-size: 1lh;
+  display: grid;
+  align-items: center;
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -1068,30 +1071,13 @@
   overflow-wrap: normal;
 }
 
-/* Match the felt puck in two short lines beside the remaining stack. */
+/* The whole stack line becomes the all-in indicator on the shove. */
 .seat__stack-allin {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 2.15em;
-  /* Takes no line height of its own: a taller plate would move the table. */
-  margin: -0.75em 0.45em -0.75em 0;
-  padding-inline: 0.35em;
-  border-radius: 0.4em;
-  background: linear-gradient(180deg, #ef4444, #b91c1c);
-  color: #ffffff;
-  font-size: 0.5em;
-  vertical-align: middle;
-}
-.seat__stack-allin,
-.seat__stack-allin > span {
+  padding-inline: 0.3em;
+  border-radius: 0.3em;
+  background: linear-gradient(180deg, #d52c38, #a1111d);
+  color: #fff;
   font-weight: 800;
-  line-height: 1;
-  text-transform: uppercase;
-}
-.seat__stack-allin > span {
-  font-size: 1em;
 }
 
 /* Stack depth classes — all white globally (owner direction 2026-12-18) */
