@@ -392,6 +392,14 @@
   background: #0084ff;
   color: #fff;
 }
+.dock-message-bubble .dock-message-link {
+  color: #0866ff;
+  text-decoration: underline;
+  word-break: break-all;
+}
+.dock-own .dock-message-bubble .dock-message-link {
+  color: #fff;
+}
 .dock-message-bubble.dock-media-bubble,
 .dock-own .dock-message-bubble.dock-media-bubble {
   padding: 0;
