@@ -143,9 +143,11 @@ END $probe$;
 
 -- Preserve RLS and service-role access. Browser roles receive no street, arrival or point fields.
 REVOKE SELECT ON public.commander_home_games FROM anon, authenticated;
-GRANT SELECT (id, group_id, host_id, title, description, game_type, stakes, buyin_min, buyin_max, scheduled_date, start_time, end_time, address_visible_to, max_players, min_players, rsvp_yes, rsvp_maybe, rsvp_no, waitlist_count, status, allow_guests, guest_limit, food_drinks, special_rules, settings, created_at, updated_at, schedule_days, social_page_id, neighborhood, format, cover_photo_url, cancelled_at, cancelled_by, cancellation_reason, rsvp_closes_at, rsvps_closed, timezone, starting_stack, structure) ON public.commander_home_games TO anon, authenticated;
+GRANT SELECT (id, group_id, host_id, title, description, game_type, stakes, buyin_min, buyin_max, scheduled_date, start_time, end_time, address_visible_to, max_players, min_players, rsvp_yes, rsvp_maybe, rsvp_no, waitlist_count, status, allow_guests, guest_limit, food_drinks, special_rules, settings, created_at, updated_at, schedule_days, social_page_id, neighborhood, format, cover_photo_url, cancelled_at, cancelled_by, cancellation_reason, rsvp_closes_at, rsvps_closed, timezone, starting_stack, structure) ON public.commander_home_games TO authenticated;
+GRANT SELECT (id, group_id, host_id, title, description, scheduled_date, start_time, buyin_min, buyin_max, stakes, game_type, format, max_players, rsvp_yes, status) ON public.commander_home_games TO anon; -- security-ok: Narrow the existing whole-table read to the columns used by public directory, staff lookup and tournament invokers. RLS still restricts rows. No street, point, settings or invitation data.
 REVOKE SELECT ON public.commander_home_groups FROM anon, authenticated;
-GRANT SELECT (id, name, description, owner_id, club_code, invite_code, qr_code_url, is_private, requires_approval, city, state, zip_code, default_game_type, default_stakes, typical_buyin_min, typical_buyin_max, max_players, typical_day, typical_time, frequency, member_count, games_hosted, settings, is_active, created_at, updated_at, cover_photo_url, profile_photo_url, tagline, last_activity_at, inactivity_warning_sent_at, inactivity_hidden_sent_at, visibility_override_until, tags, share_click_count, view_count, promoted_to_club_id, promotion_requested_at, promotion_approved_at, messenger_conversation_id, search_vector, auto_generate_games, auto_generate_weeks_ahead, auto_ban_after_flakes, is_21_plus, is_charity, charity_beneficiary, smoking_policy, quality_score, vitality_score, vitality_refreshed_at, timezone, vouch_count, contact_phone, website_url) ON public.commander_home_groups TO anon, authenticated;
+GRANT SELECT (id, name, description, owner_id, club_code, invite_code, qr_code_url, is_private, requires_approval, city, state, zip_code, default_game_type, default_stakes, typical_buyin_min, typical_buyin_max, max_players, typical_day, typical_time, frequency, member_count, games_hosted, settings, is_active, created_at, updated_at, cover_photo_url, profile_photo_url, tagline, last_activity_at, inactivity_warning_sent_at, inactivity_hidden_sent_at, visibility_override_until, tags, share_click_count, view_count, promoted_to_club_id, promotion_requested_at, promotion_approved_at, messenger_conversation_id, search_vector, auto_generate_games, auto_generate_weeks_ahead, auto_ban_after_flakes, is_21_plus, is_charity, charity_beneficiary, smoking_policy, quality_score, vitality_score, vitality_refreshed_at, timezone, vouch_count, contact_phone, website_url) ON public.commander_home_groups TO authenticated;
+GRANT SELECT (id, owner_id, name, city, state, profile_photo_url, last_activity_at, visibility_override_until, is_private, is_active, created_at, default_stakes, default_game_type, member_count, games_hosted, tagline, quality_score, vitality_score, search_vector, tags) ON public.commander_home_groups TO anon; -- security-ok: Narrow the existing whole-table read to the columns used by public directory, staff lookup and tournament invokers. RLS still restricts rows. No street, point, settings or invitation data.
 
 -- @probe-for: public.generate_home_group_ical
 DO $probe$
@@ -232,6 +234,11 @@ END $probe$;
 DO $privacy$
 DECLARE actor text; col text;
 BEGIN
+  IF has_column_privilege('anon','public.commander_home_groups','invite_code','SELECT')
+     OR has_column_privilege('anon','public.commander_home_groups','settings','SELECT')
+     OR has_column_privilege('anon','public.commander_home_games','settings','SELECT') THEN
+    RAISE EXCEPTION 'Anonymous reads must exclude invitation codes and settings';
+  END IF;
   FOREACH actor IN ARRAY ARRAY['anon','authenticated'] LOOP
     FOREACH col IN ARRAY ARRAY['address','location_notes','notes_for_attendees','approximate_lat','approximate_lng'] LOOP
       IF has_column_privilege(actor,'public.commander_home_games',col,'SELECT') THEN
