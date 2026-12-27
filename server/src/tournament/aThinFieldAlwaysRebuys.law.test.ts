@@ -34,6 +34,7 @@ const { horseRebuyAnswerDueAtMs, REBUY_OFFER_MS } = await import('./horseTournam
 
 const event = 'cccccccc-0000-4000-8000-000000000001';
 const HAND = 1_000_777;
+const NOW = 1_800_000_000_000;
 const ids = Array.from(
   { length: 12 },
   (_, i) => `cccccccc-0000-4000-8000-${String(i + 2).padStart(12, '0')}`
@@ -78,7 +79,7 @@ const ask = (manager: ReturnType<typeof setup>, users: string[], promptInMs = 10
     new Map(
       users.map((id) => [
         id,
-        { handNumber: HAND, bustAtMs: Date.now() - 25_000, promptUntilMs: Date.now() + promptInMs },
+        { handNumber: HAND, bustAtMs: NOW - 25_000, promptUntilMs: NOW + promptInMs },
       ])
     )
   );
@@ -88,6 +89,7 @@ beforeEach(() => {
   fixture.frozen = false;
   fixture.depth = { data: DEEP, error: null };
   vi.clearAllMocks();
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -137,9 +139,7 @@ describe('a field near its paid places always buys back in', () => {
     const early = await manager.tryTournamentRebuys(
       [user],
       new Map([[user, HAND]]),
-      new Map([
-        [user, { handNumber: HAND, bustAtMs: Date.now(), promptUntilMs: Date.now() + 30_000 }],
-      ])
+      new Map([[user, { handNumber: HAND, bustAtMs: NOW, promptUntilMs: NOW + 30_000 }]])
     );
     expect(early.deferredUntil.has(user)).toBe(true);
     fixture.depth = { data: DEEP, error: null };

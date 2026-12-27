@@ -271,7 +271,7 @@ describe('a horse answers its rebuy offer like a click', () => {
   });
 
   it('does not let one slow purchase response consume another ready offer deadline', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: 1_800_000_000_000 });
     try {
       const users = willing.slice(0, 2);
       const manager = setup({ offers: users });
@@ -640,8 +640,8 @@ describe('a horse answers its rebuy offer like a click', () => {
           uid,
           {
             handNumber: HAND,
-            bustAtMs: Date.now() - 20_000,
-            promptUntilMs: Date.now() + 10_000,
+            bustAtMs: 0,
+            promptUntilMs: 30_000,
           },
         ],
       ]);
@@ -733,8 +733,8 @@ describe('a horse answers its rebuy offer like a click', () => {
           willing[0]!,
           {
             handNumber: HAND,
-            bustAtMs: Date.now() - 20_000,
-            promptUntilMs: Date.now() + 10_000,
+            bustAtMs: 0,
+            promptUntilMs: 30_000,
           },
         ],
       ]);
