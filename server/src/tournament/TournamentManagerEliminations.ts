@@ -7482,11 +7482,13 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       if (
         !this.prizePoolFinalized &&
         this.tournamentCache?.prize_pool_finalized === false &&
-        answer.state !== 'entry_open' &&
-        answer.state !== 'unreadable'
+        answer.state !== 'entry_open'
       ) {
-        this.prizePoolFinalized = true;
-        this.tournamentCache.prize_pool_finalized = true;
+        const genBeforeMark = this.satelliteQualifierBoundaryGeneration;
+        this.markPrizePoolFinalized();
+        if (readGeneration === genBeforeMark) {
+          readGeneration = this.satelliteQualifierBoundaryGeneration;
+        }
       }
       // Record the watermark whenever the authority already proves the
       // boundary is unneeded for a final pool (satelliteBoundaryIsUnneeded):

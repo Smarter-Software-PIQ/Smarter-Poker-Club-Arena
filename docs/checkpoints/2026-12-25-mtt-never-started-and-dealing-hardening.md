@@ -8,7 +8,7 @@
 - **Pull Request**: `#14495` (`https://github.com/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/pull/14495`)
 - **Policy Reading Receipt**:
   - Policy version: `2.9` (September 17, 2026; storage amended November 9, 2026; live verification November 1, 2026; close-out audit November 24, 2026; self-alarm November 27, 2026)
-  - Canonical `/Users/smarter.poker/Documents/agent-policy.mjs read` + portable `node docs/agent-policy/agent-policy.mjs read` verified at task start (`2026-12-25T19:07:22Z`), first resumption (`2026-12-25T19:19:50Z`), post-compaction resumption (`2026-12-26T02:47:48.369Z`), pre-test resumption (`2026-12-26T03:06:36.250Z`), post-restart resumption (`2026-12-26T14:29:51.819Z`), pre-push compaction resumption (`2026-12-26T15:10:26.266Z`), and host-restart resumption (`2026-12-26T19:04:44.673Z`), `manifestSHA256: dc5f397ae48569c86bcdfd7597f51705d5f42af82e903aa4c712f5371e14d038`.
+  - Canonical `/Users/smarter.poker/Documents/agent-policy.mjs read` + portable `node docs/agent-policy/agent-policy.mjs read` verified at task start (`2026-12-25T19:07:22Z`), first resumption (`2026-12-25T19:19:50Z`), post-compaction resumption (`2026-12-26T02:47:48.369Z`), pre-test resumption (`2026-12-26T03:06:36.250Z`), post-restart resumption (`2026-12-26T14:29:51.819Z`), pre-push compaction resumption (`2026-12-26T15:10:26.266Z`), host-restart resumption (`2026-12-26T19:04:44.673Z`), and final pre-push compaction resumption (`2026-12-27T00:35Z`), `manifestSHA256: dc5f397ae48569c86bcdfd7597f51705d5f42af82e903aa4c712f5371e14d038`.
 
 ---
 

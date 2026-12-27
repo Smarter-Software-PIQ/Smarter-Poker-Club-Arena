@@ -2565,6 +2565,9 @@ export abstract class TournamentManagerBase {
   protected markPrizePoolFinalized(): void {
     const freezing = !this.prizePoolFinalized;
     this.prizePoolFinalized = true;
+    if (this.tournamentCache) {
+      this.tournamentCache.prize_pool_finalized = true;
+    }
     this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
     if (!freezing || !this.running) return;
     if (this.isCohortSatellite()) {
