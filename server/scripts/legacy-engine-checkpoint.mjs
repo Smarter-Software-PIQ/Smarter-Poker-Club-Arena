@@ -395,6 +395,8 @@ function connectInspector(endpoint, deadline, createWebSocket) {
           // Timers are wakeups, not proof that their wall-clock deadline
           // elapsed. Keep the original absolute slice; never resend the call
           // or extend its work/cleanup budget after an early wakeup.
+          // A wakeup after the answer already settled is not a timeout.
+          if (!pending.has(id)) return;
           const left = requestExpiresAt - Date.now();
           if (left > 0) {
             timer = setTimeout(expireRequest, left);

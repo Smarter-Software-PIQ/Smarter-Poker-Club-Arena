@@ -102,7 +102,7 @@ export default function MicroTasksConsent({
         <input
           type="checkbox"
           checked={matching}
-          disabled={busy}
+          disabled={busy || !accepted}
           onChange={(event) => void match(event.target.checked)}
         />
         Match Partner Surveys To My Profile

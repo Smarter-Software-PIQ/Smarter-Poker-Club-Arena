@@ -91,17 +91,26 @@ if (scenario === 'receipt_publication') {
 }
 // A real timer may wake before its requested wall-clock deadline. Exercise
 // that boundary deterministically while retaining the actual inspector/target.
+// The first wakeup of each request timer is forced onto the next turn so the
+// slice is still unspent even when the runner is late. Rechecks keep the
+// remaining wall-clock delay: shortening those by 10ms raced a loaded
+// scheduler, and a 10ms early window was itself smaller than that delay
+// (publish of #14694, shard 13, 2026-12-27: progress missing / recheck unseen).
 const originalSetTimeout = globalThis.setTimeout;
 let earlyRequestTimerCallbacks = 0;
 if (scenario === 'early_timeout') {
+  const firstWake = new WeakSet();
   globalThis.setTimeout = (callback, ms, ...args) => {
     if (typeof callback === 'function' && callback.toString().includes('request_timeout')) {
+      const first = !firstWake.has(callback);
+      if (first) firstWake.add(callback);
       return originalSetTimeout(
         () => {
           earlyRequestTimerCallbacks++;
           callback(...args);
         },
-        Math.max(1, ms - 10)
+        first ? 1 : ms,
+        ...args
       );
     }
     return originalSetTimeout(callback, ms, ...args);
@@ -630,7 +639,11 @@ try {
   } else {
     result = await runLegacyEngineCheckpoint({
       ...options,
-      ...(['timeout', 'early_timeout'].includes(scenario) ? { workBudgetMs: 500 } : {}),
+      // 500ms raced inspector attach under load (attach alone reached 464ms),
+      // so the hang never started and progress was missing. The hang still
+      // never settles; this budget only has to cover attach, import and the
+      // timed-out await. The spawnSync ceiling stays 12s.
+      ...(['timeout', 'early_timeout'].includes(scenario) ? { workBudgetMs: 2500 } : {}),
       ...(scenario === 'receipt_deadline'
         ? { checkpointDeadlineMs: receiptDeadline, createWebSocket: observedWebSocket }
         : {}),
@@ -792,15 +805,15 @@ try {
       // `reason` is byte-identical and `retryAllowed` is still false.
       assert.match(
         result.transportDetail,
-        /^op=guardAwait,cause=request_timeout,method=Runtime\.awaitPromise,allowanceMs=\d+,waitedMs=\d+,budgetMs=500,spentMs=\d+,invoked=yes$/
+        /^op=guardAwait,cause=request_timeout,method=Runtime\.awaitPromise,allowanceMs=\d+,waitedMs=\d+,budgetMs=2500,spentMs=\d+,invoked=yes$/
       );
       const allowanceMs = Number(/allowanceMs=(\d+)/.exec(result.transportDetail)[1]);
       const waitedMs = Number(/waitedMs=(\d+)/.exec(result.transportDetail)[1]);
-      // The operation was given what was LEFT of the 500ms work budget, not
+      // The operation was given what was LEFT of the 2500ms work budget, not
       // the whole of it, and it waited that out. This is the number that says
       // whether the fix is a bigger budget or a cheaper operation, and until
       // today it was never written down.
-      assert.ok(allowanceMs > 0 && allowanceMs < 500, 'allowance is the remaining slice');
+      assert.ok(allowanceMs > 0 && allowanceMs < 2500, 'allowance is the remaining slice');
       assert.ok(
         waitedMs >= allowanceMs,
         `the operation waited out its whole slice: waited=${waitedMs}, allowance=${allowanceMs}`

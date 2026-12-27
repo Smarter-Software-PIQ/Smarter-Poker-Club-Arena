@@ -450,6 +450,21 @@ export function applyStoreSafeOffers(
   return storeSafe ? offers.filter((offer) => !offerHiddenInStoreSafe(offer)) : [...offers];
 }
 
+/** Store-safe mode hides the same install offers after they have been started. */
+export function inProgressHiddenInStoreSafe(
+  item: Pick<EarnInProgressOffer, 'category' | 'title' | 'provider'>,
+  storeSafe: boolean
+): boolean {
+  if (!storeSafe) return false;
+  return offerHiddenInStoreSafe({
+    category: item.category,
+    title: item.title,
+    provider: item.provider,
+    featured: false,
+    description: '',
+  });
+}
+
 export function normalizeMicroTaskCategory(rawCategory: unknown): MicroTaskOfferCategory {
   const key = text(rawCategory)
     .toLowerCase()
@@ -2213,6 +2228,7 @@ export function readEarnFeedBundle(
     if (done.has(normalized.id) || done.has(normalized.offerId)) continue;
     if (seenInProgress.has(normalized.id)) continue;
     rememberInProgress(normalized);
+    if (inProgressHiddenInStoreSafe(normalized, storeSafe)) continue;
     inProgressOffers.push(normalized);
   }
   // A start remembered on this device is not a listing. Keep it only while the
@@ -2222,6 +2238,7 @@ export function readEarnFeedBundle(
     if (!normalized) continue;
     if (done.has(normalized.id) || done.has(normalized.offerId)) continue;
     if (seenInProgress.has(normalized.id)) continue;
+    if (inProgressHiddenInStoreSafe(normalized, storeSafe)) continue;
     if (
       !offerLookup.has(normalized.id) &&
       !offerLookup.has(normalized.offerId) &&
@@ -2670,6 +2687,15 @@ export async function launchPartnerMicroTask(
     if (taskHasEnded(response, body)) return ended(text(body.error));
     if (response.status === 403 && body.code === 'store_safe_blocked') {
       return ended(STORE_SAFE_BLOCKED);
+    }
+    if (response.status === 403 && body.code === MICRO_TASK_FRAUD_BLOCKED) {
+      const said = text(body.error);
+      return refused(
+        said && !/^[A-Z0-9_]+$/i.test(said)
+          ? said
+          : 'This Micro Task Is Unavailable For Your Account.',
+        false
+      );
     }
     if (response.status === 403) {
       return refused(text(body.error) || 'This Micro Task Is Unavailable For Your Account.', false);

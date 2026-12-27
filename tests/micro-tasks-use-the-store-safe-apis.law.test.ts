@@ -14,6 +14,7 @@ import {
   PLAYER_SURVEY_PATH,
   STORE_SAFE_BLOCKED,
   applyStoreSafeOffers,
+  inProgressHiddenInStoreSafe,
   earnDiamondsFeedUrl,
   isFeaturedPlayerSurvey,
   normalizeEarnOffer,
@@ -90,6 +91,38 @@ describe('LAW: Micro Tasks use the store-safe APIs', () => {
     );
     expect(bundled.offers.map((offer) => offer.id)).toEqual(['smarter:survey', 'ogads:quiz']);
     expect(bundled.storeSafe).toBe(true);
+    expect(
+      inProgressHiddenInStoreSafe(
+        { category: 'games', title: 'Harbor Merge', provider: 'ogads' },
+        true
+      )
+    ).toBe(true);
+    expect(
+      inProgressHiddenInStoreSafe(
+        { category: 'surveys', title: 'Smarter.Poker Player Survey', provider: 'smarter' },
+        true
+      )
+    ).toBe(false);
+    const startedGame = readEarnFeedBundle(
+      {
+        storeSafe: true,
+        featured: survey,
+        offers: [game],
+        inProgress: [
+          {
+            id: 'ogads:game',
+            offerId: 'ogads:game',
+            provider: 'ogads',
+            title: 'Harbor Merge',
+            category: 'games',
+            payoutDiamonds: 240,
+            startedAt: '2026-12-27T00:00:00.000Z',
+          },
+        ],
+      },
+      { storeSafe: true }
+    );
+    expect(startedGame.inProgressOffers.map((item) => item.id)).toEqual([]);
   });
 
   it('calls earn-consent, blocks a partner start until terms are accepted, and handles store_safe_blocked', () => {
@@ -123,6 +156,7 @@ describe('LAW: Micro Tasks use the store-safe APIs', () => {
     expect(feed).toContain("PRIVACY_PATH = '/privacy'");
     expect(feed).toContain("HUB_SETTINGS_PATH = '/hub/settings'");
     expect(consent).not.toMatch(/checked=\{true\}|defaultChecked/);
+    expect(consent).toContain('disabled={busy || !accepted}');
     expect(PLAYER_SURVEY_PATH).toBe('/hub/player-survey');
     expect(feed).toContain("PLAYER_SURVEY_PATH = '/hub/player-survey'");
     expect(settings).toContain('Export Data');
