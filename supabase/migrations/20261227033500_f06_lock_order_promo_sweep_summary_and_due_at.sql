@@ -578,4 +578,22 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+-- Post-image MD5 assertions (required for every pinned function)
+DO $post$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_ca_hand_post_commit_with_f06_receipt(uuid, uuid, uuid, uuid)'::regprocedure))
+     IS DISTINCT FROM '3484371ae46bbe4904d4d5e2ccde62b3' THEN
+    RAISE EXCEPTION 'POSTIMAGE_DRIFT_20261227: fn_ca_hand_post_commit_with_f06_receipt';
+  END IF;
+  IF md5(pg_get_functiondef('smarter_private.ca_merged_migration_install_due_at(timestamp with time zone)'::regprocedure))
+     IS DISTINCT FROM '82d2e4c13820a4235b853d41d007531b' THEN
+    RAISE EXCEPTION 'POSTIMAGE_DRIFT_20261227: ca_merged_migration_install_due_at';
+  END IF;
+  IF md5(pg_get_functiondef('smarter_private.ca_owner_money_incident_line(uuid)'::regprocedure))
+     IS DISTINCT FROM '44fd94f7ea4c3616174486be1367ac96' THEN
+    RAISE EXCEPTION 'POSTIMAGE_DRIFT_20261227: ca_owner_money_incident_line';
+  END IF;
+END
+$post$;
+
 COMMIT;
