@@ -121,6 +121,16 @@ describe('the first-decision knowledge counter', () => {
         knowledgeHeld: kh,
       })
     ).toEqual([{ variant: 'plo4', format: 'cash', state: 'blind' }]);
+    // a record that carries the shared record but does not list this seat was handed nothing of him
+    expect(
+      u.note({
+        scope: 't7',
+        heroId: 'horse-a',
+        gameState: gs(),
+        record: record([[2, 640]], [[5, 8, 0, 0]]),
+        knowledgeHeld: kh,
+      })
+    ).toEqual([{ variant: 'plo4', format: 'cash', state: 'blind' }]);
     expect(
       u.note({
         scope: 't8',

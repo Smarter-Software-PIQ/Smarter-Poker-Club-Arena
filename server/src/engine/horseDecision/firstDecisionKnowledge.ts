@@ -109,6 +109,7 @@ export class FirstDecisionKnowledgeTracker {
         const n = count(p[1]);
         if (typeof p[0] === 'number' && n !== undefined) platformOfSeat.set(p[0], n);
       }
+      const carried = Array.isArray(record.rk);
       const sharedOfSeat = new Map<number, number>();
       for (const p of pairsOf(record.rk))
         if (typeof p[0] === 'number')
@@ -134,7 +135,8 @@ export class FirstDecisionKnowledgeTracker {
           }
         }
         this.seen.add(key);
-        const held = sharedOfSeat.has(seat) ? (sharedOfSeat.get(seat) as number) : ownHeld;
+        // a record that carries `rk` at all was handed the shared record: a seat it does not list was handed nothing
+        const held = carried ? (sharedOfSeat.get(seat) ?? 0) : ownHeld;
         out.push({
           variant,
           format,
