@@ -1,8 +1,9 @@
 -- Owner 2026-12-27. Sunday noon Central was empty. Add one weekly NLH
 -- rebuy using the Nightly's 40 ten-minute levels and registration rules.
+-- First Sunday (Dec 27) at 13:30. The scheduler selects noon from Dec 28.
 -- Only the new series is materialized. The scheduler owns individual starts.
 -- periodic-work: none added.
--- @live-proof: EXISTS (SELECT 1 FROM public.tournament_schedules WHERE id='dc9d3fa3-01df-4faa-b630-82b040eb40aa' AND active AND days_of_week=ARRAY[0] AND start_times_utc=ARRAY['12:00'] AND time_zone='America/Chicago' AND config @> '{"type":"rebuy","buyIn":25,"startingStack":10000,"guaranteedPrize":10000,"addOnAvailable":true,"addOnCost":25,"rebuyCost":25}'::jsonb)
+-- @live-proof: EXISTS (SELECT 1 FROM public.tournament_schedules WHERE id='dc9d3fa3-01df-4faa-b630-82b040eb40aa' AND active AND days_of_week=ARRAY[0] AND start_times_utc=ARRAY['12:00'] AND time_zone='America/Chicago' AND config @> '{"previousStartTimes":["13:30"],"startTimesEffectiveFrom":"2026-12-28","type":"rebuy","buyIn":25,"startingStack":10000,"guaranteedPrize":10000,"addOnAvailable":true,"addOnCost":25,"rebuyCost":25}'::jsonb)
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -47,9 +48,10 @@ BEGIN
     'addon_cost',25,'addon_chips',10000,'short_description',
     '10,000 Chip Guarantee. 10,000 Starting Chips. 10 Minute Levels. Late Registration Through Level 10.');
   cfg := cfg || jsonb_build_object('midwaySourceScheduleId',series,'name',title,
+    'previousStartTimes',ARRAY['13:30'],'startTimesEffectiveFrom','2026-12-28',
     'buyIn',25,'startingStack',10000,'guaranteedPrize',10000,'rebuyCost',25,'rebuyChips',10000,
     'addOnCost',25,'addonCost',25,'addOnChips',10000,'addonChips',10000,'midwayWeeklyTerms',terms);
-  event := event || jsonb_build_object('id',series,'name',title,'description','Sunday noon Central',
+  event := event || jsonb_build_object('id',series,'name',title,'description','Sunday 10K Rebuy + Add-On',
     'days_of_week',ARRAY[0],'start_times_utc',ARRAY['12:00'],'config',cfg);
   v_catalog := v_catalog || jsonb_build_array(event);
   EXECUTE format($ddl$
@@ -99,6 +101,8 @@ BEGIN
     SELECT FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e
     WHERE e->>'id'='dc9d3fa3-01df-4faa-b630-82b040eb40aa'
       AND e->'days_of_week'='[0]'::jsonb AND e->'start_times_utc'='["12:00"]'::jsonb
+      AND e->'config'->'previousStartTimes'='["13:30"]'::jsonb
+      AND e->'config'->>'startTimesEffectiveFrom'='2026-12-28'
       AND e->'config' @> '{"buyIn":25,"guaranteedPrize":10000,"startingStack":10000,"rebuyCost":25,"rebuyChips":10000,"addOnCost":25,"addOnChips":10000,"midwayWeeklyTerms":{"buy_in_amount":22.5,"buy_in_fee":2.5,"guaranteed_prize":10000,"starting_chips":10000,"rebuy_cost":25,"addon_cost":25,"rebuy_chips":10000,"addon_chips":10000}}'::jsonb
   ) THEN RAISE EXCEPTION 'SUNDAY_NOON_TERMS_MISMATCH'; END IF;
   RAISE EXCEPTION 'probe-unwind';
