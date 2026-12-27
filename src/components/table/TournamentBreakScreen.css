@@ -21,23 +21,6 @@
   max-height: 100%;
   min-height: 0;
 }
-.break-screen__frame > .tournament-cobalt__chrome--break {
-  background:
-    linear-gradient(180deg, #01112955, #041630 100%),
-    url('/images/final-table-stage.webp') center 68% / cover no-repeat;
-  background-size:
-    100% 100%,
-    100% clamp(66px, 19cqw, 100px);
-  background-position:
-    top,
-    center top;
-  background-color: #041630;
-}
-.break-screen__minimized .tournament-cobalt__chrome--break {
-  background:
-    url('/rewards/daily-v2/legacy/Time-Bank.webp') 5% center / 22% auto no-repeat,
-    radial-gradient(ellipse at left, #104479, #02132b 80%);
-}
 .break-screen__content {
   position: relative;
   display: flex;
@@ -64,7 +47,7 @@
   width: 56.5%;
 }
 .break-screen__brand .tournament-cobalt__header-art {
-  height: 1px;
+  height: 3cqw;
 }
 .break-screen__header {
   position: relative;
@@ -680,7 +663,7 @@
   flex-direction: column;
   align-items: center;
   gap: 1.6cqw;
-  padding: 5cqw 4cqw 5cqw 27cqw;
+  padding: 6cqw 7cqw;
   text-align: center;
 }
 .break-screen__mini-face .break-screen__brand {
