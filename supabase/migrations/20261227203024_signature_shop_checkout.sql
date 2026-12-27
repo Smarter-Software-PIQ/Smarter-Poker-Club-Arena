@@ -1,3 +1,6 @@
+-- @live-proof: (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.fn_signature_shop(uuid,uuid,jsonb,text)'::regprocedure) = '2d687bfb0003d91941d4185864a658d7'
+-- @live-proof: has_function_privilege('service_role','public.fn_signature_shop(uuid,uuid,jsonb,text)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_signature_shop(uuid,uuid,jsonb,text)','EXECUTE') AND NOT has_function_privilege('anon','public.fn_signature_shop(uuid,uuid,jsonb,text)','EXECUTE')
+-- @live-proof: (SELECT relrowsecurity FROM pg_class WHERE oid='public.signature_shop_orders'::regclass) AND NOT has_table_privilege('authenticated','public.signature_shop_orders','SELECT,INSERT')
 -- TIER: 3. AUTHOR: Club Shop. AFFECTS: new Signature avatar receipts and cart only.
 -- WHY: Personalized artwork is exclusive to Club Shop, including a recorded zero-cost
 -- checkout for Lifetime VIPs. The server, not a cart total, decides this benefit.
