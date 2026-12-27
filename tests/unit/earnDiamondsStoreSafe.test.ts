@@ -132,6 +132,13 @@ describe('store-safe Earn Diamonds client', () => {
     });
   });
 
+  it('returns no consent when the session reader is missing', async () => {
+    authMock.getSession.mockImplementation(() => {
+      throw new Error('no session reader');
+    });
+    expect(await readEarnConsent()).toBeNull();
+  });
+
   it('blocks a partner offer until Diamonds terms are accepted and handles store_safe_blocked', async () => {
     const offer = normalizeEarnOffer(game)!;
     const refused = vi.fn(async (path: string) => {

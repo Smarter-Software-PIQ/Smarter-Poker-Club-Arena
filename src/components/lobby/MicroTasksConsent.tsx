@@ -26,11 +26,17 @@ export default function MicroTasksConsent({
 
   useEffect(() => {
     let current = true;
-    void readEarnConsent().then((next) => {
-      if (!current) return;
-      setConsent(next);
-      onConsent?.(next);
-    });
+    void readEarnConsent()
+      .then((next) => {
+        if (!current) return;
+        setConsent(next);
+        onConsent?.(next);
+      })
+      .catch(() => {
+        if (!current) return;
+        setConsent(null);
+        onConsent?.(null);
+      });
     return () => {
       current = false;
     };

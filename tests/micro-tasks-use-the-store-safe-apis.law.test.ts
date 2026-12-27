@@ -95,6 +95,8 @@ describe('LAW: Micro Tasks use the store-safe APIs', () => {
   it('calls earn-consent, blocks a partner start until terms are accepted, and handles store_safe_blocked', () => {
     expect(OFFERWALL_EARN_CONSENT_PATH).toBe('/api/offerwall/earn-consent');
     expect(feed).toContain("'/api/offerwall/earn-consent'");
+    expect(feed).toContain("typeof auth.getSession !== 'function'");
+    expect(consent).toContain('.catch(() => {');
     expect(feed).toContain('diamondsTerms: true');
     expect(feed).toContain('surveyMatchOptIn');
     expect(feed).toContain("payload.code === 'store_safe_blocked'");

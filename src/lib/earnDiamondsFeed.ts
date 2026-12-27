@@ -2133,12 +2133,19 @@ function consentFromPayload(payload: unknown): EarnConsent {
 }
 
 async function offerwallSessionToken(): Promise<string | undefined> {
-  const { data, error } = await supabase.auth.getSession();
-  if (error) {
+  try {
+    const auth = supabase?.auth;
+    if (!auth || typeof auth.getSession !== 'function') return undefined;
+    const { data, error } = await auth.getSession();
+    if (error) {
+      reportError(error, 'earnDiamondsFeed.consent_session');
+      return undefined;
+    }
+    return data?.session?.access_token;
+  } catch (error) {
     reportError(error, 'earnDiamondsFeed.consent_session');
     return undefined;
   }
-  return data.session?.access_token;
 }
 
 /** GET /api/offerwall/earn-consent. A missing field is not accepted. */
