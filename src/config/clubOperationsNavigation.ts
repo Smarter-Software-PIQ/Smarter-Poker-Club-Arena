@@ -55,21 +55,21 @@ const GROUPS: Array<Omit<ClubOperationGroup, 'items'>> = [
     label: 'People & Safety',
     eyebrow: 'Roster Circuit',
     description: 'Run The Team, Review Player Activity, And Protect The Integrity Of The Club.',
-    art: mediaUrl('assets/club-buttons/club/club-identity-template-bbj-finish-v1.png'),
+    art: mediaUrl('images/club-members/player-instrument-felt-v1.webp'),
   },
   {
     id: 'finance',
     label: 'Finance & Risk',
     eyebrow: 'Ledger Circuit',
     description: 'Read Live Club Economics, Settle Balances, And Inspect Insurance Exposure.',
-    art: mediaUrl('images/club-data/data-vault-hero-v1.webp'),
+    art: mediaUrl('images/wallet/value-vault-hero-v1.webp'),
   },
   {
     id: 'control',
     label: 'Club Control',
     eyebrow: 'House Circuit',
     description: 'Publish Club Policy, Manage Communications, And Control The Operating Profile.',
-    art: mediaUrl('assets/club-buttons/lobby/lobby-command-chassis-v2.png'),
+    art: mediaUrl('images/account/control-room-hero-v1.webp'),
   },
 ];
 

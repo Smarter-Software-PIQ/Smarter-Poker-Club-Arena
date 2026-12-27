@@ -63,4 +63,7 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" \
             --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/files"
           test -s "$RUNNER_TEMP/files"
-          node scripts/ci/check-sensitive-paths-reviewed.mjs --files "$RUNNER_TEMP/files" --body "$RUNNER_TEMP/body"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits?per_page=100" \
+            --jq '.[].commit.message' > "$RUNNER_TEMP/commits"
+          node scripts/ci/check-sensitive-paths-reviewed.mjs --files "$RUNNER_TEMP/files" \
+            --body "$RUNNER_TEMP/body" --commits "$RUNNER_TEMP/commits"

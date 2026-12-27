@@ -18,6 +18,7 @@ import { resolve, dirname, relative, basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { declaredContractSelection } from './source-contract-inventory.mjs';
 import { runBalancedShard } from './css-beat-shards.mjs';
+import { secondsOf } from './client-test-seconds.mjs';
 
 // A positive proof, never a filename-only exemption for executable UI logic.
 // Only scoped styles without global escapes, or JSX text with identical code,
@@ -315,6 +316,25 @@ export function outsideSimulationInputs(path) {
   return /^tests\/./.test(path) && !/^tests\/(?:fixtures|monitoring|sql)(?:\/|$)/.test(path);
 }
 
+// THE ALERT RULES READ TWO FOLDERS (2026-12-26). They shared the list above with
+// the chip journal replay, so every migration and every script change waited 11
+// to 18 minutes for rules it cannot reach: 298 of 420 runs in two days. promtool
+// opens tests/monitoring/** and infra/monitoring/** and nothing else, by the
+// commands of scripts/ci/test-fleet-throughput.sh. Positive, like the list above:
+// a path it does not name keeps the rules.
+export function outsideAlertRuleInputs(path) {
+  if (typeof path !== 'string' || !path || /[\0\\]/.test(path)) return false;
+  if (path.split('/').some((part) => !part || part === '.' || part === '..')) return false;
+  if (path === '.github/workflows/ci.yml' || path.startsWith('tests/monitoring/')) return false;
+  if (
+    /^scripts\/ci\/(?:test-fleet-throughput\.sh|ui-test-selection\.mjs|classify-ci-changes\.mjs)$/.test(
+      path
+    )
+  )
+    return false;
+  return /^(?:src|public|docs|supabase|server|scripts|tests|\.github\/workflows)\/./.test(path);
+}
+
 // A complete immutable diff whose every path is a regular file outside the
 // simulation inputs. Added, modified and deleted files are judged alike, and
 // a move is judged as both of its paths. A wrong checkout, dirty or untracked
@@ -324,7 +344,8 @@ export function simulationInputsUntouched(
   root,
   eventBase,
   head,
-  prHead = process.env.CI_PR_HEAD_SHA
+  prHead = process.env.CI_PR_HEAD_SHA,
+  outside = outsideSimulationInputs
 ) {
   const git = (...args) =>
     execFileSync('git', args, {
@@ -350,7 +371,7 @@ export function simulationInputsUntouched(
     if (names.pop() !== '' || !names.length || names.length % 2 || names.length > 800) return false;
     for (let i = 0; i < names.length; i += 2) {
       const [status, path] = names.slice(i, i + 2);
-      if (!/^[AMD]$/.test(status) || !outsideSimulationInputs(path)) return false;
+      if (!/^[AMD]$/.test(status) || !outside(path)) return false;
       const revisions = status === 'A' ? [head] : status === 'D' ? [ancestor] : [ancestor, head];
       for (const revision of revisions)
         if (!/^100(?:644|755) blob /.test(git('ls-tree', revision, '--', path))) return false;
@@ -413,25 +434,14 @@ export function parseShardArg(argv) {
 }
 
 /**
- * Deterministic relative execution weight for a client Vitest file.
+ * The weight of a client Vitest file: its measured seconds.
  *
- * Vitest's native `--shard=K/N` slices alphabetically, which clusters React
- * `.tsx` component/page suites onto shards 2-3 and heavy `tests/unit/` suites
- * onto shards 6-7 while shards 1 and 4 get mostly fast `.law.test.ts` scans.
- * Weighting by file type and byte size lets LPT scheduling balance wall time
- * deterministically across all N runners without timing-cache state.
+ * Until 2026-12-26 it was guessed from the file's type and size, and the eight
+ * machines finished between 5.0 and 8.7 minutes. A file nobody has measured gets
+ * the usual quick one (scripts/ci/client-test-seconds.mjs).
  */
-export function estimateTestWeight(root, relPath) {
-  let bytes = 0;
-  try {
-    bytes = statSync(resolve(root, relPath)).size;
-  } catch {
-    bytes = 0;
-  }
-  if (relPath.endsWith('.tsx')) return 12_000 + Math.round(bytes * 1.8);
-  if (/\.law\.test\.tsx?$/.test(relPath)) return 3_500 + Math.round(bytes * 0.7);
-  if (relPath.startsWith('tests/unit/')) return 5_500 + bytes;
-  return 4_500 + bytes;
+export function estimateTestWeight(_root, relPath) {
+  return secondsOf(relPath);
 }
 
 /**
@@ -845,7 +855,7 @@ export function expandBalancedUnitShard(root, argv) {
   }
   const assigned = balanceTestShard(root, pool, shard.index, shard.total);
   console.log(
-    `UI unit shard ${shard.index}/${shard.total}: ${assigned.length}/${pool.length} test files (weight-balanced)`
+    `UI unit shard ${shard.index}/${shard.total}: ${assigned.length}/${pool.length} test files (balanced by measured time)`
   );
   if (!assigned.length) return null;
   return ['run', ...assigned, ...flags];
@@ -872,11 +882,16 @@ export function runSelection(root, args, env = process.env) {
     if (!env.GITHUB_OUTPUT) throw Error('Compiler scope output is missing');
     // Only positive presentation/configuration proofs may omit the unchanged
     // SQL replay. Isolated agent tools may prove those inputs unchanged;
-    // financial, runtime, fixture, mixed and unknown inputs keep it.
-    appendFileSync(env.GITHUB_OUTPUT, `presentation_only=${proof.focused}\n`);
+    // financial, runtime, fixture, mixed and unknown inputs keep it. The alert
+    // rules read less, so they also stay out of a diff outside their two folders.
+    const [base, head] = [env.CI_BASE_SHA, env.CI_HEAD_SHA];
+    const isolated = isolatedSimulationsUnchanged(root, base, head);
+    const rules =
+      isolated ||
+      simulationInputsUntouched(root, base, head, env.CI_PR_HEAD_SHA, outsideAlertRuleInputs);
     appendFileSync(
       env.GITHUB_OUTPUT,
-      `isolated_simulations_unchanged=${isolatedSimulationsUnchanged(root, env.CI_BASE_SHA, env.CI_HEAD_SHA)}\n`
+      `presentation_only=${proof.focused}\nisolated_simulations_unchanged=${isolated}\nalert_rules_unchanged=${rules}\n`
     );
   } else if (mode === 'unit') {
     const unitProof = proof.focused
