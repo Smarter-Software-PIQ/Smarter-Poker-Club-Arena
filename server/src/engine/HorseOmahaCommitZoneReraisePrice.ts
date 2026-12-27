@@ -36,6 +36,11 @@
  * raised in this hand, a hand whose equity cannot be taken, and A SATELLITE (plohead28, 2026-12-27; bar B9 / S1 of the
  * option's declared grade): a satellite pays seats, so a chip won there is not worth what a chip lost costs, and this
  * price is in chips. Standing aside only takes changes away: every decision outside a satellite is the one before.
+ * And WHERE MORE THAN ONE POT CAN STILL GO IN AFTER THE CALL (plohead28, 2026-12-27; BARS-PLOCOMMIT-AMEND-2): the smaller
+ * of the two stacks left after the Horse's call is greater than the pot after that call. Valued on the re-raisers'
+ * real cards (rickstop28, the stored decisions of 2026-12-23 to 2026-12-27) the priced answers won where little was
+ * left to bet and lost in that band, which the realization carried over from cash calls does not price. There the
+ * zone's bar decides as before.
  */
 import type { Card, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
@@ -238,6 +243,10 @@ export function omahaCommitZoneReraisePrice(
         : (gs.players ?? []).filter((p) => !p.is_sitting_out || p.is_all_in).length;
     const raiserBehind = Number.isFinite(raiser.stack) ? Math.max(0, raiser.stack) : 0;
     const call = Math.min(toCall, stack);
+    // More than one pot can still go in after the call (the smaller of the two stacks left after it against the pot
+    // after it, both as this decision sees them): the call is not the end of the hand and this price does not hold
+    // there. The zone's bar decides as before.
+    if (Math.min(stack - call, raiserBehind) > pot + call) return null;
     // kind null: the measured answer of people to a re-raise, for every re-raiser, with no label read
     const read = omahaPreflopReraiserReadOf(String(raiser.user_id ?? ''), variant, dealt, mind, {
       preflopRaises,

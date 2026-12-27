@@ -149,8 +149,12 @@ function run(s: Spot, opts?: Record<string, unknown>, style?: string) {
 /** The two complained folds, as recorded: the Horse's cards, its stack behind, the re-raise and what he kept. */
 const FOLD_886: Spot = { hole: 'AcTh8s2d', heroBehind: 1064, reraiseTo: 540, raiserBehind: 216 };
 const FOLD_878: Spot = { hole: 'KdJdJc6h', heroBehind: 1133, reraiseTo: 390, raiserBehind: 297 };
-/** The same node priced deep: the re-raiser keeps 40 big blinds, so the call is not the end of the hand. */
-const DEEP = { heroBehind: 2820, reraiseTo: 540, raiserBehind: 2460 };
+/**
+ * The same node priced at the deepest stacks the price answers: after the call exactly one pot (1,080) is left to
+ * bet, so the call is not the end of the hand. With more than that the price stands aside (BARS-PLOCOMMIT-AMEND-2;
+ * anOmahaCommitZoneReraisePriceStandsAside.law.test.ts), so the 2,460 behind this law first used is no longer priced.
+ */
+const DEEP = { heroBehind: 2820, reraiseTo: 540, raiserBehind: 1080 };
 
 describe('omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced', () => {
   afterEach(() => HorseMind.reset());
@@ -174,7 +178,7 @@ describe('omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced', () => {
     }
   }, 600_000);
 
-  it('law 3: it is a price, not a call: the same cards fold when the re-raiser is deep, and aces re-raise', () => {
+  it('law 3: it is a price, not a call: the same cards are worth less when the re-raiser keeps a pot behind, and aces re-raise', () => {
     const st = stateOf({ hole: FOLD_886.hole, ...DEEP });
     const weak = omahaCommitZoneReraisePrice(st.hero, st.gs, false, {
       raiseTo: st.pn.maxRaiseTo ?? null,
@@ -187,7 +191,7 @@ describe('omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced', () => {
     });
     expect(priced?.action).toBe('call');
     expect(weak).not.toBeNull();
-    // the same price on the call, less of the equity realized with 40 big blinds behind
+    // the same price on the call, less of the equity realized with one pot left to bet
     expect(weak!.verdict.price).toBeCloseTo(priced!.verdict.price, 9);
     expect(weak!.verdict.realization).toBeLessThan(priced!.verdict.realization);
     expect(weak!.verdict.evCall).toBeLessThan(priced!.verdict.evCall);

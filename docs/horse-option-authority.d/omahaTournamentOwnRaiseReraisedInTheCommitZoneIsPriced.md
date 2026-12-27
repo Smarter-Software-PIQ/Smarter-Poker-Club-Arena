@@ -21,7 +21,7 @@ PLO4, PLO5 and PLO6 tournaments, preflop, inside the commitment zone, the Horse 
 - The tournament survival premium of the zone's bar, scaled by the root of the share of the stack at risk. No rake.
 - Fold, call, or the zone's pot re-raise when it is worth at least the call.
 
-It stands aside (the bar decides as before) in Omaha Hi-Lo, bomb pots, All-In-Or-Fold tables, multiway pots, satellites (a satellite pays seats; the price is in chips), and where the Horse has not raised. Cash games never enter the zone. The opening raise is not changed.
+It stands aside (the bar decides as before) in Omaha Hi-Lo, bomb pots, All-In-Or-Fold tables, multiway pots, satellites (a satellite pays seats; the price is in chips), where more than one pot can still go in after the call, that is the smaller of the two stacks left after it is greater than the pot after it (on real cards the priced answers lost there), and where the Horse has not raised. Cash games never enter the zone. The opening raise is not changed.
 
 Receipts: `omaha_commit_zone_reraise_priced_seen` (occurrence counter), `omaha_commit_zone_reraise_priced_changed` (per hand, the change).
 

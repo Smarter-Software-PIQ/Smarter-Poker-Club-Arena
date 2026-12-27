@@ -6,6 +6,10 @@
  * SATELLITES. The option's declared grade asks 0 changed decisions in satellites (bar B9, S1): a satellite pays seats,
  * and the price is in chips. The first build did not stand aside there (the word satellite was not in the module).
  *
+ * MORE THAN ONE POT LEFT TO BET (BARS-PLOCOMMIT-AMEND-2). Where the smaller of the two stacks left after the Horse's call
+ * is greater than the pot after that call the price stands aside: on real cards the priced answers lost there.
+ * Exactly one pot is still priced, and so is a deep re-raiser against a Horse whose own stack is the short one.
+ *
  * Every state is built by the real producer: HorseComplaintReplay.stateAt on the recorded public node of hand 63564886
  * (the owner's complaint of 2026-12-27) with the tournament stage in the shape the recorder captures it
  * (tournament-stage-public-v1), and decided by HorseLogic.decide through replayAt. Nothing is typed in the shape the
@@ -42,6 +46,10 @@ interface AsideSpot {
   satelliteSeats?: number;
   /** three dealt, the button folded, the Horse in the small blind: it acts first after the flop (out of position) */
   outOfPosition?: boolean;
+  /** what the re-raiser keeps behind his re-raise to 540 (216 in the recorded hand; the pot is 720) */
+  raiserBehind?: number;
+  /** what the Horse keeps behind its open to 180 (1,064 in the recorded hand; 360 of it is the call) */
+  heroBehind?: number;
 }
 
 /** The stage as the recorder captures it (the fields of a captured Dec 2026 node), a satellite or not. */
@@ -84,8 +92,8 @@ function asideFixture(s: AsideSpot): ComplaintFixture {
   const three = s.outOfPosition === true;
   const heroIn = 180;
   const reraiseTo = 540;
-  const raiserBehind = 216;
-  const heroBehind = 1064;
+  const raiserBehind = s.raiserBehind ?? 216;
+  const heroBehind = s.heroBehind ?? 1064;
   const pot = heroIn + reraiseTo;
   const toCall = reraiseTo - heroIn;
   const potRaiseTo = reraiseTo + pot + toCall;
@@ -208,4 +216,45 @@ describe('omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced: where it stand
       }
     }
   }, 600_000);
+
+  it('deep 1: with exactly one pot left to bet after the call the node is priced; with one chip more it is not', () => {
+    for (const variant of ['plo4', 'plo5', 'plo6'] as const) {
+      const hole = { plo4: HOLE, plo5: `${HOLE}7c`, plo6: `${HOLE}7c4h` }[variant];
+      for (const outOfPosition of [false, true]) {
+        const base = { hole, variant, outOfPosition };
+        // the call is 360 into 720: the pot after the call is 1,080
+        const at = asideStateOf({ ...base, heroBehind: 2820, raiserBehind: 1080 });
+        expect(at.gs.pot + (at.gs.toCall ?? 0)).toBe(1080);
+        // both stacks deep: the re-raiser's is the smaller one
+        expect(asidePriceOf({ ...base, heroBehind: 2820, raiserBehind: 1080 })).not.toBeNull();
+        expect(asidePriceOf({ ...base, heroBehind: 2820, raiserBehind: 1081 })).toBeNull();
+        // the Horse's stack after the call is the smaller one: 1,440 - 360 = 1,080, then one chip more
+        expect(asidePriceOf({ ...base, heroBehind: 1440, raiserBehind: 5000 })).not.toBeNull();
+        expect(asidePriceOf({ ...base, heroBehind: 1441, raiserBehind: 5000 })).toBeNull();
+        // a deep re-raiser against the recorded Horse stack (704 left after the call): priced, the Horse is the short one
+        expect(asidePriceOf({ ...base, raiserBehind: 5000 })).not.toBeNull();
+      }
+    }
+  }, 240_000);
+
+  it('deep 2: with more than one pot left to bet after the call every decision is the one with the option off', () => {
+    for (const variant of ['plo4', 'plo5', 'plo6'] as const) {
+      const hole = { plo4: HOLE, plo5: `${HOLE}7c`, plo6: `${HOLE}7c4h` }[variant];
+      for (const outOfPosition of [false, true]) {
+        for (const raiserBehind of [1081, 2460, 5000]) {
+          const spot = { hole, variant, outOfPosition, heroBehind: 2820, raiserBehind };
+          expect(asideRun(spot, ON)).toEqual(asideRun(spot));
+        }
+      }
+    }
+    // not vacuous: aces, which the price re-raises wherever it answers, are left to the bar too
+    for (const raiserBehind of [1081, 5000]) {
+      const aces = { hole: 'AsAhKsKh', heroBehind: 2820, raiserBehind };
+      expect(asidePriceOf(aces)).toBeNull();
+      expect(asideRun(aces, ON)).toEqual(asideRun(aces));
+    }
+    expect(asidePriceOf({ hole: 'AsAhKsKh', heroBehind: 2820, raiserBehind: 1080 })?.action).toBe(
+      'raise'
+    );
+  }, 900_000);
 });
