@@ -9,7 +9,7 @@
  * CAN AND WILL APPEAR IN THE FUTURE) BUT ONLY ONE TIME 25%".
  */
 import { readFileSync } from 'node:fs';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import sharp from 'sharp';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -100,7 +100,12 @@ const ready = {
   campaigns: [deposit],
   failed: [],
 };
-let feed: { offers: unknown[]; featured: unknown };
+let feed: {
+  offers: unknown[];
+  featured: unknown;
+  completed?: unknown[];
+  phonePreviews?: unknown[];
+};
 let answer: Record<string, unknown>;
 beforeEach(() => {
   clearClubPromoReady();
@@ -136,14 +141,16 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-const page = () =>
+const page = (view: 'active' | 'all' = 'all', onView = vi.fn(), onInvite = vi.fn()) =>
   render(
     <MemoryRouter>
       <ClubPromotions
         clubId="club"
         userId="me"
         triviaHref={null}
-        onInvite={vi.fn()}
+        view={view}
+        onView={onView}
+        onInvite={onInvite}
         tracked
         onTournament={vi.fn()}
       />
@@ -320,3 +327,61 @@ it('keeps the crown, chips and gift clear of the "?" key on a phone', async () =
   expect(clear).toBeGreaterThan(4000);
   expect(covered / clear).toBeLessThan(0.06);
 });
+
+it('keeps invitations, survey receipts and phone tasks visible for a staff member without promising another reward', async () => {
+  answer = { ...ready, referral: { offered: false, closed: 'players_only' } };
+  feed = {
+    offers: [],
+    featured: null,
+    completed: [
+      {
+        id: 'smarterpoker:player-survey',
+        provider: 'smarterpoker',
+        status: 'credited',
+        diamonds: 1000,
+      },
+    ],
+    phonePreviews: [
+      {
+        id: 'provider:phone',
+        title: 'Phone Game',
+        payoutDiamonds: 100,
+        devices: ['ios'],
+        deviceMatch: false,
+      },
+    ],
+  };
+  const onView = vi.fn();
+  const onInvite = vi.fn();
+  page('active', onView, onInvite);
+  const invite = (await screen.findByText('Refer A Friend')).closest('button')!;
+  fireEvent.click(invite);
+  expect(onInvite).toHaveBeenCalledOnce();
+  expect(invite?.textContent).toContain('Players Only');
+  expect(invite?.textContent).not.toContain('10 Chips');
+  const receipt = await screen.findByText('Smarter.Poker Player Survey');
+  expect(receipt.closest('button')).toBeNull();
+  expect(await screen.findByText('1,000 Diamonds Credited')).toBeTruthy();
+  const more = screen.getByRole('region', { name: 'More Ways To Earn' });
+  expect(names(more)[0]).toBe('Micro Tasks');
+  fireEvent.click(within(more).getByText('Micro Tasks'));
+  expect(onView).toHaveBeenCalledWith('micro');
+});
+
+it.each(['reversed', 'held', undefined])(
+  'never presents an unconfirmed staff survey credit (%s)',
+  async (status) => {
+    answer = { ...ready, referral: { offered: false, closed: 'players_only' } };
+    feed = {
+      offers: [],
+      featured: null,
+      completed: [
+        { id: 'smarterpoker:player-survey', provider: 'smarterpoker', diamonds: 1000, status },
+      ],
+    };
+    page('active');
+    await screen.findByText('Refer A Friend');
+    expect(screen.queryByText('Smarter.Poker Player Survey')).toBeNull();
+    expect(screen.queryByText('1,000 Diamonds Credited')).toBeNull();
+  }
+);

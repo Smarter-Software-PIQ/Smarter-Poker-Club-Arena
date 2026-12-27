@@ -377,6 +377,20 @@ export default function ClubPromotions({
   /* Our own survey, while the feed still offers it: a finished one is not listed. */
   const survey = feedOffers.find((o) => o.featured && isFeaturedPlayerSurvey(o)) ?? null;
 
+  // Staff can share an invitation. The club's chip bonus is for players.
+  const staffInvite = referral?.closed === 'players_only';
+  const showInvite = staffInvite || (tracked && referral?.offered);
+  const receipt =
+    !survey &&
+    staffInvite &&
+    feed.completedOffers.find(
+      (entry) =>
+        entry.id === 'smarterpoker:player-survey' &&
+        entry.provider === 'smarterpoker' &&
+        entry.status === 'credited' &&
+        (!entry.stage || entry.stage === 'paid') &&
+        entry.payoutDiamonds > 0
+    );
   const openSurvey = (task: EarnOffer) => {
     setSelectedSurvey(task.id);
     onView?.('micro');
@@ -420,7 +434,7 @@ export default function ClubPromotions({
         </small>
       </button>
     ),
-    tracked && referral?.offered && (
+    showInvite && referral && (
       <button
         key="refer"
         data-find="refer"
@@ -434,7 +448,11 @@ export default function ClubPromotions({
       >
         <PromoArt banner="refer-a-friend" icon="refer-a-friend" />
         <span className="promo-card__name">Refer A Friend</span>
-        <small>{referLine(referral)}</small>
+        <small>
+          {staffInvite
+            ? 'Invite Friends To The Club. The Referral Chip Bonus Is For Players Only.'
+            : referLine(referral)}
+        </small>
       </button>
     ),
     survey && (
@@ -475,6 +493,36 @@ export default function ClubPromotions({
           Answer Our Poker Player Survey. Paid As Soon As You Finish
         </small>
       </button>
+    ),
+    receipt && (
+      <div key="survey" data-find="survey" className="promo-card promo-card--receipt">
+        <img
+          className="promo-card__banner"
+          src="/images/micro-tasks/diamond-tiered-podium.webp"
+          alt=""
+          width={1600}
+          height={800}
+          loading="lazy"
+          decoding="async"
+          onError={showFallbackArt}
+        />
+        <img
+          className="promo-card__icon"
+          src={promoIconUrl('claim-reward')}
+          alt=""
+          width={512}
+          height={512}
+          loading="lazy"
+          decoding="async"
+        />
+        <span className="promo-card__name">Smarter.Poker Player Survey</span>
+        <small>
+          <b className="promo-card__live">
+            {receipt.payoutDiamonds.toLocaleString('en-US')} Diamonds Credited
+          </b>
+          Completed On This Account
+        </small>
+      </div>
     ),
   ].filter(Boolean);
   const standing = [
@@ -657,7 +705,7 @@ export default function ClubPromotions({
     waiting.length +
     // The survey is a micro task, counted once on that pill.
     Number(Boolean(copy && offer)) +
-    Number(Boolean(tracked && referral?.offered)) +
+    Number(Boolean(showInvite)) +
     standing.length;
   useEffect(() => {
     if (data) onSummary?.({ active, upcoming, micro: tasksUnread ? null : microCount });
@@ -805,6 +853,9 @@ export default function ClubPromotions({
           >
             <h2 className="arena-section-title">More Ways To Earn</h2>
             <div className="promo-grid">
+              {showNow && microCount > 0 && (
+                <MicroTasksDoor count={microCount} onOpen={() => onView?.('micro')} />
+              )}
               {showNow && openNow.map(card)}
               {showEvents && opening.map(card)}
               {showEvents &&
@@ -826,9 +877,6 @@ export default function ClubPromotions({
                   </button>
                 ))}
               {showNow && standing}
-              {view === 'all' && microCount > 0 && (
-                <MicroTasksDoor count={microCount} onOpen={() => onView?.('micro')} />
-              )}
             </div>
             {showNow && referral && <ReferralProgress referral={referral} />}
             {(data?.partial ||

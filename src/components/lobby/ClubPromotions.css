@@ -348,6 +348,15 @@
   transform: none;
 }
 
+.club-offers-list .promo-card--receipt,
+.club-offers-list .promo-card--receipt:active {
+  filter: none;
+  cursor: default;
+}
+.club-offers-list .promo-card--receipt::after {
+  display: none;
+}
+
 /* Earn Diamonds Micro Tasks use the same full-width tournament-style promo card. */
 .club-offers-list .micro-task-card .promo-card__icon {
   object-fit: cover;
