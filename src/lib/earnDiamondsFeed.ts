@@ -5,7 +5,11 @@
  * Authorization Bearer JWT (World Hub pages/api/offerwall/feed.js). Identity
  * is never taken from a query id. The same-origin fetch also sends cookies.
  *
- * Only embedded tasks open. Refuse exits before recording a start.
+ * Only the screened feed may list a task. A cached, saved or locally started
+ * row is shown or started only after the server still returns it. Embedded
+ * tasks open in the restricted frame; validated App Store and Google Play
+ * listing pages are the only external destinations. Refuse exits before
+ * recording a start.
  */
 
 import { supabase } from './supabase';
@@ -1843,12 +1847,35 @@ export function readEarnFeedBundle(
   const inProgressOffers: EarnInProgressOffer[] = [];
   const seenInProgress = new Set<string>();
   const serverInProgress = asList(source.inProgress ?? source.in_progress);
-  const localStarted = readLocalStartedMicroTasks(opts.userId);
-  for (const entry of [...serverInProgress, ...localStarted]) {
+  const serverInProgressIds = new Set<string>();
+  const rememberInProgress = (item: EarnInProgressOffer) => {
+    seenInProgress.add(item.id);
+    serverInProgressIds.add(item.id);
+    serverInProgressIds.add(item.offerId);
+  };
+  for (const entry of serverInProgress) {
     const normalized = normalizeInProgressOffer(entry, offerLookup);
     if (!normalized) continue;
     if (done.has(normalized.id) || done.has(normalized.offerId)) continue;
     if (seenInProgress.has(normalized.id)) continue;
+    rememberInProgress(normalized);
+    inProgressOffers.push(normalized);
+  }
+  // A start remembered on this device is not a listing. Keep it only while the
+  // screened feed still returns the task as available or already in progress.
+  for (const entry of readLocalStartedMicroTasks(opts.userId)) {
+    const normalized = normalizeInProgressOffer(entry, offerLookup);
+    if (!normalized) continue;
+    if (done.has(normalized.id) || done.has(normalized.offerId)) continue;
+    if (seenInProgress.has(normalized.id)) continue;
+    if (
+      !offerLookup.has(normalized.id) &&
+      !offerLookup.has(normalized.offerId) &&
+      !serverInProgressIds.has(normalized.id) &&
+      !serverInProgressIds.has(normalized.offerId)
+    ) {
+      continue;
+    }
     seenInProgress.add(normalized.id);
     inProgressOffers.push(normalized);
   }
@@ -1968,6 +1995,19 @@ export async function readEarnDiamondsFeed(
   return { status: totalItems === 0 ? 'empty' : 'ready', ...bundle, error: '' };
 }
 
+/** True when the screened feed still returns this task as available or in progress. */
+export function offerListedOnFeed(
+  feed: Pick<EarnFeedState, 'offers' | 'inProgressOffers'>,
+  offerId: string
+): boolean {
+  const id = text(offerId);
+  if (!id) return false;
+  return (
+    feed.offers.some((offer) => offer.id === id) ||
+    feed.inProgressOffers.some((item) => item.id === id || item.offerId === id)
+  );
+}
+
 /** A newer answer over the one on screen. What the newer one could not read stays as it was. */
 export function newerTasks(held: EarnFeedState | null | undefined, next: EarnFeedState) {
   if (held?.status !== 'ready' && held?.status !== 'empty') return next;
@@ -1982,7 +2022,7 @@ export function newerTasks(held: EarnFeedState | null | undefined, next: EarnFee
       ...next,
       status: 'ready',
       offers: next.offers.filter((offer) => offer.repeatable || !finished.has(offer.id)),
-      // One started since is remembered on this device.
+      // History that could not be read keeps the last screened in-progress rows.
       inProgressOffers: [
         ...held.inProgressOffers,
         ...next.inProgressOffers.filter(
@@ -1996,9 +2036,8 @@ export function newerTasks(held: EarnFeedState | null | undefined, next: EarnFee
       historyUnread: held.historyUnread,
     };
   }
-  return feed.tasksUnread && held.offers.length > 0
-    ? { ...feed, offers: held.offers, tasksUnread: false }
-    : feed;
+  // An unread partner list is not a screened list. Yesterday's cards stay off.
+  return feed;
 }
 
 /** A player's tasks. The app stores do not allow paid tasks on other sites, so their
@@ -2128,6 +2167,22 @@ export async function launchPartnerMicroTask(
   }
 
   if (!token) return refused('');
+  // Re-read the screened feed before a partner task can open. A cached, saved
+  // or stale card the server no longer returns is not started.
+  const screened = await readEarnDiamondsFeed({
+    expectedUserId: resolvedUserId,
+    signal: opts.signal,
+    fetchImpl,
+  });
+  if (screened.status === 'signed_out') return refused('Sign In Again And Retry.');
+  if (screened.status !== 'ready' && screened.status !== 'empty') return refused('');
+  if (!offerListedOnFeed(screened, offer.id)) return ended(TASK_ENDED);
+  const current = screened.offers.find((row) => row.id === offer.id);
+  if (
+    current?.moneyTask ||
+    current?.warnings?.some((w) => OFFER_WARNINGS.has(w) && w !== 'New Users Only')
+  )
+    return refused('Do Not Pay To Earn Diamonds. Choose Another Task.', false);
   try {
     const response = await waitedFetch(fetchImpl, buildOfferLaunchPath(offer), {
       method: 'GET',
