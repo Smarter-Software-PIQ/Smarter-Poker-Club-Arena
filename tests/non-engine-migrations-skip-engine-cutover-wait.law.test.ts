@@ -260,7 +260,7 @@ EXECUTE format('ALTER FUNCTION %s SET work_mem = %L', r.f, '64MB'); END LOOP; EN
   ),
   'a report beside a money function': `
 CREATE OR REPLACE FUNCTION public.fn_vip_funnel_report() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;
-CREATE OR REPLACE FUNCTION public.fn_credit_and_log(p uuid) RETURNS void LANGUAGE plpgsql AS $$ BEGIN NULL; END; $$;
+CREATE OR REPLACE FUNCTION public.fn_ca_promo_custody_on_ledger() RETURNS void LANGUAGE plpgsql AS $$ BEGIN NULL; END; $$;
 `,
   'alters tournaments': 'ALTER TABLE public.tournaments ADD COLUMN IF NOT EXISTS note TEXT;',
   'alters hand_history': 'CREATE INDEX IF NOT EXISTS idx_hh ON public.hand_history (created_at);',
@@ -371,6 +371,7 @@ describe('non-engine migrations skip engine cutover wait across all 4 layers', (
     const engineLabels = Object.keys(ENGINE_OR_AMBIGUOUS_CASES);
     const engineSqls = Object.values(ENGINE_OR_AMBIGUOUS_CASES);
     const pyEngine = classifyPython(engineSqls);
+    expect(engineLabels.filter((_, i) => isNonEngineMigration(engineSqls[i]))).toEqual([]);
     engineLabels.forEach((label, i) => {
       expect(isNonEngineMigration(engineSqls[i]), `JS should fail closed: ${label}`).toBe(false);
       expect(pyEngine[i], `Python should fail closed: ${label}`).toBe(false);
