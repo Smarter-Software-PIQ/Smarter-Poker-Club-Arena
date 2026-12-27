@@ -103,8 +103,8 @@ import {
   tournamentPurchaseFeeRatio,
 } from '../../server/src/tournament/recoveryFee';
 import {
-  tournamentAddOnRefusal,
   tournamentPromoRefusal,
+  tournamentPurchaseRefusal,
   withTournamentPurchaseIntent,
 } from './TournamentPurchaseIntent';
 import {
@@ -2827,6 +2827,8 @@ class TournamentService {
       throw new Error('The rebuy prompt token is invalid');
     }
 
+    // The quote is built only for a first request. A saved one may still commit.
+    let everyRequestWasAnswered = false;
     const purchase = await withTournamentPurchaseIntent(
       { tournamentId, userId, kind: 'rebuy', token: normalizedClientToken },
       async () => {
@@ -2855,6 +2857,7 @@ class TournamentService {
         // the remainder feeds the prize pool. Until this, a 20 rebuy charged 22
         // while a 20 entry charged 20 - two prices for one rule.
         const rebuyTotalCost = rebuyCost;
+        everyRequestWasAnswered = true;
         if (expectedTotal !== undefined) {
           if (!tournament.is_rebuy) throw new Error('Auto Rebuy Is Unavailable For This Event');
           if (rebuyTotalCost !== expectedTotal) throw new Error('The Rebuy Price Changed');
@@ -2909,11 +2912,16 @@ class TournamentService {
           // so asking once more returns the purchase already made and cannot double-charge.
           return await ask().catch((error) => {
             if (!addOnUnanswered(error)) throw error;
+            everyRequestWasAnswered = false;
             return ask();
           });
         } catch (error) {
           const refusal = tournamentPromoRefusal(error);
           if (refusal) throw refusal;
+          const plainRefusal = everyRequestWasAnswered
+            ? tournamentPurchaseRefusal(error, 'rebuy')
+            : null;
+          if (plainRefusal) throw plainRefusal;
           reportError(error, 'TournamentService.Rebuy_RPC_outcome_unconfirmed');
           throw error;
         }
@@ -3044,7 +3052,9 @@ class TournamentService {
           if (refusal) throw refusal;
           // The rule working is not an error. A person who asked in time and was
           // told the period had closed still is, and is still counted.
-          const plainRefusal = everyRequestWasAnswered ? tournamentAddOnRefusal(error) : null;
+          const plainRefusal = everyRequestWasAnswered
+            ? tournamentPurchaseRefusal(error, 'addon')
+            : null;
           const code = addOnNotServedCode(error, clickedAtMs, addOnEndsAt);
           if (plainRefusal && !code) throw plainRefusal;
           reportError(error, 'TournamentService.Addon_RPC_outcome_unconfirmed', {
