@@ -1,3 +1,4 @@
+import { requirePlayableTables, TABLE_READINESS_TIMEOUT } from './support/servingTableReadiness';
 import { sameUnchangedLobbyOrder } from './support/lobbyFavoriteOrderProof';
 import { tableRouteIdentity } from './support/tableRouteIdentity';
 import { isOwnedLiveSeatRead } from './support/ownedSeatRefreshRead';
@@ -531,6 +532,17 @@ async function pressCashSpectatorAction(
   }
 }
 
+// A shared sweep can cross a break between cases. During last hand the
+// entry button becomes a countdown, and during the restart View cannot
+// prepare a table. Charge only the bounded readiness wait separately.
+async function awaitPlayableLobby(testInfo: TestInfo) {
+  const original = testInfo.timeout;
+  const start = performance.now();
+  testInfo.setTimeout(original + TABLE_READINESS_TIMEOUT);
+  await requirePlayableTables();
+  testInfo.setTimeout(original + Math.ceil(performance.now() - start));
+}
+
 async function openLobby(page: Page, openSection = true) {
   // The Diamond Spins offer opens on the answer to this read. Listen before
   // navigating: it leaves as soon as the club resolves.
@@ -983,6 +995,7 @@ test.describe('the mobile lobby chrome on production', () => {
     expect(/^ca-customization-cert-.*@example\.invalid$/.test(process.env.SP_EMAIL || '')).toBe(
       true
     );
+    await awaitPlayableLobby(testInfo);
     const participation: string[] = [];
     await page.route(
       /\/(?:action|leave|rest\/v1\/(?:table_seats|tournament_players|wallet_transactions|rpc\/(?:fn_cash_game_join|fn_table_waitlist_join|atomic_table_buyin|fn_lightning_join|fn_lightning_buy_in|fn_take_seat_and_buy_in)))(?:[/?#]|$)/,
@@ -1164,6 +1177,7 @@ test.describe('the mobile lobby chrome on production', () => {
     expect(/^ca-customization-cert-.*@example\.invalid$/.test(process.env.SP_EMAIL || '')).toBe(
       true
     );
+    await awaitPlayableLobby(testInfo);
     const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
     const publishableKey =
       process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
@@ -1327,6 +1341,7 @@ test.describe('the mobile lobby chrome on production', () => {
       /^ca-customization-cert-.*@example\.invalid$/.test(process.env.SP_EMAIL || ''),
       'This read-only journey may use only the reserved certificate identity'
     ).toBe(true);
+    await awaitPlayableLobby(testInfo);
     // Use this group's existing 120-second budget: navigation only, with no
     // additional natural-hand observation or participation phase.
     const participation: string[] = [];

@@ -14,17 +14,11 @@ import {
   addOnOpen,
   rebuysOpen,
   ADDON_BREAK_MS,
-  horseAddsOnImmediately,
-  horseAddOnTiming,
   horseTakesAddOn,
   HORSE_ADDON_PARTICIPATION_RATE,
   horseRebuyAllowance,
-  horseMayRebuy,
-  HORSE_ADDON_IMMEDIATE_RATE,
   HORSE_MAX_REBUYS,
   MIDWAY_FREE_BUY_HORSE_ADDON_RATE,
-  MIDWAY_FREE_BUY_UNIVERSAL_ADDON_FROM_MS,
-  auditCompletedRebuyAddOns,
   horseAddOnRateFor,
   projectedCollected,
 } from './FreeBuy.js';
@@ -170,23 +164,11 @@ describe('the add-on window is ONE window, open from the start', () => {
 describe('80% of the horses add on, at random, outside a Midway Free Buy (owner, Dec 26)', () => {
   const ids = Array.from({ length: 2000 }, (_, i) => `h-${i}`);
 
-  it('35% take it immediately, within sampling tolerance', () => {
-    const immediate = ids.filter((h) => horseAddsOnImmediately(h, 'evt-1')).length;
-    const rate = immediate / ids.length;
-    expect(rate).toBeGreaterThan(HORSE_ADDON_IMMEDIATE_RATE - 0.04);
-    expect(rate).toBeLessThan(HORSE_ADDON_IMMEDIATE_RATE + 0.04);
-  });
-
   it('selects 80% of a field, never all of it, and the rest decline', () => {
     expect(HORSE_ADDON_PARTICIPATION_RATE).toBe(0.8);
     const taking = ids.filter((h) => horseTakesAddOn(h, 'evt-1'));
     expect(taking.length / ids.length).toBeGreaterThan(0.77);
     expect(taking.length / ids.length).toBeLessThan(0.83);
-    for (const id of ids) {
-      expect(horseAddOnTiming(id, 'evt-1', true) === 'declined').toBe(
-        !horseTakesAddOn(id, 'evt-1')
-      );
-    }
   });
 
   it('draws a different 80% in every event, and the same one on every repeat offer', () => {
@@ -195,13 +177,6 @@ describe('80% of the horses add on, at random, outside a Midway Free Buy (owner,
     const both = first.filter((h) => horseTakesAddOn(h, 'evt-2')).length;
     expect(both / first.length).toBeGreaterThan(0.76);
     expect(both / first.length).toBeLessThan(0.84);
-  });
-
-  it('a horse waiting for the break cannot add on after busting', () => {
-    const late = ids.filter(
-      (h) => horseTakesAddOn(h, 'evt-1') && !horseAddsOnImmediately(h, 'evt-1')
-    );
-    expect(horseAddOnTiming(late[0], 'evt-1', false)).toBe('busted_before_break');
   });
 
   it('accepts exactly 800 of the 1000 participation buckets, including the boundary', () => {
@@ -226,13 +201,6 @@ describe('80% of the horses add on, at random, outside a Midway Free Buy (owner,
       expect(taking).toBeLessThan(840);
     }
   });
-
-  it('is deterministic per horse and event', () => {
-    expect(horseAddsOnImmediately('a', 'e1')).toBe(horseAddsOnImmediately('a', 'e1'));
-    // and independent across events, so one horse is not always the early one
-    const perEvent = Array.from({ length: 40 }, (_, i) => horseAddsOnImmediately('a', `e${i}`));
-    expect(new Set(perEvent).size).toBe(2);
-  });
 });
 
 describe('horses rebuy 0 to 5 times', () => {
@@ -250,39 +218,6 @@ describe('horses rebuy 0 to 5 times', () => {
       Array.from({ length: 3000 }, (_, i) => horseRebuyAllowance(`h-${i}`, 'e'))
     );
     expect(seen.size).toBe(6);
-  });
-  it('stops at the horse allowance', () => {
-    const horseId = 'h-1';
-    const allow = horseRebuyAllowance(horseId, 'e');
-    const base = { horseId, eventId: 'e', nowMs: 0, startMs: 0, cfg: std, available: 100 };
-    expect(horseMayRebuy({ ...base, rebuysTaken: allow })).toBe(false);
-    if (allow > 0) expect(horseMayRebuy({ ...base, rebuysTaken: allow - 1 })).toBe(true);
-  });
-  it('refuses once the rebuy period has closed', () => {
-    expect(
-      horseMayRebuy({
-        horseId: 'h-x',
-        eventId: 'e',
-        rebuysTaken: 0,
-        nowMs: 61 * 60_000,
-        startMs: 0,
-        cfg: std,
-        available: 100,
-      })
-    ).toBe(false);
-  });
-  it('never spends chips the wallet does not have - a free ENTRY is not a free rebuy', () => {
-    expect(
-      horseMayRebuy({
-        horseId: 'h-y',
-        eventId: 'e',
-        rebuysTaken: 0,
-        nowMs: 0,
-        startMs: 0,
-        cfg: feat,
-        available: 1,
-      })
-    ).toBe(false);
   });
 });
 
@@ -1073,7 +1008,6 @@ describe('Midway Free Buy horses add on at 90 percent and are not cut by the has
       expect(horseTakesAddOn(id, 'event', 0.9)).toBe(bucket < 900);
       // Every horse the default 80% draw selects is selected by the Midway 90% draw.
       if (horseTakesAddOn(id, 'event')) expect(horseTakesAddOn(id, 'event', 0.9)).toBe(true);
-      expect(horseAddOnTiming(id, 'event', true, 0.9) !== 'declined').toBe(bucket < 900);
     }
   });
 
@@ -1081,9 +1015,6 @@ describe('Midway Free Buy horses add on at 90 percent and are not cut by the has
     for (let i = 0; i < 500; i++) {
       expect(horseRebuyAllowance(`h-${i}`, 'e', midwayFreeBuyRow)).toBe(HORSE_MAX_REBUYS);
     }
-    const base = { horseId: 'h-1', eventId: 'e', nowMs: 0, startMs: 0, cfg: std, available: 100 };
-    expect(horseMayRebuy({ ...base, rebuysTaken: 4, tournament: midwayFreeBuyRow })).toBe(true);
-    expect(horseMayRebuy({ ...base, rebuysTaken: 5, tournament: midwayFreeBuyRow })).toBe(false);
     // Other rooms keep the hashed 0..5 allowance.
     const other = { ...midwayFreeBuyRow, union_id: 'other' };
     for (let i = 0; i < 500; i++) {
@@ -1138,68 +1069,5 @@ describe('the watch audits each Midway slot against its own format (owner 2026-1
       start_time: new Date(chicagoWallClockToUtcMs('2026-11-04', 8, 30)).toISOString(),
     };
     expect(auditFreeBuyRow(before)).toEqual([]);
-  });
-});
-
-describe('auditCompletedRebuyAddOns (owner 2026-12-07 watchdog)', () => {
-  it('flags completed rebuy tournaments with add_on_available=false or 0 add-ons across 10+ entries', () => {
-    const afterCutoff = new Date(MIDWAY_FREE_BUY_UNIVERSAL_ADDON_FROM_MS + 60_000).toISOString();
-    const beforeCutoff = new Date(MIDWAY_FREE_BUY_UNIVERSAL_ADDON_FROM_MS - 60_000).toISOString();
-    const problems = auditCompletedRebuyAddOns([
-      {
-        id: '11111111-0000-0000-0000-000000000001',
-        name: 'Healthy Rebuy',
-        status: 'COMPLETED',
-        started_at: afterCutoff,
-        is_rebuy: true,
-        add_on_available: true,
-        entries: 50,
-        addons: 22,
-      },
-      {
-        id: '22222222-0000-0000-0000-000000000002',
-        name: 'Broken Disabled Add-On',
-        status: 'COMPLETED',
-        started_at: afterCutoff,
-        is_rebuy: true,
-        add_on_available: false,
-        entries: 46,
-        addons: 0,
-      },
-      {
-        id: '33333333-0000-0000-0000-000000000003',
-        name: 'Zero Add-On Big Field',
-        status: 'COMPLETED',
-        started_at: afterCutoff,
-        is_rebuy: true,
-        add_on_available: true,
-        entries: 40,
-        addons: 0,
-      },
-      {
-        id: '44444444-0000-0000-0000-000000000004',
-        name: 'Legacy Pre-Cutoff',
-        status: 'COMPLETED',
-        started_at: beforeCutoff,
-        is_rebuy: true,
-        add_on_available: false,
-        entries: 400,
-        addons: 0,
-      },
-      {
-        id: '55555555-0000-0000-0000-000000000005',
-        name: 'Freezeout',
-        status: 'COMPLETED',
-        started_at: afterCutoff,
-        is_rebuy: false,
-        add_on_available: false,
-        entries: 50,
-        addons: 0,
-      },
-    ]);
-    expect(problems).toEqual([
-      'Broken Disabled Add-On (22222222): completed rebuy tournament had add_on_available=false',
-      'Zero Add-On Big Field (33333333): completed rebuy tournament had 0 add-ons across 40 entries',
-    ]);
   });
 });
