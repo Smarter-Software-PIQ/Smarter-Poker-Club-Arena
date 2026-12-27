@@ -1,6 +1,6 @@
 import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClearance';
 import { dealerSettledBox } from '../components/table/dealerButtonClearance';
-import { settleTable } from '../components/table/wagerSettlement';
+import { settleTable, forgetPuck, restoreRowPuck } from '../components/table/wagerSettlement';
 import { createLayoutPassBudget } from './layoutPassBudget';
 import { createFixedPoint, tablePicture } from './tablePicture';
 import {
@@ -375,6 +375,7 @@ export function useProtectedCardLayout(
       for (const bet of ownedTranslations.keys()) restoreTranslation(bet);
       ownedTranslations.clear();
       wagers().forEach((bet) => {
+        forgetPuck(bet);
         for (const name of ['--bet-offset-x', '--bet-offset-y', '--collect-dx', '--collect-dy'])
           bet.style.removeProperty(name);
       });
@@ -3453,7 +3454,15 @@ export function useProtectedCardLayout(
     observePots();
     // SeatSlot reveals on its own animation clock, after the parent's commit.
     // React's child insertion/class change is the layout event to consume.
-    const mutations = new MutationObserver(() => {
+    const mutations = new MutationObserver((records) => {
+      // React can remove the chips a frame before the scheduled layout.
+      // Compensate only the changed row before the browser paints it.
+      for (const { target, type } of records) {
+        if (type !== 'childList' || !(target instanceof Element)) continue;
+        const row = target.closest('.seat__wager-group--allin');
+        const puck = row?.querySelector<HTMLElement>('[data-wager-kind="all-in"]');
+        if (puck) restoreRowPuck(scaler, puck);
+      }
       placeInitialWagers();
       placeCapAllIn();
       syncCollectionTargets();
