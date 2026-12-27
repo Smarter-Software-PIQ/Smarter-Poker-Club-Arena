@@ -216,7 +216,13 @@ describe('the publisher hands its selected artifact to post-deploy verification'
     );
     expect(gate).toContain('SOURCE_TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}');
     expect(gate).toContain('REPOSITORY_ID: ${{ github.repository_id }}');
-    expect(gate).not.toContain('continue-on-error');
+    // Only the first of its two downloads may fail; the next step asks again (2026-12-26).
+    expect(
+      gate.replace(
+        /^ {8}continue-on-error: true\n {8}timeout-minutes: 3\n(?= {8}uses: actions\/checkout@)/m,
+        ''
+      )
+    ).not.toContain('continue-on-error');
   });
 });
 

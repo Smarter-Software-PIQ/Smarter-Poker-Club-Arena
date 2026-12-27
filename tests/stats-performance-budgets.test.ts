@@ -31,7 +31,10 @@ describe('Stats performance budgets', () => {
       );
     }
     const script = read('scripts/ci/check-stats-performance-budgets.mjs');
-    expect(script).toContain('gzipSync');
+    // The gzip measurement moved to its own file, which leaves chunk hashes out.
+    expect(script).toContain('gzipBytesWithoutChunkHashes(');
+    expect(read('scripts/ci/gzip-without-chunk-hashes.mjs')).toContain('{ level: 9 }');
+    expect(read('scripts/ci/gzip-without-chunk-hashes.mjs')).toContain('gzipSync(');
     expect(script).toContain('expected exactly one output chunk');
     expect(read('.github/workflows/ci.yml')).toContain('npm run check:stats-budgets');
   });

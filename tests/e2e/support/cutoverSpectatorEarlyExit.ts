@@ -121,3 +121,36 @@ export function keptServingNotObservedRecord(args: {
     at: args.at,
   };
 }
+
+/**
+ * May the waiting spectator still move to another table? Only while the
+ * predecessor serves with no break announced: from the last-hand notice on, the
+ * witness must be the one socket that was already open.
+ */
+export function spectatorMayChooseAgain(rawHealth: unknown, predecessor: string): boolean {
+  const health = rawHealth as CutoverHealthSnapshot | null;
+  return health?.releaseSha === predecessor && health.maintenance?.active === false;
+}
+
+/** Watch until the break is announced, opening another table each time the watched one closes. */
+export async function keepAnOpenTable(watch: {
+  tableId: () => string | null;
+  stillWaiting: () => Promise<boolean>;
+  tableClosed: (id: string) => Promise<boolean>;
+  reopen: () => Promise<void>;
+  pause: () => Promise<void>;
+  deadline: number;
+}): Promise<number> {
+  let moved = 0;
+  while (Date.now() < watch.deadline && (await watch.stillWaiting())) {
+    const id = watch.tableId();
+    if (!id) break; // reopening arrived late; the caller names that outcome
+    if (await watch.tableClosed(id)) {
+      moved += 1;
+      await watch.reopen();
+      continue;
+    }
+    await watch.pause();
+  }
+  return moved;
+}

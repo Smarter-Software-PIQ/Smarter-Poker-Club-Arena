@@ -2,7 +2,8 @@
 # ONE WAY TO PUSH AN AGENT BRANCH, AND PROOF THAT IT LANDED (2026-11-05).
 #
 # USAGE (from your own worktree, on your own branch):
-#   bash scripts/agent-push.sh
+#   bash scripts/agent-push.sh [--body <file holding the pull request description>]
+#   (AGENT_PUSH_PR_BODY=<file> says the same; see "WHAT GITHUB WILL REFUSE" below)
 #
 # WHY THIS EXISTS. Two failure modes cost agents real time on 2026-11-05:
 #
@@ -22,7 +23,8 @@
 # The full pre-push hook runs exactly as it does for a plain `git push`.
 #
 # Exit codes: git's own code when fetch or push fail (141 included);
-#             2 refused before pushing (shared clone, main, detached HEAD);
+#             2 refused before pushing (shared clone, main, detached HEAD, a
+#               symlinked node_modules the hook will refuse);
 #             3 push reported success but the remote ref is not HEAD;
 #             4 refused before pushing: the PLO core gate stayed busy past
 #               AGENT_PUSH_LOCK_WAIT_SECONDS, or could not be evaluated (see
@@ -39,6 +41,25 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export AGENT_PUSH_ACTIVE=1
 
 say() { printf '[agent-push] %s\n' "$*" >&2; }
+
+# The pull request description, when there is one to read (the ownership check
+# below reads its `Lane:` line). Nothing here stops a push: this helper took no
+# arguments before 2026-12-26 and ignored any it was given, so an argument it
+# does not know, or a description file that is not there, is said in one line
+# and the push goes on as it always did.
+PR_BODY_FILE=${AGENT_PUSH_PR_BODY:-}
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --body=*) PR_BODY_FILE=${1#--body=}; shift ;;
+    --body)
+      if [ "$#" -ge 2 ]; then PR_BODY_FILE=$2; shift 2; else say "WARNING: --body names no file; going on without a description."; shift; fi ;;
+    *) say "WARNING: ignoring unknown argument '$1' (usage: bash scripts/agent-push.sh [--body <file>])."; shift ;;
+  esac
+done
+if [ -n "$PR_BODY_FILE" ] && [ ! -f "$PR_BODY_FILE" ]; then
+  say "WARNING: the pull request description file '$PR_BODY_FILE' does not exist; going on without a description."
+  PR_BODY_FILE=
+fi
 
 # HOW LONG A PUSH WAITED IS WRITTEN DOWN (2026-12-25). For weeks one lock let one
 # push through at a time; the head of the line had waited 66 minutes before
@@ -622,15 +643,105 @@ fi
 # pre-push hook refuses a push touching src/** or server/** when that package
 # root's node_modules does not satisfy its lockfile, and a fresh worktree has
 # reached that refusal twice today. This is the same read-only probe the hook
-# runs; it changes nothing and refuses nothing, it names the exact command.
+# runs; it changes nothing, and it names the exact command.
+#
+# A SYMLINKED node_modules IS REFUSED HERE, NOT AFTER THE WAIT (2026-12-26). The
+# probe answers "blocked" for a node_modules that is a symlink to another
+# worktree's. This helper only warned and went on to wait for the core gate, a
+# heavy slot and the Mac's load, and then the hook refused: three pushes on
+# 2026-12-25 and 26. An agent links because an install costs minutes and
+# nothing it runs before the push objects (tsc and vitest work through a
+# link), so the warning scrolled past. Now a link is refused at this point
+# when the push changes a path the hook compiles with that package: the two
+# expressions below are the hook's own (.husky/pre-push, "type-checking src/"
+# and "Compile the engine inputs"), and
+# tests/a-push-is-refused-before-the-wait.law.test.ts fails if they differ.
+# Any other push from a linked tree, and a node_modules that is merely
+# incomplete, get the warning as before: the hook stays the judge of those.
 TREE_TOP=$(git rev-parse --show-toplevel)
+CA_CLIENT_COMPILE_PATHS='^(src/.*\.tsx?|tsconfig[^/]*\.json|package(-lock)?\.json)$'
+CA_SERVER_COMPILE_PATHS='^server/(src/.*\.ts|tsconfig[^/]*\.json|package(-lock)?\.json)$'
+# The paths the hook will judge: what this push adds to the branch on the
+# remote (or to main, for a new branch), less what came in with a main merge.
+# No merge base with main: the hook judges the whole tree, so this does too.
+MAIN_BASE=$(git merge-base HEAD "refs/remotes/$REMOTE/main" 2>/dev/null || true)
+if [ -z "$MAIN_BASE" ]; then
+  PUSHED_PATHS=$(git ls-files 2>/dev/null || true)
+elif [ -n "$EXISTING_SHA" ] && git cat-file -e "${EXISTING_SHA}^{commit}" 2>/dev/null; then
+  PUSHED_PATHS=$(
+    { git diff --name-only "$EXISTING_SHA" HEAD; git diff --name-only "$MAIN_BASE" HEAD; } 2>/dev/null | sort | uniq -d
+  )
+else
+  PUSHED_PATHS=$(git diff --name-only "$MAIN_BASE" HEAD 2>/dev/null || true)
+fi
+linked=0
 for pkg in "$TREE_TOP" "$TREE_TOP/server"; do
   [ -f "$pkg/package.json" ] && [ -f "$pkg/package-lock.json" ] || continue
   if [ "$(node "$SCRIPT_DIR/local-dependency-policy.mjs" "$pkg" 2>/dev/null)" != local ]; then
+    compiled=$CA_CLIENT_COMPILE_PATHS
+    [ "$pkg" = "$TREE_TOP" ] || compiled=$CA_SERVER_COMPILE_PATHS
+    if [ -L "$pkg/node_modules" ] && printf '%s\n' "$PUSHED_PATHS" | grep -qE "$compiled"; then
+      say "REFUSED: $pkg/node_modules is a symlink to another tree's, and this push changes code the pre-push hook compiles with it; the hook would refuse it after the wait. Nothing was pushed."
+      say "  remedy: rm \"$pkg/node_modules\" && (cd \"$pkg\" && npm ci --ignore-scripts --no-audit --no-fund)"
+      say "  (rm removes only the link. Never install through it: that writes into the other tree.)"
+      linked=1
+      continue
+    fi
     say "WARNING: $pkg/node_modules does not satisfy its lockfile; the pre-push hook will BLOCK a push touching it."
-    say "  remedy: (cd \"$pkg\" && npm ci --ignore-scripts --no-audit --no-fund)"
+    if [ -L "$pkg/node_modules" ]; then
+      say "  remedy: rm \"$pkg/node_modules\" && (cd \"$pkg\" && npm ci --ignore-scripts --no-audit --no-fund)"
+    else
+      say "  remedy: (cd \"$pkg\" && npm ci --ignore-scripts --no-audit --no-fund)"
+    fi
   fi
 done
+if [ "$linked" = 1 ]; then
+  exit 2
+fi
+
+# WHAT GITHUB WILL REFUSE FOR OWNERSHIP IS SAID HERE (2026-12-26). #14541 was
+# pushed on 2026-12-25 with a change to scripts/release/soak-duration-for-commit.py,
+# a LOCKED release-custody file. The hosted ownership check refused it an hour
+# later and every engine pull request of that lane waited on it overnight. The
+# check needs no network to say so: scripts/ci/ownership-check.mjs reads
+# ops/ownership.json and the description's `Lane:` line, and it is run here on
+# the files this branch changes since main, exactly as ownership-map.yml runs
+# it. The description comes from --body <file> or AGENT_PUSH_PR_BODY; with
+# neither it is empty, as it is for a pull request opened without one.
+#
+# IT SAYS, IT NEVER STOPS THE PUSH. The release custodian's own pushes change
+# LOCKED files, and scripts/release/draft-revert-bad-commit.py plans a revert
+# as a bare `bash scripts/agent-push.sh`: a revert during a cutover must not be
+# held here for a line GitHub lets the description add a minute later. So a
+# LOCKED finding is a loud warning with the hosted check's own words, and the
+# push goes on; GitHub's check stays the one that refuses. What stays hosted
+# too: the comparison with other OPEN pull requests. A check that cannot run
+# here says so and changes nothing.
+if [ -n "$MAIN_BASE" ] && [ -f "$TREE_TOP/ops/ownership.json" ] && [ -f "$SCRIPT_DIR/ci/ownership-check.mjs" ]; then
+  pr_paths=$(git diff --name-only -M "$MAIN_BASE" HEAD 2>/dev/null | paste -sd, -)
+  pr_body=
+  [ -n "$PR_BODY_FILE" ] && pr_body=$(cat "$PR_BODY_FILE")
+  if [ -n "$pr_paths" ]; then
+    ownership=$(cd "$TREE_TOP" && env -u GITHUB_TOKEN -u GH_TOKEN -u GITHUB_REPOSITORY -u PR_NUMBER -u PR_BODY \
+      -u PR_HEAD_SHA -u OWNERSHIP_COMMENT -u GITHUB_STEP_SUMMARY \
+      node "$SCRIPT_DIR/ci/ownership-check.mjs" --files "$pr_paths" --body "$pr_body" 2>&1)
+    ownership_rc=$?
+    locked=$(printf '%s\n' "$ownership" | sed -n 's/^::error title=Ownership map:://p')
+    if [ -n "$locked" ]; then
+      printf '%s\n' "$locked" | while IFS= read -r line; do say "WARNING: LOCKED: $line"; done
+      lanes=$(printf '%s\n' "$locked" | sed -n 's/.*does not declare Lane: \([a-z0-9-]*\).*/\1/p' | sort -u | paste -sd, -)
+      say "WARNING: GitHub's ownership check will refuse this pull request unless the description declares Lane: ${lanes:-<its lane>}. The push goes on."
+      say "  If this is that lane's own work, put that line in the description (and here: --body <file>). Otherwise take the locked file out of the branch and hand that change to its lane."
+      ownership_rc=0
+    fi
+    if [ "$ownership_rc" -ne 0 ]; then
+      say "WARNING: the ownership check could not run here (exit $ownership_rc); GitHub still runs it on the pull request."
+    else
+      printf '%s\n' "$ownership" | sed -n 's/^::warning title=Ownership map:://p' |
+        while IFS= read -r line; do say "ownership: $line"; done
+    fi
+  fi
+fi
 
 # Show existing admission before expensive hooks; never skips a gate.
 owned node "$SCRIPT_DIR/ci/execution-preview.mjs"

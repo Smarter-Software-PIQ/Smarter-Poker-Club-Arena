@@ -2,7 +2,7 @@
  * LAW: ONE PERSON HAS ONE PROMO LIMIT, AT EVERY DOOR (2026-12-25).
  *
  * WHY THIS BROKE: the stake limit was attached to cash tables, so a tournament or
- * a spin took the whole promo in one entry. The 10x cashout limit was summed per
+ * a spin took the whole promo in one entry. The promo cashout limit was summed per
  * club and per account, so a second one started it again. The shared-device
  * signal compared an id minted per account. The tests used one club, one account
  * and cash tables only. Entries here are real charges through the ledger hook.
@@ -68,7 +68,7 @@ describe('tournament entries', () => {
   });
 });
 
-describe('the 10x cashout limit', () => {
+describe('the promo cashout limit', () => {
   const pair = `select l_new('f'); select l_promo('f',10); select l_new('g'); select l_promo('g',10);
     insert into ca_browser_bindings values('browser',lu('f')),('browser',lu('g'));`;
   it('fails on the body it replaces: a second account starts a second limit', () => {
