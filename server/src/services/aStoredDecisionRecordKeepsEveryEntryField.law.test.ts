@@ -150,6 +150,8 @@ function fullEntry(): HorseDecisionRecordEntry {
         },
         h: { ag: 4120, mz: 4 },
       },
+      // the worker's trial receipt of the acted answer (trialsafe31, 2026-12-26): a treated hand, the flip acted on
+      trial: { trialId: '7d1f3a52-6c1e-4b7a-9e55-2f0a8c4d9b11', treated: true, applied: true },
     }
   );
   if (entry === null) throw new Error('fixture refused');
@@ -190,6 +192,7 @@ describe('a stored decision record keeps every entry field', () => {
       'so',
       'rs',
       'tc',
+      'tr',
     ])
       expect(HORSE_DECISION_RECORD_ENTRY_FIELDS).toContain(f);
     expect(sorted(Object.keys(fullEntry()))).toEqual(sorted(HORSE_DECISION_RECORD_ENTRY_FIELDS));
@@ -218,9 +221,11 @@ describe('a stored decision record keeps every entry field', () => {
       so: 3,
       rs: 0,
       tc: { v: 2, k: { sk: [1, 2] } },
+      // a bare id (it could start with a card: the row's no-card CHECK), and an untreated hand marked flipped
+      tr: ['7d1f3a52-6c1e-4b7a-9e55-2f0a8c4d9b11', 1, 0],
     } as unknown as HorseDecisionRecordEntry;
     const cleaned = horseDecisionRecordRow(HAND, META, [{ userId: 'h1', entry: junk }], ROSTER);
-    for (const f of ['w', 'gs', 'cs', 'hi', 'ov', 'om', 'el', 'so', 'rs', 'tc'])
+    for (const f of ['w', 'gs', 'cs', 'hi', 'ov', 'om', 'el', 'so', 'rs', 'tc', 'tr'])
       expect(cleaned!.decisions[0]).not.toHaveProperty(f);
   });
 

@@ -1329,8 +1329,8 @@ for (const reason of FINISH_REFUSAL_REASONS) {
 }
 
 /**
- * Horses still waiting for the add-on when the add-on break closed (owner rule
- * October 25, 2026: every seated, funded Horse adds on). Counted, by how many,
+ * Horses drawn for the add-on (owner rule December 26, 2026: 80% at random)
+ * still waiting for it when the add-on break closed. Counted, by how many,
  * at the moment the persisted deadline ends the held-field pass; the alert
  * AddOnBreakLeftHorsesUnserved fires on any increase. Seeded at 0 so the series
  * exists before the first miss (anAlertCannotWaitForAFailureToExist).
