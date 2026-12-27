@@ -22,7 +22,6 @@ import {
   readyOffers,
   readyRewardCount,
   recordCampaignOpened,
-  recordDepositRequest,
   recordOfferTap,
   referLine,
   type ClubPromoReady,
@@ -358,7 +357,6 @@ export default function ClubPromotions({
       }}
       onOpened={() => recordCampaignOpened(clubId, c.id)}
       onText={() => {
-        recordDepositRequest(clubId, c.id);
         // A computer with no messages app does nothing at all with the link.
         if (c.contactPhone)
           setNotice(
