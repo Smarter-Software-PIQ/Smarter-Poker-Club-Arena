@@ -4,7 +4,7 @@
 -- @replaces-md5: public.fn_publish_club_roster(uuid)=b1430884f7546087ccb573778c77a096
 -- @replaces-md5: public.fn_publish_member_record_user(uuid)=a3d4041f2c9aa8c288a531e296b0bd04
 -- @replaces-md5: public.fn_publish_member_record_row()=ba43ce21b9e59680c981674fd0b2cc89
--- @live-proof: COALESCE(position('fn_publish_owner_wallet_snapshot' IN pg_get_functiondef(to_regprocedure('public.fn_publish_member_record_user(uuid)'))) = 0 AND position('fn_publish_owner_wallet_snapshot' IN pg_get_functiondef(to_regprocedure('public.fn_publish_member_record_row()'))) > 0 AND public.fn_private_record_transport_ready(), false)
+-- @live-proof: COALESCE(position('fn_publish_owner_wallet_snapshot' IN pg_get_functiondef(to_regprocedure('public.fn_publish_member_record_user(uuid)'))) = 0 AND position('fn_publish_owner_wallet_snapshot' IN pg_get_functiondef(to_regprocedure('public.fn_publish_member_record_row()'))) > 0 AND (NOT EXISTS (SELECT 1 FROM public.ca_private_record_transport_state WHERE singleton) OR public.fn_private_record_transport_ready()), false)
 --
 -- A BALANCE MESSAGE MEANS A BALANCE MOVED (2026-12-26).
 --
