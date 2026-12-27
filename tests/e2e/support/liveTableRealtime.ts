@@ -736,12 +736,24 @@ async function monitorTableConnection<T>(
     const classes = (await banner.getAttribute('class'))?.split(/\s+/) ?? [];
     return !classes.includes('table-conn-banner--connecting');
   }
+  const startedAt = Date.now();
+  async function describeBannerState(when: string): Promise<string> {
+    const elapsedMs = Date.now() - startedAt;
+    const text = (await banner.textContent().catch(() => null))?.trim() || 'connection banner';
+    const cls = (await banner.getAttribute('class').catch(() => null))?.trim() || '';
+    const online =
+      typeof page.evaluate === 'function'
+        ? await page.evaluate(() => navigator.onLine).catch(() => null)
+        : null;
+    const url = typeof page.url === 'function' ? page.url() : 'unknown';
+    const diag = `elapsedMs=${elapsedMs} online=${online} url=${url} class=${cls || 'none'}`;
+    return `${phase}: ${text} ${when} (${diag})`;
+  }
   let stopped = false;
   const monitor = (async (): Promise<never> => {
     while (!stopped) {
       if (await unexpectedBanner()) {
-        const text = (await banner.textContent().catch(() => null))?.trim() || 'connection banner';
-        throw new Error(`${phase}: ${text} became visible after its grace period`);
+        throw new Error(await describeBannerState('became visible after its grace period'));
       }
       await page.waitForTimeout(100);
     }
@@ -753,8 +765,9 @@ async function monitorTableConnection<T>(
     // Close the final 100ms polling interval: an operation and the banner can
     // settle in the same turn, with Promise.race choosing the operation first.
     if (await unexpectedBanner()) {
-      const text = (await banner.textContent().catch(() => null))?.trim() || 'connection banner';
-      throw new Error(`${phase}: ${text} became visible as the guarded operation completed`);
+      throw new Error(
+        await describeBannerState('became visible as the guarded operation completed')
+      );
     }
     return result;
   } finally {
