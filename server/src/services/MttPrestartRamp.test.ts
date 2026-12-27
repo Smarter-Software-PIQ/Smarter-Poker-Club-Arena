@@ -70,20 +70,21 @@ function replay(isFree = false, over: Record<string, unknown> = {}) {
   return { current, counts };
 }
 
-describe('paid MTTs build a small field from an hour before start', () => {
-  it('opens the ordinary window at T-60, not T-10', () => {
-    expect(MTT_PRESTART_RAMP_MS).toBe(HOUR);
-    expect(mtt(HOUR + 1)).toBe(0);
-    expect(mtt(2 * HOUR)).toBe(0);
-    expect(mtt(HOUR)).toBeGreaterThanOrEqual(3);
-    expect(mtt(HOUR)).toBeLessThanOrEqual(7);
+describe('paid MTTs build a small field from eight hours before start', () => {
+  it('opens the ordinary window at T-8h', () => {
+    expect(MTT_PRESTART_RAMP_MS).toBe(8 * HOUR);
+    expect(mtt(8 * HOUR + 1)).toBe(0);
+    expect(mtt(9 * HOUR)).toBe(0);
+    expect(mtt(8 * HOUR)).toBeGreaterThanOrEqual(3);
+    expect(mtt(8 * HOUR)).toBeLessThanOrEqual(7);
+    expect(mtt(4 * HOUR)).toBeGreaterThan(0);
     expect(mtt(30 * MIN)).toBeGreaterThan(0);
     expect(mtt(11 * MIN)).toBeGreaterThan(0);
   });
 
   it('trickles progressively closer to start instead of buying a hundred seats', () => {
-    const opening = curveAt(HOUR);
-    const halfway = curveAt(30 * MIN);
+    const opening = curveAt(8 * HOUR);
+    const halfway = curveAt(4 * HOUR);
     const closing = curveAt(1);
     expect(opening).toBeGreaterThanOrEqual(3);
     expect(opening).toBeLessThanOrEqual(7);
@@ -92,7 +93,7 @@ describe('paid MTTs build a small field from an hour before start', () => {
     expect(closing).toBeGreaterThanOrEqual(32);
     expect(closing).toBeLessThanOrEqual(48);
     let previous = 0;
-    for (let minute = 60; minute > 0; minute--) {
+    for (let minute = 480; minute > 0; minute -= 8) {
       const next = curveAt(minute * MIN);
       expect(next).toBeGreaterThanOrEqual(previous);
       previous = next;
@@ -118,12 +119,43 @@ describe('paid MTTs build a small field from an hour before start', () => {
   it('does not mistake a zero net prize share for a free entry', () => {
     expect(
       mttPrestartHorseTarget({
-        msUntilStart: 2 * HOUR,
+        msUntilStart: 9 * HOUR,
         maxPlayers: null,
         variant: 'bounty',
         guaranteedPrize: 500,
         buyInPrizeShare: 0,
         isFree: false,
+      })
+    ).toBe(0);
+  });
+
+  it('adds direct buy-ins alongside satellite qualifiers even when satellite count exceeds the curve', () => {
+    const target = mttPrestartHorseTarget({
+      msUntilStart: 2 * HOUR,
+      maxPlayers: null,
+      variant: 'freezeout',
+      currentPlayers: 298,
+      satelliteQualifiers: 298,
+    });
+    expect(target).toBeGreaterThan(298);
+    expect(target).toBeLessThanOrEqual(298 + MTT_PRESTART_MAX_STEP);
+    // Respects finite capacity (leaves at least 1 seat for a human) even with satellite qualifiers.
+    expect(
+      mttPrestartHorseTarget({
+        msUntilStart: 2 * HOUR,
+        maxPlayers: 300,
+        variant: 'freezeout',
+        currentPlayers: 298,
+        satelliteQualifiers: 298,
+      })
+    ).toBe(299);
+    expect(
+      mttPrestartHorseTarget({
+        msUntilStart: 2 * HOUR,
+        maxPlayers: 299,
+        variant: 'freezeout',
+        currentPlayers: 298,
+        satelliteQualifiers: 298,
       })
     ).toBe(0);
   });
@@ -137,10 +169,10 @@ describe('free entry MTTs build hours ahead', () => {
   it('uses a separate day-long horizon and is populated hours from start', () => {
     expect(MTT_FREEROLL_PRESTART_RAMP_MS).toBe(24 * HOUR);
     expect(mtt(24 * HOUR + 1, null, true)).toBe(0);
-    for (const remaining of [24 * HOUR, 4 * HOUR, 2 * HOUR]) {
+    for (const remaining of [24 * HOUR, 12 * HOUR, 9 * HOUR]) {
       expect(mtt(remaining, null, true)).toBeGreaterThan(0);
     }
-    expect(mtt(4 * HOUR, null, false)).toBe(0);
+    expect(mtt(9 * HOUR, null, false)).toBe(0);
   });
 
   it('keeps the free field increasing through the hours before start', () => {

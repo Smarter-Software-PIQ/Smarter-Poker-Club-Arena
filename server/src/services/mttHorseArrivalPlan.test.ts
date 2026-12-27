@@ -90,7 +90,7 @@ describe('varied prestart fields and arrivals throughout late registration', () 
     }
     expect(mttPrestartPlan(48, 1, 'capped')).toBe(0);
   });
-  it('shows only a handful an hour ahead and no hundred-player regular opening field', () => {
+  it('shows only a handful eight hours ahead and no hundred-player regular opening field', () => {
     const base = {
       tournamentId: 'regular-billion-guarantee',
       maxPlayers: null,
@@ -100,7 +100,7 @@ describe('varied prestart fields and arrivals throughout late registration', () 
       buyInPrizeShare: 2.5,
       currentPlayers: 0,
     };
-    const opening = mttPrestartHorseTarget({ ...base, msUntilStart: 60 * MIN });
+    const opening = mttPrestartHorseTarget({ ...base, msUntilStart: 8 * 60 * MIN });
     expect(opening).toBeGreaterThanOrEqual(3);
     expect(opening).toBeLessThanOrEqual(7);
     expect(beforeStart(1_000_000, 2.5)).toBeLessThanOrEqual(48);
@@ -109,7 +109,7 @@ describe('varied prestart fields and arrivals throughout late registration', () 
         ...base,
         isFree: true,
         buyInPrizeShare: 0,
-        msUntilStart: 3 * 60 * MIN,
+        msUntilStart: 12 * 60 * MIN,
       })
     ).toBeGreaterThan(0);
   });
@@ -239,7 +239,7 @@ describe('varied prestart fields and arrivals throughout late registration', () 
     expect(
       mttPrestartHorseTarget({
         tournamentId: 'closed',
-        msUntilStart: 61 * MIN,
+        msUntilStart: 8 * 60 * MIN + 1,
         maxPlayers: null,
         format_contract: 'mtt-v2',
         variant: 'freezeout',
