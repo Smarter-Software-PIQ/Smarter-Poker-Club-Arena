@@ -21,6 +21,7 @@ import { IS_NATIVE_BUILD } from './appBase';
 import { reportError } from '../utils/errorReporter';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { titleCase } from '../utils/titleCase';
+import { uuid } from '../utils/uuid';
 
 export const EARN_DIAMONDS_FEED_PATH = '/api/offerwall/feed';
 export const OFFERWALL_LAUNCH_PATH = '/api/offerwall/launch';
@@ -38,6 +39,9 @@ const APPLE_STORE_HOSTS = new Set(['apps.apple.com', 'itunes.apple.com']);
 const INTERNAL_HOSTS = new Set(['smarter.poker', 'www.smarter.poker']);
 const FEATURED_SURVEY_TITLE = /smarter\.?poker\s+player\s+survey/i;
 const LOCAL_STARTED_STORAGE_PREFIX = 'smarter_kings_started_micro_tasks:';
+/** First-party Micro Tasks device id. World Hub reads it as X-Sp-Device. */
+export const MICRO_TASK_DEVICE_STORAGE_KEY = 'sp-mt-device';
+export const MICRO_TASK_FRAUD_BLOCKED = 'micro_task_fraud_blocked';
 const LOCAL_SAVED_STORAGE_PREFIX = 'sp_micro_tasks_saved_';
 const LOCAL_SAVED_PENDING_PREFIX = 'sp_micro_tasks_saved_pending_';
 const LOCAL_COMPLETED_SNAPSHOT_PREFIX = 'sp_micro_tasks_completed_snapshot_';
@@ -1718,6 +1722,39 @@ export async function sendPendingSaves(
   return refused;
 }
 
+/** Held for this page when storage cannot keep the id. */
+let microTaskDeviceMemory = '';
+
+/** Create the first-party Micro Tasks device id once, then reuse it. */
+function microTaskDeviceId(): string {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const held = text(window.localStorage.getItem(MICRO_TASK_DEVICE_STORAGE_KEY));
+      if (held) {
+        microTaskDeviceMemory = held;
+        return held;
+      }
+      const created = uuid();
+      window.localStorage.setItem(MICRO_TASK_DEVICE_STORAGE_KEY, created);
+      microTaskDeviceMemory = created;
+      return created;
+    }
+  } catch {
+    // Private mode can refuse storage; still send an id for this page.
+  }
+  if (!microTaskDeviceMemory) microTaskDeviceMemory = uuid();
+  return microTaskDeviceMemory;
+}
+
+/** Headers World Hub reads on Micro Tasks start and launch. */
+function microTaskFraudHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'X-Sp-Device': microTaskDeviceId() };
+  if (typeof navigator !== 'undefined' && navigator.webdriver === true) {
+    headers['X-Sp-Webdriver'] = '1';
+  }
+  return headers;
+}
+
 /** A request that is never waited on forever, so a slow network ends in Try Again. */
 function waitedFetch(fetchImpl: typeof fetch, path: string, init: RequestInit): Promise<Response> {
   return runWithRequestDeadline((signal) => fetchImpl(path, { ...init, signal }), {
@@ -2314,7 +2351,7 @@ export async function recordMicroTaskStart(
   offer: EarnOffer,
   token: string,
   fetchImpl: typeof fetch = fetch
-): Promise<{ ok: boolean; ended?: string }> {
+): Promise<{ ok: boolean; ended?: string; blocked?: string }> {
   try {
     const response = await waitedFetch(fetchImpl, OFFERWALL_ACTIVITY_PATH, {
       method: 'POST',
@@ -2322,6 +2359,7 @@ export async function recordMicroTaskStart(
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
+        ...microTaskFraudHeaders(),
       },
       body: JSON.stringify({
         provider: offer.provider,
@@ -2336,9 +2374,20 @@ export async function recordMicroTaskStart(
     });
     if (response.ok) return { ok: true };
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    return taskHasEnded(response, payload)
-      ? { ok: false, ended: text(payload.error) || TASK_ENDED }
-      : { ok: false };
+    if (taskHasEnded(response, payload)) {
+      return { ok: false, ended: text(payload.error) || TASK_ENDED };
+    }
+    if (response.status === 403 && payload.code === MICRO_TASK_FRAUD_BLOCKED) {
+      const said = text(payload.error);
+      return {
+        ok: false,
+        blocked:
+          said && !/^[A-Z0-9_]+$/i.test(said)
+            ? said
+            : 'This Micro Task Is Unavailable For Your Account.',
+      };
+    }
+    return { ok: false };
   } catch {
     // Our own survey opens without it. A partner's task does not (launchPartnerMicroTask).
     return { ok: false };
@@ -2395,6 +2444,7 @@ export async function launchPartnerMicroTask(
   const start = async (): Promise<PartnerLaunchOutcome | null> => {
     const answer = token ? await recordMicroTaskStart(offer, token, fetchImpl) : { ok: false };
     if ('ended' in answer && answer.ended) return ended(answer.ended);
+    if ('blocked' in answer && answer.blocked) return refused(answer.blocked, false);
     if (!answer.ok) return refused('');
     if (!offer.featured) rememberStartedMicroTask(offer, resolvedUserId);
     return null;
@@ -2442,7 +2492,11 @@ export async function launchPartnerMicroTask(
     const response = await waitedFetch(fetchImpl, buildOfferLaunchPath(offer), {
       method: 'GET',
       credentials: 'same-origin',
-      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...microTaskFraudHeaders(),
+      },
       signal: opts.signal,
     });
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
