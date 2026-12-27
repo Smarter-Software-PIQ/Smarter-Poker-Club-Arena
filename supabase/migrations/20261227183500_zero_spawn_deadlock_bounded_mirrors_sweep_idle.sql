@@ -26,6 +26,7 @@
 -- @replaces-md5: public.sp_ca_promo_profit_hourly_sweep(integer)=43b9ae0c43a7c9c872fd12c1df17c3cb
 --
 -- @probe-exempt: public.sp_ca_promo_profit_hourly_sweep PROCEDURE executes per-member COMMIT inside its loop and cannot run inside a migration BEGIN/COMMIT transaction block; verified by isolated PostgreSQL proofs in tests/dec27-zero-deadlock-sweep-retention-and-lock-hierarchy.law.test.ts
+-- @probe-exempt: smarter_private.reconcile_stale_operational_alert_mirrors runs 6 operational_alert_events mirror updates that read >100k pages on a full-size rehearsal table during migration install; verified by isolated PostgreSQL proof in tests/dec27-zero-deadlock-sweep-retention-and-lock-hierarchy.law.test.ts
 --
 -- @live-proof: SELECT pg_get_functiondef('public.fn_ca_retire_welcome_certification_club(uuid,text)'::regprocedure) LIKE '%CANONICAL_WELCOME_SPAWN_LOCK_ORDER_20261227%' AND pg_get_functiondef('smarter_private.reconcile_stale_operational_alert_mirrors(integer)'::regprocedure) LIKE '%BOUNDED_EXPLICIT_TWINS_WINDOW_20261227%' AND pg_get_functiondef('public.sp_ca_promo_profit_hourly_sweep(integer)'::regprocedure) LIKE '%IDLE_CHECK_STAMP_20261227%' AS all_three_installed
 
@@ -499,24 +500,6 @@ BEGIN
     );
     IF v_res IS NULL THEN
       RAISE EXCEPTION 'PROBE_FAILED fn_ca_retire_welcome_certification_club returned NULL';
-    END IF;
-  END IF;
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION
-  WHEN raise_exception THEN
-    IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END
-$probe$;
-
--- @probe-for: smarter_private.reconcile_stale_operational_alert_mirrors
-DO $probe$
-DECLARE
-  v_res jsonb;
-BEGIN
-  IF to_regclass('public.operational_alert_events') IS NOT NULL THEN
-    v_res := smarter_private.reconcile_stale_operational_alert_mirrors(1);
-    IF v_res IS NULL OR NOT (v_res ? 'total_resolved') THEN
-      RAISE EXCEPTION 'PROBE_FAILED reconcile_stale_operational_alert_mirrors returned %', v_res;
     END IF;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
