@@ -68,6 +68,15 @@ function classifyPython(texts: string[]): boolean[] {
 }
 
 const NON_ENGINE_CASES: Record<string, string> = {
+  'an alert is given its class, and the file proves it': `
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+INSERT INTO smarter_private.reliability_alert_classes (priority, alertname_pattern, incident_class)
+SELECT 100, 'SomethingNew', 'table_liveness'
+ WHERE NOT EXISTS (SELECT 1 FROM smarter_private.reliability_alert_classes WHERE alertname_pattern = 'SomethingNew');
+DO $prove$ BEGIN PERFORM smarter_private.reliability_classify('alertmanager', 'SomethingNew', 'warning', false); END $prove$;
+COMMIT;
+`,
   'Home Games review stars + recap function + probe': `
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -151,6 +160,12 @@ COMMIT;
 const ENGINE_OR_AMBIGUOUS_CASES: Record<string, string> = {
   'generic SELECT 1': 'BEGIN;\nSELECT 1;\nCOMMIT;\n',
   'standalone DO block': 'DO $$ BEGIN PERFORM 1; END $$;',
+  'an alert class beside a change to how alerts are taken in': `
+BEGIN;
+INSERT INTO smarter_private.reliability_alert_classes (priority) VALUES (1);
+CREATE OR REPLACE FUNCTION smarter_private.reliability_classify(p text) RETURNS text LANGUAGE sql AS $$ SELECT p $$;
+COMMIT;
+`,
   'alters tournaments': 'ALTER TABLE public.tournaments ADD COLUMN IF NOT EXISTS note TEXT;',
   'alters hand_history': 'CREATE INDEX IF NOT EXISTS idx_hh ON public.hand_history (created_at);',
   'alters clubs': 'ALTER TABLE public.clubs ADD COLUMN IF NOT EXISTS badge TEXT;',

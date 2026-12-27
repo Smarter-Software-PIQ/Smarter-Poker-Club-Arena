@@ -8,11 +8,13 @@
  * ca_hand_gap_watch_history. It is printed on the engine cutover log and turns
  * the run red when the new engine is clearly worse. It changes nothing.
  *
- * Usage: PGDATABASE=<url> late-hands-after-swap.mjs <engine sha>
+ * Usage: late-hands-after-swap.mjs --due <engine sha> < cutover-log-comments.json
+ *          prints true when this swap has dealt long enough and has no reading yet
+ *        PGDATABASE=<url> late-hands-after-swap.mjs <engine sha>
  * Exit: 0 fine, 1 worse, 3 could not tell.
  */
 import { spawnSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { scoreboardConnectionEnvironment } from '../horse-human-scoreboard.mjs';
 
@@ -41,10 +43,21 @@ SELECT json_build_object('swappedAt', (SELECT at FROM swap),
 const share = (r) => (r && r.hands > 0 ? r.late / r.hands : 0);
 const percent = (r) => `${(share(r) * 100).toFixed(1)}%`;
 
-/** The last window read ends 40 minutes after the first hand and is written a minute later. */
-export function msUntilReadable(swappedAt, now = Date.now()) {
-  const at = Date.parse(swappedAt ?? '');
-  return Number.isFinite(at) ? Math.max(0, at + 42 * 60_000 - now) : 0;
+const heading = (sha) => `Late hands after the swap to \`${sha.slice(0, 12)}\`:`;
+
+/**
+ * The last window read ends 40 minutes after the first hand and is written a
+ * minute later; the first hand comes within two minutes of the seal. The windows
+ * are read from history, so a later reading says the same thing.
+ */
+export function isDue(sha, comments, now = Date.now()) {
+  const written = (comments ?? []).filter((c) => typeof c?.body === 'string');
+  if (written.some((c) => c.body.startsWith(heading(sha)))) return false;
+  const sealed = written.filter(
+    (c) => /^Result: SEALED\b/m.test(c.body) && c.body.includes(`Sealed SHA: \`${sha}\``)
+  );
+  const at = Math.max(...sealed.map((c) => Date.parse(c.created_at)));
+  return Number.isFinite(at) && now - at >= 45 * 60_000;
 }
 
 export function compare(reading) {
@@ -82,6 +95,10 @@ export function compare(reading) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv[2] === '--due') {
+    console.log(isDue(process.argv[3] ?? '', JSON.parse(readFileSync(0, 'utf8'))));
+    process.exit(0);
+  }
   const sha = process.argv[2] ?? '';
   let result = { verdict: 'could_not_tell', lines: ['The database could not be read.'] };
   if (!/^[0-9a-f]{40}$/.test(sha)) result.lines = ['No engine build was named.'];
@@ -101,8 +118,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       return JSON.parse(run.stdout);
     };
     try {
-      const wait = msUntilReadable(read().swappedAt);
-      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
       result = compare(read());
     } catch {
       /* the answer above stands: could not tell */
@@ -111,11 +126,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const words = { fine: 'no change', worse: 'WORSE', could_not_tell: 'could not tell' }[
     result.verdict
   ];
-  const text = [
-    `Late hands after the swap to \`${sha.slice(0, 12)}\`: ${words}`,
-    '',
-    ...result.lines.map((l) => `- ${l}`),
-  ].join('\n');
+  const text = [`${heading(sha)} ${words}`, '', ...result.lines.map((l) => `- ${l}`)].join('\n');
   console.log(text);
   if (process.env.GITHUB_OUTPUT)
     appendFileSync(process.env.GITHUB_OUTPUT, `text<<END_TEXT\n${text}\nEND_TEXT\n`);

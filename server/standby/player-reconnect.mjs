@@ -219,7 +219,11 @@ export async function observe({
         finish(error);
       }
     };
-    socket.onerror = () => finish(Error('Backup table socket error'));
+    // The predecessor's connection is meant to die once its seat is seen, and Node 24
+    // reports that as an error just before the close. The close is the answer then.
+    socket.onerror = () => {
+      if (!(predecessor && proved)) finish(Error('Backup table socket error'));
+    };
     socket.onclose = () => {
       clearTimeout(timer);
       seatSeen();

@@ -342,14 +342,18 @@ export default function LeaderboardPage() {
   const [countdownNow, setCountdownNow] = useState(() => Date.now());
   const [pulsedUserIds, setPulsedUserIds] = useState<Set<string>>(() => new Set());
   const previousValuesRef = useRef<Map<string, number>>(new Map());
+  const previousValuesContextRef = useRef<string>('');
   const virtuosoRef = useRef<VirtuosoHandle | null>(null);
   const urlInitAppliedRef = useRef(false);
 
-  // Honor shared deep-link query params (?period=...&metric=...&tab=...) on initial arrival.
+  // Honor shared deep-link query params (?scope=...&period=...&metric=...&tab=...) on initial arrival.
   useEffect(() => {
     if (urlInitAppliedRef.current) return;
     urlInitAppliedRef.current = true;
     const params = new URLSearchParams(location.search);
+    if (params.get('scope') === 'global') {
+      setScope('global');
+    }
     const urlPeriod = params.get('period') as LeaderboardPeriod | null;
     if (urlPeriod && PERIOD_OPTIONS.some((opt) => opt.value === urlPeriod)) {
       setPeriod(urlPeriod);
@@ -366,8 +370,18 @@ export default function LeaderboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Pulse rows whose real value changed on a live poll or HAND_COMPLETED refresh.
+  // Pulse rows whose real value changed on a live poll or HAND_COMPLETED refresh
+  // within the same board context (never false-pulse on club/period/metric switches).
   useEffect(() => {
+    const contextKey = `${scope}:${selectedClubId || ''}:${period}:${metric}:${periodOffset}`;
+    if (previousValuesContextRef.current !== contextKey) {
+      previousValuesContextRef.current = contextKey;
+      const seeded = new Map<string, number>();
+      for (const entry of entries) seeded.set(entry.userId, entry.value);
+      previousValuesRef.current = seeded;
+      setPulsedUserIds((curr) => (curr.size > 0 ? new Set() : curr));
+      return;
+    }
     if (entries.length === 0) return;
     const prev = previousValuesRef.current;
     const changed = new Set<string>();
@@ -387,7 +401,7 @@ export default function LeaderboardPage() {
       const timer = setTimeout(() => setPulsedUserIds(new Set()), 1400);
       return () => clearTimeout(timer);
     }
-  }, [entries]);
+  }, [entries, scope, selectedClubId, period, metric, periodOffset]);
 
   useEffect(() => {
     const id = setInterval(() => setCountdownNow(Date.now()), 60000);
@@ -1302,9 +1316,12 @@ export default function LeaderboardPage() {
 
   const filteredTournamentStats = useMemo(() => {
     if (!normalizedSearch) return tournamentStats;
-    return tournamentStats.filter((stat) =>
-      leaderboardDisplayName(stat.username).toLowerCase().includes(normalizedSearch)
-    );
+    const rankDigits = normalizedSearch.replace(/^#/, '');
+    const isRankSearch = /^\d+$/.test(rankDigits);
+    return tournamentStats.filter((stat, idx) => {
+      if (isRankSearch && String(idx + 1) === rankDigits) return true;
+      return leaderboardDisplayName(stat.username).toLowerCase().includes(normalizedSearch);
+    });
   }, [tournamentStats, normalizedSearch]);
 
   const leaderPositiveValue = useMemo(() => {
@@ -1402,51 +1419,67 @@ export default function LeaderboardPage() {
     const displayName = leaderboardDisplayName(entry.username);
     const barPct = computeRowBarPercent(entry, metric, leaderPositiveValue);
     const isPulsed = pulsedUserIds.has(entry.userId);
+    const paidCutoffRank =
+      !normalizedSearch && scope === 'my-clubs' && activePrizes.length > 0
+        ? activePrizes.length
+        : 0;
+    const showPaidCutoffAfter =
+      paidCutoffRank >= 1 &&
+      paidCutoffRank < 3 &&
+      entry.rank === paidCutoffRank &&
+      filteredEntries.length > paidCutoffRank;
     return (
-      <div
-        className={`podium-place podium-rank-${entry.rank} ${entry.userId === user?.id ? 'current-user' : ''} ${isPulsed ? 'is-value-pulsed' : ''}`}
-        data-rank={entry.rank}
-        onClick={() => navigate(`/profile/${entry.userId}`)}
-        onKeyDown={rowKeyActivate(entry.userId)}
-        role="button"
-        tabIndex={0}
-        aria-label={`${getRankLabel(entry.rank)}, ${displayName}, ${formatValue(entry.value, metric)}`}
-      >
-        <span className="entry-rank">
-          <RankShield rank={entry.rank} label={String(entry.rank)} size="row" />
-        </span>
-        <div className="entry-avatar">
-          <PlayerAvatar
-            src={getAvatarWithFallback(entry.avatar, entry.userId, displayName, 36)}
-            name={displayName}
-            size="sm"
-            level={entry.level || 1}
-            showPresence={false}
-            showLevelBadge={false}
-            showVipRing={false}
-          />
-        </div>
-        <div className="entry-info">
-          <span className="entry-name">
-            {noteMark(entry.userId)}
-            {displayName}
-            {entry.isVIP && <span className="entry-vip-tag">VIP</span>}
+      <>
+        <div
+          className={`podium-place podium-rank-${entry.rank} ${entry.userId === user?.id ? 'current-user' : ''} ${isPulsed ? 'is-value-pulsed' : ''}`}
+          data-rank={entry.rank}
+          onClick={() => navigate(`/profile/${entry.userId}`)}
+          onKeyDown={rowKeyActivate(entry.userId)}
+          role="button"
+          tabIndex={0}
+          aria-label={`${getRankLabel(entry.rank)}, ${displayName}, ${formatValue(entry.value, metric)}`}
+        >
+          <span className="entry-rank">
+            <RankShield rank={entry.rank} label={String(entry.rank)} size="row" />
           </span>
-          {renderRowContext(entry)}
-        </div>
-        <div className="entry-rate" aria-hidden="true">
-          <div className="lb-rate-track">
-            <div className="lb-rate-fill" style={{ width: barWidth(barPct) }} />
+          <div className="entry-avatar">
+            <PlayerAvatar
+              src={getAvatarWithFallback(entry.avatar, entry.userId, displayName, 36)}
+              name={displayName}
+              size="sm"
+              level={entry.level || 1}
+              showPresence={false}
+              showLevelBadge={false}
+              showVipRing={false}
+            />
           </div>
-          <span className="lb-rate-pct">{barPct}%</span>
+          <div className="entry-info">
+            <span className="entry-name">
+              {noteMark(entry.userId)}
+              {displayName}
+              {entry.isVIP && <span className="entry-vip-tag">VIP</span>}
+            </span>
+            {renderRowContext(entry)}
+          </div>
+          <div className="entry-rate" aria-hidden="true">
+            <div className="lb-rate-track">
+              <div className="lb-rate-fill" style={{ width: barWidth(barPct) }} />
+            </div>
+            <span className="lb-rate-pct">{barPct}%</span>
+          </div>
+          <div className={`entry-value ${entry.value >= 0 ? 'positive' : 'negative'}`}>
+            <span className="entry-value-main">
+              {metric === 'profit' && entry.value > 0 ? '+' : ''}
+              {formatValue(entry.value, metric)}
+            </span>
+          </div>
         </div>
-        <div className={`entry-value ${entry.value >= 0 ? 'positive' : 'negative'}`}>
-          <span className="entry-value-main">
-            {metric === 'profit' && entry.value > 0 ? '+' : ''}
-            {formatValue(entry.value, metric)}
-          </span>
-        </div>
-      </div>
+        {showPaidCutoffAfter && (
+          <div className="lb-paid-cutoff" role="separator">
+            <span>Prize Cutoff · Top {paidCutoffRank} Paid</span>
+          </div>
+        )}
+      </>
     );
   };
 
@@ -1557,9 +1590,16 @@ export default function LeaderboardPage() {
   const shareMyStanding = async () => {
     haptic('light');
     const params = new URLSearchParams();
-    if (scope === 'my-clubs' && selectedClubCode) params.set(CLUB_CONTEXT_PARAM, selectedClubCode);
+    if (scope === 'global') {
+      params.set('scope', 'global');
+    } else if (selectedClubCode) {
+      params.set(CLUB_CONTEXT_PARAM, selectedClubCode);
+    }
     params.set('period', period);
     params.set('metric', metric);
+    if (activeTab === 'tournaments') {
+      params.set('tab', 'tournaments');
+    }
     const shareUrl = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
     const summary = userRank
       ? `${selectedClubDisplayName || 'Club Arena'} Leaderboard · Rank #${userRank.rank} / ${userRank.total.toLocaleString('en-US')} (${formatValue(userRank.value, metric)})`
@@ -1680,7 +1720,9 @@ export default function LeaderboardPage() {
         ? activePrizes.length
         : 0;
     const showPaidCutoffAfter =
-      paidCutoffRank > 3 && entry.rank === paidCutoffRank && index < rest.length - 1;
+      paidCutoffRank > 0 &&
+      entry.rank === paidCutoffRank &&
+      (paidCutoffRank > 3 ? index < rest.length - 1 : entry.rank < filteredEntries.length);
     return (
       <React.Fragment key={entry.userId}>
         <div
@@ -2062,14 +2104,19 @@ export default function LeaderboardPage() {
                   className="lb-search-input"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  onFocus={() => setSearchFocused(true)}
+                  onFocus={() => {
+                    setSearchFocused(true);
+                    setPrizeDrawerOpen(false);
+                  }}
                   onBlur={() => setSearchFocused(false)}
                   placeholder="Search Players Or #Rank..."
                   aria-label="Search Players"
                 />
                 {normalizedSearch && (
                   <span className="lb-search-count" aria-live="polite">
-                    {filteredEntries.length} Of {entries.length}
+                    {activeTab === 'tournaments'
+                      ? `${filteredTournamentStats.length} Of ${tournamentStats.length}`
+                      : `${filteredEntries.length} Of ${entries.length}`}
                   </span>
                 )}
                 {searchQuery && (

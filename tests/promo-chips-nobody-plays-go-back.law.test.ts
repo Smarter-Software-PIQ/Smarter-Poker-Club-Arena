@@ -209,7 +209,7 @@ describe('what a deposit changes is said once', () => {
     expect(told('ud')).toEqual([]);
   });
 
-  it('near the 10x limit, with the 100 that ends it', () => {
+  it('near the promo cashout limit, with the 100 that ends it', () => {
     now.play(`select l_new('near'); select l_promo('near',10); select l_played('near', interval '1 hour');
       update club_members set chip_balance=85 where user_id=lu('near');`);
     job();

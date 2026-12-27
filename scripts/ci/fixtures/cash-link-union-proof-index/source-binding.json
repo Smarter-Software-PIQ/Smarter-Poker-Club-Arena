@@ -16,7 +16,7 @@
     "scripts/ci/contract-index-recovery.mjs": "f348be2a919456e08ec9293bfc0f36b6af0be254588d379bfd3cca297e55bd7c",
     "scripts/ci/contract-index-recovery.test.mjs": "c53fc37a65024389e0b03f88565648200bf385f75804593c25faede0c349b6ea",
     "scripts/ci/apply-recorded-migration.mjs": "d24601a05f8e15cec794503edf49caf14427a840d6511272c4cdeca1a7ba01be",
-    ".github/workflows/apply-merged-migration.yml": "ed6c7b4df2c4cb404475d7498f83073bf7ed407bc2a0cb260617c0ebc36d2f33",
+    ".github/workflows/apply-merged-migration.yml": "819fd5fcc9db220587edb0d4b31abeaff36e465dc60935aa2af73681a9bc7f38",
     "docs/changelog/2026-10-28-cash-selector-bounded-build-recovery.md": "30ec99aca57f738f841167aefca2c47c8c68cda088f7b6189b3e46e532137f1e",
     "scripts/ci/fixtures/cash-link-union-proof-index/actual-function-cold-plans.py": "31974fb62fbb677047a80686903e6c96f8f11db1a64c8bc0daccb5242c17ac7d"
   },
@@ -353,5 +353,18 @@
     "after": "d24601a05f8e15cec794503edf49caf14427a840d6511272c4cdeca1a7ba01be",
     "review": "Reviewed exact 9-line diff. apply-recorded-migration.mjs imports isNonEngineMigration from ./non-engine-migration.mjs and passes nonEngine: isNonEngineMigration(sql) into both releaseFreezeAdmission() calls so verified non-engine migrations (Home Games, Referrals, Promo Notices, Daily Digest, Hub UI, Wave B-2, O33) install without waiting for 3-hourly engine cutover holds or the 23:45-04:15 nightly release schema freeze. Engine-affecting migrations, :50-:03 break-window refusal, budgets, recovery, transaction, ledger insert and live-proof logic are byte-identical. Law: tests/non-engine-migrations-skip-engine-cutover-wait.law.test.ts. No financial, native-fixture or production qualification is restamped or claimed.",
     "reason": "Owner direction 2026-12-22: only upgrades and fixes that directly affect the poker engine wait for engine cutovers; non-engine items push, merge, install and publish in order as ready."
+  },
+  "aDatabaseInstallAsksForItsCodeTwice_20261226": {
+    "reason": "Reviewed exact diff: apply-merged-migration.yml gains git's low-speed floor in its environment, and each of its three checkouts gains a three-minute limit and an identical second try that runs only when the first did not finish; the two five-minute jobs gain eight minutes. No install, database, permission, trigger or concurrency line changes.",
+    "changes": [
+      {
+        "path": ".github/workflows/apply-merged-migration.yml",
+        "kind": "sha256",
+        "previous": "ed6c7b4df2c4cb404475d7498f83073bf7ed407bc2a0cb260617c0ebc36d2f33",
+        "current": "819fd5fcc9db220587edb0d4b31abeaff36e465dc60935aa2af73681a9bc7f38"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
   }
 }

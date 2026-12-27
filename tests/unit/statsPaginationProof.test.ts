@@ -8,6 +8,7 @@ import {
   readStatsClientPin,
   STATS_PAGINATION_TITLE,
 } from '../../scripts/ci/stats-pagination-proof.mjs';
+import { checkedOutOnce } from '../support/checkoutTwice';
 
 const sha = 'a'.repeat(40);
 const urls = [
@@ -280,8 +281,8 @@ describe('closed exact published Stats pagination proof', () => {
     expect(() => verify(report(), pin(), pin(), { verified: false })).toThrow();
   });
   it('wires one bounded zero-retry case with isolated setup and actual always-cleanup', () => {
-    const workflow = parse(
-      readFileSync(resolve(__dirname, '../../.github/workflows/post-deploy-e2e.yml'), 'utf8')
+    const workflow = checkedOutOnce(
+      parse(readFileSync(resolve(__dirname, '../../.github/workflows/post-deploy-e2e.yml'), 'utf8'))
     );
     const job = workflow.jobs['stats-pagination-proof'];
     expect(workflow.on.repository_dispatch.types).toContain('run-stats-pagination-proof');
