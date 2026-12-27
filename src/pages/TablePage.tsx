@@ -13660,12 +13660,20 @@ function LiveTablePage({
               purchaseContext.active &&
               tournamentPurchaseContextRef.current === purchaseContext &&
               rebuyPromptTokenRef.current === promptToken;
-            hold.deadline = setTimeout(async () => {
+            hold.deadline = setTimeout(async function unanswered() {
               if (!isCurrentPurchase()) return;
               bustHoldRef.current.deadline = null;
               // Submitted/unknown purchases keep their exact receipt recovery.
               // No later timeout may decline them or replay the deferred exit.
               if (rebuyProcessingRef.current || rebuyPurchasePendingRef.current) return;
+              // The server holds this offer over an engine break and asks again
+              // when play resumes (2026-12-27); two minutes of a break is not a no.
+              const pause = maintenanceBreakRef.current;
+              if (pause.active) {
+                const resumesInMs = Math.max(0, (pause.breakEndsAtMs ?? 0) - serverNow());
+                bustHoldRef.current.deadline = setTimeout(unanswered, resumesInMs + 30_000);
+                return;
+              }
               // Unanswered for two minutes is a decline. Close the prompt and
               // tell the server, exactly as the Cancel button would.
               if (tableId) {

@@ -248,6 +248,14 @@ describe('MultiTournamentStormSoak (Wave 5B production-sized EventDatabaseBulkhe
           () => ({ data: { open: true }, error: null })
         );
       }
+      if (name === 'fn_ca_rebuy_field_depth') {
+        return throughBulkhead(
+          eventId,
+          'https://db.invalid/rest/v1/rpc/fn_ca_rebuy_field_depth',
+          10,
+          () => ({ data: { players_left: 500, entries: 1000, paid_places: 100 }, error: null })
+        );
+      }
       if (name === 'fn_decline_tournament_rebuy') {
         return throughBulkhead(
           eventId,
@@ -313,7 +321,7 @@ describe('MultiTournamentStormSoak (Wave 5B production-sized EventDatabaseBulkhe
       const timings = new Map(
         batchSlice.map((u) => [
           u,
-          { handNumber: BUST_HAND, bustAtMs: nowMs - 20_000, promptUntilMs: nowMs + 60_000 },
+          { handNumber: BUST_HAND, bustAtMs: nowMs - 20_000, promptUntilMs: nowMs + 10_000 },
         ])
       );
       const startedAt = Date.now();
