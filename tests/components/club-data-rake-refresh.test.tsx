@@ -401,8 +401,8 @@ it('does not amplify failed rake reads through successful ledger invalidations',
   });
   // Noon in Pacific time. The two minutes below once ran past midnight there (11:59 PM,
   // December 25, 2026): a new day is a new period, and the page rightly read it.
-  // The UTC date can already be tomorrow. Use the snapshot's Pacific day.
-  vi.setSystemTime(new Date(`${TEST_END_DATE}T20:00:00Z`));
+  // After UTC midnight, the fixture's Pacific reporting date can still be yesterday.
+  vi.setSystemTime(new Date(TEST_END_DATE + 'T20:00:00Z'));
   render(<ClubDataPage />);
   await screen.findByText('Shark Table One');
   fireEvent.click(screen.getByRole('button', { name: 'Report Tools', exact: true }));
