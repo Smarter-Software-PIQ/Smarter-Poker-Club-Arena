@@ -67,6 +67,8 @@ CREATE TABLE club_members(club_id uuid, user_id uuid, role text DEFAULT 'player'
   chip_balance numeric DEFAULT 0, promo_balance numeric DEFAULT 0, locked_chips numeric DEFAULT 0, PRIMARY KEY(club_id, user_id));
 CREATE TABLE agents(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), club_id uuid, user_id uuid, status text DEFAULT 'active',
   agent_wallet_balance numeric DEFAULT 0, promo_wallet_balance numeric DEFAULT 0);
+CREATE TABLE profiles(id uuid PRIMARY KEY, player_number int, alias text, username text, display_name text, first_name text,
+  last_name text, full_name text, status text, last_seen timestamptz);
 CREATE TABLE ca_club_rake_daily_user(club_id uuid, user_id uuid, rake numeric);
 CREATE TABLE ca_private_record_transport_state(singleton boolean PRIMARY KEY, source_fingerprints jsonb);
 INSERT INTO ca_private_record_transport_state VALUES (true, '{{}}');
@@ -102,6 +104,9 @@ CREATE TRIGGER agent_wallet_changed AFTER INSERT OR DELETE OR UPDATE ON agents
   FOR EACH ROW EXECUTE FUNCTION fn_publish_agent_wallet_change();
 CREATE TRIGGER member_record_cash_fee AFTER INSERT OR DELETE OR UPDATE ON ca_club_rake_daily_user
   FOR EACH ROW EXECUTE FUNCTION fn_publish_member_record_row();
+CREATE TRIGGER member_record_profile AFTER UPDATE OF player_number, alias, username, display_name, first_name, last_name,
+  full_name, last_seen, status ON profiles FOR EACH ROW EXECUTE FUNCTION fn_publish_member_record_row();
+INSERT INTO profiles(id, alias) VALUES ('{AGENT}', 'one');
 INSERT INTO clubs VALUES ('{UNION}', NULL, true), ('{CLUB}', '{UNION}', false), ('{OTHER}', NULL, false);
 INSERT INTO club_members(club_id, user_id, agent_id, chip_balance) VALUES
   ('{CLUB}', '{AGENT}', NULL, 50), ('{CLUB}', '{PLAYER}', '{AGENT}', 100), ('{OTHER}', '{PLAYER}', NULL, 7);
@@ -113,6 +118,8 @@ PLAYED = f"UPDATE ca_club_rake_daily_user SET rake = rake + 1 WHERE user_id = '{
 ACTIVE = f"UPDATE club_members SET last_active_at = last_active_at + interval '1 second' WHERE user_id = '{PLAYER}' AND club_id = '{CLUB}';"
 CHIPS = f"UPDATE club_members SET chip_balance = chip_balance - 5 WHERE user_id = '{PLAYER}' AND club_id = '{CLUB}';"
 AGENT_MOVE = f"UPDATE agents SET agent_wallet_balance = agent_wallet_balance - 5 WHERE user_id = '{AGENT}';"
+RENAME = f"UPDATE profiles SET alias = alias || 'x' WHERE id = '{AGENT}';"
+SEEN = f"UPDATE profiles SET last_seen = clock_timestamp() WHERE id = '{AGENT}';"
 JOIN = f"INSERT INTO club_members(club_id, user_id) VALUES ('{CLUB}', '{NEWCOMER}');"
 LEAVE = f"DELETE FROM club_members WHERE user_id = '{NEWCOMER}';"
 
@@ -157,7 +164,7 @@ def main():
                         f"-h 127.0.0.1 -p {port} -k ''", "start"], check=True, capture_output=True, env=env)
         sql(SCHEMA + FUNCTIONS + TRIGGERS)
 
-        before = {name: said(s) for name, s in (("played", PLAYED), ("active", ACTIVE), ("chips", CHIPS), ("agent", AGENT_MOVE))}
+        before = {name: said(s) for name, s in (("played", PLAYED), ("active", ACTIVE), ("chips", CHIPS), ("agent", AGENT_MOVE), ("rename", RENAME), ("seen", SEEN))}
         # The fault: a hand moved no balance and still sent one message per club the player is in.
         assert len(before["played"]["balances"]) == 2, before["played"]
         # Being active told the player's agent too, about a wallet nobody had touched.
@@ -165,13 +172,17 @@ def main():
 
         sql(TARGET)
         assert sql("SELECT fn_private_record_transport_ready()") == "t"
-        after = {name: said(s) for name, s in (("played", PLAYED), ("active", ACTIVE), ("chips", CHIPS), ("agent", AGENT_MOVE))}
+        after = {name: said(s) for name, s in (("played", PLAYED), ("active", ACTIVE), ("chips", CHIPS), ("agent", AGENT_MOVE), ("rename", RENAME), ("seen", SEEN))}
 
-        for name in ("played", "active"):
+        for name in ("played", "active", "rename", "seen"):
             assert after[name]["balances"] == [] and after[name]["wallet"] == [], (name, after[name])
         # Everything else those rows said is still said, word for word.
         for name in before:
             assert after[name]["record"] == before[name]["record"], (name, before[name], after[name])
+
+        # A renamed agent is announced to the players below; an agent merely seen online is not.
+        below = f"member-record:{CLUB}:{PLAYER}"
+        assert below in after["rename"]["record"] and below not in after["seen"]["record"], after
 
         # Chips moved: one message, to that player, for that club, with the new figures; the club and its union hear of it.
         [snapshot] = after["chips"]["balances"]

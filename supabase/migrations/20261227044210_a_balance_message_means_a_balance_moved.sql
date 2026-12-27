@@ -164,7 +164,7 @@ CREATE OR REPLACE FUNCTION public.fn_publish_member_record_row()
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE r jsonb; old_user uuid; new_user uuid; child uuid; balance_moved boolean := true;
+DECLARE r jsonb; old_user uuid; new_user uuid; child uuid; balance_moved boolean;
 BEGIN
   -- UPDATE OF names a source column; only an actual row change needs delivery.
   IF TG_OP='UPDATE' AND to_jsonb(OLD) IS NOT DISTINCT FROM to_jsonb(NEW) THEN
@@ -188,28 +188,25 @@ BEGIN
   END IF;
   -- A balance message is sent by the row that holds the balance, when it moved.
   -- A failed message never undoes the money: both publishers warn and return.
+  -- Read as jsonb: this trigger also serves tables that have no such column.
   IF TG_TABLE_NAME='club_members' THEN
-    IF TG_OP='UPDATE' THEN
-      balance_moved := ROW(OLD.club_id,OLD.user_id,OLD.chip_balance,OLD.promo_balance,OLD.locked_chips)
-        IS DISTINCT FROM ROW(NEW.club_id,NEW.user_id,NEW.chip_balance,NEW.promo_balance,NEW.locked_chips);
-    END IF;
+    balance_moved := TG_OP<>'UPDATE' OR EXISTS (
+      SELECT 1 FROM unnest(ARRAY['club_id','user_id','chip_balance','promo_balance','locked_chips']) k
+       WHERE to_jsonb(OLD)->k IS DISTINCT FROM to_jsonb(NEW)->k);
     IF balance_moved THEN
-      IF TG_OP<>'INSERT' THEN PERFORM public.fn_publish_club_roster_wallet(OLD.club_id); END IF;
+      IF TG_OP<>'INSERT' THEN PERFORM public.fn_publish_club_roster_wallet((to_jsonb(OLD)->>'club_id')::uuid); END IF;
       IF TG_OP<>'DELETE' THEN
-        PERFORM public.fn_publish_club_roster_wallet(NEW.club_id);
-        PERFORM public.fn_publish_owner_wallet_snapshot(NEW.user_id, NEW.club_id);
+        PERFORM public.fn_publish_club_roster_wallet((r->>'club_id')::uuid);
+        PERFORM public.fn_publish_owner_wallet_snapshot(new_user, (r->>'club_id')::uuid);
       END IF;
     END IF;
   END IF;
-  IF TG_TABLE_NAME='profiles' THEN
-  IF TG_OP='UPDATE' THEN
-  IF ROW(OLD.alias,OLD.username,OLD.display_name,OLD.status,OLD.first_name,OLD.last_name,OLD.full_name,OLD.player_number) IS DISTINCT FROM
-    ROW(NEW.alias,NEW.username,NEW.display_name,NEW.status,NEW.first_name,NEW.last_name,NEW.full_name,NEW.player_number) THEN
+  IF TG_TABLE_NAME='profiles' AND TG_OP='UPDATE' AND EXISTS (
+    SELECT 1 FROM unnest(ARRAY['alias','username','display_name','status','first_name','last_name','full_name','player_number']) k
+     WHERE to_jsonb(OLD)->k IS DISTINCT FROM to_jsonb(NEW)->k) THEN
     FOR child IN SELECT DISTINCT user_id FROM public.club_members WHERE agent_id=new_user LOOP
       PERFORM public.fn_publish_member_record_user(child);
     END LOOP;
-  END IF;
-  END IF;
   END IF;
   RETURN NULL;
 END $function$;
