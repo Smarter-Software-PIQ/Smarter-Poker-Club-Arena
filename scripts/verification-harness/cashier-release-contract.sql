@@ -24,6 +24,7 @@ DECLARE
   v_promo_returns_installed boolean;
   v_promo_all_sources_installed boolean;
   v_promo_hardening_installed boolean;
+  v_self_promo_installed boolean;
   v_owner_claims_installed boolean;
   v_owner_claim_hardening_installed boolean;
   v_union_clawback_hardened_installed boolean;
@@ -1372,6 +1373,18 @@ BEGIN
     RAISE EXCEPTION 'cashier limiter access boundary drift';
   END IF;
 
+  SELECT EXISTS (SELECT FROM supabase_migrations.schema_migrations
+    WHERE version = '20261227060058') INTO v_self_promo_installed;
+  IF v_self_promo_installed AND NOT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261227060058'
+       AND name = 'agents_fund_their_own_promo_wallet_from_agent_chips'
+       AND cardinality(statements) = 1
+       AND md5(statements[1]) = '755d12e8ba4d015c44e6782c5b0da818'
+  ) THEN
+    RAISE EXCEPTION 'cashier personal promo funding migration history drift';
+  END IF;
+
   -- Structural promo-wallet invariants (20261124042000): pin every promo
   -- allowance helper and agent-wallet send core, plus the DB-level chip_ledger
   -- promo-conservation guard and play-through exit lock guard so no future
@@ -1379,7 +1392,8 @@ BEGIN
   IF v_promo_hardening_installed THEN
     v_private_contract := jsonb_build_array(
       jsonb_build_object('signature', 'public.fn_agent_wallet_send_core_20260830(uuid,uuid,numeric,text,text,uuid)',
-        'hash', '0595ac89538448cc983f8ac942a3b170', 'service_execute', true),
+        'hash', '0595ac89538448cc983f8ac942a3b170',
+        'self_promo_hash', 'cc82df8110a6a5453b5634882ace9857', 'service_execute', true),
       jsonb_build_object('signature', 'public.fn_ca_agent_promo_downline_sent_7d(uuid,uuid,timestamptz)',
         'hash', '6a68b134a7aea0f8ea709160a420647e', 'service_execute', true),
       jsonb_build_object('signature', 'public.fn_ca_agent_promo_daily_allowance(uuid,uuid,timestamptz)',
@@ -1387,6 +1401,9 @@ BEGIN
     );
     FOR v_item IN SELECT value FROM jsonb_array_elements(v_private_contract)
     LOOP
+      IF v_self_promo_installed AND v_item ? 'self_promo_hash' THEN
+        v_item := jsonb_set(v_item, '{hash}', v_item -> 'self_promo_hash');
+      END IF;
       v_oid := to_regprocedure(v_item ->> 'signature');
       IF v_oid IS NULL THEN
         RAISE EXCEPTION 'promo hardening function missing: %', v_item ->> 'signature';

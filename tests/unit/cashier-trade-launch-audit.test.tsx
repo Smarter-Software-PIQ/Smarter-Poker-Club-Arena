@@ -499,6 +499,7 @@ beforeEach(async () => {
         data: state.roster.map((row) => ({
           user_id: row.user_id,
           player_wallet: row.chip_balance,
+          agent_transferable: row.user_id === USER_ID ? row.chip_balance : null,
           member_promo_wallet: 14.5,
           agent_wallet: row.role !== 'player' ? 340 : null,
           promo_wallet: row.role !== 'player' ? 80 : null,
@@ -3095,6 +3096,7 @@ it.each(['agent', 'super_agent', 'sub_agent'])(
     const dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Claim From My Wallets' }));
     await within(dialog).findByRole('button', { name: 'Claim All 250.00' });
+    expect(dialog).toHaveTextContent('250.00 chips can be moved');
     expect(dialog).toHaveTextContent('Any Time');
     const source = within(dialog).getByRole('combobox', { name: 'Claim From' });
     expect(source).toHaveValue('player_wallet');
@@ -3406,11 +3408,14 @@ it('warns instead of showing a green success toast when an owner claim collects 
 
 it.each(
   ['super_agent', 'agent', 'sub_agent'].flatMap((role) =>
-    ['agent_wallet', 'player_wallet'].map((source) => [role, source])
+    ['agent_wallet', 'player_wallet'].flatMap((source) => [
+      [role, source, 'default'],
+      [role, source, 'promo_wallet'],
+    ])
   )
 )(
-  '%s can directly transfer from their %s without finding their roster row',
-  async (role, sourceWallet) => {
+  '%s can directly transfer from their %s to %s without finding their roster row',
+  async (role, sourceWallet, targetWallet) => {
     state.myRole = role;
     state.roster = [{ ...player(0, 250, 'My Account'), user_id: USER_ID, role }];
     mountCashier();
@@ -3429,9 +3434,15 @@ it.each(
       within(dialog).getByText(/Your Promo Wallet Cannot Fund Your Own Account/)
     ).toBeVisible();
     fireEvent.click(sendChoice(dialog, 'player_wallet'));
+    expect(await within(dialog).findByText(/250.00 chips can be moved/)).toBeVisible();
     expect(destination).toHaveValue('agent_wallet');
     expect(within(destination).queryByRole('option', { name: /Player Wallet/ })).toBeNull();
     fireEvent.click(sendChoice(dialog, sourceWallet));
+    if (targetWallet === 'promo_wallet') {
+      fireEvent.change(destination, { target: { value: 'promo_wallet' } });
+      expect(destination).toHaveValue('promo_wallet');
+      expect(within(dialog).queryByText(/Each Downline Can Receive 50 Promo/)).toBeNull();
+    }
     fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), { target: { value: '5' } });
     fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() =>
@@ -3443,7 +3454,12 @@ it.each(
       expect.objectContaining({
         user_id: USER_ID,
         source: sourceWallet,
-        destination: sourceWallet === 'agent_wallet' ? 'player_wallet' : 'agent_wallet',
+        destination:
+          targetWallet === 'promo_wallet'
+            ? targetWallet
+            : sourceWallet === 'agent_wallet'
+              ? 'player_wallet'
+              : 'agent_wallet',
         amount: 5,
       }),
     ]);
