@@ -181,6 +181,7 @@ INERT_HINT = (
     r'|referrals?\b|referral_|fn_referral_|fn_ca_referral_|fn_claim_referral_|fn_settle_signup_referral|fn_club_invite_|club_invite_|signup_record_referrer'
     r'|fn_ca_promo_emit_|fn_ca_promo_integrity_release_notice|fn_ca_promo_notice_|fn_ca_promo_refund_notice|fn_ca_promo_send_expiry_reminders|promo_notice_|promo_copy_'
     r'|fn_sp_daily_|sp_daily_|daily_digest_|daily_metrics_|vip_signup_promo_|vip_renewal'
+    r'|fn_ui_|downline_lobby_messages|fn_(get|set)_downline_lobby_message|fn_sp_digest_promo_chips'
     r'|hub_|poker_news|daily_mission|user_mission|achievement_|store_|support_|help_|feedback_|faq_|banner_|newsletter_|onboarding_|marketing_|campaign_|reliability_alert_classes\b)'
 )
 
@@ -553,6 +554,9 @@ _NON_ENGINE_DOMAIN_PATTERNS = (
     re.compile(r'^onboarding_[a-z0-9_]+$'),
     re.compile(r'^marketing_[a-z0-9_]+$'),
     re.compile(r'^campaign_[a-z0-9_]+$'),
+    re.compile(r'^fn_ui_[a-z][a-z0-9_]*$'),
+    re.compile(r'^downline_lobby_messages$'),
+    re.compile(r'^fn_(?:get|set)_downline_lobby_message$'),
     re.compile(r'^reliability_alert_classes$'),
 )
 _DOMAIN_ENGINE_DENY_RE = re.compile(
@@ -695,6 +699,8 @@ def _is_non_engine_domain_inert(text):
         return False
     if _DOMAIN_GLOBAL_FORBIDDEN_RE.search(text):
         return False
+    if re.search(r'\bfn_ui_', text, re.I) and re.search(r'\b(?:insert|update|delete|merge|truncate|alter|drop|execute(?!\s+on)|call|perform|copy|trigger)\b|\b(?:public|smarter_private)\s*\.\s*"?(?!fn_ui_)[a-z_]', text, re.I):
+        return False
     stmts = _strip_bodies_and_split_top_level(text)
     if not stmts:
         return False
@@ -735,7 +741,22 @@ def _is_non_engine_domain_inert(text):
         patch_count = _non_engine_function_patch_targets(text)
         if patch_count > 0:
             targets += patch_count
+    if not targets and not saw_pg_temp and _is_report_rewrite(text):
+        return True
     return targets > 0
+
+
+def _is_report_rewrite(text):
+    body = re.sub(r'--[^\n]*', '', text)
+    reads = list(_PG_GET_FUNCDEF_RE.finditer(body))
+    if len(reads) < 2 or any(m.group(1) != 'public.fn_sp_digest_promo_chips' for m in reads):
+        return False
+    if re.search(r'\b(?:insert|delete|update|merge|truncate|alter|drop|create|grant|revoke|copy|call|perform\s+(?!set_config\b))\b', body, re.I):
+        return False
+    return (len(re.findall(r'\bexecute\b', body, re.I)) == 1
+            and all(re.search(pattern, body, re.I) for pattern in (
+                r'\bEXECUTE\s+v_def\s*;', r'v_def\s*:=\s*pg_get_functiondef\(',
+                r'v_def\s*:=\s*replace\(v_def,', r'md5\(pg_get_functiondef\(r\.signature::regprocedure\)\)')))
 
 
 def engine_inert(text):
