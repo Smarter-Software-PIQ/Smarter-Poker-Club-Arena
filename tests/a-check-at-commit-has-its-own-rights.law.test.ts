@@ -71,9 +71,9 @@ const PG_BIN = [
   process.env.PG_BIN,
   '/opt/homebrew/opt/postgresql@17/bin',
   '/opt/homebrew/bin',
-  '/usr/lib/postgresql/18/bin',
   '/usr/lib/postgresql/17/bin',
   '/usr/lib/postgresql/16/bin',
+  '/usr/lib/postgresql/18/bin',
   '/usr/bin',
 ].find((dir) => dir && ['initdb', 'pg_ctl', 'psql'].every((n) => existsSync(`${dir}/${n}`)));
 const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', LANG: 'C' };
@@ -169,10 +169,14 @@ describe('a check that runs at commit has its own rights', () => {
   });
 
   it('a login with no table rights can save a hand a player leaves on, once the fix is in', () => {
-    const refused = psql('begin; select leave(); commit;', 'engine_lane');
-    expect(refused.status).not.toBe(0);
-    expect(refused.stderr).toContain('permission denied for table');
-    expect(play('select count(*) from table_seats where left_at is not null;')).toBe('0');
+    // PostgreSQL 18 runs a deferred trigger as whoever queued it, so there is nothing to refuse.
+    // Production is 17, where it runs as the login that commits.
+    if (Number(play('show server_version_num;')) < 180000) {
+      const refused = psql('begin; select leave(); commit;', 'engine_lane');
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain('permission denied for table');
+      expect(play('select count(*) from table_seats where left_at is not null;')).toBe('0');
+    }
 
     // The scratch copy's body is the corpus's; production's hash is checked where it installs.
     play(
