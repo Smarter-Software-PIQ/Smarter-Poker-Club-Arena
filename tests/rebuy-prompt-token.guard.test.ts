@@ -6,6 +6,7 @@ import { tournamentService } from '../src/services/TournamentService';
 import { supabase } from '../src/lib/supabase';
 import { TournamentPurchaseNotSubmittedError } from '../src/services/TournamentPurchaseIntent';
 import { platformFrozenMessage, PLATFORM_FROZEN_MESSAGE } from '../src/utils/platformFrozen';
+import { classifyEntryRefusalCode, formatEntryRefusalCopy } from '../src/lib/entryRefusalCopy';
 
 const source = (path: string): string => readFileSync(resolve(process.cwd(), path), 'utf8');
 
@@ -84,6 +85,8 @@ describe('the mounted tournament purchase callbacks preserve unknown outcomes', 
       },
       TournamentPurchaseNotSubmittedError,
       platformFrozenMessage,
+      classifyEntryRefusalCode,
+      formatEntryRefusalCopy,
       serverNow: () => Date.now(),
       isCurrentPurchase: () => true,
       rebuyProcessing: false,
@@ -92,6 +95,7 @@ describe('the mounted tournament purchase callbacks preserve unknown outcomes', 
       rebuyPurchasePendingRef: { current: false },
       setRebuyProcessing: vi.fn(),
       setRebuyUnconfirmed: vi.fn(),
+      setRebuyErrorMessage: vi.fn(),
       tournamentService: { processAddOn: vi.fn(), processRebuy: vi.fn() },
       toast: { success: vi.fn(), error: vi.fn() },
       addOnPresentationEpochRef: { current: 0 },
@@ -284,6 +288,26 @@ describe('the mounted tournament purchase callbacks preserve unknown outcomes', 
     expect(f.endRebuyPrompt).not.toHaveBeenCalled();
     await tableCallback('onCloseRebuyModal', f)();
     expect(f.GameServerAPI.notifyServerRejectRebuy).toHaveBeenCalledOnce();
+  });
+
+  it('treats a definitive server rebuy refusal as rolled back, surfacing the refusal copy without locking Decline, while keeping TIMEOUT unknown', async () => {
+    const f = fixture();
+    f.tournamentService.processRebuy.mockRejectedValueOnce(new Error('rebuy_period_closed'));
+    await tableCallback('onConfirmRebuy', f)();
+    expect(f.rebuyPurchasePendingRef.current).toBe(false);
+    expect(f.setRebuyUnconfirmed).toHaveBeenLastCalledWith(false);
+    expect(f.setRebuyErrorMessage).toHaveBeenLastCalledWith(
+      formatEntryRefusalCopy('rebuy_period_closed')
+    );
+    await tableCallback('onCloseRebuyModal', f)();
+    expect(f.GameServerAPI.notifyServerRejectRebuy).toHaveBeenCalledOnce();
+
+    // A network TIMEOUT has an unknown durable outcome and MUST remain pending/unconfirmed
+    const t = fixture();
+    t.tournamentService.processRebuy.mockRejectedValueOnce(new Error('TIMED_OUT'));
+    await tableCallback('onConfirmRebuy', t)();
+    expect(t.rebuyPurchasePendingRef.current).toBe(true);
+    expect(t.setRebuyUnconfirmed).toHaveBeenLastCalledWith(true);
   });
 
   it.each(['rebuy', 'addon', 'decline'])(

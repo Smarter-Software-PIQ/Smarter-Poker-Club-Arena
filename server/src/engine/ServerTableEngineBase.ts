@@ -11344,6 +11344,7 @@ export abstract class ServerTableEngineBase {
   private armUnclaimedTournamentMovePauseExpiry(): void {
     for (const ownerId of this.tournamentMovePauseOwners) {
       if (
+        this.f06MovementAdmission?.ownerId === ownerId ||
         this.claimedTournamentMovePauseOwners.has(ownerId) ||
         this.breakHeldTournamentMovePauseOwners.has(ownerId) ||
         this.tournamentMovePauseExpiryTimers.has(ownerId)
@@ -12757,6 +12758,7 @@ export abstract class ServerTableEngineBase {
    * that hand produces.
    */
   private tournamentMoveHoldsRelease(): boolean {
+    if (this.running && this.f06MovementAdmission != null) return true;
     if (this.tournamentMovePauseOwners.size === 0) return false;
     if (this.claimedTournamentMovePauseOwners.size > 0) return true;
     return this.retainedPreparedOriginalController === null;
@@ -12787,7 +12789,9 @@ export abstract class ServerTableEngineBase {
   /** Resume dealing (all tables finished their hand-for-hand hand) */
   resumeDealing(): void {
     this.armPauseOnNextHandStart = false;
-    this.handForHandPaused = false;
+    this.handForHandPaused = Boolean(
+      this.running && this.f06MovementAdmission != null && this.handForHandPaused
+    );
     /**
      * THE CLAIM DIES WITH THE RELEASE (2026-09-28).
      *
@@ -13095,7 +13099,9 @@ export abstract class ServerTableEngineBase {
     return (
       !this.hasSettlementInFlight() &&
       this.postHandTasksPromise === null &&
-      (!this.running || this.isWaitingForHandForHand())
+      (!this.running ||
+        this.isWaitingForHandForHand() ||
+        (this.f06MovementAdmission != null && this.handForHandResolve != null))
     );
   }
 

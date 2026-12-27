@@ -114,6 +114,8 @@ interface Tournament extends TournamentEntryWindowRow {
   /** Rake already taken from entries: part of the gross guarantee credit. */
   totalRake: number;
   guaranteedPrize: number;
+  satelliteSeats: number;
+  satellite_seats?: number | null;
   startTime: string;
   status:
     | 'ANNOUNCED'
@@ -449,6 +451,7 @@ function TournamentLobbyBoard() {
                     spin_multiplier,
                     satellite_target_id,
                     satellite_target,
+                    satellite_seats,
                     late_reg_mins,
                     late_reg_levels,
                     rebuy_levels,
@@ -794,6 +797,8 @@ function TournamentLobbyBoard() {
           addon_levels: t.addon_levels || 1,
           isRebuy: t.is_rebuy || false,
           guaranteedPrize: t.guaranteed_prize || 0,
+          satelliteSeats: Number(t.satellite_seats) || 0,
+          satellite_seats: t.satellite_seats ?? null,
           variant: t.variant || 'freezeout',
           tournamentType: t.tournament_type || '',
           free_buy: t.free_buy ?? null,
@@ -1258,6 +1263,8 @@ function TournamentLobbyBoard() {
               diamond_spin_ceiling: tournament.diamond_spin_ceiling,
               isRebuy: tournament.isRebuy,
               guaranteedPrize: tournament.guaranteedPrize,
+              satelliteSeats: tournament.satelliteSeats,
+              satellite_seats: tournament.satellite_seats,
               satellite_target_id: tournament.satellite_target_id,
               satellite_target: tournament.satellite_target,
               isBounty: tournament.isBounty,

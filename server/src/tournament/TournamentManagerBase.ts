@@ -2562,6 +2562,8 @@ export abstract class TournamentManagerBase {
    * hand; a field the authority proves clear of its tickets is released on
    * that first read (satelliteBoundaryIsUnneeded), exactly as for a bust.
    */
+  protected bountyOnlyFinalTwoPreCloseHoldUntilMs = 0;
+
   protected markPrizePoolFinalized(): void {
     const freezing = !this.prizePoolFinalized;
     this.prizePoolFinalized = true;
@@ -2585,6 +2587,7 @@ export abstract class TournamentManagerBase {
       if (this.tableEngines.size === 1) {
         const [engine] = this.tableEngines.values();
         if (engine && engine.getOccupiedSeatNumbers().length <= 2) {
+          this.bountyOnlyFinalTwoPreCloseHoldUntilMs = Date.now() + BOUNTY_ONLY_FINAL_TWO_PARK_MS;
           engine.pauseAfterHand(BOUNTY_ONLY_FINAL_TWO_PARK_MS, { beforeNextHand: true });
         }
       }
@@ -3598,9 +3601,12 @@ export abstract class TournamentManagerBase {
     const lifecycle = this.lifecycleEpoch.current();
     const tableId = this.tableIdForManagedEngine(engine);
     this.holdManagedTableUntilBookedStart(engine);
-    if (tableId && this.isCohortSatellite()) {
+    if (tableId && this.isCohortSatellite() && !this.satelliteFieldIsFarFromItsTickets()) {
       // Adoption cannot infer that a previous manager left more players than
-      // tickets. Read the serialized state before this generation deals.
+      // tickets. Read the serialized state before this generation deals. When
+      // this manager already proved the pool is open or far above the bubble
+      // (e.g. opening a late-registration expansion table), holding the
+      // boundary would gratuitously park every sibling table in the satellite.
       this.holdSatelliteQualifierBoundary();
     }
     // The opening slot is released when the dealer's start-up reads are done
@@ -3693,28 +3699,6 @@ export abstract class TournamentManagerBase {
             throw new Error('f06_recovered_original_projection_unproven');
         }
       }
-      if (
-        current() &&
-        !error &&
-        state?.ok === true &&
-        state.table_id === tableId &&
-        state.can_reserve === false &&
-        state.blocked_reason === 'source_excluded' &&
-        state.unresolved_permit === null &&
-        state.next_hand_number_candidate === null &&
-        typeof state.lifecycle === 'string' &&
-        /^[1-9][0-9]{0,18}$/.test(state.lifecycle) &&
-        BigInt(state.lifecycle) <= 9223372036854775807n
-      ) {
-        if (await this.continueExcludedNoStartTable(tableId, engine, current)) {
-          if (!current()) throw new Error('F06 continued startup owner changed');
-          await this.readmitContinuedNoStartTable(tableId, engine);
-          return;
-        }
-        // Ordinary multi-table custody remains reachable after explicit no-start noneligibility.
-        await this.startParkedMovementEngine(engine, tableId, state.lifecycle, current);
-        return;
-      }
       /**
        * A DEAD GENERATION'S HAND IS DECIDED WHERE THE REFUSAL IS MET
        * (2026-09-25).
@@ -3798,6 +3782,34 @@ export abstract class TournamentManagerBase {
             }
           }
         }
+      }
+      // Evaluate source_excluded AFTER abandoned-generation permit disposition:
+      // fn_f06_hand_number_state reports hand_permit_unresolved ahead of
+      // source_excluded, so a breaking table whose prior generation left an
+      // unstarted reserved permit reveals source_excluded on the refreshed read
+      // above and must admit parked movement custody rather than throwing
+      // f06_engine_admission_unproven (incidents db413434 / c8e851e7, 2026-12-27).
+      if (
+        current() &&
+        !error &&
+        state?.ok === true &&
+        state.table_id === tableId &&
+        state.can_reserve === false &&
+        state.blocked_reason === 'source_excluded' &&
+        state.unresolved_permit === null &&
+        state.next_hand_number_candidate === null &&
+        typeof state.lifecycle === 'string' &&
+        /^[1-9][0-9]{0,18}$/.test(state.lifecycle) &&
+        BigInt(state.lifecycle) <= 9223372036854775807n
+      ) {
+        if (await this.continueExcludedNoStartTable(tableId, engine, current)) {
+          if (!current()) throw new Error('F06 continued startup owner changed');
+          await this.readmitContinuedNoStartTable(tableId, engine);
+          return;
+        }
+        // Ordinary multi-table custody remains reachable after explicit no-start noneligibility.
+        await this.startParkedMovementEngine(engine, tableId, state.lifecycle, current);
+        return;
       }
       if (
         !current() ||
@@ -15586,7 +15598,11 @@ export abstract class TournamentManagerBase {
     const releasePause =
       !this.successorDrainRequested &&
       !this.onBreak &&
+      !this.addOnDrainPending &&
       !this.handForHandActive &&
+      !(
+        typeof this.bountyOnlyFinalTwoOwnsPause === 'function' && this.bountyOnlyFinalTwoOwnsPause()
+      ) &&
       !this.mysteryActivationBoundaryPending &&
       !this.stageEndPause;
     for (const engine of this.tableEngines.values()) {
@@ -15605,8 +15621,13 @@ export abstract class TournamentManagerBase {
           canStillResume: () =>
             !this.successorDrainRequested &&
             !this.onBreak &&
+            !this.addOnDrainPending &&
             !this.addOnBreakActive &&
             !this.handForHandActive &&
+            !(
+              typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+              this.bountyOnlyFinalTwoOwnsPause()
+            ) &&
             !this.mysteryActivationBoundaryPending &&
             !this.stageEndPause,
         }
