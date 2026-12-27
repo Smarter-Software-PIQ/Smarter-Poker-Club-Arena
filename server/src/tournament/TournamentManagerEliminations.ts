@@ -415,7 +415,12 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
    * in the same tick the close armed it.
    */
   protected override bountyOnlyFinalTwoOwnsPause(): boolean {
-    return this.bountyOnlyFinalTwo.parked === true && this.bountyOnlyFinalTwo.refused !== true;
+    return (
+      (this.bountyOnlyFinalTwo.parked === true && this.bountyOnlyFinalTwo.refused !== true) ||
+      (this.bountyOnlyFinalTwo.closed !== true &&
+        this.bountyOnlyFinalTwo.refused !== true &&
+        Date.now() < this.bountyOnlyFinalTwoPreCloseHoldUntilMs)
+    );
   }
 
   /**
@@ -2268,6 +2273,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
             rpc: (fn, args) => supabase.rpc(fn, args),
             recheckAfter: (delayMs) => this.requestUrgentEliminationSweepAfter(delayMs),
             release: () => {
+              this.bountyOnlyFinalTwoPreCloseHoldUntilMs = 0;
               // A break or a successor drain owns its own pause.
               if (this.isOnBreak() || this.successorDrainRequested) return;
               for (const engine of this.tableEngines.values()) engine.resumeDealing();
@@ -2285,6 +2291,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               if (error) throw new Error(error.message);
             },
           });
+          if (finalTwo === 'closed' || finalTwo === 'refused') {
+            this.bountyOnlyFinalTwoPreCloseHoldUntilMs = 0;
+          }
           if (sweepStopped()) return;
           if (finalTwo === 'closed') remainingCount = 1;
           else if (finalTwo !== 'refused') return;
@@ -2914,7 +2923,14 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                   this.seedRebuiltEnginesWithCompletedRuleHold?.(completedHold);
                   this.stopHandForHandSync();
                   this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
-                  if (!this.isOnBreak() && !this.successorDrainRequested) {
+                  if (
+                    !this.isOnBreak() &&
+                    !this.successorDrainRequested &&
+                    !(
+                      typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+                      this.bountyOnlyFinalTwoOwnsPause()
+                    )
+                  ) {
                     for (const engine of this.tableEngines.values()) {
                       engine.setTournamentRuleHoldKind?.(null);
                     }
@@ -2926,7 +2942,11 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                           canStillResume: () =>
                             !this.isOnBreak() &&
                             !this.successorDrainRequested &&
-                            !this.handForHandActive,
+                            !this.handForHandActive &&
+                            !(
+                              typeof this.bountyOnlyFinalTwoOwnsPause === 'function' &&
+                              this.bountyOnlyFinalTwoOwnsPause()
+                            ),
                         }
                       );
                     } else {
@@ -7516,10 +7536,17 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // subtracted again even if the answer already excludes it (runs low).
       bustsAtRead = this.satelliteBustsReported;
       const answer = await readSatelliteQualifierState(this.tournamentId);
+      const answerProvesFarFromTickets =
+        (answer.state === 'continuing' || answer.state === 'unresolved') &&
+        answer.qualifierIds.length >
+          answer.fullTicketCount + TournamentManagerBase.SATELLITE_BUBBLE_MARGIN;
       if (
         !this.prizePoolFinalized &&
         this.tournamentCache?.prize_pool_finalized === false &&
-        answer.state !== 'entry_open'
+        answer.state !== 'entry_open' &&
+        answer.state !== 'completed' &&
+        answer.state !== 'completed_single_winner' &&
+        !answerProvesFarFromTickets
       ) {
         const genBeforeMark = this.satelliteQualifierBoundaryGeneration;
         this.markPrizePoolFinalized();
@@ -7534,17 +7561,14 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // Any answer at/inside the margin, 'qualifying', or completed withdraws
       // it so every bust holds immediately. 'entry_open' needs none: an open
       // pool is proven by the manager itself (prizePoolIsProvablyOpen).
-      this.satelliteFieldWatermark =
-        (answer.state === 'continuing' || answer.state === 'unresolved') &&
-        answer.qualifierIds.length >
-          answer.fullTicketCount + TournamentManagerBase.SATELLITE_BUBBLE_MARGIN
-          ? {
-              liveField: answer.qualifierIds.length,
-              tickets: answer.fullTicketCount,
-              readAt,
-              bustsAtRead,
-            }
-          : null;
+      this.satelliteFieldWatermark = answerProvesFarFromTickets
+        ? {
+            liveField: answer.qualifierIds.length,
+            tickets: answer.fullTicketCount,
+            readAt,
+            bustsAtRead,
+          }
+        : null;
       return answer;
     };
     try {

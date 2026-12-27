@@ -125,6 +125,8 @@ interface Tournament extends TournamentEntryWindowRow {
   lateRegMins?: number;
   isRebuy?: boolean;
   guaranteedPrize?: number;
+  satelliteSeats?: number;
+  satellite_seats?: number | null;
   satellite_target_id?: string | null;
   satellite_target?: string | null;
   isBounty?: boolean;
@@ -1017,10 +1019,16 @@ function TournamentLobbyCardInner({
   const destination = useSatelliteDestination(
     tournament.satellite_target_id || tournament.satellite_target
   );
+  const guaranteedSeats = Math.max(
+    0,
+    Math.trunc(Number(tournament.satelliteSeats ?? tournament.satellite_seats ?? 0))
+  );
   const guarantee =
     (tournament.guaranteedPrize ?? 0) > 0
       ? `${compactChips(tournament.guaranteedPrize!)} Guaranteed`
-      : undefined;
+      : guaranteedSeats > 0
+        ? `${guaranteedSeats.toLocaleString('en-US')} ${guaranteedSeats === 1 ? 'Seat' : 'Seats'} Guaranteed`
+        : undefined;
   const Section = unframed ? ClubPageSection : SpadeConsole;
   return (
     <>

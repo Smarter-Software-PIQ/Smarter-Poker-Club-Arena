@@ -786,6 +786,7 @@ import {
   readResolvedAddOnReceipt,
   TournamentPurchaseNotSubmittedError,
 } from '../services/TournamentPurchaseIntent';
+import { classifyEntryRefusalCode, formatEntryRefusalCopy } from '../lib/entryRefusalCopy';
 // [MIGRATION] All engine imports removed — server-authoritative (Steps 1-7 complete)
 import { handHistoryService } from '../services/HandHistoryService';
 // Dan 2026-08-15: the real rake schedule (byte-identical mirror of the
@@ -13456,6 +13457,7 @@ function LiveTablePage({
     addOnPurchasePendingRef.current = false;
     setRebuyProcessing(false);
     setRebuyUnconfirmed(false);
+    setRebuyRefusal(null);
     rebuyJustSucceededRef.current = false;
     bustPromptFiredRef.current = false;
     setShowRebuyModal(false);
@@ -32377,6 +32379,7 @@ function LiveTablePage({
       if (purchase?.success !== true) throw new Error('Rebuy Receipt Not Confirmed');
       rebuyPurchasePendingRef.current = false;
       setRebuyUnconfirmed(false);
+      setRebuyRefusal(null);
       /* Set BEFORE anything else can run. The stack that proves this
          purchase arrives over the engine feed a moment from now, and
          `exitIfBusted` must not be allowed to look at the stale zero in
@@ -32430,7 +32433,11 @@ function LiveTablePage({
       if (error instanceof TournamentPurchaseNotSubmittedError) {
         rebuyPurchasePendingRef.current = false;
         setRebuyUnconfirmed(false);
-        toast?.error('The Purchase Was Not Submitted. Please Try Again.');
+        const refusalText = classifyEntryRefusalCode(error)
+          ? formatEntryRefusalCopy(error)
+          : 'The Purchase Was Not Submitted. Please Try Again.';
+        setRebuyRefusal(refusalText);
+        toast?.error(refusalText);
         return;
       }
       if (error instanceof TournamentPromoRefusal) {
@@ -32444,7 +32451,21 @@ function LiveTablePage({
       if (frozenRebuy) {
         rebuyPurchasePendingRef.current = false;
         setRebuyUnconfirmed(false);
+        setRebuyRefusal(frozenRebuy);
         toast?.error(frozenRebuy);
+        return;
+      }
+      // Definitive database business refusal (e.g. rebuy_period_closed,
+      // insufficient_balance, max_rebuys_reached) rolled back atomically:
+      // surface the exact refusal inside RebuyModal without locking Decline.
+      // Never treat TIMEOUT as rolled back: a timed-out request remains unknown.
+      const rebuyRefusalCode = classifyEntryRefusalCode(error);
+      if (rebuyRefusalCode !== null && rebuyRefusalCode !== 'TIMEOUT') {
+        rebuyPurchasePendingRef.current = false;
+        setRebuyUnconfirmed(false);
+        const refusalText = formatEntryRefusalCopy(error);
+        setRebuyRefusal(refusalText);
+        toast?.error(refusalText);
         return;
       }
       setRebuyUnconfirmed(true);
@@ -38257,6 +38278,7 @@ function LiveTablePage({
               setRebuyProcessing(false);
             }
           }
+          setRebuyRefusal(null);
           setShowRebuyModal(false);
           endRebuyPrompt();
           /* Declined: "unless the user declines the rebuy, then it starts the

@@ -990,7 +990,7 @@ export default function TournamentPage() {
               .select(
                 'id, name, status, current_players, max_players, prize_pool, guaranteed_prize' +
                   extra +
-                  ', buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
+                  ', bounty_pool, total_rake, satellite_seats, satellite_target_id, satellite_target, buy_in_amount, buy_in_fee, starting_chips, current_level, late_reg_levels, late_reg_mins, rebuy_levels, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, prize_pool_finalized, start_time, started_at, variant, tournament_type, spin_multiplier, payout_structure, payout_depth_percent, payout_percent'
               )
               .eq('id', id)
               .maybeSingle()

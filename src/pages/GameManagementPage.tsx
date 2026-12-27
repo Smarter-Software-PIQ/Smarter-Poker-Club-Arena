@@ -1,4 +1,5 @@
 import { isFixedLimitVariant } from '../lib/bettingStructure';
+import { deckSeatLimit } from '../lib/tournamentCreationRules';
 import { CASH_TABLE_MIN_BB } from '../config/cashGames';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import {
@@ -562,6 +563,15 @@ export function EditGameDialog({
       setValidationError('Maximum Players Must Be A Whole Number Of At Least Two.');
       return null;
     }
+    const variantSeatCap = Math.min(10, deckSeatLimit(game.variant || 'NLH'));
+    if (!entryCapacityLocked && !tableStructureLocked && seats > variantSeatCap) {
+      setValidationError(
+        game.kind === 'table' && variantSeatCap === 10
+          ? 'Cash Tables Support A Maximum Of Ten Seats.'
+          : `This Variant Supports A Maximum Of ${variantSeatCap} Seats.`
+      );
+      return null;
+    }
     const patch: ManagedGamePatch = { name: trimmedName };
     if (!entryCapacityLocked && !tableStructureLocked) patch.maxPlayers = seats;
     if (game.kind === 'table' && !tableStructureLocked) {
@@ -598,6 +608,10 @@ export function EditGameDialog({
       const timestamp = new Date(startTime);
       if (!Number.isFinite(timestamp.getTime())) {
         setValidationError('Enter A Valid Tournament Start Time.');
+        return null;
+      }
+      if (startTime !== initialStartTime && timestamp.getTime() <= Date.now()) {
+        setValidationError('Tournament Start Time Must Be In The Future.');
         return null;
       }
       patch.startTime = timestamp.toISOString();

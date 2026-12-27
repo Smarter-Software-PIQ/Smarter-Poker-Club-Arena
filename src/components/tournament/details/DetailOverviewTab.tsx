@@ -776,6 +776,15 @@ export default function DetailOverviewTab({
         wide: true,
         tone: 'accent',
       });
+    } else if (isSatellite && Number(t.satellite_seats) > 0) {
+      const advertisedSeats = Math.trunc(Number(t.satellite_seats));
+      rows.push({
+        key: 'satellite-seats',
+        label: 'Seats Guaranteed',
+        value: `${advertisedSeats.toLocaleString('en-US')} ${advertisedSeats === 1 ? 'Seat' : 'Seats'}`,
+        wide: true,
+        tone: 'accent',
+      });
     }
 
     if (isBountyEvent && (prize.places > 0 || prize.bounties > 0)) {
@@ -1467,7 +1476,15 @@ export default function DetailOverviewTab({
         <HandForHandBanner
           active={handForHand === true}
           playersRemaining={field.alive}
-          paidPositions={paidPositions}
+          paidPositions={
+            isSatellite
+              ? Math.max(
+                  0,
+                  satellitePlan?.seats ?? Math.trunc(Number(tournament?.satellite_seats) || 0)
+                )
+              : paidPositions
+          }
+          isSatellite={isSatellite}
         />
       )}
 

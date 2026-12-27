@@ -7148,6 +7148,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               this.weeklyPayoutStartedController = controllerForHand;
               this.retainedPreparedOriginalController = null;
               this.pendingOriginalContinuation = null;
+              this.endParkedBetweenHands();
+              if (this.armPauseOnNextHandStart) {
+                this.armPauseOnNextHandStart = false;
+                if (!this.handForHandPaused) this.pauseAfterHand();
+              }
               openHandContinuation();
               // Replay the one retained pending event batch through the original
               // consumers. It contains no invented action or replacement deal.

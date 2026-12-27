@@ -192,6 +192,8 @@ export function mapSatelliteRowToCard(sat: SatelliteRow) {
     bountyPool: num(sat.bounty_pool),
     totalRake: num(sat.total_rake),
     guaranteedPrize: num(sat.guaranteed_prize) || undefined,
+    satelliteSeats: num(sat.satellite_seats) || undefined,
+    satellite_seats: sat.satellite_seats == null ? null : Number(sat.satellite_seats),
     blindStructure: structureFacts.speedLabel ?? 'Unconfirmed',
     blindDuration: structureFacts.openingMinutes ?? undefined,
     structureFacts,

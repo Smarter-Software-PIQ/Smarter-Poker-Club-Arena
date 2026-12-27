@@ -23,6 +23,7 @@ interface HandForHandBannerProps {
   paidPositions: number;
   active: boolean;
   bubbleBurst?: boolean;
+  isSatellite?: boolean;
 }
 
 export const HandForHandBanner: React.FC<HandForHandBannerProps> = ({
@@ -30,6 +31,7 @@ export const HandForHandBanner: React.FC<HandForHandBannerProps> = ({
   paidPositions,
   active,
   bubbleBurst = false,
+  isSatellite = false,
 }) => {
   if (!active && !bubbleBurst) return null;
 
@@ -56,7 +58,9 @@ export const HandForHandBanner: React.FC<HandForHandBannerProps> = ({
           <span className="hfh-burst-text sc-ink--green">Bubble Burst</span>
           <span className="hfh-burst-sub">
             {safePlayers !== null ? safePlayers.toLocaleString('en-US') : '--'}{' '}
-            {safePlayers === 1 ? 'Player Is' : 'Players Are'} Now In The Money
+            {isSatellite
+              ? `${safePlayers === 1 ? 'Player Has' : 'Players Have'} Secured A Seat`
+              : `${safePlayers === 1 ? 'Player Is' : 'Players Are'} Now In The Money`}
           </span>
         </div>
       </div>
@@ -78,10 +82,18 @@ export const HandForHandBanner: React.FC<HandForHandBannerProps> = ({
           <span className="hfh-separator sc-ink--muted">&bull;</span>
           <span className="hfh-money">
             {safePaid !== null ? safePaid.toLocaleString('en-US') : '--'}{' '}
-            {safePaid === 1 ? 'Paid Position' : 'Paid Positions'}
+            {isSatellite
+              ? safePaid === 1
+                ? 'Seat'
+                : 'Seats'
+              : safePaid === 1
+                ? 'Paid Position'
+                : 'Paid Positions'}
           </span>
         </div>
-        <div className="hfh-bubble-text sc-ink--muted">The Money Bubble</div>
+        <div className="hfh-bubble-text sc-ink--muted">
+          {isSatellite ? 'The Seat Bubble' : 'The Money Bubble'}
+        </div>
       </div>
     </div>
   );
