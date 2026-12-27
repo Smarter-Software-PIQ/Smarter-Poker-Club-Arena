@@ -739,6 +739,34 @@ describe('PromoExpiryBanner 48-hour warning, Smarter.Poker palette, and permanen
     await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('promo-expiry-banner')).toBeNull();
   });
+
+  it('hides immediately when another tab dismisses the same expiry warning via storage event', async () => {
+    const expiresAt = new Date(Date.now() + 18 * 3_600_000).toISOString();
+    mocks.rpc.mockImplementation(() =>
+      makeRpcQuery(
+        makePromoPayload({
+          open_grants: 1,
+          fee_remaining: 40,
+          expiring_soon_48h: {
+            has_expiring: true,
+            amount: 10,
+            earliest_expires_at: expiresAt,
+            hours_remaining: 18,
+            grant_count: 1,
+          },
+        })
+      )
+    );
+    render(
+      <MemoryRouter>
+        <PromoExpiryBanner clubId={CLUB_ID} />
+      </MemoryRouter>
+    );
+    await screen.findByTestId('promo-expiry-banner');
+    const key = `ca:promo-expiry-dismissed:11111111-1111-4111-8111-111111111111:${CLUB_ID}:${expiresAt.slice(0, 10)}`;
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: '1' }));
+    await waitFor(() => expect(screen.queryByTestId('promo-expiry-banner')).toBeNull());
+  });
 });
 
 describe('Track C wiring and schema manifest integrity', () => {

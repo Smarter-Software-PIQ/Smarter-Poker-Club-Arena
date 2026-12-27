@@ -89,12 +89,27 @@ export function PromoExpiryBanner({ clubId, onPlayNow }: PromoExpiryBannerProps)
     };
   }, [clubId, user?.id]);
 
-  if (!clubId || !user?.id || !summary?.expiring_soon_48h) return null;
-  const expiring = summary.expiring_soon_48h;
-  if (!expiring.hasExpiring || !(expiring.amount > 0)) return null;
+  const expiring = summary?.expiring_soon_48h ?? null;
+  const activeDismissKey =
+    clubId && user?.id && expiring?.hasExpiring && expiring.amount > 0
+      ? dismissKey(user.id, clubId, expiring.earliestExpiresAt)
+      : null;
 
-  const key = dismissKey(user.id, clubId, expiring.earliestExpiresAt);
-  if (dismissedKey === key || readDismissed(key)) return null;
+  useEffect(() => {
+    if (!activeDismissKey || typeof window === 'undefined') return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === activeDismissKey && event.newValue === '1') {
+        setDismissedKey(activeDismissKey);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [activeDismissKey]);
+
+  if (!clubId || !user?.id || !summary || !expiring || !activeDismissKey) return null;
+  if (dismissedKey === activeDismissKey || readDismissed(activeDismissKey)) return null;
+
+  const key = activeDismissKey;
 
   const countdown = formatHoursRemaining(expiring.hoursRemaining, expiring.earliestExpiresAt);
   const handlePlayNow = () => {

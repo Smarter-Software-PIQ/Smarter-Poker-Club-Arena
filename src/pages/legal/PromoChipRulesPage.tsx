@@ -135,10 +135,9 @@ export default function PromoChipRulesPage() {
             <details>
               <summary className="arena-ledger-row">Do Free Chips Expire?</summary>
               <p>
-                Free Chips You Cannot Cash Out Yet Expire After 30 Days. Maintenance Time Does Not
-                Count Against You. Winnings From Them Expire After 30 Days Without Playing, Even If
-                You Have Deposited. Free Chips Your Club Or Agent Sends From December 26 Go Back
-                After 7 Days If You Do Not Play A Hand Or Event.
+                Promo Chips Do Not Expire. Winnings From Them Expire After 30 Days Without Playing,
+                Even If You Have Deposited. Free Chips Your Club Or Agent Sends From December 26 Go
+                Back After 7 Days If You Do Not Play A Hand Or Event.
               </p>
             </details>
             <details>
