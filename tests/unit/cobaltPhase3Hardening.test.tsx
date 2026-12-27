@@ -225,7 +225,7 @@ describe('Cobalt Phase 3 hardening — sprites, FitText pause, preload, formatti
     expect(formatTournamentChips(125000)).toBe('125,000');
     expect(formatTournamentChips(12.349)).toBe('12.34');
     expect(formatTournamentWholeStack(42500.9)).toBe('42,500');
-    expect(formatTournamentPrize(500, 1)).toBe('500');
+    expect(formatTournamentPrize(500, 1)).toBe('500.00');
     expect(formatTournamentBounty(250, 1)).toBe('250');
     expect(formatTournamentBounty(50, 100)).toBe('50');
     expect(formatTournamentOrdinal(1)).toBe('1st');

@@ -275,7 +275,7 @@ describe('RankingTab UX upgrades and railbird wiring', () => {
     render(<RankingTab {...baseProps()} />);
 
     expect(screen.getByText('Lv 3 · 500/1,000 (1,000 BBA)')).toBeTruthy();
-    expect(screen.getByText('KO 250')).toBeTruthy();
+    expect(screen.getByText('KO 250.00')).toBeTruthy();
     expect(screen.getByText('4.8 BB')).toBeTruthy();
     expect(screen.getByText('4.8 BB').className).toContain('rk-bb--short');
     expect(screen.getByText('90% Avg')).toBeTruthy();
