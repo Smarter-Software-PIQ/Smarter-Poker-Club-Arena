@@ -122,6 +122,7 @@ describe('published table proof readiness', () => {
   });
   it.each([
     'production-desktop-table-layout',
+    'production-phone-table-layout',
     'gameplay-customization-runtime',
     'production-row-channel-owners',
     'production-freeze-entry-door',

@@ -92,10 +92,19 @@ describe('a satellite starts, fills its seats and settles', () => {
     expect(gateAt).toBeGreaterThan(finalizeAt);
   });
 
-  it('the engine finishes a satellite with one player left while its entry is open', () => {
+  it('the qualifier state authority closes a cohort satellite with one player left while its entry is open', () => {
+    const qualState = flat(latestDefinition('fn_get_satellite_qualifier_state').body);
+    const finalizeAt = qualState.indexOf(
+      "e:=public.fn_finalize_tournament_entry_pool_locked(p_tournament_id,'engine.fn_settle_satellite_tournament','immediate');"
+    );
+    const materializeAt = qualState.indexOf(
+      'e:=public.fn_materialize_satellite_entitlements_locked(p_tournament_id);'
+    );
+    expect(finalizeAt).toBeGreaterThan(0);
+    expect(materializeAt).toBeGreaterThan(finalizeAt);
+
     const elim = read('server/src/tournament/TournamentManagerEliminations.ts');
-    expect(elim).toContain('if (!this.lastSatelliteQualifierEntryOpen) {');
-    expect(elim).toContain("this.lastSatelliteQualifierEntryOpen = answer.state === 'entry_open';");
+    expect(elim).not.toContain('lastSatelliteQualifierEntryOpen');
   });
 
   it('the overlay guard reads a seat guarantee as well as a chip one', () => {

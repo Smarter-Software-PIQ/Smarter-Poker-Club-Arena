@@ -3111,6 +3111,9 @@ export interface HorseGameStateV2 extends HorseGameState {
       pool: number;
       ticketValue: number;
     } | null;
+    /** The busted players whose rebuy prompt has not expired (TournamentBrainContext.pendingRecoveryPlayers; present
+     *  only above 0). Data only; read by satelliteDecisionContext alone, under satellite options that are OFF. */
+    pendingRecoveryPlayers?: number;
     /** satelliteContextReadsThePlanThePoolFundsNow (default OFF): this context was completed from that plan while entry
      *  is still open, so the field and the seats can both still grow. */
     satelliteEntryStillOpen?: boolean;
@@ -3574,6 +3577,34 @@ const SATELLITE_PROVISIONAL_ALLOWED_ISSUES: readonly string[] = [
   'satellite_award_depth_unavailable',
   'live_field_recovery_pending',
 ];
+/**
+ * AN OPEN REBUY OFFER NAMES TWO ISSUES, NEVER ONE (sat29, PLO lead-27, 2026-12-26; docs/horse-root-causes.d/
+ * a-satellite-hand-had-no-stage-until-entry-closed.md, third section). The list above allows a pending rebuy answer
+ * ("the stacks are known"), but the context of a satellite never names it alone: the player holding the offer is
+ * counted in playersLeft and has no stack, so `live_field_stack_cardinality_mismatch` always arrives with it
+ * (TournamentBrainContext.deriveContext). The companion was not allowed, so with any offer open the context below was
+ * never completed and the allowance above could not act once. The companion is accepted only as that pair and only when
+ * the missing stacks are exactly the open offers (`pendingRecoveryPlayers`, the loader's own count): the same rule as the
+ * recorded stage (HorsePublicTournamentStage.provisionalStageOf). A larger or smaller gap, a mismatch with no open
+ * offer and a context without the count keep the context closed. Reached only under the satellite options that call
+ * satelliteDecisionContext, all default OFF.
+ */
+const SATELLITE_PENDING_REBUY_ISSUE = 'live_field_recovery_pending';
+const SATELLITE_PENDING_REBUY_COMPANION_ISSUE = 'live_field_stack_cardinality_mismatch';
+function satelliteOpenRebuyOffersAreTheWholeGap(
+  t: NonNullable<HorseGameStateV2['tournament']>,
+  issues: readonly string[]
+): boolean {
+  return (
+    t.satellite === true &&
+    issues.includes(SATELLITE_PENDING_REBUY_ISSUE) &&
+    Array.isArray(t.stacks) &&
+    Number.isSafeInteger(t.playersLeft) &&
+    Number.isSafeInteger(t.pendingRecoveryPlayers) &&
+    (t.pendingRecoveryPlayers as number) > 0 &&
+    (t.playersLeft as number) - t.stacks.length === t.pendingRecoveryPlayers
+  );
+}
 export function satelliteDecisionContext(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
@@ -3599,8 +3630,11 @@ export function satelliteDecisionContext(
   )
     return gs;
   const issues = (t.contextIssues ?? []).filter((i) => i !== TOURNAMENT_CONTEXT_INCOMPLETE);
-  if (issues.length === 0 || !issues.every((i) => SATELLITE_PROVISIONAL_ALLOWED_ISSUES.includes(i)))
-    return gs;
+  const allowed = (i: string) =>
+    SATELLITE_PROVISIONAL_ALLOWED_ISSUES.includes(i) ||
+    (i === SATELLITE_PENDING_REBUY_COMPANION_ISSUE &&
+      satelliteOpenRebuyOffersAreTheWholeGap(t, issues));
+  if (issues.length === 0 || !issues.every(allowed)) return gs;
   if (!Array.isArray(t.stacks) || t.stacks.length < 2) return gs;
   return {
     ...gs,

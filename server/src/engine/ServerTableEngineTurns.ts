@@ -4372,6 +4372,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         satelliteSeats: tctx?.satelliteSeats ?? 0,
         // satelliteSeatEquityDecidesBeforeChips (default OFF): the plan the pool funds before entry closes; data only
         ...(tctx?.satelliteProvisional ? { satelliteProvisional: tctx.satelliteProvisional } : {}),
+        ...(tctx?.pendingRecoveryPlayers
+          ? { pendingRecoveryPlayers: tctx.pendingRecoveryPlayers }
+          : {}),
         // V37 BOUNTIES: whose head is worth what, this hand.
         bountyByUser: tctx?.bountyByUser ?? {},
         // horseKnockoutHeadIsCurrentNextHand (default OFF): the same heads with every knockout a table has settled and

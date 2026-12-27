@@ -258,9 +258,14 @@ describe('the wallet visibility law covers the Backup BBJ reserve too', () => {
     ).toEqual([
       'wallet-emblem-diamonds-v1.webp',
       'wallet-emblem-player-v1.webp',
-      'promo-icon-bad-beat-jackpot-v1.webp',
+      'wallet-backup-bbj-wallet-v1.webp',
     ]);
-    expect(view.container.querySelector('img.dw__bbj-shell')).not.toBeNull();
+    expect(
+      view.container.querySelector('picture.dw__bbj-reserve source')?.getAttribute('srcset')
+    ).toContain('/mobile/wallet-backup-bbj-wallet-v1.webp');
+    expect(view.container.querySelector('img.dw__bbj-shell')?.getAttribute('src')).toContain(
+      '/bbj/bbj-dynamic-plaque-v1.webp'
+    );
 
     view.rerender(<DynamicWallet {...props} showArtwork={false} />);
     expect(

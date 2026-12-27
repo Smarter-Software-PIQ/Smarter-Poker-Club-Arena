@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test';
+
 /**
  * Whose bet does a player think it is? Runs in the page, on the painted table.
  *
@@ -20,9 +22,11 @@ export function misreadWagers(): string[] {
   if (!table) return ['No Table'];
   const chairs = [...table.querySelectorAll<HTMLElement>('.seat-wrapper')].map((chair) => {
     const plate = chair.querySelector('.seat:not(.seat--empty) > .seat__info');
-    const portrait = chair.querySelector(
-      '.seat:not(.seat--empty) .seat__avatar-img, .seat:not(.seat--empty) .hud-box'
-    );
+    // The picture, the Smarter HUD box, or the slot of a player with neither.
+    const portrait =
+      chair.querySelector(
+        '.seat:not(.seat--empty) .seat__avatar-img, .seat:not(.seat--empty) .hud-box'
+      ) ?? chair.querySelector('.seat:not(.seat--empty) .seat__avatar');
     const parts = [portrait, plate].filter((part) => part !== null).map(box);
     if (!parts.length) parts.push(box(chair.querySelector('.seat') ?? chair));
     const left = Math.min(...parts.map((p) => p.left));
@@ -37,18 +41,20 @@ export function misreadWagers(): string[] {
       y: (top + bottom) / 2,
     };
   });
-  const nearest = (b: Box) => {
+  /** Whose it reads as. A tie within 2px is its owner's: browsers round one either way. */
+  const readsAs = (b: Box, owner: (typeof chairs)[number]) => {
     const x = (b.left + b.right) / 2;
     const y = (b.top + b.bottom) / 2;
-    return [...chairs].sort(
-      (p, q) => Math.hypot(p.x - x, p.y - y) - Math.hypot(q.x - x, q.y - y)
-    )[0];
+    const away = (p: { x: number; y: number }) => Math.hypot(p.x - x, p.y - y);
+    const first = [...chairs].sort((p, q) => away(p) - away(q))[0];
+    return away(first) < away(owner) - 2 ? first : owner;
   };
   const found: string[] = [];
   const wagers = chairs.flatMap((owner) =>
     [...owner.chair.querySelectorAll<HTMLElement>('.seat__bet-chips')]
       .map((element) => ({
         owner,
+        words: box(element.querySelector('.cp-amount') ?? element),
         what: element.dataset.wagerKind === 'all-in' ? 'ALL IN' : 'bet',
         ...box(element),
       }))
@@ -61,15 +67,32 @@ export function misreadWagers(): string[] {
       Math.abs(parseFloat(chair.style.left) - parseFloat(button?.dataset.ownerX ?? '')) < 0.01 &&
       Math.abs(parseFloat(chair.style.top) - parseFloat(button?.dataset.ownerY ?? '')) < 0.01
   );
-  if (button && dealer && nearest(box(button)) !== dealer)
-    found.push(`${dealer.name}'s dealer button reads as ${nearest(box(button)).name}'s`);
+  if (button && dealer && readsAs(box(button), dealer) !== dealer)
+    found.push(`${dealer.name}'s dealer button reads as ${readsAs(box(button), dealer).name}'s`);
+  if (button)
+    for (const other of chairs)
+      if (other.plate && covers(box(button), other.plate))
+        found.push(`the dealer button covers ${other.name}`);
+  // The pill is drawn over the chips. A pile's foot under its rim is fine; the
+  // bet's figure (or the puck) under it is not.
+  const pot = [...table.querySelectorAll('.pot-display')].map((pill) => {
+    const b = box(pill);
+    const edge = (b.bottom - b.top) / 4;
+    return {
+      left: b.left + edge,
+      right: b.right - edge,
+      top: b.top + edge,
+      bottom: b.bottom - edge,
+    };
+  });
   for (const wager of wagers) {
     const who = `${wager.owner.name}'s ${wager.what}`;
-    const reads = nearest(wager);
+    const reads = readsAs(wager, wager.owner);
     if (reads !== wager.owner) found.push(`${who} reads as ${reads.name}'s`);
     for (const other of chairs)
       if (other.plate && covers(wager, other.plate)) found.push(`${who} covers ${other.name}`);
     if (board && covers(wager, box(board))) found.push(`${who} covers the board`);
+    if (pot.some((pill) => covers(wager.words, pill))) found.push(`${who} is under the pot`);
     if (button && covers(wager, box(button))) found.push(`${who} touches the dealer button`);
   }
   wagers.forEach((a, i) =>
@@ -79,4 +102,40 @@ export function misreadWagers(): string[] {
     })
   );
   return found;
+}
+
+export interface WatchedBets {
+  /** Looks that had at least one bet on the felt. */ looksWithBets: number;
+  /** What stayed wrong for `standsMs`, not a chip caught on its way. */ standing: string[];
+}
+
+/**
+ * Watch a live table's bets. A live frame with no bet in it is always clean,
+ * so waiting for one clean frame proves nothing about bets; this looks again
+ * and again and reports what is wrong and stays wrong. Chips flying in or to
+ * the pot, and the button gliding between seats, are over well before then.
+ */
+export async function watchWagers(
+  page: Page,
+  { forMs = 8_000, everyMs = 300, standsMs = 1_800 } = {}
+): Promise<WatchedBets> {
+  const since = new Map<string, number>();
+  const standing = new Set<string>();
+  let looksWithBets = 0;
+  const started = Date.now();
+  while (Date.now() - started < forMs) {
+    const [bets, found] = await Promise.all([
+      page.locator('.table-scaler .seat__bet-chips').count(),
+      page.evaluate(misreadWagers),
+    ]);
+    const now = Date.now();
+    if (bets) looksWithBets++;
+    for (const old of [...since.keys()]) if (!found.includes(old)) since.delete(old);
+    for (const wrong of found) {
+      if (!since.has(wrong)) since.set(wrong, now);
+      if (now - since.get(wrong)! >= standsMs) standing.add(wrong);
+    }
+    await page.waitForTimeout(everyMs);
+  }
+  return { looksWithBets, standing: [...standing] };
 }

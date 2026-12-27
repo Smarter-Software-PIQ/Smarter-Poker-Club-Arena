@@ -160,7 +160,11 @@ describe('the all-in run-out gap is Dan 2026-09-05', () => {
     // from this gate PLUS the shorter server pause after it (see
     // ALL_IN_SQUEEZE_CEILING_MS); it is still a function of this constant,
     // never a literal beside it.
-    expect(p.durationMs).toBe(ALL_IN_SQUEEZE_CEILING_MS);
+    expect(p.prepareMs + p.holdMs).toBe(ALL_IN_SQUEEZE_CEILING_MS);
+    expect(flipMs(p)).toBe(300);
+    expect(p.durationMs).toBeLessThan(
+      HAND_COMPLETION.ALL_IN_STREET_REVEAL_MS + HAND_COMPLETION.ALL_IN_PRE_SHOWDOWN_PAUSE_MS
+    );
     expect(p.durationMs).toBeGreaterThan(HAND_COMPLETION.ALL_IN_STREET_REVEAL_MS);
     // The FLIP is unchanged and still inside the 400ms ceiling the card-reveal
     // research established: a longer gap must buy more tension, not a slower

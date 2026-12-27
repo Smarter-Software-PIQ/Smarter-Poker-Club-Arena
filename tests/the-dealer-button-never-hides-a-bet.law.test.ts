@@ -95,19 +95,31 @@ describe('every piece of a row reads as its owner', () => {
 });
 
 describe('the passes that paint the table', () => {
-  it('put the bet first and let the button give way, live and in replays', () => {
-    const wide = read('src/components/table/wagerClearance.ts');
-    expect(wide).not.toMatch(/boxes\([^)]*\.dealer-button/);
+  it('all end with one last word on every bet, and none keeps its own', () => {
+    // 2026-12-26: phone and desktop each ended with their own idea of what may
+    // be left on the felt, and every defect was in one and not the other.
+    const last = read('src/components/table/wagerSettlement.ts');
+    expect(last).toMatch(/settleBets\(scaler, phone\);\s*clearDealerButton\(scaler, phone\);/);
     for (const file of [
       'src/hooks/useProtectedCardLayout.ts',
       'src/components/replay/SharedTableStage.tsx',
     ])
       expect(read(file), file).toMatch(
-        /clearSeatWagers\((scaler|scaler\.current)\);\s*clearDealerButton\(\1\);/
+        /clearSeatWagers\((scaler|scaler\.current)\);\s*settleTable\(\1\);/
       );
-    // On a phone it is the last word, after the puck has its own spot.
-    const hook = read('src/hooks/useProtectedCardLayout.ts');
-    expect(hook).toMatch(/settleWagers\(\);\s*clearDealerButton\(scaler, true\);/);
+    expect(read('src/hooks/useProtectedCardLayout.ts')).toMatch(
+      /placeCapAllIn\(\);[\s\S]{0,200}settleTable\(scaler, true\);/
+    );
+    // Nothing else puts the button down after a pass or steps a bet off another.
+    for (const file of [
+      'src/hooks/useProtectedCardLayout.ts',
+      'src/components/replay/SharedTableStage.tsx',
+      'src/components/table/wagerClearance.ts',
+    ])
+      expect(read(file), file).not.toMatch(/clearDealerButton\(|clearSpot\(/);
+    expect(read('src/components/table/wagerClearance.ts')).not.toMatch(
+      /boxes\([^)]*\.dealer-button/
+    );
   });
 
   it('are checked in the real app on phone, tablet and desktop', () => {
