@@ -70,6 +70,8 @@ O21_FIX = next(MIGRATIONS.glob('*_the_install_watch_follows_the_150_minute_defer
 HELD_SUPERSEDED_FIX = next(MIGRATIONS.glob('*_superseded_watch_cutover_diagnosis_and_closed_arena_revoke.sql'))
 # 20261226144100: page only the oldest head-of-line blocker in version order (alerts 464143..464149).
 HOL_FIX = next(MIGRATIONS.glob('*_migration_install_watch_pages_only_the_oldest_blocker.sql'))
+# 20261227070343: chain the 01:00 deferral (22:30-23:44 Central) into the 04:15 nightly freeze.
+NIGHTLY_HANDOFF_FIX = next(MIGRATIONS.glob('*_migration_install_watch_chains_0110_into_nightly_freeze.sql'))
 MARK = '-- SUPER' + 'SEDED BY '
 PREIMAGES = json.loads((ROOT / 'scripts/ci/fixtures/engine-cutover-preimages.json').read_text())
 REPO = 'https://api.github.com/repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena'
@@ -793,6 +795,31 @@ END $stub$;""")
         watch('2026-12-26 13:25:00Z')
         assert alert_status('20261226022504') == 'resolved'
         ok('once the oldest blocker installs, a still-stuck next migration becomes the new head-of-line blocker and pages once')
+
+        # ---- 20261227070343: 22:30-23:44 Central O3 deferral chains into 04:15 nightly freeze.
+        for _ in (1, 2):
+            r_nh = psql(['-f', str(NIGHTLY_HANDOFF_FIX)])
+            assert r_nh.returncode == 0, r_nh.stderr
+        nh_proof = re.search(r'^-- @live-proof: (.+)$', NIGHTLY_HANDOFF_FIX.read_text(), re.M).group(1)
+        assert sql(f'SELECT {nh_proof}') == 't', '20261227070343 live proof must hold after install'
+        ok('20261227070343 amends fn_ca_merged_migration_install_watch twice idempotently and its live proof holds')
+
+        # Exact 2026-12-26 23:14 CST incident: merged at 22:13 CST (04:13Z, before 22:30 O3),
+        # refused at install, 60m page fires at 23:14 CST (05:14Z) inside [22:30, 23:45) CST.
+        # Must report 04:15 Central (continuing into the nightly freeze) and NEVER 01:10 Central.
+        NH1 = 'supabase/migrations/20261227002853_refused_before_2230_paged_at_2314.sql'
+        merge(54, '2026-12-27T04:13:00Z', [{'filename': NH1, 'status': 'added', 'patch': '@@ -0,0 +1,1 @@\n+BEGIN; COMMIT;'}])
+        watch('2026-12-27 04:20:00Z')
+        watch('2026-12-27 05:14:00Z')
+        assert alert_status('20261227002853') == 'firing'
+        nh_summary = summary('20261227002853')
+        assert 'do NOT hand-dispatch' in nh_summary, nh_summary
+        assert '04:15 Central' in nh_summary, nh_summary
+        assert '01:10 Central' not in nh_summary, nh_summary
+        sql("INSERT INTO supabase_migrations.schema_migrations(version) VALUES ('20261227002853')")
+        watch('2026-12-27 05:24:00Z')
+        assert alert_status('20261227002853') == 'resolved'
+        ok('a page raised at 23:14 CST (22:30-23:44 O3 deferral) reports 04:15 Central, never 01:10 Central')
 
         # Release and migration pages keep their own episode clocks.
         sql("SELECT public.fn_record_operational_alert('engine-cutover-watch', 'missed:2026-11-10', 'EngineCutoverMissed', 'firing', 'critical', "
