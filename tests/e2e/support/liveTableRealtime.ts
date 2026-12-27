@@ -741,8 +741,12 @@ async function monitorTableConnection<T>(
     const elapsedMs = Date.now() - startedAt;
     const text = (await banner.textContent().catch(() => null))?.trim() || 'connection banner';
     const cls = (await banner.getAttribute('class').catch(() => null))?.trim() || '';
-    const online = await page.evaluate(() => navigator.onLine).catch(() => null);
-    const diag = `elapsedMs=${elapsedMs} online=${online} url=${page.url()} class=${cls || 'none'}`;
+    const online =
+      typeof page.evaluate === 'function'
+        ? await page.evaluate(() => navigator.onLine).catch(() => null)
+        : null;
+    const url = typeof page.url === 'function' ? page.url() : 'unknown';
+    const diag = `elapsedMs=${elapsedMs} online=${online} url=${url} class=${cls || 'none'}`;
     return `${phase}: ${text} ${when} (${diag})`;
   }
   let stopped = false;
