@@ -48,6 +48,7 @@
 -- @replaces-md5: public.sp_ca_promo_profit_hourly_sweep(integer)=c4ace9fd251e2c3a32a94a60c76e4ad4
 -- @replaces-md5: smarter_private.ca_merged_migration_install_due_at(timestamp with time zone)=17920da7f29a611c51962c06b120c44a
 -- @replaces-md5: smarter_private.ca_owner_money_incident_line(uuid)=dd8719737f1b876df00db746e01344b1
+-- @probe-exempt: public.sp_ca_promo_profit_hourly_sweep PROCEDURE executes per-member COMMIT inside its loop and cannot run inside a migration BEGIN/COMMIT transaction block; verified by isolated PostgreSQL proofs
 -- @live-proof: strpos(pg_get_functiondef('public.fn_ca_hand_post_commit_with_f06_receipt(uuid, uuid, uuid, uuid)'::regprocedure), 'CANONICAL_F06_POST_COMMIT_LOCK_ORDER_20261227') > 0 AND strpos(pg_get_functiondef('public.sp_ca_promo_profit_hourly_sweep(integer)'::regprocedure), 'BUDGETED_LOOP_SIGNATURE_20261227') > 0 AND strpos(pg_get_functiondef('smarter_private.ca_merged_migration_install_due_at(timestamp with time zone)'::regprocedure), 'interval ''15 minutes''') > 0 AND smarter_private.ca_merged_migration_install_due_at('2026-12-26 10:17:52+00') = '2026-12-26 14:10:00+00' AND smarter_private.ca_merged_migration_install_due_at('2026-11-22 21:35:11+00') = '2026-11-22 23:10:00+00' AND smarter_private.ca_merged_migration_install_due_at('2026-11-19 05:30:00+00') = '2026-11-19 11:15:00+00' AND strpos(pg_get_functiondef('smarter_private.ca_owner_money_incident_line(uuid)'::regprocedure), 'EXACT_FINANCIAL_ALERT_ID_20261227') > 0 AND NOT has_function_privilege('anon', 'public.fn_ca_hand_post_commit_with_f06_receipt(uuid, uuid, uuid, uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.sp_ca_promo_profit_hourly_sweep(integer)', 'EXECUTE') AND NOT has_function_privilege('anon', 'smarter_private.ca_merged_migration_install_due_at(timestamp with time zone)', 'EXECUTE') AND NOT has_function_privilege('anon', 'smarter_private.ca_owner_money_incident_line(uuid)', 'EXECUTE')
 
 BEGIN;
@@ -539,5 +540,42 @@ BEGIN
   END IF;
 END
 $assert$;
+
+-- @probe-for: public.fn_ca_hand_post_commit_with_f06_receipt
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  v_res := public.fn_ca_hand_post_commit_with_f06_receipt(
+    gen_random_uuid(),
+    gen_random_uuid(),
+    gen_random_uuid(),
+    gen_random_uuid()
+  );
+  IF COALESCE((v_res->>'ok')::boolean, true) IS NOT FALSE THEN
+    RAISE EXCEPTION 'F06_POST_COMMIT_PROBE_UNEXPECTED: %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.ca_merged_migration_install_due_at
+DO $probe$
+BEGIN
+  PERFORM smarter_private.ca_merged_migration_install_due_at('2026-12-26 10:17:52+00'::timestamptz);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.ca_owner_money_incident_line
+DO $probe$
+BEGIN
+  PERFORM smarter_private.ca_owner_money_incident_line(gen_random_uuid());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;
