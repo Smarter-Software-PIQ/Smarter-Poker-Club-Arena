@@ -10,6 +10,7 @@ import {
   setSurveyMatchOptIn,
   type EarnConsent,
 } from '../../lib/earnDiamondsFeed';
+import './MicroTasksConsent.css';
 
 const TERMS_COPY =
   'Diamonds Have No Cash Value. Large Rewards Wait For A Hold. A Partner May Reverse Or Claw Back A Payment. Fraud Can Close Earning.';

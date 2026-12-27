@@ -131,7 +131,7 @@ describe('LAW: Micro Tasks use the store-safe APIs', () => {
   });
 
   it('wears no yellow, purple, pink, gold, amber or violet text', () => {
-    const css = readFileSync('src/components/lobby/MicroTasksGuide.css', 'utf8');
+    const css = readFileSync('src/components/lobby/MicroTasksConsent.css', 'utf8');
     expect(css).not.toMatch(
       /#(?:f59e0b|fbbf24|fde68a|fcd34d|ffd700|a855f7|c084fc|ec4899|f472b6|d946ef)|(?:yellow|purple|pink|gold|amber|violet)/i
     );
