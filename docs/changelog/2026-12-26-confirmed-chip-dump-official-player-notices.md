@@ -2,7 +2,7 @@
 
 ## Root Causes & Permanent Fixes
 
-1. **Confirmed Chip Dump Official Player Notifications (`supabase/migrations/20261226150948_confirmed_chip_dump_notifies_both_players.sql`):**
+1. **Confirmed Chip Dump Official Player Notifications (`supabase/migrations/20261227013435_confirmed_chip_dump_official_player_notices.sql`):**
    - **Why It Broke:** `public.fn_ca_chip_dump_confirm(uuid, text)` only inserted a single bell notification for `recipient_id` when `fn_ca_chip_dump_held_by(case_id, recipient_id) > 0`, sent nothing when the recipient had already moved the held lot, sent nothing to `source_user_id`, and never sent a Messenger message from **Smarter.Poker Official** (`2d1cd6c3-5700-4af9-a271-d4863fdab20d`).
    - **Permanent Fix:** Added `public.fn_ca_chip_dump_notify_confirmed_players(uuid)` and wired `public.fn_ca_chip_dump_confirm(uuid, text)` to deliver idempotent direct Messenger notices (`fn_send_message_once`), in-app bell notifications, and push outbox intents from **Smarter.Poker Official** to both non-Horse players (`source_user_id` and `recipient_id`) on every confirmation.
 2. **Folded Non-Hero Cards On SharedTableStage (`src/components/table/SeatSlot.tsx`):**

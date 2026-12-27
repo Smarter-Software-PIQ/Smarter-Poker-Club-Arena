@@ -24,7 +24,7 @@ import { PromoStory } from './helpers/promoStory';
 const ROOT = resolve(__dirname, '..');
 const FLOOR_RULE = '_a_chip_dump_under_20_is_never_flagged_and_a_real_one_reaches.sql';
 const ASSOC_REPLAY_RULE = '_chip_dump_associations_and_hand_replay.sql';
-const CONFIRM_NOTICE_RULE = '_confirmed_chip_dump_notifies_both_players.sql';
+const CONFIRM_NOTICE_RULE = '_confirmed_chip_dump_official_player_notices.sql';
 const BEFORE = readFileSync(
   join(__dirname, 'fixtures/promo-scenarios/chip-dump-before-20261225.sql'),
   'utf8'

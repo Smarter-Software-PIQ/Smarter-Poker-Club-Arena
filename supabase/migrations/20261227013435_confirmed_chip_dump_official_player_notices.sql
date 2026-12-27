@@ -1,6 +1,6 @@
--- 20261226150948_confirmed_chip_dump_notifies_both_players
+-- 20261227013435_confirmed_chip_dump_official_player_notices
 --
--- Reserved by scripts/reserve-migration-version.sh on 2026-12-26 04:56:20 UTC.
+-- Reserved by scripts/new-migration.mjs on 2026-12-27 01:34:35 UTC.
 --
 -- Dan, 2026-12-25 / 2026-12-26:
 --   "I've confirmed the chip dump, send notifications to both players through
