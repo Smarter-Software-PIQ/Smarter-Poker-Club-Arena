@@ -128,8 +128,10 @@ CREATE SCHEMA IF NOT EXISTS supabase_migrations;
 CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
   version text PRIMARY KEY, statements text[], name text, created_by text, idempotency_key text, rollback text[]
 );
-GRANT USAGE ON SCHEMA supabase_migrations TO PUBLIC;
-GRANT SELECT, INSERT ON supabase_migrations.schema_migrations TO PUBLIC;
+-- Everything, on a copy nobody else reaches: the later steps are the plain role, and
+-- plpgsql-check-changed.sh asks for this same table with CREATE TABLE IF NOT EXISTS.
+GRANT ALL ON SCHEMA supabase_migrations TO PUBLIC;
+GRANT ALL ON supabase_migrations.schema_migrations TO PUBLIC;
 SQL
 then
   FAIL=1
