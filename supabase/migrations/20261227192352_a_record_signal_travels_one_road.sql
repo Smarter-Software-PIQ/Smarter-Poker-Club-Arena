@@ -29,8 +29,10 @@ SET LOCAL statement_timeout = '8s';
 
 DO $one_road$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.ca_private_record_transport_state WHERE singleton) THEN
-    RETURN; -- a schema-only copy has no switch to turn
+  -- A schema copy has no row here, or an invented one that names no function: no switch to turn.
+  IF NOT EXISTS (SELECT 1 FROM public.ca_private_record_transport_state
+                  WHERE singleton AND source_fingerprints ? 'public.fn_dispatch_private_record_signal(text,jsonb)') THEN
+    RETURN;
   END IF;
   IF NOT public.fn_private_record_transport_ready() THEN
     RAISE EXCEPTION 'record-signal: the engine road is not ready, so the stored one stays on'

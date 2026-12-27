@@ -94,6 +94,9 @@ def main():
             f"-k {work} -p {port} -c listen_addresses= -c fsync=off", "start")
         sql(SCHEMA)
         sql(TARGET.read_text())  # a schema-only copy: nothing to turn, no error
+        sql("INSERT INTO ca_private_record_transport_state VALUES (true, true, '{\"invented\": \"1\"}')")
+        sql(TARGET.read_text())  # a copy filled with invented rows: the same
+        sql("DELETE FROM ca_private_record_transport_state")
         sql(STATE)
         assert hand() == (2, 2), "before: both roads"
         sql("CREATE OR REPLACE FUNCTION a() RETURNS int LANGUAGE sql AS 'SELECT 9'")
