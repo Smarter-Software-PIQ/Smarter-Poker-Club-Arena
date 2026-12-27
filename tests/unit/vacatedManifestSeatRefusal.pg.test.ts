@@ -96,12 +96,17 @@ it(
   () => {
     const root = resolve(__dirname, '../..');
     const bin = [
+      process.env.PG_BIN,
       '/opt/homebrew/opt/postgresql@17/bin',
       '/opt/homebrew/bin',
+      '/usr/lib/postgresql/18/bin',
       '/usr/lib/postgresql/17/bin',
+      '/usr/lib/postgresql/16/bin',
       '/usr/bin',
-    ].find((dir) => ['initdb', 'pg_ctl', 'psql'].every((name) => existsSync(`${dir}/${name}`)));
-    if (!bin) throw new Error('PostgreSQL 17 binaries required');
+    ].find(
+      (dir) => dir && ['initdb', 'pg_ctl', 'psql'].every((name) => existsSync(`${dir}/${name}`))
+    );
+    if (!bin) throw new Error('PostgreSQL binaries required');
 
     const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
     const serverUser = 'nobody';
