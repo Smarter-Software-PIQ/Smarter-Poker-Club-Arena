@@ -10,7 +10,7 @@
   margin: 0 auto;
   padding: 0;
   box-sizing: border-box;
-  border: 1px solid #288ad1;
+  border: 2px solid #a3b2be;
   border-radius: 9px;
   background:
     radial-gradient(ellipse at 10% 50%, #104479, transparent 68%), linear-gradient(#061c36, #020f23);
@@ -44,7 +44,7 @@
 .tournament-entry-holder__clock {
   left: 21%;
   width: 26%;
-  border-right: 1px solid rgb(51 218 239 / 64%);
+  border-right: 1px solid rgb(163 178 190 / 64%);
 }
 .tournament-entry-holder__face {
   left: 48%;

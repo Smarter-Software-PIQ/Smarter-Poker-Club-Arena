@@ -629,7 +629,7 @@
 
 .dw__row.dw__row--wallet-art:has(span.dw__row-picture) {
   border-radius: 9px;
-  box-shadow: inset 0 0 0 1px #4389c9;
+  box-shadow: inset 0 0 0 2px #a3b2be;
   background: linear-gradient(110deg, #103966, #03132c 70%);
 }
 .dw__row--wallet-art span.dw__row-picture {

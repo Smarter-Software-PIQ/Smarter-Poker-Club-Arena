@@ -23,9 +23,9 @@ type LayeredRenderer = (props: {
   actions: ArenaGameCardActions;
 }) => ReactNode;
 
-/** Skin id -> layered mobile renderer. Keyed by skin, not family, so a
+/** Skin id -> layered renderer. Keyed by skin, not family, so a
     family can keep an older CSS skin registered and selectable. */
-const LAYERED_RENDERERS: Record<string, LayeredRenderer> = {
+const LAYERED_RENDERERS: Partial<Record<string, LayeredRenderer>> = {
   'shark-mtt-v2': MttPremiumCard,
   'spade-nlh-premium-v1': NlhPremiumCard,
   'shark-plo-four-bay-v1': PloFourBayCard,
@@ -481,15 +481,8 @@ export const ArenaGameCard = memo(function ArenaGameCard({
   });
   const template = resolved.skin;
   const Renderer = familyRenderers[data.family];
-  /* THE LAYERED (BITMAP-CHASSIS) CARDS. Each of these skins is an approved
-     master photographed into a chassis plus a pixel coordinate map; the
-     renderer prints live text into those coordinates and lays transparent
-     semantic buttons over the painted ones. The CSS "machines" above stay as
-     the desktop renderers and as every family's fallback. */
-  const Layered =
-    resolved.presentation === 'mobile' || resolved.skinId === 'shark-mtt-v2'
-      ? LAYERED_RENDERERS[resolved.skinId]
-      : undefined;
+  // Use the same live labels and action coordinates at every width.
+  const Layered = LAYERED_RENDERERS[resolved.skinId];
   const dataState = data.dataState || 'loaded';
   const notice = stateLabel(dataState);
   const style = {

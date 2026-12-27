@@ -2790,3 +2790,48 @@
   text-transform: none;
   color: #c5c5c8;
 }
+
+/* The scene sits behind the live card. Keep every skin's native text and hit areas. */
+.arena-game-card--nlh {
+  --card-scene: url('../console-art/vegas-strip.webp');
+}
+.arena-game-card--plo {
+  --card-scene: url('../console-art/vegas-lounge.webp');
+}
+.arena-game-card--spins {
+  --card-scene: url('../console-art/spin-blue.webp');
+}
+.arena-game-card--heads-up {
+  --card-scene: url('../console-art/vegas-suite.webp');
+}
+.arena-game-card--mtt {
+  --card-scene: url('../console-art/vegas-fountains.webp');
+}
+.arena-game-card[data-skin] {
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, #00133155, #04142de6 26%, #04142d 40%, #03112a 79%, #0b2e59),
+    var(--card-scene) center top / auto 29% no-repeat,
+    #04142d;
+  box-shadow: inset 0 0 0 2px #a3b2be;
+}
+.agc-layered button[data-zone='secondaryAction'],
+.agc-mtt-premium .agc-mtt-premium__action--secondary {
+  background: linear-gradient(#143e70, #061832);
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px #a3b2be;
+}
+
+.arena-game-card--layered[data-skin] .arena-game-card__glass {
+  inset: 0;
+  background: transparent;
+  border: 0;
+  clip-path: none;
+  box-shadow: none;
+}
+.agc-spins-premium button[data-zone='primaryAction'],
+.agc-headsup-premium button[data-zone='primaryAction'] {
+  background: linear-gradient(#147dfa, #074eb5 52%, #062e77);
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px #a3b2be;
+}

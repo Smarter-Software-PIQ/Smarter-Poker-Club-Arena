@@ -385,19 +385,14 @@ describe('LAW: Phase 2 Wave 2B additive WebP media diet, static Brotli sidecars,
       {
         file: 'src/components/lobby/PremiumMttRows.css',
         expectedFragments: [
-          'chrome-arena-mtt-v1/card-opt-v1.webp',
-          'chrome-arena-mtt-v1/card-featured-opt-v1.webp',
           'chrome-arena-mtt-v1/standard-opt-v1.webp',
           'chrome-arena-mtt-v1/bounty-opt-v1.webp',
           'chrome-arena-mtt-v1/freezeout-opt-v1.webp',
           'chrome-arena-mtt-v1/satellite-opt-v1.webp',
           'chrome-arena-mtt-v1/freeroll-opt-v1.webp',
           'chrome-arena-mtt-v1/lightning-opt-v1.webp',
-          'chrome-arena-mtt-v1/date-divider-opt-v1.webp',
           'chrome-arena-mtt-v1/deepstack-opt-v1.webp',
           'chrome-arena-mtt-v1/rebuy-opt-v1.webp',
-          'chrome-arena-emblems-v2/card-opt-v1.webp',
-          'chrome-arena-emblems-v2/card-featured-opt-v1.webp',
           'chrome-arena-emblems-v2/standard-opt-v1.webp',
           'chrome-arena-emblems-v2/bounty-opt-v1.webp',
           'chrome-arena-emblems-v2/freezeout-opt-v1.webp',
@@ -452,12 +447,17 @@ describe('LAW: Phase 2 Wave 2B additive WebP media diet, static Brotli sidecars,
     expect(states).toContain('--sd-body-outline');
     expect(states).toContain('--sd-body-radius');
 
+    const lobbyRows = readText('src/components/lobby/PremiumMttRows.css');
+    expect(lobbyRows).not.toMatch(/(?:date-divider|card|card-featured)-opt-v1\.webp/);
+    expect(lobbyRows).toContain('tr.premium-lobby-date > td::after');
+    expect(lobbyRows).toContain('linear-gradient(115deg, #103364, #04132b 72%)');
+
     // The former raster plate is replaced by a resolution-independent control.
     for (const name of ['ClubLobbyCommandTop', 'StickyLobbyFilters', 'LobbyGameSections']) {
       const css = readText('src/components/lobby/' + name + '.css');
       expect(css).not.toMatch(/filter-plate|table-leather-v1|club-nav-shell/);
       expect(css).toContain('linear-gradient(155deg, #103a68, #051935 70%)');
-      expect(css).toContain('inset 0 0 0 1px #3586c9');
+      expect(css).toContain('inset 0 0 0 2px #a3b2be');
     }
 
     // ManageTab.tsx must retain the canonical DB CHECK constraint URI while SEO OG image stays PNG

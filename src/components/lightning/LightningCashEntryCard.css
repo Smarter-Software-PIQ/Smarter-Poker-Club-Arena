@@ -6,8 +6,11 @@
 }
 .lightning-cash-card {
   border-radius: 14px;
-  background: radial-gradient(ellipse at top, #16375e, #050b13 65%);
+  background:
+    linear-gradient(#05112380, #03132c 34%, #03132c 80%, #0c3057),
+    url('../lobby/console-art/vegas-strip.webp') center top / auto 29% no-repeat,
+    #03132c;
   box-shadow:
-    0 0 0 1px #476683,
+    0 0 0 2px #a3b2be,
     0 3px 14px #02070c;
 }

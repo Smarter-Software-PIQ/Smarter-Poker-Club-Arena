@@ -34,7 +34,7 @@ const assetRoot = `${import.meta.env.BASE_URL}assets/club-buttons/game-cards/spi
 export const SPINS_PREMIUM_CANVAS: LayeredCanvas = { width: 734, height: 949 };
 
 export const SPINS_PREMIUM_ASSETS = {
-  chassis: `${assetRoot}/chassis.png`,
+  chassis: `${assetRoot}/cobalt-v1.svg`,
   reference: `${assetRoot}/source/approved-reference.png`,
 } as const;
 
@@ -103,6 +103,8 @@ export function SpinsPremiumCard({
   const prize = prizeParts(data.topPrize);
   const promo = data.featured ? `${payout.hero} Live` : 'Prize Ladder Live';
 
+  const action = SPINS_PREMIUM_ZONES.primaryAction;
+  const half = (action.width - 16) / 2;
   return (
     <div className="agc-layered agc-spins-premium">
       <LayeredChassis src={SPINS_PREMIUM_ASSETS.chassis} />
@@ -173,9 +175,20 @@ export function SpinsPremiumCard({
         value={zoneText('format', data.format)}
       />
 
+      {actions.secondaryLabel && (
+        <LayeredActionButton
+          canvas={C}
+          zone={{ ...action, width: half }}
+          name="secondaryAction"
+          label={actions.secondaryLabel}
+          tone="silver"
+          disabled={!actions.onSecondary || actions.secondaryDisabled}
+          onClick={actions.onSecondary}
+        />
+      )}
       <LayeredActionButton
         canvas={C}
-        zone={SPINS_PREMIUM_ZONES.primaryAction}
+        zone={actions.secondaryLabel ? { ...action, x: action.x + half + 16, width: half } : action}
         name="primaryAction"
         label={actions.primaryLabel}
         tone={actions.primaryTone === 'neutral' ? 'silver' : actions.primaryTone || 'blue'}

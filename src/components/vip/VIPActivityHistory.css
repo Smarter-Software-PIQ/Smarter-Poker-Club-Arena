@@ -398,5 +398,5 @@
   pointer-events: none;
   background: var(--rewards-control-image) center / 100% 100% no-repeat;
   clip-path: inset(0 round 8px);
-  box-shadow: inset 0 0 0 1px #3586c9;
+  box-shadow: inset 0 0 0 2px #a3b2be;
 }

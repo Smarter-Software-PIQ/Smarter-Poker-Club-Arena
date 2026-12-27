@@ -57,7 +57,7 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-opt-v1.webp');
+  background-image: linear-gradient(115deg, #103364, #04132b 72%);
   background-size: 100.814% auto;
   background-repeat: no-repeat;
 }
@@ -94,7 +94,7 @@
   filter: grayscale(1) brightness(1.3);
 }
 .has-premium-chassis tbody tr.is-featured::before {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-featured-opt-v1.webp');
+  background-image: linear-gradient(115deg, #17579e, #04132b 72%);
 }
 .has-premium-chassis tbody tr.is-featured::after {
   display: none !important;
@@ -538,13 +538,26 @@
 .has-premium-chassis tbody tr.premium-lobby-date {
   display: block;
   width: 100%;
-  height: 7cqw !important;
+  height: clamp(32px, 7cqw, 48px) !important;
   min-height: 0 !important;
   margin-block: 1.5cqw 0.5cqw;
   border: 0;
-  background: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/date-divider-opt-v1.webp') center
-    calc(50% - 0.625cqw) / 100% auto no-repeat !important;
+  border-radius: 8px;
+  background:
+    linear-gradient(90deg, transparent, #a3b2be 50%, transparent) center top / 100% 1px no-repeat,
+    radial-gradient(ellipse at 50% 0%, #144d91, #061a36 75%) !important;
   box-shadow: none !important;
+}
+.has-premium-chassis tbody tr.premium-lobby-date > td::before,
+.has-premium-chassis tbody tr.premium-lobby-date > td::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  margin-inline: 5%;
+  background: linear-gradient(90deg, transparent, #a3b2be);
+}
+.has-premium-chassis tbody tr.premium-lobby-date > td::after {
+  transform: scaleX(-1);
 }
 .has-premium-chassis tbody tr.premium-lobby-date > td {
   display: flex;
@@ -560,7 +573,7 @@
   font-size: clamp(11px, 3.2cqw, 22px);
   font-weight: 700;
   line-height: 1;
-  color: #45adff;
+  color: #d9f2ff;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -979,12 +992,12 @@
    a longer title increases the heading's height. */
 .has-premium-chassis tbody tr:is([data-kind='mtt'], [data-kind='sng'], [data-kind='spin'])::before,
 .has-premium-chassis tbody tr:is([data-kind='mtt'], [data-kind='sng'], [data-kind='spin'])::after {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-opt-v1.webp');
+  background-image: linear-gradient(115deg, #103364, #04132b 72%);
 }
 .has-premium-chassis
   tbody
   tr:is([data-kind='mtt'], [data-kind='sng'], [data-kind='spin']).is-featured::before {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-featured-opt-v1.webp');
+  background-image: linear-gradient(115deg, #17579e, #04132b 72%);
 }
 .has-premium-chassis tr[data-kind='mtt'] [data-tournament-icon='standard'] {
   background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/standard-opt-v1.webp');
@@ -1036,7 +1049,7 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-mtt-v1/card-opt-v1.webp');
+  background-image: linear-gradient(115deg, #103364, #04132b 72%);
   background-size: 981.683168% auto;
   background-position: 7.074677% 31.472081%;
   background-repeat: no-repeat;
@@ -1177,10 +1190,10 @@
 /* Complete chips sit on the blank emblem master, so symbol and ring share one centre. */
 .has-premium-chassis tbody tr[data-kind='cash']::before,
 .has-premium-chassis tbody tr[data-kind='cash']::after {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-opt-v1.webp');
+  background-image: linear-gradient(115deg, #103364, #04132b 72%);
 }
 .has-premium-chassis tbody tr[data-kind='cash'].is-featured::before {
-  background-image: url('/assets/club-buttons/lobby/chrome-arena-emblems-v2/card-featured-opt-v1.webp');
+  background-image: linear-gradient(115deg, #17579e, #04132b 72%);
 }
 .has-premium-chassis tr[data-game-heading][data-kind='cash'] .lt-tournament-icon {
   top: calc((var(--cash-heading-height, 14.34cqw) - 14.34cqw) / 2);
