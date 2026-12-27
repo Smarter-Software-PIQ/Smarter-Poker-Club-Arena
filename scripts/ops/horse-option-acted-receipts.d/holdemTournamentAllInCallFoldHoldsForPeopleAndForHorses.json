@@ -1,0 +1,17 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses (do not edit by hand)",
+  "option": "holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": [
+      "holdem_tournament_all_in_call_both_fold",
+      "holdem_tournament_all_in_call_both_people_stand_seen",
+      "holdem_tournament_all_in_call_both_priced_seen",
+      "holdem_tournament_all_in_call_both_unpriced_seen"
+    ],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}
