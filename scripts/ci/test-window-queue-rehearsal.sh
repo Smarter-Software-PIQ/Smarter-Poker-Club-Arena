@@ -114,6 +114,11 @@ COMMIT;'
 rehearse claimed "$dir" 2> "$EVIDENCE_ROOT/7.log" || fail "an ordinary migration did not install under the applier's claim (see 7.log)"
 n="$(as_pg "$PG_BIN/psql" -X -Atq -h "$WORK" -p "$PORT" -U postgres -d claimed -c "SELECT (SELECT count(*) FROM smarter_private.ca_migration_applier_claims) || '/' || (SELECT count(*) FROM supabase_migrations.schema_migrations)")"
 [ "$n" = 1/1 ] || fail "the claim and its history row were not both written ($n)"
+# The next step of the job asks for the same table as a plain role (plpgsql-check-changed.sh).
+sed -n '/^CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (/,/^);/p' "$ROOT/scripts/ci/plpgsql-check-changed.sh" > "$WORK/later-step.sql"
+[ -s "$WORK/later-step.sql" ] || fail 'the later step no longer asks for the history table; update this case'
+{ echo 'SET ROLE authenticated;'; cat "$WORK/later-step.sql"; } | as_pg "$PG_BIN/psql" -X -q -h "$WORK" -p "$PORT" -U postgres -d claimed -v ON_ERROR_STOP=1 > "$EVIDENCE_ROOT/7b.log" 2>&1 \
+  || fail "a later step of the job cannot use the history table (see 7b.log)"
 claim_db early "$EARLY_ORD" "BEGIN;
 CREATE TABLE public.window_rehearsal_early (id integer);
 DO \$early\$ BEGIN EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE'; END \$early\$;
