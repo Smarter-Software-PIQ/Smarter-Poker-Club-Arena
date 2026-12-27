@@ -5276,6 +5276,16 @@ function LiveTablePage({
         return;
       }
       if (verdict.kind !== 'closed') return;
+      // A finished Sit & Go can lose its engine before the result arrives.
+      // Closing the tab here cancels the entrant's pending result timer.
+      if (
+        tableStateRef.current.tournamentId &&
+        tournamentFormatRef.current === 'sng' &&
+        playHasBegunRef.current
+      ) {
+        void verifyDurableTournamentExitRef.current?.();
+        return;
+      }
       if (!tableClosedToastShownRef.current) {
         tableClosedToastShownRef.current = true;
         heartbeatToastRef.current?.info?.('This Table Is No Longer Running');
@@ -18069,6 +18079,7 @@ function LiveTablePage({
         }
         let loadedTournamentStatus: string | null = null;
         let loadedSatelliteTarget: string | null = null;
+        let loadedReplayableSng = false;
         let loadedFinishedReportReady = false;
         let durableParticipantWitnessed = false;
         rememberTableIsTournament(
@@ -18637,6 +18648,10 @@ function LiveTablePage({
           setShoveOrFoldTable(table.all_in_or_fold || tournData?.all_in_or_fold ? table.id : null);
           loadedTournamentStatus = typeof tournData?.status === 'string' ? tournData.status : null;
           const satelliteTarget = tournData?.satellite_target_id ?? tournData?.satellite_target;
+          loadedReplayableSng =
+            tournData?.format_contract === 'sng-v1' &&
+            !tournData.satellite_target_id &&
+            !tournData.satellite_target;
           loadedSatelliteTarget =
             typeof satelliteTarget === 'string' && isUUID(satelliteTarget) ? satelliteTarget : null;
 
@@ -19239,6 +19254,9 @@ function LiveTablePage({
                       prize: 0,
                       finishPlace: null,
                     }),
+                    // An optional result read can time out even though bootstrap
+                    // already identified this ordinary Sit & Go.
+                    formatKind: full?.formatKind ?? (loadedReplayableSng ? 'sng' : undefined),
                     name: full?.name || tableStateRef.current.tableName || 'Tournament',
                     /* The broadcast is authoritative for these two: it is what
                        the engine just decided, whereas the row may not have
@@ -19389,6 +19407,26 @@ function LiveTablePage({
             prize: number;
           }): Promise<void> {
             if (!isMounted || terminalCelebrationStarted || championAnnouncementInFlight) return;
+            const claimTerminalExit = () => {
+              terminalCelebrationStarted = true;
+              // A last-hand elimination may already have scheduled its short exit.
+              // The committed result owns the exit, including any celebration.
+              if (tournamentExitTimerRef.current) clearTimeout(tournamentExitTimerRef.current);
+              exitStarted = false;
+              durableCompletionHandled = true;
+            };
+            // An unpaid finisher needs only their own committed result.
+            // A missing champion row must not hold their card behind a retry.
+            if (
+              !loadedSatelliteTarget &&
+              participant &&
+              participant.position > 1 &&
+              participant.prize === 0
+            ) {
+              claimTerminalExit();
+              goToLobbyWithResult(participant.position, participant.prize, 2500);
+              return;
+            }
             championAnnouncementInFlight = true;
             try {
               const outcome = await awaitTournamentResultEnrichment(
@@ -19453,12 +19491,7 @@ function LiveTablePage({
                 scheduleDurableCompletionRetry();
                 return;
               }
-              terminalCelebrationStarted = true;
-              // A last-hand elimination may already have scheduled its short exit.
-              // The committed terminal result owns the full celebration for everyone.
-              if (tournamentExitTimerRef.current) clearTimeout(tournamentExitTimerRef.current);
-              exitStarted = false;
-              durableCompletionHandled = true;
+              claimTerminalExit();
               /* ── THE CARD SAYS WHAT *THIS* PLAYER DID (Dan 2026-11-09) ─────
                  "in heads up, the loser received a Champion and prize 38 even
                  though they lost."

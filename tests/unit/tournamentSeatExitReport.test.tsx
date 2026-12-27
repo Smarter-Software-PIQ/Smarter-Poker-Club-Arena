@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, act, fireEvent } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import TournamentRankingHost from '../../src/components/tournament/TournamentRankingHost';
 import { reportRemovedTournamentSeats } from '../../src/services/tournamentSeatExitReport';
 import { clearSessionSummary, peekSessionSummary } from '../../src/services/pendingSessionSummary';
@@ -45,7 +45,13 @@ const result = {
 };
 function Navigation() {
   const navigate = useNavigate();
-  return <button onClick={() => navigate('/clubs/club/lobby')}>Land In Lobby</button>;
+  const location = useLocation();
+  return (
+    <>
+      <span>{location.pathname}</span>
+      <button onClick={() => navigate('/clubs/club/lobby')}>Land In Lobby</button>
+    </>
+  );
 }
 afterEach(() => {
   act(() => {
@@ -58,8 +64,16 @@ describe('closed tournament seats deliver their reports before prune', () => {
   it.each(['mtt', 'spin', 'sng'])(
     'delivers a durable %s finish through the real host and lobby navigation',
     async (format) => {
-      mocks.rows = [row];
-      mocks.read.mockResolvedValue({ ...result, isSpin: format === 'spin' });
+      const tournamentId = 'finished-' + format;
+      mocks.rows = [{ ...row, tournament_id: tournamentId }];
+      mocks.read.mockResolvedValue({
+        ...result,
+        tournamentId,
+        userId: 'hero',
+        formatKind: format,
+        isSpin: format === 'spin',
+        ...(format === 'sng' ? { finishPlace: 3, entrants: 6, prize: 0 } : {}),
+      });
       render(
         <MemoryRouter initialEntries={['/tables']}>
           <Navigation />
@@ -79,13 +93,18 @@ describe('closed tournament seats deliver their reports before prune', () => {
       });
       expect(Number.isFinite(published?.handStatsTarget?.asOf)).toBe(true);
       const card = await screen.findByRole('dialog', { name: /tournament ranking/i });
-      expect(card.textContent).toContain('353');
+      expect(card.textContent).toContain(format === 'sng' ? '3rd' : '353');
       expect(card.textContent).toContain('Buy-In35');
       expect(card.textContent).toContain('Rebuys1');
       expect(card.textContent).toContain('Add Ons1');
       // /tables was an intermediate route. Landing must not acknowledge the card.
       fireEvent.click(screen.getByText('Land In Lobby'));
       expect(screen.getByRole('dialog', { name: /tournament ranking/i })).toBeTruthy();
+      if (format === 'sng') {
+        fireEvent.click(screen.getByRole('button', { name: /play again/i }));
+        expect(await screen.findByText('/tournaments')).toBeTruthy();
+        expect(peekSessionSummary()).toBeNull();
+      }
     }
   );
   it('releases an administratively cancelled null-rank seat without inventing a report', async () => {
