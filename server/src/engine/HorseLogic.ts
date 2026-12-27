@@ -1655,7 +1655,10 @@ import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
 import { measuredRejamRangePrecomputed } from './HorseHoldemTournamentRejamRangePrecomputed.js';
 import { withBubbleFromPayout } from './TournamentBubbleFromPayout.js';
 import { openerRejamWidth } from './HorseHoldemTournamentOpenerRejamRate.js';
-import { threeBettorAllInFourBetPrice } from './HorseHoldemTournamentThreeBettorAllInFourBet.js';
+import {
+  threeBettorAllInFourBetPrice,
+  threeBettorStandsAsideNearTheMoney,
+} from './HorseHoldemTournamentThreeBettorAllInFourBet.js';
 import { jammersShownJamsPrice } from './HorseHoldemTournamentJammersShownJams.js';
 import { decisionShownJamsOf } from './opponentHud/ShownJamDecision.js';
 import { hashSeed } from './equity/SeededRandom.js';
@@ -30216,7 +30219,10 @@ function holdemThreeBettorAllInFourBetReference(
   if (opts.holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange !== true) return decision;
   if (gs.stage !== 'preflop' || decision.action !== 'fold') return decision;
   if (!holdemAllInCallScope(player, gs, vi) || gs.allInOrFold === true) return decision;
-  if (trustedTournamentContext(gs)?.satellite === true) return decision;
+  const publicStage = trustedTournamentContext(gs);
+  if (publicStage?.satellite === true) return decision;
+  // chips only: near the money the fold is left to the option that prices the pay jump
+  if (threeBettorStandsAsideNearTheMoney(publicStage)) return decision;
   const bb = gs.bigBlind;
   if (!(bb > 0) || !(player.stack > 0)) return decision;
   const toCall = Math.max(0, gs.currentBet - player.bet);
