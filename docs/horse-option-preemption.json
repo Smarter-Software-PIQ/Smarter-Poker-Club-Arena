@@ -177,6 +177,7 @@
             "omaha_bet_read_lifetime_changed",
             "omaha_people_tables_per_player_changed",
             "omaha_facing_bet_tables_per_player_changed",
+            "opponent_every_seat_reference_changed",
             "opponent_memory_every_hand_changed",
             "omaha_bettor_record_changed"
           ],
@@ -184,6 +185,7 @@
             "omahaBetReadIsLifetime",
             "omahaPeopleTablesArePerPlayer",
             "omahaFacingBetTablesArePerPlayer",
+            "opponentRaiseReferenceCountsEverySeat",
             "opponentMemoryCountsEveryHand",
             "omahaBettorRecordCoversRaisesAndEveryHand"
           ]
@@ -583,10 +585,11 @@
         "omahaBetReadIsLifetime",
         "omahaPeopleTablesArePerPlayer",
         "omahaFacingBetTablesArePerPlayer",
+        "opponentRaiseReferenceCountsEverySeat",
         "opponentMemoryCountsEveryHand",
         "omahaBettorRecordCoversRaisesAndEveryHand"
       ],
-      "why": "HorseLogic.decide: each of these options re-runs the decision with itself off and receipts off -> on; they are whole-decision comparisons, not steps of one chain. Order = receipt order in source. Whether one hides another's change is NOT measured (dead24, 2026-12-21)."
+      "why": "HorseLogic.decide: each of these options re-runs the decision with itself off and receipts off -> on; they are whole-decision comparisons, not steps of one chain. Order = receipt order in source. Whether one hides another's change is NOT measured (dead24, 2026-12-21). opponentRaiseReferenceCountsEverySeat (identity44, 2026-12-25) is outside opponentMemoryCountsEveryHand's frame and, when both are on, its every-seat reference stands in for that option's added hands."
     },
     "server/src/engine/HorseLogic.ts#omaha_bet_size_elasticity_changed@omaha_bet_size_elasticity_changed": {
       "order": ["omahaBetSizeReadsFoldElasticity", "omahaSeatRelativeAggressionIsPriced"],

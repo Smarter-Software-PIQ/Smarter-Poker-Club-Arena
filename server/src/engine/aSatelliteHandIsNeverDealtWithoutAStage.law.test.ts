@@ -13,6 +13,14 @@
  *     `live_field_stack_cardinality_mismatch`, always both. This law used to hand the stage a list with the first
  *     alone, a list no satellite context can carry, so it passed while 777 of 8,336 hands on Dec 25 had no stage.
  *     The companion is declared only as that pair, in a satellite, with fewer stacks than players
+ *  B3 (sat29, PLO lead-27, 2026-12-26) the missing stacks are EXACTLY the open offers. "Fewer stacks than players" is
+ *     also a field with a stack that failed to load: the real deriveContext now carries the loader's count
+ *     (`pendingRecoveryPlayers`), and a gap larger or smaller than it, or a context without it, refuses
+ *  D  (sat29) the decision's own completion (HorseLogic.satelliteDecisionContext, behind satellite options that are all
+ *     OFF) follows the same rule: it never completed a context with an offer open, because it allowed the pending
+ *     answer and not the companion the real context always names with it. Held in ONE CHAIN of real producers (the
+ *     real deriveContext, the real table engine's projection, the completion) by case E of
+ *     aTournamentDecisionRecordsTheContextItRead.law.test.ts, which has the engine; nothing here builds a projection by hand
  *  C  satelliteContextReadsThePlanThePoolFundsNow: off, the decision reads what it read before; on, it reads a complete
  *     context with no bubble and no seat lock while entry is open, and nothing outside such a satellite changes
  */
@@ -275,6 +283,54 @@ describe('LAW: a satellite hand is never dealt without a stage', () => {
     expect(
       stageOf({ ...c, stacks: undefined } as unknown as TournamentBrainContext)
     ).not.toHaveProperty('provisional');
+  });
+  it('B3: the real context carries the number of open offers, and only when one is open', () => {
+    for (const openOffers of [1, 2, 5]) {
+      const c = realContext(28, 28 - openOffers, openOffers);
+      expect(c.pendingRecoveryPlayers, `${openOffers} open`).toBe(openOffers);
+      expect(c.playersLeft - c.stacks.length).toBe(c.pendingRecoveryPlayers);
+    }
+    expect(realContext(28, 28, 0)).not.toHaveProperty('pendingRecoveryPlayers');
+    expect(realContext(28, 27, 0)).not.toHaveProperty('pendingRecoveryPlayers');
+  });
+  it('B3: a gap larger than the open offers is refused (a stack is missing for another reason)', () => {
+    for (const [stacks, openOffers] of [
+      [26, 1],
+      [25, 1],
+      [20, 5],
+    ] as const) {
+      const c = realContext(28, stacks, openOffers);
+      expect(namedIssues(c)).toEqual([GAP, PENDING, PLAN].sort());
+      expect(c.playersLeft - c.stacks.length).toBeGreaterThan(openOffers);
+      const s = stageOf(c);
+      expect(s.issues).toContain(GAP);
+      expect(s, `${stacks} stacks, ${openOffers} open`).not.toHaveProperty('provisional');
+    }
+  });
+  it('B3: a gap smaller than the open offers is refused (an offer is counted that the field does not hold)', () => {
+    for (const [stacks, openOffers] of [
+      [27, 2],
+      [26, 5],
+    ] as const) {
+      const c = realContext(28, stacks, openOffers);
+      expect(namedIssues(c)).toEqual([GAP, PENDING, PLAN].sort());
+      expect(c.playersLeft - c.stacks.length).toBeLessThan(openOffers);
+      expect(stageOf(c), `${stacks} stacks, ${openOffers} open`).not.toHaveProperty('provisional');
+    }
+  });
+  it('B3: a context without the count, or with a count that is not a whole positive number, is refused', () => {
+    const c = realContext(28, 27, 1);
+    expect(stageOf(c).provisional).toBeDefined();
+    const uncounted = Object.fromEntries(
+      Object.entries(c).filter(([k]) => k !== 'pendingRecoveryPlayers')
+    ) as unknown as TournamentBrainContext;
+    expect(uncounted).not.toHaveProperty('pendingRecoveryPlayers');
+    expect(stageOf(uncounted)).not.toHaveProperty('provisional');
+    for (const count of [0, -1, 1.5, Number.NaN, '1', null])
+      expect(
+        stageOf({ ...c, pendingRecoveryPlayers: count } as unknown as TournamentBrainContext),
+        String(count)
+      ).not.toHaveProperty('provisional');
   });
   it('B: a hand running through the break declares its stage; any other missing input only names itself', () => {
     const mtt = { satellite: false, satelliteSeats: 0, spotsPaid: 5, satelliteProvisional: null };

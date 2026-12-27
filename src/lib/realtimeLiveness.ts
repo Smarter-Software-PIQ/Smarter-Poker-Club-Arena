@@ -48,6 +48,7 @@ export const RESUME_PROBE_MS = 3_000;
 /** The part of realtime-js's RealtimeClient this module uses. */
 export interface RealtimeLivenessClient {
   isConnected(): boolean;
+  connectionState?(): string;
   connect(): void;
   sendHeartbeat(): Promise<void> | void;
   pendingHeartbeatRef: string | null;
@@ -224,6 +225,9 @@ export function installRealtimeLiveness(
     if (!env.isVisible()) return;
     if (probe !== null) return; // one probe at a time
     if (!client.isConnected()) {
+      // A socket already mid-handshake (e.g., focus firing during initial page
+      // load or navigation) is not a dropped connection; let its handshake finish.
+      if (client.connectionState?.() === 'connecting') return;
       const resumedAt = env.now();
       client.connect();
       report('not_connected', { resumedAt });
