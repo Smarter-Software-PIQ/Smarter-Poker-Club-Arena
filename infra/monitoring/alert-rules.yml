@@ -3911,6 +3911,39 @@ groups:
             antes, bomb pots or multiboard) or in the pack's domain.
           runbook: docs/runbooks/horse-brain-phase15.md
 
+      - alert: HorseFirstDecisionBlindToAKnownPlayer
+        # A Horse made its first decision against an opponent the platform
+        # holds 20+ public hands of, and held none of them. (a) Before the
+        # shared memory: 55.0% of 81,819 such first decisions on Dec 27 2026
+        # (every game and format between 36% and 62%). (b) The acceptance bar
+        # of the shared memory is 0.5% (shm28 ACCEPT/DECLARATION.md). 5% over
+        # an hour with at least 200 first decisions is ten times the bar; the
+        # lead re-sets it from the first week of live numbers. Silent until
+        # poker_horse_shared_memory_expected is 1 (the switch-on pull request
+        # sets it): before that the fault is open and read daily by
+        # scripts/ops/horse-first-decision-knowledge.mjs, not paged hourly.
+        expr: |
+          (
+            sum by (variant, format) (increase(poker_horse_first_decision_knowledge_total{state="blind"}[1h]))
+            / sum by (variant, format) (increase(poker_horse_first_decision_knowledge_total{state=~"blind|thin|whole"}[1h]))
+          ) > 0.05
+          and on(variant, format) sum by (variant, format) (increase(poker_horse_first_decision_knowledge_total{state=~"blind|thin|whole"}[1h])) >= 200
+          and on() max(poker_horse_shared_memory_expected) == 1
+        for: 30m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: '{{ $value | humanizePercentage }} of {{ $labels.variant }} {{ $labels.format }} Horses met a known player knowing nothing of him this hour'
+          description: |
+            At more than 5% of first decisions against a player the platform
+            holds 20 or more hands of, the deciding Horse held none of his
+            hands. The shared memory is expected live: it is not reaching
+            decisions. Run scripts/ops/horse-first-decision-knowledge.mjs for
+            the hour and follow the runbook (carry switched off, profile
+            cache cold after a restart, a game without a read family).
+          runbook: docs/runbooks/horse-shared-memory.md
+
       - alert: HorseBrainPolicyUnavailableSurge
         # Unavailable: the pack was in its domain but did not compute (sampler
         # failure, missing evidence, refused input). (a): highest daily share

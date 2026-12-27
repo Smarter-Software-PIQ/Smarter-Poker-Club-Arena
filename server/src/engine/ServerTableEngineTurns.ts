@@ -105,6 +105,7 @@ import { ServerActionValidator } from './ServerActionValidator.js';
 import { TimeBankEngine } from './TimeBankEngine.js';
 import { DisconnectEngine } from './DisconnectEngine.js';
 import * as EngineMetrics from '../observability/engineInstruments.js';
+import { noteFirstDecisionKnowledge } from './horseDecision/firstDecisionKnowledge.js';
 import type { ValidationContext } from './ServerActionValidator.js';
 import type { TimeBankEvent } from './TimeBankEngine.js';
 import { broadcastTimeBankActivation } from '../services/timeBankBroadcast.js';
@@ -6452,6 +6453,16 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     trial: pendingTrialReceipt,
                   }
                 );
+              // RECORD ONLY (2026-12-27, firstDecisionKnowledge.ts): what this Horse held of each opponent it meets for
+              // the first time at this table, counted for the blind-first-decision alert. Its result is not read.
+              if (applied)
+                noteFirstDecisionKnowledge({
+                  scope: this.tableId,
+                  heroId: authoritativePlayer.user_id,
+                  gameState: decisionSnapshot.gameState,
+                  record: pendingDecisionRecord,
+                  knowledgeHeld: pendingKnowledgeHeld,
+                });
               const matchesUtilitySelection =
                 !utilityLedger ||
                 (utilityLedger.selectedAction === executedAction &&
