@@ -22,9 +22,11 @@ recheck timers. Under load two races appeared:
 The fixture now forces only the first wakeup of each request timer onto the
 next turn, so the slice is still unspent, and leaves rechecks on the real
 remaining delay. The transport ignores a wakeup after that request has already
-settled. The hang work budget is 2500ms so inspector attach under load still
-reaches the hanging guard; the hang still never settles, and the 12s spawn
-ceiling is unchanged.
+settled. When the caller supplies only `workBudgetMs`, that 500ms hang slice
+starts at `guardAwait`, so attach, import and census cannot exhaust it before
+the hanging guard starts. The hang still never settles, and the 12s spawn
+ceiling is unchanged. `attach_delay_timeout` delays inspector open past 500ms
+and still requires the hang to start and then time out on that slice.
 
 ## Micro Tasks
 
