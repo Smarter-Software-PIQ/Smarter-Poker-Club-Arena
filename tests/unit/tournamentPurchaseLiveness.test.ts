@@ -323,3 +323,57 @@ describe('idempotency and refusal-stop contract across all tournament money RPCs
     expect(rpc.mock.calls[1][1]).toEqual(rpc.mock.calls[0][1]);
   });
 });
+
+describe('promo-funded tournament refusals', () => {
+  const message =
+    'Promo Chips Can Enter Events Up To 50 Chips Until Their Fees Are Paid. Your Own Chips Do Not Cover This Entry.';
+  it.each(['addon', 'rebuy', 'reentry', 'registration'])(
+    'distinguishes a refused %s from a lost reply',
+    async (kind) => {
+      const id = 'capped-' + kind;
+      vi.spyOn(tournamentService, 'getTournament').mockResolvedValue({
+        ...(tournament(kind, id) as object),
+        club_id: 'club-1',
+        status: 'REGISTERING',
+        buy_in_amount: 100,
+        buy_in_fee: 0,
+        addon_cost: 100,
+        rebuy_cost: 100,
+      } as never);
+      rpc.mockResolvedValue({
+        data: null,
+        error: { code: 'P0001', hint: 'promo_only_entry_cap', message },
+      });
+      await expect(
+        kind === 'registration'
+          ? tournamentService.registerPlayer(id, 'player', 'Hero')
+          : call(kind, id)
+      ).rejects.toMatchObject({
+        name: 'TournamentPromoRefusal',
+        message: expect.stringContaining('No Chips Were Charged'),
+      });
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(emit).not.toHaveBeenCalledWith('BALANCE_UPDATED', expect.anything());
+      expect(reportError).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringMatching(/unconfirmed/),
+        expect.anything()
+      );
+      if (kind !== 'registration') {
+        expect(localStorage.length).toBe(0);
+        expect(sessionStorage.length).toBe(0);
+      }
+    }
+  );
+  it('does not describe a finalized add-on as still to come after the clock is cleared', async () => {
+    vi.spyOn(tournamentService, 'getTournament').mockResolvedValue({
+      add_on_available: true,
+      prize_pool_finalized: true,
+      status: 'RUNNING',
+    } as never);
+    expect(await tournamentService.canAddOn('closed')).toEqual({
+      allowed: false,
+      reason: 'Add-On Period Has Ended',
+    });
+  });
+});

@@ -118,6 +118,7 @@ function table(opts: { rebuyTable?: string } = {}) {
     rebuyJustSucceededRef: { current: false },
     setRebuyProcessing: vi.fn(),
     setRebuyUnconfirmed: vi.fn(),
+    setRebuyRefusal: vi.fn(),
     tournamentService: {
       processRebuy: vi.fn(async () => ({
         success: true,
