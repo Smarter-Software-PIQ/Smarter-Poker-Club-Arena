@@ -73,28 +73,12 @@ END $constraint_settings$;
 ALTER TABLE public.ca_promo_play_through_settings
   VALIDATE CONSTRAINT ca_promo_play_through_settings_no_expiry;
 
--- 2. Clear expiration dates on all open grants and enforce no-expiry on open grants.
+-- 2. Clear expiration dates on all open grants (constraint added in Transaction 2
+--    after this UPDATE commits, so no pending AFTER UPDATE trigger events block ALTER TABLE).
 UPDATE public.ca_promo_play_through_grants
    SET expires_at = NULL
  WHERE closed_at IS NULL
    AND expires_at IS NOT NULL;
-
-DO $constraint_grants$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1
-      FROM pg_constraint
-     WHERE conrelid = 'public.ca_promo_play_through_grants'::regclass
-       AND conname = 'ca_promo_open_grants_never_expire'
-  ) THEN
-    ALTER TABLE public.ca_promo_play_through_grants
-      ADD CONSTRAINT ca_promo_open_grants_never_expire
-      CHECK (closed_at IS NOT NULL OR expires_at IS NULL) NOT VALID;
-  END IF;
-END $constraint_grants$;
-
-ALTER TABLE public.ca_promo_play_through_grants
-  VALIDATE CONSTRAINT ca_promo_open_grants_never_expire;
 
 -- 3. Remove expiration dates from campaign presets (always NULL = never expires).
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_campaign_presets(
@@ -435,5 +419,30 @@ BEGIN
     RAISE EXCEPTION 'promo-never-expire-20261226: post-image drift on fn_ca_accept_terms_revision';
   END IF;
 END $postimage$;
+
+COMMIT;
+
+-- Transaction 2: enforce no-expiry CHECK on open grants after Transaction 1's UPDATE
+-- has committed and flushed all AFTER UPDATE trigger events on ca_promo_play_through_grants.
+BEGIN;
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '8s';
+
+DO $constraint_grants$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+      FROM pg_constraint
+     WHERE conrelid = 'public.ca_promo_play_through_grants'::regclass
+       AND conname = 'ca_promo_open_grants_never_expire'
+  ) THEN
+    ALTER TABLE public.ca_promo_play_through_grants
+      ADD CONSTRAINT ca_promo_open_grants_never_expire
+      CHECK (closed_at IS NOT NULL OR expires_at IS NULL) NOT VALID;
+  END IF;
+END $constraint_grants$;
+
+ALTER TABLE public.ca_promo_play_through_grants
+  VALIDATE CONSTRAINT ca_promo_open_grants_never_expire;
 
 COMMIT;
