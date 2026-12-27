@@ -36646,7 +36646,13 @@ function LiveTablePage({
             tableId={tableId}
             userId={userId}
             heroSeat={tableState.heroSeat}
-            isOpen={isReactionPickerOpen}
+            isOpen={
+              isReactionPickerOpen &&
+              socialFeaturesAllowed &&
+              !isChatBanned &&
+              !isChatCollapsed &&
+              tableState.heroSeat > 0
+            }
             onClose={() => setIsReactionPickerOpen(false)}
             activeReactions={activeReactions}
           />
@@ -37047,6 +37053,11 @@ function LiveTablePage({
           <TableChat
             messages={chatMessages}
             onSendMessage={handleSendChatMessage}
+            onOpenReactions={
+              v8Settings.emoji_enabled && tableState.heroSeat > 0
+                ? () => setIsReactionPickerOpen(true)
+                : undefined
+            }
             myPlayerId={userId}
             tableId={tableId}
             isCollapsed={isChatCollapsed}

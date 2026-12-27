@@ -234,3 +234,22 @@ describe('Emoji Picker Account Isolation', () => {
     expect(mocks.info).not.toHaveBeenCalled();
   });
 });
+
+it('table reactions show only real keys and never charge to send a locked emoji', async () => {
+  mocks.currentUser = { id: 'buyer' };
+  mocks.checkFeatureAccess.mockResolvedValue({ hasAccess: false });
+  const send = vi.fn();
+  const { unmount } = render(<EmojiPicker isOpen includedOnly onSelect={send} onClose={vi.fn()} />);
+  const key = String.fromCodePoint(0x1f911);
+  fireEvent.click(await screen.findByRole('button', { name: key }));
+  expect(send).not.toHaveBeenCalled();
+  expect(mocks.purchaseFeature).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: '' })).toBeNull();
+  unmount();
+  mocks.checkFeatureAccess.mockResolvedValue({ hasAccess: true });
+  render(<EmojiPicker isOpen includedOnly onSelect={send} onClose={vi.fn()} />);
+  await screen.findByText('Premium Emoji');
+  fireEvent.click(screen.getByRole('button', { name: key }));
+  expect(send).toHaveBeenCalledWith(key);
+  expect(mocks.purchaseFeature).not.toHaveBeenCalled();
+});
