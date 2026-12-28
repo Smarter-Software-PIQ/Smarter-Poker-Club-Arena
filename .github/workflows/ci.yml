@@ -181,7 +181,13 @@ jobs:
       fixture: ${{ steps.f.outputs.fixture }}
       instructions_only: ${{ steps.f.outputs.instructions_only }}
       native_image: ${{ steps.f.outputs.native_image }}
-      unit_shards: ${{ steps.f.outputs.unit_shards }}
+      unit_shards: ${{ steps.tier.outputs.unit_shards }}
+      # change-tier.mjs: 'simple' is a picture, a style, words or a screen.
+      tier: ${{ steps.tier.outputs.tier }}
+      images: ${{ steps.tier.outputs.images }}
+      playfield: ${{ steps.tier.outputs.playfield }}
+      all_in: ${{ steps.tier.outputs.all_in }}
+      component_shards: ${{ steps.tier.outputs.component_shards }}
       head_current: ${{ steps.head.outputs.head_current }}
     steps:
       - name: Check out the code
@@ -223,6 +229,12 @@ jobs:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
         run: node scripts/ci/classify-ci-changes.mjs
+      # simple or full, and why: the first line this step prints.
+      - id: tier
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+        run: node scripts/ci/change-tier.mjs
       # ── IS THIS RUN STILL THE ONE THAT WILL BE MERGED? (2026-09-18) ──────
       #
       # The concurrency group above is keyed on the HEAD SHA on purpose, and
@@ -550,6 +562,7 @@ jobs:
           CI_EVENT_NAME: ${{ github.event_name }}
           CREDENTIAL_RESULT: ${{ needs.credential_gate.result }}
           COMPILE_RESULT: ${{ needs.typecheck_compile.result }}
+          CHANGE_TIER: ${{ needs.changes.outputs.tier }}
           CHIP_JOURNAL_RESULT: ${{ needs.typecheck_chip_journal.result }}
           FLEET_THROUGHPUT_RESULT: ${{ needs.typecheck_fleet_throughput.result }}
           DIFF_RESULT: ${{ needs.changes.result }}
@@ -649,6 +662,16 @@ jobs:
           node-version: 20
           cache: npm
 
+      # A picture, a style, words or a screen skips the proofs of tools it cannot touch
+      # (change-tier.mjs, owner order of 2026-12-27). No answer, and they all run.
+      - name: What this change touches
+        id: tier
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ github.sha }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/change-tier.mjs
+
       # SUPPLY CHAIN AND SENSITIVE-PATH GUARDRAILS (2026-12-11). Dependency-free,
       # so they sit before any install. Every `uses:` must be a full commit SHA
       # with its release in a trailing comment (a moved tag cannot run here);
@@ -669,9 +692,11 @@ jobs:
           node --test docs/agent-policy/agent-policy.test.mjs
 
       - name: Native fixture gate rejects missing and skipped proof
+        if: steps.tier.outputs.tier != 'simple'
         run: node --test tests/operations/fixture-required-ci.test.mjs
 
       - name: Domain registration digest preserves expiry and DNS uncertainty
+        if: steps.tier.outputs.tier != 'simple'
         run: node --test tests/operations/domain-registration-readiness.test.mjs
 
       # A bad booking cannot merge (2026-11-10): 0440z passed its PR checks
@@ -695,15 +720,19 @@ jobs:
         run: node scripts/ci/check-owner-window-notice-after-merge.mjs
 
       - name: Local dependency preflight refuses incomplete or stale installs
+        if: steps.tier.outputs.tier != 'simple'
         run: node --test tests/operations/local-dependency-policy.test.mjs
 
       - name: Heavy-job queue serializes, recovers stale slots, holds on load and stays in one place
+        if: steps.tier.outputs.tier != 'simple'
         run: node --test tests/operations/heavy-queue.test.mjs
 
       - name: Money-trigger CI caller preserves independent authority
+        if: steps.tier.outputs.tier != 'simple'
         run: node --test tests/money-trigger-ci-caller.test.mjs
 
       - name: Phase14 publication preserves generation floors and withdrawal tombstones
+        if: steps.tier.outputs.tier != 'simple'
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
         run: |
@@ -759,7 +788,7 @@ jobs:
       # build fails when a reading RISES above what is recorded. See
       # docs/laws.d/an-asset-never-ships-a-white-matte.md.
       - name: No asset ships a white matte
-        if: steps.compile_scope.outputs.presentation_only != 'true'
+        if: steps.compile_scope.outputs.presentation_only != 'true' && steps.tier.outputs.images != 'false'
         run: npm run art:matte
 
       # The gate above judges the pixels. This judges the baseline: that every
@@ -802,8 +831,10 @@ jobs:
         run: node scripts/ci/graded-code-touch.mjs
 
       - name: UI selection proves presentation boundaries and retains unknown readers
+        if: steps.tier.outputs.tier != 'simple'
         run: node --test tests/operations/ui-test-selection.test.mjs tests/operations/publisher-ui-selection-base.test.mjs tests/operations/client-vitest-worker-budget.test.mjs
       - name: Actual client runtime retention refuses incomplete and changed inputs
+        if: steps.tier.outputs.tier != 'simple'
         run: node --test tests/operations/client-runtime-retention.test.mjs
 
       - name: Record Start Time
@@ -987,6 +1018,16 @@ jobs:
       # No guard was weakened, dropped, reordered or made advisory: the same
       # command lines run, arguments included, and any one of them still fails
       # the job.
+      # Every merge, whatever it touches (owner, 2026-12-27: "NO MERGE SHOULD EVER HAVE ZERO CHECKS").
+      - name: Every changed picture and data file opens
+        timeout-minutes: 4
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          base=$(node scripts/ci/tested-base.mjs)
+          CHANGED_SINCE="${base:-HEAD^1}" node scripts/ci/changed-files-open.mjs
+
       - name: Invariant guards (parallel)
         run: |
           set -uo pipefail
@@ -1001,6 +1042,7 @@ jobs:
           node scripts/ci/check-nav-title-case.mjs
           node scripts/ci/check-table-skin-ink.mjs
           node scripts/ci/check-no-emoji.mjs
+          node scripts/ci/check-no-skip-markers.mjs
           node scripts/ci/check-horses-are-players.mjs
           node scripts/ci/check-rake-bbj-collection-law.mjs
           node scripts/ci/check-css-modules.mjs
@@ -1056,6 +1098,7 @@ jobs:
           fi
           echo "All $TOTAL invariant guards passed." >> "$GITHUB_STEP_SUMMARY"
       - name: Evaluate real SLO alert durations, thresholds and recovery
+        if: steps.tier.outputs.tier != 'simple'
         run: bash scripts/ci/test-slo-stall-duration.sh
       - name: Report Typecheck Time
         if: always()
@@ -1330,6 +1373,16 @@ jobs:
       # were revoked, and the nineteenth was WRITTEN THE SAME AFTERNOON by an
       # author who had no way to know the rule existed. That is what this step
       # is for.
+      # These rules read only the migrations a change adds. They ran before a push until
+      # 2026-12-27; no test runs there now.
+      - name: Supabase Invariants - A New Migration Keeps The House Rules
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          base=$(node scripts/ci/tested-base.mjs)
+          node scripts/ci/check-new-migration-law-invariants.mjs --no-vitest --base "${base:-HEAD^1}"
+
       - name: Supabase Invariants — Definer Authorization
         run: |
           set -o pipefail
@@ -1597,7 +1650,11 @@ jobs:
   # `typecheck` aggregator preserves every check, condition, and verdict while
   # cutting TypeScript Check wall-clock time from ~15m to ~8-9m.
   typecheck_chip_journal:
-    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    needs: changes
+    # The engine's own runtime. Only the exact word simple excuses it (change-tier.mjs).
+    if: >-
+      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      needs.changes.outputs.tier != 'simple'
     name: TypeScript runtime probe (Chip journal)
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -1699,7 +1756,11 @@ jobs:
         run: bash scripts/ci/probes/chip-journal-atomicity/run-isolated.sh
 
   typecheck_fleet_throughput:
-    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    needs: changes
+    # The engine's own runtime. Only the exact word simple excuses it (change-tier.mjs).
+    if: >-
+      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      needs.changes.outputs.tier != 'simple'
     name: TypeScript runtime probe (Fleet throughput)
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -1865,10 +1926,12 @@ jobs:
     # Current October 30: CI partitions the same inventory eight ways.
     # The publisher retains its separate four/sixteen-shard proof profiles.
     #
-    # fail-fast cancels the siblings the moment one shard fails, which is what
-    # a gate wants: the answer is already known.
+    # EVERY FAILURE IN ONE ROUND (2026-12-27). fail-fast stopped the other shards at the
+    # first failing test, so a change with five broken tests learned of them in five
+    # rounds of fifteen minutes. 51 of the 58 changes that took over an hour on
+    # December 27 had been pushed more than once.
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.unit_shards || '[1,2,3,4,5,6,7,8]') }}
 
@@ -1950,6 +2013,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+          CHANGE_TIER: ${{ needs.changes.outputs.tier }}
         run: node scripts/ci/ui-test-selection.mjs unit --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       # A test about dates passes all day and fails for a few hours. The tests
@@ -5575,11 +5639,11 @@ jobs:
       # a pull request never writes its own copy.
       - name: Key the Playwright browser cache
         id: pw-key
-        if: success()
+        if: success() && needs.changes.outputs.tier != 'simple'
         run: bash scripts/ci/playwright-browser-cache.sh key >> "$GITHUB_OUTPUT"
 
       - name: Restore Playwright browsers and Ubuntu packages from main
-        if: success()
+        if: success() && needs.changes.outputs.tier != 'simple'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
@@ -5589,23 +5653,23 @@ jobs:
           restore-keys: ${{ steps.pw-key.outputs.prefix }}
 
       - name: Seed the cached Ubuntu packages
-        if: success()
+        if: success() && needs.changes.outputs.tier != 'simple'
         run: bash scripts/ci/playwright-browser-cache.sh seed
 
       - name: Install Performance Browser
-        if: success()
+        if: success() && needs.changes.outputs.tier != 'simple'
         run: |
           bash scripts/ci/ubuntu-apt.sh run npx playwright install --with-deps chromium
 
       - name: Route Performance Budget
-        if: success()
+        if: success() && needs.changes.outputs.tier != 'simple'
         run: npm run test:performance
 
       # The public arena (every prerendered route) is audited with axe-core
       # at a phone and a desktop viewport; a serious or critical violation
       # fails the build (discoverability phase 6, 2026-09-17).
       - name: Public Arena Accessibility
-        if: success()
+        if: success() && needs.changes.outputs.tier != 'simple'
         run: npm run test:a11y
 
   # The required check `Production Build`. It carries the name and the verdict
@@ -6135,7 +6199,7 @@ jobs:
       !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
-        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true'))) && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
+        (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.tier != 'simple')))) && needs.changes.outputs.server == 'true' && needs.changes.outputs.listed_client_only != 'true'
     name: Browser harness build
     outputs:
       artifact_name: ${{ steps.browser_build.outputs.artifact_name }}
@@ -6339,7 +6403,7 @@ jobs:
       !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
-        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')))
+        (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.tier != 'simple'))))
     # TWO HALVES, ONE GATE (2026-10-01). The required check named
     # "CSS Beat E2E (multi-table + animations)" is now `css-beats-gate`, at the
     # end of this file, and it passes only when this job AND
@@ -6822,12 +6886,12 @@ jobs:
       !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
-        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')))
-    name: CSS Beat components shard ${{ matrix.shard }}/11 (real components, no client build)
+        (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.component_shards != '[]'))))
+    name: CSS Beat components shard ${{ matrix.shard }} (real components, no client build)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        shard: ${{ fromJSON(needs.changes.outputs.component_shards || '[1,2,3,4,5,6,7,8,9,10,11]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -6925,6 +6989,16 @@ jobs:
       - name: Install Chromium and WebKit
         run: bash scripts/ci/ubuntu-apt.sh run npx playwright install chromium webkit --with-deps
 
+      - name: Keep all-in markers at their seats through collection
+        if: matrix.shard == 1 && needs.changes.outputs.all_in == 'true'
+        timeout-minutes: 12
+        env:
+          LIVE_TURN_DEV: '1'
+          VITE_GAME_SERVER_URL: https://engine.smarter.poker
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_ANON_KEY: live-turn-build
+        run: npx playwright test -c playwright.live-turn.config.ts tests/live-turn/phone-table-layout.pw.ts --project=chromium --grep "all-in anchors|two all-in markers" --fully-parallel --workers=2
+
       - name: Verify bounded table reloads in Linux WebKit
         if: matrix.shard == 1
         env:
@@ -6953,6 +7027,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+          CHANGE_TIER: ${{ needs.changes.outputs.tier }}
           # Nothing answers here. A case that needs the built client fails
           # instead of testing the deployed site, which is these specs' default.
           ARENA_BASE_URL: http://127.0.0.1:9/hub/club-arena
@@ -7038,7 +7113,7 @@ jobs:
           # The JSON report beside the line reporter feeds the flaky-case
           # summary step below: these suites have run with one retry since
           # before 2026-09-26, and a case that passed only on retry is named.
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --shard=${{ matrix.shard }}/11
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       # The CSS Beat suites run with one retry: a case that passed only on
       # retry is named, never counted as clean.
@@ -7081,7 +7156,7 @@ jobs:
       !cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
-        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')))
+        (needs.changes.result != 'success' || (needs.changes.outputs.src == 'true' && needs.changes.outputs.playfield != 'false'))))
     name: Diamond playfield shard ${{ matrix.shard }}/3 (software WebGL)
     # Separate VMs retain one software-WebGL worker each and the complete cases.
     strategy:
@@ -7233,11 +7308,16 @@ jobs:
           BEATS_RESULT: ${{ needs.css-beats-e2e.result }}
           COMPONENTS_RESULT: ${{ needs.css-beats-components.result }}
           PLAYFIELD_RESULT: ${{ needs.diamond-playfield-e2e.result }}
+          # "skipped" is an answer only where the job "What changed" said so (change-tier.mjs).
+          BEATS_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.tier != 'simple' }}
+          COMPONENTS_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.component_shards != '[]' }}
+          PLAYFIELD_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.playfield != 'false' }}
         run: |
           echo "CSS Beat suites: $BEATS_RESULT"
           echo "CSS Beat components: $COMPONENTS_RESULT"
           echo "Diamond playfield: $PLAYFIELD_RESULT"
-          if [ "$BEATS_RESULT" != "success" ] || [ "$COMPONENTS_RESULT" != "success" ] || [ "$PLAYFIELD_RESULT" != "success" ]; then
+          passed() { [ "$1" = success ] || { [ "$2" = false ] && [ "$1" = skipped ]; }; }
+          if ! passed "$BEATS_RESULT" "$BEATS_DUE" || ! passed "$COMPONENTS_RESULT" "$COMPONENTS_DUE" || ! passed "$PLAYFIELD_RESULT" "$PLAYFIELD_DUE"; then
             echo "::error title=CSS Beat E2E::every part must pass (CSS Beat suites: $BEATS_RESULT, components: $COMPONENTS_RESULT, Diamond playfield: $PLAYFIELD_RESULT)"
             exit 1
           fi

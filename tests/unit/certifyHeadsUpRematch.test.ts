@@ -22,7 +22,8 @@ describe('heads-up rematch live certification', () => {
 
   it.each([
     ['CANCELLATION_BARRIER_BUSY', 1, 2, true],
-    ['CANCELLATION_BARRIER_BUSY', 6, 4, false],
+    ['CANCELLATION_BARRIER_BUSY', 6, 7, true],
+    ['CANCELLATION_BARRIER_BUSY', 20, 16, false],
     ['OTHER', 1, 1, false],
   ] as const)(
     'bounds retirement retries for %s after %i refusals',

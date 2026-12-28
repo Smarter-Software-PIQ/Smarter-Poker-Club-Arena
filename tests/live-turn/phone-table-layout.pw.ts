@@ -22,6 +22,7 @@
  * player, at a table whose engine socket is answered in the browser. Every
  * measurement is in the 600px layout's own CSS px unless it says device px.
  */
+import { DRAWABLE_SEAT_RINGS } from '../../src/lib/tableSeatGeometry';
 import { TERMS_REVISION } from '../../src/components/legal/legalDates';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { verifyLightningStaleCashout } from '../e2e/support/lightningStaleCashout';
@@ -52,7 +53,10 @@ const NOTCH_PX = 59;
  *  at 1x, which measures the same layout and keeps a failure's trace small. */
 const SHOT_DPR = process.env.PHONE_LAYOUT_SHOTS ? 3 : 1;
 
-test.skip(!process.env.LIVE_TURN_DIST, 'requires the isolated build under test');
+test.skip(
+  !process.env.LIVE_TURN_DIST && process.env.LIVE_TURN_DEV !== '1',
+  'requires the isolated client under test'
+);
 test.skip(({ browserName }) => browserName !== 'chromium', 'safe-area emulation is Chromium CDP');
 // A retained trace of this animated table did not finish writing inside the
 // test's budget (measured: a red assertion became a 60s timeout). A failure
@@ -81,6 +85,7 @@ const NAMES = [
   'Wahoo',
   'Tarpon',
   'Bonito',
+  'Mahi',
 ];
 
 interface Scenario {
@@ -88,7 +93,8 @@ interface Scenario {
   name: string;
   width: number;
   height: number;
-  seats: 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  tournament?: 'sng' | 'spin' | 'mtt';
+  seats: number;
   desktopWagers?: boolean;
   bombPot?: boolean;
   lightning?: boolean;
@@ -471,6 +477,20 @@ class TableEngine {
     this.publicHandOnly();
   }
 
+  /** A full all-in runout has no active bettor. The pot stays when the stacks leave. */
+  allInStreet(collected: boolean) {
+    this.state = {
+      ...this.state,
+      current_player: '',
+      pot: this.s.seats * 1000,
+      community_cards: snapshot(this.s, this.heroSeat).community_cards,
+    };
+    const ring = Object.fromEntries(
+      this.state.players.map(({ seat }) => [seat, { bet: collected ? 0 : 1000, allIn: true }])
+    );
+    this.street(ring, this.s.seats, collected ? 'flop' : 'preflop');
+  }
+
   /** A new hand: every chip off the felt, nothing kept from the last one. */
   freshHand(dealerSeat: number): void {
     this.state = { ...this.state, hand_number: this.state.hand_number + 1 };
@@ -605,6 +625,8 @@ function backendFor(s: Scenario, heroSeat: number) {
     arena_avatar_url: '/hub/club-arena/default-avatar.png',
   };
   const arena = { id: CLUB, asset: 'chips', is_platform: false, union_id: null };
+  const eventId = 'b1120000-0000-4000-8000-000000000011';
+  const started = new Date(Date.now() - 60000).toISOString();
   return newBackend({
     engineHttp: 'answered',
     rpc: {
@@ -661,11 +683,11 @@ function backendFor(s: Scenario, heroSeat: number) {
               club_id: CLUB,
               arena,
               union_id: null,
-              tournament_id: null,
+              tournament_id: s.tournament ? eventId : null,
               name: s.game ? `${variantOf(s).toUpperCase()} 2/5` : 'NLH 2/5',
               ...(s.feeder ? { cluster_id: CLUSTER } : {}),
               game_variant: s.game ? variantOf(s) : 'nlh',
-              game_type: 'cash',
+              game_type: s.tournament ? 'tournament' : 'cash',
               status: 'running',
               small_blind: 2,
               big_blind: 5,
@@ -690,6 +712,41 @@ function backendFor(s: Scenario, heroSeat: number) {
                 background_id: 'midnight',
                 button_id: 'classic-white',
                 cards_id: 'classic_red',
+              },
+            ],
+          }
+        : {}),
+      ...(s.tournament
+        ? {
+            tournaments: [
+              {
+                id: eventId,
+                club_id: CLUB,
+                name: `Fixture ${s.tournament}`,
+                game_type: 'nlh',
+                variant: 'nlh',
+                tournament_type: s.tournament,
+                format_contract: `${s.tournament}-v1`,
+                status: 'RUNNING',
+                current_players: s.seats,
+                max_players: s.tournament === 'mtt' ? 100 : s.seats,
+                starting_chips: 1000,
+                level_started_at: started,
+                started_at: started,
+                start_time: started,
+                current_level: 1,
+                blind_structure: JSON.stringify([{ smallBlind: 2, bigBlind: 5, duration: 600 }]),
+              },
+            ],
+            tournament_players: [
+              {
+                tournament_id: eventId,
+                user_id: PLAYER,
+                club_id: CLUB,
+                table_id: TABLE,
+                seat_number: heroSeat,
+                status: 'playing',
+                chips: 1000,
               },
             ],
           }
@@ -1963,6 +2020,95 @@ test('two all-in markers stay put through collection and clear on the next hand'
     engine.dispose();
   }
 });
+
+// Every seat at once includes the hero, the dealer and both edges of a full ring.
+// Check the transition itself: a marker can jump out and back between screenshots.
+for (const mobile of [false, true]) {
+  test.describe(`all-in anchors on ${mobile ? 'mobile' : 'desktop'}`, () => {
+    const size = mobile ? { width: 393, height: 852 } : { width: 1280, height: 800 };
+    test.use({ viewport: size, isMobile: mobile, hasTouch: mobile });
+    for (const format of ['cash', 'sng', 'spin', 'mtt'] as const) {
+      for (const seats of Object.keys(DRAWABLE_SEAT_RINGS).map(Number)) {
+        if (format === 'spin' && seats !== 3) continue;
+        test(`${format} ${seats} seats stay fixed through collection`, async ({ page }) => {
+          const tournament = format === 'cash' ? undefined : format;
+          const engine = await openTable(page, {
+            name: 'all-in ring',
+            ...size,
+            seats,
+            tournament,
+            art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+          });
+          try {
+            await expect(page.locator('.table-page')).toHaveAttribute('data-seats', String(seats));
+            await expect(page.locator('.table-page--tournament')).toHaveCount(tournament ? 1 : 0);
+            if (tournament)
+              await expect(page.locator('.table-brand__game')).toContainText(`Fixture ${format}`, {
+                ignoreCase: true,
+              });
+            const chairs = Array.from({ length: seats }, (_, i) => i + 1);
+            const chips = page.locator('[data-wager-kind="chips"]');
+            const markers = page.locator('.seat__allin-puck');
+            engine.allInStreet(false);
+            await expect(chips).toHaveCount(seats);
+            await expect(markers).toHaveCount(seats);
+            await page.waitForTimeout(1800);
+            expect(await page.evaluate(misreadWagers)).toEqual([]);
+            const sample = await page.evaluateHandle((numbers) => {
+              const seats = numbers.map((n) => {
+                const seat = document.querySelector(`[data-seat-num="${n}"][data-player-id]`);
+                const marker = seat?.querySelector('.seat__allin-puck');
+                if (!seat || !marker) throw new Error(`Missing marker at seat ${n}`);
+                return {
+                  seat,
+                  marker,
+                  owner: seat.getAttribute('data-player-id'),
+                  start: marker.getBoundingClientRect(),
+                };
+              });
+              const result = { frames: 0, drift: numbers.map(() => 0), lost: 0 };
+              function frame() {
+                seats.forEach(({ seat, marker, owner, start }, i) => {
+                  const r = marker.getBoundingClientRect();
+                  if (
+                    !marker.isConnected ||
+                    !seat.contains(marker) ||
+                    !owner ||
+                    seat.getAttribute('data-player-id') !== owner ||
+                    !r.width ||
+                    !r.height ||
+                    getComputedStyle(marker).visibility !== 'visible'
+                  )
+                    result.lost = i + 1;
+                  result.drift[i] = Math.max(
+                    result.drift[i],
+                    Math.hypot(r.x - start.x, r.y - start.y)
+                  );
+                });
+                if (!document.querySelector('[data-wager-kind="chips"]')) result.frames++;
+                if (result.frames < 30) requestAnimationFrame(frame);
+              }
+              frame();
+              return result;
+            }, chairs);
+            engine.allInStreet(true);
+            await expect(chips).toHaveCount(0);
+            await page.waitForFunction((s) => s.frames === 30, sample);
+            await expect(markers).toHaveCount(seats);
+            const { lost, drift } = await sample.jsonValue();
+            expect(lost, 'seat lost its marker').toBe(0);
+            expect(Math.max(...drift), `drift by seat ${drift.join(', ')}`).toBeLessThan(0.5);
+            expect(await page.evaluate(misreadWagers)).toEqual([]);
+            engine.freshHand(seats);
+            await expect(markers).toHaveCount(0);
+          } finally {
+            engine.dispose();
+          }
+        });
+      }
+    }
+  });
+}
 
 // The live spectator cannot measure capacities that are not dealing.
 // Replay a full flop with short wagers and the same desktop checks in CI.

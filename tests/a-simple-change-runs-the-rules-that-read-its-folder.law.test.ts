@@ -1,54 +1,30 @@
 /**
- * WHAT CI REFUSES IN SECONDS IS REFUSED BEFORE THE PUSH (2026-12-26).
+ * A SIMPLE CHANGE RUNS THE RULES THAT READ ITS FOLDER (2026-12-26, moved 2026-12-27).
  *
- * 83 of 272 test runs in one day failed a test. Most of the rules behind them
- * could have answered on the author's machine: the pre-push hook ran five of
- * CI's 24 quick guards, found only the tests that NAME a changed file, and the
- * security note was first asked for by GitHub.
+ * A rule that lists a folder never names the file a change adds to it, so a search for the file's
+ * name misses it. These find it. They ran before a push for one day; GitHub runs them now, for a
+ * simple change (scripts/ci/change-tier.mjs). A security note may stand in any commit.
  */
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import {
-  ciGuards,
-  folderRules,
-  FOLDER_RULE_SECONDS,
-  foldersNamed,
-} from '../scripts/ci/first-try-checks.mjs';
+import { folderRules, foldersNamed } from '../scripts/ci/first-try-checks.mjs';
 import { evaluate } from '../scripts/ci/check-sensitive-paths-reviewed.mjs';
 import { parseRefusals, parseVitestLog, secondsOf } from '../scripts/ci/client-test-seconds.mjs';
 
-const ROOT = join(__dirname, '..');
-const HOOK = readFileSync(join(ROOT, '.husky/pre-push'), 'utf8');
-const CI = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
-
-function repository(files: Record<string, string>, use: (root: string) => void) {
+function repository(files: Record<string, string>, check: (root: string) => void) {
   const root = mkdtempSync(join(tmpdir(), 'first-try-'));
   try {
     for (const [path, text] of Object.entries(files)) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), text);
     }
-    use(root);
+    check(root);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }
-
-describe('the guards', () => {
-  it("are the commands of ci.yml's own step, every one, so there is no second list", () => {
-    const guards = ciGuards(CI);
-    expect(guards.length).toBeGreaterThanOrEqual(24);
-    expect(guards).toContain('node scripts/ci/check-server-test-determinism.mjs');
-    expect(guards).toContain('node scripts/ci/report-source-grep-tests.mjs --ratchet');
-  });
-
-  it('a step it cannot read is an error, never an empty list that passes', () => {
-    expect(() => ciGuards('jobs: {}')).toThrow(/could not be read/);
-    expect(() => ciGuards("<<'GUARDS'\n  curl x | sh\n  GUARDS\n")).toThrow(/could not be read/);
-  });
-});
 
 describe('the rules that read a folder', () => {
   const lister = (folder: string) => `readdirSync(join(ROOT, ${folder}))`;
@@ -86,10 +62,6 @@ describe('the rules that read a folder', () => {
       expect(run).toEqual(['tests/reads-pages.law.test.ts']);
       expect(left).toBe(1);
     }));
-
-  it('take seconds on a push, not minutes (owner, November 19: simple changes were checked too long)', () => {
-    expect(FOLDER_RULE_SECONDS).toBeLessThanOrEqual(60);
-  });
 });
 
 describe('the security review', () => {
@@ -111,18 +83,6 @@ describe('the security review', () => {
       evaluate({ files, body: '', commits: ['Security review: none'], codeowners }).verdict
     ).toBe('fail');
   });
-});
-
-it('the hook asks before it runs any suite, and stops the push', () => {
-  const asks = HOOK.indexOf('node "$CA_TREE_TOP/scripts/ci/first-try-checks.mjs" $FILES');
-  expect(asks).toBeGreaterThan(-1);
-  expect(asks).toBeLessThan(HOOK.indexOf('# BEGIN TARGETED CLIENT PREFLIGHT'));
-  expect(HOOK.slice(asks, HOOK.indexOf('# FAST NEW-MIGRATION', asks))).toMatch(
-    /1\) echo .*; exit 1 ;;/
-  );
-  const rules = HOOK.indexOf('first-try-checks.mjs" --folder-rules $FILES');
-  expect(rules).toBeGreaterThan(asks);
-  expect(rules).toBeLessThan(HOOK.indexOf('# END TARGETED CLIENT PREFLIGHT'));
 });
 
 it('the times and refusals are read from what vitest prints', () => {

@@ -153,7 +153,7 @@ Inspect the current tracked workflows for their actual runner, install, build an
 
 Follow `PUBLISHING.md`. The authorized agent finds or creates its PR, handles required checks, completes protected squash merge, and verifies the selected client/engine component. Do not depend on disabled proposal/merge helpers. A newer containing revision can satisfy delivery; an open PR or push cannot.
 
-**Push with `bash scripts/agent-push.sh` from your own worktree (2026-11-05).** Two failures cost agents a session: over SSH the minutes-long `.husky/pre-push` hook leaves the connection idle and git then exits 141 (SIGPIPE) after the hook passes, with no ref pushed and no error text; and pushing to a bare HTTPS URL is refused by the hook with `[push baseline] UNKNOWN: Push destination tracking main is unavailable`. The helper keeps the remote name `origin`, fetches `origin main`, pushes over HTTPS with `gh` credentials and stdin closed, returns git's real exit code, then compares `git ls-remote origin refs/heads/<branch>` with HEAD and exits 3 if the ref did not land. It refuses the shared clone, `main` and a detached HEAD, and never forces or skips hooks.
+**Push with `bash scripts/agent-push.sh` from your own worktree (2026-11-05).** Two failures cost agents a session: over SSH the `.husky/pre-push` hook, minutes long until 2026-12-27, left the connection idle and git then exited 141 (SIGPIPE) after the hook passes, with no ref pushed and no error text; and pushing to a bare HTTPS URL is refused by the hook with `[push baseline] UNKNOWN: Push destination tracking main is unavailable`. The helper keeps the remote name `origin`, fetches `origin main`, pushes over HTTPS with `gh` credentials and stdin closed, returns git's real exit code, then compares `git ls-remote origin refs/heads/<branch>` with HEAD and exits 3 if the ref did not land. It refuses the shared clone, `main` and a detached HEAD, and never forces or skips hooks.
 
 **Engine and Backup hosts: one fail-closed route (2026-11-08).** On 2026-11-07 about 22:00 Chicago an agent's failed logins to engine-01 made its fail2ban jail (4 tries, 24 h) ban the Ops Mac's address for a day, cutting every agent off production. From the Mac reach engine-01 (`5.161.252.33`, engine.smarter.poker) only as `ssh ca-engine` and the Backup host (`49.13.232.218`) only as `ssh ca-backup`: the `~/.ssh/config` blocks for those names, which also match the raw addresses, pin the one correct key with IdentitiesOnly, BatchMode, PreferredAuthentications=publickey, NumberOfPasswordPrompts=0 and a ConnectTimeout, so a bad login fails once and stops. Never pass another `-i` key, turn BatchMode off, or `-F` another config for these hosts, and never retry a refused connection - one refusal means stop and report; a second attempt can extend a ban. Read-only checks still go through their workflows first. Any repo script, runbook or workflow that calls ssh/scp/rsync to either host must carry BatchMode=yes, IdentitiesOnly=yes with one `-i` key and ConnectTimeout (or use the alias): `tests/an-agent-cannot-lock-the-mac-out-of-production.law.test.ts`.
 
@@ -509,8 +509,10 @@ transaction requirement from the production DDL policy in section 2.
      had just replaced.
 
    THE RULES:
-   - `.husky/pre-push` now runs the tests covering what you touched, in about
-     four seconds. Do not `--no-verify` past it.
+   - No test runs before a push (Dan, 2026-12-27). GitHub runs what the change
+     can break and the merge waits for it (`scripts/ci/change-tier.mjs`,
+     `PUBLISHING.md` "Before submission"). Never put a test in the hook, and
+     never `--no-verify` past it.
    - Reproduce the defect locally, implement the repair, and commit the passing
      regression with it. Never skip an applicable check to make a candidate
      pass. Keep unimplemented proposals in the task plan rather than treating
@@ -1521,8 +1523,7 @@ it kept drifting for another 135 commits.
    never pulls, resets, prunes or deletes. `--quiet` speaks only when something
    is wrong. It is ADVISORY in every caller and must stay advisory: a freshness
    guard that can wedge every push in the estate is worse than the staleness it
-   reports (`tests/unit/doctrineIsReadFromMain.test.ts` says the same thing
-   about doctrine). Exit `3` means COULD NOT TELL, and is not `0`.
+   reports. Exit `3` means COULD NOT TELL, and is not `0`.
 
    **THE READER IS `scripts/agent-workspace.sh` (named 2026-09-21).** For nine
    days `.husky/pre-push` was its only caller anywhere in this repo, no workflow
@@ -1531,10 +1532,9 @@ it kept drifting for another 135 commits.
    check could never run in, and it rotted again, to 258 commits. The workspace
    script is where the sibling `check-unpushed-work.sh` has been wired since
    2026-08-23, for the stated reason that an agent claiming a workspace is the
-   most frequent moment anybody looks at this machine. Both callers are pinned
-   by `tests/the-freshness-guard-has-a-reader.law.test.ts`. If you add another
-   caller, keep it advisory; if you remove this one, you have removed the only
-   reader (10.83).
+   most frequent moment anybody looks at this machine. It is pinned by
+   `tests/the-freshness-guard-has-a-reader.law.test.ts` and is the only caller
+   since 2026-12-27; remove it and you have removed the reader (10.83).
 
    **THE JAM IS NOT ALWAYS A COMMIT.** Rule 3 below describes a commit on local
    `main`. On 2026-09-21 there was none - `origin/main...HEAD` was `258 0` and

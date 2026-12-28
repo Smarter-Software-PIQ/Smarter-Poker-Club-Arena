@@ -9,9 +9,9 @@ export default function MicroTasksDoor({ count, onOpen }: { count: number; onOpe
       <span className="promo-card__name">Micro Tasks</span>
       <small>
         <b className="promo-card__live">
-          {count.toLocaleString('en-US')} Tasks And Surveys Open Now
+          {count.toLocaleString('en-US')} {count === 1 ? 'Listing' : 'Listings'}
         </b>
-        Finish One On A Partner Site And Earn Diamonds
+        Check Device Requirements And Rewards Before You Start
       </small>
     </button>
   );
