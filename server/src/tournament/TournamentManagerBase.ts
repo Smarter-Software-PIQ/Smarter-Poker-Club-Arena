@@ -5124,16 +5124,16 @@ export abstract class TournamentManagerBase {
       if (remaining <= 0) break;
       const sliceMs = Math.min(250, remaining);
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(() => {
+        const handle = setTimeout(() => {
           signal?.removeEventListener('abort', onAbort);
           resolve();
         }, sliceMs);
         const onAbort = () => {
-          clearTimeout(timer);
+          clearTimeout(handle);
           resolve();
         };
         if (signal?.aborted) {
-          clearTimeout(timer);
+          clearTimeout(handle);
           resolve();
           return;
         }
@@ -5210,43 +5210,106 @@ export abstract class TournamentManagerBase {
     const worker = async () => {
       while (nextIndex < horseRows.length && mayContinue()) {
         const h = horseRows[nextIndex++];
-        let message: string | null = null;
-        let data: unknown = null;
-        try {
-          const runPurchase = () =>
-            supabase.rpc('process_tournament_rebuy', {
-              p_tournament_id: this.tournamentId,
-              p_user_id: h.id,
-              p_rebuy_type: 'addon',
-              p_cost: null,
-              p_chips: null,
-              p_current_level: this.currentLevel,
-            });
-          const reply = this.useTournamentLaneCoordinator()
-            ? await tournamentLaneCoordinator.run(this.tournamentId, 2, runPurchase, {
-                signal: this.eliminationSweepSignal ?? undefined,
-              })
-            : await runPurchase();
-          if (reply.error) message = reply.error.message;
-          else data = reply.data;
-        } catch (error) {
-          message = String(error);
-        }
-        if (!this.running || this.eliminationSweepSignal?.aborted) return;
+        if (!(await purchaseSingleHorse(h))) return;
+      }
+    };
+    const purchaseSingleHorse = async (h: { id: string }): Promise<boolean> => {
+      let message: string | null = null;
+      let data: unknown = null;
+      try {
+        const runPurchase = () =>
+          supabase.rpc('process_tournament_rebuy', {
+            p_tournament_id: this.tournamentId,
+            p_user_id: h.id,
+            p_rebuy_type: 'addon',
+            p_cost: null,
+            p_chips: null,
+            p_current_level: this.currentLevel,
+          });
+        const reply = this.useTournamentLaneCoordinator()
+          ? await tournamentLaneCoordinator.run(this.tournamentId, 2, runPurchase, {
+              signal: this.eliminationSweepSignal ?? undefined,
+            })
+          : await runPurchase();
+        if (reply.error) message = reply.error.message;
+        else data = reply.data;
+      } catch (error) {
+        message = String(error);
+      }
+      if (!this.running || this.eliminationSweepSignal?.aborted) return false;
+      this.addOnBatchCursor = h.id;
+      if (message !== null) {
+        // A lost response may follow a committed receipt. Retain this
+        // identity for the same idempotent RPC on its next admission.
+        declined.set(message, (declined.get(message) || 0) + 1);
+        return true;
+      }
+      this.addOnAttemptedHorseIds.add(h.id);
+      completed++;
+      if ((data as { success?: boolean } | null)?.success === true) {
+        taken++;
+        emitInProcessTournamentWake(this.tournamentId, 'addon');
+      }
+      return true;
+    };
+    const runBatchSlice = async (slice: Array<{ id: string }>) => {
+      let batchError: any = null;
+      let payload: any = null;
+      try {
+        const reply = await supabase.rpc('fn_process_tournament_horse_addons_batch', {
+          p_tournament_id: this.tournamentId,
+          p_horse_ids: slice.map((h) => h.id),
+          p_current_level: this.currentLevel,
+        });
+        if (reply.error) batchError = reply.error;
+        else payload = reply.data;
+      } catch (error) {
+        batchError = error;
+      }
+      if (!this.running || this.eliminationSweepSignal?.aborted) return { kind: 'stop' as const };
+      if (
+        batchError &&
+        TournamentManagerBase.isMissingRpcError(
+          batchError,
+          'fn_process_tournament_horse_addons_batch'
+        )
+      ) {
+        this.batchHorseAddOnRpcUnavailable = true;
+        return { kind: 'stop' as const };
+      }
+      if (batchError || !payload || payload.ok !== true || !Array.isArray(payload.results)) {
+        const msg =
+          typeof batchError?.message === 'string'
+            ? batchError.message
+            : String(batchError ?? 'batch_horse_addons_invalid_response');
+        return { kind: 'fail' as const, msg };
+      }
+      return { kind: 'ok' as const, results: payload.results as any[] };
+    };
+    const recordBatchSliceSuccess = (slice: Array<{ id: string }>, results: any[]): void => {
+      const byId = new Map(
+        results.filter((r) => typeof r?.horse_id === 'string').map((r) => [r.horse_id as string, r])
+      );
+      let sliceTaken = 0;
+      for (const h of slice) {
         this.addOnBatchCursor = h.id;
-        if (message !== null) {
-          // A lost response may follow a committed receipt. Retain this
-          // identity for the same idempotent RPC on its next admission.
-          declined.set(message, (declined.get(message) || 0) + 1);
+        const entry = byId.get(h.id);
+        if (!entry || entry.ok !== true) {
+          const errMsg =
+            typeof entry?.error === 'string' && entry.error.length > 0
+              ? entry.error
+              : 'batch_addon_subtransaction_failed';
+          declined.set(errMsg, (declined.get(errMsg) || 0) + 1);
           continue;
         }
         this.addOnAttemptedHorseIds.add(h.id);
         completed++;
-        if ((data as { success?: boolean } | null)?.success === true) {
+        if (entry.taken === true || entry.result?.success === true) {
           taken++;
-          emitInProcessTournamentWake(this.tournamentId, 'addon');
+          sliceTaken++;
         }
       }
+      if (sliceTaken > 0) emitInProcessTournamentWake(this.tournamentId, 'addon');
     };
     try {
       if (
@@ -5254,69 +5317,6 @@ export abstract class TournamentManagerBase {
         !this.batchHorseAddOnRpcUnavailable &&
         horseRows.length > 0
       ) {
-        const runBatchSlice = async (slice: typeof horseRows) => {
-          let batchError: any = null;
-          let payload: any = null;
-          try {
-            const reply = await supabase.rpc('fn_process_tournament_horse_addons_batch', {
-              p_tournament_id: this.tournamentId,
-              p_horse_ids: slice.map((h) => h.id),
-              p_current_level: this.currentLevel,
-            });
-            if (reply.error) batchError = reply.error;
-            else payload = reply.data;
-          } catch (error) {
-            batchError = error;
-          }
-          if (!this.running || this.eliminationSweepSignal?.aborted)
-            return { kind: 'stop' as const };
-          if (
-            batchError &&
-            TournamentManagerBase.isMissingRpcError(
-              batchError,
-              'fn_process_tournament_horse_addons_batch'
-            )
-          ) {
-            this.batchHorseAddOnRpcUnavailable = true;
-            return { kind: 'stop' as const };
-          }
-          if (batchError || !payload || payload.ok !== true || !Array.isArray(payload.results)) {
-            const msg =
-              typeof batchError?.message === 'string'
-                ? batchError.message
-                : String(batchError ?? 'batch_horse_addons_invalid_response');
-            return { kind: 'fail' as const, msg };
-          }
-          return { kind: 'ok' as const, results: payload.results as any[] };
-        };
-        const recordBatchSliceSuccess = (slice: typeof horseRows, results: any[]): void => {
-          const byId = new Map(
-            results
-              .filter((r) => typeof r?.horse_id === 'string')
-              .map((r) => [r.horse_id as string, r])
-          );
-          let sliceTaken = 0;
-          for (const h of slice) {
-            this.addOnBatchCursor = h.id;
-            const entry = byId.get(h.id);
-            if (!entry || entry.ok !== true) {
-              const errMsg =
-                typeof entry?.error === 'string' && entry.error.length > 0
-                  ? entry.error
-                  : 'batch_addon_subtransaction_failed';
-              declined.set(errMsg, (declined.get(errMsg) || 0) + 1);
-              continue;
-            }
-            this.addOnAttemptedHorseIds.add(h.id);
-            completed++;
-            if (entry.taken === true || entry.result?.success === true) {
-              taken++;
-              sliceTaken++;
-            }
-          }
-          if (sliceTaken > 0) emitInProcessTournamentWake(this.tournamentId, 'addon');
-        };
-
         const waiting = horseRows.slice();
         let halted = false;
         const batchWorker = async (): Promise<void> => {
@@ -5385,105 +5385,26 @@ export abstract class TournamentManagerBase {
         );
       }
       if (lateTail.length > 0 && mayContinue()) {
-        const purchaseTailHorse = async (h: { id: string }): Promise<void> => {
-          if (this.useBatchHorseAddOns() && !this.batchHorseAddOnRpcUnavailable) {
-            let batchError: any = null;
-            let payload: any = null;
-            try {
-              const reply = await supabase.rpc('fn_process_tournament_horse_addons_batch', {
-                p_tournament_id: this.tournamentId,
-                p_horse_ids: [h.id],
-                p_current_level: this.currentLevel,
-              });
-              if (reply.error) batchError = reply.error;
-              else payload = reply.data;
-            } catch (error) {
-              batchError = error;
-            }
-            if (!this.running || this.eliminationSweepSignal?.aborted) return;
-            if (
-              batchError &&
-              TournamentManagerBase.isMissingRpcError(
-                batchError,
-                'fn_process_tournament_horse_addons_batch'
-              )
-            ) {
-              this.batchHorseAddOnRpcUnavailable = true;
-            } else if (
-              !batchError &&
-              payload &&
-              payload.ok === true &&
-              Array.isArray(payload.results)
-            ) {
-              this.addOnBatchCursor = h.id;
-              const entry = payload.results.find((r: any) => r?.horse_id === h.id);
-              if (!entry || entry.ok !== true) {
-                const errMsg =
-                  typeof entry?.error === 'string' && entry.error.length > 0
-                    ? entry.error
-                    : 'batch_addon_subtransaction_failed';
-                declined.set(errMsg, (declined.get(errMsg) || 0) + 1);
-                return;
-              }
-              this.addOnAttemptedHorseIds.add(h.id);
-              completed++;
-              if (entry.taken === true || entry.result?.success === true) {
-                taken++;
-                emitInProcessTournamentWake(this.tournamentId, 'addon');
-              }
-              return;
-            } else {
-              const msg =
-                typeof batchError?.message === 'string'
-                  ? batchError.message
-                  : String(batchError ?? 'batch_horse_addons_invalid_response');
-              this.addOnBatchCursor = h.id;
-              declined.set(msg, (declined.get(msg) || 0) + 1);
-              return;
-            }
-          }
-          let message: string | null = null;
-          let data: unknown = null;
-          try {
-            const runPurchase = () =>
-              supabase.rpc('process_tournament_rebuy', {
-                p_tournament_id: this.tournamentId,
-                p_user_id: h.id,
-                p_rebuy_type: 'addon',
-                p_cost: null,
-                p_chips: null,
-                p_current_level: this.currentLevel,
-              });
-            const reply = this.useTournamentLaneCoordinator()
-              ? await tournamentLaneCoordinator.run(this.tournamentId, 2, runPurchase, {
-                  signal: this.eliminationSweepSignal ?? undefined,
-                })
-              : await runPurchase();
-            if (reply.error) message = reply.error.message;
-            else data = reply.data;
-          } catch (error) {
-            message = String(error);
-          }
-          if (!this.running || this.eliminationSweepSignal?.aborted) return;
-          this.addOnBatchCursor = h.id;
-          if (message !== null) {
-            declined.set(message, (declined.get(message) || 0) + 1);
-            return;
-          }
-          this.addOnAttemptedHorseIds.add(h.id);
-          completed++;
-          if ((data as { success?: boolean } | null)?.success === true) {
-            taken++;
-            emitInProcessTournamentWake(this.tournamentId, 'addon');
-          }
-        };
         for (const slot of lateTail) {
           if (!mayContinue()) break;
           if (Date.now() < slot.fireAtMs) {
             pacedWaitMs += await this.waitUntilAddOnTailSlot(slot.fireAtMs, mayContinue);
           }
           if (!mayContinue()) break;
-          await purchaseTailHorse(slot.horse);
+          if (this.useBatchHorseAddOns() && !this.batchHorseAddOnRpcUnavailable) {
+            const out = await runBatchSlice([slot.horse]);
+            if (out.kind === 'ok') {
+              recordBatchSliceSuccess([slot.horse], out.results);
+              continue;
+            }
+            if (out.kind === 'fail') {
+              this.addOnBatchCursor = slot.horse.id;
+              declined.set(out.msg, (declined.get(out.msg) || 0) + 1);
+              continue;
+            }
+            if (!this.running || this.eliminationSweepSignal?.aborted) break;
+          }
+          if (!(await purchaseSingleHorse(slot.horse))) break;
         }
       }
     } finally {
