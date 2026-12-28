@@ -60,7 +60,7 @@ export const REQUIRED_CHECKS = [
   { context: 'CSS Beat E2E (multi-table + animations)' },
   // money-trigger-recovery.yml via dedicated GitHub App (scripts/ci/money-trigger-check-report.mjs).
   { context: 'Money trigger declaration authority', integration_id: 4962039 },
-  // weekly-refusal-cover.yml, pinned to GitHub Actions (integration 15368).
+  // ci.yml weekly-refusal-cover job, pinned to GitHub Actions (integration 15368).
   { context: 'Weekly refusal receipt cover', integration_id: 15368 },
   // window-migrations-install-before-merge.yml: every PR reports it; a PR with
   // no migration passes in seconds (2026-11-18, incident d2d79c4f), pinned to GitHub Actions.
@@ -71,7 +71,7 @@ export const REQUIRED_CHECKS = [
   // ci.yml promo play-through job. Added to the live ruleset by hand and missing
   // here until 2026-12-18: re-applying this file would have dropped it.
   { context: 'Promo play-through lock ledger and fee meter' },
-  // incident-class-proofs.yml, pinned to GitHub Actions. Same history as above.
+  // ci.yml incident-class-proofs job, pinned to GitHub Actions. Same history as above.
   { context: 'Incident class proofs', integration_id: 15368 },
   // The migration merge window gate. Same history as above.
   { context: 'Migration merge window' },

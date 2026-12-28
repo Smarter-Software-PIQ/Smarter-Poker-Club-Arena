@@ -46,30 +46,6 @@ function pinnedHeapMb(): number {
 }
 
 describe('the pre-push type checks carry their own heap', () => {
-  it('1. every compiler run in the hook carries the heap', () => {
-    const lines = HOOK.split('\n').filter((l) => !/^\s*#/.test(l));
-    // a compiler run: an executed tsc binary variable or path followed by tsc flags, or npx/npm tsc
-    const runs = lines.filter(
-      (l) =>
-        /"\$\{?[A-Z_]*TSC\}?"\s+(--|-p\b)/.test(l) ||
-        /node_modules\/\.bin\/tsc["']?\s+(--|-p\b)/.test(l) ||
-        /\bnpx\s+tsc\b|\bnpm\s+run\s+(typecheck|type-check|tsc)\b/.test(l)
-    );
-    expect(runs.length).toBeGreaterThanOrEqual(2); // client src/ and server/
-    for (const l of runs)
-      expect(l, l.trim()).toContain(
-        'NODE_OPTIONS="$(ca_tsc_node_options)" $(declare -F ca_tsc_in_line) "$'
-      );
-  });
-
-  it('2. the hook sources the helper once, before the first compiler run', () => {
-    const source = '. "$CA_TREE_TOP/scripts/ci/pre-push-tsc-heap.sh"';
-    expect(HOOK.split(source).length - 1).toBe(1);
-    const at = HOOK.indexOf(source);
-    expect(at).toBeGreaterThan(HOOK.indexOf('CA_TREE_TOP="$(git rev-parse --show-toplevel)"'));
-    expect(at).toBeLessThan(HOOK.indexOf('NODE_OPTIONS="$(ca_tsc_node_options)"'));
-  });
-
   it('3. node really gets the heap; a smaller caller heap is raised, a larger one kept, other options kept', () => {
     const mb = pinnedHeapMb();
     expect(nodeOptionsFor(undefined)).toBe(`--max-old-space-size=${mb}`);

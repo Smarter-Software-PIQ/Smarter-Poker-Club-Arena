@@ -71,6 +71,7 @@ function harness(startingBoardLength = 0) {
   engine.allInStreetPauseMs = 10;
   engine.allInPreShowdownPauseMs = 5;
   engine.allInStreetRevealMs = 25;
+  engine.allInRiverRevealMs = 25;
   engine.sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   return { engine, timeline, controller, getBoard: () => board };
@@ -82,6 +83,22 @@ const PLAYERS = [
 ] as never[];
 
 describe('pacedAllInRunout', () => {
+  it.each([false, true])(
+    'uses one shared river gate before settlement, bomb pot = %s',
+    async (bomb) => {
+      const { engine, timeline } = harness(3);
+      engine.currentHandBombPot = bomb ? { board_count: 1 } : null;
+      engine.allInRiverRevealMs = 5400;
+      const waits: number[] = [];
+      engine.sleepHand = async (ms: number) => {
+        waits.push(ms);
+      };
+      await engine.pacedAllInRunout([...PLAYERS, { cards: [{}, {}], user_id: 'c', seat: 3 }], 1000);
+      expect(waits).toEqual([5, 25, 10, bomb ? 25 : 5400, 5]);
+      expect(timeline.at(-1)?.what).toBe('complete');
+    }
+  );
+
   it('deals the streets ONE AT A TIME, not in a single tick', async () => {
     const { engine, timeline } = harness(0);
     await engine.pacedAllInRunout(PLAYERS, 1000);

@@ -461,6 +461,17 @@ export async function settleRabbitHuntClub({
           p_reason: reason,
         })
       ).body;
+  // Other live hands can share the barrier well past settlement (run
+  // 52202865601 exhausted 10s). Back off outside the transaction for up
+  // to 130s total. Retry only the explicit refusal, never a chip return.
+  if (retireHeadsUpFixture) {
+    for (let attempt = 0; attempt < 15; attempt++) {
+      if (retirement?.success === true ||
+          (retirement?.error ?? retirement?.message) !== 'CANCELLATION_BARRIER_BUSY') break;
+      await pause([1000, 3000, 6000][attempt] ?? 10_000);
+      retirement = await c.svcRpc('fn_ca_retire_heads_up_fixture', { p_club_id: clubId, p_reason: reason });
+    }
+  }
   // A played cash hand can have a receipted jackpot drop. Only the exact
   // economic refusal admits the service check. It independently proves the
   // accounts, closed table, receipts and every cent of the opening grant.

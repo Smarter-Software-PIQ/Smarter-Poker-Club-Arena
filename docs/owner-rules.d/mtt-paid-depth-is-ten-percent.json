@@ -1,0 +1,32 @@
+{
+  "id": "mtt-paid-depth-is-ten-percent",
+  "rule": "Every MTT pays the top 10% of the field",
+  "words": "ONLY 10% OF THE FIELD IN ANY MTT GET PAID",
+  "wordsKind": "verbatim",
+  "date": "2026-12-27",
+  "dateSource": "stated in the law",
+  "law": "tests/every-mtt-pays-the-top-ten-percent.law.test.ts",
+  "relatedLaws": [
+    "tests/the-mtt-paid-depth-has-one-written-source.law.test.ts",
+    "tests/every-rebuy-counts-toward-the-paid-places.law.test.ts"
+  ],
+  "value": {
+    "paidDepthPercent": 10
+  },
+  "supersedes": [
+    {
+      "value": {
+        "paidDepthPercent": 15
+      },
+      "date": "2026-10-29",
+      "note": "The owner's order of 2026-10-29 (\"all new MTTs pay the top 15% of the field.\") is replaced by his order of 2026-12-27."
+    },
+    {
+      "value": {
+        "paidDepthPercent": 12.5
+      },
+      "date": "2026-10-21",
+      "note": "The 12.5% depth of 2026-10-21 is replaced by the owner's order of 2026-10-29. A note kept outside the repository still said 12.5% weeks later while the code enforced 15%; that drift is why this registry exists."
+    }
+  ]
+}

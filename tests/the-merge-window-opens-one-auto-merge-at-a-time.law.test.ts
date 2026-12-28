@@ -193,7 +193,8 @@ function pass(
         {
           path: `supabase/migrations/202612250000${String(number).slice(-2)}_m${number}.sql`,
           changeType: 'ADDED',
-          sql: 'BEGIN;\nSELECT 1;\nCOMMIT;\n',
+          // A table the poker engine reads: only such a migration waits for the window.
+          sql: 'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n',
         },
       ],
       error: null,

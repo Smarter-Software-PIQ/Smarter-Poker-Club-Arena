@@ -329,7 +329,7 @@ describe('the felt reserves stay fixed through hand and action states', () => {
     // reserves may use that selector, never a hand or action state.
     const headsUpSelector = ".table-page.table-page--short-match[data-seats='2'] .table-container";
     const headsUpReserves = new Map([
-      ['--sp-table-top', 'calc(var(--sp-page-inset-top) + clamp(76px, 23vw, 116px))'],
+      ['--sp-table-top', 'calc(var(--sp-page-inset-top) + clamp(124px, 39vw, 250px))'],
       ['--sp-hero-clear', 'clamp(56px, 16vw, 86px)'],
     ]);
     for (const [prop, value] of headsUpReserves) {

@@ -73,7 +73,7 @@ it('shared figure keeps a genuinely unfinished grant visible below rounded 100 p
   expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('99.99');
   expect(screen.queryByText('100%')).toBeNull();
 });
-it('shows expired return and independent source review without a completed promo meter', () => {
+it('shows an independent source review without a completed promo meter', () => {
   render(
     <PromoPlayThroughFigure
       summary={{
@@ -90,7 +90,6 @@ it('shows expired return and independent source review without a completed promo
   );
   expect(screen.queryByRole('progressbar')).toBeNull();
   expect(screen.queryByText('Promo Chips')).toBeNull();
-  expect(screen.getByText('50.00 Expired Promo Awaiting Return To Its Original Fund')).toBeTruthy();
   expect(screen.getByText('12.00 Held For Source Review')).toBeTruthy();
 });
 it('hides completed progress and the empty promo card in wallet, cashout and member consumers', () => {

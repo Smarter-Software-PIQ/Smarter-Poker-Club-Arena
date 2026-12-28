@@ -121,11 +121,11 @@ describe('winner prize animation ownership', () => {
     const onDismiss = vi.fn();
     render(<TournamentWinnerOverlay {...props} onDismiss={onDismiss} />);
     tick(1500);
-    expect(screen.getByText('Prize: 100')).toBeTruthy();
+    expect(screen.getByText('Prize: 100.00')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(screen.getByText('Prize: 100')).toBeTruthy();
+    expect(screen.getByText('Prize: 100.00')).toBeTruthy();
     act(() => vi.advanceTimersByTime(499));
-    expect(screen.getByText('Prize: 100')).toBeTruthy();
+    expect(screen.getByText('Prize: 100.00')).toBeTruthy();
     expect(onDismiss).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(1));
     expect(onDismiss).toHaveBeenCalledOnce();
@@ -143,10 +143,10 @@ describe('winner prize animation ownership', () => {
     const view = render(<TournamentWinnerOverlay {...props} />);
     tick(200);
     view.rerender(<TournamentWinnerOverlay {...props} prize={50} />);
-    expect(screen.getByText('Prize: 0')).toBeTruthy();
+    expect(screen.getByText('Prize: 0.00')).toBeTruthy();
     expect(frames.size).toBe(1);
     tick(1700);
-    expect(screen.getByText('Prize: 50')).toBeTruthy();
+    expect(screen.getByText('Prize: 50.00')).toBeTruthy();
     expect(frames.size).toBe(0);
   });
 });

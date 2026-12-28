@@ -60,6 +60,13 @@ describe('the live Table Management certificate cannot go blind', () => {
     expect(source).toMatch(/function mustSeeBoard\([\s\S]*?\.toBe\('board'\)/);
   });
 
+  it('identifies the terms gate during phone navigation before reporting an access timeout', () => {
+    const open = source.slice(source.indexOf('async function open('), source.indexOf('async function frameFamilies'));
+    expect(open).toContain('data-tos-gate-status="not_accepted"');
+    expect(open).toContain('await ensureAcceptedTerms(page)');
+    expect(open.indexOf('await ensureAcceptedTerms(page)')).toBeLessThan(open.indexOf('Date.now() > deadline'));
+  });
+
   it('gives the nine-surface phone sweep an explicit sequential budget', () => {
     expect(source).toContain('const MOBILE_SURFACE_COUNT = 9');
     expect(source).toContain(

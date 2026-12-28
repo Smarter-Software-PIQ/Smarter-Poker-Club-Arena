@@ -128,5 +128,10 @@ export class CommittedSeatShow {
 
 /** The manager wake reasons that mean a seat row or its stack was committed. */
 export function wakeCommitsASeat(reason: unknown): boolean {
-  return reason === 'late_registration' || reason === 'rebuy' || reason === 'reentry';
+  return (
+    reason === 'late_registration' ||
+    reason === 'rebuy' ||
+    reason === 'reentry' ||
+    reason === 'addon'
+  );
 }

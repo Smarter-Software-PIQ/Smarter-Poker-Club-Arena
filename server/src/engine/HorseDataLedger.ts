@@ -12208,7 +12208,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   receipt(
     'token_call_price_scaled',
     'HorseLogic committed-call bar (tokenCallPrice, PLO6-AUDIT-010)',
-    'a cash Omaha high call priced under 0.15 of the pot had its stack-off premiums scaled to the price',
+    'an Omaha high call priced under 0.15 of the pot (cash; a tournament call that is also under 0.15 of the stack) had its stack-off premiums scaled to the price',
     'V89'
   ),
   receipt(

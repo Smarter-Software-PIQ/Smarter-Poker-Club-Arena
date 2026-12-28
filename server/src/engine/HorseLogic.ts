@@ -573,6 +573,7 @@ import {
   OMAHA_TOURNAMENT_SCOPE_OFF,
   omahaCashOnlyExcludes,
   omahaCategoricalCashOnlyExcludes,
+  omahaRestrainingCashOnlyExcludes,
   omahaTournamentExtensionSpot,
   omahaTournamentIcmPremium,
   omahaTournamentIcmRisk,
@@ -702,6 +703,7 @@ import {
   TOKEN_CALL_PRICE,
   tokenCallIsCovered,
   tokenCallPriceApplies,
+  tokenCallPriceAppliesInTournament,
   tokenCallRequiredEquity,
 } from './HorseTokenCallPrice.js';
 import {
@@ -1917,6 +1919,7 @@ export { gtoV31ExecutionMatches };
 import { cashNlhThreeBetRaiseTo } from './HorseCashThreeBetSize.js';
 import { resolveHorseHybridSolverAdherence } from './HorseHybridProfile.js';
 import { analyzePreflopOrbit, analyzeV38CommittedPopulation } from './HorsePreflopOrbitState.js';
+import { omahaCommitZoneReraisePrice } from './HorseOmahaCommitZoneReraisePrice.js';
 import { computeSideGamePotOverlay } from './HorseSideGameOverlay.js';
 import {
   omahaPeoplePriorFlopPotOf,
@@ -16519,7 +16522,8 @@ function pairedBoardFold(
   // 60% in: the reference decision stands.
   if (
     opts.omahaPairedBoardFoldRespectsPrice === true &&
-    !omahaCashOnlyExcludes(player, gs) &&
+    // the restraining scope: the price exception only ever keeps the reference call
+    !omahaRestrainingCashOnlyExcludes(player, gs) &&
     // The facing-bet expected value, when it answers this spot, is the single decider.
     omahaFacingBetEvOf(player, gs, opts) === null &&
     ploPairedBoardFoldRespectsPrice({
@@ -22978,6 +22982,25 @@ function omahaFacingBetEvRule(
         );
       return decision;
     }
+    // TOURNAMENT TOKEN PRICE (2026-12-27, hand 63596051; HorseTokenCallPrice.ts): a call the Horse's own bar made at
+    // a token price, for a token of its stack, in an Omaha high tournament is not turned into a fold here. The spot
+    // is already one ordinary board, high only, no bomb pot. Fold to call only: an EV call is untouched.
+    if (
+      !evCall &&
+      decision.action === 'call' &&
+      tokenCallPriceAppliesInTournament({
+        enabled: opts.tokenCallPrice !== false,
+        isOmaha: true,
+        isHiLo: gs.variantRules?.splitLow8OrBetter === true,
+        tournament: isTournamentMode(gs),
+        multiBoard: (gs.boardCount ?? 1) !== 1,
+        bombPot: gs.bombPot === true,
+        potOdds: verdict.price,
+        toCall,
+        stack,
+      })
+    )
+      return decision;
     if (tele) noteFire('omaha_facing_bet_ev_changed');
     let changedTo: HorseDecision;
     if (evCall) {
@@ -39370,6 +39393,29 @@ export class HorseLogic {
       vs3BetShortJam: opts.vs3BetShortStack === true ? true : undefined,
       omahaCommitZoneThreeBetPriceRelief:
         opts.omahaCommitZoneThreeBetPriceRelief === true ? true : undefined,
+      // omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced (default OFF): absent unless on; HorseOmahaCommitZoneReraisePrice.ts
+      omahaCommitZoneReraisePrice:
+        opts.omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced === true
+          ? (ask) => {
+              const priced = omahaCommitZoneReraisePrice(player, gs, opts.mind !== false, ask);
+              if (priced === null) return null;
+              if (telemetryOn(opts)) {
+                noteFire('omaha_commit_zone_reraise_priced_seen');
+                if (priced.action !== ask.before) {
+                  noteFire('omaha_commit_zone_reraise_priced_changed');
+                  noteDecisionRuleReceipt(
+                    'omaha_commit_zone_reraise_priced_changed',
+                    { action: ask.before, amount: ask.before === 'raise' ? ask.raiseTo : null },
+                    {
+                      action: priced.action,
+                      amount: priced.action === 'raise' ? ask.raiseTo : null,
+                    }
+                  );
+                }
+              }
+              return priced.action;
+            }
+          : undefined,
       lightningParticipation:
         opts.lightningParticipationHoldem === true || opts.lightningParticipationOmaha === true
           ? lightningParticipationCtx(
@@ -50939,12 +50985,39 @@ export class HorseLogic {
         multiBoard: multiBoard36,
         bombPot: gs.bombPot === true,
       });
+      // TOURNAMENT TOKEN PRICE (2026-12-27, hand 63596051; HorseTokenCallPrice.ts): the same curve in an Omaha high
+      // tournament when the call is a token of the stack too. The survival share of the bar (the tournament risk
+      // inside commit20) is charged whole; the counted river call below stays cash-only.
+      const tokenPricedTournament =
+        !tokenPriced &&
+        tokenCallPriceAppliesInTournament({
+          enabled: opts.tokenCallPrice !== false,
+          isOmaha: vi.isOmaha,
+          isHiLo: vi.isHiLo,
+          tournament: isTournamentMode(gs),
+          multiBoard: multiBoard36,
+          bombPot: gs.bombPot === true,
+          potOdds,
+          toCall,
+          stack,
+        });
       const required = tokenPriced
         ? tokenCallRequiredEquity(potOdds, requiredAtFullPremium)
-        : requiredAtFullPremium;
+        : tokenPricedTournament
+          ? tokenCallRequiredEquity(
+              potOdds,
+              requiredAtFullPremium,
+              Math.min(commit20, Math.max(0, risk) * 0.5)
+            )
+          : requiredAtFullPremium;
       noteDecisionPrice(potOdds, eq15, required);
       // Counted where the bar actually moved, so the rule is visible live.
-      if (tokenPriced && toCall > 0 && potOdds < TOKEN_CALL_PRICE && telemetryOn(opts))
+      if (
+        (tokenPriced || tokenPricedTournament) &&
+        toCall > 0 &&
+        potOdds < TOKEN_CALL_PRICE &&
+        telemetryOn(opts)
+      )
         noteFire('token_call_price_scaled');
       // Under one percent of the pot on the river the sampled estimate cannot
       // decide: the exact share of random hands hero beats, cut twentyfold

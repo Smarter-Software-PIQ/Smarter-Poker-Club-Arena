@@ -319,7 +319,11 @@ export default function MicroTasksMenu({
       (key !== 'easy' || easyKnown) &&
       (key !== 'saved' || feed.offers.some((offer) => savedIdSet.has(offer.id)))
   );
-  const firstKey = keys[0];
+  const browsingPhone = feed.offers.some((offer) => offer.phonePreview);
+  const firstKey =
+    browsingPhone && !feed.offers.some((offer) => offer.effort === 'easy' || offer.featured)
+      ? 'top'
+      : keys[0];
   // Taking the last save away takes its key away too.
   const lit = pressed && keys.includes(pressed) ? pressed : firstKey;
   const searching = query.trim().length > 0;
@@ -776,7 +780,7 @@ export default function MicroTasksMenu({
           <div className="arena-switch" role="tablist" aria-label="Where Are My Diamonds?">
             {(
               [
-                ['available', 'Available', feed.offers.length],
+                ['available', browsingPhone ? 'Browse' : 'Available', feed.offers.length],
                 ['in_progress', 'In Progress', feed.inProgressOffers.length],
                 ['holds', 'Holds', holds.length],
                 ['completed', 'Completed', feed.completedOffers.length],
@@ -822,6 +826,11 @@ export default function MicroTasksMenu({
             ))}
           </div>
 
+          {browsingPhone && (
+            <p className="arena-ops-well">
+              Check The Phone Listed On Each Task. Open Micro Tasks On That Phone To Start.
+            </p>
+          )}
           <label className="micro-order">
             Sort By
             <select

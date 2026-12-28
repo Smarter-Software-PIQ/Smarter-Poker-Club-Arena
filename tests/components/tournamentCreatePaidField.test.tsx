@@ -76,7 +76,7 @@ describe('club MTT setup presets reach the creation payload', () => {
       expect(config).toMatchObject({
         buyIn: 10,
         rake: 1,
-        payoutPercent: 15,
+        payoutPercent: 10,
         maxPlayers: null,
       });
       expect(config.payoutStructure).toEqual([{ place: 1, percentage: 100 }]);
@@ -117,8 +117,8 @@ afterEach(() => {
 });
 
 describe('MTT creation publishes a selected paid field', () => {
-  // Owner October 29: every new and unfinalized MTT pays fifteen percent.
-  it('defaults to fifteen percent and offers only that depth', () => {
+  // Owner December 27: every MTT pays ten percent.
+  it('defaults to ten percent and offers only that depth', () => {
     render(
       <CreateTournamentModal
         clubId="synthetic-club"
@@ -128,12 +128,12 @@ describe('MTT creation publishes a selected paid field', () => {
       />
     );
     const options = within(screen.getByLabelText('Field Paid')).getAllByRole('option');
-    expect(options.map((option) => (option as HTMLOptionElement).value)).toEqual(['15']);
-    expect((screen.getByLabelText('Field Paid') as HTMLSelectElement).value).toBe('15');
+    expect(options.map((option) => (option as HTMLOptionElement).value)).toEqual(['10']);
+    expect((screen.getByLabelText('Field Paid') as HTMLSelectElement).value).toBe('10');
   });
 
   it.each([12.5, 10, 15, 20])(
-    'keeps fifteen percent and a bounded provisional ladder when requested depth is %s',
+    'keeps ten percent and a bounded provisional ladder when requested depth is %s',
     async (depth) => {
       const { container } = render(
         <CreateTournamentModal
@@ -151,7 +151,7 @@ describe('MTT creation publishes a selected paid field', () => {
       const [club, config] = mocks.create.mock.calls[0];
       expect(club).toBe('synthetic-club');
       expect(config.maxPlayers).toBeNull();
-      expect(config.payoutPercent).toBe(15);
+      expect(config.payoutPercent).toBe(10);
       expect(config.payoutStructure).toEqual([{ place: 1, percentage: 100 }]);
       expect(JSON.stringify(config.payoutStructure).length).toBeLessThan(100);
       expect(mocks.error).not.toHaveBeenCalled();
@@ -411,7 +411,7 @@ describe('club profile selection preserves operator terms', () => {
     expect(schedule.config).toMatchObject({
       startingStack: 2500,
       buyIn: 10,
-      payoutPercent: 15,
+      payoutPercent: 10,
       recurrenceCadence: 'weekly',
     });
     expect(schedule.config.startTime).toBeUndefined();
