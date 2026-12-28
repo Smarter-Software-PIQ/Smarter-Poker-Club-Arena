@@ -284,6 +284,12 @@ body:has(nav[data-footer-hidden]) .main.casinoStage {
   --bottom-nav-clearance: var(--bottom-nav-height, 74px);
 }
 
+/* Legal pages, health and signed-out public routes have no fixed bar.
+   A sliding bar stays mounted, so this cannot change the height on scroll. */
+body:not(:has(nav[data-footer-hidden])) .main.casinoStage:not(.mainFlush) {
+  padding-bottom: 0;
+}
+
 /* The layout already supplies the viewport minimum and main supplies the
    footer. Only a route's own fixed actions need additional room. Scope this
    to the outlet root so panels, dialogs and inner scrollports keep their own
