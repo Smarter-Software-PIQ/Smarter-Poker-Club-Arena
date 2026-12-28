@@ -4,6 +4,10 @@
 -- Non-engine migration: touches zero Club Arena poker engine tables or functions.
 -- 100% free ($0), zero rake, zero escrow, zero real-money movement.
 
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+
 -- 1. Multi-season league archives & permanent player trophy badges
 CREATE TABLE IF NOT EXISTS public.commander_home_season_archives (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -33,6 +37,7 @@ CREATE TABLE IF NOT EXISTS public.commander_home_trophies (
   UNIQUE (group_id, user_id, badge_key, season_name)
 );
 CREATE INDEX IF NOT EXISTS idx_home_trophies_user ON public.commander_home_trophies (user_id, awarded_at DESC);
+CREATE INDEX IF NOT EXISTS idx_home_trophies_group ON public.commander_home_trophies (group_id);
 ALTER TABLE public.commander_home_trophies ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.commander_home_trophies FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.commander_home_trophies TO service_role;
@@ -53,6 +58,7 @@ CREATE TABLE IF NOT EXISTS public.commander_home_chip_ledger (
   UNIQUE (game_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_home_chip_ledger_game ON public.commander_home_chip_ledger (game_id);
+CREATE INDEX IF NOT EXISTS idx_home_chip_ledger_group ON public.commander_home_chip_ledger (group_id);
 ALTER TABLE public.commander_home_chip_ledger ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.commander_home_chip_ledger FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.commander_home_chip_ledger TO service_role;
@@ -68,6 +74,7 @@ CREATE TABLE IF NOT EXISTS public.commander_home_attribution_events (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_home_attr_group_created ON public.commander_home_attribution_events (group_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_home_attr_game ON public.commander_home_attribution_events (game_id);
 ALTER TABLE public.commander_home_attribution_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.commander_home_attribution_events FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.commander_home_attribution_events TO service_role;
@@ -787,6 +794,8 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.hg_admin_merge_duplicate_group(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.hg_admin_merge_duplicate_group(uuid, uuid, uuid, text) TO service_role;
+
+COMMIT;
 
 -- @live-proof: to_regclass('public.commander_home_season_archives') IS NOT NULL
 -- @live-proof: to_regclass('public.commander_home_trophies') IS NOT NULL
