@@ -24,7 +24,7 @@
  * did not move, unreadable change): never a pass (CLAUDE.md 10.86).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,6 +63,14 @@ export const readsTheClock = (source) =>
   );
 
 /**
+ * A test that starts a database reads the clock in there: `now()`, and the fixed
+ * dates of the functions it loads. Two promo tests with no `Date` of their own
+ * failed for everybody at midnight on December 28.
+ */
+export const startsADatabase = (source) =>
+  /\b(?:initdb|pg_ctl|PromoStory|scratchPostgres\w*)\b/.test(source);
+
+/**
  * A file keeps the real time it was written, whatever the clock says, so a test
  * about the age of a file (a lock, a clean-up by days) means nothing here.
  */
@@ -87,7 +95,7 @@ export function chooseClockTests(root, changed) {
     .filter((path) => existsSync(join(root, path)))
     .filter((path) => {
       const source = readFileSync(join(root, path), 'utf8');
-      return readsTheClock(source) && !judgesFileAge(source);
+      return (readsTheClock(source) || startsADatabase(source)) && !judgesFileAge(source);
     })
     .sort();
 }
@@ -115,6 +123,9 @@ export function buildClock(root, folder) {
     { stdio: ['ignore', 'inherit', 'inherit'] }
   );
   if (built.status !== 0) return null;
+  // Tests run as root start PostgreSQL as another user, who must be able to read this. One who
+  // cannot is given the real time without a word.
+  chmodSync(folder, 0o755);
   const there = new Date(Date.now() + 40 * DAY);
   const read = spawnSync('date', ['-u', '+%F'], {
     encoding: 'utf8',

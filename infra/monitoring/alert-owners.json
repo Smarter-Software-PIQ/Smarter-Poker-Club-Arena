@@ -1150,6 +1150,15 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "horse_brain"
     },
+    "HorseFirstDecisionBlindToAKnownPlayer": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/firstDecisionKnowledge.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "horse_brain"
+    },
     "HorseBrainPolicyUnavailableSurge": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": ["server/src/engine/BrainTelemetry.ts", "infra/monitoring/alert-rules.yml"],

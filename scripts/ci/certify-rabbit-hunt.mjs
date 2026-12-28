@@ -342,6 +342,31 @@ export const RABBIT_HUNT_CLUB_NAME_PREFIX = 'Cert RH ';
  */
 export const LEAVE_SETTLES_WITHIN_MS = 60_000;
 
+// The normal five-minute worker posts the promo leg after the hand. A
+// maintenance boundary can skip one tick. Wait through two ticks plus a
+// minute of dispatch margin, without moving money or repeating the cleanup.
+async function waitForCashPromoTransfer(c, clubId, pause) {
+  const path =
+    'bbj_pools?club_id=eq.' + encodeURIComponent(clubId) +
+    '&union_id=is.null&status=eq.active&select=promo_balance&limit=2';
+  const intervalMs = 10_000;
+  const maxWaits = (11 * 60_000) / intervalMs;
+  for (let read = 0; read <= maxWaits; read++) {
+    const pools = await c.svc(path);
+    const balance = Array.isArray(pools) && pools.length === 1 ? pools[0]?.promo_balance : null;
+    if (
+      (typeof balance !== 'number' && typeof balance !== 'string') ||
+      !/^\d+(?:\.\d+)?$/.test(String(balance)) ||
+      !Number.isFinite(Number(balance))
+    ) {
+      return 'Could not verify a unique active certification jackpot balance';
+    }
+    if (Number(balance) === 0) return null;
+    if (read < maxWaits) await pause(intervalMs);
+  }
+  return 'Certification jackpot promo transfer still pending after 11 minutes';
+}
+
 /**
  * SETTLE THE CERTIFICATION CLUB: the run's own cleanup, restartable from its
  * record (CLAUDE.md 10.12). The run calls it in its finally; the stale sweep
@@ -481,7 +506,12 @@ export async function settleRabbitHuntClub({
     retirement?.success === false &&
     retirement?.welcome_unwind?.reason === 'WELCOME_PACKAGE_ECONOMICS_ARE_NOT_PRISTINE';
   if (cashDrop) {
-    retirement = await c.svcRpc('fn_ca_retire_cash_fixture', { p_club_id: clubId });
+    const pending = await waitForCashPromoTransfer(c, clubId, pause);
+    // Only the atomic retirement procedure can prove the corresponding credit,
+    // every hand and journal leg, and the complete opening grant.
+    retirement = pending
+      ? { success: false, error: pending }
+      : await c.svcRpc('fn_ca_retire_cash_fixture', { p_club_id: clubId });
   }
   const retired = retirement?.success === true && (!cashDrop || retirement.club_id === clubId);
   note('retire the certification club', retired, retirement?.error ?? retirement?.message);

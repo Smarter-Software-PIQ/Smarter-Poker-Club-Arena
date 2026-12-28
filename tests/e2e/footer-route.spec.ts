@@ -112,6 +112,7 @@ test('routed content reserves the footer exactly once through both scroll direct
     'pages/tournament/TournamentDetails.css',
     'pages/ReportReviewPage.css',
     'pages/LightningEntryPage.css',
+    'pages/club/ClubDashboard.module.css',
     'pages/BlacklistManagerPage.module.css',
   ]
     .map((file) => readFileSync('src/' + file, 'utf8'))
@@ -138,6 +139,7 @@ test('routed content reserves the footer exactly once through both scroll direct
         'wallet-page arena-workspace',
         'pageContainer',
         'legacy',
+        'arena-workspace dashboard',
         'arena-workspace lightning-entry-page',
         'tournament-details arena-workspace error',
         'tournament-details arena-workspace loading',
@@ -150,13 +152,13 @@ test('routed content reserves the footer exactly once through both scroll direct
       ].map((name) => {
         main.classList.toggle('mainFlush', name.startsWith('ca-notif'));
         route.className = name;
-        content.className = name.includes('lightning-entry-page')
-          ? 'lightning-entry'
-          : name.startsWith('report-review')
-            ? 'report-workspace'
-            : name === 'page arena-workspace'
-              ? 'workspace'
-              : '';
+        const panels: Record<string, string> = {
+          'arena-workspace dashboard': 'chat',
+          'arena-workspace lightning-entry-page': 'lightning-entry',
+          'report-review-page arena-workspace': 'report-workspace',
+          'page arena-workspace': 'workspace',
+        };
+        content.className = panels[name] ?? '';
         content.style.height = '48px';
         route.querySelector('aside')?.remove();
         if (name.includes('settings') || name.includes('prize-bar') || name.includes('simple')) {
@@ -205,5 +207,37 @@ test('routed content reserves the footer exactly once through both scroll direct
       expect.soft(gap, context).toBeGreaterThanOrEqual(-1);
       expect.soft(gap, context).toBeLessThanOrEqual(24);
     }
+  }
+});
+
+test('pages without navigation end after their content', async ({ page }) => {
+  const { readFileSync } = await import('node:fs');
+  const styles = [
+    'styles/globals.css',
+    'components/layouts/AppLayout.module.css',
+    'pages/SimPage.css',
+    'pages/share/HandReplayerPage.css',
+    'pages/share/SharedHandReplayPage.css',
+  ]
+    .map((file) => readFileSync('src/' + file, 'utf8'))
+    .join('\n');
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const name of [
+    'sim-page',
+    'arena-workspace hand-replayer-workspace',
+    'arena-workspace shared-replay-workspace',
+    'main casinoStage',
+  ]) {
+    await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1">
+      <style>${styles}</style><main class="${name}"><div id="content" style="height:1600px"></div></main>`);
+    const gap = await page.evaluate(() => {
+      window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
+      return (
+        document.querySelector('main')!.getBoundingClientRect().bottom -
+        document.querySelector('#content')!.getBoundingClientRect().bottom
+      );
+    });
+    expect.soft(gap, name).toBeGreaterThanOrEqual(0);
+    expect.soft(gap, name).toBeLessThanOrEqual(16);
   }
 });

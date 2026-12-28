@@ -3921,6 +3921,18 @@ groups:
         # reference owns every nlh decision). (b): highest 5-minute share
         # 19.7% (pineapple). 40% over an hour with at least 300 decisions is
         # more than twice any measured share: the domain the fleet plays moved.
+        #
+        # 2026-12-27: an Omaha depth refusal (the Horse and the deepest
+        # opponent both over 250 big blinds, or an ante over one big blind) at
+        # a table dealt MORE than two seats is counted `reference`, not
+        # `outside_domain` (HorsePolicyLedgerObserver.classifyHorsePolicyDecision).
+        # A pack can only change a decision at a table dealt two seats, so at
+        # a fuller table the refusal is a label: the Horse plays the same brain
+        # either way. Counted as outside it was 12-45% of PLO4/PLO6 decisions a
+        # day since cash stacks deepened on 2026-10-25, and this rule fired 41
+        # times in seven days on ordinary play. What it still counts: depth or
+        # ante at a two-seat table, a seat count over the pack's, a variant,
+        # spin or discard the pack does not own.
         expr: |
           (
             sum by (variant) (increase(poker_horse_policy_decisions_total{outcome="outside_domain"}[1h]))
@@ -3936,10 +3948,47 @@ groups:
           description: |
             The registered pack refused more than 40% of this variant's live
             decisions as outside its domain over the last hour; the measured
-            maximum is 18%. Those decisions fell back to the reference brain.
-            Find what changed in the tables being dealt (seat counts, stacks,
-            antes, bomb pots or multiboard) or in the pack's domain.
+            maximum is 18%. Those decisions were played by the same full
+            brain as every other decision, without the pack's own additions
+            (for Omaha: the heads-up button open and position bet). Deep
+            stacks at a table dealt more than two seats are not counted here.
+            Find what changed in the tables being dealt (heads-up tables
+            playing over 250 big blinds deep, seat counts over the pack's,
+            antes over one big blind) or in the pack's domain.
           runbook: docs/runbooks/horse-brain-phase15.md
+
+      - alert: HorseFirstDecisionBlindToAKnownPlayer
+        # A Horse made its first decision against an opponent the platform
+        # holds 20+ public hands of, and held none of them. (a) Before the
+        # shared memory: 55.0% of 81,819 such first decisions on Dec 27 2026
+        # (every game and format between 36% and 62%). (b) The acceptance bar
+        # of the shared memory is 0.5% (shm28 ACCEPT/DECLARATION.md). 5% over
+        # an hour with at least 200 first decisions is ten times the bar; the
+        # lead re-sets it from the first week of live numbers. Silent until
+        # poker_horse_shared_memory_expected is 1 (the switch-on pull request
+        # sets it): before that the fault is open and read daily by
+        # scripts/ops/horse-first-decision-knowledge.mjs, not paged hourly.
+        expr: |
+          (
+            sum by (variant, format) (increase(poker_horse_first_decision_knowledge_total{state="blind"}[1h]))
+            / sum by (variant, format) (increase(poker_horse_first_decision_knowledge_total{state=~"blind|thin|whole"}[1h]))
+          ) > 0.05
+          and on(variant, format) sum by (variant, format) (increase(poker_horse_first_decision_knowledge_total{state=~"blind|thin|whole"}[1h])) >= 200
+          and on() max(poker_horse_shared_memory_expected) == 1
+        for: 30m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: '{{ $value | humanizePercentage }} of {{ $labels.variant }} {{ $labels.format }} Horses met a known player knowing nothing of him this hour'
+          description: |
+            At more than 5% of first decisions against a player the platform
+            holds 20 or more hands of, the deciding Horse held none of his
+            hands. The shared memory is expected live: it is not reaching
+            decisions. Run scripts/ops/horse-first-decision-knowledge.mjs for
+            the hour and follow the runbook (carry switched off, profile
+            cache cold after a restart, a game without a read family).
+          runbook: docs/runbooks/horse-shared-memory.md
 
       - alert: HorseBrainPolicyUnavailableSurge
         # Unavailable: the pack was in its domain but did not compute (sampler

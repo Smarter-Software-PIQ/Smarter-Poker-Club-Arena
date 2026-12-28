@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine (do not edit by hand)",
+  "option": "omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": ["omaha_oop_check_held_below_push_fold_line"],
+    "prefixes": ["omaha_oop_check_held_below_push_fold_line"],
+    "unlessOn": []
+  }
+}
