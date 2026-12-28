@@ -1,0 +1,8 @@
+{
+  "branch": "agent/sng01a2b99d/loss-cleanup",
+  "feature": "HU cert barrier recovery after confirmed loss replay",
+  "holder": "01a2b99d-a172-7e83-b17d-32a4a308e72c",
+  "claimedAt": "2026-12-28T01:36:02.242Z",
+  "renewedAt": "2026-12-28T01:36:02.242Z",
+  "expiresAt": "2026-12-28T05:36:02.242Z"
+}
