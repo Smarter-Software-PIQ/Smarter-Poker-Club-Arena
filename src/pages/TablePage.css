@@ -6504,6 +6504,12 @@ html.reduced-effects .table-page .seat__info,
       grid-row: 2;
       min-height: calc(var(--sp-board-card-w) * 1.44);
     }
+    /* The flex slot owns the 64:92 aspect ratio. Give WebKit its
+       resolved box as the containing block for the full card face. */
+    .community-cards__card > .card-image {
+      position: absolute;
+      inset: 0;
+    }
     .community-cards__hand-name {
       position: relative;
       inset: auto;
@@ -6551,7 +6557,8 @@ html.reduced-effects .table-page .seat__info,
     }
     @container heads-up (max-height: 540px) {
       .table-brand {
-        width: 28%;
+        width: 26%;
+        margin-left: 3%;
         justify-self: start;
         margin-top: 6px;
         gap: 2px;
@@ -6569,7 +6576,16 @@ html.reduced-effects .table-page .seat__info,
         font-size: 11px;
       }
       &[data-hero='true'] .table-brand {
-        width: 22%;
+        width: 20%;
+      }
+    }
+    /* Centre the full masthead as soon as the inline winner and all
+       tournament lines fit above the lower spectator portrait. */
+    @container heads-up (min-height: 490px) and (max-height: 540px) {
+      &[data-hero='false'] .table-brand {
+        width: 62%;
+        justify-self: center;
+        margin-left: 0;
       }
     }
     /* Seated portraits are wider. On the shortest canvases the winner
