@@ -760,11 +760,17 @@ export abstract class ServerTableEngineHandEvents extends ServerTableEngineSettl
 
           // Authentic tournament horse presence: occasionally disconnect for 10–15s
           // ONLY after an AI horse has folded (never while dealt in / live).
-          if (event.action === 'fold' && this.isTournamentTable() && actorId) {
+          if (
+            event.action === 'fold' &&
+            this.horseSimulatedPresence &&
+            typeof this.isTournamentTable === 'function' &&
+            this.isTournamentTable() &&
+            actorId
+          ) {
             const seatedActor = this.seatedPlayers?.find((p) => p.user_id === actorId);
             if (seatedActor?.is_horse === true && !this.isOwnClientControlling(actorId)) {
               const foldedHandNumber = this.handCount;
-              this.horseSimulatedPresence?.onHorseFolded(actorId, foldedHandNumber, () => {
+              this.horseSimulatedPresence.onHorseFolded(actorId, foldedHandNumber, () => {
                 const liveState = this.handController?.getState();
                 const livePlayer = liveState?.players.find((p) => p.user_id === actorId);
                 return livePlayer?.is_folded === true;
