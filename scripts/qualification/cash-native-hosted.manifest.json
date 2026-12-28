@@ -524,8 +524,8 @@
       "sha256": "d9fbc730e56bbb5811585045dcc1e0b501c48cdd405e32276ec6165d22835014"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 159200,
-      "sha256": "6e49f38b570839d975be733106ddbe478ba7ebc51989ee4d08ab772877c4dc9c"
+      "bytes": 159555,
+      "sha256": "75774236de0fe09b5b590131837b01a756bdcea83ef52b1c8740c427ca8f6049"
     },
     "scripts/qualification/ci-admission-inputs.json": {
       "bytes": 77069,
@@ -7569,6 +7569,21 @@
         "current": "6e49f38b570839d975be733106ddbe478ba7ebc51989ee4d08ab772877c4dc9c",
         "previousBytes": 159200,
         "currentBytes": 159200
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "changeTier20261227": {
+    "reason": "Reviewed exact diff: the job What changed gains one step that runs scripts/ci/change-tier.mjs. The classifier, its flags and the accounting job are unchanged.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "6e49f38b570839d975be733106ddbe478ba7ebc51989ee4d08ab772877c4dc9c",
+        "current": "75774236de0fe09b5b590131837b01a756bdcea83ef52b1c8740c427ca8f6049",
+        "previousBytes": 159200,
+        "currentBytes": 159555
       }
     ],
     "financialRecertification": false,
