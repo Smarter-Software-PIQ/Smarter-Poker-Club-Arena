@@ -36,7 +36,8 @@
 -- The rest lets those two through: the checks that a charge is not later than
 -- its earning (a late entry is) accept exactly this case, proved from the
 -- event's start and settlement; preparation of the closed week waits for its
--- running events until the existing one-hour-before-payout limit; the rake
+-- running events that hold a fee, until the existing one-hour-before-payout
+-- limit, and the P&L for all of them, so neither is prepared twice; the rake
 -- ledger checkpoint folds 26 hours back instead of one, so a receipt dated in
 -- the closed week is never behind it.
 --
@@ -50,7 +51,7 @@
 -- week the event ends: their receipt is the chip journal itself, which is
 -- never dated back.
 --
--- @live-proof: (SELECT smarter_private.original_inventory_proof_sources_match() IS TRUE AND bool_and(md5(pg_get_functiondef(p.sig::regprocedure)) = p.expected) FROM (VALUES ('public.fn_settle_tournament_rake(uuid,text)', '87bb99997f7ba3c5cef3f62a78db9a43'), ('public.fn_recognize_accounting_tournament_fees(uuid,timestamptz,uuid,uuid,uuid)', '9e9a6f20b9c6659bbcbcc8e6ace56459'), ('public.fn_accounting_union_earned_plan_window(uuid,timestamptz,timestamptz)', 'c8fbc50b7d4ec82598c1506a2e43da1c'), ('public.fn_accounting_union_earned_plan_sets(uuid,timestamptz,timestamptz)', 'b7621e5ff9b9a1012d839d740f9824ac'), ('public.fn_accounting_union_earned_plan_v3(uuid,timestamptz,timestamptz)', '7140ea5343f48cab7576cc82d462aa97'), ('public.fn_accounting_tournament_week_quality(uuid,timestamptz,timestamptz)', '45902b77ce3a63c6bfa89bf9d8ce0998'), ('smarter_private.weekly_closed_week_cash_settled(timestamptz)', '69916b7a16ba07fa205ffffbd4c7ef22'), ('public.fn_union_rake_ledger_totals(uuid)', 'b1b2f054c8ca2917e8fb4ca47c0ee319'), ('public.fn_union_rake_ledger_checkpoint_verify(uuid)', 'b432d58eb7ce0264efc81a0a34e7f9d3'), ('public.fn_union_pnl_boundary(uuid,timestamptz)', '6dc128bd150c4a8ec55a0e8c2fabaab8'), ('smarter_private.original_inventory_proof_sources_match()', '63ea40049f3f6fe8dc862565edc27e27')) AS p(sig, expected))
+-- @live-proof: (SELECT smarter_private.original_inventory_proof_sources_match() IS TRUE AND bool_and(md5(pg_get_functiondef(p.sig::regprocedure)) = p.expected) FROM (VALUES ('public.fn_settle_tournament_rake(uuid,text)', '87bb99997f7ba3c5cef3f62a78db9a43'), ('public.fn_recognize_accounting_tournament_fees(uuid,timestamptz,uuid,uuid,uuid)', '9e9a6f20b9c6659bbcbcc8e6ace56459'), ('public.fn_accounting_union_earned_plan_window(uuid,timestamptz,timestamptz)', 'c8fbc50b7d4ec82598c1506a2e43da1c'), ('public.fn_accounting_union_earned_plan_sets(uuid,timestamptz,timestamptz)', 'b7621e5ff9b9a1012d839d740f9824ac'), ('public.fn_accounting_union_earned_plan_v3(uuid,timestamptz,timestamptz)', '7140ea5343f48cab7576cc82d462aa97'), ('public.fn_accounting_tournament_week_quality(uuid,timestamptz,timestamptz)', '45902b77ce3a63c6bfa89bf9d8ce0998'), ('smarter_private.weekly_closed_week_cash_settled(timestamptz)', '2b3a3242db70b8899ae8354378b39c1c'), ('smarter_private.weekly_pnl_precertify(timestamptz,timestamptz)', 'c18dfd1f8326ce8fa2868c249b79f160'), ('public.fn_union_rake_ledger_totals(uuid)', 'b1b2f054c8ca2917e8fb4ca47c0ee319'), ('public.fn_union_rake_ledger_checkpoint_verify(uuid)', 'b432d58eb7ce0264efc81a0a34e7f9d3'), ('public.fn_union_pnl_boundary(uuid,timestamptz)', '6dc128bd150c4a8ec55a0e8c2fabaab8'), ('smarter_private.original_inventory_proof_sources_match()', '63ea40049f3f6fe8dc862565edc27e27')) AS p(sig, expected))
 -- @replaces-md5: public.fn_settle_tournament_rake(uuid,text)=ed9c8f7380d9c260d83313e27750c8b7
 -- @replaces-md5: public.fn_recognize_accounting_tournament_fees(uuid,timestamptz,uuid,uuid,uuid)=48005212e5690fe916f57c3a4da9bf57
 -- @replaces-md5: public.fn_accounting_union_earned_plan_window(uuid,timestamptz,timestamptz)=737ffac96388517d170c9962174f0222
@@ -58,6 +59,7 @@
 -- @replaces-md5: public.fn_accounting_union_earned_plan_v3(uuid,timestamptz,timestamptz)=2e2964a690f5e500cf128d7a7c7fbbd4
 -- @replaces-md5: public.fn_accounting_tournament_week_quality(uuid,timestamptz,timestamptz)=c9e08ef6460bc1b9d27af7339f3c42cc
 -- @replaces-md5: smarter_private.weekly_closed_week_cash_settled(timestamptz)=f6b9240180c1e13abe065d242c29ab4a
+-- @replaces-md5: smarter_private.weekly_pnl_precertify(timestamptz,timestamptz)=2e54746db9e1638b9bba8549f587d382
 -- @replaces-md5: public.fn_union_rake_ledger_totals(uuid)=c5e327c876e89f0fdad4eda8c29c96e3
 -- @replaces-md5: public.fn_union_rake_ledger_checkpoint_verify(uuid)=791fb45894e93f78df415f79141ade89
 -- @replaces-md5: public.fn_union_pnl_boundary(uuid,timestamptz)=62c86dc034062e55790618be187d3eb4
@@ -66,7 +68,7 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '60s';
+SET LOCAL statement_timeout = '10s';
 
 DO $not_after_the_changeover$
 BEGIN
@@ -189,6 +191,27 @@ BEGIN
 END
 $function$;
 
+-- Union events that started before the cutoff p_end and are not settled yet:
+-- those that hold a fee, or all of them. The two days before the cutoff hold
+-- every event that can still be running.
+CREATE FUNCTION smarter_private.closed_week_events_running(p_end timestamptz, p_with_fees_only boolean)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT p_end >= '2027-01-04 08:00:00+00'::timestamptz AND EXISTS (
+    SELECT 1
+      FROM public.tournaments t
+     WHERE t.union_id IS NOT NULL
+       AND t.started_at >= p_end - interval '2 days'
+       AND t.started_at < p_end
+       AND NOT EXISTS (SELECT 1 FROM public.accounting_tournament_fee_recognitions r WHERE r.tournament_id = t.id)
+       AND (EXISTS (SELECT 1 FROM public.accounting_tournament_fee_sources s WHERE s.tournament_id = t.id)
+         OR (NOT p_with_fees_only AND upper(COALESCE(t.status, '')) NOT IN ('COMPLETED', 'CANCELLED', 'CANCELED'))))
+$function$;
+
+REVOKE ALL ON FUNCTION smarter_private.closed_week_events_running(timestamptz, boolean) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_accounting_tournament_start_week_instant(uuid, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_accounting_tournament_charged_before_settled(uuid, timestamptz, timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_accounting_tournament_start_week_instant(uuid, timestamptz) TO service_role;
@@ -305,7 +328,7 @@ $n5_1$,
 $n5_2$]);
 
 SELECT pg_temp.wis_subst('smarter_private.weekly_closed_week_cash_settled(timestamptz)',
-  'f6b9240180c1e13abe065d242c29ab4a', '69916b7a16ba07fa205ffffbd4c7ef22',
+  'f6b9240180c1e13abe065d242c29ab4a', '2b3a3242db70b8899ae8354378b39c1c',
   ARRAY[$o6_0$    RETURN false;
   END IF;
   RETURN true;
@@ -314,57 +337,56 @@ $o6_0$],
   ARRAY[$n6_0$    RETURN false;
   END IF;
   -- WEEK IT STARTS (20261228): the closed week also waits for the events that
-  -- started in it, so their fees and results are in before it is prepared. The
-  -- two days before the cutoff hold every event that can still be running.
-  IF p_end >= '2027-01-04 08:00:00+00'::timestamptz AND EXISTS (
-    SELECT 1
-      FROM public.tournaments t
-     WHERE t.union_id IS NOT NULL
-       AND t.started_at >= p_end - interval '2 days'
-       AND t.started_at < p_end
-       AND NOT EXISTS (SELECT 1 FROM public.accounting_tournament_fee_recognitions r WHERE r.tournament_id = t.id)
-       AND (upper(COALESCE(t.status, '')) NOT IN ('COMPLETED', 'CANCELLED', 'CANCELED')
-         OR EXISTS (SELECT 1 FROM public.accounting_tournament_fee_sources s WHERE s.tournament_id = t.id))
-  ) THEN
+  -- started in it and still hold a fee, so the fee is in before it is prepared.
+  IF smarter_private.closed_week_events_running(p_end, true) THEN
     RETURN false;
   END IF;
   RETURN true;
 END
 $n6_0$]);
 
+SELECT pg_temp.wis_subst('smarter_private.weekly_pnl_precertify(timestamptz,timestamptz)',
+  '2e54746db9e1638b9bba8549f587d382', 'c18dfd1f8326ce8fa2868c249b79f160',
+  ARRAY[$o7_0$    OR smarter_private.weekly_closed_week_cash_settled(p_end) IS DISTINCT FROM true
+$o7_0$],
+  ARRAY[$n7_0$    OR smarter_private.weekly_closed_week_cash_settled(p_end) IS DISTINCT FROM true
+    -- WEEK IT STARTS (20261228): a running event's result is not known yet; that is not a blocked book.
+    OR smarter_private.closed_week_events_running(p_end, false)
+$n7_0$]);
+
 SELECT pg_temp.wis_subst('public.fn_union_rake_ledger_totals(uuid)',
   'c5e327c876e89f0fdad4eda8c29c96e3', 'b1b2f054c8ca2917e8fb4ca47c0ee319',
-  ARRAY[$o7_0$  v_target timestamptz := now() - interval '1 hour';
-$o7_0$],
-  ARRAY[$n7_0$  -- WEEK IT STARTS (20261228): a receipt may be dated up to a day back (a fee
+  ARRAY[$o8_0$  v_target timestamptz := now() - interval '1 hour';
+$o8_0$],
+  ARRAY[$n8_0$  -- WEEK IT STARTS (20261228): a receipt may be dated up to a day back (a fee
   -- counted in the week its event started), so the fold stays behind that.
   v_target timestamptz := now() - interval '26 hours';
-$n7_0$]);
+$n8_0$]);
 
 SELECT pg_temp.wis_subst('public.fn_union_rake_ledger_checkpoint_verify(uuid)',
   '791fb45894e93f78df415f79141ade89', 'b432d58eb7ce0264efc81a0a34e7f9d3',
-  ARRAY[$o8_0$  v_target   timestamptz := now() - interval '1 hour';
-$o8_0$,
-    $o8_1$  IF v_old_as_of IS NOT NULL THEN
-$o8_1$],
-  ARRAY[$n8_0$  -- WEEK IT STARTS (20261228): a receipt may be dated up to a day back (a fee
+  ARRAY[$o9_0$  v_target   timestamptz := now() - interval '1 hour';
+$o9_0$,
+    $o9_1$  IF v_old_as_of IS NOT NULL THEN
+$o9_1$],
+  ARRAY[$n9_0$  -- WEEK IT STARTS (20261228): a receipt may be dated up to a day back (a fee
   -- counted in the week its event started), so the fold stays behind that.
   v_target   timestamptz := now() - interval '26 hours';
-$n8_0$,
-    $n8_1$  -- A checkpoint ahead of the target (the hour-old one this replaces) has no tail to compare.
+$n9_0$,
+    $n9_1$  -- A checkpoint ahead of the target (the hour-old one this replaces) has no tail to compare.
   IF v_old_as_of IS NOT NULL AND v_old_as_of <= v_target THEN
-$n8_1$]);
+$n9_1$]);
 
 SELECT pg_temp.wis_subst('public.fn_union_pnl_boundary(uuid,timestamptz)',
   '62c86dc034062e55790618be187d3eb4', '6dc128bd150c4a8ec55a0e8c2fabaab8',
-  ARRAY[$o9_0$ seat_credit_total numeric;
-$o9_0$,
-    $o9_1$  first_op:=public.fn_union_pnl_first_inventory_operation('tournaments',(t->>'id')::uuid,v_proj);
-$o9_1$],
-  ARRAY[$n9_0$ seat_credit_total numeric;
+  ARRAY[$o10_0$ seat_credit_total numeric;
+$o10_0$,
+    $o10_1$  first_op:=public.fn_union_pnl_first_inventory_operation('tournaments',(t->>'id')::uuid,v_proj);
+$o10_1$],
+  ARRAY[$n10_0$ seat_credit_total numeric;
  sw record; sw_missing int; sw_holdings jsonb;
-$n9_0$,
-    $n9_1$  -- WEEK IT STARTS (20261228): from this boundary on, an event that started
+$n10_0$,
+    $n10_1$  -- WEEK IT STARTS (20261228): from this boundary on, an event that started
   -- before the cutoff belongs to the closing week with its whole result
   -- (owner, 2026-11-14). It is held at what it still moves after the cutoff:
   -- prizes and refunds paid and seats awarded, less entries and seats taken
@@ -438,12 +460,12 @@ $n9_0$,
    END IF;
   END IF;
   first_op:=public.fn_union_pnl_first_inventory_operation('tournaments',(t->>'id')::uuid,v_proj);
-$n9_1$]);
+$n10_1$]);
 
 SELECT pg_temp.wis_subst('smarter_private.original_inventory_proof_sources_match()',
   '7f572f5b184fb9893307a83c3ef980e0', '63ea40049f3f6fe8dc862565edc27e27',
-  ARRAY[$o10_0$62c86dc034062e55790618be187d3eb4$o10_0$],
-  ARRAY[$n10_0$6dc128bd150c4a8ec55a0e8c2fabaab8$n10_0$]);
+  ARRAY[$o11_0$62c86dc034062e55790618be187d3eb4$o11_0$],
+  ARRAY[$n11_0$6dc128bd150c4a8ec55a0e8c2fabaab8$n11_0$]);
 
 -- Read-only probe: an ordinary finish keeps its own instant, and so does every
 -- finish before the changeover.

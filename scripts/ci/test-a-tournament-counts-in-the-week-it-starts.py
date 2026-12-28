@@ -167,7 +167,7 @@ try:
     # The migration refuses to install once its changeover has passed; this copy runs forever.
     text = text.replace("clock_timestamp() >= '2027-01-04 07:00:00+00'", "clock_timestamp() >= '2999-01-01'")
     pins = dict(re.findall(r"wis_subst\('([^']+)',\s*'([0-9a-f]{32})'", text))
-    check(len(pins), 11, 'the migration pins eleven functions')
+    check(len(pins), 12, 'the migration pins twelve functions')
     psm = 'smarter_private.original_inventory_proof_sources_match()'
     for sig, md5 in pins.items():
         if sig != psm:
@@ -185,7 +185,7 @@ try:
     checks.append('the migration installs on the production bodies and reaches its pinned postimages')
     check('PREIMAGE_CHANGED' in sql('new_body', text.replace('CREATE FUNCTION public.', 'CREATE OR REPLACE FUNCTION public.')
           .replace('CREATE FUNCTION smarter_private.', 'CREATE OR REPLACE FUNCTION smarter_private.'), check_rc=False).stderr, True, 'a replay refuses')
-    check(value('new_body', "SELECT count(*) FROM pg_proc p WHERE p.proname IN ('fn_accounting_tournament_start_week_instant','fn_accounting_tournament_charged_before_settled','tournament_fee_earned_instant')"
+    check(value('new_body', "SELECT count(*) FROM pg_proc p WHERE p.proname IN ('fn_accounting_tournament_start_week_instant','fn_accounting_tournament_charged_before_settled','tournament_fee_earned_instant','closed_week_events_running')"
                 " AND (has_function_privilege('anon',p.oid,'EXECUTE') OR has_function_privilege('authenticated',p.oid,'EXECUTE'))"), '0', 'no player can call the helpers')
     check(value('new_body', f"SELECT (to_regprocedure('{psm}') IS NOT NULL AND pg_get_functiondef('{psm}'::regprocedure) LIKE '%'||md5(pg_get_functiondef('public.fn_union_pnl_boundary(uuid,timestamptz)'::regprocedure))||'%')::text"), 'true',
           'the proof-source list names the new boundary body')
@@ -314,6 +314,14 @@ WITH open_at AS (SELECT public.fn_union_pnl_boundary('{U}',{a}) j), close_at AS 
     sql(db, "SET session_replication_role=replica; INSERT INTO public.daemon_state(daemon,high_water_mark) VALUES('rakeback_settler',now()) ON CONFLICT (daemon) DO UPDATE SET high_water_mark=now();")
     check(value(db, f"SELECT smarter_private.weekly_closed_week_cash_settled({c})::text"), 'false', 'preparation waits for an event that started in the closed week')
     check(value(db, f"SELECT j->>'status'||' '||(j#>>'{{issues,0,reason}}') FROM public.fn_union_pnl_boundary('{U}',{c}) j"), 'blocked event_started_before_boundary_not_finished', 'an unfinished event blocks the boundary')
+    running = f"SELECT smarter_private.closed_week_events_running({c},true)::text||' '||smarter_private.closed_week_events_running({c},false)::text"
+    check(value(db, running), 'true true', 'an event holding a fee holds preparation and the P&L')
+    sql(db, event(T2, before, 'NULL', [], status='RUNNING') + f"SET session_replication_role=replica; DELETE FROM public.accounting_tournament_fee_sources; ")
+    check(value(db, running), 'false true', 'an event without a fee never holds the payout, only the P&L')
+    drop(db)
+    db = fresh('finished')
+    sql(db, event(T1, before, 'NULL', [(P1, A, before, 10, 1)], status='RUNNING'))
+    sql(db, "SET session_replication_role=replica; INSERT INTO public.daemon_state(daemon,high_water_mark) VALUES('rakeback_settler',now()) ON CONFLICT (daemon) DO UPDATE SET high_water_mark=now();")
     sql(db, f"SET session_replication_role=replica; UPDATE public.tournaments SET status='COMPLETING',ended_at=now() WHERE id='{T1}';")
     settle(db, T1)
     check(value(db, f"SELECT smarter_private.weekly_closed_week_cash_settled({c})::text"), 'true', 'and goes on once it is settled')
