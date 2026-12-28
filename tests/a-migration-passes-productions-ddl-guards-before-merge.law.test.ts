@@ -292,6 +292,8 @@ COMMIT;`;
       'ca_manual_ddl_refused',
       'ca_manual_ddl_refused_drops',
       'ca_manual_ddl_refused_concurrent',
+      // 2026-12-28: decides by who sent the file (tests/a-direct-install-names-its-saved-file.law.test.ts).
+      'ca_mgmt_api_ddl_names_its_file',
     ]);
     expect(arm.triggerSql).toContain(
       "CREATE EVENT TRIGGER ca_superseded_function_body_is_refused ON ddl_command_end WHEN TAG IN ('CREATE FUNCTION', 'CREATE PROCEDURE') EXECUTE FUNCTION smarter_private.fn_ca_function_lineage_on_create();"

@@ -15,6 +15,7 @@ on:
     branches: [main]
     paths:
       - 'supabase/migrations/20261217153456_manual_ddl_is_refused_outside_the_protected_route.sql'
+      - 'supabase/migrations/20261228145929_a_direct_install_names_its_saved_file.sql'
       - 'scripts/ci/test-manual-ddl-is-refused-postgres.py'
       - 'tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts'
       - 'supabase/migrations/20261119053515_a_manual_session_never_locks_the_live_tables.sql'
@@ -36,6 +37,7 @@ on:
     branches: [main]
     paths:
       - 'supabase/migrations/20261217153456_manual_ddl_is_refused_outside_the_protected_route.sql'
+      - 'supabase/migrations/20261228145929_a_direct_install_names_its_saved_file.sql'
       - 'scripts/ci/test-manual-ddl-is-refused-postgres.py'
       - 'tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts'
       - 'supabase/migrations/20261119053515_a_manual_session_never_locks_the_live_tables.sql'

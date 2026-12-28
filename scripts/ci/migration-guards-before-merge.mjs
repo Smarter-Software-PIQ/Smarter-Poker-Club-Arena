@@ -677,6 +677,8 @@ export const NOT_REHEARSED = {
   ca_manual_ddl_refused_drops: 'the same session guard on sql_drop',
   ca_manual_ddl_refused_concurrent:
     'the same session guard on ddl_command_start, for CONCURRENTLY index builds that cannot run in a transaction',
+  ca_mgmt_api_ddl_names_its_file:
+    'refuses only the management API migration endpoint (session) when it names no pushed file; a merged file never travels that way (native proof: scripts/ci/test-manual-ddl-is-refused-postgres.py)',
 };
 const REHEARSED_SCHEMAS = new Set(['public', 'smarter_private']);
 
