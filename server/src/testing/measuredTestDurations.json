@@ -794,7 +794,6 @@
     "src/services/aRenewalDoesNotWaitForTheDisk.test.ts": 5484,
     "src/services/aSlowHeartbeatHoldsOnlyItsOwnBatch.law.test.ts": 1185,
     "src/services/horseCorrectiveReview/kernelCliLifecycle.test.ts": 22397,
-    "src/services/horseCorrectiveReview/v56PrivateReplay.test.ts": 1395,
     "src/services/horseDecisionJournal/aPersonsHandsAreKeptAndTheKeepCopyCanOnlyLoseItself.law.test.ts": 1948,
     "src/services/horseDecisionJournal/declaredCaptureHold.test.ts": 1356,
     "src/services/horseDecisionJournal/fleet.test.ts": 1581,

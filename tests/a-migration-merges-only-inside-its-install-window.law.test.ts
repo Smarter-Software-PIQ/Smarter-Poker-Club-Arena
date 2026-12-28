@@ -274,6 +274,7 @@ describe('a migration merges only inside its install window', () => {
       '40 * * * *',
     ]);
     expect(wf.permissions).toEqual({
+      actions: 'read',
       checks: 'read',
       contents: 'read',
       'pull-requests': 'read',

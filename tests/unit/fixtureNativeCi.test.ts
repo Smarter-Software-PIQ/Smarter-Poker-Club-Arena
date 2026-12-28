@@ -2314,7 +2314,7 @@ describe('restored provider accounting qualification', () => {
       shardsIf.replace(
         engineTerms,
         "(needs.changes.result != 'success' || " +
-          "(needs.changes.outputs.server == 'true' && " +
+          "(needs.changes.outputs.server == 'true' && needs.changes.outputs.accounting != 'false' && " +
           "(needs.changes.outputs.listed_client_only != 'true' || " +
           "needs.changes.outputs.engine != 'false')))"
       )
