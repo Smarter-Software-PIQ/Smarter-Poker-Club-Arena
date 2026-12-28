@@ -579,7 +579,7 @@ describe('a few stored rows are read back every day and an empty record is an al
     expect(r.raised().pop()?.[1]).toBe(false);
   });
   it('the store asks by itself: the read-back runs on its five-minute timer', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: T0 });
     try {
       const store = new OpponentHudStore(harness().deps);
       const spy = vi.spyOn(store, 'readBackStoredRecords').mockResolvedValue();
