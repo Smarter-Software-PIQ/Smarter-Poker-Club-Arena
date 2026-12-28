@@ -84,6 +84,7 @@ describe('the setup files of the server suite, in the layout of the certificate 
           VITEST_MODE: undefined,
           SERVER_TIMING_LAWS: undefined,
           SERVER_TEST_SCOPE: undefined,
+          SERVER_TEST_FILES: undefined,
           VITEST_MAX_FORKS: '2',
           VITEST_MIN_FORKS: '1',
         },
