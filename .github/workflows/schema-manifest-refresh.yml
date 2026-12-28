@@ -142,7 +142,9 @@ jobs:
     # The hourly cron exists for the security audit alone. Regenerating the
     # manifest comparison every hour would bury the one thing this workflow
     # needs a person to look at.
-    if: github.event.schedule != '40 * * * *' && !(github.event_name == 'workflow_dispatch' && inputs.connected_ui_observations) && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    # Open Claw starts the same hourly audit on time with `hourly: true` (World Hub
+    # scheduled-github-check, 2026-12-28): GitHub ran 5 of 24 on December 27.
+    if: github.event.schedule != '40 * * * *' && github.event.client_payload.hourly != true && !(github.event_name == 'workflow_dispatch' && inputs.connected_ui_observations) && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     environment: ci-main
     steps:
