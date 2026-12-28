@@ -176,7 +176,6 @@ function rolesProblem(d: Dealt, on: boolean): string | null {
       return `caller ${s} ${r.caller} is ${role}`;
     if ((r.atlas === 'BB') !== (role === 'bb') || (r.atlas === 'SB') !== (role === 'sb'))
       return `atlas ${s} ${r.atlas} is ${role}`;
-    if (d.emptyButton && !d.dead) continue; // the acting order there is a known open gap, not this option's
     // on the flop: everybody after the seat, the big blind first where the small blind is dead
     const postflop =
       seats.length === 2
