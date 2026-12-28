@@ -22227,13 +22227,16 @@ function LiveTablePage({
         setTableState((prev) => {
           const idx = entry.seat_number - 1;
           const nextLen = Math.max(prev.players.length, entry.seat_number);
-          const nextPlayers = Array.from({ length: nextLen }, (_, i) => prev.players[i] ?? null);
-          const existing = nextPlayers[idx];
+          const buyingInPlayers = Array.from(
+            { length: nextLen },
+            (_, i) => prev.players[i] ?? null
+          );
+          const existing = buyingInPlayers[idx];
           if (existing && existing.id !== arrivalUserId) return prev;
           if (existing && existing.id === arrivalUserId && existing.seatArrival !== 'buying_in') {
             return prev;
           }
-          nextPlayers[idx] = {
+          buyingInPlayers[idx] = {
             id: entry.user_id,
             name: entry.username,
             avatar: entry.avatar_url || '',
@@ -22251,8 +22254,8 @@ function LiveTablePage({
           } as unknown as (typeof prev.players)[number];
           return {
             ...prev,
-            players: nextPlayers as typeof prev.players,
-            maxPlayers: Math.max(prev.maxPlayers, nextPlayers.length),
+            players: buyingInPlayers as typeof prev.players,
+            maxPlayers: Math.max(prev.maxPlayers, buyingInPlayers.length),
           };
         });
         break;
@@ -22264,14 +22267,14 @@ function LiveTablePage({
         if (engineSnapshotRef.current !== null) break;
         setTableState((prev) => {
           let changed = false;
-          const nextPlayers = prev.players.map((p) => {
+          const updatedPlayers = prev.players.map((p) => {
             if (p && p.id === releaseUserId && p.seatArrival === 'buying_in') {
               changed = true;
               return null;
             }
             return p;
           });
-          return changed ? { ...prev, players: nextPlayers as typeof prev.players } : prev;
+          return changed ? { ...prev, players: updatedPlayers as typeof prev.players } : prev;
         });
         break;
       }
