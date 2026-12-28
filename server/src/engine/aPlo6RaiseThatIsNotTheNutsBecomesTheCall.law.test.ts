@@ -147,8 +147,12 @@ describe('a PLO6 raise that is not the nuts becomes the call', () => {
       { variantRules: { splitLow8OrBetter: true } },
       { legalActions: ['fold', 'all_in'] },
     ];
-    for (const extra of outside)
-      expect(ruled(spot(TWO_PAIR, TURN, { extra })), JSON.stringify(extra)).toBeNull();
+    for (const extra of outside) {
+      const s = spot(TWO_PAIR, TURN, { extra });
+      expect(ruled(s), JSON.stringify(extra)).toBeNull();
+      // the receipt check admits no call where the rule cannot make one
+      expect(plo6NonNutRaiseAdmitsCall(s.hero, s.gs, 50), JSON.stringify(extra)).toBe(false);
+    }
     // a tournament is in scope at any stack
     expect(
       ruled(spot(TWO_PAIR, TURN, { stack: 60, extra: { gameMode: 'tournament', bigBlind: 20 } }))

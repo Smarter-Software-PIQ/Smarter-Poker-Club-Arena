@@ -71,6 +71,8 @@ export function plo6RaiseSpot(
   const toCall = omahaRaiseNeedsNutsToCall(player, gs);
   const stack = Math.max(0, finite(player.stack));
   if (!(toCall > 0.005) || !(stack > 0)) return null;
+  // no call on offer: neither the rule nor its receipt check may answer with one
+  if (Array.isArray(gs.legalActions) && !gs.legalActions.includes('call')) return null;
   const paid = Math.min(stack, toCall);
   return {
     street,
@@ -125,7 +127,6 @@ export function plo6NonNutRaiseBecomesTheCall(
   if (spot === null || spot.allIn) return null;
   const scope = { ...spot, street: spot.street === 'flop' ? 'turn' : spot.street } as const;
   if (!omahaDecisionRaises(decision, player, scope)) return null;
-  if (Array.isArray(gs.legalActions) && !gs.legalActions.includes('call')) return null;
   const why = plo6RaiseRefusal(player, gs, spot);
   return why === null ? null : { decision: omahaRaiseNeedsNutsCall(decision, scope), why };
 }
