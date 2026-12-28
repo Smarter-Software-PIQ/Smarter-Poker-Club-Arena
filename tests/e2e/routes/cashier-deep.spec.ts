@@ -32,10 +32,13 @@ test.describe('Cashier Trade — deep authenticated UX', () => {
   test.describe.configure({ timeout: 90_000 });
   test.skip(!HAS_AUTH, 'SP_EMAIL/SP_PASS are required; a signed-out page is not Cashier proof.');
 
-  test('defaults to the first visible tab and keeps keyboard/tabpanel wiring exact', async ({
+  test('defaults to wallets and keeps keyboard/tabpanel wiring exact when Trade opens', async ({
     page,
   }) => {
     const tablist = await openTradeCashier(page);
+    await expect(page.getByRole('region', { name: 'Wallet Balances', exact: true })).toBeVisible();
+    await expect(page.getByRole('tabpanel')).toHaveCount(0);
+    await tablist.getByRole('tab', { name: 'Trade', exact: true }).click();
     const tradePanel = page.getByRole('tabpanel', { name: 'Trade', exact: true });
     await expect(
       tradePanel.getByRole('combobox', { name: 'Filter Roster By Role', exact: true })

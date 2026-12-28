@@ -3567,7 +3567,7 @@ summary.ticketGroupTitle::-webkit-details-marker {
 .page.simple .navGroup .transferKeys > button {
   font-size: clamp(13px, 3.8vw, 16px);
 }
-.page.simple .navGroup .transferKeys > button[aria-label='History'] {
+.page.simple .navGroup .transferKeys > button[aria-label='Transaction History'] {
   flex-grow: 1.55;
 }
 .page.simple .navGroup .walletKeys > button {
@@ -3932,4 +3932,8 @@ summary.ticketGroupTitle::-webkit-details-marker {
   color: #ffe4e6;
   background: rgba(159, 18, 57, 0.42);
   border-color: rgba(251, 113, 133, 0.72);
+}
+
+.page.simple .glass > .hero {
+  order: -7;
 }

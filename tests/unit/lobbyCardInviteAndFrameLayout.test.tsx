@@ -192,7 +192,9 @@ describe('Lobby card Invite placement & layout contracts (SNG, Spin, MTT, Cash)'
     expect(body.querySelector('[data-testid="lobby-invite-btn"]')).toBeNull();
   });
 
-  it('open/registering Spin cards keep Win Up To 100x plaque and render ONLY the Share/Invite button in COL_STATUS without Seats Available', () => {
+  it('open/registering Spin cards keep Win Up To 100x plaque and render Join next to Invite in COL_STATUS without Seats Available', () => {
+    const onSelect = vi.fn();
+    const onSpinJoin = vi.fn();
     const regSpin = tournamentEntry(
       makeTournament({
         id: 'spin-reg',
@@ -246,9 +248,9 @@ describe('Lobby card Invite placement & layout contracts (SNG, Spin, MTT, Cash)'
           entries={[regSpin, openSpin, runningSpin]}
           category="SPIN"
           selectedId={null}
-          onSelect={() => {}}
-          onActivate={() => {}}
-          ctx={baseCtx}
+          onSelect={onSelect}
+          onActivate={onSelect}
+          ctx={{ ...baseCtx, onSpinJoin }}
         />
       </MemoryRouter>
     );
@@ -266,19 +268,32 @@ describe('Lobby card Invite placement & layout contracts (SNG, Spin, MTT, Cash)'
         expect(plaque.textContent).toContain('Win Up To 100x');
         expect(plaque.querySelector('[data-testid="lobby-invite-btn"]')).toBeNull();
 
-        // Bottom-right glass bay is Invite-only (no redundant Seats Available).
+        // Bottom-right glass bay renders Join next to Invite (no redundant Seats Available).
         expect(statusCell.querySelector('.lt-statuscell--invite-only')).not.toBeNull();
         expect(statusCell.querySelector('.lt-status')).toBeNull();
         expect(statusCell.textContent).not.toContain('Seats Available');
-        expect(within(statusCell).getByTestId('lobby-invite-btn')).toBeTruthy();
+        const joinBtn = within(statusCell).getByTestId('lobby-spin-join-btn');
+        const inviteBtn = within(statusCell).getByTestId('lobby-invite-btn');
+        expect(joinBtn.textContent?.trim()).toBe('Join');
+        expect(inviteBtn).toBeTruthy();
       }
 
-      // Running Spin retains its Running status label.
+      // Running Spin retains its Running status label and shows no Join button in COL_STATUS.
       const runBody = table.querySelector('tr[data-id="spin-run"]') as HTMLElement;
       const runStatusCell = runBody.querySelector('td[data-label="Status"]') as HTMLElement;
       expect(runStatusCell.querySelector('.lt-statuscell--invite-only')).toBeNull();
+      expect(runStatusCell.querySelector('[data-testid="lobby-spin-join-btn"]')).toBeNull();
       expect(runStatusCell.querySelector('.lt-status')?.textContent?.trim()).toBe('Running');
     }
+
+    // Clicking Join invokes onSpinJoin(entry, 'spin') directly without opening the row panel.
+    const compactJoinBtn = document.querySelector(
+      '.compact-lobby tr[data-id="spin-reg"] td[data-label="Status"] [data-testid="lobby-spin-join-btn"]'
+    ) as HTMLElement;
+    fireEvent.click(compactJoinBtn);
+    expect(onSpinJoin).toHaveBeenCalledTimes(1);
+    expect(onSpinJoin).toHaveBeenCalledWith(expect.objectContaining({ id: 'spin-reg' }), 'spin');
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it('Cash and MTT display cards retain their top-right plaques and status labels with NO front-facing Invite button', () => {

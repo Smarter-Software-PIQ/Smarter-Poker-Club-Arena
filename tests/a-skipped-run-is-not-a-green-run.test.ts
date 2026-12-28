@@ -317,7 +317,11 @@ describe('draft-branch migration rehearsals dispatched via main do not pollute m
   });
 
   it('a refused hand-made request is not a red main, and nothing else is let off', () => {
-    const paths = ['money-trigger-recovery.yml', 'horse-feature-ablation-preflight.yml'];
+    const paths = [
+      'money-trigger-recovery.yml',
+      'horse-feature-ablation-preflight.yml',
+      'horse-phase14-qualification.yml',
+    ];
     for (const file of paths) {
       const path = `.github/workflows/${file}`;
       expect(existsSync(resolve(REPO_ROOT, path)), path).toBe(true);

@@ -5656,6 +5656,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           enabled:
             !this.isTournamentTable() &&
             fullRakeConfig.bbjEnabled &&
+            this.isClubBbjEnabled() &&
             ((this.tableInfo as any)?.bbj_percent ?? 100) > 0,
           feeBB: fullRakeConfig.bbjFeeBB,
           minPotBB: fullRakeConfig.rules.minPotBB,

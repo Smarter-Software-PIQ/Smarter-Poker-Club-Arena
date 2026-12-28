@@ -12642,11 +12642,19 @@ function LiveTablePage({
    * handlers on closed modals, and stabilising 150 of them would add noise
    * without changing a single frame.
    */
+  const flushWinnerExitRef = useRef<(() => void) | null>(null);
   const handleDismissAnnouncement = useCallback(() => setAnnouncement(null), [setAnnouncement]);
-  const handleDismissTournamentWinner = useCallback(
-    () => setTournamentWinner(null),
-    [setTournamentWinner]
-  );
+  const handleDismissTournamentWinner = useCallback(() => {
+    const flush = flushWinnerExitRef.current;
+    if (flush) {
+      // Owner order December 28, 2026: once the winner video starts, never
+      // return to the table. Flush the pending Session Result card immediately
+      // while the opaque overlay remains up until the table closes.
+      flush();
+      return;
+    }
+    setTournamentWinner(null);
+  }, [setTournamentWinner]);
   const handleCloseHandHistory = useCallback(() => setShowHandHistory(false), []);
   const handleCloseSessionHUD = useCallback(() => setShowSessionHUD(false), []);
 
@@ -19337,7 +19345,10 @@ function LiveTablePage({
                     }),
                     // An optional result read can time out even though bootstrap
                     // already identified this ordinary Sit & Go.
-                    formatKind: full?.formatKind ?? (loadedReplayableSng ? 'sng' : undefined),
+                    formatKind:
+                      loadedReplayableSng && (!full?.formatKind || full.formatKind === 'unknown')
+                        ? 'sng'
+                        : full?.formatKind,
                     name: full?.name || tableStateRef.current.tableName || 'Tournament',
                     /* The broadcast is authoritative for these two: it is what
                        the engine just decided, whereas the row may not have
@@ -19420,8 +19431,22 @@ function LiveTablePage({
                 }
               })();
             };
-            flushSngLoss = confirmedSngLoss ? finishExit : null;
-            tournamentExitTimerRef.current = setTimeout(finishExit, delayMs);
+            let exitFlushed = false;
+            const runFinishExitOnce = () => {
+              if (exitFlushed) return;
+              exitFlushed = true;
+              if (tournamentExitTimerRef.current) {
+                clearTimeout(tournamentExitTimerRef.current);
+                tournamentExitTimerRef.current = null;
+              }
+              if (flushWinnerExitRef.current === runFinishExitOnce) {
+                flushWinnerExitRef.current = null;
+              }
+              finishExit();
+            };
+            flushSngLoss = confirmedSngLoss ? runFinishExitOnce : null;
+            flushWinnerExitRef.current = runFinishExitOnce;
+            tournamentExitTimerRef.current = setTimeout(runFinishExitOnce, delayMs);
           };
 
           /**
@@ -21317,6 +21342,7 @@ function LiveTablePage({
          a hold released after teardown would otherwise navigate a page that has
          already moved on. Cleared here, published where it is declared. */
       goToLobbyWithResultRef.current = null;
+      flushWinnerExitRef.current = null;
       verifyDurableTournamentExitRef.current = null;
     };
   }, [tableId, userId]);
@@ -26625,13 +26651,32 @@ function LiveTablePage({
   // seatRotationMap[physicalSeatIndex] = { pos, visualIndex }. Already rotated:
   // anything indexing it must NOT rotate again (that bug put the dealer button
   // on the wrong seat). See rotateSeatsForHero.
+  const latchedTournamentHeroSeatRef = useRef<{ tableId: string; seat: number }>({
+    tableId: '',
+    seat: 0,
+  });
   const preferredVisualSlot =
     desktopFit.fit.eligible && (ringSize === 6 || ringSize === 8 || ringSize === 9)
       ? (desktopPrefs.preferredSeats[ringSize] ?? 0)
       : 0;
+  // Owner order December 28, 2026: in Spins and Sit & Go's, keep the hero
+  // anchored at the bottom seat even after the tournament ends / heroSeat
+  // clears to 0 so players never suddenly rotate around the table.
+  if (latchedTournamentHeroSeatRef.current.tableId !== (tableId ?? '')) {
+    latchedTournamentHeroSeatRef.current = { tableId: tableId ?? '', seat: 0 };
+  }
+  if (tableState.isTournament && tableState.heroSeat > 0) {
+    latchedTournamentHeroSeatRef.current.seat = tableState.heroSeat;
+  }
+  const effectiveRotationHeroSeat =
+    tableState.heroSeat > 0
+      ? tableState.heroSeat
+      : tableState.isTournament
+        ? latchedTournamentHeroSeatRef.current.seat
+        : 0;
   const seatRotationMap = useMemo(
-    () => rotateSeatsForHero(baseSeatPositions, tableState.heroSeat, preferredVisualSlot),
-    [baseSeatPositions, tableState.heroSeat, preferredVisualSlot]
+    () => rotateSeatsForHero(baseSeatPositions, effectiveRotationHeroSeat, preferredVisualSlot),
+    [baseSeatPositions, effectiveRotationHeroSeat, preferredVisualSlot]
   );
 
   // The rake the Game Rules modal falls back to when nothing overrides it.

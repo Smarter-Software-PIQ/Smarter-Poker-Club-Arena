@@ -215,6 +215,20 @@ COMMIT;
     'EXECUTE',
     'DELETE FROM public.tables; EXECUTE'
   ),
+  // PR #14916 (2026-12-28) was told to wait for 1:10 PM. The owner: "THIS DOESN'T TOUCH
+  // THE POKER ENGINE ... PUSH AND PUBLISH AS SOON AS ITS AVAILABLE!"
+  'the welcome chips of a new member':
+    'CREATE OR REPLACE FUNCTION public.fn_ca_signup_bonus_on_member() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;',
+  'the message a cashing player gets':
+    'CREATE OR REPLACE FUNCTION public.trg_ca_notify_tournament_cash() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;',
+  // PR #14910 (2026-12-28): the word "drop" in a sentence held a 90.00 payment for hours.
+  'a payment whose note says the jackpot drop was taken': `
+DO $pay$ BEGIN
+  UPDATE public.clubs SET chip_treasury = chip_treasury - 90;
+  PERFORM public.fn_ca_declare_ledger('settlement', 'club_treasury', NULL, NULL, 'k', ARRAY['clubs']);
+  RAISE NOTICE 'paid with the rake and the jackpot drop already taken';
+END $pay$;
+`,
   'a promo rule and its notice': `
 BEGIN;
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_only_heater_scan() RETURNS void LANGUAGE plpgsql AS $$
@@ -247,6 +261,11 @@ EXECUTE format('ALTER FUNCTION %s SET work_mem = %L', r.f, '64MB'); END LOOP; EN
 `,
   'rights taken from the engine': `REVOKE EXECUTE ON FUNCTION public.atomic_table_buyin(uuid) FROM service_role;`,
   'a rule on a table of play': `CREATE TRIGGER t AFTER INSERT ON public.hand_history FOR EACH ROW EXECUTE FUNCTION public.fn_x();`,
+  'a block that drops an engine table': `
+DO $x$ BEGIN DROP TABLE public.hand_history; END $x$;
+`,
+  'what runs while a hand is saved':
+    'CREATE OR REPLACE FUNCTION public.fn_union_pnl_capture_accepted_cash() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;',
   'a link to a table of play': `CREATE TABLE public.notes (id int REFERENCES public.hand_history(id));`,
   'a table renamed to one of the engine': `ALTER TABLE public.notes RENAME TO hand_history;`,
   'a command hidden behind an escaped quote': String.raw`INSERT INTO public.notes VALUES (E'a\''); DROP TABLE public.hand_history; -- ');`,
@@ -260,7 +279,7 @@ EXECUTE format('ALTER FUNCTION %s SET work_mem = %L', r.f, '64MB'); END LOOP; EN
   ),
   'a report beside a money function': `
 CREATE OR REPLACE FUNCTION public.fn_vip_funnel_report() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;
-CREATE OR REPLACE FUNCTION public.fn_ca_promo_custody_on_ledger() RETURNS void LANGUAGE plpgsql AS $$ BEGIN NULL; END; $$;
+CREATE OR REPLACE FUNCTION public.credit_chips() RETURNS void LANGUAGE plpgsql AS $$ BEGIN NULL; END; $$;
 `,
   'alters tournaments': 'ALTER TABLE public.tournaments ADD COLUMN IF NOT EXISTS note TEXT;',
   'alters hand_history': 'CREATE INDEX IF NOT EXISTS idx_hh ON public.hand_history (created_at);',
