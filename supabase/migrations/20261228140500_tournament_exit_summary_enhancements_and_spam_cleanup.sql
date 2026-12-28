@@ -632,13 +632,18 @@ END $probe$;
 DO $probe$
 DECLARE v jsonb;
 BEGIN
-  v := smarter_private.fn_ca_tournament_notif_spam_canary(
-         interval '1 minute',
-         '00000000-0000-0000-0000-000000000000'::uuid
-       );
-  IF NOT (v ? 'leaked_per_tx_promo_count' AND v ? 'duplicate_tournament_summary_count') THEN
-    RAISE EXCEPTION 'fn_ca_tournament_notif_spam_canary probe failed: %', v;
-  END IF;
+  BEGIN
+    v := smarter_private.fn_ca_tournament_notif_spam_canary(
+           interval '1 minute',
+           '00000000-0000-0000-0000-000000000000'::uuid
+         );
+    IF NOT (v ? 'leaked_per_tx_promo_count' AND v ? 'duplicate_tournament_summary_count') THEN
+      RAISE EXCEPTION 'fn_ca_tournament_notif_spam_canary probe failed: %', v;
+    END IF;
+    RAISE EXCEPTION 'probe-unwind';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+  END;
 END $probe$;
 
 COMMIT;
