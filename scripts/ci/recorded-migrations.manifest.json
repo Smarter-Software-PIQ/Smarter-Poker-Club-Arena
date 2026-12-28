@@ -3216,6 +3216,34 @@
         }
       ],
       "liveVerdict": "Read 2026-12-24 8:26 AM Chicago: public.fn_ca_accept_terms_revision(uuid,text) has definition md5 4344d4b2bbec7c64f419faa8b37afeda, accepts 2026-12-24-8dec828dc0465029 as current and 2026-12-23-18f2aacce0a36ac0 as previous, is owned by postgres, and its ACL is postgres and service_role only. Players have been accepting the December 24 terms since 8:17 AM."
+    },
+    {
+      "version": "20261227174251",
+      "name": "micro_task_owner_ops_fn_probe",
+      "file": "supabase/migrations/20261227174251_micro_task_owner_ops_fn_probe.sql",
+      "md5": "665065485ec2477cbc86a04cd6626fc8",
+      "appliedToProductionAt": "2026-12-27T17:42:51Z",
+      "recoveredOn": "2026-12-28",
+      "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)) read from production; md5 665065485ec2477cbc86a04cd6626fc8 equals public.fn_ca_migration_text('20261227174251').md5 read 2026-12-28 07:06 UTC",
+      "issue": "Issue 14742. A trial by the World Hub Micro Tasks session: one table and one function, both dropped 36 seconds later by 20261227174327. World Hub records the other ten installs of that day and cannot hold this one, because its own check refuses a file whose function is not live. Nothing is replayed.",
+      "refusedBy": [
+        "installed through the Supabase management API before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-28 07:06 UTC: neither public.micro_task_owner_ops_fn_probe nor public.fn_micro_task_owner_ops_fn_probe() exists in production."
+    },
+    {
+      "version": "20261227183614",
+      "name": "growth_referral_attribution_and_city",
+      "file": "supabase/migrations/20261227183614_growth_referral_attribution_and_city.sql",
+      "md5": "e2565430fc7108c216cf035cce571211",
+      "appliedToProductionAt": "2026-12-27T18:36:14Z",
+      "recoveredOn": "2026-12-28",
+      "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)) read from production; md5 e2565430fc7108c216cf035cce571211 equals public.fn_ca_migration_text('20261227183614').md5 read 2026-12-28 07:06 UTC",
+      "issue": "Issue 14742. World Hub invite links (pull request #4973 there). World Hub cannot hold this file, because its access check wants row security switched on in the file that makes a table and here the next install, 20261227183617, did it three seconds later. Nothing is replayed.",
+      "refusedBy": [
+        "installed through the Supabase management API before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-28 07:06 UTC: row security is on for signup_page_attributions, growth_referral_holds and growth_city_welcome, and only postgres and service_role hold any grant. The four functions are executable by postgres and service_role only; md5(pg_get_functiondef) is 07508029c0ff0bcbc4bd40f2f8bc7d96, 552fca52ff82a707042181239e7fc65b, 43ac7ab94be17f5be3ed266e4308ed12 and 1465005955a2a9308665c51e99907bdd for the fraud verdict, attribution, report and home city functions."
     }
   ]
 }
