@@ -323,7 +323,9 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
    */
   public refreshHudSnapshotBroadcast(): void {
     if (!this.tableInfo || !this.hub) return;
-    this.syncHorseSimulatedBreakState();
+    if (typeof this.syncHorseSimulatedBreakState === 'function') {
+      this.syncHorseSimulatedBreakState();
+    }
     if (typeof this.hub.hasSubscribers === 'function' && !this.hub.hasSubscribers(this.tableId)) {
       return;
     }
@@ -749,13 +751,16 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
    */
   protected publishIdleState(): void {
     if (!this.hub || !this.tableInfo) return;
-    if (!this.handController && this.running) {
-      if (this.isTournamentTable()) {
-        if (this.horseSimulatedPresence?.isBreakActive()) {
+    if (!this.handController && this.running && this.horseSimulatedPresence) {
+      if (typeof this.isTournamentTable === 'function' && this.isTournamentTable()) {
+        if (
+          this.horseSimulatedPresence.isBreakActive() &&
+          typeof this.syncHorseSimulatedBreakState === 'function'
+        ) {
           this.syncHorseSimulatedBreakState();
         }
-      } else {
-        this.horseSimulatedPresence?.onCashTableIdle(this.eligibleSimulatedBreakHorseIds());
+      } else if (typeof this.eligibleSimulatedBreakHorseIds === 'function') {
+        this.horseSimulatedPresence.onCashTableIdle(this.eligibleSimulatedBreakHorseIds());
       }
     }
     const buildIdlePayload = (): Record<string, unknown> | null => {
