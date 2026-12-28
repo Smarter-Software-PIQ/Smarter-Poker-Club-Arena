@@ -141,6 +141,12 @@ export interface TournamentUtilityInput {
    *  utility sensitivity to hero's showdown share (never more than the whole-pool margin it replaces), not the
    *  standard error times the whole payout pool. Absent, every margin is what it was. */
   stackScaledMargin?: boolean;
+  /** OPTION holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall (HorseDecideOpts, 2026-12-27, default OFF;
+   *  only an explicit true engages, and HorseLogic sets it only at its own node: the last two players of a
+   *  tournament, the Horse first in, 15 big blinds or less in play, the baseline a small raise its own cards fold
+   *  to a shove over). Where the small raise is still the selection and the all-in's value is at least the
+   *  raise's, the selection is the highest-valued of all-in, limp and fold. Absent, every selection is what it was. */
+  firstInSmallRaiseGivesWay?: boolean;
   /** OPTION holdemTournamentIcmCacheIsTableShared (Step 3, default OFF; only an explicit true engages):
    *  shares one Plackett-Luce clock population across all seats on the same table (omits heroIdx from clock seed
    *  and cache key). Absent or false, every seat keeps its own hero-seeded population, bit-identical to OFF. */
@@ -232,6 +238,11 @@ export interface TournamentUtilityEvaluation {
    * of the ledger, so no receipt hash or journal field changes.
    */
   stackScaledMarginChangedDecision?: boolean;
+  /**
+   * Receipt only (2026-12-27): the action that replaced the first-in small raise under firstInSmallRaiseGivesWay
+   * ('all_in', 'call' = the limp, 'fold'); absent when the raise was kept. Not part of the ledger.
+   */
+  firstInSmallRaiseGaveWayTo?: 'all_in' | 'call' | 'fold';
   /** Decision-local workspace reuse. Never attached to a serialized receipt. */
   continuePostflop?: TournamentContinuationRunner;
 }
@@ -2504,13 +2515,46 @@ function evaluateWithWorkspace(
       baselineRetainedForUncertainty = true;
     }
   }
+  // holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall (default OFF; the flag is set by HorseLogic at its
+  // node only). The small raise is the baseline, and the baseline wins every comparison that falls inside the
+  // uncertainty band above. At this node the raise cannot be continued with (the Horse's cards fold to the shove over
+  // it), so the band does not protect it: where the all-in's own value is at least the raise's own value (the two
+  // point values of this same evaluation, no band on either), the selection is the first of all-in, limp and fold in
+  // the ranking above (value, then chip EV). A raise valued above the all-in is kept; nothing but a small raise is
+  // ever replaced; a fold or a limp baseline never reaches this branch.
+  let firstInSmallRaiseGaveWayTo: 'all_in' | 'call' | 'fold' | undefined;
+  if (
+    input.firstInSmallRaiseGivesWay === true &&
+    input.street === 'preflop' &&
+    !input.continuation &&
+    input.baseline.action === 'raise' &&
+    sameDecision(selected, input.baseline)
+  ) {
+    const jam = evaluated.find((item) => item.ledger.id === 'jam')?.ledger;
+    if (jam && jam.combinedUtility >= baselineCandidate.combinedUtility) {
+      const pick = ranked.find(
+        (item) => item.ledger.id === 'jam' || item.ledger.id === 'call' || item.ledger.id === 'fold'
+      )?.ledger;
+      if (pick) {
+        selected = pick;
+        baselineRetainedForUncertainty = false;
+        baselineRetainedForContinuation = false;
+        firstInSmallRaiseGaveWayTo =
+          pick.id === 'jam' ? 'all_in' : pick.id === 'call' ? 'call' : 'fold';
+      }
+    }
+  }
   // Receipt only (tournamentUtilityStackScaledMargin, 2026-11-18): would the whole-pool margin (the option off)
   // have kept the baseline? The ranking and the continuation gate do not read any half width, and the scaled margin
   // is never wider than the whole-pool one, so the option changed this decision exactly when a non-baseline
   // candidate passed the uncertainty gate above and the same gate with the unscaled widths refuses it. An indexed
   // loop over the candidates already evaluated: no allocation, nothing above reads the result.
   let stackScaledMarginChangedDecision = false;
-  if (input.stackScaledMargin === true && !sameDecision(selected, input.baseline)) {
+  if (
+    input.stackScaledMargin === true &&
+    firstInSmallRaiseGaveWayTo === undefined &&
+    !sameDecision(selected, input.baseline)
+  ) {
     let selectedUnscaled = selected.utilityConfidenceHalfWidth;
     let alternativeUpperUnscaled = -Infinity;
     for (let index = 0; index < evaluated.length; index++) {
@@ -2604,6 +2648,7 @@ function evaluateWithWorkspace(
     result: { decision, ledger },
     unavailableReason: null,
     stackScaledMarginChangedDecision,
+    ...(firstInSmallRaiseGaveWayTo !== undefined ? { firstInSmallRaiseGaveWayTo } : {}),
     continuePostflop: (baseline, continuation, maxSamples) =>
       evaluateWithWorkspace(
         {
