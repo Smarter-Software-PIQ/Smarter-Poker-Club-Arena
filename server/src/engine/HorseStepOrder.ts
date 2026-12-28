@@ -133,7 +133,7 @@ export const MAY_FOLLOW_A_READ_PRICE: Readonly<Partial<Record<HorseDecisionStep,
     plo6_facing_bet_is_priced:
       'UNEXAMINED, OFF: every option it needs is off (switch rows of 2026-12-27, release defaults of 2026-12-28); its body was not read, so it is taken to be able to undo a read price once on.',
     omaha_turn_river_raise_needs_nuts:
-      "CANNOT undo it: a call stays a call or becomes a raise priced on the bettor's own record; the one path that could fold it (omahaLateFlattenedCallIsPriced) is off. A raise may become a call or a fold. [read: its whole body]",
+      "OPEN, the raise only: a call is returned as given (omahaLateFlattenedCallIsPriced is off), but a raise that is not the nuts may end in a FOLD. PLO4/PLO5 cash tables price it on this bettor's record (raiseVerdictOf: his bet rate and his fold rate). Outside that scope the fold may come from omahaFacingBetEvCount (see omaha_facing_bet_ev), then from the out-of-position turn verdict (cards and price), then from a fixed price of a third of the pot: the last two read nobody. [read: its whole body, the priced rule and both fallbacks]",
     omaha_strong_hand_slowplay_mix:
       'CANNOT: it returns unless the standing decision is a bet, a raise or an all-in, and its changes are slowplay_call and slowplay_check. [read: its whole body]',
     vpip_floor_by_limp:
@@ -148,13 +148,13 @@ export const MAY_FOLLOW_A_READ_PRICE: Readonly<Partial<Record<HorseDecisionStep,
  */
 export const LATER_WAGER_STAGES: Readonly<Record<string, string>> = Object.freeze({
   omaha_made_hand_defense:
-    'CANNOT: it rules on a raise, or on a bet where a check is legal; a call and an all-in that only calls are returned as given. [read: its whole body]',
+    "READS HIM: a call is returned as given, but a turn raise with a beaten hand may end in a FOLD (the reference's own fold comes back) or a call. The live switch omahaMadeHandDefenseVsValueLeader does either only when every live opponent is a measured value leader on his own record, which a measured maniac is not; the reference it restores is taken after every read-priced rule has run. [read: its whole body and its gate]",
   paired_board_fold:
     "OPEN: live; it reads nothing about the bettor and folds a call, an all-in and a raise on a paired board without a full house. The owner's words of 2026-10-25 behind it were rewritten by him on 2026-11-15 (no blanket rules: the hand, the player and the price decide). Its repair is another worker's (hetiny3, 2026-12-28). [read: its whole body]",
   paired_board_river_check:
     'CANNOT: a call is returned as given, and where a bet is faced a check is not legal and the decision is returned. [read: its whole body]',
   omaha_own_bet_rules:
-    "CANNOT: each rule in it acts on a check or on the Horse's own bet where nothing is owed; a call is returned as given. [read: its whole body and each rule it calls]",
+    "CANNOT: each rule in it acts on a check or on the Horse's own bet where nothing is owed, so its answer is a bet or a check, never a fold; a call and a raise of a bet faced are returned as given. [read: its whole body and each rule it calls]",
   omaha_big_bet_call_fold:
     'READS HIM: each of its four live cells (v81, v84, v86, v87) returns before folding where the bettor is a measured postflop over-bluffer, v86 and v87 also where his measured raising width is wide. A gap: v81 and v84 do not spare a bettor known only by his raising width. [read: the four cells and their caller]',
   omaha_reraised_pot_fold:
@@ -166,7 +166,7 @@ export const LATER_WAGER_STAGES: Readonly<Record<string, string>> = Object.freez
   omaha_river_medium_bet_strong_hand_calls:
     'CANNOT: it returns unless the standing decision is a fold. [read: its opening guard]',
   omaha_facing_bet_ev:
-    "UNEXAMINED, LIVE: on the turn and river it is not blind (the bluff share takes this bettor's bet-when-checked-to ratio, 0.7 to 1.5 times, and at least 1.3 times for a measured maniac). But the one fold of a read's call seen in play was on a FLOP (PLO4 cash, 2026-12-23), and which of its flop paths made it is not known. Examine this one first: open that decision's record.",
+    "OPEN in part, live: it ends a call in a fold on the turn and river (a raise passes it; its flop paths are off). In PLO4/PLO5 cash, heads-up, omahaFacingBetPriorIsPeopleMeasured replaces the read of the bettor (his measured maniac share is dropped) by people's share: for a first bet that share is moved by his own shown bets of that street and size, for a RAISE it reads nothing about him. Elsewhere it takes his bet-when-checked-to ratio, at least 1.3 times for a measured maniac. Two options that put more of his record there failed their grades (omahaBettorRecordCoversRaisesAndEveryHand, omahaObservedManiacBetIsPricedOnHisOwnRecord). [read: omahaFacingBetEvRule, omahaFacingBetEvCount to the served read, omahaPeoplePriorShare's use of the record; the one fold of a read's call seen in play, hand a2c5a13e of 2026-12-23, was a PLO4 river]",
   omaha_draw_rules:
     'CANNOT undo it: a call may become a raise with a big draw; an all-in that raises may become a call; no path folds (omahaPricedPressureRaiseSized, omahaNoDrawRaiseFinal, omahaPricedDrawRaiseRule, omahaBigDrawAggression). [read: its whole body]',
   omaha_owner_ruled_final:
@@ -194,7 +194,7 @@ export const LATER_UNWRAPPED_RULES: Readonly<Record<string, string>> = Object.fr
   plo6RiverNutDiscipline:
     "OPEN: live; on a PLO6 river it folds a call or an all-in by the share of random hands that beat it (omahaRiverBeatProbability takes the cards and the board only). It reads nothing about the bettor. Its named step has a computed name (v58_plo6_river_nuts or v59_plo6_river_unpaired_nuts), so the law's search for step names missed it until 2026-12-28. [read: its whole body]",
   omahaRiverNutRaiseOnly:
-    'CANNOT: it returns unless the standing decision is a raise or an all-in that raises. [read: its whole body]',
+    'OPEN, the raise only: live outside the scope of the priced raise; a river raise without the nuts ends in a call, or in a FOLD where the reference had folded and a later owner raised over it. It reads cards, board and that reference, nothing about the bettor. The reference is taken after every read-priced rule has run, so it cannot fold what one of those chose; it can fold a raise a later owner made. [read: its whole body and its call site]',
 });
 
 /**
@@ -202,5 +202,5 @@ export const LATER_UNWRAPPED_RULES: Readonly<Record<string, string>> = Object.fr
  * this question. Its number is a ceiling: it may fall and never rise (LATER_RULES_UNEXAMINED_CEILING).
  */
 export const LATER_RULE_VERDICT =
-  /^(?:KEPT: |UNEXAMINED, (?:LIVE|OFF): |(?:CANNOT|CANNOT undo it|READS HIM|STANDS|OPEN): .*\[read: [^\]]+\]$)/s;
-export const LATER_RULES_UNEXAMINED_CEILING = 18;
+  /^(?:KEPT: |UNEXAMINED, (?:LIVE|OFF): |(?:CANNOT|CANNOT undo it|READS HIM|STANDS|OPEN|OPEN in part, live|OPEN, the raise only): .*\[read: [^\]]+\]$)/s;
+export const LATER_RULES_UNEXAMINED_CEILING = 17;

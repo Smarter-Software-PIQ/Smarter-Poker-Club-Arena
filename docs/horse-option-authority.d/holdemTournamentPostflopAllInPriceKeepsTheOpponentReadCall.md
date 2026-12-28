@@ -6,7 +6,7 @@ Built 2026-12-28 by PLO/NLH lane worker gate3 (branch `agent/plo-lead28/postflop
 
 ## Why
 
-After the flop the maniac call-down turns a fold into a call on how often this bettor bets when checked to. The all-in call price (`holdemTournamentAllInCallIsPriced`, on) runs after it, on ranges narrowed by his betting line as a regular's would be, and folds that call again. Seen in the live route trails of 2026-12-23 and 2026-12-24 (two flop calls, both against a person). Root cause: `docs/horse-root-causes.d/after-the-flop-the-all-in-price-folded-a-call-priced-on-the-bettors-own-betting.md`.
+After the flop the maniac call-down turns a fold into a call on how often this bettor bets when checked to. The all-in call price (`holdemTournamentAllInCallIsPriced`, on) runs after it, on ranges narrowed by his betting line as a regular's would be, and folds that call again. Seen in the live route trails of 2026-12-23 and 2026-12-24 (two calls after the flop, both against a person). Root cause: `docs/horse-root-causes.d/after-the-flop-the-all-in-price-folded-a-call-priced-on-the-bettors-own-betting.md`.
 
 ## What It Does
 

@@ -114,7 +114,7 @@ describe('1. structure: the order of prices is on record', () => {
     expect(listed.filter(([, r]) => /^UNEXAMINED/.test(String(r))).length).toBe(
       LATER_RULES_UNEXAMINED_CEILING
     );
-    expect(LATER_RULES_UNEXAMINED_CEILING).toBeLessThanOrEqual(18);
+    expect(LATER_RULES_UNEXAMINED_CEILING).toBeLessThanOrEqual(17);
     // THE ALARM COMES BACK AT 0: while a rule is OPEN or UNEXAMINED the overturn counter may rightly fire, so the
     // post-cutover audit does not ask it to read 0. When none is left, it must (MUST_READ_ZERO_ONCE_ON).
     const open = listed.filter(([, r]) => /^(UNEXAMINED|OPEN)/.test(String(r))).length;
