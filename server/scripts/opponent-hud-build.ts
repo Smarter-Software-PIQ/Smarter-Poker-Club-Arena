@@ -46,7 +46,10 @@ import {
   hudStakeBand,
   type HudPopulation,
 } from '../src/engine/opponentHud/OpponentHud.js';
-import { extractHandDeltas } from '../src/engine/opponentHud/OpponentHudProfile.js';
+import {
+  extractHandDeltas,
+  setOpponentRecordSections,
+} from '../src/engine/opponentHud/OpponentHudProfile.js';
 import {
   HUD_BACKFILL_DEFAULT_CONCURRENCY,
   HUD_BACKFILL_DEFAULT_WINDOW_HOURS,
@@ -60,6 +63,13 @@ import {
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(n);
+/**
+ * --sections (2026-12-27, shm-store): build each profile WITH its one-record sections (`orec`), as the engine's store
+ * writes them since that date. Without it the build is exactly what it was. The sections need each hand's speed, which
+ * the first page function does not return: with --sections the three-family read uses fn_opponent_hud_hands_page_v2.
+ */
+const SECTIONS = args.includes('--sections');
+setOpponentRecordSections(SECTIONS);
 const opt = (n: string) => {
   const i = args.indexOf(n);
   return i >= 0 ? args[i + 1] : undefined;
@@ -88,7 +98,7 @@ const pageCall = (args: {
 }): [string, Record<string, unknown>] =>
   ONE_FAMILY
     ? ['fn_opponent_hud_hands_page_v3', { ...args, p_family: ONE_FAMILY }]
-    : ['fn_opponent_hud_hands_page', args];
+    : [SECTIONS ? 'fn_opponent_hud_hands_page_v2' : 'fn_opponent_hud_hands_page', args];
 
 const profiles = new Map<string, OpponentHudProfile>();
 const refusals = new Map<string, number>();
@@ -273,11 +283,31 @@ function summary() {
       stakes,
     };
   }
+  // --sections: how many profiles hold a by-situation section, and what the sections weigh (the dry run's check:
+  // 0 with --sections means the hands page did not carry each hand's speed)
+  const withSections: Record<string, number> = {};
+  const sectionSizes: number[] = [];
+  for (const p of profiles.values())
+    if (p.orec && Object.keys(p.orec.ctx).length) {
+      withSections[p.family] = (withSections[p.family] ?? 0) + 1;
+      sectionSizes.push(JSON.stringify(p.orec).length);
+    }
+  sectionSizes.sort((a, b) => a - b);
+  const sq = (f: number) =>
+    sectionSizes[Math.min(sectionSizes.length - 1, Math.floor(f * sectionSizes.length))] ?? 0;
   return {
     hands,
     refusals: Object.fromEntries(refusals),
     profiles: profiles.size,
     byFamily,
+    sections: SECTIONS,
+    withSections,
+    sectionBytes: {
+      p50: sq(0.5),
+      p90: sq(0.9),
+      p99: sq(0.99),
+      max: sectionSizes[sectionSizes.length - 1] ?? 0,
+    },
     profileBytes: { p50: q(0.5), p90: q(0.9), p99: q(0.99), max: sizes[sizes.length - 1] ?? 0 },
     statsRegistered: HUD_STATS.length,
     ms: Date.now() - t0,

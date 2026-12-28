@@ -1581,10 +1581,13 @@
 
 /* ─── FOLDED ──────────────────────────────────────────────────────────── */
 
-.seat--folded > :not(.seat__bounty) {
+.seat--folded:not(.seat--disconnected) > :not(.seat__bounty) {
   /* Dan 2026-08-15: 0.4 was near-invisible on the dark felt -- "you can
      barely see the players". Folded now reads as clearly OUT via heavier
-     desaturation while staying clearly VISIBLE via higher opacity. */
+     desaturation while staying clearly VISIBLE via higher opacity.
+     Skip when also .seat--disconnected so the red DISCONNECTED badge stays
+     crisp red instead of washing out under grayscale(75%); the portrait itself
+     is already dimmed by .seat--disconnected .seat__avatar-img. */
   opacity: 0.65;
   filter: grayscale(75%);
 }

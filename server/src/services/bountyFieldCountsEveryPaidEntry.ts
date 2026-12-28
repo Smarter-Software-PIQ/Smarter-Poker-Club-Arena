@@ -178,6 +178,8 @@ export const POOL_CEILING_PER_GUARANTEE = 55_000 / 40_000;
 /** The heaviest night measured (December 25, 2026): rebuys an entrant, share still in at the break. */
 export const HEAVIEST_REBUYS_PER_ENTRANT = 1.12;
 export const HEAVIEST_LIVE_SHARE_AT_BREAK = 0.77;
+/** The largest opening field that owes nothing to a guarantee (mttPrestartPlan: 32 to 48). */
+export const ORDINARY_OPENING_FIELD = 48;
 /** Late arrivals the event takes even once it is covered (13 to 20 measured). */
 export const LATE_ARRIVALS_ONCE_COVERED = 20;
 
@@ -199,7 +201,7 @@ export function openingDirectGoal(p: {
   const paidEntries = (guarantee * POOL_CEILING_PER_GUARANTEE) / entryAmount;
   const worth = 1 + HEAVIEST_REBUYS_PER_ENTRANT + HEAVIEST_LIVE_SHARE_AT_BREAK * addOnRate;
   const opening = Math.floor(paidEntries / worth) - LATE_ARRIVALS_ONCE_COVERED;
-  if (opening < normalGoal) return normalGoal;
+  if (opening < ORDINARY_OPENING_FIELD) return normalGoal;
   const winners = Math.max(0, Math.floor(Number(p.satelliteQualifiers) || 0));
   return Math.max(1, Math.min(normalGoal, opening - winners));
 }

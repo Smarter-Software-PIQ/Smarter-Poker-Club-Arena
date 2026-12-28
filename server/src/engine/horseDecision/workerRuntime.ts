@@ -5,6 +5,7 @@ import {
   installDecisionShownJams,
 } from '../opponentHud/ShownJamDecision.js';
 import { opponentRecordSizesBySeat } from './opponentRecordSizes.js';
+import { opponentRecordReceivedBySeat } from './opponentRecordReceived.js';
 import { OpponentMemoryContinuity } from './opponentMemoryContinuity.js';
 /** record only (`or`); one reader shared with the replay (opponentRecordSizes.ts) */
 export { opponentRecordSizesBySeat };
@@ -4722,6 +4723,8 @@ export class HorseDecisionWorkerRuntime {
         opponentRecords,
         // WHICH VIEW IT READ (2026-12-22): record only.
         observerView,
+        // WHAT THE WORKER RECEIVED OF THE SHARED RECORD (2026-12-27): record only, a plain read of the request.
+        recordReceived: opponentRecordReceivedBySeat(request),
         governorScale,
         computeMs,
         // THE DRAW SEED (2026-12-25, replay35): record only, the value this decision's stream was restored to above.
@@ -6353,6 +6356,8 @@ export class HorseDecisionWorkerRuntime {
         // were stored on 710 decisions Dec 20-22).
         opponentRecords: retained.opponentRecords,
         observerView: retained.observerView,
+        // WHAT THE WORKER RECEIVED OF THE SHARED RECORD (2026-12-27): record only; the fast look's own request.
+        recordReceived: opponentRecordReceivedBySeat(retained.snapshot),
         // THE DRAW SEED (2026-12-25, replay35): record only; the second look ran on the fast look's own value.
         rngSeed: request.rngBefore,
       });

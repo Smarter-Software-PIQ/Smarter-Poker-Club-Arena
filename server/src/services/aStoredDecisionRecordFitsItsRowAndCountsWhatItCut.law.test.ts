@@ -18,6 +18,12 @@
  * none to any other. Trials are cash only and `tc` is tournament only, so no real decision holds both; the largest entry
  * here does, as the function's own worst case: 56,644 bytes, still inside the row alone, and 14 such decisions fit where
  * 15 did. The largest decision a trial can really hold (cash, no `tc`) is 4,146 bytes: 15 fit, 16 without `tr`.
+ * What the worker received of the shared record (`rk`, 2026-12-27, shared memory swarm) adds, at its cap (15 opponent
+ * seats, three counts of 9,999,999 each), 493 bytes to a decision that was handed the record and none to any other
+ * (read on the production database: 485 + 8 for the key). Every figure above is the count BEFORE `rk`; with it the
+ * function's own worst case is 57,137 bytes (4,639 without `tc`), still inside the row alone, and one fewer of each
+ * fits: 13 where 14 did, and in cash 14 with `tr` or without it (15 and 16 before). A real `rk` is one entry per live opponent with
+ * counts of a few digits (about 20 bytes a seat).
  *
  *   A  the byte count is the database's own: horseDecisionJsonbTextBytes equals Postgres's
  *      octet_length(x::jsonb::text) on values read from the production database on 2026-12-20 (exponents, escapes,
@@ -122,6 +128,15 @@ function largestCore(): Record<string, unknown> {
     in: { s: 'mc_preflop', e: 0.1234, q: -0.5432, p: 1.2345, n: -0.9876 },
     // the live draw seed at its largest (2026-12-25, replay35)
     rs: HORSE_DECISION_RNG_SEED_MAX,
+    // what the worker received of the shared record (2026-12-27, shared memory swarm), every seat and count at its cap
+    rk: seats
+      .slice(0, HORSE_DECISION_OPPONENT_RECORDS_MAX)
+      .map((s) => [
+        s,
+        HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX,
+        HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX,
+        HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX,
+      ]),
   };
 }
 /** The worker's own receipt of a decision a trial flipped: the engine's parse of a trial row, then its receipt. */
@@ -274,6 +289,9 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       so: 4,
       // read on the same database 2026-12-25 (replay35): the live draw seed at 4294967295
       rs: 10,
+      // read on the same database 2026-12-27 (shared memory swarm): rk, 15 seats of [seat, 9999999 x 3]; the key adds
+      // 8 more bytes to an entry (493 in all)
+      rk: 485,
       // read on the same database 2026-12-25 (tc40): the largest tournament context, block included
       // 2026-12-26 (sat29): 52,466 plus the open-offer count `pr` at its longest; read on the same database, the key
       // adds 24 bytes (`, "pr": -999999999999999`)
@@ -292,14 +310,14 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     for (const [k, bytes] of Object.entries(field))
       expect(horseDecisionJsonbTextBytes(e[k])).toBe(bytes);
     // the whole entry, and the two below, read whole on the same database 2026-12-26
-    expect(horseDecisionJsonbTextBytes(e)).toBe(56644);
-    expect(horseDecisionJsonbTextBytes({ ...e, tc: undefined })).toBe(4146);
-    // without its block (left out, `x: 1`; read on the same database: 247) the entry is 4,146 + 8 + 247
+    expect(horseDecisionJsonbTextBytes(e)).toBe(57137);
+    expect(horseDecisionJsonbTextBytes({ ...e, tc: undefined })).toBe(4639);
+    // without its block (left out, `x: 1`; read on the same database: 247) the entry is 4,639 + 8 + 247
     const lean = { ...e, tc: { ...(e.tc as object), k: undefined, x: 1 } };
     expect(horseDecisionJsonbTextBytes(lean.tc)).toBe(247);
-    expect(horseDecisionJsonbTextBytes(lean)).toBe(4401);
+    expect(horseDecisionJsonbTextBytes(lean)).toBe(4894);
     // the largest entry alone still fits its row
-    expect(56644 + 2).toBeLessThanOrEqual(HORSE_DECISION_RECORDS_ROW_BYTES_MAX);
+    expect(57137 + 2).toBeLessThanOrEqual(HORSE_DECISION_RECORDS_ROW_BYTES_MAX);
   });
 
   it('B: 60 of the largest decisions: the row fits 65,536 bytes, keeps the first ones whole, and counts the rest', () => {
@@ -314,8 +332,8 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     expect(isMarker(last)).toBe(true);
     const kept = d.slice(0, -1) as HorseDecisionRecordEntry[];
     // 16 before `tc` (each kept record also carries its own 247-byte tournament part; the 52 KB block is left out),
-    // 15 before `tr` (56 bytes each)
-    expect(kept.length).toBe(14);
+    // 15 before `tr` (56 bytes each), 14 before `rk` (493 bytes each at its cap, 2026-12-27)
+    expect(kept.length).toBe(13);
     expect(kept.length + (last as { cut: number }).cut).toBe(60);
     // no field of a kept record but the block is touched: the block is left out (x: 1) before any record is cut
     expect(kept.every((e) => e.tc?.x === 1 && e.tc.k === undefined)).toBe(true);
@@ -370,10 +388,10 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     expect(resolveHorseTournamentContextRecords(d)).toEqual(nine);
     // stored once: two blocks, not nine
     expect(horseDecisionJsonbTextBytes(d)).toBeLessThan(horseDecisionJsonbTextBytes(nine) / 3);
-    // fifteen of the largest records leave room for one such block and not for two: the second is left out, counted
-    // on each decision that read it, and no record is cut
+    // thirteen of the largest records (fifteen before `rk`, 2026-12-27) leave room for one such block and not for
+    // two: the second is left out, counted on each decision that read it, and no record is cut
     const lean = (i: number) => ({ ...largestEntry(i), tc: undefined }) as HorseDecisionRecordEntry;
-    const fifteen = Array.from({ length: 15 }, (_, i) => withTc(lean(i), i < 8 ? a : b, 2000 + i));
+    const fifteen = Array.from({ length: 13 }, (_, i) => withTc(lean(i), i < 7 ? a : b, 2000 + i));
     const tight = horseDecisionRecordRow(
       HAND,
       { ...META, tournament: true },
@@ -382,12 +400,12 @@ describe('a stored decision record fits its row and counts what it cut', () => {
     )!;
     const t = tight.decisions as HorseDecisionRecordEntry[];
     expect(t.some(isMarker)).toBe(false);
-    expect(t.length).toBe(15);
+    expect(t.length).toBe(13);
     expect(horseDecisionJsonbTextBytes(t)).toBeLessThanOrEqual(
       HORSE_DECISION_RECORDS_ROW_BYTES_MAX
     );
     expect(t.map((e) => (e.tc!.k ? 'k' : e.tc!.r !== undefined ? 'r' : 'x')).join('')).toBe(
-      'krrrrrrrxxxxxxx'
+      'krrrrrrxxxxxx'
     );
     expect(t.map((e) => ({ ...e, tc: undefined }))).toEqual(
       fifteen.map((e) => ({ ...e, tc: undefined }))
@@ -448,8 +466,9 @@ describe('a stored decision record fits its row and counts what it cut', () => {
         ...(trial ? {} : { tr: undefined }),
       }) as HorseDecisionRecordEntry;
     for (const [trial, fit] of [
-      [true, 15],
-      [false, 16],
+      // since `rk` (2026-12-27): 14 either way (15 and 16 before it; 14 x 4,583 + separators fit, 15 do not)
+      [true, 14],
+      [false, 14],
     ] as const) {
       const d = horseDecisionRecordRow(
         HAND,
@@ -475,7 +494,7 @@ describe('a stored decision record fits its row and counts what it cut', () => {
       ROSTER
     );
     const t = horseDecisionRecordsTally() as unknown as Record<string, number>;
-    expect(t.decisionsWritten).toBe(14);
-    expect(t.decisionsCut).toBe(46);
+    expect(t.decisionsWritten).toBe(13);
+    expect(t.decisionsCut).toBe(47);
   });
 });
