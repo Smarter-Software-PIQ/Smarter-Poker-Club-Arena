@@ -23,23 +23,23 @@ export function RiverOptionsPanel({ tableId }: { tableId?: string }) {
         if (!event.currentTarget.open) start(false);
       }}
     >
-      <summary>River peel · {tableId ? 'This table' : 'Defaults'}</summary>
+      <summary>River Peel · {tableId ? 'This Table' : 'Defaults'}</summary>
       <p>
-        Drag from either edge or tap to reveal. A short drag rolls back. The timer always opens the
-        card for you.
+        Drag From Either Edge Or Tap To Reveal. A Short Drag Rolls Back. The Card Opens When Time
+        Runs Out.
       </p>
       <label>
-        Start from
+        Start From
         <select
           value={options.edge}
           onChange={(e) => update({ edge: e.target.value === 'right' ? 'right' : 'left' })}
         >
-          <option value="left">Left edge →</option>
-          <option value="right">Right edge ←</option>
+          <option value="left">Left Edge →</option>
+          <option value="right">Right Edge ←</option>
         </select>
       </label>
       <label>
-        Peel speed
+        Peel Speed
         <select
           value={options.speed}
           onChange={(e) => update({ speed: e.target.value as RiverOptions['speed'] })}
@@ -52,12 +52,12 @@ export function RiverOptionsPanel({ tableId }: { tableId?: string }) {
           ))}
         </select>
       </label>
-      {options.speed === 'Dramatic' && <p>Start slowly and accelerate as you drag.</p>}
+      {options.speed === 'Dramatic' && <p>Start Slowly And Accelerate As You Drag.</p>}
       {(
         [
-          ['sound', 'Reveal sound'],
-          ['vibration', 'Haptic feedback'],
-          ['guide', 'Show tip on next peel'],
+          ['sound', 'Reveal Sound'],
+          ['vibration', 'Haptic Feedback'],
+          ['guide', 'Show Tip On Next Peel'],
         ] as const
       ).map(([field, label]) => (
         <label key={field}>
@@ -69,12 +69,12 @@ export function RiverOptionsPanel({ tableId }: { tableId?: string }) {
           />
         </label>
       ))}
-      {!saved && <p role="alert">This browser blocked saving your preferences.</p>}
+      {!saved && <p role="alert">This Browser Blocked Saving Your Preferences.</p>}
       {practice ? (
         <RiverPractice options={options} close={() => start(false)} />
       ) : (
         <button type="button" onClick={() => start(true)}>
-          Practice a peel
+          Practice A Peel
         </button>
       )}
     </details>

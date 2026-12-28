@@ -33,8 +33,8 @@ describe('River preferences', () => {
   it('lets the player rehearse without acquiring an engine lane or spending a session', () => {
     vi.useFakeTimers();
     const view = render(<RiverOptionsPanel tableId="training" />);
-    fireEvent.change(view.getByLabelText('Peel speed'), { target: { value: 'Quick' } });
-    fireEvent.click(view.getByText('Practice a peel'));
+    fireEvent.change(view.getByLabelText('Peel Speed'), { target: { value: 'Quick' } });
+    fireEvent.click(view.getByText('Practice A Peel'));
     expect(document.querySelector('.river-peel')?.getAttribute('data-state')).toBe('drag');
     expect(cardPresentationEngine.laneCount).toBe(0);
     act(() => vi.advanceTimersByTime(3000));
