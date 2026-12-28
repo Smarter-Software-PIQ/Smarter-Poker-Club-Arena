@@ -38,6 +38,7 @@ import {
   getDefaultPokerAvatarUrl,
 } from '../../utils/avatarGenerator';
 import { preloadRoute } from '../../utils/ChunkPreloader';
+import { useVIPStatus } from '../../hooks/useVIP';
 import { useRiverMenuSwitch } from '../../hooks/useRiverMenuSwitch';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { TableSettingsPanel } from '../table/TableSettingsPanel';
@@ -218,11 +219,13 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
     loading: tableSettingsLoading,
     toggleSetting: toggleTableSetting,
   } = useUserTableSettings(user?.id);
+  const riverVip = useVIPStatus(isOpen);
   const river = useRiverMenuSwitch(
     isOpen,
     user?.id,
     tableSettings.all_in_squeeze,
-    toggleTableSetting
+    toggleTableSetting,
+    riverVip
   );
   /* THE ONLY WRITER of this switch's state and of its localStorage key.
      `useUserTableSettings` is the single reader of the canonical column, so

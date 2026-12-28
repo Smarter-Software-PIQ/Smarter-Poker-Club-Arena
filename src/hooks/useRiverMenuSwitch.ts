@@ -7,7 +7,7 @@ import {
 } from '../presentation/cardPresentation/squeezeEligibility';
 import { isPurchasable, loadFeaturePricing } from '../services/featurePricingLoader';
 import { SQUEEZE_FEATURE, useSqueezeSession } from './useSqueezeSession';
-import { useVIPStatus } from './useVIP';
+import type { useVIPStatus } from './useVIP';
 
 function notify(message: string) {
   masterBus.emit('SHOW_TOAST', { severity: 'info', message, source: 'RiverMenuSwitch' });
@@ -33,9 +33,9 @@ export function useRiverMenuSwitch(
   userId: string | null | undefined,
   stored: boolean,
   toggleSetting: (key: typeof SQUEEZE_FEATURE) => void,
+  vip: ReturnType<typeof useVIPStatus>,
   tableId?: string
 ) {
-  const vip = useVIPStatus(open);
   const session = useSqueezeSession(userId, open && vip.known && !vip.isVIP);
   const [instant, setInstant] = useState(false);
   useLayoutEffect(() => {

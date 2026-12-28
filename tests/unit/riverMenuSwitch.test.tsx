@@ -1,3 +1,4 @@
+import { ToastProvider } from '../../src/components/common/Toast';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -15,6 +16,7 @@ const access = vi.hoisted(() => ({
 vi.mock('../../src/core/MasterBus', () => ({
   masterBus: { emit: access.emit, subscribe: () => () => {} },
 }));
+vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: { id: 'player' } }) }));
 vi.mock('../../src/hooks/useVIP', () => ({
   useVIPStatus: () => ({ known: access.known, isVIP: access.vip, refresh: access.refresh }),
 }));
@@ -45,13 +47,15 @@ vi.mock('../../src/hooks/useUserTableSettings', async (importOriginal) => {
 
 function open() {
   render(
-    <TableTabBar
-      userId="player"
-      activeTabId="table-1"
-      tabs={[{ id: 'table-1', name: 'NLH', stakes: '1/2', isMyTurn: false, seated: true }]}
-      onTabSelect={() => {}}
-      onAddTable={() => {}}
-    />
+    <ToastProvider>
+      <TableTabBar
+        userId="player"
+        activeTabId="table-1"
+        tabs={[{ id: 'table-1', name: 'NLH', stakes: '1/2', isMyTurn: false, seated: true }]}
+        onTabSelect={() => {}}
+        onAddTable={() => {}}
+      />
+    </ToastProvider>
   );
   fireEvent.click(screen.getByRole('button', { name: 'Table Menu' }));
 }

@@ -13,8 +13,6 @@
  * - Jackpot badge inline
  */
 
-import { useRiverMenuSwitch } from '../../hooks/useRiverMenuSwitch';
-import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { formatBigBlinds } from '../../utils/format';
 import React, {
   useCallback,
@@ -1182,36 +1180,10 @@ export function TableTabBar({
     ]
   );
 
-  const { settings: playerSettings, toggleSetting } = useUserTableSettings(userId);
-  const river = useRiverMenuSwitch(
-    isMenuOpen,
-    userId,
-    playerSettings.all_in_squeeze,
-    toggleSetting,
-    activeIsLobby || isHubId(activeTabId) ? undefined : activeTabId
+  const menuSections = useMemo(
+    () => [...viewSection, ...tableSections],
+    [viewSection, tableSections]
   );
-  const menuSections: MenuSection[] = [
-    ...viewSection,
-    ...(isMenuOpen && userId
-      ? [
-          {
-            title: 'Card Reveal',
-            actions: [
-              {
-                id: 'river-squeeze',
-                label: 'River Squeeze',
-                icon: <SettingsIcon />,
-                keepOpen: true,
-                checked: river.checked,
-                badge: river.checked ? 'On' : 'Off',
-                onClick: river.toggle,
-              },
-            ],
-          },
-        ]
-      : []),
-    ...tableSections,
-  ];
 
   /**
    * Opens IdentityModal in the owning TablePage. Withheld on a lobby tab for
@@ -1823,6 +1795,7 @@ export function TableTabBar({
           onClose={handleMenuClose}
           onToggle={handleMenuToggle}
           sections={menuSections}
+          riverTableId={activeIsLobby || isHubId(activeTabId) ? undefined : activeTabId}
           position="bottom-left"
           tableName={
             isHubId(activeTabId)
