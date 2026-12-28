@@ -3,20 +3,24 @@
 // committed switch snapshot run against the TARGET state before any write, and a failing test, or tests that could
 // not be run, refuse the switch. A fixture repository holds one option whose switch-on breaks one law; the step runs
 // on it with real git and a real test run, never on this checkout's files and never on a database.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
+  HEAVY_DOCS,
+  LAID_OUT,
   READERS_REQUIRED_STATES,
   SNAPSHOT_READERS_BUDGET_MS,
   defaultRunSnapshotReaders,
@@ -167,6 +171,9 @@ describe('the step on a fixture repository (real git, real test run, no database
     writeFileSync(join(repo, 'docs', 'changelog', 'x.md'), 'heavy\n');
     writeFileSync(join(repo, 'scripts', 'x.mjs'), 'export {};\n');
     writeFileSync(join(repo, 'package.json'), '{"type":"module"}\n');
+    writeFileSync(join(repo, 'tsconfig.json'), '{}\n');
+    mkdirSync(join(repo, 'supabase', 'migrations'), { recursive: true });
+    writeFileSync(join(repo, 'supabase', 'migrations', '1_a.sql'), 'select 1;\n');
     writeFileSync(join(repo, 'server', 'package.json'), '{"type":"module"}\n');
     // a law that decides on the snapshot through a helper declares it, as the 26 real ones do
     writeFileSync(
@@ -187,6 +194,7 @@ describe('the step on a fixture repository (real git, real test run, no database
         "  expect(existsSync(unnamed('evidence/named/a.md'))).toBe(true);",
         "  expect(existsSync(unnamed('evidence/unnamed.md'))).toBe(false);",
         "  expect(existsSync(unnamed('changelog/x.md'))).toBe(false);",
+        "  expect(readFileSync(at('supabase/migrations/1_a.sql'), 'utf8')).toBe('select 1;\\n');",
         '});',
         '',
       ].join('\n')
@@ -258,6 +266,18 @@ describe('the step on a fixture repository (real git, real test run, no database
       expect(evaluateSnapshotReaders(outcome, AT)?.code).toBe('SNAPSHOT_READERS_NOT_RUN');
     }
     expect(cases[1].reason).toContain('holds no vitest');
+    // a commit without one of the laid out paths is refused by name, never run on a smaller layout
+    git('rm', '-q', '-r', '--cached', 'supabase/migrations');
+    const tree = git('write-tree').trim();
+    git('reset', '-q');
+    const partial = git(
+      ...['-c', 'user.name=f', '-c', 'user.email=f@example.invalid'],
+      ...['commit-tree', tree, '-m', 'no migrations']
+    ).trim();
+    const missing = run({ ref: partial });
+    expect(missing.ran).toBe(false);
+    expect(missing.reason).toContain('supabase/migrations is not in');
+    expect(evaluateSnapshotReaders(missing, AT)?.code).toBe('SNAPSHOT_READERS_NOT_RUN');
     // a tree in which no test reads the snapshot is a broken selection, not an empty pass
     writeFileSync(
       join(repo, 'server', 'src', 'aFixtureLaw.law.test.ts'),
@@ -391,6 +411,87 @@ describe('the step on a fixture repository (real git, real test run, no database
       'docs/evidence',
       'docs/changelog',
     ]);
+  });
+});
+
+describe('a reader that opens a path the tool does not lay out fails on its own pull request', () => {
+  const LAYOUT = 'scripts/ops/horse-option-switch-readers-layout.json';
+  const WATCH = 'server/src/testing/everySnapshotReaderStaysInsideTheLayout.ts';
+  // the read of #14035 (2026-12-24), whose folder came from an imported name, as text a scanner cannot follow
+  const opens = (folder: string, reader = true) =>
+    [
+      "import { readdirSync } from 'node:fs';",
+      "import { expect, it } from 'vitest';",
+      reader ? '// @reads-docs: docs/horse-option-switch-state.json' : '',
+      `const DIR = ${JSON.stringify([...folder])}.join('');`,
+      "it('opens it', () => expect(readdirSync(new URL(`../../${DIR}/`, import.meta.url)).length).toBe(1));",
+      '',
+    ].join('\n');
+
+  it('names the reader and the folder; the old layout is red on the migrations read, this one is green', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'reader-layout-'));
+    try {
+      const put = (path: string, text: string) => {
+        mkdirSync(join(repo, path, '..'), { recursive: true });
+        writeFileSync(join(repo, path), text);
+      };
+      const real = JSON.parse(readFileSync(join(ROOT, LAYOUT), 'utf8'));
+      for (const file of [WATCH, 'scripts/ci/run-docs-readers.mjs']) {
+        mkdirSync(join(repo, file, '..'), { recursive: true });
+        copyFileSync(join(ROOT, file), join(repo, file));
+      }
+      put('package.json', '{"type":"module"}');
+      put('server/package.json', '{"type":"module"}');
+      put(
+        'server/vitest.config.ts',
+        `export default { test: { setupFiles: ['./${WATCH.slice('server/'.length)}'] } };`
+      );
+      put('supabase/migrations/1_a.sql', '');
+      put('operations/plan.md', '');
+      put('docs/evidence/a.md', '');
+      symlinkSync(join(ROOT, 'node_modules'), join(repo, 'server', 'node_modules'));
+      const run = (laidOut: string[], text: string) => {
+        put(LAYOUT, JSON.stringify({ ...real, laidOut }));
+        put('server/src/planted.test.ts', text);
+        const out = spawnSync('npx', ['vitest', 'run', 'src/planted.test.ts'], {
+          cwd: join(repo, 'server'),
+          encoding: 'utf8',
+          env: { ...process.env, VITEST: undefined, NODE_ENV: 'test' },
+        });
+        return { ok: out.status === 0, text: out.stdout + out.stderr };
+      };
+      const old = ['server', 'scripts', 'docs', 'package.json', 'tsconfig.json'];
+      const red = run(old, opens('supabase/migrations'));
+      expect(red.ok, red.text).toBe(false);
+      expect(red.text).toContain('server/src/planted.test.ts reads the switch snapshot');
+      expect(red.text).toContain('supabase/migrations   (folder: supabase)');
+      const green = run(real.laidOut, opens('supabase/migrations'));
+      expect(green.ok, green.text).toBe(true);
+      // any other folder is refused on the layout as it is, and so is a heavy docs folder no reader names
+      const other = run(real.laidOut, opens('operations'));
+      expect(other.ok).toBe(false);
+      expect(other.text).toContain('operations   (folder: operations)');
+      const heavy = run(real.laidOut, opens('docs/evidence'));
+      expect(heavy.ok).toBe(false);
+      expect(heavy.text).toContain('docs/evidence   (folder: docs)');
+      // a test that does not read the snapshot is never laid out, so it may open anything
+      const free = run(real.laidOut, opens('operations', false));
+      expect(free.ok, free.text).toBe(true);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  }, 180_000);
+
+  it('the watch is part of every server run, and the tool lays out from the same list', () => {
+    expect(readFileSync(join(ROOT, 'server/vitest.config.ts'), 'utf8')).toContain(
+      `'./${WATCH.slice('server/'.length)}'`
+    );
+    const list = JSON.parse(readFileSync(join(ROOT, LAYOUT), 'utf8'));
+    expect(LAID_OUT).toEqual(list.laidOut);
+    expect(HEAVY_DOCS).toEqual(list.heavyDocs);
+    expect(LAID_OUT).toContain('supabase/migrations');
+    for (const path of [...LAID_OUT, ...HEAVY_DOCS])
+      expect(existsSync(join(ROOT, path)), path).toBe(true);
   });
 });
 

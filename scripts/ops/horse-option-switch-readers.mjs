@@ -12,7 +12,11 @@
 // rollback) first run every server test that reads the snapshot against the snapshot AS IT WILL BE, and refuse with
 // the failing tests named. The step reads git and runs tests; it needs no database and no network:
 //   1. the tree of origin/main as this checkout knows it (the records PR is built from it) is laid out in a scratch
-//      folder (server/, scripts/ and the docs/ the readers name; never this checkout's working files);
+//      folder (the paths of horse-option-switch-readers-layout.json, and the heavy docs/ the readers name; never this
+//      checkout's working files). The list is one file because the server suite holds every reader to it: a reader
+//      that opens a path outside it fails on its own pull request
+//      (server/src/testing/everySnapshotReaderStaysInsideTheLayout.ts). Until 2026-12-28 nothing did, and a reader of
+//      supabase/migrations (#14035) made this step refuse every switch for four days;
 //   2. the snapshot there is rewritten with <option> = <target>;
 //   3. the readers (scripts/ci/run-docs-readers.mjs readersOf: the same selection the records PR's check uses) run
 //      together under one time budget. A TIMING LAW that fails there is measured again ALONE, one file in one
@@ -45,6 +49,8 @@ import {
   formatSwitchStateSnapshot,
 } from './horse-option-switch-lib.mjs';
 
+export { SWITCH_STATE_FILE };
+
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /** The states whose write the readers must pass first. `off` and every rollback are never held by a test. */
@@ -53,8 +59,15 @@ export const READERS_REQUIRED_STATES = Object.freeze(['shadow', 'on_shadow', 'on
 /** One budget for the whole step. The 30 readers of 2026-12-24 took 34 s on the lane Mac; the layout about 5 s. */
 export const SNAPSHOT_READERS_BUDGET_MS = 240_000;
 
+const LAYOUT = JSON.parse(
+  readFileSync(resolve(REPO_ROOT, 'scripts/ops/horse-option-switch-readers-layout.json'), 'utf8')
+);
+
+/** What is laid out for the readers. A path of it that the tested commit does not hold refuses: never a smaller layout. */
+export const LAID_OUT = Object.freeze([...LAYOUT.laidOut]);
+
 /** docs/ folders too large to lay out unasked (33,289 and 7,584 files on 2026-12-24); a reader that names one gets it. */
-export const HEAVY_DOCS = Object.freeze(['docs/evidence', 'docs/changelog']);
+export const HEAVY_DOCS = Object.freeze([...LAYOUT.heavyDocs]);
 
 export function readersRequired(targetState, isRollback) {
   return READERS_REQUIRED_STATES.includes(targetState) && !isRollback;
@@ -211,15 +224,24 @@ export function defaultRunSnapshotReaders({
     }
     mkdirSync(scratchParent, { recursive: true });
     scratch = mkdtempSync(join(scratchParent, 'horse-switch-readers-'));
+    const inCommit = (p) => {
+      try {
+        git(repoRoot, ['cat-file', '-e', `${commit}:${p}`]);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const missing = LAID_OUT.filter((p) => !inCommit(p));
+    if (missing.length > 0) {
+      return {
+        ran: false,
+        commit,
+        reason: `${missing.join(', ')} is not in ${commit.slice(0, 11)}: the readers cannot be laid out as they run on main`,
+      };
+    }
     const layOut = (paths, excludes = []) => {
-      const present = paths.filter((p) => {
-        try {
-          git(repoRoot, ['cat-file', '-e', `${commit}:${p}`]);
-          return true;
-        } catch {
-          return false;
-        }
-      });
+      const present = paths.filter(inCommit);
       if (present.length === 0) return;
       const tar = spawnSync(
         'sh',
@@ -238,7 +260,7 @@ export function defaultRunSnapshotReaders({
         );
       }
     };
-    layOut(['server', 'scripts', 'package.json', 'tsconfig.json']);
+    layOut(LAID_OUT, HEAVY_DOCS);
     const listed = git(repoRoot, ['ls-tree', '-r', '--name-only', commit, '--', 'server/src'])
       .split('\n')
       .filter((f) => SERVER_TEST.test(f));
@@ -250,7 +272,6 @@ export function defaultRunSnapshotReaders({
         reason: `no server test reads ${SWITCH_STATE_FILE} at ${commit.slice(0, 11)}: the selection is broken, not empty`,
       };
     }
-    layOut(['docs'], HEAVY_DOCS);
     layOut(docsPathsFor(scratch, files));
     return runLaidOut();
 
