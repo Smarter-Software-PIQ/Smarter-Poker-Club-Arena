@@ -3449,9 +3449,16 @@ export function endgameAdjust(
  * question a stack ever asks is "will I be here when P - K players have
  * gone?" That splits the table into three players:
  *
- *   LOCKED   Ranked inside the seats with enough chips to post blinds until
- *            the required busts have happened. Every chip risked is a chip
- *            risked for nothing: this stack folds ACES to a covering all-in,
+ *   AHEAD, WITH TIME (the field is still named `locked`)
+ *            Ranked inside the seats with enough chips to post blinds until
+ *            the required busts have happened. It is a rule about place and
+ *            depth, NOT a certain seat: facing an all-in such a stack that
+ *            folds gets one about 95 times in 100, and 99 or more in only one
+ *            case in four (measured 2026-12-28, docs/horse-root-causes.d/
+ *            a-satellite-stack-called-locked-was-only-ahead-with-time.md).
+ *            Chips won add little here: this stack folds ACES to a covering
+ *            all-in where it is asked (the push/fold chart answers a lone
+ *            all-in before it),
  *            never calls a raise, never plays a big pot postflop. The only
  *            aggression it keeps is the free kind — an open-jam into a table
  *            it covers, because nobody who wants a seat can call it.
@@ -7763,7 +7770,7 @@ export interface HorseDecideOpts {
    *  is keyed by the v3 cell (GtoV31CellContractV3Serving.ts). Unset or false: the v2 consult, exactly as before. */
   gtoV31CellContractV3Serving?: boolean;
   /** V37 (2026-09-02): satellite play — flat prizes are survival, not a
-   *  ladder. A locked seat folds everything, a stack below the line jams
+   *  ladder. A stack ahead, with time, folds everything, a stack below the line jams
    *  wider, a table captain open-jams into stacks that cannot call. Disable
    *  to ablate (default: enabled). */
   v37Satellite?: boolean;
@@ -43245,7 +43252,7 @@ export class HorseLogic {
       }
     }
 
-    // ═══ V37 SATELLITE, POSTFLOP ═══ a locked seat does not play big pots.
+    // ═══ V37 SATELLITE, POSTFLOP ═══ a stack ahead, with time, does not play big pots.
     // Cheap calls with a real edge are fine; anything that puts a meaningful
     // share of the stack in needs a near-lock; value is bet only when the
     // hand is nearly unbeatable, and never bluffed. A stack below the line
