@@ -3,7 +3,7 @@
 // committed switch snapshot run against the TARGET state before any write, and a failing test, or tests that could
 // not be run, refuse the switch. A fixture repository holds one option whose switch-on breaks one law; the step runs
 // on it with real git and a real test run, never on this checkout's files and never on a database.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
@@ -30,6 +30,7 @@ import {
   failuresOfReport,
   readersRequired,
   mergeSummaries,
+  notEachOnce,
   targetSnapshotText,
   twoRuns,
   workersPerRun,
@@ -131,6 +132,7 @@ describe('what the outcome of the readers means for a switch', () => {
       total: 2,
       passed: 1,
       failed: [{ file: 'server/src/b.test.ts', tests: ['b breaks'], message: '' }],
+      skipped: [],
       ranFiles: 2,
       seconds: { 'server/src/a.test.ts': 0, 'server/src/b.test.ts': 0 },
       files: ['server/src/a.test.ts', 'server/src/b.test.ts'],
@@ -154,6 +156,14 @@ describe('the readers run in two runs at the same time, and both must be green',
     expect(runs[1].files).toEqual([files[1], files[2], files[3]]);
     expect(twoRuns([files[0]], ms)).toHaveLength(1);
     expect(twoRuns([], ms)).toEqual([]);
+  });
+  it('the files that ran are compared by name: one left out and another in both is not a pass', () => {
+    expect(notEachOnce(['a', 'b', 'c'], ['c', 'a', 'b'])).toBeNull();
+    expect(notEachOnce(['a', 'b', 'c'], ['a', 'b'])).toContain('2 of the 3');
+    const same = notEachOnce(['a', 'b', 'c'], ['a', 'b', 'b']);
+    expect(same).toContain('not run: c');
+    expect(same).toContain('run twice: b');
+    expect(notEachOnce(['a'], ['a', 'x'])).toContain('not selected: x');
   });
   it('one failure in either run is a failure of the step, and nothing is counted twice', () => {
     const run = (file: string, failed: number) => ({
@@ -441,6 +451,104 @@ describe('the step on a fixture repository (real git, real test run, no database
       'server/src/aTiming.law.test.ts',
     ]);
   }, 240_000);
+
+  it('a skipped test is not a passed one: skipped, todo, or a timing law that skips itself when measured alone', async () => {
+    const commit = (law: string, timing?: string) => {
+      writeFileSync(join(repo, 'server', 'src', 'aFixtureLaw.law.test.ts'), law);
+      writeFileSync(
+        join(repo, 'server', 'src', 'aTiming.law.test.ts'),
+        timing ?? "import { it } from 'vitest';\nit('x', () => {});\n"
+      );
+      mkdirSync(join(repo, 'server', 'src', 'testing'), { recursive: true });
+      writeFileSync(join(repo, 'server', 'src', 'testing', 'timingLaws.ts'), 'export {};\n');
+      git('add', '.');
+      git(
+        ...['-c', 'user.name=f', '-c', 'user.email=f@example.invalid'],
+        'commit',
+        '-qnm',
+        'skips'
+      );
+    };
+    const law = (...tests: string[]) =>
+      [
+        "import { expect, it } from 'vitest';",
+        '// @reads-docs: docs/horse-option-switch-state.json',
+        ...tests,
+        '',
+      ].join('\n');
+    const at = { ...AT, option: 'anotherFixtureOption' };
+    const cases: [string, string, string | undefined][] = [
+      ['(skipped)', law("it.skip('breaks', () => { expect(1).toBe(2); });"), undefined],
+      ['(todo)', law("it('fine', () => {});", "it.todo('later');"), undefined],
+      [
+        'costs little (skipped)',
+        law("it('fine', () => {});"),
+        law(
+          "it('costs little', (t) => { if (process.env.SERVER_TIMING_LAWS === 'alone') t.skip(); expect(1).toBe(2); });"
+        ),
+      ],
+    ];
+    for (const [says, a, timing] of cases) {
+      commit(a, timing);
+      const outcome = await run({ option: at.option });
+      expect(outcome.ran, says).toBe(false);
+      expect(outcome.reason).toContain('a skipped test is not a passed one');
+      expect(outcome.reason).toContain(says);
+      expect(evaluateSnapshotReaders(outcome, at)?.code).toBe('SNAPSHOT_READERS_NOT_RUN');
+    }
+    // a red test beside a skipped one is still named as the failure it is
+    commit(law("it.skip('later', () => {});", "it('breaks', () => { expect(1).toBe(2); });"));
+    const red = await run({ option: at.option });
+    expect(evaluateSnapshotReaders(red, at)?.code).toBe('SNAPSHOT_READER_FAILS_ON_TARGET_STATE');
+    expect(red.failed[0].tests).toEqual(['breaks']);
+  }, 240_000);
+
+  it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)(
+    '%s to the tool stops its test runs and removes the scratch folder',
+    async (signal) => {
+      const mark = join(work, `alive-${signal}`);
+      writeFileSync(
+        join(repo, 'server', 'src', 'aFixtureLaw.law.test.ts'),
+        [
+          "import { appendFileSync } from 'node:fs';",
+          "import { it } from 'vitest';",
+          '// @reads-docs: docs/horse-option-switch-state.json',
+          `it('runs on', async () => { for (;;) { appendFileSync(${JSON.stringify(mark)}, 'x'); await new Promise((r) => setTimeout(r, 50)); } }, 60_000);`,
+          '',
+        ].join('\n')
+      );
+      git('add', '.');
+      git(...['-c', 'user.name=f', '-c', 'user.email=f@example.invalid'], 'commit', '-qnm', signal);
+      const tool = join(ROOT, 'scripts/ops/horse-option-switch-readers.mjs');
+      const child = spawn(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `const m = await import(${JSON.stringify(`file://${tool}`)}); await m.defaultRunSnapshotReaders(${JSON.stringify(
+            {
+              ...AT,
+              repoRoot: repo,
+              ref: 'HEAD',
+              serverModules: resolve(ROOT, 'node_modules'),
+              scratchParent,
+              budgetMs: 60_000,
+            }
+          )});`,
+        ],
+        { stdio: 'ignore', env: { ...process.env, VITEST: undefined } }
+      );
+      const ended = new Promise((done) => child.once('close', (_code, by) => done(by)));
+      await vi.waitUntil(() => existsSync(mark), { timeout: 30_000, interval: 50 });
+      child.kill(signal);
+      expect(await ended).toBe(signal);
+      const size = readFileSync(mark).length;
+      await new Promise((r) => setTimeout(r, 600));
+      expect(readFileSync(mark).length).toBe(size);
+      expect(readdirSync(scratchParent)).toEqual([]);
+    },
+    60_000
+  );
 
   it('lays out a heavy docs folder only as far as a reader names it', () => {
     mkdirSync(join(work, 'lay', 'server'), { recursive: true });

@@ -112,6 +112,24 @@ export function twoRuns(files, hostedMs = {}) {
   return runs.filter((run) => run.files.length > 0);
 }
 
+/**
+ * Pure. Null when the files that ran are exactly the selected ones, each once; else what is wrong, by name. Names and
+ * not numbers: one reader left out and another run twice is the same number (gate3 on #14870).
+ */
+export function notEachOnce(selected, ran) {
+  const missed = selected.filter((f) => !ran.includes(f));
+  const twice = [...new Set(ran.filter((f, i) => ran.indexOf(f) !== i))];
+  const unasked = ran.filter((f) => !selected.includes(f));
+  if (missed.length + twice.length + unasked.length === 0) return null;
+  const say = (what, list) => (list.length > 0 ? `; ${what}: ${list.join(', ')}` : '');
+  return (
+    `${selected.length - missed.length} of the ${selected.length} selected test files ran` +
+    say('not run', missed) +
+    say('run twice', twice) +
+    say('not selected', unasked)
+  );
+}
+
 /** Workers of each run: the caller's own VITEST_MAX_FORKS, else half of the cores but one, so two runs do not crowd. */
 export function workersPerRun(env = process.env, cores = availableParallelism()) {
   const asked = Number(env.VITEST_MAX_FORKS);
@@ -152,14 +170,29 @@ export function docsPathsFor(root, readers) {
   return include;
 }
 
-/** The failing tests of a vitest JSON report, by file. Throws when the report is not one. */
+/**
+ * The failing tests of a vitest JSON report, by file, and the tests of its green files that did not run: skipped, todo,
+ * pending, or any word but "passed". A skipped test is not a passed one (gate3 on #14870). In a red file they are left
+ * out, because a failed beforeAll skips the tests behind it and the file is refused as failed anyway. Throws when the
+ * report is not one.
+ */
 export function failuresOfReport(report, stripPrefix = '') {
   if (!report || !Array.isArray(report.testResults) || typeof report.numTotalTests !== 'number') {
     throw new Error('the test report is not a vitest JSON report');
   }
   const failed = [];
+  const skipped = [];
   for (const file of report.testResults) {
-    if (file.status === 'passed') continue;
+    if (file.status === 'passed') {
+      const name = String(file.name ?? '');
+      for (const a of file.assertionResults ?? [])
+        if (a.status !== 'passed')
+          skipped.push(
+            `${stripPrefix && name.startsWith(stripPrefix) ? name.slice(stripPrefix.length) : name}: ` +
+              `${String(a.fullName ?? a.title ?? '').trim()} (${a.status})`
+          );
+      continue;
+    }
     const tests = (file.assertionResults ?? [])
       .filter((a) => a.status === 'failed')
       .map((a) => String(a.fullName ?? a.title ?? '').trim());
@@ -175,6 +208,7 @@ export function failuresOfReport(report, stripPrefix = '') {
     total: report.numTotalTests,
     passed: report.numPassedTests ?? 0,
     failed,
+    skipped,
     ranFiles: report.testResults.length,
     seconds: Object.fromEntries(
       report.testResults
@@ -201,6 +235,7 @@ export function mergeSummaries(summaries) {
     passed: sum('passed'),
     ranFiles: sum('ranFiles'),
     failed: summaries.flatMap((s) => s.failed),
+    skipped: summaries.flatMap((s) => s.skipped ?? []),
     files: summaries.flatMap((s) => s.files),
     seconds: Object.fromEntries(
       summaries.flatMap((s) => Object.entries(s.seconds ?? {})).sort((a, b) => b[1] - a[1])
@@ -246,6 +281,10 @@ export function evaluateSnapshotReaders(outcome, { option, targetState }) {
   };
 }
 
+/** What stops each run that is under way, for a tool that is itself being stopped. */
+const underWay = new Set();
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
 /** One Node process, stopped with everything it started when its time is up: { status, signal, error, stdout, stderr }. */
 function runToEnd(args, { cwd, env }, timeoutMs) {
   return new Promise((done) => {
@@ -272,12 +311,14 @@ function runToEnd(args, { cwd, env }, timeoutMs) {
       Math.max(1, timeoutMs)
     );
     process.once('exit', stop);
+    underWay.add(stop);
     child.stdout.on('data', (d) => (out.stdout += d));
     child.stderr.on('data', (d) => (out.stderr += d));
     child.once('error', (e) => (out.error ??= e));
     child.once('close', (status, signal) => {
       clearTimeout(timer);
       process.removeListener('exit', stop);
+      underWay.delete(stop);
       done({ ...out, status, signal });
     });
   });
@@ -315,6 +356,15 @@ export async function defaultRunSnapshotReaders({
   const started = Date.now();
   const left = () => budgetMs - (Date.now() - started);
   let scratch = null;
+  // the runs are process groups of their own, so Ctrl-C or a stop of the tool does not reach them: it stops them itself,
+  // removes the scratch folder, and then ends as the signal asks
+  const onSignal = (signal) => {
+    for (const stop of underWay) stop();
+    if (scratch && !keepScratch) rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+    for (const s of SIGNALS) process.removeListener(s, onSignal);
+    process.kill(process.pid, signal);
+  };
+  for (const s of SIGNALS) process.on(s, onSignal);
   try {
     let commit;
     try {
@@ -435,7 +485,9 @@ export async function defaultRunSnapshotReaders({
           };
         // a half of the gate that selects no file writes no report and says so: that half is empty, not failed
         if (/No test files found/.test(`${run.stdout}${run.stderr}`))
-          return { summary: { total: 0, passed: 0, failed: [], ranFiles: 0, files: [] } };
+          return {
+            summary: { total: 0, passed: 0, failed: [], skipped: [], ranFiles: 0, files: [] },
+          };
         let summary;
         try {
           summary = failuresOfReport(
@@ -481,14 +533,10 @@ export async function defaultRunSnapshotReaders({
         };
       const first = { summary: mergeSummaries(runs.map((run) => run.summary)) };
       // every selected file ran: a run that silently selected fewer is not a pass of the files it left out
-      if (first.summary.ranFiles !== files.length)
-        return {
-          ran: false,
-          commit,
-          files,
-          durationMs: Date.now() - started,
-          reason: `${first.summary.ranFiles} of the ${files.length} selected test files ran`,
-        };
+      const uneven = notEachOnce(files, first.summary.files);
+      if (uneven)
+        return { ran: false, commit, files, durationMs: Date.now() - started, reason: uneven };
+      let skipped = first.summary.skipped;
       let failed = first.summary.failed;
       const remeasuredAlone = [];
       // A timing law that failed beside the others is measured alone; only a tree that carries the rule can do it.
@@ -512,6 +560,7 @@ export async function defaultRunSnapshotReaders({
         // the alone half holds only the timing laws among the failed files; each is judged by this second reading
         const stillFailing = new Map(again.summary.failed.map((f) => [f.file, f]));
         const measured = new Set(again.summary.files);
+        skipped = [...skipped, ...again.summary.skipped];
         failed = failed.flatMap((f) => {
           if (!measured.has(f.file)) return [f];
           if (stillFailing.has(f.file)) return [stillFailing.get(f.file)];
@@ -520,6 +569,15 @@ export async function defaultRunSnapshotReaders({
         });
       }
       const durationMs = Date.now() - started;
+      // a failure is named first; with none, a test that did not run makes the step not run
+      if (failed.length === 0 && skipped.length > 0)
+        return {
+          ran: false,
+          commit,
+          files,
+          durationMs,
+          reason: `${skipped.length} test(s) of the readers were skipped, and a skipped test is not a passed one: ${skipped.join('; ')}`,
+        };
       const summary = {
         total: first.summary.total,
         passed: first.summary.total - failed.reduce((n, f) => n + Math.max(1, f.tests.length), 0),
@@ -533,6 +591,7 @@ export async function defaultRunSnapshotReaders({
   } catch (e) {
     return { ran: false, reason: String(e?.message ?? e).slice(0, 300) };
   } finally {
+    for (const s of SIGNALS) process.removeListener(s, onSignal);
     if (scratch && !keepScratch) {
       try {
         rmSync(scratch, { recursive: true, force: true });

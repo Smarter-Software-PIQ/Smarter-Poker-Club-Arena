@@ -119,6 +119,8 @@ const READS = [
   'cp',
   'stat',
   'lstat',
+  'access',
+  'realpath',
 ] as const;
 watch(fs, [...READS, ...READS.map((name) => `${name}Sync`), 'createReadStream', 'existsSync']);
 watch(fs.promises, READS);
