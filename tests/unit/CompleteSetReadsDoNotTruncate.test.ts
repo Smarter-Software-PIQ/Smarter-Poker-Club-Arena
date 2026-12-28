@@ -106,8 +106,10 @@ describe('complete-set reads page instead of capping', () => {
        pin now guards is that the join is really there and the capped scan
        cannot come back. */
     const src = code(read('src/pages/tournament/TournamentResultsPage.tsx'));
-    expect(src).toMatch(/tournament_players!inner\(user_id\)/);
-    expect(src).toMatch(/eq\('tournament_players\.user_id', user\.id\)/);
+    expect(src).toContain(".from('tournament_players')");
+    expect(src).toContain('tournament:tournaments!tournament_players_tournament_id_fkey!inner(');
+    expect(src).toContain(".eq('user_id', user.id)");
+    expect(src).toContain(".eq('tournament.status', 'COMPLETED')");
     expect(src).not.toMatch(/\.limit\(5000\)/);
   });
 });

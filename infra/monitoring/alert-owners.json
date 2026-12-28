@@ -1101,6 +1101,17 @@
       "verificationCommand": "npx vitest run server/src/engine/horseDecision/aFallbackSaysWhichPathRejectedIt.law.test.ts",
       "incidentClass": "horse_brain"
     },
+    "HorseBrainSolverStoreEmpty": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/observability/horseSolverStoreRows.ts",
+        "server/src/services/GtoChartLoader.ts",
+        "server/src/services/AdaptiveRefreshLoop.ts",
+        "infra/monitoring/alert-rules.yml"
+      ],
+      "verificationCommand": "npx vitest run server/src/observability/anEmptySolverStoreIsSeen.law.test.ts",
+      "incidentClass": "horse_brain"
+    },
     "HorseBrainDecisionRecordsLost": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
