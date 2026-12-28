@@ -58,9 +58,9 @@ BEGIN
                WHERE (e->>'active')::boolean AND e->'config'->>'type' = 'satellite'
                  AND e->'days_of_week' = '[0,1,2,3,4,5,6]'::jsonb
                GROUP BY 1) f)
-       IS DISTINCT FROM '{"Nightly 35K (NLH)": 12, "Sunday 200 Deep Stack": 4, "100 Chip Mystery Bounty (NLH)": 12}'::jsonb
+       IS DISTINCT FROM '{"Nightly 35K (NLH)": 12, "Sunday 200 Deep Stack": 2, "100 Chip Mystery Bounty (NLH)": 12}'::jsonb
      OR (SELECT count(*) FROM jsonb_array_elements(v_catalog) e
-          WHERE (e->>'active')::boolean AND (e->'config'->>'type' = 'satellite' OR e->>'name' ILIKE '%satellite%')) <> 8
+          WHERE (e->>'active')::boolean AND (e->'config'->>'type' = 'satellite' OR e->>'name' ILIKE '%satellite%')) <> 6
      OR (SELECT count(*) FROM jsonb_array_elements(v_catalog) e
           WHERE (e->>'active')::boolean
             AND e->>'id' IN ('f54d66e4-4129-4bf1-8f0e-b267e4e08dfa', 'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4')) <> 2 THEN
