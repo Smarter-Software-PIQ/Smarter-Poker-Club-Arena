@@ -25,6 +25,11 @@
  */
 
 import type { HorseDecisionBranch, HorseDecisionStep } from './HorseDecisionBranch.js';
+import {
+  READ_PRICE_CHANGED_RECEIPT,
+  overturnsAReadPrice,
+  undoesTheAnswer,
+} from './HorseStepOrder.js';
 
 const fires = new Map<string, number>();
 let enabled = false;
@@ -91,6 +96,8 @@ export interface DecisionBranchNote {
   /** the rules after that exit that replaced the action or its size, in order */
   steps: Array<{ step: string; before: string; after: string }>;
 }
+/** The last rule that changed each open decision's action or size (kept past DECISION_STEPS_MAX; never stored). */
+const lastStepOf = new WeakMap<DecisionBranchNote, string>();
 /** Bounds one decision's steps. */
 export const DECISION_STEPS_MAX = 8;
 const emptyBranchNote = (): DecisionBranchNote => ({
@@ -560,12 +567,26 @@ export function namedStep<
   const word = actionWord(before);
   const amount = amountOf(before);
   const after = run(before);
-  if (
-    note.steps.length < DECISION_STEPS_MAX &&
-    (actionWord(after) !== word || amountOf(after) !== amount)
-  )
-    note.steps.push({ step, before: word, after: actionWord(after) });
+  if (actionWord(after) !== word || amountOf(after) !== amount) {
+    // THE ORDER OF PRICES (gate28, HorseStepOrder.ts): count a rule outside the read-priced set changing a decision
+    // whose last change was a price on the opponent's own record. Counting only; `after` is returned as it came.
+    if (undoesTheAnswer(word, actionWord(after)) && overturnsAReadPrice(lastStepOf.get(note), step))
+      noteFire(READ_PRICE_CHANGED_RECEIPT);
+    lastStepOf.set(note, step);
+    if (note.steps.length < DECISION_STEPS_MAX)
+      note.steps.push({ step, before: word, after: actionWord(after) });
+  }
   return after;
+}
+
+/**
+ * THE ORDER OF PRICES in the wager rules (gate3, 2026-12-28; HorseStepOrder.LATER_WAGER_STAGES): those rules run through
+ * HorseLogic.receiptWagerRuleStage, not namedStep. The same count for them. Counting only.
+ */
+export function noteStageOverReadPrice(stage: string, before: string, after: string): void {
+  if (!enabled || decisionBranch === null || !undoesTheAnswer(before, after)) return;
+  if (overturnsAReadPrice(lastStepOf.get(decisionBranch), stage))
+    noteFire(READ_PRICE_CHANGED_RECEIPT);
 }
 
 /** The equity estimate the open decision works from and where it came from; it clears the later numbers. */

@@ -190,6 +190,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
         bet: p.bet,
         is_folded: p.is_folded,
         is_all_in: p.is_all_in,
+        is_disconnected: this.isSeatPublishedDisconnected(p.user_id),
         position: p.position,
         // Bible V8 §6.15: Only show cards if table allows AND it's showdown
         // SHOWDOWN SYSTEM 2026-08-25: mucked hands stay private from
@@ -323,6 +324,9 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
    */
   public refreshHudSnapshotBroadcast(): void {
     if (!this.tableInfo || !this.hub) return;
+    if (typeof this.syncHorseSimulatedBreakState === 'function') {
+      this.syncHorseSimulatedBreakState();
+    }
     if (typeof this.hub.hasSubscribers === 'function' && !this.hub.hasSubscribers(this.tableId)) {
       return;
     }
@@ -748,6 +752,18 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
    */
   protected publishIdleState(): void {
     if (!this.hub || !this.tableInfo) return;
+    if (!this.handController && this.running && this.horseSimulatedPresence) {
+      if (typeof this.isTournamentTable === 'function' && this.isTournamentTable()) {
+        if (
+          this.horseSimulatedPresence.isBreakActive() &&
+          typeof this.syncHorseSimulatedBreakState === 'function'
+        ) {
+          this.syncHorseSimulatedBreakState();
+        }
+      } else if (typeof this.eligibleSimulatedBreakHorseIds === 'function') {
+        this.horseSimulatedPresence.onCashTableIdle(this.eligibleSimulatedBreakHorseIds());
+      }
+    }
     const buildIdlePayload = (): Record<string, unknown> | null => {
       if (!this.tableInfo) return null;
       const payload = {

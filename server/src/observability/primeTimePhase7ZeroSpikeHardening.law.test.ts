@@ -775,10 +775,18 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
       batchMaxRows: 32,
     });
 
-    // Item #17: Phase 15 ledger classifies live ante-boosted cash shadow spots ('PLO5 1/2 Madness')
-    // and Phase-13-owned multiboard bomb pots as 'reference' while keeping genuine outside_domain misses intact
+    // Item #17: Phase 15 ledger classifies live ante-boosted cash spots ('PLO5 1/2 Madness')
+    // and Phase-13-owned multiboard bomb pots as 'reference' while keeping genuine outside_domain misses intact.
+    // 2026-12-27: as shipped the depth clause asked for mode 'shadow', which a production cash table
+    // (mode 'candidate') never has, so it matched nothing. What decides it is the dealt seat count: a pack
+    // can only act at a table dealt two seats (aDepthRefusalAtAFullTableIsTheBrainsOwnDecision.law.test.ts,
+    // whose inputs come from the real packs). The fixtures below state the seats they are dealt.
+    const seatsDealt = (n: number) => ({
+      players: Array.from({ length: n }, (_, i) => ({ seat: i + 1 })),
+      dealtSeatIds: Array.from({ length: n }, (_, i) => i + 1),
+    });
     const madnessLedger = classifyHorsePolicyDecision(
-      { gameVariant: 'plo5', gameMode: 'cash', ante: 2 },
+      { gameVariant: 'plo5', gameMode: 'cash', ante: 2, ...seatsDealt(6) },
       {
         action: 'call',
         amount: 4,
@@ -816,10 +824,11 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
     );
     expect(multiboardLedger.outcome).toBe('reference');
 
-    // ante === 0 deep cash without multiboard and bare outside_domain fixtures still report 'outside_domain'
-    const noAnteDeepLedger = classifyHorsePolicyDecision(
-      { gameVariant: 'plo5', gameMode: 'cash', ante: 0 },
-      {
+    // A depth refusal at a table dealt two seats, or on a state that does not say how many seats were
+    // dealt, and bare outside_domain fixtures still report 'outside_domain'. The same refusal at a table
+    // dealt more than two seats is 'reference' in the mode cash really runs (candidate), ante or no ante.
+    const depthRefusal = (mode: 'shadow' | 'candidate') =>
+      ({
         action: 'call',
         amount: 4,
         thinkTime: 0,
@@ -828,13 +837,23 @@ describe('Phase 7 Prime-Time (7:45-10:30 PM CST) Zero-Spike Hardening Laws', () 
           variant: 'plo5',
           owner: 'phase11',
           packVersion: 'omaha-variant-pack-v1',
-          mode: 'shadow',
+          mode,
           outcome: 'outside_domain',
           reason: 'depth_or_ante_outside_pack',
         },
-      } as never
-    );
-    expect(noAnteDeepLedger.outcome).toBe('outside_domain');
+      }) as never;
+    const plo5Cash = { gameVariant: 'plo5', gameMode: 'cash', ante: 0 };
+    for (const mode of ['shadow', 'candidate'] as const) {
+      expect(
+        classifyHorsePolicyDecision({ ...plo5Cash, ...seatsDealt(2) }, depthRefusal(mode)).outcome
+      ).toBe('outside_domain');
+      expect(classifyHorsePolicyDecision(plo5Cash, depthRefusal(mode)).outcome).toBe(
+        'outside_domain'
+      );
+      expect(
+        classifyHorsePolicyDecision({ ...plo5Cash, ...seatsDealt(6) }, depthRefusal(mode)).outcome
+      ).toBe('reference');
+    }
     expect(
       classifyHorsePolicyDecision({ gameVariant: 'plo8', gameMode: 'cash' }, {
         action: 'check',

@@ -24,13 +24,35 @@
  * (The nightly verification runs in the engine: OpponentHudStore.reconcileDay, which compares each profile's day
  * list and day sum with hand_history, alerts on any difference and never writes a count.)
  * A stored row with more hands than the rebuild read is KEPT, always (OpponentHudBackfillPlan; no --force).
+ * A rebuild without --sections is REFUSED while any row it would replace holds hands filed by situation (2026-12-28).
  * Operators only. Never prints a card (there is none in the input).
+ *
+ * --merge-sections (2026-12-27, shared memory swarm): THE SAFE BACKFILL OF THE SHARED RECORD'S SECTIONS. It adds each
+ * player's OLDER hands to the by-situation sections (`orec`) of his STORED row and changes nothing else: no row is
+ * replaced whole, no population row and no sync point is written, hands / watermark / counters are written back as
+ * read (engine/opponentHud/OpponentHudProfile.ts, planSectionsMergeRow). Order of work: (1) every stored row's revision and
+ * `since` mark is read; (2) the hands are paged (all four families, fn_opponent_hud_hands_page_v3) and each hand is
+ * applied, by the engine's own writer, to a scratch profile of every dealt player who HAS a stored row and whose
+ * mark is later than the hand (no mark: every hand); (3) with --apply each scratch is merged into the row as it is
+ * stored NOW, by compare-and-swap on the row revision, at most 25 rows a call, paced. A refused or moved row is
+ * left for the next run; a run that is stopped loses nothing; a second run adds nothing to a row already merged.
+ *   npx tsx server/scripts/opponent-hud-build.ts --from-db --merge-sections --dry-run --out FILE
+ *   npx tsx server/scripts/opponent-hud-build.ts --from-db --merge-sections --apply [--max-rows N]
+ *   npx tsx server/scripts/opponent-hud-build.ts --from-jsonl HANDS --stored-jsonl ROWS --merge-sections --dry-run
+ * It refuses to start between 6:45 PM and 10:30 PM Central, and a run still reading at 6:45 PM stops (live play).
+ * With --family F it reads and merges that game alone (plo6 is the smallest: the first bite on a live database).
  */
 import { readFileSync, writeFileSync, createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { backfillPopulationRows } from '../src/engine/opponentHud/OpponentHudBackfillPlan.js';
 import {
+  handIsOlderThanSections,
+  planSectionsMergeRow,
+  storedRecordHandsFiled,
+  storedSectionsSince,
+  type SectionsMergeStoredRow,
   HUD_FAMILIES,
+  HUD_STORE_FAMILIES,
   HUD_STATS,
   applyHudHandToProfiles,
   emptyHudProfile,
@@ -40,13 +62,14 @@ import {
   type HudFamily,
   type HudHandRecord,
   type OpponentHudProfile,
+  extractHandDeltas,
+  setOpponentRecordSections,
 } from '../src/engine/opponentHud/OpponentHudProfile.js';
 import {
   fitHudPriors,
   hudStakeBand,
   type HudPopulation,
 } from '../src/engine/opponentHud/OpponentHud.js';
-import { extractHandDeltas } from '../src/engine/opponentHud/OpponentHudProfile.js';
 import {
   HUD_BACKFILL_DEFAULT_CONCURRENCY,
   HUD_BACKFILL_DEFAULT_WINDOW_HOURS,
@@ -60,6 +83,16 @@ import {
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(n);
+/**
+ * --sections (2026-12-27, shm-store): build each profile WITH its one-record sections (`orec`), as the engine's store
+ * writes them since that date. Without it the build is exactly what it was. The sections need each hand's speed, which
+ * the first page function does not return: with --sections the three-family read uses fn_opponent_hud_hands_page_v2.
+ */
+/** --merge-sections: add older hands to the sections of the stored rows only (see the header) */
+const MERGE = args.includes('--merge-sections');
+const SECTIONS = args.includes('--sections') || MERGE;
+setOpponentRecordSections(SECTIONS);
+if (MERGE && args.includes('--force')) throw new Error('--merge-sections takes no --force');
 const opt = (n: string) => {
   const i = args.indexOf(n);
   return i >= 0 ? args[i + 1] : undefined;
@@ -72,9 +105,14 @@ const ONE_FAMILY: HudFamily | null = (() => {
   if (!isHudStoreFamily(f)) throw new Error(`--family ${f}: not a family the store keeps`);
   return f;
 })();
-const FAMILIES: readonly HudFamily[] = ONE_FAMILY ? [ONE_FAMILY] : HUD_FAMILIES;
+const FAMILIES: readonly HudFamily[] = ONE_FAMILY
+  ? [ONE_FAMILY]
+  : MERGE
+    ? HUD_STORE_FAMILIES
+    : HUD_FAMILIES;
 /** the row parser of this run: one family through the store's parser, or the three through the decision parser */
 function recordOf(row: unknown): HudHandRecord | string {
+  if (MERGE && !ONE_FAMILY) return storeHandRecordFromRow(row);
   if (!ONE_FAMILY) return handRecordFromRow(row);
   const rec = storeHandRecordFromRow(row);
   return typeof rec !== 'string' && rec.family !== ONE_FAMILY ? 'other_family' : rec;
@@ -88,7 +126,9 @@ const pageCall = (args: {
 }): [string, Record<string, unknown>] =>
   ONE_FAMILY
     ? ['fn_opponent_hud_hands_page_v3', { ...args, p_family: ONE_FAMILY }]
-    : ['fn_opponent_hud_hands_page', args];
+    : MERGE
+      ? ['fn_opponent_hud_hands_page_v3', { ...args, p_family: null }]
+      : [SECTIONS ? 'fn_opponent_hud_hands_page_v2' : 'fn_opponent_hud_hands_page', args];
 
 const profiles = new Map<string, OpponentHudProfile>();
 const refusals = new Map<string, number>();
@@ -98,6 +138,12 @@ let hands = 0;
 let lastHandAt = -1;
 const t0 = Date.now();
 
+/** --merge-sections: every stored row's revision and `since` mark, read before the hands (key `${family}|${user}`) */
+const storedMarks = new Map<string, { since: number | null }>();
+/** --merge-sections: the newest hand time applied to each scratch profile */
+const olderMaxAt = new Map<string, number>();
+let olderPlayerHands = 0;
+
 function takeRecord(rec: HudHandRecord | string): void {
   if (typeof rec === 'string') {
     refusals.set(rec, (refusals.get(rec) ?? 0) + 1);
@@ -105,6 +151,27 @@ function takeRecord(rec: HudHandRecord | string): void {
   }
   hands += 1;
   if (rec.at > lastHandAt) lastHandAt = rec.at;
+  if (MERGE) {
+    // only a player who has a stored row, and only his hands before that row's mark
+    const res = applyHudHandToProfiles(rec, (user) => {
+      const k = `${rec.family}|${user}`;
+      const mark = storedMarks.get(k);
+      if (!mark || !handIsOlderThanSections(rec.at, mark.since)) return undefined;
+      let p = profiles.get(k);
+      if (!p) {
+        p = emptyHudProfile(user, rec.family);
+        profiles.set(k, p);
+      }
+      return p;
+    });
+    for (const [user, refusal] of res) {
+      if (refusal !== null) continue;
+      const k = `${rec.family}|${user}`;
+      olderPlayerHands += 1;
+      if (rec.at > (olderMaxAt.get(k) ?? -1)) olderMaxAt.set(k, rec.at);
+    }
+    return;
+  }
   // pooled counts per family and stake band: the stake priors of a new opponent
   // a tournament big blind is chips, not a stake: no stake band
   const band = rec.tournament ? null : hudStakeBand(rec.bb);
@@ -218,6 +285,12 @@ async function fromDb(since: string, until: string): Promise<void> {
     limit: HUD_BACKFILL_PAGE_LIMIT,
     pacer,
     fetchPage: async ({ afterAt, afterId, until: u, limit }) => {
+      // a merge run reads for hours: one that is still reading when the evening begins stops itself (nothing is written
+      // before the reading ends, so nothing is lost)
+      if (MERGE && inEvening() && !flag('--allow-evening'))
+        throw new Error(
+          'stopped while reading: 6:45 PM to 10:30 PM Central is live play; start it earlier in the day'
+        );
       const [fn, fnArgs] = pageCall({
         p_after_at: afterAt,
         p_after_id: afterId,
@@ -273,11 +346,31 @@ function summary() {
       stakes,
     };
   }
+  // --sections: how many profiles hold a by-situation section, and what the sections weigh (the dry run's check:
+  // 0 with --sections means the hands page did not carry each hand's speed)
+  const withSections: Record<string, number> = {};
+  const sectionSizes: number[] = [];
+  for (const p of profiles.values())
+    if (p.orec && Object.keys(p.orec.ctx).length) {
+      withSections[p.family] = (withSections[p.family] ?? 0) + 1;
+      sectionSizes.push(JSON.stringify(p.orec).length);
+    }
+  sectionSizes.sort((a, b) => a - b);
+  const sq = (f: number) =>
+    sectionSizes[Math.min(sectionSizes.length - 1, Math.floor(f * sectionSizes.length))] ?? 0;
   return {
     hands,
     refusals: Object.fromEntries(refusals),
     profiles: profiles.size,
     byFamily,
+    sections: SECTIONS,
+    withSections,
+    sectionBytes: {
+      p50: sq(0.5),
+      p90: sq(0.9),
+      p99: sq(0.99),
+      max: sectionSizes[sectionSizes.length - 1] ?? 0,
+    },
     profileBytes: { p50: q(0.5), p90: q(0.9), p99: q(0.99), max: sizes[sizes.length - 1] ?? 0 },
     statsRegistered: HUD_STATS.length,
     ms: Date.now() - t0,
@@ -285,8 +378,218 @@ function summary() {
   };
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// --merge-sections: the stored rows' marks, then the merge of each scratch profile into its stored row
+// ---------------------------------------------------------------------------------------------------------------
+const NOT_A_PLAYER = new Set(['*', '#sync']);
+/** --stored-jsonl FILE: the stored rows from a file (offline proof); otherwise from the database */
+let storedFile: SectionsMergeStoredRow[] | null = null;
+function storedFromFile(): SectionsMergeStoredRow[] {
+  if (storedFile) return storedFile;
+  const file = opt('--stored-jsonl');
+  if (!file) throw new Error('--stored-jsonl FILE');
+  storedFile = readFileSync(file, 'utf8')
+    .split('\n')
+    .filter((l) => l.trim())
+    .map((l) => JSON.parse(l) as SectionsMergeStoredRow);
+  return storedFile;
+}
+const offlineStored = () => opt('--stored-jsonl') !== undefined;
+
+/** Every stored row's `since` mark, read before any hand (100 rows a page, paced). */
+async function loadStoredMarks(): Promise<void> {
+  if (offlineStored()) {
+    for (const r of storedFromFile())
+      if (!NOT_A_PLAYER.has(r.user_id))
+        storedMarks.set(`${r.family}|${r.user_id}`, { since: storedSectionsSince(r.profile) });
+    return;
+  }
+  const client = await db();
+  for (const fam of FAMILIES) {
+    let after: string | null = null;
+    for (;;) {
+      const page = await withTransientBackfillRetry(
+        async () => {
+          const { data, error } = await paced(() =>
+            client.rpc('fn_opponent_hud_profiles_recent', {
+              p_family: fam,
+              p_since: '1970-01-01T00:00:00Z',
+              p_after_user: after,
+              p_limit: 100,
+            })
+          );
+          if (error) throw new Error(`stored rows read failed: ${error.message}`);
+          return (data ?? []) as SectionsMergeStoredRow[];
+        },
+        {
+          onRetry: ({ attempt, delayMs, message }) =>
+            process.stderr.write(
+              `stored rows retry #${attempt} (${fam}, wait ${delayMs}ms): ${message}\n`
+            ),
+        }
+      );
+      for (const r of page)
+        if (!NOT_A_PLAYER.has(r.user_id))
+          storedMarks.set(`${fam}|${r.user_id}`, { since: storedSectionsSince(r.profile) });
+      if (page.length < 100) break;
+      after = page[page.length - 1]!.user_id;
+    }
+  }
+}
+
+async function readStoredRows(fam: HudFamily, users: string[]): Promise<SectionsMergeStoredRow[]> {
+  if (offlineStored()) {
+    const want = new Set(users);
+    return storedFromFile().filter((r) => r.family === fam && want.has(r.user_id));
+  }
+  const client = await db();
+  return withTransientBackfillRetry(
+    async () => {
+      const { data, error } = await paced(() =>
+        client.rpc('fn_opponent_hud_profiles_read', { p_user_ids: users, p_family: fam })
+      );
+      if (error) throw new Error(`read failed: ${error.message}`);
+      return (data ?? []) as SectionsMergeStoredRow[];
+    },
+    {
+      onRetry: ({ attempt, delayMs, message }) =>
+        process.stderr.write(
+          `stored read retry #${attempt} (${fam}, wait ${delayMs}ms): ${message}\n`
+        ),
+    }
+  );
+}
+
+/** Central wall-clock minutes of the day (the evening guard's clock). */
+function centralMinutes(at = new Date()): number {
+  const [h, m] = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Chicago',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+    .format(at)
+    .split(':')
+    .map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+const inEvening = (): boolean => {
+  const t = centralMinutes();
+  return t >= 18 * 60 + 45 && t < 22 * 60 + 30;
+};
+
+async function mergeSections(apply: boolean): Promise<void> {
+  const maxRows = Math.max(1, Math.floor(Number(opt('--max-rows') ?? 1e9) || 1e9));
+  const skipped: Record<string, number> = {};
+  const gained: number[] = [];
+  let planned = 0;
+  let written = 0;
+  let refused = 0;
+  let calls = 0;
+  let maxCallBytes = 0;
+  const client = apply ? await db() : null;
+  outer: for (const fam of FAMILIES) {
+    const users = [...profiles.values()]
+      .filter((p) => p.family === fam)
+      .map((p) => p.user)
+      .sort();
+    for (let i = 0; i < users.length; i += 50) {
+      if (apply && !offlineStored() && inEvening() && !flag('--allow-evening')) {
+        console.log('STOPPED: the evening guard (6:45 PM to 10:30 PM Central); run again later');
+        break outer;
+      }
+      const chunk = users.slice(i, i + 50);
+      const stored = new Map((await readStoredRows(fam, chunk)).map((r) => [r.user_id, r]));
+      const rows: object[] = [];
+      for (const user of chunk) {
+        const k = `${fam}|${user}`;
+        const outcome = planSectionsMergeRow(
+          stored.get(user),
+          profiles.get(k)!,
+          olderMaxAt.get(k) ?? -1
+        );
+        if ('skip' in outcome) {
+          skipped[outcome.skip] = (skipped[outcome.skip] ?? 0) + 1;
+          continue;
+        }
+        planned += 1;
+        const before = JSON.stringify(
+          (stored.get(user)!.profile as { orec?: unknown }).orec ?? null
+        ).length;
+        gained.push(JSON.stringify(outcome.write.profile.orec ?? null).length - before);
+        rows.push(outcome.write);
+      }
+      if (!apply || !client) continue;
+      // written straight after the read, so the compare-and-swap window is one chunk long
+      for (let j = 0; j < rows.length; ) {
+        const batch: object[] = [];
+        let bytes = 0;
+        while (j < rows.length && batch.length < 25) {
+          const size = Buffer.byteLength(JSON.stringify(rows[j]));
+          if (batch.length && bytes + size > 1_500_000) break;
+          batch.push(rows[j++]);
+          bytes += size;
+        }
+        const refusedKeys = await withTransientBackfillRetry(
+          async () => {
+            const { data, error } = await paced(() =>
+              client.rpc('fn_opponent_hud_profiles_upsert', { p_rows: batch })
+            );
+            if (error) throw new Error(`merge upsert failed: ${error.message}`);
+            return (data ?? []) as string[];
+          },
+          {
+            onRetry: ({ attempt, delayMs, message }) =>
+              process.stderr.write(
+                `merge upsert retry #${attempt} (wait ${delayMs}ms): ${message}\n`
+              ),
+          }
+        );
+        refused += refusedKeys.length;
+        written += batch.length - refusedKeys.length;
+        calls += 1;
+        maxCallBytes = Math.max(maxCallBytes, bytes);
+        if (written >= maxRows) {
+          console.log(`STOPPED at --max-rows ${maxRows}; run again for the rest`);
+          break outer;
+        }
+      }
+    }
+  }
+  gained.sort((a, b) => a - b);
+  const gq = (f: number) => gained[Math.min(gained.length - 1, Math.floor(f * gained.length))] ?? 0;
+  console.log(
+    JSON.stringify({
+      mergeSections: apply ? 'apply' : 'dry-run',
+      storedRows: storedMarks.size,
+      storedRowsWithAMark: [...storedMarks.values()].filter((m) => m.since !== null).length,
+      olderPlayerHandsFiled: olderPlayerHands,
+      rowsWithOlderHands: profiles.size,
+      rowsToMerge: planned,
+      skipped,
+      sectionBytesGained: {
+        p50: gq(0.5),
+        p90: gq(0.9),
+        max: gained[gained.length - 1] ?? 0,
+        total: gained.reduce((a, b) => a + b, 0),
+      },
+      ...(apply
+        ? { written, refusedLeftForTheNextRun: refused, saveCalls: calls, maxCallBytes }
+        : {}),
+    })
+  );
+}
+
 async function main(): Promise<void> {
   const jsonl = opt('--from-jsonl');
+  if (MERGE) {
+    if (!jsonl && inEvening() && !flag('--allow-evening'))
+      throw new Error(
+        'refused: 6:45 PM to 10:30 PM Central (the evening guard cancels hand-history reads)'
+      );
+    await loadStoredMarks();
+    process.stderr.write(`merge: ${storedMarks.size} stored rows read for their marks\n`);
+  }
   if (jsonl) await fromJsonl(jsonl);
   let since = opt('--since');
   let firstRetainedMs: number | null = null;
@@ -296,7 +599,7 @@ async function main(): Promise<void> {
     console.log(
       `first retained ${ONE_FAMILY ?? 'PLO4/PLO5'} hand ${firstRetainedMs === null ? 'none' : new Date(firstRetainedMs).toISOString()}; since ${since}`
     );
-    if (flag('--apply')) {
+    if (flag('--apply') && !MERGE) {
       const pre = planOpponentHudBackfill({
         profiles: [],
         storedHands: new Map(),
@@ -324,11 +627,16 @@ async function main(): Promise<void> {
       stakeBands: Object.keys(s.priors[ONE_FAMILY ?? 'plo5']?.stakes ?? {}),
     })
   );
+  if (MERGE) {
+    await mergeSections(flag('--apply'));
+    return;
+  }
   if (flag('--apply')) {
     const client = await db();
     // A stored profile with MORE hands than this rebuild holds hands the rebuild did not read: it is KEPT, always
     // (OpponentHudBackfillPlan, decided on the actual retained rows; no override). Every other row is rebuilt.
     const storedHands = new Map<string, number>();
+    const storedWithSections = new Set<string>();
     for (const fam of FAMILIES) {
       const users = [...profiles.values()].filter((p) => p.family === fam).map((p) => p.user);
       for (let i = 0; i < users.length; i += 50) {
@@ -339,7 +647,7 @@ async function main(): Promise<void> {
               p_family: fam,
             });
             if (error) throw new Error(`read failed: ${error.message}`);
-            return (data ?? []) as { user_id: string; hands: number }[];
+            return (data ?? []) as { user_id: string; hands: number; profile?: unknown }[];
           },
           {
             onRetry: ({ attempt, delayMs, message }) =>
@@ -348,7 +656,10 @@ async function main(): Promise<void> {
               ),
           }
         );
-        for (const r of rowsRead) storedHands.set(`${fam}|${r.user_id}`, Number(r.hands));
+        for (const r of rowsRead) {
+          storedHands.set(`${fam}|${r.user_id}`, Number(r.hands));
+          if (storedRecordHandsFiled(r.profile) > 0) storedWithSections.add(`${fam}|${r.user_id}`);
+        }
       }
     }
     const plan = planOpponentHudBackfill({
@@ -357,6 +668,8 @@ async function main(): Promise<void> {
       sinceMs: Date.parse(since ?? ''),
       firstRetainedMs,
       forceRequested: flag('--force'),
+      storedWithSections,
+      rebuildsSections: SECTIONS,
     });
     if (!plan.ok) throw new Error(`refused: ${plan.refusal}`);
     const kept = plan.kept.length;

@@ -30,7 +30,7 @@ import {
   pairedBoardFoldPrice,
   pairedFoldBeatenShare,
 } from './HorseOmahaPairedBoardFoldPrice.js';
-import { ploPairedBoardMustFold } from './HorsePloPairedBoardFold.js';
+import { ploPairedBoardMustFold, pairedBoardCallablePrice } from './HorsePloPairedBoardFold.js';
 import { scoreOmahaHiPartial } from './HorseEval.js';
 import { RANKS, SUITS } from './PokerEngine.js';
 import type { Card } from '../types.js';
@@ -86,10 +86,27 @@ const optionReceipts = (r: Record<string, number>) =>
     .filter((k) => k.startsWith(PFX))
     .sort();
 
+/** The recorded node with chips taken from the pot until the Horse's last chips are offered at this price. */
+function atPrice(fx: unknown, price: number): unknown {
+  const f = structuredClone(fx) as ComplaintFixture;
+  const st = stateAt(f, horseNodes(f).find((n) => n.ord === f.forbidden[0].ord)!);
+  const c = pairedBoardCallablePrice({
+    hero: st.hero,
+    players: st.gs.players ?? [],
+    toCall: Number(st.gs.toCall),
+    pot: st.gs.pot,
+  });
+  const node = f.actions.find((a) => a.ord === f.forbidden[0].ord)!;
+  (node.publicNode as { pot: number }).pot -= c.pot - (c.call / price - c.call);
+  return f;
+}
 const CALLS: [string, unknown][] = [
   ['9c022384 PLO4 cash flop, trips', CALL_FX],
   ['36e98223 PLO4 tournament turn, a straight', TRN_FX],
-  ['fa2ca98e PLO6 cash turn, trips for the last of a stack', PLO6_FX],
+  [
+    'fa2ca98e PLO6 cash turn, trips for the last of a stack, the pot cut to a price of 0.16',
+    atPrice(PLO6_FX, 0.16),
+  ],
 ];
 const FOLDS: [string, unknown, string, string][] = [
   ['9ed18a7a PLO4 cash turn, trips under the price', FOLD_FX, 'priced_fold', 'fold'],
@@ -127,6 +144,19 @@ describe('LAW: the PLO paired-board fold is priced (omahaPairedBoardFoldIsPriced
     },
     300_000
   );
+
+  // 2026-12-28: as recorded (its last chips at a price under 0.15) the paired-board rule itself leaves this call to the
+  // brain, so this option has nothing left to decide there: on or off, the call stands.
+  it('real node fa2ca98e PLO6 cash turn as recorded: the fold does not run, with the option on or off', () => {
+    const st = spotOf(PLO6_FX);
+    const p = profileOf(PLO6_FX);
+    expect(mustFold(st)).toBe(false);
+    const a = replayAt(st, p, SEEDS, BASE);
+    const b = replayAt(st, p, SEEDS, ON);
+    expect((a.kinds.call ?? 0) + (a.kinds.jam ?? 0)).toBe(SEEDS.length);
+    expect(b.decisions).toEqual(a.decisions);
+    expect(optionReceipts(b.receipts)).toEqual([]);
+  }, 300_000);
 
   it.each(FOLDS)(
     'real node %s: the fold runs, and it carries the receipt of its price',

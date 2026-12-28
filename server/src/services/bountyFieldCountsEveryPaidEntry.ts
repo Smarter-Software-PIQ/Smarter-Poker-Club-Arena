@@ -166,3 +166,42 @@ export function projectedMissingEntrants(p: {
   const worth = 1 + rebuysEach + (p.addOnAhead ? EXPECTED_ADDONS_PER_ENTRANT : 0);
   return Math.min(missing, Math.ceil(short / worth));
 }
+
+/* ── THE OPENING FIELD COUNTS THE SEATS ALREADY WON (owner 2026-12-23, 12-27)
+   "just keep it under 55k in the future", on the 40K Mystery Bounty. Since
+   December 27 horses buy in directly alongside the satellite winners instead of
+   behind them. Winners alone have been 130 to 181 of its opening field, so 48
+   more on a heavy rebuy night would end above 55,000 before anybody enters late.
+   A winner's seat is his and is never refused; the direct buy-ins give way. */
+/** The owner's 55,000 on 40,000 guaranteed, for any guaranteed bounty MTT. */
+export const POOL_CEILING_PER_GUARANTEE = 55_000 / 40_000;
+/** The heaviest night measured (December 25, 2026): rebuys an entrant, share still in at the break. */
+export const HEAVIEST_REBUYS_PER_ENTRANT = 1.12;
+export const HEAVIEST_LIVE_SHARE_AT_BREAK = 0.77;
+/** The largest opening field that owes nothing to a guarantee (mttPrestartPlan: 32 to 48). */
+export const ORDINARY_OPENING_FIELD = 48;
+/** Late arrivals the event takes even once it is covered (13 to 20 measured). */
+export const LATE_ARRIVALS_ONCE_COVERED = 20;
+
+/**
+ * Direct horse buy-ins the opening field may hold beside the satellite winners.
+ * Only ever lowers `normalGoal`, never below 1. An event whose whole ceiling is
+ * smaller than an ordinary opening field keeps it: its guarantee was never what
+ * sized the field.
+ */
+export function openingDirectGoal(p: {
+  normalGoal: number;
+  guarantee: number;
+  entryAmount: number;
+  satelliteQualifiers: number;
+  addOnRate: number;
+}): number {
+  const { normalGoal, guarantee, entryAmount, addOnRate } = p;
+  if (!(guarantee > 0) || !(entryAmount > 0) || !(addOnRate >= 0)) return normalGoal;
+  const paidEntries = (guarantee * POOL_CEILING_PER_GUARANTEE) / entryAmount;
+  const worth = 1 + HEAVIEST_REBUYS_PER_ENTRANT + HEAVIEST_LIVE_SHARE_AT_BREAK * addOnRate;
+  const opening = Math.floor(paidEntries / worth) - LATE_ARRIVALS_ONCE_COVERED;
+  if (opening < ORDINARY_OPENING_FIELD) return normalGoal;
+  const winners = Math.max(0, Math.floor(Number(p.satelliteQualifiers) || 0));
+  return Math.max(1, Math.min(normalGoal, opening - winners));
+}

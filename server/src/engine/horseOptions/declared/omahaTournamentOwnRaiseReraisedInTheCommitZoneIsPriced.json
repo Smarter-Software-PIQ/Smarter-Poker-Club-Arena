@@ -17,6 +17,12 @@
         "consumer": "HorseLogic.decide omahaCommitZoneReraisePrice (omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced)",
         "note": "per-hand rule receipt: the priced answer differs from the fixed bar's (before: the bar's raise or fold, after: the priced fold, call or raise); fires exactly on every changed decision",
         "since": "Hold'em Strategy"
+      },
+      {
+        "key": "omaha_commit_zone_reraise_price_error",
+        "consumer": "HorseOmahaCommitZoneReraisePrice.omahaCommitZoneReraisePrice (omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced)",
+        "note": "an engine error inside the price: reported under the rule's name and counted here; the zone's bar decided that hand. Any count above 0 is the rollback rule P3 (d) of the option's bars",
+        "since": "Hold'em Strategy"
       }
     ]
   },
@@ -31,6 +37,11 @@
     "price": "realization x equity x (pot + call) - call, less the tournament survival premium of the zone's bar and, out of position, one tenth of the pot; the pot re-raise only when it is worth at least the call; continue only above zero"
   },
   "omahaReferenceRuleBasis": {
+    "omaha_commit_zone_reraise_price_error": {
+      "kind": "exempt",
+      "exemption": "scope",
+      "why": "not a rule site: it decides no hand. It counts a decision the price could not answer because of an engine error; the commitment zone's own bar, which has its own basis, decided that hand"
+    },
     "omaha_commit_zone_reraise_priced_changed": {
       "kind": "priced",
       "range": "the top of Omaha hands the re-raiser's re-raise rate implies (omahaPreflopDefenceRangeWidth): his own public rate through the opponent memory, the population mean of the table size without one; no label of who he is is read",

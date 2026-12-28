@@ -15,6 +15,7 @@ import {
   HORSE_DECISION_RECORD_FIELD_PRESENCE,
   horseDecisionRecordEntry,
 } from '../engine/HorseDecisionRecord.js';
+import { RECORD_FIELDS } from '../engine/opponentRecord/OpponentRecordSections.js';
 import {
   opponentKnowledgeHeldBySeat,
   setOpponentHudStoreForTest,
@@ -114,6 +115,40 @@ describe('the decision record says what the platform held on each live opponent'
       },
     } as unknown as OpponentHudStore);
     expect(opponentKnowledgeHeldBySeat(gs, 'hero')).toBeUndefined();
+  });
+
+  it('beside them, how many of those hands are filed by situation (`kf`, 2026-12-28), only where the record is kept', () => {
+    const life = (n: number) => RECORD_FIELDS.map((f) => (f === 'hands' ? n : 1));
+    const sections = {
+      v: 1,
+      ctx: {
+        'cash.hu.table': { life: life(30), ring: [] },
+        'tournament.short.table': { life: life(12), ring: [] },
+      },
+    };
+    setOpponentHudStoreForTest({
+      profile: (u: string) =>
+        u === 'a'
+          ? { hands: 925, orec: sections }
+          : // the record kept, and none of his hands filed in it: the plain pair
+            u === 'b'
+            ? { hands: 8, orec: { v: 1, ctx: {} } }
+            : null,
+    } as unknown as OpponentHudStore);
+    const held = opponentKnowledgeHeldBySeat(gs, 'hero');
+    expect(held).toEqual([
+      [2, 8],
+      [4, 925, 42],
+    ]);
+    const e = horseDecisionRecordEntry({ r: 'reference' }, node(held))!;
+    expect(e.kh).toEqual([
+      [2, 8],
+      [4, 925],
+    ]);
+    expect(e.kf).toEqual([[4, 42]]);
+    expect(HORSE_DECISION_RECORD_ENTRY_FIELDS).toContain('kf');
+    // no record kept: no `kf`, and `kh` as before
+    expect('kf' in horseDecisionRecordEntry({ r: 'reference' }, node([[2, 8]]))!).toBe(false);
   });
 
   it('is in the record only: no worker file, protocol, decision key or decision rule names it', () => {

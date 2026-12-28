@@ -161,6 +161,9 @@ import {
   looseCallerWidth,
   maniacRaiseWidth,
   withManiacSampleGate,
+  withManiacCredibilityGate,
+  maniacWidthCredibleButWithheld,
+  presumptionDisproofCredibleButWithheld,
   withManiacShrinkage,
   withManiacShortHandedReach,
   mergeExploitRows,
@@ -183,6 +186,13 @@ import {
   type FlopStabCounters,
   type OpponentExploitRead,
 } from './HorseOpponentExploit.js';
+import {
+  JAM_RECORD_ROW_CAP,
+  addJamEvidence,
+  copyJamCounters,
+  jamHandIncrements,
+  type OpponentJamCounters,
+} from './HorseOpponentJamRate.js';
 import {
   fastCalldownRead,
   observeFastCalldownRiver,
@@ -557,6 +567,12 @@ export interface DecisionReadOptions {
    *  evidence (HorseOpponentExploit.withManiacSampleGate), so maniacRaiseWidth needs 15 decayed hands and PFR credibly
    *  above the size's regular line. Only an explicit true engages; absent, every read is what it was. */
   holdemManiacSampleGate?: boolean;
+  /** A CREDIBLE READ IS NOT WITHHELD ON A HAND COUNT (2026-12-27, HorseDecideOpts.opponentReadIsNotWithheldOnAHandCount,
+   *  default off): where the sample gate is on, its two 0.90 tests decide without its two floors
+   *  (HorseOpponentExploit.withManiacCredibilityGate); the Omaha presumption's 0.90 disproof is asked from the first
+   *  hand; heads-up PLO4/PLO5/PLO6 raises per hand engage over one half (headsUpOmahaRaiseEnvelope). Only an explicit
+   *  true engages; absent, every read is what it was. */
+  opponentReadIsNotWithheldOnAHandCount?: boolean;
   /** SHORT-HANDED MANIAC REACH (2026-11-15, HorseDecideOpts.holdemManiacShortHandedReach): short-handed and heads-up
    *  no-limit hold'em reads may take the maniac width from postflop evidence
    *  (HorseOpponentExploit.withManiacShortHandedReach). Only an explicit true engages. */
@@ -1002,6 +1018,10 @@ export interface HorseMindSandbox {
   exploit: Map<string, ExploitCounters>;
   /** V86 flop-only checked-to stab counters, keyed `${scope}|${userId}`. */
   flopStab?: Map<string, FlopStabCounters>;
+  /** How often each opponent moves all in before the flop (HorseHoldemTournamentOpponentJamRate), keyed
+   *  `${scope}|${userId}`. Memory only; read only by holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate (default
+   *  OFF). Absent on a sandbox built before it: created on first use. */
+  jam?: Map<string, OpponentJamCounters>;
   /** Items 21 and 23 (2026-11-05): the contender and stack-exposure
    *  fingerprint a planned barrel expects to meet on the next street, keyed
    *  like outlooks. Absent only on predecessor snapshots. */
@@ -1620,6 +1640,8 @@ export class HorseMind {
   private static exploitCounters = new Map<string, ExploitCounters>();
   /** V86: decayed flop-only checked-to stab counters, `${scope}|${userId}`. */
   private static flopStabCounters = new Map<string, FlopStabCounters>();
+  /** Preflop all-in record per (scope, player): HorseHoldemTournamentOpponentJamRate. Memory only. */
+  private static jamCounters = new Map<string, OpponentJamCounters>();
   /** Boot-hydrated hand keys so repeated hydration calls are 100% idempotent. */
   private static hydratedHandKeys = new Set<string>();
   private static readonly MAX_HYDRATED_HAND_KEYS = 50_000;
@@ -2316,6 +2338,30 @@ export class HorseMind {
       );
     for (const [userId, fInc] of exploitFlopStabIncrements(actions, true))
       observeFlopStabRow(this.flopStabCounters, `${scope}|${userId}`, fInc, EXPLOIT_ROW_CAP);
+  }
+
+  /** One completed hand's preflop all-in record (jamHandIncrements), under the hand's scope. Public actions only. */
+  private static observeJamHand(
+    actions: Parameters<typeof jamHandIncrements>[0],
+    scope: ReadScope,
+    bigBlind: number
+  ): void {
+    for (const [userId, inc] of jamHandIncrements(actions, bigBlind)) {
+      const key = `${scope}|${userId}`;
+      const row = this.jamCounters.get(key);
+      this.jamCounters.set(key, addJamEvidence(row, inc));
+      if (!row) evictOldest(this.jamCounters, JAM_RECORD_ROW_CAP);
+    }
+  }
+
+  /**
+   * This opponent's preflop all-in record in the scope of the decision in flight (a copy), or null where the memory
+   * holds none. Read only by holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate (default OFF).
+   */
+  static jamRecordOf(userId: string): OpponentJamCounters | null {
+    if (!this.decisionScope) return null;
+    const row = this.jamCounters.get(`${this.decisionScope}|${userId}`);
+    return row ? copyJamCounters(row) : null;
   }
 
   /** The decayed exploit counters for (scope, player), for tests and the read frame. */
@@ -3308,15 +3354,24 @@ export class HorseMind {
     );
     // GEAR SHIFT REACH (2026-11-15, option holdemGearShiftReach, default off): no-limit hold'em only; absent, the
     // fifth argument is undefined and the read is what it was.
+    // opponentReadIsNotWithheldOnAHandCount (2026-12-27, default off): only an explicit true reads the option; absent,
+    // every line below is what it was.
+    const noHandFloor = this.decisionReadOptions.opponentReadIsNotWithheldOnAHandCount === true;
+    const gearShiftReach =
+      this.decisionReadOptions.holdemGearShiftReach === true &&
+      family === 'holdem' &&
+      memoryVariant(this.decisionVariant) === 'nlh';
+    const headsUpRaiseLine = noHandFloor && !oneRecord && scope === 'omaha:hu';
     const ungated = opponentExploitRead(
       readCounters,
       scope,
       this.decisionVariant,
       siblings,
-      this.decisionReadOptions.holdemGearShiftReach === true &&
-        family === 'holdem' &&
-        memoryVariant(this.decisionVariant) === 'nlh'
-        ? { gearShift: true }
+      gearShiftReach || headsUpRaiseLine
+        ? {
+            ...(gearShiftReach ? { gearShift: true } : {}),
+            ...(headsUpRaiseLine ? { headsUpRaiseLine: true } : {}),
+          }
         : undefined
     );
     // MANIAC SAMPLE GATE (2026-11-15, option holdemManiacSampleGate, default off): no-limit hold'em only.
@@ -3334,10 +3389,46 @@ export class HorseMind {
           this.decisionReadOptions.holdemManiacSampleGate === true &&
           family === 'holdem' &&
           memoryVariant(this.decisionVariant) === 'nlh'
-        ? withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)
+        ? noHandFloor
+          ? withManiacCredibilityGate(ungated, readCounters, scope, this.decisionVariant)
+          : withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)
         : ungated;
-    if (gated !== ungated && maniacRaiseWidth(ungated) !== null && maniacRaiseWidth(gated) === null)
+    if (
+      gated !== ungated &&
+      maniacRaiseWidth(ungated) !== null &&
+      maniacRaiseWidth(gated) === null
+    ) {
       noteFire('maniac_sample_gate_withheld_seen');
+      // THE COUNTER THAT MUST READ 0 (gate28): the gate's own 0.90 tests were met and a raw count withheld the read.
+      // With opponentReadIsNotWithheldOnAHandCount on it cannot fire (the floors are not asked).
+      if (
+        !shrunk &&
+        !noHandFloor &&
+        maniacWidthCredibleButWithheld(ungated, gated, readCounters, scope, this.decisionVariant)
+      )
+        noteFire('opponent_read_credible_but_withheld_seen');
+    }
+    // the option acted: its tests gave a width the sample gate's floors would have withheld
+    if (
+      noHandFloor &&
+      gated?.maniacCredibility !== undefined &&
+      maniacRaiseWidth(gated) !== null &&
+      maniacRaiseWidth(withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)) ===
+        null
+    ) {
+      noteFire('opponent_read_not_withheld_seen');
+      this.readNotWithheldInDecision = true;
+    }
+    // the option acted: heads-up PLO raises per hand engaged over one half where the cell's own edge had not
+    if (
+      headsUpRaiseLine &&
+      maniacRaiseWidth(ungated) !== null &&
+      maniacRaiseWidth(opponentExploitRead(readCounters, scope, this.decisionVariant, siblings)) ===
+        null
+    ) {
+      noteFire('opponent_read_heads_up_raise_line_seen');
+      this.readNotWithheldInDecision = true;
+    }
     // SHORT-HANDED MANIAC REACH (2026-11-15, option holdemManiacShortHandedReach, default off): no-limit hold'em,
     // short-handed and heads-up scopes only; absent, the read is what it was.
     const read =
@@ -3377,7 +3468,8 @@ export class HorseMind {
           durableOrLifetime ?? this.exploitCounters.get(`${scope}|${userId}`)
         ),
         scope,
-        this.decisionVariant
+        this.decisionVariant,
+        noHandFloor ? { noHandFloor: true } : undefined
       );
       if (neutral.outcome === 'presumed') noteFire('plo_opponent_neutral_unknown');
       else if (neutral.outcome === 'disproved') noteFire('plo_opponent_presumption_disproved');
@@ -3395,15 +3487,34 @@ export class HorseMind {
       return read;
     }
     if (family === 'omaha') {
+      const presumptionCounters = this.probeAdjusted(
+        userId,
+        durableOrLifetime ?? this.exploitCounters.get(`${scope}|${userId}`)
+      );
       const presumed = presumedAggressorRead(
         read,
-        this.probeAdjusted(
-          userId,
-          durableOrLifetime ?? this.exploitCounters.get(`${scope}|${userId}`)
-        ),
+        presumptionCounters,
         scope,
-        this.decisionVariant
+        this.decisionVariant,
+        noHandFloor ? { noHandFloor: true } : undefined
       );
+      // THE COUNTER THAT MUST READ 0 (gate28): his raising was credibly (0.90) no higher than the average Horse and
+      // only the 15-hand floor kept the presumption on. With the option on it cannot fire.
+      if (
+        !noHandFloor &&
+        presumed.outcome === 'presumed' &&
+        presumptionDisproofCredibleButWithheld(presumptionCounters, scope, this.decisionVariant)
+      )
+        noteFire('opponent_read_credible_but_withheld_seen');
+      // the option acted: disproved under 15 decayed hands
+      if (
+        noHandFloor &&
+        presumed.outcome === 'disproved' &&
+        presumptionDisproofCredibleButWithheld(presumptionCounters, scope, this.decisionVariant)
+      ) {
+        noteFire('opponent_read_presumption_disproved_early_seen');
+        this.readNotWithheldInDecision = true;
+      }
       // THE PRESUMPTION READS HIS RECORD (2026-12-08, omahaPresumptionReadsHisRecord, default off; owner ruling 6:33 PM
       // CST "WHY ARE THEY USING BLANKET RULES, INSTEAD OF USING REAL TIME DATA ON THE PLAYER?!"): where the
       // presumption would supply the raise read, his own preflop raise evidence (lifetime record in the packet, else
@@ -3439,6 +3550,15 @@ export class HorseMind {
    */
   /** omahaPresumptionReadsHisRecord: set where the option withheld the presumption in the decision in flight; read and
    *  cleared once by the outermost decision's per-hand receipt (HorseLogic). Telemetry only. */
+  /** opponentReadIsNotWithheldOnAHandCount: set where the option acted on an opponent read of the decision in flight
+   *  (a width its tests gave under the floors, an early disproof, the heads-up raise line); read and cleared once by
+   *  the outermost decision's per-hand receipt (HorseLogic). Telemetry only. */
+  private static readNotWithheldInDecision = false;
+  static takeReadNotWithheld(): boolean {
+    const v = this.readNotWithheldInDecision;
+    this.readNotWithheldInDecision = false;
+    return v;
+  }
   private static presumptionWithheldInDecision = false;
   static takePresumptionWithheld(): boolean {
     const v = this.presumptionWithheldInDecision;
@@ -4686,6 +4806,7 @@ export class HorseMind {
   /** Test hook: wipe all memory. */
   static reset(): void {
     this.presumptionWithheldInDecision = false;
+    this.readNotWithheldInDecision = false;
     this.bumpStyleMemoEpoch();
     resetWinnerReads();
     this.stats.clear();
@@ -4701,6 +4822,7 @@ export class HorseMind {
     this.dirtyScoped.clear();
     this.exploitCounters.clear();
     this.flopStabCounters.clear();
+    this.jamCounters.clear();
     this.hydratedHandKeys.clear();
     this.styleBootHandKeys.clear();
     this.durableOpponentVersions.clear();
@@ -5042,6 +5164,7 @@ export class HorseMind {
       dirtyScoped: new Set(),
       exploit: new Map(),
       flopStab: new Map(),
+      jam: new Map(),
       planFingerprints: new Map(),
     };
   }
@@ -5090,6 +5213,8 @@ export class HorseMind {
           if (exploit) view.exploit.set(key, { ...exploit });
           const flop = this.flopStabCounters.get(key);
           if (flop) (view.flopStab ??= new Map()).set(key, { ...flop });
+          const jam = this.jamCounters.get(key);
+          if (jam) (view.jam ??= new Map()).set(key, copyJamCounters(jam));
         }
       }
       const game = memoryContext ? memoryVariant(memoryContext.variant) : null;
@@ -5231,6 +5356,7 @@ export class HorseMind {
       dirtyScoped: this.dirtyScoped,
       exploit: this.exploitCounters,
       flopStab: this.flopStabCounters,
+      jam: this.jamCounters,
       planFingerprints: this.planFingerprints,
       donorStaleness: this.donorStaleness,
       pooledProvenance: this.pooledProvenance,
@@ -5262,6 +5388,7 @@ export class HorseMind {
     // knows the older fields) reads as "no exploit memory", never as live.
     this.exploitCounters = sandbox.exploit ?? new Map();
     this.flopStabCounters = sandbox.flopStab ?? new Map();
+    this.jamCounters = sandbox.jam ??= new Map();
     this.scoped = sandbox.scoped;
     this.dirtyScoped = sandbox.dirtyScoped;
     this.seenActions = sandbox.seenActions;
@@ -5330,6 +5457,7 @@ export class HorseMind {
       this.dirtyScoped = live.dirtyScoped;
       this.exploitCounters = live.exploit;
       this.flopStabCounters = live.flopStab;
+      this.jamCounters = live.jam;
       this.sandboxDepth = 0;
       this.decisionScope = liveScope;
       this.decisionVariant = liveVariant;
@@ -7567,6 +7695,8 @@ export class HorseMind {
       // per-(scope, player) counters the exploit read is built from. Scoped
       // hands only: a read is always for the game it was learned in.
       if (scope && !durableExploit) this.observeExploitHand(actions, scope);
+      // The preflop all-in record of the same hand (memory only; read by a default-OFF option).
+      if (scope) this.observeJamHand(actions, scope, bb);
     } catch {
       /* full-hand observation is best-effort by contract */
     } finally {

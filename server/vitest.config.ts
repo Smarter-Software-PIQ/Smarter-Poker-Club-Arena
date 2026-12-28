@@ -148,6 +148,9 @@ export default defineConfig({
       // CI classifier reads, or a client-only pull request can break it with
       // every check green (2026-12-06, #12814). See the file.
       './src/testing/aServerTestThatReadsClientSourceIsRegistered.ts',
+      // A test that reads the switch snapshot opens only what the switch tool
+      // lays out for it, or every switch is refused (2026-12-28). See the file.
+      './src/testing/everySnapshotReaderStaysInsideTheLayout.ts',
       // A test that reads anything outside server/ is in the set a change
       // outside server/ runs, or it fails and says so. See the file.
       './src/testing/everyRepositoryReaderIsKnown.ts',

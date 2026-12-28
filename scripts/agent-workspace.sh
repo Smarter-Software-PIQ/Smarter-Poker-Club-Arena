@@ -749,8 +749,6 @@ bash "$ROOT/scripts/check-unpushed-work.sh" --quiet 2>&1 | sed "s/^/# /" >&2 || 
 # and never blocking - CLAUDE.md 10.87 rule 1 is explicit that a freshness
 # guard which can wedge every push is worse than the staleness it reports.
 bash "$ROOT/scripts/check-checkout-freshness.sh" --quiet 2>&1 | sed "s/^/# /" >&2 || true
-# Is any protected commit missing from main's history? It ran before every push until 2026-12-27.
-node "$ROOT/scripts/ci/check-no-orphaned-work.mjs" 2>&1 | sed "s/^/# /" >&2 || true
 
 provision_all_package_roots
 verify_all_native_deps

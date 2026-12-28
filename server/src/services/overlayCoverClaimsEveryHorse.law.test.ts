@@ -55,11 +55,34 @@ describe('overlay cover has first claim on every horse (owner 2026-11-13)', () =
 
   it('the guard asks for everything still missing in the window, with no per-cycle ceiling', () => {
     const src = read('HorseOverlayGuard.ts');
+    const prestart = src.slice(
+      src.indexOf('export async function runOverlayGuardOnce'),
+      src.indexOf('interface SatellitePromiseInput')
+    );
+    expect(prestart).toContain('overlayCover: true');
     const late = src.slice(src.indexOf('export async function lateRegisterHorsesOnce'));
     expect(late).toContain('const closing = overlayCover && horseOverlayRescueDue(t, nowMs);');
     expect(late).toContain('if (closing) want = Math.max(want, missing);');
     expect(late.slice(0, late.indexOf('/** One full cycle:'))).not.toContain('MAX_TOPUP_PER_CYCLE');
     expect(late).toContain('overlayCover: true');
+  });
+
+  it('past-start MTT/satellite top-up claims overlayCover and empty-pool logs report every dropped bucket', () => {
+    const gs = read('../GameServer.ts');
+    const pastStart = gs.slice(
+      gs.indexOf('this.pastStartTopUpClock.set(tournament.id, { at: now, misses })'),
+      gs.indexOf('const settledMisses =')
+    );
+    expect(pastStart).toContain('overlayCover: true');
+
+    const recurring = read('TournamentRecurringService.ts');
+    const emptyLog = recurring.slice(
+      recurring.indexOf('registerHorses found no candidates:'),
+      recurring.indexOf('registerHorses found no candidates:') + 400
+    );
+    expect(emptyLog).toContain('underrolled');
+    expect(emptyLog).toContain('reserve-held');
+    expect(emptyLog).toContain('backoff-deferred');
   });
 
   it('the rotator sends a called or over-ceiling horse through the ordinary leave door', () => {

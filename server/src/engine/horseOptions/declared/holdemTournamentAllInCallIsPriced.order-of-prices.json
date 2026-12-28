@@ -1,0 +1,15 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "holdemTournamentAllInCallIsPriced",
+  "ledger": {
+    "receipts": [
+      {
+        "key": "opponent_read_price_changed_by_later_rule_seen",
+        "consumer": "HorseLogic.opponentReadCallStands, BrainTelemetry.namedStep (holdemTournamentAllInCallIsPriced)",
+        "note": "THE ORDER OF PRICES (2026-12-27, gate28; narrowed 2026-12-28, gate3; HorseStepOrder.ts): a rule that reads nothing about the player undid an answer priced on his own record (a call or all-in folded, or a fold played); the stored route trail names both rules. Named steps and wager stages are counted; a rule known to price on the same record and a raise of the call are not. It is a finder, not an alarm: rules listed OPEN or UNEXAMINED are counted; counts decisions; named *_seen",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  }
+}

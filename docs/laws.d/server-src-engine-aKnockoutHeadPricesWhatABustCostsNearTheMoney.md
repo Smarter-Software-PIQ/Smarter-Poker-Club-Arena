@@ -1,0 +1,3 @@
+# server/src/engine/aKnockoutHeadPricesWhatABustCostsNearTheMoney.law.test.ts
+
+Near the money, in it and at the final table, an all in added for a knockout head prices what a bust costs (2026-12-28, PLO lead-28 worker nashfin3): `holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole` reads `knockoutHeadPayJump`, never a missing `payJumpBubbleFactor` as 1. On 12 real nodes the all ins only the missing factor carried stay folded, the ones the true price carries are added, and the same hands far from the money are added; a live pay jump that cannot be read adds no all in and records it. The pay-jump line is the reader's own on every field size, and no head price may hold a new `payJumpBubbleFactor(...) ?? 1`.

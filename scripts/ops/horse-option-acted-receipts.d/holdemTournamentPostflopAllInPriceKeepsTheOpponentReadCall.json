@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of holdemTournamentPostflopAllInPriceKeepsTheOpponentReadCall (do not edit by hand)",
+  "option": "holdemTournamentPostflopAllInPriceKeepsTheOpponentReadCall",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "ledger",
+    "keys": ["opponent_read_postflop_call_kept_over_all_in_price"],
+    "prefixes": [],
+    "unlessOn": []
+  }
+}

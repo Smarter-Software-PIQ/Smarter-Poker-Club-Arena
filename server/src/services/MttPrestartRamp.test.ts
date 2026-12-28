@@ -17,11 +17,12 @@ const ID = 'ramp-fixture';
 const mttPrestartHorseTarget = (
   opts: Omit<
     Parameters<typeof recordedMttPrestartHorseTarget>[0],
-    'format_contract' | 'tournamentId'
+    'format_contract' | 'tournamentId' | 'guaranteedBounty'
   >
 ) =>
   recordedMttPrestartHorseTarget({
     tournamentId: ID,
+    guaranteedBounty: false,
     ...opts,
     format_contract:
       opts.variant === 'spin' ? 'spin-v1' : opts.variant === 'sng' ? 'sng-v1' : 'mtt-v1',
@@ -107,20 +108,24 @@ describe('paid MTTs build a small field from eight hours before start', () => {
     }
   });
 
-  it('cannot turn a huge guarantee into a hundred prestart purchases', () => {
+  it('keeps early T-8h to T-1h trickle gentle regardless of guarantee, then scales in final hour', () => {
     for (const guaranteedPrize of [0, 500, 20_000, 5_000_000]) {
-      const { current, counts } = replay(false, { guaranteedPrize, buyInPrizeShare: 1 });
+      // Before T-1h, direct entries stay strictly bounded (handful + 1-3/hr + 1-5/hr <= 30).
+      expect(curveAt(1 * HOUR + 1, { guaranteedPrize, buyInPrizeShare: 1 })).toBeLessThanOrEqual(
+        30
+      );
+      const { current } = replay(false, { guaranteedPrize, buyInPrizeShare: 1 });
       expect(current).toBeGreaterThanOrEqual(32);
-      expect(current).toBeLessThanOrEqual(48);
-      expect(counts.every((count) => count < 100)).toBe(true);
+      expect(current).toBeLessThanOrEqual(180);
     }
   });
 
-  it('uses the same small prestart choice despite different guarantees', () => {
+  it('scales final-hour prestart goal proportionally for high-guarantee majors', () => {
     const ordinary = replay(false, { guaranteedPrize: 0, buyInPrizeShare: 5 });
     const guaranteed = replay(false, { guaranteedPrize: 1_000_000, buyInPrizeShare: 5 });
-    expect(ordinary.current).toBe(guaranteed.current);
     expect(ordinary.current).toBe(mttPrestartPlan(mttPlannedField(0, 5, ID), null, ID));
+    expect(guaranteed.current).toBeGreaterThan(ordinary.current);
+    expect(guaranteed.current).toBeLessThanOrEqual(180);
   });
 
   it('does not mistake a zero net prize share for a free entry', () => {
@@ -292,6 +297,7 @@ describe('prestart clock, format and capacity safety', () => {
   it('honors the persisted MTT contract despite stale SNG spelling', () => {
     expect(
       recordedMttPrestartHorseTarget({
+        guaranteedBounty: false,
         tournamentId: ID,
         msUntilStart: 30 * MIN,
         maxPlayers: null,
@@ -302,6 +308,7 @@ describe('prestart clock, format and capacity safety', () => {
     ).toBeGreaterThan(0);
     expect(() =>
       recordedMttPrestartHorseTarget({
+        guaranteedBounty: false,
         tournamentId: ID,
         msUntilStart: MIN,
         maxPlayers: null,

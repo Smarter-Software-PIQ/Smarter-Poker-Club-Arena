@@ -22,6 +22,10 @@ import {
   ORIGINAL_RECOVERY_TWENTY,
 } from './handlers/tournamentOriginalRecovery.js';
 import { mttGuaranteeEntryAmount } from './services/mttHorseArrivalPlan.js';
+import {
+  isGuaranteedBountyMtt,
+  openingDirectGoal,
+} from './services/bountyFieldCountsEveryPaidEntry.js';
 import { tournamentStallExposure } from './observability/tournamentStallExposure.js';
 import {
   snapshotEventLoopDelay,
@@ -60,6 +64,7 @@ import { spinSngBoardsOpen } from './maintenance/dailyWindow.js';
 import { BulkClosureRefusedError, bulkClosureRefusal } from './maintenance/bulkClosureGuard.js';
 import { horseRiverValueAlarmSnapshot } from './engine/HorseRiverValueAudit.js';
 import { horseHandReceiptsSnapshot } from './services/HorseHandReceipts.js';
+import { opponentRecordHealthSnapshot } from './services/OpponentHudStore.js';
 import { horseDecisionRecordsTally } from './services/HorseDecisionRecords.js';
 import {
   peekBrainWatchcounters,
@@ -325,6 +330,7 @@ import {
   horseDecisionWorkerOldestQueuedAgeMs,
   horseDecisionWorkerQueueDepth,
   horseJournalWritersStopped,
+  horseSolverStoreRows,
   horseDecisionWorkerExpiredJobs,
   horseDecisionWorkerRecoverableRequestErrors,
   horseDecisionWorkerReady,
@@ -343,6 +349,7 @@ import {
   leaseRenewalLoopRunning,
   leaseRenewalLoopRelaunchesTotal,
 } from './observability/engineInstruments.js';
+import { fewestSolverStoreRows } from './observability/horseSolverStoreRows.js';
 import {
   buildMemoryHealthBreakdown,
   processMemoryHealth,
@@ -7205,6 +7212,9 @@ export class GameServer {
       // failed and timed out, so a hand without its record is visible without
       // counting rows against hands. Pure counter read; it cannot throw.
       horseDecisionRecords: horseDecisionRecordsTally(),
+      // The shared opponent record (2026-12-28): decisions asked and handed it by game and format, hands filed by
+      // situation, and the last daily read-back of stored rows. Pure counter read; it cannot throw.
+      opponentRecord: opponentRecordHealthSnapshot(),
       horseUpgradeManifest: computeHorseUpgradeActivationManifest(),
       engineStartedAt: new Date(this.startTime).toISOString(),
       adaptiveJournalWorker: horseAdaptiveJournalWorker.status(),
@@ -8024,6 +8034,9 @@ export class GameServer {
         // sampled yet: absence is represented by worker_ready=0, not a fake
         // healthy scale.
         horseDecisionWorkerReady.set(worker.phase === 'ready' ? 1 : 0);
+        const solverRows = fewestSolverStoreRows(worker);
+        horseSolverStoreRows.set(solverRows.charts, { store: 'charts' });
+        horseSolverStoreRows.set(solverRows.postflop, { store: 'postflop' });
         horseDecisionWorkerQueueDepth.set(worker.queueDepth);
         horseJournalWritersStopped.set(horseJournalStoppedWriters(horseDecisionJournalHealth()));
         horseDecisionWorkerExpiredJobs.set(worker.expiredJobs);
@@ -10247,12 +10260,15 @@ export class GameServer {
           prize_pool: number | null;
           prize_pool_finalized: boolean | null;
           is_pinned: boolean | null;
+          is_bounty: boolean | null;
+          is_pko: boolean | null;
+          is_mystery_bounty: boolean | null;
         }>(
           (cursor, want) => {
             let q = supabase
               .from('tournaments')
               .select(
-                'format_contract, id, name, start_time, current_players, min_players, max_players, variant, tournament_type, buy_in_amount, bounty_amount, buy_in_fee, free_buy, guaranteed_prize, prize_pool, prize_pool_finalized, table_size, satellite_seats, satellite_target_id, satellite_target, is_pinned'
+                'format_contract, id, name, start_time, current_players, min_players, max_players, variant, tournament_type, buy_in_amount, bounty_amount, buy_in_fee, free_buy, guaranteed_prize, prize_pool, prize_pool_finalized, table_size, satellite_seats, satellite_target_id, satellite_target, is_pinned, is_bounty, is_pko, is_mystery_bounty'
               )
               .eq('status', 'REGISTERING')
               .order('id', { ascending: true })
@@ -10885,11 +10901,12 @@ export class GameServer {
                 currentPlayers: tournament.current_players ?? 0,
                 satelliteQualifiers:
                   this.rosterSatelliteCountsByTournament?.get(tournament.id) ?? 0,
-                // Keep regular prestart fields small; the complete funded plan
-                // continues through late registration instead of buying 100 up front.
+                startTimeMs: startTime,
+                // Keep early prestart fields gentle; final hour scales with guarantee.
                 guaranteedPrize: Number(tournament.guaranteed_prize) || 0,
                 prizePool: Number((tournament as { prize_pool?: unknown }).prize_pool) || 0,
                 buyInPrizeShare: mttGuaranteeEntryAmount(tournament),
+                guaranteedBounty: isGuaranteedBountyMtt({ ...tournament }),
               });
               const redeemTickets =
                 ticketEligible(tournament) && ticketTargets?.has(tournament.id) === true;
@@ -11091,10 +11108,14 @@ export class GameServer {
                 generation,
                 async () => {
                   this.pastStartTopUpClock.set(tournament.id, { at: now, misses });
+                  // Overdue MTTs/satellites that are past start_time and short of
+                  // min_players must use overlayCover so cashRoomReserveSlots and
+                  // shift/bankroll gates cannot strand them in REGISTERING forever
+                  // and trigger repeated TournamentNeverStarted / Tables Have Stopped alerts.
                   const added = await this.tournamentRecurring.topUpWithHorses(
                     tournament.id,
                     target,
-                    { pass: topUpPass }
+                    { pass: topUpPass, ...(!isSngOrSpin ? { overlayCover: true } : {}) }
                   );
                   /* A partner hold refusing the ask is a deliberate wait,
                      not an empty pool: it does not back the event off. So is a
