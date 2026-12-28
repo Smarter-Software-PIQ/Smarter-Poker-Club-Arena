@@ -1,0 +1,83 @@
+{
+  "what": "Counts over every stored Horse decision of 44 hours, 2026-12-23 06:00Z to 2026-12-25 02:00Z, all games, made in the database (no card, no result, no id). Named steps are in these trails. A longer window follows.",
+  "from": "2026-12-23T06:00:01.885Z",
+  "to": "2026-12-25T01:59:59.995Z",
+  "hands": 135961,
+  "decisions": 1280192,
+  "decisionsWithNamedSteps": 47550,
+  "folds": {
+    "cashDefenceTrimColdCalls": {
+      "call": 2154
+    },
+    "holdemTournamentAllInCallIsPriced": {
+      "call": 322,
+      "all_in": 209
+    },
+    "holdem_all_in_call": {
+      "call": 322,
+      "all_in": 209
+    },
+    "holdem_premium_aggression": {
+      "call": 694,
+      "raise": 3,
+      "all_in": 12
+    },
+    "omaha_big_bet_call_fold": {
+      "call": 417,
+      "all_in": 15
+    },
+    "omaha_facing_bet_ev": {
+      "call": 902,
+      "all_in": 10
+    },
+    "omaha_mw_river_people_prior_changed": {
+      "call": 5
+    },
+    "omaha_outermost_call_discipline": {
+      "call": 4,
+      "all_in": 1
+    },
+    "omaha_own_bet_rules": {
+      "call": 41
+    },
+    "omaha_people_prior_changed": {
+      "call": 4
+    },
+    "omaha_reraised_pot_rules_then_call_vs_raise": {
+      "call": 371
+    },
+    "omaha_turn_line_prior_changed": {
+      "call": 2
+    },
+    "omaha_turn_river_raise_needs_nuts": {
+      "raise": 10,
+      "all_in": 7
+    },
+    "paired_board_fold": {
+      "raise": 7,
+      "all_in": 123,
+      "call": 171
+    },
+    "v58_plo6_river_nuts": {
+      "call": 81,
+      "all_in": 6,
+      "raise": 2
+    },
+    "v59_plo6_river_unpaired_nuts": {
+      "all_in": 6,
+      "call": 56
+    },
+    "v81_river_set_big_bet_fold": {
+      "call": 48
+    },
+    "vpip_floor_by_limp": {
+      "raise": 8,
+      "call": 6
+    },
+    "vpip_floor_limp_raised_fold": {
+      "call": 989,
+      "all_in": 1,
+      "raise": 1
+    }
+  }
+}

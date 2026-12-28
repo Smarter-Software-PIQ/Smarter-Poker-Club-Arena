@@ -377,8 +377,10 @@ function mockDeps(opts: { refusal?: string | null } = {}) {
         liveHorseDecision: { phase: 'ready', upgradeManifest: { sourceRevision: SERVING_SHA } },
       })),
       readFile: vi.fn((p?: string) =>
-        // the two records check 11f refuses without are the real ones; every other file is the old stub
-        /^docs\/horse-(fitted-shades|measured-tables)\.json$/.test(String(p))
+        // the records checks 11f and 11g refuse without are the real ones; every other file is the old stub
+        /^docs\/horse-(fitted-shades|measured-tables)\.json$|\/everyPreflopOptionPassesTheRouteGates\.lists\.json$/.test(
+          String(p)
+        )
           ? readFileSync(resolve(String(p)), 'utf8')
           : JSON.stringify({ version: 1, windows: [] })
       ),
