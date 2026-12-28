@@ -79,6 +79,13 @@ describe('the census of counts in front of an opponent read', () => {
       expect(f.notAskedUnder !== undefined || (f.status ?? '').length > 40, f.line).toBe(true);
     }
   });
+  it('every entry has been examined: none is listed without a verdict (gate3, 2026-12-28)', () => {
+    expect(Object.keys(census.kinds)).not.toContain('unexamined');
+    for (const f of census.floors)
+      expect(`${f.kind} ${f.gates} ${f.status ?? ''}`, f.line).not.toMatch(
+        /unexamined|not classified/i
+      );
+  });
   it('a count with a credibility test behind it names the option that stops asking it, or says why it stands', () => {
     const declared = new Set(HORSE_OPTION_DECLARATIONS.map((d) => d.name));
     const behind = census.floors.filter((f) => f.kind === 'test-behind');
