@@ -33,7 +33,7 @@ Not graded. Law tests and relative-cost law only.
 
 ## Replay
 
-- Replay: NOT RUN (option ships dark, default OFF; shadow window and grading follow deployment).
+- Replay: NOT RUN (option ships dark, default OFF, not yet graded)
 
 ## Tests
 

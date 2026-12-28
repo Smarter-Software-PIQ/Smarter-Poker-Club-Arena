@@ -161,7 +161,6 @@ import {
   callDownRespectShift,
   EXPLOIT_PRIOR_STRENGTH,
   exploitEnvelopeFor,
-  presumptionEnvelopeFor,
   exploitFlopStabIncrements,
   flopStabStatRead,
   statRead,
@@ -3677,23 +3676,27 @@ export class HorseMind {
     scope: ReadScope,
     variant: string | null | undefined
   ): {
-    readonly sharedPrior?: { readonly prior: number; readonly priorChances: number };
+    readonly resolveSharedPrior: (
+      pop: number,
+      popStrength: number
+    ) => { readonly prior: number; readonly priorChances: number } | null;
     readonly noHandFloor: true;
   } {
-    const line = presumptionEnvelopeFor(scope, variant);
-    if (!line) return { noHandFloor: true };
     const levels = this.sharedSampleGateLevels(userId, scope, variant);
-    const sp = sharedPriorOf({
-      pop: line.pfr.mean,
-      popStrength: EXPLOIT_PRIOR_STRENGTH,
-      shared: levels.pfr,
-      session: null,
-      sessionInShared: false,
-      drift: SHARED_RECORD_DRIFT.pfr,
-    });
-    return sp
-      ? { sharedPrior: { prior: sp.prior, priorChances: sp.priorChances }, noHandFloor: true }
-      : { noHandFloor: true };
+    return {
+      noHandFloor: true,
+      resolveSharedPrior: (pop, popStrength) => {
+        const sp = sharedPriorOf({
+          pop,
+          popStrength,
+          shared: levels.pfr,
+          session: null,
+          sessionInShared: false,
+          drift: SHARED_RECORD_DRIFT.pfr,
+        });
+        return sp ? { prior: sp.prior, priorChances: sp.priorChances } : null;
+      },
+    };
   }
   private static presumptionWithheldInDecision = false;
   static takePresumptionWithheld(): boolean {

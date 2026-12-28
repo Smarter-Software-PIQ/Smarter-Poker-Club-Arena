@@ -66,5 +66,9 @@
   ],
   "handReceipts": {
     "ruleReceipts": ["opponent_sample_gate_shared_record_decided"]
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOpponentSharedRead.ts": "three-level shared-record opponent posterior arithmetic (people -> shared record -> session, drift-capped) consumed by opponentSampleGatesStartFromHisSharedRecord",
+    "src/engine/HorseOpponentSharedGate.ts": "shared-record maniac posterior gate (withManiacPosteriorGate) consumed by HorseMind.opponentRead under opponentSampleGatesStartFromHisSharedRecord"
   }
 }
