@@ -111,6 +111,18 @@ describe.each(Object.keys(DRIVERS) as Driver[])('%s', (driver) => {
   }, 240_000);
 });
 
+describe('the guard scripts', () => {
+  it('wait for the "done" line a stopped run never prints, and a log not yet written does not end them', () => {
+    for (const name of ['horse-option-guard-replay.sh', 'horse-live-options-replay.sh']) {
+      const script = readFileSync(join(SERVER, '../scripts/ops', name), 'utf8');
+      const polls = script.split('\n').filter((l) => l.includes("sed -n 's/^done "));
+      expect([name, polls.length]).toEqual([name, 1]);
+      expect(polls[0]).toMatch(/2>\/dev\/null \|\| true\)/);
+      expect(script).toMatch(/grep -q '\^done \[0-9\]\* nodes' \$log \|\| \{/);
+    }
+  });
+});
+
 describe('the rules', () => {
   it('a whole record passes, a record without the field is counted elsewhere, a broken one is named', () => {
     for (const d of DECISIONS) expect(recordedContextFault(d.record)).toBeNull();
