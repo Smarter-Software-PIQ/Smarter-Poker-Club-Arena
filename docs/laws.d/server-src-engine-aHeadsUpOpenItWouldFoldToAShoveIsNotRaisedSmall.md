@@ -1,0 +1,3 @@
+# server/src/engine/aHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall.law.test.ts
+
+Between The Last Two Players Of A Hold'em Tournament, With 15 Big Blinds Or Less In Play, A First-In Small Raise The Horse's Own Cards Fold To A Shove Over Gives Way To The Highest-Valued Of All-In, Limp And Fold Wherever The Decision's Own Values Put The All-In At Least As High As The Raise; It Only Ever Replaces A Small Raise (A Fold Never Becomes An All-In), Stands Aside In Satellites, With A Third Player, Above The Line And Where The Horse Is The Short Stack, Reads Nobody's Identity, And Off Is Exactly As Before.
