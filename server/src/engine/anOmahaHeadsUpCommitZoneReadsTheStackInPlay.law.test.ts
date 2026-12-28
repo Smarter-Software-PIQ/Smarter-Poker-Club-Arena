@@ -217,6 +217,50 @@ function bigBlind(hole: string, openTo: number, inPlay: number): ComplaintFixtur
   ] as ComplaintFixture['actions'];
   return fx;
 }
+/** The Horse covers and faces a raise whose price is under 0.15. */
+function tokenSpots(hole: string): Array<[number, ComplaintFixture]> {
+  const out: Array<[number, ComplaintFixture]> = [];
+  // raises back and forth, each the smallest legal (120): 180, 300, 420, 540 (and on to 780)
+  for (const [mine, his] of [
+    [420, 540],
+    [660, 780],
+  ])
+    for (const inPlay of [his + 60, his + 240, his + 600, his + 1200]) {
+      const heroTotal = inPlay + 900;
+      const fx = structuredClone(fixture({ hole, heroTotal, hisTotal: inPlay, reraiseTo: his }));
+      const node = fx.actions.find((a) => a.ord === NODE)!;
+      const toCall = his - mine;
+      const pot = his + mine;
+      const maxRaiseTo = Math.min(heroTotal, his + pot + toCall);
+      Object.assign(node.publicNode as unknown as Record<string, unknown>, {
+        pot,
+        toCall,
+        currentBet: his,
+        minRaiseTo: his + 120,
+        maxRaiseTo,
+        seats: [
+          [1, inPlay - his, his, his, 0, 0, 0],
+          [HERO, heroTotal - mine, mine, mine, 0, 0, 0],
+        ],
+      });
+      const raises: ComplaintFixture['actions'] = [];
+      for (let to = 180, seat = HERO; to <= his; to += 120, seat = seat === HERO ? 1 : HERO)
+        raises.push({
+          ord: 2 + (to - 60) / 1200,
+          seat,
+          stage: 'preflop',
+          action: 'raise',
+          amount: to,
+          isFullRaise: true,
+        } as ComplaintFixture['actions'][number]);
+      fx.actions = [...fx.actions.slice(0, 2), ...raises, node];
+      out.push([toCall, fx]);
+    }
+  // the re-raise is an all-in for a few chips more than the Horse's open
+  for (const his of [200, 220, 240])
+    out.push([his - 180, fixture({ hole, heroTotal: BIG, hisTotal: his, reraiseTo: his })]);
+  return out;
+}
 function run(s: Spot, opts: Record<string, unknown> = {}) {
   const fx = fixture(s);
   const st = stateAt(fx, fx.actions.find((a) => a.ord === NODE)!);
@@ -362,6 +406,31 @@ describe('heads-up, the Omaha preflop decision reads the stack in play', () => {
         const both = run(covering, { [PRICE]: true, [OPTION]: true });
         expect(both, `${hole} ${reraiseTo}/${inPlay}`).toEqual(priceAlone);
       }
+  }, 900_000);
+
+  it('at a token price (under 0.15) it never folds a call: smallest raises back and forth, and an all-in for a few chips more', () => {
+    // everyFoldOfACallKnowsTheTinyBetLine.law.test.ts asks this of every rule that can fold a call; this one acts in the
+    // preflop reference, which that census does not list, so it is asked here.
+    let calls = 0;
+    let nodes = 0;
+    for (const hole of HOLES)
+      for (const [toCall, spot] of tokenSpots(hole)) {
+        const st = stateAt(spot, spot.actions.find((a) => a.ord === NODE)!);
+        expect(toCall / (st.gs.pot + toCall)).toBeLessThan(0.15);
+        const live = replayProfiles(st.pn.mode).find((p) => p.live)!;
+        for (const mind of [false, true]) {
+          const off = replayAt(st, live, SEEDS, { mind }).kinds;
+          const on = replayAt(st, live, SEEDS, { mind, ...ON }).kinds;
+          nodes++;
+          calls += (off.call ?? 0) + (off.jam ?? 0) + (off.raise ?? 0);
+          const label = `${hole} ${toCall} into ${st.gs.pot}, ${JSON.stringify(st.gs.players.map((p) => p.stack + p.bet))}`;
+          expect(folds({ kinds: on }), label).toBeLessThanOrEqual(folds({ kinds: off }));
+        }
+      }
+    console.info(
+      `[${OPTION}] token price: ${calls} continues without the option in ${nodes} nodes`
+    );
+    expect(calls).toBeGreaterThan(0);
   }, 900_000);
 
   it('it stands aside: a satellite, a third player dealt in, All-In-Or-Fold, cash, level stacks, the Horse short', () => {
