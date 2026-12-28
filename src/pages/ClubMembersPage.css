@@ -1502,10 +1502,19 @@
 
 /* The directory owns the player cards, not the standalone record or the
    checkbox-based picklist. The same widths drive the virtual scroll pitch. */
+/* Only the roster scrolls inside a second viewport. Reserve the fixed bar
+   once at the shell, including on phones where body adds a safe inset. */
+body:has(.club-members-page[data-players-mode='simple']) {
+  padding-bottom: 0;
+}
+#main-content:has(.club-members-page[data-players-mode='simple']) {
+  padding-bottom: var(--ca-bottom-chrome-h, var(--bottom-nav-height, 74px));
+}
 .arena-workspace.club-members-page[data-players-mode='simple'] {
+  min-height: 0;
   background: #030912;
   --members-content: 100%;
-  padding: 6px 6px calc(var(--bottom-nav-clearance, 74px) + 24px);
+  padding: 6px 6px 0;
   font-family: 'Roboto Condensed', sans-serif;
 }
 .arena-workspace.club-members-page[data-players-mode='simple'] .ca-page-bar {
