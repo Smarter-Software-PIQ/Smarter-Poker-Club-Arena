@@ -462,6 +462,7 @@ export const HORSE_DECISION_STEPS = Object.freeze([
   'phase13_candidate',
   'plo6_facing_bet_is_priced',
   'plo6_facing_bet_is_priced_v2_then_line_priced',
+  'plo6_non_nut_raise_becomes_the_call',
   'prize_priced',
   'river_no_blocker_bet',
   'river_nuts_raise',
