@@ -249,6 +249,8 @@ export type PreflopLayerReceipt =
   | 'v87_deep_dive_discipline'
   | 'bluff_raise_refused_no_fold_equity_seen'
   | 'omaha_tournament_first_in'
+  | 'omaha_tournament_hu_commit_zone_stack_in_play_entered'
+  | 'omaha_tournament_hu_commit_zone_stack_in_play_continued'
   | 'omaha_hilo_tournament_first_in'
   | 'omaha_full_table_sb_steal'
   | 'style_tight_opener_respect_seen'
@@ -563,6 +565,13 @@ export interface PreflopCtx {
   /** omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced (default OFF; HorseOmahaCommitZoneReraisePrice.ts): set only with the
    *  option on. The priced answer to a re-raise of the Horse's own raise inside the commitment zone, given the zone's
    *  pot-raise target, the survival premium of its bar and the bar's own answer; null where the price stands aside. */
+  /** OPTION omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay (default OFF; HorseLogic sets the field only with the
+   *  option on, in an Omaha high tournament hand with exactly two dealt in and the Horse covering): the opponent's
+   *  whole stack in chips, the stack in play. Read at one place, the V25 commitment zone: its three shares (what a pot
+   *  raise costs, what the call costs, what is already in) are taken on the smaller of hero's stack and what is left
+   *  of this. Where omahaCommitZoneReraisePrice answers its own node the shares are hero's own, as without the option
+   *  (one owner per decision). Absent, every line is what it was. */
+  omahaHeadsUpCommitZoneStackInPlay?: number;
   omahaCommitZoneReraisePrice?: (ask: {
     raiseTo: number;
     riskAdd: number;
@@ -2389,11 +2398,42 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
    * everything shallower falls through to the price-aware branches below,
    * which still reshove the right hands (V25 Omaha reshove, <= 25bb).
    */
-  const ploCommitZone =
+  const ploCommitZoneOwn =
     ploT &&
     (unopened
       ? commitRatio >= 0.25
       : commitRatio >= 0.45 || (stack > 0 && Math.min(toCall, stack) / stack >= 0.25));
+  // omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay (default OFF; the field is absent then, and zoneStack IS stack,
+  // so every figure below is the one above). Heads-up no chip above the opponent's stack can be won or lost: the
+  // zone's three shares are taken on what is left of the stack in play after hero's own chips in this street.
+  // ONE OWNER PER DECISION: at the node omahaCommitZoneReraisePrice answers (hero's own raise re-raised, inside the
+  // zone as hero's own stack draws it, that option on) the shares stay hero's own and that price decides as it does
+  // without this option; where that price stands aside (null) the bar below decides, on the stack in play.
+  const zoneStack =
+    ploT && ctx.omahaHeadsUpCommitZoneStackInPlay !== undefined
+      ? Math.max(
+          0,
+          Math.min(stack, ctx.omahaHeadsUpCommitZoneStackInPlay - Math.max(0, currentBet - toCall))
+        )
+      : stack;
+  const zonePotRaiseCost = unopened
+    ? bb * 3.5
+    : Math.min(zoneStack, 3 * currentBet + Math.max(0, pot - currentBet));
+  const zoneCommitRatio = zoneStack > 0 ? zonePotRaiseCost / zoneStack : 1;
+  const ploCommitZone =
+    zoneStack === stack
+      ? ploCommitZoneOwn
+      : ploT &&
+        (unopened
+          ? zoneCommitRatio >= 0.25
+          : zoneCommitRatio >= 0.45 ||
+            (zoneStack > 0 && Math.min(toCall, zoneStack) / zoneStack >= 0.25));
+  const zoneInvestedShare =
+    zoneStack === stack
+      ? undefined
+      : zoneStack + toCall > 0
+        ? (currentBet - toCall) / (zoneStack + currentBet)
+        : 0;
   // Already-invested commitment: chips in the middle this hand as a share of
   // everything hero started with. Past ~30% a fold surrenders a stake big
   // enough that folding is worse than the worst call.
@@ -2479,6 +2519,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   // through to deep-stack pot-limit logic.
   // === V25 PLO COMMITMENT ZONE === raise-or-fold, and having raised, commit.
   if (ploCommitZone) {
+    if (!ploCommitZoneOwn) ctx.noteLayer?.('omaha_tournament_hu_commit_zone_stack_in_play_entered');
     if (unopened) {
       // The raise IS the stack, so the bar is a STACK-OFF bar, not an open.
       // Late position and a burnt M widen it exactly as the NLH gate does;
@@ -2489,7 +2530,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       if (mzOn && effM < 5) commitBar -= effM < 3 ? 0.1 : 0.05;
       // The shallower the stack relative to one pot raise, the closer this is
       // to a true shove and the wider it should be.
-      if (commitRatio >= 0.75) commitBar -= 0.06;
+      if (zoneCommitRatio >= 0.75) commitBar -= 0.06;
       if (strength >= t53(commitBar, 'commitOpen')) {
         // Sized as a pot raise; the engine clamps it, and at this depth that
         // clamp IS the all-in.
@@ -2525,12 +2566,29 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // had voluntarily committed a moment earlier. That is the raise-fold
     // this layer is named after, and it hid inside the layer itself until a
     // test drove the sequence end to end.
+    const pricedNodeOwn =
+      ctx.omahaCommitZoneReraisePrice !== undefined &&
+      raises >= 2 &&
+      toCall > 0 &&
+      ploCommitZoneOwn;
     if (investedShare >= 0.28) callOff -= 0.18;
     const commitBarMet = strength >= t53(Math.max(0.34, callOff), 'commitCall');
+    // the bar on the stack in play (the option's; identical to the bar above when the field is absent)
+    const commitBarMetInPlay =
+      zoneInvestedShare === undefined
+        ? commitBarMet
+        : strength >=
+          t53(
+            Math.max(
+              0.34,
+              callOff + (investedShare >= 0.28 ? 0.18 : 0) - (zoneInvestedShare >= 0.28 ? 0.18 : 0)
+            ),
+            'commitCall'
+          );
     // omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced (default OFF: the field is absent and every line is as before).
     // The Horse's own raise re-raised: the answer is the price (pot odds, what the re-raiser has behind, the equity
     // against the range his re-raise rate implies, position), never the bar above. Null: the price stands aside.
-    if (ctx.omahaCommitZoneReraisePrice !== undefined && raises >= 2 && toCall > 0) {
+    if (ctx.omahaCommitZoneReraisePrice !== undefined && pricedNodeOwn) {
       const priced = ctx.omahaCommitZoneReraisePrice({
         raiseTo: potRaiseTo,
         riskAdd: ctx.riskAdd,
@@ -2541,7 +2599,8 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       if (priced === 'call') return decidedAt('p.plo_commit_priced_call', { a: 'call' });
       if (priced === 'fold') return decidedAt('p.plo_commit_priced_fold', { a: 'fold' });
     }
-    if (commitBarMet) {
+    if (commitBarMetInPlay) {
+      if (!commitBarMet) ctx.noteLayer?.('omaha_tournament_hu_commit_zone_stack_in_play_continued');
       return decidedAt('p.plo_commit_raise', { a: 'raiseTo', to: potRaiseTo });
     }
     if (toCall === 0) return decidedAt('p.plo_commit_check', { a: 'check' });
