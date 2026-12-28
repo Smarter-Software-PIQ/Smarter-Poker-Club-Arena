@@ -348,6 +348,41 @@
   transform: none;
 }
 
+.club-offers-list .promo-receipt,
+.club-offers-list .promo-task-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  text-align: left;
+  color: #fff;
+  background: linear-gradient(145deg, #102a43, #030b14);
+  border: 1px solid #839db6;
+  border-radius: 10px;
+}
+.club-offers-list .promo-task-link {
+  cursor: pointer;
+}
+.club-offers-list .promo-task-link:focus-visible {
+  outline: 2px solid #8adcff;
+}
+.club-offers-list .promo-task-link img {
+  width: clamp(52px, 16vw, 88px);
+  object-fit: cover;
+  border-radius: 6px;
+}
+.club-offers-list .promo-receipt span,
+.club-offers-list .promo-task-link b {
+  display: block;
+  color: #74dfff;
+}
+.club-offers-list .promo-task-link b {
+  margin-left: auto;
+}
+.club-offers-list .promo-task-link small {
+  display: block;
+}
+
 /* Earn Diamonds Micro Tasks use the same full-width tournament-style promo card. */
 .club-offers-list .micro-task-card .promo-card__icon {
   object-fit: cover;

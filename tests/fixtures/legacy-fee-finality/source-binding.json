@@ -42,7 +42,7 @@
     "tests/fixtures/legacy-fee-finality/verify-native-receipts.mjs": "9556746822f0045ecadc35704929f53810676fe0ab07e49146b14495667870c8",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "6e49f38b570839d975be733106ddbe478ba7ebc51989ee4d08ab772877c4dc9c"
+    "scripts/qualification/ci-accounting-inputs.json": "75774236de0fe09b5b590131837b01a756bdcea83ef52b1c8740c427ca8f6049"
   },
   "chainedBrowserAdmissionSourceAudit20261030": {
     "scope": "Current classifier source binding only. Chained browser scripts and supported config/fixture inputs now admit their existing browser checks; every financial/server/native classification flag is unchanged.",
@@ -1939,6 +1939,19 @@
         "kind": "sha256",
         "previous": "8e2940f9e963bf47a6461112d7b10d57f8b901b454d70ecc00958dbf01500e57",
         "current": "6e49f38b570839d975be733106ddbe478ba7ebc51989ee4d08ab772877c4dc9c"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "changeTier20261227": {
+    "reason": "Reviewed exact diff: the job What changed gains one step that runs scripts/ci/change-tier.mjs. The classifier, its flags and the accounting job are unchanged.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "6e49f38b570839d975be733106ddbe478ba7ebc51989ee4d08ab772877c4dc9c",
+        "current": "75774236de0fe09b5b590131837b01a756bdcea83ef52b1c8740c427ca8f6049"
       }
     ],
     "financialRecertification": false,

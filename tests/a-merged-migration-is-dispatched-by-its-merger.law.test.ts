@@ -62,10 +62,12 @@ const scriptCode = script
 const applier = parse(read('.github/workflows/apply-merged-migration.yml')) as Record<string, any>;
 
 const at = (iso: string) => Date.parse(iso);
-const ORDINARY = 'BEGIN;\nSELECT 1;\nCOMMIT;\n';
-const WINDOWED = '-- @install-window: daily-maintenance\nBEGIN;\nSELECT 1;\nCOMMIT;\n';
+const ORDINARY =
+  'BEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n';
+const WINDOWED =
+  '-- @install-window: daily-maintenance\nBEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n';
 const PREAMBLE =
-  'CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_a ON public.hand_history (id);\nBEGIN;\nSELECT 1;\nCOMMIT;\n';
+  'CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_a ON public.hand_history (id);\nBEGIN;\nALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS a int;\nCOMMIT;\n';
 
 describe('the merge dispatches the migrations it added', () => {
   const workflow = parse(read('.github/workflows/dispatch-merged-migrations.yml')) as Record<

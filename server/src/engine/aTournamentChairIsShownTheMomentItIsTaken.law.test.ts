@@ -294,6 +294,65 @@ describe('a rebuy paid during a hand never leaves the seat reading zero', () => 
   });
 });
 
+describe('a tournament add-on paid during a break or between hands shows immediately', () => {
+  it('shows the committed post-add-on stack on every publication path and live roster stacks without mutating seatedPlayers', async () => {
+    const e = midHandTournamentTable([seatRow('addon-hero', 4, 15_000)]);
+    // Simulate an add-on break: no hand in progress.
+    e.handController = null;
+    e.publishIdleState();
+    expect(seat(e.hub.publish.mock.calls.at(-1)[1], 4)).toMatchObject({
+      user_id: 'addon-hero',
+      stack: 15_000,
+    });
+
+    roster.rows = roster.rows.map((r) =>
+      r.user_id === 'addon-hero' ? { ...r, stack: 35_000 } : r
+    );
+    expect(e.tournamentSeatsNeedShowing(roster.rows)).toBe(true);
+
+    await e.showCommittedTournamentSeats();
+
+    expect(e.tournamentSeatsNeedShowing(roster.rows)).toBe(false);
+    expect(seat(e.hub.publish.mock.calls.at(-1)[1], 4)).toMatchObject({
+      user_id: 'addon-hero',
+      stack: 35_000,
+    });
+    expect(e.getLiveRosterStacks()).toContainEqual({ userId: 'addon-hero', stack: 35_000 });
+    // Display only: seatedPlayers is still owned by the hand boundary.
+    expect(e.seatedPlayers.find((p: any) => p.user_id === 'addon-hero').stack).toBe(15_000);
+  });
+
+  it('never triggers or overwrites a positive stack increase for a player currently in a hand', async () => {
+    const e = midHandTournamentTable();
+    roster.rows = roster.rows.map((r) => (r.user_id === 'playing-1' ? { ...r, stack: 20_400 } : r));
+    expect(e.tournamentSeatsNeedShowing(roster.rows)).toBe(false);
+    await e.showCommittedTournamentSeats();
+    expect(seat(await live(e), 1).stack).not.toBe(20_400);
+  });
+
+  it('survives one racing pre-add-on roster read and hands back to the roster on the next boundary', async () => {
+    const e = midHandTournamentTable([seatRow('addon-hero', 4, 15_000)]);
+    e.lifecycleCanMutate = () => true;
+    roster.rows = roster.rows.map((r) =>
+      r.user_id === 'addon-hero' ? { ...r, stack: 35_000 } : r
+    );
+    await e.showCommittedTournamentSeats();
+
+    // Pre-add-on roster read still carries 15,000: survives once.
+    e.adoptSeatRoster(e.seatedPlayers.map((p: any) => ({ ...p })));
+    expect(seat(await live(e), 4).stack).toBe(35_000);
+
+    // Next roster read carries the adopted post-add-on stack (or authoritative truth).
+    e.adoptSeatRoster(
+      e.seatedPlayers.map((p: any) =>
+        p.user_id === 'addon-hero' ? { ...p, stack: 35_000 } : { ...p }
+      )
+    );
+    expect(seat(await live(e), 4).stack).toBe(35_000);
+    expect(e.seatArrivals.committedStack('addon-hero')).toBeNull();
+  });
+});
+
 describe('who may ask, and what it costs', () => {
   it('reads nothing and shows nothing at a cash table', async () => {
     const e = midHandTournamentTable();

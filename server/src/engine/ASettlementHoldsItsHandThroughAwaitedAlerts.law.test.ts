@@ -101,6 +101,7 @@ async function playACashShowdownWithAnInsuranceAlert() {
     allInFirstPauseMs: 1,
     allInStreetPauseMs: 1,
     allInStreetRevealMs: 1,
+    allInRiverRevealMs: 1,
     allInPreShowdownPauseMs: 1,
     showdownSettleMs: 1,
   });
