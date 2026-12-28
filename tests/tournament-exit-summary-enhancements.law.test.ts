@@ -77,7 +77,7 @@ describe('tournament exit summary enhancements and spam cleanup (2026-12-28)', (
     expect(CANARY).toContain('leaked_per_tx_promo_count');
     expect(CANARY).toContain('duplicate_tournament_summary_count');
     expect(RAW).toContain(
-      'REVOKE ALL ON FUNCTION smarter_private.fn_ca_tournament_notif_spam_canary(interval) FROM PUBLIC, anon, authenticated;'
+      'REVOKE ALL ON FUNCTION smarter_private.fn_ca_tournament_notif_spam_canary(interval, uuid) FROM PUBLIC, anon, authenticated;'
     );
     expect(SQL).toContain('UPDATE public.notifications n');
     expect(SQL).toContain("n.created_at < '2026-12-28 10:22:00+00'::timestamptz");

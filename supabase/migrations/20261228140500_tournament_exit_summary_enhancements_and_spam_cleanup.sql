@@ -459,10 +459,11 @@ $function$;
 REVOKE ALL ON FUNCTION public.trg_ca_notify_tournament_cash() FROM PUBLIC, anon, authenticated;
 
 -- 4. Read-only regression canary for tournament promo/bounty notification spam.
---    Drives from idx_tournament_players_registered_at -> idx_notifications_user_all /
---    idx_notifications_user_type_read -> ca_promo_play_through_grants_pkey (zero Seq Scans).
+--    Drives from p_user_id (or idx_tournament_players_registered_at when p_user_id IS NULL)
+--    -> idx_notifications_user_type_read -> ca_promo_play_through_grants_pkey (zero Seq Scans).
 CREATE OR REPLACE FUNCTION smarter_private.fn_ca_tournament_notif_spam_canary(
-  p_lookback interval DEFAULT interval '24 hours'
+  p_lookback interval DEFAULT interval '24 hours',
+  p_user_id uuid DEFAULT NULL
 )
  RETURNS jsonb
  LANGUAGE sql
@@ -470,9 +471,13 @@ CREATE OR REPLACE FUNCTION smarter_private.fn_ca_tournament_notif_spam_canary(
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
   WITH recent_users AS (
+    SELECT p_user_id AS user_id
+     WHERE p_user_id IS NOT NULL
+    UNION
     SELECT DISTINCT tp.user_id
       FROM public.tournament_players tp
-     WHERE tp.registered_at >= now() - p_lookback - interval '24 hours'
+     WHERE p_user_id IS NULL
+       AND tp.registered_at >= now() - p_lookback - interval '24 hours'
   )
   SELECT jsonb_build_object(
     'checked_at', now(),
@@ -516,31 +521,51 @@ AS $function$
   );
 $function$;
 
-REVOKE ALL ON FUNCTION smarter_private.fn_ca_tournament_notif_spam_canary(interval) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION smarter_private.fn_ca_tournament_notif_spam_canary(interval) TO service_role;
+REVOKE ALL ON FUNCTION smarter_private.fn_ca_tournament_notif_spam_canary(interval, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION smarter_private.fn_ca_tournament_notif_spam_canary(interval, uuid) TO service_role;
 
 -- 5. One-time cleanup: mark historical pre-2026-12-28 10:22 UTC unread freeroll/free-buy
 --    "Promo Chips Received" spam rows as read (touches zero grants or chip balances).
---    Uses idx_notifications_user_type_read + ca_promo_play_through_grants_pkey (zero Seq Scans).
-UPDATE public.notifications n
-   SET is_read = true,
-       read = true
-  FROM public.ca_promo_play_through_grants g
- WHERE g.id = CASE
-         WHEN (n.data->>'grant_id') ~ '^[0-9a-f-]{36}$' THEN (n.data->>'grant_id')::uuid
-       END
-   AND g.user_id = n.user_id
-   AND n.read = false
-   AND n.type = 'promo_play_through'
-   AND n.created_at < '2026-12-28 10:22:00+00'::timestamptz
-   AND n.title = 'Promo Chips Received'
-   AND (
-     g.source_ref LIKE 'free_buy_funding:%'
-     OR g.source_ref LIKE 'freeroll_win:%'
-     OR g.source_ref LIKE 'promo_ticket_redeem:%'
-     OR g.source_ref LIKE 'union_promo_ticket_redeem:%'
-     OR g.source_kind IN ('bounty_prize', 'promo_ticket_redeem')
-   );
+--    Iterates per affected user_id so every UPDATE binds all 4 leading columns of
+--    idx_notifications_user_type_read (user_id, type, read, created_at) with zero Seq Scan on notifications.
+DO $cleanup$
+DECLARE
+  v_uid uuid;
+BEGIN
+  FOR v_uid IN
+    SELECT DISTINCT g.user_id
+      FROM public.ca_promo_play_through_grants g
+     WHERE g.granted_at < '2026-12-28 10:22:00+00'::timestamptz
+       AND (
+         g.source_ref LIKE 'free_buy_funding:%'
+         OR g.source_ref LIKE 'freeroll_win:%'
+         OR g.source_ref LIKE 'promo_ticket_redeem:%'
+         OR g.source_ref LIKE 'union_promo_ticket_redeem:%'
+         OR g.source_kind IN ('bounty_prize', 'promo_ticket_redeem')
+       )
+  LOOP
+    UPDATE public.notifications n
+       SET is_read = true,
+           read = true
+      FROM public.ca_promo_play_through_grants g
+     WHERE n.user_id = v_uid
+       AND n.type = 'promo_play_through'
+       AND n.read = false
+       AND n.created_at < '2026-12-28 10:22:00+00'::timestamptz
+       AND n.title = 'Promo Chips Received'
+       AND g.id = CASE
+             WHEN (n.data->>'grant_id') ~ '^[0-9a-f-]{36}$' THEN (n.data->>'grant_id')::uuid
+           END
+       AND g.user_id = v_uid
+       AND (
+         g.source_ref LIKE 'free_buy_funding:%'
+         OR g.source_ref LIKE 'freeroll_win:%'
+         OR g.source_ref LIKE 'promo_ticket_redeem:%'
+         OR g.source_ref LIKE 'union_promo_ticket_redeem:%'
+         OR g.source_kind IN ('bounty_prize', 'promo_ticket_redeem')
+       );
+  END LOOP;
+END $cleanup$;
 
 -- @probe-for: smarter_private.notify_tournament_exit_bounty_summary
 DO $probe$
@@ -562,7 +587,10 @@ END $probe$;
 DO $probe$
 DECLARE v jsonb;
 BEGIN
-  v := smarter_private.fn_ca_tournament_notif_spam_canary(interval '1 minute');
+  v := smarter_private.fn_ca_tournament_notif_spam_canary(
+         interval '1 minute',
+         '00000000-0000-0000-0000-000000000000'::uuid
+       );
   IF NOT (v ? 'leaked_per_tx_promo_count' AND v ? 'duplicate_tournament_summary_count') THEN
     RAISE EXCEPTION 'fn_ca_tournament_notif_spam_canary probe failed: %', v;
   END IF;
