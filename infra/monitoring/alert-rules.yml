@@ -3737,6 +3737,36 @@ groups:
   - name: horse-brain-phase15
     interval: 60s
     rules:
+      - alert: HorseBrainDecisionRefused
+        # A DECISION THE LIVE CLIENT REFUSED (2026-12-28, huopen3). The client
+        # checks the receipt of every Horse decision against the public state
+        # (its source route, its step record, its evidence) and refuses one that
+        # does not fit; the seat then takes the legal check or fold. Nothing
+        # said so: HorseDecisionFallbacks sums every reason and fires above 5 a
+        # minute held for 10 minutes. A default-off option found this day would
+        # have had every one of its decisions refused, about 100 a day at the
+        # seen rate, and rung nothing. The correct count is 0. MEASURED BASELINE:
+        # horse_brain_telemetry holds no horse_decision_refused_isolated row for
+        # 2026-12-08 to 2026-12-28 (up to 926,978 decide fires a day). The series is
+        # zero-seeded for every reason at boot (engineInstruments.ts), so the
+        # first refusal after a restart is an increase.
+        # Fixtures: tests/monitoring/horse-decision-refused.test.yml.
+        expr: sum(increase(poker_horse_decision_fallbacks_total{reason="result_refused"}[1h])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          component: club-arena-engine
+        annotations:
+          summary: 'Horse decisions refused by their receipt check in the last hour: the seat checked or folded instead'
+          description: |
+            A Horse decision reached the client and was refused, so the seat took
+            the legal check or fold. Read /health liveHorseDecision
+            (recoverableRequestErrors, lastRecoverableRequestError names the
+            check, for example route_gate or attribution_missing) and which Horse
+            option was switched on or put in shadow last: an option whose
+            decisions carry a receipt the check does not admit is the known cause.
+            Switch that option off. This alert reports; it starts no repair.
+          runbook: docs/runbooks/horse-brain-phase15.md
       - alert: HorseBrainDecisionRecordsLost
         # EVERY LOST DECISION RECORD RAISES AN ALARM (2026-12-17, harden21).
         # Until that date a lost record was only a field of /health, which

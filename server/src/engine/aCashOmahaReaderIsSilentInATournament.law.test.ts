@@ -8,10 +8,15 @@
  * on at once (a new cash reader is covered by adding its name) and every opponent carries an extreme record: each
  * statistic at 95%, then at 5%, over 300 chances. Opponent memory is ON: with it off the readers do not look at the
  * packet at all, in cash either, and "nothing changed" would prove nothing. The cash nodes are the control.
- * The same question over 3,934 recorded tournament nodes: 0 changed; over 697 cash nodes: 272 and 218 changed.
+ * The record also reaches the brain by a second road, the providers the decision worker installs at start
+ * (installOmahaTurn4bHudProviders: the lifetime street record and the c-bet raise record, both read from the packet).
+ * They are installed here as the worker installs them; the first version of this law left them out, so it never tried
+ * the readers behind them. The second control says they carry decisions in cash.
+ * The same question with every Omaha option on, over 3,934 recorded tournament nodes: 0 changed; over 697 cash nodes:
+ * 270 and 140 changed.
  */
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   HUD_OMAHA_CONSUMERS,
   HUD_OMAHA_TOURNAMENT_CONSUMERS,
@@ -24,7 +29,9 @@ import {
   type ExtractedHand,
 } from './HorseComplaintReplay.js';
 import { HorseMind } from './HorseMind.js';
+import { setOmahaCbetRaiseRecordProvider } from './HorseOmahaCbetRaisePriced.js';
 import { buildHudPacket, clearDecisionHud, installDecisionHud } from './opponentHud/OpponentHud.js';
+import { installOmahaTurn4bHudProviders } from './opponentHud/OmahaTurn4bHudProviders.js';
 import { HUD_STATS, emptyHudProfile, type HudFamily } from './opponentHud/OpponentHudProfile.js';
 
 const AT = 1_800_000_000_000;
@@ -33,6 +40,20 @@ const SEEDS = [1, 7];
 const CASH_READERS: Record<string, boolean> = { mind: true };
 for (const o of HUD_OMAHA_CONSUMERS)
   if (!HUD_OMAHA_TOURNAMENT_CONSUMERS.includes(o)) CASH_READERS[o] = true;
+/** the options that read the record through the providers: no packet list names them */
+const PROVIDER_READERS = [
+  'omahaStabDefenceIsPriced',
+  'omahaRiverBetFoldIsHisRecord',
+  'omahaStrongHandCheckIsPriced',
+  'omahaCbetRaiseIsPriced',
+  'omahaRiverBluffIsPricedOnPeopleFolds',
+  'omahaRiverBluffIsPricedOnBlockers',
+  'omahaCardImpact',
+  'omahaFacingBetEv',
+  'omahaFacingBetPriorIsPeopleMeasured',
+  'omahaRiverBetPriorReadsHisFrequency',
+];
+for (const o of PROVIDER_READERS) CASH_READERS[o] = true;
 
 /** a fixture keeps the cards of the Horses it is about; another seat's node cannot be decided again */
 function hasItsCards(hand: ExtractedHand, node: ComplaintAction): boolean {
@@ -103,13 +124,26 @@ const TOURNAMENT = [
 ].flatMap(nodesOf);
 const CASH = nodesOf('./HorseOpponentWagerFrequency.fixture.json');
 
+const clearProviders = (): void => {
+  HorseMind.setOmahaLifetimeStreetRecordProvider(null);
+  setOmahaCbetRaiseRecordProvider(null);
+};
+
 describe('the Omaha readers built for cash are silent in a tournament', () => {
+  beforeEach(() => installOmahaTurn4bHudProviders());
   afterEach(() => {
     HorseMind.reset();
     clearDecisionHud();
+    clearProviders();
   });
   it('the control: in cash the same readers and the same packets move decisions', () => {
     expect(moved(CASH).length).toBeGreaterThanOrEqual(5);
+  }, 120_000);
+  it('the second control: the providers the worker installs carry cash decisions of their own', () => {
+    const withProviders = CASH.map(({ hand, node }) => answers(hand, node).join());
+    clearProviders();
+    const packetOnly = CASH.map(({ hand, node }) => answers(hand, node).join());
+    expect(withProviders.filter((x, i) => x !== packetOnly[i]).length).toBeGreaterThanOrEqual(1);
   }, 120_000);
   it('in a tournament no decision moves, on any street, in PLO4 and PLO5', () => {
     expect(TOURNAMENT.length).toBeGreaterThanOrEqual(15);

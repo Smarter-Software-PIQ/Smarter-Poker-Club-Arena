@@ -128,8 +128,9 @@ function fullEntry(): HorseDecisionRecordEntry {
       ownVpip: { h: 10, v: 30 },
       // what the platform held on each live opponent (adapt25, 2026-12-22)
       knowledgeHeld: [
-        [3, 226],
-        [5, 20054],
+        // and how many of those hands are filed by situation (`kf`, 2026-12-28)
+        [3, 226, 180],
+        [5, 20054, 2210],
       ],
       // the actions the hand held when an early look was asked (replay33, 2026-12-25)
       earlyLookActions: 7,
@@ -186,6 +187,7 @@ describe('a stored decision record keeps every entry field', () => {
       'hi',
       'ov',
       'kh',
+      'kf',
       'om',
       'b',
       'ba',
