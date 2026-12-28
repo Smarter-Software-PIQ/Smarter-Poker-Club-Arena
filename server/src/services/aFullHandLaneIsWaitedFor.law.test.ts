@@ -14,6 +14,13 @@ import {
 const URL_ =
   'postgresql://engine_lightning_lane.project:private-secret@db.example.test:5432/postgres';
 
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date('2026-01-05T18:00:00Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 function lane() {
   const holds: Array<() => void> = [];
   const sent: number[] = [];
@@ -72,9 +79,6 @@ const ask = (f: ReturnType<typeof lane>) => f.session.call('fn_f06_begin_hand', 
 const settled = (n: number) => vi.advanceTimersByTimeAsync(n);
 
 describe('LAW: a full tournament hand lane is waited for, not left', () => {
-  beforeEach(() => void vi.useFakeTimers());
-  afterEach(() => void vi.useRealTimers());
-
   async function full() {
     const f = lane();
     const started = f.session.start();
