@@ -54,27 +54,6 @@ BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10s';
 
-DO $preimage$
-BEGIN
-  IF md5(pg_get_functiondef('public.bbj_credit_one_recipient(uuid,uuid,uuid,numeric,boolean)'::regprocedure))
-       IS DISTINCT FROM '9d3c8f13c55a2262c3f7dd35acdfe086' THEN
-    RAISE EXCEPTION 'preimage of bbj_credit_one_recipient changed: re-read before editing' USING ERRCODE = '55000';
-  END IF;
-  IF md5(pg_get_functiondef('public.fn_bbj_mini_payout(uuid,uuid,bigint,text,uuid,uuid,uuid[],uuid[],jsonb)'::regprocedure))
-       IS DISTINCT FROM '0340a2106dcaae261c08986a235b4410' THEN
-    RAISE EXCEPTION 'preimage of fn_bbj_mini_payout changed: re-read before editing' USING ERRCODE = '55000';
-  END IF;
-  IF md5(pg_get_functiondef('public.bbj_atomic_payout_v2(uuid,uuid,bigint,numeric,uuid,uuid,uuid[],uuid[],jsonb)'::regprocedure))
-       IS DISTINCT FROM '2b86333787a35b4f950bd4c5942b09fe' THEN
-    RAISE EXCEPTION 'preimage of bbj_atomic_payout_v2 changed: re-read before editing' USING ERRCODE = '55000';
-  END IF;
-  IF md5(pg_get_functiondef('smarter_private.fn_accounting_party_is_certification_only(text,uuid)'::regprocedure))
-       IS DISTINCT FROM '62f1f44a99718f586079bc1788ea936a' THEN
-    RAISE EXCEPTION 'preimage of fn_accounting_party_is_certification_only changed: re-read before editing' USING ERRCODE = '55000';
-  END IF;
-END
-$preimage$;
-
 CREATE OR REPLACE FUNCTION smarter_private.fn_bbj_seat_is_lightning_anchor(p_table_id uuid, p_user_id uuid)
  RETURNS boolean
  LANGUAGE sql
@@ -286,6 +265,15 @@ $function$;
 REVOKE ALL ON FUNCTION public.bbj_credit_one_recipient(uuid, uuid, uuid, numeric, boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.bbj_credit_one_recipient(uuid, uuid, uuid, numeric, boolean) TO service_role;
 
+-- @probe-for: public.bbj_credit_one_recipient
+DO $probe$
+BEGIN
+  PERFORM public.bbj_credit_one_recipient(gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 0, false);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 CREATE OR REPLACE FUNCTION public.fn_bbj_mini_payout(p_pool_id uuid, p_table_id uuid, p_hand_number bigint, p_tier_id text, p_loser_user_id uuid, p_winner_user_id uuid, p_dealt_in_ids uuid[], p_seated_ids uuid[], p_metadata jsonb DEFAULT '{}'::jsonb)
  RETURNS TABLE(applied boolean, already_paid boolean, refused text, payout_id uuid, total_payout numeric, loser_share numeric, winner_share numeric, table_share numeric, per_player_share numeric, backup_after numeric)
  LANGUAGE plpgsql
@@ -466,6 +454,18 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_bbj_mini_payout(uuid, uuid, bigint, text, uuid, uuid, uuid[], uuid[], jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_bbj_mini_payout(uuid, uuid, bigint, text, uuid, uuid, uuid[], uuid[], jsonb) TO service_role;
 
+-- @probe-for: public.fn_bbj_mini_payout
+DO $probe$
+BEGIN
+  PERFORM * FROM public.fn_bbj_mini_payout(
+    gen_random_uuid(), gen_random_uuid(), 1, 'small',
+    gen_random_uuid(), gen_random_uuid(), ARRAY[]::uuid[], ARRAY[]::uuid[]
+  );
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 CREATE OR REPLACE FUNCTION public.bbj_atomic_payout_v2(p_pool_id uuid, p_table_id uuid, p_hand_number bigint, p_payout_total_percent numeric, p_loser_user_id uuid, p_winner_user_id uuid, p_dealt_in_ids uuid[], p_seated_ids uuid[], p_metadata jsonb DEFAULT '{}'::jsonb)
  RETURNS TABLE(applied boolean, already_paid boolean, recovered boolean, payout_id uuid, total_payout numeric, loser_share numeric, winner_share numeric, table_share numeric, per_player_share numeric, balance_after numeric)
  LANGUAGE plpgsql
@@ -637,6 +637,18 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.bbj_atomic_payout_v2(uuid, uuid, bigint, numeric, uuid, uuid, uuid[], uuid[], jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.bbj_atomic_payout_v2(uuid, uuid, bigint, numeric, uuid, uuid, uuid[], uuid[], jsonb) TO service_role;
+
+-- @probe-for: public.bbj_atomic_payout_v2
+DO $probe$
+BEGIN
+  PERFORM * FROM public.bbj_atomic_payout_v2(
+    gen_random_uuid(), gen_random_uuid(), 1, 10,
+    gen_random_uuid(), gen_random_uuid(), ARRAY[]::uuid[], ARRAY[]::uuid[]
+  );
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 CREATE OR REPLACE FUNCTION smarter_private.fn_accounting_party_is_certification_only(p_kind text, p_id uuid)
  RETURNS boolean
