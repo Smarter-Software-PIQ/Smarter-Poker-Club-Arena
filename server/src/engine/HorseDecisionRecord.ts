@@ -366,6 +366,15 @@ export interface HorseDecisionRecordEntry {
    * key; by seat, never by a person id; no decision reads it.
    */
   readonly kh?: Array<[number, number]>;
+  /**
+   * RECORD ONLY (2026-12-28, shared memory swarm): HOW MANY OF THOSE HANDS ARE FILED BY SITUATION. [seat, hands] of each
+   * `kh` opponent whose warm profile holds the shared record's sections: the most the decision worker could have been
+   * handed of him in this game (`rk` exact + other contexts). `kh` counts every hand the platform ever counted, and many
+   * of those can never be filed (no recorded speed before November 2026; hands with no person are deleted after 7
+   * days), so "was he handed the whole record" is read against this field, never against `kh`. A `kh` seat absent here
+   * has nothing filed. Same rules as `kh`: read after the decision key is built, by seat, no decision reads it.
+   */
+  readonly kf?: Array<[number, number]>;
   /** THE BRANCH THAT DECIDED (2026-12-22), record only: see HorseDecisionRecordCore. */
   readonly b?: string;
   readonly ba?: HorseDecisionActionKind;
@@ -1335,7 +1344,13 @@ export function horseDecisionRecordEntry(
     const rs = cleanHorseDecisionRngSeed(c?.rs);
     const rk = cleanRecordReceived(c?.rk);
     const tc = cleanHorseTournamentContextRecord(node.tournamentContext);
-    const kh = cleanOpponentRecords(node.knowledgeHeld);
+    const held = Array.isArray(node.knowledgeHeld) ? (node.knowledgeHeld as unknown[]) : [];
+    const kh = cleanOpponentRecords(
+      held.map((p) => (Array.isArray(p) && p.length === 3 ? p.slice(0, 2) : p))
+    );
+    const kf = cleanOpponentRecords(
+      held.map((p) => (Array.isArray(p) && p.length === 3 ? [p[0], p[2]] : null))
+    );
     const so = cleanSatOutSeats(node.satOutSeats);
     const tr = cleanTrialState(node.trial);
     const b = isHorseDecisionBranch(c?.b) ? c.b : undefined;
@@ -1360,6 +1375,7 @@ export function horseDecisionRecordEntry(
       ...(w !== undefined ? { w } : {}),
       ...(ov ? { ov } : {}),
       ...(kh ? { kh } : {}),
+      ...(kf ? { kf } : {}),
       ...(b !== undefined ? { b } : {}),
       ...(ba !== null ? { ba } : {}),
       ...(inputs ? { in: inputs } : {}),
@@ -1536,6 +1552,14 @@ const ENTRY_FIELD_INPUTS: {
   kh: (v, into) => {
     into.node.knowledgeHeld = v;
   },
+  // the third count of the same triples; `kh` stands before `kf` in this table, so its pairs are already there
+  kf: (v, into) => {
+    const filed = new Map((cleanOpponentRecords(v) ?? []).map(([seat, n]) => [seat, n]));
+    if (Array.isArray(into.node.knowledgeHeld))
+      into.node.knowledgeHeld = (into.node.knowledgeHeld as [number, number][]).map((p) =>
+        filed.has(p[0]) ? [p[0], p[1], filed.get(p[0])] : p
+      );
+  },
   b: toCore('b'),
   ba: toCore('ba'),
   in: toCore('in'),
@@ -1594,6 +1618,7 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   w: 'always',
   ov: 'when_it_applies',
   kh: 'when_it_applies',
+  kf: 'when_it_applies',
   b: 'when_it_applies',
   ba: 'when_it_applies',
   in: 'when_it_applies',
