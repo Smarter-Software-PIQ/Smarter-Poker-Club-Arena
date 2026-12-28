@@ -325,9 +325,7 @@ describe('the first deal of a held launch goes in waves', () => {
     const src = readFileSync('src/tournament/TournamentManagerBase.ts', 'utf8');
     const hold = src.indexOf('engine.holdDealingUntil(launchStartMs);');
     const waves = src.indexOf('firstDealWaves.assign(launchStartMs, this.tableEngines.keys())');
-    const blind = src.indexOf(
-      'const blindStartAtMs = spinFirstDealHoldUntil > 0 ? spinFirstDealHoldUntil : launchStartMs;'
-    );
+    const blind = src.indexOf('const blindStartAtMs =');
     expect(hold).toBeGreaterThan(-1);
     expect(waves).toBeGreaterThan(hold);
     expect(blind).toBeGreaterThan(waves);

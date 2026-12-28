@@ -7907,9 +7907,6 @@ export class TournamentRecurringService {
             // refusals that do need reading. isExpectedSeatRefusal names them;
             // everything else is still reported, unchanged.
             if (seatRpcErr) {
-              if (stagedBuyIn === 'staged' && primaryTableId) {
-                this.releaseSeatFirstHorseBuyIn(primaryTableId, tournamentId, horse);
-              }
               tally.rpcRefused++;
               if (!isExpectedSeatRefusal(seatRpcErr.message)) {
                 if (
@@ -7925,6 +7922,9 @@ export class TournamentRecurringService {
                   ),
                   'TournamentRecurring.seat_first_seat_rpc_failed'
                 );
+              }
+              if (stagedBuyIn === 'staged' && primaryTableId) {
+                this.releaseSeatFirstHorseBuyIn(primaryTableId, tournamentId, horse);
               }
               continue;
             }
