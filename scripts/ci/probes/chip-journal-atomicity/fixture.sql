@@ -33,8 +33,24 @@ CREATE TABLE engine_maintenance_break(
  id boolean PRIMARY KEY DEFAULT true,
  phase text NOT NULL,
  announced_at timestamptz NOT NULL,
+ -- 20260909180615: fn_entry_purchases_frozen reads when the break started.
+ break_started_at timestamptz,
  break_ends_at timestamptz,
  enforce_freeze boolean NOT NULL DEFAULT true
+);
+-- The certified release of a break, which fn_active_maintenance_release_boundary reads since 20260909180615. No break
+-- was ever released here, so it is empty; the columns are 20260902091000's and 20260909180615's.
+CREATE TABLE engine_maintenance_thaws(
+ freeze_started_at timestamptz PRIMARY KEY,
+ thawed_at timestamptz NOT NULL DEFAULT now(),
+ frozen_seconds numeric NOT NULL,
+ shifted jsonb NOT NULL,
+ thawed_by text,
+ announced_at timestamptz,
+ ownership_token uuid,
+ contract_version integer,
+ release_target_at timestamptz,
+ release_generation integer NOT NULL DEFAULT 0
 );
 CREATE TABLE entry_purchase_idempotency_receipts(
  key_domain text NOT NULL,
