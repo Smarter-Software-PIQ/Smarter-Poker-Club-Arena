@@ -94,6 +94,13 @@ import { shortAllInCallFloor } from './HorseShortAllInCallFloor.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
 import { headsAfterSettledKnockouts } from '../services/TournamentSettledKnockoutHeads.js';
 import {
+  TABLE_STACKS_IN_FIELD,
+  tableStacksRefusalWatch,
+  withTableStacksInField,
+  type TableStacksInFieldOutcome,
+  type withSettledTableHand,
+} from './TournamentTableStacksInField.js';
+import {
   buildTournamentMState,
   TOURNAMENT_CONTEXT_INCOMPLETE,
   type TournamentAnteType,
@@ -341,6 +348,19 @@ export function noteTournamentContextIssues(status: string, issues: readonly str
   return fired;
 }
 
+const watchTableStacks = tableStacksRefusalWatch();
+/** One receipt per decision on a complete snapshot, and a report when over 1 in 50 of a window were left as read. */
+function noteTableStacksInField(outcome: TableStacksInFieldOutcome, tableId: string): void {
+  noteFire(`phase6_table_stacks_${outcome}`);
+  const share = watchTableStacks(outcome);
+  if (share !== null)
+    reportError(
+      new Error(`tournament field left without this table's stacks: ${(100 * share).toFixed(2)}%`),
+      'ServerTableEngineTurns.table_stacks_still_refused',
+      { tableId, share }
+    );
+}
+
 export function noteSecondLookDecline(reason: SecondLookDecline): void {
   switch (reason) {
     case 'not_facing_bet':
@@ -430,6 +450,9 @@ type HorseTurnAbandonStage =
 export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
   /** Previous zone is table-owned state and is embedded in every worker snapshot. */
   private readonly horseTournamentMZones = new Map<string, TournamentMZone>();
+  /** The last hands this table settled, each player's chips when dealt and when settled (public). Written at settlement,
+   *  read by horseTournamentContext: a player who went out here is known here before the database read says so. */
+  protected settledTableHands: ReturnType<typeof withSettledTableHand> = [];
   /**
    * A HORSE ACCOUNT'S OWN CLIENT DRIVES ITS SEAT (2026-10-22). Users with a
    * live authenticated engine socket on this table (onConnect/onAlive, until
@@ -4044,7 +4067,15 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
             source: null,
           },
         };
-    const tctx = snapshot.context;
+    // THE TABLE'S OWN STACKS GO INTO THE FIELD (2026-12-28): the one place, before any reader. The snapshot can be up to
+    // 20 seconds old and then holds this table as it was before its last hand. Only a complete snapshot is touched, and
+    // only when the total agrees to the chip (TournamentTableStacksInField.ts).
+    const joined =
+      snapshot.status === 'complete' && snapshot.context
+        ? withTableStacksInField(snapshot.context, players, this.settledTableHands)
+        : null;
+    if (joined) noteTableStacksInField(joined.outcome, this.tableId);
+    const tctx = joined ? joined.context : snapshot.context;
     const fallbackFormat =
       (this.tableInfo?.max_players ?? 9) <= 2 ? ('hu_sng' as const) : ('mtt' as const);
     // HandController.state.players is the exact dealt roster. Tournament
@@ -4376,6 +4407,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         ...(tctx?.pendingRecoveryPlayers
           ? { pendingRecoveryPlayers: tctx.pendingRecoveryPlayers }
           : {}),
+        // What the join above did (TABLE_STACKS_IN_FIELD): 0 the field already held this table's stacks, 1 corrected, 2 and
+        // up left as read. Data only: read by the record and the replays, never by a decision.
+        ...(joined ? { tableStacksInField: TABLE_STACKS_IN_FIELD[joined.outcome] } : {}),
         // V37 BOUNTIES: whose head is worth what, this hand.
         bountyByUser: tctx?.bountyByUser ?? {},
         // horseKnockoutHeadIsCurrentNextHand (default OFF): the same heads with every knockout a table has settled and
