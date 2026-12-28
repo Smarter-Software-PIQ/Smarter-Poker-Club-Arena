@@ -1,6 +1,6 @@
 ---
 group: Heads-Up And Commitment (lead-28, 2026-12-27)
-options: []
+options: [tokenCallPrice]
 guards: [server/src/engine/aTournamentTinyBetCallIsNotFolded.law.test.ts]
 ---
 
