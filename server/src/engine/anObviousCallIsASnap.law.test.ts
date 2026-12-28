@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { saveFastRandom, seedFastRandom } from './HorseEval.js';
+import { harnessStreamSeed } from './harnessStreamSeed.js';
 import { HorseMind } from './HorseMind.js';
 import { isObviousCall } from './horseObviousCall.js';
 import {
@@ -261,7 +262,7 @@ describe('LAW: the whole decision', () => {
       for (let seed = 1; seed <= 60; seed++) {
         const { hero, gs } = last(0.3);
         HorseMind.reset();
-        seedFastRandom(seed);
+        seedFastRandom(harnessStreamSeed('anObviousCallIsASnap-last-chips', seed));
         seedHorseTimingRandom(seed);
         const d = HorseLogic.decide(hero, gs, 'balanced', {}, {
           mind: false,
