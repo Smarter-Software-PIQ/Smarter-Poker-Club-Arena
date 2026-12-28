@@ -87,8 +87,11 @@ OWN opponent record as of the hand (median 13 hands per opponent on Dec 23 to 25
 
 - With the option on, all 40 graded decisions are calls on every draw, and so are the other 258 of the class.
 - With it off, 38 of the 40 fold on at least one draw, 32 on all three. The other 2 already call: the brain's estimate is a
-  random sample and there it lies over its bar today.
+  random sample and there it lies over its bar today. Where the live record keeps its own draw (279 decisions at the node, 23 of
+  the 40), the option-off engine on that draw plays what production played on 277, all 23 folds included.
+- The live record of each of the 40 folds was read: the brain itself chose every one; none is a refused or fallback answer.
 - 7 more decisions of the class change on a draw: production called, the option-off draw folded.
+- With opponent memory off, only 4 of the 40 fold: a replay without memory would have hidden the option.
 - 0 changes outside the node, 0 bets or raises added, 0 size changes.
 - Every answer of both arms passes the client's own checks (receipt, phase 6, phase 7). Beside each changed answer, copies with
   a broken decision chain or a different final action are refused (`policy_graph`).
