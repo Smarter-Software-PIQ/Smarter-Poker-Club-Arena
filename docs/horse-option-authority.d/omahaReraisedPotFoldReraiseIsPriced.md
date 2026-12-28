@@ -1,6 +1,6 @@
 # omahaReraisedPotFoldReraiseIsPriced: authority for the live switch
 
-**State: LIVE ON since audit #212, 2026-11-28T01:32:18Z.** Built 2026-11-27 by PLO-OWNER lead-8 lane preflop. **Evidence NOT MET** (PLO-OWNER lead-12 record, 2026-12-01, "Live Switch Record 2026-12-01" below): switched ON at audit #212 (2026-11-28T01:32:18Z) by PLO-OWNER lead-9 ruling and kept ON by PLO-OWNER lead-12 ruling with this status unchanged. The text that follows is the evidence as built (2026-11-27). Its pre-registered chips bars (league mirror and scripted probes, six-max, read against a same-seed no-op run) are met and the option is inert heads-up; the audited-decision replay does not support it (0 fixed, 0 newly wrong: the audit's own best action at the decisions it changes is the out-of-position call the owner rules out), its chips grades are league self-play and scripted probes, and it has not been shadowed against people. Default off (read `=== true`), switchable live, PLO4/PLO5 cash only. This file does not authorize switching it on.
+**State: OFF since audit #299, 2026-12-27T20:07:06Z.** Built 2026-11-27 by PLO-OWNER lead-8 lane preflop. **Evidence NOT MET** (PLO-OWNER lead-12 record, 2026-12-01, "Live Switch Record 2026-12-01" below): switched ON at audit #212 (2026-11-28T01:32:18Z) by PLO-OWNER lead-9 ruling and kept ON by PLO-OWNER lead-12 ruling with this status unchanged. The text that follows is the evidence as built (2026-11-27). Its pre-registered chips bars (league mirror and scripted probes, six-max, read against a same-seed no-op run) are met and the option is inert heads-up; the audited-decision replay does not support it (0 fixed, 0 newly wrong: the audit's own best action at the decisions it changes is the out-of-position call the owner rules out), its chips grades are league self-play and scripted probes, and it has not been shadowed against people. Default off (read `=== true`), switchable live, PLO4/PLO5 cash only. This file does not authorize switching it on.
 
 ## Live Switch Record 2026-12-01 (PLO-OWNER lead-12)
 
@@ -154,3 +154,7 @@ These two sets hold no preflop fold facing a 3-bet (0 changed); the preflop audi
 ## Rollback
 
 Set `omahaReraisedPotFoldReraiseIsPriced` to `off` via the `horse-option-switch` CLI (`fn_ca_horse_option_switch_set('omahaReraisedPotFoldReraiseIsPriced', 'off', '<actor>', '<reason>')`): the base brain within about 30 seconds; no data migration.
+
+## Off Status
+
+- Off status: needs a test. Switched off on 2026-12-27 (audit #299); the switch note holds the reason. Name the next test here, or mark it dead.
