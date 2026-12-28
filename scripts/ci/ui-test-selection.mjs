@@ -866,7 +866,7 @@ export function expandBalancedUnitShard(root, argv) {
  * A SIMPLE CHANGE RUNS THE TESTS THAT READ IT (2026-12-27; change-tier.mjs says which are simple).
  * contractTests() keeps every test whose inputs it cannot close: 4,551 of 5,725 for one table
  * component, so eight machines ran nearly everything for a colour. Here a test is kept when it
- * names a changed file, or lists a folder that holds one. Tests that import it run beside these.
+ * names or imports a changed file, or lists a folder that holds one.
  */
 export const SIMPLE_FOLDER_SECONDS = 600;
 const namesOne = (source, changed) =>
@@ -876,7 +876,50 @@ export function simpleUnitTests(root, changed) {
     (path) => changed.includes(path) || namesOne(readFileSync(resolve(root, path), 'utf8'), changed)
   );
   const { run } = folderRules(root, changed, { limit: SIMPLE_FOLDER_SECONDS });
-  return [...new Set([...named, ...run])].sort();
+  return [...new Set([...named, ...run, ...importingTests(root, changed)])].sort();
+}
+/**
+ * The tests that import a changed file, then those that import a file that imports it, nearest
+ * first and up to a time. `vitest related` follows imports without end: a logo helper pulled in
+ * every page, and a change of three files tested for nine minutes (#14778). The whole suite reads
+ * every merge before it is published.
+ */
+export const SIMPLE_IMPORT_SECONDS = 200;
+export function importingTests(root, changed, limit = SIMPLE_IMPORT_SECONDS) {
+  const code = (path) => /^src\/.+\.[jt]sx?$/.test(path);
+  const read = (path) => [path, readFileSync(resolve(root, path), 'utf8')];
+  const tests = vitestUnitFiles(root).map(read);
+  const importing = (files, targets) => {
+    const stems = targets.map((path) =>
+      basename(path).startsWith('index.')
+        ? basename(dirname(path))
+        : basename(path).replace(/\.[jt]sx?$/, '')
+    );
+    if (!stems.length) return [];
+    const one = new RegExp(
+      `['"][^'"\n]*/(?:${stems.map((stem) => stem.replace(/\W/g, '\\$&')).join('|')})(?:\\.[jt]sx?)?['"]`
+    );
+    return files.filter(([, source]) => one.test(source)).map(([path]) => path);
+  };
+  const sources = changed.filter(code);
+  if (!sources.length) return [];
+  const client = execFileSync('git', ['ls-files', '-z', '--', 'src'], {
+    cwd: root,
+    env: gitEnvironmentForCwd(),
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  })
+    .split('\0')
+    .filter((path) => code(path) && existsSync(resolve(root, path)))
+    .map(read);
+  const near = importing(tests, sources);
+  const next = importing(tests, importing(client, sources)).filter((path) => !near.includes(path));
+  let left = limit;
+  const within = next
+    .map((path) => [path, secondsOf(path)])
+    .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+    .filter(([, cost]) => (left -= cost) >= 0);
+  return [...near, ...within.map(([path]) => path)];
 }
 /** Seat, card and table geometry. Seconds each, and they run whatever part of the table changed. */
 const TABLE_GEOMETRY =
@@ -927,19 +970,8 @@ export function runSelection(root, args, env = process.env) {
       : null;
   if (simple && mode === 'unit') {
     const tests = simpleUnitTests(root, simple);
-    console.log(`Simple change: ${tests.length} test files name it or list its folder`);
+    console.log(`Simple change: ${tests.length} test files name it, import it or list its folder`);
     if (tests.length) invoke('vitest', ['run', ...tests, ...args]);
-    const sources = simple.filter(
-      (path) => /^src\/.+\.tsx?$/.test(path) && existsSync(resolve(root, path))
-    );
-    if (sources.length)
-      invoke('vitest', [
-        'related',
-        '--run',
-        ...sources,
-        '--passWithNoTests',
-        ...tests.flatMap((p) => ['--exclude', p]),
-      ]);
     return;
   }
   if (mode === 'scope') {

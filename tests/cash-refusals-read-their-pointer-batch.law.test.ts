@@ -25,7 +25,7 @@ describe('cash refusals read their pointer batch', () => {
     expect(sql).toContain('ORDER BY r.rake_record_id');
   });
   it('runs actual old/new owner and guarded installer proof in maintained CI', () => {
-    const ci = readFileSync('.github/workflows/weekly-refusal-cover.yml', 'utf8');
+    const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
     expect(ci).toContain(
       'python3 -B scripts/ci/test-cash-refusal-pointer-batch-postgres.py --pg-bin "$PG_BIN" --scratch "${{ runner.temp }}"'
     );

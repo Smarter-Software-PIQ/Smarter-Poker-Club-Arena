@@ -25,7 +25,7 @@ it('keeps the connected native regression on the existing trigger route', () => 
   expect(readFileSync('scripts/ci/test-split-late-return-postgres.py', 'utf8')).toContain(
     'wallet-opening/qualify-postgres.py'
   );
-  expect(readFileSync('.github/workflows/weekly-refusal-cover.yml', 'utf8')).toContain(
+  expect(readFileSync('.github/workflows/ci.yml', 'utf8')).toContain(
     'scripts/ci/fixtures/split-late-return/**'
   );
 });

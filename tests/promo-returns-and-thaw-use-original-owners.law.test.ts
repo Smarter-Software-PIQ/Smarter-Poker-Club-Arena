@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { pinned } from './support/pinnedActions';
 const read = (path: string) => readFileSync(join(__dirname, '..', path), 'utf8');
-const promo = parse(read('.github/workflows/promo-play-through.yml'));
+const promo = parse(read('.github/workflows/ci.yml'));
 // The workflow is a required check (2026-11-17): its watched paths live in the
 // relevance step, not in a pull_request path filter.
 const promoPaths = (): string[] =>
