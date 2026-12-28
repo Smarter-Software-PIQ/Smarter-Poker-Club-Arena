@@ -389,12 +389,13 @@ describe('LAW: what an option decides before the flop, the engine accepts', () =
     // one answer for all four, so a run shows everything that is wrong at once
     expect({
       refusals,
-      'a preflop option with no node (add one to NODES)': silent,
+      'no node (add one to NODES; an option of later streets says so in shadowStage.streets)':
+        silent,
       'it has a node now (take it off noNodeYet)': listedButActs,
       'it is accepted now (take it off knownRefused)': listedButAccepted,
     }).toEqual({
       refusals: [],
-      'a preflop option with no node (add one to NODES)': [],
+      'no node (add one to NODES; an option of later streets says so in shadowStage.streets)': [],
       'it has a node now (take it off noNodeYet)': [],
       'it is accepted now (take it off knownRefused)': [],
     });

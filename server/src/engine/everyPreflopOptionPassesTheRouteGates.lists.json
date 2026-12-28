@@ -40,6 +40,7 @@
     "omahaOpponentAveragesComeFromPeople",
     "omahaOpponentLifetimeHud",
     "omahaRiverFacingBetPriorIsPeopleMeasured",
+    "omahaTournamentFacingBetPriceReadsTheBettor",
     "omahaTournamentHeadsUpFirstInFoldIsPriced",
     "omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced",
     "opponentMemoryCountsEveryHand",
