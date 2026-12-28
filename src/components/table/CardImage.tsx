@@ -886,8 +886,24 @@ export function CardBack({ style, size = 'md', className = '' }: CardBackProps) 
 
 export default CardImage;
 
-// Only suit marks belong under the first fold. The single central rank
-// stays behind its own moving edge even during a steep diagonal drag.
+// The private face must be identical for every rank in a group, even at
+// full drag. Only release mounts the original deck artwork.
+const sidePips = {
+  A: 0,
+  '2': 0,
+  '3': 0,
+  '4': 2,
+  '5': 2,
+  '6': 3,
+  '7': 3,
+  '8': 3,
+  '9': 4,
+  T: 4,
+  J: 0,
+  Q: 0,
+  K: 0,
+} as const;
+
 export function RiverPeelFace({ card, deckStyle }: Pick<CardImageProps, 'card' | 'deckStyle'>) {
   const preferred = useDeckStyle();
   const finish = useTableFaceDeck();
@@ -899,11 +915,9 @@ export function RiverPeelFace({ card, deckStyle }: Pick<CardImageProps, 'card' |
       : deck === '2color'
         ? SUIT_COLOR[suit === 'h' || suit === 'd' ? 'h' : 's']
         : SUIT_COLOR[suit];
-  const corner = (
-    <span className="river-peel__index">
-      {deck === 'colorblind' ? COLORBLIND_SUIT_BADGE[suit] : SUIT_CHAR[suit]}
-    </span>
-  );
+  const symbol = deck === 'colorblind' ? COLORBLIND_SUIT_BADGE[suit] : SUIT_CHAR[suit];
+  const court = rank === 'J' || rank === 'Q' || rank === 'K';
+  const count = sidePips[rank];
   return (
     <div
       className="river-peel__face notranslate"
@@ -911,14 +925,21 @@ export function RiverPeelFace({ card, deckStyle }: Pick<CardImageProps, 'card' |
       data-face-deck={finish}
       style={{ color }}
     >
-      {corner}
-      {corner}
-      <span className="river-peel__center">
-        <span className="river-peel__rank">{rank === 'T' ? '10' : rank}</span>
-        <span className="river-peel__suit">{SUIT_CHAR[suit]}</span>
-      </span>
-      {corner}
-      {corner}
+      {(['left', 'right'] as const).map((side) =>
+        court ? (
+          <span key={side} className="river-peel__index" data-side={side}>
+            {symbol}
+          </span>
+        ) : count > 0 ? (
+          <span key={side} className="river-peel__column" data-side={side}>
+            {Array.from({ length: count }, (_, i) => (
+              <span className="river-peel__pip" key={i}>
+                {symbol}
+              </span>
+            ))}
+          </span>
+        ) : null
+      )}
     </div>
   );
 }

@@ -703,7 +703,7 @@
   display: grid;
   place-items: center;
   font:
-    800 69cqw/1 Arial,
+    800 17cqw/1 Arial,
     sans-serif;
   border-radius: inherit;
   background: linear-gradient(135deg, #fff 40%, #edf1f7);
@@ -718,42 +718,34 @@
     inset 0 0 0 var(--face-deck-edge-width, 0px) var(--face-deck-edge, transparent),
     inset 0 0 0 var(--face-deck-inner-width, 0px) var(--face-deck-inner, transparent);
 }
-.river-peel__index {
+.river-peel__index,
+.river-peel__column {
   position: absolute;
-  top: 3%;
-  left: 3%;
-  width: 17%;
-  font-size: 17cqw;
-}
-.river-peel__index:nth-child(2),
-.river-peel__index:last-child {
-  left: auto;
-  right: 3%;
-}
-.river-peel__index:nth-last-child(-n + 2) {
-  top: auto;
-  bottom: 3%;
-  transform: rotate(180deg);
-}
-.river-peel__center {
-  display: grid;
-  justify-items: center;
-  width: 100%;
-}
-.river-peel__suit {
-  font-size: 35cqw;
-}
-.river-peel__rank {
-  /* Identical mask for every rank including 10. Expose nothing through 44%
-     of the drag, then uncover the glyph continuously through 72%. */
-  --concealed: clamp(0%, calc((0.72 - var(--peel, 0)) / 0.28 * 100%), 100%);
-  width: 56%;
-  font-size: 48cqw;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.055em;
+  left: 6%;
+  width: 18%;
   text-align: center;
-  clip-path: inset(0 var(--concealed) 0 0);
 }
-.river-peel[data-edge='right'] .river-peel__rank {
-  clip-path: inset(0 0 0 var(--concealed));
+.river-peel__index {
+  top: 4%;
+}
+.river-peel__column {
+  top: 12%;
+  bottom: 12%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+.river-peel__face [data-side='right'] {
+  left: auto;
+  right: 6%;
+}
+.river-peel__index[data-side='right'] {
+  top: auto;
+  bottom: 4%;
+}
+.river-peel__index[data-side='right'],
+.river-peel__pip:last-child,
+.river-peel__pip:nth-child(3):nth-last-child(2) {
+  transform: rotate(180deg);
 }

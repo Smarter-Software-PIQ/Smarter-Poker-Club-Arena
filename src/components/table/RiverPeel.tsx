@@ -1,5 +1,5 @@
 import React from 'react';
-import { CardBack, RiverPeelFace, type CardImageProps } from './CardImage';
+import { CardImage, CardBack, RiverPeelFace, type CardImageProps } from './CardImage';
 import './RiverPeel.css';
 
 interface RiverPeelProps extends Pick<CardImageProps, 'card' | 'deckStyle'> {
@@ -76,7 +76,11 @@ export const RiverPeel = React.forwardRef<HTMLDivElement, RiverPeelProps>(functi
       style={{ '--peel-window': windowMs + 'ms' } as React.CSSProperties}
     >
       <div className="river-peel__paper">
-        <RiverPeelFace card={card} deckStyle={deckStyle} />
+        {state === 'released' ? (
+          <CardImage card={card} deckStyle={deckStyle} size="lg" loading="eager" />
+        ) : (
+          <RiverPeelFace card={card} deckStyle={deckStyle} />
+        )}
         <div className="river-peel__cover">
           <CardBack size="lg" style={cardBack} />
         </div>

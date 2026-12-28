@@ -259,7 +259,7 @@ test.describe('the river squeeze, with a real mouse', () => {
     await page.mouse.down();
     await page.mouse.move(cx + box.width * 0.3, cy, { steps: 6 });
     const peel = page.locator('.river-peel');
-    await expect(peel.locator('.river-peel__index')).toHaveCount(4);
+    await expect(peel.locator('.river-peel__pip')).toHaveCount(4);
     await expect(peel.locator('.river-peel__clock rect')).toHaveAttribute('pathLength', '1');
     await expect(peel.locator('.river-peel__curl i')).toHaveCount(
       await page.evaluate(() => (navigator.hardwareConcurrency > 2 ? 12 : 0))
@@ -277,15 +277,10 @@ test.describe('the river squeeze, with a real mouse', () => {
     // Only the pop-up should expose the face.
     expect(Math.abs(await rotationY(page, HOST + ' .card-squeeze'))).toBeLessThan(15);
     // The left side is exposed from top to bottom. The right edge stays covered.
-    await expect(peel.locator('.river-peel__index')).toHaveText(['♠', '♠', '♠', '♠']);
-    const rank = peel.locator('.river-peel__rank');
-    await expect(rank).toHaveText('4');
-    const mask = () => rank.evaluate((el) => getComputedStyle(el).clipPath);
-    expect(await mask()).toContain('100%');
-    await page.mouse.move(cx + box.width * 0.52, cy, { steps: 4 });
-    const partial = await mask();
-    expect(partial).not.toContain('100%');
-    expect(partial).toMatch(/[1-9][0-9](?:[.][0-9]+)?%/);
+    await expect(peel.locator('.river-peel__pip')).toHaveText(['♠', '♠', '♠', '♠']);
+    for (const side of ['left', 'right']) {
+      await expect(peel.locator(`[data-side="${side}"] .river-peel__pip`)).toHaveCount(2);
+    }
     const corners = initial.match(/-?[\d.]+/g)?.map(Number) ?? [];
     expect(corners).toHaveLength(8);
     expect(corners[0]).toBeCloseTo(36, -1);
@@ -296,7 +291,6 @@ test.describe('the river squeeze, with a real mouse', () => {
     expect(
       await peel.evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--peel')))
     ).toBeCloseTo(0.12 / 0.9, 1);
-    expect(await mask()).toContain('100%');
     // Past the release threshold and let go: it opens the rest of the way.
     await page.mouse.move(cx + box.width * 1.1, cy, { steps: 8 });
     expect(
@@ -304,8 +298,9 @@ test.describe('the river squeeze, with a real mouse', () => {
         (el) => getComputedStyle(el.querySelector('.river-peel__cover')!).clipPath
       )
     ).not.toBe(initial);
-    expect(await mask()).not.toMatch(/[1-9][0-9.]*%/);
     expect(Math.abs(await rotationY(page, HOST + ' .card-squeeze'))).toBeLessThan(15);
+    await expect(peel.locator('.river-peel__face')).toHaveText('♠♠♠♠');
+    await expect(peel.locator('.river-peel__face img')).toHaveCount(0);
     await page.mouse.up();
     await expect(host).toHaveAttribute('data-rs-hold', 'released', { timeout: 2000 });
     await page.waitForTimeout(700);
