@@ -159,6 +159,7 @@
     "styleMapsInPlace",
     "styleShiftReleaseIsNoiseAwareOn",
     "takePresumptionWithheld",
+    "takeReadNotWithheld",
     "takeStyleReadMemoCounts",
     "texture",
     "withDecisionEffectsDiscarded",
