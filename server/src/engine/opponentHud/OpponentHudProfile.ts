@@ -32,7 +32,9 @@
 import {
   applyRecordHand,
   emptyRecordSections,
+  noteRecordSince,
   recordHandIncrements,
+  recordSectionsBytesBound,
   recordSizeOf,
   validRecordSections,
   applyRecordBetRows,
@@ -47,10 +49,11 @@ import { recordBetRowsOfHand, type RecordBetRows } from '../opponentRecord/Recor
 import { addShownJam, shownJamCellsOfHand } from './ShownJamRecord.js';
 
 /**
- * THE ONE OPPONENT RECORD (option opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN 2026-12-05). While the
- * main thread's store has it on, every applied hand also feeds the profile's per-context sections (`orec`), inside
- * applyHudHand itself so the live update, the load-time ring, the boot catch-up and the backfill are ONE writer. Off
- * (the default), nothing reads the hand's speed, no `orec` is written and every profile is byte-identical.
+ * THE ONE OPPONENT RECORD (lane SEATJOIN 2026-12-05). While the main thread's store runs (OpponentHudStore
+ * applyArming; since 2026-12-27 for ANY arming reason, no longer only under opponentRecordIsOnePerPlayer), every
+ * applied hand also feeds the profile's per-context sections (`orec`), inside applyHudHand itself so the live update,
+ * the load-time ring, the boot catch-up and the backfill are ONE writer. Off (a process with no running store, the
+ * default of this module), nothing reads the hand's speed, no `orec` is written and every profile is byte-identical.
  */
 let recordSectionsOn = false;
 export function setOpponentRecordSections(on: boolean): void {
@@ -726,7 +729,12 @@ export function hudDayListHands(p: OpponentHudProfile): number {
   return n;
 }
 export function hudProfileBytesBound(p: OpponentHudProfile): number {
-  return HUD_PROFILE_FIXED_MAX_BYTES + HUD_DAY_ENTRY_BYTES * hudDayListHands(p);
+  // the one-record sections are kept for every player since 2026-12-27: their own ceiling is added
+  return (
+    HUD_PROFILE_FIXED_MAX_BYTES +
+    HUD_DAY_ENTRY_BYTES * hudDayListHands(p) +
+    recordSectionsBytesBound(p.orec)
+  );
 }
 
 export function emptyHudProfile(user: string, family: HudFamily): OpponentHudProfile {
@@ -1589,6 +1597,8 @@ export function applyHudHand(
   for (const k of Object.keys(sums)) if (!(k in days)) delete sums[k];
   if (rec.at > profile.wm) profile.wm = rec.at;
   // THE ONE OPPONENT RECORD: the same hand, once (the refusals above ran first), into its context section.
+  // Every hand applied while the sections are kept moves their `since` mark, whether or not it adds a count.
+  if (recordSectionsOn) noteRecordSince((profile.orec ??= emptyRecordSections()), rec.at);
   if (recordSectionsOn && rec.speed) {
     const inc = recordHandIncrements(
       rec.actions.map((a) => ({

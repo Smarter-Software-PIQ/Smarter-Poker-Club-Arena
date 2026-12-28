@@ -3412,7 +3412,11 @@ summary.ticketGroupTitle::-webkit-details-marker {
 /* Player Transfers. Keep the entire authorized wallet directory available
    under the active ledger, with a shortcut to bring it to the top. */
 .page.simple:has(.dock) {
-  padding-bottom: calc(var(--bottom-nav-clearance, 86px) + 165px);
+  /* Selection row, actions, dock padding and the gap above the dock. */
+  --ca-page-end-space: calc(44px + 52px + 4px + 8px);
+}
+.page.simple:has(.dock [id='cashier-selection-lock']) {
+  --ca-page-end-space: 165px;
 }
 .page.simple .transferMast {
   position: relative;
