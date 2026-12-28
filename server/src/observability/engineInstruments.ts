@@ -1113,7 +1113,7 @@ export const horseReferenceAgreementTotal: Counter = alwaysOnRegistry.counter(
   'Live FAST horse decisions whose final policy action equals the reference node action (labels: variant, format=cash|tournament, agreement=exact|action|differ|unrecorded)'
 );
 /**
- * WHAT A HORSE KNEW AT ITS FIRST DECISION AGAINST A PLAYER (2026-12-27, engine/horseDecision/firstDecisionKnowledge.ts).
+ * WHAT A HORSE KNEW AT ITS FIRST DECISION AGAINST A PLAYER (2026-12-27, observability/firstDecisionKnowledge.ts).
  * Record only. blind = the platform held 20+ hands of the opponent and the deciding Horse held none.
  */
 export const HORSE_FIRST_DECISION_KNOWLEDGE_STATES = [

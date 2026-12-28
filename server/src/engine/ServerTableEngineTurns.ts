@@ -105,7 +105,7 @@ import { ServerActionValidator } from './ServerActionValidator.js';
 import { TimeBankEngine } from './TimeBankEngine.js';
 import { DisconnectEngine } from './DisconnectEngine.js';
 import * as EngineMetrics from '../observability/engineInstruments.js';
-import { noteFirstDecisionKnowledge } from './horseDecision/firstDecisionKnowledge.js';
+import { noteFirstDecisionKnowledge } from '../observability/firstDecisionKnowledge.js';
 import type { ValidationContext } from './ServerActionValidator.js';
 import type { TimeBankEvent } from './TimeBankEngine.js';
 import { broadcastTimeBankActivation } from '../services/timeBankBroadcast.js';

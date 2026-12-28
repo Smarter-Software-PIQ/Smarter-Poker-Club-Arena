@@ -1142,7 +1142,7 @@
     "HorseFirstDecisionBlindToAKnownPlayer": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
-        "server/src/engine/horseDecision/firstDecisionKnowledge.ts",
+        "server/src/observability/firstDecisionKnowledge.ts",
         "infra/monitoring/alert-rules.yml"
       ],
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",

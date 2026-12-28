@@ -1,7 +1,9 @@
 /**
  * WHAT A HORSE KNEW AT ITS FIRST DECISION AGAINST A PLAYER, COUNTED LIVE (shared memory swarm, worker shm-verify,
  * 2026-12-27). RECORD ONLY: runs on the engine main thread after a decision is final, from values the decision record
- * already carries; nothing reads it to decide and it is in no decision input and no decision key.
+ * already carries; nothing reads it to decide and it is in no decision input and no decision key. It lives here and not
+ * beside the decision worker's files on purpose: aDecisionRecordSaysWhatThePlatformHeld.law.test.ts lets no file of
+ * engine/horseDecision name what the platform held.
  *
  * Why: on Dec 27, 12:30 AM to 4:00 PM Central, a Horse made its first decision against an opponent at a table 82,218
  * times; the platform held 20 or more hands of that opponent at 81,819; the Horse held 0 hands at 55.0% and the
@@ -25,7 +27,7 @@ import {
   horseFirstDecisionKnowledgeTotal,
   horseSharedMemoryExpected,
   type HorseFirstDecisionKnowledgeState,
-} from '../../observability/engineInstruments.js';
+} from './engineInstruments.js';
 
 /** The platform knows a player from this many public hands (the read script's KNOWN_HANDS). */
 export const FIRST_DECISION_KNOWN_HANDS = 20;

@@ -13,7 +13,7 @@ Dec 27, 12:30 AM to 4:00 PM Central, every stored decision record: 82,218 first 
 ## What changed
 
 - `scripts/ops/horse-first-decision-knowledge.mjs`: the read, by game and format, from the stored records (read-only; rows keyed by a salted hash, no hand, seat or player id leaves the database).
-- `server/src/engine/horseDecision/firstDecisionKnowledge.ts`: a record-only counter on the engine main thread, `poker_horse_first_decision_knowledge_total{variant, format, state}`, called after a decision's record is noted (tables and Lightning). Nothing reads it to decide.
+- `server/src/observability/firstDecisionKnowledge.ts`: a record-only counter on the engine main thread, `poker_horse_first_decision_knowledge_total{variant, format, state}`, called after a decision's record is noted (tables and Lightning). Nothing reads it to decide.
 - `infra/monitoring/alert-rules.yml`: `HorseFirstDecisionBlindToAKnownPlayer` (5% blind over an hour, 200 first decisions), silent until `SHARED_MEMORY_EXPECTED_LIVE` is turned true by the switch-on pull request. Runbook `docs/runbooks/horse-shared-memory.md`.
 - `scripts/ci/opponent-read-inventory.mjs`, `docs/horse-opponent-read-inventory.json`, and the law `tests/a-new-opponent-read-goes-through-the-shared-read.law.test.ts`: 369 direct opponent reads in 30 files and 128 hand floors in 53 files are recorded; a new one fails until it goes through the shared read or records its reason.
 

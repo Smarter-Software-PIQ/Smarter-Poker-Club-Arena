@@ -4,7 +4,7 @@ options: [opponentRecordIsOnePerPlayer]
 kind: process
 guards:
   [
-    server/src/engine/horseDecision/theFirstDecisionKnowledgeCounter.law.test.ts,
+    server/src/observability/theFirstDecisionKnowledgeCounter.law.test.ts,
     tests/unit/theFirstDecisionKnowledgeRead.test.ts,
     tests/a-new-opponent-read-goes-through-the-shared-read.law.test.ts,
   ]

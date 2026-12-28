@@ -1,5 +1,5 @@
 import { satOutOpponentSeats } from '../engine/HorseEveryOpponentSatOut.js';
-import { noteFirstDecisionKnowledge } from '../engine/horseDecision/firstDecisionKnowledge.js';
+import { noteFirstDecisionKnowledge } from '../observability/firstDecisionKnowledge.js';
 import { publicMemoryDomainFromRules } from '../engine/HorsePublicMemoryDomain.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════

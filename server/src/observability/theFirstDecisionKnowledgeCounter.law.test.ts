@@ -18,8 +18,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildHorseDecisionRecordCore } from '../HorseDecisionRecord.js';
-import type { HorseDecision } from '../../types.js';
+import { buildHorseDecisionRecordCore } from '../engine/HorseDecisionRecord.js';
+import type { HorseDecision } from '../types.js';
 import {
   FIRST_DECISION_PAIRS_KEPT,
   FirstDecisionKnowledgeTracker,
@@ -28,7 +28,7 @@ import {
   noteFirstDecisionKnowledge,
 } from './firstDecisionKnowledge.js';
 
-const SRC = resolve(__dirname, '../..');
+const SRC = resolve(__dirname, '..');
 const ROOT = resolve(SRC, '../..');
 const players = [
   { user_id: 'horse-a', seat: 1 },
@@ -196,7 +196,6 @@ describe('the first-decision knowledge counter', () => {
     walk(SRC);
     expect(importers.sort()).toEqual([
       'engine/ServerTableEngineTurns.ts',
-      'engine/horseDecision/firstDecisionKnowledge.ts',
       'lightning/LightningHorse.ts',
       'observability/engineInstruments.ts',
     ]);
@@ -207,8 +206,8 @@ describe('the first-decision knowledge counter', () => {
       // a bare statement: nothing is assigned, returned or awaited from it
       expect(calls[0]?.trim(), f).toBe('noteFirstDecisionKnowledge({');
     }
-    const self = readFileSync(join(SRC, 'engine/horseDecision/firstDecisionKnowledge.ts'), 'utf8');
-    expect(self).not.toMatch(/from '\.\.\/(HorseMind|HorseLogic|HorsePreflop)/);
+    const self = readFileSync(join(SRC, 'observability/firstDecisionKnowledge.ts'), 'utf8');
+    expect(self).not.toMatch(/from '\.\.\/(engine\/)?(HorseMind|HorseLogic|HorsePreflop)/);
     expect(self).toContain('horseSharedMemoryExpected.set(SHARED_MEMORY_EXPECTED_LIVE ? 1 : 0)');
     const rules = readFileSync(join(ROOT, 'infra/monitoring/alert-rules.yml'), 'utf8');
     const at = rules.indexOf('- alert: HorseFirstDecisionBlindToAKnownPlayer');
