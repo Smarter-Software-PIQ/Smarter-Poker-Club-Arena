@@ -18,7 +18,10 @@ const read = (path: string) => readFileSync(path, 'utf8');
 
 /** Relations named by `.from('<relation>')` in a source file. */
 const relationsReadBy = (path: string) =>
-  new Set([...read(path).matchAll(/\.from\(\s*'([a-z0-9_]+)'\s*\)/g)].map((m) => m[1]));
+  new Set([
+    ...[...read(path).matchAll(/\.from\(\s*'([a-z0-9_]+)'\s*\)/g)].map((m) => m[1]),
+    ...[...read(path).matchAll(/\.rpc\(\s*'([a-z0-9_]+)'/g)].map((m) => 'rpc/' + m[1]),
+  ]);
 
 /** Relations the spec waits on, resolving its string constants. */
 const waitedRelations = () => {
@@ -26,16 +29,18 @@ const waitedRelations = () => {
   const constants = new Map(
     [...spec.matchAll(/const\s+([A-Z_]+)\s*=\s*'([a-z0-9_]+)'/g)].map((m) => [m[1], m[2]])
   );
-  return [...spec.matchAll(/\bread\(\s*page,\s*('([a-z0-9_]+)'|[A-Z_]+)\s*,/g)].map((m) => {
-    const name = m[2] ?? constants.get(m[1]);
-    expect(name, `unresolved relation ${m[1]} in ${SPEC}`).toBeTruthy();
-    return name as string;
-  });
+  return [...spec.matchAll(/\bread\(\s*page,\s*('((?:rpc\/)?[a-z0-9_]+)'|[A-Z_]+)\s*,/g)].map(
+    (m) => {
+      const name = m[2] ?? constants.get(m[1]);
+      expect(name, `unresolved relation ${m[1]} in ${SPEC}`).toBeTruthy();
+      return name as string;
+    }
+  );
 };
 
 // Which loader issues each read the witness waits on.
 const LOADERS: Record<string, string[]> = {
-  tournaments: ['src/pages/tournament/TournamentResultsPage.tsx'],
+  'rpc/fn_ca_tournament_archive_page': ['src/pages/tournament/TournamentResultsPage.tsx'],
   tournament_players_public: ['src/services/readTournamentStandings.ts'],
   table_templates: ['src/pages/TableConfigPage.tsx'],
 };
@@ -49,6 +54,7 @@ describe('catalog observers wait on the relation the page reads', () => {
   it('every waited relation is read by its loader, and every standings wait names the view', () => {
     const waited = waitedRelations();
     expect(waited.length).toBeGreaterThanOrEqual(5);
+    expect(waited.filter((r) => r === 'rpc/fn_ca_tournament_archive_page')).toHaveLength(2);
     for (const relation of waited) {
       const loaders = LOADERS[relation];
       expect(loaders, `${SPEC} waits on ${relation}, which no known loader reads`).toBeDefined();

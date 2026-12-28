@@ -41,6 +41,7 @@ import { omahaCallClass } from './HorseOmahaBigBetCalls.js';
 import type { ActionType, Card, CardRank, CardSuit, HorseStyle, SeatPlayer } from '../types.js';
 import { RANKS as DECK_RANKS, SUITS as DECK_SUITS } from './PokerEngine.js';
 import type { HorsePublicDeductions } from './HorsePublicDeductions.js';
+import { TOURNAMENT_CONTEXT_INCOMPLETE } from './HorseTournamentPreflop.js';
 import {
   publicMemoryDomainIsValid,
   type HorsePublicMemoryDomain,
@@ -324,6 +325,9 @@ export function isLiveActionHistoryAction(action: string): boolean {
 /** The recorded tournament format, when the snapshot captured one. */
 function replayFormat(pn: ComplaintPublicNode): 'mtt' | 'spin' | 'sng' | 'hu_sng' | undefined {
   if (pn.mode !== 'tournament') return undefined;
+  // Live names the event's own structure only under a complete context; otherwise the seat shape decides, and three
+  // or more dealt in is never a heads-up table.
+  if (replayedIncompleteTournamentMarks(pn) && pn.seats.length > 2) return 'mtt';
   const f = (pn.tournamentStage as { format?: unknown } | null | undefined)?.format;
   return f === 'mtt' || f === 'spin' || f === 'sng' || f === 'hu_sng' ? f : undefined;
 }
@@ -379,6 +383,55 @@ function validBountyNumbers(b: Record<string, unknown> | null | undefined): bool
 export function recordedBountyEvent(pn: ComplaintPublicNode | undefined): boolean {
   const ts = pn?.tournamentStage as Record<string, unknown> | null | undefined;
   return !!ts && (ts.isPko === true || ts.isBounty === true || ts.isMysteryBounty === true);
+}
+
+/**
+ * THE MARKS THE LIVE ENGINE PUTS ON A TOURNAMENT CONTEXT IT CANNOT VOUCH FOR (2026-12-28, PLO lead-28 bbcall3;
+ * docs/horse-root-causes.d/a-replayed-tournament-context-carried-no-incomplete-mark.md). A live decision always reads
+ * schemaVersion 1 with contextStatus and contextIssues (ServerTableEngineTurns.horseTournamentContext), and every
+ * trusted reader stands aside unless the status is 'complete'. The stored stage says the same in other words: status
+ * 'unavailable' with a reason. Copied as it was, it carried none of the live marks, so a replayed decision read a
+ * context the live one was refused. Two sources, as live:
+ *  - the feed: a stage that was not captured (the reason, the issues, and the declared provisional facts, the
+ *    satellite flag among them, which live sends beside the incomplete status);
+ *  - the table: a button seat nobody was dealt in on. Live refuses that context although the stage itself was captured.
+ * Null: nothing refuses the context. A fact the record does not hold stays absent; it is never made up.
+ * everyReplayedTournamentContextCarriesTheLiveMarks.law.test.ts holds this to the real engine's projection.
+ */
+export function replayedIncompleteTournamentMarks(
+  pn: Pick<ComplaintPublicNode, 'dealerSeat' | 'seats' | 'tournamentStage'>
+): Record<string, unknown> | null {
+  const ts = pn.tournamentStage;
+  if (!ts) return null;
+  const issues: string[] = [];
+  let status: 'incomplete' | 'warming' | 'stale' = 'incomplete';
+  if (ts.status === 'unavailable') {
+    const named = Array.isArray(ts.issues)
+      ? (ts.issues as unknown[]).filter((i): i is string => typeof i === 'string')
+      : [];
+    issues.push(...(named.length > 0 ? named : [String(ts.reason ?? 'context_missing')]));
+    if (ts.reason === 'context_warming') status = 'warming';
+    else if (ts.reason === 'context_stale') status = 'stale';
+  }
+  const dealt = pn.seats.map((row) => row[0]);
+  if (!dealt.includes(pn.dealerSeat)) {
+    const canBeEmpty =
+      Number.isSafeInteger(pn.dealerSeat) && pn.dealerSeat >= 1 && pn.dealerSeat <= 10;
+    issues.push(
+      canBeEmpty && dealt.length > 2 ? 'dead_button_atlas_unsupported' : 'dealer_seat_missing'
+    );
+  }
+  if (issues.length === 0) return null;
+  const provisional = (ts.status === 'unavailable' ? ts.provisional : null) as Record<
+    string,
+    unknown
+  > | null;
+  return {
+    ...(provisional ?? {}),
+    schemaVersion: 1,
+    contextStatus: status,
+    contextIssues: [TOURNAMENT_CONTEXT_INCOMPLETE, ...issues],
+  };
 }
 
 /** Retained public state at `node`, with history strictly before it.
@@ -563,6 +616,7 @@ export function stateAt(
           tournament: {
             ...tsWithoutBounty,
             ...bountyFields,
+            ...(replayedIncompleteTournamentMarks(pn) ?? {}),
             currentBigBlind: pn.bigBlind,
             currentSmallBlind: pn.smallBlind,
             currentAnte: pn.ante ?? 0,

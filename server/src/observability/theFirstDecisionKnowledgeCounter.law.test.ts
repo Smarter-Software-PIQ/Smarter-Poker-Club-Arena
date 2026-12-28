@@ -52,6 +52,10 @@ describe('the first-decision knowledge counter', () => {
     expect(classifyFirstDecisionKnowledge(0, 12)).toBe('new_player');
     expect(classifyFirstDecisionKnowledge(5, undefined)).toBe('unmeasured');
     expect(classifyFirstDecisionKnowledge(5, 0)).toBe('unmeasured');
+    // "whole" is the hands FILED for him (2026-12-28), never fewer than some: 40 of 40 filed, of 27,420 ever counted
+    expect(classifyFirstDecisionKnowledge(40, 27_420, 40)).toBe('whole');
+    expect(classifyFirstDecisionKnowledge(30, 27_420, 40)).toBe('thin');
+    expect(classifyFirstDecisionKnowledge(0, 27_420, 0)).toBe('blind');
   });
 
   it('B: one count per table, Horse and opponent; the shared record decides once it is carried', () => {

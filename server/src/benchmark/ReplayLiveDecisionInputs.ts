@@ -347,8 +347,28 @@ export type ReplayTournamentContext =
   | 'no_record';
 
 /**
+ * WHICH CONTEXT A REPLAYED TOURNAMENT DECISION READ, in the order of truth (2026-12-28, bbcall3): the context live
+ * recorded with the decision; else the incomplete form live sends where the stage was not captured or the button seat
+ * is empty (HorseComplaintReplay.replayedIncompleteTournamentMarks); else the captured stage alone, which is counts and
+ * flags and is named so: it is never passed off as the complete context. `none`: the node holds no stage at all.
+ */
+export type ReplayTournamentContextUsed = 'recorded' | 'rebuilt_incomplete' | 'stage_only' | 'none';
+export function replayTournamentContextUsed(
+  gs: unknown,
+  pinned: ReplayTournamentContext
+): ReplayTournamentContextUsed {
+  if (pinned === 'recorded' || pinned === 'recorded_inexact') return 'recorded';
+  const t = (gs as { tournament?: { contextStatus?: unknown } | null }).tournament;
+  if (!t) return 'none';
+  return typeof t.contextStatus === 'string' && t.contextStatus !== 'complete'
+    ? 'rebuilt_incomplete'
+    : 'stage_only';
+}
+
+/**
  * THE TOURNAMENT CONTEXT THE LIVE DECISION READ, PINNED FROM ITS RECORD (tc40, 2026-12-25). stateAt builds a replayed
- * tournament context from the stored public stage: counts and flags, and only for a hand whose context was complete.
+ * tournament context from the stored public stage: counts and flags, with the live
+ * incomplete marks where live was refused the context.
  * The live decision read the whole projection (payout curve, field stacks, feed stacks, average stack, next blinds,
  * level clock, pools, status and issues), which the decision record now carries as `tc`
  * (engine/HorseTournamentContextRecord.ts). When the node's record holds a block, `gs.tournament` and `gs.format` are
