@@ -17,6 +17,18 @@
   "handReceipts": {
     "ruleReceipts": ["omaha_oop_check_held_below_push_fold_line"]
   },
+  "omahaBasis": {
+    "kind": "exempt",
+    "exemption": "scope",
+    "why": "a scope condition, not a rule site: it decides no hand by itself. It keeps the out-of-position check rules that are already on (each with its own basis in this register) in scope at 14 big blinds or less where the stack behind is more than half the pot, a line derived from the 25% price of an all-in after the check; the receipt marks where that scope is what let a rule act"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_oop_check_held_below_push_fold_line": {
+      "kind": "exempt",
+      "exemption": "scope",
+      "why": "a scope condition, not a rule site: it decides no hand by itself. It keeps the out-of-position check rules that are already on (each with its own basis in this register) in scope at 14 big blinds or less where the stack behind is more than half the pot, a line derived from the 25% price of an all-in after the check; the receipt marks where that scope is what let a rule act"
+    }
+  },
   "omahaClass": {
     "cls": "outside",
     "note": "tournaments (the out-of-position check rules below the push/fold line, with a depth condition; default OFF)"
