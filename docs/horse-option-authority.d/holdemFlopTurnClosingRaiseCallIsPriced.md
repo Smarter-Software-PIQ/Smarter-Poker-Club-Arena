@@ -96,6 +96,18 @@ OWN opponent record as of the hand (median 13 hands per opponent on Dec 23 to 25
 - Every answer of both arms passes the client's own checks (receipt, phase 6, phase 7). Beside each changed answer, copies with
   a broken decision chain or a different final action are refused (`policy_graph`).
 
+The option cannot fold a call at a token price: in a sweep of every flop and turn board (all judged hands on the flop, one in ten
+on the turn) its win share plus one standard error never fell under 0.408, and at a price under 0.15 a fold needs under 0.167
+(lane record `hetiny3/CLOSING-RAISE-AT-A-TOKEN-PRICE.md`).
+
+The engine release of 2026-12-28 7:00 AM Chicago is `8d316878ae25`. The 476 hands at the node were replayed on `f70316dfa88e`,
+its close ancestor, and both arms equal main on all of them; between the two only records, counters, `/health` and tests changed
+(diff read, not replayed).
+
+Changed on main since `aabb360ff464`, up to `77fe6706ecbb`: nothing in this option's price, range table, declaration, law, receipts
+or call site. The shared `HorseLogic.ts` took six other merges (#14817, #14819, #14850, #14863, #14869, #14871); the whole
+decision was not replayed on them when this was written.
+
 What the evidence does not show: that the calls win against people. 7 folds to 6 people were priced on the range people show;
 none of those raisers' cards is known and none was read. The median changed call puts in 84 big blinds.
 
