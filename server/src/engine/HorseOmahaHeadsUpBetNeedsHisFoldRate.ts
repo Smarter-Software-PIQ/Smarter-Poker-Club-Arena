@@ -6,8 +6,10 @@
  * through a frequency table rolled against a random number (the river bluff table, the thin bet, the flop/turn bluff
  * table). The reads that move the frequency are the deciding Horse's own, which are empty in a 12-hand match, and no
  * site asks what THIS opponent does when he is bet into. Against one player who folded 31% of turns and 51% of rivers
- * the Horses made 21 river bluffs, 21 thin turn bets and 14 turn bluffs and lost 145 big blinds on them. The priced
- * twins of these sites exist for cash only.
+ * the Horses made 21 river bluffs, 21 thin turn bets and 14 turn bluffs without asking his fold rate once. (CORRECTED
+ * 2026-12-28, bettor3: this line said they lost 145 big blinds on them. That was the result of the WHOLE hands; from
+ * the bet on they are +23 big blinds together, the river bluffs -2.8. The defect is the unread opponent, not a measured
+ * loss.) The priced twins of these sites exist for cash only.
  *
  * THE RULE, AT THE CAUSE: at each ROLLED site (the river bluff table, the flop/turn bluff table on the turn, the thin
  * bet), with nothing to call and one opponent left, the bet the roll produced is made only if it is worth more than

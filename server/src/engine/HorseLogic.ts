@@ -46170,7 +46170,11 @@ export class HorseLogic {
               } else if (tele15) noteFire('river_bluff_baseline_illegal');
               // omahaTournamentHeadsUpBetNeedsHisFoldRate (default off): the rolled bluff is made only at his fold rate
               const pricedCheckRb = omahaTournamentRolledBetChecked(betRb, player, gs, opts);
-              if (pricedCheckRb) return decidedAt('o.river_bluff_priced_check', pricedCheckRb);
+              if (pricedCheckRb) {
+                // no bluff was made: none is declared to the rules after this node
+                riverBluffDeclaredPending = false;
+                return decidedAt('o.river_bluff_fold_rate_check', pricedCheckRb);
+              }
               return decidedAt('o.river_bluff_table_bet', betRb);
             }
             if (tele15) {
@@ -46892,7 +46896,12 @@ export class HorseLogic {
             else if (tele15) noteFire('ft_bluff_baseline_illegal');
             // omahaTournamentHeadsUpBetNeedsHisFoldRate (default off): the rolled bluff is made only at his fold rate
             const pricedCheckFt = omahaTournamentRolledBetChecked(betFt, player, gs, opts);
-            if (pricedCheckFt) return decidedAt('o.ft_bluff_priced_check', pricedCheckFt);
+            if (pricedCheckFt) {
+              // no bluff was made: no plan to continue it on the next street (the V78 withdrawal's own way)
+              HorseMind.notePlan(handKey, player.user_id, false);
+              pendingPlanFingerprint = false;
+              return decidedAt('o.ft_bluff_fold_rate_check', pricedCheckFt);
+            }
             return decidedAt('o.ft_bluff_table_bet', betFt);
           }
           const v86UncheckedNutComboFt =
@@ -47999,7 +48008,7 @@ export class HorseLogic {
               gs,
               opts
             );
-            if (pricedCheckThin) return decidedAt('o.thin_bet_priced_check', pricedCheckThin);
+            if (pricedCheckThin) return decidedAt('o.thin_bet_fold_rate_check', pricedCheckThin);
             return decidedAt('o.thin_bet', rolledThinBet);
           }
         }

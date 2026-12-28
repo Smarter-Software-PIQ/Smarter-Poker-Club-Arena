@@ -6,7 +6,7 @@ Built 2026-12-27 by PLO lane worker bettor28 for lead-28 (branch `agent/plo-lead
 
 ## Why
 
-In an Omaha tournament a turn or river bluff and a thin bet are a frequency table and a dice roll. The reads that move the frequency are the deciding Horse's own, empty in a short match. Against one player the Horses lost 145 big blinds on 56 such bets. The priced twins of these sites exist for cash only.
+In an Omaha tournament a turn or river bluff and a thin bet are a frequency table and a dice roll. The reads that move the frequency are the deciding Horse's own, empty in a short match. Against one player the Horses made 56 such bets without asking his fold rate. Their results are not a loss: counted from the bet on they are +22.9 big blinds (21 river bluffs -2.8, 21 thin turn bets +16.1, 14 turn bluffs +9.6). An earlier version of this file said 145 big blinds were lost; that was the result of the whole hands, chips put in before the bet included (corrected 2026-12-28). The priced twins of these sites exist for cash only.
 
 ## What It Does
 
