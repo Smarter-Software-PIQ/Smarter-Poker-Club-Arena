@@ -9,6 +9,7 @@ import {
   formatChips,
   formatWeek,
   headline,
+  invoicePromoOffsetSummary,
   invoiceStatus,
   markPaidItem,
   viewerHeadline,
@@ -253,6 +254,7 @@ export default function DockInvoiceCard({
   const askHref = askInvoiceLink(row.id, conversationId);
   const details =
     weeklyInvoiceCalculation(row) ?? (Array.isArray(row.details) ? row.details.slice(0, 6) : []);
+  const promoOffsets = invoicePromoOffsetSummary(row);
   const showMarkPaid = canMarkPaid(row);
   const showAwaiting = awaitingPayee(row);
 
@@ -276,6 +278,16 @@ export default function DockInvoiceCard({
               : row.owed
           )}
       </div>
+      {(promoOffsets.promoCredit > 0 || promoOffsets.promoCarried > 0) && (
+        <div className="dock-invoice-meta" data-invoice-promo-offsets="true">
+          {promoOffsets.promoCredit > 0 && (
+            <span>Promo Credit: {formatChips(promoOffsets.promoCredit)}</span>
+          )}
+          {promoOffsets.promoCarried > 0 && (
+            <span>Carried Over: {formatChips(promoOffsets.promoCarried)}</span>
+          )}
+        </div>
+      )}
       {partial && !personalBalance && (
         <div className="dock-invoice-meta">
           <span>Remaining</span>

@@ -193,6 +193,11 @@ function PromoPlayThroughDetails({
             Pay {formatWalletChips(summary.fee_remaining)} More In Fees To Cash Out Your{' '}
             {formatWalletChips(summary.locked)} Free Chips
           </span>
+          {!summary.next_expiry_at && (
+            <span className="sc-label" data-promo-never-expires="true">
+              Promo Chips Never Expire
+            </span>
+          )}
         </>
       )}
       {hasActivePromoProfit(summary) && (
