@@ -466,6 +466,13 @@ describe('LAW: a late answer keeps the whole decision', () => {
     expect(act('raise', null)).toBe('late_answer_illegal');
     expect(act('call', 1e9)).toBe('late_answer_illegal');
     expect(act('all_in', 1e9)).toBe('late_answer_illegal');
+    // a part of a chip, inside the limits: the table would refuse it, so it is refused here by its own name
+    const min = spot.gs.minRaiseTo as number;
+    const sized = row.after.action;
+    expect(max).toBeGreaterThan(min + 2);
+    for (const part of [min + 0.5, min + 1.25, max - 0.01])
+      expect(act(sized, part), String(part)).toBe('late_answer_part_chip');
+    expect(act(sized, min + 1)).toBeNull();
     // a wrong shape
     for (const bad of [
       { lateAnswers: [] },

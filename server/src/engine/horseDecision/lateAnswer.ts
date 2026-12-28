@@ -22,7 +22,8 @@ export type LateAnswerRefusal =
   | 'late_answer_unknown_option'
   | 'late_answer_option_off'
   | 'late_answer_chain'
-  | 'late_answer_illegal';
+  | 'late_answer_illegal'
+  | 'late_answer_part_chip';
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -57,6 +58,18 @@ function legal(after: HorseLateAction, player: SeatPlayer, gs: HorseGameStateV2)
     after.amount >= gs.minRaiseTo - CENT &&
     after.amount <= gs.maxRaiseTo + CENT
   );
+}
+
+/**
+ * A wager that names a part of the hand's smallest chip: half a chip in a tournament or a diamond game, half a cent in a
+ * cash game. The table refuses it; before 2026-12-28 this reading let it through and left it to the table's rounding
+ * (found by gate3 with the real controller: 321 of 46,519 random late actions, every one of them this).
+ */
+function namesAPartChip(after: HorseLateAction, gs: HorseGameStateV2): boolean {
+  if (after.amount === null) return false;
+  const whole = gs.chipUnit === 1 || gs.asset === 'diamonds' || gs.gameMode === 'tournament';
+  const units = whole ? after.amount : after.amount * 100;
+  return Math.abs(units - Math.round(units)) > 1e-6;
 }
 
 /**
@@ -117,6 +130,7 @@ export function decisionBeforeLateAnswers(
     )
       return refuse('late_answer_chain');
     if (!legal(row.after, context.player, context.gameState)) return refuse('late_answer_illegal');
+    if (namesAPartChip(row.after, context.gameState)) return refuse('late_answer_part_chip');
     seen.add(row.option);
     last = row.after;
   }
