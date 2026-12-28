@@ -703,6 +703,7 @@ import {
   TOKEN_CALL_COUNTED_PRICE,
   TOKEN_CALL_PRICE,
   tokenCallIsCovered,
+  tokenCallBarCallStandsInOmahaCash,
   tokenCallFoldKeepsUnderABigBlind,
   tokenCallNoLadderIsAtStake,
   tokenCallPriceApplies,
@@ -22928,6 +22929,35 @@ function omahaFacingBetEvRule(
     if (!ev) return decision;
     const { spot, verdict } = ev;
     const tele = telemetryOn(opts);
+    // TOURNAMENT TOKEN PRICE (2026-12-27, hand 63596051; HorseTokenCallPrice.ts): a call the Horse's own bar made at
+    // a token price, for a token of its stack, in an Omaha high tournament is not turned into a fold here. The spot
+    // is already one ordinary board, high only, no bomb pot. Fold to call only: an EV call is untouched.
+    // 2026-12-28 (hand 63633494): the all-in call at a true price under the line is a token too, and it can arrive
+    // here as `all_in` (legacyCall).
+    // 2026-12-28 (hand 63190585): the same in Omaha high cash, where the cash curve applies and the call is a token
+    // of the pot and of the stack (tokenCallBarCallStandsInOmahaCash), against ONE opponent: with more the value rule
+    // prices the field and decides.
+    // ASKED BEFORE ANY RECEIPT (2026-12-28, hosted laws of #14899): the call stands whatever the verdict says, so no
+    // option behind the verdict changed anything here. Asked after them, a receipt said 'folded' or 'called' for a
+    // decision that never moved.
+    const barCallScope = {
+      enabled: opts.tokenCallPrice !== false,
+      isOmaha: true,
+      isHiLo: gs.variantRules?.splitLow8OrBetter === true,
+      tournament: isTournamentMode(gs),
+      multiBoard: (gs.boardCount ?? 1) !== 1,
+      bombPot: gs.bombPot === true,
+      potOdds: verdict.price,
+      toCall,
+      stack,
+      opponentsIn: gs.players.filter((p) => p.seat !== player.seat && !p.is_folded).length,
+    };
+    if (
+      legacyCall &&
+      (tokenCallPriceAppliesInTournament({ ...barCallScope }) ||
+        tokenCallBarCallStandsInOmahaCash(barCallScope))
+    )
+      return decision;
     // PLO6: the EV call stands only where the live river fold rule would not
     // fold it (finding 3); false outside a PLO6 river, so PLO4/PLO5 read
     // verdict.call as before.
@@ -23179,27 +23209,6 @@ function omahaFacingBetEvRule(
         );
       return decision;
     }
-    // TOURNAMENT TOKEN PRICE (2026-12-27, hand 63596051; HorseTokenCallPrice.ts): a call the Horse's own bar made at
-    // a token price, for a token of its stack, in an Omaha high tournament is not turned into a fold here. The spot
-    // is already one ordinary board, high only, no bomb pot. Fold to call only: an EV call is untouched.
-    // 2026-12-28 (hand 63633494): the all-in call at a true price under the line is a token too, and it can arrive
-    // here as `all_in` (legacyCall).
-    if (
-      !evCall &&
-      legacyCall &&
-      tokenCallPriceAppliesInTournament({
-        enabled: opts.tokenCallPrice !== false,
-        isOmaha: true,
-        isHiLo: gs.variantRules?.splitLow8OrBetter === true,
-        tournament: isTournamentMode(gs),
-        multiBoard: (gs.boardCount ?? 1) !== 1,
-        bombPot: gs.bombPot === true,
-        potOdds: verdict.price,
-        toCall,
-        stack,
-      })
-    )
-      return decision;
     if (tele) noteFire('omaha_facing_bet_ev_changed');
     let changedTo: HorseDecision;
     if (evCall) {
