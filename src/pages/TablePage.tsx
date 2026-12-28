@@ -7316,6 +7316,20 @@ function LiveTablePage({
   const seatFirstSeatsRef = useRef<number>(0);
   const seatFirstLabelRef = useRef<string>('');
   const headsUpWaitModeRef = useRef<HeadsUpWaitMode | null>(null);
+  const seatFirstBuyingInRef = useRef<
+    Map<
+      string,
+      {
+        user_id: string;
+        seat_number: number;
+        username: string;
+        avatar_url: string | null;
+        equipped_frame: string | null;
+        equipped_aura: string | null;
+        expires_at_ms: number;
+      }
+    >
+  >(new Map());
   const headsUpInviteTokenRef = useRef<string | null>(null);
   const headsUpHoldExpiresAtMsRef = useRef<number | null>(null);
   /** The seat(s) held at this game for invited friends (privateGameInvite.ts). */
@@ -22184,6 +22198,83 @@ function LiveTablePage({
       return;
 
     switch (evt.type) {
+      case 'SEAT_FIRST_BUYING_IN': {
+        if (engineSnapshotRef.current !== null) break;
+        const arrivalUserId = String((evt.data as { user_id?: unknown }).user_id || '');
+        const arrivalSeatNum = Number((evt.data as { seat_number?: unknown }).seat_number);
+        if (!arrivalUserId || !Number.isInteger(arrivalSeatNum) || arrivalSeatNum <= 0) break;
+        const expiresAtMs =
+          Number((evt.data as { expires_at_ms?: unknown }).expires_at_ms) || Date.now() + 10_000;
+        const entry = {
+          user_id: arrivalUserId,
+          seat_number: arrivalSeatNum,
+          username: String((evt.data as { username?: unknown }).username || 'Player'),
+          avatar_url:
+            typeof (evt.data as { avatar_url?: unknown }).avatar_url === 'string'
+              ? String((evt.data as { avatar_url?: unknown }).avatar_url)
+              : null,
+          equipped_frame:
+            typeof (evt.data as { equipped_frame?: unknown }).equipped_frame === 'string'
+              ? String((evt.data as { equipped_frame?: unknown }).equipped_frame)
+              : null,
+          equipped_aura:
+            typeof (evt.data as { equipped_aura?: unknown }).equipped_aura === 'string'
+              ? String((evt.data as { equipped_aura?: unknown }).equipped_aura)
+              : null,
+          expires_at_ms: expiresAtMs,
+        };
+        seatFirstBuyingInRef.current.set(arrivalUserId, entry);
+        setTableState((prev) => {
+          const idx = entry.seat_number - 1;
+          const nextLen = Math.max(prev.players.length, entry.seat_number);
+          const nextPlayers = Array.from({ length: nextLen }, (_, i) => prev.players[i] ?? null);
+          const existing = nextPlayers[idx];
+          if (existing && existing.id !== arrivalUserId) return prev;
+          if (existing && existing.id === arrivalUserId && existing.seatArrival !== 'buying_in') {
+            return prev;
+          }
+          nextPlayers[idx] = {
+            id: entry.user_id,
+            name: entry.username,
+            avatar: entry.avatar_url || '',
+            equippedFrame: entry.equipped_frame || undefined,
+            equippedAura: entry.equipped_aura || undefined,
+            stack: 0,
+            bet: 0,
+            totalInvested: 0,
+            cards: [],
+            status: 'sitting_out' as const,
+            seatArrival: 'buying_in' as const,
+            isHero: entry.user_id === userId,
+            showCards: false,
+            horseProfile: undefined,
+          } as unknown as (typeof prev.players)[number];
+          return {
+            ...prev,
+            players: nextPlayers as typeof prev.players,
+            maxPlayers: Math.max(prev.maxPlayers, nextPlayers.length),
+          };
+        });
+        break;
+      }
+      case 'SEAT_FIRST_BUYING_IN_RELEASE': {
+        const releaseUserId = String((evt.data as { user_id?: unknown }).user_id || '');
+        if (!releaseUserId) break;
+        seatFirstBuyingInRef.current.delete(releaseUserId);
+        if (engineSnapshotRef.current !== null) break;
+        setTableState((prev) => {
+          let changed = false;
+          const nextPlayers = prev.players.map((p) => {
+            if (p && p.id === releaseUserId && p.seatArrival === 'buying_in') {
+              changed = true;
+              return null;
+            }
+            return p;
+          });
+          return changed ? { ...prev, players: nextPlayers as typeof prev.players } : prev;
+        });
+        break;
+      }
       case 'SEAT_KNOCKOUT':
         queueSeatKnockout(evt.data);
         break;
@@ -28516,7 +28607,7 @@ function LiveTablePage({
       if (!row) return false;
       const status = String(row.status ?? '').toUpperCase();
       applyTournamentRow(row as Parameters<typeof applyTournamentRow>[0]);
-      return status !== 'REGISTERING' && status !== 'ANNOUNCED';
+      return ['COMPLETED', 'CANCELLED', 'FINISHED'].includes(status);
     };
 
     const reloadRoster = async () => {
@@ -28641,6 +28732,33 @@ function LiveTablePage({
             showCards: isHero,
             horseProfile: undefined,
           } as unknown as (typeof prev.players)[number];
+          seatFirstBuyingInRef.current.delete(seat.user_id);
+        }
+        const nowMs = Date.now();
+        for (const [pendingUserId, pending] of seatFirstBuyingInRef.current.entries()) {
+          if (pending.expires_at_ms <= nowMs) {
+            seatFirstBuyingInRef.current.delete(pendingUserId);
+            continue;
+          }
+          const idx = pending.seat_number - 1;
+          if (idx >= 0 && idx < rebuilt.length && !rebuilt[idx]) {
+            rebuilt[idx] = {
+              id: pending.user_id,
+              name: pending.username,
+              avatar: pending.avatar_url || '',
+              equippedFrame: pending.equipped_frame || undefined,
+              equippedAura: pending.equipped_aura || undefined,
+              stack: 0,
+              bet: 0,
+              totalInvested: 0,
+              cards: [],
+              status: 'sitting_out' as const,
+              seatArrival: 'buying_in' as const,
+              isHero: pending.user_id === userId,
+              showCards: false,
+              horseProfile: undefined,
+            } as unknown as (typeof prev.players)[number];
+          }
         }
         return {
           ...prev,
