@@ -87,6 +87,9 @@ const NEVER_PRUNED = [
   'horse_adaptive_batch_hand_membership',
   'horse_adaptive_observation_fences',
   'horse_cash_payload_certificates',
+  'horse_cash_postprune_certificates',
+  'cash_participant_funding_receipts',
+  'cash_funding_application_receipts',
   'ca_hand_facts',
   'ca_hand_transfers',
 ];
