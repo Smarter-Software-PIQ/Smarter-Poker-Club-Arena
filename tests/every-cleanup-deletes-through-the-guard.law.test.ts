@@ -74,6 +74,15 @@ function world() {
   const worktree = mk('registered-worktree');
   const named = mk('named-in-arguments');
   const unparsed = mk('unparsed-plist');
+  // 2026-12-12: a gateway plugin folder and its state folder are named only in
+  // the gateway's JSON configuration, never held open between restarts.
+  const configured = mk('configured-plugin');
+  const configFile = path.join(root, 'home', '.openclaw', 'openclaw.json');
+  fs.mkdirSync(path.dirname(configFile), { recursive: true });
+  fs.writeFileSync(
+    configFile,
+    JSON.stringify({ plugins: { load: { paths: [path.join(configured, 'source')] } } })
+  );
   fs.symlinkSync(path.join(linked, 'source', 'index.mjs'), path.join(config, 'index.mjs'));
   fs.writeFileSync(
     path.join(agents, 'com.example.server.plist'),
@@ -106,8 +115,9 @@ function world() {
     GUARDED_DELETE_PLIST_DIRS: agents,
     GUARDED_DELETE_REPOS: repo,
     GUARDED_DELETE_LOG: path.join(root, 'guard.log'),
+    GUARDED_DELETE_CONFIG_FILES: configFile,
   };
-  return { root, plain, linked, launchd, cwd, open, worktree, named, unparsed, env };
+  return { root, plain, linked, launchd, cwd, open, worktree, named, unparsed, configured, env };
 }
 
 function guard(env: NodeJS.ProcessEnv, args: string[]) {
@@ -117,13 +127,23 @@ function guard(env: NodeJS.ProcessEnv, args: string[]) {
 
 describe('guarded-delete.py deletes only a folder nothing depends on', () => {
   const w = world();
-  const all = [w.plain, w.linked, w.launchd, w.cwd, w.open, w.worktree, w.named, w.unparsed];
+  const all = [
+    w.plain,
+    w.linked,
+    w.launchd,
+    w.cwd,
+    w.open,
+    w.worktree,
+    w.named,
+    w.unparsed,
+    w.configured,
+  ];
   const r = guard(w.env, all);
 
   it('deletes the plain folder and nothing else', () => {
     expect(r.out).toContain(`DELETED ${w.plain}`);
     expect(fs.existsSync(w.plain)).toBe(false);
-    for (const d of [w.linked, w.launchd, w.cwd, w.open, w.worktree, w.named, w.unparsed]) {
+    for (const d of all.slice(1)) {
       expect(fs.existsSync(d), d).toBe(true);
       expect(r.out).toContain(`REFUSED ${d}: `);
     }
@@ -154,6 +174,11 @@ describe('guarded-delete.py deletes only a folder nothing depends on', () => {
     expect(r.out).toMatch(
       new RegExp(`REFUSED ${w.unparsed}: launchd .*broken.* names it in its text`)
     );
+    expect(r.out).toMatch(
+      new RegExp(
+        `REFUSED ${w.configured}: config .*openclaw\\.json names it in plugins\\.load\\.paths\\[0\\]`
+      )
+    );
     const log = fs.readFileSync(w.env.GUARDED_DELETE_LOG!, 'utf8');
     expect(log).toContain(`DELETED ${w.plain}`);
     expect(log).toContain(`REFUSED ${w.linked}: symlink`);
@@ -162,6 +187,19 @@ describe('guarded-delete.py deletes only a folder nothing depends on', () => {
   it('never prints a command line: a process is named by pid and executable only', () => {
     expect(r.out).not.toContain('time.sleep');
     expect(r.out).not.toContain('sleep 60');
+  });
+});
+
+describe('a service configuration that cannot be read refuses', () => {
+  it('says it could not tell instead of deleting', () => {
+    const w = world();
+    fs.writeFileSync(w.env.GUARDED_DELETE_CONFIG_FILES!, '{ not json');
+    const r = guard(w.env, ['--check', w.plain]);
+    expect(r.out).toMatch(
+      new RegExp(`REFUSED ${w.plain}: could not tell whether .*openclaw\\.json names it`)
+    );
+    expect(fs.existsSync(w.plain)).toBe(true);
+    expect(r.status).toBe(3);
   });
 });
 
