@@ -34,13 +34,27 @@ const nameOf = (file) => file.replace(/^src\/stores\//, 'src/').replace(/Store(?
 const SIGN_IN = word('auth|login|signin|signup|password|mfa|session|permission|role');
 /** Layout and motion of the table: "wagerSettlement.ts" moves chips across the felt, not between wallets. */
 const PICTURED =
-  /^src\/components\/(?:table\/(?!.*(?:buy-?in|rebuy|cashier|insurance|bank|wallet|store))|.*(?:Artwork|Icon|Frame|Skeleton)\.tsx$)/i;
+  /^src\/components\/(?:table\/(?!.*(?:buy-?in|rebuy|add-?on|cashier|insurance|bank|wallet|store))|.*(?:Artwork|Icon|Frame|Skeleton)\.tsx$)/i;
 /** Code that acts for the player without saying so in its name. */
 const DECIDES =
-  /^[+-](?!\s*(?:\/\/|\*)).*(?:\.rpc\(|\.from\(['"`]|engineFetch|sendAction|submitAction|getUser\(|getSession\()/m;
+  /^[ +-](?!\s*(?:\/\/|\*)).*(?:\.rpc\(|\.from\(['"`]|engineFetch|sendAction|submitAction|getUser\(|getSession\()/m;
+/**
+ * The lines shown around each change. An amount is often set a few lines from the call that sends
+ * it: on 2026-12-28 a new `p_amount` inside an existing wallet send was still "simple", because
+ * only the changed line itself was read.
+ */
+const NEAR = 8;
+/** Code with no picture in it that talks to the engine or the database: there the whole file counts. */
+const PLUMBING = /^src\/(?:services|hooks|lib|utils|stores)\/.*\.[cm]?[jt]s$/;
+const SENDS =
+  /\.rpc\(|\.from\([^)]*\)\s*\.(?:insert|update|upsert|delete)\(|engineFetch|sendAction|submitAction/;
+const spoken = (text) => (text ?? '').replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, '');
 
-/** `diffOf(path)` gives the changed lines of one file; without it no code is excused. */
-export function tierOf(files, diffOf = () => null) {
+/**
+ * `diffOf(path)` gives one file's changed lines with the lines around them; without it no code is
+ * excused. `bodyOf(path)` gives the whole file, before and after.
+ */
+export function tierOf(files, diffOf = () => null, bodyOf = () => '') {
   const full = (why) => ({ tier: 'full', why });
   if (!Array.isArray(files) || !files.length) return full('the change could not be read');
   for (const file of files) {
@@ -50,7 +64,9 @@ export function tierOf(files, diffOf = () => null) {
     if (MONEY.test(nameOf(file)) && !PICTURED.test(file)) return full(`${file} is about money`);
     if (SIGN_IN.test(file)) return full(`${file} is about sign-in or who may do what`);
     if (DECIDES.test(diffOf(file) ?? '+x.rpc('))
-      return full(`${file} changes a line that writes, or acts in a hand`);
+      return full(`${file} changes what is around a call that writes, or acts in a hand`);
+    if (PLUMBING.test(file) && SENDS.test(spoken(bodyOf(file))))
+      return full(`${file} writes, or acts in a hand`);
   }
   return { tier: 'simple', why: `${files.length} file(s), all pictures, styles, words or screens` };
 }
@@ -83,9 +99,9 @@ export const playfieldCanChange = (files) =>
   );
 
 /** The jobs a simple change needs, as GitHub reads them. */
-export function jobsFor({ complete, paths }, diffOf) {
+export function jobsFor({ complete, paths }, diffOf, bodyOf) {
   const files = complete ? paths : [];
-  const { tier, why } = tierOf(files, diffOf);
+  const { tier, why } = tierOf(files, diffOf, bodyOf);
   return {
     tier,
     why,
@@ -98,13 +114,30 @@ export function jobsFor({ complete, paths }, diffOf) {
 }
 
 export const changedLinesOf = (cwd, base, head) => (file) =>
-  execFileSync('git', ['diff', '--no-renames', '--unified=0', base, head, '--', file], {
+  execFileSync('git', ['diff', '--no-renames', `--unified=${NEAR}`, base, head, '--', file], {
     cwd,
     encoding: 'utf8',
     maxBuffer: 1 << 28,
   })
     .split('\n')
-    .filter((line) => /^[+-](?![+-]{2} )/.test(line))
+    .filter((line) => /^[ +-](?![+-]{2} )/.test(line))
+    .join('\n');
+
+/** Both sides: taking a write out of a file changes what is written too. */
+export const bodiesOf = (cwd, base, head) => (file) =>
+  [base, head]
+    .map((side) => {
+      try {
+        return execFileSync('git', ['show', `${side}:${file}`], {
+          cwd,
+          encoding: 'utf8',
+          maxBuffer: 1 << 28,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        });
+      } catch {
+        return '';
+      }
+    })
     .join('\n');
 
 const COMPONENT_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
@@ -117,7 +150,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   });
   const jobs = jobsFor(
     result,
-    result.complete ? changedLinesOf(process.cwd(), result.mergeBase, result.head) : undefined
+    result.complete ? changedLinesOf(process.cwd(), result.mergeBase, result.head) : undefined,
+    result.complete ? bodiesOf(process.cwd(), result.mergeBase, result.head) : undefined
   );
   console.log(`${jobs.tier}: ${jobs.why}`);
   if (process.env.GITHUB_OUTPUT)
