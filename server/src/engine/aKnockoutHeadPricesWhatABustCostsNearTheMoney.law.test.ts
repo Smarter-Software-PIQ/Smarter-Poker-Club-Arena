@@ -163,7 +163,7 @@ describe('beside the first-call price with the players behind (holdemTournamentC
         );
         // folded by the other owner: never counted as removed by the factor
         expect(
-          Object.keys(beside.receipts).filter((k) => /exact_head_.*_(removed|added)_seen$/.test(k))
+          Object.keys(beside.receipts).filter((k) => /exact_head_.*_removed_seen$/.test(k))
         ).toEqual([]);
       }
     }

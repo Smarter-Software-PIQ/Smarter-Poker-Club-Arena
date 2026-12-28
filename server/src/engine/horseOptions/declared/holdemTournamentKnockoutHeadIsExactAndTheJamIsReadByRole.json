@@ -99,7 +99,7 @@
       {
         "key": "holdem_tournament_exact_head_near_money_added_seen",
         "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
-        "note": "the all in the option adds before the money, inside the pay-jump line stands at the true pay-jump factor; occurrence counter, named *_seen",
+        "note": "the all in the option adds before the money, inside the pay-jump line stands at the true pay-jump factor (a later owner of the first call may still fold it, with its own receipt); occurrence counter, named *_seen",
         "since": "Hold'em Strategy"
       },
       {
@@ -123,7 +123,7 @@
       {
         "key": "holdem_tournament_exact_head_in_money_added_seen",
         "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
-        "note": "the all in the option adds in the money stands at the true pay-jump factor; occurrence counter, named *_seen",
+        "note": "the all in the option adds in the money stands at the true pay-jump factor (a later owner of the first call may still fold it, with its own receipt); occurrence counter, named *_seen",
         "since": "Hold'em Strategy"
       },
       {
@@ -147,7 +147,7 @@
       {
         "key": "holdem_tournament_exact_head_final_table_added_seen",
         "consumer": "HorseLogic.noteKnockoutPayJump (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole)",
-        "note": "the all in the option adds at the final table, in the money stands at the true pay-jump factor; occurrence counter, named *_seen",
+        "note": "the all in the option adds at the final table, in the money stands at the true pay-jump factor (a later owner of the first call may still fold it, with its own receipt); occurrence counter, named *_seen",
         "since": "Hold'em Strategy"
       },
       {
@@ -271,6 +271,10 @@
       "noteExactHeadChange": [
         3,
         "holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole per-hand receipt: names a decision the head changed and the band of the head used (noteFire + noteDecisionRuleReceipt); it returns nothing and decides nothing"
+      ],
+      "noteKnockoutPayJump": [
+        4,
+        "counts, by stage near the money, in it and at the final table, what the pay jump did to a knockout head's price (priced, added, removed, unread); it writes receipts and clears its own note, and decides nothing"
       ]
     },
     "outside": {

@@ -28025,15 +28025,14 @@ let knockoutPayJumpLast: {
   readonly unread: boolean;
   readonly addsAtOldFactor: boolean;
 } | null = null;
-/** What the pay jump did to a head's price, by stage. added: the all in the option adds stands at the true factor;
+/** What the pay jump did to a head's price, by stage. added: the price stands at the true factor (a later owner of the first
+ *  call may still fold it, with its own receipt);
  *  removed: the price before the repair of 2026-12-28 would have added it; unread: the factor could not be read, so none
  *  was added (over 1 in 20 of the priced at a stage = the reading is broken: lane line knockout-pay-jump-line.sh). Literal keys. */
-function noteKnockoutPayJump(added: boolean, anotherOwnerFolded = false): void {
-  const last = knockoutPayJumpLast;
+function noteKnockoutPayJump(added: boolean): void {
+  const p = knockoutPayJumpLast;
   knockoutPayJumpLast = null;
-  if (last === null) return;
-  // the true factor kept the all in and another option folded it (coldCallOwnsTheHeadChartCall): priced, not "removed"
-  const p = anotherOwnerFolded ? { ...last, addsAtOldFactor: false } : last;
+  if (p === null) return;
   if (p.stage === 'near') {
     noteFire('holdem_tournament_exact_head_near_money_priced_seen');
     if (p.unread) noteFire('holdem_tournament_exact_head_near_money_unread_seen');
@@ -29898,7 +29897,7 @@ function holdemExactHeadChartCall(
   };
   if (tele) {
     noteFire('holdem_tournament_exact_head_priced_seen');
-    if (!carries) noteKnockoutPayJump(false);
+    noteKnockoutPayJump(carries);
   }
   if (!carries) {
     if (tele) noteFire('holdem_tournament_exact_head_kept_seen');
@@ -29906,11 +29905,7 @@ function holdemExactHeadChartCall(
   }
   // holdemTournamentColdCallHasOneOwnerWithTheKnockoutHead (default OFF): the call this price would make is the first
   // call with players behind; where it loses over what they can do, the table's fold stands (one owner, whatever the draw)
-  if (coldCallOwnsTheHeadChartCall(player, gs, opts)) {
-    if (tele) noteKnockoutPayJump(false, true);
-    return decision;
-  }
-  if (tele) noteKnockoutPayJump(true);
+  if (coldCallOwnsTheHeadChartCall(player, gs, opts)) return decision;
   // the priced answer takes the decision: the arbiter's lock reads it, and the route is the reference owner's
   holdemAllInCallVerdictPending = priced;
   phase6Ref.route = (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop';
