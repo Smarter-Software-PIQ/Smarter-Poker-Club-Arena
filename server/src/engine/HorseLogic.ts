@@ -261,7 +261,15 @@ import {
 } from './HorsePhase6Attribution.js';
 import { HorsePolicyGraph } from './HorsePolicyGraph.js';
 import { decisionGravity } from './horseDecisionGravity.js';
-import { horsePublicActionTimeMs, type HorsePublicTimingSpot } from './horsePublicActionTime.js';
+import {
+  OBVIOUS_CALL_MIN_MS,
+  foldKeepsItsFloorMs,
+  horsePublicActionTimeMs,
+  obviousCallTimeMs,
+  publicFoldFloorMs,
+  type HorsePublicTimingSpot,
+} from './horsePublicActionTime.js';
+import { isObviousCall } from './horseObviousCall.js';
 import {
   horseBetSizeRandom,
   horsePublicBetSizeTo,
@@ -59946,6 +59954,24 @@ export class HorseLogic {
    * class, no equity and no receipt of which rule decided (the law test reads
    * this function's source).
    */
+  /** A finished fold that faces a wager never leaves with a snapped call's time (foldKeepsItsFloorMs); any other as is. */
+  static foldNeverSnaps(
+    gs: HorseGameStateV2,
+    seatUserId: string,
+    action: string,
+    requestedMs: number
+  ): number {
+    if (action !== 'fold') return requestedMs;
+    const spot = HorseLogic.publicTimingSpot(gs, seatUserId, action, undefined, [0, 0], {
+      useTiming: true,
+      useGravity: true,
+      hollywoodRaise: false,
+      holdemHollywood: false,
+    });
+    if (!(spot.toCall > 0)) return requestedMs;
+    return foldKeepsItsFloorMs(requestedMs, publicFoldFloorMs(spot), `${seatUserId}|${spot.pot}`);
+  }
+
   static publicTimingSpot(
     gs: HorseGameStateV2,
     seatUserId: string,
@@ -60022,6 +60048,7 @@ export class HorseLogic {
       useGravity: switches.useGravity,
       hollywoodRaise: switches.hollywoodRaise,
       hollywoodHoldem: holdemHollywood,
+      obviousCall: isObviousCall(gs, seatUserId, action),
       deadlineRemainingMs,
     };
   }
@@ -60153,10 +60180,17 @@ export class HorseLogic {
   ): number {
     const hasDeadlineClamp =
       deadlineRemainingMs !== undefined && Number.isFinite(deadlineRemainingMs);
-    const clampToDeadline = (ms: number, minFloor: number): number =>
+    const withinDeadline = (ms: number, minFloor: number): number =>
       hasDeadlineClamp
         ? Math.min(ms, Math.max(minFloor, Math.round((deadlineRemainingMs as number) - 1500)))
         : ms;
+    // AN OBVIOUS CALL IS A SNAP (owner 2026-12-28; horseObviousCall.ts): every return below passes here after its
+    // draws, so the stream is untouched and only the time of an obvious call changes.
+    const obviousCall = useTiming && isObviousCall(gs, tempoSeed, d.action);
+    const clampToDeadline = (ms: number, minFloor: number): number =>
+      obviousCall
+        ? withinDeadline(obviousCallTimeMs(tempoSeed, ms, gs.pot), OBVIOUS_CALL_MIN_MS)
+        : withinDeadline(ms, minFloor);
     // ── V14 TEMPO (Dan 2026-08-23, binding) ────────────────────────────────
     // "TIMING ON STREETS MUST BE MORE RANDOM. Most horses are making their
     //  decisions at about the same rate on every street. This must be
