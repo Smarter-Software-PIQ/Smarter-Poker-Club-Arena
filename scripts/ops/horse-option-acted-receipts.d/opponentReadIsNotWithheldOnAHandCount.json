@@ -7,7 +7,6 @@
     "source": "ledger",
     "keys": [
       "opponent_read_heads_up_raise_line_seen",
-      "opponent_read_not_withheld_decided",
       "opponent_read_not_withheld_seen",
       "opponent_read_presumption_disproved_early_seen"
     ],

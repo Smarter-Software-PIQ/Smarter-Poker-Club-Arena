@@ -23,18 +23,12 @@
         "consumer": "HorseMind.opponentRead (opponentReadIsNotWithheldOnAHandCount)",
         "note": "default-off: the option acted on a read: a heads-up PLO4/PLO5/PLO6 opponent's raises per hand engaged over one half where the cell's own edge had not; counts reads; named *_seen",
         "since": "Hold'em Strategy"
-      },
-      {
-        "key": "opponent_read_not_withheld_decided",
-        "consumer": "HorseLogic.decide (opponentReadIsNotWithheldOnAHandCount)",
-        "note": "per-hand rule receipt: in this decision the option acted on an opponent read (a width its tests gave under the floors, an early disproof of the Omaha presumption, or the heads-up raise line); before: none (the off answer is not computed), after: the action the decision left",
-        "since": "Hold'em Strategy"
       }
     ]
   },
   "costLaw": "engine/aCredibleOpponentReadIsNotWithheldOnAHandCountIsFast.law.test.ts",
   "shadowStage": {
-    "games": ["nlh_tournament", "nlh_cash", 4, 5],
+    "games": ["nlh_tournament", "nlh_cash"],
     "streets": ["preflop", "flop", "turn", "river"]
   },
   "league": [
