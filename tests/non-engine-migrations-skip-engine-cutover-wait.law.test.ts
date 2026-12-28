@@ -221,6 +221,14 @@ COMMIT;
     'CREATE OR REPLACE FUNCTION public.fn_ca_signup_bonus_on_member() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;',
   'the message a cashing player gets':
     'CREATE OR REPLACE FUNCTION public.trg_ca_notify_tournament_cash() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;',
+  // PR #14910 (2026-12-28): the word "drop" in a sentence held a 90.00 payment for hours.
+  'a payment whose note says the jackpot drop was taken': `
+DO $pay$ BEGIN
+  UPDATE public.clubs SET chip_treasury = chip_treasury - 90;
+  PERFORM public.fn_ca_declare_ledger('settlement', 'club_treasury', NULL, NULL, 'k', ARRAY['clubs']);
+  RAISE NOTICE 'paid with the rake and the jackpot drop already taken';
+END $pay$;
+`,
   'a promo rule and its notice': `
 BEGIN;
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_only_heater_scan() RETURNS void LANGUAGE plpgsql AS $$
@@ -253,6 +261,9 @@ EXECUTE format('ALTER FUNCTION %s SET work_mem = %L', r.f, '64MB'); END LOOP; EN
 `,
   'rights taken from the engine': `REVOKE EXECUTE ON FUNCTION public.atomic_table_buyin(uuid) FROM service_role;`,
   'a rule on a table of play': `CREATE TRIGGER t AFTER INSERT ON public.hand_history FOR EACH ROW EXECUTE FUNCTION public.fn_x();`,
+  'a block that drops an engine table': `
+DO $x$ BEGIN DROP TABLE public.hand_history; END $x$;
+`,
   'what runs while a hand is saved':
     'CREATE OR REPLACE FUNCTION public.fn_union_pnl_capture_accepted_cash() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;',
   'a link to a table of play': `CREATE TABLE public.notes (id int REFERENCES public.hand_history(id));`,
