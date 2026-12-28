@@ -365,9 +365,11 @@ jobs:
   rehearse:
     name: Window migrations install against production's schema
     needs: [scope, capture]
-    # Always runs: a required check that is SKIPPED counts as satisfied, so a list
-    # that failed or never ran must turn this red (its first step).
-    if: always()
+    # A required check that is SKIPPED counts as satisfied, so it is skipped for one
+    # answer only: the list was read and holds no migration (2026-12-27; it took a machine
+    # on every pull request to say so). A list that failed or never ran turns this red
+    # (its first step).
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -538,9 +540,11 @@ jobs:
   ordinary:
     name: Ordinary migrations apply, probe and prove on production's schema
     needs: [scope, capture, full-ledger]
-    # Always runs: a required check that is SKIPPED counts as satisfied, so a list
-    # that failed or never ran must turn this red (its first step).
-    if: always()
+    # A required check that is SKIPPED counts as satisfied, so it is skipped for one
+    # answer only: the list was read and holds no migration (2026-12-27; it took a machine
+    # on every pull request to say so). A list that failed or never ran turns this red
+    # (its first step).
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -798,9 +802,11 @@ jobs:
   guards:
     name: Production's DDL guards pass before merge
     needs: [scope, capture, capture-guards]
-    # Always runs: a required check that is SKIPPED counts as satisfied, so a list
-    # that failed or never ran must turn this red (its first step).
-    if: always()
+    # A required check that is SKIPPED counts as satisfied, so it is skipped for one
+    # answer only: the list was read and holds no migration (2026-12-27; it took a machine
+    # on every pull request to say so). A list that failed or never ran turns this red
+    # (its first step).
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

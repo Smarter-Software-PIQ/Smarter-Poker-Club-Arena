@@ -138,7 +138,15 @@ export const formatTableChips = (n: number | null | undefined): string => {
  * by inspection: a unit of 1 takes the first branch and nothing else in this
  * function runs.
  *
- * @example formatPrizeAtUnit(17.5,  1)   -> "17.50"   (chips keep their cents)
+ * OWNER DIRECTION (2026-12-27): Chip payouts ALWAYS display two decimal
+ * places (`830.30`, `111.90`, `94.00`, `0.00`) so trailing zeros are never
+ * dropped and every row in a payout ladder aligns to the cent. Diamond prizes
+ * (`unit > 1`) remain whole indivisible integers with no decimal point.
+ *
+ * @example formatPrizeAtUnit(830.3, 1)   -> "830.30"
+ * @example formatPrizeAtUnit(111.9, 1)   -> "111.90"
+ * @example formatPrizeAtUnit(94,    1)   -> "94.00"
+ * @example formatPrizeAtUnit(17.5,  1)   -> "17.50"
  * @example formatPrizeAtUnit(0.5,   1)   -> "0.50"
  * @example formatPrizeAtUnit(17,    100) -> "17"      (whole Diamonds)
  * @example formatPrizeAtUnit(1250,  100) -> "1,250"
@@ -146,8 +154,16 @@ export const formatTableChips = (n: number | null | undefined): string => {
  */
 export const formatPrizeAtUnit = (amount: number | null | undefined, unitCents: number): string => {
   const unit = Number.isSafeInteger(unitCents) && unitCents >= 1 ? unitCents : 1;
-  if (unit === 1) return formatTableChips(amount);
   const v = Number(amount ?? 0);
+  if (unit === 1) {
+    if (!Number.isFinite(v)) return '0.00';
+    const c = Math.round(Math.abs(v) * 100 + 1e-7);
+    const sign = v < 0 && c > 0 ? '-' : '';
+    return `${sign}${(c / 100).toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  }
   if (!Number.isFinite(v)) return '0';
   const whole = Math.round(v);
   if (whole === 0) return '0';
@@ -167,17 +183,16 @@ export const formatPrizeAtUnit = (amount: number | null | undefined, unitCents: 
  * the smallest chip a chest can hold. So the chest half of the estate needs
  * the same rule expressed over cents, and it must be ONE rule rather than a
  * second reading of it: this is `formatPrizeAtUnit` with the `/ 100` moved
- * inside, and the chip path is `MysteryBountyService.formatCents`' old body
- * character for character.
+ * inside.
  *
  * At a Diamond unit a chest is a whole number of Diamonds by construction -
  * `mysteryPoolCents` floors the pool to the unit and the seed sites draw tiers
  * on that grid - so this only chooses how to SAY the number, exactly as
  * `formatPrizeAtUnit` does. It is not a second rounding.
  *
- * @example formatPrizeCentsAtUnit(500000, 1)   -> "5,000"   (whole chips)
- * @example formatPrizeCentsAtUnit(750,    1)   -> "7.50"    (a chest with cents)
- * @example formatPrizeCentsAtUnit(500000, 100) -> "5,000"   (whole Diamonds)
+ * @example formatPrizeCentsAtUnit(500000, 1)   -> "5,000.00" (chip payouts always show 2 decimals)
+ * @example formatPrizeCentsAtUnit(750,    1)   -> "7.50"     (a chest with cents)
+ * @example formatPrizeCentsAtUnit(500000, 100) -> "5,000"    (whole Diamonds)
  * @example formatPrizeCentsAtUnit(0,      100) -> "0"
  */
 export const formatPrizeCentsAtUnit = (
@@ -188,12 +203,11 @@ export const formatPrizeCentsAtUnit = (
   const raw = Number(cents ?? 0);
   const c = Math.round(Number.isFinite(raw) ? raw : 0);
   if (unit === 1) {
-    const rem = Math.abs(c % 100);
-    if (rem === 0) return Math.trunc(c / 100).toLocaleString('en-US');
-    return (c / 100).toLocaleString('en-US', {
+    const sign = c < 0 ? '-' : '';
+    return `${sign}${(Math.abs(c) / 100).toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
-    });
+    })}`;
   }
   return formatPrizeAtUnit(c / 100, unit);
 };

@@ -15,7 +15,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -71,9 +70,10 @@ describe('the Horse ops tools start without the typescript package', () => {
   afterAll(() => rmSync(bare, { recursive: true, force: true }));
 
   it('the folder really has no typescript', () => {
-    expect(() => createRequire(join(bare, 'scripts/ops/x.mjs')).resolve('typescript')).toThrow(
-      /Cannot find module/
-    );
+    // Asked of the process the tools run in: this one may reach a global package through NODE_PATH.
+    const r = run('-e', "require('typescript')");
+    expect(r.code).not.toBe(0);
+    expect(r.text).toMatch(/Cannot find module 'typescript'/);
   });
 
   it('each tool prints its usage', () => {

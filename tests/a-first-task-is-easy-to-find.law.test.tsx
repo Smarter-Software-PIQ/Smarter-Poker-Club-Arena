@@ -451,9 +451,13 @@ it('keeps saves on the account, hands this device over once, and survives a lost
 it('explains itself only when asked', async () => {
   withSurvey();
   render(<Page start="micro" />);
-  const how = await screen.findByRole('button', { name: 'How It Works' });
+  const how = await screen.findByRole('button', { name: 'How It Works And Survey Settings' });
+  expect(how.textContent).toBe('?');
+  const survey = /Match Partner Surveys To My Profile/;
+  expect(screen.queryByText(survey)).toBeNull();
   expect(screen.queryByRole('region', { name: 'How It Works' })).toBeNull();
   fireEvent.click(how);
+  expect(await screen.findByText(survey)).toBeTruthy();
   const guide = screen.getByLabelText('Geeves Explains Micro Tasks');
   expect(guide.getAttribute('src')).toContain('micro-tasks-geeves.mp4');
   expect(guide.querySelector('track[kind="captions"]')).toBeTruthy();
@@ -461,6 +465,7 @@ it('explains itself only when asked', async () => {
     /Pick A Task.*Finish It.*Get Paid/
   );
   fireEvent.click(how);
+  expect(screen.queryByText(survey)).toBeNull();
   expect(screen.queryByRole('region', { name: 'How It Works' })).toBeNull();
 });
 

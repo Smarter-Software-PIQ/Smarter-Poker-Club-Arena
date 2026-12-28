@@ -78,13 +78,16 @@ describe('Dec 27 Wave 2 Prime Time hardening proofs (isolated PostgreSQL)', () =
     const data = resolve(root, 'data');
     const sock = scratchPostgresSocket(root);
     const log = resolve(root, 'pg.log');
-    if (process.getuid?.() === 0) chmodSync(root, 0o777);
     mkdirSync(sock, { recursive: true });
+    // PostgreSQL refuses to run as root, so a root workspace starts it as nobody.
+    const as = process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : {};
+    if ('uid' in as) for (const dir of [root, sock]) chmodSync(dir, 0o777);
     const run = (cmd: string, args: string[], input?: string) =>
       execFileSync(resolve(bin!, cmd), args, {
         input,
         encoding: 'utf8',
         stdio: ['pipe', 'pipe', 'pipe'],
+        ...as,
       });
     const psql = (sql: string) =>
       run(

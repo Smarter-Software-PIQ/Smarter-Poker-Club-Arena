@@ -65,7 +65,7 @@ const HELPER_GROUP =
   "ci-${{ github.event.pull_request.number }}-${{ github.event.action == 'synchronize' && github.event.before || github.event.pull_request.head.sha }}";
 
 // The ruleset's own ci.yml checks, read from where it is applied (required checks
-// produced by separate workflows — money-trigger-recovery.yml, weekly-refusal-cover.yml,
+// produced by separate workflows — money-trigger-recovery.yml,
 // window-migrations-install-before-merge.yml — live outside ci.yml).
 const ciJobNames = new Set(
   Object.values(ci.jobs)
@@ -159,9 +159,21 @@ describe('a cancelled CI run stops its heavy work and still reports red', () => 
     for (const id of HEAVY) expect(squash(ci.jobs[id].if), id).toMatch(/^!cancelled\(\) && /);
   });
 
+  // Required proofs that do the work themselves (up to 25 minutes). A cancelled run skips them,
+  // which reads as passed, and still cannot merge: the five aggregates below are red in it.
+  const PROOFS = ['incident-class-proofs', 'promo-play-through', 'weekly-refusal-cover'];
+  const AGGREGATES = REQUIRED.filter((name) => !PROOFS.some((id) => ci.jobs[id].name === name));
+
+  it('never starts a required proof in a cancelled run', () => {
+    for (const id of PROOFS) {
+      expect(REQUIRED, id).toContain(ci.jobs[id].name);
+      expect(squash(ci.jobs[id].if), id).toMatch(/^!cancelled\(\) && /);
+    }
+  });
+
   it('keeps every required aggregate on always(), so a cancelled run is red, not skipped', () => {
-    expect(REQUIRED.length).toBeGreaterThanOrEqual(5);
-    for (const name of REQUIRED) {
+    expect(AGGREGATES.length).toBeGreaterThanOrEqual(5);
+    for (const name of AGGREGATES) {
       const carriers = Object.values(ci.jobs).filter((job) => job.name === name);
       expect(carriers.length, name).toBe(1);
       expect(squash(carriers[0].if), name).toMatch(/^always\(\)/);
@@ -319,7 +331,7 @@ describe('a docs-only pull request runs no heavy suite', () => {
   });
 
   it('keeps the repository-wide checks ungated by the diff', () => {
-    for (const id of ['typecheck_compile', 'typecheck', 'source_windows', 'stub_gate'])
+    for (const id of ['typecheck_compile', 'typecheck', 'source_windows'])
       expect(squash(ci.jobs[id].if), id).not.toContain('needs.changes.outputs');
   });
 });

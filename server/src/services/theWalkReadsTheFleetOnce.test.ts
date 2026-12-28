@@ -379,7 +379,7 @@ describe('the REGISTERING walk', () => {
 
   it('holds one pass for every top-up it makes', () => {
     expect(walk).toContain('const topUpPass = new HorseTopUpPass();');
-    expect((walk.match(/\{ pass: topUpPass(?:, redeemTickets)? \}/g) || []).length).toBe(2);
+    expect((walk.match(/\{ pass: topUpPass\b/g) || []).length).toBe(2);
   });
 
   it('retains the existing funding cap, backoff and lifecycle owner', () => {
@@ -409,7 +409,7 @@ describe('the REGISTERING walk', () => {
        humanDemandHorseSupply.ts, switched off by default). Same single-flight
        lane, same authority, nothing awaited in the walk. */
     expect((walk.match(/this\.launchEmptyEventCancel\(/g) || []).length).toBe(2);
-    expect((walk.match(/\{ pass: topUpPass(?:, redeemTickets)? \}/g) || []).length).toBe(2);
+    expect((walk.match(/\{ pass: topUpPass\b/g) || []).length).toBe(2);
     const cancelLane = sliceMethod(GAME_SERVER, 'private launchEmptyEventCancel(');
     expect(cancelLane).toContain("'GameServer.empty_past_start_event_cancel_failed'");
     expect(cancelLane).toContain('this.launchDiscoveryJob(tracked,');

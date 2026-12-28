@@ -157,6 +157,7 @@ const CASHOUT_DEFINITIVE_23514: Readonly<Record<string, string>> = {
   cashier_max_cashout_exceeded: 'Amount Exceeds This Club Maximum Cash Out Per Request.',
   cashier_daily_cashout_cap_exceeded: 'Amount Exceeds This Club 24-Hour Cash Out Limit.',
   cashier_promo_account_age_min: 'Promo Players Can Cash Out 14 Days After Signup.',
+  cashier_promo_rake_unpaid: 'Pay The Fees On Your Free Chips Before You Cash Out.',
   cashier_promo_only_max_cap: `Amount Exceeds The ${PROMO_CASHOUT_LIMIT_TIMES}x Promo Limit.`,
   cashier_wallet_balance_unverified: 'Not Enough Chips For That Cashout.',
   cashier_pending_request_exists: 'You Already Have A Pending Cashout.',
@@ -239,6 +240,18 @@ function definitiveCashoutRefusal(
       day
         ? `Promo Players Can Cash Out 14 Days After Signup. You Can Request From ${day}.`
         : CASHOUT_DEFINITIVE_23514.cashier_promo_account_age_min,
+      code,
+      token,
+      context
+    );
+  }
+  if (code === '23514' && token === 'cashier_promo_rake_unpaid') {
+    const rawDetail = typeof error.details === 'string' ? error.details.trim() : '';
+    const fees = /^\d+(?:\.\d{1,2})?$/.test(rawDetail) ? Number(rawDetail) : null;
+    return new CashoutRefusedError(
+      fees
+        ? `Pay ${formatWalletChips(fees)} More In Fees On Your Free Chips Before You Cash Out.`
+        : CASHOUT_DEFINITIVE_23514.cashier_promo_rake_unpaid,
       code,
       token,
       context

@@ -2,14 +2,6 @@ import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { supabase } from '../lib/supabase';
 import { isUUID, resolveClubUUID } from '../utils/clubIdResolver';
 
-export interface PromoExpiringSoon48h {
-  hasExpiring: boolean;
-  amount: number;
-  earliestExpiresAt: string | null;
-  hoursRemaining: number | null;
-  grantCount: number;
-}
-
 export interface PromoPlayThroughSummary {
   locked: number;
   wallet_locked?: number;
@@ -44,7 +36,6 @@ export interface PromoPlayThroughSummary {
   next_expiry_at: string | null;
   refreshed_live?: boolean;
   computed_at?: string | null;
-  expiring_soon_48h?: PromoExpiringSoon48h | null;
 }
 
 export interface CashoutTimelineItem {
@@ -81,6 +72,10 @@ export interface PlayerCashoutTimeline {
   /** Net deposits that end the promo cashout limit, while it applies. */
   promoCapLiftsAtDeposit?: number | null;
   payoutOpensAt?: string | null;
+  /** Fees his free chips still need before he may request anything; null when he may. */
+  promoFeesFirst?: number | null;
+  /** The promo chips he received, which deposits must pass to end that wait. */
+  promoReceived?: number | null;
   items: CashoutTimelineItem[];
 }
 
@@ -100,24 +95,6 @@ function parseOptionalTimestamp(value: unknown): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return null;
   return value;
-}
-
-export function parseExpiringSoon48h(raw: unknown): PromoExpiringSoon48h | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const row = raw as Record<string, unknown>;
-  const amount = parseOptionalFiniteNumber(row.amount);
-  const grantCount = parseOptionalFiniteNumber(row.grant_count);
-  if (amount === null || grantCount === null || !Number.isInteger(grantCount)) return null;
-  const earliestExpiresAt = parseOptionalTimestamp(row.earliest_expires_at);
-  const hoursRemaining = parseOptionalFiniteNumber(row.hours_remaining);
-  const hasExpiring = row.has_expiring === true && amount > 0 && grantCount > 0;
-  return {
-    hasExpiring,
-    amount,
-    earliestExpiresAt,
-    hoursRemaining,
-    grantCount,
-  };
 }
 
 /** Missing or malformed money is unavailable, never an invented zero. */
@@ -234,9 +211,6 @@ export function parsePromoPlayThrough(raw: unknown): PromoPlayThroughSummary {
   if (row.computed_at !== undefined) {
     result.computed_at = parseOptionalTimestamp(row.computed_at);
   }
-  if (row.expiring_soon_48h !== undefined) {
-    result.expiring_soon_48h = parseExpiringSoon48h(row.expiring_soon_48h);
-  }
   return result;
 }
 
@@ -312,6 +286,8 @@ export function parsePlayerCashoutTimeline(raw: unknown): PlayerCashoutTimeline 
     promoPartOpensAt: parseOptionalTimestamp(row.promo_part_opens_at),
     promoCapLiftsAtDeposit: parseOptionalFiniteNumber(row.promo_cap_lifts_at_deposit),
     payoutOpensAt: parseOptionalTimestamp(row.payout_opens_at),
+    promoFeesFirst: parseOptionalFiniteNumber(row.promo_fees_first),
+    promoReceived: parseOptionalFiniteNumber(row.promo_received),
     items,
   };
 }

@@ -46,7 +46,7 @@ describe('a five-minute break never turns into ten', () => {
     expect(proof).toContain(MIGRATION);
     expect(proof).toContain('crowded(16519, 215)');
     expect(proof).toContain('crowded(50000, 215)');
-    expect(read('.github/workflows/promo-play-through.yml')).toContain(
+    expect(read('.github/workflows/ci.yml')).toContain(
       'python3 -B scripts/ci/test-promo-expiry-thaw.py'
     );
   });

@@ -19,7 +19,7 @@ describe('governance ECO incidents keep their original week', () => {
   });
 
   it('runs the PostgreSQL regression in the existing qualification workflow', () => {
-    const workflow = readFileSync('.github/workflows/weekly-refusal-cover.yml', 'utf8');
+    const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
     expect(workflow).toContain(
       'python3 -B scripts/ci/test-governance-eco-original-week-postgres.py --pg-bin "$PG_BIN" --scratch "$RUNNER_TEMP"'
     );

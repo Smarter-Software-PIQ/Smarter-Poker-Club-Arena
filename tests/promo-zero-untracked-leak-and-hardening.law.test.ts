@@ -7,7 +7,7 @@ const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 
 const MIGRATION_PATH =
   'supabase/migrations/20261221130000_promo_leaderboard_bounty_consolidation_and_expiry_reminders.sql';
-const WORKFLOW_PATH = '.github/workflows/promo-play-through.yml';
+const WORKFLOW_PATH = '.github/workflows/ci.yml';
 const PROOF_PATH = 'scripts/ci/test-promo-leaderboard-bounty-and-expiry-hardening.py';
 
 describe('promo play-through hardening: leaderboard coverage, PKO bounty consolidation, horse silence, expiry reminders, and zero-leak check', () => {

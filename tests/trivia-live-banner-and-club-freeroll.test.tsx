@@ -8,6 +8,9 @@ import {
   buildTriviaUpcomingDismissKey,
   chicagoTriviaSlotEpochMs,
   dismissTriviaUpcoming,
+  dismissTriviaRoundBanner,
+  markTriviaRoundAlerted,
+  restoreTriviaBanner,
   evaluateTriviaLiveBanner,
   fetchTriviaLiveBannerSnapshot,
   formatTriviaCountdownMmSs,
@@ -119,9 +122,10 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     );
     expect(
       resolveTriviaValueBadge({ viewer: { firstNightlyFree: false, seatTicket: false } }, true)
-    ).toBe('23,040+ Diamond Prize Pool');
+    ).toBe('');
+    expect(resolveTriviaValueBadge(null, true)).toBe('');
 
-    const roundOpen = evaluateTriviaLiveBanner({
+    const roundInput = {
       nowMs: Date.parse('2026-12-20T02:06:00Z'),
       signedIn: true,
       origin: 'https://smarter.poker',
@@ -141,7 +145,8 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
           seat: { state: 'waiting' },
         },
       },
-    });
+    };
+    const roundOpen = evaluateTriviaLiveBanner(roundInput);
 
     expect(roundOpen).not.toBeNull();
     expect(roundOpen?.kind).toBe('round_open');
@@ -149,10 +154,50 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
       expect(roundOpen.headline).toBe('Trivia Round 2 Is Open Now - Tap To Play');
       expect(roundOpen.ctaLabel).toBe('Play Round 2');
       expect(roundOpen.shouldFireTransition).toBe(true);
+      markTriviaRoundAlerted(roundOpen.dedupeKey, storage);
+      dismissTriviaRoundBanner(roundOpen.dedupeKey, storage);
+      expect(evaluateTriviaLiveBanner({ ...roundInput, includeDismissed: true })).toMatchObject({
+        dismissed: true,
+        shouldFireTransition: false,
+      });
+      expect(restoreTriviaBanner(roundOpen, storage)).toBe(true);
+      expect(evaluateTriviaLiveBanner(roundInput)).toMatchObject({
+        dismissed: false,
+        shouldFireTransition: false,
+      });
       expect(roundOpen.href).toBe(
         'https://smarter.poker/hub/trivia/tournaments?tournamentId=11111111-1111-4111-8111-111111111111'
       );
     }
+  });
+
+  it('keeps the next confirmed game visible overnight after a previous game closes', async () => {
+    const nowMs = Date.parse('2026-12-28T03:25:00Z');
+    const upcoming = {
+      scheduleKind: 'public_nightly',
+      state: 'scheduled',
+      startsAt: '2026-12-28T19:00:00Z',
+    };
+    const { event } = await fetchTriviaLiveBannerSnapshot({
+      signedIn: false,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            serverTime: new Date(nowMs).toISOString(),
+            instances: [{ ...upcoming, state: 'live', startsAt: '2026-12-28T02:00:00Z' }, upcoming],
+          })
+        ),
+    });
+    expect(event).toEqual(upcoming);
+    expect(evaluateTriviaLiveBanner({ event, nowMs })).toMatchObject({
+      kind: 'upcoming',
+      clockText: '15:35:00',
+      isLateOpen: false,
+    });
+    expect(
+      evaluateTriviaLiveBanner({ event, nowMs: Date.parse('2026-12-28T18:00:01Z') })
+    ).toMatchObject({ clockText: '59:59' });
   });
 
   it('handles network failures cleanly in fetchTriviaLiveBannerSnapshot and renders TriviaLiveBanner with 1-tap dismiss', async () => {
@@ -205,6 +250,8 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     );
     const banner = screen.getByTestId('trivia-live-banner');
     expect(banner.textContent).toContain('12:00');
+    expect(banner.textContent).toContain('Matinee At 1:00 PM CT');
+    expect(banner.textContent).not.toMatch(/diamond|prize pool/i);
     const cta = screen.getByTestId('trivia-live-banner-cta');
     expect(cta.getAttribute('href')).toContain(
       '/hub/trivia/tournaments?tournamentId=22222222-2222-4222-8222-222222222222'
@@ -212,6 +259,23 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
 
     fireEvent.click(screen.getByTestId('trivia-live-banner-dismiss'));
     expect(screen.queryByTestId('trivia-live-banner')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show Trivia Live' })).toBeTruthy();
+    cleanup();
+    render(<TriviaLiveBanner signedIn={true} userId="u-1" />);
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Show Trivia Live' })).toBeTruthy()
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show Trivia Live' }));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('trivia-live-banner-cta').getAttribute('href')).toBe(
+        cta.getAttribute('href')
+      )
+    );
+    expect(screen.queryByTestId('trivia-live-banner-restore')).toBeNull();
+    expect(window.sessionStorage.getItem('dismissed:2026-12-19:matinee')).toBeNull();
+    expect(
+      window.sessionStorage.getItem('ca.trivia.upcoming-banner:dismissed:2026-12-19:matinee')
+    ).toBeNull();
   });
 
   it('retains live Trivia and validated deep links while the lobby opens its own club promotions', () => {
