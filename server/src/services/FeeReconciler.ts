@@ -123,7 +123,6 @@ interface PendingFeeRow {
   big_blind: number | null;
   kind: PendingFeeKind;
   attempts: number;
-  last_error?: string | null;
 }
 
 /**
@@ -598,7 +597,7 @@ export async function reconcilePendingFees(): Promise<{
   const { data, error } = await supabase
     .from('pending_fee_distributions')
     .select(
-      'id, table_id, club_id, hand_id, hand_number, rake, bbj, pot, num_players, contributions, returned_uncalled, rake_method, tournament_id, big_blind, kind, attempts, last_error'
+      'id, table_id, club_id, hand_id, hand_number, rake, bbj, pot, num_players, contributions, returned_uncalled, rake_method, tournament_id, big_blind, kind, attempts'
     )
     .eq('kind', 'bbj_payout')
     .is('resolved_at', null)
@@ -720,16 +719,6 @@ export async function reconcilePendingFees(): Promise<{
           .eq('table_id', p.tableId)
           .is('left_at', null);
         const seatedNow = new Set((seats ?? []).map((s) => s.user_id as string));
-        /* A SEAT TAKES A SHARE ONLY IF ITS PLAYER SAT IN IT FOR THE HAND
-           (2026-12-28). Nobody sits at a Lightning hand's host table, so that
-           claim names no seats and every share goes to the wallet. This drain
-           asked only who is there now: the host table had since seated the
-           player in his own right, his seat was held by his next Lightning
-           hand, and all six recipients of hand 63629027 waited behind it.
-           A seat the database says a Lightning hand holds is passed over the
-           same way: his wallet can always take the share. */
-        const seatedAtHit = new Set(p.seatedUserIds ?? p.dealtInPlayerIds);
-        const seatIsHeld = /LIGHTNING_HAND_IN_PROGRESS/.test(row.last_error ?? '');
         const outcome = await processBBJPayout(
           {
             tableId: p.tableId,
@@ -740,9 +729,7 @@ export async function reconcilePendingFees(): Promise<{
             loserHandName: p.loserHandName || 'Unknown',
             winnerHandName: p.winnerHandName || 'Unknown',
             dealtInPlayerIds: p.dealtInPlayerIds,
-            seatedUserIds: seatIsHeld
-              ? []
-              : p.dealtInPlayerIds.filter((id) => seatedAtHit.has(id) && seatedNow.has(id)),
+            seatedUserIds: p.dealtInPlayerIds.filter((id) => seatedNow.has(id)),
             payoutTotalPercent: p.payoutTotalPercent,
             kind: p.kind,
             tierId: p.tierId,
