@@ -102,8 +102,19 @@ describe('one publication transaction follows parallel preparation', () => {
       './.github/workflows/publish-club-arena-transaction.yml'
     );
     expect(Object.keys(transaction.jobs).sort()).toEqual(moved.sort());
-    for (const job of Object.values(transaction.jobs) as any[])
-      expect(job.concurrency).toBeUndefined();
+    const verification = parse(readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8'));
+    expect(verification.concurrency).toEqual({
+      group: 'club-arena-public-client-window',
+      'cancel-in-progress': false,
+      queue: 'max',
+    });
+    for (const [key, job] of Object.entries(transaction.jobs) as [string, any][]) {
+      if (key === 'publish-to-origin') expect(job.concurrency).toEqual(verification.concurrency);
+      else expect(job.concurrency).toBeUndefined();
+    }
+    for (const job of Object.values(verification.jobs) as any[]) {
+      expect(job.concurrency?.group).not.toBe(verification.concurrency.group);
+    }
   });
   it('keeps qualification outside the lock and binds all exact preparation results', () => {
     expect(client.jobs.production.needs).toEqual([
@@ -145,6 +156,9 @@ describe('one publication transaction follows parallel preparation', () => {
       const job = caller.jobs[key] ?? client.jobs[key] ?? transaction.jobs[key];
       expect(job).toBeDefined();
       const body = { ...job };
+      // The exact cross-workflow lock is asserted above. Keep the reviewed
+      // fingerprint for every existing field and step of the origin job.
+      if (key === 'publish-to-origin') delete body.concurrency;
       // 2026-12-25: every checkout has a limit of its own, and the ones on the way to players get
       // one fresh try. Exercised by tests/a-hung-checkout-never-holds-publishing.law.test.ts;
       // taken out here so every other byte still answers to its reviewed fingerprint.

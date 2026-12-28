@@ -54,6 +54,14 @@ on:
         run-desktop-table-layout-proof,
       ]
 
+# Hold the public client steady across all jobs, including shard startup,
+# readback and cleanup. A later merge can build while the suite is running.
+# Each child retains its own fixture lock and must not reacquire this one.
+concurrency:
+  group: club-arena-public-client-window
+  cancel-in-progress: false
+  queue: max
+
 # A fetch that goes silent is dropped after two minutes and asked for again, as
 # in ci.yml. Law: tests/a-required-check-never-waits-on-a-silent-download.law.test.ts
 env:
