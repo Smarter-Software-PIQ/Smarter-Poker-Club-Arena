@@ -3232,6 +3232,20 @@
       "liveVerdict": "Read 2026-12-28 07:06 UTC: neither public.micro_task_owner_ops_fn_probe nor public.fn_micro_task_owner_ops_fn_probe() exists in production."
     },
     {
+      "version": "20261227174327",
+      "name": "micro_task_owner_ops_drop_probes",
+      "file": "supabase/migrations/20261227174327_micro_task_owner_ops_drop_probes.sql",
+      "md5": "f1abb69cfd6dc79630252f309328b8b6",
+      "appliedToProductionAt": "2026-12-27T17:43:27Z",
+      "recoveredOn": "2026-12-28",
+      "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)) read from production 2026-12-28 07:00 UTC; md5 f1abb69cfd6dc79630252f309328b8b6 compared with the md5 the same query computed",
+      "issue": "Issue 14742. Drops the World Hub trial objects of 20261227174226 and 20261227174251. World Hub cannot hold this file, because its check asks a dropped function for a search of its callers in the same file. Nothing is replayed.",
+      "refusedBy": [
+        "installed through the Supabase management API before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-28 07:06 UTC: none of the dropped objects exists in production."
+    },
+    {
       "version": "20261227183614",
       "name": "growth_referral_attribution_and_city",
       "file": "supabase/migrations/20261227183614_growth_referral_attribution_and_city.sql",
