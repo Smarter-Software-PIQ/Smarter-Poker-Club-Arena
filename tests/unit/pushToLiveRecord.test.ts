@@ -397,7 +397,8 @@ describe('the store', () => {
       storeText: '',
       read: savedReads(saved).read,
     });
-    expect(records[0].title).toBe(title.slice(0, 119));
+    expect(title.startsWith(records[0].title)).toBe(true);
+    expect(records[0].title).toHaveLength(119);
     expect(parseStore(JSON.stringify(records[0]))).toEqual(records);
   });
 
