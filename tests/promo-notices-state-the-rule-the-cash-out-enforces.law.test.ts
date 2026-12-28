@@ -231,12 +231,14 @@ it('one function writes the rule, and it is written against the rule in force', 
     'smarter_private.promo_rule_words('
   );
   // A later change to the rule fails here until this law plays it too.
+  // Scan newest-first so the lookup stops at the latest matching migration
+  // instead of reading all 8,000+ historical migrations under shared-SSD load.
   const newest = readdirSync(DIR)
     .filter((f) => f.endsWith('.sql'))
-    .filter((f) =>
-      /FUNCTION public\.fn_ca_promo_shared_fee_state_live\(/.test(readFileSync(DIR + f, 'utf8'))
-    )
     .sort()
-    .pop()!;
+    .reverse()
+    .find((f) =>
+      /FUNCTION public\.fn_ca_promo_shared_fee_state_live\(/.test(readFileSync(DIR + f, 'utf8'))
+    )!;
   expect(newest.endsWith(RULE), newest).toBe(true);
 });
