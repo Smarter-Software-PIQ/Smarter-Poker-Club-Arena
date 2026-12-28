@@ -1,0 +1,326 @@
+/**
+ * LAW (structural): EVERY RULE THAT CAN TURN A CALL INTO A FOLD FACING A WAGER IS IN A CENSUS THAT SAYS HOW IT TREATS
+ * A CALL AT A TOKEN PRICE (PLO lane worker hetiny28 for lead-28, 2026-12-28; hardening of the tiny-bet repairs of
+ * 2026-11-12, 2026-12-27 and 2026-12-28).
+ *
+ * The fault came back three times because the line lived in one rule at a time: the curve of Nov 12 was Omaha cash
+ * only; the tournament form of Dec 27 was Omaha only and refused every all-in; No-Limit Hold'em had nothing; and in
+ * Omaha the facing-bet value rule folded the call the bar had made. Each time a rule that can fold a call had never
+ * been asked what it does when the call costs a sliver of the pot.
+ *
+ * What this law pins, from the source:
+ *  A. the census: every reference exit that folds facing a wager (`decidedAt('f.…', { action: 'fold' …`), every stage
+ *     of the wager_rules node (`wagerStage('…'`) and every named step (HORSE_DECISION_STEPS) is listed below with its
+ *     class. A new one that is not listed turns this law red: its author must say which class it is.
+ *  B. the classes: `token-line` (the rule reads the one token line, tokenCallIsATokenOfPotAndStack, through a scope
+ *     function, so it receives the price and the stack share and cannot fold what the curve calls); `own-line` (it has
+ *     its own written token line); `open` (not yet reviewed against a token price on 2026-12-28). The `open` set is
+ *     FROZEN: nothing may be added to it. A new rule is `token-line` or `own-line`, or it does not land; an `open`
+ *     rule that is reviewed moves out of the set, and the live counter (docs/horse-root-causes.d/holdem-had-no-price-
+ *     curve-for-a-tiny-bet.md, "the counter") names the open rules that fold at a token price, so they are worked
+ *     down by evidence.
+ *  C. one definition: every scope function of HorseTokenCallPrice.ts that carries a stack reads
+ *     tokenCallIsATokenOfPotAndStack; nobody else compares a call with TOKEN_CALL_PRICE of a stack.
+ *  D. fold to call only: in the committed branch the shrunk bar is read by the call alone; the style commitment wager
+ *     and the jam read `requiredForWager`.
+ *  E. the call sites of the curve in HorseLogic.ts are counted: a new one is a declared change here.
+ */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { HORSE_DECISION_BRANCHES, HORSE_DECISION_STEPS } from './HorseDecisionBranch.js';
+
+const LOGIC = readFileSync(resolve(__dirname, 'HorseLogic.ts'), 'utf8');
+const TOKEN = readFileSync(resolve(__dirname, 'HorseTokenCallPrice.ts'), 'utf8');
+const PAIRED = readFileSync(resolve(__dirname, 'HorsePloPairedBoardFold.ts'), 'utf8');
+
+type Class = 'token-line' | 'own-line' | 'open';
+const OPEN = 'not reviewed against a token price on 2026-12-28 (frozen set)';
+
+/** Reference exits that fold facing a wager. */
+const REFERENCE_FOLDS: Record<string, [Class, string]> = {
+  'f.committed_fold': [
+    'token-line',
+    "the committed bar: tokenCallRequiredEquity in Omaha cash, Omaha tournaments and Hold'em tournaments",
+  ],
+  'f.committed_bet_raised_fold': ['token-line', 'the same committed bar (the V66/V67/V87 classes)'],
+  'f.price_fold': [
+    'token-line',
+    "the plain price bar: tokenCallRequiredEquity in Hold'em tournaments (Omaha is priced by the EV rule)",
+  ],
+  'f.bet_raised_one_pair_fold': ['open', OPEN],
+  'f.block_bet_raised_fold': ['open', OPEN],
+  'f.committed_no_pair_fold': ['open', OPEN],
+  'f.committed_style_fold': ['open', OPEN],
+  'f.deep_one_pair_river_fold': ['open', OPEN],
+  'f.ev_fold': ['open', OPEN],
+  'f.ev_river_fold': ['open', OPEN],
+  'f.four_flush_low_card_fold': ['open', OPEN],
+  'f.four_flush_priced_fold': ['open', OPEN],
+  'f.mb_dominated_fold': ['open', OPEN],
+  'f.mb_no_scoop_fold': ['open', OPEN],
+  'f.mb_priced_fold': ['open', OPEN],
+  'f.mb_priced_raise_fold': ['open', OPEN],
+  'f.mb_weak_board_fold': ['open', OPEN],
+  'f.plan_fold_to_raise': ['open', OPEN],
+  'f.sat_locked_fold': ['open', OPEN],
+  'f.solver_defence_fold': ['open', OPEN],
+};
+
+/** Stages of the wager_rules node. */
+const WAGER_STAGES: Record<string, [Class, string]> = {
+  omaha_facing_bet_ev: [
+    'token-line',
+    "omahaFacingBetEvRule returns the bar's call at the token line in an Omaha high tournament",
+  ],
+  paired_board_fold: [
+    'own-line',
+    'HorsePloPairedBoardFold TOKEN_CALL_REQUIRED_EQUITY: a call needing under 15% is left to the brain',
+  ],
+  call_large_river_boat_wager: ['open', OPEN],
+  holdem_premium_aggression: ['open', OPEN],
+  omaha_big_bet_call_fold: ['open', OPEN],
+  omaha_draw_rules: ['open', OPEN],
+  omaha_late_flattened_call_priced: ['open', OPEN],
+  omaha_made_hand_defense: ['open', OPEN],
+  omaha_outermost_call_discipline: ['open', OPEN],
+  omaha_own_bet_rules: ['open', OPEN],
+  omaha_owner_ruled_final: ['open', OPEN],
+  omaha_reraised_pot_fold: ['open', OPEN],
+  omaha_reraised_pot_rules_then_call_vs_raise: ['open', OPEN],
+  omaha_river_medium_bet_strong_hand_calls: ['open', OPEN],
+  oop_reraise_range_holds: ['open', OPEN],
+  paired_board_river_check: ['open', OPEN],
+  river_bluff_check_raise: ['open', OPEN],
+  short_all_in_call_floor: ['open', OPEN],
+};
+
+/** Named steps (HORSE_DECISION_STEPS) reviewed so far; every other step of today is in the frozen open set. */
+const STEPS_REVIEWED: Record<string, [Exclude<Class, 'open'>, string]> = {};
+const STEPS_OPEN_FROZEN = [
+  'all_in_or_fold_priced',
+  'all_in_prize',
+  'bluff_priced',
+  'checked_to_small_value_bet',
+  'class_cap_floor_keeps_the_call',
+  'fixed_limit_river_strong_hand_lead',
+  'full_pot_near_pot_wager',
+  'holdem_all_in_call',
+  'holdem_change_aware_facing_bet',
+  'holdem_closing_raise',
+  'holdem_cash_weak_pair_turn_call',
+  'holdem_facing_bet_own_evidence',
+  'holdem_facing_bet_two_sided',
+  'holdem_multiway_opening_priced',
+  'holdem_opening_priced',
+  'holdem_priced',
+  'holdem_raise_defence',
+  'holdem_river_chop_and_raise',
+  'holdem_river_facing_bet_on_people',
+  'holdem_river_facing_bet_on_recent_people',
+  'holdem_river_raise_with_ties',
+  'holdem_short_stack_all_seat',
+  'holdem_tournament_bluff_priced',
+  'holdem_tournament_first_bet_priced',
+  'holdem_tournament_jammers_shown_jams',
+  'holdem_tournament_postflop_parity',
+  'holdem_tournament_three_bettor_all_in_four_bet',
+  'holdem_turn_river_plan_on_people',
+  'holdem_wager_frequency_priced',
+  'hu_postflop_balance',
+  'maniac_call_down',
+  'maniac_short_stack_jam',
+  'omaha_bet_size_by_public_state',
+  'omaha_checked_to_bet_is_priced',
+  'omaha_current_nuts_raise',
+  'omaha_draw_rules',
+  'omaha_multiway_is_priced_in_tournaments',
+  'omaha_owner_ruled',
+  'omaha_strong_hand_slowplay_mix',
+  'omaha_strong_hand_value',
+  'omaha_turn_river_raise_needs_nuts',
+  'omaha_value_size_is_unreadable',
+  'one_pair',
+  'phase10_candidate',
+  'phase11_candidate',
+  'phase12_candidate',
+  'phase13_candidate',
+  'plo6_facing_bet_is_priced',
+  'plo6_facing_bet_is_priced_v2_then_line_priced',
+  'prize_priced',
+  'river_no_blocker_bet',
+  'river_nuts_raise',
+  'tournament_crumbs_call_floor',
+  'tournament_shove_discipline',
+  'v58_plo6_river_nuts',
+  'v59_plo6_river_unpaired_nuts',
+  'vpip_floor_by_limp',
+  'vpip_floor_call_down',
+  'vpip_floor_limp',
+];
+
+/** The open sets as they were frozen on 2026-12-28. They may only shrink. */
+const OPEN_FOLDS_FROZEN: readonly string[] = [
+  'f.bet_raised_one_pair_fold',
+  'f.block_bet_raised_fold',
+  'f.committed_no_pair_fold',
+  'f.committed_style_fold',
+  'f.deep_one_pair_river_fold',
+  'f.ev_fold',
+  'f.ev_river_fold',
+  'f.four_flush_low_card_fold',
+  'f.four_flush_priced_fold',
+  'f.mb_dominated_fold',
+  'f.mb_no_scoop_fold',
+  'f.mb_priced_fold',
+  'f.mb_priced_raise_fold',
+  'f.mb_weak_board_fold',
+  'f.plan_fold_to_raise',
+  'f.sat_locked_fold',
+  'f.solver_defence_fold',
+];
+const OPEN_STAGES_FROZEN: readonly string[] = [
+  'call_large_river_boat_wager',
+  'holdem_premium_aggression',
+  'omaha_big_bet_call_fold',
+  'omaha_draw_rules',
+  'omaha_late_flattened_call_priced',
+  'omaha_made_hand_defense',
+  'omaha_outermost_call_discipline',
+  'omaha_own_bet_rules',
+  'omaha_owner_ruled_final',
+  'omaha_reraised_pot_fold',
+  'omaha_reraised_pot_rules_then_call_vs_raise',
+  'omaha_river_medium_bet_strong_hand_calls',
+  'oop_reraise_range_holds',
+  'paired_board_river_check',
+  'river_bluff_check_raise',
+  'short_all_in_call_floor',
+];
+const OPEN_STEPS_FROZEN = 59;
+
+const sorted = (a: Iterable<string>) => [...a].sort();
+const count = (text: string, needle: string) => text.split(needle).length - 1;
+
+function referenceFoldsOf(logic: string, branches: readonly string[]): string[] {
+  const literal = [
+    ...logic.matchAll(/decidedAt\(\s*'(f\.[a-z0-9_]+)',\s*\{\s*action: 'fold'/g),
+  ].map((m) => m[1]);
+  // an exit that hands on a fold built earlier is named for what it is
+  const named = branches.filter((b) => /^f\./.test(b) && /fold/.test(b));
+  return sorted(new Set([...literal, ...named]));
+}
+function wagerStagesOf(logic: string): string[] {
+  return sorted(new Set([...logic.matchAll(/wagerStage\(\s*'([a-z0-9_]+)'/g)].map((m) => m[1])));
+}
+
+describe('every rule that can fold a call is in the tiny-bet census', () => {
+  it('A: every reference fold facing a wager, every wager stage and every named step is listed, and nothing listed is gone', () => {
+    expect(referenceFoldsOf(LOGIC, HORSE_DECISION_BRANCHES)).toEqual(
+      sorted(Object.keys(REFERENCE_FOLDS))
+    );
+    expect(wagerStagesOf(LOGIC)).toEqual(sorted(Object.keys(WAGER_STAGES)));
+    expect(sorted(HORSE_DECISION_STEPS)).toEqual(
+      sorted([...Object.keys(STEPS_REVIEWED), ...STEPS_OPEN_FROZEN])
+    );
+  });
+
+  it('A: the census is not vacuous: an unlisted fold exit, stage or step is seen', () => {
+    const extra = `${LOGIC}\nreturn decidedAt('f.some_new_fold', { action: 'fold', thinkTime: 0 });\nwagerStage('some_new_stage', d, () => d);`;
+    expect(referenceFoldsOf(extra, HORSE_DECISION_BRANCHES)).toContain('f.some_new_fold');
+    expect(wagerStagesOf(extra)).toContain('some_new_stage');
+    expect(referenceFoldsOf(LOGIC, [...HORSE_DECISION_BRANCHES, 'f.other_fold'])).toContain(
+      'f.other_fold'
+    );
+  });
+
+  it('B: the open sets are frozen: they may shrink, never grow', () => {
+    const open = (c: Record<string, [Class, string]>) =>
+      Object.entries(c)
+        .filter(([, [cls]]) => cls === 'open')
+        .map(([name]) => name);
+    // by name: a reviewed rule cannot be swapped for a new unreviewed one
+    for (const name of open(REFERENCE_FOLDS)) expect(OPEN_FOLDS_FROZEN).toContain(name);
+    for (const name of open(WAGER_STAGES)) expect(OPEN_STAGES_FROZEN).toContain(name);
+    expect(OPEN_FOLDS_FROZEN.length).toBe(17);
+    expect(OPEN_STAGES_FROZEN.length).toBe(16);
+    expect(STEPS_OPEN_FROZEN.length).toBeLessThanOrEqual(OPEN_STEPS_FROZEN);
+    for (const [, why] of [...Object.values(REFERENCE_FOLDS), ...Object.values(WAGER_STAGES)])
+      expect(why.length).toBeGreaterThan(20);
+  });
+
+  it('B: a rule classed token-line really reads the line, and the own-line rule really has one', () => {
+    // the committed bar: the three scopes, then the curve
+    const bar = LOGIC.slice(
+      LOGIC.indexOf('const requiredAtFullPremium ='),
+      LOGIC.indexOf("return decidedAt('f.committed_fold'")
+    );
+    expect(bar.length).toBeGreaterThan(1000);
+    for (const scope of [
+      'tokenCallPriceApplies(',
+      'tokenCallPriceAppliesInTournament(',
+      'tokenCallPriceAppliesInHoldem(',
+      'tokenCallRequiredEquity(',
+    ])
+      expect([scope, count(bar, scope) >= 1]).toEqual([scope, true]);
+    // both stack-carrying scopes are handed the price, the call and the stack
+    for (const scope of [
+      'tokenCallPriceAppliesInTournament({',
+      'tokenCallPriceAppliesInHoldem({',
+    ]) {
+      const at = bar.indexOf(scope);
+      const args = bar.slice(at, bar.indexOf('})', at));
+      for (const field of ['potOdds', 'toCall', 'stack']) expect(args).toContain(field);
+    }
+    // the plain price bar
+    const price = LOGIC.slice(
+      LOGIC.indexOf('const priceBar ='),
+      LOGIC.indexOf("return decidedAt('f.price_fold'")
+    );
+    expect(price).toContain('tokenCallPriceAppliesInHoldem({');
+    expect(price).toContain('tokenCallRequiredEquity(potOdds, priceBar + priceShades)');
+    // the facing-bet value rule
+    const ev = LOGIC.slice(
+      LOGIC.indexOf('function omahaFacingBetEvRule('),
+      LOGIC.indexOf("noteFire('omaha_facing_bet_ev_changed')")
+    );
+    expect(ev.length).toBeGreaterThan(1000);
+    expect(ev).toContain('tokenCallPriceAppliesInTournament({');
+    expect(ev).toContain('potOdds: verdict.price');
+    // the paired-board rule's own line
+    expect(PAIRED).toContain('const TOKEN_CALL_REQUIRED_EQUITY = 0.15;');
+    expect(PAIRED).toContain('if (requiredEquity < TOKEN_CALL_REQUIRED_EQUITY) return false;');
+  });
+
+  it('C: one definition of the token line', () => {
+    for (const fn of ['tokenCallPriceAppliesInTournament', 'tokenCallPriceAppliesInHoldem']) {
+      const at = TOKEN.indexOf(`export function ${fn}(`);
+      expect(at).toBeGreaterThan(0);
+      const body = TOKEN.slice(at, TOKEN.indexOf('\n}\n', at));
+      expect([fn, body.includes('return tokenCallIsATokenOfPotAndStack(')]).toEqual([fn, true]);
+    }
+    // the only comparison of a call with a share of the stack at the token line is inside that one function
+    expect(count(TOKEN, 'stack * TOKEN_CALL_PRICE')).toBe(1);
+    expect(count(LOGIC, 'stack * TOKEN_CALL_PRICE')).toBe(0);
+  });
+
+  it('D: fold to call only: the wagers of the committed branch read the full bar', () => {
+    expect(LOGIC).toContain(
+      'const requiredForWager = tokenPricedHoldem ? requiredAtFullPremium : required;'
+    );
+    expect(count(LOGIC, 'if (eq15 >= requiredForWager) {')).toBe(1);
+    expect(
+      count(LOGIC, 'if (eq15 >= Math.max(requiredForWager, 0.42 + mw + dominationPenalty * 0.5)) {')
+    ).toBe(1);
+    expect(count(LOGIC, 'eq15 >= Math.max(required,')).toBe(0);
+  });
+
+  it('E: the call sites of the curve and of its scopes are counted', () => {
+    expect(count(LOGIC, 'tokenCallRequiredEquity(')).toBe(3);
+    expect(count(LOGIC, 'tokenCallPriceApplies(')).toBe(1);
+    expect(count(LOGIC, 'tokenCallPriceAppliesInTournament(')).toBe(2);
+    expect(count(LOGIC, 'tokenCallPriceAppliesInHoldem(')).toBe(2);
+    expect(count(LOGIC, 'tokenCallFoldKeepsUnderABigBlind(')).toBe(1);
+    expect(count(LOGIC, 'tokenCallNoLadderIsAtStake(')).toBe(1);
+  });
+});
