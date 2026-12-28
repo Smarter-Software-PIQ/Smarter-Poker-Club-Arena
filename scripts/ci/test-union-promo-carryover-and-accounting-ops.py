@@ -93,10 +93,10 @@ def main() -> int:
           ADD COLUMN IF NOT EXISTS recipient_id uuid,
           ADD COLUMN IF NOT EXISTS notification_id uuid;
         ALTER TABLE public.ca_promo_play_through_grants
-          ADD COLUMN IF NOT EXISTS metadata jsonb DEFAULT '{}'::jsonb;
+          ADD COLUMN IF NOT EXISTS source_ref text;
         ALTER TABLE public.union_accounting_runs
           ADD COLUMN IF NOT EXISTS union_id uuid;
-        CREATE TABLE public.unions (id uuid PRIMARY KEY, name text, owner_id uuid, is_active boolean DEFAULT true);
+        CREATE TABLE public.unions (id uuid PRIMARY KEY, name text, owner_id uuid);
         CREATE TABLE public.clubs (id uuid PRIMARY KEY, name text);
         CREATE TABLE public.financial_alerts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), source text, resolved boolean DEFAULT false, context jsonb DEFAULT '{}'::jsonb);
         CREATE TABLE public.notifications (
@@ -170,7 +170,7 @@ def main() -> int:
           v_read boolean;
           v_msg text;
         BEGIN
-          INSERT INTO public.unions(id, name, owner_id, is_active) VALUES (u, 'Midway Union', owner_id, true);
+          INSERT INTO public.unions(id, name, owner_id) VALUES (u, 'Midway Union', owner_id);
           INSERT INTO public.clubs(id, name) VALUES
             (c_zero, 'Club Zero'), (c_penny, 'Club Penny'), (c_100, 'Club Hundred'),
             (c_10001, 'Club Over'), (c_conc, 'Club Conc');

@@ -12,6 +12,7 @@
 --    (fn_accounting_overdue_invoice_reminder_tick), max 1 per unpaid invoice,
 --    never firing on paid, cancelled, superseded, or carried-over invoices.
 --
+-- periodic-work: owner-requested weekly close receipt, Sunday pre-flight alert, and daily overdue-invoice reminder schedules are user-facing operational notifications (not retry/compensation loops)
 -- @replaces-md5: smarter_private.reconcile_union_promo_statement(uuid, jsonb) = 06df7549a4fe583415ac54b5af2dc2db
 -- @probe-exempt: public.fn_weekly_accounting_owner_summary(uuid, timestamptz) operational read-only digest proven in scripts/ci/test-union-promo-carryover-and-accounting-ops.py
 -- @probe-exempt: public.fn_weekly_accounting_owner_summary_tick() pg_cron operational tick proven in scripts/ci/test-union-promo-carryover-and-accounting-ops.py
@@ -171,15 +172,15 @@ BEGIN
      AND (i.breakdown ->> 'period_end')::timestamptz = p_period_end;
 
   SELECT
-    count(*) FILTER (WHERE g.metadata ->> 'source' = 'kings_club_weekly_rakeback')::integer,
-    COALESCE(sum(g.amount) FILTER (WHERE g.metadata ->> 'source' = 'kings_club_weekly_rakeback'), 0),
-    count(*) FILTER (WHERE g.metadata ->> 'source' = 'kings_club_referral_rakeback')::integer,
-    COALESCE(sum(g.amount) FILTER (WHERE g.metadata ->> 'source' = 'kings_club_referral_rakeback'), 0)
+    count(*) FILTER (WHERE g.source_ref LIKE 'weekly_rakeback:%')::integer,
+    COALESCE(sum(g.amount) FILTER (WHERE g.source_ref LIKE 'weekly_rakeback:%'), 0),
+    count(*) FILTER (WHERE g.source_ref LIKE 'referral_rakeback:%')::integer,
+    COALESCE(sum(g.amount) FILTER (WHERE g.source_ref LIKE 'referral_rakeback:%'), 0)
     INTO v_kings_weekly_count, v_kings_weekly_total, v_kings_referral_count, v_kings_referral_total
     FROM public.ca_promo_play_through_grants g
    WHERE g.granted_at >= p_period_end
      AND g.granted_at < p_period_end + interval '24 hours'
-     AND g.metadata ->> 'source' IN ('kings_club_weekly_rakeback', 'kings_club_referral_rakeback');
+     AND (g.source_ref LIKE 'weekly_rakeback:%' OR g.source_ref LIKE 'referral_rakeback:%');
 
   v_all_clear := (
     v_run_status = 'complete'
@@ -222,7 +223,6 @@ BEGIN
     SELECT u.id, u.name, u.owner_id
       FROM public.unions u
      WHERE u.owner_id IS NOT NULL
-       AND COALESCE(u.is_active, true)
   LOOP
     IF EXISTS (
       SELECT 1
@@ -339,7 +339,6 @@ BEGIN
     SELECT u.id, u.name, u.owner_id
       FROM public.unions u
      WHERE u.owner_id IS NOT NULL
-       AND COALESCE(u.is_active, true)
   LOOP
     v_check := public.fn_weekly_accounting_preflight_check(v_union.id);
     IF COALESCE((v_check ->> 'ok')::boolean, false) THEN
