@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { HorseMind } from './HorseMind.js';
+import { medianCostLine, medianCostOf } from '../testing/medianCost.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import { raiser } from './maniacReadGrid.test-support.js';
 import {
@@ -40,12 +41,16 @@ describe('opponentReadIsNotWithheldOnAHandCount is cheap', () => {
       }
       HorseMind.reset();
     };
-    const cost = measureRelativeCost(
-      () => run(true),
-      () => run(false),
-      { warmupRounds: 2, rounds: 9 }
+    // many short blocks, the middle quotient (src/testing/medianCost.ts): one block of nine rounds read 1.537 on a busy
+    // runner and refused an unrelated pull request (#14839, 2026-12-28)
+    const cost = medianCostOf(() =>
+      measureRelativeCost(
+        () => run(true),
+        () => run(false),
+        { warmupRounds: 1, rounds: 3 }
+      )
     );
-    console.info(`[opponentReadIsNotWithheldOnAHandCount on / off] ratio ${cost.ratio.toFixed(2)}`);
+    console.info(medianCostLine('opponentReadIsNotWithheldOnAHandCount on / off', cost));
     expect(cost.ratio).toBeLessThan(1.5);
   }, 300_000);
 });
