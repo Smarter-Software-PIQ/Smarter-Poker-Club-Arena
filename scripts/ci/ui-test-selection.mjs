@@ -1009,11 +1009,13 @@ export function runSelection(root, args, env = process.env) {
     // changelog-only diff even when the tooling proof below admits it.
     if (unitProof !== proof) console.log(`UI unit selection: ${JSON.stringify(unitProof)}`);
     if (!unitProof.focused) {
-      // The tests this change can break; all of them for money, the database and what is shared.
-      const { tests, why } = chosenTests(root, 'client', env.CI_HEAD_SHA ? changeOf(root, env) : null);
+      // A pull request whose plan named its tests (affected-tests.mjs). The publisher never sets this.
+      if (env.CHOSEN_TESTS !== 'true') return invoke('vitest', ['run', 'tests/', ...args]);
+      const { tests, why } = chosenTests(root, 'client', changeOf(root, env));
       console.log(`Client tests: ${why}`);
-      if (tests && !tests.length) return;
-      return invoke('vitest', ['run', ...(tests ?? ['tests/']), ...args]);
+      // The planner started machines for some of the tests; all of them would not fit.
+      if (!tests) throw new Error('the tests this change can break could not be named');
+      return invoke('vitest', ['run', ...tests, ...args]);
     }
     // Run the conservative source-contract set, then the actual import graph.
     // Exact exclusions prevent a contract from executing twice on this shard.

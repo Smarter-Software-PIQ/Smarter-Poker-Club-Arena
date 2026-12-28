@@ -14,6 +14,7 @@ import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
 import { checkedOutOnce } from '../support/checkoutTwice';
 import { pinned } from '../support/pinnedActions';
+import { allShards } from '../helpers/ciShards';
 
 const ci = checkedOutOnce(YAML.parse(readFileSync(resolve('.github/workflows/ci.yml'), 'utf8')));
 const browser = ci.jobs['css-beats-e2e'];
@@ -102,7 +103,7 @@ describe('browser qualification parallel delivery', () => {
           : 'ubuntu-latest'
       );
       expect(ci.jobs[job]['continue-on-error']).toBeUndefined();
-      expect(ci.jobs[job].strategy.matrix.shard).toEqual(
+      expect(allShards(ci.jobs[job].strategy.matrix.shard)).toEqual(
         job === 'accounting_postgres'
           ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] // 2026-12-25: fourteen (tests/engine-tests-are-dealt-by-time.law.test.ts).
           : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
@@ -398,7 +399,9 @@ describe('eight client shards retain the required verdict and unchanged safeguar
         shard: "${{ fromJSON(needs.changes.outputs.unit_shards || '[1,2,3,4,5,6,7,8]') }}",
       },
     });
-    expect(ci.jobs.changes.outputs.unit_shards).toBe('${{ steps.tier.outputs.unit_shards }}');
+    expect(ci.jobs.changes.outputs.unit_shards).toBe(
+      '${{ steps.plan.outputs.unit_shards || steps.tier.outputs.unit_shards }}'
+    );
     expect(shards.env.VITEST_MAX_THREADS).toBe(8);
     expect(shards['timeout-minutes']).toBe(30);
     expect(

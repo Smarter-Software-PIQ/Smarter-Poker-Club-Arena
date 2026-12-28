@@ -187,8 +187,9 @@ function main(argv) {
   );
   const table = JSON.parse(readFileSync(target, 'utf8'));
   const files = recordedDurations(perRun);
-  if (Object.keys(files).length < 100)
-    throw new Error('too few measurements; the table is unchanged');
+  // A pull request runs only the tests it can break (scripts/ci/affected-tests.mjs): its table has holes.
+  if (Object.keys(files).length < Math.max(100, Object.keys(table.files ?? {}).length * 0.8))
+    throw new Error('too few measurements, so not a run of every test; the table is unchanged');
   table.source = `GitHub runs ${runs.join(', ')}: median milliseconds per file, files of one second or more. Refresh with scripts/ops/refresh-server-test-durations.mjs.`;
   table.files = files;
   const calibrated = calibrateReleasePreload(files, table.preload?.RELEASE_TEST_SHARD ?? {});

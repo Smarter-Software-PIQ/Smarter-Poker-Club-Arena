@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -43,6 +43,10 @@ const chosen = process.env.SERVER_TEST_FILES
       .map((path) => path.replace(/^server\//, ''))
   : null;
 if (chosen !== null && chosen.length === 0) throw new Error('SERVER_TEST_FILES names no test');
+// Chosen files may leave one machine none (passWithNoTests below), so a name that is no file must stop the run.
+for (const file of chosen ?? [])
+  if (!existsSync(join(SERVER_ROOT, file)))
+    throw new Error(`SERVER_TEST_FILES names ${file}, which is not here`);
 const readers =
   chosen === null ? inScope : (inScope ?? chosen).filter((file) => chosen.includes(file));
 const soloHere =
@@ -125,6 +129,8 @@ export default defineConfig({
       : forkBudget === undefined
         ? {}
         : { poolOptions: { forks: { maxForks: forkBudget, minForks: 1 } } }),
+    // A few chosen files can leave a machine, or one half of the gate, with none.
+    passWithNoTests: chosen !== null,
     sequence: { sequencer: MeasuredShardSequencer },
     globals: false,
     environment: 'node',

@@ -27,12 +27,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { MONEY, SIGN_IN } from './change-tier.mjs';
-import {
-  accountingJobInputs,
-  classifyChangedPaths,
-  classifyGitChanges,
-  testedBaseOfStep,
-} from './classify-ci-changes.mjs';
+import { accountingJobInputs, classifyChangedPaths } from './classify-ci-changes.mjs';
 import { secondsOf } from './client-test-seconds.mjs';
 import { engineObjectsChanged } from './non-engine-migration.mjs';
 
@@ -248,33 +243,41 @@ function layOutCode(root) {
   );
 }
 
-/** What the change is, from the commits themselves; `files` is null when it cannot be read whole. */
+/**
+ * What the pull request itself changes since it left main; `null` when that cannot be read whole. The shards
+ * check out GitHub's merge with main and the planner the head alone, so neither HEAD nor its parent is asked.
+ */
 export function changeOf(root, env = process.env) {
-  const result = classifyGitChanges({
-    cwd: root,
-    base: testedBaseOfStep(root, env),
-    head: env.CI_HEAD_SHA,
-  });
-  if (!result.complete) return null;
-  const rows = execFileSync(
-    'git',
-    ['diff', '--name-status', '--no-renames', '-z', result.mergeBase, result.head],
-    { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 }
-  ).split('\0');
-  const files = [];
-  for (let i = 0; i + 1 < rows.length; i += 2) {
-    const [status, path] = [rows[i], rows[i + 1]];
-    const sql =
-      path.startsWith('supabase/') && status !== 'D'
-        ? execFileSync('git', ['show', `${result.head}:${path}`], {
-            cwd: root,
-            encoding: 'utf8',
-            maxBuffer: 1 << 28,
-          })
-        : null;
-    files.push({ path, status, sql });
+  const git = (...args) =>
+    execFileSync('git', args, {
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer: 1 << 28,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  const head = env.CI_HEAD_SHA;
+  if (!/^[0-9a-f]{40}$/.test(head ?? '')) return null;
+  for (const main of ['origin/main', env.CI_BASE_SHA]) {
+    let bases;
+    try {
+      bases = git('merge-base', '--all', main, head).trim();
+    } catch {
+      continue;
+    }
+    // Already on main: compared with where main was.
+    if (bases === head) continue;
+    if (!/^[0-9a-f]{40}$/.test(bases)) return null;
+    const rows = git('diff', '--name-status', '--no-renames', '-z', bases, head).split('\0');
+    const files = [];
+    for (let i = 0; i + 1 < rows.length; i += 2) {
+      const [status, path] = [rows[i], rows[i + 1]];
+      const sql =
+        path.startsWith('supabase/') && status !== 'D' ? git('show', `${head}:${path}`) : null;
+      files.push({ path, status, sql });
+    }
+    return files;
   }
-  return files;
+  return null;
 }
 
 /** The files of a suite this change runs, or null for all of them; and why. */
@@ -286,6 +289,8 @@ export function chosenTests(root, suite, files, graph) {
     suite,
     files.map((f) => f.path)
   );
+  // No test at all is a file the graph does not know, never a change that breaks nothing.
+  if (!tests.length) return { tests: null, why: 'no test names this change' };
   return { tests, why: `${tests.length} of ${all.length} tests can notice this change` };
 }
 
@@ -309,6 +314,7 @@ export function plan(root, files) {
   const graph = referenceGraph(root);
   const client = chosenTests(root, 'client', files, graph);
   const server = chosenTests(root, 'server', files, graph);
+  if (!client.tests || !server.tests) return { why: 'no test names this change' };
   const cost = engineSeconds(root);
   const engine = server.tests.reduce((sum, path) => sum + cost.of(path), 0);
   return {
@@ -349,6 +355,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   } else if (process.argv[2] === 'list' && SUITES[process.argv[3]]) {
     const { tests, why } = chosenTests(root, process.argv[3], files);
     console.error(why);
-    if (tests) console.log(tests.join('\n'));
+    // The planner started machines for some of the tests; all of them would not fit.
+    if (!tests) process.exitCode = 1;
+    else console.log(tests.join('\n'));
   } else throw new Error('usage: affected-tests.mjs plan | list client|server');
 }
