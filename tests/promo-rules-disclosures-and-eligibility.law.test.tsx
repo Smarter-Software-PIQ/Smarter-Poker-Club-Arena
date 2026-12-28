@@ -125,11 +125,10 @@ import PromotionsPage from '../src/pages/legal/PromotionsPage';
 import {
   FREE_BUY_ADDON_PROMO_DISCLOSURE,
   FREEROLL_PROMO_DISCLOSURE,
-  PROMO_FEE_FRESHNESS_NOTE,
   PROMO_RULES_PATH,
-  formatPromoGrantSourceLabel,
   isFreerollTournamentLike,
 } from '../src/lib/freerollPromoDisclosure';
+import { PROMO_FEE_FRESHNESS_NOTE, formatPromoGrantSourceLabel } from '../src/lib/promoGrantLabels';
 import { parsePromoPlayThrough } from '../src/services/PromoPlayThroughService';
 import { PromoPlayThroughFigure } from '../src/components/wallet/PromoPlayThroughProgress';
 import AddOnModal from '../src/components/table/AddOnModal';

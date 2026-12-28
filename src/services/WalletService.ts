@@ -458,7 +458,10 @@ export const WalletService = {
    * Use `disbursePromo(clubId, playerId, amount, note, opId)`.
    */
   async distributePromo(_agentId: string, _playerId: string, _amount: number): Promise<boolean> {
-    throw new Error('distributePromo is retired: use disbursePromo');
+    throw new Error(
+      'distributePromo is retired: promo is disbursed by the union owner, or by an unaffiliated ' +
+        'club owner, through WalletService.disbursePromo(clubId, playerId, amount, note, opId).'
+    );
   },
 
   /**
