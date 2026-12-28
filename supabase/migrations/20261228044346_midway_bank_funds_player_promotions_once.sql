@@ -28,7 +28,13 @@ BEGIN
   PERFORM set_config('lock_timeout','1s',true);
   PERFORM pg_advisory_xact_lock(hashtextextended('union-wallet:'||u::text,0));
   IF NOT EXISTS(SELECT FROM public.unions WHERE id=u AND name='Midway Union') THEN
-    IF NOT EXISTS(SELECT FROM public.unions) AND NOT public.fn_ca_is_protected_cluster() THEN RETURN; END IF;
+    -- A restored schema may share the hosted cluster name, but has no
+    -- Midway accounts or historical supply. Never accept a partial identity.
+    IF NOT EXISTS(SELECT FROM public.unions WHERE id=u OR name='Midway Union')
+       AND NOT EXISTS(SELECT FROM public.union_wallets WHERE union_id=u)
+       AND NOT EXISTS(SELECT FROM public.ca_supply_snapshots WHERE id=942) THEN
+      RETURN;
+    END IF;
     RAISE EXCEPTION 'Midway Union missing';
   END IF;
   SELECT chip_balance,promo_wallet INTO STRICT b,p FROM public.union_wallets
