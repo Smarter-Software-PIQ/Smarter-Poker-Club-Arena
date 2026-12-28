@@ -127,7 +127,7 @@ describe('a Backup copy is certified by the migrations it holds', () => {
       /certified-digest \\\n.*--sha "\$SHA" \\\n\s+--control "\$\{CONTROL_SHA:-\}"\); then/
     );
     expect(run.run).toMatch(
-      /--copy-evidence-sha "\$evidence_sha" \\\n\s+--control "\$judge_control" 2> o1-copy-reason\.txt/
+      /--copy-evidence-sha "\$evidence_sha" \\\n\s+--control "\$judge_control" --sha "\$SHA" 2> o1-copy-reason\.txt/
     );
     expect(run.run).toContain('copy_state=$(o1_copy_state "$main_sha")');
     // The cutover's status reads the control SHA from its own generation's
