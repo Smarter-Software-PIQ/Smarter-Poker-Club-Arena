@@ -117,12 +117,46 @@ export function deal(cases, total, weights) {
   return machines;
 }
 
+/** About four minutes of browser for a simple change (change-tier.mjs). */
+export const SIMPLE_BROWSER_SECONDS = 240;
+/**
+ * The cases a simple change opens: every case written in a file it changed, then an even spread over
+ * the rest, some of each file and browser, until the time is used. The table's geometry alone is
+ * sixteen minutes of one machine. The daily run of main opens them all.
+ */
+export function withinTime(cases, changed, weights, limit = SIMPLE_BROWSER_SECONDS) {
+  const seconds = (line) => weights.cases[weightKey(line)]?.seconds ?? weights.default;
+  const sum = (list) => list.reduce((total, line) => total + seconds(line), 0);
+  const own = cases.filter((line) =>
+    changed.includes(`tests/e2e/${weightKey(line).split(' ').slice(1).join(' ')}`)
+  );
+  const rest = cases.filter((line) => !own.includes(line));
+  const left = Math.max(0, limit - sum(own));
+  const every = Math.max(1, Math.ceil(sum(rest) / Math.max(left, 1)));
+  const seen = {};
+  const spread = rest.filter((line) => {
+    const key = weightKey(line);
+    seen[key] = (seen[key] ?? -1) + 1;
+    return seen[key] % every === 0;
+  });
+  return cases.filter((line) => own.includes(line) || spread.includes(line));
+}
+
 /**
  * Run machine `index` of `total`: the cases of `specs`, or of `everySpec` when
  * `specs` holds too few to give every machine one (a machine with nothing to
  * do would be a pass that ran nothing). Returns Playwright's exit status.
  */
-export function runBalancedShard(root, specs, everySpec, options, index, total, env = process.env) {
+export function runBalancedShard(
+  root,
+  specs,
+  everySpec,
+  options,
+  index,
+  total,
+  env = process.env,
+  simple = null
+) {
   if (!Number.isInteger(index) || index < 1 || index > total)
     throw RangeError(`Invalid shard ${index}/${total}`);
   const bin = resolve(root, 'node_modules/.bin/playwright');
@@ -142,6 +176,7 @@ export function runBalancedShard(root, specs, everySpec, options, index, total, 
     files = everySpec;
     cases = list(files);
   }
+  if (simple) cases = withinTime(cases, simple, readWeights());
   const mine = deal(cases, total, readWeights())[index - 1];
   const file = join(mkdtempSync(join(env.RUNNER_TEMP || tmpdir(), 'css-beat-')), 'cases.txt');
   writeFileSync(file, mine.cases.join('\n') + '\n');

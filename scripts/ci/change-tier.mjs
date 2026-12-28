@@ -22,13 +22,15 @@ import { classifyGitChanges, clientUnitShards, testedBaseOfStep } from './classi
 const TALK = /^(?:docs|\.agent|tests)\/|^[^/]+\.md$/;
 /** What a player sees or hears, and nothing else. A list, so a new kind of file is full. */
 const SEEN =
-  /^(?:public\/(?!(?:sw|service-worker|OneSignal|manifest)[^/]*$)|src\/(?!(?:App|main|sw|vite-env)\.|(?:auth|types|config|workers?)\/|lib\/(?:supabase|auth|session|engine)))/;
+  /^(?:public\/(?!(?:sw|service-worker|OneSignal|manifest)[^/]*$)|src\/(?!(?:App|main|sw|vite-env)\.|(?:auth|types|config|workers?)\/|lib\/(?:supabase|auth|session|engine)|stores\/use(?:User|Table|Arena|Settings)))/;
 const CODE = /\.[cm]?[jt]sx?$/;
 const word = (words) =>
   new RegExp(`(?:^|[/._-]|[a-z](?=[A-Z]))(?:${words})(?:s|ed|ing)?(?:[/._-]|[A-Z]|$)`, 'i');
 const MONEY = word(
   'cashier|wallet|pay|payment|payout|deposit|withdraw|withdrawal|cashout|checkout|purchase|store|diamond|chip|rake|rakeback|commission|bonus|jackpot|bbj|buy-?in|rebuy|insurance|credit|debit|ledger|settle|settlement|invoice|treasury|refund|promo|promotion|vip|staking|bank|transfer'
 );
+/** "useClubMessageStore" keeps state in the browser; "store" is money when it sells something. */
+const nameOf = (file) => file.replace(/^src\/stores\//, 'src/').replace(/Store(?=\.[jt]sx?$)/, '');
 const SIGN_IN = word('auth|login|signin|signup|password|mfa|session|permission|role');
 /** Layout and motion of the table: "wagerSettlement.ts" moves chips across the felt, not between wallets. */
 const PICTURED =
@@ -45,7 +47,7 @@ export function tierOf(files, diffOf = () => null) {
     if (TALK.test(file)) continue;
     if (!SEEN.test(file)) return full(`${file} is not only something a player sees`);
     if (!CODE.test(file)) continue;
-    if (MONEY.test(file) && !PICTURED.test(file)) return full(`${file} is about money`);
+    if (MONEY.test(nameOf(file)) && !PICTURED.test(file)) return full(`${file} is about money`);
     if (SIGN_IN.test(file)) return full(`${file} is about sign-in or who may do what`);
     if (DECIDES.test(diffOf(file) ?? '+x.rpc('))
       return full(`${file} changes a line that writes, or acts in a hand`);
