@@ -46,7 +46,6 @@ const ALIASES_THAT_MUST_NOT_EXIST = [
   '/diamond-arena',
   '/hub/diamond',
   '/hub/diamonds',
-  '/diamonds',
 ];
 const RETIRED_IFRAME_ORIGIN = 'https://diamond.smarter.poker/';
 
@@ -119,6 +118,21 @@ test.describe('the retired standalone Diamond Arena is a clear not-found', () =>
       const res = await request.get(origin(baseURL!) + path, { maxRedirects: 0 });
       expect(res.status(), path).toBe(404);
     }
+  });
+
+  // Hub #4969 added public review information here. It must never reopen the retired arena.
+  test('/diamonds explains play money without hosting the standalone arena', async ({
+    request,
+    baseURL,
+  }) => {
+    test.skip(!onProduction(baseURL), 'the World Hub serves this page');
+    const res = await request.get(origin(baseURL!) + '/diamonds', { maxRedirects: 0 });
+    expect(res.status()).toBe(200);
+    expect(res.headers()['location']).toBeUndefined();
+    const html = await res.text();
+    expect(html).toMatch(/<h1[^>]*>Diamonds<\/h1>/i);
+    expect(html).toMatch(/Diamonds Have No Cash Value/i);
+    expect(html).not.toMatch(/diamond\.smarter\.poker|\/hub\/diamond-arena|<iframe\b/i);
   });
 
   test('its old iframe origin serves nothing', async ({ request, baseURL }) => {
