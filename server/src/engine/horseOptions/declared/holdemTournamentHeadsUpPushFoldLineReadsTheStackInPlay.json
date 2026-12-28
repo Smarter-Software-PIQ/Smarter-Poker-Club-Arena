@@ -50,6 +50,9 @@
     "games": ["nlh_tournament"],
     "streets": ["preflop"]
   },
+  "referenceDecisionSources": {
+    "src/engine/HorseHeadsUpStackInPlay.ts": "the stack in play of a heads-up tournament hand (huopen3, 2026-12-28): the smaller whole stack of the two, read by the default-off push/fold line option and by the live check of its route"
+  },
   "league": [
     {
       "name": "hu_sng_push_fold_line_reads_the_stack_in_play_20bb",
