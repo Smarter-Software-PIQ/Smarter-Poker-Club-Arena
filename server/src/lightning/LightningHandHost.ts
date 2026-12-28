@@ -1213,6 +1213,7 @@ export class LightningHandHost {
       rakePercent: number | null;
       rakeCapBB: number | null;
       unionId?: string | null;
+      bbjRakeEnabled?: boolean | null;
     } | null;
     const rakePercent = pick(rules.rake_percent, club?.rakePercent);
     const rakeCapBB = pick(rules.rake_cap_bb, club?.rakeCapBB);
@@ -1253,7 +1254,8 @@ export class LightningHandHost {
         playerCountCaps: getPlayerCountCaps(full.rakeCap, Number(rules.max_players) || null),
       },
       bbjConfig: {
-        enabled: full.bbjEnabled && (rules.bbj_percent ?? 100) > 0,
+        enabled:
+          full.bbjEnabled && club?.bbjRakeEnabled !== false && (rules.bbj_percent ?? 100) > 0,
         feeBB: full.bbjFeeBB,
         minPotBB: full.rules.minPotBB,
         minPlayersDealt: full.rules.minPlayersDealt,
@@ -4683,11 +4685,13 @@ export class LightningHandHost {
   /** What the jackpot check reads: the settled hand's facts, every participant's room. */
   private jackpotHand(state: GameState) {
     const rules = this.rules!;
+    const club = rules.club_rake_defaults as { bbjRakeEnabled?: boolean | null } | null | undefined;
     return {
       hostTableId: this.hostTableId,
       clubId: (rules.club_id as string | null | undefined) ?? null,
       asset: (rules.arena?.asset as string | undefined) ?? null,
       bbjPercent: rules.bbj_percent as number | null | undefined,
+      clubBbjRakeEnabled: club?.bbjRakeEnabled ?? null,
       handNumber: this.handNumber,
       variant: String(rules.game_variant || 'nlh'),
       smallBlind: Number(rules.small_blind),
