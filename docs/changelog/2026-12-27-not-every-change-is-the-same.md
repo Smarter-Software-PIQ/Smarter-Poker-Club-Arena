@@ -43,6 +43,10 @@ cases to machines refused to deal to one, so every simple change to the table wa
 alone would have taken it sixteen minutes. It now opens every case a change wrote and an even spread of the rest, about
 four minutes.
 
+**The slowest machine of a full client change.** One step, the phone table in 112 real phone views, had doubled from 400
+to 796 seconds in a day as cases were added, and every full client change waited for it. Three machines that already had
+time share it now.
+
 **What was given up.** A simple change is not opened in all 19 browser machines before it merges; the daily run of main
 still does that. A mistake a test would have caught is now found by GitHub minutes after the push, not before it.
 

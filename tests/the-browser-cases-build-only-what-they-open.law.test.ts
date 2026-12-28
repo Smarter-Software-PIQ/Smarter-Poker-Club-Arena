@@ -68,28 +68,39 @@ describe('only a case that opens the built client waits for one', () => {
   });
 });
 
-describe('the phone table is cut in two and loses nothing', () => {
-  it('one machine runs the dealer button cases and another runs exactly the rest', () => {
+// Every machine a step names: `matrix.shard == 5`, or `matrix.shard >= 2 && matrix.shard <= 4`.
+const machinesOf = (condition: string): number[] => {
+  const one = /^matrix\.shard == (\d+)$/.exec(condition);
+  const many = /^matrix\.shard >= (\d+) && matrix\.shard <= (\d+)$/.exec(condition);
+  if (one) return [Number(one[1])];
+  if (!many) return [];
+  return Array.from({ length: Number(many[2]) - Number(many[1]) + 1 }, (_, i) => +many[1] + i);
+};
+
+describe('the phone table is cut into parts and loses nothing', () => {
+  it('one machine runs the dealer button cases and three run exactly the rest', () => {
     const cut = built.steps.filter((step: any) =>
       String(step.run ?? '').includes('tests/live-turn/phone-table-layout.pw.ts')
     );
     expect(cut).toHaveLength(2);
     const [rest, dealer] = cut;
     expect(rest.if).not.toBe(dealer.if);
-    for (const step of cut) {
-      const machine = Number(/^matrix\.shard == (\d+)$/.exec(step.if)![1]);
-      expect(built.strategy.matrix.shard).toContain(machine);
-    }
+    expect(machinesOf(dealer.if)).toHaveLength(1);
+    const thirds = machinesOf(rest.if);
+    expect(built.strategy.matrix.shard).toEqual(
+      expect.arrayContaining([...thirds, ...machinesOf(dealer.if)])
+    );
+    // Parts 1/3, 2/3 and 3/3: as many machines as parts, counted from the first.
+    expect(rest.env.MACHINE).toBe('${{ matrix.shard }}');
+    const parts = ` --fully-parallel --shard=$((MACHINE - ${thirds[0] - 1}))/${thirds.length}`;
+    expect(thirds).toHaveLength(3);
     const phrase = /^(.*) --grep "([^"]+)"$/.exec(dealer.run)!;
-    expect(rest.run).toBe(`${phrase[1]} --grep-invert "${phrase[2]}"`);
+    expect(rest.run).toBe(`${phrase[1]} --grep-invert "${phrase[2]}"${parts}`);
     expect(read('tests/live-turn/phone-table-layout.pw.ts')).toContain(phrase[2]);
   });
 
   it('every machine of the job has work, and every step names a machine that exists', () => {
-    const named = built.steps
-      .map((step: any) => /^matrix\.shard == (\d+)$/.exec(step.if ?? '')?.[1])
-      .filter(Boolean)
-      .map(Number);
+    const named = built.steps.flatMap((step: any) => machinesOf(step.if ?? ''));
     expect([...new Set<number>(named)].sort()).toEqual(built.strategy.matrix.shard);
   });
 });
