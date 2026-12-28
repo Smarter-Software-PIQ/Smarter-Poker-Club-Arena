@@ -21,8 +21,8 @@
  *     down by evidence.
  *  C. one definition: every scope function of HorseTokenCallPrice.ts that carries a stack reads
  *     tokenCallIsATokenOfPotAndStack; nobody else compares a call with TOKEN_CALL_PRICE of a stack.
- *  D. fold to call only: in the committed branch the shrunk bar is read by the call alone; the style commitment wager
- *     and the jam read `requiredForWager`.
+ *  D. fold to call only: in the committed branch the shrunk bar (`requiredForCall`) is read by the two calls alone; the
+ *     style commitment wager and the jam read `required`, the full bar in Hold'em.
  *  E. the call sites of the curve in HorseLogic.ts are counted: a new one is a declared change here.
  */
 import { readFileSync } from 'node:fs';
@@ -304,15 +304,19 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
     expect(count(LOGIC, 'stack * TOKEN_CALL_PRICE')).toBe(0);
   });
 
-  it('D: fold to call only: the wagers of the committed branch read the full bar', () => {
+  it('D: fold to call only: the wagers of the committed branch read the full bar, the calls the shrunk one', () => {
     expect(LOGIC).toContain(
-      'const requiredForWager = tokenPricedHoldem ? requiredAtFullPremium : required;'
+      'const required = tokenPricedHoldem ? requiredAtFullPremium : requiredForCall;'
     );
-    expect(count(LOGIC, 'if (eq15 >= requiredForWager) {')).toBe(1);
+    // the two wagers read `required` (the full bar in Hold'em)
+    expect(count(LOGIC, 'if (eq15 >= required) {')).toBe(1);
     expect(
-      count(LOGIC, 'if (eq15 >= Math.max(requiredForWager, 0.42 + mw + dominationPenalty * 0.5)) {')
+      count(LOGIC, 'if (eq15 >= Math.max(required, 0.42 + mw + dominationPenalty * 0.5)) {')
     ).toBe(1);
-    expect(count(LOGIC, 'eq15 >= Math.max(required,')).toBe(0);
+    // the two calls, and nothing else, read the shrunk bar
+    expect(count(LOGIC, 'if (eq15 >= requiredForCall || solverCall32)')).toBe(2);
+    expect(count(LOGIC, 'eq15 >= requiredForCall')).toBe(2);
+    expect(count(LOGIC, 'Math.max(requiredForCall')).toBe(0);
   });
 
   it('E: the call sites of the curve and of its scopes are counted', () => {

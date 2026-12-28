@@ -50971,7 +50971,7 @@ export class HorseLogic {
           toCall,
           stack,
         });
-      const required = tokenPriced
+      const requiredForCall = tokenPriced
         ? tokenCallRequiredEquity(potOdds, requiredAtFullPremium)
         : tokenPricedTournament || tokenPricedHoldem
           ? tokenCallRequiredEquity(
@@ -50986,10 +50986,11 @@ export class HorseLogic {
                 tokenCallNoLadderAtStake(gs)
             )
           : requiredAtFullPremium;
-      // FOLD TO CALL ONLY in Hold'em: every wager of this branch (the style commitment wager, the jam) still reads
-      // the full bar, so the shrunk bar can turn a fold into a call and nothing else.
-      const requiredForWager = tokenPricedHoldem ? requiredAtFullPremium : required;
-      noteDecisionPrice(potOdds, eq15, required);
+      // FOLD TO CALL ONLY in Hold'em: `required`, the bar every wager of this branch reads (the style commitment
+      // wager, the jam), stays the full bar there; only the calls below read the shrunk bar (requiredForCall), so
+      // the rule can turn a fold into a call and nothing else. Outside Hold'em the two are the same number.
+      const required = tokenPricedHoldem ? requiredAtFullPremium : requiredForCall;
+      noteDecisionPrice(potOdds, eq15, requiredForCall);
       // Counted where the bar actually moved, so the rule is visible live.
       if (
         (tokenPriced || tokenPricedTournament || tokenPricedHoldem) &&
@@ -51022,7 +51023,7 @@ export class HorseLogic {
       // STYLE READ #4b: at the commitment node a hand under the whole price
       // folds, and a hand that continues by this bar puts the rest in.
       if (styleCommitNode && matchedCommitment) {
-        if (eq15 >= requiredForWager) {
+        if (eq15 >= required) {
           const flatToday =
             v66Class ||
             committedRaisedWeakMade21 ||
@@ -51042,7 +51043,7 @@ export class HorseLogic {
       // the river twin, and V87 extends the same call-or-fold discipline to
       // vulnerable non-nut Omaha bet-then-raised hands.
       if (v66Class || v67Class || v87OmahaBetRaised) {
-        if (eq15 >= required || solverCall32)
+        if (eq15 >= requiredForCall || solverCall32)
           return decidedAt('f.committed_bet_raised_call', {
             action: 'call',
             amount: toCall,
@@ -51056,7 +51057,7 @@ export class HorseLogic {
             : {}),
         });
       }
-      if (eq15 >= Math.max(requiredForWager, 0.42 + mw + dominationPenalty * 0.5)) {
+      if (eq15 >= Math.max(required, 0.42 + mw + dominationPenalty * 0.5)) {
         // V15: a dominated flush/straight that still clears the (penalized)
         // bar CALLS rather than jams — shoving it has zero fold equity
         // against the range that just raised, and the raise-shove line with
@@ -51116,7 +51117,7 @@ export class HorseLogic {
       }
       // V34: a solver-approved draw call is honored here too — the committed
       // bar must never fold a hand the solver's own range priced as a call.
-      if (eq15 >= required || solverCall32)
+      if (eq15 >= requiredForCall || solverCall32)
         return decidedAt('f.committed_price_call', {
           action: 'call',
           amount: toCall,
