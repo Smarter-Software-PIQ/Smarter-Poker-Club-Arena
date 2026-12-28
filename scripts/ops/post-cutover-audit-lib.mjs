@@ -490,19 +490,13 @@ export function validateAlarmsSince(since) {
 /**
  * COUNTERS THAT MUST READ 0 ONCE THEIR REPAIR IS ON (2026-12-28, PLO/NLH lane worker gate3). Each counts a fault the
  * Horse brain can see itself make; while its options are off the count is the size of the fault, once ALL of them are on
- * any later fire is the fault coming back. The audit reads the switch rows, so nobody has to remember to arm a line.
+ * any later fire is the fault coming back. opponent_read_price_changed_by_later_rule_seen is NOT here: its keepers cover one
+ * rule, and HorseStepOrder.ts still lists open and unexamined rules it rightly counts. The audit reads the switch rows, so nobody has to remember to arm a line.
  */
 export const MUST_READ_ZERO_ONCE_ON = Object.freeze([
   Object.freeze({
     feature: 'opponent_read_credible_but_withheld_seen',
     options: Object.freeze(['opponentReadIsNotWithheldOnAHandCount']),
-  }),
-  Object.freeze({
-    feature: 'opponent_read_price_changed_by_later_rule_seen',
-    options: Object.freeze([
-      'holdemTournamentAllInPriceKeepsTheOpponentReadCall',
-      'holdemTournamentPostflopAllInPriceKeepsTheOpponentReadCall',
-    ]),
   }),
 ]);
 

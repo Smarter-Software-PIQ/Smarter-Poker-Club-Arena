@@ -15,7 +15,9 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HORSE_DECISION_STEPS } from './HorseDecisionBranch.js';
 import {
+  LATER_RULES_UNEXAMINED_CEILING,
   LATER_RULE_VERDICT,
+  LATER_UNWRAPPED_RULES,
   LATER_WAGER_STAGES,
   MAY_FOLLOW_A_READ_PRICE,
   OPPONENT_READ_PRICED_STEPS,
@@ -96,19 +98,31 @@ describe('1. structure: the order of prices is on record', () => {
       expect(String(reason).length, s).toBeGreaterThan(40);
     }
   });
-  it('every wager stage (HorseLogic wagerStage) is listed too, and every listed rule carries a verdict (gate3, 2026-12-28)', () => {
+  it('every wager stage (HorseLogic wagerStage) is listed too, and every listed rule says its verdict and what was read for it', () => {
     const stages = new Set(
       [...SOURCE.matchAll(/\bwagerStage\(\s*'([a-z0-9_]+)'/g)].map((m) => m[1])
     );
     expect(stages.size).toBeGreaterThan(10);
     expect(Object.keys(LATER_WAGER_STAGES).sort()).toEqual([...stages].sort());
-    for (const [s, reason] of [
+    const listed = [
       ...Object.entries(MAY_FOLLOW_A_READ_PRICE),
       ...Object.entries(LATER_WAGER_STAGES),
-    ]) {
-      expect(reason, s).toMatch(LATER_RULE_VERDICT);
-      expect(reason, s).not.toMatch(/unexamined/i);
-    }
+      ...Object.entries(LATER_UNWRAPPED_RULES),
+    ];
+    for (const [s, reason] of listed) expect(reason, s).toMatch(LATER_RULE_VERDICT);
+    // UNEXAMINED is an honest word, and its number may only fall: lower the ceiling with it
+    expect(listed.filter(([, r]) => /^UNEXAMINED/.test(String(r))).length).toBe(
+      LATER_RULES_UNEXAMINED_CEILING
+    );
+    expect(LATER_RULES_UNEXAMINED_CEILING).toBeLessThanOrEqual(25);
+  });
+  it('a step whose name is computed at run time is known: exactly one, inside a listed rule', () => {
+    const computed = [...SOURCE.matchAll(/\bnamedStep\(([^,]+),/g)]
+      .map((m) => m[1].trim())
+      .filter((name) => !name.startsWith("'"));
+    expect(computed).toEqual(["paired ? 'v58_plo6_river_nuts' : 'v59_plo6_river_unpaired_nuts'"]);
+    for (const rule of Object.keys(LATER_UNWRAPPED_RULES))
+      expect(SOURCE, rule).toMatch(new RegExp(`= ${rule}\\(`));
   });
   it('a rule listed KEPT is wrapped by its keeper at its call site, and only such a rule says KEPT', () => {
     for (const [s, keeper] of Object.entries(READ_PRICE_KEEPERS)) {
@@ -140,14 +154,15 @@ describe('the live counter sees the wager stages (gate3, 2026-12-28)', () => {
     });
     return drainFires().find((r) => r.feature === READ_PRICE_CHANGED_RECEIPT)?.fires ?? 0;
   };
-  it('a stage that reads nothing and folds the call is counted; one that reads him, the known open case, a raise and a kept call are not', () => {
+  it('a stage that reads nothing and folds the call is counted; an unexamined and an open one too; one that reads him, a raise and a kept call are not', () => {
     const blind = 'omaha_reraised_pot_fold';
     expect(count('maniac_call_down', blind, 'fold')).toBe(1);
     expect(count('maniac_call_down', blind, 'raise')).toBe(0);
     expect(count('maniac_call_down', blind, 'call')).toBe(0);
     expect(count('holdem_all_in_call', blind, 'fold')).toBe(0);
-    expect(count('maniac_call_down', 'omaha_facing_bet_ev', 'fold')).toBe(0);
-    expect(count('maniac_call_down', 'paired_board_fold', 'fold')).toBe(0);
+    expect(count('maniac_call_down', 'omaha_facing_bet_ev', 'fold')).toBe(1);
+    expect(count('maniac_call_down', 'paired_board_fold', 'fold')).toBe(1);
+    expect(count('maniac_call_down', 'holdem_premium_aggression', 'fold')).toBe(0);
   });
 });
 
