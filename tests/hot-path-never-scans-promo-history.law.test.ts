@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = resolve(__dirname, '..');
 const SCRIPT = readFileSync(resolve(ROOT, 'scripts/ci/test-hot-path-no-history-scans.py'), 'utf8');
-const WORKFLOW = readFileSync(resolve(ROOT, '.github/workflows/promo-play-through.yml'), 'utf8');
+const WORKFLOW = readFileSync(resolve(ROOT, '.github/workflows/ci.yml'), 'utf8');
 
 const REQUIRED_HOT_PATH_ROOTS = [
   'fn_ca_commit_hand_settlement',

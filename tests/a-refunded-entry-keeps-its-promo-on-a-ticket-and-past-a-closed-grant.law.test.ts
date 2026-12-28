@@ -189,7 +189,7 @@ describe('a refunded entry keeps its promo on a ticket and past a closed grant',
     expect(fixture).toContain('refund paid promo to the fund');
     expect(fixture).toContain('refund turned promo into cashable chips');
     expect(fixture).toContain('successor grant differs from the grant it follows');
-    const workflow = read('.github/workflows/promo-play-through.yml');
+    const workflow = read('.github/workflows/ci.yml');
     expect(workflow).toContain('supabase/migrations/*_a_refunded_entry_keeps_its_promo_*.sql');
     expect(workflow).toContain('scripts/ci/test-promo-ticket-principal-returns.py');
     expect(workflow).toContain('scripts/ci/test-promo-principal-returns.py');

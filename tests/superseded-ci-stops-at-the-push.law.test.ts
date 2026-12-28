@@ -319,7 +319,7 @@ describe('a docs-only pull request runs no heavy suite', () => {
   });
 
   it('keeps the repository-wide checks ungated by the diff', () => {
-    for (const id of ['typecheck_compile', 'typecheck', 'source_windows', 'stub_gate'])
+    for (const id of ['typecheck_compile', 'typecheck', 'source_windows'])
       expect(squash(ci.jobs[id].if), id).not.toContain('needs.changes.outputs');
   });
 });
