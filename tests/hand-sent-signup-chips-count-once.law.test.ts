@@ -395,3 +395,83 @@ describe('what they do now', () => {
     expect(vipStatus(paidVip)).toBe('granted');
   });
 });
+
+describe('the paid VIP and phone offers are independent through February', () => {
+  it('settles a held receipt and never repeats the payment', () => {
+    psql(`ALTER TABLE vip_signup_promo_awards ADD COLUMN paid_at timestamptz;
+      ALTER TABLE chip_ledger ADD COLUMN status text; ALTER TABLE profiles ADD COLUMN username text; CREATE TABLE ca_signup_promo_verified_phones(user_id uuid, verified_at timestamptz);
+      CREATE TABLE public.club_invite_promo_offers(user_id uuid,offer_type text,status text);`);
+    psql(
+      readFileSync(join(ROOT, 'tests/fixtures/signup-chips-20261224/before-extension.sql'), 'utf8')
+    );
+    psql(player(id(501)) + vip(id(501)));
+    expect(claim(id(501))).toBe('phone_not_verified');
+    psql(
+      `UPDATE vip_signup_promo_awards SET paid_at='2026-12-28 15:00Z' WHERE user_id='${id(501)}'`
+    );
+    psql(
+      readFileSync(
+        join(MIGRATIONS, '20261228150743_paid_vip_chips_independent_of_phone_welcome.sql'),
+        'utf8'
+      )
+    );
+    expect(paid(id(501))).toBe(25);
+    expect(claim(id(501))).toBe('already_granted');
+    verify(id(501));
+    bonus(id(501));
+    bonus(id(501));
+    expect(paid(id(501))).toBe(50);
+  });
+  it('respects the Chicago cutoff, payment reversal, and both orders', () => {
+    const last = '2027-03-01 05:59:59+00';
+    psql(player(id(502), last, true) + player(id(503), '2027-03-01 06:00+00', true));
+    bonus(id(502));
+    bonus(id(503));
+    expect([paid(id(502)), paid(id(503))]).toEqual([25, 0]);
+    psql(vip(id(502)));
+    claim(id(502));
+    claim(id(502));
+    expect(paid(id(502))).toBe(50);
+    psql(
+      player(id(504), last) +
+        vip(id(504)) +
+        `UPDATE vip_signup_promo_awards SET reversed_at=now() WHERE user_id='${id(504)}';`
+    );
+    expect(claim(id(504))).toBe('payment_reversed');
+    expect(paid(id(504))).toBe(0);
+  });
+  it('admits the paid member without issuing free chips and keeps the paid plan after February', () => {
+    psql(`CREATE FUNCTION public.fn_club_membership_count(uuid,uuid) RETURNS integer LANGUAGE sql AS 'SELECT 0';
+      CREATE FUNCTION public.fn_club_membership_cap() RETURNS integer LANGUAGE sql AS 'SELECT 5';
+      CREATE FUNCTION public.fn_ca_commerce_admit(text,uuid,text,text,uuid) RETURNS jsonb LANGUAGE sql AS 'SELECT jsonb_build_object(''allowed'',true)';
+      CREATE FUNCTION public.fn_club_recorded_upline(uuid,uuid) RETURNS uuid LANGUAGE sql AS 'SELECT null::uuid';
+      CREATE FUNCTION smarter_private.club_placement_referrer(uuid,uuid) RETURNS uuid LANGUAGE sql AS 'SELECT null::uuid';
+      CREATE FUNCTION smarter_private.remember_club_referral(uuid,uuid,uuid,uuid) RETURNS void LANGUAGE sql AS 'SELECT';
+      CREATE TRIGGER verified_claim AFTER INSERT ON public.ca_signup_promo_verified_phones FOR EACH ROW EXECUTE FUNCTION public.fn_ca_kingfish_signup_bonus_on_event();
+      CREATE TRIGGER membership_claim AFTER INSERT ON public.club_members FOR EACH ROW EXECUTE FUNCTION public.fn_ca_signup_bonus_on_member();`);
+    const before = id(506),
+      after = id(507),
+      ticket = id(508);
+    psql(player(before) + vip(before) + `DELETE FROM club_members WHERE user_id='${before}';`);
+    expect(claim(before)).toBe('granted');
+    expect(paid(before)).toBe(25);
+    verify(before);
+    psql(`INSERT INTO ca_signup_promo_verified_phones VALUES ('${before}',now());`);
+    expect(paid(before)).toBe(50);
+    psql(player(after, '2027-03-01 06:00+00') + vip(after));
+    claim(after);
+    expect(paid(after)).toBe(25);
+    verify(after);
+    bonus(after);
+    expect(paid(after)).toBe(25);
+    psql(
+      player(ticket) +
+        vip(ticket) +
+        `INSERT INTO club_invite_promo_offers VALUES ('${ticket}','ticket35','pending');`
+    );
+    verify(ticket);
+    claim(ticket);
+    expect(bonus(ticket)).toBe('ticket_reserved');
+    expect(paid(ticket)).toBe(25);
+  });
+});
