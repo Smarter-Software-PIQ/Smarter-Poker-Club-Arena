@@ -1,7 +1,7 @@
 {
   "schema": "horse-option-switch-state/v1",
-  "asOfUtc": "2026-12-25T02:09:31.233Z",
-  "auditMax": 298,
+  "asOfUtc": "2026-12-28T17:24:50.465Z",
+  "auditMax": 300,
   "rows": {
     "cashDefenceTrimColdCalls": {
       "state": "on",
@@ -22,6 +22,11 @@
       "state": "shadow",
       "auditId": 291,
       "changedAt": "2026-12-10T22:32:37.760Z"
+    },
+    "holdemFlopTurnClosingRaiseCallIsPriced": {
+      "state": "on",
+      "auditId": 300,
+      "changedAt": "2026-12-28T17:24:47.901Z"
     },
     "holdemGearShiftReach": {
       "state": "on",
@@ -369,9 +374,9 @@
       "changedAt": "2026-11-18T01:42:08.570Z"
     },
     "omahaReraisedPotFoldReraiseIsPriced": {
-      "state": "on",
-      "auditId": 212,
-      "changedAt": "2026-11-28T01:32:18.112Z"
+      "state": "off",
+      "auditId": 299,
+      "changedAt": "2026-12-27T20:07:06.389Z"
     },
     "omahaRiverBetPriorIsPotTypeSplit": {
       "state": "on",
