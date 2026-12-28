@@ -41,8 +41,20 @@
  * real cards (rickstop28, the stored decisions of 2026-12-23 to 2026-12-27) the priced answers won where little was
  * left to bet and lost in that band, which the realization carried over from cash calls does not price. There the
  * zone's bar decides as before.
+ * And WHERE THE EVENT'S KIND IS NOT KNOWN (bettor28, 2026-12-27; plohead28's review point Q): a tournament decision
+ * whose context is missing or not complete. The engine fills a missing context with `satellite: false`
+ * (ServerTableEngineTurns: `tctx?.satellite ?? false`), so the satellite line above read such a hand as an ordinary
+ * event and priced it in chips. omahaCommitZoneEventKindIsKnown asks the context's own status instead.
+ *
+ * AN ERROR IS LOUD (bettor28, 2026-12-27; review point J). The function used to end in `catch { return null; }`: any
+ * engine error inside the price was swallowed and the bar decided silently, so the rollback rule of the option's
+ * bars ("any engine error with this rule's name", P3 d) could never fire. The bar still decides (a Horse never hangs
+ * a table), but the error is now reported under the rule's name and counted on the receipt
+ * OMAHA_COMMIT_ZONE_RERAISE_ERROR_RECEIPT.
  */
 import type { Card, SeatPlayer } from '../types.js';
+import { reportError } from '../services/errorReporter.js';
+import { noteFire } from './BrainTelemetry.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
 import { variantInfo } from './HorseEval.js';
 import { preflopRaiseCount } from './HorseOmahaReraisedPot.js';
@@ -66,6 +78,29 @@ export const OMAHA_COMMIT_ZONE_RERAISE_OPTION =
  * the pot at 1 standard error, 0.05 at 2); it is a floor on the difference, never a reason to continue.
  */
 export const OMAHA_COMMIT_ZONE_OUT_OF_POSITION_MARGIN = 0.1;
+
+/** Counted once for every engine error inside the price (the rollback rule P3 d of the option's bars reads it). */
+export const OMAHA_COMMIT_ZONE_RERAISE_ERROR_RECEIPT =
+  'omaha_commit_zone_reraise_price_error' as const;
+/** The name an error of the price is reported under: the file and the rule's own name. */
+export const OMAHA_COMMIT_ZONE_RERAISE_ERROR_CONTEXT = `HorseOmahaCommitZoneReraisePrice.${OMAHA_COMMIT_ZONE_RERAISE_OPTION}`;
+
+/**
+ * Is the kind of this event known? The price is in chips and holds in an ordinary event only, so it must know that
+ * the event is not a satellite. A missing context says nothing; a live context (schemaVersion 1) says it only when
+ * its status is complete; a recorded stage (the replay's shape, which carries `status`) only when it was captured;
+ * and in every shape the satellite flag must be a stated `false`, not an absent field.
+ */
+export function omahaCommitZoneEventKindIsKnown(gs: HorseGameStateV2): boolean {
+  const t = gs.tournament as
+    | (NonNullable<HorseGameStateV2['tournament']> & { status?: unknown })
+    | null
+    | undefined;
+  if (t === null || t === undefined) return false;
+  if (t.schemaVersion === 1 && t.contextStatus !== 'complete') return false;
+  if (t.status !== undefined && t.status !== 'captured') return false;
+  return t.satellite === false;
+}
 
 export interface OmahaCommitZoneReraisePrice {
   action: 'fold' | 'call' | 'raise';
@@ -197,6 +232,8 @@ export function omahaCommitZoneReraisePrice(
     if (gs.bombPot === true || gs.allInOrFold === true) return null;
     // A satellite pays seats, not chips: the chip price below does not hold there. The zone's bar decides as before.
     if (gs.tournament?.satellite === true) return null;
+    // A missing or incomplete context cannot say that the event is not a satellite: the bar decides as before.
+    if (!omahaCommitZoneEventKindIsKnown(gs)) return null;
     const history = gs.actionHistory ?? [];
     const preflopRaises = preflopRaiseCount(history);
     if (preflopRaises < 2) return null;
@@ -296,7 +333,11 @@ export function omahaCommitZoneReraisePrice(
       opportunities: read.opportunities,
       raiserSeat,
     };
-  } catch {
+  } catch (error) {
+    // Loud, never silent: reported under the rule's name and counted. The zone's bar decides this hand.
+    reportError(error, OMAHA_COMMIT_ZONE_RERAISE_ERROR_CONTEXT);
+    // the literal key: HorseDataLedger.test.ts finds a fired receipt by its literal (the constant above is the same text)
+    noteFire('omaha_commit_zone_reraise_price_error');
     return null;
   }
 }
