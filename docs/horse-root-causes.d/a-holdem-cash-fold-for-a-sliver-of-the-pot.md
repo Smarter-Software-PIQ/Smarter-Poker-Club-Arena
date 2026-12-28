@@ -10,7 +10,7 @@ guards:
 
 ### A Hold'em cash Horse folded a river call for a five-hundredth of the pot (hetiny3, 2026-12-28)
 
-- Symptom: 14 recorded cash river folds of Dec 15 to 22 at a price of 0.0005 to 0.004, against one opponent (62985356, 63180607, 63209247, 62827123 are the law's). The Horse bet the river and was put all in for a chip fraction more.
+- Symptom: 14 recorded cash river folds of Dec 15 to 22 at a price of 0.0005 to 0.011, against one opponent (62985356, 63180607, 63209247, 62827123 are the law's). The Horse bet the river and was put all in for a chip fraction more.
 - Why: the committed bar is the price plus premiums sized for a stack-off (the flat margin, the all-in commitment bar, the scare margin, the shades). At a price near zero they are the whole bar. Tournaments and Omaha cash have the shrinking premium (`tokenCallRequiredEquity`); Hold'em cash was left out.
 - Why not the same curve: the draft that gave cash the curve at every price under 0.15 was read on exact cards first. 11 closing river calls won 0 and lost 4.2 big blinds in all; the lead's mark said not built. With chips behind or two or more opponents nothing was shown either way.
 - Repair (`HorseHoldemCashSliverCall.ts`, the last step of the wager rules on a Hold'em cash fold): one opponent, after the flop, the call closes the betting, a true price of 0.02 or less: the fold becomes the call, unless no hand the opponent can hold loses to the Horse's or ties with it.
