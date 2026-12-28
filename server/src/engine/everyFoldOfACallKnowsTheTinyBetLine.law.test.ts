@@ -17,7 +17,8 @@
  *  B. the classes: `token-line` (the rule reads the one token line, tokenCallIsATokenOfPotAndStack, through a scope
  *     function, so it receives the price and the stack share and cannot fold what the curve calls); `own-line` (it has
  *     its own written token line); `folds-no-call` (it returns a standing call unchanged, whatever the price: the guard
- *     that says so is quoted in the census and checked in its function); `open` (not yet reviewed against a token price on 2026-12-28). The `open` set is
+ *     that says so is quoted in the census, and its condition is worked out for a standing call, so an extra
+ *     "and" that lets a call through is refused); `open` (not yet reviewed against a token price on 2026-12-28). The `open` set is
  *     FROZEN: nothing may be added to it. A new rule is `token-line`, `own-line` or `folds-no-call`, or it does not land; an `open`
  *     rule that is reviewed gets its file, which takes it out of the set (the list below need not be edited), and the live counter (docs/horse-root-causes.d/holdem-had-no-price-
  *     curve-for-a-tiny-bet.md, "the counter") names the open rules that fold at a token price, so they are worked
@@ -31,8 +32,10 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { HORSE_DECISION_BRANCHES, HORSE_DECISION_STEPS } from './HorseDecisionBranch.js';
+import { plo6AllInRaises } from './HorsePlo6NonNutRaiseBecomesTheCall.js';
 
 const LOGIC = readFileSync(resolve(__dirname, 'HorseLogic.ts'), 'utf8');
 const TOKEN = readFileSync(resolve(__dirname, 'HorseTokenCallPrice.ts'), 'utf8');
@@ -193,6 +196,105 @@ const OPEN_STAGES_FROZEN: readonly string[] = [
   'short_all_in_call_floor',
 ];
 
+/**
+ * DOES THE GUARD REALLY HAND A CALL BACK? The condition is worked out, not matched by its looks: with a call standing (and
+ * with an all-in that only calls) it must be true WHATEVER every other name in it is. A name the function defined before
+ * the guard is read through its definition, so `!isCall` is seen for what it is. Null when it holds, else the fault.
+ */
+type Truth = boolean | undefined;
+/** helpers a guard may ask: what they answer for a call and for an all-in that only calls (proved below) */
+const FALSE_FOR_A_CALL: readonly string[] = ['plo6AllInRaises'];
+function truthFor(node: ts.Expression, action: string, defs: Map<string, ts.Expression>): Truth {
+  const of = (n: ts.Expression): Truth => truthFor(n, action, defs);
+  if (ts.isParenthesizedExpression(node)) return of(node.expression);
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    const v = of(node.operand);
+    return v === undefined ? undefined : !v;
+  }
+  if (ts.isBinaryExpression(node)) {
+    const op = node.operatorToken.kind;
+    if (op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.BarBarToken) {
+      const deciding = op === ts.SyntaxKind.BarBarToken;
+      const [a, b] = [of(node.left), of(node.right)];
+      if (a === deciding || b === deciding) return deciding;
+      return a === undefined || b === undefined ? undefined : !deciding;
+    }
+    const same = op === ts.SyntaxKind.EqualsEqualsEqualsToken;
+    if (
+      (same || op === ts.SyntaxKind.ExclamationEqualsEqualsToken) &&
+      node.left.getText() === 'decision.action' &&
+      ts.isStringLiteral(node.right)
+    )
+      return (node.right.text === action) === same;
+    return undefined;
+  }
+  if (ts.isIdentifier(node)) {
+    const def = defs.get(node.text);
+    return def ? of(def) : undefined;
+  }
+  if (ts.isCallExpression(node) && FALSE_FOR_A_CALL.includes(node.expression.getText()))
+    return false;
+  return undefined;
+}
+function guardFault(logic: string, fn: string, guard: string): string | null {
+  const flat = (text: string) =>
+    text.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')').trim();
+  const plain = logic.indexOf(`\nfunction ${fn}(`);
+  const at = plain > 0 ? plain : logic.indexOf(`\n  private static ${fn}(`);
+  if (!(at > 0)) return `no function ${fn}`;
+  const end = plain > 0 ? '\n}\n' : '\n  }\n';
+  const text = logic.slice(at, logic.indexOf(end, at) + end.length);
+  const file = ts.createSourceFile(
+    'guard.ts',
+    plain > 0 ? text : `class X {${text}}`,
+    ts.ScriptTarget.Latest,
+    true
+  );
+  const first = file.statements[0]!;
+  const body = ts.isClassDeclaration(first)
+    ? (first.members[0] as ts.MethodDeclaration).body
+    : (first as ts.FunctionDeclaration).body;
+  const defs = new Map<string, ts.Expression>();
+  // only the function's own statements, and those of a try it opens: a guard inside another condition guards nothing
+  const walk = (statements: readonly ts.Statement[]): string | null | undefined => {
+    for (const st of statements) {
+      if (ts.isIfStatement(st) && flat(st.getText()) === flat(guard)) {
+        if (flat(st.thenStatement.getText()) !== 'return decision;' || st.elseStatement)
+          return `${fn}: the guard does not return the decision`;
+        for (const action of ['call', 'all_in'])
+          if (truthFor(st.expression, action, defs) !== true)
+            return `${fn}: the guard does not always hand back ${action === 'call' ? 'a call' : 'an all-in that calls'}`;
+        return null;
+      }
+      if (ts.isTryStatement(st)) {
+        const inner = walk(st.tryBlock.statements);
+        if (inner !== undefined) return inner;
+        return `${fn}: the guard was not found before the first try ends`;
+      }
+      // nothing before the guard may answer anything else, or give `decision` another value
+      let early = false;
+      const look = (n: ts.Node): void => {
+        if (ts.isReturnStatement(n) && n.expression?.getText() !== 'decision') early = true;
+        if (
+          ts.isBinaryExpression(n) &&
+          n.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+          /^decision\b/.test(n.left.getText())
+        )
+          early = true;
+        ts.forEachChild(n, look);
+      };
+      look(st);
+      if (early) return `${fn}: something answers before the guard`;
+      if (ts.isVariableStatement(st) && st.declarationList.flags & ts.NodeFlags.Const)
+        for (const d of st.declarationList.declarations)
+          if (ts.isIdentifier(d.name) && d.initializer) defs.set(d.name.text, d.initializer);
+    }
+    return undefined;
+  };
+  const found = walk(body?.statements ?? []);
+  return found === undefined ? `${fn}: the guard is not one of its own statements` : found;
+}
+
 const sorted = (a: Iterable<string>) => [...a].sort();
 const count = (text: string, needle: string) => text.split(needle).length - 1;
 
@@ -241,15 +343,29 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
   });
 
   it('A: a file taken away is a missing entry, and a file for no rule is an unknown one', () => {
-    for (const [file] of CENSUS_FILES)
-      expect(
-        censusFaults(
-          CENSUS_FILES.filter(([f]) => f !== file),
-          ENGINE,
-          OPEN
-        )
-      ).toEqual([`missing ${file}`]);
     const good = JSON.stringify({ class: 'own-line', why: 'a reason of more than twenty letters' });
+    // also with every rule of the open lists given its file, as a later review will: the lists need no edit then
+    const reviewed = new Set(CENSUS_FILES.map(([f]) => f));
+    const later = (['fold', 'stage', 'step'] as const).flatMap((kind) =>
+      OPEN[kind]
+        .map((name) => [`${kind}.${name}.json`, good] as const)
+        .filter(([f]) => !reviewed.has(f))
+    );
+    for (const files of [CENSUS_FILES, [...CENSUS_FILES, ...later]]) {
+      expect(censusFaults(files, ENGINE, OPEN)).toEqual([]);
+      for (const [file] of files) {
+        const [, kind, name] = /^(\w+?)\.(.+)\.json$/.exec(file)!;
+        // a rule that still stands in the frozen open list goes back to being open; every other one is missing
+        const open = OPEN[kind as Kind].includes(name!);
+        expect(
+          censusFaults(
+            files.filter(([f]) => f !== file),
+            ENGINE,
+            OPEN
+          )
+        ).toEqual(open ? [] : [`missing ${file}`]);
+      }
+    }
     for (const kind of ['fold', 'stage', 'step'])
       expect(
         censusFaults([...CENSUS_FILES, [`${kind}.no_such_rule.json`, good]], ENGINE, OPEN)
@@ -293,27 +409,59 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
   it('B: a rule classed folds-no-call hands a standing call back before it can return anything else', () => {
     const steps = readCensus(CENSUS_FILES).entries.filter((e) => e.class === 'folds-no-call');
     expect(steps.length).toBeGreaterThan(10);
-    const flat = (text: string) =>
-      text.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')');
     for (const { name: step, fn = '', guard = '' } of steps) {
       // the step runs that function on the decision it is handed
       const runs = new RegExp(
         `namedStep\\(\\s*'${step}',\\s*[\\w.]+,\\s*\\(stepIn\\) =>\\s*(?:this\\.)?${fn}\\(\\s*stepIn,`
       );
       expect([step, runs.test(LOGIC)]).toEqual([step, true]);
-      const plain = LOGIC.indexOf(`\nfunction ${fn}(`);
-      const at = plain > 0 ? plain : LOGIC.indexOf(`\n  private static ${fn}(`);
-      expect([fn, at > 0]).toEqual([fn, true]);
-      const body = flat(LOGIC.slice(at, LOGIC.indexOf(plain > 0 ? '\n}\n' : '\n  }\n', at)));
-      const guardAt = body.indexOf(flat(guard));
-      expect([fn, guardAt > 0]).toEqual([fn, true]);
-      // the guard names the actions it lets through, and a call (or the all-in that calls) is not one of them
-      expect(guard).toMatch(/decision\.action !== '/);
-      expect(guard).not.toMatch(/decision\.action !== '(call|all_in)'/);
-      // nothing before the guard returns an answer other than the one it was handed
-      const before = body.slice(body.indexOf('): HorseDecision {'), guardAt);
-      expect(before.match(/return (?!decision;)/g)).toBeNull();
+      expect([step, guardFault(LOGIC, fn, guard)]).toEqual([step, null]);
     }
+  });
+
+  it('B: a step whose code can fold a call cannot be classed folds-no-call, however its guard reads', () => {
+    // a real one: it hands back everything BUT a fold and a call, so a call goes on to be folded
+    expect(
+      guardFault(
+        LOGIC,
+        'holdemClosingRaisePriced',
+        "if (decision.action !== 'fold' && !isCall) return decision;"
+      )
+    ).toBe('holdemClosingRaisePriced: the guard does not always hand back a call');
+    const step = (body: string) =>
+      `//\nfunction f(decision: HorseDecision): HorseDecision {\n${body}\n}\n`;
+    const fault = (guard: string, before = '', after = '') =>
+      guardFault(step(`${before}\n${guard}\n${after}\nreturn other;`), 'f', guard);
+    const good = "if (decision.action !== 'raise' || x) return decision;";
+    expect(fault(good)).toBeNull();
+    expect(fault(good, 'if (!on) return decision;\nconst a = g(decision);')).toBeNull();
+    for (const [guard, says] of [
+      // an extra condition that lets a call through
+      ["if (decision.action !== 'fold' && x) return decision;", 'a call'],
+      ["if (decision.action !== 'fold' && decision.action !== 'call') return decision;", 'a call'],
+      ['if (x) return decision;', 'a call'],
+      ["if (decision.action === 'call') return decision;", 'an all-in that calls'],
+    ] as const)
+      expect(fault(guard)).toBe(`f: the guard does not always hand back ${says}`);
+    expect(
+      fault(
+        "if (decision.action !== 'fold' && !calls) return decision;",
+        "const calls = decision.action === 'call' || y;"
+      )
+    ).toBe('f: the guard does not always hand back a call');
+    expect(fault(good, 'if (y) return other;')).toBe('f: something answers before the guard');
+    expect(fault(good, 'decision = other;')).toBe('f: something answers before the guard');
+    // inside another condition it guards nothing
+    expect(guardFault(step(`if (y) { ${good} }\nreturn decision;`), 'f', good)).toBe(
+      'f: the guard is not one of its own statements'
+    );
+    // the one helper a guard asks says no to a call and to an all-in that only calls
+    const seat = { user_id: 'h', seat: 1, stack: 40, bet: 0 } as never;
+    const spot = { currentBet: 100, toCall: 100, players: [] } as never;
+    expect(plo6AllInRaises({ action: 'call' } as never, seat, spot)).toBe(false);
+    expect(plo6AllInRaises({ action: 'all_in' } as never, seat, spot)).toBe(false);
+    const deep = { user_id: 'h', seat: 1, stack: 400, bet: 0 } as never;
+    expect(plo6AllInRaises({ action: 'all_in' } as never, deep, spot)).toBe(true);
   });
 
   it('B: the reference folds with an own line can only fold at a price of 0.15 or more', () => {
