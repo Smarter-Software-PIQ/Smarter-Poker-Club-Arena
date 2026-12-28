@@ -120,6 +120,8 @@ export const MAY_FOLLOW_A_READ_PRICE: Readonly<Partial<Record<HorseDecisionStep,
       'UNEXAMINED, OFF: it has a call-off price for a preflop all-in; every option it needs is off (switch rows of 2026-12-27, release defaults of 2026-12-28); its body was not read, so it is taken to be able to undo a read price once on.',
     bluff_priced:
       'UNEXAMINED, OFF: every option it needs is off (switch rows of 2026-12-27, release defaults of 2026-12-28); its body was not read, so it is taken to be able to undo a read price once on.',
+    plo6_non_nut_raise_becomes_the_call:
+      'CANNOT: it acts on a PLO6 bet, raise or raising all-in only, and its one change is the call of the chips owed; a call and a fold are returned as given and an error leaves the raise. [read: plo6NonNutRaiseRule and plo6NonNutRaiseBecomesTheCall, whole]',
     omaha_owner_ruled:
       "READS HIM: its one live rule that may fold a call is the bare overpair out of position on the flop, whose verdict takes this bettor's own record; a whole-stack call is outside it. Its other rules return a call as given (they act on a check or on the Horse's own bet where a check is legal), and its multiway river call rule is off. [read: its whole body and each rule it calls]",
     omaha_draw_rules:
