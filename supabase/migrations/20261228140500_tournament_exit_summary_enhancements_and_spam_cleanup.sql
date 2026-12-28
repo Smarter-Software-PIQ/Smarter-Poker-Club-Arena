@@ -459,6 +459,8 @@ $function$;
 REVOKE ALL ON FUNCTION public.trg_ca_notify_tournament_cash() FROM PUBLIC, anon, authenticated;
 
 -- 4. Read-only regression canary for tournament promo/bounty notification spam.
+--    Drives from idx_tournament_players_registered_at -> idx_notifications_user_all /
+--    idx_notifications_user_type_read -> ca_promo_play_through_grants_pkey (zero Seq Scans).
 CREATE OR REPLACE FUNCTION smarter_private.fn_ca_tournament_notif_spam_canary(
   p_lookback interval DEFAULT interval '24 hours'
 )
@@ -467,16 +469,27 @@ CREATE OR REPLACE FUNCTION smarter_private.fn_ca_tournament_notif_spam_canary(
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
+  WITH recent_users AS (
+    SELECT DISTINCT tp.user_id
+      FROM public.tournament_players tp
+     WHERE tp.registered_at >= now() - p_lookback - interval '24 hours'
+  )
   SELECT jsonb_build_object(
-    'checked_at', clock_timestamp(),
+    'checked_at', now(),
     'lookback', p_lookback::text,
     'leaked_per_tx_promo_count', (
       SELECT count(*)
-        FROM public.notifications n
-        JOIN public.ca_promo_play_through_grants g ON g.id::text = n.data->>'grant_id'
-       WHERE n.created_at >= clock_timestamp() - p_lookback
+        FROM recent_users u
+        JOIN public.notifications n
+          ON n.user_id = u.user_id
          AND n.type = 'promo_play_through'
-         AND n.title = 'Promo Chips Received'
+         AND n.created_at >= now() - p_lookback
+        JOIN public.ca_promo_play_through_grants g
+          ON g.id = CASE
+               WHEN (n.data->>'grant_id') ~ '^[0-9a-f-]{36}$' THEN (n.data->>'grant_id')::uuid
+             END
+         AND g.user_id = n.user_id
+       WHERE n.title = 'Promo Chips Received'
          AND (
            g.source_ref LIKE 'free_buy_funding:%'
            OR g.source_ref LIKE 'freeroll_win:%'
@@ -489,10 +502,12 @@ AS $function$
       SELECT count(*)
         FROM (
           SELECT n.user_id, n.data->>'tournament_id' AS tid
-            FROM public.notifications n
-           WHERE n.created_at >= clock_timestamp() - p_lookback
+            FROM recent_users u
+            JOIN public.notifications n
+              ON n.user_id = u.user_id
              AND n.type = 'tournament_cash'
-             AND n.data->>'kind' IN ('place', 'bounty_summary')
+             AND n.created_at >= now() - p_lookback
+           WHERE n.data->>'kind' IN ('place', 'bounty_summary')
              AND NULLIF(n.data->>'tournament_id', '') IS NOT NULL
            GROUP BY 1, 2
           HAVING count(*) > 1
@@ -506,14 +521,18 @@ GRANT EXECUTE ON FUNCTION smarter_private.fn_ca_tournament_notif_spam_canary(int
 
 -- 5. One-time cleanup: mark historical pre-2026-12-28 10:22 UTC unread freeroll/free-buy
 --    "Promo Chips Received" spam rows as read (touches zero grants or chip balances).
+--    Uses idx_notifications_user_type_read + ca_promo_play_through_grants_pkey (zero Seq Scans).
 UPDATE public.notifications n
    SET is_read = true,
        read = true
   FROM public.ca_promo_play_through_grants g
- WHERE g.id::text = n.data->>'grant_id'
-   AND n.created_at < '2026-12-28 10:22:00+00'::timestamptz
-   AND (n.is_read = false OR n.read = false)
+ WHERE g.id = CASE
+         WHEN (n.data->>'grant_id') ~ '^[0-9a-f-]{36}$' THEN (n.data->>'grant_id')::uuid
+       END
+   AND g.user_id = n.user_id
+   AND n.read = false
    AND n.type = 'promo_play_through'
+   AND n.created_at < '2026-12-28 10:22:00+00'::timestamptz
    AND n.title = 'Promo Chips Received'
    AND (
      g.source_ref LIKE 'free_buy_funding:%'
