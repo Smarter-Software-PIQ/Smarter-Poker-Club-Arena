@@ -168,6 +168,20 @@ What still waits: a change to a hand, a seat, a blind, a rebuy, a Lightning pool
 engine calls, and the release machinery itself. Rows are free, because the certified copy holds none;
 the Horse switches are the exception.
 
+## Rebuilt on the evening of December 27, by owner order
+
+"YOU CAN NOT TREAT EVERY SINGLE MERGE THE SAME!" and, an hour later, "NO MERGE SHOULD EVER HAVE ZERO CHECKS". The whole
+story and its guards: `docs/changelog/2026-12-27-not-every-change-is-the-same.md`.
+
+| What broke                                                                | Why                                                                                                                                    | Fix                                                                                                   | What fails if it returns                                                                                         |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| A push took up to an hour before GitHub saw it                            | The hook ran tests, two type checks and page scans from a drive every agent shares. This page's own repairs of December 26 added to it | The hook runs no tests; it takes seconds                                                              | `tests/a-push-runs-no-tests.law.test.ts`                                                                         |
+| Four files that brightened the felt ran 63 checks and 226 machine minutes | Each fault that reached main was given a check, and each check ran for every change                                                    | A change is simple or full, and says why                                                              | `tests/not-every-change-is-the-same.law.test.ts`                                                                 |
+| The first simple change tested for twelve minutes on one machine          | `vitest related` follows imports without end                                                                                           | The tests that import the file and one step further, inside a time limit: 3.8 minutes on the next one | the same law                                                                                                     |
+| A dozen workflows took a machine to say "nothing here for me"             | A required check must always answer, so each was started for every change                                                              | The answer is known before they start, and only a read answer skips them                              | `tests/superseded-ci-stops-at-the-push.law.test.ts`, `tests/an-unread-file-list-is-not-no-migration.law.test.ts` |
+| Every simple change that opens a browser was refused for three hours      | The code that deals cases to machines had never dealt to one                                                                           | One machine, its own cases first, about four minutes                                                  | `tests/the-browser-cases-build-only-what-they-open.law.test.ts`                                                  |
+| A logo was refused for a lint warning in a file it never touched          | One total for all of `src`                                                                                                             | Each changed file against itself                                                                      | `tests/client-lint-never-gets-worse.law.test.ts`                                                                 |
+
 ## Looked at and left alone
 
 **The PostgreSQL accounting suite for an engine-only change.** It took 1,503 of
