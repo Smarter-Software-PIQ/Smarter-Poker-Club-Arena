@@ -11091,10 +11091,14 @@ export class GameServer {
                 generation,
                 async () => {
                   this.pastStartTopUpClock.set(tournament.id, { at: now, misses });
+                  // Overdue MTTs/satellites that are past start_time and short of
+                  // min_players must use overlayCover so cashRoomReserveSlots and
+                  // shift/bankroll gates cannot strand them in REGISTERING forever
+                  // and trigger repeated TournamentNeverStarted / Tables Have Stopped alerts.
                   const added = await this.tournamentRecurring.topUpWithHorses(
                     tournament.id,
                     target,
-                    { pass: topUpPass }
+                    { pass: topUpPass, ...(!isSngOrSpin ? { overlayCover: true } : {}) }
                   );
                   /* A partner hold refusing the ask is a deliberate wait,
                      not an empty pool: it does not back the event off. So is a
