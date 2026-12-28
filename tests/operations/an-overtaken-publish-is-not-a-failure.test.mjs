@@ -7,6 +7,8 @@ import {
   retainedRuntimeSupersededBy,
 } from '../../scripts/ci/client-runtime-retention.mjs';
 import {
+  HOLD_STEP,
+  heldBeforeOrigin,
   RETENTION_STAND_DOWN_STEP,
   retentionOvertaken,
 } from '../../scripts/ci/publisher-job-identity.mjs';
@@ -119,5 +121,56 @@ test('the workflows use the proof step and the shared reading', () => {
   assert.match(
     read('post-deploy-e2e.yml'),
     /\|\| retentionOvertaken\(payload\.jobs, process\.env\.SOURCE_CONCLUSION\)/
+  );
+});
+
+// 2026-12-28: 52230453991 was held before it had the origin key; its certificate failed.
+const held = () => [
+  job('publish-needed', 'success', steps(['a', 'success'])),
+  job('client-publication / build-and-store', 'success', steps(['a', 'success'])),
+  job('production', 'skipped'),
+  job(
+    `${inside}publish-to-origin`,
+    'failure',
+    steps(
+      ['Verify the live database accepts this client', 'success'],
+      [HOLD_STEP, 'failure'],
+      ['Install the origin key and pin the host key', 'skipped'],
+      ['Publish through the host-owned immutable transaction', 'skipped'],
+      ['Remove origin credentials and control sockets', 'success']
+    )
+  ),
+  job(`${inside}Put players back on the last good client`, 'skipped'),
+];
+test('a publication held before the origin has nothing to certify; anything further is a fault', () => {
+  assert.equal(heldBeforeOrigin(held(), 'failure'), true);
+  assert.equal(heldBeforeOrigin(held(), 'success'), false);
+  for (const change of [
+    (r) => (r[3].steps[1].conclusion = 'success'),
+    (r) => (r[3].steps[2].conclusion = 'success'),
+    (r) => (r[3].steps[3].conclusion = 'failure'),
+    (r) => r[3].steps.splice(3, 1),
+    (r) => (r[1].conclusion = 'failure'),
+    (r) => (r[4].status = 'in_progress'),
+    (r) => r.push(r[3]),
+    (r) => r.splice(3, 1),
+  ]) {
+    const jobs = held();
+    change(jobs);
+    assert.equal(heldBeforeOrigin(jobs, 'failure'), false, change.toString());
+  }
+  const read = (name) =>
+    readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8');
+  const whole = read('publish-club-arena-transaction.yml');
+  const publisher = whole.slice(whole.indexOf('\n  publish-to-origin:'));
+  const at = [
+    HOLD_STEP,
+    'Install the origin key and pin the host key',
+    'Publish through the host-owned immutable transaction',
+  ].map((name) => publisher.indexOf(`- name: ${name}\n`));
+  assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], 'the hold comes before the origin key');
+  assert.match(
+    read('post-deploy-e2e.yml'),
+    /\|\| heldBeforeOrigin\(payload\.jobs, process\.env\.SOURCE_CONCLUSION\)/
   );
 });

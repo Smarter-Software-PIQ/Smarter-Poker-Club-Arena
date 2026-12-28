@@ -201,6 +201,12 @@ const refreshLoop = createAdaptiveRefreshLoop({
   refreshMs: REFRESH_MS,
   retryMs: RETRY_MS,
   maxRetryMs: MAX_RETRY_MS,
+  // Up to 20 requests a try: 60 seconds, doubling to 5 minutes, so an ill database is not pressed.
+  whileEmpty: {
+    storeIsEmpty: () => gtoPostflopCount() === 0,
+    retryMs: 2 * RETRY_MS,
+    maxRetryMs: MAX_RETRY_MS,
+  },
 });
 
 export async function loadGtoPostflop(): Promise<number> {

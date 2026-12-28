@@ -323,4 +323,51 @@ describe('HorseSimulatedPresence', () => {
     vi.advanceTimersByTime(120_000);
     expect(notifies).toBe(beforeStop);
   });
+
+  it('clamps early-parked break timers when a shorter true break_ends_at_ms lands via syncBreakHorses', () => {
+    // Table parks early with pauseMaxWaitMs = 600s, rolling a last-second returner
+    // scheduled to reconnect at ~595s (returnLead = 5s).
+    const rngValues = [0.01, 0.9, 0.0, 0.0];
+    let idx = 0;
+    const presence = new HorseSimulatedPresence({
+      onPresenceChanged: () => {},
+      random: () => rngValues[idx++] ?? 0.99,
+      now: () => Date.now(),
+    });
+
+    presence.onBreakStarted(['horse-early'], 600_000);
+    vi.advanceTimersByTime(5_000);
+    expect(presence.isDisconnected('horse-early')).toBe(true);
+
+    // 15s later, beginBreakCountdown stamps the real 60s remaining break.
+    vi.advanceTimersByTime(15_000);
+    presence.syncBreakHorses(['horse-early'], 60_000);
+
+    // Still disconnected at 54s after sync (6s before true break end)
+    vi.advanceTimersByTime(54_000);
+    expect(presence.isDisconnected('horse-early')).toBe(true);
+
+    // Reconnects at 55s after sync (5s before true break end), NOT at 595s!
+    vi.advanceTimersByTime(1_000);
+    expect(presence.isDisconnected('horse-early')).toBe(false);
+  });
+
+  it('removes departed horses from cashIdleHorseIds on clearPlayer so future idle ticks never re-disconnect them', () => {
+    const presence = new HorseSimulatedPresence({
+      onPresenceChanged: () => {},
+      random: () => 0.0,
+    });
+
+    presence.onCashTableIdle(['horse-leaving', 'horse-staying']);
+    presence.clearPlayer('horse-leaving');
+
+    vi.advanceTimersByTime(25_000);
+    expect(presence.isDisconnected('horse-leaving')).toBe(false);
+    expect(presence.isDisconnected('horse-staying')).toBe(true);
+
+    // Clearing the last idle horse stops the idle loop completely.
+    presence.clearPlayer('horse-staying');
+    vi.advanceTimersByTime(120_000);
+    expect(presence.getDisconnectedUserIds()).toEqual([]);
+  });
 });

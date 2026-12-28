@@ -1,4 +1,5 @@
 import { satOutOpponentSeats } from '../engine/HorseEveryOpponentSatOut.js';
+import { noteFirstDecisionKnowledge } from '../observability/firstDecisionKnowledge.js';
 import { publicMemoryDomainFromRules } from '../engine/HorsePublicMemoryDomain.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -155,7 +156,7 @@ export interface LightningHorseDecision {
   ownVpip?: HorseDecisionRecordOwnVpip;
   /** RECORD ONLY (2026-12-22): what the platform held on each live opponent (HorseDecisionRecord `kh`); never a
    *  decision input. */
-  knowledgeHeld?: Array<[number, number]>;
+  knowledgeHeld?: Array<[number, number] | [number, number, number]>;
   /** RECORD ONLY (replay33, 2026-12-25): on an EARLY LOOK only, how many actions the hand's action list held in the
    *  snapshot this decision was asked on (HorseDecisionRecord `el`). An early look decides before the seat's turn; its
    *  fold lands at the turn, after the seats in between have acted. Never a decision input. */
@@ -334,6 +335,15 @@ export async function decideLightningHorse(
         actionTimeSeconds: turn.actionTimeSeconds,
         elapsedMs: turn.now - turn.turnStartMs,
       }),
+    });
+    // RECORD ONLY (2026-12-27, firstDecisionKnowledge.ts): what this Horse held of each opponent it meets for the
+    // first time in this pool, counted for the blind-first-decision alert. Its result is not read.
+    noteFirstDecisionKnowledge({
+      scope: `lightning:${String((snapshot.gameState as { tableId?: unknown }).tableId ?? 'pool')}`,
+      heroId: snapshot.player.user_id,
+      gameState: snapshot.gameState,
+      record: (fast as { decisionRecord?: unknown }).decisionRecord,
+      knowledgeHeld,
     });
     return startedOnTurn(turn, {
       action: String(fast.decision.action),

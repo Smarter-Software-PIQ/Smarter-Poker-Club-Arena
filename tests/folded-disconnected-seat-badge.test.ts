@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { mapEngineSnapshot, type EngineRawSnapshot } from '../src/utils/mapEngineSnapshot';
 
@@ -92,5 +94,10 @@ describe('folded + disconnected seat badge mapping', () => {
       status: 'active',
     });
     expect(patch.players[3]?.isDisconnected).toBeUndefined();
+  });
+
+  it('keeps the red DISCONNECTED badge crisp by excluding .seat--disconnected from .seat--folded grayscale', () => {
+    const css = readFileSync(join(process.cwd(), 'src/components/table/SeatSlot.css'), 'utf8');
+    expect(css).toContain('.seat--folded:not(.seat--disconnected) > :not(.seat__bounty)');
   });
 });

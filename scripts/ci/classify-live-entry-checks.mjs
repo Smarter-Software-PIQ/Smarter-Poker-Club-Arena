@@ -84,6 +84,8 @@ const HARNESS = [
   /PRODUCTION_LACKS_FIXTURE|SELECTOR_MISSED_FIXTURE|FIXTURE_ABSENCE_UNPROVEN/,
   /net::ERR_(?:INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|NETWORK_CHANGED)|ENOTFOUND|EAI_AGAIN/,
   /browserType\.launch|browser has been closed|Executable doesn't exist/i,
+  // Thrown only after production accepted this player's Terms: a newer release, not a refusal.
+  /PRODUCTION_ADVANCED_DURING_PROOF/,
 ];
 export const isHarnessFault = (message) => HARNESS.some((pattern) => pattern.test(message));
 

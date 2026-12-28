@@ -35,6 +35,12 @@ import {
   type StreetAggression,
 } from '../HorseOpponentStyle.js';
 import {
+  JAM_SIZE_BANDS,
+  JAM_SIZE_EDGES_BB,
+  jamHandIncrements,
+  type OpponentJamCounters,
+} from '../HorseOpponentJamRate.js';
+import {
   EXPLOIT_COUNTER_FIELDS,
   EXPLOIT_FAST_FIELDS,
   exploitHandIncrements,
@@ -95,6 +101,14 @@ export interface RecordCtxSection {
 }
 export interface OpponentRecordSections {
   v: typeof RECORD_SECTIONS_VERSION;
+  /**
+   * THE EARLIEST HAND THESE SECTIONS HOLD (2026-12-27, shared memory swarm): the smallest hand time (ms) applied to
+   * the profile while the sections were kept. Every hand filed here is at or after it; a hand of his before it was
+   * applied when the sections were not kept and is in none of them. The backfill reads it to add ONLY his older
+   * hands to a live row (never a hand twice). A minimum over the set of hands: order-free like the sections. Absent
+   * on sections written before this field existed.
+   */
+  since?: number;
   ctx: Partial<Record<RecordCtxKey, RecordCtxSection>>;
   /**
    * The bet-read section (RecordBetRead): his lifetime shown-wager rows, derived counts only (SJ17). Omaha rows by
@@ -115,6 +129,13 @@ export interface OpponentRecordSections {
    * non-value = mucked or shown below the vs.* value class. Lifetime integers, canonical key order (order-free).
    */
   vsl?: Record<string, [number, number]>;
+  /**
+   * PREFLOP ENTRY COUNTERS (2026-12-27, shared memory swarm): per context, how his FIRST voluntary preflop action of
+   * each hand went: opens, limps, raises and all-ins by size, answers to a raise and to an all-in (RecordPfSection).
+   * A section of its own, never part of RECORD_FIELDS (a longer `life` list would make every stored profile of the
+   * old length invalid). Integer sums, canonical key order: order-free like `sty` and `vsl`.
+   */
+  pf?: RecordPfSection;
 }
 /** The vsl cell keys: street t|r x line x size. */
 export const RECORD_VSL_KEY = /^[tr]\.(stab|lead|raise)\.(sm|bg)$/;
@@ -129,8 +150,44 @@ export const emptyRecordSections = (): OpponentRecordSections => ({
   ctx: {},
 });
 
+/**
+ * SIZE CEILING OF THE SECTIONS (2026-12-27, shared memory swarm). The sections are kept for every player since that
+ * date, so the stored row's size bound (hudProfileBytesBound: the store sizes its save calls with it) must count
+ * them. A ring entry is [13-digit time, 12-character id, at most RECORD_FIELDS.length (index, count) pairs]: at most
+ * 124 bytes of JSON; a context's lifetime counts and its style cell are fixed sets of integers. The bet, shown-wager
+ * and other fixed sections are a fixed set of counters per game. Measured on 4 hours of production public rows
+ * (Dec 10 2026) and pinned by OpponentRecordSections.test.ts "size".
+ */
+export const RECORD_RING_ENTRY_MAX_BYTES = 128;
+export const RECORD_CTX_FIXED_MAX_BYTES = 2_000;
+export const RECORD_OTHER_SECTIONS_MAX_BYTES = 24_000;
+/**
+ * THE LARGEST THE SECTIONS OF ONE ROW CAN EVER BE: every context that exists (modes x sizes x speeds), each with a
+ * full ring. A player who plays every situation for years (a busy Horse) stops here: the rings are capped at
+ * RECORD_RING_HANDS and everything else is a fixed set of counters whose only growth is digits.
+ */
+export const RECORD_SECTIONS_MAX_BYTES =
+  RECORD_OTHER_SECTIONS_MAX_BYTES +
+  RECORD_MODES.length *
+    RECORD_SIZES.length *
+    RECORD_SPEEDS.length *
+    (RECORD_CTX_FIXED_MAX_BYTES + RECORD_RING_ENTRY_MAX_BYTES * RECORD_RING_HANDS);
+export function recordSectionsBytesBound(s: OpponentRecordSections | undefined): number {
+  if (!s) return 0;
+  let n = RECORD_OTHER_SECTIONS_MAX_BYTES;
+  for (const sec of Object.values(s.ctx))
+    n += RECORD_CTX_FIXED_MAX_BYTES + RECORD_RING_ENTRY_MAX_BYTES * (sec?.ring.length ?? 0);
+  return n;
+}
+
 const ringOrder = (a: RecordRingEntry, b: RecordRingEntry): number =>
   a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
+
+/** Note one applied hand's time in the sections' `since` mark (the minimum over every hand applied while kept). */
+export function noteRecordSince(s: OpponentRecordSections, at: number): void {
+  if (!Number.isFinite(at)) return;
+  if (s.since === undefined || at < s.since) s.since = at;
+}
 
 /** Per-user integer increments of one hand (the production exploit learner's definitions, public actions only). */
 export function recordHandIncrements(actions: readonly ExploitHandAction[]): Map<string, number[]> {
@@ -177,10 +234,18 @@ export function applyRecordHand(
   return true;
 }
 
+/** Lifetime hands of him these sections hold in their game, over every situation (each hand is filed in exactly one). */
+export function recordSectionsHandsFiled(s: OpponentRecordSections): number {
+  const at = RECORD_FIELDS.indexOf('hands');
+  return Object.values(s.ctx).reduce((n, sec) => n + (sec?.life[at] ?? 0), 0);
+}
+
 export function validRecordSections(x: unknown): x is OpponentRecordSections {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
   const s = x as OpponentRecordSections;
   if (s.v !== RECORD_SECTIONS_VERSION || !s.ctx || typeof s.ctx !== 'object') return false;
+  if (s.since !== undefined && !(typeof s.since === 'number' && Number.isFinite(s.since)))
+    return false;
   for (const [k, sec] of Object.entries(s.ctx)) {
     if (!parseRecordCtxKey(k) || !sec || typeof sec !== 'object') return false;
     if (
@@ -204,6 +269,7 @@ export function validRecordSections(x: unknown): x is OpponentRecordSections {
   }
   if (s.br !== undefined && !validRecordBetSection(s.br)) return false;
   if (s.sty !== undefined && !validRecordStyleSection(s.sty)) return false;
+  if (s.pf !== undefined && !validRecordPfSection(s.pf)) return false;
   if (s.vsl !== undefined) {
     if (!s.vsl || typeof s.vsl !== 'object' || Array.isArray(s.vsl)) return false;
     for (const [k, c] of Object.entries(s.vsl))
@@ -320,6 +386,292 @@ export function recordCountersOf(sec: RecordCtxSection | undefined): {
 
 export const recordFieldIndex = (f: keyof ExploitCounters): number | undefined =>
   FIELD_INDEX.get(f);
+
+// ---------------------------------------------------------------------------------------------------------------
+// THE MERGE BACKFILL (2026-12-27): a player's OLDER hands added to the sections of a live row
+// ---------------------------------------------------------------------------------------------------------------
+/**
+ * The sections of two DISJOINT sets of one player's hands, as one. `live` is what the stored row holds (hands at or
+ * after its `since` mark); `older` was built by the same writer (applyHudHand) from hands BEFORE that mark. Every
+ * part of a section is an integer sum or a ring in canonical order, so the result is the section the writer would
+ * have produced had it applied both sets itself (law theMergeBackfillEqualsOneWriter). Neither input is changed.
+ * The preflop entry counters are merged only when both sides are this build's version; a `live` section of
+ * another version is kept as found.
+ */
+export function mergeRecordSections(
+  live: OpponentRecordSections | undefined,
+  older: OpponentRecordSections | undefined
+): OpponentRecordSections | undefined {
+  if (!older)
+    return live ? (JSON.parse(JSON.stringify(live)) as OpponentRecordSections) : undefined;
+  const out: OpponentRecordSections = live
+    ? (JSON.parse(JSON.stringify(live)) as OpponentRecordSections)
+    : emptyRecordSections();
+  const add = JSON.parse(JSON.stringify(older)) as OpponentRecordSections;
+  const sortKeys = <T>(o: Record<string, T>): Record<string, T> =>
+    Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  if (add.since !== undefined) noteRecordSince(out, add.since);
+  // context sections: lifetime counts add; the ring keeps the latest RECORD_RING_HANDS of both, once each
+  for (const [k, sec] of Object.entries(add.ctx) as [RecordCtxKey, RecordCtxSection][]) {
+    const cur = out.ctx[k];
+    if (!cur) {
+      out.ctx[k] = sec;
+      continue;
+    }
+    for (let i = 0; i < cur.life.length; i++) cur.life[i]! += sec.life[i] ?? 0;
+    const seen = new Set(cur.ring.map((e) => `${e[0]}|${e[1]}`));
+    for (const e of sec.ring) if (!seen.has(`${e[0]}|${e[1]}`)) cur.ring.push(e);
+    cur.ring.sort(ringOrder);
+    if (cur.ring.length > RECORD_RING_HANDS)
+      cur.ring.splice(0, cur.ring.length - RECORD_RING_HANDS);
+  }
+  out.ctx = sortKeys(out.ctx as Record<string, RecordCtxSection>) as OpponentRecordSections['ctx'];
+  // bet-read rows
+  if (add.br) {
+    const rows: RecordBetRows = {
+      ...(add.br.o ? { o: add.br.o } : {}),
+      ...(add.br.h ? { h: add.br.h.map((x) => x / RECORD_BR_SCALE) } : {}),
+    };
+    applyRecordBetRows(out, rows);
+  }
+  // style cells
+  if (add.sty)
+    for (const [k, cell] of Object.entries(add.sty) as [RecordCtxKey, RecordStyleCell][]) {
+      const sty = (out.sty ??= {});
+      const cur: RecordStyleCell = (sty[k] ??= {});
+      if (cell.a) {
+        const a = (cur.a ??= {
+          flop: { aggr: 0, passive: 0, raiseOpps: 0, raises: 0 },
+          turn: { aggr: 0, passive: 0, raiseOpps: 0, raises: 0 },
+          river: { aggr: 0, passive: 0, raiseOpps: 0, raises: 0 },
+        });
+        for (const st of STREETS) for (const f of AGG_FIELDS) a[st][f] += cell.a[st]?.[f] ?? 0;
+      }
+      if (cell.z) {
+        const z = (cur.z ??= {});
+        for (const b of SIZE_BUCKETS) {
+          const t = cell.z[b];
+          if (!t) continue;
+          const c = (z[b] ??= { bets: 0, shown: 0, strong: 0 });
+          c.bets += t.bets;
+          c.shown += t.shown;
+          c.strong += t.strong;
+        }
+        cur.z = Object.fromEntries(SIZE_BUCKETS.filter((x) => z[x]).map((x) => [x, z[x]!]));
+      }
+      out.sty = sortKeys(sty as Record<string, RecordStyleCell>) as OpponentRecordSections['sty'];
+    }
+  // shown-wager cells
+  if (add.vsl) {
+    const v = (out.vsl ??= {});
+    for (const [k, c] of Object.entries(add.vsl)) {
+      const cur = (v[k] ??= [0, 0]);
+      cur[0] += c[0];
+      cur[1] += c[1];
+    }
+    out.vsl = sortKeys(v);
+  }
+  // preflop entry counters
+  if (recordPfIsCurrent(add.pf))
+    for (const [k, cell] of Object.entries(add.pf.ctx) as [RecordCtxKey, RecordPfCell][]) {
+      const parsed = parseRecordCtxKey(k);
+      if (parsed) applyRecordPf(out, parsed, cell);
+    }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// PREFLOP ENTRY COUNTERS (section `pf`, 2026-12-27): all-in by size, limp, call of a raise, per context
+// ---------------------------------------------------------------------------------------------------------------
+/**
+ * WHY A SECTION OF ITS OWN. The readers of the shared record (shared memory swarm, worker shm-read; maniacjam28's
+ * all-in / raise frequency reads) need counts the exploit counters do not hold: how often he moves all in by the
+ * size of the all-in, how often he limps, how often he calls a raise, how he answers an all-in. They cannot be
+ * appended to RECORD_FIELDS: validRecordSections requires life.length === RECORD_FIELDS.length, so one more field
+ * would make every stored profile invalid. This section is optional, versioned, and carries the size-band edges it
+ * was counted with: a profile without it is valid and reads as "no count"; a section written by another version or
+ * with other edges is VALID, is never read and is never written to (kept as found), so a build that changes the
+ * counting rule cannot mix two rules in one cell and a rollback cannot destroy the newer build's counts.
+ *
+ * ONE COUNTING RULE: HorseOpponentJamRate.jamHandIncrements (each player's FIRST voluntary preflop action of the
+ * hand; an all-in above the level before it is a raise, at or under it a call). Two counts are added from the same
+ * first action: limps (a call where nobody had raised: chances = open) and coldCalls (a call facing a raise that is
+ * not all in, blinds included: chances = faced). Public actions only: no card, no stack, no identity.
+ */
+export const RECORD_PF_VERSION = 1 as const;
+/** The size-band edges the cells were counted with (big blinds): a cell is read only under the same edges. */
+export const RECORD_PF_EDGES = JAM_SIZE_EDGES_BB.join(',');
+export const RECORD_PF_SCALARS = [
+  'open',
+  'openRaises',
+  'limps',
+  'faced',
+  'reRaises',
+  'coldCalls',
+] as const;
+export const RECORD_PF_BANDED = [
+  'openRaiseSizes',
+  'openJams',
+  'reRaiseSizes',
+  'reJams',
+  'facedJam',
+  'jamCalls',
+] as const;
+/** One context's counts: `s` in RECORD_PF_SCALARS order; `b` in RECORD_PF_BANDED order, each JAM_SIZE_BANDS long. */
+export interface RecordPfCell {
+  s: number[];
+  b: number[][];
+}
+export interface RecordPfSection {
+  v: number;
+  /** the edges the cells were counted with */
+  e: string;
+  ctx: Partial<Record<RecordCtxKey, RecordPfCell>>;
+}
+export const emptyRecordPfCell = (): RecordPfCell => ({
+  s: RECORD_PF_SCALARS.map(() => 0),
+  b: RECORD_PF_BANDED.map(() => new Array<number>(JAM_SIZE_BANDS).fill(0)),
+});
+/** Is this section the one this build counts and reads (its version and its edges)? */
+export const recordPfIsCurrent = (pf: RecordPfSection | undefined): pf is RecordPfSection =>
+  !!pf && pf.v === RECORD_PF_VERSION && pf.e === RECORD_PF_EDGES;
+
+function validRecordPfSection(x: unknown): boolean {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
+  const pf = x as RecordPfSection;
+  if (!Number.isSafeInteger(pf.v) || typeof pf.e !== 'string') return false;
+  if (!pf.ctx || typeof pf.ctx !== 'object' || Array.isArray(pf.ctx)) return false;
+  // another version or other edges: kept as found, never read (see above); only its outer shape is checked
+  if (!recordPfIsCurrent(pf)) return true;
+  const int = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0;
+  for (const [k, c] of Object.entries(pf.ctx)) {
+    if (!parseRecordCtxKey(k) || !c || typeof c !== 'object') return false;
+    if (!Array.isArray(c.s) || c.s.length !== RECORD_PF_SCALARS.length || !c.s.every(int))
+      return false;
+    if (!Array.isArray(c.b) || c.b.length !== RECORD_PF_BANDED.length) return false;
+    for (const band of c.b)
+      if (!Array.isArray(band) || band.length !== JAM_SIZE_BANDS || !band.every(int)) return false;
+  }
+  return true;
+}
+
+const PF_VOLUNTARY = new Set(['fold', 'check', 'call', 'bet', 'raise', 'all_in']);
+/** One hand's preflop entry counts per player (public actions; the big blind sizes the all-in bands). */
+export function recordPfOfHand(
+  actions: ReadonlyArray<{ userId?: string; action: string; amount?: number; stage: string }>,
+  bigBlind: number
+): Map<string, RecordPfCell> {
+  const out = new Map<string, RecordPfCell>();
+  const first = new Map<string, string>();
+  for (const a of actions) {
+    if (a.stage !== 'preflop' || !PF_VOLUNTARY.has(a.action)) continue;
+    if (typeof a.userId !== 'string' || !a.userId || first.has(a.userId)) continue;
+    first.set(a.userId, a.action);
+  }
+  for (const [user, inc] of jamHandIncrements(actions, bigBlind)) {
+    const cell = emptyRecordPfCell();
+    const called = first.get(user) === 'call' || first.get(user) === 'all_in';
+    const scalar: Record<(typeof RECORD_PF_SCALARS)[number], number> = {
+      open: inc.open,
+      openRaises: inc.openRaises,
+      limps: inc.open === 1 && inc.openRaises === 0 && called ? 1 : 0,
+      faced: inc.faced,
+      reRaises: inc.reRaises,
+      coldCalls: inc.faced === 1 && inc.reRaises === 0 && called ? 1 : 0,
+    };
+    RECORD_PF_SCALARS.forEach((f, i) => (cell.s[i] = Math.max(0, Math.round(scalar[f]))));
+    RECORD_PF_BANDED.forEach((f, i) => {
+      const src = inc[f];
+      for (let j = 0; j < JAM_SIZE_BANDS; j++) cell.b[i]![j] = Math.max(0, Math.round(src[j] ?? 0));
+    });
+    if (cell.s.some((n) => n !== 0) || cell.b.some((band) => band.some((n) => n !== 0)))
+      out.set(user, cell);
+  }
+  return out;
+}
+
+/** One hand's preflop entry counts of one player into his context cell (integer sums; canonical key order). */
+export function applyRecordPf(
+  s: OpponentRecordSections,
+  ctx: RecordContext,
+  inc: RecordPfCell
+): void {
+  // a section of another version or other edges is kept as found: this build neither reads nor writes it
+  if (s.pf !== undefined && !recordPfIsCurrent(s.pf)) return;
+  const pf = (s.pf ??= { v: RECORD_PF_VERSION, e: RECORD_PF_EDGES, ctx: {} });
+  const k = recordCtxKey(ctx);
+  const cell = (pf.ctx[k] ??= emptyRecordPfCell());
+  for (let i = 0; i < cell.s.length; i++) cell.s[i]! += inc.s[i] ?? 0;
+  for (let i = 0; i < cell.b.length; i++)
+    for (let j = 0; j < JAM_SIZE_BANDS; j++) cell.b[i]![j]! += inc.b[i]?.[j] ?? 0;
+  pf.ctx = Object.fromEntries(
+    Object.keys(pf.ctx)
+      .sort()
+      .map((key) => [key, pf.ctx[key as RecordCtxKey]!])
+  ) as RecordPfSection['ctx'];
+}
+
+/** A cell as the reads of HorseOpponentJamRate take it, with the two added counts. */
+export type RecordPfCounters = OpponentJamCounters & { limps: number; coldCalls: number };
+function pfCountersOf(cells: readonly RecordPfCell[]): RecordPfCounters | null {
+  if (!cells.length) return null;
+  const sum = emptyRecordPfCell();
+  for (const c of cells) {
+    for (let i = 0; i < sum.s.length; i++) sum.s[i]! += c.s[i] ?? 0;
+    for (let i = 0; i < sum.b.length; i++)
+      for (let j = 0; j < JAM_SIZE_BANDS; j++) sum.b[i]![j]! += c.b[i]?.[j] ?? 0;
+  }
+  const s = (f: (typeof RECORD_PF_SCALARS)[number]) => sum.s[RECORD_PF_SCALARS.indexOf(f)]!;
+  const b = (f: (typeof RECORD_PF_BANDED)[number]) => [...sum.b[RECORD_PF_BANDED.indexOf(f)]!];
+  return {
+    open: s('open'),
+    openRaises: s('openRaises'),
+    openRaiseSizes: b('openRaiseSizes'),
+    openJams: b('openJams'),
+    faced: s('faced'),
+    reRaises: s('reRaises'),
+    reRaiseSizes: b('reRaiseSizes'),
+    reJams: b('reJams'),
+    facedJam: b('facedJam'),
+    jamCalls: b('jamCalls'),
+    limps: s('limps'),
+    coldCalls: s('coldCalls'),
+  };
+}
+/**
+ * His preflop entry counts for a decision's context, lifetime, across every Horse and table:
+ *   x  this exact context (cash | tournament, table size, speed) of this game; null when he has none there
+ *   m  every context of this game in the same mode (cash or tournament), all table sizes and speeds
+ *   g  every context of this game
+ * A reader starts from people's rate and takes these as his own evidence, narrowest first. Null when the record of
+ * this game holds no current section (never played, kept before the section existed, another version).
+ */
+export interface RecordPfRead {
+  x: RecordPfCounters | null;
+  m: RecordPfCounters | null;
+  g: RecordPfCounters | null;
+}
+export function recordPfForRead(
+  s: OpponentRecordSections | undefined,
+  ctx: RecordContext
+): RecordPfRead | null {
+  const pf = s?.pf;
+  if (!recordPfIsCurrent(pf)) return null;
+  const target = recordCtxKey(ctx);
+  const exact: RecordPfCell[] = [];
+  const mode: RecordPfCell[] = [];
+  const all: RecordPfCell[] = [];
+  for (const k of Object.keys(pf.ctx).sort()) {
+    const parsed = parseRecordCtxKey(k);
+    const cell = pf.ctx[k as RecordCtxKey];
+    if (!parsed || !cell) continue;
+    all.push(cell);
+    if (parsed.mode === ctx.mode) mode.push(cell);
+    if (k === target) exact.push(cell);
+  }
+  if (!all.length) return null;
+  return { x: pfCountersOf(exact), m: pfCountersOf(mode), g: pfCountersOf(all) };
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // R5: the style section (postflop aggression by street, river size buckets shown / strong)

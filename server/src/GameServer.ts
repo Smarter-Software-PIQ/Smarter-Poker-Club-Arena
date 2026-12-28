@@ -26,7 +26,6 @@ import {
   isGuaranteedBountyMtt,
   openingDirectGoal,
 } from './services/bountyFieldCountsEveryPaidEntry.js';
-import { HORSE_ADDON_PARTICIPATION_RATE } from './services/FreeBuy.js';
 import { tournamentStallExposure } from './observability/tournamentStallExposure.js';
 import {
   snapshotEventLoopDelay,
@@ -65,6 +64,7 @@ import { spinSngBoardsOpen } from './maintenance/dailyWindow.js';
 import { BulkClosureRefusedError, bulkClosureRefusal } from './maintenance/bulkClosureGuard.js';
 import { horseRiverValueAlarmSnapshot } from './engine/HorseRiverValueAudit.js';
 import { horseHandReceiptsSnapshot } from './services/HorseHandReceipts.js';
+import { opponentRecordHealthSnapshot } from './services/OpponentHudStore.js';
 import { horseDecisionRecordsTally } from './services/HorseDecisionRecords.js';
 import {
   peekBrainWatchcounters,
@@ -330,6 +330,7 @@ import {
   horseDecisionWorkerOldestQueuedAgeMs,
   horseDecisionWorkerQueueDepth,
   horseJournalWritersStopped,
+  horseSolverStoreRows,
   horseDecisionWorkerExpiredJobs,
   horseDecisionWorkerRecoverableRequestErrors,
   horseDecisionWorkerReady,
@@ -348,6 +349,7 @@ import {
   leaseRenewalLoopRunning,
   leaseRenewalLoopRelaunchesTotal,
 } from './observability/engineInstruments.js';
+import { fewestSolverStoreRows } from './observability/horseSolverStoreRows.js';
 import {
   buildMemoryHealthBreakdown,
   processMemoryHealth,
@@ -7210,6 +7212,9 @@ export class GameServer {
       // failed and timed out, so a hand without its record is visible without
       // counting rows against hands. Pure counter read; it cannot throw.
       horseDecisionRecords: horseDecisionRecordsTally(),
+      // The shared opponent record (2026-12-28): decisions asked and handed it by game and format, hands filed by
+      // situation, and the last daily read-back of stored rows. Pure counter read; it cannot throw.
+      opponentRecord: opponentRecordHealthSnapshot(),
       horseUpgradeManifest: computeHorseUpgradeActivationManifest(),
       engineStartedAt: new Date(this.startTime).toISOString(),
       adaptiveJournalWorker: horseAdaptiveJournalWorker.status(),
@@ -8029,6 +8034,9 @@ export class GameServer {
         // sampled yet: absence is represented by worker_ready=0, not a fake
         // healthy scale.
         horseDecisionWorkerReady.set(worker.phase === 'ready' ? 1 : 0);
+        const solverRows = fewestSolverStoreRows(worker);
+        horseSolverStoreRows.set(solverRows.charts, { store: 'charts' });
+        horseSolverStoreRows.set(solverRows.postflop, { store: 'postflop' });
         horseDecisionWorkerQueueDepth.set(worker.queueDepth);
         horseJournalWritersStopped.set(horseJournalStoppedWriters(horseDecisionJournalHealth()));
         horseDecisionWorkerExpiredJobs.set(worker.expiredJobs);
@@ -10898,19 +10906,7 @@ export class GameServer {
                 guaranteedPrize: Number(tournament.guaranteed_prize) || 0,
                 prizePool: Number((tournament as { prize_pool?: unknown }).prize_pool) || 0,
                 buyInPrizeShare: mttGuaranteeEntryAmount(tournament),
-                // Owner: the 40K Mystery Bounty stays under 55,000. Seats won in
-                // satellites count first; direct buy-ins give way to them.
-                fieldGoal: isGuaranteedBountyMtt({ ...tournament })
-                  ? (normalGoal) =>
-                      openingDirectGoal({
-                        normalGoal,
-                        guarantee: Number(tournament.guaranteed_prize) || 0,
-                        entryAmount: mttGuaranteeEntryAmount(tournament),
-                        satelliteQualifiers:
-                          this.rosterSatelliteCountsByTournament?.get(tournament.id) ?? 0,
-                        addOnRate: HORSE_ADDON_PARTICIPATION_RATE,
-                      })
-                  : undefined,
+                guaranteedBounty: isGuaranteedBountyMtt({ ...tournament }),
               });
               const redeemTickets =
                 ticketEligible(tournament) && ticketTargets?.has(tournament.id) === true;
