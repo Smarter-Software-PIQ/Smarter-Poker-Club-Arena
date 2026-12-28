@@ -80,6 +80,17 @@ describe('the protected policy records the owner order and selects three-hourly'
   });
 });
 
+describe('the files agents read first give the current schedule (2026-12-28)', () => {
+  // For five weeks only CLAUDE.md carried the owner's order; these three still said 04:00 only.
+  it.each(['CLAUDE.md', 'AGENTS.md', 'AGENT-PLAYBOOK.md', 'PUBLISHING.md'])('%s', (file) => {
+    const text = read(file);
+    const now = text.search(/every three\s+hours/i);
+    const then = text.indexOf('activate ONLY in the 04:00-04:05');
+    expect(now).toBeGreaterThan(-1);
+    if (then > -1) expect(now).toBeLessThan(then);
+  });
+});
+
 describe('the engine breaks on the eight Chicago hours, over real epoch hours', () => {
   it('an ordinary CST day has exactly the eight cycles', () => {
     const day = starts('2026-11-20T06:00:00Z', 24); // 00:00 CST Nov 20
