@@ -87,6 +87,7 @@ import { useDiamondLedger, type DiamondLedgerRow } from '../hooks/useDiamondLedg
 import { DiamondLedgerMore } from '../components/wallet/DiamondLedgerMore';
 import { uuid } from '../utils/uuid';
 import { PromoPlayThroughProgress } from '../components/wallet/PromoPlayThroughProgress';
+import type { PromoPlayThroughSummary } from '../services/PromoPlayThroughService';
 import { PromoCashoutLimit } from '../components/wallet/PromoCashoutLimit';
 import LowChipTextsChoice from '../components/wallet/LowChipTextsChoice';
 import './PlayerWalletPage.css';
@@ -631,6 +632,7 @@ function PlayerWalletAccount({
   const { balances, diamonds, loadBalances: storeLoadBalances, loadDiamonds } = useWalletStore();
   const [ledgerRead, setLedgerRead] = useState<LedgerReadState>('reading');
   const [isOnline, setIsOnline] = useState(readCashierOnlineState);
+  const [promoSummary, setPromoSummary] = useState<PromoPlayThroughSummary | null>(null);
   useEffect(() => {
     const online = () => setIsOnline(true);
     const offline = () => setIsOnline(false);
@@ -1525,8 +1527,12 @@ function PlayerWalletAccount({
           {activeTab === 'overview' && (
             <div className="wallet-rows arena-case arena-ops-case">
               <PromoChipRulesLink club={linkClubId ?? currentClubId} />
-              <PromoPlayThroughProgress clubId={currentClubId} autoRefresh />
-              <PromoCashoutLimit clubId={currentClubId} />
+              <PromoPlayThroughProgress
+                clubId={currentClubId}
+                autoRefresh
+                onSummaryChange={setPromoSummary}
+              />
+              <PromoCashoutLimit clubId={currentClubId} summary={promoSummary} />
               <DiamondPlate
                 diamonds={diamonds}
                 summary={walletSummary}
