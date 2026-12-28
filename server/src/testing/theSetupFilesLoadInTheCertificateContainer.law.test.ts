@@ -58,7 +58,7 @@ describe('the setup files of the server suite, in the layout of the certificate 
       cwd: REPOSITORY,
     });
     symlinkSync(join(REPOSITORY, 'server/node_modules'), join(tree, 'server/node_modules'));
-  }, 120_000);
+  });
   afterAll(() => {
     if (tree) rmSync(tree, { recursive: true, force: true });
   });
