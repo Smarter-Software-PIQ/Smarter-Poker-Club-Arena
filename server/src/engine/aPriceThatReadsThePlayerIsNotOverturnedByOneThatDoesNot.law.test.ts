@@ -8,6 +8,9 @@
  *     pipeline is listed in HorseStepOrder.MAY_FOLLOW_A_READ_PRICE with a reason, or is itself read-priced; a rule
  *     listed KEPT is wrapped by its keeper at its call site. A new rule placed there fails until it is listed.
  *  2. BEHAVIOUR (through HorseLogic.decide): RED with the option off (the read's call is folded again), GREEN on.
+ *  1b. STORED TRAILS: no rule whose verdict says it cannot fold (CANNOT, STANDS) ended a call, a raise or an all-in in a
+ *     fold in the recorded decisions counted in docs/horse-later-rule-stored-trails.json (written by
+ *     scripts/ops/horse-later-rule-trails.mjs from records on disk). On 2026-12-28 one such verdict was wrong.
  *  3. THE COUNTER: namedStep counts a rule outside the set changing a read-priced decision.
  */
 import { readFileSync } from 'node:fs';
@@ -15,16 +18,25 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HORSE_DECISION_STEPS } from './HorseDecisionBranch.js';
 import {
+  LATER_RULES_UNEXAMINED_CEILING,
+  LATER_RULE_VERDICT,
+  LATER_UNWRAPPED_RULES,
+  LATER_WAGER_STAGES,
   MAY_FOLLOW_A_READ_PRICE,
   OPPONENT_READ_PRICED_STEPS,
   READ_PRICE_CHANGED_RECEIPT,
   READ_PRICE_KEEPERS,
   overturnsAReadPrice,
 } from './HorseStepOrder.js';
-import { HorseLogic } from './HorseLogic.js';
+import { HorseLogic, receiptWagerRuleStage } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { seedFastRandom } from './HorseEval.js';
-import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
+import {
+  drainFires,
+  enableBrainTelemetry,
+  namedStep,
+  withDecisionFireScope,
+} from './BrainTelemetry.js';
 import { raiser } from './maniacReadGrid.test-support.js';
 import {
   BASE_DECISION_TIME_MS,
@@ -89,6 +101,54 @@ describe('1. structure: the order of prices is on record', () => {
       expect(String(reason).length, s).toBeGreaterThan(40);
     }
   });
+  it('every wager stage (HorseLogic wagerStage) is listed too, and every listed rule says its verdict and what was read for it', () => {
+    const stages = new Set(
+      [...SOURCE.matchAll(/\bwagerStage\(\s*'([a-z0-9_]+)'/g)].map((m) => m[1])
+    );
+    expect(stages.size).toBeGreaterThan(10);
+    expect(Object.keys(LATER_WAGER_STAGES).sort()).toEqual([...stages].sort());
+    const listed = [
+      ...Object.entries(MAY_FOLLOW_A_READ_PRICE),
+      ...Object.entries(LATER_WAGER_STAGES),
+      ...Object.entries(LATER_UNWRAPPED_RULES),
+    ];
+    for (const [s, reason] of listed) expect(reason, s).toMatch(LATER_RULE_VERDICT);
+    // UNEXAMINED is an honest word, and its number may only fall: lower the ceiling with it
+    expect(listed.filter(([, r]) => /^UNEXAMINED/.test(String(r))).length).toBe(
+      LATER_RULES_UNEXAMINED_CEILING
+    );
+    expect(LATER_RULES_UNEXAMINED_CEILING).toBeLessThanOrEqual(17);
+    // THE ALARM COMES BACK AT 0: while a rule is OPEN or UNEXAMINED the overturn counter may rightly fire, so the
+    // post-cutover audit does not ask it to read 0. When none is left, it must (MUST_READ_ZERO_ONCE_ON).
+    const open = listed.filter(([, r]) => /^(UNEXAMINED|OPEN)/.test(String(r))).length;
+    const audit = readFileSync(
+      fileURLToPath(new URL('../../../scripts/ops/post-cutover-audit-lib.mjs', import.meta.url)),
+      'utf8'
+    );
+    expect(audit.includes(`feature: '${READ_PRICE_CHANGED_RECEIPT}'`), `${open} open`).toBe(
+      open === 0
+    );
+  });
+  it('a step name is a literal, or every value its expression can take is a listed step (lead-28, 2026-12-28)', () => {
+    const computed = [...SOURCE.matchAll(/\bnamedStep\(([^,]+),/g)]
+      .map((m) => m[1].trim())
+      .filter((name) => !/^'[a-z0-9_]+'$/.test(name));
+    for (const expression of computed) {
+      // only a choice between literals: `flag ? 'a' : 'b'`; a variable or a template could be anything
+      const m = /^\w+ \? '([a-z0-9_]+)' : '([a-z0-9_]+)'$/.exec(expression);
+      expect(
+        m,
+        `a step name that is neither a literal nor a choice of literals: ${expression}`
+      ).not.toBeNull();
+      for (const value of [m![1], m![2]]) {
+        expect(HORSE_DECISION_STEPS, value).toContain(value);
+        expect(Object.values(LATER_UNWRAPPED_RULES).join(' '), value).toContain(value);
+      }
+    }
+    expect(computed.length).toBe(1);
+    for (const rule of Object.keys(LATER_UNWRAPPED_RULES))
+      expect(SOURCE, rule).toMatch(new RegExp(`= ${rule}\\(`));
+  });
   it('a rule listed KEPT is wrapped by its keeper at its call site, and only such a rule says KEPT', () => {
     for (const [s, keeper] of Object.entries(READ_PRICE_KEEPERS)) {
       const at = all.filter(([name]) => name === s);
@@ -106,6 +166,83 @@ describe('1. structure: the order of prices is on record', () => {
     );
     expect(overturnsAReadPrice('holdem_all_in_call', 'holdem_raise_defence')).toBe(false);
     expect(overturnsAReadPrice(undefined, 'holdem_all_in_call')).toBe(false);
+  });
+});
+
+describe('the live counter sees the wager stages (gate3, 2026-12-28)', () => {
+  const count = (step: string, stage: string, stageOut: string): number => {
+    enableBrainTelemetry();
+    drainFires();
+    withDecisionFireScope(() => {
+      const call = namedStep(step as never, { action: 'fold' }, () => ({ action: 'call' }));
+      receiptWagerRuleStage(true, stage, call as never, () => ({ action: stageOut }) as never);
+    });
+    return drainFires().find((r) => r.feature === READ_PRICE_CHANGED_RECEIPT)?.fires ?? 0;
+  };
+  it('a stage that reads nothing and folds the call is counted; an unexamined and an open one too; one that reads him, a raise and a kept call are not', () => {
+    const blind = 'omaha_reraised_pot_fold';
+    expect(count('maniac_call_down', blind, 'fold')).toBe(1);
+    expect(count('maniac_call_down', blind, 'raise')).toBe(0);
+    expect(count('maniac_call_down', blind, 'call')).toBe(0);
+    expect(count('holdem_all_in_call', blind, 'fold')).toBe(0);
+    expect(count('maniac_call_down', 'omaha_facing_bet_ev', 'fold')).toBe(1);
+    expect(count('maniac_call_down', 'paired_board_fold', 'fold')).toBe(1);
+    expect(count('maniac_call_down', 'holdem_premium_aggression', 'fold')).toBe(0);
+  });
+});
+
+/** Receipts that carry their own name: the listed rule they speak for, or why no read-priced rule can stand before them. */
+const RECEIPT_SPEAKS_FOR: Readonly<Record<string, string>> = {
+  holdemTournamentAllInCallIsPriced: 'holdem_all_in_call',
+  holdem_tournament_hu_open_not_raised_small_fold: 'holdem_tournament_hu_open_not_raised_small',
+  omaha_mw_river_people_prior_changed: 'omaha_facing_bet_ev',
+  omaha_people_prior_changed: 'omaha_facing_bet_ev',
+  omaha_river_non_nut_raise_fold_restored: 'omahaRiverNutRaiseOnly',
+  omaha_turn_line_prior_changed: 'omaha_facing_bet_ev',
+  v58_plo6_river_nuts: 'plo6RiverNutDiscipline',
+  v59_plo6_river_unpaired_nuts: 'plo6RiverNutDiscipline',
+  v81_river_set_big_bet_fold: 'omaha_big_bet_call_fold',
+  vpip_floor_limp_raised_fold: 'vpipFloorLimpFoldsToARaiseStep',
+};
+const BEFORE_THE_READ_PRICED_RULES: ReadonlySet<string> = new Set([
+  // both inside the preflop exit (decidePreflopV7Glue), which answers before the first read-priced rule runs
+  'cashDefenceTrimColdCalls',
+  'vpip_floor_by_limp',
+]);
+/** The rules that folded in the stored trails though their verdict says they cannot, and the names nobody placed. */
+function contradictedByTheTrails(
+  folds: Readonly<Record<string, unknown>>,
+  verdicts: Readonly<Record<string, string | undefined>>
+): string[] {
+  return Object.keys(folds).filter((name) => {
+    if (BEFORE_THE_READ_PRICED_RULES.has(name)) return false;
+    const verdict = verdicts[RECEIPT_SPEAKS_FOR[name] ?? name];
+    return verdict === undefined || /^(CANNOT|STANDS)/.test(verdict);
+  });
+}
+describe('LAW: a verdict that says a rule cannot fold is checked against the stored trails', () => {
+  const stored = JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL('../../../docs/horse-later-rule-stored-trails.json', import.meta.url)),
+      'utf8'
+    )
+  ) as { decisions: number; folds: Record<string, Record<string, number>> };
+  const verdicts = {
+    ...MAY_FOLLOW_A_READ_PRICE,
+    ...LATER_WAGER_STAGES,
+    ...LATER_UNWRAPPED_RULES,
+  } as Readonly<Record<string, string | undefined>>;
+  it('no rule marked CANNOT or STANDS folded in play, and every rule that folded is placed', () => {
+    expect(stored.decisions).toBeGreaterThan(100000);
+    expect(Object.keys(stored.folds).length).toBeGreaterThan(5);
+    expect(contradictedByTheTrails(stored.folds, verdicts)).toEqual([]);
+  });
+  it('it would have caught the wrong verdict of 2026-12-28, and it catches a rule nobody listed', () => {
+    const wrong = { ...verdicts, omaha_own_bet_rules: 'CANNOT: a call is returned as given.' };
+    expect(contradictedByTheTrails(stored.folds, wrong)).toEqual(['omaha_own_bet_rules']);
+    expect(contradictedByTheTrails({ a_rule_nobody_listed: { call: 1 } }, verdicts)).toEqual([
+      'a_rule_nobody_listed',
+    ]);
   });
 });
 

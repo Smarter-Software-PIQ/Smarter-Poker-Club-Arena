@@ -132,7 +132,7 @@ import {
   RERAISED_OPENER_BY_CLASS_SIZE_EDGES,
   RERAISED_OPENER_BY_CLASS_SPR_EDGES,
 } from './HorseHoldemTournamentReraisedOpenerByClass.data.js';
-import { deadSmallBlindPostsOf, deadSmallBlindRing } from './HorseSeatRoles.js';
+import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
 
 export const OPENER_RERAISE_OPTION = 'holdemTournamentOpenerFacingReraiseIsPriced' as const;
 /** The successor: every priced node answered with the best priced action, whatever the option-off answer was. */
@@ -680,22 +680,6 @@ export function openerReraiseOwns(d: HorseDecision): boolean {
   return shapeOf(d, pending.allInTo) === pending.shape;
 }
 
-/** Postflop order: the first dealt seat after the dealer acts first; true when `hero` acts after `other`. */
-function actsAfterPostflop(gs: HorseGameStateV2, hero: number, other: number): boolean {
-  const seats = (gs.dealtSeatIds ?? gs.players.map((p) => p.seat)).slice().sort((a, b) => a - b);
-  // a dead small blind can leave the button's own seat empty too: the big blind then opens every later street
-  const deadRing = deadSmallBlindRing(deadSmallBlindPostsOf(gs), seats);
-  if (deadRing) return deadRing.indexOf(hero) > deadRing.indexOf(other);
-  const d = gs.dealerSeat;
-  if (d === undefined || !seats.includes(d)) return false;
-  const rank = (s: number) => {
-    const i = seats.indexOf(s);
-    const di = seats.indexOf(d);
-    return (i - di - 1 + seats.length) % seats.length;
-  };
-  return rank(hero) > rank(other);
-}
-
 /**
  * The price on the decision's final answer (HorseLogic.holdemOpenerReraiseFinal, the last step of the decision). With
  * the option off (absent or false) it returns the decision it was given and touches nothing.
@@ -826,7 +810,7 @@ export function holdemOpenerReraiseReference(
   let realisationCell: string | null = null;
   if (!callEnds) {
     const spr = Math.min(player.stack - call, raiser.stack) / Math.max(1e-9, (gs.pot ?? 0) + call);
-    const ip = actsAfterPostflop(gs, player.seat, raiser.seat);
+    const ip = actsAfterOnLaterStreets(gs, player.seat, raiser.seat);
     const rr = byClass
       ? reraisedOpenerClassRealisation(ip, spr)
       : bySize
