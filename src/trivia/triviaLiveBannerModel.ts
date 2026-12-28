@@ -4,7 +4,7 @@
  *
  * - Evaluates registered open tournament rounds (`1..8`, "Trivia Round X Is Open Now - Tap To Play")
  *   with strict `sessionStorage` per-round transition dedupe (`tournamentId:roundNumber`).
- * - Evaluates the 20-minute pre-start window (and first 2 minutes of late/open start
+ * - Shows the next confirmed event, with a 20-minute offline fallback (and first 2 minutes of late/open start
  *   when joinable) before the 1:00 PM CT (Matinee) and 8:00 PM CT (Nightly) Trivia
  *   tournaments across CST (-06:00) and CDT (-05:00) in `America/Chicago`.
  * - Bounded, error-safe HTTP reads against World Hub (`publicOrigin()`), never throwing
@@ -371,7 +371,7 @@ function isJoinableAfterStart(event: TriviaScheduleEvent | null, nowMs: number):
 /**
  * Pure evaluator returning either:
  *   1. Registered active open-round alert ("Trivia Round X Is Open Now - Tap To Play"),
- *   2. 20m pre-start / 2m late-open cross-promo countdown banner, or
+ *   2. Next scheduled game / 2m late-open cross-promo countdown banner, or
  *   3. `null` when nothing applies or the current event was dismissed.
  */
 export function evaluateTriviaLiveBanner({
@@ -436,7 +436,7 @@ export function evaluateTriviaLiveBanner({
     }
   }
 
-  // Priority 2: 20-minute pre-start (or 2-minute late-open) countdown
+  // Priority 2: Confirmed schedule first. Only inferred slots use the short preview window.
   let resolved: {
     slot: 'matinee' | 'nightly';
     slotClockLabel: string;
@@ -454,7 +454,7 @@ export function evaluateTriviaLiveBanner({
       const startMs = Date.parse(event.startsAt);
       if (Number.isFinite(startMs)) {
         const deltaMs = startMs - nowMs;
-        const inPre = deltaMs > 0 && deltaMs <= TRIVIA_PRE_START_WINDOW_MS;
+        const inPre = deltaMs > 0 && (state === 'scheduled' || state === 'registration');
         const inLate =
           deltaMs <= 0 &&
           Math.abs(deltaMs) <= TRIVIA_LATE_OPEN_WINDOW_MS &&
@@ -498,7 +498,9 @@ export function evaluateTriviaLiveBanner({
   if (isTriviaUpcomingDismissed(dismissKey, storage)) return null;
 
   const secondsRemaining = Math.max(0, Math.ceil((resolved.startMs - nowMs) / 1000));
-  const clockText = formatTriviaCountdownMmSs(secondsRemaining);
+  const hours = Math.floor(secondsRemaining / 3600);
+  const minutesAndSeconds = formatTriviaCountdownMmSs(secondsRemaining % 3600);
+  const clockText = hours ? `${hours}:${minutesAndSeconds}` : minutesAndSeconds;
   const valueBadge = resolveTriviaValueBadge(event, signedIn);
 
   const title = resolved.isLateOpen ? 'Trivia Live Now' : `Trivia Live In ${clockText}`;
@@ -569,14 +571,22 @@ export async function fetchTriviaLiveBannerSnapshot({
     const serverMs = payload.serverTime ? Date.parse(payload.serverTime) : NaN;
     const serverOffsetMs = Number.isFinite(serverMs) ? serverMs - receivedAtMs : 0;
 
-    const upcomingStates = new Set(['registration', 'scheduled', 'held', 'live']);
+    const nowMs = receivedAtMs + serverOffsetMs;
+    const events = payload.instances.filter((item) => item?.scheduleKind === 'public_nightly');
+    // An entrant may still have rounds long after registration closed. For
+    // everyone else an expired game must not obscure the next scheduled one.
+    const active =
+      signedIn &&
+      events.find((item) => item.viewer?.entered === true && item.state?.toLowerCase() === 'live');
     const nextEvent =
-      payload.instances.find(
-        (item) =>
-          item &&
-          item.scheduleKind === 'public_nightly' &&
-          upcomingStates.has(String(item.state || '').toLowerCase())
-      ) ?? null;
+      active ||
+      events.find((item) => {
+        const delta = Date.parse(item.startsAt ?? '') - nowMs;
+        const state = item.state?.toLowerCase();
+        if (delta > 0) return state === 'scheduled' || state === 'registration';
+        return delta >= -TRIVIA_LATE_OPEN_WINDOW_MS && isJoinableAfterStart(item, nowMs);
+      }) ||
+      null;
 
     let myRun: TriviaMyRunSnapshot | null = null;
     if (
