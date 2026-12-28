@@ -2377,7 +2377,7 @@ type SwitchedOpts =
   | { readonly ok: true; readonly opts: Readonly<Record<string, boolean>> }
   | { readonly ok: false };
 const switchedOptsByConfig = new WeakMap<object, SwitchedOpts>();
-function switchedOptsOf(config: unknown): SwitchedOpts {
+export function switchedOptsOf(config: unknown): SwitchedOpts {
   const key = typeof config === 'object' && config !== null ? config : null;
   const known = key ? switchedOptsByConfig.get(key) : undefined;
   if (known) return known;
