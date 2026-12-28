@@ -21,6 +21,9 @@ it('links the available PLAYER balance to this club’s wallet and hides foreign
   );
   const { rerender } = render(row('player-a'));
   expect(screen.getByRole('link').getAttribute('href')).toBe('/wallet?club=kings');
+  expect(
+    screen.getByRole('link').querySelector('.lobby-icon--wallet')?.getAttribute('aria-hidden')
+  ).toBe('true');
   expect(screen.getByText('1,234.56')).toBeTruthy();
   rerender(row('player-b'));
   expect(screen.queryByText('1,234.56')).toBeNull();
