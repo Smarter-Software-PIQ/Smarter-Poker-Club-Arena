@@ -12,7 +12,7 @@
  *    that exists only from his own counted actions; a shared starting presumption never reaches them).
  *  - MAY_FOLLOW_A_READ_PRICE: every other rule that runs after the first of them in the reference pipeline, each
  *    with its verdict: KEPT (it may not overturn the read's decision: the keeper is named), CANNOT, READS HIM (it prices
- *    on the same player's own record), STANDS, OPEN (a blind rule, known, not repaired), or UNEXAMINED; each but the last
+ *    on the same player's own record), STANDS, OPEN (known blind, which is not known wrong: a price without him may still be the right one), or UNEXAMINED; each but the last
  *    says what was read for it. A new rule
  *    placed after a read-priced rule must be listed here with a reason
  *    (aPriceThatReadsThePlayerIsNotOverturnedByOneThatDoesNot.law.test.ts reads HorseLogic.ts and fails otherwise).
@@ -154,7 +154,7 @@ export const LATER_WAGER_STAGES: Readonly<Record<string, string>> = Object.freez
   paired_board_river_check:
     'CANNOT: a call is returned as given, and where a bet is faced a check is not legal and the decision is returned. [read: its whole body]',
   omaha_own_bet_rules:
-    "CANNOT: each rule in it acts on a check or on the Horse's own bet where nothing is owed, so its answer is a bet or a check, never a fold; a call and a raise of a bet faced are returned as given. [read: its whole body and each rule it calls]",
+    "READS HIM: it can end a call or a raise in a FOLD in one live place, the bare overpair out of position on the flop facing a bet after the Horse's check, whose verdict takes this bettor's own record; seen once in play (hand 7b0e491e of 2026-12-18, PLO4 cash). Its other rule facing a bet (omahaOopTurnCheckAfterFlopCall, which reads nobody) is off; the rest act on a check or on the Horse's own bet. [read: its whole body, omahaOopCheckRulesCore and both facing rules]",
   omaha_big_bet_call_fold:
     'READS HIM: each of its four live cells (v81, v84, v86, v87) returns before folding where the bettor is a measured postflop over-bluffer, v86 and v87 also where his measured raising width is wide. A gap: v81 and v84 do not spare a bettor known only by his raising width. [read: the four cells and their caller]',
   omaha_reraised_pot_fold:
@@ -166,7 +166,7 @@ export const LATER_WAGER_STAGES: Readonly<Record<string, string>> = Object.freez
   omaha_river_medium_bet_strong_hand_calls:
     'CANNOT: it returns unless the standing decision is a fold. [read: its opening guard]',
   omaha_facing_bet_ev:
-    "OPEN in part, live: it ends a call in a fold on the turn and river (a raise passes it; its flop paths are off). In PLO4/PLO5 cash, heads-up, omahaFacingBetPriorIsPeopleMeasured replaces the read of the bettor (his measured maniac share is dropped) by people's share: for a first bet that share is moved by his own shown bets of that street and size, for a RAISE it reads nothing about him. Elsewhere it takes his bet-when-checked-to ratio, at least 1.3 times for a measured maniac. Two options that put more of his record there failed their grades (omahaBettorRecordCoversRaisesAndEveryHand, omahaObservedManiacBetIsPricedOnHisOwnRecord). [read: omahaFacingBetEvRule, omahaFacingBetEvCount to the served read, omahaPeoplePriorShare's use of the record; the one fold of a read's call seen in play, hand a2c5a13e of 2026-12-23, was a PLO4 river]",
+    "OPEN in part, live: it ends a call in a fold on the turn and river (a raise passes it; its flop paths are off). In PLO4/PLO5 cash, heads-up, omahaFacingBetPriorIsPeopleMeasured replaces the read of the bettor (his measured maniac share is dropped) by people's share: for a first bet that share is moved by his own shown bets of that street and size, for a RAISE it reads nothing about him. Elsewhere it takes his bet-when-checked-to ratio, at least 1.3 times for a measured maniac. DO NOT BUILD THE OBVIOUS REPAIR FROM THE CODE ALONE: it was built twice and lost on real results. omahaBettorRecordCoversRaisesAndEveryHand added 13 calls against people at -28.8 bb each; omahaObservedManiacBetIsPricedOnHisOwnRecord removed 89 winning calls. [read: omahaFacingBetEvRule, omahaFacingBetEvCount to the served read, omahaPeoplePriorShare's use of the record; the one fold of a read's call seen in play, hand a2c5a13e of 2026-12-23, was a PLO4 river]",
   omaha_draw_rules:
     'CANNOT undo it: a call may become a raise with a big draw; an all-in that raises may become a call; no path folds (omahaPricedPressureRaiseSized, omahaNoDrawRaiseFinal, omahaPricedDrawRaiseRule, omahaBigDrawAggression). [read: its whole body]',
   omaha_owner_ruled_final:
