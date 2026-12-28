@@ -702,7 +702,10 @@ import {
   TOKEN_CALL_COUNTED_PRICE,
   TOKEN_CALL_PRICE,
   tokenCallIsCovered,
+  tokenCallFoldKeepsUnderABigBlind,
+  tokenCallNoLadderIsAtStake,
   tokenCallPriceApplies,
+  tokenCallPriceAppliesInHoldem,
   tokenCallPriceAppliesInTournament,
   tokenCallRequiredEquity,
 } from './HorseTokenCallPrice.js';
@@ -1928,6 +1931,10 @@ import { cashNlhThreeBetRaiseTo } from './HorseCashThreeBetSize.js';
 import { resolveHorseHybridSolverAdherence } from './HorseHybridProfile.js';
 import { analyzePreflopOrbit, analyzeV38CommittedPopulation } from './HorsePreflopOrbitState.js';
 import { omahaCommitZoneReraisePrice } from './HorseOmahaCommitZoneReraisePrice.js';
+import {
+  omahaTournamentBettorRead,
+  type OmahaTournamentBettorRead,
+} from './HorseOmahaTournamentBettorRead.js';
 import { computeSideGamePotOverlay } from './HorseSideGameOverlay.js';
 import {
   omahaPeoplePriorFlopPotOf,
@@ -3358,6 +3365,17 @@ function committedPayJumpLive(gs: HorseGameStateV2): boolean {
   // the feed's own near-bubble line (TournamentBrainContext), so one off the money is live in a small field too:
   // 4 left with 3 paid is 1.33 times the paid places and is the bubble (review 347b0afc M1)
   return left <= Math.max(paid + 1, Math.ceil(paid * 1.15));
+}
+
+/** The under-one-big-blind line of the token-priced call (HorseTokenCallPrice.ts) applies only where no ladder is at stake. */
+function tokenCallNoLadderAtStake(gs: HorseGameStateV2): boolean {
+  const t = trustedTournamentContext(gs);
+  return tokenCallNoLadderIsAtStake({
+    known: !!t,
+    satellite: t?.satellite === true,
+    playersLeft: t?.playersLeft ?? 0,
+    payJumpLive: committedPayJumpLive(gs),
+  });
 }
 
 /**
@@ -22912,6 +22930,8 @@ function omahaFacingBetEvRule(
         );
       if (ev.riverFreqRecency?.changed && evCall !== ev.riverFreqRecency.offCall)
         noteFire('omaha_river_freq_recency_changed');
+      if (ev.tournamentBettorRead?.changed && evCall !== ev.tournamentBettorRead.offCall)
+        noteFire('omaha_tournament_bettor_read_changed');
       if (ev.deepTurnRealization?.changed && evCall !== ev.deepTurnRealization.offCall)
         noteFire('omaha_deep_turn_realization_changed');
       if (ev.observedManiac && evCall !== ev.observedManiac.offCall)
@@ -22956,6 +22976,12 @@ function omahaFacingBetEvRule(
         noteDecisionRuleReceipt(
           'omaha_river_freq_recency_changed',
           ev.riverFreqRecency.offCall ? { action: 'call' } : { action: 'fold' },
+          decision
+        );
+      if (tele && ev.tournamentBettorRead?.changed && evCall !== ev.tournamentBettorRead.offCall)
+        noteDecisionRuleReceipt(
+          'omaha_tournament_bettor_read_changed',
+          ev.tournamentBettorRead.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
       if (tele && ev.deepTurnRealization?.changed && evCall !== ev.deepTurnRealization.offCall)
@@ -23014,9 +23040,11 @@ function omahaFacingBetEvRule(
     // TOURNAMENT TOKEN PRICE (2026-12-27, hand 63596051; HorseTokenCallPrice.ts): a call the Horse's own bar made at
     // a token price, for a token of its stack, in an Omaha high tournament is not turned into a fold here. The spot
     // is already one ordinary board, high only, no bomb pot. Fold to call only: an EV call is untouched.
+    // 2026-12-28 (hand 63633494): the all-in call at a true price under the line is a token too, and it can arrive
+    // here as `all_in` (legacyCall).
     if (
       !evCall &&
-      decision.action === 'call' &&
+      legacyCall &&
       tokenCallPriceAppliesInTournament({
         enabled: opts.tokenCallPrice !== false,
         isOmaha: true,
@@ -23065,6 +23093,8 @@ function omahaFacingBetEvRule(
         );
       if (ev.riverFreqRecency?.changed && evCall !== ev.riverFreqRecency.offCall)
         noteDecisionRuleReceipt('omaha_river_freq_recency_changed', decision, changedTo);
+      if (ev.tournamentBettorRead?.changed && evCall !== ev.tournamentBettorRead.offCall)
+        noteDecisionRuleReceipt('omaha_tournament_bettor_read_changed', decision, changedTo);
       if (ev.deepTurnRealization?.changed && evCall !== ev.deepTurnRealization.offCall)
         noteDecisionRuleReceipt('omaha_deep_turn_realization_changed', decision, changedTo);
       if (ev.observedManiac && evCall !== ev.observedManiac.offCall)
@@ -23144,6 +23174,8 @@ type OmahaFacingBetEvAnswer = {
   ownRecordPosterior?: { changed: true; offCall: boolean; ringN: number };
   /** omahaRiverFreqIsRecencyBlended: 7d recency two-way river frequency changed the facing-bet verdict */
   riverFreqRecency?: { changed: boolean; offCall: boolean };
+  /** omahaTournamentFacingBetPriceReadsTheBettor: the bettor's record priced the wager; changed = the verdict moved */
+  tournamentBettorRead?: { changed: boolean; offCall: boolean };
   /** omahaDeepTurnRealizationIsDynamic: SPR + nut-redraw + river-aggression turn realization changed the verdict */
   deepTurnRealization?: { changed: boolean; offCall: boolean };
   /** omahaPeoplePriorTurnCallIsPricedOverTwoStreets: a turn call the people share added was priced over two streets
@@ -23399,6 +23431,8 @@ let omahaFacingBetEvCountMemo: {
   ownRecordPosterior: boolean;
   /** omahaRiverFreqIsRecencyBlended */
   riverFreqRecency: boolean;
+  /** omahaTournamentFacingBetPriceReadsTheBettor */
+  tournamentBettorRead: boolean;
   /** omahaDeepTurnRealizationIsDynamic */
   deepTurnRealization: boolean;
   /** omahaTurnCallAgainstAnAllInIsFinal */
@@ -23580,6 +23614,12 @@ function omahaLateFlattenedCallIsPricedRule(
             { action: 'fold' },
             afterBoat
           );
+        if (ev.tournamentBettorRead?.changed)
+          noteDecisionRuleReceipt(
+            'omaha_tournament_bettor_read_changed',
+            { action: 'fold' },
+            afterBoat
+          );
         if (ev.riverMuckedRecord?.changed)
           noteDecisionRuleReceipt(
             'omaha_river_mucked_bets_record_changed',
@@ -23598,6 +23638,8 @@ function omahaLateFlattenedCallIsPricedRule(
         noteDecisionRuleReceipt('omaha_own_record_recency_changed', afterBoat, folded);
       if (ev.riverFreqRecency?.changed)
         noteDecisionRuleReceipt('omaha_river_freq_recency_changed', afterBoat, folded);
+      if (ev.tournamentBettorRead?.changed)
+        noteDecisionRuleReceipt('omaha_tournament_bettor_read_changed', afterBoat, folded);
       if (ev.riverMuckedRecord?.changed)
         noteDecisionRuleReceipt('omaha_river_mucked_bets_record_changed', afterBoat, folded);
     }
@@ -23672,6 +23714,57 @@ function omahaObservedManiacBetScaleOf(
     }
     return scaled.scale;
   } catch {
+    return null;
+  }
+}
+
+/**
+ * omahaTournamentFacingBetPriceReadsTheBettor (default off): the value region and non-value share of a BIG wager
+ * (over OMAHA_BIG_BET_POT_SHARE of the pot, or all in) for THIS bettor, from his public record in the decision's HUD
+ * packet (HorseOmahaTournamentBettorRead.ts). Null when the wager is not big, no packet carries him or his record
+ * says nothing: the price then stands as it was. Reads no identity and no card. An error is reported, never silent.
+ */
+function omahaTournamentBettorReadFor(
+  spot: NonNullable<ReturnType<typeof omahaFacingBetEvSpot>>,
+  player: SeatPlayer,
+  gs: HorseGameStateV2
+): OmahaTournamentBettorRead | null {
+  try {
+    const variant = String(gs.gameVariant ?? '').toLowerCase();
+    if (variant !== 'plo4' && variant !== 'plo5') return null;
+    const bettor = (gs.players ?? []).find((p) => p.seat === spot.bettorSeat);
+    if (!bettor || !bettor.user_id) return null;
+    const onStreet = (gs.actionHistory ?? []).filter((a) => String(a.stage) === spot.street);
+    let lastOfBettor: string | null = null;
+    for (const a of onStreet) if (a.seat === spot.bettorSeat) lastOfBettor = String(a.action);
+    if (!(spot.potFrac > OMAHA_BIG_BET_POT_SHARE) && lastOfBettor !== 'all_in') return null;
+    // (a) the first wager of the street: his rate of it beside people's measured rate; a raise has none
+    let rate = { n: 0, hits: 0, k: 0, people: null as number | null };
+    if (!spot.isRaise) {
+      const wagers = observedManiacWagersOf(gs.actionHistory ?? [], spot.bettorSeat, spot.street);
+      const w = wagers[wagers.length - 1];
+      if (w && w.street === spot.street) {
+        const { stat, people } = observedManiacStatOf(variant, w);
+        const r = hudStat(bettor.user_id, variant, stat, people, false, true);
+        rate = { n: r.n, hits: r.hits, k: r.k, people };
+      }
+    }
+    // (b) what he showed after his bets of this street beside people's measured strong share
+    const peopleStrong = observedManiacPeopleStrong(variant, spot.street);
+    const sd = hudStat(
+      bettor.user_id,
+      variant,
+      `sd.strong.${spot.street[0]}`,
+      peopleStrong,
+      false,
+      true
+    );
+    return omahaTournamentBettorRead(spot, {
+      rate,
+      shown: { n: sd.n, strong: sd.hits, people: peopleStrong },
+    });
+  } catch (error) {
+    reportError(error, 'HorseLogic.omahaTournamentFacingBetPriceReadsTheBettor');
     return null;
   }
 }
@@ -23783,6 +23876,12 @@ function omahaFacingBetEvCount(
     opts.omahaRiverFreqIsRecencyBlended === true &&
     opts.omahaFacingBetPriorIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
+    ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
+  // omahaTournamentFacingBetPriceReadsTheBettor (default off): PLO4/PLO5 TOURNAMENTS, heads-up pots, big wagers: the
+  // value region and non-value share are this bettor's (HorseOmahaTournamentBettorRead.ts)
+  const tournamentBettorRead =
+    opts.omahaTournamentFacingBetPriceReadsTheBettor === true &&
+    isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaRiverCheckedTurnBetReadsHisLineFrequency (default off): his checked-turn river line record inside #12116's price
   const riverLineFreq =
@@ -23899,6 +23998,7 @@ function omahaFacingBetEvCount(
     memo.ownRecordBothWays === ownRecordBothWays &&
     memo.ownRecordPosterior === ownRecordPosterior &&
     memo.riverFreqRecency === riverFreqRecency &&
+    memo.tournamentBettorRead === tournamentBettorRead &&
     memo.deepTurnRealization === deepTurnRealizationOn &&
     memo.allInFinal === allInFinal &&
     memo.hudRecencyBlend === hudRecencyBlend &&
@@ -24708,6 +24808,25 @@ function omahaFacingBetEvCount(
           let riverFreqRecencyAnswer: { changed: boolean; offCall: boolean } | null = null;
           let deepTurnRealizationAnswer: { changed: boolean; offCall: boolean } | null = null;
           let verdict = verdictOf(spot, read);
+          // omahaTournamentFacingBetPriceReadsTheBettor (default off): a big wager heads-up in a tournament is priced
+          // with THIS bettor's value region and non-value share (how often he bets when he can, what he showed after
+          // big bets). Both ways: the call can become a fold and the fold a call. No record of him: nothing moves.
+          let tournamentBettorReadAnswer: { changed: boolean; offCall: boolean } | null = null;
+          if (tournamentBettorRead && verdict && spot.callers + spot.allIns + spot.behind === 0) {
+            const moved = omahaTournamentBettorReadFor(spot, player, gs);
+            if (moved) {
+              const offCall = verdict.call;
+              const withRead = verdictOf(
+                { ...spot, valueShare: moved.valueShare },
+                { ...(read ?? OMAHA_EV_UNKNOWN_READ), pricedShare: moved.bluffShare }
+              );
+              if (withRead) {
+                if (telemetryOn(opts)) noteFire('omaha_tournament_bettor_read_seen');
+                verdict = withRead;
+                tournamentBettorReadAnswer = { changed: withRead.call !== offCall, offCall };
+              }
+            }
+          }
           // omahaPeoplePriorTurnCallIsPricedOverTwoStreets (default off): a heads-up turn call with chips behind that
           // the people-measured share ADDS (the reads before that share fold) is kept only where the same share's
           // verdict still calls with the call's realization read river by river from the hand's own exact counts
@@ -25058,6 +25177,8 @@ function omahaFacingBetEvCount(
           if (answer && riverFreqCalled) answer = { ...answer, riverFreqCalled: true };
           if (answer && riverFreqRecencyAnswer)
             answer = { ...answer, riverFreqRecency: riverFreqRecencyAnswer };
+          if (answer && tournamentBettorReadAnswer)
+            answer = { ...answer, tournamentBettorRead: tournamentBettorReadAnswer };
           if (answer && allInFinalAnswer) answer = { ...answer, allInFinal: allInFinalAnswer };
           if (answer && deepTurnRealizationAnswer)
             answer = { ...answer, deepTurnRealization: deepTurnRealizationAnswer };
@@ -25350,6 +25471,7 @@ function omahaFacingBetEvCount(
     ownRecordBothWays,
     ownRecordPosterior,
     riverFreqRecency,
+    tournamentBettorRead,
     deepTurnRealization: deepTurnRealizationOn,
     allInFinal,
     hudRecencyBlend,
@@ -28260,6 +28382,15 @@ function holdemHeadsUpOpenNotRaisedSmallScope(
     scenarios: [{ probability: 1, equity, winnable: raiseTo + inPlay + dead }],
   });
   return price !== null && price.verdict === 'fold';
+}
+
+/** What replaces the Horse's small raise at that node: a standing raise only; every other answer is handed back. */
+function holdemHeadsUpOpenGivesWay(
+  decision: HorseDecision,
+  selected: HorseDecision
+): HorseDecision {
+  if (decision.action !== 'raise') return decision;
+  return selected;
 }
 
 /** Own chips in this hand (dead ante excluded) as a share of the chips the Horse started the hand with. */
@@ -33848,8 +33979,6 @@ export class HorseLogic {
     // MTTCOST15 (2026-12-05): what the tournament nodes cost the shared ICM clock-population cache, per decision:
     // one count per build, hit and eviction they caused (read before the utility, after the continuation).
     const icmCacheBefore = tele && isTournamentMode(gs) ? icmEstimatorCacheStats() : null;
-    const beforeArbitration = decision;
-    let huOpenGaveWay = false;
     const arbitration = graph.run('tournament_utility', decision, () => {
       let phase8UtilityInput: TournamentUtilityInput | null = null;
       let phase8ReuseUtility: TournamentContinuationRunner | undefined;
@@ -34049,7 +34178,6 @@ export class HorseLogic {
                 if (tele) noteFire('holdem_tourney_short_stack_bounty_reversal_refused_seen');
               } else {
                 if (evaluation.firstInSmallRaiseGaveWayTo !== undefined) {
-                  huOpenGaveWay = true;
                   if (tele) {
                     // each receipt by its literal key: HorseDataLedger.test.ts finds a fired receipt by its literal
                     if (evaluation.firstInSmallRaiseGaveWayTo === 'all_in') {
@@ -34076,7 +34204,14 @@ export class HorseLogic {
                     }
                   }
                 }
-                decision = { ...selected, tournamentUtility: result.ledger };
+                // the decision record names the step where the small raise gave way
+                const given =
+                  evaluation.firstInSmallRaiseGaveWayTo === undefined
+                    ? selected
+                    : namedStep('holdem_tournament_hu_open_not_raised_small', decision, (stepIn) =>
+                        holdemHeadsUpOpenGivesWay(stepIn, selected)
+                      );
+                decision = { ...given, tournamentUtility: result.ledger };
                 if (tele) {
                   noteFire('phase7_tournament_utility');
                   if (phase8UtilityInput.stackScaledMargin === true) {
@@ -34139,9 +34274,6 @@ export class HorseLogic {
       return { decision, phase8UtilityInput, phase8ReuseUtility };
     });
     decision = arbitration.decision;
-    // the decision record names the step that replaced the reference's small raise
-    if (huOpenGaveWay)
-      namedStep('holdem_tournament_hu_open_not_raised_small', beforeArbitration, () => decision);
     const { phase8UtilityInput, phase8ReuseUtility } = arbitration;
     decision = graph.run('tournament_continuation', decision, () => {
       if (opts.phase8PolicyFamily === 'catastrophe_guard_v1') {
@@ -51318,19 +51450,53 @@ export class HorseLogic {
           toCall,
           stack,
         });
-      const required = tokenPriced
+      // HOLD'EM TOKEN PRICE (2026-12-28, hands 63180607 and 63209247; HorseTokenCallPrice.ts): No-Limit Hold'em had no
+      // token-price rule, so a call of a fraction of one percent carried the whole stack-off premium (the flat 0.02,
+      // commit20, scare21, the V61/V63/V66/V67/V87 shades). The same curve and the same line, the survival share
+      // whole. Not at the style commitment node: there the price is the whole matched exposure, not this call.
+      const tokenPricedHoldem =
+        !tokenPriced &&
+        !tokenPricedTournament &&
+        styleCommitPrice === 0 &&
+        tokenCallPriceAppliesInHoldem({
+          enabled: opts.tokenCallPrice !== false,
+          isHoldem:
+            gs.gameVariant === 'nlh' &&
+            !vi.isOmaha &&
+            !vi.isShortDeck &&
+            !vi.isFixedLimit &&
+            vi.holeCount === 2 &&
+            player.cards.length === 2,
+          tournament: isTournamentMode(gs),
+          multiBoard: multiBoard36,
+          bombPot: gs.bombPot === true,
+          potOdds,
+          toCall,
+          stack,
+        });
+      const requiredForCall = tokenPriced
         ? tokenCallRequiredEquity(potOdds, requiredAtFullPremium)
-        : tokenPricedTournament
+        : tokenPricedTournament || tokenPricedHoldem
           ? tokenCallRequiredEquity(
               potOdds,
               requiredAtFullPremium,
-              Math.min(commit20, Math.max(0, risk) * 0.5)
+              Math.min(commit20, Math.max(0, risk) * 0.5),
+              // THE FOLD KEEPS UNDER ONE BIG BLIND (2026-12-28, hand 63633494): in a tournament an all-in call
+              // from a stack under the big blind is charged the price and the survival share only, and only
+              // where no ladder is at stake (two left, or no pay jump live; never a satellite).
+              isTournamentMode(gs) &&
+                tokenCallFoldKeepsUnderABigBlind(toCall, stack, gs.bigBlind) &&
+                tokenCallNoLadderAtStake(gs)
             )
           : requiredAtFullPremium;
-      noteDecisionPrice(potOdds, eq15, required);
+      // FOLD TO CALL ONLY in Hold'em: `required`, the bar every wager of this branch reads (the style commitment
+      // wager, the jam), stays the full bar there; only the calls below read the shrunk bar (requiredForCall), so
+      // the rule can turn a fold into a call and nothing else. Outside Hold'em the two are the same number.
+      const required = tokenPricedHoldem ? requiredAtFullPremium : requiredForCall;
+      noteDecisionPrice(potOdds, eq15, requiredForCall);
       // Counted where the bar actually moved, so the rule is visible live.
       if (
-        (tokenPriced || tokenPricedTournament) &&
+        (tokenPriced || tokenPricedTournament || tokenPricedHoldem) &&
         toCall > 0 &&
         potOdds < TOKEN_CALL_PRICE &&
         telemetryOn(opts)
@@ -51380,7 +51546,7 @@ export class HorseLogic {
       // the river twin, and V87 extends the same call-or-fold discipline to
       // vulnerable non-nut Omaha bet-then-raised hands.
       if (v66Class || v67Class || v87OmahaBetRaised) {
-        if (eq15 >= required || solverCall32)
+        if (eq15 >= requiredForCall || solverCall32)
           return decidedAt('f.committed_bet_raised_call', {
             action: 'call',
             amount: toCall,
@@ -51454,7 +51620,7 @@ export class HorseLogic {
       }
       // V34: a solver-approved draw call is honored here too — the committed
       // bar must never fold a hand the solver's own range priced as a call.
-      if (eq15 >= required || solverCall32)
+      if (eq15 >= requiredForCall || solverCall32)
         return decidedAt('f.committed_price_call', {
           action: 'call',
           amount: toCall,
@@ -53694,31 +53860,53 @@ export class HorseLogic {
           : {}),
       });
     }
-    // RECORD ONLY: the comparison below, as it reads it (the shades come off the equity).
-    noteDecisionPrice(
+    // V65 / V66 / V68: each shade comes off the equity, not onto the bar, so the same line that always decided this
+    // call still decides it; the three are exclusive by their gates.
+    const judgedAtPrice =
+      eq15 +
+      impliedBonus68 -
+      (shade65 + extra87Turn) -
+      shade66 -
+      shade68 -
+      shadeDeep86 -
+      shade87Omaha;
+    const priceShades = shade65 + extra87Turn + shade66 + shade68 + shadeDeep86 + shade87Omaha;
+    const priceBar = potOdds + 0.03 * respect + sizingPenalty + posEdge + dominationPenaltyCall;
+    // HOLD'EM TOKEN PRICE (2026-12-28; HorseTokenCallPrice.ts): the plain price bar stacks the same kind of premiums
+    // on a token price (the respect margin, the sizing and position terms, and the shades that come off the
+    // equity). In Hold'em, on a call that is a token of the pot and of the stack, all of them shrink with the price
+    // on the one curve. This exit is a call or nothing, so it can only turn a fold into a call.
+    const tokenPricedHoldemPrice = tokenCallPriceAppliesInHoldem({
+      enabled: opts.tokenCallPrice !== false,
+      isHoldem:
+        gs.gameVariant === 'nlh' &&
+        !vi.isOmaha &&
+        !vi.isShortDeck &&
+        !vi.isFixedLimit &&
+        vi.holeCount === 2 &&
+        player.cards.length === 2,
+      tournament: isTournamentMode(gs),
+      multiBoard: multiBoard36,
+      bombPot: gs.bombPot === true,
       potOdds,
-      eq15 +
-        impliedBonus68 -
-        (shade65 + extra87Turn) -
-        shade66 -
-        shade68 -
-        shadeDeep86 -
-        shade87Omaha,
-      potOdds + 0.03 * respect + sizingPenalty + posEdge + dominationPenaltyCall
-    );
-    if (
-      // V65 / V66 / V68: each shade comes off the equity, not onto the bar,
-      // so the same line that always decided this call still decides it;
-      // the three are exclusive by their gates.
-      eq15 +
-        impliedBonus68 -
-        (shade65 + extra87Turn) -
-        shade66 -
-        shade68 -
-        shadeDeep86 -
-        shade87Omaha >=
-      potOdds + 0.03 * respect + sizingPenalty + posEdge + dominationPenaltyCall
-    ) {
+      toCall,
+      stack,
+    });
+    const tokenPriceBar = tokenPricedHoldemPrice
+      ? tokenCallRequiredEquity(potOdds, priceBar + priceShades)
+      : priceBar + priceShades;
+    const clearsTokenPriceBar =
+      tokenPricedHoldemPrice &&
+      tokenPriceBar < priceBar + priceShades &&
+      eq15 + impliedBonus68 >= tokenPriceBar;
+    // RECORD ONLY: the comparison below, as it reads it (the shades come off the equity; on a token price the
+    // whole premium is on the bar).
+    if (clearsTokenPriceBar && !(judgedAtPrice >= priceBar))
+      noteDecisionPrice(potOdds, eq15 + impliedBonus68, tokenPriceBar);
+    else noteDecisionPrice(potOdds, judgedAtPrice, priceBar);
+    if (clearsTokenPriceBar && !(judgedAtPrice >= priceBar) && tele15)
+      noteFire('token_call_price_scaled');
+    if (judgedAtPrice >= priceBar || clearsTokenPriceBar) {
       return decidedAt('f.price_call', { action: 'call', amount: toCall, thinkTime: 0 });
     }
 

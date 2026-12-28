@@ -23,7 +23,7 @@ PLO4, PLO5 and PLO6 tournaments, preflop, inside the commitment zone, the Horse 
 
 It stands aside (the bar decides as before) in Omaha Hi-Lo, bomb pots, All-In-Or-Fold tables, multiway pots, satellites (a satellite pays seats; the price is in chips), where more than one pot can still go in after the call, that is the smaller of the two stacks left after it is greater than the pot after it (on real cards the priced answers lost there), and where the Horse has not raised. Cash games never enter the zone. The opening raise is not changed.
 
-Receipts: `omaha_commit_zone_reraise_priced_seen` (occurrence counter), `omaha_commit_zone_reraise_priced_changed` (per hand, the change).
+Receipts: `omaha_commit_zone_reraise_priced_seen` (occurrence counter), `omaha_commit_zone_reraise_priced_changed` (per hand, the change). `omaha_commit_zone_reraise_price_error`: an engine error inside the price (also reported under the rule's name); any count above 0 is the rollback rule P3 (d). It also stands aside where the event's kind is not known (no tournament context, a context that is not complete, a recorded stage that was not captured, no stated satellite flag).
 
 ## Prior anchor
 
