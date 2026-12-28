@@ -28,6 +28,7 @@
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import type { Phase6ReferenceObservation } from './HorsePhase6Attribution.js';
+import { tournamentContextRefusesItself } from './HorseTournamentPreflop.js';
 import { noteFire } from './BrainTelemetry.js';
 import {
   noteBigBlindCallShareReplicatedChange,
@@ -567,8 +568,7 @@ function bigBlindCallAnswer(
   shareReplicated = false
 ): HorseDecision | null {
   const t = gs.tournament;
-  if (!t || (t.schemaVersion === 1 && t.contextStatus !== 'complete') || t.satellite === true)
-    return null;
+  if (!t || tournamentContextRefusesItself(t) || t.satellite === true) return null;
   // Literal keys: the ledger contract finds each receipt by its noteFire call.
   if (t.nearBubble === true) {
     if (tele) noteFire('holdem_tournament_big_blind_call_bubble_stand_down_seen');

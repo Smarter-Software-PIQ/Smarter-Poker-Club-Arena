@@ -1273,6 +1273,7 @@ import {
 } from './HorseOmahaMultiwayPricedInTournaments.js';
 import {
   classifyTournamentPreflopBranch,
+  tournamentContextRefusesItself,
   tournamentMZone,
   tournamentNextLevelProjectionApplies,
   tournamentPositionForSeat,
@@ -3318,7 +3319,7 @@ function trustedTournamentContext(
   gs: HorseGameStateV2
 ): NonNullable<HorseGameStateV2['tournament']> | undefined {
   const t = gs.tournament;
-  if (t?.schemaVersion === 1 && t.contextStatus !== 'complete') return undefined;
+  if (t && tournamentContextRefusesItself(t)) return undefined;
   return t;
 }
 
