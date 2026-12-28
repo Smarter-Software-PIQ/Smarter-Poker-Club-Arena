@@ -88,13 +88,9 @@ describe('Kings Club weekly and referral player rakeback is granted as promo chi
       .split('REVOKE ALL ON FUNCTION public.fn_ca_promo_emit_notice(')[0];
     expect(emitBody).toContain("'Weekly Rakeback'");
     expect(emitBody).toContain("'Referral Rakeback'");
-
-    const grantNoticeBody = hardeningSql
-      .split('CREATE OR REPLACE FUNCTION public.fn_ca_promo_grant_notice()')[1]
-      .split('REVOKE ALL ON FUNCTION public.fn_ca_promo_grant_notice()')[0];
-    expect(grantNoticeBody).toContain('NEW.amount < 1');
-    expect(grantNoticeBody).toContain("'weekly_rakeback:%'");
-    expect(grantNoticeBody).toContain("'referral_rakeback:%'");
+    expect(emitBody).toContain('p_principal < 1');
+    expect(emitBody).toContain("'weekly_rakeback:%'");
+    expect(emitBody).toContain("'referral_rakeback:%'");
 
     const leakBody = hardeningSql
       .split('CREATE OR REPLACE FUNCTION public.fn_ca_promo_untracked_leak_check(')[1]

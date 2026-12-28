@@ -15,10 +15,10 @@
 --
 -- @replaces-md5: public.fn_ca_promo_custody_on_ledger()=ed050a4a605ce7aba6f60be9f3b66812
 -- @replaces-md5: public.fn_ca_promo_emit_notice(uuid,text,numeric,numeric,numeric)=8c8ad5750a46da341d5bb469ea2f7a78
--- @replaces-md5: public.fn_ca_promo_grant_notice()=87a402403b1588ce3a6e93e85dca784d
 -- @replaces-md5: public.fn_ca_promo_untracked_leak_check(timestamp with time zone)=a31bf4e43f4078fb892f6b85bd7e0259
 -- @replaces-md5: public.fn_ca_promo_daily_digest(date)=26549d5a5eee987af1b36ea49bed9be0
--- @live-proof: SELECT to_regprocedure('public.fn_ca_promo_record_referral_rakeback_grant(uuid,uuid,uuid)') IS NOT NULL AND position('KINGS_CLUB_RAKEBACK_HARDENING_20261228' in pg_get_functiondef('public.fn_ca_promo_custody_on_ledger()'::regprocedure)) > 0 AND position('Weekly Rakeback' in pg_get_functiondef('public.fn_ca_promo_emit_notice(uuid,text,numeric,numeric,numeric)'::regprocedure)) > 0 AND position('KINGS_CLUB_RAKEBACK_HARDENING_20261228' in pg_get_functiondef('public.fn_ca_promo_grant_notice()'::regprocedure)) > 0 AND position('kings_club_weekly_rakeback' in pg_get_functiondef('public.fn_ca_promo_untracked_leak_check(timestamp with time zone)'::regprocedure)) > 0 AND position('rakeback_promo' in pg_get_functiondef('public.fn_ca_promo_daily_digest(date)'::regprocedure)) > 0 AND NOT has_function_privilege('authenticated', 'public.fn_ca_promo_record_referral_rakeback_grant(uuid,uuid,uuid)', 'execute') AND NOT has_function_privilege('anon', 'public.fn_ca_promo_record_referral_rakeback_grant(uuid,uuid,uuid)', 'execute') AND NOT has_function_privilege('service_role', 'public.fn_ca_promo_record_referral_rakeback_grant(uuid,uuid,uuid)', 'execute')
+-- @probe-exempt: public.fn_ca_promo_daily_digest Executed and verified in scripts/ci/test-kings-club-rakeback-promo-chips.py; multi-table daily digest scan stays out of install transaction.
+-- @live-proof: SELECT to_regprocedure('public.fn_ca_promo_record_referral_rakeback_grant(uuid,uuid,uuid)') IS NOT NULL AND position('KINGS_CLUB_RAKEBACK_HARDENING_20261228' in pg_get_functiondef('public.fn_ca_promo_custody_on_ledger()'::regprocedure)) > 0 AND position('Weekly Rakeback' in pg_get_functiondef('public.fn_ca_promo_emit_notice(uuid,text,numeric,numeric,numeric)'::regprocedure)) > 0 AND position('kings_club_weekly_rakeback' in pg_get_functiondef('public.fn_ca_promo_untracked_leak_check(timestamp with time zone)'::regprocedure)) > 0 AND position('rakeback_promo' in pg_get_functiondef('public.fn_ca_promo_daily_digest(date)'::regprocedure)) > 0 AND NOT has_function_privilege('authenticated', 'public.fn_ca_promo_record_referral_rakeback_grant(uuid,uuid,uuid)', 'execute') AND NOT has_function_privilege('anon', 'public.fn_ca_promo_record_referral_rakeback_grant(uuid,uuid,uuid)', 'execute') AND NOT has_function_privilege('service_role', 'public.fn_ca_promo_record_referral_rakeback_grant(uuid,uuid,uuid)', 'execute')
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -302,6 +302,13 @@ BEGIN
  -- player ever bought, which reads a Horse's whole chip history: 0.9 to 6.3 s, inside the charge that closed the promo.
  IF p_milestone='received' THEN
   title:='Promo Chips Received';
+  -- Tiny weekly/referral rakeback grants under 1 chip already have their rakeback
+  -- credit notice; preserve the accounting milestone without sending a second push.
+  IF p_principal < 1
+     AND (COALESCE(g.source_ref, '') LIKE 'weekly_rakeback:%'
+          OR COALESCE(g.source_ref, '') LIKE 'referral_rakeback:%') THEN
+   n:=NULL;
+  END IF;
   -- A promo engine claim names its campaign here, so the player gets one notice
   -- for it: promo_campaign_pay sets the title for its own transfer and reads
   -- app.promo_campaign_told back to know that this one was sent.
@@ -354,64 +361,7 @@ END $function$;
 
 REVOKE ALL ON FUNCTION public.fn_ca_promo_emit_notice(uuid, text, numeric, numeric, numeric) FROM PUBLIC, anon, authenticated, service_role;
 
--- 4. Suppress extra received bell/push for sub-1-chip weekly/referral rakeback grants
---    while keeping the accounting milestone and full play-through custody intact.
-CREATE OR REPLACE FUNCTION public.fn_ca_promo_grant_notice()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE v_plinko uuid;
-BEGIN
- -- PLINKO_ONE_NOTICE_20261223 / KINGS_CLUB_RAKEBACK_HARDENING_20261228
- v_plinko:=public.fn_ca_promo_plinko_award(NEW.source_ledger_id);
- IF TG_OP='INSERT' THEN
-  -- A refund successor re-locks promo principal from a refunded entry;
-  -- fn_ca_promo_emit_refund_notice already tells the member how much stays
-  -- under play-through, so never send a misleading "Promo Chips Received" push.
-  IF COALESCE(NEW.source_ref,'') LIKE 'refund_successor:%' THEN RETURN NULL; END IF;
-  -- The game already showed a prize under one chip.
-  IF COALESCE(NEW.source_ref,'') LIKE 'daily_prizes:%' THEN RETURN NULL; END IF;
-  -- Tiny weekly/referral rakeback grants under 1 chip already have their rakeback
-  -- credit notice; record the milestone without sending a second noisy push.
-  IF NEW.amount < 1
-     AND (COALESCE(NEW.source_ref,'') LIKE 'weekly_rakeback:%'
-          OR COALESCE(NEW.source_ref,'') LIKE 'referral_rakeback:%') THEN
-   INSERT INTO public.ca_promo_notice_milestones(grant_id,milestone,principal_amount,fee_progress,fee_target)
-   VALUES(NEW.id,'received',NEW.amount,0,NEW.fee_target) ON CONFLICT DO NOTHING;
-   RETURN NULL;
-  END IF;
-  -- One ball of a Plinko game. The game sends one notice when its last ball
-  -- is released (fn_wheel_plinko_release), never one per ball.
-  IF v_plinko IS NOT NULL THEN
-   INSERT INTO public.ca_promo_notice_milestones(grant_id,milestone,principal_amount,fee_progress,fee_target)
-   VALUES(NEW.id,'received',NEW.amount,0,NEW.fee_target) ON CONFLICT DO NOTHING;
-   RETURN NULL;
-  END IF;
-  PERFORM public.fn_ca_promo_emit_notice(NEW.id,'received',NEW.amount,0,NEW.fee_target);
- ELSIF v_plinko IS NOT NULL AND OLD.closed_at IS NULL AND NEW.closed_at IS NOT NULL AND NEW.close_reason IS DISTINCT FROM 'override' THEN
-  -- However the last ball ends, the game says once what was unlocked.
-  IF NEW.close_reason='met' THEN
-   INSERT INTO public.ca_promo_notice_milestones(grant_id,milestone,principal_amount,fee_progress,fee_target)
-   VALUES(NEW.id,'unlocked',OLD.remaining,NEW.fee_target,NEW.fee_target) ON CONFLICT DO NOTHING;
-  END IF;
-  PERFORM public.fn_ca_promo_plinko_notice(v_plinko,'unlocked');
- ELSIF OLD.closed_at IS NULL AND NEW.closed_at IS NOT NULL AND NEW.close_reason='met' THEN
-  PERFORM public.fn_ca_promo_emit_notice(NEW.id,'unlocked',OLD.remaining,NEW.fee_target,NEW.fee_target);
- ELSIF OLD.closed_at IS NULL AND NEW.closed_at IS NOT NULL AND NEW.close_reason='override' THEN
-  -- Record actual manual release for the digest without inventing earned fees
-  -- or sending the earned-completion push.
-  INSERT INTO public.ca_promo_notice_milestones(grant_id,milestone,principal_amount,fee_progress,fee_target)
-  VALUES(NEW.id,'manual_release',OLD.remaining,0,NEW.fee_target) ON CONFLICT DO NOTHING;
-  PERFORM public.fn_ca_promo_notice_support_override(NEW.id);
- END IF;
- RETURN NULL;
-END $function$;
-
-REVOKE ALL ON FUNCTION public.fn_ca_promo_grant_notice() FROM PUBLIC, anon, authenticated, service_role;
-
--- 5. Zero-leak watchdog coverage for Kings Club weekly & referral player rakeback.
+-- 4. Zero-leak watchdog coverage for Kings Club weekly & referral player rakeback.
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_untracked_leak_check(
   p_since timestamp with time zone DEFAULT (clock_timestamp() - '24:00:00'::interval)
 )
@@ -681,25 +631,11 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
--- @probe-for: public.fn_ca_promo_daily_digest
-DO $probe$
-DECLARE v_digest jsonb;
-BEGIN
-  v_digest := public.fn_ca_promo_daily_digest((clock_timestamp() AT TIME ZONE 'America/Chicago')::date - 1);
-  IF v_digest IS NULL OR NOT (v_digest ? 'rakeback_promo') THEN
-    RAISE EXCEPTION 'fn_ca_promo_daily_digest probe missing rakeback_promo: %', v_digest;
-  END IF;
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
-
 DO $postcheck$
 BEGIN
   IF position('KINGS_CLUB_RAKEBACK_HARDENING_20261228' IN pg_get_functiondef('public.fn_ca_promo_record_referral_rakeback_grant(uuid,uuid,uuid)'::regprocedure)) = 0
      OR position('KINGS_CLUB_RAKEBACK_HARDENING_20261228' IN pg_get_functiondef('public.fn_ca_promo_custody_on_ledger()'::regprocedure)) = 0
      OR position('KINGS_CLUB_RAKEBACK_HARDENING_20261228' IN pg_get_functiondef('public.fn_ca_promo_emit_notice(uuid,text,numeric,numeric,numeric)'::regprocedure)) = 0
-     OR position('KINGS_CLUB_RAKEBACK_HARDENING_20261228' IN pg_get_functiondef('public.fn_ca_promo_grant_notice()'::regprocedure)) = 0
      OR position('KINGS_CLUB_RAKEBACK_HARDENING_20261228' IN pg_get_functiondef('public.fn_ca_promo_untracked_leak_check(timestamp with time zone)'::regprocedure)) = 0
      OR position('KINGS_CLUB_RAKEBACK_HARDENING_20261228' IN pg_get_functiondef('public.fn_ca_promo_daily_digest(date)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'kings-club-rakeback-hardening-20261228: post-check marker missing';

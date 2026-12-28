@@ -214,6 +214,14 @@ def main() -> int:
               RETURNS text LANGUAGE sql AS $$
               SELECT 'You Received ' || trim_scale(p_principal)::text || ' Free Chips From ' || COALESCE(p_from, 'Your Club') || '.';
             $$;
+            CREATE FUNCTION public.fn_ca_promo_grant_notice() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+              IF TG_OP = 'INSERT' THEN
+                PERFORM public.fn_ca_promo_emit_notice(NEW.id, 'received', NEW.amount, 0, NEW.fee_target);
+              END IF;
+              RETURN NULL;
+            END;
+            $$;
             """
         )
 
@@ -359,7 +367,6 @@ def main() -> int:
             "SELECT to_regprocedure('public.fn_ca_promo_record_referral_rakeback_grant(uuid,uuid,uuid)') IS NOT NULL "
             "AND position('KINGS_CLUB_RAKEBACK_HARDENING_20261228' in pg_get_functiondef('public.fn_ca_promo_custody_on_ledger()'::regprocedure)) > 0 "
             "AND position('Weekly Rakeback' in pg_get_functiondef('public.fn_ca_promo_emit_notice(uuid,text,numeric,numeric,numeric)'::regprocedure)) > 0 "
-            "AND position('KINGS_CLUB_RAKEBACK_HARDENING_20261228' in pg_get_functiondef('public.fn_ca_promo_grant_notice()'::regprocedure)) > 0 "
             "AND position('kings_club_weekly_rakeback' in pg_get_functiondef('public.fn_ca_promo_untracked_leak_check(timestamp with time zone)'::regprocedure)) > 0 "
             "AND position('rakeback_promo' in pg_get_functiondef('public.fn_ca_promo_daily_digest(date)'::regprocedure)) > 0 "
             "AND NOT has_function_privilege('authenticated', 'public.fn_ca_promo_record_referral_rakeback_grant(uuid,uuid,uuid)', 'execute') "
