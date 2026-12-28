@@ -24,6 +24,7 @@
  * (The nightly verification runs in the engine: OpponentHudStore.reconcileDay, which compares each profile's day
  * list and day sum with hand_history, alerts on any difference and never writes a count.)
  * A stored row with more hands than the rebuild read is KEPT, always (OpponentHudBackfillPlan; no --force).
+ * A rebuild without --sections is REFUSED while any row it would replace holds hands filed by situation (2026-12-28).
  * Operators only. Never prints a card (there is none in the input).
  *
  * --merge-sections (2026-12-27, shared memory swarm): THE SAFE BACKFILL OF THE SHARED RECORD'S SECTIONS. It adds each
@@ -46,6 +47,7 @@ import { backfillPopulationRows } from '../src/engine/opponentHud/OpponentHudBac
 import {
   handIsOlderThanSections,
   planSectionsMergeRow,
+  storedRecordHandsFiled,
   storedSectionsSince,
   type SectionsMergeStoredRow,
   HUD_FAMILIES,
@@ -627,6 +629,7 @@ async function main(): Promise<void> {
     // A stored profile with MORE hands than this rebuild holds hands the rebuild did not read: it is KEPT, always
     // (OpponentHudBackfillPlan, decided on the actual retained rows; no override). Every other row is rebuilt.
     const storedHands = new Map<string, number>();
+    const storedWithSections = new Set<string>();
     for (const fam of FAMILIES) {
       const users = [...profiles.values()].filter((p) => p.family === fam).map((p) => p.user);
       for (let i = 0; i < users.length; i += 50) {
@@ -637,7 +640,7 @@ async function main(): Promise<void> {
               p_family: fam,
             });
             if (error) throw new Error(`read failed: ${error.message}`);
-            return (data ?? []) as { user_id: string; hands: number }[];
+            return (data ?? []) as { user_id: string; hands: number; profile?: unknown }[];
           },
           {
             onRetry: ({ attempt, delayMs, message }) =>
@@ -646,7 +649,10 @@ async function main(): Promise<void> {
               ),
           }
         );
-        for (const r of rowsRead) storedHands.set(`${fam}|${r.user_id}`, Number(r.hands));
+        for (const r of rowsRead) {
+          storedHands.set(`${fam}|${r.user_id}`, Number(r.hands));
+          if (storedRecordHandsFiled(r.profile) > 0) storedWithSections.add(`${fam}|${r.user_id}`);
+        }
       }
     }
     const plan = planOpponentHudBackfill({
@@ -655,6 +661,8 @@ async function main(): Promise<void> {
       sinceMs: Date.parse(since ?? ''),
       firstRetainedMs,
       forceRequested: flag('--force'),
+      storedWithSections,
+      rebuildsSections: SECTIONS,
     });
     if (!plan.ok) throw new Error(`refused: ${plan.refusal}`);
     const kept = plan.kept.length;

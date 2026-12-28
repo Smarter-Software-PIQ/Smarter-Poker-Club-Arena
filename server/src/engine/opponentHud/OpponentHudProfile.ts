@@ -1770,6 +1770,14 @@ export function storedSectionsSince(profile: unknown): number | null {
   return typeof since === 'number' && Number.isFinite(since) ? since : null;
 }
 
+/** Hands a STORED profile holds filed by situation (its sections' recent hands), 0 when it has none or they are not
+ *  valid: the store's daily read-back of what the database really keeps. */
+export function storedRecordHandsFiled(profile: unknown): number {
+  const orec = (profile as { orec?: unknown } | null | undefined)?.orec;
+  if (!validRecordSections(orec)) return 0;
+  return Object.values(orec.ctx).reduce((n, sec) => n + (sec?.ring.length ?? 0), 0);
+}
+
 /** Does this hand belong to the older set of a stored row with this mark (null: no mark, every hand is older)? */
 export const handIsOlderThanSections = (handAt: number, since: number | null): boolean =>
   since === null || handAt < since;

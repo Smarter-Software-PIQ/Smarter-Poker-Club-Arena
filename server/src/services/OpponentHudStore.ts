@@ -50,6 +50,7 @@ import {
   type HudReadFamily,
   type HudStreet,
   type OpponentHudProfile,
+  storedRecordHandsFiled,
 } from '../engine/opponentHud/OpponentHudProfile.js';
 import { validShownJams } from '../engine/opponentHud/ShownJamRecord.js';
 import type { ShownJamsField } from '../engine/opponentHud/ShownJamDecision.js';
@@ -263,10 +264,9 @@ export const HUD_OMAHA_CONSUMERS: readonly string[] = [
  * (measured Dec 27: 0 of 45 Omaha tournament first decisions carried it). EMPTY: no reader is registered yet (the
  * tournament price options are designed and not built); a reader adds its name here in its own change. While it is
  * empty nothing is attached and every snapshot is byte-identical.
- * OWED BY THE FIRST READER THAT ADDS ITS NAME (not proven here): the Omaha HUD readers that are ON in cash were
- * written when a tournament decision could never hold a packet. With the packet present in tournaments, each of them
- * must still answer "not a tournament" by its own test: the reader's change shows, by a replay of Omaha tournament
- * hands with its own switch at shadow, that no decision moves.
+ * WHAT A READER THAT ADDS ITS NAME BRINGS WITH IT: the packet then stands in front of every Omaha HUD reader that is on
+ * for cash. They stay silent in a tournament: aCashOmahaReaderIsSilentInATournament.law.test.ts, and 0 of 3,934
+ * recorded tournament decisions moved with all of them on and extreme packets (2026-12-28).
  */
 export const HUD_OMAHA_TOURNAMENT_CONSUMERS: readonly string[] = [];
 /**
@@ -289,15 +289,41 @@ export const HUD_SWITCHED_OFF = 'opponent hud switched off';
 /** where a nightly verification that could not complete stopped */
 export type HudReconcileFailureStage = 'hands_page' | 'page_limit' | 'compare';
 
-export type HudAlertName =
-  | 'OpponentHudLoadFailing'
-  | 'OpponentHudProfileLate'
-  | 'OpponentHudPersistFailing'
-  | 'OpponentHudDrift'
-  | 'OpponentHudSyncHeld'
-  | 'OpponentHudPlayerHudSaveFailing'
-  | 'OpponentRecordNotDelivered'
-  | 'OpponentRecordSectionsNotKept';
+/**
+ * Every alert this store can raise. Production Alerts files an alert by NAME (smarter_private.reliability_alert_classes):
+ * a name with no row there arrives unclassified. everyOpponentRecordAlertHasAClass.law.test.ts fails on a name here
+ * that no migration classifies, so a new alert brings its class with it.
+ */
+export const HUD_ALERT_NAMES = [
+  'OpponentHudLoadFailing',
+  'OpponentHudProfileLate',
+  'OpponentHudPersistFailing',
+  'OpponentHudDrift',
+  'OpponentHudSyncHeld',
+  'OpponentHudPlayerHudSaveFailing',
+  'OpponentRecordNotDelivered',
+  'OpponentRecordSectionsNotKept',
+  'OpponentRecordStoredEmpty',
+] as const;
+export type HudAlertName = (typeof HUD_ALERT_NAMES)[number];
+/** THE DAILY READ-BACK of stored rows (readBackStoredRecords): rows read per game, and the fewest that judge a game */
+export const RECORD_READBACK_ROWS = 20;
+export const RECORD_READBACK_MIN_ROWS = 5;
+/** the store has run this long before its saved rows are judged: hands applied, and more than one save cycle */
+export const RECORD_READBACK_WARMUP_MS = 2 * 3600_000;
+/** a game that could not be judged (too few saved rows, or a failed read) is asked again after this long */
+export const RECORD_READBACK_RETRY_MS = 3600_000;
+/** failed read-backs in a row before "the stored record could not be read back" is itself the alert */
+export const RECORD_READBACK_MAX_FAILURES = 3;
+/** What the last read-back of one game's stored rows found. */
+export interface RecordReadBack {
+  /** the Chicago day it judged */
+  day: string;
+  rows: number;
+  /** of those rows, the ones holding at least one hand filed by situation */
+  filed: number;
+  verdict: 'kept' | 'empty' | 'too_few_rows';
+}
 /** decisions of one game and format in one alert window before "none of them was handed the record" is an alert */
 export const MEMORY_DELIVERY_ALERT_MIN_DECISIONS = 30;
 /** player-hands applied in one alert window before "none of them was filed by situation" is an alert */
@@ -676,6 +702,9 @@ export class OpponentHudStore {
   private readonly memoryTotals = new Map<string, MemoryDeliveryCount>();
   private sectionsWindow = { applied: 0, filed: 0 };
   private readonly sectionsTotals = { applied: 0, filed: 0 };
+  /** player-hands applied per game since the store last started running (readBackStoredRecords) */
+  private readonly appliedByFamily = new Map<HudFamily, number>();
+  private runningSince: number | null = null;
   noteDecisionDelivery(
     family: HudFamily,
     mode: MemoryDeliveryMode,
@@ -790,6 +819,8 @@ export class OpponentHudStore {
       this.sixCardRecordState;
     if (next === this.armedState) return;
     this.armedState = next;
+    this.runningSince = next ? this.deps.now() : null;
+    this.appliedByFamily.clear();
     // the record is kept whenever the store runs, before the activation applies its first hand (see recordArmedState)
     setOpponentRecordSections(next);
     if (next) {
@@ -1546,6 +1577,7 @@ export class OpponentHudStore {
           this.sectionsWindow.filed += filed;
           this.sectionsTotals.applied += 1;
           this.sectionsTotals.filed += filed;
+          this.appliedByFamily.set(rec.family, (this.appliedByFamily.get(rec.family) ?? 0) + 1);
         } else if (why === 'stale') noteFire('opponent_hud_apply_stale');
       }
       noteFire('opponent_hud_hand_applied');
@@ -2060,6 +2092,7 @@ export class OpponentHudStore {
       bindToProcessRoot(() => {
         this.tickAlerts();
         void runInBackgroundDbLane('opponent_hud_store', () => this.maybeReconcile());
+        void runInBackgroundDbLane('opponent_hud_store', () => this.readBackStoredRecords());
       }),
       HUD_ALERT_WINDOW_MS
     );
@@ -2181,6 +2214,99 @@ export class OpponentHudStore {
       this.syncHold === 'catchup' ||
       this.gapCatchUp !== null
     );
+  }
+
+  private readonly readBacks = new Map<HudFamily, RecordReadBack>();
+  private readBackNextAt = Number.NEGATIVE_INFINITY;
+  private readBackFailures = 0;
+  private readingBack = false;
+  /** Operator / law snapshot: the last read-back of each game. */
+  recordReadBacks(): Record<string, RecordReadBack> {
+    return Object.fromEntries([...this.readBacks].map(([f, b]) => [f, { ...b }]));
+  }
+  /**
+   * THE DAILY READ-BACK (2026-12-28). On Dec 27 2026 the by-situation part was empty in all 3,957 stored rows, for
+   * three weeks, and nothing had ever read a stored row back: the nightly verification compares lifetime totals, which
+   * were right. Once a Chicago day, for every game the store keeps, a few rows this running store has saved are read
+   * from the DATABASE (never from memory) and must hold hands filed by situation. A row is saved only after a hand was
+   * applied to it, so every one of them should: OpponentRecordStoredEmpty is raised when fewer than half do, when a
+   * game whose hands are being applied has no saved row at all, or when the read itself keeps failing. A game with too
+   * few saved rows is not judged and is asked again an hour later: never reported as kept. Bounded (RECORD_READBACK_ROWS
+   * a game), writes nothing, never throws.
+   */
+  async readBackStoredRecords(): Promise<void> {
+    const now = this.deps.now();
+    if (!this.armedState || this.runningSince === null || this.readingBack) return;
+    if (now - this.runningSince < RECORD_READBACK_WARMUP_MS || now < this.readBackNextAt) return;
+    const day = hudDayOf(now);
+    const judged = (f: HudFamily): boolean => {
+      const b = this.readBacks.get(f);
+      return b?.day === day && b.verdict !== 'too_few_rows';
+    };
+    const due = HUD_STORE_FAMILIES.filter((f) => this.keeps(f) && !judged(f));
+    if (!due.length) return;
+    this.readingBack = true;
+    this.readBackNextAt = now + RECORD_READBACK_RETRY_MS;
+    // rows saved since this store started running, and at most a day old: an older row may predate the record
+    const since = new Date(Math.max(this.runningSince, now - 24 * 3600_000)).toISOString();
+    let failed = 0;
+    try {
+      for (const family of due) {
+        const ac = new AbortController();
+        const t = setTimeout(() => ac.abort(), HUD_DB_TIMEOUT_MS * 5);
+        (t as { unref?: () => void }).unref?.();
+        try {
+          // the population row ('*') and the sync point ('#sync') sort before every player
+          const got = await this.deps.recent(
+            family,
+            since,
+            null,
+            RECORD_READBACK_ROWS + 2,
+            ac.signal
+          );
+          const rows = got.filter((x) => x.family === family && UUIDISH.test(x.user_id));
+          const filed = rows.filter((x) => storedRecordHandsFiled(x.profile) > 0).length;
+          const applied = this.appliedByFamily.get(family) ?? 0;
+          const empty =
+            rows.length >= RECORD_READBACK_MIN_ROWS
+              ? filed * 2 < rows.length
+              : rows.length === 0 && applied >= RECORD_SECTIONS_ALERT_MIN_HANDS;
+          const verdict = empty
+            ? 'empty'
+            : rows.length >= RECORD_READBACK_MIN_ROWS
+              ? 'kept'
+              : 'too_few_rows';
+          // too few rows today says nothing about a game found empty before: that finding stands until it is judged
+          if (verdict !== 'too_few_rows' || this.readBacks.get(family)?.verdict !== 'empty')
+            this.readBacks.set(family, { day, rows: rows.length, filed, verdict });
+          noteFire(`opponent_record_read_back_${verdict}`);
+        } catch {
+          failed += 1;
+          noteFire('opponent_record_read_back_failed');
+        } finally {
+          clearTimeout(t);
+        }
+      }
+      this.readBackFailures = failed ? this.readBackFailures + 1 : 0;
+      const unread = this.readBackFailures >= RECORD_READBACK_MAX_FAILURES;
+      const bad = [...this.readBacks].filter(([, b]) => b.verdict === 'empty');
+      // a failed read alone neither raises nor resolves before the limit: the finding that stands is kept
+      if (failed && !unread && !bad.length) return;
+      this.setAlert(
+        'OpponentRecordStoredEmpty',
+        bad.length > 0 || unread,
+        [
+          ...bad.map(
+            ([f, b]) => `${f}: ${b.filed} of ${b.rows} stored rows hold hands by situation`
+          ),
+          ...(unread
+            ? [`stored rows could not be read back ${this.readBackFailures} times in a row`]
+            : []),
+        ].join('; ') || 'stored rows hold their hands by situation in every game judged'
+      );
+    } finally {
+      this.readingBack = false;
+    }
   }
 
   /** Once a day, from HUD_RECONCILE_HOUR:HUD_RECONCILE_MINUTE Chicago, reconcile the previous Chicago day. A day that

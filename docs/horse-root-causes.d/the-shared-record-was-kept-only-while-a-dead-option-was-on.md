@@ -8,6 +8,8 @@ guards:
     server/src/engine/opponentRecord/theMergeBackfillEqualsOneWriter.law.test.ts,
     server/src/services/aSixCardOmahaDecisionCarriesTheSharedRecord.law.test.ts,
     server/src/services/theRecordReachesEveryGameAndFormat.law.test.ts,
+    server/src/services/everyOpponentRecordAlertHasAClass.law.test.ts,
+    server/src/engine/aCashOmahaReaderIsSilentInATournament.law.test.ts,
   ]
 ---
 
@@ -35,4 +37,8 @@ guards:
   - the same law: the SAVED row of a player built from N accepted hands holds N hands filed by situation, in every game the store keeps;
   - live counts in the engine (`OpponentHudStore.deliveryCounts`, `sectionCounts`, `stats().withSections`; telemetry `opponent_memory_<asked|record|hud>_<game>_<format>`) and two alerts on the store's five-minute tick: `OpponentRecordSectionsNotKept` (50 or more player-hands applied and none filed) and `OpponentRecordNotDelivered` (a game and format whose reader is on asked 30 or more decisions and was handed none);
   - Omaha tournaments have their own reader list for the by-size packet (`HUD_OMAHA_TOURNAMENT_CONSUMERS`), empty until the first tournament price option is registered.
+  - THE DAILY READ-BACK, the monitor that was missing (`OpponentHudStore.readBackStoredRecords`): once a Chicago day a few rows of every game the store keeps are read from the database and must hold hands filed by situation; `OpponentRecordStoredEmpty` is raised when fewer than half do, when a game being played has no saved row, or when the read fails three times in a row. Too few rows is reported as not judged, never as kept;
+  - an operator rebuild of whole rows without their sections is refused while any row it would replace holds them (`planOpponentHudBackfill`);
+  - the store's alerts have a class in Production Alerts (migration 20261228070311), and a law fails on a new alert name without one;
+  - the Omaha readers built for cash are proven silent in tournaments before the packet reaches one: 0 of 3,934 recorded tournament decisions move with every one of them on and extreme packets on every opponent, against 272 and 218 of 697 cash decisions (the control), opponent memory on.
 - What this record does NOT claim: no Horse decision reads the record more widely than before. Delivery is behind the presence of a reader, and each reader is its own default-OFF option with its own test. The acceptance measure (first decisions, by game and format, record field `rk` against `kh`) is `scripts/ops/horse-first-decision-knowledge.mjs`.

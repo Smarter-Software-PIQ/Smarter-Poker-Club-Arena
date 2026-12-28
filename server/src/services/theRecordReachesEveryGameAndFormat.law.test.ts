@@ -13,13 +13,18 @@
  * list that is still empty, through the store's own setter), hands through opponentHudOnAcceptedHand, the packets
  * through opponentHudSnapshotField / opponentRecordSnapshotField, the saved row through the store's own persist.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  HUD_ALERT_WINDOW_MS,
   HUD_OMAHA_TOURNAMENT_CONSUMERS,
   MEMORY_DELIVERY_ALERT_MIN_DECISIONS,
   OPPONENT_MEMORY_DELIVERY,
   OPPONENT_RECORD_SIX_CARD_CONSUMERS,
   OpponentHudStore,
+  RECORD_READBACK_MAX_FAILURES,
+  RECORD_READBACK_MIN_ROWS,
+  RECORD_READBACK_RETRY_MS,
+  RECORD_READBACK_WARMUP_MS,
   RECORD_SECTIONS_ALERT_MIN_HANDS,
   armOpponentHudFromSwitch,
   opponentHudOnAcceptedHand,
@@ -459,6 +464,132 @@ describe('a stored profile built from N hands holds N hands filed by situation',
     await flush();
     store.tickAlerts();
     expect(h.alerts.filter((a) => a[0] === 'OpponentRecordSectionsNotKept').pop()?.[1]).toBe(false);
+  });
+});
+
+describe('a few stored rows are read back every day and an empty record is an alert', () => {
+  /** a store that has run past its warm-up, whose database answers `rowsOf(family)` */
+  async function readBack(rowsOf: (family: string) => unknown[]) {
+    const { store, h } = await running({ omahaOpponentLifetimeHud: 'on' });
+    const asked: Array<[string, string, number]> = [];
+    let now = T0 + 100_000;
+    h.deps.now = () => now;
+    h.deps.recent = async (family, since, _after, limit) => {
+      asked.push([family, since, limit]);
+      return rowsOf(family) as HudStoredRow[];
+    };
+    const later = async (ms: number) => {
+      now += ms;
+      await store.readBackStoredRecords();
+    };
+    const raised = () => h.alerts.filter((a) => a[0] === 'OpponentRecordStoredEmpty');
+    return { store, h, asked, later, raised };
+  }
+  /** what the store itself saves after 12 hands of `family` with the record kept, or not kept */
+  async function savedProfile(family: string, kept: boolean): Promise<unknown> {
+    const { store, h } = await running({ omahaOpponentLifetimeHud: 'on' });
+    if (!kept) setOpponentRecordSections(false);
+    for (let i = 1; i <= 12; i++) opponentHudOnAcceptedHand(row(i, family));
+    await flush();
+    await store.persist(true);
+    await flush();
+    const p = JSON.parse(JSON.stringify(h.saved.get(`${family}|${U(1)}`)!.profile)) as unknown;
+    setOpponentHudStoreForTest(null);
+    setOpponentRecordSections(false);
+    return p;
+  }
+  const rowsFrom = (family: string, profile: unknown, n: number) => [
+    { user_id: '#sync', family, version: 1, hands: 0, wm_ms: T0, profile: {} },
+    { user_id: '*', family, version: 1, hands: 0, wm_ms: T0, profile: {} },
+    ...Array.from({ length: n }, (_, i) => ({
+      user_id: U(100 + i),
+      family,
+      version: 1,
+      hands: 12,
+      wm_ms: T0,
+      profile,
+    })),
+  ];
+
+  it('rows as production held them on Dec 27 (hands counted, none by situation) raise the alert and name the game; filed rows resolve it the next day', async () => {
+    const good = await savedProfile('plo4', true);
+    const bad = await savedProfile('plo4', false);
+    let plo4: unknown = bad;
+    const r = await readBack((f) => rowsFrom(f, f === 'plo4' ? plo4 : good, 8));
+    await r.later(RECORD_READBACK_WARMUP_MS - 1);
+    expect(r.asked, 'not before the warm-up').toEqual([]);
+    await r.later(1);
+    expect(r.asked.map((x) => x[0]).sort()).toEqual([...HUD_STORE_FAMILIES].sort());
+    expect(r.store.recordReadBacks()['plo4']).toMatchObject({
+      rows: 8,
+      filed: 0,
+      verdict: 'empty',
+    });
+    expect(r.store.recordReadBacks()['plo6']).toMatchObject({ rows: 8, filed: 8, verdict: 'kept' });
+    expect(r.raised()).toEqual([
+      ['OpponentRecordStoredEmpty', true, 'plo4: 0 of 8 stored rows hold hands by situation'],
+    ]);
+    // judged once a day
+    await r.later(RECORD_READBACK_RETRY_MS);
+    expect(r.asked.length).toBe(HUD_STORE_FAMILIES.length);
+    plo4 = good;
+    await r.later(24 * 3600_000);
+    expect(r.asked.length).toBe(2 * HUD_STORE_FAMILIES.length);
+    expect(r.raised().pop()?.[1]).toBe(false);
+  });
+  it('a game with too few saved rows is not judged and is asked again; a game being played with no saved row at all is an alert', async () => {
+    const good = await savedProfile('plo4', true);
+    let n = RECORD_READBACK_MIN_ROWS - 1;
+    const r = await readBack((f) => rowsFrom(f, good, f === 'nlh' ? n : 8));
+    await r.later(RECORD_READBACK_WARMUP_MS);
+    expect(r.store.recordReadBacks()['nlh']?.verdict).toBe('too_few_rows');
+    expect(r.raised()).toEqual([]);
+    n = 8;
+    await r.later(RECORD_READBACK_RETRY_MS);
+    expect(r.asked.filter((x) => x[0] === 'nlh').length).toBe(2);
+    expect(r.asked.filter((x) => x[0] === 'plo4').length).toBe(1);
+    expect(r.store.recordReadBacks()['nlh']?.verdict).toBe('kept');
+
+    const s = await readBack((f) => rowsFrom(f, good, f === 'plo5' ? 0 : 8));
+    for (let i = 1; i <= RECORD_SECTIONS_ALERT_MIN_HANDS; i++)
+      opponentHudOnAcceptedHand(row(i, 'plo5'));
+    await flush();
+    await s.later(RECORD_READBACK_WARMUP_MS);
+    expect(s.raised()).toEqual([
+      ['OpponentRecordStoredEmpty', true, 'plo5: 0 of 0 stored rows hold hands by situation'],
+    ]);
+  });
+  it('a read that fails is never reported as kept; three in a row are the alert, and a good read resolves it', async () => {
+    const good = await savedProfile('plo4', true);
+    let down = true;
+    const r = await readBack((f) => {
+      if (down) throw new Error('database unreachable');
+      return rowsFrom(f, good, 8);
+    });
+    await r.later(RECORD_READBACK_WARMUP_MS);
+    for (let i = 1; i < RECORD_READBACK_MAX_FAILURES; i++) {
+      expect(r.raised(), `after ${i}`).toEqual([]);
+      await r.later(RECORD_READBACK_RETRY_MS);
+    }
+    expect(r.store.recordReadBacks()).toEqual({});
+    expect(r.raised().pop()?.[1]).toBe(true);
+    expect(r.raised().pop()?.[2]).toContain('could not be read back 3 times');
+    down = false;
+    await r.later(RECORD_READBACK_RETRY_MS);
+    expect(r.raised().pop()?.[1]).toBe(false);
+  });
+  it('the store asks by itself: the read-back runs on its five-minute timer', async () => {
+    vi.useFakeTimers();
+    try {
+      const store = new OpponentHudStore(harness().deps);
+      const spy = vi.spyOn(store, 'readBackStoredRecords').mockResolvedValue();
+      store.start();
+      await vi.advanceTimersByTimeAsync(HUD_ALERT_WINDOW_MS);
+      store.stop();
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
