@@ -3773,20 +3773,20 @@ groups:
         # four attempts; if all four fail the worker says READY with 0 rows, and
         # when every worker failed the pool boots, because it only refuses workers
         # that differ. The Horses then play short stacks by the older rules. The
-        # loader keeps retrying (30 s, at most 5 minutes apart), so 10 minutes at 0
-        # is a read that does not recover by itself. -1 means no ready worker has
+        # loader tries an empty store again every 30 seconds, so 5 minutes at 0 is
+        # ten more reads that failed. -1 means no ready worker has
         # reported (HorseDecisionWorkerDown owns that). Seen 2026-12-28 on /health:
         # charts 240, postflop 7747.
         # Fixtures: tests/monitoring/horse-solver-store-empty.test.yml.
         expr: min by (store) (poker_horse_solver_store_rows) == 0
-        for: 10m
+        for: 5m
         labels:
           severity: warning
           component: club-arena-engine
         annotations:
           summary: 'Horses are deciding without the {{ $labels.store }} solver store'
           description: |
-            A READY horse decision worker has held 0 rows of this store for 10
+            A READY horse decision worker has held 0 rows of this store for 5
             minutes, so its Horses use the older rules where the store would
             answer (charts: first in at 15 big blinds or less, and the big blind
             facing a small-blind all-in; postflop: the open-node cells). Read

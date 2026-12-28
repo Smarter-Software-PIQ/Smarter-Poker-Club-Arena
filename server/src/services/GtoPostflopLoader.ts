@@ -201,6 +201,7 @@ const refreshLoop = createAdaptiveRefreshLoop({
   refreshMs: REFRESH_MS,
   retryMs: RETRY_MS,
   maxRetryMs: MAX_RETRY_MS,
+  storeIsEmpty: () => gtoPostflopCount() === 0,
 });
 
 export async function loadGtoPostflop(): Promise<number> {

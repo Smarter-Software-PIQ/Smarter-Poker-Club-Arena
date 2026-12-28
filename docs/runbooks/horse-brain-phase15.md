@@ -37,12 +37,12 @@ check or fold. The correct count is 0 (none recorded from 2026-12-08 to 2026-12-
 
 ## HorseBrainSolverStoreEmpty
 
-A READY horse worker has held 0 rows of a solver store for 10 minutes (complete: 240 push/fold charts; about 7,700
+A READY horse worker has held 0 rows of a solver store for 5 minutes (complete: 240 push/fold charts; about 7,700
 open-node cells on 2026-12-28). Its Horses decide by the older rules where the store would answer.
 
 1. `curl -s https://engine.smarter.poker/health` and read `liveHorseDecision.workers[].solverStores` and
    `solverPolicyArtifact.charts.lastError`.
-2. The loader retries by itself, at most 5 minutes apart. Still 0 after that means the read itself fails: a timeout, or
+2. While the store is empty the loader tries again every 30 seconds. Still 0 after 5 minutes means the read itself fails: a timeout, or
    the chart table is not the complete 240 rows (`assertCompleteGtoChartCorpus` refuses a partial set).
 3. Fix the read or the rows. The next retry loads them; no restart is needed.
 

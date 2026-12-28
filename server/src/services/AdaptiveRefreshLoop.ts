@@ -30,6 +30,12 @@ interface AdaptiveRefreshLoopOptions<T extends AdaptiveRefreshOutcome> {
   refreshMs: number;
   retryMs: number;
   maxRetryMs: number;
+  /**
+   * True while the store this loop fills holds nothing. A failed load is then tried again on every tick (retryMs) instead
+   * of backing off to maxRetryMs: nothing cached is being protected and the Horses decide without the store. A store with
+   * rows keeps the backoff. Absent: always the backoff.
+   */
+  storeIsEmpty?: () => boolean;
 }
 
 /**
@@ -45,6 +51,7 @@ export function createAdaptiveRefreshLoop<T extends AdaptiveRefreshOutcome>({
   refreshMs,
   retryMs,
   maxRetryMs,
+  storeIsEmpty,
 }: AdaptiveRefreshLoopOptions<T>): {
   runNow: () => Promise<T>;
   runBoot: (options?: BootRetryOptions) => Promise<T>;
@@ -77,6 +84,10 @@ export function createAdaptiveRefreshLoop<T extends AdaptiveRefreshOutcome>({
   const markFailure = (): void => {
     retryRequired = true;
     consecutiveFailures += 1;
+    if (storeIsEmpty?.() === true) {
+      nextAttemptAt = 0; // due on the next tick
+      return;
+    }
     const exponent = Math.min(consecutiveFailures - 1, 20);
     nextAttemptAt = Date.now() + Math.min(retryMs * 2 ** exponent, maxRetryMs);
   };
