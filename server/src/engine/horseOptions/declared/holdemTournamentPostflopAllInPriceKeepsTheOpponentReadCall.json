@@ -1,0 +1,70 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentPostflopAllInPriceKeepsTheOpponentReadCall",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-28 PLO/NLH lane worker gate3: the postflop twin of holdemTournamentAllInPriceKeepsTheOpponentReadCall. After the flop the maniac call-down turns a fold into a call on the bettor's own bet-when-checked-to record (engaged at 0.90); the all-in call price (holdemTournamentAllInCallIsPriced, on), which runs after it on ranges narrowed by his betting line, folded that call again (seen in the live route trails of Dec 23 and 24). Default off (read === true): no-limit hold'em tournaments, flop, turn and river, facing an all-in, where the call standing at the all-in call price is the very call the maniac call-down just made and that price would fold it, the call stands (HorseLogic.opponentReadPostflopCallStands). A fold the read left, a call the all-in price makes, a raise, every preflop decision and every other game are unchanged. Bars hashed before the option was in code (lane record gate3/DECL-POSTFLOP.md, sha256 656a59c3b082, countersigned). Not graded.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "opponent_read_postflop_call_kept_over_all_in_price",
+        "consumer": "HorseLogic.opponentReadPostflopCallStands (holdemTournamentPostflopAllInPriceKeepsTheOpponentReadCall)",
+        "note": "default-off: after the flop the all-in call price would have folded the call the maniac call-down priced on the bettor's own betting record; the call stood (before: fold by the all-in price, after: the read's call)",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "costLaw": "engine/aPostflopReadPricedCallIsNotFoldedAgainIsFast.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["flop", "turn", "river"]
+  },
+  "league": [
+    {
+      "name": "mtt6_postflop_all_in_price_keeps_the_opponent_read_call_20bb",
+      "seats": 6,
+      "stackBB": 20,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 180,
+          "spotsPaid": 30,
+          "entrants": 300,
+          "avgStackChips": 40,
+          "medianStackChips": 40,
+          "seatsPerTable": 6,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [30, 20, 14, 10, 8, 6, 4, 3, 3, 2],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "holdemTournamentAllInCallIsPriced": true,
+        "holdemTournamentPostflopAllInPriceKeepsTheOpponentReadCall": true
+      },
+      "b": {
+        "holdemTournamentAllInCallIsPriced": true
+      }
+    }
+  ],
+  "handReceipts": {
+    "ruleReceipts": ["opponent_read_postflop_call_kept_over_all_in_price"]
+  }
+}

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   assertReadOnlySql,
+  MUST_READ_ZERO_ONCE_ON,
   buildConfigAlarmsSql,
   buildDailyDecisionLatencySql,
   buildFlushReceiptLatencySql,
@@ -357,6 +358,22 @@ describe('post-cutover-audit-lib', () => {
       });
     });
 
+    it('Check 4 also fails on a counter that must read 0 once its repair is on, and names it as such (gate3)', () => {
+      const sql = buildConfigAlarmsSql(1);
+      for (const { feature, options } of MUST_READ_ZERO_ONCE_ON) {
+        expect(sql).toContain(`t.feature = '${feature}'`);
+        for (const o of options) expect(sql).toContain(`'${o}'`);
+        expect(sql).toContain(`count(*) = ${options.length} AND max(s.updated_at) < t.updated_at`);
+      }
+      const r = evaluateConfigAlarms(
+        [{ day: '2027-01-10', feature: MUST_READ_ZERO_ONCE_ON[0].feature, fires: 3 }],
+        1
+      );
+      expect(r.status).toBe('fail');
+      expect(r.failures).toHaveLength(1);
+      expect(r.failures[0]).toMatch(/must read 0 with their repair on fired again/);
+      expect(r.failures[0]).not.toMatch(/option_switch_config/);
+    });
     it('Check 4: zero_config_alarms fails when any option_switch_config_% row has fires > 0', () => {
       expect(evaluateConfigAlarms([], 1).status).toBe('pass');
       const fired = evaluateConfigAlarms(

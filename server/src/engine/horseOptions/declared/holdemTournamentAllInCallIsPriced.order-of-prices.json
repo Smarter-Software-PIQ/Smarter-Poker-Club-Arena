@@ -7,7 +7,7 @@
       {
         "key": "opponent_read_price_changed_by_later_rule_seen",
         "consumer": "HorseLogic.opponentReadCallStands, BrainTelemetry.namedStep (holdemTournamentAllInCallIsPriced)",
-        "note": "THE ORDER OF PRICES (2026-12-27, gate28; HorseStepOrder.ts): a rule outside the read-priced set changed a decision whose last change was a price on the opponent's own record (the stored route trail names both rules), or the all-in call price folded the call the reference's own preflop price made on the raiser's measured width. With holdemTournamentAllInPriceKeepsTheOpponentReadCall on the second cannot fire; counts decisions; named *_seen",
+        "note": "THE ORDER OF PRICES (2026-12-27, gate28; narrowed 2026-12-28, gate3; HorseStepOrder.ts): a rule that reads nothing about the player undid an answer priced on his own record (a call or all-in folded, or a fold played); the stored route trail names both rules. Named steps and wager stages are counted; a rule that prices on the same record, a raise of the call and the known open case are not. With both keeper options on it must read 0, and the post-cutover audit fails if it does not; counts decisions; named *_seen",
         "since": "Hold'em Strategy"
       }
     ]

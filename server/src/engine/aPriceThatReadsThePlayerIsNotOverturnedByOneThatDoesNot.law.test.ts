@@ -15,16 +15,23 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HORSE_DECISION_STEPS } from './HorseDecisionBranch.js';
 import {
+  LATER_RULE_VERDICT,
+  LATER_WAGER_STAGES,
   MAY_FOLLOW_A_READ_PRICE,
   OPPONENT_READ_PRICED_STEPS,
   READ_PRICE_CHANGED_RECEIPT,
   READ_PRICE_KEEPERS,
   overturnsAReadPrice,
 } from './HorseStepOrder.js';
-import { HorseLogic } from './HorseLogic.js';
+import { HorseLogic, receiptWagerRuleStage } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { seedFastRandom } from './HorseEval.js';
-import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
+import {
+  drainFires,
+  enableBrainTelemetry,
+  namedStep,
+  withDecisionFireScope,
+} from './BrainTelemetry.js';
 import { raiser } from './maniacReadGrid.test-support.js';
 import {
   BASE_DECISION_TIME_MS,
@@ -89,6 +96,20 @@ describe('1. structure: the order of prices is on record', () => {
       expect(String(reason).length, s).toBeGreaterThan(40);
     }
   });
+  it('every wager stage (HorseLogic wagerStage) is listed too, and every listed rule carries a verdict (gate3, 2026-12-28)', () => {
+    const stages = new Set(
+      [...SOURCE.matchAll(/\bwagerStage\(\s*'([a-z0-9_]+)'/g)].map((m) => m[1])
+    );
+    expect(stages.size).toBeGreaterThan(10);
+    expect(Object.keys(LATER_WAGER_STAGES).sort()).toEqual([...stages].sort());
+    for (const [s, reason] of [
+      ...Object.entries(MAY_FOLLOW_A_READ_PRICE),
+      ...Object.entries(LATER_WAGER_STAGES),
+    ]) {
+      expect(reason, s).toMatch(LATER_RULE_VERDICT);
+      expect(reason, s).not.toMatch(/unexamined/i);
+    }
+  });
   it('a rule listed KEPT is wrapped by its keeper at its call site, and only such a rule says KEPT', () => {
     for (const [s, keeper] of Object.entries(READ_PRICE_KEEPERS)) {
       const at = all.filter(([name]) => name === s);
@@ -106,6 +127,27 @@ describe('1. structure: the order of prices is on record', () => {
     );
     expect(overturnsAReadPrice('holdem_all_in_call', 'holdem_raise_defence')).toBe(false);
     expect(overturnsAReadPrice(undefined, 'holdem_all_in_call')).toBe(false);
+  });
+});
+
+describe('the live counter sees the wager stages (gate3, 2026-12-28)', () => {
+  const count = (step: string, stage: string, stageOut: string): number => {
+    enableBrainTelemetry();
+    drainFires();
+    withDecisionFireScope(() => {
+      const call = namedStep(step as never, { action: 'fold' }, () => ({ action: 'call' }));
+      receiptWagerRuleStage(true, stage, call as never, () => ({ action: stageOut }) as never);
+    });
+    return drainFires().find((r) => r.feature === READ_PRICE_CHANGED_RECEIPT)?.fires ?? 0;
+  };
+  it('a stage that reads nothing and folds the call is counted; one that reads him, the known open case, a raise and a kept call are not', () => {
+    const blind = 'omaha_reraised_pot_fold';
+    expect(count('maniac_call_down', blind, 'fold')).toBe(1);
+    expect(count('maniac_call_down', blind, 'raise')).toBe(0);
+    expect(count('maniac_call_down', blind, 'call')).toBe(0);
+    expect(count('holdem_all_in_call', blind, 'fold')).toBe(0);
+    expect(count('maniac_call_down', 'omaha_facing_bet_ev', 'fold')).toBe(0);
+    expect(count('maniac_call_down', 'paired_board_fold', 'fold')).toBe(0);
   });
 });
 
