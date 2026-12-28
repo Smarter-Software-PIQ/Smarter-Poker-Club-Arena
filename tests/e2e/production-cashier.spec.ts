@@ -174,6 +174,25 @@ test.describe('Production Cashier Certification', () => {
     ).toBeVisible();
     await expect(page.getByRole('region', { name: 'Wallet Balances', exact: true })).toBeVisible();
     await expect(page.getByRole('tablist', { name: 'Cashier Actions' })).not.toBeVisible();
+    const actions = page.getByRole('group', { name: 'Wallet Actions' });
+    await expect(
+      actions.getByRole('button', { name: 'Wallet Balances', exact: true })
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      actions.getByRole('button', { name: 'Transaction History', exact: true })
+    ).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('tabpanel')).toHaveCount(0);
+    const request = page.getByRole('button', { name: 'Request Cash Out', exact: true });
+    if (await request.count()) {
+      const rect = await request.boundingBox();
+      const walletRect = await actions
+        .getByRole('button', { name: 'Wallet Balances', exact: true })
+        .boundingBox();
+      expect(rect).not.toBeNull();
+      expect(walletRect).not.toBeNull();
+      expect(rect!.y + rect!.height).toBeLessThanOrEqual(walletRect!.y);
+    }
+    await actions.getByRole('button', { name: 'Players', exact: true }).click();
     await expect(page.locator('a[aria-label^="Manage "]').first()).toBeVisible({ timeout: 30_000 });
     const launcher = page.getByRole('button', { name: /^(?:More )?Cashier Actions$/ });
     await expect(launcher).toBeVisible();
@@ -324,8 +343,7 @@ test.describe('Production Cashier Certification', () => {
       body: JSON.stringify(accounting, null, 2),
       contentType: 'application/json',
     });
-    // Role resolution can rebuild the visible tab set. The default must still
-    // be the first available action after authoritative hydration completes.
+    // Role hydration must preserve the viewer’s explicit Players selection.
     await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
     if ((await tabs.count()) > 1) {
       await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'false');
@@ -734,7 +752,9 @@ test.describe('Production Cashier Certification', () => {
     const console = page.locator('[data-cashier-surface="trade"]');
     await expect(console.getByRole('heading', { name: 'Cashier', exact: true })).toHaveCount(1);
     const actions = console.getByRole('group', { name: 'Wallet Actions' });
-    await expect(actions.getByRole('button', { name: 'History', exact: true })).toBeVisible();
+    await expect(
+      actions.getByRole('button', { name: 'Transaction History', exact: true })
+    ).toBeVisible();
     for (const label of ['Send', 'Distribute', 'Wallet Operations']) {
       await expect(console.getByRole('button', { name: label, exact: true })).toHaveCount(0);
     }
@@ -798,6 +818,7 @@ test.describe('Production Cashier Certification', () => {
 
     // Amount entry now belongs to the selected recipient. Exercise the real
     // form at both phone widths and leave the confirmation button untouched.
+    await actions.getByRole('button', { name: 'Players', exact: true }).click();
     const recipient = console.getByRole('checkbox', { name: /^Include / }).first();
     for (const width of [375, 393]) {
       await page.setViewportSize({ width, height: 852 });
@@ -827,6 +848,7 @@ test.describe('Production Cashier Certification', () => {
       await form.getByRole('button', { name: 'Close', exact: true }).click();
       await expect(form).toBeHidden();
     }
+    await actions.getByRole('button', { name: 'Wallet Balances', exact: true }).click();
     await expectCashierAxeClean(page, testInfo, 'main', 'club-bank-wallets');
     await attachCashierScreenshot(page, testInfo, 'club-bank-wallets');
     // Read only the dedicated canary's identity, never its token or credentials.
@@ -1458,6 +1480,7 @@ test.describe('Production Cashier Certification', () => {
     await page.setViewportSize({ width: 393, height: 852 });
     const clubId = process.env.E2E_CLUB_ID || DEFAULT_E2E_CLUB_ID;
     await page.goto(`clubs/${clubId}/cashier`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    await page.getByRole('button', { name: 'Players', exact: true }).click();
     const recipient = page.getByRole('checkbox', { name: /^Include / }).first();
     await expect(recipient).toBeVisible({ timeout: 60_000 });
     await recipient.check();

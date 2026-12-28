@@ -170,8 +170,8 @@
       "sha256": "37863f09a6e4316b444f153711117b2dc9a112c56a528a09badf8b883126ba9f"
     },
     "tests/fixtures/original-unchanged-stack/source-binding.json": {
-      "bytes": 2217,
-      "sha256": "8b037b9f60bbb9219d0d47163ea4d2ed74d3b695431e950d4e06c2c2feec9966"
+      "bytes": 2882,
+      "sha256": "5652772d13b5c27baa71e0847f166cfae39f2f91265e67980d7278025cd86c5d"
     },
     "tests/fixtures/posthand-escrow/README.md": {
       "bytes": 4852,
@@ -344,5 +344,20 @@
       "tests/fixtures/posthand-escrow/README.md",
       "tests/fixtures/posthand-escrow/source-binding.json"
     ]
+  },
+  "weeklyLateCredit20261228": {
+    "reason": "Reviewed the PostgreSQL 17 probe. It now tests the exact postpaid receipt block against a late add-on, replay and a one-cent shortfall, with Mac scratch on the verified external work drive. Existing case assertions are unchanged.",
+    "changes": [
+      {
+        "path": "tests/fixtures/original-unchanged-stack/source-binding.json",
+        "kind": "sha256",
+        "previous": "8b037b9f60bbb9219d0d47163ea4d2ed74d3b695431e950d4e06c2c2feec9966",
+        "current": "5652772d13b5c27baa71e0847f166cfae39f2f91265e67980d7278025cd86c5d",
+        "previousBytes": 2217,
+        "currentBytes": 2882
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
   }
 }

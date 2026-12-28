@@ -10918,7 +10918,18 @@ export class GameServer {
                 tournament.id,
                 now
               );
-              if ((rampTarget > 0 && !waitsOnDemand) || redeemTickets) {
+              // Proactive T-5m pre-start escalation (2026-12-28): if an MTT or satellite
+              // is within 5 minutes of start_time and still short of min_players, claim
+              // overlayCover proactively so it hits min_players and launches ON TIME at T-0
+              // rather than waiting for past-start rescue.
+              const prestartUrgent =
+                !isSngOrSpin &&
+                msUntilStart <= 5 * 60_000 &&
+                (tournament.current_players ?? 0) < minPlayers;
+              const effectiveRampTarget = prestartUrgent
+                ? Math.max(rampTarget, minPlayers)
+                : rampTarget;
+              if ((effectiveRampTarget > 0 && !waitsOnDemand) || redeemTickets) {
                 this.launchDiscoveryTopUp(
                   tournament.id,
                   generation,
@@ -10926,8 +10937,8 @@ export class GameServer {
                     this.lastMttRampAt.set(tournament.id, now);
                     const rampAdded = await this.tournamentRecurring.topUpWithHorses(
                       tournament.id,
-                      rampTarget,
-                      { pass: topUpPass, redeemTickets }
+                      effectiveRampTarget,
+                      { pass: topUpPass, redeemTickets, overlayCover: prestartUrgent }
                     );
                     if (rampAdded > 0) {
                       console.log(
