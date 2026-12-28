@@ -12,6 +12,8 @@
  *      name, and a decision without a late answer reaches them as the same object;
  *   3. planted faults are refused, each by its name: an unknown option, an option that is off, a broken chain, an illegal
  *      action, a wrong shape, an action changed with no late answer written;
+ *      For each option, at each of the three live checks (late answers, receipt, reference route) its own decision is
+ *      admitted and a broken twin of it refused;
  *   4. the decision record and the accepted witness keep the late answers, so a hand can be explained afterwards.
  */
 import { readFileSync } from 'node:fs';
@@ -197,7 +199,7 @@ function live(d: HorseDecision, spot: Spot, on: readonly string[]): string | nul
     horsePhase6AttributionMismatch(d, {
       player: spot.player,
       gameState: spot.gs,
-      opts: PROD,
+      opts: { ...PROD, ...Object.fromEntries(on.map((o) => [o, true])) },
     } as never)
   );
 }
@@ -252,6 +254,56 @@ describe('LAW: a late answer keeps the whole decision', () => {
     },
     120_000
   );
+
+  it('each option at each of the three live checks: its own decision admitted, a broken twin of it refused', () => {
+    // the true receipt of ANOTHER hand: well formed, and wrong only about this one
+    const receiptOf = (o: HorseLateAnswerOption) =>
+      changedBy(o, 1)[0].on.tournamentPreflopAttribution;
+    const table: string[] = [];
+    for (const option of HORSE_LATE_ANSWER_OPTIONS) {
+      const [{ spot, off, on }] = changedBy(option, 1);
+      const context = { player: spot.player, gameState: spot.gs };
+      const checks = {
+        late: (d: HorseDecision) =>
+          decisionBeforeLateAnswers(d, { ...context, optionMayBeOn: (o) => o === option }).refusal,
+        receipt: (d: HorseDecision) =>
+          horseDecisionReceiptRefusal(
+            decisionBeforeLateAnswers(d, { ...context, optionMayBeOn: (o) => o === option })
+              .decision,
+            spot.gs.gameVariant,
+            context as never
+          ),
+        phase6: (d: HorseDecision) =>
+          horsePhase6AttributionMismatch(d, {
+            ...context,
+            opts: { ...PROD, [option]: true },
+          } as never),
+      };
+      const answered = { action: off.action, amount: off.amount ?? null };
+      const other = receiptOf(
+        option === 'holdemTournamentShortStackReshoveIsPricedWithOverCalls'
+          ? 'horseBetsWhenEveryOpponentIsSatOut'
+          : 'holdemTournamentShortStackReshoveIsPricedWithOverCalls'
+      );
+      expect([option, other !== undefined]).toEqual([option, true]);
+      const twins = {
+        // the row says another answer than the one returned
+        late: { ...on, lateAnswers: [{ ...on.lateAnswers![0], after: answered }] },
+        // the changed action with the old record and no row: what two of the options used to hand back
+        receipt: { ...on, lateAnswers: undefined },
+        phase6: { ...on, tournamentPreflopAttribution: other },
+      } as Record<keyof typeof checks, HorseDecision>;
+      const told = (['late', 'receipt', 'phase6'] as const).map((k) => {
+        expect([option, k, checks[k](on)]).toEqual([option, k, null]);
+        const refused = checks[k](twins[k]);
+        expect([option, k, refused === null]).toEqual([option, k, false]);
+        return `${k}: admitted, twin ${refused}`;
+      });
+      const say = (d: HorseDecision) => `${d.action}${d.amount == null ? '' : ` ${d.amount}`}`;
+      table.push(`${option} | ${say(off)} -> ${say(on)} | ${told.join(' | ')}`);
+    }
+    console.info(table.join('\n'));
+  }, 300_000);
 
   it('a decision without a late answer is the same object, and the option may not be read as on from nothing', () => {
     const spot = NODES.holdemTournamentShortStackReshoveIsPricedWithOverCalls('AcQd')[0];
