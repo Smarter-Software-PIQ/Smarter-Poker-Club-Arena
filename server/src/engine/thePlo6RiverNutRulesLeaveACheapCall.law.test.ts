@@ -1,6 +1,6 @@
 /**
  * LAW: THE PLO6 RIVER NUT RULES (V58 PAIRED BOARD, V59 NO PAIR) DO NOT FOLD A TOKEN CALL AGAINST ONE OPPONENT
- * (bettor3 for lead-28, 2026-12-28; docs/horse-root-causes.d/the-plo6-river-nut-rules-folded-a-token-call.md).
+ * (bettor3 for lead-28, 2026-12-28; docs/horse-root-causes.d/the-plo6-river-nut-rules-folded-a-cheap-call.md).
  *
  * Both rules ask how often ONE RANDOM hand beats the Horse and never who bet or how little. Their own cheap line stood at
  * 0.10 of the final pot; the one token line of the engine is 0.15 of the pot for a token of the stack. In between they
