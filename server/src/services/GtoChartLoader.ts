@@ -87,7 +87,12 @@ const refreshLoop = createAdaptiveRefreshLoop({
   refreshMs: REFRESH_MS,
   retryMs: RETRY_MS,
   maxRetryMs: MAX_RETRY_MS,
-  storeIsEmpty: () => gtoChartCount() === 0,
+  // One small read: every 30 seconds while there are no charts.
+  whileEmpty: {
+    storeIsEmpty: () => gtoChartCount() === 0,
+    retryMs: RETRY_MS,
+    maxRetryMs: RETRY_MS,
+  },
 });
 
 export async function loadGtoCharts(): Promise<number> {

@@ -3773,8 +3773,9 @@ groups:
         # four attempts; if all four fail the worker says READY with 0 rows, and
         # when every worker failed the pool boots, because it only refuses workers
         # that differ. The Horses then play short stacks by the older rules. The
-        # loader tries an empty store again every 30 seconds, so 5 minutes at 0 is
-        # ten more reads that failed. -1 means no ready worker has
+        # loader tries empty charts again every 30 seconds and empty open-node
+        # cells after 60 seconds, doubling to 5 minutes, so 5 minutes at 0 is
+        # several more loads that failed. -1 means no ready worker has
         # reported (HorseDecisionWorkerDown owns that). Seen 2026-12-28 on /health:
         # charts 240, postflop 7747.
         # Fixtures: tests/monitoring/horse-solver-store-empty.test.yml.

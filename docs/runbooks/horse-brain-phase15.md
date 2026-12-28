@@ -42,8 +42,8 @@ open-node cells on 2026-12-28). Its Horses decide by the older rules where the s
 
 1. `curl -s https://engine.smarter.poker/health` and read `liveHorseDecision.workers[].solverStores` and
    `solverPolicyArtifact.charts.lastError`.
-2. While the store is empty the loader tries again every 30 seconds. Still 0 after 5 minutes means the read itself fails: a timeout, or
-   the chart table is not the complete 240 rows (`assertCompleteGtoChartCorpus` refuses a partial set).
+2. While the store is empty the loader tries again: the charts every 30 seconds, the open-node cells after 60 seconds,
+   doubling to 5 minutes. Still 0 after 5 minutes means the read itself fails: a timeout, or the chart table is not the complete 240 rows (`assertCompleteGtoChartCorpus` refuses a partial set).
 3. Fix the read or the rows. The next retry loads them; no restart is needed.
 
 ## HorseBrainVariantSilent
