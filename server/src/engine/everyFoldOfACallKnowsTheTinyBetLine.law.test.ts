@@ -39,6 +39,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { HORSE_DECISION_BRANCHES, HORSE_DECISION_STEPS } from './HorseDecisionBranch.js';
 import { closingRaiseShare, closingRaiseVerdict } from './HorseHoldemClosingRaisePrice.js';
+import { OMAHA_OOP_TURN_TOKEN_PRICE } from './HorseOmahaOopChecks.js';
 import { plo6AllInRaises } from './HorsePlo6NonNutRaiseBecomesTheCall.js';
 
 const LOGIC = readFileSync(resolve(__dirname, 'HorseLogic.ts'), 'utf8');
@@ -143,6 +144,36 @@ const CELLS_INSIDE: Record<string, { fn: string; cells: readonly string[] }> = {
       'v87Plo6BigBetCell',
     ],
   },
+};
+/**
+ * THE RULES INSIDE THE OWNER-RULED BUNDLE (read 2026-12-28). `omaha_owner_ruled` and `omaha_owner_ruled_final` are one
+ * function that asks eight rules in turn. The bundle stays open in this census: three of them can fold a standing call,
+ * and what each of the three asks is quoted. The others hold no fold. A new rule in the bundle, or a fold in one of the
+ * others, turns this red.
+ */
+const OWNER_RULED_FN = 'omahaOwnerRuledFinal';
+const OWNER_RULED_CAN_FOLD: Record<string, { file: string; quote: string }> = {
+  // the turn after a called flop bet: no outs at all, and never under 0.15 (OMAHA_OOP_TURN_TOKEN_PRICE)
+  omahaOopTurnFacingBetRule: {
+    file: 'HorseOmahaOopChecks.ts',
+    quote: "price >= omahaStrategyConstant('oopTurnTokenPrice', gs) &&",
+  },
+  // prices the call itself: not proven safe at a tiny price
+  omahaBareOverpairFlopFacingBetRule: {
+    file: 'HorseOmahaOopChecks.ts',
+    quote: 'call: ev > margin,',
+  },
+  omahaMultiwayRiverCallRule: {
+    file: 'HorseOmahaMultiwayDiscipline.ts',
+    quote: 'call: ev > hu.margin,',
+  },
+};
+const OWNER_RULED_NO_FOLD: Record<string, string> = {
+  omahaMultiwayCheckedToBetRule: 'HorseLogic.ts',
+  omahaMultiwayValueBetRule: 'HorseOmahaMultiwayValueBet.ts',
+  plo6MultiwayWeakBetRule: 'HorseLogic.ts',
+  omahaDisciplineOwnBetRule: 'HorseLogic.ts',
+  omahaWagerIsChecked: 'HorseLogic.ts',
 };
 /** The rules a stage's function calls: a cell or a fold by its name. */
 const cellsOf = (body: string): string[] =>
@@ -551,6 +582,31 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
       expect([name, text.includes(oneLine(quote))]).toEqual([name, true]);
       expect([name, LOGIC.includes(`${fn}(`)]).toEqual([name, true]);
     }
+  });
+
+  it('B: the rules inside the owner-ruled bundle are named, and only the three quoted ones can fold a call', () => {
+    const FOLDS = /action: 'fold'|action = 'fold'/;
+    const rulesOf = (text: string) =>
+      sorted(
+        new Set([...text.matchAll(/\b((?:omaha|plo6)\w*(?:Rule|IsChecked))\(/g)].map((m) => m[1]!))
+      );
+    const bundle = functionText('HorseLogic.ts', OWNER_RULED_FN);
+    expect(rulesOf(bundle)).toEqual(
+      sorted([...Object.keys(OWNER_RULED_CAN_FOLD), ...Object.keys(OWNER_RULED_NO_FOLD)])
+    );
+    expect(FOLDS.test(bundle)).toBe(false);
+    for (const [fn, { file, quote }] of Object.entries(OWNER_RULED_CAN_FOLD)) {
+      expect([fn, FOLDS.test(functionText('HorseLogic.ts', fn))]).toEqual([fn, true]);
+      expect([fn, readFileSync(resolve(__dirname, file), 'utf8').includes(quote)]).toEqual([
+        fn,
+        true,
+      ]);
+    }
+    for (const [fn, file] of Object.entries(OWNER_RULED_NO_FOLD))
+      expect([fn, FOLDS.test(functionText(file, fn))]).toEqual([fn, false]);
+    expect(OMAHA_OOP_TURN_TOKEN_PRICE).toBe(0.15);
+    // not vacuous: a new rule in the bundle is seen
+    expect(rulesOf(`${bundle} omahaSomeNewRule(decision)`)).toContain('omahaSomeNewRule');
   });
 
   it('B: a rule read as pricing the call makes that comparison', () => {
