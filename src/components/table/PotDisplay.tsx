@@ -444,7 +444,10 @@ function PotDisplayComponent({
         }
       >
         <span className="pot-display__label">{showChipsFallbackLabel ? 'CHIPS' : 'POT'}</span>
-        <span className="pot-display__amount">
+        <span
+          className="pot-display__amount"
+          style={{ '--collected-width': `${fmt(mainPot).length}ch` } as React.CSSProperties}
+        >
           <AnimatedNumber value={displayPot} duration={350} format={fmt} />
         </span>
       </div>

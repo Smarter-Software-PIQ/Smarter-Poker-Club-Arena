@@ -53,13 +53,22 @@ export function tierOf(files, diffOf = () => null) {
   return { tier: 'simple', why: `${files.length} file(s), all pictures, styles, words or screens` };
 }
 
+// The built client covers these on full runs. On a simple change reuse the
+// single component machine, including for geometry shared outside table/.
+const movesAllIn = (file) =>
+  /^src\/(?:components\/table\/(?:Seat|Pot|wager|[a-zA-Z]*[Cc]learance|[a-zA-Z]*[Ll]ayout|Table|Chip|Dealer)|hooks\/(?:useProtectedCardLayout|useTableEnvironment|layoutPassBudget)|lib\/(?:seat|table|wager|retainedWager)|pages\/[^/]*Table|styles?\/)|^src\/[^/]+\.css$|^tests\/(?:live-turn\/phone-table-layout|e2e\/support\/wagerOwnership)/.test(
+    file
+  );
+
 /** Can the table, or a style that every page shares, look different? */
 export const tableCanLookDifferent = (files) =>
   files.some(
     (file) =>
+      movesAllIn(file) ||
       /^src\/(?:components\/(?:table|cards?|common)\/|styles?\/|pages\/[^/]*Table)|^src\/[^/]+\.css$|^public\/styles\//.test(
         file
-      ) || /^tests\/(?:e2e|live-turn)\//.test(file)
+      ) ||
+      /^tests\/(?:e2e|live-turn)\//.test(file)
   );
 
 /** Do the Diamond games' own 3D scenes read this? Three machines, ten minutes each. */
@@ -78,6 +87,7 @@ export function jobsFor({ complete, paths }, diffOf) {
   return {
     tier,
     why,
+    all_in: tier === 'simple' && files.some(movesAllIn),
     component_shards: tier === 'full' ? null : tableCanLookDifferent(files) ? [1] : [],
     playfield: tier === 'full' && playfieldCanChange(files),
     images:
@@ -114,6 +124,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       Object.entries({
         tier: jobs.tier,
         images: jobs.images,
+        all_in: jobs.all_in,
         playfield: jobs.playfield,
         component_shards: JSON.stringify(jobs.component_shards ?? COMPONENT_SHARDS),
         unit_shards: JSON.stringify(jobs.tier === 'simple' ? [1] : clientUnitShards(result)),

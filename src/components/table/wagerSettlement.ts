@@ -98,6 +98,21 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     const body = chairBody(chair);
     return body ? [{ chair, body }] : [];
   });
+  // At ten seats the three upper plates can extend outside the scaler.
+  // Include the actual chair bounds in the search for an owned marker slot.
+  const ring =
+    desktop && scaler.closest('[data-seats="10"]')
+      ? chairs.reduce((bounds, { body }) => {
+          const left = Math.min(bounds.left, body.left);
+          const top = Math.min(bounds.top, body.top);
+          return {
+            left,
+            top,
+            width: Math.max(bounds.left + bounds.width, body.left + body.width) - left,
+            height: Math.max(bounds.top + bounds.height, body.top + body.height) - top,
+          };
+        }, canvas as CardBox)
+      : canvas;
   let soft: CardBox[] | null = null;
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
@@ -150,7 +165,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
           [...walls, ...hard],
           [...walls, ...plates, ...(protectPot ? pot : [])],
         ],
-        canvas,
+        ring,
         scale / 2,
         owner,
         rivals
