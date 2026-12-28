@@ -164,7 +164,17 @@ describe('OpponentHudStore: option off is a build without the HUD', () => {
     await flush();
     expect(statements).toBe(0);
     expect(alerts).toEqual([]);
-    expect(store.stats()).toEqual({ ready: 0, loading: 0, failed: 0, dirty: 0, ring: 0 });
+    expect(store.stats()).toEqual({
+      ready: 0,
+      loading: 0,
+      failed: 0,
+      dirty: 0,
+      ring: 0,
+      withSections: 0,
+    });
+    // an off store counts no delivery and no filed hand either
+    expect(store.deliveryCounts()).toEqual({});
+    expect(store.sectionCounts()).toEqual({ applied: 0, filed: 0 });
   });
 
   it('switching on catches up from the sync point, then switching off saves once and drops everything', async () => {
