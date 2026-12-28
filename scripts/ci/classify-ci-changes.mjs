@@ -3,7 +3,6 @@ import { appendFileSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
-import { changedLinesOf, jobsFor } from './change-tier.mjs';
 
 // THE CSS BEAT JOB NAMES ITS OWN INPUTS (2026-10-21).
 //
@@ -1119,6 +1118,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (!result.complete)
     console.log('::notice::Immutable changed-file evidence unavailable; running every suite.');
   else console.log(`Classified ${result.paths.length} paths from exact base/head Git commits.`);
+  // Read here and not above: the publisher checks out this file without its neighbours.
+  const { changedLinesOf, jobsFor } = await import('./change-tier.mjs');
   // What a simple change (a picture, a style, words, a screen) needs, and no more.
   const jobs = jobsFor(
     result,

@@ -1012,6 +1012,16 @@ jobs:
       # No guard was weakened, dropped, reordered or made advisory: the same
       # command lines run, arguments included, and any one of them still fails
       # the job.
+      # Every merge, whatever it touches (owner, 2026-12-27: "NO MERGE SHOULD EVER HAVE ZERO CHECKS").
+      - name: Every changed picture and data file opens
+        timeout-minutes: 4
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          base=$(node scripts/ci/tested-base.mjs)
+          CHANGED_SINCE="${base:-HEAD^1}" node scripts/ci/changed-files-open.mjs
+
       - name: Invariant guards (parallel)
         run: |
           set -uo pipefail

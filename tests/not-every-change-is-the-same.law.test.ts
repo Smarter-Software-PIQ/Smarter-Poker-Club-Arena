@@ -7,11 +7,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { load } from 'js-yaml';
 import { jobsFor, tierOf } from '../scripts/ci/change-tier.mjs';
 import { simpleBrowserSpecs, simpleUnitTests } from '../scripts/ci/ui-test-selection.mjs';
+import { brokenFiles } from '../scripts/ci/changed-files-open.mjs';
 import { requireFixtureNativeResult } from '../scripts/ci/fixture-native-gate.mjs';
 
 const ROOT = resolve(__dirname, '..');
@@ -96,7 +98,30 @@ describe('what a simple change runs', () => {
     expect(simpleBrowserSpecs(ROOT, ['src/components/table/FeltGlow.tsx'], all)).toEqual([all[0]]);
   });
 
-  it('it is still compiled and built', () => {
+  it('no merge has zero checks: compiled, opened and built (owner, December 27)', async () => {
+    const { steps } = jobs.typecheck_compile;
+    const opens = steps.find((step) => step.name === 'Every changed picture and data file opens');
+    expect(opens?.if).toBeUndefined();
+    expect(opens?.run).toContain('node scripts/ci/changed-files-open.mjs');
+    const dir = mkdtempSync(join(tmpdir(), 'opens-'));
+    try {
+      const whole = readFileSync(resolve(ROOT, 'public/default-avatar.png'));
+      const put = {
+        'good.png': whole,
+        'cut.png': whole.subarray(0, whole.length / 2),
+        'page.webp': '<html>',
+        'bad.json': '{,}',
+      };
+      for (const [name, bytes] of Object.entries(put)) writeFileSync(join(dir, name), bytes);
+      const broken = await brokenFiles(dir, Object.keys(put));
+      expect(broken.map((line) => line.split(':')[0])).toEqual([
+        'cut.png',
+        'page.webp',
+        'bad.json',
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
     expect(jobs.build.if).not.toContain('tier');
     expect(jobs.typecheck_compile.if).not.toContain('tier');
     for (const name of [

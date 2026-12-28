@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * NOT EVERY CHANGE IS THE SAME (2026-12-27, owner order).
  *
