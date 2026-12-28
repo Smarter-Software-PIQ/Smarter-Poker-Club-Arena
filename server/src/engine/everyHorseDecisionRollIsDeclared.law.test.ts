@@ -82,6 +82,7 @@ const SAMPLER_FILES = [
 /** Files that hold no Horse decision: a new C entry may be declared here. */
 const NON_DECISION_FILES = [
   /^engine\/horsePublicActionTime\.ts$/,
+  /^engine\/HorseSimulatedPresence\.ts$/,
   /^engine\/sitOutBeat\.ts$/,
   /^engine\/(?:BombPotScheduler|ChipRaceEngine|CryptoRandom|TableBreakEngine|TableRestartBackoff)\.ts$/,
   /^engine\/ServerTableEngine\w*\.ts$/,

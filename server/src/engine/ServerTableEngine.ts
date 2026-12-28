@@ -136,7 +136,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
         is_all_in: false,
         // Not dealt in. Waiting/posting lists refine the existing seat badge.
         is_sitting_out: true,
-        is_disconnected: !this.disconnectEngine.isConnected(this.tableId, p.user_id),
+        is_disconnected: this.isSeatPublishedDisconnected(p.user_id),
         time_bank_remaining: this.timeBankEngine.getRemainingSeconds(this.tableId, p.user_id),
         time_bank_uses_remaining: this.timeBankEngine.getUsesRemaining(this.tableId, p.user_id),
         position: '',
@@ -550,7 +550,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
            is_sitting_out is deliberately always false. */
         seatPresence: (p) => ({
           is_sitting_out: this.disconnectEngine.isSittingOut(this.tableId, p.user_id),
-          is_disconnected: !this.disconnectEngine.isConnected(this.tableId, p.user_id),
+          is_disconnected: this.isSeatPublishedDisconnected(p.user_id),
           time_bank_remaining: this.timeBankEngine.getRemainingSeconds(this.tableId, p.user_id),
           time_bank_uses_remaining: this.timeBankEngine.getUsesRemaining(this.tableId, p.user_id),
         }),
@@ -696,7 +696,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
                is_sitting_out is deliberately always false. */
             seatPresence: (p) => ({
               is_sitting_out: this.disconnectEngine.isSittingOut(this.tableId, p.user_id),
-              is_disconnected: !this.disconnectEngine.isConnected(this.tableId, p.user_id),
+              is_disconnected: this.isSeatPublishedDisconnected(p.user_id),
               time_bank_remaining: this.timeBankEngine.getRemainingSeconds(this.tableId, p.user_id),
               time_bank_uses_remaining: this.timeBankEngine.getUsesRemaining(
                 this.tableId,
@@ -831,7 +831,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
             this.waitingForButton.get(p.seat_number) === p.user_id ||
             this.waitingForBB.has(p.user_id) ||
             this.disconnectEngine.isSittingOut(this.tableId, p.user_id),
-          is_disconnected: !this.disconnectEngine.isConnected(this.tableId, p.user_id),
+          is_disconnected: this.isSeatPublishedDisconnected(p.user_id),
           time_bank_remaining: this.timeBankEngine.getRemainingSeconds(this.tableId, p.user_id),
           time_bank_uses_remaining: this.timeBankEngine.getUsesRemaining(this.tableId, p.user_id),
           position: '',
