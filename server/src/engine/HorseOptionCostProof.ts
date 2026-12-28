@@ -32,12 +32,19 @@
  * Pure data and pure checks: nothing here is read by a decision.
  */
 import { createHash } from 'node:crypto';
-import { DECLARED_OPTIONS, withDeclaredEntries } from './horseOptions/HorseOptionDeclarations.js';
+import {
+  HORSE_OPTION_DECLARATIONS,
+  withDeclaredEntries,
+} from './horseOptions/HorseOptionDeclarations.js';
 
-/** Declared options' cost laws (their declaration's "costLaw"), in name order. */
-const DECLARED_COST_LAWS: readonly (readonly [string, string])[] = DECLARED_OPTIONS.flatMap((d) =>
-  d.costLaw ? [[d.name, d.costLaw] as const] : []
-);
+/**
+ * Declared cost laws (a declaration's "costLaw"), in name order: a new option's own, and (2026-12-27) the one an
+ * AMENDMENT adds to a legacy option that has none. withDeclaredEntries stops the engine at load when the legacy list
+ * below already holds a law for that name, and amendmentCostLawRefusals (below) when it holds an exemption: an
+ * amendment only ever ADDS a cost law, it never replaces or removes one.
+ */
+const DECLARED_COST_LAWS: readonly (readonly [string, string])[] =
+  HORSE_OPTION_DECLARATIONS.flatMap((d) => (d.costLaw ? [[d.name, d.costLaw] as const] : []));
 
 /** Option -> its relative-cost law, a path under server/src (e.g. engine/anXIsFast.law.test.ts). */
 export const OPTION_COST_LAWS: Readonly<Record<string, string>> = withDeclaredEntries(
@@ -286,9 +293,6 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = withDeclaredEn
     holdemFacingBetIsPlannedOnOwnEvidence: 'engine/aHoldemOwnEvidencePlanIsFast.law.test.ts',
     opponentRecordIsOnePerPlayer:
       'engine/opponentRecord/anOpponentIsReadFromHisOneRecordOnHandOne.law.test.ts',
-    // 2026-12-27: built 2026-11-15 and off-only until its hold was lifted, so this gate never asked it; the pay-jump
-    // read (the Horse's own bubble factor from the stack vector and payouts) on against off where it runs
-    nashPushFoldIcm: 'engine/aNashPushFoldIcmIsFast.law.test.ts',
     // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
   },
   DECLARED_COST_LAWS
@@ -302,6 +306,50 @@ export const OPTION_COST_EXEMPT: Readonly<Record<string, string>> = Object.freez
 
 /** An exemption reason is at least this long: a sentence, not a word. */
 export const OPTION_COST_EXEMPT_MIN_REASON = 24;
+
+/**
+ * AN AMENDMENT MAY ONLY ADD A COST LAW (2026-12-27). Every amendment's costLaw that names an option which already
+ * has a cost law in the legacy list or a reasoned exemption: each is refused. Pure; the module refuses to load on
+ * any (below), so the engine never runs with a cost proof replaced by an amendment.
+ */
+export function amendmentCostLawRefusals(
+  declarations: readonly {
+    readonly kind: 'option' | 'amendment';
+    readonly name: string;
+    readonly file: string;
+    readonly costLaw?: string;
+  }[],
+  legacyLaws: Readonly<Record<string, string>>,
+  exempt: Readonly<Record<string, string>>
+): string[] {
+  const out: string[] = [];
+  for (const d of declarations) {
+    if (d.kind !== 'amendment' || d.costLaw === undefined) continue;
+    if (Object.hasOwn(legacyLaws, d.name))
+      out.push(
+        `${d.file}: ${d.name} already has a cost law (${legacyLaws[d.name]}); an amendment may only add a cost law to a legacy option that has none`
+      );
+    if (Object.hasOwn(exempt, d.name))
+      out.push(
+        `${d.file}: ${d.name} has a cost exemption (OPTION_COST_EXEMPT); an amendment may only add a cost law to a legacy option that has neither`
+      );
+  }
+  return out;
+}
+{
+  // the legacy laws alone: OPTION_COST_LAWS without what the declarations added
+  const declared = new Set(DECLARED_COST_LAWS.map(([name]) => name));
+  const legacyLaws = Object.fromEntries(
+    Object.entries(OPTION_COST_LAWS).filter(([name]) => !declared.has(name))
+  );
+  const refused = amendmentCostLawRefusals(
+    HORSE_OPTION_DECLARATIONS,
+    legacyLaws,
+    OPTION_COST_EXEMPT
+  );
+  if (refused.length > 0)
+    throw new Error(`OPTION_COST_LAWS: amendment cost laws refused:\n  ${refused.join('\n  ')}`);
+}
 
 /** The options this gate applies to: priced by name, or off by release default; never an off-only option. */
 export const OPTION_COST_PRICED_NAME = /pric/i;

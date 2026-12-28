@@ -143,7 +143,8 @@ export function declaredRegistryNames(
       Object.keys(d.omahaReferenceRuleBasis ?? {})
     ),
     omahaOptionClasses: named((d) => d.omahaClass !== undefined),
-    optionCostLaws: named((d) => d.costLaw !== undefined),
+    // an amendment may add a cost law to a legacy option that has none (2026-12-27)
+    optionCostLaws: declarations.filter((d) => d.costLaw !== undefined).map((d) => d.name),
     optionShadowStage: named((d) => d.shadowStage !== undefined),
     leagueMatchups: declarations.flatMap((d) => (d.league ?? []).map((m) => m.name)),
     referenceDecisionSources: declarations.flatMap((d) => [
