@@ -171,6 +171,9 @@ const SHARED =
 /** Chips in the engine whose files do not say money. */
 const ENGINE_MONEY =
   /pot(?=[A-Z./_-])|prize|bount|refund|escrow|custody|conserv|overlay|guarantee|satellite/i;
+/** How a Horse decides: "seat roles" are not permissions, and an opponent "store" sells nothing. */
+const HORSE_THINKING =
+  /^server\/src\/(?:engine|services|observability)\/(?:Horse|horse|Opponent|opponent)(?!.*(?:chip|bank|buy-?in|rebuy|add-?on|fund|wallet|credit|settle|treasury|top-?up|pay|union))/i;
 const PLACED =
   /^(?:src|server\/(?:src|scripts|release)|tests|scripts)\/.+\.(?:[cm]?[jt]sx?|json|css|md|snap|txt|sql|py|sh)$|^public\/|^(?:infra|ops|operations|monitoring)\/|^\.github\/workflows\/[^/]+\.yml$/;
 
@@ -195,13 +198,15 @@ export function whyEverything(files) {
     if (!PLACED.test(path)) return `${path} is a kind of file nobody has placed`;
     if (status === 'D' && !TEST.test(path))
       return `${path} is gone, so what read it cannot be found`;
+    if (HORSE_THINKING.test(path)) continue;
     const runs = RUNS.test(path) || /^server\/release\//.test(path);
     if (
       runs &&
       (MONEY.test(path) || (path.startsWith('server/') && ENGINE_MONEY.test(basename(path))))
     )
       return `${path} is about money`;
-    if (runs && SIGN_IN.test(path)) return `${path} is about sign-in`;
+    if (runs && !path.startsWith('server/src/engine/') && SIGN_IN.test(path))
+      return `${path} is about sign-in`;
   }
   return null;
 }
@@ -236,7 +241,7 @@ function layOutCode(root) {
       '/server/src/testing/*.json',
     ].concat(
       ['src', 'server', 'tests'].flatMap((dir) =>
-        ['ts', 'tsx', 'js', 'mjs', 'cjs', 'mts'].map((end) => `/${dir}/**/*.${end}`)
+        ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'mts'].map((end) => `/${dir}/**/*.${end}`)
       )
     ),
     { cwd: root, stdio: 'inherit' }
