@@ -318,7 +318,13 @@ export async function fillFreerollsOnce(
       if (t.status === 'RUNNING') continue; // Late arrivals own the running field.
       const target = freerollTargetFor(t);
       if (target <= t.current_players) continue;
-      const n = await seeder.topUpWithHorses(t.tournament_id, target, { allLanes: true });
+      // Within 10 minutes of start, claim overlayCover so cashRoomReserveSlots
+      // cannot throttle a freeroll right before launch.
+      const urgentFreeroll = Number(t.minutes_to_start) <= 10;
+      const n = await seeder.topUpWithHorses(t.tournament_id, target, {
+        allLanes: true,
+        ...(urgentFreeroll ? { overlayCover: true } : {}),
+      });
       added += n;
       if (!shouldContinue()) return added;
       if (n > 0) {

@@ -268,6 +268,8 @@ export const HORSE_DRAW_KEY_EXCLUDED_TOURNAMENT_FIELDS = Object.freeze([
   // completion under options that are OFF. Carrying it resamples nothing: every decision of a tournament with an
   // offer open keeps the strategy draw it had before the field existed.
   'pendingRecoveryPlayers',
+  // What the engine did with this table's own stacks (nashfin3, 2026-12-28): a mark for the record and the replays.
+  'tableStacksInField',
 ] as const);
 
 /** In the strategy draw's key since before this list existed (2026-12-26). Never add here: use ADDED with a reason. */
