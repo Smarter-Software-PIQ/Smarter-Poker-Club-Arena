@@ -413,6 +413,7 @@ describe('heads-up, the Omaha preflop decision reads the stack in play', () => {
     // preflop reference, which that census does not list, so it is asked here.
     let calls = 0;
     let nodes = 0;
+    let moved = 0;
     for (const hole of HOLES)
       for (const [toCall, spot] of tokenSpots(hole)) {
         const st = stateAt(spot, spot.actions.find((a) => a.ord === NODE)!);
@@ -422,15 +423,17 @@ describe('heads-up, the Omaha preflop decision reads the stack in play', () => {
           const off = replayAt(st, live, SEEDS, { mind }).kinds;
           const on = replayAt(st, live, SEEDS, { mind, ...ON }).kinds;
           nodes++;
+          if (JSON.stringify(on) !== JSON.stringify(off)) moved++;
           calls += (off.call ?? 0) + (off.jam ?? 0) + (off.raise ?? 0);
           const label = `${hole} ${toCall} into ${st.gs.pot}, ${JSON.stringify(st.gs.players.map((p) => p.stack + p.bet))}`;
           expect(folds({ kinds: on }), label).toBeLessThanOrEqual(folds({ kinds: off }));
         }
       }
     console.info(
-      `[${OPTION}] token price: ${calls} continues without the option in ${nodes} nodes`
+      `[${OPTION}] token price: ${calls} continues without the option in ${nodes} nodes, ${moved} answered differently with it`
     );
     expect(calls).toBeGreaterThan(0);
+    expect(moved).toBeGreaterThan(0); // the option acts at these spots
   }, 900_000);
 
   it('it stands aside: a satellite, a third player dealt in, All-In-Or-Fold, cash, level stacks, the Horse short', () => {
