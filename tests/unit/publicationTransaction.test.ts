@@ -344,9 +344,20 @@ describe('one publication transaction follows parallel preparation', () => {
           'OK=$(timeout 30s gh api "repos/${{ github.repository }}/commits/$HEAD/check-runs?per_page=100" \\\n' +
           '       --jq \'[.check_runs[] | select(.name=="Client Unit Tests (vitest)" and .conclusion=="success")] | length\' 2>/dev/null || echo 0)';
         expect(proven[0].run).toContain(exactPaginatedLookup);
+        // 2026-12-28: a green verdict can be a narrowed run, so a full run's eighth shard is asked for too
+        // (tests/a-change-runs-the-tests-it-can-break.law.test.ts).
+        const everyClientTest = /\n# Green can also mean[^]*?\n\) \|\| EVERY=0/;
+        expect(proven[0].run).toMatch(everyClientTest);
         body.steps = body.steps.map((step: any) =>
           step === proven[0]
-            ? { ...step, run: step.run.replace(exactPaginatedLookup, baselineLookup) }
+            ? {
+                ...step,
+                run: step.run
+                  .replace(exactPaginatedLookup, baselineLookup)
+                  .replace(everyClientTest, '')
+                  .replace(' && [ "${EVERY:-0}" -ge 1 ]', '')
+                  .replace('no green run of every client test', 'no green Client Unit Tests'),
+              }
             : step
         );
       }
