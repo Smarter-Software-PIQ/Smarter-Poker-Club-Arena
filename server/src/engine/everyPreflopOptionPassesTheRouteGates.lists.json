@@ -50,6 +50,7 @@
     "opponentRaiseReferenceCountsEverySeat": "grouped by its name, not read: it reads or keeps what is known about players; the grid decides with an empty memory",
     "opponentReadIsNotWithheldOnAHandCount": "landed on main 2026-12-28: it acts only where the Horse holds a record of the opponent; the grid decides with an empty memory",
     "ownPublicHistoryIsAsOfItsRead": "grouped by its name, not read: it reads or keeps what is known about players; the grid decides with an empty memory",
+    "plo6NonNutRaiseBecomesTheCall": "landed on main 2026-12-28: it acts in six-card Omaha after the flop, but its declaration does not name its streets",
     "plo6ReadsItsOwnEquityScale": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",
     "plo6RiverFacingBetIsPricedOnShownHands": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",
     "preflopRaiseReadsTheFloorRecordWindowed": "grouped by its name, not read: it reads or keeps what is known about players; the grid decides with an empty memory",
