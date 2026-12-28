@@ -1,0 +1,51 @@
+{
+  "what": "Horse decision records of every hand with a person dealt in, and a 2 percent sample of Horse-only hands, 2026-12-15 to 2026-12-22 (the pull of lane worker integrity25). Named steps were not in the trail yet: these records can only contradict a wager stage or a rule with its own receipt.",
+  "from": "2026-12-15T06:00:09.578+00:00",
+  "to": "2026-12-22T15:27:59.011+00:00",
+  "hands": 25131,
+  "decisions": 205849,
+  "decisionsWithNamedSteps": 0,
+  "folds": {
+    "cashDefenceTrimColdCalls": {
+      "call": 594
+    },
+    "holdemTournamentAllInCallIsPriced": {
+      "call": 79,
+      "all_in": 46
+    },
+    "holdem_premium_aggression": {
+      "call": 143,
+      "all_in": 2,
+      "raise": 1
+    },
+    "omaha_big_bet_call_fold": {
+      "call": 37,
+      "all_in": 4
+    },
+    "omaha_facing_bet_ev": {
+      "call": 67,
+      "all_in": 1
+    },
+    "omaha_own_bet_rules": {
+      "call": 1
+    },
+    "omaha_people_prior_changed": {
+      "call": 1
+    },
+    "omaha_reraised_pot_rules_then_call_vs_raise": {
+      "call": 46
+    },
+    "paired_board_fold": {
+      "all_in": 18,
+      "call": 22,
+      "raise": 1
+    },
+    "v81_river_set_big_bet_fold": {
+      "call": 2
+    },
+    "vpip_floor_limp_raised_fold": {
+      "call": 55,
+      "raise": 2
+    }
+  }
+}

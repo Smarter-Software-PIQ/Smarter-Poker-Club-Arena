@@ -12,7 +12,7 @@
  *    that exists only from his own counted actions; a shared starting presumption never reaches them).
  *  - MAY_FOLLOW_A_READ_PRICE: every other rule that runs after the first of them in the reference pipeline, each
  *    with its verdict: KEPT (it may not overturn the read's decision: the keeper is named), CANNOT, READS HIM (it prices
- *    on the same player's own record), STANDS, OPEN (known blind, which is not known wrong: a price without him may still be the right one), or UNEXAMINED; each but the last
+ *    on the same player's own record), STANDS, OPEN (known blind, which is not known wrong: a price without him may still be the right one), BY ORDER (blind because the owner ordered it so), or UNEXAMINED; each but the last
  *    says what was read for it. A new rule
  *    placed after a read-priced rule must be listed here with a reason
  *    (aPriceThatReadsThePlayerIsNotOverturnedByOneThatDoesNot.law.test.ts reads HorseLogic.ts and fails otherwise).
@@ -188,11 +188,13 @@ export const LATER_WAGER_STAGES: Readonly<Record<string, string>> = Object.freez
 /**
  * RULES OF THE SAME NODE THAT RUN IN NEITHER WRAPPER, or under a step name computed at run time (gate3, 2026-12-28): found by
  * reading the chain between full_pot_near_pot_wager and the first wager stage. A search for step names cannot find such a
- * rule, so this list is not complete by construction; the law only holds that the two found stay called where they are.
+ * rule, so this list is not complete by construction; the law only holds that the ones found stay called where they are.
  */
 export const LATER_UNWRAPPED_RULES: Readonly<Record<string, string>> = Object.freeze({
   plo6RiverNutDiscipline:
     "OPEN: live; on a PLO6 river it folds a call or an all-in by the share of random hands that beat it (omahaRiverBeatProbability takes the cards and the board only). It reads nothing about the bettor. Its named step has a computed name (v58_plo6_river_nuts or v59_plo6_river_unpaired_nuts), so the law's search for step names missed it until 2026-12-28. [read: its whole body]",
+  vpipFloorLimpFoldsToARaiseStep:
+    'BY ORDER: live; a limp the VPIP floor made folds to a raise, whatever any rule answered (owner 2026-11-17: the floor limps for a big blind and folds to a raise, nothing else). It reads nothing about the raiser, on purpose. Its frame around the whole decision runs last, outside both wrappers, so the counter does not see it. Found by the stored trails on 2026-12-28. [read: its whole body and the frame that calls it]',
   omahaRiverNutRaiseOnly:
     'OPEN, the raise only: live outside the scope of the priced raise; a river raise without the nuts ends in a call, or in a FOLD where the reference had folded and a later owner raised over it. It reads cards, board and that reference, nothing about the bettor. The reference is taken after every read-priced rule has run, so it cannot fold what one of those chose; it can fold a raise a later owner made. [read: its whole body and its call site]',
 });
@@ -202,5 +204,5 @@ export const LATER_UNWRAPPED_RULES: Readonly<Record<string, string>> = Object.fr
  * this question. Its number is a ceiling: it may fall and never rise (LATER_RULES_UNEXAMINED_CEILING).
  */
 export const LATER_RULE_VERDICT =
-  /^(?:KEPT: |UNEXAMINED, (?:LIVE|OFF): |(?:CANNOT|CANNOT undo it|READS HIM|STANDS|OPEN|OPEN in part, live|OPEN, the raise only): .*\[read: [^\]]+\]$)/s;
+  /^(?:KEPT: |UNEXAMINED, (?:LIVE|OFF): |(?:CANNOT|BY ORDER|CANNOT undo it|READS HIM|STANDS|OPEN|OPEN in part, live|OPEN, the raise only): .*\[read: [^\]]+\]$)/s;
 export const LATER_RULES_UNEXAMINED_CEILING = 17;

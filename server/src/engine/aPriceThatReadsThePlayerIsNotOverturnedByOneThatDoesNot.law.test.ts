@@ -8,6 +8,9 @@
  *     pipeline is listed in HorseStepOrder.MAY_FOLLOW_A_READ_PRICE with a reason, or is itself read-priced; a rule
  *     listed KEPT is wrapped by its keeper at its call site. A new rule placed there fails until it is listed.
  *  2. BEHAVIOUR (through HorseLogic.decide): RED with the option off (the read's call is folded again), GREEN on.
+ *  1b. STORED TRAILS: no rule whose verdict says it cannot fold (CANNOT, STANDS) ended a call, a raise or an all-in in a
+ *     fold in the recorded decisions counted in docs/horse-later-rule-stored-trails.json (written by
+ *     scripts/ops/horse-later-rule-trails.mjs from records on disk). On 2026-12-28 one such verdict was wrong.
  *  3. THE COUNTER: namedStep counts a rule outside the set changing a read-priced decision.
  */
 import { readFileSync } from 'node:fs';
@@ -185,6 +188,55 @@ describe('the live counter sees the wager stages (gate3, 2026-12-28)', () => {
     expect(count('maniac_call_down', 'omaha_facing_bet_ev', 'fold')).toBe(1);
     expect(count('maniac_call_down', 'paired_board_fold', 'fold')).toBe(1);
     expect(count('maniac_call_down', 'holdem_premium_aggression', 'fold')).toBe(0);
+  });
+});
+
+/** Receipts that carry their own name: the listed rule they speak for, or why no read-priced rule can stand before them. */
+const RECEIPT_SPEAKS_FOR: Readonly<Record<string, string>> = {
+  holdemTournamentAllInCallIsPriced: 'holdem_all_in_call',
+  omaha_people_prior_changed: 'omaha_facing_bet_ev',
+  omaha_river_non_nut_raise_fold_restored: 'omahaRiverNutRaiseOnly',
+  v81_river_set_big_bet_fold: 'omaha_big_bet_call_fold',
+  vpip_floor_limp_raised_fold: 'vpipFloorLimpFoldsToARaiseStep',
+};
+const BEFORE_THE_READ_PRICED_RULES: ReadonlySet<string> = new Set([
+  // inside the preflop exit (decidePreflopV7Glue), which answers before the first read-priced rule runs
+  'cashDefenceTrimColdCalls',
+]);
+/** The rules that folded in the stored trails though their verdict says they cannot, and the names nobody placed. */
+function contradictedByTheTrails(
+  folds: Readonly<Record<string, unknown>>,
+  verdicts: Readonly<Record<string, string | undefined>>
+): string[] {
+  return Object.keys(folds).filter((name) => {
+    if (BEFORE_THE_READ_PRICED_RULES.has(name)) return false;
+    const verdict = verdicts[RECEIPT_SPEAKS_FOR[name] ?? name];
+    return verdict === undefined || /^(CANNOT|STANDS)/.test(verdict);
+  });
+}
+describe('LAW: a verdict that says a rule cannot fold is checked against the stored trails', () => {
+  const stored = JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL('../../../docs/horse-later-rule-stored-trails.json', import.meta.url)),
+      'utf8'
+    )
+  ) as { decisions: number; folds: Record<string, Record<string, number>> };
+  const verdicts = {
+    ...MAY_FOLLOW_A_READ_PRICE,
+    ...LATER_WAGER_STAGES,
+    ...LATER_UNWRAPPED_RULES,
+  } as Readonly<Record<string, string | undefined>>;
+  it('no rule marked CANNOT or STANDS folded in play, and every rule that folded is placed', () => {
+    expect(stored.decisions).toBeGreaterThan(100000);
+    expect(Object.keys(stored.folds).length).toBeGreaterThan(5);
+    expect(contradictedByTheTrails(stored.folds, verdicts)).toEqual([]);
+  });
+  it('it would have caught the wrong verdict of 2026-12-28, and it catches a rule nobody listed', () => {
+    const wrong = { ...verdicts, omaha_own_bet_rules: 'CANNOT: a call is returned as given.' };
+    expect(contradictedByTheTrails(stored.folds, wrong)).toEqual(['omaha_own_bet_rules']);
+    expect(contradictedByTheTrails({ a_rule_nobody_listed: { call: 1 } }, verdicts)).toEqual([
+      'a_rule_nobody_listed',
+    ]);
   });
 });
 
