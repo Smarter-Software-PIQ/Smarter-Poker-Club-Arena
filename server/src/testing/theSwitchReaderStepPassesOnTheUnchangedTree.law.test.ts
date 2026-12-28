@@ -11,15 +11,43 @@
  * database and no network and writes no switch. Root cause:
  * docs/horse-root-causes.d/the-switch-check-lacked-a-folder-its-readers-open.md.
  *
+ * It costs a hosted runner about six minutes, so it runs on a change that touches the step (STEP_FILES), and whenever
+ * the change cannot be read. Every other change reaches the step only through its readers, and each of those is held in
+ * its own run: to the laid out paths (everySnapshotReaderStaysInsideTheLayout.ts) and to a recorded time that keeps all
+ * of them under half of the budget (tests/unit/horseOptionSwitchSnapshotReaders.test.ts).
+ *
  * It measures the step against its own time budget, so it is a timing law and a gate runs it alone. This file does
  * not name the snapshot, on purpose: a file that does is a reader, and the step would start itself.
  */
-import { dirname, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const REPOSITORY = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+const STEP_FILES = [
+  'scripts/ops/horse-option-switch-readers.mjs',
+  'scripts/ops/horse-option-switch-readers-layout.json',
+  'scripts/ops/horse-option-switch-lib.mjs',
+  'scripts/ci/run-docs-readers.mjs',
+  'server/vitest.config.ts',
+  'server/src/testing/everySnapshotReaderStaysInsideTheLayout.ts',
+  'server/src/testing/theSwitchReaderStepPassesOnTheUnchangedTree.law.test.ts',
+];
+/** True when this change touches the step, or when what it touches cannot be read. */
+function stepChanged(): boolean {
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: REPOSITORY, encoding: 'utf8', stdio: 'pipe' }).trim();
+  try {
+    const base = git('merge-base', 'origin/main', 'HEAD');
+    const changed = git('diff', '--name-only', base).split('\n');
+    return STEP_FILES.some((file) => changed.includes(file));
+  } catch {
+    return true;
+  }
+}
 
 interface Outcome {
   ran: boolean;
@@ -42,23 +70,27 @@ const step = (await import(
 describe('the reader step of the switch tool, on the tree under test', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it('is green with nothing changed, runs every reader, and ends inside its budget', () => {
-    const rows = JSON.parse(readFileSync(resolve(REPOSITORY, step.SWITCH_STATE_FILE), 'utf8'))
-      .rows as Record<string, { state: string }>;
-    const option = Object.keys(rows).find((name) => rows[name].state === 'on')!;
-    const at = { option, targetState: 'on' };
-    // the step starts its own test runs: which half of a gate this one is does not concern them
-    for (const name of ['SERVER_TIMING_LAWS', 'SERVER_TEST_SCOPE', 'VITEST', 'VITEST_MODE'])
-      vi.stubEnv(name, undefined);
-    const started = performance.now();
-    const outcome = step.defaultRunSnapshotReaders({ ...at, repoRoot: REPOSITORY, ref: 'HEAD' });
-    const tookMs = performance.now() - started;
-    expect(step.evaluateSnapshotReaders(outcome, at)?.reason ?? 'green').toBe('green');
-    expect(outcome.files!.length).toBeGreaterThanOrEqual(30);
-    expect(outcome.files).toContain(
-      'server/src/engine/anAllInOrFoldDecisionIsPricedOnMeasuredRanges.law.test.ts'
-    );
-    expect(outcome.files!.filter((file) => file.includes('theSwitchReaderStep'))).toEqual([]);
-    expect(tookMs).toBeLessThan(step.SNAPSHOT_READERS_BUDGET_MS);
-  }, 300_000);
+  it.runIf(stepChanged())(
+    'is green with nothing changed, runs every reader, and ends inside its budget',
+    () => {
+      const rows = JSON.parse(readFileSync(resolve(REPOSITORY, step.SWITCH_STATE_FILE), 'utf8'))
+        .rows as Record<string, { state: string }>;
+      const option = Object.keys(rows).find((name) => rows[name].state === 'on')!;
+      const at = { option, targetState: 'on' };
+      // the step starts its own test runs: which half of a gate this one is does not concern them
+      for (const name of ['SERVER_TIMING_LAWS', 'SERVER_TEST_SCOPE', 'VITEST', 'VITEST_MODE'])
+        vi.stubEnv(name, undefined);
+      const started = performance.now();
+      const outcome = step.defaultRunSnapshotReaders({ ...at, repoRoot: REPOSITORY, ref: 'HEAD' });
+      const tookMs = performance.now() - started;
+      expect(step.evaluateSnapshotReaders(outcome, at)?.reason ?? 'green').toBe('green');
+      expect(outcome.files!.length).toBeGreaterThanOrEqual(30);
+      expect(outcome.files).toContain(
+        'server/src/engine/anAllInOrFoldDecisionIsPricedOnMeasuredRanges.law.test.ts'
+      );
+      expect(outcome.files!.filter((file) => file.includes('theSwitchReaderStep'))).toEqual([]);
+      expect(tookMs).toBeLessThan(step.SNAPSHOT_READERS_BUDGET_MS);
+    },
+    660_000
+  );
 });

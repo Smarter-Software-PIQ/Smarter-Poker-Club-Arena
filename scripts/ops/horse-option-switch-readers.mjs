@@ -35,6 +35,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -56,8 +57,22 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** The states whose write the readers must pass first. `off` and every rollback are never held by a test. */
 export const READERS_REQUIRED_STATES = Object.freeze(['shadow', 'on_shadow', 'on']);
 
-/** One budget for the whole step. The 30 readers of 2026-12-24 took 34 s on the lane Mac; the layout about 5 s. */
-export const SNAPSHOT_READERS_BUDGET_MS = 240_000;
+/**
+ * One budget for the whole step; a run that does not finish inside it refuses. MEASURED 2026-12-28 on the lane Mac, four
+ * workers, load 22 to 25, 40 readers, nothing switched: 280 s, so the 240 s of 2026-12-24 could not hold them (30 readers
+ * took 34 s then, with every core). Four workers is what one lane may use at a time; unset, Vitest takes every core but
+ * one. The work grew: two readers younger than that budget are 339 of the 1,169 hosted seconds of all 40
+ * (aHoldemTournamentColdCallHasOneOwnerWithTheKnockoutHead 246, aPlo6DecisionReadsNoPlo45Number 93).
+ */
+export const SNAPSHOT_READERS_BUDGET_MS = 600_000;
+
+/**
+ * Hosted test time (server/src/testing/measuredTestDurations.json, plus 1.2 s a file) that the step works off in one
+ * second of its budget with four workers: 1,217 hosted seconds in the 280 s above. With it the readers' share of the
+ * budget is known on every pull request without running them; past HALF of it tests/unit/horseOptionSwitchSnapshotReaders
+ * is red, long before a switch is refused for time.
+ */
+export const HOSTED_SECONDS_PER_BUDGET_SECOND = 1217 / 280;
 
 const LAYOUT = JSON.parse(
   readFileSync(resolve(REPO_ROOT, 'scripts/ops/horse-option-switch-readers-layout.json'), 'utf8')
@@ -131,6 +146,16 @@ export function failuresOfReport(report, stripPrefix = '') {
     passed: report.numPassedTests ?? 0,
     failed,
     ranFiles: report.testResults.length,
+    seconds: Object.fromEntries(
+      report.testResults
+        .map((r) => {
+          const name = String(r.name ?? '');
+          const file =
+            stripPrefix && name.startsWith(stripPrefix) ? name.slice(stripPrefix.length) : name;
+          return [file, Math.round((Number(r.endTime) - Number(r.startTime)) / 100) / 10 || 0];
+        })
+        .sort((a, b) => b[1] - a[1])
+    ),
     files: report.testResults.map((r) => {
       const name = String(r.name ?? '');
       return stripPrefix && name.startsWith(stripPrefix) ? name.slice(stripPrefix.length) : name;
@@ -223,7 +248,9 @@ export function defaultRunSnapshotReaders({
       };
     }
     mkdirSync(scratchParent, { recursive: true });
-    scratch = mkdtempSync(join(scratchParent, 'horse-switch-readers-'));
+    // the real path: Vitest reports real paths, and the default temp folder of a Mac is a link. Unresolved, no failing
+    // file was recognised as one of the readers, so a timing law was never measured again alone
+    scratch = realpathSync(mkdtempSync(join(scratchParent, 'horse-switch-readers-')));
     const inCommit = (p) => {
       try {
         git(repoRoot, ['cat-file', '-e', `${commit}:${p}`]);
@@ -403,6 +430,8 @@ export function defaultRunSnapshotReaders({
         passed: first.summary.total - failed.reduce((n, f) => n + Math.max(1, f.tests.length), 0),
         failed,
         remeasuredAlone,
+        // seconds of test time per file, slowest first: what the step's budget is spent on
+        seconds: first.summary.seconds,
       };
       return { ran: true, commit, files, durationMs, ...summary };
     }

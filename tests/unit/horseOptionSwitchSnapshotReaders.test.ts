@@ -20,6 +20,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   HEAVY_DOCS,
+  HOSTED_SECONDS_PER_BUDGET_SECOND,
   LAID_OUT,
   READERS_REQUIRED_STATES,
   SNAPSHOT_READERS_BUDGET_MS,
@@ -30,6 +31,7 @@ import {
   readersRequired,
   targetSnapshotText,
 } from '../../scripts/ops/horse-option-switch-readers.mjs';
+import { SERVER_TEST, readersOf } from '../../scripts/ci/run-docs-readers.mjs';
 import { runCli } from '../../scripts/ops/horse-option-switch.mjs';
 
 const ROOT = resolve(__dirname, '..', '..');
@@ -127,6 +129,7 @@ describe('what the outcome of the readers means for a switch', () => {
       passed: 1,
       failed: [{ file: 'server/src/b.test.ts', tests: ['b breaks'], message: '' }],
       ranFiles: 2,
+      seconds: { 'server/src/a.test.ts': 0, 'server/src/b.test.ts': 0 },
       files: ['server/src/a.test.ts', 'server/src/b.test.ts'],
     });
   });
@@ -411,6 +414,65 @@ describe('the step on a fixture repository (real git, real test run, no database
       'docs/evidence',
       'docs/changelog',
     ]);
+  });
+});
+
+describe('the readers together stay inside half of the budget of the step', () => {
+  const SMALL: string[] = JSON.parse(
+    readFileSync(join(ROOT, 'scripts/ops/horse-option-switch-readers-layout.json'), 'utf8')
+  ).underOneSecond;
+  const measured: Record<string, number> = JSON.parse(
+    readFileSync(join(ROOT, 'server/src/testing/measuredTestDurations.json'), 'utf8')
+  ).files;
+  /** What the readers' recorded hosted times say of the step, or the readers whose time nobody recorded. */
+  const shareOfBudget = (readers: string[], hostedMs: Record<string, number>) => {
+    const of = (file: string) => hostedMs[file.slice('server/'.length)];
+    const unknown = readers.filter((f) => of(f) === undefined && !SMALL.includes(f));
+    const hostedSeconds = readers.reduce((sum, f) => sum + (of(f) ?? 1_000) + 1_200, 0) / 1_000;
+    const seconds = hostedSeconds / HOSTED_SECONDS_PER_BUDGET_SECOND;
+    return { unknown, seconds, share: (seconds * 1_000) / SNAPSHOT_READERS_BUDGET_MS };
+  };
+  const readers = readersOf(
+    ROOT,
+    [STATE],
+    execFileSync('git', ['ls-files', '--', 'server/src'], { cwd: ROOT, maxBuffer: 1 << 28 })
+      .toString()
+      .split('\n')
+      .filter((f) => SERVER_TEST.test(f))
+  );
+
+  it('every reader has a recorded time, and together they take less than half', () => {
+    expect(readers.length).toBeGreaterThanOrEqual(30);
+    const { unknown, seconds, share } = shareOfBudget(readers, measured);
+    expect(
+      unknown,
+      'a switch waits for this test: record its hosted milliseconds (the time Vitest prints beside the file in its ' +
+        '"Server Engine shard" log) in server/src/testing/measuredTestDurations.json, or, under one second, its name in ' +
+        '"underOneSecond" of scripts/ops/horse-option-switch-readers-layout.json'
+    ).toEqual([]);
+    const slowest = [...readers]
+      .sort(
+        (a, b) =>
+          (measured[b.slice('server/'.length)] ?? 0) - (measured[a.slice('server/'.length)] ?? 0)
+      )
+      .slice(0, 5);
+    expect(
+      share,
+      `the tests a switch waits for need about ${Math.round(seconds)} s with four workers, more than half of the ` +
+        `${SNAPSHOT_READERS_BUDGET_MS / 1000} s after which every switch is refused. Make the slowest cheaper: ${slowest.join(', ')}`
+    ).toBeLessThan(0.5);
+  });
+
+  it('it rings: on the old budget, on one more heavy reader, and on a reader nobody timed', () => {
+    const now = shareOfBudget(readers, measured);
+    expect(now.seconds).toBeGreaterThan(240);
+    const heavy = 'server/src/engine/aNewHeavyReader.law.test.ts';
+    const more = shareOfBudget([...readers, heavy], {
+      ...measured,
+      [heavy.slice('server/'.length)]: 246_000,
+    });
+    expect(more.share).toBeGreaterThan(0.5);
+    expect(shareOfBudget([...readers, heavy], measured).unknown).toEqual([heavy]);
   });
 });
 
