@@ -3218,6 +3218,20 @@
       "liveVerdict": "Read 2026-12-24 8:26 AM Chicago: public.fn_ca_accept_terms_revision(uuid,text) has definition md5 4344d4b2bbec7c64f419faa8b37afeda, accepts 2026-12-24-8dec828dc0465029 as current and 2026-12-23-18f2aacce0a36ac0 as previous, is owned by postgres, and its ACL is postgres and service_role only. Players have been accepting the December 24 terms since 8:17 AM."
     },
     {
+      "version": "20261227174226",
+      "name": "micro_task_owner_ops_rls_probe",
+      "file": "supabase/migrations/20261227174226_micro_task_owner_ops_rls_probe.sql",
+      "md5": "98836dfea73672935cf8b23bb61e5ecb",
+      "appliedToProductionAt": "2026-12-27T17:42:26Z",
+      "recoveredOn": "2026-12-28",
+      "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)) read from production 2026-12-28 07:00 UTC; md5 98836dfea73672935cf8b23bb61e5ecb compared with the md5 the same query computed",
+      "issue": "Issue 14742. A World Hub trial table, dropped a minute later by 20261227174327, which is recorded here too. Nothing is replayed.",
+      "refusedBy": [
+        "installed through the Supabase management API before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-28 07:06 UTC: the table was dropped by 20261227174327 and holds nothing."
+    },
+    {
       "version": "20261227174251",
       "name": "micro_task_owner_ops_fn_probe",
       "file": "supabase/migrations/20261227174251_micro_task_owner_ops_fn_probe.sql",
