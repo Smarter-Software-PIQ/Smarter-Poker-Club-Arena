@@ -1919,10 +1919,12 @@ jobs:
     # Current October 30: CI partitions the same inventory eight ways.
     # The publisher retains its separate four/sixteen-shard proof profiles.
     #
-    # fail-fast cancels the siblings the moment one shard fails, which is what
-    # a gate wants: the answer is already known.
+    # EVERY FAILURE IN ONE ROUND (2026-12-27). fail-fast stopped the other shards at the
+    # first failing test, so a change with five broken tests learned of them in five
+    # rounds of fifteen minutes. 51 of the 58 changes that took over an hour on
+    # December 27 had been pushed more than once.
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.unit_shards || '[1,2,3,4,5,6,7,8]') }}
 

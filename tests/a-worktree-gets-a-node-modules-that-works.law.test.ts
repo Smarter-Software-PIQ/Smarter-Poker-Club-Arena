@@ -33,8 +33,6 @@ const ROOT = process.cwd();
 const script = readFileSync(join(ROOT, 'scripts/agent-workspace.sh'), 'utf8');
 const code = script.replace(/^\s*#.*$/gm, '');
 
-describe('pre-push keeps its inherited-main boundary when another task advances main', () => {});
-
 describe('Mac workspaces never recreate the purged dependencies', () => {
   for (const scenario of [
     'workspace',

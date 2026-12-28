@@ -393,7 +393,7 @@ describe('eight client shards retain the required verdict and unchanged safeguar
   it('partitions the same selector inventory across eight distinct standard hosted runners', () => {
     const shards = ci.jobs.unit_shards;
     expect(shards.strategy).toEqual({
-      'fail-fast': true,
+      'fail-fast': false, // every failure in one round (2026-12-27)
       matrix: {
         shard: "${{ fromJSON(needs.changes.outputs.unit_shards || '[1,2,3,4,5,6,7,8]') }}",
       },

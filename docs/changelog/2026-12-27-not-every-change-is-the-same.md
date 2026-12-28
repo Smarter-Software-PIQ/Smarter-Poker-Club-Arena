@@ -19,6 +19,10 @@ rule of November 19 was a paragraph with no test of its own.
 - The Diamond 3D scenes run only when something they read changes.
 - The hashes of every CI job in `tests/unit/requiredCiRunnerRecovery.test.ts` are gone: they refused every edit to
   `ci.yml` without saying what was wrong with it.
+- One failing client test no longer stops the other seven machines. A change with five broken tests used to learn of them
+  in five rounds.
+- No merge has zero checks (owner, the same evening): every one is compiled, and every changed picture and data file is
+  opened in full.
 - Two checks that ran only in the hook moved to GitHub: commit messages that suppress a publish, and the house rules for
   a new migration.
 
