@@ -26,7 +26,6 @@
     "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
     "holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange",
     "horseAllInOrFoldJamsWhenEveryOpponentIsSatOut",
-    "horseBetsWhenEveryOpponentIsSatOut",
     "horseHoldsOneMemoryOfAnOpponent",
     "horseKnockoutHeadIsCurrentNextHand",
     "horseSeatRolesComeFromThePostedBlinds",
@@ -56,19 +55,11 @@
   "knownRefused": {
     "holdemTournamentOpenerFacingReraiseIsPriced": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing",
     "holdemTournamentOpenerFacingReraiseIsPricedOnEveryAnswer": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing",
-    "holdemTournamentReraisedOpenerAllInIsRobustlyPriced": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing",
     "holdemTournamentReraisedOpenerIsPricedByHandClass": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing",
     "holdemTournamentReraisedOpenerIsPricedBySize": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing",
     "holdemTournamentShortStackReshoveIsPriced": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing",
-    "holdemTournamentShortStackReshoveIsPricedOnEveryAnswer": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing",
-    "holdemTournamentShortStackReshoveIsPricedWithOverCalls": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing"
+    "holdemTournamentShortStackReshoveIsPricedOnEveryAnswer": "it answers after the decision is complete and hands back a bare action, so the route receipt and the rest of the record are gone: refused as attribution_missing"
   },
-  "refusedElsewhere": {
-    "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls": "run 2026-12-28 on typed bubble spots (not on this grid): its fold is a bare action, 4 of 4 changed decisions lose their whole record, and a tournament decision without its route receipt is refused as attribution_missing",
-    "horseAllInOrFoldJamsWhenEveryOpponentIsSatOut": "run 2026-12-28 on a typed sat-out big blind (not on this grid): it changes the action and keeps the old record, 2 of 2 changed decisions are refused as policy_graph",
-    "horseBetsWhenEveryOpponentIsSatOut": "run 2026-12-28 on a typed sat-out big blind (not on this grid): it changes the action and keeps the old record, 2 of 2 changed decisions are refused as policy_graph"
-  },
-  "recordLost": {
-    "holdemCashPreflopAllInCallIsPriced": "run 2026-12-28: its answer is a bare action, 3 of 3 changed decisions lose their whole record. The live client accepts it in a cash game, but nobody could explain the hand afterwards"
-  }
+  "refusedElsewhere": {},
+  "recordLost": {}
 }
