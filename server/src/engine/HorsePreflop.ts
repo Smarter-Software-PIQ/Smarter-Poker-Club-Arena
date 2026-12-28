@@ -924,7 +924,7 @@ export interface PreflopCtx {
   classFoldAlways?: boolean;
   /**
    * V37 (2026-09-02): satellite state from HorseLogic.satelliteRead.
-   * locked = can fold to a seat; urgent = below the seat line with the
+   * locked = ahead, with time to wait for a seat (not certain of it); urgent = below the seat line with the
    * blinds coming; coversAll = every live opponent is covered by a margin.
    * Undefined = not a satellite (or the layer is ablated).
    */
@@ -2450,7 +2450,8 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   }
 
   // === V37 SATELLITE (Dan 2026-09-02) ===================================
-  // A LOCKED seat: the ticket is the same whether hero finishes first or
+  // AHEAD, WITH TIME (`locked`: inside the seats and deep enough to wait, not
+  // a certain seat; see satelliteRead): the ticket is the same whether hero finishes first or
   // K-th, so no pot is worth a meaningful share of the stack - aces included,
   // against a covering all-in. The one aggression that survives is the free
   // kind: an open-jam into a table hero covers by a margin, where the players
