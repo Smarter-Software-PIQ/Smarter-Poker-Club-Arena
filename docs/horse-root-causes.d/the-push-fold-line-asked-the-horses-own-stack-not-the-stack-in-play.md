@@ -1,10 +1,16 @@
 ---
 group: Hold'em tournaments, heads-up (huopen28, 2026-12-27)
-options: [holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall]
+options:
+  [
+    holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall,
+    holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay,
+  ]
 guards:
   [
     server/src/engine/aHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall.law.test.ts,
     server/src/engine/aHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmallIsFast.law.test.ts,
+    server/src/engine/aHeadsUpPushFoldLineReadsTheStackInPlay.law.test.ts,
+    server/src/engine/aHeadsUpPushFoldLineReadsTheStackInPlayIsFast.law.test.ts,
   ]
 ---
 
@@ -17,7 +23,8 @@ guards:
 - Not the cause: no rule forbids the open all-in; no chart chose the raise; nothing about the opponent is read at any of these steps.
 - Size (hand history Nov 14 to Dec 13 2026, heads-up no-limit hold'em tournament hands, satellites set aside; Horse-only hands exist from Dec 6): 2,107 Horse first-in hands at 15 big blinds or less in play. The Horse the short stack (1,168): all-in 682, fold 460, small raise 24. The Horse covering (939): small raise 718, fold 148, limp 58, all-in 15. At 14 or less in play: 626 small raises, 77 folded to an all-in (13 against people, 64 against Horses), 164 big blinds surrendered, 9.1 per 100 first-in hands at that depth. All 92 raise-then-folds at 15 or less were by a Horse that covered. No engine values are stored before Dec 14.
 - Fix (default OFF): `holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall`. The last two players, the Horse first in, 15 big blinds or less in play, a small raise standing that its own cards fold to a shove over at the base all-in price: where the same evaluation values the all-in at least as high as the raise (point values, in place of the two-band test), the answer is the highest-valued of all-in, limp and fold. It replaces a small raise only.
-- Not built here: the line itself read on the stack in play (the full repair; on the same set it changes 501 of 908 covered hands: small raise to all-in 478, small raise to fold 9, fold to all-in 13, limp to all-in 1; a second option with its own test, ruled by lead-28 on 2026-12-27); three-handed (5 raise-then-folds at 14 or less in the same set; the stack in play is not one number there).
+- The repair at the cause (default OFF, its own pull request and its own test): `holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay`. With exactly two dealt in (never a satellite, never All-In-Or-Fold) the depth the chart's first-in case is asked at is the smaller whole stack of the two; the 15 big blind line, the chart, the ante table and the persona's adherence are unchanged.
+- Counted before either option was built: the line itself read on the stack in play (the full repair; on the same set it changes 501 of 908 covered hands: small raise to all-in 478, small raise to fold 9, fold to all-in 13, limp to all-in 1; a second option with its own test, ruled by lead-28 on 2026-12-27); three-handed (5 raise-then-folds at 14 or less in the same set; the stack in play is not one number there).
 - Counter-evidence on record, not resolved here: `holdemTournamentShortOpenShoveIsPricedAgainstTheSmallOpen` (firstin24) measured on all tournament hands of Dec 14 to 21 that a covering Horse's weak shoves into 10 to 20 big blind stacks earned less than the same hands opened small, and that a small open that should shove was +0.32 +/- 0.26 big blinds: not proven. That is every table size and mostly Horse opponents, who do not move all in over every raise. This option is therefore judged on a result on real cards, heads-up only, split by how often the opponent has moved all in over a raise, not on the engine's own value.
 - How it came to be: the line was written with the chart on 2026-08-29 (V27, #1744: `stackBB <= 15`, the Horse's own chips behind). The audit of the same day (V28, #1752) corrected that depth to include the posted blind and left it the Horse's own. On 2026-09-10 (#4102) the tournament policy input was given the stack in play for every decision that FACES an aggressor and kept the Horse's own depth first in, with the comment "Unopened nodes retain hero depth because there is no opposing actor": heads-up there is exactly one, and his stack is the stack in play. The big blind's call-off (`gtoBbVsSbJam`) and the ante table inside the branch (V71) do read the smaller stack; the test of the branch itself never did.
 - Why it got through: every test of the open chart deals level stacks or makes the Horse the short one (`HorseV28Audit.test.ts`, `HorseAnteAwarePushFold.test.ts`: one `stackBB` for every seat; `GtoCharts.test.ts`: the lookup alone). No test and no replay put a chip leader first in against a short stack, so the covering side of the same node was never asked.
