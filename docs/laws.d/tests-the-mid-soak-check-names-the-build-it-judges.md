@@ -1,0 +1,3 @@
+# tests/the-mid-soak-check-names-the-build-it-judges.law.test.ts
+
+The Backup's mid-soak check (`o1_copy_state` in backup-engine.yml) tells `refresh-due` which build it judges (`--sha`), so register-only migrations production installs after the copy keep the soak, as the selector accepts them; an engine migration installed after the copy still stops it, and an unreadable copy or production is still "unreadable". Without the build named, every register-only file ever written counts, the tool's limit of 100 is passed, none is left out and the copy reads stale: Backup 52252455095 stopped 146e885f01c9 that way on 2026-12-28 and the 04:00 cycle lost its first candidate.

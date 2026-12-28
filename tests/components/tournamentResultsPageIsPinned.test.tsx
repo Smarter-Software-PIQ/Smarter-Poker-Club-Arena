@@ -53,7 +53,8 @@ function chain(table: string) {
 vi.mock('../../src/lib/supabase', () => ({
   supabase: {
     from: chain,
-    rpc: (...args: unknown[]) => mocks.rpc(...args),
+    rpc: (...args: unknown[]) =>
+      args[0] === 'fn_ca_tournament_archive_page' ? chain('tournaments') : mocks.rpc(...args),
   },
 }));
 vi.mock('../../src/core/MasterBus', () => ({
