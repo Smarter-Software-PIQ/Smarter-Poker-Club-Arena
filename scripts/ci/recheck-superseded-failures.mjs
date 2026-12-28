@@ -41,7 +41,7 @@
  *        [--build-info <file>] -- <playwright flags (project, reporter, workers)>
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const NON_VERDICT_EXIT = 3;
@@ -234,13 +234,18 @@ function preserveInputs(expected) {
 // The broad sweep lasts longer than a publication. Start late journeys
 // with the same qualified inputs a recheck would select, before opening
 // a reserved account. Never change the job's original release bracket.
-function startSuite(report, expected, cls, flags) {
+function startSuite(report, expected, cls, flags, buildInfo, successor = false) {
   const advanced = cls.status === NON_VERDICT_EXIT;
   const runtime = advanced ? cls.live : expected;
   const inputs = advanced ? preserveInputs(expected) : null;
+  // Run 52221626345 lost the entire shard to 95 copies of the same
+  // blocking Terms dialog. Bound the cascade. Only a proven forward
+  // publication can start a second, complete directory with fresh setup.
+  const routes = flags.includes('tests/e2e/routes');
   let status;
   try {
     inputs?.selectInputs(runtime);
+    if (routes && !successor) flags = [...flags, '--max-failures=3'];
     const run = spawnSync('npx', ['playwright', 'test', ...flags], {
       stdio: 'inherit',
       env: { ...recheckEnv(process.env, runtime), PLAYWRIGHT_JSON_OUTPUT_NAME: report },
@@ -248,6 +253,25 @@ function startSuite(report, expected, cls, flags) {
     status = run.status ?? 1;
   } finally {
     inputs?.restore();
+  }
+  if (routes && !successor && status === 1 && existsSync(report)) {
+    const next = classify(runtime, buildInfo);
+    if (next.status === NON_VERDICT_EXIT && next.live !== runtime && /^[0-9a-f]{40}$/.test(next.live)) {
+      renameSync(report, report + '.interrupted');
+      summary(`Routes interrupted on \`${runtime}\`. Checking the entire directory on \`${next.live}\`.`);
+      const full = flags.map((flag) =>
+        flag.startsWith('--output=') ? flag + '-successor' : flag
+      );
+      return startSuite(report, runtime, next, full, buildInfo, true);
+    }
+  }
+  if (successor && status === 0) {
+    const { stats, errors } = JSON.parse(readFileSync(report, 'utf8'));
+    if (!(stats?.expected > 0) || stats.skipped !== 0 || stats.unexpected !== 0 ||
+        stats.flaky !== 0 || errors?.length !== 0) {
+      console.error('The successor did not prove a clean route sweep.');
+      status = 1;
+    }
   }
   // Publish only after restoration. A failed suite can be rechecked only
   // against a successor of the version it actually tested.
@@ -273,7 +297,7 @@ function main() {
       console.error('Unable to verify the serving release before ' + report);
       return 1;
     }
-    return startSuite(report, expected, cls, flags);
+    return startSuite(report, expected, cls, flags, buildInfo);
   }
   let failed = [];
   try {

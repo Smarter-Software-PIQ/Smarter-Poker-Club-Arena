@@ -1,3 +1,4 @@
+import { proveMissionResetReplay } from './support/missionResetReplay';
 import { missionFrameEdgeIsContinuous } from './support/missionFrameGeometry';
 import { claimAllAnswer } from './support/claimAllAnswer';
 import { MissionCursorLifecycle } from './support/missionCursorLifecycle';
@@ -2062,37 +2063,34 @@ test.describe('production Daily Missions certification', () => {
         if (error) throw error;
 
         const cycleDate = currentPeriodKeys().daily;
-        const inserted = await callServiceRpc<number>(
-          environment,
-          'enqueue_daily_mission_reset_notifications',
-          { p_cycle_date: cycleDate, p_limit: 5000 },
-          true
+        const limit = 5000;
+        const resetNotification = await proveMissionResetReplay(
+          () =>
+            callServiceRpc<number>(
+              environment,
+              'enqueue_daily_mission_reset_notifications',
+              { p_cycle_date: cycleDate, p_limit: limit },
+              true
+            ),
+          async () => {
+            const notifications = await serviceRows<{
+              id: string;
+              type: string;
+              title: string;
+              message: string;
+              action_url: string;
+              data: JsonObject;
+            }>(environment, 'notifications', account!.id, 'id,type,title,message,action_url,data');
+            return notifications.filter(
+              (row) =>
+                row.type === 'daily_challenge' &&
+                row.data?.source === 'club_arena_daily_missions' &&
+                row.data?.cycle_date === cycleDate
+            );
+          },
+          limit
         );
-        expect(Number(inserted)).toBe(1);
-        const replayedInsert = await callServiceRpc<number>(
-          environment,
-          'enqueue_daily_mission_reset_notifications',
-          { p_cycle_date: cycleDate, p_limit: 5000 },
-          true
-        );
-        expect(Number(replayedInsert)).toBe(0);
-
-        const notifications = await serviceRows<{
-          id: string;
-          type: string;
-          title: string;
-          message: string;
-          action_url: string;
-          data: JsonObject;
-        }>(environment, 'notifications', account!.id, 'id,type,title,message,action_url,data');
-        const resetNotifications = notifications.filter(
-          (row) =>
-            row.type === 'daily_challenge' &&
-            row.data?.source === 'club_arena_daily_missions' &&
-            row.data?.cycle_date === cycleDate
-        );
-        expect(resetNotifications).toHaveLength(1);
-        expect(resetNotifications[0]).toMatchObject({
+        expect(resetNotification).toMatchObject({
           title: 'Daily Missions Are Live',
           message: 'A Fresh Set Of Poker Missions And Rewards Is Ready In Club Arena.',
           action_url: '/hub/club-arena/challenges',
@@ -2104,9 +2102,7 @@ test.describe('production Daily Missions certification', () => {
           body: string;
           url: string;
         }>(environment, 'push_outbox', exactQuery('*', 'recipient_user_id', account!.id));
-        expect(
-          pushRows.filter((row) => row.related_entity_id === resetNotifications[0].id)
-        ).toEqual([
+        expect(pushRows.filter((row) => row.related_entity_id === resetNotification.id)).toEqual([
           expect.objectContaining({
             event: 'daily_challenge',
             title: 'Daily Missions Are Live',
