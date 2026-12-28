@@ -4,6 +4,7 @@
 -- continues into the same refusal. No payout, scheduler or invoice is replayed.
 -- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_process_weekly_accounting_scope(uuid,uuid)'::regprocedure)) = '42b28e1aa789f040d50d608cbfd93886')
 -- @live-proof: (SELECT md5(pg_get_functiondef('smarter_private.weekly_payout_eligible_scopes(timestamptz,timestamptz)'::regprocedure)) = '7cc9090502abcff5036b1d8c3b32ba0b')
+-- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_union_pnl_prove_late_seat_credit(uuid,bigint)'::regprocedure)) = '5648aa0c19755aeb7030666f74a1f5a4')
 BEGIN;
 SET LOCAL lock_timeout='3s';
 SET LOCAL statement_timeout='8s';
