@@ -180,7 +180,7 @@ describe('a migration cannot force the installer claim check', () => {
     expect(costAt).toBeGreaterThan(0);
     expect(claimAt).toBeGreaterThan(costAt);
     const block = applier.slice(claimAt, applier.indexOf('}', claimAt));
-    expect(block).toContain('if (forced.length) refused(');
+    expect(block).toContain('if (forced.length) refuseText(');
     expect(applier.slice(applier.lastIndexOf('if (', claimAt), claimAt)).toContain(
       'isClaimChecked(file)'
     );

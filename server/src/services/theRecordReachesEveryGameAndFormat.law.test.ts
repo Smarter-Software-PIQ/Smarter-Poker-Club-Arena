@@ -13,6 +13,7 @@
  * list that is still empty, through the store's own setter), hands through opponentHudOnAcceptedHand, the packets
  * through opponentHudSnapshotField / opponentRecordSnapshotField, the saved row through the store's own persist.
  */
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   HUD_ALERT_WINDOW_MS,
@@ -29,6 +30,7 @@ import {
   armOpponentHudFromSwitch,
   opponentHudOnAcceptedHand,
   opponentHudSnapshotField,
+  opponentRecordHealthSnapshot,
   opponentRecordSnapshotField,
   setOpponentHudStoreForTest,
   warmOpponentHudSeats,
@@ -645,6 +647,29 @@ describe('who was handed what is counted by game and format, with an alert when 
     }
     store.tickAlerts();
     expect(h.alerts.filter((a) => a[0] === 'OpponentRecordNotDelivered').pop()?.[1]).toBe(false);
+  });
+  it('the counts are on /health: what was handed, what was filed and the last read-back, with no player in them', async () => {
+    setOpponentHudStoreForTest(null);
+    expect(opponentRecordHealthSnapshot()).toBeNull();
+    const { store } = await running({
+      omahaOpponentLifetimeHud: 'on',
+      opponentRecordIsOnePerPlayer: 'shadow',
+    });
+    for (let i = 1; i <= 3; i++) opponentHudOnAcceptedHand(row(i, 'plo4'));
+    await flush();
+    handed('plo4', 'cash');
+    const health = opponentRecordHealthSnapshot()!;
+    expect(health).toEqual({
+      running: true,
+      sections: { applied: 6, filed: 6 },
+      delivered: { 'plo4.cash': store.deliveryCounts()['plo4.cash'] },
+      readBack: {},
+    });
+    expect(health.delivered['plo4.cash']).toMatchObject({ asked: 4, record: 4, hud: 4 });
+    expect(JSON.stringify(health)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}/);
+    // the payload really carries it
+    const server = readFileSync(new URL('../GameServer.ts', import.meta.url), 'utf8');
+    expect(server).toContain('opponentRecord: opponentRecordHealthSnapshot(),');
   });
   it('a store that is not running counts nothing', async () => {
     const h = harness();
