@@ -1,6 +1,6 @@
 # omahaPairedBoardFoldPricesTheCallTheHorseCanMake: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261225070709_horse_option_register_paired_board_fold_callable_price`. **Evidence NOT MET (not graded yet).** Its bars were written and hashed before any option code and before any hand of its window was read (lane record `plo-lead16-01BNteGa/hupair31/BARS.md`, sha256 `8a4e169c53395381ce1e67b40ab5befeef544486c41010a831aea9b42e07715c`); one grade runs once from `hupair31/RUN-GRADE.sh` through the lane's grade guard. Nothing here claims MET.
+**State: OFF, RETIRED 2026-12-28.** Superseded by a plain repair: the paired-board fold itself now reads its 15% line on the call the Horse can make (`docs/horse-root-causes.d/the-paired-board-fold-priced-a-call-the-horse-could-not-make.md`), so this option can change nothing and is never switched on. **Evidence NOT MET:** its one grade, booked for 2027-01-23, was withdrawn by the lead before any hand of its window was read. That is neither a pass nor a fail. The text below is the record as it was built. It shipped dark (default OFF in source, read `=== true`; registered by migration `20261225070709_horse_option_register_paired_board_fold_callable_price`); its bars (lane record `plo-lead16-01BNteGa/hupair31/BARS.md`, sha256 `8a4e169c53395381ce1e67b40ab5befeef544486c41010a831aea9b42e07715c`) were written and hashed before any option code.
 
 Built 2026-12-25 by PLO lead-26 worker hupair31. Owner: a 20 bb+ stack calls an all-in under 3 bb; a cheap all-in call is priced, never folded by a blanket rule; no blanket rules. Root cause and guards: `docs/horse-root-causes.d/the-paired-board-fold-priced-a-call-the-horse-could-not-make.md`.
 
@@ -51,4 +51,4 @@ Evidence NOT MET: the one grade has not run. The option stays OFF until it passe
 
 ## Off Status
 
-- Off status: booked 2027-01-23. hupair31/RUN-GRADE.sh: one build, one grade, on the hands of Chicago days 2026-12-26 to 2027-01-22.
+- Off status: dead. Superseded on 2026-12-28 by the plain repair of the paired-board fold; its booked grade was withdrawn unread.
