@@ -19337,7 +19337,10 @@ function LiveTablePage({
                     }),
                     // An optional result read can time out even though bootstrap
                     // already identified this ordinary Sit & Go.
-                    formatKind: full?.formatKind ?? (loadedReplayableSng ? 'sng' : undefined),
+                    formatKind:
+                      loadedReplayableSng && (!full?.formatKind || full.formatKind === 'unknown')
+                        ? 'sng'
+                        : full?.formatKind,
                     name: full?.name || tableStateRef.current.tableName || 'Tournament',
                     /* The broadcast is authoritative for these two: it is what
                        the engine just decided, whereas the row may not have
