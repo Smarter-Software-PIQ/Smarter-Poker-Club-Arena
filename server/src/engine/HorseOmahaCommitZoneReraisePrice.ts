@@ -336,7 +336,8 @@ export function omahaCommitZoneReraisePrice(
   } catch (error) {
     // Loud, never silent: reported under the rule's name and counted. The zone's bar decides this hand.
     reportError(error, OMAHA_COMMIT_ZONE_RERAISE_ERROR_CONTEXT);
-    noteFire(OMAHA_COMMIT_ZONE_RERAISE_ERROR_RECEIPT);
+    // the literal key: HorseDataLedger.test.ts finds a fired receipt by its literal (the constant above is the same text)
+    noteFire('omaha_commit_zone_reraise_price_error');
     return null;
   }
 }
