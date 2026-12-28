@@ -38,8 +38,7 @@ export function decideMultiway(
   gs: HorseGameStateV2,
   on: boolean,
   telemetry: boolean,
-  seed = 1,
-  extra: Record<string, unknown> = {}
+  seed = 1
 ): HorseDecision {
   HorseMind.reset();
   seedFastRandom(seed);
@@ -53,7 +52,6 @@ export function decideMultiway(
       ...(on ? { [MULTIWAY_PEOPLE_FIELD_OPTION]: true } : {}),
       mind: false,
       telemetry,
-      ...extra,
     } as never
   ) as HorseDecision;
 }

@@ -276,8 +276,14 @@ export function tokenCallNoLadderIsAtStake(stage: {
  * the range of a bet of 39%. Where the cash curve applies (Omaha high cash, one ordinary board, no bomb pot) and the
  * call is a token of the pot and of the stack (tokenCallIsATokenOfPotAndStack), the bar's call is not turned into a
  * fold by that rule. Fold to call only. The curve itself is what it was in cash.
+ *
+ * ONE OPPONENT ONLY (gate3's reading of the same day): with two or more still in, the Horse's own estimate runs high
+ * (12.1% against 8.2% on exact cards, 104 tournament calls) and the value rule prices the third player on measured
+ * play, so there it decides as before. The reason for this guard, the size of the bet, is a reason about the bettor.
  */
 export function tokenCallBarCallStandsInOmahaCash(scope: {
+  /** opponents not folded, all in or not, when the Horse decides */
+  opponentsIn: number;
   enabled: boolean;
   isOmaha: boolean;
   isHiLo: boolean;
@@ -290,6 +296,6 @@ export function tokenCallBarCallStandsInOmahaCash(scope: {
   toCall: number;
   stack: number;
 }): boolean {
-  if (!tokenCallPriceApplies(scope)) return false;
+  if (!tokenCallPriceApplies(scope) || scope.opponentsIn !== 1) return false;
   return tokenCallIsATokenOfPotAndStack(scope.potOdds, scope.toCall, scope.stack);
 }
