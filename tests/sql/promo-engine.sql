@@ -672,8 +672,9 @@ BEGIN
  r := fn_club_promo_claim(c,rl); ASSERT r->>'paid'='true' AND (r->>'amount')::numeric=20, r::text;
  -- One a week: another deposit this week waits for next week's.
  PERFORM t_deposit(c,a,500,interval '80 minutes');
- -- (Early on a Monday the claim above was last week's, and this week's is open again.)
- IF date_trunc('week',now()-interval '90 minutes','America/Chicago')=date_trunc('week',now(),'America/Chicago') THEN
+ -- 'claimed' is this week's answer. On a Monday before 1:20 AM both deposits are last week's and the new week is open.
+ IF date_trunc('week',now()-interval '90 minutes','America/Chicago')=date_trunc('week',now()-interval '80 minutes','America/Chicago')
+  AND date_trunc('week',now()-interval '80 minutes','America/Chicago')=date_trunc('week',now(),'America/Chicago') THEN
   ASSERT fn_club_promo_claim(c,rl)->>'state'='claimed';
  END IF;
  UPDATE smarter_private.promo_campaign_claims SET period='2000-W01', paid_at=now()-interval '20 days' WHERE campaign_id=rl;
