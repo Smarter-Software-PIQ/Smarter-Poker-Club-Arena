@@ -838,7 +838,7 @@ COMMIT;`,
     expect(costAt).toBeGreaterThan(shapeAt);
     // The refusal sits inside the same if-block as the cost question.
     const block = applier.slice(costAt, applier.indexOf('}', costAt));
-    expect(block).toContain('if (risks.length) refused(');
+    expect(block).toContain('if (risks.length) refuseText(');
     expect(costAt).toBeLessThan(applier.indexOf('client.connect('));
   });
 });
