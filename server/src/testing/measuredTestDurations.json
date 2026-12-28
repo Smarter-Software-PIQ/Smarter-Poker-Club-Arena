@@ -530,6 +530,7 @@
     "src/engine/aTightPlayersBlindsAreStolen.test.ts": 4831,
     "src/engine/aTightPlayersFoldingIsExploited.test.ts": 10340,
     "src/engine/aTournamentBreakNeverEmptiesAHorsesMemory.law.test.ts": 2278,
+    "src/engine/aTournamentContextThatRefusesItselfIsNeverRead.law.test.ts": 1512,
     "src/engine/aTournamentUtilityMarginIsScaledToTheStack.test.ts": 6217,
     "src/engine/aTournamentUtilityStopsOnWorkNotTheClock.law.test.ts": 1503,
     "src/engine/aTrialArmAndShareAreFixedAndCapped.law.test.ts": 1657,
