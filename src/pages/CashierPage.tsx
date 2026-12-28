@@ -35,8 +35,7 @@ import CashierPendingOperations from '../components/wallet/CashierPendingOperati
  *  Every single chip transaction is recorded with full audit trail.
  */
 
-import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { lazyWithRetry } from '../utils/lazyWithRetry';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { isClubStaff, isAgentRole } from '../types/clubRoles';
 import { holdsPlayerWallet } from '../components/wallet/walletRows';
 import { sendKindLine } from '../components/wallet/sendKind';

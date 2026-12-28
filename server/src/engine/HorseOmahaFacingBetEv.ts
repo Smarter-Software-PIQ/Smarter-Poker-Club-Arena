@@ -64,7 +64,7 @@ import { omahaDrawQuality, scoreOmahaHiPartial } from './HorseEval.js';
 import { omahaTurnRiverTables } from './HorseOmahaRiverTables.js';
 import { RANK_VALUES } from './PokerEngine.js';
 import { v81StreetWager } from './HorseOmahaBigBetCalls.js';
-import { omahaCashOnlyExcludes } from './HorseOmahaTournamentScope.js';
+import { omahaRestrainingCashOnlyExcludes } from './HorseOmahaTournamentScope.js';
 import { omahaStrategyGameInScope, omahaStrategyConstant } from './HorseOmahaStrategyGame.js';
 import { plo6EvFoldStands, plo6PricingExcludes } from './HorsePlo6PricingPort.js';
 import { plo6CountHoldingsAmong } from './HorsePlo6FastCount.js';
@@ -1331,7 +1331,8 @@ export function omahaFacingBetEvSpot(
     if (!plo6Priced && !omahaStrategyGameInScope(OMAHA_FACING_BET_EV_VARIANTS, gs)) return null;
     // Cash only, read as HorseLogic.isTournamentMode reads it;
     // omahaStrategyInTournaments (HorseOmahaTournamentScope) opens its public tournament scope.
-    if (omahaCashOnlyExcludes(player, gs)) return null;
+    // the restraining scope: the verdict only ever answers call or fold
+    if (omahaRestrainingCashOnlyExcludes(player, gs)) return null;
     const street = gs.stage === 'turn' ? 'turn' : gs.stage === 'river' ? 'river' : null;
     if (
       street === null ||
