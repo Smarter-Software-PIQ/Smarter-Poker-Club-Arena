@@ -459,7 +459,9 @@ describe('the readers together stay inside half of the budget of the step', () =
     expect(
       share,
       `the tests a switch waits for need about ${Math.round(seconds)} s with four workers, more than half of the ` +
-        `${SNAPSHOT_READERS_BUDGET_MS / 1000} s after which every switch is refused. Make the slowest cheaper: ${slowest.join(', ')}`
+        `${SNAPSHOT_READERS_BUDGET_MS / 1000} s after which every switch is refused. The answer is to split the step over two ` +
+        `runs at the same time, both of which must be green; never a lighter form of a law, never a reader left out ` +
+        `(lead's ruling, 2026-12-28). The slowest: ${slowest.join(', ')}`
     ).toBeLessThan(0.5);
   });
 
