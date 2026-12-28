@@ -1,0 +1,3259 @@
+{
+  "version": 1,
+  "note": "Real knockout nodes near and in the money where holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole added an all in at a pay-jump factor of 1 (nashfin3, 2026-12-28). removed: the true factor folds it on every draw; kept: it stands.",
+  "nodes": [
+    {
+      "key": "call|near|removed",
+      "event": "progressive",
+      "left": 91,
+      "paid": 84,
+      "bb": 9.2,
+      "fixture": {
+        "version": 1,
+        "slug": "knockout-pay-jump",
+        "title": "call, near, removed: 91 left, 84 paid, 9.2 bb, progressive",
+        "complaint": "Not a complaint: a real public node of Dec 2026 (every seat a Horse) with the deciding Horse's own cards only; seats stand for ids.",
+        "handId": "42f53804-6b77-4043-b973-bccc0ca801c6",
+        "fmt": "tour",
+        "variant": "nlh",
+        "publicMemoryDomain": {
+          "ante": "big_blind",
+          "speed": "table",
+          "version": 1
+        },
+        "players": [
+          {
+            "seat": 1,
+            "isHorse": true
+          },
+          {
+            "seat": 3,
+            "isHorse": true
+          },
+          {
+            "seat": 4,
+            "isHorse": true
+          },
+          {
+            "seat": 6,
+            "isHorse": true
+          },
+          {
+            "seat": 7,
+            "isHorse": true
+          },
+          {
+            "seat": 8,
+            "isHorse": true
+          }
+        ],
+        "hole": {
+          "3": [
+            {
+              "rank": "5",
+              "suit": "hearts"
+            },
+            {
+              "rank": "9",
+              "suit": "hearts"
+            }
+          ]
+        },
+        "actions": [
+          {
+            "dead": false,
+            "seat": 7,
+            "stage": "preflop",
+            "action": "sb",
+            "amount": 1500,
+            "origin": "forced",
+            "timestamp": 1797796941400,
+            "ord": 0
+          },
+          {
+            "dead": false,
+            "seat": 8,
+            "stage": "preflop",
+            "action": "bb",
+            "amount": 3000,
+            "origin": "forced",
+            "timestamp": 1797796941400,
+            "ord": 1
+          },
+          {
+            "dead": true,
+            "seat": 8,
+            "stage": "preflop",
+            "action": "ante",
+            "amount": 3000,
+            "origin": "forced",
+            "timestamp": 1797796941400,
+            "ord": 2
+          },
+          {
+            "seat": 1,
+            "stage": "preflop",
+            "action": "all_in",
+            "amount": 26547,
+            "origin": "horse_policy",
+            "timestamp": 1797796946760,
+            "isFullRaise": true,
+            "ord": 3
+          },
+          {
+            "seat": 3,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797796949003,
+            "ord": 4,
+            "publicNode": {
+              "pot": 34047,
+              "ante": 3000,
+              "mode": "tournament",
+              "asset": "chips",
+              "seats": [
+                [1, 0, 26547, 26547, 0, 0, 2],
+                [3, 27570, 0, 0, 0, 0, 0],
+                [4, 37604, 0, 0, 0, 0, 0],
+                [6, 81207, 0, 0, 0, 0, 0],
+                [7, 38396, 1500, 1500, 0, 0, 0],
+                [8, 36127, 3000, 6000, 3000, 0, 0]
+              ],
+              "boards": [""],
+              "status": "captured",
+              "street": "preflop",
+              "toCall": 26547,
+              "bombPot": false,
+              "variant": "nlh",
+              "version": 1,
+              "anteType": "big_blind",
+              "bigBlind": 3000,
+              "chipUnit": 1,
+              "actorSeat": 3,
+              "structure": "no_limit",
+              "vpipFloor": 0,
+              "boardCount": 1,
+              "currentBet": 26547,
+              "dealerSeat": 6,
+              "deductions": {
+                "bbj": {
+                  "feeBB": 0.03,
+                  "enabled": false,
+                  "minPotBB": 10,
+                  "minPlayersDealt": 3
+                },
+                "rake": {
+                  "cap": 0,
+                  "percent": 0,
+                  "noFlopNoDrop": true,
+                  "playerCountCaps": []
+                },
+                "rules": "controller-rake-bbj-v1",
+                "status": "captured",
+                "version": 1
+              },
+              "maxRaiseTo": null,
+              "minRaiseTo": null,
+              "smallBlind": 1500,
+              "allInOrFold": false,
+              "fixedBetSize": null,
+              "legalActions": ["fold", "call", "all_in"],
+              "wagersCapped": false,
+              "tournamentStage": {
+                "ageMs": 10234,
+                "isPko": true,
+                "rules": "tournament-stage-public-v1",
+                "bounty": {
+                  "rules": "tournament-bounty-public-v1",
+                  "headsBySeat": [
+                    [1, 425],
+                    [3, 100],
+                    [4, 776],
+                    [6, 650],
+                    [7, 444],
+                    [8, 550]
+                  ],
+                  "bountyFactor": 0.880022014309301,
+                  "mysteryTopLive": false,
+                  "prizePoolCents": 21800,
+                  "bountyPoolCents": 159900,
+                  "meanBountyCents": 585,
+                  "mysteryTopCents": 0,
+                  "mysteryMeanCents": 0,
+                  "mysteryChestsLeft": 0
+                },
+                "format": "mtt",
+                "status": "captured",
+                "inMoney": false,
+                "onBreak": false,
+                "version": 1,
+                "entrants": 557,
+                "isBounty": true,
+                "rebuyOpen": false,
+                "satellite": false,
+                "spotsPaid": 84,
+                "finalTable": false,
+                "nearBubble": true,
+                "handForHand": false,
+                "playersLeft": 91,
+                "reentryOpen": false,
+                "currentLevel": 15,
+                "seatsPerTable": 9,
+                "satelliteSeats": 0,
+                "addOnPeriodOpen": false,
+                "isMysteryBounty": false,
+                "registrationOpen": false,
+                "mysteryBountyStage": "none",
+                "lateRegistrationOpen": false
+              }
+            }
+          }
+        ],
+        "forbidden": [
+          {
+            "ord": 4,
+            "seat": 3
+          }
+        ],
+        "seeds": [1, 7, 42]
+      },
+      "tournament": {
+        "stacks": [
+          189086, 161534, 137109, 131088, 129695, 125841, 124372, 122725, 119726, 112136, 111791,
+          105615, 101620, 95957, 95391, 93748, 90703, 87732, 85597, 81207, 79046, 77917, 77358,
+          77121, 73923, 73523, 71367, 71364, 71334, 68789, 66855, 66294, 66149, 66119, 64822, 64085,
+          64038, 63955, 63906, 63039, 62626, 61142, 58236, 56706, 55440, 54793, 52973, 52205, 51476,
+          48678, 48280, 45589, 45476, 44408, 44254, 43746, 42127, 41477, 40858, 39896, 38321, 37604,
+          37202, 37064, 36160, 34360, 32486, 32439, 31494, 30377, 29460, 28960, 28835, 28780, 28322,
+          27570, 27082, 26547, 25057, 24811, 24260, 23884, 22957, 21850, 17136, 13451, 13200, 11060,
+          10270, 10198, 9003
+        ],
+        "stackByUser": {
+          "p1": 26547,
+          "p3": 27570,
+          "p4": 37604,
+          "p6": 81207,
+          "p7": 39896,
+          "p8": 42127
+        },
+        "payoutPct": [
+          12.981651, 7.449541, 5.389908, 4.279817, 3.577982, 3.091743, 2.738532, 2.458716, 2.238532,
+          2.059633, 1.908257, 1.779817, 1.669725, 1.568807, 1.490826, 1.408257, 1.348624, 1.279817,
+          1.229358, 1.178899, 1.142202, 1.091743, 1.059633, 1.018349, 0.990826, 0.958716, 0.931193,
+          0.899083, 0.880734, 0.848624, 0.830275, 0.811927, 0.788991, 0.770642, 0.752294, 0.738532,
+          0.720183, 0.711009, 0.688073, 0.678899, 0.66055, 0.651376, 0.642202, 0.62844, 0.619266,
+          0.610092, 0.600917, 0.591743, 0.577982, 0.568807, 0.559633, 0.550459, 0.541284, 0.53211,
+          0.53211, 0.518349, 0.509174, 0.5, 0.5, 0.490826, 0.481651, 0.481651, 0.46789, 0.46789,
+          0.458716, 0.449541, 0.449541, 0.440367, 0.440367, 0.431193, 0.431193, 0.422018, 0.422018,
+          0.408257, 0.408257, 0.408257, 0.399083, 0.399083, 0.389908, 0.389908, 0.389908, 0.380734,
+          0.380734, 0.376147
+        ],
+        "finalPoolCentsPerChip": 0.003999266189689966
+      }
+    },
+    {
+      "key": "call|near|kept",
+      "event": "progressive",
+      "left": 84,
+      "paid": 77,
+      "bb": 18.2,
+      "fixture": {
+        "version": 1,
+        "slug": "knockout-pay-jump",
+        "title": "call, near, kept: 84 left, 77 paid, 18.2 bb, progressive",
+        "complaint": "Not a complaint: a real public node of Dec 2026 (every seat a Horse) with the deciding Horse's own cards only; seats stand for ids.",
+        "handId": "4c632851-22c0-4167-a67f-ff8f6f64017f",
+        "fmt": "tour",
+        "variant": "nlh",
+        "publicMemoryDomain": {
+          "ante": "big_blind",
+          "speed": "table",
+          "version": 1
+        },
+        "players": [
+          {
+            "seat": 1,
+            "isHorse": true
+          },
+          {
+            "seat": 2,
+            "isHorse": true
+          },
+          {
+            "seat": 3,
+            "isHorse": true
+          },
+          {
+            "seat": 4,
+            "isHorse": true
+          },
+          {
+            "seat": 6,
+            "isHorse": true
+          },
+          {
+            "seat": 8,
+            "isHorse": true
+          },
+          {
+            "seat": 9,
+            "isHorse": true
+          }
+        ],
+        "hole": {
+          "8": [
+            {
+              "rank": "9",
+              "suit": "diamonds"
+            },
+            {
+              "rank": "T",
+              "suit": "clubs"
+            }
+          ]
+        },
+        "actions": [
+          {
+            "dead": false,
+            "seat": 1,
+            "stage": "preflop",
+            "action": "bb",
+            "amount": 3000,
+            "origin": "forced",
+            "timestamp": 1796933081801,
+            "ord": 0
+          },
+          {
+            "dead": true,
+            "seat": 1,
+            "stage": "preflop",
+            "action": "ante",
+            "amount": 3000,
+            "origin": "forced",
+            "timestamp": 1796933081801,
+            "ord": 1
+          },
+          {
+            "dead": false,
+            "seat": 9,
+            "stage": "preflop",
+            "action": "sb",
+            "amount": 1500,
+            "origin": "forced",
+            "timestamp": 1796933081801,
+            "ord": 2
+          },
+          {
+            "seat": 2,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796933083887,
+            "ord": 3
+          },
+          {
+            "seat": 3,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796933097064,
+            "ord": 4
+          },
+          {
+            "seat": 4,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796933099358,
+            "ord": 5
+          },
+          {
+            "seat": 6,
+            "stage": "preflop",
+            "action": "all_in",
+            "amount": 16528,
+            "origin": "horse_policy",
+            "timestamp": 1796933104681,
+            "isFullRaise": true,
+            "ord": 6
+          },
+          {
+            "seat": 8,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796933107045,
+            "ord": 7,
+            "publicNode": {
+              "pot": 24028,
+              "ante": 3000,
+              "mode": "tournament",
+              "asset": "chips",
+              "seats": [
+                [1, 22220, 3000, 6000, 3000, 0, 0],
+                [2, 71271, 0, 0, 0, 0, 1],
+                [3, 33960, 0, 0, 0, 0, 1],
+                [4, 175975, 0, 0, 0, 0, 1],
+                [6, 0, 16528, 16528, 0, 0, 2],
+                [8, 54741, 0, 0, 0, 0, 0],
+                [9, 88168, 1500, 1500, 0, 0, 0]
+              ],
+              "boards": [""],
+              "status": "captured",
+              "street": "preflop",
+              "toCall": 16528,
+              "bombPot": false,
+              "variant": "nlh",
+              "version": 1,
+              "anteType": "big_blind",
+              "bigBlind": 3000,
+              "chipUnit": 1,
+              "actorSeat": 8,
+              "structure": "no_limit",
+              "vpipFloor": 0,
+              "boardCount": 1,
+              "currentBet": 16528,
+              "dealerSeat": 8,
+              "deductions": {
+                "bbj": {
+                  "feeBB": 0.03,
+                  "enabled": false,
+                  "minPotBB": 10,
+                  "minPlayersDealt": 3
+                },
+                "rake": {
+                  "cap": 0,
+                  "percent": 0,
+                  "noFlopNoDrop": true,
+                  "playerCountCaps": []
+                },
+                "rules": "controller-rake-bbj-v1",
+                "status": "captured",
+                "version": 1
+              },
+              "maxRaiseTo": 54741,
+              "minRaiseTo": 30056,
+              "smallBlind": 1500,
+              "allInOrFold": false,
+              "fixedBetSize": null,
+              "legalActions": ["fold", "call", "raise", "all_in"],
+              "wagersCapped": false,
+              "tournamentStage": {
+                "ageMs": 14903,
+                "isPko": true,
+                "rules": "tournament-stage-public-v1",
+                "bounty": {
+                  "rules": "tournament-bounty-public-v1",
+                  "headsBySeat": [
+                    [1, 589],
+                    [2, 763],
+                    [3, 250],
+                    [4, 1026],
+                    [6, 167],
+                    [8, 550],
+                    [9, 600]
+                  ],
+                  "bountyFactor": 0.8408710217755444,
+                  "mysteryTopLive": false,
+                  "prizePoolCents": 28500,
+                  "bountyPoolCents": 150600,
+                  "meanBountyCents": 609,
+                  "mysteryTopCents": 0,
+                  "mysteryMeanCents": 0,
+                  "mysteryChestsLeft": 0
+                },
+                "format": "mtt",
+                "status": "captured",
+                "inMoney": false,
+                "onBreak": false,
+                "version": 1,
+                "entrants": 511,
+                "isBounty": true,
+                "rebuyOpen": false,
+                "satellite": false,
+                "spotsPaid": 77,
+                "finalTable": false,
+                "nearBubble": true,
+                "handForHand": false,
+                "playersLeft": 82,
+                "reentryOpen": false,
+                "currentLevel": 15,
+                "seatsPerTable": 9,
+                "satelliteSeats": 0,
+                "addOnPeriodOpen": false,
+                "isMysteryBounty": false,
+                "registrationOpen": false,
+                "mysteryBountyStage": "none",
+                "lateRegistrationOpen": false
+              }
+            }
+          }
+        ],
+        "forbidden": [
+          {
+            "ord": 7,
+            "seat": 8
+          }
+        ],
+        "seeds": [1, 7, 42]
+      },
+      "tournament": {
+        "stacks": [
+          175975, 174485, 167270, 139673, 136790, 134992, 125809, 120732, 116555, 109056, 108229,
+          107785, 103556, 103054, 102251, 101955, 99573, 99056, 95648, 93592, 91561, 89668, 88407,
+          83789, 82184, 78214, 76068, 75088, 74903, 74283, 74071, 73989, 71314, 71271, 70721, 69548,
+          68132, 65501, 65450, 65039, 64189, 62140, 58583, 57350, 54741, 54208, 52271, 50127, 48462,
+          45872, 45430, 45397, 44478, 44460, 44318, 42898, 41800, 39288, 38426, 37749, 35581, 34100,
+          33960, 33050, 32982, 32265, 30586, 30314, 28220, 25755, 25112, 21837, 19873, 17250, 16890,
+          16528, 16057, 14571, 13854, 12848, 9200, 8600, 7208, 6308
+        ],
+        "stackByUser": {
+          "p1": 28220,
+          "p2": 71271,
+          "p3": 33960,
+          "p4": 175975,
+          "p6": 16528,
+          "p8": 54741,
+          "p9": 89668
+        },
+        "payoutPct": [
+          13.340351, 7.659649, 5.540351, 4.4, 3.680702, 3.178947, 2.810526, 2.529825, 2.301754,
+          2.108772, 1.961404, 1.831579, 1.708772, 1.621053, 1.529825, 1.449123, 1.378947, 1.319298,
+          1.259649, 1.210526, 1.168421, 1.129825, 1.091228, 1.049123, 1.021053, 0.978947, 0.950877,
+          0.929825, 0.901754, 0.880702, 0.859649, 0.831579, 0.810526, 0.789474, 0.778947, 0.761404,
+          0.740351, 0.729825, 0.708772, 0.701754, 0.680702, 0.670175, 0.659649, 0.649123, 0.631579,
+          0.621053, 0.610526, 0.6, 0.589474, 0.578947, 0.568421, 0.568421, 0.561404, 0.550877,
+          0.540351, 0.529825, 0.529825, 0.519298, 0.508772, 0.501754, 0.501754, 0.491228, 0.480702,
+          0.480702, 0.470175, 0.470175, 0.459649, 0.459649, 0.449123, 0.449123, 0.438596, 0.438596,
+          0.431579, 0.431579, 0.421053, 0.421053, 0.4
+        ],
+        "finalPoolCentsPerChip": 0.00530429927414852
+      }
+    },
+    {
+      "key": "call|paid|removed",
+      "event": "progressive",
+      "left": 13,
+      "paid": 68,
+      "bb": 16.5,
+      "fixture": {
+        "version": 1,
+        "slug": "knockout-pay-jump",
+        "title": "call, paid, removed: 13 left, 68 paid, 16.5 bb, progressive",
+        "complaint": "Not a complaint: a real public node of Dec 2026 (every seat a Horse) with the deciding Horse's own cards only; seats stand for ids.",
+        "handId": "c47a0941-18b0-4108-9daa-4ddea0864d28",
+        "fmt": "tour",
+        "variant": "nlh",
+        "publicMemoryDomain": {
+          "ante": "big_blind",
+          "speed": "table",
+          "version": 1
+        },
+        "players": [
+          {
+            "seat": 1,
+            "isHorse": true
+          },
+          {
+            "seat": 2,
+            "isHorse": true
+          },
+          {
+            "seat": 3,
+            "isHorse": true
+          },
+          {
+            "seat": 4,
+            "isHorse": true
+          },
+          {
+            "seat": 5,
+            "isHorse": true
+          },
+          {
+            "seat": 6,
+            "isHorse": true
+          },
+          {
+            "seat": 9,
+            "isHorse": true
+          }
+        ],
+        "hole": {
+          "2": [
+            {
+              "rank": "5",
+              "suit": "hearts"
+            },
+            {
+              "rank": "K",
+              "suit": "spades"
+            }
+          ]
+        },
+        "actions": [
+          {
+            "dead": false,
+            "seat": 2,
+            "stage": "preflop",
+            "action": "sb",
+            "amount": 10000,
+            "origin": "forced",
+            "timestamp": 1797021697416,
+            "ord": 0
+          },
+          {
+            "dead": false,
+            "seat": 3,
+            "stage": "preflop",
+            "action": "bb",
+            "amount": 20000,
+            "origin": "forced",
+            "timestamp": 1797021697416,
+            "ord": 1
+          },
+          {
+            "dead": true,
+            "seat": 3,
+            "stage": "preflop",
+            "action": "ante",
+            "amount": 20000,
+            "origin": "forced",
+            "timestamp": 1797021697416,
+            "ord": 2
+          },
+          {
+            "seat": 4,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797021699898,
+            "ord": 3
+          },
+          {
+            "seat": 5,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797021702210,
+            "ord": 4
+          },
+          {
+            "seat": 6,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797021705669,
+            "ord": 5
+          },
+          {
+            "seat": 9,
+            "stage": "preflop",
+            "action": "all_in",
+            "amount": 195166,
+            "origin": "horse_policy",
+            "timestamp": 1797021708701,
+            "isFullRaise": true,
+            "ord": 6
+          },
+          {
+            "seat": 1,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797021722066,
+            "ord": 7
+          },
+          {
+            "seat": 2,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797021725255,
+            "ord": 8,
+            "publicNode": {
+              "pot": 245166,
+              "ante": 20000,
+              "mode": "tournament",
+              "asset": "chips",
+              "seats": [
+                [1, 377652, 0, 0, 0, 0, 1],
+                [2, 320517, 10000, 10000, 0, 0, 0],
+                [3, 480313, 20000, 40000, 20000, 0, 0],
+                [4, 436388, 0, 0, 0, 0, 1],
+                [5, 148744, 0, 0, 0, 0, 1],
+                [6, 210683, 0, 0, 0, 0, 1],
+                [9, 0, 195166, 195166, 0, 0, 2]
+              ],
+              "boards": [""],
+              "status": "captured",
+              "street": "preflop",
+              "toCall": 185166,
+              "bombPot": false,
+              "variant": "nlh",
+              "version": 1,
+              "anteType": "big_blind",
+              "bigBlind": 20000,
+              "chipUnit": 1,
+              "actorSeat": 2,
+              "structure": "no_limit",
+              "vpipFloor": 0,
+              "boardCount": 1,
+              "currentBet": 195166,
+              "dealerSeat": 1,
+              "deductions": {
+                "bbj": {
+                  "feeBB": 0.03,
+                  "enabled": false,
+                  "minPotBB": 10,
+                  "minPlayersDealt": 3
+                },
+                "rake": {
+                  "cap": 0,
+                  "percent": 0,
+                  "noFlopNoDrop": true,
+                  "playerCountCaps": []
+                },
+                "rules": "controller-rake-bbj-v1",
+                "status": "captured",
+                "version": 1
+              },
+              "maxRaiseTo": null,
+              "minRaiseTo": null,
+              "smallBlind": 10000,
+              "allInOrFold": false,
+              "fixedBetSize": null,
+              "legalActions": ["fold", "call", "all_in"],
+              "wagersCapped": false,
+              "tournamentStage": {
+                "ageMs": 2626,
+                "isPko": true,
+                "rules": "tournament-stage-public-v1",
+                "bounty": {
+                  "rules": "tournament-bounty-public-v1",
+                  "headsBySeat": [
+                    [1, 2232],
+                    [2, 1755],
+                    [3, 1250],
+                    [4, 1417],
+                    [5, 835],
+                    [6, 1958],
+                    [9, 1027]
+                  ],
+                  "bountyFactor": 0.8399479505530254,
+                  "mysteryTopLive": false,
+                  "prizePoolCents": 24600,
+                  "bountyPoolCents": 129100,
+                  "meanBountyCents": 1611,
+                  "mysteryTopCents": 0,
+                  "mysteryMeanCents": 0,
+                  "mysteryChestsLeft": 0
+                },
+                "format": "mtt",
+                "status": "captured",
+                "inMoney": true,
+                "onBreak": false,
+                "version": 1,
+                "entrants": 447,
+                "isBounty": true,
+                "rebuyOpen": false,
+                "satellite": false,
+                "spotsPaid": 68,
+                "finalTable": false,
+                "nearBubble": false,
+                "handForHand": false,
+                "playersLeft": 13,
+                "reentryOpen": false,
+                "currentLevel": 23,
+                "seatsPerTable": 9,
+                "satelliteSeats": 0,
+                "addOnPeriodOpen": false,
+                "isMysteryBounty": false,
+                "registrationOpen": false,
+                "mysteryBountyStage": "none",
+                "lateRegistrationOpen": false
+              }
+            }
+          }
+        ],
+        "forbidden": [
+          {
+            "ord": 8,
+            "seat": 2
+          }
+        ],
+        "seeds": [1, 7, 42]
+      },
+      "tournament": {
+        "stacks": [
+          828802, 530658, 530272, 520313, 436388, 377652, 330517, 210683, 208264, 195166, 160576,
+          148744, 132965
+        ],
+        "stackByUser": {
+          "p1": 377652,
+          "p2": 330517,
+          "p3": 520313,
+          "p4": 436388,
+          "p5": 148744,
+          "p6": 210683,
+          "p9": 195166
+        },
+        "payoutPct": [
+          13.878049, 7.971545, 5.760163, 4.581301, 3.829268, 3.308943, 2.918699, 2.630081, 2.390244,
+          2.199187, 2.04065, 1.898374, 1.780488, 1.678862, 1.589431, 1.50813, 1.439024, 1.369919,
+          1.321138, 1.260163, 1.211382, 1.170732, 1.130081, 1.089431, 1.060976, 1.020325, 0.99187,
+          0.95935, 0.939024, 0.910569, 0.890244, 0.869919, 0.849593, 0.829268, 0.808943, 0.788618,
+          0.768293, 0.760163, 0.739837, 0.731707, 0.711382, 0.699187, 0.678862, 0.670732, 0.658537,
+          0.650407, 0.638211, 0.630081, 0.621951, 0.609756, 0.601626, 0.589431, 0.581301, 0.569106,
+          0.560976, 0.54878, 0.54878, 0.54065, 0.528455, 0.520325, 0.520325, 0.50813, 0.5, 0.5,
+          0.49187, 0.49187, 0.479675, 0.47561
+        ],
+        "finalPoolCentsPerChip": 0.005335068314899155
+      }
+    },
+    {
+      "key": "call|paid|kept",
+      "event": "progressive",
+      "left": 64,
+      "paid": 77,
+      "bb": 12.4,
+      "fixture": {
+        "version": 1,
+        "slug": "knockout-pay-jump",
+        "title": "call, paid, kept: 64 left, 77 paid, 12.4 bb, progressive",
+        "complaint": "Not a complaint: a real public node of Dec 2026 (every seat a Horse) with the deciding Horse's own cards only; seats stand for ids.",
+        "handId": "d0ad0c17-d011-4747-a324-96d074524391",
+        "fmt": "tour",
+        "variant": "nlh",
+        "publicMemoryDomain": {
+          "ante": "big_blind",
+          "speed": "table",
+          "version": 1
+        },
+        "players": [
+          {
+            "seat": 2,
+            "isHorse": true
+          },
+          {
+            "seat": 3,
+            "isHorse": true
+          },
+          {
+            "seat": 4,
+            "isHorse": true
+          },
+          {
+            "seat": 5,
+            "isHorse": true
+          },
+          {
+            "seat": 6,
+            "isHorse": true
+          },
+          {
+            "seat": 7,
+            "isHorse": true
+          },
+          {
+            "seat": 8,
+            "isHorse": true
+          },
+          {
+            "seat": 9,
+            "isHorse": true
+          }
+        ],
+        "hole": {
+          "4": [
+            {
+              "rank": "6",
+              "suit": "hearts"
+            },
+            {
+              "rank": "7",
+              "suit": "spades"
+            }
+          ]
+        },
+        "actions": [
+          {
+            "dead": false,
+            "seat": 4,
+            "stage": "preflop",
+            "action": "sb",
+            "amount": 2000,
+            "origin": "forced",
+            "timestamp": 1796933420298,
+            "ord": 0
+          },
+          {
+            "dead": false,
+            "seat": 5,
+            "stage": "preflop",
+            "action": "bb",
+            "amount": 4000,
+            "origin": "forced",
+            "timestamp": 1796933420298,
+            "ord": 1
+          },
+          {
+            "dead": true,
+            "seat": 5,
+            "stage": "preflop",
+            "action": "ante",
+            "amount": 4000,
+            "origin": "forced",
+            "timestamp": 1796933420298,
+            "ord": 2
+          },
+          {
+            "seat": 6,
+            "stage": "preflop",
+            "action": "all_in",
+            "amount": 39662,
+            "origin": "horse_policy",
+            "timestamp": 1796933426693,
+            "isFullRaise": true,
+            "ord": 3
+          },
+          {
+            "seat": 7,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796933429298,
+            "ord": 4
+          },
+          {
+            "seat": 8,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796933431604,
+            "ord": 5
+          },
+          {
+            "seat": 9,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796933437397,
+            "ord": 6
+          },
+          {
+            "seat": 2,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796933441098,
+            "ord": 7
+          },
+          {
+            "seat": 3,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796933443621,
+            "ord": 8
+          },
+          {
+            "seat": 4,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796933445810,
+            "ord": 9,
+            "publicNode": {
+              "pot": 49662,
+              "ante": 4000,
+              "mode": "tournament",
+              "asset": "chips",
+              "seats": [
+                [2, 91794, 0, 0, 0, 0, 1],
+                [3, 45850, 0, 0, 0, 0, 1],
+                [4, 47539, 2000, 2000, 0, 0, 0],
+                [5, 78771, 4000, 8000, 4000, 0, 0],
+                [6, 0, 39662, 39662, 0, 0, 2],
+                [7, 88770, 0, 0, 0, 0, 1],
+                [8, 112171, 0, 0, 0, 0, 1],
+                [9, 104738, 0, 0, 0, 0, 1]
+              ],
+              "boards": [""],
+              "status": "captured",
+              "street": "preflop",
+              "toCall": 37662,
+              "bombPot": false,
+              "variant": "nlh",
+              "version": 1,
+              "anteType": "big_blind",
+              "bigBlind": 4000,
+              "chipUnit": 1,
+              "actorSeat": 4,
+              "structure": "no_limit",
+              "vpipFloor": 0,
+              "boardCount": 1,
+              "currentBet": 39662,
+              "dealerSeat": 3,
+              "deductions": {
+                "bbj": {
+                  "feeBB": 0.03,
+                  "enabled": false,
+                  "minPotBB": 10,
+                  "minPlayersDealt": 3
+                },
+                "rake": {
+                  "cap": 0,
+                  "percent": 0,
+                  "noFlopNoDrop": true,
+                  "playerCountCaps": []
+                },
+                "rules": "controller-rake-bbj-v1",
+                "status": "captured",
+                "version": 1
+              },
+              "maxRaiseTo": null,
+              "minRaiseTo": null,
+              "smallBlind": 2000,
+              "allInOrFold": false,
+              "fixedBetSize": null,
+              "legalActions": ["fold", "call", "all_in"],
+              "wagersCapped": false,
+              "tournamentStage": {
+                "ageMs": 14487,
+                "isPko": true,
+                "rules": "tournament-stage-public-v1",
+                "bounty": {
+                  "rules": "tournament-bounty-public-v1",
+                  "headsBySeat": [
+                    [2, 610],
+                    [3, 514],
+                    [4, 1183],
+                    [5, 704],
+                    [6, 650],
+                    [7, 948],
+                    [8, 725],
+                    [9, 1264]
+                  ],
+                  "bountyFactor": 0.8408710217755444,
+                  "mysteryTopLive": false,
+                  "prizePoolCents": 28500,
+                  "bountyPoolCents": 150600,
+                  "meanBountyCents": 727,
+                  "mysteryTopCents": 0,
+                  "mysteryMeanCents": 0,
+                  "mysteryChestsLeft": 0
+                },
+                "format": "mtt",
+                "status": "captured",
+                "inMoney": true,
+                "onBreak": false,
+                "version": 1,
+                "entrants": 511,
+                "isBounty": true,
+                "rebuyOpen": false,
+                "satellite": false,
+                "spotsPaid": 77,
+                "finalTable": false,
+                "nearBubble": false,
+                "handForHand": false,
+                "playersLeft": 61,
+                "reentryOpen": false,
+                "currentLevel": 16,
+                "seatsPerTable": 9,
+                "satelliteSeats": 0,
+                "addOnPeriodOpen": false,
+                "isMysteryBounty": false,
+                "registrationOpen": false,
+                "mysteryBountyStage": "none",
+                "lateRegistrationOpen": false
+              }
+            }
+          }
+        ],
+        "forbidden": [
+          {
+            "ord": 9,
+            "seat": 4
+          }
+        ],
+        "seeds": [1, 7, 42]
+      },
+      "tournament": {
+        "stacks": [
+          254258, 219462, 180550, 171685, 165975, 150416, 146306, 137550, 132821, 132581, 128140,
+          127817, 119080, 115285, 114485, 112171, 111755, 111435, 104738, 99080, 98091, 93585,
+          92477, 91794, 89784, 89573, 88770, 88174, 86771, 85311, 80306, 76010, 75604, 73200, 73178,
+          69683, 68214, 66785, 65989, 64765, 64283, 63384, 63314, 62152, 61511, 58558, 54628, 54573,
+          49539, 45850, 42697, 39662, 36783, 36478, 34460, 31800, 28818, 28426, 24081, 23237, 16057,
+          15112, 9200, 6308
+        ],
+        "stackByUser": {
+          "p2": 91794,
+          "p3": 45850,
+          "p4": 49539,
+          "p5": 86771,
+          "p6": 39662,
+          "p7": 88770,
+          "p8": 112171,
+          "p9": 104738
+        },
+        "payoutPct": [
+          13.340351, 7.659649, 5.540351, 4.4, 3.680702, 3.178947, 2.810526, 2.529825, 2.301754,
+          2.108772, 1.961404, 1.831579, 1.708772, 1.621053, 1.529825, 1.449123, 1.378947, 1.319298,
+          1.259649, 1.210526, 1.168421, 1.129825, 1.091228, 1.049123, 1.021053, 0.978947, 0.950877,
+          0.929825, 0.901754, 0.880702, 0.859649, 0.831579, 0.810526, 0.789474, 0.778947, 0.761404,
+          0.740351, 0.729825, 0.708772, 0.701754, 0.680702, 0.670175, 0.659649, 0.649123, 0.631579,
+          0.621053, 0.610526, 0.6, 0.589474, 0.578947, 0.568421, 0.568421, 0.561404, 0.550877,
+          0.540351, 0.529825, 0.529825, 0.519298, 0.508772, 0.501754, 0.501754, 0.491228, 0.480702,
+          0.480702, 0.470175, 0.470175, 0.459649, 0.459649, 0.449123, 0.449123, 0.438596, 0.438596,
+          0.431579, 0.431579, 0.421053, 0.421053, 0.4
+        ],
+        "finalPoolCentsPerChip": 0.00530429927414852
+      }
+    },
+    {
+      "key": "call|final|removed",
+      "event": "progressive",
+      "left": 8,
+      "paid": 77,
+      "bb": 18.6,
+      "fixture": {
+        "version": 1,
+        "slug": "knockout-pay-jump",
+        "title": "call, final, removed: 8 left, 77 paid, 18.6 bb, progressive",
+        "complaint": "Not a complaint: a real public node of Dec 2026 (every seat a Horse) with the deciding Horse's own cards only; seats stand for ids.",
+        "handId": "8ea1a646-103e-4810-894f-261cb9f15fab",
+        "fmt": "tour",
+        "variant": "nlh",
+        "publicMemoryDomain": {
+          "ante": "big_blind",
+          "speed": "table",
+          "version": 1
+        },
+        "players": [
+          {
+            "seat": 2,
+            "isHorse": true
+          },
+          {
+            "seat": 3,
+            "isHorse": true
+          },
+          {
+            "seat": 4,
+            "isHorse": true
+          },
+          {
+            "seat": 5,
+            "isHorse": true
+          },
+          {
+            "seat": 6,
+            "isHorse": true
+          },
+          {
+            "seat": 7,
+            "isHorse": true
+          },
+          {
+            "seat": 8,
+            "isHorse": true
+          },
+          {
+            "seat": 9,
+            "isHorse": true
+          }
+        ],
+        "hole": {
+          "5": [
+            {
+              "rank": "9",
+              "suit": "spades"
+            },
+            {
+              "rank": "J",
+              "suit": "hearts"
+            }
+          ]
+        },
+        "actions": [
+          {
+            "dead": false,
+            "seat": 2,
+            "stage": "preflop",
+            "action": "bb",
+            "amount": 40000,
+            "origin": "forced",
+            "timestamp": 1796936628125,
+            "ord": 0
+          },
+          {
+            "dead": true,
+            "seat": 2,
+            "stage": "preflop",
+            "action": "ante",
+            "amount": 40000,
+            "origin": "forced",
+            "timestamp": 1796936628125,
+            "ord": 1
+          },
+          {
+            "dead": false,
+            "seat": 9,
+            "stage": "preflop",
+            "action": "sb",
+            "amount": 20000,
+            "origin": "forced",
+            "timestamp": 1796936628125,
+            "ord": 2
+          },
+          {
+            "seat": 3,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796936629809,
+            "ord": 3
+          },
+          {
+            "seat": 4,
+            "stage": "preflop",
+            "action": "all_in",
+            "amount": 379600,
+            "origin": "horse_policy",
+            "timestamp": 1796936643063,
+            "isFullRaise": true,
+            "ord": 4
+          },
+          {
+            "seat": 5,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796936645291,
+            "ord": 5,
+            "publicNode": {
+              "pot": 479600,
+              "ante": 40000,
+              "mode": "tournament",
+              "asset": "chips",
+              "seats": [
+                [2, 640977, 40000, 80000, 40000, 0, 0],
+                [3, 688794, 0, 0, 0, 0, 1],
+                [4, 0, 379600, 379600, 0, 0, 2],
+                [5, 743508, 0, 0, 0, 0, 0],
+                [6, 388172, 0, 0, 0, 0, 0],
+                [7, 376584, 0, 0, 0, 0, 0],
+                [8, 738112, 0, 0, 0, 0, 0],
+                [9, 1317253, 20000, 20000, 0, 0, 0]
+              ],
+              "boards": [""],
+              "status": "captured",
+              "street": "preflop",
+              "toCall": 379600,
+              "bombPot": false,
+              "variant": "nlh",
+              "version": 1,
+              "anteType": "big_blind",
+              "bigBlind": 40000,
+              "chipUnit": 1,
+              "actorSeat": 5,
+              "structure": "no_limit",
+              "vpipFloor": 0,
+              "boardCount": 1,
+              "currentBet": 379600,
+              "dealerSeat": 8,
+              "deductions": {
+                "bbj": {
+                  "feeBB": 0.03,
+                  "enabled": false,
+                  "minPotBB": 10,
+                  "minPlayersDealt": 3
+                },
+                "rake": {
+                  "cap": 0,
+                  "percent": 0,
+                  "noFlopNoDrop": true,
+                  "playerCountCaps": []
+                },
+                "rules": "controller-rake-bbj-v1",
+                "status": "captured",
+                "version": 1
+              },
+              "maxRaiseTo": 743508,
+              "minRaiseTo": 719200,
+              "smallBlind": 20000,
+              "allInOrFold": false,
+              "fixedBetSize": null,
+              "legalActions": ["fold", "call", "raise", "all_in"],
+              "wagersCapped": false,
+              "tournamentStage": {
+                "ageMs": 16420,
+                "isPko": true,
+                "rules": "tournament-stage-public-v1",
+                "bounty": {
+                  "rules": "tournament-bounty-public-v1",
+                  "headsBySeat": [
+                    [2, 2828],
+                    [3, 3395],
+                    [4, 2212],
+                    [5, 2835],
+                    [6, 2262],
+                    [7, 2639],
+                    [8, 4001],
+                    [9, 625]
+                  ],
+                  "bountyFactor": 0.8408710217755444,
+                  "mysteryTopLive": false,
+                  "prizePoolCents": 28500,
+                  "bountyPoolCents": 150600,
+                  "meanBountyCents": 2600,
+                  "mysteryTopCents": 0,
+                  "mysteryMeanCents": 0,
+                  "mysteryChestsLeft": 0
+                },
+                "format": "mtt",
+                "status": "captured",
+                "inMoney": true,
+                "onBreak": false,
+                "version": 1,
+                "entrants": 511,
+                "isBounty": true,
+                "rebuyOpen": false,
+                "satellite": false,
+                "spotsPaid": 77,
+                "finalTable": true,
+                "nearBubble": false,
+                "handForHand": false,
+                "playersLeft": 8,
+                "reentryOpen": false,
+                "currentLevel": 26,
+                "seatsPerTable": 9,
+                "satelliteSeats": 0,
+                "addOnPeriodOpen": false,
+                "isMysteryBounty": false,
+                "registrationOpen": false,
+                "mysteryBountyStage": "none",
+                "lateRegistrationOpen": false
+              }
+            }
+          }
+        ],
+        "forbidden": [
+          {
+            "ord": 5,
+            "seat": 5
+          }
+        ],
+        "seeds": [1, 7, 42]
+      },
+      "tournament": {
+        "stacks": [1337253, 743508, 738112, 720977, 688794, 388172, 379600, 376584],
+        "stackByUser": {
+          "p2": 720977,
+          "p3": 688794,
+          "p4": 379600,
+          "p5": 743508,
+          "p6": 388172,
+          "p7": 376584,
+          "p8": 738112,
+          "p9": 1337253
+        },
+        "payoutPct": [
+          13.340351, 7.659649, 5.540351, 4.4, 3.680702, 3.178947, 2.810526, 2.529825, 2.301754,
+          2.108772, 1.961404, 1.831579, 1.708772, 1.621053, 1.529825, 1.449123, 1.378947, 1.319298,
+          1.259649, 1.210526, 1.168421, 1.129825, 1.091228, 1.049123, 1.021053, 0.978947, 0.950877,
+          0.929825, 0.901754, 0.880702, 0.859649, 0.831579, 0.810526, 0.789474, 0.778947, 0.761404,
+          0.740351, 0.729825, 0.708772, 0.701754, 0.680702, 0.670175, 0.659649, 0.649123, 0.631579,
+          0.621053, 0.610526, 0.6, 0.589474, 0.578947, 0.568421, 0.568421, 0.561404, 0.550877,
+          0.540351, 0.529825, 0.529825, 0.519298, 0.508772, 0.501754, 0.501754, 0.491228, 0.480702,
+          0.480702, 0.470175, 0.470175, 0.459649, 0.459649, 0.449123, 0.449123, 0.438596, 0.438596,
+          0.431579, 0.431579, 0.421053, 0.421053, 0.4
+        ],
+        "finalPoolCentsPerChip": 0.00530429927414852
+      }
+    },
+    {
+      "key": "call|final|kept",
+      "event": "progressive",
+      "left": 8,
+      "paid": 77,
+      "bb": 15.5,
+      "fixture": {
+        "version": 1,
+        "slug": "knockout-pay-jump",
+        "title": "call, final, kept: 8 left, 77 paid, 15.5 bb, progressive",
+        "complaint": "Not a complaint: a real public node of Dec 2026 (every seat a Horse) with the deciding Horse's own cards only; seats stand for ids.",
+        "handId": "d8aec880-1314-445f-becc-91f431c86874",
+        "fmt": "tour",
+        "variant": "nlh",
+        "publicMemoryDomain": {
+          "ante": "big_blind",
+          "speed": "table",
+          "version": 1
+        },
+        "players": [
+          {
+            "seat": 2,
+            "isHorse": true
+          },
+          {
+            "seat": 3,
+            "isHorse": true
+          },
+          {
+            "seat": 4,
+            "isHorse": true
+          },
+          {
+            "seat": 5,
+            "isHorse": true
+          },
+          {
+            "seat": 6,
+            "isHorse": true
+          },
+          {
+            "seat": 7,
+            "isHorse": true
+          },
+          {
+            "seat": 8,
+            "isHorse": true
+          },
+          {
+            "seat": 9,
+            "isHorse": true
+          }
+        ],
+        "hole": {
+          "2": [
+            {
+              "rank": "5",
+              "suit": "hearts"
+            },
+            {
+              "rank": "A",
+              "suit": "clubs"
+            }
+          ]
+        },
+        "actions": [
+          {
+            "dead": false,
+            "seat": 3,
+            "stage": "preflop",
+            "action": "sb",
+            "amount": 20000,
+            "origin": "forced",
+            "timestamp": 1796936720730,
+            "ord": 0
+          },
+          {
+            "dead": false,
+            "seat": 4,
+            "stage": "preflop",
+            "action": "bb",
+            "amount": 40000,
+            "origin": "forced",
+            "timestamp": 1796936720730,
+            "ord": 1
+          },
+          {
+            "dead": true,
+            "seat": 4,
+            "stage": "preflop",
+            "action": "ante",
+            "amount": 40000,
+            "origin": "forced",
+            "timestamp": 1796936720730,
+            "ord": 2
+          },
+          {
+            "seat": 5,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796936726615,
+            "ord": 3
+          },
+          {
+            "seat": 6,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796936729220,
+            "ord": 4
+          },
+          {
+            "seat": 7,
+            "stage": "preflop",
+            "action": "all_in",
+            "amount": 376584,
+            "origin": "horse_policy",
+            "timestamp": 1796936730945,
+            "isFullRaise": true,
+            "ord": 5
+          },
+          {
+            "seat": 8,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796936733368,
+            "ord": 6
+          },
+          {
+            "seat": 9,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796936735779,
+            "ord": 7
+          },
+          {
+            "seat": 2,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1796936738189,
+            "ord": 8,
+            "publicNode": {
+              "pot": 476584,
+              "ante": 40000,
+              "mode": "tournament",
+              "asset": "chips",
+              "seats": [
+                [2, 620977, 0, 0, 0, 0, 0],
+                [3, 588794, 20000, 20000, 0, 0, 0],
+                [4, 399600, 40000, 80000, 40000, 0, 0],
+                [5, 655508, 0, 0, 0, 0, 1],
+                [6, 388172, 0, 0, 0, 0, 1],
+                [7, 0, 376584, 376584, 0, 0, 2],
+                [8, 738112, 0, 0, 0, 0, 1],
+                [9, 1505253, 0, 0, 0, 0, 1]
+              ],
+              "boards": [""],
+              "status": "captured",
+              "street": "preflop",
+              "toCall": 376584,
+              "bombPot": false,
+              "variant": "nlh",
+              "version": 1,
+              "anteType": "big_blind",
+              "bigBlind": 40000,
+              "chipUnit": 1,
+              "actorSeat": 2,
+              "structure": "no_limit",
+              "vpipFloor": 0,
+              "boardCount": 1,
+              "currentBet": 376584,
+              "dealerSeat": 2,
+              "deductions": {
+                "bbj": {
+                  "feeBB": 0.03,
+                  "enabled": false,
+                  "minPotBB": 10,
+                  "minPlayersDealt": 3
+                },
+                "rake": {
+                  "cap": 0,
+                  "percent": 0,
+                  "noFlopNoDrop": true,
+                  "playerCountCaps": []
+                },
+                "rules": "controller-rake-bbj-v1",
+                "status": "captured",
+                "version": 1
+              },
+              "maxRaiseTo": null,
+              "minRaiseTo": null,
+              "smallBlind": 20000,
+              "allInOrFold": false,
+              "fixedBetSize": null,
+              "legalActions": ["fold", "call", "all_in"],
+              "wagersCapped": false,
+              "tournamentStage": {
+                "ageMs": 8727,
+                "isPko": true,
+                "rules": "tournament-stage-public-v1",
+                "bounty": {
+                  "rules": "tournament-bounty-public-v1",
+                  "headsBySeat": [
+                    [2, 2828],
+                    [3, 3395],
+                    [4, 2212],
+                    [5, 2835],
+                    [6, 2262],
+                    [7, 2639],
+                    [8, 4001],
+                    [9, 625]
+                  ],
+                  "bountyFactor": 0.8408710217755444,
+                  "mysteryTopLive": false,
+                  "prizePoolCents": 28500,
+                  "bountyPoolCents": 150600,
+                  "meanBountyCents": 2600,
+                  "mysteryTopCents": 0,
+                  "mysteryMeanCents": 0,
+                  "mysteryChestsLeft": 0
+                },
+                "format": "mtt",
+                "status": "captured",
+                "inMoney": true,
+                "onBreak": false,
+                "version": 1,
+                "entrants": 511,
+                "isBounty": true,
+                "rebuyOpen": false,
+                "satellite": false,
+                "spotsPaid": 77,
+                "finalTable": true,
+                "nearBubble": false,
+                "handForHand": false,
+                "playersLeft": 8,
+                "reentryOpen": false,
+                "currentLevel": 26,
+                "seatsPerTable": 9,
+                "satelliteSeats": 0,
+                "addOnPeriodOpen": false,
+                "isMysteryBounty": false,
+                "registrationOpen": false,
+                "mysteryBountyStage": "none",
+                "lateRegistrationOpen": false
+              }
+            }
+          }
+        ],
+        "forbidden": [
+          {
+            "ord": 8,
+            "seat": 2
+          }
+        ],
+        "seeds": [1, 7, 42]
+      },
+      "tournament": {
+        "stacks": [1505253, 738112, 655508, 620977, 608794, 479600, 388172, 376584],
+        "stackByUser": {
+          "p2": 620977,
+          "p3": 608794,
+          "p4": 479600,
+          "p5": 655508,
+          "p6": 388172,
+          "p7": 376584,
+          "p8": 738112,
+          "p9": 1505253
+        },
+        "payoutPct": [
+          13.340351, 7.659649, 5.540351, 4.4, 3.680702, 3.178947, 2.810526, 2.529825, 2.301754,
+          2.108772, 1.961404, 1.831579, 1.708772, 1.621053, 1.529825, 1.449123, 1.378947, 1.319298,
+          1.259649, 1.210526, 1.168421, 1.129825, 1.091228, 1.049123, 1.021053, 0.978947, 0.950877,
+          0.929825, 0.901754, 0.880702, 0.859649, 0.831579, 0.810526, 0.789474, 0.778947, 0.761404,
+          0.740351, 0.729825, 0.708772, 0.701754, 0.680702, 0.670175, 0.659649, 0.649123, 0.631579,
+          0.621053, 0.610526, 0.6, 0.589474, 0.578947, 0.568421, 0.568421, 0.561404, 0.550877,
+          0.540351, 0.529825, 0.529825, 0.519298, 0.508772, 0.501754, 0.501754, 0.491228, 0.480702,
+          0.480702, 0.470175, 0.470175, 0.459649, 0.459649, 0.449123, 0.449123, 0.438596, 0.438596,
+          0.431579, 0.431579, 0.421053, 0.421053, 0.4
+        ],
+        "finalPoolCentsPerChip": 0.00530429927414852
+      }
+    },
+    {
+      "key": "jam|near|removed",
+      "event": "progressive",
+      "left": 70,
+      "paid": 62,
+      "bb": 4.9,
+      "fixture": {
+        "version": 1,
+        "slug": "knockout-pay-jump",
+        "title": "jam, near, removed: 70 left, 62 paid, 4.9 bb, progressive",
+        "complaint": "Not a complaint: a real public node of Dec 2026 (every seat a Horse) with the deciding Horse's own cards only; seats stand for ids.",
+        "handId": "f31bb932-1be2-40de-89fb-dc793a46a444",
+        "fmt": "tour",
+        "variant": "nlh",
+        "publicMemoryDomain": {
+          "ante": "big_blind",
+          "speed": "table",
+          "version": 1
+        },
+        "players": [
+          {
+            "seat": 1,
+            "isHorse": true
+          },
+          {
+            "seat": 2,
+            "isHorse": true
+          },
+          {
+            "seat": 4,
+            "isHorse": true
+          },
+          {
+            "seat": 5,
+            "isHorse": true
+          },
+          {
+            "seat": 6,
+            "isHorse": true
+          },
+          {
+            "seat": 7,
+            "isHorse": true
+          },
+          {
+            "seat": 8,
+            "isHorse": true
+          },
+          {
+            "seat": 9,
+            "isHorse": true
+          }
+        ],
+        "hole": {
+          "7": [
+            {
+              "rank": "8",
+              "suit": "clubs"
+            },
+            {
+              "rank": "7",
+              "suit": "spades"
+            }
+          ]
+        },
+        "actions": [
+          {
+            "dead": false,
+            "seat": 5,
+            "stage": "preflop",
+            "action": "sb",
+            "amount": 1500,
+            "origin": "forced",
+            "timestamp": 1797105930199,
+            "ord": 0
+          },
+          {
+            "dead": false,
+            "seat": 6,
+            "stage": "preflop",
+            "action": "bb",
+            "amount": 3000,
+            "origin": "forced",
+            "timestamp": 1797105930199,
+            "ord": 1
+          },
+          {
+            "dead": true,
+            "seat": 6,
+            "stage": "preflop",
+            "action": "ante",
+            "amount": 3000,
+            "origin": "forced",
+            "timestamp": 1797105930199,
+            "ord": 2
+          },
+          {
+            "seat": 7,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797105932890,
+            "ord": 3,
+            "publicNode": {
+              "pot": 7500,
+              "ante": 3000,
+              "mode": "tournament",
+              "asset": "chips",
+              "seats": [
+                [1, 13612, 0, 0, 0, 0, 0],
+                [2, 72890, 0, 0, 0, 0, 0],
+                [4, 16795, 0, 0, 0, 0, 0],
+                [5, 44800, 1500, 1500, 0, 0, 0],
+                [6, 175254, 3000, 6000, 3000, 0, 0],
+                [7, 14575, 0, 0, 0, 0, 0],
+                [8, 46659, 0, 0, 0, 0, 0],
+                [9, 26179, 0, 0, 0, 0, 0]
+              ],
+              "boards": [""],
+              "status": "captured",
+              "street": "preflop",
+              "toCall": 3000,
+              "bombPot": false,
+              "variant": "nlh",
+              "version": 1,
+              "anteType": "big_blind",
+              "bigBlind": 3000,
+              "chipUnit": 1,
+              "actorSeat": 7,
+              "structure": "no_limit",
+              "vpipFloor": 0,
+              "boardCount": 1,
+              "currentBet": 3000,
+              "dealerSeat": 4,
+              "deductions": {
+                "bbj": {
+                  "feeBB": 0.03,
+                  "enabled": false,
+                  "minPotBB": 10,
+                  "minPlayersDealt": 3
+                },
+                "rake": {
+                  "cap": 0,
+                  "percent": 0,
+                  "noFlopNoDrop": true,
+                  "playerCountCaps": []
+                },
+                "rules": "controller-rake-bbj-v1",
+                "status": "captured",
+                "version": 1
+              },
+              "maxRaiseTo": 14575,
+              "minRaiseTo": 6000,
+              "smallBlind": 1500,
+              "allInOrFold": false,
+              "fixedBetSize": null,
+              "legalActions": ["fold", "call", "raise", "all_in"],
+              "wagersCapped": false,
+              "tournamentStage": {
+                "ageMs": 18718,
+                "isPko": true,
+                "rules": "tournament-stage-public-v1",
+                "bounty": {
+                  "rules": "tournament-bounty-public-v1",
+                  "headsBySeat": [
+                    [1, 475],
+                    [2, 563],
+                    [4, 450],
+                    [5, 863],
+                    [6, 894],
+                    [7, 489],
+                    [8, 488],
+                    [9, 813]
+                  ],
+                  "bountyFactor": 0.8442280945757997,
+                  "mysteryTopLive": false,
+                  "prizePoolCents": 22400,
+                  "bountyPoolCents": 121400,
+                  "meanBountyCents": 603,
+                  "mysteryTopCents": 0,
+                  "mysteryMeanCents": 0,
+                  "mysteryChestsLeft": 0
+                },
+                "format": "mtt",
+                "status": "captured",
+                "inMoney": false,
+                "onBreak": false,
+                "version": 1,
+                "entrants": 411,
+                "isBounty": true,
+                "rebuyOpen": false,
+                "satellite": false,
+                "spotsPaid": 62,
+                "finalTable": false,
+                "nearBubble": true,
+                "handForHand": false,
+                "playersLeft": 70,
+                "reentryOpen": false,
+                "currentLevel": 15,
+                "seatsPerTable": 9,
+                "satelliteSeats": 0,
+                "addOnPeriodOpen": false,
+                "isMysteryBounty": false,
+                "registrationOpen": false,
+                "mysteryBountyStage": "none",
+                "lateRegistrationOpen": false
+              }
+            }
+          }
+        ],
+        "forbidden": [
+          {
+            "ord": 3,
+            "seat": 7
+          }
+        ],
+        "seeds": [1, 7, 42]
+      },
+      "tournament": {
+        "stacks": [
+          194861, 192627, 187033, 181254, 161242, 152158, 151052, 135264, 133347, 131104, 102685,
+          101088, 99534, 97516, 82199, 80126, 78459, 78047, 76932, 75152, 72890, 72377, 69780,
+          63568, 63211, 56986, 56741, 54492, 53144, 50772, 50259, 47083, 46659, 46300, 45926, 44962,
+          42922, 41816, 41791, 41497, 41039, 39882, 39859, 37760, 37603, 37289, 37077, 36347, 34647,
+          34252, 33273, 33188, 32050, 30951, 29304, 29056, 28209, 26179, 24188, 23601, 22211, 21304,
+          17589, 16795, 15513, 14575, 13612, 13497, 13370, 7200
+        ],
+        "stackByUser": {
+          "p1": 13612,
+          "p2": 72890,
+          "p4": 16795,
+          "p5": 46300,
+          "p6": 181254,
+          "p7": 14575,
+          "p8": 46659,
+          "p9": 26179
+        },
+        "payoutPct": [
+          14.299107, 8.209821, 5.941964, 4.71875, 3.941964, 3.410714, 3.008929, 2.709821, 2.459821,
+          2.267857, 2.098214, 1.959821, 1.839286, 1.732143, 1.638393, 1.558036, 1.482143, 1.419643,
+          1.361607, 1.299107, 1.25, 1.209821, 1.160714, 1.120536, 1.089286, 1.049107, 1.017857,
+          0.991071, 0.96875, 0.941964, 0.919643, 0.888393, 0.870536, 0.848214, 0.830357, 0.808036,
+          0.799107, 0.78125, 0.758929, 0.75, 0.732143, 0.71875, 0.700893, 0.691964, 0.678571,
+          0.669643, 0.660714, 0.651786, 0.638393, 0.620536, 0.611607, 0.611607, 0.598214, 0.589286,
+          0.580357, 0.571429, 0.558036, 0.549107, 0.549107, 0.540179, 0.53125, 0.535714
+        ],
+        "finalPoolCentsPerChip": 0.0051923968474733425
+      }
+    },
+    {
+      "key": "jam|near|removed",
+      "event": "progressive",
+      "left": 82,
+      "paid": 72,
+      "bb": 11.7,
+      "fixture": {
+        "version": 1,
+        "slug": "knockout-pay-jump",
+        "title": "jam, near, removed: 82 left, 72 paid, 11.7 bb, progressive",
+        "complaint": "Not a complaint: a real public node of Dec 2026 (every seat a Horse) with the deciding Horse's own cards only; seats stand for ids.",
+        "handId": "54955e09-6eea-4289-b6b2-75c01cd70669",
+        "fmt": "tour",
+        "variant": "nlh",
+        "publicMemoryDomain": {
+          "ante": "big_blind",
+          "speed": "table",
+          "version": 1
+        },
+        "players": [
+          {
+            "seat": 1,
+            "isHorse": true
+          },
+          {
+            "seat": 2,
+            "isHorse": true
+          },
+          {
+            "seat": 3,
+            "isHorse": true
+          },
+          {
+            "seat": 4,
+            "isHorse": true
+          },
+          {
+            "seat": 5,
+            "isHorse": true
+          },
+          {
+            "seat": 6,
+            "isHorse": true
+          },
+          {
+            "seat": 8,
+            "isHorse": true
+          }
+        ],
+        "hole": {
+          "4": [
+            {
+              "rank": "8",
+              "suit": "clubs"
+            },
+            {
+              "rank": "K",
+              "suit": "diamonds"
+            }
+          ]
+        },
+        "actions": [
+          {
+            "dead": false,
+            "seat": 6,
+            "stage": "preflop",
+            "action": "sb",
+            "amount": 2000,
+            "origin": "forced",
+            "timestamp": 1797667649628,
+            "ord": 0
+          },
+          {
+            "dead": false,
+            "seat": 8,
+            "stage": "preflop",
+            "action": "bb",
+            "amount": 4000,
+            "origin": "forced",
+            "timestamp": 1797667649628,
+            "ord": 1
+          },
+          {
+            "dead": true,
+            "seat": 8,
+            "stage": "preflop",
+            "action": "ante",
+            "amount": 4000,
+            "origin": "forced",
+            "timestamp": 1797667649628,
+            "ord": 2
+          },
+          {
+            "seat": 1,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797667652820,
+            "ord": 3
+          },
+          {
+            "seat": 2,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797667654438,
+            "ord": 4
+          },
+          {
+            "seat": 3,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797667658070,
+            "ord": 5
+          },
+          {
+            "seat": 4,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797667659610,
+            "ord": 6,
+            "publicNode": {
+              "pot": 10000,
+              "ante": 4000,
+              "mode": "tournament",
+              "asset": "chips",
+              "seats": [
+                [1, 59522, 0, 0, 0, 0, 1],
+                [2, 144890, 0, 0, 0, 0, 1],
+                [3, 64878, 0, 0, 0, 0, 1],
+                [4, 46676, 0, 0, 0, 0, 0],
+                [5, 78328, 0, 0, 0, 0, 0],
+                [6, 47878, 2000, 2000, 0, 0, 0],
+                [8, 19968, 4000, 8000, 4000, 0, 0]
+              ],
+              "boards": [""],
+              "status": "captured",
+              "street": "preflop",
+              "toCall": 4000,
+              "bombPot": false,
+              "variant": "nlh",
+              "version": 1,
+              "anteType": "big_blind",
+              "bigBlind": 4000,
+              "chipUnit": 1,
+              "actorSeat": 4,
+              "structure": "no_limit",
+              "vpipFloor": 0,
+              "boardCount": 1,
+              "currentBet": 4000,
+              "dealerSeat": 5,
+              "deductions": {
+                "bbj": {
+                  "feeBB": 0.03,
+                  "enabled": false,
+                  "minPotBB": 10,
+                  "minPlayersDealt": 3
+                },
+                "rake": {
+                  "cap": 0,
+                  "percent": 0,
+                  "noFlopNoDrop": true,
+                  "playerCountCaps": []
+                },
+                "rules": "controller-rake-bbj-v1",
+                "status": "captured",
+                "version": 1
+              },
+              "maxRaiseTo": 46676,
+              "minRaiseTo": 8000,
+              "smallBlind": 2000,
+              "allInOrFold": false,
+              "fixedBetSize": null,
+              "legalActions": ["fold", "call", "raise", "all_in"],
+              "wagersCapped": false,
+              "tournamentStage": {
+                "ageMs": 10089,
+                "isPko": true,
+                "rules": "tournament-stage-public-v1",
+                "bounty": {
+                  "rules": "tournament-bounty-public-v1",
+                  "headsBySeat": [
+                    [1, 376],
+                    [2, 557],
+                    [3, 807],
+                    [4, 150],
+                    [5, 923],
+                    [6, 682],
+                    [8, 1150]
+                  ],
+                  "bountyFactor": 0.8489042675893888,
+                  "mysteryTopLive": false,
+                  "prizePoolCents": 26200,
+                  "bountyPoolCents": 147200,
+                  "meanBountyCents": 598,
+                  "mysteryTopCents": 0,
+                  "mysteryMeanCents": 0,
+                  "mysteryChestsLeft": 0
+                },
+                "format": "mtt",
+                "status": "captured",
+                "inMoney": false,
+                "onBreak": false,
+                "version": 1,
+                "entrants": 478,
+                "isBounty": true,
+                "rebuyOpen": false,
+                "satellite": false,
+                "spotsPaid": 72,
+                "finalTable": false,
+                "nearBubble": true,
+                "handForHand": false,
+                "playersLeft": 82,
+                "reentryOpen": false,
+                "currentLevel": 16,
+                "seatsPerTable": 9,
+                "satelliteSeats": 0,
+                "addOnPeriodOpen": false,
+                "isMysteryBounty": false,
+                "registrationOpen": false,
+                "mysteryBountyStage": "none",
+                "lateRegistrationOpen": false
+              }
+            }
+          }
+        ],
+        "forbidden": [
+          {
+            "ord": 6,
+            "seat": 4
+          }
+        ],
+        "seeds": [1, 7, 42]
+      },
+      "tournament": {
+        "stacks": [
+          150674, 147078, 144890, 127290, 125717, 108329, 103516, 101013, 100434, 99863, 98558,
+          98352, 95491, 95415, 92569, 90784, 90259, 89942, 85744, 85164, 84301, 82274, 81794, 80133,
+          80087, 79154, 78328, 74946, 74750, 73698, 72820, 70974, 68110, 65646, 64878, 64000, 60812,
+          59640, 59522, 58314, 57958, 57856, 57555, 56261, 53599, 53113, 52920, 51215, 49878, 49175,
+          48306, 47390, 46820, 46676, 46381, 44870, 44853, 44235, 42360, 42015, 40958, 40682, 39160,
+          37015, 36253, 36082, 35952, 34604, 34165, 33980, 31441, 30708, 30508, 27968, 27944, 25478,
+          24251, 24204, 23567, 15163, 11143, 2075
+        ],
+        "stackByUser": {
+          "p1": 59522,
+          "p2": 144890,
+          "p3": 64878,
+          "p4": 46676,
+          "p5": 78328,
+          "p6": 49878,
+          "p8": 27968
+        },
+        "payoutPct": [
+          13.618321, 7.828244, 5.660305, 4.48855, 3.759542, 3.251908, 2.870229, 2.580153, 2.351145,
+          2.160305, 2, 1.870229, 1.751908, 1.648855, 1.561069, 1.480916, 1.408397, 1.351145,
+          1.290076, 1.240458, 1.19084, 1.148855, 1.110687, 1.068702, 1.038168, 1.01145, 0.980916,
+          0.950382, 0.919847, 0.900763, 0.870229, 0.851145, 0.828244, 0.80916, 0.790076, 0.770992,
+          0.759542, 0.740458, 0.729008, 0.709924, 0.698473, 0.679389, 0.671756, 0.660305, 0.648855,
+          0.641221, 0.629771, 0.618321, 0.610687, 0.599237, 0.591603, 0.580153, 0.568702, 0.561069,
+          0.549618, 0.538168, 0.538168, 0.530534, 0.519084, 0.51145, 0.51145, 0.5, 0.5, 0.48855,
+          0.480916, 0.480916, 0.469466, 0.469466, 0.461832, 0.450382, 0.450382, 0.438931
+        ],
+        "finalPoolCentsPerChip": 0.0050365244136870435
+      }
+    },
+    {
+      "key": "jam|paid|removed",
+      "event": "mystery",
+      "left": 54,
+      "paid": 63,
+      "bb": 11.5,
+      "fixture": {
+        "version": 1,
+        "slug": "knockout-pay-jump",
+        "title": "jam, paid, removed: 54 left, 63 paid, 11.5 bb, mystery",
+        "complaint": "Not a complaint: a real public node of Dec 2026 (every seat a Horse) with the deciding Horse's own cards only; seats stand for ids.",
+        "handId": "8db437c8-60b1-4ff9-84ee-4ca88e71f395",
+        "fmt": "tour",
+        "variant": "nlh",
+        "publicMemoryDomain": {
+          "ante": "big_blind",
+          "speed": "table",
+          "version": 1
+        },
+        "players": [
+          {
+            "seat": 1,
+            "isHorse": true
+          },
+          {
+            "seat": 2,
+            "isHorse": true
+          },
+          {
+            "seat": 3,
+            "isHorse": true
+          },
+          {
+            "seat": 4,
+            "isHorse": true
+          },
+          {
+            "seat": 5,
+            "isHorse": true
+          },
+          {
+            "seat": 6,
+            "isHorse": true
+          },
+          {
+            "seat": 8,
+            "isHorse": true
+          }
+        ],
+        "hole": {
+          "6": [
+            {
+              "rank": "5",
+              "suit": "diamonds"
+            },
+            {
+              "rank": "K",
+              "suit": "clubs"
+            }
+          ]
+        },
+        "actions": [
+          {
+            "dead": false,
+            "seat": 3,
+            "stage": "preflop",
+            "action": "sb",
+            "amount": 2500,
+            "origin": "forced",
+            "timestamp": 1797135229682,
+            "ord": 0
+          },
+          {
+            "dead": false,
+            "seat": 4,
+            "stage": "preflop",
+            "action": "bb",
+            "amount": 5000,
+            "origin": "forced",
+            "timestamp": 1797135229682,
+            "ord": 1
+          },
+          {
+            "dead": true,
+            "seat": 4,
+            "stage": "preflop",
+            "action": "ante",
+            "amount": 5000,
+            "origin": "forced",
+            "timestamp": 1797135229682,
+            "ord": 2
+          },
+          {
+            "seat": 5,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797135236825,
+            "ord": 3
+          },
+          {
+            "seat": 6,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797135239364,
+            "ord": 4,
+            "publicNode": {
+              "pot": 12500,
+              "ante": 5000,
+              "mode": "tournament",
+              "asset": "chips",
+              "seats": [
+                [1, 111602, 0, 0, 0, 0, 0],
+                [2, 23867, 0, 0, 0, 0, 0],
+                [3, 37095, 2500, 2500, 0, 0, 0],
+                [4, 128293, 5000, 10000, 5000, 0, 0],
+                [5, 137132, 0, 0, 0, 0, 1],
+                [6, 57385, 0, 0, 0, 0, 0],
+                [8, 94372, 0, 0, 0, 0, 0]
+              ],
+              "boards": [""],
+              "status": "captured",
+              "street": "preflop",
+              "toCall": 5000,
+              "bombPot": false,
+              "variant": "nlh",
+              "version": 1,
+              "anteType": "big_blind",
+              "bigBlind": 5000,
+              "chipUnit": 1,
+              "actorSeat": 6,
+              "structure": "no_limit",
+              "vpipFloor": 0,
+              "boardCount": 1,
+              "currentBet": 5000,
+              "dealerSeat": 2,
+              "deductions": {
+                "bbj": {
+                  "feeBB": 0.03,
+                  "enabled": false,
+                  "minPotBB": 10,
+                  "minPlayersDealt": 3
+                },
+                "rake": {
+                  "cap": 0,
+                  "percent": 0,
+                  "noFlopNoDrop": true,
+                  "playerCountCaps": []
+                },
+                "rules": "controller-rake-bbj-v1",
+                "status": "captured",
+                "version": 1
+              },
+              "maxRaiseTo": 57385,
+              "minRaiseTo": 10000,
+              "smallBlind": 2500,
+              "allInOrFold": false,
+              "fixedBetSize": null,
+              "legalActions": ["fold", "call", "raise", "all_in"],
+              "wagersCapped": false,
+              "tournamentStage": {
+                "ageMs": 6304,
+                "isPko": false,
+                "rules": "tournament-stage-public-v1",
+                "bounty": {
+                  "rules": "tournament-bounty-public-v1",
+                  "headsBySeat": [
+                    [1, 100],
+                    [2, 100],
+                    [3, 100],
+                    [4, 100],
+                    [5, 100],
+                    [6, 50],
+                    [8, 100]
+                  ],
+                  "bountyFactor": 0.5,
+                  "mysteryTopLive": true,
+                  "prizePoolCents": 75950,
+                  "bountyPoolCents": 75950,
+                  "meanBountyCents": 94,
+                  "mysteryTopCents": 15000,
+                  "mysteryMeanCents": 1304,
+                  "mysteryChestsLeft": 53
+                },
+                "format": "mtt",
+                "status": "captured",
+                "inMoney": true,
+                "onBreak": false,
+                "version": 1,
+                "entrants": 415,
+                "isBounty": true,
+                "rebuyOpen": false,
+                "satellite": false,
+                "spotsPaid": 63,
+                "finalTable": false,
+                "nearBubble": false,
+                "handForHand": false,
+                "playersLeft": 54,
+                "reentryOpen": false,
+                "currentLevel": 17,
+                "seatsPerTable": 9,
+                "satelliteSeats": 0,
+                "addOnPeriodOpen": false,
+                "isMysteryBounty": true,
+                "registrationOpen": false,
+                "mysteryBountyStage": "active",
+                "lateRegistrationOpen": false
+              }
+            }
+          }
+        ],
+        "forbidden": [
+          {
+            "ord": 4,
+            "seat": 6
+          }
+        ],
+        "seeds": [1, 7, 42]
+      },
+      "tournament": {
+        "stacks": [
+          211082, 180934, 175909, 164737, 145108, 141660, 138293, 137132, 135572, 126768, 117305,
+          111602, 110170, 107665, 106359, 105943, 103897, 99757, 94372, 91576, 89436, 88914, 85788,
+          83581, 82412, 82231, 81469, 78275, 76718, 76406, 75388, 75078, 68782, 65932, 65700, 64613,
+          60872, 60638, 57385, 53261, 51405, 51230, 50892, 46068, 41722, 39595, 35533, 34731, 28110,
+          26464, 25646, 23867, 23017, 6418
+        ],
+        "stackByUser": {
+          "p1": 111602,
+          "p2": 23867,
+          "p3": 39595,
+          "p4": 138293,
+          "p5": 137132,
+          "p6": 57385,
+          "p8": 94372
+        },
+        "payoutPct": [
+          14.219882, 8.169849, 5.910467, 4.689928, 3.919684, 3.390388, 3.000658, 2.689928, 2.450296,
+          2.250165, 2.089533, 1.949967, 1.830151, 1.719552, 1.63002, 1.549704, 1.469388, 1.410138,
+          1.349572, 1.290323, 1.249506, 1.199473, 1.159974, 1.120474, 1.079658, 1.049375, 1.020408,
+          0.990125, 0.959842, 0.940092, 0.909809, 0.890059, 0.870309, 0.85056, 0.829493, 0.809743,
+          0.789993, 0.770244, 0.75971, 0.739961, 0.729427, 0.720211, 0.700461, 0.689928, 0.679394,
+          0.670178, 0.650428, 0.639895, 0.629361, 0.620145, 0.609612, 0.600395, 0.589862, 0.580645,
+          0.580645, 0.570112, 0.559579, 0.550362, 0.550362, 0.539829, 0.530612, 0.520079, 0.520079
+        ],
+        "finalPoolCentsPerChip": 0.016666666666666666
+      }
+    },
+    {
+      "key": "jam|paid|kept",
+      "event": "mystery",
+      "left": 74,
+      "paid": 89,
+      "bb": 7.4,
+      "fixture": {
+        "version": 1,
+        "slug": "knockout-pay-jump",
+        "title": "jam, paid, kept: 74 left, 89 paid, 7.4 bb, mystery",
+        "complaint": "Not a complaint: a real public node of Dec 2026 (every seat a Horse) with the deciding Horse's own cards only; seats stand for ids.",
+        "handId": "2dbd8ba2-495b-4db4-855f-c7b68add35af",
+        "fmt": "tour",
+        "variant": "nlh",
+        "publicMemoryDomain": {
+          "ante": "big_blind",
+          "speed": "table",
+          "version": 1
+        },
+        "players": [
+          {
+            "seat": 2,
+            "isHorse": true
+          },
+          {
+            "seat": 3,
+            "isHorse": true
+          },
+          {
+            "seat": 4,
+            "isHorse": true
+          },
+          {
+            "seat": 5,
+            "isHorse": true
+          },
+          {
+            "seat": 6,
+            "isHorse": true
+          },
+          {
+            "seat": 7,
+            "isHorse": true
+          },
+          {
+            "seat": 9,
+            "isHorse": true
+          }
+        ],
+        "hole": {
+          "9": [
+            {
+              "rank": "8",
+              "suit": "clubs"
+            },
+            {
+              "rank": "7",
+              "suit": "spades"
+            }
+          ]
+        },
+        "actions": [
+          {
+            "dead": false,
+            "seat": 6,
+            "stage": "preflop",
+            "action": "sb",
+            "amount": 2500,
+            "origin": "forced",
+            "timestamp": 1797048813926,
+            "ord": 0
+          },
+          {
+            "dead": false,
+            "seat": 7,
+            "stage": "preflop",
+            "action": "bb",
+            "amount": 5000,
+            "origin": "forced",
+            "timestamp": 1797048813926,
+            "ord": 1
+          },
+          {
+            "dead": true,
+            "seat": 7,
+            "stage": "preflop",
+            "action": "ante",
+            "amount": 5000,
+            "origin": "forced",
+            "timestamp": 1797048813926,
+            "ord": 2
+          },
+          {
+            "seat": 9,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797048815960,
+            "ord": 3,
+            "publicNode": {
+              "pot": 12500,
+              "ante": 5000,
+              "mode": "tournament",
+              "asset": "chips",
+              "seats": [
+                [2, 221966, 0, 0, 0, 0, 0],
+                [3, 558, 0, 0, 0, 0, 0],
+                [4, 83380, 0, 0, 0, 0, 0],
+                [5, 78360, 0, 0, 0, 0, 0],
+                [6, 75840, 2500, 2500, 0, 0, 0],
+                [7, 210876, 5000, 10000, 5000, 0, 0],
+                [9, 37118, 0, 0, 0, 0, 0]
+              ],
+              "boards": [""],
+              "status": "captured",
+              "street": "preflop",
+              "toCall": 5000,
+              "bombPot": false,
+              "variant": "nlh",
+              "version": 1,
+              "anteType": "big_blind",
+              "bigBlind": 5000,
+              "chipUnit": 1,
+              "actorSeat": 9,
+              "structure": "no_limit",
+              "vpipFloor": 0,
+              "boardCount": 1,
+              "currentBet": 5000,
+              "dealerSeat": 5,
+              "deductions": {
+                "bbj": {
+                  "feeBB": 0.03,
+                  "enabled": false,
+                  "minPotBB": 10,
+                  "minPlayersDealt": 3
+                },
+                "rake": {
+                  "cap": 0,
+                  "percent": 0,
+                  "noFlopNoDrop": true,
+                  "playerCountCaps": []
+                },
+                "rules": "controller-rake-bbj-v1",
+                "status": "captured",
+                "version": 1
+              },
+              "maxRaiseTo": 37118,
+              "minRaiseTo": 10000,
+              "smallBlind": 2500,
+              "allInOrFold": false,
+              "fixedBetSize": null,
+              "legalActions": ["fold", "call", "raise", "all_in"],
+              "wagersCapped": false,
+              "tournamentStage": {
+                "ageMs": 12739,
+                "isPko": false,
+                "rules": "tournament-stage-public-v1",
+                "bounty": {
+                  "rules": "tournament-bounty-public-v1",
+                  "headsBySeat": [
+                    [2, 100],
+                    [3, 100],
+                    [4, 100],
+                    [5, 100],
+                    [6, 100],
+                    [7, 100],
+                    [9, 100]
+                  ],
+                  "bountyFactor": 0.5,
+                  "mysteryTopLive": true,
+                  "prizePoolCents": 110550,
+                  "bountyPoolCents": 110550,
+                  "meanBountyCents": 95,
+                  "mysteryTopCents": 22000,
+                  "mysteryMeanCents": 1342,
+                  "mysteryChestsLeft": 74
+                },
+                "format": "mtt",
+                "status": "captured",
+                "inMoney": true,
+                "onBreak": false,
+                "version": 1,
+                "entrants": 590,
+                "isBounty": true,
+                "rebuyOpen": false,
+                "satellite": false,
+                "spotsPaid": 89,
+                "finalTable": false,
+                "nearBubble": false,
+                "handForHand": false,
+                "playersLeft": 74,
+                "reentryOpen": false,
+                "currentLevel": 17,
+                "seatsPerTable": 9,
+                "satelliteSeats": 0,
+                "addOnPeriodOpen": false,
+                "isMysteryBounty": true,
+                "registrationOpen": false,
+                "mysteryBountyStage": "active",
+                "lateRegistrationOpen": false
+              }
+            }
+          }
+        ],
+        "forbidden": [
+          {
+            "ord": 3,
+            "seat": 9
+          }
+        ],
+        "seeds": [1, 7, 42]
+      },
+      "tournament": {
+        "stacks": [
+          305723, 233723, 227788, 221966, 220876, 187336, 186195, 163647, 159736, 152325, 142415,
+          141086, 140474, 136566, 131050, 121992, 120336, 119281, 116311, 115808, 106359, 105932,
+          102552, 100178, 99531, 96686, 95799, 87539, 83380, 82660, 81829, 81506, 79894, 78360,
+          78340, 78082, 76803, 71118, 68740, 68169, 67161, 67080, 66932, 66750, 66462, 66026, 64650,
+          63423, 62214, 59675, 59506, 57776, 57616, 54124, 52143, 51360, 49587, 47772, 47552, 39798,
+          38064, 37118, 36965, 34479, 32795, 31123, 29980, 27852, 26972, 26480, 26150, 24546, 24220,
+          558
+        ],
+        "stackByUser": {
+          "p2": 221966,
+          "p3": 558,
+          "p4": 83380,
+          "p5": 78360,
+          "p6": 78340,
+          "p7": 220876,
+          "p9": 37118
+        },
+        "payoutPct": [
+          12.739937, 7.319765, 5.289914, 4.19991, 3.519674, 3.040253, 2.690185, 2.409769, 2.19991,
+          2.0199, 1.869742, 1.750339, 1.639982, 1.539575, 1.459973, 1.390321, 1.319765, 1.260063,
+          1.210312, 1.159656, 1.119855, 1.070104, 1.040253, 1.000452, 0.969697, 0.939846, 0.909995,
+          0.890095, 0.860244, 0.840344, 0.820443, 0.799638, 0.779738, 0.759837, 0.739937, 0.720036,
+          0.710086, 0.690185, 0.680235, 0.670285, 0.650384, 0.640434, 0.629579, 0.619629, 0.609679,
+          0.599729, 0.589778, 0.579828, 0.569878, 0.559928, 0.549977, 0.540027, 0.530077, 0.520127,
+          0.520127, 0.510176, 0.500226, 0.490276, 0.490276, 0.480326, 0.470375, 0.470375, 0.460425,
+          0.460425, 0.44957, 0.44957, 0.43962, 0.43962, 0.42967, 0.42967, 0.41972, 0.41972,
+          0.409769, 0.409769, 0.399819, 0.399819, 0.389869, 0.389869, 0.389869, 0.379919, 0.379919,
+          0.369968, 0.369968, 0.369968, 0.360018, 0.360018, 0.360018, 0.350068, 0.351877
+        ],
+        "finalPoolCentsPerChip": 0.016666666666666666
+      }
+    },
+    {
+      "key": "jam|final|removed",
+      "event": "mystery",
+      "left": 8,
+      "paid": 89,
+      "bb": 6.2,
+      "fixture": {
+        "version": 1,
+        "slug": "knockout-pay-jump",
+        "title": "jam, final, removed: 8 left, 89 paid, 6.2 bb, mystery",
+        "complaint": "Not a complaint: a real public node of Dec 2026 (every seat a Horse) with the deciding Horse's own cards only; seats stand for ids.",
+        "handId": "d4266bf4-2e05-4554-a9a6-b509fd3c6f54",
+        "fmt": "tour",
+        "variant": "nlh",
+        "publicMemoryDomain": {
+          "ante": "big_blind",
+          "speed": "table",
+          "version": 1
+        },
+        "players": [
+          {
+            "seat": 1,
+            "isHorse": true
+          },
+          {
+            "seat": 2,
+            "isHorse": true
+          },
+          {
+            "seat": 4,
+            "isHorse": true
+          },
+          {
+            "seat": 5,
+            "isHorse": true
+          },
+          {
+            "seat": 6,
+            "isHorse": true
+          },
+          {
+            "seat": 7,
+            "isHorse": true
+          },
+          {
+            "seat": 8,
+            "isHorse": true
+          },
+          {
+            "seat": 9,
+            "isHorse": true
+          }
+        ],
+        "hole": {
+          "4": [
+            {
+              "rank": "7",
+              "suit": "clubs"
+            },
+            {
+              "rank": "J",
+              "suit": "diamonds"
+            }
+          ]
+        },
+        "actions": [
+          {
+            "dead": false,
+            "seat": 6,
+            "stage": "preflop",
+            "action": "sb",
+            "amount": 25000,
+            "origin": "forced",
+            "timestamp": 1797052210574,
+            "ord": 0
+          },
+          {
+            "dead": false,
+            "seat": 7,
+            "stage": "preflop",
+            "action": "bb",
+            "amount": 50000,
+            "origin": "forced",
+            "timestamp": 1797052210574,
+            "ord": 1
+          },
+          {
+            "dead": true,
+            "seat": 7,
+            "stage": "preflop",
+            "action": "ante",
+            "amount": 50000,
+            "origin": "forced",
+            "timestamp": 1797052210574,
+            "ord": 2
+          },
+          {
+            "seat": 8,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797052212347,
+            "ord": 3
+          },
+          {
+            "seat": 9,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797052213785,
+            "ord": 4
+          },
+          {
+            "seat": 1,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797052215346,
+            "ord": 5
+          },
+          {
+            "seat": 2,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797052219678,
+            "ord": 6
+          },
+          {
+            "seat": 4,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797052222690,
+            "ord": 7,
+            "publicNode": {
+              "pot": 125000,
+              "ante": 50000,
+              "mode": "tournament",
+              "asset": "chips",
+              "seats": [
+                [1, 852900, 0, 0, 0, 0, 1],
+                [2, 835321, 0, 0, 0, 0, 1],
+                [4, 307992, 0, 0, 0, 0, 0],
+                [5, 317988, 0, 0, 0, 0, 0],
+                [6, 2553875, 25000, 25000, 0, 0, 0],
+                [7, 200929, 50000, 100000, 50000, 0, 0],
+                [8, 925874, 0, 0, 0, 0, 1],
+                [9, 513121, 0, 0, 0, 0, 1]
+              ],
+              "boards": [""],
+              "status": "captured",
+              "street": "preflop",
+              "toCall": 50000,
+              "bombPot": false,
+              "variant": "nlh",
+              "version": 1,
+              "anteType": "big_blind",
+              "bigBlind": 50000,
+              "chipUnit": 1,
+              "actorSeat": 4,
+              "structure": "no_limit",
+              "vpipFloor": 0,
+              "boardCount": 1,
+              "currentBet": 50000,
+              "dealerSeat": 5,
+              "deductions": {
+                "bbj": {
+                  "feeBB": 0.03,
+                  "enabled": false,
+                  "minPotBB": 10,
+                  "minPlayersDealt": 3
+                },
+                "rake": {
+                  "cap": 0,
+                  "percent": 0,
+                  "noFlopNoDrop": true,
+                  "playerCountCaps": []
+                },
+                "rules": "controller-rake-bbj-v1",
+                "status": "captured",
+                "version": 1
+              },
+              "maxRaiseTo": 307992,
+              "minRaiseTo": 100000,
+              "smallBlind": 25000,
+              "allInOrFold": false,
+              "fixedBetSize": null,
+              "legalActions": ["fold", "call", "raise", "all_in"],
+              "wagersCapped": false,
+              "tournamentStage": {
+                "ageMs": 19019,
+                "isPko": false,
+                "rules": "tournament-stage-public-v1",
+                "bounty": {
+                  "rules": "tournament-bounty-public-v1",
+                  "headsBySeat": [
+                    [1, 100],
+                    [2, 100],
+                    [4, 100],
+                    [5, 100],
+                    [6, 100],
+                    [7, 100],
+                    [8, 100],
+                    [9, 100]
+                  ],
+                  "bountyFactor": 0.5,
+                  "mysteryTopLive": false,
+                  "prizePoolCents": 110550,
+                  "bountyPoolCents": 110550,
+                  "meanBountyCents": 100,
+                  "mysteryTopCents": 13000,
+                  "mysteryMeanCents": 2871,
+                  "mysteryChestsLeft": 7
+                },
+                "format": "mtt",
+                "status": "captured",
+                "inMoney": true,
+                "onBreak": false,
+                "version": 1,
+                "entrants": 590,
+                "isBounty": true,
+                "rebuyOpen": false,
+                "satellite": false,
+                "spotsPaid": 89,
+                "finalTable": true,
+                "nearBubble": false,
+                "handForHand": false,
+                "playersLeft": 8,
+                "reentryOpen": false,
+                "currentLevel": 27,
+                "seatsPerTable": 9,
+                "satelliteSeats": 0,
+                "addOnPeriodOpen": false,
+                "isMysteryBounty": true,
+                "registrationOpen": false,
+                "mysteryBountyStage": "active",
+                "lateRegistrationOpen": false
+              }
+            }
+          }
+        ],
+        "forbidden": [
+          {
+            "ord": 7,
+            "seat": 4
+          }
+        ],
+        "seeds": [1, 7, 42]
+      },
+      "tournament": {
+        "stacks": [2578875, 925874, 852900, 835321, 513121, 317988, 307992, 300929],
+        "stackByUser": {
+          "p1": 852900,
+          "p2": 835321,
+          "p4": 307992,
+          "p5": 317988,
+          "p6": 2578875,
+          "p7": 300929,
+          "p8": 925874,
+          "p9": 513121
+        },
+        "payoutPct": [
+          12.739937, 7.319765, 5.289914, 4.19991, 3.519674, 3.040253, 2.690185, 2.409769, 2.19991,
+          2.0199, 1.869742, 1.750339, 1.639982, 1.539575, 1.459973, 1.390321, 1.319765, 1.260063,
+          1.210312, 1.159656, 1.119855, 1.070104, 1.040253, 1.000452, 0.969697, 0.939846, 0.909995,
+          0.890095, 0.860244, 0.840344, 0.820443, 0.799638, 0.779738, 0.759837, 0.739937, 0.720036,
+          0.710086, 0.690185, 0.680235, 0.670285, 0.650384, 0.640434, 0.629579, 0.619629, 0.609679,
+          0.599729, 0.589778, 0.579828, 0.569878, 0.559928, 0.549977, 0.540027, 0.530077, 0.520127,
+          0.520127, 0.510176, 0.500226, 0.490276, 0.490276, 0.480326, 0.470375, 0.470375, 0.460425,
+          0.460425, 0.44957, 0.44957, 0.43962, 0.43962, 0.42967, 0.42967, 0.41972, 0.41972,
+          0.409769, 0.409769, 0.399819, 0.399819, 0.389869, 0.389869, 0.389869, 0.379919, 0.379919,
+          0.369968, 0.369968, 0.369968, 0.360018, 0.360018, 0.360018, 0.350068, 0.351877
+        ],
+        "finalPoolCentsPerChip": 0.016666666666666666
+      }
+    },
+    {
+      "key": "jam|final|kept",
+      "event": "progressive",
+      "left": 9,
+      "paid": 71,
+      "bb": 11.9,
+      "fixture": {
+        "version": 1,
+        "slug": "knockout-pay-jump",
+        "title": "jam, final, kept: 9 left, 71 paid, 11.9 bb, progressive",
+        "complaint": "Not a complaint: a real public node of Dec 2026 (every seat a Horse) with the deciding Horse's own cards only; seats stand for ids.",
+        "handId": "9768d60b-d525-4698-87cc-4e562ea21829",
+        "fmt": "tour",
+        "variant": "nlh",
+        "publicMemoryDomain": {
+          "ante": "big_blind",
+          "speed": "table",
+          "version": 1
+        },
+        "players": [
+          {
+            "seat": 1,
+            "isHorse": true
+          },
+          {
+            "seat": 2,
+            "isHorse": true
+          },
+          {
+            "seat": 3,
+            "isHorse": true
+          },
+          {
+            "seat": 4,
+            "isHorse": true
+          },
+          {
+            "seat": 5,
+            "isHorse": true
+          },
+          {
+            "seat": 6,
+            "isHorse": true
+          },
+          {
+            "seat": 7,
+            "isHorse": true
+          },
+          {
+            "seat": 8,
+            "isHorse": true
+          },
+          {
+            "seat": 9,
+            "isHorse": true
+          }
+        ],
+        "hole": {
+          "7": [
+            {
+              "rank": "K",
+              "suit": "hearts"
+            },
+            {
+              "rank": "9",
+              "suit": "hearts"
+            }
+          ]
+        },
+        "actions": [
+          {
+            "dead": false,
+            "seat": 3,
+            "stage": "preflop",
+            "action": "sb",
+            "amount": 12500,
+            "origin": "forced",
+            "timestamp": 1797065326293,
+            "ord": 0
+          },
+          {
+            "dead": false,
+            "seat": 4,
+            "stage": "preflop",
+            "action": "bb",
+            "amount": 25000,
+            "origin": "forced",
+            "timestamp": 1797065326293,
+            "ord": 1
+          },
+          {
+            "dead": true,
+            "seat": 4,
+            "stage": "preflop",
+            "action": "ante",
+            "amount": 25000,
+            "origin": "forced",
+            "timestamp": 1797065326293,
+            "ord": 2
+          },
+          {
+            "seat": 5,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797065328765,
+            "ord": 3
+          },
+          {
+            "seat": 6,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797065331604,
+            "ord": 4
+          },
+          {
+            "seat": 7,
+            "stage": "preflop",
+            "action": "fold",
+            "amount": 0,
+            "origin": "horse_policy",
+            "timestamp": 1797065333748,
+            "ord": 5,
+            "publicNode": {
+              "pot": 62500,
+              "ante": 25000,
+              "mode": "tournament",
+              "asset": "chips",
+              "seats": [
+                [1, 1453554, 0, 0, 0, 0, 0],
+                [2, 243350, 0, 0, 0, 0, 0],
+                [3, 260280, 12500, 12500, 0, 0, 0],
+                [4, 389742, 25000, 50000, 25000, 0, 0],
+                [5, 1038143, 0, 0, 0, 0, 1],
+                [6, 526524, 0, 0, 0, 0, 1],
+                [7, 296358, 0, 0, 0, 0, 0],
+                [8, 184297, 0, 0, 0, 0, 0],
+                [9, 513252, 0, 0, 0, 0, 0]
+              ],
+              "boards": [""],
+              "status": "captured",
+              "street": "preflop",
+              "toCall": 25000,
+              "bombPot": false,
+              "variant": "nlh",
+              "version": 1,
+              "anteType": "big_blind",
+              "bigBlind": 25000,
+              "chipUnit": 1,
+              "actorSeat": 7,
+              "structure": "no_limit",
+              "vpipFloor": 0,
+              "boardCount": 1,
+              "currentBet": 25000,
+              "dealerSeat": 2,
+              "deductions": {
+                "bbj": {
+                  "feeBB": 0.03,
+                  "enabled": false,
+                  "minPotBB": 10,
+                  "minPlayersDealt": 3
+                },
+                "rake": {
+                  "cap": 0,
+                  "percent": 0,
+                  "noFlopNoDrop": true,
+                  "playerCountCaps": []
+                },
+                "rules": "controller-rake-bbj-v1",
+                "status": "captured",
+                "version": 1
+              },
+              "maxRaiseTo": 296358,
+              "minRaiseTo": 50000,
+              "smallBlind": 12500,
+              "allInOrFold": false,
+              "fixedBetSize": null,
+              "legalActions": ["fold", "call", "raise", "all_in"],
+              "wagersCapped": false,
+              "tournamentStage": {
+                "ageMs": 19694,
+                "isPko": true,
+                "rules": "tournament-stage-public-v1",
+                "bounty": {
+                  "rules": "tournament-bounty-public-v1",
+                  "headsBySeat": [
+                    [1, 3973],
+                    [2, 467],
+                    [3, 2430],
+                    [4, 2351],
+                    [5, 3923],
+                    [6, 1413],
+                    [7, 2098],
+                    [8, 350],
+                    [9, 1068]
+                  ],
+                  "bountyFactor": 0.8339371980676329,
+                  "mysteryTopLive": false,
+                  "prizePoolCents": 27500,
+                  "bountyPoolCents": 138100,
+                  "meanBountyCents": 2008,
+                  "mysteryTopCents": 0,
+                  "mysteryMeanCents": 0,
+                  "mysteryChestsLeft": 0
+                },
+                "format": "mtt",
+                "status": "captured",
+                "inMoney": true,
+                "onBreak": false,
+                "version": 1,
+                "entrants": 467,
+                "isBounty": true,
+                "rebuyOpen": false,
+                "satellite": false,
+                "spotsPaid": 71,
+                "finalTable": true,
+                "nearBubble": false,
+                "handForHand": false,
+                "playersLeft": 9,
+                "reentryOpen": false,
+                "currentLevel": 24,
+                "seatsPerTable": 9,
+                "satelliteSeats": 0,
+                "addOnPeriodOpen": false,
+                "isMysteryBounty": false,
+                "registrationOpen": false,
+                "mysteryBountyStage": "none",
+                "lateRegistrationOpen": false
+              }
+            }
+          }
+        ],
+        "forbidden": [
+          {
+            "ord": 5,
+            "seat": 7
+          }
+        ],
+        "seeds": [1, 7, 42]
+      },
+      "tournament": {
+        "stacks": [1453554, 1038143, 526524, 513252, 439742, 296358, 272780, 243350, 184297],
+        "stackByUser": {
+          "p1": 1453554,
+          "p2": 243350,
+          "p3": 272780,
+          "p4": 439742,
+          "p5": 1038143,
+          "p6": 526524,
+          "p7": 296358,
+          "p8": 184297,
+          "p9": 513252
+        },
+        "payoutPct": [
+          13.690909, 7.861818, 5.68, 4.509091, 3.781818, 3.261818, 2.88, 2.589091, 2.36, 2.170909,
+          2.010909, 1.869091, 1.76, 1.661818, 1.570909, 1.490909, 1.421818, 1.36, 1.301818,
+          1.250909, 1.2, 1.149091, 1.109091, 1.08, 1.04, 1.010909, 0.981818, 0.949091, 0.930909,
+          0.901818, 0.88, 0.861818, 0.829091, 0.810909, 0.8, 0.781818, 0.76, 0.749091, 0.730909,
+          0.72, 0.701818, 0.690909, 0.68, 0.661818, 0.650909, 0.64, 0.629091, 0.621818, 0.610909,
+          0.6, 0.589091, 0.581818, 0.570909, 0.56, 0.549091, 0.549091, 0.541818, 0.530909, 0.52,
+          0.52, 0.509091, 0.501818, 0.501818, 0.490909, 0.48, 0.48, 0.469091, 0.469091, 0.461818,
+          0.461818, 0.414545
+        ],
+        "finalPoolCentsPerChip": 0.005535426731078905
+      }
+    }
+  ]
+}
