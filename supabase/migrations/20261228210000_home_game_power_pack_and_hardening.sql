@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS public.commander_home_season_archives (
 );
 CREATE INDEX IF NOT EXISTS idx_home_season_archives_group ON public.commander_home_season_archives (group_id, archived_at DESC);
 ALTER TABLE public.commander_home_season_archives ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.commander_home_season_archives FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.commander_home_season_archives TO service_role;
 
 CREATE TABLE IF NOT EXISTS public.commander_home_trophies (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -32,6 +34,8 @@ CREATE TABLE IF NOT EXISTS public.commander_home_trophies (
 );
 CREATE INDEX IF NOT EXISTS idx_home_trophies_user ON public.commander_home_trophies (user_id, awarded_at DESC);
 ALTER TABLE public.commander_home_trophies ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.commander_home_trophies FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.commander_home_trophies TO service_role;
 
 -- 2. Non-cash host chip & rebuy ledger (friendly chip-count reconciliation only)
 CREATE TABLE IF NOT EXISTS public.commander_home_chip_ledger (
@@ -50,6 +54,8 @@ CREATE TABLE IF NOT EXISTS public.commander_home_chip_ledger (
 );
 CREATE INDEX IF NOT EXISTS idx_home_chip_ledger_game ON public.commander_home_chip_ledger (game_id);
 ALTER TABLE public.commander_home_chip_ledger ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.commander_home_chip_ledger FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.commander_home_chip_ledger TO service_role;
 
 -- 3. Privacy-safe first-party source-to-seat attribution
 CREATE TABLE IF NOT EXISTS public.commander_home_attribution_events (
@@ -63,6 +69,8 @@ CREATE TABLE IF NOT EXISTS public.commander_home_attribution_events (
 );
 CREATE INDEX IF NOT EXISTS idx_home_attr_group_created ON public.commander_home_attribution_events (group_id, created_at DESC);
 ALTER TABLE public.commander_home_attribution_events ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.commander_home_attribution_events FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.commander_home_attribution_events TO service_role;
 
 -- Helper: verify caller is owner or approved admin co-host of a group
 CREATE OR REPLACE FUNCTION smarter_private.hg_is_group_staff(p_group uuid, p_uid uuid)
