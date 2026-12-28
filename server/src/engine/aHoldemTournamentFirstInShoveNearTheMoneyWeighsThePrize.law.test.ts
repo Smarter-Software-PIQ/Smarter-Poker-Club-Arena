@@ -270,6 +270,29 @@ describe('6. where it stands aside the decision is the option-off one', () => {
         );
     });
   }
+  it('a player already all in from a posted blind: the option-off decision, in the money and before it', () => {
+    const posted = (hand: string, tournament: Record<string, unknown>) => {
+      const spot = buildSpot(shoveSpot(hand, { tournament }));
+      const blind = spot.gs.players.find((p) => p.user_id !== spot.hero.user_id && p.bet > 0)!;
+      blind.stack = 0;
+      blind.is_all_in = true;
+      return spot;
+    };
+    for (const tournament of [NO_BOUNTY, bubble])
+      for (const hand of ['K9o', 'Q9s', '55', 'A2o', 'J8s']) {
+        const { gs, hero } = posted(hand, tournament);
+        expect(
+          firstInShoveNearTheMoneyFactor(gs, ON as never, hero.stack, hero.user_id),
+          hand
+        ).toBeNull();
+        // the control: the same spot with the blind still holding chips is priced
+        const free = buildSpot(shoveSpot(hand, { tournament }));
+        expect(
+          firstInShoveNearTheMoneyFactor(free.gs, ON as never, free.hero.stack, free.hero.user_id),
+          hand
+        ).toBeGreaterThan(1);
+      }
+  });
   it('a sit-and-go, a Spin and All-In-Or-Fold read no factor even where a pay jump is live', () => {
     for (const g of [
       { format: 'sng' },

@@ -4943,7 +4943,8 @@ export function firstInShoveNearTheMoneyOfLastDecision(): FirstInShoveNearTheMon
  * turns a first-in shove into a fold; a call and a re-shove never read it.
  * Null (the chip answer stands exactly as before) where the option is not explicitly true; where another option
  * already prices this shove (nashPushFoldIcm, the opponent-prize option, the short-stack open-jam option, the two
- * small-open options: one owner per decision); at an All-In-Or-Fold table; in a sit-and-go or a Spin; and wherever
+ * small-open options: one owner per decision); at an All-In-Or-Fold table; in a sit-and-go or a Spin; where another
+ * player is already all in from a posted blind or ante (lead-28, 2026-12-28: what is judged is what plays); and wherever
  * payJumpBubbleFactor answers null: no trusted stage record, a satellite, a progressive or mystery knockout, two or
  * fewer left, no pay jump live, stacks or prizes unreadable.
  */
@@ -4966,6 +4967,14 @@ export function firstInShoveNearTheMoneyFactor(
     return null;
   if (gs.allInOrFold === true) return null;
   if (gs.format === 'sng' || gs.format === 'hu_sng' || gs.format === 'spin') return null;
+  // A player already all in from a posted blind or ante (nobody has acted by choice at a first-in shove): folding the
+  // shove hands the spot to the priced all-in call, which may then call that post, so the answer would not be a fold.
+  if (
+    gs.players.some(
+      (p) => p.user_id !== heroUserId && !p.is_folded && p.is_all_in && !(p.stack > 0)
+    )
+  )
+    return null;
   const ownFactor = withIcmBustPaysPlace(true, () =>
     payJumpBubbleFactor(gs, heroChips, heroUserId)
   );
