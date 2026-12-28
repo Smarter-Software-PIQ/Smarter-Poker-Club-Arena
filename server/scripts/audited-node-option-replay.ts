@@ -103,6 +103,9 @@ import {
   replayPhaseModeOpts,
   replayPushFoldChartsFor,
   replaySolverStoreFor,
+  replayTournamentContextUsed,
+  withRecordedTournamentContext,
+  type ReplayTournamentContextUsed,
 } from '../src/benchmark/ReplayLiveDecisionInputs.js';
 import type { GtoChartRow } from '../src/engine/GtoCharts.js';
 import type { GtoPostflopRow } from '../src/engine/GtoPostflop.js';
@@ -123,6 +126,8 @@ interface JobNode {
   seat: number;
   street: string;
   k: number;
+  /** the decision's live record, `tc` resolved (resolveHorseTournamentContextRecords): its context outranks the stage */
+  record?: { tc?: unknown } | null;
 }
 interface Job {
   set: string;
@@ -341,6 +346,8 @@ const pricingSource = opt('pricing-asof')
   : null;
 let pricingRefused = 0;
 let pricingMissing = 0;
+/** which tournament context the replayed decisions read, one count a decision (line.tournamentContextUsed) */
+const contextUsed: Partial<Record<ReplayTournamentContextUsed, number>> = {};
 for (const { hand, n, node, t } of work) {
   {
     const line: Record<string, unknown> = {
@@ -408,7 +415,17 @@ for (const { hand, n, node, t } of work) {
           throw new Error('no recorded action time at this node (memory on)');
         const st0 = stateAt(hand, node, bountyOpts);
         installReplayPricing(st0, pricingSource, hand.handId);
-        const st = memory ? withSeatIds(st0, hand) : st0;
+        const stIds = memory ? withSeatIds(st0, hand) : st0;
+        const pinned =
+          st0.pn.mode === 'tournament'
+            ? withRecordedTournamentContext(stIds, n.record, hand.tournamentId)
+            : null;
+        const st = pinned ? pinned.st : stIds;
+        if (pinned && line.tournamentContextUsed === undefined) {
+          const used = replayTournamentContextUsed(st.gs, pinned.context);
+          line.tournamentContextUsed = used;
+          contextUsed[used] = (contextUsed[used] ?? 0) + 1;
+        }
         const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
         // the memory this arm reads: the deciding Horse's own view composed as the live worker composes it, or the one
         // pooled memory when it was asked for by name
@@ -494,6 +511,9 @@ for (const { hand, n, node, t } of work) {
 out.end(() => {
   console.error(
     `done: ${done} nodes, ${errors} arm errors, ${bountyRefused} refused (bounty figures missing), ${pricingRefused} refused (pricing figures missing), ${Math.round((Date.now() - started) / 1000)} s`
+  );
+  console.error(
+    `tournament context read: ${contextUsed.recorded ?? 0} recorded by live, ${contextUsed.rebuilt_incomplete ?? 0} rebuilt as live sends it (incomplete), ${contextUsed.stage_only ?? 0} captured stage alone (counts and flags), ${contextUsed.none ?? 0} none`
   );
   if (pricingMissing > 0)
     console.error(

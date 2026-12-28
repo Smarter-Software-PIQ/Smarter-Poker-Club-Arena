@@ -18,11 +18,16 @@
  * one cash table). Every opponent seat counts the same: nothing here asks who is a person. Per game and format:
  *   known     first decisions where the platform held KNOWN_HANDS (20) or more
  *   blind     of those, the held count was 0                         bar: at most BLIND_MAX_SHARE (0.5%)
- *   whole     of those, held >= 95% of the platform count, or within LAG_HANDS (3) of it
+ *   whole     of those, held >= 95% of the hands FILED for him (below), or within LAG_HANDS (3) of them
  *                                                                    bar: at least WHOLE_MIN_SHARE (99%)
  *   falls     a held count below the same Horse's previous read of the same opponent in the session: bar 0
  *   worst     the largest platform counts met with nothing held (counts only)
  * The held count is `rk` (exact + other contexts) where the window stores it, else `or` (said in the report).
+ *   filed     kf (2026-12-28): of `kh`, the hands filed by situation when the decision was made, the most a worker can be
+ *             handed. Many lifetime hands can never be filed (no recorded speed before November 2026; hands with no
+ *             person are deleted after 7 days). ALWAYS printed beside "whole" as a share of his lifetime hands: "whole"
+ *             does not mean everything he ever played. A row without kf is judged against `kh` and counted.
+ * The same two bars are judged for every decision worker (record field w) with JUDGED_MIN known first decisions.
  * A class is judged with JUDGED_MIN (200) known first decisions; smaller ones are pooled.
  *
  * Usage: node scripts/ops/horse-first-decision-knowledge.mjs --since <ISO> --until <ISO> [--held rk|or] [--json]
@@ -61,7 +66,10 @@ export const WORST_KEPT = 10;
 export const ROW_FIELDS = [
   'key', 'game', 'tournament', 'dealt', 'format', 'firstAtMs', 'worker',
   'orFirst', 'khFirst', 'rkFirst', 'reads', 'orLast', 'rkLast', 'orFalls', 'rkFalls', 'orMaxFall', 'rkMaxFall',
+  'kfFirst',
 ]; // prettier-ignore
+/** The columns every saved slice has (kfFirst is newer: a slice without it reads as "filed not recorded"). */
+const ROW_FIELDS_MIN = ROW_FIELDS.length - 1;
 
 export function buildSliceSql(sinceMs, untilMs, salt) {
   if (!/^[0-9a-f]{8,64}$/.test(String(salt))) throw new Error('salt must be hex');
@@ -73,12 +81,12 @@ export function buildSliceSql(sinceMs, untilMs, salt) {
   return `WITH r AS MATERIALIZED (SELECT d.hand_id, d.played_at, d.game_variant gv, d.tournament trn, d.decisions, h.players, coalesce(h.tournament_id, h.table_id) sess FROM public.ca_horse_decision_records d JOIN (SELECT id, players, tournament_id, table_id FROM public.hand_history WHERE id = ANY (ARRAY(SELECT d.hand_id FROM public.ca_horse_decision_records d WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz))) h ON h.id = d.hand_id WHERE d.played_at >= '${s}'::timestamptz AND d.played_at < '${u}'::timestamptz),
 pl AS MATERIALIZED (SELECT r.hand_id, (p->>'seat')::int seat, p->>'userId' uid FROM r, jsonb_array_elements(r.players) p WHERE p->>'seat' ~ '^[0-9]+$'),
 hd AS MATERIALIZED (SELECT hand_id, count(*)::int dealt FROM pl GROUP BY 1),
-e AS MATERIALIZED (SELECT r.hand_id, r.played_at, r.gv, r.trn, r.sess, hd.dealt, (x->>'o')::int o, (x->>'s')::int s, coalesce((x->>'w')::int, -1) w, coalesce(x->'tc'->>'f', '') fmt, x->'or' orr, x->'kh' kh, x->'rk' rk FROM r JOIN hd USING (hand_id), jsonb_array_elements(r.decisions) x WHERE x ? 'o' AND x ? 's' AND jsonb_typeof(x->'or') = 'array'),
+e AS MATERIALIZED (SELECT r.hand_id, r.played_at, r.gv, r.trn, r.sess, hd.dealt, (x->>'o')::int o, (x->>'s')::int s, coalesce((x->>'w')::int, -1) w, coalesce(x->'tc'->>'f', '') fmt, x->'or' orr, x->'kh' kh, x->'kf' kf, x->'rk' rk FROM r JOIN hd USING (hand_id), jsonb_array_elements(r.decisions) x WHERE x ? 'o' AND x ? 's' AND jsonb_typeof(x->'or') = 'array'),
 eo AS MATERIALIZED (SELECT e.*, (q->>0)::int os, (q->>1)::bigint n FROM e, jsonb_array_elements(e.orr) q),
-rd AS MATERIALIZED (SELECT eo.hand_id, eo.played_at, eo.gv, eo.trn, eo.sess, eo.dealt, eo.o, eo.w, eo.fmt, a.uid hid, b.uid oid, eo.n, (${seatOf('eo.kh')}->>1)::bigint khn, (SELECT greatest((k->>1)::bigint, 0) + greatest(coalesce((k->>2)::bigint, 0), 0) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(eo.rk) = 'array' THEN eo.rk ELSE '[]'::jsonb END) k WHERE (k->>0)::int = eo.os LIMIT 1) rkn FROM eo JOIN pl a ON a.hand_id = eo.hand_id AND a.seat = eo.s JOIN pl b ON b.hand_id = eo.hand_id AND b.seat = eo.os),
+rd AS MATERIALIZED (SELECT eo.hand_id, eo.played_at, eo.gv, eo.trn, eo.sess, eo.dealt, eo.o, eo.w, eo.fmt, a.uid hid, b.uid oid, eo.n, (${seatOf('eo.kh')}->>1)::bigint khn, (${seatOf('eo.kf')}->>1)::bigint kfn, (SELECT greatest((k->>1)::bigint, 0) + greatest(coalesce((k->>2)::bigint, 0), 0) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(eo.rk) = 'array' THEN eo.rk ELSE '[]'::jsonb END) k WHERE (k->>0)::int = eo.os LIMIT 1) rkn FROM eo JOIN pl a ON a.hand_id = eo.hand_id AND a.seat = eo.s JOIN pl b ON b.hand_id = eo.hand_id AND b.seat = eo.os),
 x AS (SELECT rd.*, row_number() OVER w1 rn, lag(n) OVER w1 pn, lag(rkn) OVER w1 prk FROM rd WINDOW w1 AS (PARTITION BY hid, oid, sess ORDER BY played_at, o)),
-g AS (SELECT substr(md5('${salt}' || hid || '|' || oid || '|' || sess::text), 1, 20) k, min(gv) gv, bool_or(trn) trn, min(dealt) FILTER (WHERE rn = 1) dealt, min(fmt) FILTER (WHERE rn = 1) fmt, (extract(epoch FROM min(played_at)) * 1000)::bigint at, min(w) FILTER (WHERE rn = 1) w, min(n) FILTER (WHERE rn = 1) n1, min(khn) FILTER (WHERE rn = 1) kh1, min(rkn) FILTER (WHERE rn = 1) rk1, count(*) reads, (array_agg(n ORDER BY rn DESC))[1] nl, (array_agg(rkn ORDER BY rn DESC))[1] rkl, count(*) FILTER (WHERE n < pn) nf, count(*) FILTER (WHERE rkn < prk) rkf, coalesce(max(pn - n) FILTER (WHERE n < pn), 0) nmf, coalesce(max(prk - rkn) FILTER (WHERE rkn < prk), 0) rkmf FROM x GROUP BY hid, oid, sess)
-SELECT coalesce(jsonb_agg(jsonb_build_array(k, gv, trn, dealt, fmt, at, w, n1, kh1, rk1, reads, nl, rkl, nf, rkf, nmf, rkmf)), '[]'::jsonb) AS first_decisions FROM g`;
+g AS (SELECT substr(md5('${salt}' || hid || '|' || oid || '|' || sess::text), 1, 20) k, min(gv) gv, bool_or(trn) trn, min(dealt) FILTER (WHERE rn = 1) dealt, min(fmt) FILTER (WHERE rn = 1) fmt, (extract(epoch FROM min(played_at)) * 1000)::bigint at, min(w) FILTER (WHERE rn = 1) w, min(n) FILTER (WHERE rn = 1) n1, min(khn) FILTER (WHERE rn = 1) kh1, min(kfn) FILTER (WHERE rn = 1) kf1, min(rkn) FILTER (WHERE rn = 1) rk1, count(*) reads, (array_agg(n ORDER BY rn DESC))[1] nl, (array_agg(rkn ORDER BY rn DESC))[1] rkl, count(*) FILTER (WHERE n < pn) nf, count(*) FILTER (WHERE rkn < prk) rkf, coalesce(max(pn - n) FILTER (WHERE n < pn), 0) nmf, coalesce(max(prk - rkn) FILTER (WHERE rkn < prk), 0) rkmf FROM x GROUP BY hid, oid, sess)
+SELECT coalesce(jsonb_agg(jsonb_build_array(k, gv, trn, dealt, fmt, at, w, n1, kh1, rk1, reads, nl, rkl, nf, rkf, nmf, rkmf, kf1)), '[]'::jsonb) AS first_decisions FROM g`;
 }
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -90,7 +98,7 @@ export function mergeSlices(slices) {
   const by = new Map();
   for (const rows of slices) {
     for (const raw of Array.isArray(rows) ? rows : []) {
-      if (!Array.isArray(raw) || raw.length < ROW_FIELDS.length) continue;
+      if (!Array.isArray(raw) || raw.length < ROW_FIELDS_MIN) continue;
       const r = {
         key: String(raw[0]),
         game: String(raw[1] ?? ''),
@@ -109,6 +117,7 @@ export function mergeSlices(slices) {
         rkFalls: num(raw[14]),
         orMaxFall: num(raw[15]),
         rkMaxFall: num(raw[16]),
+        kfFirst: orNull(raw[17]),
       };
       const o = by.get(r.key);
       if (!o) {
@@ -143,19 +152,22 @@ export function classOf(r) {
   return `${r.game} cash ${r.dealt === 2 ? 'heads-up' : 'ring'}`;
 }
 
-const isWhole = (held, platform) =>
-  held >= WHOLE_FRACTION * platform || held >= platform - LAG_HANDS;
+const WORKER_PREFIX = 'decision worker ';
+const isWhole = (held, filed) => held >= WHOLE_FRACTION * filed || held >= filed - LAG_HANDS;
 
 /** The table and the verdict. `held`: 'rk', 'or' or 'auto' (rk where any row stores it). */
 export function judge(rows, { held = 'auto', min = 2000, dropBeforeMs = 0 } = {}) {
   const kept = rows.filter((r) => r.firstAtMs >= dropBeforeMs);
   const rkStored = kept.some((r) => r.rkFirst !== null);
+  // a window that stores kf at all: a known player without one has nothing filed (0), never "not recorded"
+  const kfStored = kept.some((r) => r.kfFirst !== null);
+  const filedOf = (r) => r.kfFirst ?? (kfStored ? 0 : null);
   const field = held === 'auto' ? (rkStored ? 'rk' : 'or') : held;
   const heldOf = (r) => (field === 'rk' ? (r.rkFirst ?? 0) : r.orFirst);
   const cells = new Map();
   const cell = (name) => {
     if (!cells.has(name))
-      cells.set(name, { name, first: 0, platformRecorded: 0, known: 0, blind: 0, under5: 0, whole: 0, newPlayers: 0, newWhole: 0, sessionsWithFall: 0, falls: 0, maxFall: 0 }); // prettier-ignore
+      cells.set(name, { name, first: 0, platformRecorded: 0, known: 0, blind: 0, under5: 0, whole: 0, newPlayers: 0, newWhole: 0, sessionsWithFall: 0, falls: 0, maxFall: 0, noFiled: 0, filedHands: 0, lifetimeHands: 0 }); // prettier-ignore
     return cells.get(name);
   };
   const worst = [];
@@ -163,14 +175,20 @@ export function judge(rows, { held = 'auto', min = 2000, dropBeforeMs = 0 } = {}
     const h = heldOf(r);
     const falls = field === 'rk' ? r.rkFalls : r.orFalls;
     const maxFall = field === 'rk' ? r.rkMaxFall : r.orMaxFall;
-    for (const c of [cell('ALL'), cell(classOf(r))]) {
+    const worker = `${WORKER_PREFIX}${r.worker < 0 ? 'not recorded' : r.worker}`;
+    for (const c of [cell('ALL'), cell(classOf(r)), cell(worker)]) {
       c.first += 1;
       if (r.khFirst !== null) c.platformRecorded += 1;
       if (r.khFirst !== null && r.khFirst >= KNOWN_HANDS) {
         c.known += 1;
         if (h === 0) c.blind += 1;
         if (h < 5) c.under5 += 1;
-        if (isWhole(h, r.khFirst)) c.whole += 1;
+        if (h > 0 && isWhole(h, filedOf(r) ?? r.khFirst)) c.whole += 1;
+        if (filedOf(r) === null) c.noFiled += 1;
+        else {
+          c.filedHands += Math.min(filedOf(r), r.khFirst);
+          c.lifetimeHands += r.khFirst;
+        }
       } else if (r.khFirst !== null && r.khFirst >= 1) {
         c.newPlayers += 1;
         if (h >= r.khFirst - 1) c.newWhole += 1;
@@ -184,10 +202,13 @@ export function judge(rows, { held = 'auto', min = 2000, dropBeforeMs = 0 } = {}
   }
   worst.sort((a, b) => b.platform - a.platform);
   const all = cell('ALL');
-  const classes = [...cells.values()]
-    .filter((c) => c.name !== 'ALL')
+  const workers = [...cells.values()]
+    .filter((c) => c.name.startsWith(WORKER_PREFIX))
     .sort((a, b) => (a.name < b.name ? -1 : 1));
-  const small = { name: 'small classes pooled', first: 0, platformRecorded: 0, known: 0, blind: 0, under5: 0, whole: 0, newPlayers: 0, newWhole: 0, sessionsWithFall: 0, falls: 0, maxFall: 0 }; // prettier-ignore
+  const classes = [...cells.values()]
+    .filter((c) => c.name !== 'ALL' && !c.name.startsWith(WORKER_PREFIX))
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
+  const small = { name: 'small classes pooled', first: 0, platformRecorded: 0, known: 0, blind: 0, under5: 0, whole: 0, newPlayers: 0, newWhole: 0, sessionsWithFall: 0, falls: 0, maxFall: 0, noFiled: 0, filedHands: 0, lifetimeHands: 0 }; // prettier-ignore
   const judged = [];
   for (const c of classes) {
     if (c.known >= JUDGED_MIN) judged.push(c);
@@ -207,7 +228,7 @@ export function judge(rows, { held = 'auto', min = 2000, dropBeforeMs = 0 } = {}
     };
   };
   const tooFew = all.known < min;
-  const failing = [all, ...judged].filter((c) => {
+  const failing = [all, ...judged, ...workers.filter((c) => c.known >= JUDGED_MIN)].filter((c) => {
     const s = state(c);
     return !s.blindOk || !s.wholeOk;
   });
@@ -218,6 +239,7 @@ export function judge(rows, { held = 'auto', min = 2000, dropBeforeMs = 0 } = {}
     sharedRecordStored: rkStored,
     all: { ...all, ...state(all) },
     classes: classes.map((c) => ({ ...c, ...state(c), judged: c.known >= JUDGED_MIN })),
+    workers: workers.map((c) => ({ ...c, ...state(c), judged: c.known >= JUDGED_MIN })),
     smallPooled: { ...small, ...state(small), judged: small.known >= JUDGED_MIN },
     failing: failing.map((c) => c.name),
     fallsFail,
@@ -228,6 +250,8 @@ export function judge(rows, { held = 'auto', min = 2000, dropBeforeMs = 0 } = {}
 }
 
 const pct = (x) => `${(100 * x).toFixed(1)}%`;
+const filedShare = (c) =>
+  c.lifetimeHands > 0 ? pct(c.filedHands / c.lifetimeHands) : 'not recorded';
 
 export function formatText(j, { sinceMs, untilMs }) {
   const lines = [
@@ -239,13 +263,18 @@ export function formatText(j, { sinceMs, untilMs }) {
         : "Held count: the Horse's own view (record field or). THE SHARED RECORD IS NOT CARRIED TO ANY DECISION IN THIS WINDOW (no rk stored).",
     `VERDICT ${j.verdict}: of ${j.all.known} first decisions against a player the platform held ${KNOWN_HANDS}+ hands of, the Horse held nothing at ${j.all.blind} (${pct(j.all.blindShare)}; bar ${pct(BLIND_MAX_SHARE)} at most) and the whole record at ${j.all.whole} (${pct(j.all.wholeShare)}; bar ${pct(WHOLE_MIN_SHARE)} at least). A count fell inside a session ${j.all.falls} times (bar 0; largest ${j.all.maxFall} hands).`,
     '',
-    'game / format                          first   known   blind    under 5  whole    new  new whole  falls  judged',
+    '"Whole" is measured against the hands FILED BY SITUATION for that player at that moment, not against everything he ever played.',
+    `Filed hands as a share of his lifetime hands: ${filedShare(j.all)}. First decisions whose record holds no filed count (judged against lifetime hands): ${j.all.noFiled}.`,
+    '',
+    'game / format                          first   known   blind    under 5  whole  filed/lifetime    new  new whole  falls  judged',
   ];
   const row = (c) =>
-    `${c.name.padEnd(36).slice(0, 36)} ${String(c.first).padStart(7)} ${String(c.known).padStart(7)} ${pct(c.blindShare).padStart(7)} ${pct(c.known ? c.under5 / c.known : 0).padStart(9)} ${pct(c.wholeShare).padStart(7)} ${String(c.newPlayers).padStart(6)} ${String(c.newWhole).padStart(9)} ${String(c.falls).padStart(7)}  ${c.judged === false ? 'no (under ' + JUDGED_MIN + ')' : !c.blindOk || !c.wholeOk ? 'FAIL' : 'pass'}`;
+    `${c.name.padEnd(36).slice(0, 36)} ${String(c.first).padStart(7)} ${String(c.known).padStart(7)} ${pct(c.blindShare).padStart(7)} ${pct(c.known ? c.under5 / c.known : 0).padStart(9)} ${pct(c.wholeShare).padStart(7)} ${filedShare(c).padStart(15)} ${String(c.newPlayers).padStart(6)} ${String(c.newWhole).padStart(9)} ${String(c.falls).padStart(7)}  ${c.judged === false ? 'no (under ' + JUDGED_MIN + ')' : !c.blindOk || !c.wholeOk ? 'FAIL' : 'pass'}`;
   lines.push(row({ ...j.all, judged: true }));
   for (const c of j.classes) lines.push(row(c));
   if (j.smallPooled.first > 0) lines.push(row(j.smallPooled));
+  lines.push('', 'By decision worker (the same bars):');
+  for (const c of j.workers) lines.push(row(c));
   if (j.worst.length > 0) {
     lines.push('', 'Worst (platform hands, held, class):');
     for (const w of j.worst) lines.push(`  ${w.platform}  ${w.held}  ${w.class}`);

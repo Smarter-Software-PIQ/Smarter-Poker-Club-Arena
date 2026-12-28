@@ -273,23 +273,29 @@ export default function TournamentResultsPage() {
          completed events THE PLAYER WAS IN. */
       const cols = `id, name, variant, tournament_type, game_type, buy_in_amount, buy_in_fee, prize_pool, bounty_pool, current_players, max_players, min_players, table_size, satellite_seats, status, started_at, ended_at, is_xmtt, is_bounty, is_pko, is_mystery_bounty, spin_multiplier, format_contract, satellite_target_id, satellite_target, ${TOURNAMENT_ARENA_EMBED}`;
       const mine = filter === 'mine' && user?.id;
-      let query = supabase
-        .from('tournaments')
-        .select(mine ? `${cols}, tournament_players!inner(user_id)` : cols)
-        .eq('status', 'COMPLETED')
-        .order('ended_at', { ascending: false })
-        .limit(100);
-      if (mine) query = query.eq('tournament_players.user_id', user.id);
-
-      if (typeFilter !== 'all') {
-        if (typeFilter === 'xmtt') {
-          query = query.eq('is_xmtt', true);
-        } else {
-          query = query.eq('variant', typeFilter);
+      // My Results must join the player's entries before limiting. All needs
+      // the newest visible events across scopes, even when most are private
+      // to unrelated clubs. The database limits each scope before merging.
+      const readPage = () => {
+        if (!mine) {
+          return supabase
+            .rpc('fn_ca_tournament_archive_page', { p_type: typeFilter }, { get: true })
+            .select(cols)
+            .order('ended_at', { ascending: false })
+            .order('id', { ascending: false });
         }
-      }
+        let query = supabase
+          .from('tournaments')
+          .select(`${cols}, tournament_players!inner(user_id)`)
+          .eq('status', 'COMPLETED');
+        query = query.eq('tournament_players.user_id', user.id);
+        query = query.order('ended_at', { ascending: false }).limit(100);
+        if (typeFilter === 'xmtt') query = query.eq('is_xmtt', true);
+        else if (typeFilter !== 'all') query = query.eq('variant', typeFilter);
+        return query;
+      };
 
-      const { data, error: listErr } = await query.abortSignal(signal);
+      const { data, error: listErr } = await readPage().abortSignal(signal);
       if (listErr) throw listErr;
       return (
         (data ?? []) as unknown as Array<CompletedTournament & { tournament_players?: unknown }>

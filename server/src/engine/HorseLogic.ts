@@ -28502,6 +28502,81 @@ function holdemAllInCallScope(player: SeatPlayer, gs: HorseGameStateV2, vi: Vari
   );
 }
 
+/** The stack in play (the smaller whole stack of the two), in big blinds, at or under which the option below acts:
+ *  the line at which the push/fold chart (V27 CASE A) already allows the Horse's own stack no small raise. */
+export const HU_OPEN_NOT_RAISED_SMALL_MAX_BB = 15;
+/** The fixed seed of the option's one equity (a decision reads no shared random stream for it). */
+const HU_OPEN_NOT_RAISED_SMALL_SEED = 0x4855_4f50;
+/**
+ * holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall (default OFF, read `=== true`; root cause
+ * docs/horse-root-causes.d/the-push-fold-line-asked-the-horses-own-stack-not-the-stack-in-play.md). True at exactly
+ * this node, every condition public or the Horse's own two cards:
+ *   - two-card no-limit hold'em, a tournament, one board, no straddle, not All-In-Or-Fold, not a satellite, preflop;
+ *   - the last two players of the tournament, both dealt in, the Horse first in (nothing voluntary yet, chips owed);
+ *   - the answer standing is a raise that is not the all-in;
+ *   - the stack in play, min(the Horse's whole stack, the opponent's whole stack), is 15 big blinds or less;
+ *   - the Horse's own cards FOLD to a shove over that raise at the engine's base all-in price: equity against the top
+ *     rejamWidth(depth) of hands (the width the all-in call price gives every re-jam, whoever makes it) below
+ *     (stack in play - raise) / (pot after the call), bubble factor 1 (two players left: chips are the prize).
+ * It reads no opponent record, no identity and no card but the Horse's own. A hand that calls the shove keeps its raise.
+ */
+function holdemHeadsUpOpenNotRaisedSmallScope(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts
+): boolean {
+  if (opts.holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall !== true) return false;
+  if (gs.stage !== 'preflop' || decision.action !== 'raise') return false;
+  if (!holdemAllInCallScope(player, gs, vi) || gs.allInOrFold === true) return false;
+  const tournament = trustedTournamentContext(gs);
+  if (!tournament || tournament.satellite === true || tournament.playersLeft !== 2) return false;
+  const bb = gs.bigBlind;
+  if (!(bb > 0) || !(player.stack > 0)) return false;
+  if (dealtHorseTableSize(gs, player.seat) !== 2) return false;
+  const live = gs.players.filter(
+    (p) => p.seat !== player.seat && !p.is_folded && p.is_sitting_out !== true
+  );
+  if (live.length !== 1) return false;
+  const him = live[0];
+  if (him.is_all_in === true || !(him.stack > 0)) return false;
+  if ((gs.actionHistory ?? []).some((a) => a.stage === 'preflop' && MANIAC_VOLUNTARY.has(a.action)))
+    return false;
+  if (gs.currentBet > bb + 1e-9 || !(gs.currentBet - player.bet > 0)) return false;
+  const heroTotal = player.stack + player.bet;
+  const raiseTo = Number(decision.amount);
+  if (!Number.isFinite(raiseTo) || raiseTo >= heroTotal * 0.95) return false;
+  const inPlay = Math.min(heroTotal, him.stack + him.bet);
+  const depthBB = inPlay / bb;
+  if (!(depthBB > 0) || depthBB > HU_OPEN_NOT_RAISED_SMALL_MAX_BB || !(raiseTo < inPlay))
+    return false;
+  const equity = holdemRangeEquity(
+    player.cards,
+    [],
+    [holdemTopRange(rejamWidth(depthBB))],
+    HU_OPEN_NOT_RAISED_SMALL_SEED,
+    ALL_IN_EQUITY_ITERATIONS_HEADS_UP
+  );
+  if (equity === null) return false;
+  const dead = Math.max(0, (gs.pot ?? 0) - player.bet - him.bet);
+  const price = priceAllInCall({
+    call: inPlay - raiseTo,
+    bubbleFactor: 1,
+    scenarios: [{ probability: 1, equity, winnable: raiseTo + inPlay + dead }],
+  });
+  return price !== null && price.verdict === 'fold';
+}
+
+/** What replaces the Horse's small raise at that node: a standing raise only; every other answer is handed back. */
+function holdemHeadsUpOpenGivesWay(
+  decision: HorseDecision,
+  selected: HorseDecision
+): HorseDecision {
+  if (decision.action !== 'raise') return decision;
+  return selected;
+}
+
 /** Own chips in this hand (dead ante excluded) as a share of the chips the Horse started the hand with. */
 function holdemCommittedShare(player: SeatPlayer): number {
   const own = Number.isFinite(player.totalInvested)
@@ -34298,6 +34373,20 @@ export class HorseLogic {
               opts
             );
             if (jointWithinBudget) phase8UtilityInput.withinBudget = jointWithinBudget;
+            // holdemTournamentHeadsUpOpenItWouldFoldToAShoveIsNotRaisedSmall (default OFF): at its node the small
+            // raise gives way to the highest-valued of all-in, limp and fold where the all-in is valued at least as
+            // high as the raise (the selection is made inside the evaluation, so the ledger names what is played).
+            const huOpenNotRaisedSmall = holdemHeadsUpOpenNotRaisedSmallScope(
+              decision,
+              player,
+              gs,
+              vi,
+              opts
+            );
+            if (huOpenNotRaisedSmall) {
+              phase8UtilityInput.firstInSmallRaiseGivesWay = true;
+              if (tele) noteFire('holdem_tournament_hu_open_not_raised_small_seen');
+            }
             const evaluation = evaluateTournamentUtilityDetailed(phase8UtilityInput);
             const jointExpired = phase7WorkMeter
               ? phase7WorkMeter.stop() !== 'none'
@@ -34312,6 +34401,7 @@ export class HorseLogic {
                 const shadow = evaluateTournamentUtilityDetailed({
                   ...phase8UtilityInput,
                   baseline: this.legalize(variantPolicy.proposal, player, gs, vi),
+                  ...(huOpenNotRaisedSmall ? { firstInSmallRaiseGivesWay: false } : {}),
                   showdownSamples: phase8UtilityInput.showdownSamples.slice(0, 32),
                   withinBudget:
                     (opts.phase10EvidenceMode ||
@@ -34391,7 +34481,41 @@ export class HorseLogic {
                 phase7Refusal = 'priced_raise_defence';
                 if (tele) noteFire('holdem_tourney_short_stack_bounty_reversal_refused_seen');
               } else {
-                decision = { ...selected, tournamentUtility: result.ledger };
+                if (evaluation.firstInSmallRaiseGaveWayTo !== undefined) {
+                  if (tele) {
+                    // each receipt by its literal key: HorseDataLedger.test.ts finds a fired receipt by its literal
+                    if (evaluation.firstInSmallRaiseGaveWayTo === 'all_in') {
+                      noteFire('holdem_tournament_hu_open_not_raised_small_all_in');
+                      noteDecisionRuleReceipt(
+                        'holdem_tournament_hu_open_not_raised_small_all_in',
+                        decision,
+                        selected
+                      );
+                    } else if (evaluation.firstInSmallRaiseGaveWayTo === 'call') {
+                      noteFire('holdem_tournament_hu_open_not_raised_small_limp');
+                      noteDecisionRuleReceipt(
+                        'holdem_tournament_hu_open_not_raised_small_limp',
+                        decision,
+                        selected
+                      );
+                    } else {
+                      noteFire('holdem_tournament_hu_open_not_raised_small_fold');
+                      noteDecisionRuleReceipt(
+                        'holdem_tournament_hu_open_not_raised_small_fold',
+                        decision,
+                        selected
+                      );
+                    }
+                  }
+                }
+                // the decision record names the step where the small raise gave way
+                const given =
+                  evaluation.firstInSmallRaiseGaveWayTo === undefined
+                    ? selected
+                    : namedStep('holdem_tournament_hu_open_not_raised_small', decision, (stepIn) =>
+                        holdemHeadsUpOpenGivesWay(stepIn, selected)
+                      );
+                decision = { ...given, tournamentUtility: result.ledger };
                 if (tele) {
                   noteFire('phase7_tournament_utility');
                   if (phase8UtilityInput.stackScaledMargin === true) {
