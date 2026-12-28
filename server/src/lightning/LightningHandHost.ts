@@ -653,6 +653,22 @@ export type LightningHostState =
 
 const BETTING_STAGES = new Set<string>(['preflop', 'flop', 'turn', 'river']);
 const SETTLE_ATTEMPTS = 5;
+/** How long a host that lost its table waits for the database to have the result before it voids the hand. */
+export const KEEP_BEFORE_LEAVING_MS = 20_000;
+
+/** The answer, or false once `ms` have passed. */
+async function within(answer: Promise<boolean>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 const RPC_RETRY_ATTEMPTS = 3;
 /**
  * The post-commit drain (the physical engine's, ServerTableEngineSettlement):
@@ -4232,18 +4248,31 @@ export class LightningHandHost {
       handRow,
     };
     // A HAND THAT CANNOT SETTLE KEEPS ITS RESULT (2026-12-25, LightningUnsettledHand): said on every way out
-    // of here but the settled one, before the instance is voided, and never awaited.
-    const keep = (outcome: string) => {
-      void this.deps.backend.keepUnsettled?.(request, outcome).catch(() => undefined);
+    // of here but the settled one, before the instance is voided, and awaited only when the table is lost.
+    const keep = (outcome: string): Promise<boolean> =>
+      this.deps.backend.keepUnsettled?.(request, outcome).catch(() => false) ??
+      Promise.resolve(false);
+    // THE TABLE WAS LOST, NOT THE HAND (2026-12-28, 20261228144703). Whoever holds the host table next settles a kept
+    // hand (LightningKeptHandSettler), so it is not voided here. Only once the database says it has the result: until
+    // then the players would be held for a hand nobody can settle. Hand 63525615 was voided six seconds after its
+    // result was kept, with the next engine already dealing on the same table.
+    const leaveToNextHolder = async (outcome: string): Promise<void> => {
+      if (await within(keep(outcome), KEEP_BEFORE_LEAVING_MS)) {
+        this.state = 'settlement_unknown';
+        this.metrics.recordHand('settlement_unknown');
+        this.logger.warn(
+          `[LightningHost:${this.instanceId}] ${outcome}; the result is kept and settles on the table's next engine`
+        );
+        this.finish('hand_end');
+        return;
+      }
+      this.state = 'dealing';
+      await this.abandon(outcome);
     };
     let lastReason = 'unknown';
     for (let attempt = 1; attempt <= SETTLE_ATTEMPTS; attempt++) {
       const lease = this.deps.leaseFor(this.hostTableId);
-      if (!lease) {
-        keep('host_lease_lost_before_settlement');
-        this.state = 'dealing';
-        return void (await this.abandon('host_lease_lost_before_settlement'));
-      }
+      if (!lease) return void (await leaveToNextHolder('host_lease_lost_before_settlement'));
       const out = await this.deps.backend.settle({
         ...request,
         leaseInstance: lease.instance,
@@ -4415,7 +4444,7 @@ export class LightningHandHost {
       if (out.reason === 'cluster_frozen') {
         // The Cluster was ALREADY frozen (by another hand's settlement): this
         // one moved nothing. Void the instance, and make sure the worker stops.
-        keep('cluster_frozen');
+        void keep('cluster_frozen');
         this.state = 'dealing';
         await this.abandon('cluster_frozen');
         this.deps.onClusterFrozen?.(this.clusterId);
@@ -4424,7 +4453,7 @@ export class LightningHandHost {
       if (out.frozen) {
         // A conservation disagreement: the database FROZE the Cluster. Terminal:
         // never retried, never abandoned; the worker for the Cluster stops.
-        keep(`froze_the_cluster:${out.reason}`);
+        void keep(`froze_the_cluster:${out.reason}`);
         this.state = 'frozen';
         this.metrics.recordHand('frozen');
         this.logger.error(
@@ -4435,8 +4464,11 @@ export class LightningHandHost {
         return;
       }
       if (!out.transport) {
+        // The database saw the table go before this engine did: the same case as no lease above.
+        if (out.reason === 'hand_lease_lost' || out.reason === 'hand_lease_stale')
+          return void (await leaveToNextHolder(`settlement_refused:${out.reason}`));
         // A definite refusal moved nothing: void the instance.
-        keep(`settlement_refused:${out.reason}`);
+        void keep(`settlement_refused:${out.reason}`);
         this.state = 'dealing';
         return void (await this.abandon(`settlement_refused:${out.reason}`));
       }
@@ -4445,7 +4477,7 @@ export class LightningHandHost {
     }
     // UNKNOWN: it may have committed. Never abandon and never settle again
     // under another id; the reaper voids the instance only if it did not.
-    keep(`settlement_unknown:${lastReason}`);
+    void keep(`settlement_unknown:${lastReason}`);
     this.state = 'settlement_unknown';
     this.metrics.recordHand('settlement_unknown');
     this.logger.error(
