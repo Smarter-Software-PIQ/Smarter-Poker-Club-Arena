@@ -23,6 +23,29 @@ Horses act (more than 30 a minute) but no FAST decision reached the ledger for 1
    log for `horse decision worker returned invalid policy receipt` and for errors around
    `observeHorsePolicyDecision`.
 
+## HorseBrainDecisionRefused
+
+The live client refused a Horse decision whose receipt did not fit the public state, and the seat took the legal
+check or fold. The correct count is 0 (none recorded from 2026-12-08 to 2026-12-28).
+
+1. `curl -s https://engine.smarter.poker/health` and read `liveHorseDecision`: `recoverableRequestErrors` and
+   `lastRecoverableRequestError`, which names the check (`route_gate`, `attribution_missing`, `reference_shape`).
+2. Which Horse option was switched on or put in shadow last? Switch it off first, then find out why its decisions do
+   not pass (`server/src/engine/everyPreflopOptionPassesTheRouteGates.law.test.ts` runs every declared preflop option
+   through the same checks once it is on main).
+3. No option changed: a release did. Compare the refusals before and after its boot.
+
+## HorseBrainSolverStoreEmpty
+
+A READY horse worker has held 0 rows of a solver store for 5 minutes (complete: 240 push/fold charts; about 7,700
+open-node cells on 2026-12-28). Its Horses decide by the older rules where the store would answer.
+
+1. `curl -s https://engine.smarter.poker/health` and read `liveHorseDecision.workers[].solverStores` and
+   `solverPolicyArtifact.charts.lastError`.
+2. While the store is empty the loader tries again: the charts every 30 seconds, the open-node cells after 60 seconds,
+   doubling to 5 minutes. Still 0 after 5 minutes means the read itself fails: a timeout, or the chart table is not the complete 240 rows (`assertCompleteGtoChartCorpus` refuses a partial set).
+3. Fix the read or the rows. The next retry loads them; no restart is needed.
+
 ## HorseBrainVariantSilent
 
 One variant decided more than 5 times a minute for an hour, then not at all for 15 minutes.

@@ -156,7 +156,7 @@ export interface LightningHorseDecision {
   ownVpip?: HorseDecisionRecordOwnVpip;
   /** RECORD ONLY (2026-12-22): what the platform held on each live opponent (HorseDecisionRecord `kh`); never a
    *  decision input. */
-  knowledgeHeld?: Array<[number, number]>;
+  knowledgeHeld?: Array<[number, number] | [number, number, number]>;
   /** RECORD ONLY (replay33, 2026-12-25): on an EARLY LOOK only, how many actions the hand's action list held in the
    *  snapshot this decision was asked on (HorseDecisionRecord `el`). An early look decides before the seat's turn; its
    *  fold lands at the turn, after the seats in between have acted. Never a decision input. */

@@ -84,8 +84,8 @@ const WAGER_STAGES: Record<string, [Class, string]> = {
     "omahaFacingBetEvRule returns the bar's call at the token line in an Omaha high tournament",
   ],
   paired_board_fold: [
-    'own-line',
-    'HorsePloPairedBoardFold TOKEN_CALL_REQUIRED_EQUITY: a call needing under 15% is left to the brain',
+    'token-line',
+    'ploPairedBoardMustFold reads tokenCallIsATokenOfPotAndStack on the call the Horse can make (since 2026-12-28)',
   ],
   call_large_river_boat_wager: ['open', OPEN],
   holdem_premium_aggression: ['open', OPEN],
@@ -163,6 +163,14 @@ const STEPS_REVIEWED: Record<string, [Exclude<Class, 'open'>, string]> = {
     'folds-no-call',
     'acts on a standing fold (which it may turn into the call) or on a standing small raise first in; never on a call',
   ],
+  plo6_non_nut_raise_becomes_the_call: [
+    'folds-no-call',
+    'acts on a standing raise only, which it turns into the call; a call, an all-in that is the call, a check and a fold are handed back',
+  ],
+  holdem_tournament_hu_open_not_raised_small: [
+    'folds-no-call',
+    'heads-up first in: acts on a standing small raise only (it may become the all-in, the limp or the fold); nothing has been bet, so no call stands',
+  ],
 };
 /** The function of each `folds-no-call` step, and the guard in it that hands a standing call back unchanged. */
 const NO_CALL_FOLDED: Record<string, { fn: string; guard: string }> = {
@@ -226,6 +234,15 @@ const NO_CALL_FOLDED: Record<string, { fn: string; guard: string }> = {
   holdem_tournament_opponent_jam_rate: {
     fn: 'holdemOpponentJamRateReference',
     guard: "if (decision.action !== 'fold' && decision.action !== 'raise') return decision;",
+  },
+  plo6_non_nut_raise_becomes_the_call: {
+    fn: 'plo6NonNutRaiseRule',
+    guard:
+      "if (decision.action !== 'raise' && decision.action !== 'bet' && !allInRaises) return decision;",
+  },
+  holdem_tournament_hu_open_not_raised_small: {
+    fn: 'holdemHeadsUpOpenGivesWay',
+    guard: "if (decision.action !== 'raise') return decision;",
   },
 };
 const STEPS_OPEN_FROZEN = [
@@ -450,7 +467,8 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
     expect(ev.length).toBeGreaterThan(1000);
     expect(ev).toContain('tokenCallPriceAppliesInTournament({');
     expect(ev).toContain('potOdds: verdict.price');
-    // the paired-board rule's own line
+    // the paired-board rule: its own 15% line on a bet within the stack, the one token line on an all-in call
+    expect(PAIRED).toContain('tokenCallIsATokenOfPotAndStack(callable.price, toCall, stack)');
     expect(PAIRED).toContain('const TOKEN_CALL_REQUIRED_EQUITY = 0.15;');
     expect(PAIRED).toContain('if (requiredEquity < TOKEN_CALL_REQUIRED_EQUITY) return false;');
   });
