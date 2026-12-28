@@ -4722,6 +4722,9 @@ export class GameServer {
     this.lightningSupervisor.admit(clusterId)
   );
   private tournamentRecurring = new TournamentRecurringService();
+  private readonly seatFirstBuyingInWired = this.tournamentRecurring.setSeatFirstBuyingInEmitter(
+    (tableId, payload) => tableStateHub.emitEvent(tableId, payload)
+  );
   // Data-driven recurring schedules (tournament_schedules) - runs alongside the
   // hardcoded recurring blocks, acting only on rows written into the database.
   private scheduledTournaments = new ScheduledTournamentService();
