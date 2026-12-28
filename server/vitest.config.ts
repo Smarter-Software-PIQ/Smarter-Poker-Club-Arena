@@ -31,7 +31,22 @@ const timingLaws = timingMode === 'together' ? [] : timingLawFiles(SERVER_ROOT);
 // A CHANGE OUTSIDE server/ RUNS THE TESTS THAT READ OUTSIDE server/ (2026-12-24,
 // src/testing/repositoryReaders.ts). SERVER_TEST_SCOPE=repository-readers narrows
 // either half of the gate, or the whole suite, to those files. Unset changes nothing.
-const readers = readersOnly(process.env) ? repositoryReaderFiles(SERVER_ROOT) : null;
+const inScope = readersOnly(process.env) ? repositoryReaderFiles(SERVER_ROOT) : null;
+
+// A CHANGE RUNS THE TESTS IT CAN BREAK (2026-12-28, scripts/ci/affected-tests.mjs). SERVER_TEST_FILES names a
+// file that lists them, one repository path to a line. Unset runs everything; an empty or unreadable list is
+// refused, because a run of no tests is not a pass.
+const chosen = process.env.SERVER_TEST_FILES
+  ? readFileSync(process.env.SERVER_TEST_FILES, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((path) => path.replace(/^server\//, ''))
+  : null;
+if (chosen !== null && chosen.length === 0) throw new Error('SERVER_TEST_FILES names no test');
+const readers =
+  chosen === null ? inScope : (inScope ?? chosen).filter((file) => chosen.includes(file));
+const soloHere =
+  readers === null ? timingLaws : timingLaws.filter((file) => readers.includes(file));
 if (timingMode === 'alone') {
   // Vitest gives VITEST_MAX_FORKS / VITEST_MIN_FORKS precedence over this file (kept for every other mode, below).
   // One worker is the whole of this mode, so a worker budget inherited from a hook or a shell does not widen it.
@@ -75,7 +90,7 @@ class MeasuredShardSequencer extends BaseSequencer {
               paths,
               shard.count,
               durations,
-              preloadWithSoloFiles(timingLaws, shard.count, durations, preload)
+              preloadWithSoloFiles(soloHere, shard.count, durations, preload)
             )
           : assignMeasuredShards(paths, shard.count, durations, preload);
     return files.filter((spec) => assigned.get(this.path(spec)) === shard.index);
@@ -120,8 +135,7 @@ export default defineConfig({
     ...(readers === null
       ? {}
       : {
-          include:
-            timingMode === 'alone' ? timingLaws.filter((file) => readers.includes(file)) : readers,
+          include: timingMode === 'alone' ? soloHere : readers,
         }),
     ...(timingMode === 'apart' ? { exclude: [...configDefaults.exclude, ...timingLaws] } : {}),
     // ONE definition, imported. It used to be a literal 10_000 here, and two
