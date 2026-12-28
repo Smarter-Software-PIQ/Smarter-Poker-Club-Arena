@@ -194,8 +194,8 @@ function PromoPlayThroughDetails({
             {formatWalletChips(summary.locked)} Free Chips
           </span>
           {!summary.next_expiry_at && (
-            <span className="sc-label" data-promo-never-expires="true">
-              Promo Chips Never Expire
+            <span className="sc-label" data-promo-no-time-limit="true">
+              No Time Limit On Promo Chips
             </span>
           )}
         </>
