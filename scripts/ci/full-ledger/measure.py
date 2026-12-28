@@ -230,6 +230,25 @@ def paths(out):
     Path(out).write_text(json.dumps(result, indent=1))
 
 
+def needs_live_rows(sql):
+    """Why a migration cannot install on a copy without production's rows, or None.
+
+    The line is the one the two required rehearsals read (rehearsalSchemaOnlyExemptReason in window-queue-rehearsal.mjs):
+    `-- @rehearsal-schema-only-exempt: <reason of 20 characters or more>`. There it excuses the install. Here it is not
+    enough: a file that did not install was not in the copy when the paths were played again, so a function, trigger,
+    index or setting in it was measured by nobody. It counts only for a file that holds nothing but BEGIN, COMMIT, SET
+    LOCAL and calls of functions that exist already, with plain values. Anything else stays "could not tell"."""
+    said = LIVE_ROWS.search(sql)
+    if not said or len(said.group(1).strip()) < 20:
+        return None
+    # one pass over quotes and comments together: a "--" inside a quoted text is not a comment
+    bare = re.sub(r"--[^\n]*|'(?:[^']|'')*'", lambda m: "" if m[0][0] == "-" else "''", sql)
+    statements = [" ".join(x.split()) for x in bare.split(";") if x.strip()]
+    if not any(CALL.fullmatch(x) for x in statements) or not all(CALL.fullmatch(x) or FRAME.fullmatch(x) for x in statements):
+        return None
+    return said.group(1).strip()
+
+
 def install(file, out):
     name = Path(file).name
     began = time.time()
@@ -248,6 +267,9 @@ def install(file, out):
         got["volume_ok"] = why.group(1).strip()
     if run.returncode:
         got["error"] = why_not(run)
+        why = needs_live_rows(Path(file).read_text())
+        if why:
+            got["needs_live_rows"] = why
         got["timeout"] = "statement timeout" in run.stderr
     Path(out).write_text(json.dumps(got, indent=1))
     print(f"  install {name}: {got['rows']:,} rows, {got['pages']:,} pages; on production's rows about "
@@ -336,6 +358,11 @@ def compare(before, after, installs=(), accepted=None):
             unknown.append(got["file"])
             say.append(f"COULD NOT TELL  {line}: it reads all of {', '.join(there['unknown'])}, which is large in production "
                        "and holds too few rows here to scale")
+        elif "error" in got and got.get("needs_live_rows"):
+            say.append(f"NOT INSTALLED   {line}: {got['error']}")
+            say.append(f"    the file says so: {got['needs_live_rows']}")
+            say.append("    It holds only calls of functions that exist already, so no path below runs different code because of it. "
+                       "What those calls read on production's rows is NOT measured.")
         elif "error" in got:
 
             unknown.append(got["file"])
@@ -362,6 +389,13 @@ def compare(before, after, installs=(), accepted=None):
 ACCEPT = re.compile(r"^-- @full-ledger-cost-ok:\s*([^:\n]+):\s*(\S.{19,})$", re.M)
 # An install whose own reads on production's rows are the point of the change says so, with a reason, in its own file.
 VOLUME_OK = re.compile(r"^-- @install-volume-ok:\s*(\S.{19,})$", re.M)
+# A migration whose guard reads live rows says so (2026-12-28, needs_live_rows). The first line decides, as in
+# window-queue-rehearsal.mjs, and the two expressions are the same.
+LIVE_ROWS = re.compile(r"^[ \t]*--[ \t]*@rehearsal-schema-only-exempt:[ \t]*(.+)$", re.M | re.I)
+# With every quoted text emptied: a call of an existing function with plain values, and what may stand around it.
+_VALUE = r"(?:''|-?\d+(?:\.\d+)?|true|false|null|ARRAY\[(?:''(?:, ?'')*)?\])(?:::\w+(?:\[\])?)?"
+CALL = re.compile(rf"SELECT (?:public|smarter_private)\.\w+ ?\( ?(?:{_VALUE}(?: ?, ?{_VALUE})*)? ?\)", re.I)
+FRAME = re.compile(r"BEGIN|COMMIT|SET LOCAL [\w.]+ ?(?:=|TO) ?(?:''|\d+)", re.I)
 
 
 def main(argv):
