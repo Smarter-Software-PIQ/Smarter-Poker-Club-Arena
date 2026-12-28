@@ -44,7 +44,7 @@ DO $preimage$
 BEGIN
   IF to_regprocedure('public.fn_ca_break_window_governs(text,text)') IS NULL
      OR to_regclass('public.ca_break_window_migration_overrides') IS NULL
-     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_event_trigger WHERE evtname = 'ca_manual_ddl_refused') THEN
+     OR to_regprocedure('smarter_private.fn_ca_manual_ddl_guard()') IS NULL THEN
     RAISE EXCEPTION 'direct install guard preimage drift: the manual DDL guard is not installed';
   END IF;
   IF to_regprocedure('smarter_private.fn_ca_mgmt_api_ddl_names_its_file()') IS NOT NULL THEN
