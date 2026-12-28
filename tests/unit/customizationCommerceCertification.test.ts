@@ -71,7 +71,11 @@ describe('customization commerce certification', () => {
     const commerce = source('tests/e2e/production-customization-commerce.spec.ts');
     for (const spec of [realtime, commerce]) {
       expect(spec).toContain('await enrollCustomizationBrowser(page, account, approvingPage)');
-      expect(spec.indexOf('await enrollCustomizationBrowser')).toBeGreaterThan(
+      expect(spec.indexOf('await prepareCustomizationPairing')).toBeGreaterThan(-1);
+      expect(spec.indexOf('await prepareCustomizationPairing')).toBeLessThan(
+        spec.indexOf('await page.goto(protectedURL')
+      );
+      expect(spec.lastIndexOf('await enrollCustomizationBrowser')).toBeGreaterThan(
         spec.indexOf(
           'await page.goto(protectedURL, {',
           spec.indexOf('await signedInUser.dispose()')
@@ -88,6 +92,10 @@ describe('customization commerce certification', () => {
     const helper = source('tests/e2e/support/customizationBrowserEnrollment.ts');
     expect(helper).toContain("name: 'Approve', exact: true");
     expect(helper).toContain('joined.browser === existing.browser');
+    expect(helper).toContain("account.client.rpc('ca_request_pairing'");
+    expect(helper).toContain('result.data.my_device_id !== existing');
+    expect(helper).not.toContain('Same As ');
+    expect(helper).not.toContain('route.fulfill');
     expect(helper).not.toContain('localStorage.setItem');
     expect(helper).not.toContain('ca_register_new_device');
   });
