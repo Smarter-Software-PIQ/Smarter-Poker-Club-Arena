@@ -46,4 +46,4 @@ Not graded. Development replay (this pull request's description carries the tabl
 
 ## Off Status
 
-- Off status: not booked. Built 2026-12-27 from the owner's complaint; lead-28 rules on bars, a grade date or a trial.
+- Off status: booked 2027-01-01. Its test is declared and countersigned (BARS-PLOCOMMIT with AMEND-0, AMEND-1 and AMEND-2, lead-28, 2026-12-27): the window opens with hands dealt from 2026-12-28 00:00 Central, the first read is at the END of 2027-01-01 00:00 Central if the minimums are met, then daily, the last at 2027-01-09 00:00 Central. The grading job is not hashed yet; until a pass the option stays OFF.
