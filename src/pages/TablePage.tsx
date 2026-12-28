@@ -26648,13 +26648,32 @@ function LiveTablePage({
   // seatRotationMap[physicalSeatIndex] = { pos, visualIndex }. Already rotated:
   // anything indexing it must NOT rotate again (that bug put the dealer button
   // on the wrong seat). See rotateSeatsForHero.
+  const latchedTournamentHeroSeatRef = useRef<{ tableId: string; seat: number }>({
+    tableId: '',
+    seat: 0,
+  });
   const preferredVisualSlot =
     desktopFit.fit.eligible && (ringSize === 6 || ringSize === 8 || ringSize === 9)
       ? (desktopPrefs.preferredSeats[ringSize] ?? 0)
       : 0;
+  // Owner order December 28, 2026: in Spins and Sit & Go's, keep the hero
+  // anchored at the bottom seat even after the tournament ends / heroSeat
+  // clears to 0 so players never suddenly rotate around the table.
+  if (latchedTournamentHeroSeatRef.current.tableId !== (tableId ?? '')) {
+    latchedTournamentHeroSeatRef.current = { tableId: tableId ?? '', seat: 0 };
+  }
+  if (tableState.isTournament && tableState.heroSeat > 0) {
+    latchedTournamentHeroSeatRef.current.seat = tableState.heroSeat;
+  }
+  const effectiveRotationHeroSeat =
+    tableState.heroSeat > 0
+      ? tableState.heroSeat
+      : tableState.isTournament
+        ? latchedTournamentHeroSeatRef.current.seat
+        : 0;
   const seatRotationMap = useMemo(
-    () => rotateSeatsForHero(baseSeatPositions, tableState.heroSeat, preferredVisualSlot),
-    [baseSeatPositions, tableState.heroSeat, preferredVisualSlot]
+    () => rotateSeatsForHero(baseSeatPositions, effectiveRotationHeroSeat, preferredVisualSlot),
+    [baseSeatPositions, effectiveRotationHeroSeat, preferredVisualSlot]
   );
 
   // The rake the Game Rules modal falls back to when nothing overrides it.

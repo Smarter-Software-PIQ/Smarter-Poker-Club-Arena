@@ -35,4 +35,12 @@ describe('LAW: Winners video hands off straight to Session Result without return
     expect(handler).toContain('flush();');
     expect(handler).toContain('return;');
   });
+
+  it('TablePage latches the hero seat rotation anchor for tournaments so players never rotate when a Spin or Sit & Go ends', () => {
+    const tp = read('src/pages/TablePage.tsx');
+    expect(tp).toContain('latchedTournamentHeroSeatRef');
+    expect(tp).toContain(
+      'rotateSeatsForHero(baseSeatPositions, effectiveRotationHeroSeat, preferredVisualSlot)'
+    );
+  });
 });
