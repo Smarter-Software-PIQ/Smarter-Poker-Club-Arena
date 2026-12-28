@@ -1696,6 +1696,7 @@ import {
   ploPairedBoardRiverMustCheck,
 } from './HorsePloPairedBoardFold.js';
 import { pairedBoardFoldPrice } from './HorseOmahaPairedBoardFoldPrice.js';
+import { holdemCashSliverSpot, holdemHandCanWinOrTie } from './HorseHoldemCashSliverCall.js';
 import {
   riverBluffEligibility,
   riverBluffProbability,
@@ -22944,6 +22945,35 @@ function omahaFacingBetEvRule(
     if (!ev) return decision;
     const { spot, verdict } = ev;
     const tele = telemetryOn(opts);
+    // TOURNAMENT TOKEN PRICE (2026-12-27, hand 63596051; HorseTokenCallPrice.ts): a call the Horse's own bar made at
+    // a token price, for a token of its stack, in an Omaha high tournament is not turned into a fold here. The spot
+    // is already one ordinary board, high only, no bomb pot. Fold to call only: an EV call is untouched.
+    // 2026-12-28 (hand 63633494): the all-in call at a true price under the line is a token too, and it can arrive
+    // here as `all_in` (legacyCall).
+    // 2026-12-28 (hand 63190585): the same in Omaha high cash, where the cash curve applies and the call is a token
+    // of the pot and of the stack (tokenCallBarCallStandsInOmahaCash), against ONE opponent: with more the value rule
+    // prices the field and decides.
+    // ASKED BEFORE ANY RECEIPT (2026-12-28, hosted laws of #14899): the call stands whatever the verdict says, so no
+    // option behind the verdict changed anything here. Asked after them, a receipt said 'folded' or 'called' for a
+    // decision that never moved.
+    const barCallScope = {
+      enabled: opts.tokenCallPrice !== false,
+      isOmaha: true,
+      isHiLo: gs.variantRules?.splitLow8OrBetter === true,
+      tournament: isTournamentMode(gs),
+      multiBoard: (gs.boardCount ?? 1) !== 1,
+      bombPot: gs.bombPot === true,
+      potOdds: verdict.price,
+      toCall,
+      stack,
+      opponentsIn: gs.players.filter((p) => p.seat !== player.seat && !p.is_folded).length,
+    };
+    if (
+      legacyCall &&
+      (tokenCallPriceAppliesInTournament({ ...barCallScope }) ||
+        tokenCallBarCallStandsInOmahaCash(barCallScope))
+    )
+      return decision;
     // PLO6: the EV call stands only where the live river fold rule would not
     // fold it (finding 3); false outside a PLO6 river, so PLO4/PLO5 read
     // verdict.call as before.
@@ -23195,33 +23225,6 @@ function omahaFacingBetEvRule(
         );
       return decision;
     }
-    // TOURNAMENT TOKEN PRICE (2026-12-27, hand 63596051; HorseTokenCallPrice.ts): a call the Horse's own bar made at
-    // a token price, for a token of its stack, in an Omaha high tournament is not turned into a fold here. The spot
-    // is already one ordinary board, high only, no bomb pot. Fold to call only: an EV call is untouched.
-    // 2026-12-28 (hand 63633494): the all-in call at a true price under the line is a token too, and it can arrive
-    // here as `all_in` (legacyCall).
-    // 2026-12-28 (hand 63190585): the same in Omaha high cash, where the cash curve applies and the call is a token
-    // of the pot and of the stack (tokenCallBarCallStandsInOmahaCash), against ONE opponent: with more the value rule
-    // prices the field and decides.
-    const barCallScope = {
-      enabled: opts.tokenCallPrice !== false,
-      isOmaha: true,
-      isHiLo: gs.variantRules?.splitLow8OrBetter === true,
-      tournament: isTournamentMode(gs),
-      multiBoard: (gs.boardCount ?? 1) !== 1,
-      bombPot: gs.bombPot === true,
-      potOdds: verdict.price,
-      toCall,
-      stack,
-      opponentsIn: gs.players.filter((p) => p.seat !== player.seat && !p.is_folded).length,
-    };
-    if (
-      !evCall &&
-      legacyCall &&
-      (tokenCallPriceAppliesInTournament(barCallScope) ||
-        tokenCallBarCallStandsInOmahaCash(barCallScope))
-    )
-      return decision;
     if (tele) noteFire('omaha_facing_bet_ev_changed');
     let changedTo: HorseDecision;
     if (evCall) {
@@ -28667,6 +28670,47 @@ function holdemPricedCall(
     return { action: 'all_in', thinkTime };
   const toCall = Math.max(0, gs.currentBet - player.bet);
   return { action: 'call', amount: Math.min(toCall, player.stack), thinkTime };
+}
+
+/**
+ * The last word on a Hold'em cash fold (HorseHoldemCashSliverCall.ts, 2026-12-28; no new option, tokenCallPrice off turns
+ * it off): against one opponent, after the flop, a call that closes the betting at a true price of a fiftieth of the pot
+ * or less is made, unless no hand the opponent can hold loses to the Horse's or ties with it. It changes only a fold.
+ */
+function holdemCashSliverCall(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  tele: boolean
+): HorseDecision {
+  if (decision.action !== 'fold' || opts.tokenCallPrice === false) return decision;
+  if (gs.gameVariant !== 'nlh' || gs.stage === 'preflop' || isTournamentMode(gs)) return decision;
+  if (gs.bettingStructure === 'fixed_limit' || gs.allInOrFold === true) return decision;
+  if (gs.bombPot === true || (gs.boardCount ?? 1) > 1) return decision;
+  if (gs.communityCards2?.length || gs.communityCards3?.length) return decision;
+  const legal = gs.legalActions;
+  if (Array.isArray(legal) && !legal.includes('call') && !legal.includes('all_in')) return decision;
+  const board = gs.communityCards ?? [];
+  const spot = holdemCashSliverSpot({
+    hero: player,
+    players: gs.players ?? [],
+    board,
+    toCall: Math.max(0, gs.currentBet - player.bet),
+    pot: gs.pot ?? 0,
+    rakeOfPot: oopReraiseContext(player, gs).rakeOfPot,
+  });
+  if (!spot || !holdemHandCanWinOrTie(player.cards, board)) return decision;
+  const { amount: _folded, continuationGuard: _guard, ...kept } = decision;
+  const call: HorseDecision = {
+    ...kept,
+    ...holdemPricedCall(player, gs, decision.thinkTime),
+  };
+  if (tele) {
+    noteFire('holdem_cash_sliver_call');
+    noteDecisionRuleReceipt('holdem_cash_sliver_call', decision, call);
+  }
+  return call;
 }
 
 /** Every reader of a dealt seat's role, for aSeatRoleComesFromTheBlindsReallyPosted.law.test.ts and the grade. */
@@ -36629,6 +36673,10 @@ export class HorseLogic {
     };
     decision = graph.run('wager_rules', decision, () => {
       const ruled = riverNoBlocker(wagerRulesNode());
+      // The last word on a Hold'em cash fold (HorseHoldemCashSliverCall.ts); the core below is Omaha only.
+      ruled.decision = namedStep('holdem_cash_sliver_call', ruled.decision, (stepIn) =>
+        holdemCashSliverCall(stepIn, player, gs, opts, tele)
+      );
       // The one action the core below never re-decides is the VPIP floor's own limp (owner 2026-11-17: the floor limps for
       // a big blind): folding it, a Horse at a floored table falls under the line and loses the seat.
       if (
