@@ -58,6 +58,8 @@ it('seeks only visible tournament histories before taking the latest 100', () =>
         'postgres',
         '-v',
         'migration=supabase/migrations/20261227232029_tournament_archive_reads_visible_scopes.sql',
+        '-v',
+        'filters=supabase/migrations/20261228111721_tournament_archive_filtered_index_seeks.sql',
         '-f',
         'tests/fixtures/tournament-archive-scope.sql',
       ]);

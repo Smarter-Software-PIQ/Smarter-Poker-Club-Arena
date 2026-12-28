@@ -5,72 +5,72 @@
     "raw-rate": "no credibility test behind it: a raw ratio or a mean is used once the count is reached",
     "other-bucket": "the count chooses which bucket or row answers; nothing is withheld",
     "not-a-player-read": "not a count of one opponent's hands",
-    "unexamined": "listed, not yet classified"
+    "evidence-minimum": "the test behind it passes on its starting figure alone, before anything is seen, so the count is the evidence and not a wait"
   },
   "floors": [
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "if (n < PROBE_SHARE_MIN_BETS || !(k > 0)) return counters;",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "the correction that takes probe bets out of his bet-when-checked-to rate: from 8 checked-to bets",
+      "kind": "raw-rate",
+      "status": "STANDS: it withholds a correction, not a read: under 8 bets the uncorrected rate is read. No test stands behind it; a share of probes out of a few bets is noise. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "if (!(edge < 1) || !(read.mean > edge) || !(read.n >= CORROBORATION_MIN_OPPS)) return null;",
       "count": 1,
       "gates": "a statistic past the edge on its mean, engaged only because another table size of the same game engaged it",
-      "kind": "test-behind",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "kind": "raw-rate",
+      "status": "STANDS: this route has no test of its own: his mean is past the edge and another table size of the same game already met the 0.90 test. Without the 8 chances one or two events here would engage it. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "if (!read.engaged && edge < 1 && read.mean > edge && read.n >= CORROBORATION_MIN_OPPS)",
       "count": 1,
       "gates": "a statistic past the edge on its mean, engaged only because another table size of the same game engaged it",
-      "kind": "test-behind",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "kind": "raw-rate",
+      "status": "STANDS: this route has no test of its own: his mean is past the edge and another table size of the same game already met the 0.90 test. Without the 8 chances one or two events here would engage it. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "if (fOpp >= EXPLOIT_FAST_MIN_N) {",
       "count": 1,
-      "gates": "the fast (8-hand half-life) style-change window of the exploit read: ready at 6 recent chances, engages at 8 with 0.97",
-      "kind": "test-behind",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "the fast (8-hand half-life) window may switch a read OFF, or set how far it reaches, only from 6 recent chances",
+      "kind": "evidence-minimum",
+      "status": "STANDS: the test behind it asks whether he is credibly (0.80) back inside the envelope, and it passes on the starting figure alone in 30 to 35 of the 35 cells of every statistic. Without the 6 recent chances every read would be switched off as soon as it engaged. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "fOpp >= EXPLOIT_FAST_ENGAGE_MIN_N &&",
       "count": 3,
-      "gates": "the fast (8-hand half-life) style-change window of the exploit read: ready at 6 recent chances, engages at 8 with 0.97",
+      "gates": "the fast window may switch a read ON (0.97) only from 8 recent chances",
       "kind": "test-behind",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "status": "STANDS: it binds, and only here: 0.97 is met by 4 to 7 straight re-raises in all 35 cells, and by under 8 straight raises in 10 of 35, so a changed player waits 1 to 5 more recent chances. It touches only a player whose long record is past the edge and not yet credible; a new player has the ordinary 0.90 test, which has no count. Taking it away is play and needs its own option, bars and replay. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "if (fHands >= EXPLOIT_FAST_MIN_N) {",
       "count": 1,
-      "gates": "the fast (8-hand half-life) style-change window of the exploit read: ready at 6 recent chances, engages at 8 with 0.97",
-      "kind": "test-behind",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "the fast (8-hand half-life) window may switch a read OFF, or set how far it reaches, only from 6 recent chances",
+      "kind": "evidence-minimum",
+      "status": "STANDS: the test behind it asks whether he is credibly (0.80) back inside the envelope, and it passes on the starting figure alone in 30 to 35 of the 35 cells of every statistic. Without the 6 recent chances every read would be switched off as soon as it engaged. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "fOpp < EXPLOIT_FAST_MIN_N &&",
       "count": 1,
-      "gates": "the fast (8-hand half-life) style-change window of the exploit read: ready at 6 recent chances, engages at 8 with 0.97",
-      "kind": "test-behind",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "the fast (8-hand half-life) window may switch a read OFF, or set how far it reaches, only from 6 recent chances",
+      "kind": "evidence-minimum",
+      "status": "STANDS: the test behind it asks whether he is credibly (0.80) back inside the envelope, and it passes on the starting figure alone in 30 to 35 of the 35 cells of every statistic. Without the 6 recent chances every read would be switched off as soon as it engaged. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "} else if (fOpp >= EXPLOIT_FAST_MIN_N) {",
       "count": 1,
-      "gates": "the fast (8-hand half-life) style-change window of the exploit read: ready at 6 recent chances, engages at 8 with 0.97",
-      "kind": "test-behind",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "the fast (8-hand half-life) window may switch a read OFF, or set how far it reaches, only from 6 recent chances",
+      "kind": "evidence-minimum",
+      "status": "STANDS: the test behind it asks whether he is credibly (0.80) back inside the envelope, and it passes on the starting figure alone in 30 to 35 of the 35 cells of every statistic. Without the 6 recent chances every read would be switched off as soon as it engaged. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
@@ -108,49 +108,49 @@
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "read.stats.betCheckedTo.n >= 3.5 &&",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "isPostflopManiac: a second route, on his mean, beside the credible one (engaged high), which has no count",
+      "kind": "raw-rate",
+      "status": "STANDS: the credible route waits for nothing. This looser route has no test behind it, only his mean and these counts; without them two bets would read as a postflop maniac. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "read.stats.betCheckedTo.n + read.stats.foldToBet.n >= 6.0) ||",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "isPostflopManiac: a second route, on his mean, beside the credible one (engaged high), which has no count",
+      "kind": "raw-rate",
+      "status": "STANDS: the credible route waits for nothing. This looser route has no test behind it, only his mean and these counts; without them two bets would read as a postflop maniac. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "(read.stats.betCheckedTo.n >= 5.5 && read.stats.betCheckedTo.mean >= 0.72))",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "isPostflopManiac: a second route, on his mean, beside the credible one (engaged high), which has no count",
+      "kind": "raw-rate",
+      "status": "STANDS: the credible route waits for nothing. This looser route has no test behind it, only his mean and these counts; without them two bets would read as a postflop maniac. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "if (rc.n >= RIVER_BLUFF_MIN_OPPS && Number.isFinite(rc.mean))",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "riverFoldLowerBound: his river folds answer from 3 river chances, else his folds to a bet answer",
+      "kind": "other-bucket",
+      "status": "STANDS: another statistic answers under the count, and both answer with a lower credible bound that already pays for a small sample. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "if (!env || !(f.n >= PRESSURE_FOLD_MIN_OPPS) || !(env.foldToBet.mean > 0)) return null;",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "pressureTargetFoldMul: how much more he folds than the average, from 8 bets faced",
+      "kind": "raw-rate",
+      "status": "STANDS: no test behind it: a ratio of a shrunk mean, used only against a bettor already read as aggressive (that read has its own 0.90 test). (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseOpponentExploit.ts",
       "line": "lifetimeEntry && lifetimeEntry.n >= 6 ? lifetimeEntry.mean : defaultBaseline;",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "detectIntraSessionGearShift: the long-run rate to compare with, from 6 chances, else the default rate",
+      "kind": "other-bucket",
+      "status": "STANDS: it chooses the baseline of a comparison; the shift itself is judged elsewhere. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseMind.ts",
@@ -180,9 +180,9 @@
       "file": "server/src/engine/HorseMind.ts",
       "line": "const globalRate = g && g.hands >= 10 ? Math.min(0.5, (g.threeBet / g.hands) * 3) : 0.12;",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "targetingOf: the general re-raise rate a pair is compared with, from 10 hands, else 0.12",
+      "kind": "other-bucket",
+      "status": "STANDS: it chooses the baseline of a comparison. The general rate is re-raises per HAND times 3, not per chance: rough, and only a bar the pair rate must beat by half. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseMind.ts",
@@ -212,9 +212,9 @@
       "file": "server/src/engine/HorseMind.ts",
       "line": "read.stats.threeBet.n >= OMAHA_MANIAC_RERAISE_MIN_OPPS",
       "count": 1,
-      "gates": "Omaha: his measured re-raise width replaces the whole-range width at 12 decayed re-raise chances (omahaManiacReRaiseWidthMeasured, on)",
-      "kind": "test-behind",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "Omaha: from 12 decayed re-raise chances a maniac's own re-raise rate replaces his whole raising width, which answers until then (omahaManiacReRaiseWidthMeasured)",
+      "kind": "other-bucket",
+      "status": "STANDS: nothing is withheld: he is already read as a maniac, and under the count his wider width answers. The count only delays the narrowing. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseMind.ts",
@@ -236,25 +236,25 @@
       "file": "server/src/engine/HorseMind.ts",
       "line": "(bct.engaged === 'high' || (bct.n >= 8 && bct.mean >= stabFloor))",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "streetBullyRead: a frequent flop stabber on his mean from 8 chances, beside the credible route (engaged high), which has no count",
+      "kind": "raw-rate",
+      "status": "STANDS: the credible route waits for nothing; the looser one has no test behind it. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseMind.ts",
       "line": "const foldToRaiseRate = foldRead !== null && foldRead.n >= 6 ? foldRead.mean : undefined;",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "streetBullyRead: his fold to a bet as a figure from 6 chances",
+      "kind": "raw-rate",
+      "status": "STANDS: no test behind it; absent, the reader uses its own default. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseMind.ts",
       "line": "(foldRead !== null && foldRead.n >= 8 && foldRead.mean >= 0.44)));",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "streetBullyRead: gives up on the turn, on his fold to a bet from 8 chances",
+      "kind": "raw-rate",
+      "status": "STANDS: no test behind it, and it is one of three routes to the same flag. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseMind.ts",
@@ -276,17 +276,17 @@
       "file": "server/src/engine/HorseMind.ts",
       "line": "if (!Number.isSafeInteger(n) || n < 8 || !Number.isSafeInteger(bets) || bets < 0 || bets > n)",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "riverLastToActRead: how often he bets the river when last to act, from 8 chances",
+      "kind": "test-behind",
+      "status": "STANDS: behind it stands a 99 percent lower bound, and both readers of the bound ask 0.65, which 8 straight bets (0.596) do not meet: 11 straight are the first that do, so the 8 never makes them wait. A third reader (streetBullyRead) takes the raw rate, and there the 8 is the only guard. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseMind.ts",
       "line": "if (!Number.isSafeInteger(n) || n < 8 || !Number.isSafeInteger(folds) || folds < 0 || folds > n)",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "riverTripleCheckRaiseRead: folds to the same-size river check-raise, from 8 such answers",
+      "kind": "test-behind",
+      "status": "STANDS: behind it stands a 99 percent lower bound that prices the bluff. 7 of 7 is 0.564, which would pay against a bet of up to about 0.7 of the pot, so the 8 can cost one or two answers of a spot that comes a few times in a thousand hands. Left: it is a bluff, and the size of the sample is its only protection against one player being read on a run. (gate3, 2026-12-28)"
     },
     {
       "file": "server/src/engine/HorseMind.ts",
@@ -340,9 +340,9 @@
       "file": "server/src/engine/HorseMind.ts",
       "line": "n < 12 ||",
       "count": 1,
-      "gates": "not classified",
-      "kind": "unexamined",
-      "status": "STANDS, UNEXAMINED 2026-12-27 by gate28: listed so that a new count cannot be put in front of a read silently; whether a credibility test behind it is already sufficient was not examined."
+      "gates": "riverCallLightTendency: weak river calls shown down, from 12 showdowns",
+      "kind": "test-behind",
+      "status": "STANDS: behind it stands a confidence test against the baseline. In Omaha the baseline is 0.04, so a few weak calls meet the test before 12 showdowns: the count binds. What it moves is small (bluffs scaled by 0.70 to 0.85, value thinned by 0.02 to 0.04). Taking it away is play and needs its own option. (gate3, 2026-12-28)"
     }
   ]
 }
