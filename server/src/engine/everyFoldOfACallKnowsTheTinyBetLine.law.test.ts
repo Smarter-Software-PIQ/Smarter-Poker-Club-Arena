@@ -10,14 +10,16 @@
  *
  * What this law pins, from the source:
  *  A. the census: every reference exit that folds facing a wager (`decidedAt('f.…', { action: 'fold' …`), every stage
- *     of the wager_rules node (`wagerStage('…'`) and every named step (HORSE_DECISION_STEPS) is listed below with its
- *     class. A new one that is not listed turns this law red: its author must say which class it is.
+ *     of the wager_rules node (`wagerStage('…'`) and every named step (HORSE_DECISION_STEPS) has its class: either its own
+ *     file in docs/horse-tiny-bet-census.d (one file per rule, so two open pull requests never touch the same one) or a
+ *     place in the frozen open lists below. A new one without a file turns this law red: its author must say which class
+ *     it is. So does a file for a rule that does not exist.
  *  B. the classes: `token-line` (the rule reads the one token line, tokenCallIsATokenOfPotAndStack, through a scope
  *     function, so it receives the price and the stack share and cannot fold what the curve calls); `own-line` (it has
  *     its own written token line); `folds-no-call` (it returns a standing call unchanged, whatever the price: the guard
  *     that says so is quoted in the census and checked in its function); `open` (not yet reviewed against a token price on 2026-12-28). The `open` set is
  *     FROZEN: nothing may be added to it. A new rule is `token-line`, `own-line` or `folds-no-call`, or it does not land; an `open`
- *     rule that is reviewed moves out of the set, and the live counter (docs/horse-root-causes.d/holdem-had-no-price-
+ *     rule that is reviewed gets its file, which takes it out of the set (the list below need not be edited), and the live counter (docs/horse-root-causes.d/holdem-had-no-price-
  *     curve-for-a-tiny-bet.md, "the counter") names the open rules that fold at a token price, so they are worked
  *     down by evidence.
  *  C. one definition: every scope function of HorseTokenCallPrice.ts that carries a stack reads
@@ -26,7 +28,8 @@
  *     style commitment wager and the jam read `required`, the full bar in Hold'em.
  *  E. the call sites of the curve in HorseLogic.ts are counted: a new one is a declared change here.
  */
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HORSE_DECISION_BRANCHES, HORSE_DECISION_STEPS } from './HorseDecisionBranch.js';
@@ -35,207 +38,76 @@ const LOGIC = readFileSync(resolve(__dirname, 'HorseLogic.ts'), 'utf8');
 const TOKEN = readFileSync(resolve(__dirname, 'HorseTokenCallPrice.ts'), 'utf8');
 const PAIRED = readFileSync(resolve(__dirname, 'HorsePloPairedBoardFold.ts'), 'utf8');
 
-type Class = 'token-line' | 'own-line' | 'folds-no-call' | 'open';
-const OPEN = 'not reviewed against a token price on 2026-12-28 (frozen set)';
+const CENSUS_DIR = resolve(__dirname, '../../../docs/horse-tiny-bet-census.d');
+const CENSUS_FILES: ReadonlyArray<readonly [string, string]> = readdirSync(CENSUS_DIR)
+  .filter((f) => f !== 'README.md')
+  .map((f) => [f, readFileSync(resolve(CENSUS_DIR, f), 'utf8')] as const);
 
-/** Reference exits that fold facing a wager. */
-const REFERENCE_FOLDS: Record<string, [Class, string]> = {
-  'f.committed_fold': [
-    'token-line',
-    "the committed bar: tokenCallRequiredEquity in Omaha cash, Omaha tournaments and Hold'em tournaments",
-  ],
-  'f.committed_bet_raised_fold': ['token-line', 'the same committed bar (the V66/V67/V87 classes)'],
-  'f.price_fold': [
-    'token-line',
-    "the plain price bar: tokenCallRequiredEquity in Hold'em tournaments (Omaha is priced by the EV rule)",
-  ],
-  'f.bet_raised_one_pair_fold': ['open', OPEN],
-  'f.block_bet_raised_fold': [
-    'own-line',
-    'its own condition asks a raise of 0.3 of the pot or more, a price of 0.1875 or more',
-  ],
-  'f.committed_no_pair_fold': ['open', OPEN],
-  'f.committed_style_fold': ['open', OPEN],
-  'f.deep_one_pair_river_fold': [
-    'own-line',
-    'its own condition asks a bet of 0.65 of the pot or more, a price of 0.28 or more',
-  ],
-  'f.ev_fold': ['open', OPEN],
-  'f.ev_river_fold': ['open', OPEN],
-  'f.four_flush_low_card_fold': ['open', OPEN],
-  'f.four_flush_priced_fold': ['open', OPEN],
-  'f.mb_dominated_fold': ['open', OPEN],
-  'f.mb_no_scoop_fold': ['open', OPEN],
-  'f.mb_priced_fold': ['open', OPEN],
-  'f.mb_priced_raise_fold': ['open', OPEN],
-  'f.mb_weak_board_fold': ['open', OPEN],
-  'f.plan_fold_to_raise': [
-    'own-line',
-    'its own condition asks a price of 0.15 or more (`potOdds >= 0.15`)',
-  ],
-  'f.sat_locked_fold': ['open', OPEN],
-  'f.solver_defence_fold': ['open', OPEN],
-};
+type Kind = 'fold' | 'stage' | 'step';
+interface Entry {
+  kind: Kind;
+  name: string;
+  class: 'token-line' | 'own-line' | 'folds-no-call';
+  why: string;
+  /** `folds-no-call` steps: the function, and the guard in it that hands a standing call back unchanged */
+  fn?: string;
+  guard?: string;
+}
+/** One reviewed rule per file, `<kind>.<name>.json`. What a file says wrongly is a fault with its name, never a skip. */
+function readCensus(files: ReadonlyArray<readonly [string, string]>): {
+  entries: Entry[];
+  faults: string[];
+} {
+  const entries: Entry[] = [];
+  const faults: string[] = [];
+  for (const [file, text] of files) {
+    const id = /^(fold|stage|step)\.([a-z0-9_.]+)\.json$/.exec(file);
+    let v: Record<string, unknown> | null = null;
+    try {
+      v = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      v = null;
+    }
+    const str = (k: string) => typeof v?.[k] === 'string' && (v[k] as string).length > 0;
+    const cls = v?.class;
+    const step = id?.[1] === 'step';
+    const keys = cls === 'folds-no-call' ? 'class,fn,guard,why' : 'class,why';
+    if (
+      !id ||
+      v === null ||
+      !['token-line', 'own-line', 'folds-no-call'].includes(String(cls)) ||
+      // only a named step can prove that it hands a call back: its function and its guard are read below
+      (cls === 'folds-no-call' && !(step && str('fn') && str('guard'))) ||
+      Object.keys(v).sort().join(',') !== keys ||
+      !str('why') ||
+      (v.why as string).length <= 20
+    ) {
+      faults.push(`malformed ${file}`);
+      continue;
+    }
+    entries.push({ ...(v as unknown as Entry), kind: id[1] as Kind, name: id[2]! });
+  }
+  return { entries, faults };
+}
+/** Rules of the engine with neither a file nor a place in the frozen open list, and files or places without a rule. */
+function censusFaults(
+  files: ReadonlyArray<readonly [string, string]>,
+  engine: Record<Kind, readonly string[]>,
+  open: Record<Kind, readonly string[]>
+): string[] {
+  const { entries, faults } = readCensus(files);
+  for (const kind of ['fold', 'stage', 'step'] as const) {
+    const reviewed = new Set(entries.filter((e) => e.kind === kind).map((e) => e.name));
+    for (const name of engine[kind])
+      if (!reviewed.has(name) && !open[kind].includes(name))
+        faults.push(`missing ${kind}.${name}.json`);
+    for (const name of new Set([...reviewed, ...open[kind]]))
+      if (!engine[kind].includes(name)) faults.push(`unknown ${kind} ${name}`);
+  }
+  return faults.sort();
+}
 
-/** Stages of the wager_rules node. */
-const WAGER_STAGES: Record<string, [Class, string]> = {
-  omaha_facing_bet_ev: [
-    'token-line',
-    "omahaFacingBetEvRule returns the bar's call at the token line in an Omaha high tournament",
-  ],
-  paired_board_fold: [
-    'own-line',
-    'HorsePloPairedBoardFold TOKEN_CALL_REQUIRED_EQUITY: a call needing under 15% is left to the brain',
-  ],
-  call_large_river_boat_wager: ['open', OPEN],
-  holdem_premium_aggression: ['open', OPEN],
-  omaha_big_bet_call_fold: ['open', OPEN],
-  omaha_draw_rules: ['open', OPEN],
-  omaha_late_flattened_call_priced: ['open', OPEN],
-  omaha_made_hand_defense: ['open', OPEN],
-  omaha_outermost_call_discipline: ['open', OPEN],
-  omaha_own_bet_rules: ['open', OPEN],
-  omaha_owner_ruled_final: ['open', OPEN],
-  omaha_reraised_pot_fold: ['open', OPEN],
-  omaha_reraised_pot_rules_then_call_vs_raise: ['open', OPEN],
-  omaha_river_medium_bet_strong_hand_calls: ['open', OPEN],
-  oop_reraise_range_holds: ['open', OPEN],
-  paired_board_river_check: ['open', OPEN],
-  river_bluff_check_raise: ['open', OPEN],
-  short_all_in_call_floor: ['open', OPEN],
-};
-
-/** Named steps (HORSE_DECISION_STEPS) reviewed so far; every other step of today is in the frozen open set. */
-const STEPS_REVIEWED: Record<string, [Exclude<Class, 'open'>, string]> = {
-  holdem_multiway_opening_priced: [
-    'folds-no-call',
-    'acts on a standing check only; it returns a standing call unchanged',
-  ],
-  holdem_river_facing_bet_on_people: [
-    'folds-no-call',
-    'acts on a standing fold only; it returns a standing call unchanged',
-  ],
-  holdem_river_facing_bet_on_recent_people: [
-    'folds-no-call',
-    'acts on a standing fold only; it returns a standing call unchanged',
-  ],
-  holdem_tournament_bluff_priced: [
-    'folds-no-call',
-    'acts on a standing check only; it returns a standing call unchanged',
-  ],
-  holdem_tournament_first_bet_priced: [
-    'folds-no-call',
-    'acts on a standing check only; it returns a standing call unchanged',
-  ],
-  holdem_turn_river_plan_on_people: [
-    'folds-no-call',
-    'acts on a standing fold only; it returns a standing call unchanged',
-  ],
-  omaha_bet_size_by_public_state: [
-    'folds-no-call',
-    'acts on a standing bet or raise only: it sets its size; it returns a standing call unchanged',
-  ],
-  river_no_blocker_bet: [
-    'folds-no-call',
-    'acts on a standing bet only; it returns a standing call unchanged',
-  ],
-  fixed_limit_river_strong_hand_lead: [
-    'folds-no-call',
-    'acts on a standing check only; it returns a standing call unchanged',
-  ],
-  holdem_tournament_jammers_shown_jams: [
-    'folds-no-call',
-    'acts on a standing fold before the flop only; it returns a standing call unchanged',
-  ],
-  holdem_tournament_three_bettor_all_in_four_bet: [
-    'folds-no-call',
-    'acts on a standing fold before the flop only; it returns a standing call unchanged',
-  ],
-  maniac_call_down: [
-    'folds-no-call',
-    'acts on a standing fold only; it returns a standing call unchanged',
-  ],
-  maniac_short_stack_jam: [
-    'folds-no-call',
-    'acts on a standing raise before the flop only; it returns a standing call unchanged',
-  ],
-  holdem_tournament_opponent_jam_rate: [
-    'folds-no-call',
-    'acts on a standing fold (which it may turn into the call) or on a standing small raise first in; never on a call',
-  ],
-  holdem_tournament_hu_open_not_raised_small: [
-    'folds-no-call',
-    'heads-up first in: acts on a standing small raise only (it may become the all-in, the limp or the fold); nothing has been bet, so no call stands',
-  ],
-};
-/** The function of each `folds-no-call` step, and the guard in it that hands a standing call back unchanged. */
-const NO_CALL_FOLDED: Record<string, { fn: string; guard: string }> = {
-  holdem_multiway_opening_priced: {
-    fn: 'holdemMultiwayOpeningPriced',
-    guard: "if (decision.action !== 'check') return decision;",
-  },
-  holdem_river_facing_bet_on_people: {
-    fn: 'holdemRiverFacingBetOnPeople',
-    guard: "if (decision.action !== 'fold' || gs.stage !== 'river') return decision;",
-  },
-  holdem_river_facing_bet_on_recent_people: {
-    fn: 'holdemRiverFacingBetOnRecentPeople',
-    guard: "if (decision.action !== 'fold' || gs.stage !== 'river') return decision;",
-  },
-  holdem_tournament_bluff_priced: {
-    fn: 'holdemTournamentBluffPriced',
-    guard: "if (decision.action !== 'check') return decision;",
-  },
-  holdem_tournament_first_bet_priced: {
-    fn: 'holdemTournamentFirstBetPriced',
-    guard: "if (decision.action !== 'check') return decision;",
-  },
-  holdem_turn_river_plan_on_people: {
-    fn: 'holdemTurnRiverPlanOnPeople',
-    guard:
-      "if (decision.action !== 'fold' || (gs.stage !== 'turn' && gs.stage !== 'river')) return decision;",
-  },
-  omaha_bet_size_by_public_state: {
-    fn: 'omahaBetSizeByPublicStateRule',
-    guard: "if (decision.action !== 'bet' && decision.action !== 'raise') return decision;",
-  },
-  river_no_blocker_bet: {
-    fn: 'riverNoBlockerBetRule',
-    guard:
-      "if (opts.horseRiverNoBlockerBet !== true || decision.action !== 'bet') return decision;",
-  },
-  fixed_limit_river_strong_hand_lead: {
-    fn: 'fixedLimitRiverStrongHandLead',
-    guard:
-      "if (decision.action !== 'check' || gs.stage !== 'river' || vi.isFixedLimit !== true) return decision;",
-  },
-  holdem_tournament_jammers_shown_jams: {
-    fn: 'holdemJammersShownJamsReference',
-    guard: "if (gs.stage !== 'preflop' || decision.action !== 'fold') return decision;",
-  },
-  holdem_tournament_three_bettor_all_in_four_bet: {
-    fn: 'holdemThreeBettorAllInFourBetReference',
-    guard: "if (gs.stage !== 'preflop' || decision.action !== 'fold') return decision;",
-  },
-  maniac_call_down: {
-    fn: 'maniacCallDown',
-    guard:
-      "if (decision.action !== 'fold' || opts.mind === false || gs.allInOrFold === true) return decision;",
-  },
-  maniac_short_stack_jam: {
-    fn: 'maniacShortStackJam',
-    guard:
-      "if (decision.action !== 'raise' || opts.mind === false || gs.stage !== 'preflop') return decision;",
-  },
-  holdem_tournament_opponent_jam_rate: {
-    fn: 'holdemOpponentJamRateReference',
-    guard: "if (decision.action !== 'fold' && decision.action !== 'raise') return decision;",
-  },
-  holdem_tournament_hu_open_not_raised_small: {
-    fn: 'holdemHeadsUpOpenGivesWay',
-    guard: "if (decision.action !== 'raise') return decision;",
-  },
-};
+/** Named steps not reviewed against a token price on 2026-12-28. This set and the two below may only shrink. */
 const STEPS_OPEN_FROZEN = [
   'all_in_or_fold_priced',
   'all_in_prize',
@@ -285,7 +157,7 @@ const STEPS_OPEN_FROZEN = [
   'vpip_floor_limp',
 ];
 
-/** The open sets as they were frozen on 2026-12-28. They may only shrink. */
+/** Reference folds and wager stages not reviewed on 2026-12-28. */
 const OPEN_FOLDS_FROZEN: readonly string[] = [
   'f.bet_raised_one_pair_fold',
   'f.committed_no_pair_fold',
@@ -320,7 +192,6 @@ const OPEN_STAGES_FROZEN: readonly string[] = [
   'river_bluff_check_raise',
   'short_all_in_call_floor',
 ];
-const OPEN_STEPS_FROZEN = 46;
 
 const sorted = (a: Iterable<string>) => [...a].sort();
 const count = (text: string, needle: string) => text.split(needle).length - 1;
@@ -337,47 +208,94 @@ function wagerStagesOf(logic: string): string[] {
   return sorted(new Set([...logic.matchAll(/wagerStage\(\s*'([a-z0-9_]+)'/g)].map((m) => m[1])));
 }
 
+const ENGINE: Record<Kind, readonly string[]> = {
+  fold: referenceFoldsOf(LOGIC, HORSE_DECISION_BRANCHES),
+  stage: wagerStagesOf(LOGIC),
+  step: HORSE_DECISION_STEPS,
+};
+const OPEN: Record<Kind, readonly string[]> = {
+  fold: OPEN_FOLDS_FROZEN,
+  stage: OPEN_STAGES_FROZEN,
+  step: STEPS_OPEN_FROZEN,
+};
+
 describe('every rule that can fold a call is in the tiny-bet census', () => {
-  it('A: every reference fold facing a wager, every wager stage and every named step is listed, and nothing listed is gone', () => {
-    expect(referenceFoldsOf(LOGIC, HORSE_DECISION_BRANCHES)).toEqual(
-      sorted(Object.keys(REFERENCE_FOLDS))
-    );
-    expect(wagerStagesOf(LOGIC)).toEqual(sorted(Object.keys(WAGER_STAGES)));
-    expect(sorted(HORSE_DECISION_STEPS)).toEqual(
-      sorted([...Object.keys(STEPS_REVIEWED), ...STEPS_OPEN_FROZEN])
-    );
+  it('A: every reference fold facing a wager, every wager stage and every named step has a file or is in a frozen open list, and nothing listed is gone', () => {
+    expect(CENSUS_FILES.length).toBeGreaterThan(20);
+    expect(censusFaults(CENSUS_FILES, ENGINE, OPEN)).toEqual([]);
   });
 
   it('A: the census is not vacuous: an unlisted fold exit, stage or step is seen', () => {
     const extra = `${LOGIC}\nreturn decidedAt('f.some_new_fold', { action: 'fold', thinkTime: 0 });\nwagerStage('some_new_stage', d, () => d);`;
-    expect(referenceFoldsOf(extra, HORSE_DECISION_BRANCHES)).toContain('f.some_new_fold');
-    expect(wagerStagesOf(extra)).toContain('some_new_stage');
-    expect(referenceFoldsOf(LOGIC, [...HORSE_DECISION_BRANCHES, 'f.other_fold'])).toContain(
-      'f.other_fold'
-    );
+    const grown = {
+      fold: referenceFoldsOf(extra, [...HORSE_DECISION_BRANCHES, 'f.other_fold']),
+      stage: wagerStagesOf(extra),
+      step: [...ENGINE.step, 'some_new_step'],
+    };
+    expect(censusFaults(CENSUS_FILES, grown, OPEN)).toEqual([
+      'missing fold.f.other_fold.json',
+      'missing fold.f.some_new_fold.json',
+      'missing stage.some_new_stage.json',
+      'missing step.some_new_step.json',
+    ]);
+  });
+
+  it('A: a file taken away is a missing entry, and a file for no rule is an unknown one', () => {
+    for (const [file] of CENSUS_FILES)
+      expect(
+        censusFaults(
+          CENSUS_FILES.filter(([f]) => f !== file),
+          ENGINE,
+          OPEN
+        )
+      ).toEqual([`missing ${file}`]);
+    const good = JSON.stringify({ class: 'own-line', why: 'a reason of more than twenty letters' });
+    for (const kind of ['fold', 'stage', 'step'])
+      expect(
+        censusFaults([...CENSUS_FILES, [`${kind}.no_such_rule.json`, good]], ENGINE, OPEN)
+      ).toEqual([`unknown ${kind} no_such_rule`]);
+  });
+
+  it('A: a reviewed file takes a rule out of the open set; a file that says less than it must is refused', () => {
+    const name = `step.${STEPS_OPEN_FROZEN[0]}.json`;
+    const with_ = (file: string, v: unknown) =>
+      censusFaults(
+        [...CENSUS_FILES, [file, typeof v === 'string' ? v : JSON.stringify(v)]],
+        ENGINE,
+        OPEN
+      );
+    const why = 'a reason of more than twenty letters';
+    expect(with_(name, { class: 'own-line', why })).toEqual([]);
+    for (const [file, v] of [
+      [name, '{'],
+      [name, { class: 'open', why }],
+      [name, { class: 'own-line', why: 'short' }],
+      [name, { class: 'own-line', why, note: 'x' }],
+      [name, { class: 'folds-no-call', why }],
+      [`stage.${OPEN_STAGES_FROZEN[0]}.json`, { class: 'folds-no-call', why, fn: 'f', guard: 'g' }],
+      ['notes.txt', { class: 'own-line', why }],
+    ] as const)
+      expect(with_(file, v)).toEqual([`malformed ${file}`]);
   });
 
   it('B: the open sets are frozen: they may shrink, never grow', () => {
-    const open = (c: Record<string, [Class, string]>) =>
-      Object.entries(c)
-        .filter(([, [cls]]) => cls === 'open')
-        .map(([name]) => name);
+    expect(OPEN_FOLDS_FROZEN.length).toBeLessThanOrEqual(14);
+    expect(OPEN_STAGES_FROZEN.length).toBeLessThanOrEqual(16);
+    expect(STEPS_OPEN_FROZEN.length).toBeLessThanOrEqual(46);
     // by name: a reviewed rule cannot be swapped for a new unreviewed one
-    for (const name of open(REFERENCE_FOLDS)) expect(OPEN_FOLDS_FROZEN).toContain(name);
-    for (const name of open(WAGER_STAGES)) expect(OPEN_STAGES_FROZEN).toContain(name);
-    expect(OPEN_FOLDS_FROZEN.length).toBe(14);
-    expect(OPEN_STAGES_FROZEN.length).toBe(16);
-    expect(STEPS_OPEN_FROZEN.length).toBeLessThanOrEqual(OPEN_STEPS_FROZEN);
-    for (const [, why] of [...Object.values(REFERENCE_FOLDS), ...Object.values(WAGER_STAGES)])
-      expect(why.length).toBeGreaterThan(20);
+    expect(
+      createHash('sha256')
+        .update(sorted([...OPEN_FOLDS_FROZEN, ...OPEN_STAGES_FROZEN, ...STEPS_OPEN_FROZEN]).join())
+        .digest('hex')
+    ).toBe('1949d43dbb1ffb8881de8cf54f187bad978cd7fa618638fef4585cacce935bea');
   });
 
   it('B: a rule classed folds-no-call hands a standing call back before it can return anything else', () => {
-    const steps = Object.entries(STEPS_REVIEWED).filter(([, [cls]]) => cls === 'folds-no-call');
-    expect(sorted(steps.map(([name]) => name))).toEqual(sorted(Object.keys(NO_CALL_FOLDED)));
+    const steps = readCensus(CENSUS_FILES).entries.filter((e) => e.class === 'folds-no-call');
+    expect(steps.length).toBeGreaterThan(10);
     const flat = (text: string) =>
       text.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')');
-    for (const [step, { fn, guard }] of Object.entries(NO_CALL_FOLDED)) {
+    for (const { name: step, fn = '', guard = '' } of steps) {
       // the step runs that function on the decision it is handed
       const runs = new RegExp(
         `namedStep\\(\\s*'${step}',\\s*[\\w.]+,\\s*\\(stepIn\\) =>\\s*(?:this\\.)?${fn}\\(\\s*stepIn,`

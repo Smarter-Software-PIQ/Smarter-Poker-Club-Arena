@@ -1,0 +1,6 @@
+{
+  "class": "folds-no-call",
+  "why": "acts on a standing fold only; it returns a standing call unchanged",
+  "fn": "holdemTurnRiverPlanOnPeople",
+  "guard": "if (decision.action !== 'fold' || (gs.stage !== 'turn' && gs.stage !== 'river')) return decision;"
+}
