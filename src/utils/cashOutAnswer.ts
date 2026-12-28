@@ -4,7 +4,7 @@ import type {
 } from '../services/PromoPlayThroughService';
 import { chipCents } from './cashierAmount';
 import { formatWalletChips } from './format';
-import { promoPayoutDay } from './promoPayoutGate';
+import { promoFeesFirstLine, promoPayoutDay } from './promoPayoutGate';
 import { promoWinningsFees } from './promoPlayThroughVisibility';
 
 export interface CashOutAnswer {
@@ -20,16 +20,6 @@ const day = (iso: string) =>
     month: 'long',
     day: 'numeric',
   });
-
-/** Why he may not request anything yet, in one sentence; null when his promo does not stop him. */
-export function promoFeesFirstLine(timeline: PlayerCashoutTimeline | null): string | null {
-  const fees = timeline?.promoFeesFirst ?? 0;
-  if (fees <= 0) return null;
-  const received = timeline?.promoReceived ?? 0;
-  return `Pay ${formatWalletChips(fees)} More In Fees On Your Free Chips Before You Can Cash Out${
-    received > 0 ? `, Or Deposit More Than The ${formatWalletChips(received)} You Received` : ''
-  }.`;
-}
 
 /** How much this player can cash out, when he is paid, and what the rest still needs. */
 export function cashOutAnswer(

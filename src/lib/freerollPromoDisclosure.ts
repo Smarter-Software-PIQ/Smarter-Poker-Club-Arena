@@ -10,11 +10,13 @@
 /** The plain-words guide. It links on to the full terms. */
 export const PROMO_RULES_PATH = '/legal/promo-chips';
 
-export const FREEROLL_PROMO_DISCLOSURE =
-  'Freeroll Winnings Are Promo Chips. You Can Play With Them Right Away. Pay 4 Times Their Amount In Fees To Cash Them Out, Then 2 Times What You Win With Them In Fees To Cash Out Those Winnings. Cashouts Open 14 Days After Signup. Players With Less Than 25 Chips Deposited Collect Approved Cashouts On The 15th Of Every Month.';
+/** One copy of the rules: this file is in the first load, and two copies had both gone stale. */
+const RULES =
+  ' Are Promo Chips. You Can Play With Them Right Away. Pay 4 Times Their Amount In Fees To Cash Them Out, Then 2 Times What You Win With Them In Fees. You Cannot Request Any Cashout While Promo Chips Need Fees, Unless You Deposited More Than The Promo Chips You Received. Cashouts Open 14 Days After Signup. Players With Less Than 25 Chips Deposited Collect Approved Cashouts On The 15th Of Every Month.';
 
-export const FREE_BUY_ADDON_PROMO_DISCLOSURE =
-  'All Free Buy Winnings Are Promo Chips. You Can Play With Them Right Away. Pay 4 Times Their Amount In Fees To Cash Them Out, Then 2 Times What You Win With Them In Fees To Cash Out Those Winnings. Cashouts Open 14 Days After Signup. Players With Less Than 25 Chips Deposited Collect Approved Cashouts On The 15th Of Every Month.';
+export const FREEROLL_PROMO_DISCLOSURE = 'Freeroll Winnings' + RULES;
+
+export const FREE_BUY_ADDON_PROMO_DISCLOSURE = 'All Free Buy Winnings' + RULES;
 
 export const PROMO_FEE_FRESHNESS_NOTE =
   'Fees Usually Update Within Ten Minutes, And Right Away On Cash-Out. A Tournament Fee Counts Once The Event Starts.';

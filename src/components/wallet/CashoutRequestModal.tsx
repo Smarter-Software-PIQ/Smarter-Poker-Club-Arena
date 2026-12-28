@@ -46,8 +46,7 @@ import type {
   PlayerCashoutTimeline,
   PromoPlayThroughSummary,
 } from '../../services/PromoPlayThroughService';
-import { promoFeesFirstLine } from '../../utils/cashOutAnswer';
-import { promoPayoutDay, promoPayoutLabel } from '../../utils/promoPayoutGate';
+import { promoFeesFirstLine, promoPayoutDay, promoPayoutLabel } from '../../utils/promoPayoutGate';
 import { PROMO_CASHOUT_LIMIT_TIMES } from '../legal/promoPlayThroughTerms';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
 import './CashoutRequestModal.css';
