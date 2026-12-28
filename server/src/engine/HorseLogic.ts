@@ -23185,7 +23185,8 @@ function omahaFacingBetEvRule(
     // 2026-12-28 (hand 63633494): the all-in call at a true price under the line is a token too, and it can arrive
     // here as `all_in` (legacyCall).
     // 2026-12-28 (hand 63190585): the same in Omaha high cash, where the cash curve applies and the call is a token
-    // of the pot and of the stack (tokenCallBarCallStandsInOmahaCash).
+    // of the pot and of the stack (tokenCallBarCallStandsInOmahaCash), against ONE opponent: with more the value rule
+    // prices the field and decides.
     const barCallScope = {
       enabled: opts.tokenCallPrice !== false,
       isOmaha: true,
@@ -23196,6 +23197,7 @@ function omahaFacingBetEvRule(
       potOdds: verdict.price,
       toCall,
       stack,
+      opponentsIn: gs.players.filter((p) => p.seat !== player.seat && !p.is_folded).length,
     };
     if (
       !evCall &&

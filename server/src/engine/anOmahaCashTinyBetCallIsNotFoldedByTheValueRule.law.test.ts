@@ -4,9 +4,10 @@
  * 2026-12-28; docs/horse-root-causes.d/the-value-rule-has-no-size-bucket-for-a-tiny-bet.md).
  *
  * Hand 63190585 (Dec 22, PLO4 cash): a 164 big-blind river pot, a bet priced 3.6%, the Horse's estimate 7.2%, its bar
- * cleared at 5.0%: folded by the value rule. Live, 2026-12-28, hand 63630269 (PLO5 cash, river, a flush on a paired
- * board, the last chips at 14.0%): the paired-board fold ran first, and behind it the value rule folded the call too, so
- * that hand needs both repairs.
+ * cleared at 5.0%: folded by the value rule.
+ *
+ * ONE OPPONENT ONLY: with two or more still in the value rule decides as before. Hand 63630269 (PLO5 cash, live
+ * 2026-12-28, the last chips at 14.0% against two players) and two more recorded three-way folds stay with it.
  *
  * Recorded public nodes, the deciding Horse's own cards, no names or ids; decided with opponent memory ON (empty), as
  * live Horses play, and OFF, with the value rule on as in production.
@@ -37,7 +38,9 @@ const FIXTURES = JSON.parse(
 ) as Record<string, Recorded>;
 /** Not a tiny price for a tiny part of the stack: the value rule decides it, as before. */
 const DEAR = '63136631';
-const HANDS = Object.keys(FIXTURES).filter((h) => h !== DEAR);
+/** Three players in the pot: the value rule prices the field and decides. */
+const MULTIWAY = ['63630269', '62972221', '63142810'];
+const HANDS = Object.keys(FIXTURES).filter((h) => h !== DEAR && !MULTIWAY.includes(h));
 const SEEDS = Array.from({ length: 20 }, (_, i) => i + 1);
 
 function kinds(hand: string, opts: Record<string, unknown>, mutate?: (fx: Recorded) => void) {
@@ -68,7 +71,7 @@ describe.each([
   afterEach(() => HorseMind.reset());
 
   it('law 1: every recorded fold is the call on every seed', () => {
-    expect(HANDS.length).toBe(5);
+    expect(HANDS).toEqual(['63117909', '63190585']);
     for (const hand of HANDS) {
       const k = kinds(hand, { mind });
       expect([hand, k, continues(k)]).toEqual([hand, k, SEEDS.length]);
@@ -79,6 +82,15 @@ describe.each([
     for (const hand of HANDS)
       expect([hand, kinds(hand, { mind, tokenCallPrice: false })]).toEqual([
         hand,
+        { fold: SEEDS.length },
+      ]);
+  }, 600_000);
+
+  it('law 2b: with two or more opponents still in the value rule decides, with the tiny-price rule on or off', () => {
+    for (const hand of MULTIWAY)
+      expect([hand, kinds(hand, { mind }), kinds(hand, { mind, tokenCallPrice: false })]).toEqual([
+        hand,
+        { fold: SEEDS.length },
         { fold: SEEDS.length },
       ]);
   }, 600_000);
@@ -106,11 +118,14 @@ describe('where the guard applies', () => {
       potOdds: 0.0359,
       toCall: 5.9,
       stack: 93.1,
+      opponentsIn: 1,
     };
     const stands = (x: Partial<typeof base>) =>
       tokenCallBarCallStandsInOmahaCash({ ...base, ...x });
     expect(stands({})).toBe(true); // 63190585
-    expect(stands({ potOdds: 0.1398, toCall: 216.5, stack: 149 })).toBe(true); // 63630269, all in
+    expect(stands({ potOdds: 0.1398, toCall: 216.5, stack: 149 })).toBe(true); // all in
+    expect(stands({ opponentsIn: 2 })).toBe(false);
+    expect(stands({ opponentsIn: 0 })).toBe(false);
     expect(stands({ enabled: false })).toBe(false);
     expect(stands({ isOmaha: false })).toBe(false);
     expect(stands({ isHiLo: true })).toBe(false);
