@@ -14,7 +14,8 @@ import {
   RECORD_STAT_NAMES,
   type OpponentRecordPacket,
 } from './OpponentRecordRead.js';
-import type { RecordStyleRead } from './OpponentRecordSections.js';
+import type { RecordPfRead, RecordStyleRead } from './OpponentRecordSections.js';
+import type { OpponentRecordRead, RecordReadContext } from './OpponentRecordRead.js';
 
 import { omahaBetReadSetRecordRows, type OmahaBetReadRecordRows } from '../HorseOmahaBetRead.js';
 import { holdemBetReadSetRecordRows, type HoldemBetReadRecordRows } from '../HorseHoldemBetRead.js';
@@ -68,6 +69,28 @@ export function recordWagerCellsOf(
 /** True when this decision carries a record field (the option's switch row is not off). */
 export function decisionRecordInstalled(): boolean {
   return installed !== null;
+}
+
+/**
+ * THE SHARED RECORD'S READ OF ONE OPPONENT, AS RECEIVED (2026-12-27, shared memory swarm): what a reader of the
+ * shared record starts from. Per statistic { mean, sd, post, fast, n } (OpponentRecordRead: people's rate, then his
+ * other contexts and games, then his own cell). `undefined`: this decision carries no record, or he is not in it;
+ * `null`: he is listed cold (the engine had not loaded his rows yet). A plain read of the installed packet.
+ */
+export function decisionRecordOf(userId: string): OpponentRecordRead | null | undefined {
+  return installed ? installed.opponents[userId] : undefined;
+}
+/** The context the installed record was read for (game family, cash | tournament, table size, speed), or null. */
+export function decisionRecordContext(): RecordReadContext | null {
+  return installed ? installed.ctx : null;
+}
+/**
+ * His preflop entry counts (opens, limps, raises and all-ins by size, answers to a raise and to an all-in) from the
+ * shared record, lifetime, across every Horse: this exact context, this mode, the whole game. `undefined` when the
+ * decision carries no record or he is cold; `null` when his record of this game holds no such count.
+ */
+export function decisionRecordPfOf(userId: string): RecordPfRead | null | undefined {
+  return installed?.opponents[userId] ? (installed.pf?.[userId] ?? null) : undefined;
 }
 
 /** The installed packet itself (identity only): the style read's per-decision memo keys on it. */

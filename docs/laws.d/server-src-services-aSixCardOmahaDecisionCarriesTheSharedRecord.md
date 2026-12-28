@@ -1,0 +1,3 @@
+# server/src/services/aSixCardOmahaDecisionCarriesTheSharedRecord.law.test.ts
+
+While a six-card record consumer is on, a six-card Omaha decision carries the shared record of its own family (his six-card record, his other games, the preflop entry counters), read from people's fitted six-card rates, and the decision record's receipt counts it; with no six-card consumer on (whatever else is on), or without fitted six-card rates, nothing is attached and a six-card seat warms no other game; a PLO4, PLO5 or Hold'em packet never reads the six-card record; the fit added six-card cells only; the six-card consumer list is empty until the law theLifetimeStoreKeepsSixCardOmaha carries its amendment.
