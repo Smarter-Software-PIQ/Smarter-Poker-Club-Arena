@@ -384,7 +384,7 @@ export const TABLE_SETTINGS_META: SettingMeta[] = [
   {
     key: 'all_in_squeeze',
     label: 'All In Squeeze',
-    description: 'When You Are All In, Squeeze Each Run Out Card Open Yourself. VIP Perk',
+    description: 'Peel The River Or Tap To Open During An All In Runout. VIP Perk',
     vip: true,
   },
   {

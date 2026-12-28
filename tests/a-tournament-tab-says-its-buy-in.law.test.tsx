@@ -194,6 +194,7 @@ describe('a tournament pill centers its event title', () => {
         tab({ gameCode: 'MTT', isTournament: true, tournamentBuyIn: 35, tournamentName })
       );
       expect(nameOf(el)).toBe('MTT');
+      expect(el.className).toContain('table-tab-bar__tab--event');
       expect(subOf(el)).toBeNull();
       cleanup();
     }
@@ -334,13 +335,17 @@ describe('a tournament pill centers its event title', () => {
     }
   });
 
-  it('an event pill may run wider than a code pill on desktop only', () => {
+  it('shares the Lobby and NLH label width, including tournament notices', () => {
     const css = read('src/components/table/TableTabBar.css');
-    const rule = sliceCssRule(css, '\n  .table-tab-bar__tab.table-tab-bar__tab--event {');
-    expect(rule).toMatch(/max-width:\s*210px/);
-    expect(css).toMatch(
-      /@media \(min-width: 481px\) {\s*\.table-tab-bar__tab\.table-tab-bar__tab--event/
-    );
+    const base = sliceCssRule(css, '\n.table-tab-bar__tab {');
+    const event = sliceCssRule(css, '\n.table-tab-bar__tab.table-tab-bar__tab--event {');
+    expect(base).toContain('min-width: var(--tab-label-width)');
+    expect(event).toContain('width: var(--tab-label-width)');
+    expect(event).not.toMatch(/(?:min|max)-width:/);
+    const phone = sliceCssRule(css, '\n  .table-tab-bar__tab:not(.table-tab-bar__tab--cards) {');
+    expect(phone).toContain('width: var(--tab-label-width)');
+    expect(phone).toContain('flex-shrink: 1');
+    expect(css).not.toMatch(/__tab--(?:rebuy|addon-alert|break-alert)\s*\{[^}]*width:/);
   });
 
   it('SNG and SPIN center their event title alone', () => {
@@ -372,11 +377,17 @@ describe('a tournament pill centers its event title', () => {
     expect(multi).toMatch(/tournamentName: t\.tournamentName,/);
   });
 
-  it('a long name ellipsises on one line inside the pill', () => {
+  it('a long name wraps within two centered lines or four on narrow screens', () => {
     const css = read('src/components/table/TableTabBar.css');
     const rule = sliceCssRule(css, '\n.table-tab-bar__tab-label .table-tab-bar__tab-name--event {');
-    expect(rule).toMatch(/white-space:\s*nowrap/);
-    expect(rule).toMatch(/text-overflow:\s*ellipsis/);
+    expect(rule).toContain('white-space: normal');
+    expect(rule).toContain('overflow-wrap: anywhere');
+    expect(rule).toContain('-webkit-line-clamp: 2');
+    const phone = sliceCssRule(
+      css,
+      '\n  .table-tab-bar__tab-label .table-tab-bar__tab-name--event {'
+    );
+    expect(phone).toContain('-webkit-line-clamp: 4');
     expect(rule).toMatch(/max-width:\s*100%/);
   });
 });

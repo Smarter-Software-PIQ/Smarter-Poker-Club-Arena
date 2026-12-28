@@ -4,7 +4,7 @@
  */
 import { supabase } from '../lib/supabase';
 
-export type FollowUpKind = 'expiring' | 'close' | 'out' | 'low' | 'unplayed';
+export type FollowUpKind = 'close' | 'out' | 'low' | 'unplayed';
 
 export interface FollowUpPlayer {
   userId: string;
@@ -12,7 +12,6 @@ export interface FollowUpPlayer {
   kind: FollowUpKind;
   chips: number;
   fees: number | null;
-  expiresAt: string | null;
   lastPlayedAt: string | null;
   /** Undefined where automatic messages are not installed. */
   lastAutoMessageAt?: string | null;
@@ -24,7 +23,7 @@ export type FollowUpRead =
   | { state: 'none' }
   | { state: 'error' };
 
-const KINDS: readonly string[] = ['expiring', 'close', 'out', 'low', 'unplayed'];
+const KINDS: readonly string[] = ['close', 'out', 'low', 'unplayed'];
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
 function playerOf(row: Record<string, unknown>): FollowUpPlayer | null {
@@ -41,7 +40,6 @@ function playerOf(row: Record<string, unknown>): FollowUpPlayer | null {
     kind: row.kind as FollowUpKind,
     chips,
     fees: typeof row.fees === 'number' ? row.fees : null,
-    expiresAt: text(row.expires_at),
     lastPlayedAt: text(row.last_played_at),
     ...('last_auto_message_at' in row ? { lastAutoMessageAt: text(row.last_auto_message_at) } : {}),
   };

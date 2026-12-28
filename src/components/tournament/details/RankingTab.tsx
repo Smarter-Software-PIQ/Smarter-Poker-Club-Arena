@@ -144,6 +144,13 @@ const FLUSH_MS = 250;
 /** Which way a stack just moved, for the row that is flashing. */
 type PulseDir = 0 | 1 | -1;
 
+// Three significant digits on the small readouts. Keep exact stack
+// amounts on player rows and in the readout's accessible name.
+const shortStack = new Intl.NumberFormat('en-US', {
+  notation: 'compact',
+  maximumSignificantDigits: 3,
+});
+
 interface Pulse {
   dir: PulseDir;
   amount: number;
@@ -1278,8 +1285,8 @@ function RankingTabForTournament({
           </div>
           <div className="tl-stat">
             <span className="tl-stat__label">Average Stack</span>
-            <span className="tl-stat__value">
-              {isRegistering && !totalChips ? '-' : stackChips(avgStack)}
+            <span className="tl-stat__value" title={stackChips(avgStack)}>
+              {isRegistering && !totalChips ? '-' : shortStack.format(avgStack)}
             </span>
             <span className="tl-stat__sub">
               {isRegistering && !totalChips
@@ -1293,8 +1300,8 @@ function RankingTabForTournament({
           </div>
           <div className="tl-stat">
             <span className="tl-stat__label">Total Chips</span>
-            <span className="tl-stat__value">
-              {isRegistering && !totalChips ? '-' : stackChips(totalChips)}
+            <span className="tl-stat__value" title={stackChips(totalChips)}>
+              {isRegistering && !totalChips ? '-' : shortStack.format(totalChips)}
             </span>
             <span className="tl-stat__sub">In Play</span>
           </div>

@@ -7,7 +7,7 @@ const sql = read(
 const reenableSql = read(
   'supabase/migrations/20261212182041_enable_promo_wallet_tickets_with_play_through_at_redemption.sql'
 );
-const workflow = read('.github/workflows/promo-play-through.yml');
+const workflow = read('.github/workflows/ci.yml');
 const page = read('src/pages/CashierTradePage.tsx');
 
 describe('Tickets use cashable player or agent chips; promo enters tournaments directly', () => {

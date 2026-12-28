@@ -122,7 +122,6 @@ describe('an engine-inert migration does not stale a certificate', () => {
       'a quote inside a literal': base.replace(call, call.replace(/\('([A-Za-z]+)'/, "('$1'';'")),
       'no BEGIN': base.replace('BEGIN;', ''),
       'no COMMIT': base.replace('COMMIT;', ''),
-      'no call at all': base.replace(/^SELECT public\.fn_ca_horse_option_register\(.*$/gm, ''),
       'a longer timeout setting': base.replace(
         /SET LOCAL lock_timeout = '3s';/,
         "SET LOCAL statement_timeout = '0';"

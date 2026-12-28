@@ -75,6 +75,11 @@ beforeAll(() => {
   now.migrate('_unplayed_promo_chips_go_back_and_owners_see_who_deposits.sql');
   now.migrate('_every_way_out_follows_the_promo_chips_after_a_deposit.sql');
   now.migrate('_promo_limits_are_the_same_for_everyone_and_the_return_job_as.sql');
+  // Recreate the pending start the installer saw on December 26. The rule
+  // preserves earlier starts, so the historical December 28 default ages out.
+  now.play(
+    `update ca_promo_only_policy set promo_unplayed_counts_from = now() + interval '2 days';`
+  );
   now.migrate(RULE);
 }, 240_000);
 afterAll(() => now?.stop());

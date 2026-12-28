@@ -84,6 +84,7 @@ import {
 import {
   bountyGuaranteeArrivals,
   isGuaranteedBountyMtt,
+  openingDirectGoal,
   paidGuaranteeEntries,
   projectedMissingEntrants,
 } from './bountyFieldCountsEveryPaidEntry.js';
@@ -431,6 +432,22 @@ describe('expected rebuys and add-ons count before they are bought (owner 2026-1
     expect(r.shortAtBreak).toBe(false);
   });
 
+  it('holds at the higher rebuy rates of December 23 to 26, 2026, from every opening field those nights and the three before had', async () => {
+    // Most of an opening field holds seats won in satellites, which no plan may turn away.
+    for (const startField of [131, 137, 173, 181, 182, 195, 203])
+      for (const [rebuyRate, liveShare] of [
+        [0.932, 0.689],
+        [0.909, 0.672],
+        [1.117, 0.761],
+        [1.037, 0.726],
+      ]) {
+        const r = await night(startField, rebuyRate, liveShare);
+        const label = `${startField}/${rebuyRate}/${liveShare}`;
+        expect(r.net, label).toBeGreaterThanOrEqual(40000);
+        expect(r.net, label).toBeLessThan(55000);
+      }
+  });
+
   it('holds from a small or a large opening field, at every rate measured on this event', async () => {
     for (const startField of [54, 120, 179, 203, 225])
       for (const [rebuyRate, liveShare] of [
@@ -446,6 +463,35 @@ describe('expected rebuys and add-ons count before they are bought (owner 2026-1
           expect(r.net, label).toBeGreaterThanOrEqual(40000);
           expect(r.net, label).toBeLessThan(55000);
         }
+  });
+
+  it('horses buying in beside the satellite winners never carry it past 55,000 (2026-12-27)', async () => {
+    const goal = (satelliteQualifiers: number, normalGoal: number) =>
+      openingDirectGoal({
+        normalGoal,
+        guarantee: 40000,
+        entryAmount: 90,
+        satelliteQualifiers,
+        addOnRate: 0.8,
+      });
+    // Up to 181 winners have opened it; 200 is more than its satellites have ever sent.
+    for (const winners of [0, 54, 130, 140, 169, 181, 200])
+      for (const normalGoal of [32, 48])
+        for (const [rebuyRate, liveShare] of [
+          [0.763, 0.673],
+          [0.909, 0.672],
+          [1.117, 0.761],
+        ]) {
+          const direct = goal(winners, normalGoal);
+          const r = await night(winners + direct, rebuyRate, liveShare);
+          const label = `${winners}+${direct}/${rebuyRate}/${liveShare}`;
+          expect(r.net, label).toBeGreaterThanOrEqual(40000);
+          expect(r.net, label).toBeLessThan(55000);
+        }
+    // An ordinary night keeps every direct buy-in; only a packed one gives way.
+    expect(goal(140, 48)).toBe(48);
+    expect(goal(181, 48)).toBeLessThan(48);
+    expect(goal(400, 48)).toBe(1); // 0 would read as "no adjustment" to the ramp
   });
 
   it('still covers the guarantee when far fewer rebuys and add-ons come than expected', async () => {

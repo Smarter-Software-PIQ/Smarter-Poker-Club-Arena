@@ -23,7 +23,7 @@ import { describe, expect, it } from 'vitest';
  * close is deliberately absent: it waits on an owner decision.
  */
 const ROOT = join(__dirname, '..');
-const WORKFLOW = readFileSync(join(ROOT, '.github/workflows/promo-play-through.yml'), 'utf8');
+const WORKFLOW = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
 const REQUIRED_JOB = 'Promo play-through lock ledger and fee meter';
 
 type Flow = { flow: string; script: string; proves: string[] };

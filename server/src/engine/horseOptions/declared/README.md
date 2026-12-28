@@ -100,7 +100,11 @@ as the old registry entry would have said:
 
 An ADDITION to an existing (legacy) option, e.g. a new receipt, is `<option>.<slug>.json` with `"kind": "amendment"`:
 it may carry `ledger.receipts`, `handReceipts`, `omahaReferenceRuleBasis`, `league`, `referenceDecisionSources` and
-`secondLookIsNotLive`, never the option's own switch, scope, class, basis, cost law, stage or acted receipts.
+`secondLookIsNotLive`, never the option's own switch, scope, class, basis, stage or acted receipts. It may carry
+`costLaw` only to ADD a cost law to a legacy option that has none (a legacy option that leaves off-only must prove its
+decision cost, and the legacy `OPTION_COST_LAWS` list is frozen): the engine refuses to load an amendment `costLaw`
+for an option that already has a cost law or an exemption, or two of them for one option. It never replaces or
+removes one.
 
 ## The `HorseDecideOpts` field
 

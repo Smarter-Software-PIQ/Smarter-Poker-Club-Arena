@@ -30,8 +30,6 @@ const day = (at: string) =>
   });
 
 const REASON: Record<FollowUpKind, (p: FollowUpPlayer) => string> = {
-  expiring: (p) =>
-    `${fmtChips(p.chips)} Promo Chips Expire${p.expiresAt ? ` ${day(p.expiresAt)}` : ' Soon'}`,
   close: (p) =>
     `${fmtChips(p.fees)} More In Fees To Cash Out Their ${fmtChips(p.chips)} Free Chips`,
   out: () => 'Out Of Chips',
@@ -41,8 +39,6 @@ const REASON: Record<FollowUpKind, (p: FollowUpPlayer) => string> = {
 
 /** No name and no figure: the draft travels in the page address. */
 const DRAFT: Record<FollowUpKind, string> = {
-  expiring:
-    'Hi, some of your promo chips expire soon. Your wallet shows the date. Any questions, just ask me.',
   close:
     'Hi, you are close to being able to cash out your promo chips. Your wallet shows what is left. Any questions, just ask me.',
   out: 'Hi, how have your games been going? If you need anything from me, just reply here.',

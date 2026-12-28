@@ -27,6 +27,8 @@ describe('promo cashout refusals', () => {
       '2027-01-06T18:51:53Z',
       'You Can Request From January 6',
     ],
+    ['23514', 'cashier_promo_rake_unpaid', '24.38', 'Pay 24.38 More In Fees On Your Free Chips'],
+    ['23514', 'cashier_promo_rake_unpaid', null, 'Pay The Fees On Your Free Chips'],
     ['23514', 'cashier_promo_only_max_cap', '55.00', 'You Can Still Cash Out 55.00 Chips'],
     ['23514', 'cashier_promo_only_max_cap', null, 'Exceeds The 100x Promo Limit'],
     ['42501', 'cashier_promo_only_owner_required', null, 'Need Club Owner Or Admin Approval'],

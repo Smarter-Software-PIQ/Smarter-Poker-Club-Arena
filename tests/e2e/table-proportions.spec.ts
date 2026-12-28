@@ -1462,6 +1462,32 @@ for (const [width, heightOverride] of occupiedViewports)
             );
           });
         }
+        const checkPuckCollection = async () => {
+          // Collection removes the other child of the flex row. Check each
+          // painted frame, including the one before deferred layout runs.
+          await expect(page.locator('.seat__allin-puck')).toHaveCount(count / 3);
+          await expect(page.locator('[data-wager-kind="chips"]')).toHaveCount(count);
+          const drift = await page.evaluate(async () => {
+            const pucks = Array.from(document.querySelectorAll('.seat__allin-puck'));
+            const initial = pucks.map((puck) => puck.getBoundingClientRect());
+            const distances: number[][] = [];
+            document.documentElement.dataset.bets = 'none';
+            document.dispatchEvent(new Event('fixture-runout'));
+            for (let frame = 0; frame < 12; frame++) {
+              await new Promise(requestAnimationFrame);
+              distances.push(
+                pucks.map((puck, index) => {
+                  const rect = puck.getBoundingClientRect();
+                  return Math.hypot(rect.left - initial[index].left, rect.top - initial[index].top);
+                })
+              );
+            }
+            return distances;
+          });
+          await expect(page.locator('[data-wager-kind="chips"]')).toHaveCount(0);
+          await expect(page.locator('.seat__allin-puck')).toHaveCount(count / 3);
+          expect(Math.max(...drift.flat()), JSON.stringify(drift)).toBeLessThan(0.5);
+        };
         if (sceneGroup.startsWith('focus')) {
           const permanent = () =>
             page.locator('.seat__cards--revealed').evaluateAll((rows) =>
@@ -1643,6 +1669,7 @@ for (const [width, heightOverride] of occupiedViewports)
               );
             }
           }
+          if (width === 1024) await checkPuckCollection();
           await page.evaluate(async () => {
             document
               .querySelectorAll('.seat')
@@ -1653,6 +1680,8 @@ for (const [width, heightOverride] of occupiedViewports)
               .querySelectorAll('.seat__avatar-wrap')
               .forEach((wrap) => wrap.classList.add('seat__avatar-wrap--fold'));
             document.documentElement.dataset.betAmount = '120000';
+            if (document.documentElement.dataset.bets === 'none')
+              delete document.documentElement.dataset.bets;
             document.dispatchEvent(new Event('fixture-next-hand'));
             await new Promise<void>((resolve) =>
               requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
@@ -2467,6 +2496,7 @@ for (const [width, heightOverride] of occupiedViewports)
             contentType: 'application/json',
           });
         }
+        if (width === 393 && state === 'all-in') await checkPuckCollection();
         await page.unroute('https://smarter.poker/hub/club-arena/__isolated_rail_fixture');
       }
       expect(scenesRun, 'Every admitted layout case must execute a scene').toBeGreaterThan(0);
@@ -2780,6 +2810,8 @@ const loadCobaltFonts = (page: import('@playwright/test').Page) =>
 test.describe('Cobalt tournament dock reclaims the seated table', () => {
   test.describe.configure({ mode: 'default' });
   type DesktopVariant = {
+    showdown?: boolean;
+    playing?: boolean;
     blinds?: boolean;
     seats?: number;
     bet?: number;
@@ -2793,6 +2825,14 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
     [768, 1024, 20],
     [1280, 800, 0],
     [1280, 450, 0],
+    [376, 668, 0, true, { seats: 2, showdown: true, playing: true }],
+    [384, 768, 0, true, { seats: 2, showdown: true, playing: true }],
+    [360, 600, 0, true, { seats: 2, showdown: true }],
+    [375, 667, 0, true, { seats: 2, showdown: true }],
+    [390, 844, 34, true, { seats: 2, showdown: true }],
+    [480, 970, 0, true, { seats: 2, showdown: true }],
+    [320, 667, 0, true, { seats: 2, blinds: true }],
+    [390, 844, 34, true, { seats: 2, blinds: true }],
     [1280, 800, 0, false, { seats: 2, blinds: true }],
     // Reported 2026-12-16 from a near-square desktop window; only 1280 wide
     // was measured before, so every other desktop shape could regress unseen.
@@ -2833,7 +2873,7 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
     [1170, 1050, 0, false, { bet: 215_220, stack: 2_152_200 }],
     [1440, 900, 0, false, { bet: 215_220, stack: 2_152_200, allIn: true }],
   ] as ReadonlyArray<readonly [number, number, number, boolean?, DesktopVariant?]>)
-    test(`${variant.blinds ? 'Heads-up spectator blinds' : 'Cobalt collapse returns table space'} at ${width}x${height}${physicalPhone ? ' physical phone' : ''}${variant.seats ? ` ${variant.seats} seats` : ''}${variant.bet ? ` bet ${variant.bet}` : ''}${variant.allIn ? ' all in' : ''}`, async ({
+    test(`${variant.showdown ? 'Heads-up showdown' : variant.blinds ? 'Heads-up spectator blinds' : 'Cobalt collapse returns table space'} at ${width}x${height}${physicalPhone ? ' physical phone' : ''}${variant.seats ? ` ${variant.seats} seats` : ''}${variant.bet ? ` bet ${variant.bet}` : ''}${variant.allIn ? ' all in' : ''}`, async ({
       page: nativePage,
       browser,
       browserName,
@@ -2969,7 +3009,7 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
         if (url.hostname === 'cobalt.fixture' && url.pathname === '/')
           return route.fulfill({
             contentType: 'text/html',
-            body: `<html ${variant.blinds ? `data-spectator="true" data-board="none" data-pot-amount="75" data-street-bets="75" data-wagers='{"0":{"bet":50},"1":{"bet":25}}'` : ''} data-tournament="true" data-seats="${variant.seats ?? 9}" data-bet-amount="${variant.bet ?? (width >= 1024 ? 34567 : 120)}"${variant.stack ? ` data-stack="${variant.stack}"` : ''}${variant.allIn ? ' data-all-in="true"' : ''} data-names="KingFish,VeryLongPlayerAlias12345,YoungDan,LOUAce,CHIMania,Big Blind,slc_elena,TonySr,Burls,TheLongestNameAllowed" data-cards="2" data-revealed="false" data-action="${width <= 480 ? 'none' : 'preflop'}" data-jackpot="none"><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${actualCss}\n:root{--mtt-ticker-h:0px;--sp-tabbar-inset:0px}</style></head><body><div id="root"></div></body></html>`,
+            body: `<html ${variant.showdown ? 'data-short-match="true" data-dealer="1" data-showdown-winner="KingFish Wins" data-show-all="true" data-winner-seat="1" data-villain-cards="4" data-wagers="{}" data-pot-amount="450"' + (variant.playing ? '' : ' data-spectator="true" data-follow="true"') : variant.blinds ? `data-spectator="true" data-short-match="${physicalPhone}" data-follow="${physicalPhone}" data-board="none" data-pot-amount="75" data-street-bets="75" data-wagers='{"0":{"bet":50},"1":{"bet":25}}'` : ''} data-tournament="true" data-seats="${variant.seats ?? 9}" data-bet-amount="${variant.bet ?? (width >= 1024 ? 34567 : 120)}"${variant.stack ? ` data-stack="${variant.stack}"` : ''}${variant.allIn ? ' data-all-in="true"' : ''} data-names="KingFish,VeryLongPlayerAlias12345,YoungDan,LOUAce,CHIMania,Big Blind,slc_elena,TonySr,Burls,TheLongestNameAllowed" data-cards="${variant.showdown ? 4 : 2}" data-revealed="${!!variant.showdown}" data-action="${width <= 480 ? 'none' : 'preflop'}" data-jackpot="none"><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${actualCss}\n:root{--mtt-ticker-h:0px;--sp-tabbar-inset:0px}</style></head><body><div id="root"></div></body></html>`,
           });
         if (url.pathname === '/rest/v1/tournaments') return route.fulfill({ json: tournament });
         if (url.pathname === '/rest/v1/tournament_players_public')
@@ -3021,6 +3061,97 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
         content: built.outputFiles.find((file) => file.path.endsWith('.js'))!.text,
       });
       await loadCobaltFonts(page);
+      if ((variant.blinds || variant.showdown) && physicalPhone) {
+        // Mobile uses a 600px canvas. The portrait extends above the seat's box.
+        const portrait = page.locator('.seat-wrapper--cap .seat__avatar-img');
+        await expect(portrait).toBeVisible();
+        if (!variant.playing) await expect(page.locator('.mtp-player-follow')).toBeVisible();
+        await page.evaluate(settleFiniteCardLayout);
+        const bounds = await portrait.evaluate((img) => {
+          const rect = img.getBoundingClientRect();
+          const follow = document.querySelector('.mtp-player-follow')?.getBoundingClientRect();
+          const table = document.querySelector('.table-page')!.getBoundingClientRect();
+          return {
+            clearance: rect.top - Math.max(follow?.bottom ?? 0, table.top),
+            size: rect.height / table.width,
+          };
+        });
+        if (variant.showdown) {
+          await expect(page.locator('.community-cards__winner-line')).toBeVisible();
+          await expect(page.locator('.seat__cards--revealed .seat__card')).toHaveCount(8);
+          await expect(page.locator('.community-cards__card')).toHaveCount(5);
+          await expect(page.locator('.table-brand__meta')).toBeVisible();
+          const layout = await page.evaluate(async () => {
+            const rect = (selector: string) =>
+              document.querySelector(selector)!.getBoundingClientRect();
+            const art = rect('.table-art');
+            const parts = [
+              '.pot-display',
+              '.pot-display__pile',
+              '.community-cards__container',
+              '.community-cards__hand-name',
+              '.table-brand',
+              '.dealer-button',
+              '.seat-wrapper--hero .seat__avatar-img',
+              '.seat-wrapper--cap .seat__info',
+            ];
+            const collisions = parts.flatMap((name, index) => {
+              const a = rect(name);
+              return parts
+                .slice(index + 1)
+                .filter((other) => {
+                  const b = rect(other);
+                  return (
+                    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+                  );
+                })
+                .map((other) => name + ' / ' + other);
+            });
+            for (const card of document.querySelectorAll('.seat__cards--revealed .seat__card')) {
+              const box = card.getBoundingClientRect();
+              for (const part of [
+                ...parts,
+                '.seat-wrapper--hero .seat__info',
+                '.seat-wrapper--cap .seat__avatar-img',
+              ]) {
+                const b = rect(part);
+                if (
+                  box.left < b.right &&
+                  b.left < box.right &&
+                  box.top < b.bottom &&
+                  b.top < box.bottom
+                ) {
+                  // The portrait canvas has transparent corners beside the plate.
+                  const image = document.querySelector(part);
+                  if (image instanceof HTMLImageElement) {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.ceil(box.width);
+                    canvas.height = Math.ceil(box.height);
+                    const ctx = canvas.getContext('2d')!;
+                    const portrait = new Image();
+                    portrait.crossOrigin = 'anonymous';
+                    portrait.src = image.currentSrc;
+                    await portrait.decode();
+                    ctx.drawImage(portrait, b.left - box.left, b.top - box.top, b.width, b.height);
+                    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+                    if (!pixels.some((value, i) => i % 4 === 3 && value > 0)) continue;
+                  }
+                  collisions.push('hole card / ' + part);
+                }
+              }
+            }
+            return { collisions, aspect: art.height / art.width };
+          });
+
+          expect(layout.collisions).toEqual([]);
+          expect(layout.aspect).toBeGreaterThan(1);
+        }
+        expect(bounds.clearance).toBeGreaterThan(0);
+        expect(bounds.size).toBeGreaterThan(0.24);
+        expect(errors).toEqual([]);
+        await phoneContext?.close();
+        return;
+      }
       if (variant.blinds) {
         for (const [w, h] of [
           [1280, 800],
@@ -3879,6 +4010,19 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
       }
       const expanded = await measure();
       assertClear(expanded);
+      const dock = page.locator('.tournament-dock').first();
+      expect(
+        await dock.evaluate((element) => {
+          const left = (name: string) =>
+            element.querySelector('.tournament-dock__seg--' + name)!.getBoundingClientRect().left;
+          return left('clock') < left('blinds');
+        }),
+        'the clock leads the strip at every viewport width'
+      ).toBe(true);
+      await expect(dock.locator('.tournament-cobalt__chrome')).toHaveCSS(
+        'background-image',
+        'none'
+      );
       expect(expanded.canonicalStage, 'desktop uses the production canonical stage').toBe(
         width >= 1024 && height < 1080
       );
@@ -4394,8 +4538,9 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
         import { TournamentHUD } from './src/components/tournament/TournamentHUD';
         function Scene() {
           const [collapsed,setCollapsed] = useState(false);
-          return <div className="table-page table-page--tournament" data-hero="true" data-seats="9" data-tdock={collapsed ? 'collapsed' : 'expanded'}>
-            <TournamentHUD tournamentId="cobalt-narrow" playersRemaining={22} averageStack={13000} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(value => !value)} onClose={() => { (window as any).__cobaltCloseCount = ((window as any).__cobaltCloseCount || 0) + 1; }} />
+          const [closed,setClosed] = useState(false);
+          return <div className="table-page table-page--tournament" data-hero="true" data-seats="9" data-tdock={closed || collapsed ? 'collapsed' : 'expanded'}>
+            <TournamentHUD tournamentId="cobalt-narrow" playersRemaining={22} averageStack={13000} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(value => !value)} closed={closed} onRestore={() => { setCollapsed(false); setClosed(false); }} onClose={() => { setClosed(true); (window as any).__cobaltCloseCount = ((window as any).__cobaltCloseCount || 0) + 1; }} />
           </div>;
         }
         createRoot(document.getElementById('root')).render(<ToastProvider><Scene /></ToastProvider>);
@@ -4652,6 +4797,16 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
   expect(restored.hiddenFigures).toEqual([]);
   await page.locator('.tournament-dock__close').click();
   expect(await page.evaluate(() => (window as any).__cobaltCloseCount || 0)).toBe(1);
+  const show = page.getByRole('button', { name: 'Show Tournament Info' });
+  await expect(page.locator('.tournament-dock')).toBeHidden();
+  await expect(show).toBeVisible();
+  const box = (await show.boundingBox())!;
+  expect(box.height).toBe(44);
+  expect(box.y + box.height).toBeCloseTo(page.viewportSize()!.height, 0);
+  await show.click();
+  await expect(page.locator('.tournament-dock__row')).toBeVisible();
+  await expect(show).toBeHidden();
+  expect((await read()).dock.height).toBe(expanded.dock.height);
   testInfo.annotations.push({
     type: 'cobalt-narrow-typography',
     description: JSON.stringify({ expanded, collapsed, restored }),

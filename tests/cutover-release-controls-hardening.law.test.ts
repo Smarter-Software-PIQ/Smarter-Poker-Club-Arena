@@ -295,6 +295,7 @@ COMMIT;
         'CREATE INDEX IF NOT EXISTS idx_hh_x ON public.hand_history (created_at);',
       'touches chip_ledger': 'ALTER TABLE public.chip_ledger ADD COLUMN IF NOT EXISTS note TEXT;',
       'touches tournaments': 'UPDATE public.tournaments SET name = name;',
+      'adds a column to tournaments': 'ALTER TABLE public.tournaments ADD COLUMN x TEXT;',
       'touches table_seats': 'ALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS label TEXT;',
       'touches diamonds_ledger':
         'CREATE INDEX IF NOT EXISTS idx_dl ON public.diamonds_ledger (created_at);',
@@ -339,6 +340,26 @@ CREATE POLICY training_bad ON public.training_x FOR SELECT USING (EXISTS (SELECT
 `,
     };
 
+    // They change nothing the engine uses, so they stopped waiting on 2026-12-27 (owner order).
+    for (const label of [
+      'touches tournaments',
+      'touches diamonds_ledger',
+      'training FK referencing clubs',
+      'training view joining hand_history',
+      'CREATE FUNCTION',
+      'CREATE TRIGGER',
+      'DO block',
+      'DROP TABLE',
+      'GRANT statement',
+      'smarter_private schema',
+      'unqualified unknown table',
+      'unknown public table',
+      'block comment',
+      'policy subquery touching clubs',
+    ]) {
+      inertCases[label] = nonInertCases[label];
+      delete nonInertCases[label];
+    }
     const inertVerdicts = classifyInert(Object.values(inertCases));
     Object.keys(inertCases).forEach((label, i) => {
       expect(inertVerdicts[i], `expected inert=true for: ${label}`).toBe(true);

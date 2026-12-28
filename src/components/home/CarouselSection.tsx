@@ -420,6 +420,7 @@ export default function CarouselSection({
              so full spacing would open a gap where the shrink already made
              one. 0.94 stays above (1 + 0.8) / 2 = 0.9, the point below which a
              neighbour would start to overlap the centre card. */
+          angledOnPhone
           visibleCards={3}
           /* undefined on desktop, so the carousel's own sizing still applies. */
           itemWidth={phoneItemWidth}
