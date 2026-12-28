@@ -924,11 +924,21 @@ export function importingTests(root, changed, limit = SIMPLE_IMPORT_SECONDS) {
 /** Seat, card and table geometry. Seconds each, and they run whatever part of the table changed. */
 const TABLE_GEOMETRY =
   /(?:hero-card-row|table-proportions|the-chairs-never-change-order|top-rail-seat|pot-above-chips)\.spec\.ts$/;
-export const simpleBrowserSpecs = (root, changed, specs) =>
-  specs.filter(
-    (path) =>
-      TABLE_GEOMETRY.test(path) || namesOne(readFileSync(resolve(root, path), 'utf8'), changed)
+/** The table itself, or a style every page shares: what change-tier.mjs calls "can look different", less the tests. */
+const DRAWS_THE_TABLE =
+  /^src\/(?:components\/(?:table|cards?|common)\/|styles?\/|pages\/[^/]*Table)|^src\/[^/]+\.css$|^public\/styles\//;
+export function simpleBrowserSpecs(root, changed, specs) {
+  const read = (path) => readFileSync(resolve(root, path), 'utf8');
+  // A case file is run by the spec that imports it, by a name without its ending.
+  const wanted = changed.map((path) =>
+    /^tests\/e2e\/.+\.ts$/.test(path) ? path.replace(/\.ts$/, '') : path
   );
+  const table = changed.some((path) => DRAWS_THE_TABLE.test(path));
+  const reads = specs.filter((path) => changed.includes(path) || namesOne(read(path), wanted));
+  // None names it: the table's geometry, never every case there is on one machine.
+  const geometry = table || !reads.length ? specs.filter((path) => TABLE_GEOMETRY.test(path)) : [];
+  return [...new Set([...geometry, ...reads])];
+}
 /** What the pull request changes, on either checkout these jobs use: its head, or its merge into main. */
 export function changedPaths(root, base, head) {
   const git = (...args) =>
@@ -1026,7 +1036,16 @@ export function runSelection(root, args, env = process.env) {
     const { shard, rest } = parseShardArg(args.slice(split));
     if (!shard) return invoke('playwright', ['test', ...chosen, ...args.slice(split)]);
     // Playwright's own --shard deals cases by count; this one by measured time.
-    const status = runBalancedShard(root, chosen, specs, rest, shard.index, shard.total, env);
+    const status = runBalancedShard(
+      root,
+      chosen,
+      specs,
+      rest,
+      shard.index,
+      shard.total,
+      env,
+      simple
+    );
     if (status !== 0) throw Error(`playwright failed (${status})`);
   } else throw Error('Unknown selection mode');
 }
