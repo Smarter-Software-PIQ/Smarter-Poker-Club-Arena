@@ -51,6 +51,25 @@ describe('a tournament counts in the week it starts', () => {
     expect(sql).toContain('WEEK_IT_STARTS_CHANGEOVER_PASSED');
   });
 
+  it("takes the cash batch's locks in the cash batch's order, and queues for the week", () => {
+    const at = sql.indexOf('CREATE FUNCTION smarter_private.tournament_fee_earned_instant(');
+    const body = sql.slice(at, sql.indexOf('$function$;', at));
+    const clubs = body.indexOf("'agent-commission:'");
+    const players = body.indexOf('FROM public.profiles');
+    const week = body.indexOf("'union-accounting:'");
+    expect(clubs).toBeGreaterThan(0);
+    expect(players).toBeGreaterThan(clubs);
+    expect(week).toBeGreaterThan(players);
+    expect(body).not.toMatch(/pg_try_advisory|pg_sleep/);
+    expect(body).toMatch(
+      /EXCEPTION WHEN lock_not_available OR deadlock_detected THEN\s+RETURN v_now/
+    );
+  });
+
+  it("never lets a stuck event hold the union's books once the payout is booked", () => {
+    expect(sql).toContain("clock_timestamp()<sw_booked+interval '3 minutes'");
+  });
+
   it('never dates back the chip journal, and never reads who is a Horse', () => {
     const code = sql.replace(/^\s*--.*$/gm, '');
     expect(code).not.toMatch(/INSERT INTO public\.chip_ledger/i);

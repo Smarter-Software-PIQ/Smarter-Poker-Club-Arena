@@ -26,9 +26,9 @@
 --      instant, so every weekly reader finds them in the start week with no
 --      change of its own. The wallet, the chip journal and
 --      tournament_rake_settlements.settled_at keep the real time, and the
---      receipt's note says when it was banked. An event waits two
---      seconds at most and never fails for this: if the book stays busy, or is
---      booked, the event counts when it ends, fee and result together.
+--      receipt's note says when it was banked. If the week is booked, or its
+--      book stays busy for six seconds, the event counts when it ends, fee
+--      and result together; it is never refused for this.
 --   2. fn_union_pnl_boundary. An event that started before the cutoff is held
 --      at what it still moves after it, so its result is in the start week.
 --      The same figure opens the next week, so two weeks always add up to what
@@ -51,7 +51,7 @@
 -- week the event ends: their receipt is the chip journal itself, which is
 -- never dated back.
 --
--- @live-proof: (SELECT smarter_private.original_inventory_proof_sources_match() IS TRUE AND bool_and(md5(pg_get_functiondef(p.sig::regprocedure)) = p.expected) FROM (VALUES ('public.fn_settle_tournament_rake(uuid,text)', '87bb99997f7ba3c5cef3f62a78db9a43'), ('public.fn_recognize_accounting_tournament_fees(uuid,timestamptz,uuid,uuid,uuid)', '9e9a6f20b9c6659bbcbcc8e6ace56459'), ('public.fn_accounting_union_earned_plan_window(uuid,timestamptz,timestamptz)', 'c8fbc50b7d4ec82598c1506a2e43da1c'), ('public.fn_accounting_union_earned_plan_sets(uuid,timestamptz,timestamptz)', 'b7621e5ff9b9a1012d839d740f9824ac'), ('public.fn_accounting_union_earned_plan_v3(uuid,timestamptz,timestamptz)', '7140ea5343f48cab7576cc82d462aa97'), ('public.fn_accounting_tournament_week_quality(uuid,timestamptz,timestamptz)', '45902b77ce3a63c6bfa89bf9d8ce0998'), ('smarter_private.weekly_closed_week_cash_settled(timestamptz)', '2b3a3242db70b8899ae8354378b39c1c'), ('smarter_private.weekly_pnl_precertify(timestamptz,timestamptz)', 'c18dfd1f8326ce8fa2868c249b79f160'), ('public.fn_union_rake_ledger_totals(uuid)', 'b1b2f054c8ca2917e8fb4ca47c0ee319'), ('public.fn_union_rake_ledger_checkpoint_verify(uuid)', 'b432d58eb7ce0264efc81a0a34e7f9d3'), ('public.fn_union_pnl_boundary(uuid,timestamptz)', '6dc128bd150c4a8ec55a0e8c2fabaab8'), ('smarter_private.original_inventory_proof_sources_match()', '63ea40049f3f6fe8dc862565edc27e27')) AS p(sig, expected))
+-- @live-proof: (SELECT smarter_private.original_inventory_proof_sources_match() IS TRUE AND bool_and(md5(pg_get_functiondef(p.sig::regprocedure)) = p.expected) FROM (VALUES ('public.fn_settle_tournament_rake(uuid,text)', '87bb99997f7ba3c5cef3f62a78db9a43'), ('public.fn_recognize_accounting_tournament_fees(uuid,timestamptz,uuid,uuid,uuid)', '9e9a6f20b9c6659bbcbcc8e6ace56459'), ('public.fn_accounting_union_earned_plan_window(uuid,timestamptz,timestamptz)', 'c8fbc50b7d4ec82598c1506a2e43da1c'), ('public.fn_accounting_union_earned_plan_sets(uuid,timestamptz,timestamptz)', 'b7621e5ff9b9a1012d839d740f9824ac'), ('public.fn_accounting_union_earned_plan_v3(uuid,timestamptz,timestamptz)', '7140ea5343f48cab7576cc82d462aa97'), ('public.fn_accounting_tournament_week_quality(uuid,timestamptz,timestamptz)', '45902b77ce3a63c6bfa89bf9d8ce0998'), ('smarter_private.weekly_closed_week_cash_settled(timestamptz)', '2b3a3242db70b8899ae8354378b39c1c'), ('smarter_private.weekly_pnl_precertify(timestamptz,timestamptz)', 'c18dfd1f8326ce8fa2868c249b79f160'), ('public.fn_union_rake_ledger_totals(uuid)', 'b1b2f054c8ca2917e8fb4ca47c0ee319'), ('public.fn_union_rake_ledger_checkpoint_verify(uuid)', 'b432d58eb7ce0264efc81a0a34e7f9d3'), ('public.fn_union_pnl_boundary(uuid,timestamptz)', '784649fe0f1704d1cd0105251c3dcfc5'), ('smarter_private.original_inventory_proof_sources_match()', '5b41a9aeeface5f137bde274180fafad')) AS p(sig, expected))
 -- @replaces-md5: public.fn_settle_tournament_rake(uuid,text)=ed9c8f7380d9c260d83313e27750c8b7
 -- @replaces-md5: public.fn_recognize_accounting_tournament_fees(uuid,timestamptz,uuid,uuid,uuid)=48005212e5690fe916f57c3a4da9bf57
 -- @replaces-md5: public.fn_accounting_union_earned_plan_window(uuid,timestamptz,timestamptz)=737ffac96388517d170c9962174f0222
@@ -144,19 +144,53 @@ AS $function$
        AND p_earned_at = public.fn_accounting_tournament_start_week_instant(p_tournament_id, b.settled_at))
 $function$;
 
+-- Whether the start week's payout is booked, or any of its money has moved.
+CREATE FUNCTION smarter_private.tournament_start_week_is_booked(p_tournament_id uuid, p_union_id uuid, p_from timestamptz, p_to timestamptz)
+RETURNS boolean
+LANGUAGE sql
+VOLATILE
+SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT EXISTS (SELECT 1 FROM public.weekly_accounting_payout_pauses p
+              WHERE p.period_end = p_to AND p.instance_id = 'weekly-payout-rounds')
+    OR EXISTS (SELECT 1 FROM public.accounting_routed_settlement_runs r
+              WHERE r.period_start = p_from AND (r.union_id = p_union_id OR (r.scope_kind = 'union' AND r.scope_id = p_union_id)))
+    OR EXISTS (SELECT 1 FROM public.union_rakeback_log l
+              WHERE l.union_id = p_union_id AND l.period_start = p_from)
+    OR EXISTS (SELECT 1 FROM public.agent_commission_settlements a
+               JOIN public.accounting_tournament_fee_sources s ON s.club_id = a.club_id
+              WHERE s.tournament_id = p_tournament_id AND a.period_start < p_to AND a.period_end >= p_to)
+$function$;
+
 -- The decision, made once, under the start week's own book key: the start week
--- while its payout is not booked, otherwise now. Waits two seconds at most.
+-- while its payout is not booked, otherwise now.
+--
+-- LOCK ORDER. The cash accrual batch (fn_credit_agent_commissions_batch) takes
+-- its clubs' commission keys and its players' profile rows, and then asks for
+-- this week's key for the closed week's last cash. The settlement asks for the
+-- same keys and rows later, when it posts its commissions. So they are taken
+-- here first, clubs then players, before the week's key: holding that key
+-- while waiting for a batch that waits for that key was a deadlock.
+--
+-- THE KEY IS QUEUED FOR, NOT TRIED. From an hour before the payout the four
+-- preparation shards hold it shared, one unit after another, and a try never
+-- finds it free. A queued request is next as soon as the units in progress
+-- end. Six seconds in all, inside the 8 s a caller without a longer statement
+-- limit has; after that, or on a deadlock, everything taken here is released
+-- and the event counts when it ends.
 CREATE FUNCTION smarter_private.tournament_fee_earned_instant(p_tournament_id uuid, p_union_id uuid)
 RETURNS timestamptz
 LANGUAGE plpgsql
 SET search_path TO 'pg_catalog', 'public'
+SET lock_timeout TO '6s'
 AS $function$
 DECLARE
   v_now timestamptz := transaction_timestamp();
   v_at timestamptz := public.fn_accounting_tournament_start_week_instant(p_tournament_id, transaction_timestamp());
   v_from timestamptz;
   v_to timestamptz;
-  v_tries integer := 0;
+  v_until timestamptz := clock_timestamp() + interval '6 seconds';
+  v_club uuid;
 BEGIN
   IF v_at IS NULL OR v_at = v_now OR p_union_id IS NULL THEN RETURN v_now; END IF;
   v_to := public.fn_union_week_start(v_now);
@@ -166,34 +200,36 @@ BEGIN
                 AND (s.union_id IS DISTINCT FROM p_union_id OR s.coordinator_union_id IS DISTINCT FROM p_union_id)) THEN
     RETURN v_now;
   END IF;
-  -- The payout books this union's week under this key. Holding it to the end
-  -- of this settlement, the week cannot be booked without this fee. The closed
-  -- week's last cash takes the same key for moments at a time, so try for up
-  -- to two seconds before giving the event back to the week it ended in.
-  WHILE NOT pg_try_advisory_xact_lock(hashtextextended('union-accounting:' || p_union_id::text || ':'
-       || extract(epoch FROM v_from)::text || ':' || extract(epoch FROM v_to)::text, 0)) LOOP
-    v_tries := v_tries + 1;
-    IF v_tries > 8 THEN RETURN v_now; END IF;
-    PERFORM pg_sleep(0.25);
-  END LOOP;
-  IF EXISTS (SELECT 1 FROM public.weekly_accounting_payout_pauses p
-              WHERE p.period_end = v_to AND p.instance_id = 'weekly-payout-rounds')
-    OR EXISTS (SELECT 1 FROM public.accounting_routed_settlement_runs r
-              WHERE r.period_start = v_from AND (r.union_id = p_union_id OR (r.scope_kind = 'union' AND r.scope_id = p_union_id)))
-    OR EXISTS (SELECT 1 FROM public.union_rakeback_log l
-              WHERE l.union_id = p_union_id AND l.period_start = v_from)
-    OR EXISTS (SELECT 1 FROM public.agent_commission_settlements a
-               JOIN public.accounting_tournament_fee_sources s ON s.club_id = a.club_id
-              WHERE s.tournament_id = p_tournament_id AND a.period_start <= v_at AND a.period_end > v_at) THEN
+  -- Already booked: nothing to wait for, and nothing of the payout is delayed.
+  IF smarter_private.tournament_start_week_is_booked(p_tournament_id, p_union_id, v_from, v_to) THEN RETURN v_now; END IF;
+  BEGIN
+    FOR v_club IN SELECT DISTINCT s.club_id FROM public.accounting_tournament_fee_sources s
+                   WHERE s.tournament_id = p_tournament_id ORDER BY s.club_id LOOP
+      PERFORM set_config('lock_timeout', GREATEST(1, ceil(extract(epoch FROM v_until - clock_timestamp()) * 1000))::bigint::text || 'ms', true);
+      PERFORM pg_advisory_xact_lock(hashtextextended('agent-commission:' || v_club::text, 0));
+    END LOOP;
+    PERFORM set_config('lock_timeout', GREATEST(1, ceil(extract(epoch FROM v_until - clock_timestamp()) * 1000))::bigint::text || 'ms', true);
+    PERFORM 1 FROM public.profiles p
+      WHERE p.id IN (SELECT s.player_id FROM public.accounting_tournament_fee_sources s WHERE s.tournament_id = p_tournament_id)
+      ORDER BY p.id FOR NO KEY UPDATE;
+    -- The payout books this union's week under this key. Holding it to the end
+    -- of this settlement, the week cannot be booked without this fee.
+    PERFORM set_config('lock_timeout', GREATEST(1, ceil(extract(epoch FROM v_until - clock_timestamp()) * 1000))::bigint::text || 'ms', true);
+    PERFORM pg_advisory_xact_lock(hashtextextended('union-accounting:' || p_union_id::text || ':'
+       || extract(epoch FROM v_from)::text || ':' || extract(epoch FROM v_to)::text, 0));
+  EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
     RETURN v_now;
-  END IF;
+  END;
+  -- Asked again under the key: the booking may have committed while this waited.
+  IF smarter_private.tournament_start_week_is_booked(p_tournament_id, p_union_id, v_from, v_to) THEN RETURN v_now; END IF;
   RETURN v_at;
 END
 $function$;
 
 -- Union events that started before the cutoff p_end and are not settled yet:
--- those that hold a fee, or all of them. The two days before the cutoff hold
--- every event that can still be running.
+-- those that hold a fee, or all of them. The payout's question looks back two
+-- days, every minute; the P&L's looks back the whole week, because an event
+-- stuck for days (five were, 2026-11-01 to 2026-11-05) is still not a blocked book.
 CREATE FUNCTION smarter_private.closed_week_events_running(p_end timestamptz, p_with_fees_only boolean)
 RETURNS boolean
 LANGUAGE sql
@@ -204,7 +240,7 @@ AS $function$
     SELECT 1
       FROM public.tournaments t
      WHERE t.union_id IS NOT NULL
-       AND t.started_at >= p_end - interval '2 days'
+       AND t.started_at >= p_end - CASE WHEN p_with_fees_only THEN interval '2 days' ELSE interval '7 days' END
        AND t.started_at < p_end
        AND NOT EXISTS (SELECT 1 FROM public.accounting_tournament_fee_recognitions r WHERE r.tournament_id = t.id)
        AND (EXISTS (SELECT 1 FROM public.accounting_tournament_fee_sources s WHERE s.tournament_id = t.id)
@@ -217,6 +253,7 @@ REVOKE ALL ON FUNCTION public.fn_accounting_tournament_charged_before_settled(uu
 GRANT EXECUTE ON FUNCTION public.fn_accounting_tournament_start_week_instant(uuid, timestamptz) TO service_role;
 GRANT EXECUTE ON FUNCTION public.fn_accounting_tournament_charged_before_settled(uuid, timestamptz, timestamptz) TO service_role;
 REVOKE ALL ON FUNCTION smarter_private.tournament_fee_earned_instant(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.tournament_start_week_is_booked(uuid, uuid, timestamptz, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 
 SELECT pg_temp.wis_subst('public.fn_settle_tournament_rake(uuid,text)',
   'ed9c8f7380d9c260d83313e27750c8b7', '87bb99997f7ba3c5cef3f62a78db9a43',
@@ -378,13 +415,13 @@ $n9_0$,
 $n9_1$]);
 
 SELECT pg_temp.wis_subst('public.fn_union_pnl_boundary(uuid,timestamptz)',
-  '62c86dc034062e55790618be187d3eb4', '6dc128bd150c4a8ec55a0e8c2fabaab8',
+  '62c86dc034062e55790618be187d3eb4', '784649fe0f1704d1cd0105251c3dcfc5',
   ARRAY[$o10_0$ seat_credit_total numeric;
 $o10_0$,
     $o10_1$  first_op:=public.fn_union_pnl_first_inventory_operation('tournaments',(t->>'id')::uuid,v_proj);
 $o10_1$],
   ARRAY[$n10_0$ seat_credit_total numeric;
- sw record; sw_missing int; sw_holdings jsonb;
+ sw record; sw_missing int; sw_holdings jsonb; sw_booked timestamptz; sw_until timestamptz;
 $n10_0$,
     $n10_1$  -- WEEK IT STARTS (20261228): from this boundary on, an event that started
   -- before the cutoff belongs to the closing week with its whole result
@@ -394,14 +431,26 @@ $n10_0$,
   -- week it started; the next week opens with the same amount and its own
   -- flows bring it to zero, so nothing is counted twice or dropped. An event
   -- whose fee could not be counted in that week (it ended after the payout was
-  -- booked) keeps the original holding below: fee and result never split.
-  -- Not finished, not settled or still owing a player: refused, never guessed.
+  -- booked) keeps the original holding below: fee and result never split. So
+  -- does every event that had not settled when the payout was booked, with or
+  -- without a fee: a stuck event never holds the union's invoices. The answer
+  -- never moves afterwards, because settling later is settling after the
+  -- booking (three minutes outlast any settlement already under way then).
+  -- Before the booking, not finished, not settled or still owing a player is
+  -- refused, never guessed.
+  -- Money moved after the booking and the settlement stays in the week it moves in: the
+  -- closed week's figure is final by then, and this one must stay equal to it.
   IF p_at>='2027-01-04 08:00:00+00'::timestamptz THEN
    SELECT x.started_at,upper(COALESCE(x.status,'')) AS status,r.recognized_at,r.net_rake,
      EXISTS(SELECT 1 FROM public.accounting_tournament_fee_sources fs WHERE fs.tournament_id=x.id) AS has_fees
     INTO sw FROM public.tournaments x LEFT JOIN public.accounting_tournament_fee_recognitions r ON r.tournament_id=x.id
     WHERE x.id=(t->>'id')::uuid;
-   IF sw.started_at<p_at THEN
+   SELECT min(b.money_starts_at) INTO sw_booked FROM public.weekly_accounting_payout_pauses b
+    WHERE b.period_end=p_at AND b.instance_id='weekly-payout-rounds';
+   SELECT CASE WHEN sw_booked IS NULL THEN 'infinity' ELSE GREATEST(sw_booked,max(z.settled_at)+interval '1 microsecond') END
+    INTO sw_until FROM public.tournament_rake_settlements z WHERE z.tournament_id=(t->>'id')::uuid;
+   IF sw.started_at<p_at AND (sw_booked IS NULL OR sw.recognized_at<sw_booked
+     OR (sw.recognized_at IS NULL AND clock_timestamp()<sw_booked+interval '3 minutes')) THEN
     IF sw.status NOT IN('COMPLETED','CANCELLED','CANCELED') THEN
      issues:=issues||jsonb_build_array(jsonb_build_object('reason','event_started_before_boundary_not_finished','tournament_id',t->'id')); CONTINUE;
     END IF;
@@ -425,31 +474,31 @@ $n10_0$,
       FROM (SELECT y.club,y.usr,sum(y.amt) amt FROM (
         SELECT c.credited_club_id club,c.user_id usr,c.amount amt FROM public.tournament_accounting_credit_receipts c
          JOIN public.union_pnl_transaction_frames b ON b.transaction_id=c.transaction_id
-         WHERE c.tournament_id=(t->>'id')::uuid AND b.observed_at>=p_at
+         WHERE c.tournament_id=(t->>'id')::uuid AND b.observed_at>=p_at AND b.observed_at<sw_until
         UNION ALL
         SELECT r2.source_wallet_club_id,r2.user_id,r2.amount_paid_now FROM public.tournament_refund_tranches r2
          JOIN public.union_pnl_transaction_frames b ON b.transaction_id=r2.transaction_id
-         WHERE r2.tournament_id=(t->>'id')::uuid AND b.observed_at>=p_at
+         WHERE r2.tournament_id=(t->>'id')::uuid AND b.observed_at>=p_at AND b.observed_at<sw_until
           AND NOT EXISTS(SELECT 1 FROM public.tournament_accounting_credit_receipts c WHERE c.ledger_id=r2.credit_ledger_id)
         UNION ALL
         -- A seat this event awards is its prize; the seat's target opens with it.
         SELECT public.fn_union_pnl_satellite_seat_owner((l.metadata->>'registration_id')::uuid,l.to_entity_id),
          (l.metadata->>'user_id')::uuid,l.amount
          FROM public.chip_ledger l WHERE l.from_type='prize_liability' AND l.from_entity_id=(t->>'id')::uuid
-          AND l.status='posted' AND l.row_hash IS NOT NULL AND l.created_at>=p_at
+          AND l.status='posted' AND l.row_hash IS NOT NULL AND l.created_at>=p_at AND l.created_at<sw_until
           AND l.category='tournament_buyin' AND l.to_type='prize_liability' AND l.metadata->>'kind'='satellite_seat_pool_transfer'
         UNION ALL
         SELECT public.fn_union_pnl_satellite_seat_owner((l.metadata->>'registration_id')::uuid,(t->>'id')::uuid),
          (l.metadata->>'user_id')::uuid,-l.amount
          FROM public.chip_ledger l WHERE l.to_type='prize_liability' AND l.to_entity_id=(t->>'id')::uuid
-          AND l.status='posted' AND l.row_hash IS NOT NULL AND l.created_at>=p_at
+          AND l.status='posted' AND l.row_hash IS NOT NULL AND l.created_at>=p_at AND l.created_at<sw_until
           AND l.category='tournament_buyin' AND l.from_type='prize_liability' AND l.metadata->>'kind'='satellite_seat_pool_transfer'
         UNION ALL
         SELECT public.fn_union_pnl_tournament_entry_club_of(r.asset,r.amount,r.funding_club_id,r.ledger_id,r.entitlement_id,r.registration_snapshot),
          r.user_id,-r.amount
          FROM public.tournament_participant_funding_receipts r
          JOIN public.union_pnl_transaction_frames b ON b.transaction_id=r.transaction_id
-         WHERE r.tournament_id=(t->>'id')::uuid AND b.observed_at>=p_at AND r.asset='chips'
+         WHERE r.tournament_id=(t->>'id')::uuid AND b.observed_at>=p_at AND b.observed_at<sw_until AND r.asset='chips'
        ) y GROUP BY y.club,y.usr) q;
      IF sw_missing>0 THEN
       issues:=issues||jsonb_build_array(jsonb_build_object('reason','event_started_before_boundary_club_or_player_missing','tournament_id',t->'id')); CONTINUE;
@@ -463,9 +512,9 @@ $n10_0$,
 $n10_1$]);
 
 SELECT pg_temp.wis_subst('smarter_private.original_inventory_proof_sources_match()',
-  '7f572f5b184fb9893307a83c3ef980e0', '63ea40049f3f6fe8dc862565edc27e27',
+  '7f572f5b184fb9893307a83c3ef980e0', '5b41a9aeeface5f137bde274180fafad',
   ARRAY[$o11_0$62c86dc034062e55790618be187d3eb4$o11_0$],
-  ARRAY[$n11_0$6dc128bd150c4a8ec55a0e8c2fabaab8$n11_0$]);
+  ARRAY[$n11_0$784649fe0f1704d1cd0105251c3dcfc5$n11_0$]);
 
 -- Read-only probe: an ordinary finish keeps its own instant, and so does every
 -- finish before the changeover.

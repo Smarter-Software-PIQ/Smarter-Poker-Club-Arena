@@ -15,7 +15,17 @@ An event that started in the week that has just closed is earned at the last ins
 
 The union P&L holds such an event at what it still moves after the cutoff, so the whole result is in the start week. The next week opens with the same figure, so two weeks always add up to what they did before.
 
-If the payout is already booked, or its book stays busy for two seconds, the event counts when it ends, fee and result together.
+If the payout is already booked, or its book stays busy for six seconds, the event counts when it ends, fee and result together.
+
+An event still running when the payout is booked is counted in the week it ends, and the union's P&L and invoices do not wait for it. Money an event moves after the booking stays in the week it moves in, because the closed week's figure is final by then.
+
+## Found In Independent Review, Fixed Before Install
+
+- **Deadlock.** The settlement held the closed week's key while it waited for a club's commission key. The cash batch takes those two the other way round, so for the closed week's last cash the two deadlocked and the settlement was refused after about six seconds. It now takes the clubs' keys and the players' rows first.
+- **Starved behind preparation.** From 3:05 AM the preparation shards hold the key without a gap. The settlement tried for it for two seconds and never got it (0 of 8), so an event ending before the payout was still counted in the wrong week. It now queues for the key (8 of 8, under a second).
+- **A stuck event held every invoice.** An event that never finished kept the union's P&L blocked. Five events were stuck from November 1 to 5.
+- **A later correction was lost.** A prize paid to a crossing event after the closed week was final was subtracted from the next week's opening and appeared in neither week.
+- **The test edited times as text** and failed whenever the clock had a 10 in it.
 
 It begins at the cutoff of Monday 2027-01-04 2:00 AM Chicago. No earlier week changes. The file refuses to install after that cutoff.
 
