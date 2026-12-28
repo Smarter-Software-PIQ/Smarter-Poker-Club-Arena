@@ -702,7 +702,10 @@ import {
   TOKEN_CALL_COUNTED_PRICE,
   TOKEN_CALL_PRICE,
   tokenCallIsCovered,
+  tokenCallFoldKeepsUnderABigBlind,
+  tokenCallNoLadderIsAtStake,
   tokenCallPriceApplies,
+  tokenCallPriceAppliesInHoldem,
   tokenCallPriceAppliesInTournament,
   tokenCallRequiredEquity,
 } from './HorseTokenCallPrice.js';
@@ -3356,6 +3359,17 @@ function committedPayJumpLive(gs: HorseGameStateV2): boolean {
   // the feed's own near-bubble line (TournamentBrainContext), so one off the money is live in a small field too:
   // 4 left with 3 paid is 1.33 times the paid places and is the bubble (review 347b0afc M1)
   return left <= Math.max(paid + 1, Math.ceil(paid * 1.15));
+}
+
+/** The under-one-big-blind line of the token-priced call (HorseTokenCallPrice.ts) applies only where no ladder is at stake. */
+function tokenCallNoLadderAtStake(gs: HorseGameStateV2): boolean {
+  const t = trustedTournamentContext(gs);
+  return tokenCallNoLadderIsAtStake({
+    known: !!t,
+    satellite: t?.satellite === true,
+    playersLeft: t?.playersLeft ?? 0,
+    payJumpLive: committedPayJumpLive(gs),
+  });
 }
 
 /**
@@ -22983,9 +22997,11 @@ function omahaFacingBetEvRule(
     // TOURNAMENT TOKEN PRICE (2026-12-27, hand 63596051; HorseTokenCallPrice.ts): a call the Horse's own bar made at
     // a token price, for a token of its stack, in an Omaha high tournament is not turned into a fold here. The spot
     // is already one ordinary board, high only, no bomb pot. Fold to call only: an EV call is untouched.
+    // 2026-12-28 (hand 63633494): the all-in call at a true price under the line is a token too, and it can arrive
+    // here as `all_in` (legacyCall).
     if (
       !evCall &&
-      decision.action === 'call' &&
+      legacyCall &&
       tokenCallPriceAppliesInTournament({
         enabled: opts.tokenCallPrice !== false,
         isOmaha: true,
@@ -51101,19 +51117,53 @@ export class HorseLogic {
           toCall,
           stack,
         });
-      const required = tokenPriced
+      // HOLD'EM TOKEN PRICE (2026-12-28, hands 63180607 and 63209247; HorseTokenCallPrice.ts): No-Limit Hold'em had no
+      // token-price rule, so a call of a fraction of one percent carried the whole stack-off premium (the flat 0.02,
+      // commit20, scare21, the V61/V63/V66/V67/V87 shades). The same curve and the same line, the survival share
+      // whole. Not at the style commitment node: there the price is the whole matched exposure, not this call.
+      const tokenPricedHoldem =
+        !tokenPriced &&
+        !tokenPricedTournament &&
+        styleCommitPrice === 0 &&
+        tokenCallPriceAppliesInHoldem({
+          enabled: opts.tokenCallPrice !== false,
+          isHoldem:
+            gs.gameVariant === 'nlh' &&
+            !vi.isOmaha &&
+            !vi.isShortDeck &&
+            !vi.isFixedLimit &&
+            vi.holeCount === 2 &&
+            player.cards.length === 2,
+          tournament: isTournamentMode(gs),
+          multiBoard: multiBoard36,
+          bombPot: gs.bombPot === true,
+          potOdds,
+          toCall,
+          stack,
+        });
+      const requiredForCall = tokenPriced
         ? tokenCallRequiredEquity(potOdds, requiredAtFullPremium)
-        : tokenPricedTournament
+        : tokenPricedTournament || tokenPricedHoldem
           ? tokenCallRequiredEquity(
               potOdds,
               requiredAtFullPremium,
-              Math.min(commit20, Math.max(0, risk) * 0.5)
+              Math.min(commit20, Math.max(0, risk) * 0.5),
+              // THE FOLD KEEPS UNDER ONE BIG BLIND (2026-12-28, hand 63633494): in a tournament an all-in call
+              // from a stack under the big blind is charged the price and the survival share only, and only
+              // where no ladder is at stake (two left, or no pay jump live; never a satellite).
+              isTournamentMode(gs) &&
+                tokenCallFoldKeepsUnderABigBlind(toCall, stack, gs.bigBlind) &&
+                tokenCallNoLadderAtStake(gs)
             )
           : requiredAtFullPremium;
-      noteDecisionPrice(potOdds, eq15, required);
+      // FOLD TO CALL ONLY in Hold'em: `required`, the bar every wager of this branch reads (the style commitment
+      // wager, the jam), stays the full bar there; only the calls below read the shrunk bar (requiredForCall), so
+      // the rule can turn a fold into a call and nothing else. Outside Hold'em the two are the same number.
+      const required = tokenPricedHoldem ? requiredAtFullPremium : requiredForCall;
+      noteDecisionPrice(potOdds, eq15, requiredForCall);
       // Counted where the bar actually moved, so the rule is visible live.
       if (
-        (tokenPriced || tokenPricedTournament) &&
+        (tokenPriced || tokenPricedTournament || tokenPricedHoldem) &&
         toCall > 0 &&
         potOdds < TOKEN_CALL_PRICE &&
         telemetryOn(opts)
@@ -51163,7 +51213,7 @@ export class HorseLogic {
       // the river twin, and V87 extends the same call-or-fold discipline to
       // vulnerable non-nut Omaha bet-then-raised hands.
       if (v66Class || v67Class || v87OmahaBetRaised) {
-        if (eq15 >= required || solverCall32)
+        if (eq15 >= requiredForCall || solverCall32)
           return decidedAt('f.committed_bet_raised_call', {
             action: 'call',
             amount: toCall,
@@ -51237,7 +51287,7 @@ export class HorseLogic {
       }
       // V34: a solver-approved draw call is honored here too — the committed
       // bar must never fold a hand the solver's own range priced as a call.
-      if (eq15 >= required || solverCall32)
+      if (eq15 >= requiredForCall || solverCall32)
         return decidedAt('f.committed_price_call', {
           action: 'call',
           amount: toCall,
@@ -53477,31 +53527,53 @@ export class HorseLogic {
           : {}),
       });
     }
-    // RECORD ONLY: the comparison below, as it reads it (the shades come off the equity).
-    noteDecisionPrice(
+    // V65 / V66 / V68: each shade comes off the equity, not onto the bar, so the same line that always decided this
+    // call still decides it; the three are exclusive by their gates.
+    const judgedAtPrice =
+      eq15 +
+      impliedBonus68 -
+      (shade65 + extra87Turn) -
+      shade66 -
+      shade68 -
+      shadeDeep86 -
+      shade87Omaha;
+    const priceShades = shade65 + extra87Turn + shade66 + shade68 + shadeDeep86 + shade87Omaha;
+    const priceBar = potOdds + 0.03 * respect + sizingPenalty + posEdge + dominationPenaltyCall;
+    // HOLD'EM TOKEN PRICE (2026-12-28; HorseTokenCallPrice.ts): the plain price bar stacks the same kind of premiums
+    // on a token price (the respect margin, the sizing and position terms, and the shades that come off the
+    // equity). In Hold'em, on a call that is a token of the pot and of the stack, all of them shrink with the price
+    // on the one curve. This exit is a call or nothing, so it can only turn a fold into a call.
+    const tokenPricedHoldemPrice = tokenCallPriceAppliesInHoldem({
+      enabled: opts.tokenCallPrice !== false,
+      isHoldem:
+        gs.gameVariant === 'nlh' &&
+        !vi.isOmaha &&
+        !vi.isShortDeck &&
+        !vi.isFixedLimit &&
+        vi.holeCount === 2 &&
+        player.cards.length === 2,
+      tournament: isTournamentMode(gs),
+      multiBoard: multiBoard36,
+      bombPot: gs.bombPot === true,
       potOdds,
-      eq15 +
-        impliedBonus68 -
-        (shade65 + extra87Turn) -
-        shade66 -
-        shade68 -
-        shadeDeep86 -
-        shade87Omaha,
-      potOdds + 0.03 * respect + sizingPenalty + posEdge + dominationPenaltyCall
-    );
-    if (
-      // V65 / V66 / V68: each shade comes off the equity, not onto the bar,
-      // so the same line that always decided this call still decides it;
-      // the three are exclusive by their gates.
-      eq15 +
-        impliedBonus68 -
-        (shade65 + extra87Turn) -
-        shade66 -
-        shade68 -
-        shadeDeep86 -
-        shade87Omaha >=
-      potOdds + 0.03 * respect + sizingPenalty + posEdge + dominationPenaltyCall
-    ) {
+      toCall,
+      stack,
+    });
+    const tokenPriceBar = tokenPricedHoldemPrice
+      ? tokenCallRequiredEquity(potOdds, priceBar + priceShades)
+      : priceBar + priceShades;
+    const clearsTokenPriceBar =
+      tokenPricedHoldemPrice &&
+      tokenPriceBar < priceBar + priceShades &&
+      eq15 + impliedBonus68 >= tokenPriceBar;
+    // RECORD ONLY: the comparison below, as it reads it (the shades come off the equity; on a token price the
+    // whole premium is on the bar).
+    if (clearsTokenPriceBar && !(judgedAtPrice >= priceBar))
+      noteDecisionPrice(potOdds, eq15 + impliedBonus68, tokenPriceBar);
+    else noteDecisionPrice(potOdds, judgedAtPrice, priceBar);
+    if (clearsTokenPriceBar && !(judgedAtPrice >= priceBar) && tele15)
+      noteFire('token_call_price_scaled');
+    if (judgedAtPrice >= priceBar || clearsTokenPriceBar) {
       return decidedAt('f.price_call', { action: 'call', amount: toCall, thinkTime: 0 });
     }
 
