@@ -461,13 +461,14 @@ export async function settleRabbitHuntClub({
           p_reason: reason,
         })
       ).body;
-  // The last hand can still hold the cancellation barrier immediately
-  // after settlement. Only retry that explicit refusal, never a chip return.
+  // Other live hands can share the barrier well past settlement (run
+  // 52202865601 exhausted 10s). Back off outside the transaction for up
+  // to 130s total. Retry only the explicit refusal, never a chip return.
   if (retireHeadsUpFixture) {
-    for (const delay of [1000, 3000, 6000]) {
+    for (let attempt = 0; attempt < 15; attempt++) {
       if (retirement?.success === true ||
           (retirement?.error ?? retirement?.message) !== 'CANCELLATION_BARRIER_BUSY') break;
-      await pause(delay);
+      await pause([1000, 3000, 6000][attempt] ?? 10_000);
       retirement = await c.svcRpc('fn_ca_retire_heads_up_fixture', { p_club_id: clubId, p_reason: reason });
     }
   }
