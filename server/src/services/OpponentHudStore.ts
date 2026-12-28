@@ -2279,10 +2279,10 @@ export class OpponentHudStore {
           // too few rows today says nothing about a game found empty before: that finding stands until it is judged
           if (verdict !== 'too_few_rows' || this.readBacks.get(family)?.verdict !== 'empty')
             this.readBacks.set(family, { day, rows: rows.length, filed, verdict });
-          noteFire(`opponent_record_read_back_${verdict}`);
+          noteFire(`opponent_hud_record_read_back_${verdict}`);
         } catch {
           failed += 1;
-          noteFire('opponent_record_read_back_failed');
+          noteFire('opponent_hud_record_read_back_failed');
         } finally {
           clearTimeout(t);
         }
