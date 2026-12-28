@@ -99,18 +99,18 @@ describe('41 to 43. the result card carries prize, bounty and total', () => {
   it('shows the regular tournament prize (41)', () => {
     renderCard(LOWER_FINISHER);
     expect(screen.getByText(/Prize/)).toBeInTheDocument();
-    expect(screen.getByText('120')).toBeInTheDocument();
+    expect(screen.getByText('120.00')).toBeInTheDocument();
   });
 
   it('shows the bounty winnings, separately from the prize (42)', () => {
     renderCard(LOWER_FINISHER);
-    expect(screen.getAllByText('5,350').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('5,350.00').length).toBeGreaterThan(0);
   });
 
   it('shows a total that is exactly prize plus bounty (43)', () => {
     renderCard(LOWER_FINISHER);
     /* 120 + 5,350. Not the prize, not the bounty, the sum. */
-    expect(screen.getByText('5,470')).toBeInTheDocument();
+    expect(screen.getByText('5,470.00')).toBeInTheDocument();
   });
 
   it('does not render the split line at all when there is no bounty half', () => {
@@ -139,9 +139,9 @@ describe('44. a lower finisher can out-earn the champion', () => {
     renderCard(CHAMPION);
     expect(screen.getByText('Total Payout:')).toBeInTheDocument();
     /* 4,200 + 150 = 4,350, and the split beneath names both halves. */
-    expect(screen.getByText('4,350')).toBeInTheDocument();
-    expect(screen.getByText('4,200')).toBeInTheDocument();
-    expect(screen.getAllByText('150').length).toBeGreaterThan(0);
+    expect(screen.getByText('4,350.00')).toBeInTheDocument();
+    expect(screen.getByText('4,200.00')).toBeInTheDocument();
+    expect(screen.getAllByText('150.00').length).toBeGreaterThan(0);
   });
 });
 
@@ -160,14 +160,14 @@ describe('45 to 47. mystery bounty count, winnings and largest', () => {
     renderCard(LOWER_FINISHER);
     /* 530000 cents is 5,300 chips. A card that forgot to divide would print
        530,000 and report a 5,300 night as a half-million one. */
-    expect(screen.getByText('5,300')).toBeInTheDocument();
+    expect(screen.getByText('5,300.00')).toBeInTheDocument();
     expect(screen.queryByText('530,000')).not.toBeInTheDocument();
   });
 
   it('shows the largest single mystery bounty', () => {
     renderCard(LOWER_FINISHER);
     expect(screen.getByText('Largest Mystery Bounty')).toBeInTheDocument();
-    expect(screen.getByText('5,000')).toBeInTheDocument();
+    expect(screen.getByText('5,000.00')).toBeInTheDocument();
   });
 
   it('says "Bounty" not "Bounties" for a single one', () => {
@@ -192,7 +192,7 @@ describe('45 to 47. mystery bounty count, winnings and largest', () => {
     expect(screen.queryByText('Largest Mystery Bounty')).not.toBeInTheDocument();
     /* The ordinary bounty line is untouched: an old PKO result still reads the
        way it always did. */
-    expect(screen.getAllByText('5,350').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('5,350.00').length).toBeGreaterThan(0);
   });
 });
 
@@ -236,18 +236,13 @@ describe('a Diamond event is denominated in Diamonds on the result card', () => 
     expect(text).toContain('5,470 Diamonds');
   });
 
-  it('prints whole chip figures whole, and keeps real cents to the penny (2026-10-05)', () => {
-    /* Every chip figure on this card used to be forced to two places, so a
-       5,470 total read "5,470.00": decimal points with nothing after them but
-       zeros, on a forward-facing page. A whole amount now prints whole, and an
-       amount that really has cents keeps them, so nothing is understated. */
+  it('always prints chip payouts with two decimal places (2026-12-27)', () => {
     const view = renderCard(LOWER_FINISHER, CHIP_UNIT_CENTS);
     const text = cardText();
     view.unmount();
-    expect(text).toContain('5,470');
-    expect(text).toContain('120');
-    expect(text).toContain('5,350');
-    expect(text).not.toMatch(/\.00(?!\d)/);
+    expect(text).toContain('5,470.00');
+    expect(text).toContain('120.00');
+    expect(text).toContain('5,350.00');
     const cents = renderCard({ ...CHAMPION, prize: 1.9, bountyWinnings: 0 }, CHIP_UNIT_CENTS);
     const centsText = cardText();
     cents.unmount();
