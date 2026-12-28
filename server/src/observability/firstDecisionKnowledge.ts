@@ -15,7 +15,9 @@
  *   platform  the record's `kh` for that seat (the platform's lifetime public hands, HorseDecisionRecord)
  *   held      the shared record the decision worker received (`rk`: exact + other contexts) when the record carries
  *             it, else the deciding Horse's own view (`or`)
- *   state     blind (platform >= 20, held 0) | thin | whole (held >= 95% of platform, or within 3 hands)
+ *   filed     the record's `kf` for that seat: the platform's hands of him filed by situation, the most a worker can be
+ *             handed (many lifetime hands can never be filed). Read as the platform count where the record has none.
+ *   state     blind (platform >= 20, held 0) | thin | whole (held >= 95% of filed, or within 3 hands)
  *             | new_player (platform 1..19) | unmeasured (no platform count)
  * Counted in poker_horse_first_decision_knowledge_total{variant, format, state}; the alert
  * HorseFirstDecisionBlindToAKnownPlayer reads the blind share once SHARED_MEMORY_EXPECTED_LIVE is true.
@@ -45,13 +47,14 @@ export const SHARED_MEMORY_EXPECTED_LIVE = false;
 
 export function classifyFirstDecisionKnowledge(
   held: number,
-  platform: number | undefined
+  platform: number | undefined,
+  filed: number | undefined = platform
 ): HorseFirstDecisionKnowledgeState {
   if (platform === undefined || !Number.isFinite(platform) || platform < 1) return 'unmeasured';
   if (platform < FIRST_DECISION_KNOWN_HANDS) return 'new_player';
   if (!(held > 0)) return 'blind';
-  return held >= FIRST_DECISION_WHOLE_FRACTION * platform ||
-    held >= platform - FIRST_DECISION_LAG_HANDS
+  const all = filed ?? platform;
+  return held >= FIRST_DECISION_WHOLE_FRACTION * all || held >= all - FIRST_DECISION_LAG_HANDS
     ? 'whole'
     : 'thin';
 }
@@ -107,9 +110,12 @@ export class FirstDecisionKnowledgeTracker {
         if (p && typeof p.user_id === 'string' && typeof p.seat === 'number')
           idOfSeat.set(p.seat, p.user_id);
       const platformOfSeat = new Map<number, number>();
+      const filedOfSeat = new Map<number, number>();
       for (const p of pairsOf(input.knowledgeHeld)) {
         const n = count(p[1]);
         if (typeof p[0] === 'number' && n !== undefined) platformOfSeat.set(p[0], n);
+        const f = count(p[2]);
+        if (typeof p[0] === 'number' && f !== undefined) filedOfSeat.set(p[0], f);
       }
       const carried = Array.isArray(record.rk);
       const sharedOfSeat = new Map<number, number>();
@@ -142,7 +148,11 @@ export class FirstDecisionKnowledgeTracker {
         out.push({
           variant,
           format,
-          state: classifyFirstDecisionKnowledge(held, platformOfSeat.get(seat)),
+          state: classifyFirstDecisionKnowledge(
+            held,
+            platformOfSeat.get(seat),
+            filedOfSeat.get(seat)
+          ),
         });
       }
       return out;
