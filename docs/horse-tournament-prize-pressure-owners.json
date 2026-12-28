@@ -1,0 +1,388 @@
+{
+  "$comment": [
+    "PRIZE-PRESSURE OWNERS OF THE HOLD'EM TOURNAMENT PUSH/FOLD NODES (nashfin28, 2026-12-27).",
+    "Why: the near-the-money fix (nashPushFoldIcm, built 2026-11-15) sat off for six weeks and nothing said that the stages with prize pressure had no live owner; docs/horse-root-causes.d/the-near-the-money-fix-sat-off-because-no-stage-had-a-named-owner.md.",
+    "One cell per stage x decision x kind of event. owners: the registered options that price the pay jump at that cell (candidates included). liveByReleaseDefault: true only if one of them is ON by release default; the law derives it from the option switch registry and fails when this file disagrees, so an owner going live (or a stage losing its owner) cannot pass unseen. A cell with no owner says why in uncovered. The LIVE switch rows are not in the repository: the nightly line (lane nashon28/watch.sh night) reads them.",
+    "Stages: owner_band = before the money, within a tenth of the field of cashing, beyond the tested band; near_money = the tested band (hand for hand, the near-bubble flag, or left at or under the larger of paid + 1 and 1.15 x paid); in_money; final_table."
+  ],
+  "version": 1,
+  "stages": ["owner_band", "near_money", "in_money", "final_table"],
+  "decisions": ["call_of_a_lone_first_in_all_in", "first_in_shove"],
+  "events": ["plain", "fixed_bounty", "progressive_knockout", "mystery_knockout", "satellite"],
+  "cells": [
+    {
+      "stage": "owner_band",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "plain",
+      "owners": [],
+      "uncovered": "beyond the tested band (the larger of paid + 1 and 1.15 x paid) and within a tenth of the field of the money no option on main prices the call; holdemTournamentNearTheMoneyIsTenPercentOfTheField is built for it in its own pull request and joins this cell when it merges; no hand of this band was ever replayed",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "owner_band",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "fixed_bounty",
+      "owners": [],
+      "uncovered": "beyond the tested band (the larger of paid + 1 and 1.15 x paid) and within a tenth of the field of the money no option on main prices the call; holdemTournamentNearTheMoneyIsTenPercentOfTheField is built for it in its own pull request and joins this cell when it merges; no hand of this band was ever replayed",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "owner_band",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "progressive_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "owner_band",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "mystery_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "owner_band",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "satellite",
+      "owners": ["satelliteAllInIsPricedOnSeatEquity", "satelliteSeatEquityDecidesExactly"],
+      "note": "a satellite has seats, not a money ladder: its own seat-equity options price the node; every money-ladder reader stands aside",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "owner_band",
+      "decision": "first_in_shove",
+      "event": "plain",
+      "owners": [],
+      "uncovered": "beyond the tested band and within a tenth of the field of the money nothing prices the first-in shove and no option is built for it; no first-in shove of this band was ever replayed (lane nashfin28/shove/BARS-NASHSHOVE.md says what it needs)",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "owner_band",
+      "decision": "first_in_shove",
+      "event": "fixed_bounty",
+      "owners": [],
+      "uncovered": "beyond the tested band and within a tenth of the field of the money nothing prices the first-in shove and no option is built for it; no first-in shove of this band was ever replayed (lane nashfin28/shove/BARS-NASHSHOVE.md says what it needs)",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "owner_band",
+      "decision": "first_in_shove",
+      "event": "progressive_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "owner_band",
+      "decision": "first_in_shove",
+      "event": "mystery_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "owner_band",
+      "decision": "first_in_shove",
+      "event": "satellite",
+      "owners": ["satelliteAllInIsPricedOnSeatEquity", "satelliteSeatEquityDecidesExactly"],
+      "note": "a satellite has seats, not a money ladder: its own seat-equity options price the node; every money-ladder reader stands aside",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "near_money",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "plain",
+      "owners": [
+        "nashPushFoldIcm",
+        "holdemTournamentAllInIsPricedOnOpponentPrizeEquity",
+        "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+        "holdemTournamentColdCallPricesThePlayersBehind"
+      ],
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "near_money",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "fixed_bounty",
+      "owners": [
+        "nashPushFoldIcm",
+        "holdemTournamentAllInIsPricedOnOpponentPrizeEquity",
+        "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+        "holdemTournamentColdCallPricesThePlayersBehind"
+      ],
+      "note": "the same readers, their factor moved toward 1 by the prize share of the award",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "near_money",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "progressive_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "near_money",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "mystery_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "near_money",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "satellite",
+      "owners": ["satelliteAllInIsPricedOnSeatEquity", "satelliteSeatEquityDecidesExactly"],
+      "note": "a satellite has seats, not a money ladder: its own seat-equity options price the node; every money-ladder reader stands aside",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "near_money",
+      "decision": "first_in_shove",
+      "event": "plain",
+      "owners": [
+        "nashPushFoldIcm",
+        "holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize",
+        "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+        "holdemTournamentAllInIsPricedOnOpponentPrizeEquity"
+      ],
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "near_money",
+      "decision": "first_in_shove",
+      "event": "fixed_bounty",
+      "owners": [
+        "nashPushFoldIcm",
+        "holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize",
+        "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+        "holdemTournamentAllInIsPricedOnOpponentPrizeEquity"
+      ],
+      "note": "the same readers, their factor moved toward 1 by the prize share of the award",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "near_money",
+      "decision": "first_in_shove",
+      "event": "progressive_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "near_money",
+      "decision": "first_in_shove",
+      "event": "mystery_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "near_money",
+      "decision": "first_in_shove",
+      "event": "satellite",
+      "owners": ["satelliteAllInIsPricedOnSeatEquity", "satelliteSeatEquityDecidesExactly"],
+      "note": "a satellite has seats, not a money ladder: its own seat-equity options price the node; every money-ladder reader stands aside",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "in_money",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "plain",
+      "owners": [
+        "nashPushFoldIcm",
+        "holdemTournamentAllInIsPricedOnOpponentPrizeEquity",
+        "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+        "holdemTournamentColdCallPricesThePlayersBehind"
+      ],
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "in_money",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "fixed_bounty",
+      "owners": [
+        "nashPushFoldIcm",
+        "holdemTournamentAllInIsPricedOnOpponentPrizeEquity",
+        "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+        "holdemTournamentColdCallPricesThePlayersBehind"
+      ],
+      "note": "the same readers, their factor moved toward 1 by the prize share of the award",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "in_money",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "progressive_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "in_money",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "mystery_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "in_money",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "satellite",
+      "owners": ["satelliteAllInIsPricedOnSeatEquity", "satelliteSeatEquityDecidesExactly"],
+      "note": "a satellite has seats, not a money ladder: its own seat-equity options price the node; every money-ladder reader stands aside",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "in_money",
+      "decision": "first_in_shove",
+      "event": "plain",
+      "owners": [
+        "nashPushFoldIcm",
+        "holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize",
+        "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+        "holdemTournamentAllInIsPricedOnOpponentPrizeEquity"
+      ],
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "in_money",
+      "decision": "first_in_shove",
+      "event": "fixed_bounty",
+      "owners": [
+        "nashPushFoldIcm",
+        "holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize",
+        "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+        "holdemTournamentAllInIsPricedOnOpponentPrizeEquity"
+      ],
+      "note": "the same readers, their factor moved toward 1 by the prize share of the award",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "in_money",
+      "decision": "first_in_shove",
+      "event": "progressive_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "in_money",
+      "decision": "first_in_shove",
+      "event": "mystery_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "in_money",
+      "decision": "first_in_shove",
+      "event": "satellite",
+      "owners": ["satelliteAllInIsPricedOnSeatEquity", "satelliteSeatEquityDecidesExactly"],
+      "note": "a satellite has seats, not a money ladder: its own seat-equity options price the node; every money-ladder reader stands aside",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "final_table",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "plain",
+      "owners": [
+        "nashPushFoldIcm",
+        "holdemTournamentAllInIsPricedOnOpponentPrizeEquity",
+        "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+        "holdemTournamentColdCallPricesThePlayersBehind"
+      ],
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "final_table",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "fixed_bounty",
+      "owners": [
+        "nashPushFoldIcm",
+        "holdemTournamentAllInIsPricedOnOpponentPrizeEquity",
+        "holdemTournamentAllInCallIsPricedOnPrizeAndOverCalls",
+        "holdemTournamentColdCallPricesThePlayersBehind"
+      ],
+      "note": "the same readers, their factor moved toward 1 by the prize share of the award",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "final_table",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "progressive_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "final_table",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "mystery_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "final_table",
+      "decision": "call_of_a_lone_first_in_all_in",
+      "event": "satellite",
+      "owners": ["satelliteAllInIsPricedOnSeatEquity", "satelliteSeatEquityDecidesExactly"],
+      "note": "a satellite has seats, not a money ladder: its own seat-equity options price the node; every money-ladder reader stands aside",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "final_table",
+      "decision": "first_in_shove",
+      "event": "plain",
+      "owners": [
+        "nashPushFoldIcm",
+        "holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize",
+        "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+        "holdemTournamentAllInIsPricedOnOpponentPrizeEquity"
+      ],
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "final_table",
+      "decision": "first_in_shove",
+      "event": "fixed_bounty",
+      "owners": [
+        "nashPushFoldIcm",
+        "holdemTournamentFirstInShoveNearTheMoneyWeighsThePrize",
+        "holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost",
+        "holdemTournamentAllInIsPricedOnOpponentPrizeEquity"
+      ],
+      "note": "the same readers, their factor moved toward 1 by the prize share of the award",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "final_table",
+      "decision": "first_in_shove",
+      "event": "progressive_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "final_table",
+      "decision": "first_in_shove",
+      "event": "mystery_knockout",
+      "owners": [],
+      "uncovered": "every prize reader of this push/fold node stands aside in progressive and mystery knockouts; the knockout head is priced (holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole) but the pay jump is priced by nothing",
+      "liveByReleaseDefault": false
+    },
+    {
+      "stage": "final_table",
+      "decision": "first_in_shove",
+      "event": "satellite",
+      "owners": ["satelliteAllInIsPricedOnSeatEquity", "satelliteSeatEquityDecidesExactly"],
+      "note": "a satellite has seats, not a money ladder: its own seat-equity options price the node; every money-ladder reader stands aside",
+      "liveByReleaseDefault": false
+    }
+  ]
+}
