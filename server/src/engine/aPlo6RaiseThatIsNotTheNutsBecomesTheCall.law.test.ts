@@ -82,6 +82,21 @@ const RECORDED = JSON.parse(
     'utf8'
   )
 ) as Recorded[];
+/** The same reply with every node up to the wager rules holding a fold, so the wager rules turn a fold into the call. */
+function enteredAsFold(d: HorseDecision): HorseDecision {
+  const out = structuredClone(d);
+  const fold = { action: 'fold', amount: null } as never;
+  for (const t of out.policyGraph!.transitions) {
+    if (t.before !== null) t.before = fold;
+    if (t.node === 'wager_rules') {
+      t.changed = true;
+      break;
+    }
+    t.after = fold;
+    t.changed = false;
+  }
+  return out;
+}
 afterEach(() => HorseMind.reset());
 
 const NUT_STRAIGHT = 'JsTd4c4h3s2h';
@@ -144,6 +159,7 @@ describe('a PLO6 raise that is not the nuts becomes the call', () => {
   it('recorded PLO6 hands, opponent memory off and on: every changed decision is a raise that became the call, and passes the live receipt checks', () => {
     let changed = 0;
     let refusedWhenAltered = 0;
+    let refusedAfterAFold = 0;
     for (const fx of RECORDED)
       for (const ord of fx.nodes) {
         const st = stateAt(fx, fx.actions.find((a) => a.ord === ord)!);
@@ -173,6 +189,9 @@ describe('a PLO6 raise that is not the nuts becomes the call', () => {
             expect(on.d.action, where).toBe('call');
             expect(on.d.amount, where).toBeCloseTo(st.pn.toCall, 9);
             expect(on.refusal(on.d), where).toBeNull();
+            // the check admits what the rule can do and no more: the same call after a FOLD entered the node is refused
+            // (the rule hands a fold back)
+            if (on.refusal(enteredAsFold(on.d)) !== null) refusedAfterAFold++;
             // the check is alive: the same reply with another amount is refused
             if (on.refusal({ ...on.d, amount: (on.d.amount ?? 0) + 1 }) !== null)
               refusedWhenAltered++;
@@ -180,6 +199,7 @@ describe('a PLO6 raise that is not the nuts becomes the call', () => {
       }
     expect(changed).toBeGreaterThan(7);
     expect(refusedWhenAltered).toBe(changed);
+    expect(refusedAfterAFold).toBe(changed);
   }, 120_000);
 
   it('cost: the rule asked on every raise costs little beside the nut class it reads', () => {
