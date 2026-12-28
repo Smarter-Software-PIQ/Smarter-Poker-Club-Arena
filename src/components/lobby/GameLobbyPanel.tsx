@@ -1004,10 +1004,10 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
      buy-in plaque when a row carried a null big_blind. */
   const cashRange = cashRaw ? cashBuyInRange(cashRaw) : null;
   const cashHeadingIcon = isLightning
-    ? 'lightning-chip-v1.png'
+    ? 'lightning-chip-v1-opt-v1.webp'
     : isFixedLimitVariant(cashRaw?.game_variant)
-      ? 'fixed-limit-chip-v1.png'
-      : 'classic-spade-chip-v1.png';
+      ? 'fixed-limit-chip-v1-opt-v1.webp'
+      : 'classic-spade-chip-v1-opt-v1.webp';
   const minBuy = cashRange ? cashRange.min : 0;
   const maxBuy = cashRange ? cashRange.max : 0;
   /* ITEM E audit, 2026-08-26: cashBuyInRange returns {min:0,max:0,unknown:true}
