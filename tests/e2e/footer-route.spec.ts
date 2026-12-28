@@ -111,6 +111,7 @@ test('routed content reserves the footer exactly once through both scroll direct
     'pages/ClubSettingsPage.css',
     'pages/tournament/TournamentDetails.css',
     'pages/ReportReviewPage.css',
+    'pages/LightningEntryPage.css',
     'pages/BlacklistManagerPage.module.css',
   ]
     .map((file) => readFileSync('src/' + file, 'utf8'))
@@ -137,6 +138,7 @@ test('routed content reserves the footer exactly once through both scroll direct
         'wallet-page arena-workspace',
         'pageContainer',
         'legacy',
+        'arena-workspace lightning-entry-page',
         'tournament-details arena-workspace error',
         'tournament-details arena-workspace loading',
         'club-settings-page arena-workspace',
@@ -148,11 +150,13 @@ test('routed content reserves the footer exactly once through both scroll direct
       ].map((name) => {
         main.classList.toggle('mainFlush', name.startsWith('ca-notif'));
         route.className = name;
-        content.className = name.startsWith('report-review')
-          ? 'report-workspace'
-          : name === 'page arena-workspace'
-            ? 'workspace'
-            : '';
+        content.className = name.includes('lightning-entry-page')
+          ? 'lightning-entry'
+          : name.startsWith('report-review')
+            ? 'report-workspace'
+            : name === 'page arena-workspace'
+              ? 'workspace'
+              : '';
         content.style.height = '48px';
         route.querySelector('aside')?.remove();
         if (name.includes('settings') || name.includes('prize-bar') || name.includes('simple')) {
@@ -185,7 +189,14 @@ test('routed content reserves the footer exactly once through both scroll direct
         }
         const dock = route.querySelector('aside');
         const edge = (dock?.getClientRects().length ? dock : footer).getBoundingClientRect().top;
-        return { name, shortOverflow, gap: edge - content.getBoundingClientRect().bottom };
+        return {
+          name,
+          shortOverflow,
+          gap:
+            edge -
+            content.getBoundingClientRect().bottom +
+            parseFloat(getComputedStyle(content).paddingBottom),
+        };
       });
     });
     for (const { name, shortOverflow, gap } of cases) {
