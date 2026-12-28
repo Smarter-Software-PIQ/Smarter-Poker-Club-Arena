@@ -6,6 +6,7 @@ import { startsFreshAfterDemandHold } from './demandHoldStarts.js';
 import { DiamondTournamentPolicyClosedError } from '../services/cashTablePlayEligibility.js';
 import { ELIMINATION_SWEEP_STUCK_MS } from './eliminationLock.js';
 import { addOnBreakMs } from './addOnBreakLength.js';
+import { planOrganicAddOnTail } from './addOnTailPacing.js';
 import { TournamentAbortBoundary, type AbortBoundaryRequest } from './TournamentAbortBoundary.js';
 import { noteTerminalFinishClub } from './terminalSettlementRpc.js';
 import type { SatelliteQualifierState } from './satelliteQualifierRpc.js';
@@ -5097,6 +5098,52 @@ export abstract class TournamentManagerBase {
   }
 
   /**
+   * Enabled on concrete `TournamentManager` in production so the last 10-15
+   * Horses drip organically across the final 30 seconds of the add-on break
+   * without changing isolated `TournamentManagerBase` throughput harnesses
+   * (`TheAddOnBreakServesTheWholeField`, `AddOnFieldFitsItsWindow`).
+   */
+  protected useOrganicAddOnTailPacing(): boolean {
+    return false;
+  }
+
+  /**
+   * Interruptibly wait for a scheduled late-tail add-on slot. Wakes immediately
+   * on sweep abort and re-checks `mayContinue()` in bounded 250 ms slices so a
+   * maintenance freeze or manager stop never waits out the tail. Returns the
+   * milliseconds spent intentionally waiting (excluded from slow-break alerts).
+   */
+  private async waitUntilAddOnTailSlot(
+    targetMs: number,
+    mayContinue: () => boolean
+  ): Promise<number> {
+    const waitStartedAt = Date.now();
+    const signal = this.eliminationSweepSignal;
+    while (Date.now() < targetMs && mayContinue()) {
+      const remaining = targetMs - Date.now();
+      if (remaining <= 0) break;
+      const sliceMs = Math.min(250, remaining);
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, sliceMs);
+        const onAbort = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        if (signal?.aborted) {
+          clearTimeout(timer);
+          resolve();
+          return;
+        }
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+    return Math.max(0, Date.now() - waitStartedAt);
+  }
+
+  /**
    * Offer the add-on to every listed horse through a pool of
    * ADD_ON_BREAK_CONCURRENCY requests, until the list is done or the
    * persisted offer closes or the existing sweep lifetime ends. The captured
@@ -5112,10 +5159,16 @@ export abstract class TournamentManagerBase {
       Date.parse(String(this.tournamentCache?.addon_period_ends_at ?? '')),
       Date.now() + ELIMINATION_SWEEP_STUCK_MS
     )
-  ): Promise<{ taken: number; completed: number; declined: Map<string, number> }> {
+  ): Promise<{
+    taken: number;
+    completed: number;
+    declined: Map<string, number>;
+    pacedWaitMs: number;
+  }> {
     const declined = new Map<string, number>();
     let taken = 0;
     let completed = 0;
+    let pacedWaitMs = 0;
     let nextIndex = 0;
     this.readyAddOnFees();
     const batchWasOpen = this.eliminationMutationBatchIsOpen();
@@ -5123,7 +5176,9 @@ export abstract class TournamentManagerBase {
     // No hand of this event is dealt while its field is held, so its rebuy
     // lane in the database bulkhead is as wide as this pool for the pass.
     const releaseFieldHold = eventDatabaseBulkhead.holdFieldForAddOnBreak(this.tournamentId);
-    // Recorded beside the first purchases, never in front of them.
+    // Recorded beside the first purchases, never in front of them. Always
+    // includes both the main wave and the organic late tail so every Horse is
+    // recorded as asked-for in time even if the database is busy at the end.
     let passIsOver = false;
     if (this.useBatchHorseAddOns()) {
       void this.orderAddOns(horseRows.map((h) => h.id))
@@ -5132,6 +5187,17 @@ export abstract class TournamentManagerBase {
         })
         .catch((error) => reportError(error, 'TournamentManagerBase.addon_order_failed'));
     }
+    const persistedEndMs = Date.parse(String(this.tournamentCache?.addon_period_ends_at ?? ''));
+    const tailPlan = this.useOrganicAddOnTailPacing()
+      ? planOrganicAddOnTail(
+          horseRows,
+          this.tournamentId,
+          Number.isFinite(persistedEndMs) ? persistedEndMs : passEndsAt,
+          Date.now()
+        )
+      : { mainWave: horseRows, lateTail: [] };
+    horseRows = tailPlan.mainWave;
+    const lateTail = tailPlan.lateTail;
     const mayContinue = () => {
       const nowMs = Date.now();
       return (
@@ -5318,13 +5384,115 @@ export abstract class TournamentManagerBase {
           )
         );
       }
+      if (lateTail.length > 0 && mayContinue()) {
+        const purchaseTailHorse = async (h: { id: string }): Promise<void> => {
+          if (this.useBatchHorseAddOns() && !this.batchHorseAddOnRpcUnavailable) {
+            let batchError: any = null;
+            let payload: any = null;
+            try {
+              const reply = await supabase.rpc('fn_process_tournament_horse_addons_batch', {
+                p_tournament_id: this.tournamentId,
+                p_horse_ids: [h.id],
+                p_current_level: this.currentLevel,
+              });
+              if (reply.error) batchError = reply.error;
+              else payload = reply.data;
+            } catch (error) {
+              batchError = error;
+            }
+            if (!this.running || this.eliminationSweepSignal?.aborted) return;
+            if (
+              batchError &&
+              TournamentManagerBase.isMissingRpcError(
+                batchError,
+                'fn_process_tournament_horse_addons_batch'
+              )
+            ) {
+              this.batchHorseAddOnRpcUnavailable = true;
+            } else if (
+              !batchError &&
+              payload &&
+              payload.ok === true &&
+              Array.isArray(payload.results)
+            ) {
+              this.addOnBatchCursor = h.id;
+              const entry = payload.results.find((r: any) => r?.horse_id === h.id);
+              if (!entry || entry.ok !== true) {
+                const errMsg =
+                  typeof entry?.error === 'string' && entry.error.length > 0
+                    ? entry.error
+                    : 'batch_addon_subtransaction_failed';
+                declined.set(errMsg, (declined.get(errMsg) || 0) + 1);
+                return;
+              }
+              this.addOnAttemptedHorseIds.add(h.id);
+              completed++;
+              if (entry.taken === true || entry.result?.success === true) {
+                taken++;
+                emitInProcessTournamentWake(this.tournamentId, 'addon');
+              }
+              return;
+            } else {
+              const msg =
+                typeof batchError?.message === 'string'
+                  ? batchError.message
+                  : String(batchError ?? 'batch_horse_addons_invalid_response');
+              this.addOnBatchCursor = h.id;
+              declined.set(msg, (declined.get(msg) || 0) + 1);
+              return;
+            }
+          }
+          let message: string | null = null;
+          let data: unknown = null;
+          try {
+            const runPurchase = () =>
+              supabase.rpc('process_tournament_rebuy', {
+                p_tournament_id: this.tournamentId,
+                p_user_id: h.id,
+                p_rebuy_type: 'addon',
+                p_cost: null,
+                p_chips: null,
+                p_current_level: this.currentLevel,
+              });
+            const reply = this.useTournamentLaneCoordinator()
+              ? await tournamentLaneCoordinator.run(this.tournamentId, 2, runPurchase, {
+                  signal: this.eliminationSweepSignal ?? undefined,
+                })
+              : await runPurchase();
+            if (reply.error) message = reply.error.message;
+            else data = reply.data;
+          } catch (error) {
+            message = String(error);
+          }
+          if (!this.running || this.eliminationSweepSignal?.aborted) return;
+          this.addOnBatchCursor = h.id;
+          if (message !== null) {
+            declined.set(message, (declined.get(message) || 0) + 1);
+            return;
+          }
+          this.addOnAttemptedHorseIds.add(h.id);
+          completed++;
+          if ((data as { success?: boolean } | null)?.success === true) {
+            taken++;
+            emitInProcessTournamentWake(this.tournamentId, 'addon');
+          }
+        };
+        for (const slot of lateTail) {
+          if (!mayContinue()) break;
+          if (Date.now() < slot.fireAtMs) {
+            pacedWaitMs += await this.waitUntilAddOnTailSlot(slot.fireAtMs, mayContinue);
+          }
+          if (!mayContinue()) break;
+          await purchaseTailHorse(slot.horse);
+        }
+      }
     } finally {
       passIsOver = true;
       this.addOnOrdersOpenUntilMs = 0;
       releaseFieldHold();
       if (!batchWasOpen) this.closeEliminationMutationBatch();
     }
-    return { taken, completed, declined };
+    return { taken, completed, declined, pacedWaitMs };
   }
 
   /** Keep one add-on retry due while its persisted offer window is open. */
@@ -15923,8 +16091,10 @@ export abstract class TournamentManagerBase {
         const served = await this.offerAddOnsWhileTheFieldIsHeld(rotated, heldPurchaseEndsAt);
         completedOffers += served.completed;
         // An early word, before anybody is missed: AddOnBreakLeftHorsesUnserved
-        // speaks only once a Horse has gone without.
-        const breakShare = (Date.now() - offeredAt) / this.addOnBreakDurationMs();
+        // speaks only once a Horse has gone without. Exclude intentional organic
+        // late-tail pacing sleep so normal breaks do not false-alarm as slow.
+        const activeWorkMs = Math.max(0, Date.now() - offeredAt - served.pacedWaitMs);
+        const breakShare = activeWorkMs / this.addOnBreakDurationMs();
         if (breakShare >= TournamentManagerBase.ADD_ON_BREAK_SLOW_SHARE) {
           tournamentAddOnBreakSlowTotal.inc(1);
         }
