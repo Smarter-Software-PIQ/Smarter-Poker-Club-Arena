@@ -1038,7 +1038,7 @@ jobs:
             "${{ github.repository }}" "$SOURCE_RUN_ID" "$SOURCE_RUN_ATTEMPT" > "$JOBS_JSON"
           node - "$JOBS_JSON" "$GITHUB_OUTPUT" <<'NODE'
           const fs = require('node:fs');
-          const { publisherJobKey, endedForNewerPublication, rehearsedClientUndo, refuseUnprovedClientUndo, retentionOvertaken } = require('./scripts/ci/publisher-job-identity.mjs');
+          const { publisherJobKey, endedForNewerPublication, rehearsedClientUndo, refuseUnprovedClientUndo, heldBeforeOrigin, retentionOvertaken } = require('./scripts/ci/publisher-job-identity.mjs');
           const [file, output] = process.argv.slice(2);
           const payload = JSON.parse(fs.readFileSync(file, 'utf8'));
           const publisherJob = (entry, key) => publisherJobKey(entry?.name) === key || entry?.name === key || entry?.name === `production / ${key}`;
@@ -1187,7 +1187,7 @@ jobs:
               productionNeverStarted(entry)));
           const superseded =
             (jobs.length === 0 && payload.jobs.every(inconclusive)) || cancelledBeforeOrigin || cancelledBeforeTransaction ||
-            noPublishNeeded || failedBeforeTransaction || rehearsedClientUndo(payload.jobs, process.env.SOURCE_CONCLUSION) || endedForNewerPublication(payload.jobs, process.env.SOURCE_CONCLUSION) || retentionOvertaken(payload.jobs, process.env.SOURCE_CONCLUSION);
+            noPublishNeeded || failedBeforeTransaction || rehearsedClientUndo(payload.jobs, process.env.SOURCE_CONCLUSION) || endedForNewerPublication(payload.jobs, process.env.SOURCE_CONCLUSION) || heldBeforeOrigin(payload.jobs, process.env.SOURCE_CONCLUSION) || retentionOvertaken(payload.jobs, process.env.SOURCE_CONCLUSION);
           if (superseded) {
             console.log(
               'Nothing reached the origin (the publisher was superseded, had nothing to publish, or failed before production); ' +

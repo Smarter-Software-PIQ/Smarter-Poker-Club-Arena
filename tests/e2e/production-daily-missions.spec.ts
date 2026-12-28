@@ -2068,14 +2068,15 @@ test.describe('production Daily Missions certification', () => {
           { p_cycle_date: cycleDate, p_limit: 5000 },
           true
         );
-        expect(Number(inserted)).toBe(1);
-        const replayedInsert = await callServiceRpc<number>(
+        // Every player due an alert is counted, so another run's player can be in either number.
+        // Once each for this player is what the rows below prove.
+        expect(Number(inserted)).toBeGreaterThanOrEqual(1);
+        await callServiceRpc<number>(
           environment,
           'enqueue_daily_mission_reset_notifications',
           { p_cycle_date: cycleDate, p_limit: 5000 },
           true
         );
-        expect(Number(replayedInsert)).toBe(0);
 
         const notifications = await serviceRows<{
           id: string;

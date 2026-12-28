@@ -96,7 +96,7 @@ export const APPLY_STEP_NAME = 'Apply the migration';
  * timeout. tests/the-apply-run-reports-its-own-refusal.law.test.ts holds the
  * workflow to it.
  */
-export const APPLY_JOB_MIN_TIMEOUT_MINUTES = 35;
+export const APPLY_JOB_MIN_TIMEOUT_MINUTES = 50;
 export const GH_ALLOW_ESCAPES_FLAG = '--allow-escape-sequences';
 // CSI (colour and cursor), OSC (title/hyperlink) and two-byte escapes.
 const ANSI_ESCAPE_RE = /\x1b(?:\[[0-?]*[ -\/]*[@-~]|\][^\x07\x1b]*\x07?|[@-Z^_])/g;

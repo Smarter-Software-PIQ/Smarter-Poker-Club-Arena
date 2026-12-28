@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -291,6 +292,66 @@ class StorageBackupTest(unittest.TestCase):
             self.backup(floor_bytes=10 ** 18)
         self.assertFalse((self.target_dir / 'index.json').exists())
         self.assertEqual(list(self.target_dir.rglob('*.gpg')), [])
+
+    def grow(self, films=6):
+        """One bucket far larger than all the others together (academy-films, 2026-12-27)."""
+        for i in range(films):
+            self.store.put('academy-films', f'film-{i}.mp4', bytes([i]) * 4000, 'video/mp4')
+        self.store.put('social-media', 'clip.mp4', b'a player clip' * 400, 'video/mp4')
+
+    def restorable(self):
+        manifest, _ = sb.load_manifests(self.target_dir, str(self.gnupg), None, None)
+        return {(o['bucket'], o['name']) for o in manifest['objects']}
+
+    def test_nothing_is_fetched_while_an_earlier_group_still_fills_the_disk(self):
+        self.grow()
+        held = []
+        gets = self.store.gets
+
+        class Slow(sb.LocalTarget):
+            def ship(self, stage):
+                before = len(gets)
+                time.sleep(0.15)  # the 2026-12-27 transfer took an hour and the downloads went on
+                held.append(sum(p.stat().st_size for p in stage.rglob('*.gpg')))
+                if len(gets) != before:
+                    raise AssertionError('objects were fetched during a transfer')
+                super().ship(stage)
+
+        self.target = Slow(self.target_dir)
+        s = self.backup(batch_bytes=8000)
+        self.assertEqual((s['copied'], s['left'], s['failed']), (10, 0, 0))
+        self.assertGreaterEqual(len(held), 4)
+        self.assertLess(max(held), 12000)
+
+    def test_a_bucket_that_grew_overnight_waits_behind_the_others(self):
+        self.grow()
+        order = [o['bucket'] for g in sb.in_groups(self.store.listing(), 8000) for o in g]
+        self.assertEqual(order[-6:], ['academy-films'] * 6)
+        self.assertEqual(sum(len(g) for g in sb.in_groups(self.store.listing(), 1)), 10, 'one too large goes alone')
+
+    def test_a_run_out_of_time_or_room_still_names_what_it_copied(self):
+        self.grow()
+        with unittest.mock.patch.object(sb.time, 'monotonic', side_effect=[0.0, 1.0, 11.0]):
+            s = self.backup(batch_bytes=6000, max_seconds=10)
+        self.assertGreater(s['left'], 0)
+        self.assertEqual(s['copied'] + s['left'], 10)
+        self.assertEqual(len(self.restorable()), s['copied'])
+        self.assertFalse((self.target_dir / 'last-success').exists(), 'an unfinished copy is not a success')
+
+        class Full(sb.LocalTarget):
+            room = 2
+
+            def free_bytes(self):
+                self.room -= 1
+                return 10 ** 9 if self.room >= 0 else 0
+
+        self.target = Full(self.target_dir)
+        with self.assertRaisesRegex(RuntimeError, 'floor'):
+            self.backup(batch_bytes=6000, floor_bytes=1)
+        self.assertGreater(len(self.restorable()), s['copied'])
+        self.assertIn(('bankroll-private', 'user-1/receipts/r1.jpg'), self.restorable())
+        self.target = sb.LocalTarget(self.target_dir)
+        self.assertEqual(self.backup()['in_manifest'], 10)
 
     def test_the_ssh_target_is_pinned_to_its_directory_and_fails_closed(self):
         with self.assertRaises(ValueError):
