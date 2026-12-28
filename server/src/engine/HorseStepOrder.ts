@@ -136,6 +136,8 @@ export const MAY_FOLLOW_A_READ_PRICE: Readonly<Partial<Record<HorseDecisionStep,
       "OPEN, the raise only: a call is returned as given (omahaLateFlattenedCallIsPriced is off), but a raise that is not the nuts may end in a FOLD. PLO4/PLO5 cash tables price it on this bettor's record (raiseVerdictOf: his bet rate and his fold rate). Outside that scope the fold may come from omahaFacingBetEvCount (see omaha_facing_bet_ev), then from the out-of-position turn verdict (cards and price), then from a fixed price of a third of the pot: the last two read nobody. [read: its whole body, the priced rule and both fallbacks]",
     omaha_strong_hand_slowplay_mix:
       'CANNOT: it returns unless the standing decision is a bet, a raise or an all-in, and its changes are slowplay_call and slowplay_check. [read: its whole body]',
+    holdem_tournament_hu_open_not_raised_small:
+      "OPEN, the raise only; its option is off: heads-up, first in, it turns the Horse's own small raise into the all-in, a limp or a FOLD by the tournament value, and reads nobody (by design). Every other answer is handed back, and a read-priced rule that changed the answer leaves a call, a fold, a check or an all-in, never a small raise, so it cannot undo one of theirs. [read: holdemHeadsUpOpenNotRaisedSmallScope, holdemHeadsUpOpenGivesWay and the call site]",
     vpip_floor_by_limp:
       'CANNOT: it is inside decidePreflopV7Glue, the preflop exit, which returns before any read-priced rule runs. [read: its call site]',
   });
@@ -188,7 +190,7 @@ export const LATER_WAGER_STAGES: Readonly<Record<string, string>> = Object.freez
 /**
  * RULES OF THE SAME NODE THAT RUN IN NEITHER WRAPPER, or under a step name computed at run time (gate3, 2026-12-28): found by
  * reading the chain between full_pot_near_pot_wager and the first wager stage. A search for step names cannot find such a
- * rule, so this list is not complete by construction; the law only holds that the ones found stay called where they are.
+ * rule, so this list is not complete by construction (known and NOT listed: the tournament utility arbiter, graph node tournament_utility, which replaces the standing answer directly; what its equity evidence holds of the player has not been read); the law only holds that the ones found stay called where they are.
  */
 export const LATER_UNWRAPPED_RULES: Readonly<Record<string, string>> = Object.freeze({
   plo6RiverNutDiscipline:
@@ -204,5 +206,5 @@ export const LATER_UNWRAPPED_RULES: Readonly<Record<string, string>> = Object.fr
  * this question. Its number is a ceiling: it may fall and never rise (LATER_RULES_UNEXAMINED_CEILING).
  */
 export const LATER_RULE_VERDICT =
-  /^(?:KEPT: |UNEXAMINED, (?:LIVE|OFF): |(?:CANNOT|BY ORDER|CANNOT undo it|READS HIM|STANDS|OPEN|OPEN in part, live|OPEN, the raise only): .*\[read: [^\]]+\]$)/s;
+  /^(?:KEPT: |UNEXAMINED, (?:LIVE|OFF): |(?:CANNOT|BY ORDER|CANNOT undo it|READS HIM|STANDS|OPEN|OPEN in part, live|OPEN, the raise only(?:; its option is off)?): .*\[read: [^\]]+\]$)/s;
 export const LATER_RULES_UNEXAMINED_CEILING = 17;

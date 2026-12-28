@@ -194,6 +194,7 @@ describe('the live counter sees the wager stages (gate3, 2026-12-28)', () => {
 /** Receipts that carry their own name: the listed rule they speak for, or why no read-priced rule can stand before them. */
 const RECEIPT_SPEAKS_FOR: Readonly<Record<string, string>> = {
   holdemTournamentAllInCallIsPriced: 'holdem_all_in_call',
+  holdem_tournament_hu_open_not_raised_small_fold: 'holdem_tournament_hu_open_not_raised_small',
   omaha_people_prior_changed: 'omaha_facing_bet_ev',
   omaha_river_non_nut_raise_fold_restored: 'omahaRiverNutRaiseOnly',
   v58_plo6_river_nuts: 'plo6RiverNutDiscipline',

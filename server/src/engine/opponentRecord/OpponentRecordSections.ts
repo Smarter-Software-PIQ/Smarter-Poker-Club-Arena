@@ -234,6 +234,12 @@ export function applyRecordHand(
   return true;
 }
 
+/** Lifetime hands of him these sections hold in their game, over every situation (each hand is filed in exactly one). */
+export function recordSectionsHandsFiled(s: OpponentRecordSections): number {
+  const at = RECORD_FIELDS.indexOf('hands');
+  return Object.values(s.ctx).reduce((n, sec) => n + (sec?.life[at] ?? 0), 0);
+}
+
 export function validRecordSections(x: unknown): x is OpponentRecordSections {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
   const s = x as OpponentRecordSections;
