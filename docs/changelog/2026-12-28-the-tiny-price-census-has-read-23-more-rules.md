@@ -4,4 +4,4 @@ No play change. The law `everyFoldOfACallKnowsTheTinyBetLine` lists every rule t
 rules it held as "not reviewed", 23 now have a class with a check of the source: 14 hold no fold at all, 3 ask a bet of
 0.6 of the pot or more, and 6 price the call itself (a new class: such a rule folds a token call only when its own
 estimate is under or near the price). The closing raise is also priced on its weakest known hands, so that a refit of
-its range that could fold a token call lands red. The frozen list of unread steps goes from 46 to 36.
+its range that could fold a token call lands red. 36 named steps are still unread (46 before).
