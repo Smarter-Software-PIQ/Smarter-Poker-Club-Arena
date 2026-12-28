@@ -360,6 +360,28 @@ class StorageBackupTest(unittest.TestCase):
         self.target = sb.LocalTarget(self.target_dir)
         self.assertEqual(self.backup()['in_manifest'], 10)
 
+    def test_the_room_left_is_judged_by_what_was_added(self):
+        now = sb.dt.datetime(2026, 12, 28, 14, tzinfo=sb.dt.timezone.utc)
+        gib = 1024 ** 3
+        row = lambda days, size, bucket='images': {  # noqa: E731
+            'bucket': bucket, 'size': size, 'updated_at': (now - sb.dt.timedelta(days=days)).isoformat()}
+        read = lambda listing, free: sb.space_reading(listing, free * gib, now=now)  # noqa: E731
+        films = row(1, 170_540_000_000, 'academy-films')
+        usual = [row(d, gib) for d in range(1, 90)]
+        # December 28 as read: 90 GiB free after the films arrived.
+        got = read([films, *usual], 90)
+        self.assertEqual((got['level'], got['room_bytes'], got['biggest_bucket']),
+                         ('critical', 50 * gib, 'academy-films'))
+        # December 26: about 1 GiB a day, 248 GiB free.
+        self.assertEqual(read(usual, 248)['level'], 'ok')
+        # At the usual pace the warning comes about a month before the floor.
+        self.assertEqual([read(usual, 40 + n)['level'] for n in (31, 29, 8, 6)],
+                         ['ok', 'warning', 'warning', 'critical'])
+        # Under the floor there is no room, never a negative one.
+        self.assertEqual((read(usual, 12)['room_bytes'], read(usual, 12)['level']), (0, 'critical'))
+        with self.assertRaises(RuntimeError):
+            read([], 248)
+
     def test_the_ssh_target_is_pinned_to_its_directory_and_fails_closed(self):
         with self.assertRaises(ValueError):
             sb.SshTarget('192.0.2.1', '/k', '/kh', '/var/lib/club-arena-standby')

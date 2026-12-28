@@ -90,9 +90,27 @@ was refused or a blob is missing.
 
 ## Retention and cost
 
-Every version is kept. At about 9 GB plus churn the 194 GB free on the Backup
-host lasts a long time; when the host's free space nears the 40 GiB floor the
-copy refuses (red run) rather than crowd the certification. Pruning old
-versions is then a deliberate act. A Hetzner Storage Box would give a second
-failure domain; the Backup host has no provider backup (see the restore
-readiness doc for the owner steps).
+Every version is kept and nothing is pruned. Pruning is a deliberate act, never
+a way to make room for a new bucket.
+
+**Room (read 2026-12-28).** The host held steady at 257 to 247 GiB free from
+December 13 to 26, losing about 1 GiB a day to everything on it. `academy-films`
+added 170.5 GB on December 27 and 28 and took it to 90 GiB: 50 GiB above the
+40 GiB floor.
+
+- At the floor this copy refuses (red run) and new uploads have no second copy.
+  Small buckets are copied first, so the bucket that grew is what waits.
+- The database is not affected. Its backups are Supabase's own (PITR) and are
+  not on this host; the host holds only a structure copy for certification.
+- Under 12 GiB the engine certification refuses (`backup_disk_low`), which stops
+  engine updates. The floor keeps this copy from causing that.
+
+**Who is told.** Every nightly run compares the room above the floor with what
+Storage added: less than the last 30 days brought opens one GitHub issue
+labelled `backup-space` as a warning, less than the last 7 days brought makes it
+critical, and the first reading with enough room closes it
+(`scripts/ci/backup-space-alarm.mjs`).
+
+**When it fires.** More space is the answer: a larger disk or a Hetzner Storage
+Box, which would also give a second failure domain. The Backup host has no
+provider backup (see the restore readiness doc for the owner steps).
