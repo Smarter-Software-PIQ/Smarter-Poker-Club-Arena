@@ -1545,8 +1545,8 @@ export function automatedRegistrationIsPermitted(
  * Returns the number of registered entrants the field SHOULD have right now.
  * The caller tops up toward it and never removes anybody.
  */
-/** Owner November 1: regular events build from an hour ahead; free entries start hours ahead. */
-export const MTT_PRESTART_RAMP_MS = 60 * 60 * 1000;
+/** Owner December 27, 2026: paid scheduled MTTs begin random direct buy-ins 8 hours ahead; free entries 24 hours ahead. */
+export const MTT_PRESTART_RAMP_MS = 8 * 60 * 60 * 1000;
 export const MTT_FREEROLL_PRESTART_RAMP_MS = 24 * 60 * 60 * 1000;
 export const MTT_PRESTART_MAX_HORSES = 48;
 
@@ -2289,6 +2289,8 @@ export function mttPrestartHorseTarget(opts: {
   variant: string;
   /** Entrants already registered. Bounds how far one tick may jump. */
   currentPlayers?: number;
+  /** Entrants who qualified via satellite (non-direct buy-ins). Direct buy-in ramp builds independently so satellite-heavy fields still receive direct horse buy-ins. */
+  satelliteQualifiers?: number;
   /**
    * `tournaments.guaranteed_prize`. When set, the field goal is whatever it
    * takes to COVER it - see the note below.
@@ -2327,6 +2329,8 @@ export function mttPrestartHorseTarget(opts: {
 
   // Regular opening fields stay small; guarantees fund the complete late-entry plan.
   // Free entries build earlier. Both callers share one stable event identity.
+  const sat = Math.max(0, Math.min(current, Math.floor(Number(opts.satelliteQualifiers) || 0)));
+  const currentDirect = current - sat;
   const field = mttPlannedField(
     Math.max(0, Number(opts.guaranteedPrize) || 0),
     Math.max(0, Number(opts.buyInPrizeShare) || 0),
@@ -2341,9 +2345,13 @@ export function mttPrestartHorseTarget(opts: {
       : normalGoal;
   const elapsed = Math.min(1, (windowMs - msUntilStart) / (windowMs - MTT_PRESTART_TICK_MS));
   const onCurve = mttPrestartArrivalTarget(opts.tournamentId, fieldGoal, elapsed, opts.isFree);
-  if (onCurve <= current) return 0;
-  // An hour (or several free-entry hours) leaves ample time for bounded, small arrivals.
-  return Math.min(onCurve, current + MTT_PRESTART_MAX_STEP);
+  if (onCurve <= currentDirect) return 0;
+  // Build direct buy-ins alongside any satellite qualifiers while still
+  // respecting finite capacity (maxPlayers - 1) so the ramp never starts an event early.
+  const nextDirect = Math.min(onCurve, currentDirect + MTT_PRESTART_MAX_STEP);
+  const rawTarget = sat + nextDirect;
+  const cappedTarget = seats === null ? rawTarget : Math.min(seats - 1, rawTarget);
+  return cappedTarget > current ? cappedTarget : 0;
 }
 
 function horsesForSeatHeldGame(maxPlayers: number): { horses: number; isSim: boolean } {
@@ -7975,6 +7983,23 @@ export class TournamentRecurringService {
     return until !== undefined && until > nowMs;
   }
 
+  private async countSatelliteQualifiers(tournamentId: string): Promise<number> {
+    try {
+      const q = supabase
+        .from('tournament_players')
+        .select('id', { count: 'exact', head: true })
+        .eq('tournament_id', tournamentId);
+      if (typeof q.in !== 'function' || typeof q.or !== 'function') return 0;
+      const { count, error } = await q
+        .in('status', ['registered', 'playing'])
+        .or('is_satellite_qualifier.eq.true,source_satellite_id.not.is.null');
+      if (error || typeof count !== 'number' || !Number.isFinite(count) || count < 0) return 0;
+      return Math.floor(count);
+    } catch {
+      return 0;
+    }
+  }
+
   private async registerHorses(
     tournamentId: string,
     count: number,
@@ -8107,6 +8132,8 @@ export class TournamentRecurringService {
         // Discovery can still be completing the transition after the gun.
         // Its existing past-start and late-entry paths retain that decision.
         if (startMs > now) {
+          const satelliteQualifiers =
+            current > 0 ? await this.countSatelliteQualifiers(tournamentId) : 0;
           const target = mttPrestartHorseTarget({
             tournamentId,
             isFree: mttIsFreeEntry(entryEvent),
@@ -8115,6 +8142,7 @@ export class TournamentRecurringService {
             format_contract: entryEvent.format_contract,
             variant: entryEvent.variant,
             currentPlayers: current,
+            satelliteQualifiers,
             guaranteedPrize: Number(entryEvent.guaranteed_prize),
             prizePool: Number(entryEvent.prize_pool),
             buyInPrizeShare: mttGuaranteeEntryAmount(entryEvent),

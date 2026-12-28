@@ -1365,3 +1365,23 @@
     font-size: 12px;
   }
 }
+
+/* Matte Silver adds its outline separately from the border. Keep the rim
+   on the actual player, offer or readout inside these sections. */
+.arena-workspace.arena-workspace .members-console,
+.arena-workspace.arena-workspace .members-list,
+.arena-workspace.arena-workspace .members-live-now,
+.arena-workspace.arena-workspace .arena-case:has(> .arena-case),
+.arena-workspace.arena-workspace .arena-case:has(> .promo-grid),
+.arena-workspace.arena-workspace .arena-case:has(> .promo-card),
+.arena-workspace.arena-workspace .arena-case:has(> .arena-ledger-row),
+.arena-workspace.arena-workspace .arena-case:has(> .arena-meter-grid) {
+  border: 0;
+  border-image: none;
+  outline: none;
+  box-shadow: none;
+}
+.arena-workspace.arena-workspace .arena-case:focus-visible {
+  outline: 2px solid #86daff;
+  outline-offset: 2px;
+}

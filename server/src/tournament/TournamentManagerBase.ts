@@ -236,7 +236,7 @@ import {
   type StageFirstLevel,
   type StageRpcOutcome,
 } from './multiDayStages.js';
-import { horseAddOnRateFor, horseTakesAddOn } from '../services/FreeBuy.js';
+import { horseAddOnRateFor, horsesTakingAddOn } from '../services/FreeBuy.js';
 import {
   peekTournamentBrainContext,
   refreshTournamentBrainContextAfterClockCommit,
@@ -15861,8 +15861,10 @@ export abstract class TournamentManagerBase {
          happening in exactly the big fields where they matter. This method has
          a deploy-gate pin precisely because it has silently died three times
          before. */
+      // Read over the whole field, buyers included: the 80% is a share of every
+      // horse still in, not of the ones an earlier pass had not reached.
       const horseRead = await selectInChunks<{ id: string }>(
-        candidates,
+        rows.map((r: { user_id: string }) => r.user_id),
         (batch) => supabase.from('profiles').select('id').in('id', batch).eq('is_horse', true),
         `Tournament.addOnHorses(${this.tournamentId.slice(0, 8)})`
       );
@@ -15872,14 +15874,25 @@ export abstract class TournamentManagerBase {
         return;
       }
       // Owner, December 26, 2026, verbatim: "CHANGE IT SO ONLY 80% OF THE HORSES
-      // AT RANDOM TAKE THE ADD ON." A stable draw per horse and event picks them
-      // (FreeBuy.ts); the rest are never offered. Midway Free Buys keep the
+      // AT RANDOM TAKE THE ADD ON." The field is ranked by a stable random draw
+      // and its first 80% may buy (FreeBuy.ts); the rest are never offered. Midway Free Buys keep the
       // owner's November 4 rate of 90%. The purchase RPC refuses a seatless or
       // unfunded horse before any chip moves.
       const addOnRate = horseAddOnRateFor(this.tournamentCache);
-      const eligibleHorseRows = horseRead.rows.filter((horse) =>
-        horseTakesAddOn(horse.id, this.tournamentId, addOnRate)
+      const alreadyTook = new Set(
+        rows
+          .filter((r: { add_on?: boolean | null }) => r.add_on)
+          .map((r: { user_id: string }) => r.user_id)
       );
+      const canBuyNow = new Set(candidates);
+      const eligibleHorseRows = horsesTakingAddOn(
+        horseRead.rows.map((horse) => horse.id),
+        this.tournamentId,
+        addOnRate,
+        alreadyTook
+      )
+        .filter((id) => canBuyNow.has(id))
+        .map((id) => ({ id }));
       // The same final minute serves every player. A historical long Free Buy
       // window is recoverable, but never authorizes an early purchase.
       if (!this.addOnBreakHoldsTheField(Date.now())) return;

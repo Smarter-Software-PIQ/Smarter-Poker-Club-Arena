@@ -2,13 +2,63 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   settleStrandedHeadsUpClub,
+  rematchRoles,
   certificationConfig,
   inSitAndGoWindow,
   verdict,
   HEADS_UP_CERT_CLUB_NAME_PREFIX,
 } from '../../scripts/ci/certify-heads-up-rematch.mjs';
 
+import { settleRabbitHuntClub } from '../../scripts/ci/certify-rabbit-hunt.mjs';
+
 describe('heads-up rematch live certification', () => {
+  it('uses the unpaid browser regardless of the deal and rejects ambiguous outcomes', () => {
+    const seats = { a: 7, b: 7 };
+    expect(rematchRoles(seats, { a: 8.9, b: 7 }, 190)).toEqual({ loser: 'b', winner: 'a' });
+    expect(rematchRoles(seats, { a: 7, b: 8.9 }, 190)).toEqual({ loser: 'a', winner: 'b' });
+    expect(() => rematchRoles(seats, seats, 190)).toThrow();
+    expect(() => rematchRoles(seats, { a: 7.95, b: 7.95 }, 190)).toThrow();
+  });
+
+  it.each([
+    ['CANCELLATION_BARRIER_BUSY', 1, 2, true],
+    ['CANCELLATION_BARRIER_BUSY', 6, 7, true],
+    ['CANCELLATION_BARRIER_BUSY', 20, 16, false],
+    ['OTHER', 1, 1, false],
+  ] as const)(
+    'bounds retirement retries for %s after %i refusals',
+    async (error, refusals, attempts, settled) => {
+      const calls: string[] = [];
+      let retirements = 0;
+      const outcome = await settleRabbitHuntClub({
+        c: {
+          svc: async (url: string) =>
+            url.startsWith('club_members?') ? [{ user_id: 'a', chip_balance: 7 }] : [],
+          sessionFor: async () => ({ userId: 'owner' }),
+          rpc: async (_: string, name: string) => {
+            calls.push(name);
+            return { body: { success: true } };
+          },
+          svcRpc: async (name: string) => {
+            expect(name).toBe('fn_ca_retire_heads_up_fixture');
+            return ++retirements > refusals ? { success: true } : { success: false, error };
+          },
+        },
+        ownerEmail: 'owner@example.test',
+        clubId: 'club',
+        clubName: 'Cert HU 12345678',
+        memberIds: ['a'],
+        tableIds: [],
+        note: () => {},
+        sleep: async () => {},
+        retireHeadsUpFixture: true,
+      });
+      expect(outcome.settled).toBe(settled);
+      expect(retirements).toBe(attempts);
+      expect(calls).toEqual(['fn_club_wallet_claim_back']);
+    }
+  );
+
   it('runs only while Sit & Go entries are open (closed 03:00-06:00 Chicago)', () => {
     expect(inSitAndGoWindow(new Date('2026-11-09T08:59:00Z'))).toBe(true); // 02:59 CST
     expect(inSitAndGoWindow(new Date('2026-11-09T09:00:00Z'))).toBe(false); // 03:00 CST
