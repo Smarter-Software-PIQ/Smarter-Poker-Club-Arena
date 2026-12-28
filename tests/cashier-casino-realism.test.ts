@@ -34,7 +34,9 @@ describe('cashier navigation and ledger controls stay operational', () => {
     expect(PAGE).toContain('aria-busy={!roleResolved}');
     expect(PAGE).toContain("['ArrowRight', 'ArrowLeft', 'Home', 'End']");
     expect(PAGE).toContain('aria-selected={tab === key}');
-    expect(PAGE).toContain('tabIndex={tab === key ? 0 : -1}');
+    expect(PAGE).toContain(
+      "tabIndex={tab === key || (tab === 'wallets' && key === visibleTabs[0][0]) ? 0 : -1}"
+    );
   });
 
   it('loads ledger pages with a truthful sentinel row', () => {
