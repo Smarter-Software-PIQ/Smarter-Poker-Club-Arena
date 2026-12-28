@@ -85,7 +85,8 @@ describe('the opening field gives way to the seats already won', () => {
       [engine, 'const rampTarget = mttPrestartHorseTarget({', 'tournament'],
       [service, 'const target = mttPrestartHorseTarget({', 'entryEvent'],
     ] as const) {
-      const args = source.slice(source.indexOf(call)).slice(0, 2500);
+      const from = source.slice(source.indexOf(call));
+      const args = from.slice(0, from.search(/\n\s*\}\);/));
       expect(source.split('= mttPrestartHorseTarget({')).toHaveLength(2);
       expect(args).toContain(`guaranteedBounty: isGuaranteedBountyMtt({ ...${flagsOf} })`);
     }
