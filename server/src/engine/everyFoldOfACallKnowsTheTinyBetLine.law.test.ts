@@ -91,7 +91,7 @@ const WAGER_STAGES: Record<string, [Class, string]> = {
   holdem_premium_aggression: ['open', OPEN],
   omaha_big_bet_call_fold: [
     'token-line',
-    'omahaBigBetCallFoldCells reads tokenCallIsATokenOfPotAndStack on the call the Horse can make before any of its cells (since 2026-12-28)',
+    'omahaBigBetCallFoldCells reads tokenCallIsATokenOfPotAndStack on the call the Horse can make, against one opponent, before any of its cells (since 2026-12-28)',
   ],
   omaha_draw_rules: ['open', OPEN],
   omaha_late_flattened_call_priced: ['open', OPEN],
@@ -439,7 +439,7 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
       const inside = body.slice(body.indexOf('{'));
       expect([stage, cellsOf(inside)]).toEqual([stage, [...cells].sort()]);
       const line = inside.search(
-        /if \(\s*isCall &&\s*tokenCallIsATokenOfPotAndStack\(\s*pairedBoardCallablePrice\([^;]*?\)\s*\)\s*return decision;/
+        /if \(\s*isCall &&\s*\(gs\.players \?\? \[\]\)\.filter\(\(p\) => p\.seat !== player\.seat && !p\.is_folded\)\.length === 1 &&\s*tokenCallIsATokenOfPotAndStack\(\s*pairedBoardCallablePrice\([^;]*?\)\s*\)\s*return decision;/
       );
       expect([stage, line > 0]).toEqual([stage, true]);
       for (const cell of cells)

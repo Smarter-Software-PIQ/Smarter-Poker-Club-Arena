@@ -68,6 +68,14 @@ describe('a big-bet cell leaves a call at a tiny price to the brain', () => {
     120_000
   );
 
+  it('with a second opponent still in the cell folds the same tiny price as before', () => {
+    const s = spot();
+    const folded = s.st.gs.players.find((p) => p.is_folded)!;
+    folded.is_folded = false;
+    folded.is_all_in = true;
+    expect(run(s, true).actions).toEqual({ fold: SEEDS.length });
+  }, 120_000);
+
   it('the same bet at a price of 0.15 or more is folded by the cell as before', () => {
     // 80 big blinds behind in place of 41.8: the call costs a fifth of the final pot
     const s = spot(20);
