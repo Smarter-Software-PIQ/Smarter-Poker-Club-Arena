@@ -1,4 +1,5 @@
 -- @live-proof: (SELECT count(*) = 2 FROM pg_catalog.pg_index WHERE indexrelid IN (to_regclass('public.idx_ca_completed_archive_club'), to_regclass('public.idx_ca_completed_archive_union')) AND indisvalid AND indisready AND indislive) AND position('CROSS JOIN LATERAL' IN pg_get_functiondef('public.fn_ca_tournament_archive_page(text)'::regprocedure)) > 0
+-- @nullable: tournaments.union_id
 -- @large-table-index-ok: two disjoint partial indexes over about one million completed tournaments. Concurrent builds, no seat or balance writes.
 -- Standalone accounts repeatedly hit 57014 on phones and desktops. A global
 -- ended_at scan had to discard up to a million inaccessible rows before it
