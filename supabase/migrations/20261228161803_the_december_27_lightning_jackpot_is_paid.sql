@@ -44,7 +44,23 @@ BEGIN
    WHERE id = c_claim AND kind = 'bbj_payout' AND resolved_at IS NULL
      AND table_id = '019b8da5-b177-4c10-94ec-49830d76d46c' AND hand_number = 63629027
      FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'the claim is not open: read the hand again'; END IF;
+  IF NOT FOUND THEN
+    -- The engine that carries #14890 asked first and paid it: nothing is owed.
+    IF (SELECT count(*) || ':' || sum(x.amount)::numeric(12,2) FROM public.bbj_payout_recipients x
+          JOIN public.bbj_payouts p ON p.id = x.payout_id
+         WHERE p.table_id = '019b8da5-b177-4c10-94ec-49830d76d46c' AND p.hand_number = 63629027)
+         IS DISTINCT FROM '6:700.00' THEN
+      RAISE EXCEPTION 'the claim is closed and the six players are not paid: read the hand again';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.ca_drift_incidents
+                WHERE id = '80319638-3999-4141-bacc-8440f5df98f5' AND resolved_at IS NULL) THEN
+      PERFORM public.fn_ca_incident_action('80319638-3999-4141-bacc-8440f5df98f5', 'resolve',
+        'The engine paid the 700.00 mini jackpot of hand 63629027 to its six players.', NULL,
+        'The retry asked who sat at the host table now instead of using the claim, and gave up after 25 tries. Fixed by #14888 and #14890.',
+        c_ref);
+    END IF;
+    RETURN;
+  END IF;
   IF (SELECT pool_id FROM public.bbj_contributions WHERE table_id = c.table_id AND hand_number = c.hand_number)
        IS DISTINCT FROM c_pool THEN
     RAISE EXCEPTION 'the hand did not bank its drop into the pool that was read';
