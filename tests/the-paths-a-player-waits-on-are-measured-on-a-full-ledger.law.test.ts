@@ -119,6 +119,127 @@ describe('the answer', () => {
   });
 });
 
+/**
+ * A MIGRATION WHOSE GUARD READS LIVE ROWS (2026-12-28, #14858). The copy holds production's schema and no rows, so a
+ * call that lifts the hold of one named row refuses there by design. The two required rehearsals read the file's own
+ * `@rehearsal-schema-only-exempt` line; this check did not, and stayed "could not tell" for a file that can change no
+ * path. It reads the line now, and for less: what was not installed was not measured, so a file that brings code of
+ * its own is still "could not tell".
+ */
+describe('a migration that needs a live row', () => {
+  const LINE =
+    '-- @rehearsal-schema-only-exempt: lifts one live row by name and refuses without it\n';
+  const CALLS =
+    "BEGIN;\n-- one attempt\nSET LOCAL lock_timeout = '3s';\n" +
+    "SELECT public.fn_lift('one', ARRAY['20261125234502_a'], '20261227225832_b');\n" +
+    "SELECT public.fn_allow('one', 'shadow', '20261227225832_b');\nCOMMIT;\n";
+  const read_ = (sql: string) => {
+    const run = spawnSync(
+      'python3',
+      [
+        '-B',
+        '-c',
+        'import json, sys; sys.path.insert(0, sys.argv[1]); import measure; print(json.dumps(measure.needs_live_rows(sys.stdin.read())))',
+        join(ROOT, DIR),
+      ],
+      { input: sql, encoding: 'utf8' }
+    );
+    expect(run.status, run.stderr).toBe(0);
+    return JSON.parse(run.stdout) as string | null;
+  };
+  const refused = {
+    file: 'lift.sql',
+    pages: 0,
+    rows: 0,
+    ms: 1,
+    functions: {},
+    error: 'ERROR:  option one is not registered',
+    timeout: false,
+    production: { cost: 0, worst: [0, ''], functions: {}, unknown: [] as string[] },
+  };
+  const judge = (install: object) => {
+    const dir = mkdtempSync(join(tmpdir(), 'full-ledger-'));
+    try {
+      const paths = JSON.stringify({ 'add-on': measured({ a: [1, 1] }) });
+      writeFileSync(join(dir, 'before.json'), paths);
+      writeFileSync(join(dir, 'after.json'), paths);
+      writeFileSync(join(dir, 'install.json'), JSON.stringify(install));
+      const files = ['before.json', 'after.json', 'install.json'].map((x) => join(dir, x));
+      const run = spawnSync('python3', ['-B', join(ROOT, DIR, 'measure.py'), 'compare', ...files], {
+        encoding: 'utf8',
+      });
+      return { code: run.status, says: run.stdout };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('the line counts for a file of calls alone, and is read as the required rehearsals read it', async () => {
+    const { rehearsalSchemaOnlyExemptReason } =
+      await import('../scripts/ci/window-queue-rehearsal.mjs');
+    expect(read_(LINE + CALLS)).toBe('lifts one live row by name and refuses without it');
+    for (const line of [
+      LINE,
+      '-- @rehearsal-schema-only-exempt: too short\n',
+      '--@Rehearsal-Schema-Only-Exempt:   spelled another way, with a reason  \n',
+      '-- rehearsal-schema-only-exempt: no at sign, so it declares nothing\n',
+      '',
+      `-- @rehearsal-schema-only-exempt: short\n${LINE}`,
+    ])
+      expect(read_(line + CALLS), line).toBe(rehearsalSchemaOnlyExemptReason(line + CALLS));
+  });
+
+  it('a file that brings anything of its own is not excused: nobody measured it', () => {
+    for (const own of [
+      "CREATE FUNCTION public.f() RETURNS integer LANGUAGE sql AS 'SELECT 1';",
+      'CREATE INDEX i ON public.chip_ledger (club_id);',
+      'DROP INDEX public.i;',
+      "UPDATE public.settings SET v = 'x';",
+      "DO $$ BEGIN RAISE EXCEPTION 'no'; END $$;",
+      'SELECT public.f((SELECT count(*) FROM public.chip_ledger));',
+      'SELECT count(*) FROM public.chip_ledger;',
+      "SELECT public.f('--'); DROP INDEX public.i; SELECT public.f('\n');",
+      "SELECT public.f('a;b'); /* */ DROP INDEX public.i;",
+    ])
+      expect(read_(LINE + CALLS + own), own).toBeNull();
+    expect(read_(`${LINE}BEGIN;\nCOMMIT;`)).toBeNull();
+    expect(read_(CALLS)).toBeNull();
+  });
+
+  it('declared, it is said to be not installed and does not stop the answer; undeclared, it is could not tell', () => {
+    const said = judge({ ...refused, needs_live_rows: 'lifts one live row by name' });
+    expect(said.code).toBe(0);
+    expect(said.says).toMatch(
+      /^NOT INSTALLED {3}install of lift\.sql.*option one is not registered$/m
+    );
+    expect(said.says).toContain("What those calls read on production's rows is NOT measured.");
+    const silent = judge(refused);
+    expect([silent.code, silent.says.split(':')[0]]).toEqual([3, 'COULD NOT TELL']);
+  });
+
+  it('the line never hides a slow install or one that ran out of time', () => {
+    const needs_live_rows = 'lifts one live row by name';
+    expect(judge({ ...refused, needs_live_rows, timeout: true }).code).toBe(1);
+    expect(
+      judge({
+        ...refused,
+        needs_live_rows,
+        production: { ...refused.production, cost: 99_000_000, worst: [99_000_000, 'Seq Scan'] },
+      }).code
+    ).toBe(1);
+    const unknown = { ...refused.production, unknown: ['chip_ledger'] };
+    expect(judge({ ...refused, needs_live_rows, production: unknown }).code).toBe(3);
+  });
+
+  it('install writes it down only for a file that did not install', () => {
+    const source = read(`${DIR}/measure.py`);
+    const install = source.slice(source.indexOf('def install('), source.indexOf('def sizes('));
+    expect(install.indexOf('needs_live_rows(')).toBeGreaterThan(
+      install.indexOf('if run.returncode:')
+    );
+  });
+});
+
 describe('the wiring', () => {
   const judge = jobs.ordinary.steps.find((s: any) => s.name === JUDGE);
 
