@@ -84,5 +84,13 @@
       },
       "b": {}
     }
-  ]
+  ],
+  "secondLookIsNotLive": {
+    "calls": {
+      "allInCallNearTheMoneyOfLastDecision": [
+        1,
+        "a read-only getter of the note this decision's own price just wrote (which band made the pay jump live), read only to choose which fold receipt to write; the call or fold is already decided"
+      ]
+    }
+  }
 }

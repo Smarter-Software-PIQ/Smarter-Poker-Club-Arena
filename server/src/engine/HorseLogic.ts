@@ -36830,7 +36830,7 @@ export class HorseLogic {
           }
           if (nearMoneyFactor !== null) {
             // never above the chip share: the option adds no call
-            nearMoneyChipCall = nashV2TightJammerCallProbability({
+            const chipCall = nashV2TightJammerCallProbability({
               hand: handCls,
               jammerBehind,
               callerKind: kind,
@@ -36839,7 +36839,11 @@ export class HorseLogic {
               bubble: 1,
               tightRead,
             }).probability;
-            return Math.min(adjusted.probability, nearMoneyChipCall);
+            nearMoneyChipCall = chipCall;
+            // the tables answer both or neither (the same cell at another factor): no chip share, no change
+            return adjusted.probability === null || chipCall === null
+              ? adjusted.probability
+              : Math.min(adjusted.probability, chipCall);
           }
           return adjusted.probability;
         }
@@ -36853,7 +36857,7 @@ export class HorseLogic {
         });
         if (nearMoneyFactor !== null) {
           // never above the chip share: the option adds no call
-          nearMoneyChipCall = nashV2CallProbability({
+          const chipCall = nashV2CallProbability({
             hand: handCls,
             jammerBehind,
             callerKind: kind,
@@ -36861,7 +36865,11 @@ export class HorseLogic {
             anteBB,
             bubble: 1,
           });
-          return Math.min(tableCall, nearMoneyChipCall);
+          nearMoneyChipCall = chipCall;
+          // the tables answer both or neither (the same cell at another factor): no chip share, no change
+          return tableCall === null || chipCall === null
+            ? tableCall
+            : Math.min(tableCall, chipCall);
         }
         return tableCall;
       })();

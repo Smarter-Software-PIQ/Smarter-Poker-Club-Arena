@@ -339,9 +339,13 @@ describe('8. a fold receipt is never a false claim', () => {
     enableBrainTelemetry();
     drainFires();
     const actions = decideSeeds(spec, SEEDS, { ...opts, telemetry: true });
-    return { actions, fired: drainFires().map((row) => row.feature as string) };
+    // one row per receipt name, carrying how many times it fired
+    const fired = new Map<string, number>();
+    for (const row of drainFires())
+      fired.set(row.feature as string, (fired.get(row.feature as string) ?? 0) + Number(row.fires));
+    return { actions, fired };
   };
-  const count = (xs: string[], key: string) => xs.filter((x) => x === key).length;
+  const count = (xs: Map<string, number>, key: string) => xs.get(key) ?? 0;
   const bands = [
     {
       name: 'the tested band',
