@@ -78,6 +78,7 @@ import {
   type RecordMode,
   type RecordSpeed,
   recordBetRowsForRead,
+  recordPfForRead,
   recordStyleForRead,
   type RecordStyleRead,
 } from '../engine/opponentRecord/OpponentRecordSections.js';
@@ -253,6 +254,29 @@ export const HUD_OMAHA_CONSUMERS: readonly string[] = [
   'omahaBetSizeReadsFoldElasticity',
   'omahaSeatRelativeAggressionIsPriced',
 ];
+/**
+ * OMAHA TOURNAMENT consumers of the lifetime HUD packet (2026-12-28, shared memory swarm, worker shm-store). While one
+ * of these options is active (on, shadow, on_shadow, or the active split trial) and the store is armed, a PLO4 / PLO5
+ * TOURNAMENT decision (heads-up Sit & Go, Spin, multi-table; preflop to river) carries its opponents' lifetime HUD
+ * packet: the by-size counters a tournament price needs (how often he bets when checked to and how big, his fold to
+ * a bet by size, the share of his shown bets that were strong). Until Dec 28 the packet reached Omaha in cash only
+ * (measured Dec 27: 0 of 45 Omaha tournament first decisions carried it). EMPTY: no reader is registered yet (the
+ * tournament price options are designed and not built); a reader adds its name here in its own change. While it is
+ * empty nothing is attached and every snapshot is byte-identical.
+ * OWED BY THE FIRST READER THAT ADDS ITS NAME (not proven here): the Omaha HUD readers that are ON in cash were
+ * written when a tournament decision could never hold a packet. With the packet present in tournaments, each of them
+ * must still answer "not a tournament" by its own test: the reader's change shows, by a replay of Omaha tournament
+ * hands with its own switch at shadow, that no decision moves.
+ */
+export const HUD_OMAHA_TOURNAMENT_CONSUMERS: readonly string[] = [];
+/**
+ * SIX-CARD OMAHA consumers of the one opponent record (2026-12-28). Its own list, apart from
+ * OPPONENT_RECORD_CONSUMERS, because the law theLifetimeStoreKeepsSixCardOmaha (item 4) says no decision is handed a
+ * six-card record, and that law is amended only by the lead's countersign. EMPTY, and pinned empty by
+ * aSixCardOmahaDecisionCarriesTheSharedRecord.law.test.ts until that law carries its amendment: while it is empty
+ * no PLO6 decision is handed anything, on any arming. A PLO6 reader adds its name here with the amendment.
+ */
+export const OPPONENT_RECORD_SIX_CARD_CONSUMERS: readonly string[] = [];
 export const HUD_CATCHUP_PAUSE_MS = 200;
 export const HUD_CATCHUP_SLOW_MS = 1_000;
 export const HUD_CATCHUP_MAX_PAUSE_MS = 10_000;
@@ -271,7 +295,23 @@ export type HudAlertName =
   | 'OpponentHudPersistFailing'
   | 'OpponentHudDrift'
   | 'OpponentHudSyncHeld'
-  | 'OpponentHudPlayerHudSaveFailing';
+  | 'OpponentHudPlayerHudSaveFailing'
+  | 'OpponentRecordNotDelivered'
+  | 'OpponentRecordSectionsNotKept';
+/** decisions of one game and format in one alert window before "none of them was handed the record" is an alert */
+export const MEMORY_DELIVERY_ALERT_MIN_DECISIONS = 30;
+/** player-hands applied in one alert window before "none of them was filed by situation" is an alert */
+export const RECORD_SECTIONS_ALERT_MIN_HANDS = 50;
+export type MemoryDeliveryMode = 'cash' | 'tournament';
+/** One game and format's count in a window: decisions asked, and how many were handed each packet. */
+export interface MemoryDeliveryCount {
+  asked: number;
+  record: number;
+  hud: number;
+  /** decisions asked while a consumer made the packet due on EVERY decision of this game and format */
+  recordDue: number;
+  hudDue: number;
+}
 /** load failures (timeouts and errors) in one alert window that raise OpponentHudLoadFailing */
 export const HUD_ALERT_LOAD_FAILURES = 5;
 export const HUD_ALERT_WINDOW_MS = 5 * 60_000;
@@ -591,6 +631,88 @@ export class OpponentHudStore {
   nlhTournamentConsumer(): boolean {
     return this.horseArmedState && this.nlhTournamentConsumerState;
   }
+  /** an Omaha tournament consumer (HUD_OMAHA_TOURNAMENT_CONSUMERS) is active */
+  private omahaTournamentConsumerState = false;
+  setOmahaTournamentConsumer(on: boolean): void {
+    this.omahaTournamentConsumerState = on === true;
+  }
+  /** True while armed and an Omaha tournament HUD consumer is active (PLO4/PLO5 tournaments, every street). */
+  omahaTournamentConsumer(): boolean {
+    return this.horseArmedState && this.omahaTournamentConsumerState;
+  }
+  /**
+   * a six-card Omaha record consumer (OPPONENT_RECORD_SIX_CARD_CONSUMERS) is active: a maintenance reason of its own
+   * (a PLO6 table keeps the store running and a PLO6 seat warms his other games). Never set by the other record
+   * consumers: a PLO6 decision is handed the record only through this.
+   */
+  private sixCardRecordState = false;
+  setSixCardRecordConsumer(on: boolean): void {
+    const next = on === true;
+    if (next === this.sixCardRecordState) return;
+    this.sixCardRecordState = next;
+    this.applyArming();
+  }
+  sixCardRecordOn(): boolean {
+    return this.sixCardRecordState && this.armedState;
+  }
+  /** A six-card seat's other games: warm his rows of the three decision families (the six-card record reads them). */
+  warmDecisionFamilies(userIds: readonly string[], event: HudEvent): void {
+    for (const f of HUD_FAMILIES) this.warm(userIds, f, event);
+  }
+  /** Is the one opponent record handed to decisions of this family now? */
+  recordOnFor(family: HudFamily): boolean {
+    return isHudFamily(family) ? this.recordOn() : this.sixCardRecordOn() && this.keeps(family);
+  }
+  /**
+   * WHO WAS HANDED WHAT, BY GAME AND FORMAT (2026-12-28). Root cause, docs/horse-root-causes.d/
+   * the-shared-record-was-kept-only-while-a-dead-option-was-on.md: for three weeks no decision outside PLO4/PLO5 cash
+   * was handed the lifetime record and nothing counted it. Every decision snapshot built while the store runs is
+   * counted here by game family and format: asked, handed the record packet, handed the HUD packet, and whether a
+   * consumer made each packet due on every decision. tickAlerts raises OpponentRecordNotDelivered when a game and
+   * format with a packet due was handed none in a whole window. Counts only: no player, no card; nothing reads it to
+   * decide.
+   */
+  private memoryWindow = new Map<string, MemoryDeliveryCount>();
+  private readonly memoryTotals = new Map<string, MemoryDeliveryCount>();
+  private sectionsWindow = { applied: 0, filed: 0 };
+  private readonly sectionsTotals = { applied: 0, filed: 0 };
+  noteDecisionDelivery(
+    family: HudFamily,
+    mode: MemoryDeliveryMode,
+    what: 'asked' | 'record' | 'hud',
+    due?: { record: boolean; hud: boolean }
+  ): void {
+    if (!this.armedState) return;
+    const k = `${family}.${mode}`;
+    for (const m of [this.memoryWindow, this.memoryTotals]) {
+      let c = m.get(k);
+      if (!c) m.set(k, (c = { asked: 0, record: 0, hud: 0, recordDue: 0, hudDue: 0 }));
+      c[what] += 1;
+      if (what === 'asked' && due) {
+        if (due.record) c.recordDue += 1;
+        if (due.hud) c.hudDue += 1;
+      }
+    }
+    noteFire(`opponent_memory_${what}_${family}_${mode}`);
+  }
+  /** Is the HUD packet due on EVERY decision of this family and format now (a consumer with no street condition)? */
+  hudDueOnEveryDecision(family: HudFamily, mode: MemoryDeliveryMode): boolean {
+    if (!isHudFamily(family)) return false;
+    if (mode === 'tournament')
+      return family === 'nlh' ? this.nlhTournamentConsumer() : this.omahaTournamentConsumer();
+    return family === 'nlh' ? this.nlhPreflopConsumer() : this.omahaConsumer();
+  }
+  /** Operator / law snapshot of the delivery counts since this process started, by `${family}.${mode}`. */
+  deliveryCounts(): Record<string, MemoryDeliveryCount> {
+    const out: Record<string, MemoryDeliveryCount> = {};
+    for (const [k, c] of [...this.memoryTotals].sort((a, b) => (a[0] < b[0] ? -1 : 1)))
+      out[k] = { ...c };
+    return out;
+  }
+  /** Player-hands applied to warm profiles since this process started, and how many left the profile with sections. */
+  sectionCounts(): { applied: number; filed: number } {
+    return { ...this.sectionsTotals };
+  }
   /** the shown re-jam record's reader (HUD_SHOWN_JAM_CONSUMERS) is active */
   private shownJamConsumerState = false;
   setShownJamConsumer(on: boolean): void {
@@ -661,7 +783,11 @@ export class OpponentHudStore {
     return this.playerHudArmedState;
   }
   private applyArming(): void {
-    const next = this.horseArmedState || this.playerHudArmedState || this.recordArmedState;
+    const next =
+      this.horseArmedState ||
+      this.playerHudArmedState ||
+      this.recordArmedState ||
+      this.sixCardRecordState;
     if (next === this.armedState) return;
     this.armedState = next;
     // the record is kept whenever the store runs, before the activation applies its first hand (see recordArmedState)
@@ -1230,19 +1356,25 @@ export class OpponentHudStore {
     constants?: RecordReadConstants;
   }): { opponentRecord?: OpponentRecordPacket } {
     try {
-      if (!this.recordOn()) return {};
+      if (!this.recordOnFor(input.family)) return {};
       const constants = input.constants ?? OPPONENT_RECORD_CONSTANTS;
+      // SIX-CARD OMAHA (2026-12-27): a family the store keeps without a HUD packet is read from the record only
+      // once people's rates were fitted for it; without them every statistic would start from 50%, so nothing is
+      // attached (as before the family had a read).
+      const families = this.recordFamiliesFor(input.family);
+      if (!isHudFamily(input.family) && !recordConstantsCover(constants, input.family)) return {};
       const ctx = { family: input.family, mode: input.mode, size: input.size, speed: input.speed };
       const opponents: Record<string, OpponentRecordRead | null> = {};
       const bet: Record<string, RecordBetRows | null> = {};
       const sty: Record<string, RecordStyleRead> = {};
       const wag: NonNullable<OpponentRecordPacket['wag']> = {};
+      const pf: NonNullable<OpponentRecordPacket['pf']> = {};
       const cold: string[] = [];
       for (const u of [...new Set(input.opponentIds)].filter((x) => x !== input.heroId).sort()) {
         const rows: Partial<Record<HudFamily, OpponentHudProfile['orec']>> = {};
         let ready = false;
         let marks = '';
-        for (const fam of HUD_FAMILIES) {
+        for (const fam of families) {
           const e = this.cache.get(key(fam, u));
           if (e?.state !== 'ready') continue;
           ready = true;
@@ -1268,10 +1400,22 @@ export class OpponentHudStore {
         opponents[u] = read;
         bet[u] = recordBetRowsForRead(rows[ctx.family], ctx.family);
         sty[u] = recordStyleForRead(rows, ctx, constants);
+        // his preflop entry counts in this game (opens, limps, all-ins by size, answers): counts, read by a consumer
+        pf[u] = recordPfForRead(rows[ctx.family], ctx);
       }
-      for (const fam of HUD_FAMILIES) if (cold.length) this.warm(cold, fam, 'decision');
+      for (const fam of families) if (cold.length) this.warm(cold, fam, 'decision');
+      const popVersion = constants.popVersions?.[input.family];
       return {
-        opponentRecord: { v: 1, ctx, constants: constants.version, opponents, bet, sty, wag },
+        opponentRecord: {
+          v: 1,
+          ctx,
+          constants: popVersion ? `${constants.version}+${popVersion}` : constants.version,
+          opponents,
+          bet,
+          sty,
+          wag,
+          pf,
+        },
       };
     } catch {
       noteFire('opponent_record_packet_error');
@@ -1279,6 +1423,14 @@ export class OpponentHudStore {
     }
   }
   private readonly recordReadCache = new Map<string, OpponentRecordRead>();
+  /**
+   * The families whose rows a decision of `family` reads the player from. A decision family (plo4, plo5, nlh) reads
+   * the three decision families, exactly as before six-card Omaha had a read: its packet is byte-identical. A
+   * six-card Omaha decision reads his six-card record and, as his other games, the three decision families.
+   */
+  private recordFamiliesFor(family: HudFamily): readonly HudFamily[] {
+    return isHudFamily(family) ? HUD_FAMILIES : HUD_STORE_FAMILIES.filter((f) => this.keeps(f));
+  }
 
   /**
    * RECORD ONLY (determ21, 2026-12-17): when this engine process last read or wrote each opponent's stored profile
@@ -1388,6 +1540,12 @@ export class OpponentHudStore {
         if (why === null) {
           markChanged(e, rec.at);
           updated += 1;
+          // was this hand filed into the record's sections? (OpponentRecordSectionsNotKept reads the window)
+          const filed = e.profile.orec !== undefined ? 1 : 0;
+          this.sectionsWindow.applied += 1;
+          this.sectionsWindow.filed += filed;
+          this.sectionsTotals.applied += 1;
+          this.sectionsTotals.filed += filed;
         } else if (why === 'stale') noteFire('opponent_hud_apply_stale');
       }
       noteFire('opponent_hud_hand_applied');
@@ -1967,6 +2125,29 @@ export class OpponentHudStore {
         w.persistFailed > 0,
         `opponent profiles could not be saved ${w.persistFailed} times in 5 minutes`
       );
+      // THE RECORD IS KEPT: hands were applied to warm profiles and not one left a profile with its sections
+      const sw = this.sectionsWindow;
+      this.sectionsWindow = { applied: 0, filed: 0 };
+      this.setAlert(
+        'OpponentRecordSectionsNotKept',
+        sw.applied >= RECORD_SECTIONS_ALERT_MIN_HANDS && sw.filed === 0,
+        `${sw.applied} player-hands were applied to the shared record in 5 minutes and none was filed by situation`
+      );
+      // THE RECORD IS DELIVERED: a game and format whose packet a consumer makes due on every decision got none
+      const mw = this.memoryWindow;
+      this.memoryWindow = new Map();
+      const starved: string[] = [];
+      for (const [k, c] of [...mw].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+        if (c.recordDue >= MEMORY_DELIVERY_ALERT_MIN_DECISIONS && c.record === 0)
+          starved.push(`${k} record 0 of ${c.recordDue}`);
+        if (c.hudDue >= MEMORY_DELIVERY_ALERT_MIN_DECISIONS && c.hud === 0)
+          starved.push(`${k} HUD 0 of ${c.hudDue}`);
+      }
+      this.setAlert(
+        'OpponentRecordNotDelivered',
+        starved.length > 0,
+        `decisions with a reader switched on were handed no opponent record in 5 minutes: ${starved.join('; ')}`
+      );
     } catch {
       noteFire('opponent_hud_alert_error');
     }
@@ -2251,19 +2432,29 @@ export class OpponentHudStore {
   }
 
   /** Operator / metrics snapshot. */
-  stats(): { ready: number; loading: number; failed: number; dirty: number; ring: number } {
+  stats(): {
+    ready: number;
+    loading: number;
+    failed: number;
+    dirty: number;
+    ring: number;
+    /** warm profiles that hold at least one by-situation section (0 of 3,957 stored on 2026-12-27) */
+    withSections: number;
+  } {
     let ready = 0,
       loading = 0,
       failed = 0,
-      dirty = 0;
+      dirty = 0,
+      withSections = 0;
     for (const e of this.cache.values()) {
       if (e.state === 'ready') {
         ready += 1;
         if (e.dirty) dirty += 1;
+        if (e.profile.orec && Object.keys(e.profile.orec.ctx).length > 0) withSections += 1;
       } else if (e.state === 'loading') loading += 1;
       else failed += 1;
     }
-    return { ready, loading, failed, dirty, ring: this.ringLength() };
+    return { ready, loading, failed, dirty, ring: this.ringLength(), withSections };
   }
 }
 
@@ -2302,10 +2493,101 @@ const storeFamilyOf = (variant: unknown): HudFamily | null => storeFamilyForVari
  * player. With none active nothing is attached (the snapshot is byte-identical). A reader of the shared record is
  * added HERE by name; it reads through engine/opponentRecord/OpponentRecordDecision.ts, never a store of its own.
  */
+/** Do the fitted constants hold people's rates for this family (its 'any' cell of the first statistic)? */
+export function recordConstantsCover(c: RecordReadConstants, family: HudFamily): boolean {
+  const any = c.pop.vpip?.[family]?.['any'];
+  return typeof any === 'number' && any > 0 && any < 1;
+}
 export const OPPONENT_RECORD_CONSUMERS: readonly string[] = [
   OPPONENT_RECORD_OPTION,
   'opponentWagerFrequencyPricesTheCall',
 ];
+/**
+ * WHO IS HANDED THE PLATFORM'S RECORD OF A PLAYER, FOR EVERY GAME AND FORMAT (2026-12-28, shared memory swarm).
+ * Root cause (docs/horse-root-causes.d/the-shared-record-was-kept-only-while-a-dead-option-was-on.md): the lifetime
+ * record reached a deciding Horse in PLO4/PLO5 cash and a few Hold'em cash streets only, and no file said which games
+ * and formats were left out, so "the shared memory" was called fixed while Omaha tournaments, six-card Omaha and
+ * Hold'em tournaments were handed nothing. This table is that file. One row per game variant and format the Horse
+ * memory knows (HorseOpponentMemory MEMORY_VARIANTS x cash / tournament), for each of the two packets:
+ *   record  the one opponent record (opponentRecordSnapshotField): his rate per statistic with its strength, his
+ *           preflop entry counts (opens, limps, raises and all-ins by size, answers to a raise and to an all-in)
+ *   hud     the lifetime HUD packet (opponentHudSnapshotField): the by-size postflop counters
+ * Each is either `consumers` (the options whose presence attaches it; an EMPTY list must say who is `awaiting`) or
+ * `none` with the reason nothing is handed. theRecordReachesEveryGameAndFormat.law.test.ts proves every row against
+ * the real snapshot functions: a row with consumers is handed the packet when one is on and nothing when none is; a
+ * `none` row is handed nothing on any arming; and a variant with no row fails. Delivery decides nothing: a reader is
+ * its own option with its own test.
+ */
+export type MemoryDeliveryCell =
+  | { readonly consumers: readonly string[]; readonly awaiting?: string }
+  | { readonly none: string };
+export interface MemoryDeliveryRow {
+  readonly record: MemoryDeliveryCell;
+  readonly hud: MemoryDeliveryCell;
+}
+const NOT_KEPT =
+  "the lifetime store keeps no profile for this game (HUD_STORE_FAMILIES); it is outside the owner order of 2026-12-27 (Hold'em and Omaha PLO4, PLO5, PLO6)";
+const SHORT_DECK =
+  'owner order of 2026-12-27: no Short Deck work at all; the store keeps no profile';
+const SIX_CARD_HUD =
+  'the HUD packet has no six-card population priors; the law theLifetimeStoreKeepsSixCardOmaha (item 4) pins that the HUD packet answers nothing for PLO6';
+const SIX_CARD_RECORD_AWAITING =
+  'a named default-OFF PLO6 reader option with its own countersigned bars, in its own pull request, which also applies the amendment of theLifetimeStoreKeepsSixCardOmaha item 4 (countersigned on those terms by lead-28, 2026-12-27)';
+const OMAHA_TOURNAMENT_AWAITING =
+  'the Omaha tournament price options (facing-bet price reads the bettor; a bet needs his fold rate; the flop call priced over two streets): designed, not registered';
+const NLH_CASH_HUD: readonly string[] = [
+  ...new Set([
+    ...HUD_NLH_PREFLOP_CONSUMERS,
+    ...HUD_NLH_FLOP_CONSUMERS,
+    ...HUD_NLH_TURN_CONSUMERS,
+    ...HUD_NLH_RIVER_CONSUMERS,
+  ]),
+];
+const none = (why: string): MemoryDeliveryRow => ({ record: { none: why }, hud: { none: why } });
+export const OPPONENT_MEMORY_DELIVERY: Readonly<Record<string, MemoryDeliveryRow>> = {
+  'nlh.cash': {
+    record: { consumers: OPPONENT_RECORD_CONSUMERS },
+    hud: { consumers: NLH_CASH_HUD },
+  },
+  'nlh.tournament': {
+    record: { consumers: OPPONENT_RECORD_CONSUMERS },
+    hud: { consumers: HUD_NLH_TOURNAMENT_CONSUMERS },
+  },
+  'plo4.cash': {
+    record: { consumers: OPPONENT_RECORD_CONSUMERS },
+    hud: { consumers: HUD_OMAHA_CONSUMERS },
+  },
+  'plo4.tournament': {
+    record: { consumers: OPPONENT_RECORD_CONSUMERS },
+    hud: { consumers: HUD_OMAHA_TOURNAMENT_CONSUMERS, awaiting: OMAHA_TOURNAMENT_AWAITING },
+  },
+  'plo5.cash': {
+    record: { consumers: OPPONENT_RECORD_CONSUMERS },
+    hud: { consumers: HUD_OMAHA_CONSUMERS },
+  },
+  'plo5.tournament': {
+    record: { consumers: OPPONENT_RECORD_CONSUMERS },
+    hud: { consumers: HUD_OMAHA_TOURNAMENT_CONSUMERS, awaiting: OMAHA_TOURNAMENT_AWAITING },
+  },
+  'plo6.cash': {
+    record: { consumers: OPPONENT_RECORD_SIX_CARD_CONSUMERS, awaiting: SIX_CARD_RECORD_AWAITING },
+    hud: { none: SIX_CARD_HUD },
+  },
+  'plo6.tournament': {
+    record: { consumers: OPPONENT_RECORD_SIX_CARD_CONSUMERS, awaiting: SIX_CARD_RECORD_AWAITING },
+    hud: { none: SIX_CARD_HUD },
+  },
+  'plo8.cash': none(NOT_KEPT),
+  'plo8.tournament': none(NOT_KEPT),
+  'flh.cash': none(NOT_KEPT),
+  'flh.tournament': none(NOT_KEPT),
+  'flo8.cash': none(NOT_KEPT),
+  'flo8.tournament': none(NOT_KEPT),
+  'short_deck.cash': none(SHORT_DECK),
+  'short_deck.tournament': none(SHORT_DECK),
+  'pineapple.cash': none(NOT_KEPT),
+  'pineapple.tournament': none(NOT_KEPT),
+};
 export function warmOpponentHudSeats(
   userIds: readonly string[],
   variant: unknown,
@@ -2318,8 +2600,12 @@ export function warmOpponentHudSeats(
     void tournament;
     if (!shared || !family) return;
     shared.warm(userIds, family, event);
-    // a store-only family (plo6) has no record packet to fill: a seat at its table warms its own family and no other
-    if (!isHudFamily(family)) return;
+    // a store-only family (plo6): its record packet reads his other games too (2026-12-27), so a seat at its table
+    // warms the three decision families while a record consumer is on; a decision family never warms it back
+    if (!isHudFamily(family)) {
+      if (shared.sixCardRecordOn()) shared.warmDecisionFamilies(userIds, event);
+      return;
+    }
     // THE ONE OPPONENT RECORD: the player's rows of every family, so his first hand of a new game reads his others
     if (shared.recordOn())
       for (const other of HUD_FAMILIES) if (other !== family) shared.warm(userIds, other, event);
@@ -2405,16 +2691,28 @@ export function opponentRecordSnapshotField(
   heroId: string
 ): { opponentRecord?: OpponentRecordPacket } {
   try {
-    if (!shared || !shared.recordOn()) return {};
-    const family = familyOf(gs.gameVariant);
+    if (!shared) return {};
+    // a decision family, or (2026-12-27) a family the store keeps without a HUD packet: six-card Omaha
+    const kept = storeFamilyOf(gs.gameVariant);
+    const family: HudFamily | null =
+      familyOf(gs.gameVariant) ?? (kept && shared.keeps(kept) ? kept : null);
     if (!family) return {};
+    const mode: MemoryDeliveryMode =
+      gs.gameMode === 'tournament' || !!gs.tournament ? 'tournament' : 'cash';
+    // counted once per decision (this field is built for every decision, after the HUD field)
+    const recordDue = shared.recordOnFor(family);
+    shared.noteDecisionDelivery(family, mode, 'asked', {
+      record: recordDue,
+      hud: shared.hudDueOnEveryDecision(family, mode),
+    });
+    if (!recordDue) return {};
     const d = gs.publicMemoryDomain as { speed?: unknown } | null | undefined;
     const speed: RecordSpeed = d && d.speed === 'lightning' ? 'lightning' : 'table';
     const players = gs.players ?? [];
     const dealt = Array.isArray(gs.dealtSeatIds) ? gs.dealtSeatIds.length : players.length;
-    return shared.recordPacketFor({
+    const field = shared.recordPacketFor({
       family,
-      mode: gs.gameMode === 'tournament' || !!gs.tournament ? 'tournament' : 'cash',
+      mode,
       size: recordSizeOf(dealt),
       speed,
       heroId,
@@ -2422,6 +2720,8 @@ export function opponentRecordSnapshotField(
         .filter((p) => p && typeof p.user_id === 'string')
         .map((p) => p.user_id as string),
     });
+    if (field.opponentRecord) shared.noteDecisionDelivery(family, mode, 'record');
+    return field;
   } catch {
     return {};
   }
@@ -2549,7 +2849,9 @@ export function opponentHudSnapshotField(
     if (!family) return {};
     const stage = String(gs.stage ?? 'preflop');
     if (!cash) {
-      if (family !== 'nlh' || !shared.nlhTournamentConsumer()) return {};
+      // Hold'em tournaments by their consumers; Omaha tournaments (2026-12-28) by theirs: the same packet
+      if (family === 'nlh' ? !shared.nlhTournamentConsumer() : !shared.omahaTournamentConsumer())
+        return {};
       if (stage !== 'preflop' && stage !== 'flop' && stage !== 'turn' && stage !== 'river')
         return {};
       const live = (gs.players ?? []).filter(
@@ -2578,7 +2880,7 @@ export function opponentHudSnapshotField(
     }
     const street: HudStreet =
       stage === 'flop' || stage === 'turn' || stage === 'river' ? stage : 'preflop';
-    return shared.packetFor({
+    const field = shared.packetFor({
       family,
       cash,
       heroId,
@@ -2589,6 +2891,8 @@ export function opponentHudSnapshotField(
       atMs,
       bigBlind: typeof gs.bigBlind === 'number' ? gs.bigBlind : null,
     });
+    if (field.opponentHud) shared.noteDecisionDelivery(family, cash ? 'cash' : 'tournament', 'hud');
+    return field;
   } catch {
     return {};
   }
@@ -2618,6 +2922,8 @@ function applyHudConsumerFlags(
   const nlhFlopOn = isHudConsumerActive(states, HUD_NLH_FLOP_CONSUMERS, trialOpt);
   const nlhPreflopOn = isHudConsumerActive(states, HUD_NLH_PREFLOP_CONSUMERS, trialOpt);
   const nlhTourneyOn = isHudConsumerActive(states, HUD_NLH_TOURNAMENT_CONSUMERS, trialOpt);
+  const omahaTourneyOn = isHudConsumerActive(states, HUD_OMAHA_TOURNAMENT_CONSUMERS, trialOpt);
+  const sixCardRecordOn = isHudConsumerActive(states, OPPONENT_RECORD_SIX_CARD_CONSUMERS, trialOpt);
   const shownJamOn = isHudConsumerActive(states, HUD_SHOWN_JAM_CONSUMERS, trialOpt);
   const recordOn = isHudConsumerActive(states, OPPONENT_RECORD_CONSUMERS, trialOpt);
   // Set every consumer flag and record reason BEFORE setArmed so activation prewarmProfiles immediately sees
@@ -2628,11 +2934,20 @@ function applyHudConsumerFlags(
   store.setNlhFlopConsumer(nlhFlopOn);
   store.setNlhPreflopConsumer(nlhPreflopOn);
   store.setNlhTournamentConsumer(nlhTourneyOn);
+  store.setOmahaTournamentConsumer(omahaTourneyOn);
   store.setShownJamConsumer(shownJamOn);
   store.setRecordReason(recordOn);
+  store.setSixCardRecordConsumer(sixCardRecordOn);
   // the shown re-jam reader keeps the profiles maintained too; it turns on no packet (each packet has its own flag)
   store.setArmed(
-    omahaOn || nlhRiverOn || nlhTurnOn || nlhFlopOn || nlhPreflopOn || nlhTourneyOn || shownJamOn
+    omahaOn ||
+      nlhRiverOn ||
+      nlhTurnOn ||
+      nlhFlopOn ||
+      nlhPreflopOn ||
+      nlhTourneyOn ||
+      omahaTourneyOn ||
+      shownJamOn
   );
 }
 
@@ -2663,8 +2978,10 @@ export function armOpponentHudFromSwitch(
     shared?.setNlhFlopConsumer(false);
     shared?.setNlhPreflopConsumer(false);
     shared?.setNlhTournamentConsumer(false);
+    shared?.setOmahaTournamentConsumer(false);
     shared?.setShownJamConsumer(false);
     shared?.setRecordReason(false);
+    shared?.setSixCardRecordConsumer(false);
     shared?.setArmed(false);
   }
 }
