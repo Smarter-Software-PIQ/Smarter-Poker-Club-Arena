@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { declaredContractSelection } from './source-contract-inventory.mjs';
 import { runBalancedShard } from './css-beat-shards.mjs';
 import { secondsOf } from './client-test-seconds.mjs';
+import { folderRules } from './first-try-checks.mjs';
 
 // A positive proof, never a filename-only exemption for executable UI logic.
 // Only scoped styles without global escapes, or JSX text with identical code,
@@ -861,6 +862,47 @@ export function expandBalancedUnitShard(root, argv) {
   return ['run', ...assigned, ...flags];
 }
 
+/**
+ * A SIMPLE CHANGE RUNS THE TESTS THAT READ IT (2026-12-27; change-tier.mjs says which are simple).
+ * contractTests() keeps every test whose inputs it cannot close: 4,551 of 5,725 for one table
+ * component, so eight machines ran nearly everything for a colour. Here a test is kept when it
+ * names a changed file, or lists a folder that holds one. Tests that import it run beside these.
+ */
+export const SIMPLE_FOLDER_SECONDS = 600;
+const namesOne = (source, changed) =>
+  changed.some((path) => source.includes(/^index\./.test(basename(path)) ? path : basename(path)));
+export function simpleUnitTests(root, changed) {
+  const named = vitestUnitFiles(root).filter(
+    (path) => changed.includes(path) || namesOne(readFileSync(resolve(root, path), 'utf8'), changed)
+  );
+  const { run } = folderRules(root, changed, { limit: SIMPLE_FOLDER_SECONDS });
+  return [...new Set([...named, ...run])].sort();
+}
+/** Seat, card and table geometry. Seconds each, and they run whatever part of the table changed. */
+const TABLE_GEOMETRY =
+  /(?:hero-card-row|table-proportions|the-chairs-never-change-order|top-rail-seat|pot-above-chips)\.spec\.ts$/;
+export const simpleBrowserSpecs = (root, changed, specs) =>
+  specs.filter(
+    (path) =>
+      TABLE_GEOMETRY.test(path) || namesOne(readFileSync(resolve(root, path), 'utf8'), changed)
+  );
+/** What the pull request changes, on either checkout these jobs use: its head, or its merge into main. */
+export function changedPaths(root, base, head) {
+  const git = (...args) =>
+    execFileSync('git', args, {
+      cwd: root,
+      env: gitEnvironmentForCwd(),
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  const from = git('merge-base', testedBase(git, base, head), head).trim();
+  const paths = git('diff', '--name-only', '--no-renames', '-z', from, head)
+    .split('\0')
+    .filter(Boolean);
+  if (!paths.length) throw Error('This change is called simple and its files cannot be read');
+  return paths;
+}
+
 export function runSelection(root, args, env = process.env) {
   const mode = args.shift();
   const proof = selectionInputs(root, env.CI_BASE_SHA, env.CI_HEAD_SHA);
@@ -878,6 +920,28 @@ export function runSelection(root, args, env = process.env) {
     if (result.error) throw result.error;
     if (result.status !== 0) throw Error(`${bin} failed (${result.status})`);
   };
+  // The answer of the job "What changed". Only the exact word is one.
+  const simple =
+    env.CHANGE_TIER === 'simple' && (mode === 'unit' || mode === 'browser')
+      ? changedPaths(root, env.CI_BASE_SHA, env.CI_HEAD_SHA)
+      : null;
+  if (simple && mode === 'unit') {
+    const tests = simpleUnitTests(root, simple);
+    console.log(`Simple change: ${tests.length} test files name it or list its folder`);
+    if (tests.length) invoke('vitest', ['run', ...tests, ...args]);
+    const sources = simple.filter(
+      (path) => /^src\/.+\.tsx?$/.test(path) && existsSync(resolve(root, path))
+    );
+    if (sources.length)
+      invoke('vitest', [
+        'related',
+        '--run',
+        ...sources,
+        '--passWithNoTests',
+        ...tests.flatMap((p) => ['--exclude', p]),
+      ]);
+    return;
+  }
   if (mode === 'scope') {
     if (!env.GITHUB_OUTPUT) throw Error('Compiler scope output is missing');
     // Only positive presentation/configuration proofs may omit the unchanged
@@ -920,7 +984,11 @@ export function runSelection(root, args, env = process.env) {
     const split = args.findIndex((a) => a.startsWith('--'));
     if (split < 0) throw Error('Browser options missing');
     const specs = args.slice(0, split);
-    const selected = proof.focused ? browserSpecs(root, proof.changed, specs) : specs;
+    const selected = simple
+      ? simpleBrowserSpecs(root, simple, specs)
+      : proof.focused
+        ? browserSpecs(root, proof.changed, specs)
+        : specs;
     // An empty selection is uncertainty, never a successful zero-test gate.
     const chosen = selected.length ? selected : specs;
     const { shard, rest } = parseShardArg(args.slice(split));

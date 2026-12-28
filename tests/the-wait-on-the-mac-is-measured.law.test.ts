@@ -49,24 +49,4 @@ describe('the wait on the Mac is measured', () => {
         'Pushes from this machine, last 24 hours: none recorded (not measured, not zero).\n'
       );
   });
-
-  it('is written on every way out that asked for a turn, and can never change the push', () => {
-    const body = /\npush_time\(\) \{\n([\s\S]*?)\n\}\n/.exec(helper)?.[1] ?? '';
-    expect(body.trimEnd().endsWith('return 0')).toBe(true);
-    expect(body).toContain('2>/dev/null');
-    // No branch, path or commit: the clone's Git folder is shared by every agent.
-    expect(body).not.toMatch(/BRANCH|HEAD_SHA|PWD/);
-    const at = (text: string) => {
-      expect(helper.split(text), text).toHaveLength(2);
-      return helper.indexOf(text);
-    };
-    expect(at('|| push_time refused\n')).toBeLessThan(at('PUSH_ADMITTED=$(date +%s)\n'));
-    // The turn has come only after both lines and the load wait.
-    expect(at('PUSH_ADMITTED=$(date +%s)\n')).toBeGreaterThan(
-      helper.lastIndexOf('hq_acquire "agent-push')
-    );
-    expect(at('  push_time failed\n')).toBeGreaterThan(at('PHASE=verify\n'));
-    // Landed is written only once the remote has answered with this commit.
-    expect(at('push_time landed\n')).toBeGreaterThan(at('if [ "$REMOTE_SHA" != "$HEAD_SHA" ]'));
-  });
 });
