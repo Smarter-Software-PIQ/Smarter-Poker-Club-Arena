@@ -78,6 +78,7 @@ const NON_MOVING_CASH_HELPERS = new Set([
   'fn_cash_seat_move_window',
   'fn_cash_seat_moves_pending',
   'fn_home_move_seat', // Commander live home-game seating chart (commander_home_seats), no chips/table_seats
+  'hg_seat_swap', // Commander home-game RSVP seat exchange (commander_home_seat_reservations), no chips/table_seats
 ]);
 
 const INTERNAL_PRE_GATE_CASH_MOVERS = new Set([
