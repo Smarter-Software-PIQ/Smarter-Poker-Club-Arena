@@ -97,11 +97,11 @@ REVOKE ALL ON smarter_private.union_promo_revisions FROM PUBLIC,anon,authenticat
 DO $type$
 DECLARE old_check text;
 BEGIN
- SELECT pg_get_constraintdef(oid) INTO STRICT old_check FROM pg_constraint
+ SELECT pg_get_expr(conbin,conrelid) INTO STRICT old_check FROM pg_constraint
  WHERE conrelid='public.settlement_invoices'::regclass AND conname='settlement_invoices_invoice_type_check';
- IF left(old_check,7)<>'CHECK (' THEN RAISE EXCEPTION 'invoice_type_contract_changed'; END IF;
+ IF old_check IS NULL OR position('invoice_type' in old_check)=0 THEN RAISE EXCEPTION 'invoice_type_contract_changed'; END IF;
  EXECUTE 'ALTER TABLE public.settlement_invoices DROP CONSTRAINT settlement_invoices_invoice_type_check, ADD CONSTRAINT settlement_invoices_invoice_type_check CHECK ('
- ||substring(old_check FROM 7)||' OR (invoice_type=''union_weekly_superseded'' AND status=''cancelled''))';
+ ||'('||old_check||') OR (invoice_type=''union_weekly_superseded'' AND status=''cancelled'')) NOT VALID';
 END $type$;
 
 CREATE FUNCTION smarter_private.reconcile_union_promo_statement(p_invoice uuid,p_expected jsonb)
