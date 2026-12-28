@@ -46,6 +46,20 @@ test.describe('Production Create A Club Certificate', () => {
   }, testInfo) => {
     test.setTimeout(240_000 + PLATFORM_FREEZE_WORST_CASE_MS);
     await page.setViewportSize({ width: 393, height: 852 });
+    // New Terms can go live during this run (run 52222434125, 2026-12-28): a reload then asks
+    // again, over the page. The player reads them and agrees, so this does too.
+    await page.addLocatorHandler(
+      page.getByRole('heading', { name: 'Terms Of Service', exact: true }),
+      async () => {
+        await page
+          .getByRole('checkbox', {
+            name: 'I Have Read And Agree To The Terms Of Service And Privacy Policy',
+            exact: true,
+          })
+          .check();
+        await page.getByRole('button', { name: 'Accept & Continue', exact: true }).click();
+      }
+    );
     const stamp = `${Date.now()}`.slice(-9);
     const clubName = `Crest Cert ${stamp}`;
 

@@ -110,7 +110,7 @@ describe('the user collapse preference reclaims space without following hand sta
     );
     expect(read('src/lib/tournamentDockStore.ts')).toMatch(/localStorage\.setItem\(KEY/);
     expect(PAGE).toMatch(
-      /data-tdock=\{\s*tableState\.isTournament && tableState\.tournamentId\s*\? tournamentDockClosed\s*\? 'closed'\s*: tournamentDockCollapsed\s*\? 'collapsed'\s*: 'expanded'\s*: undefined\s*\}/
+      /data-tdock=\{\s*tableState\.isTournament && tableState\.tournamentId\s*\? tournamentDockClosed \|\| tournamentDockCollapsed\s*\? 'collapsed'\s*: 'expanded'\s*: undefined\s*\}/
     );
   });
 
@@ -132,6 +132,13 @@ describe('the user collapse preference reclaims space without following hand sta
     const closed = rule(DOCK_CSS, ".table-page--tournament[data-tdock='closed'] {");
     expect(closed).toContain('--sp-tdock-now: 0px');
     expect(closed).toContain('--sp-tdock-clearance: var(--sp-tdock-safe)');
+    expect(PAGE).toContain('onRestore={handleRestoreTournamentDock}');
+    expect(PAGE).toMatch(
+      /const handleRestoreTournamentDock = useCallback\(\(\) => \{\s*setTournamentDockCollapsedForTable\(false\);\s*setTournamentDockClosed\(false\);/
+    );
+    expect(rule(DOCK_CSS, '.tournament-dock-restore {')).toContain(
+      'height: var(--sp-tdock-collapsed, 44px)'
+    );
     expect(PAGE).toMatch(/tableState\.isTournament \? ' table-page--tournament' : ''/);
     expect(DOCK_CSS.match(/--sp-action-reserve:/g)).toHaveLength(1);
     expect(DOCK_CSS.match(/--sp-tdock-reserve:/g)).toHaveLength(1);
