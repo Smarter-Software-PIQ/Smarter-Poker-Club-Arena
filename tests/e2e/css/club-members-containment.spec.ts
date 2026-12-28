@@ -633,3 +633,50 @@ test('the roster reaches the actual eleventh player across mixed card heights', 
     })
   ).toBe(true);
 });
+
+test('scrolling the directory keeps the last visible row against the fixed footer', async ({
+  page,
+}) => {
+  const sheets = [
+    'styles/globals.css',
+    'styles/club-engine.css',
+    'components/layouts/AppLayout.module.css',
+    'components/lobby/ArenaWorkspace.css',
+    'components/club/ClubBottomNav.module.css',
+    'pages/ClubMembersPage.css',
+  ]
+    .map((file) => readFileSync(resolve('src', file), 'utf8'))
+    .join('\n');
+  for (const [width, height, inset] of [
+    [320, 640, 0],
+    [390, 844, 34],
+    [430, 932, 34],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1">
+      <style>${sheets.replace(/env\(safe-area-inset-bottom[^)]*\)/g, inset + 'px')}</style>
+      <div class="layout"><main id="main-content" class="main casinoStage">
+        <div class="club-members-page arena-workspace members-simple" data-players-mode="simple">
+          <div style="height:440px"></div>
+          <div class="members-list"><div class="members-viewport" style="height:696px">
+            ${'<div style="height:160px"></div>'.repeat(40)}
+          </div></div>
+        </div>
+      </main></div><nav class="bottomNav"></nav>`);
+    for (const top of [1100, 4200, 600, 9999]) {
+      const gap = await page.evaluate((offset) => {
+        window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
+        const list = document.querySelector<HTMLElement>('.members-viewport')!;
+        list.scrollTop = offset;
+        const footer = document.querySelector('.bottomNav')!.getBoundingClientRect();
+        const edge = Math.min(
+          list.getBoundingClientRect().bottom,
+          list.lastElementChild!.getBoundingClientRect().bottom
+        );
+        return footer.top - edge;
+      }, top);
+      expect(gap).toBeGreaterThanOrEqual(-1);
+      expect(gap).toBeLessThanOrEqual(8);
+    }
+  }
+});
