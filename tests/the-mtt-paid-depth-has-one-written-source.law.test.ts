@@ -1,8 +1,9 @@
 /**
  * LAW: the MTT paid depth is one number everywhere it is written.
  *
- * Owner order 2026-10-29: every MTT pays the top 15% of the field, replacing the 12.5% of 2026-10-21.
- * A note kept outside the repository still said 12.5% weeks later while the code enforced 15%. The database
+ * Owner order 2026-12-27: every MTT pays the top 10% of the field, replacing the 15% of 2026-10-29
+ * (which replaced the 12.5% of 2026-10-21).
+ * A note kept outside the repository once said 12.5% weeks after the code enforced 15%. The database
  * creation guard, the engine constant and the documented rule must agree, and no law description may state
  * 12.5% as the current depth without saying it is superseded.
  */
@@ -38,20 +39,18 @@ describe('the MTT paid depth has one written source', () => {
   const guardColumn = [...guard.text.matchAll(/NEW\.payout_percent := (\d+);/g)].map((m) =>
     Number(m[1])
   );
-  const rule = readFileSync('docs/laws.d/every-mtt-pays-the-top-fifteen-percent.md', 'utf8');
+  const rule = readFileSync('docs/laws.d/every-mtt-pays-the-top-ten-percent.md', 'utf8');
   const ruleDepth = Number(/paid depth: (\d+(?:\.\d+)?)%/.exec(rule)?.[1]);
 
   it('the creation guard, the engine constant and the documented rule name the same depth', () => {
-    expect(guard.file).toBe(
-      '20261029202310_all_new_mtt_tournaments_pay_the_top_fifteen_percent.sql'
-    );
+    expect(guard.file).toBe('20261227233943_every_mtt_pays_the_top_ten_percent_of_the_field.sql');
     expect(guardDepths.length).toBeGreaterThan(0);
     expect(new Set(guardDepths)).toEqual(new Set([MTT_DEFAULT_PAYOUT_DEPTH]));
     expect(new Set(guardColumn)).toEqual(new Set([MTT_DEFAULT_PAYOUT_DEPTH]));
     expect(ruleDepth).toBe(MTT_DEFAULT_PAYOUT_DEPTH);
     expect(MTT_PAYOUT_DEPTH_CHOICES.map((c) => c.percent)).toEqual([MTT_DEFAULT_PAYOUT_DEPTH]);
     expect(MTT_PAYOUT_DEPTH_REQUIRED).toContain(`${MTT_DEFAULT_PAYOUT_DEPTH}%`);
-    expect(MTT_DEFAULT_PAYOUT_DEPTH).toBe(15);
+    expect(MTT_DEFAULT_PAYOUT_DEPTH).toBe(10);
   });
 
   it('no law description states 12.5% as the current paid depth', () => {

@@ -1,0 +1,135 @@
+/**
+ * NOT EVERY CHANGE IS THE SAME (2026-12-27, owner order).
+ *
+ * Dan: "YOU CAN NOT TREAT EVERY SINGLE MERGE THE SAME! ... IF ITS NOT PART OF A MONEY SYSTEM IT
+ * DOESN'T NEED 30 CHECKS! IF IT DOESN'T TOUCH THE POKER ENGINE IT DOESN'T NEED 30 CHECKS!" That
+ * day four files that made the felt brighter ran 63 checks and 226 machine minutes.
+ *
+ *   full    the poker engine, money, sign-in, the database, what every page shares, and how the
+ *           client is built and checked. The jobs classify-ci-changes.mjs admits all run.
+ *   simple  pictures, styles, words and screens. One compile, one build, one machine with the tests
+ *           that read what changed, and one browser machine when the table can look different.
+ *
+ * A change that cannot be read is full.
+ */
+import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { classifyGitChanges, clientUnitShards, testedBaseOfStep } from './classify-ci-changes.mjs';
+
+/** Read by people, or a test: a name in the path decides nothing. */
+const TALK = /^(?:docs|\.agent|tests)\/|^[^/]+\.md$/;
+/** What a player sees or hears, and nothing else. A list, so a new kind of file is full. */
+const SEEN =
+  /^(?:public\/(?!(?:sw|service-worker|OneSignal|manifest)[^/]*$)|src\/(?!(?:App|main|sw|vite-env)\.|(?:auth|types|config|workers?)\/|lib\/(?:supabase|auth|session|engine)))/;
+const CODE = /\.[cm]?[jt]sx?$/;
+const word = (words) =>
+  new RegExp(`(?:^|[/._-]|[a-z](?=[A-Z]))(?:${words})(?:s|ed|ing)?(?:[/._-]|[A-Z]|$)`, 'i');
+const MONEY = word(
+  'cashier|wallet|pay|payment|payout|deposit|withdraw|withdrawal|cashout|checkout|purchase|store|diamond|chip|rake|rakeback|commission|bonus|jackpot|bbj|buy-?in|rebuy|insurance|credit|debit|ledger|settle|settlement|invoice|treasury|refund|promo|promotion|vip|staking|bank|transfer'
+);
+const SIGN_IN = word('auth|login|signin|signup|password|mfa|session|permission|role');
+/** Layout and motion of the table: "wagerSettlement.ts" moves chips across the felt, not between wallets. */
+const PICTURED =
+  /^src\/components\/(?:table\/(?!.*(?:buy-?in|rebuy|cashier|insurance|bank|wallet|store))|.*(?:Artwork|Icon|Frame|Skeleton)\.tsx$)/i;
+/** Code that acts for the player without saying so in its name. */
+const DECIDES =
+  /^[+-](?!\s*(?:\/\/|\*)).*(?:\.rpc\(|\.from\(['"`]|engineFetch|sendAction|submitAction|getUser\(|getSession\()/m;
+
+/** `diffOf(path)` gives the changed lines of one file; without it no code is excused. */
+export function tierOf(files, diffOf = () => null) {
+  const full = (why) => ({ tier: 'full', why });
+  if (!Array.isArray(files) || !files.length) return full('the change could not be read');
+  for (const file of files) {
+    if (TALK.test(file)) continue;
+    if (!SEEN.test(file)) return full(`${file} is not only something a player sees`);
+    if (!CODE.test(file)) continue;
+    if (MONEY.test(file) && !PICTURED.test(file)) return full(`${file} is about money`);
+    if (SIGN_IN.test(file)) return full(`${file} is about sign-in or who may do what`);
+    if (DECIDES.test(diffOf(file) ?? '+x.rpc('))
+      return full(`${file} changes a line that writes, or acts in a hand`);
+  }
+  return { tier: 'simple', why: `${files.length} file(s), all pictures, styles, words or screens` };
+}
+
+// The built client covers these on full runs. On a simple change reuse the
+// single component machine, including for geometry shared outside table/.
+const movesAllIn = (file) =>
+  /^src\/(?:components\/table\/(?:Seat|Pot|wager|[a-zA-Z]*[Cc]learance|[a-zA-Z]*[Ll]ayout|Table|Chip|Dealer)|hooks\/(?:useProtectedCardLayout|useTableEnvironment|layoutPassBudget)|lib\/(?:seat|table|wager|retainedWager)|pages\/[^/]*Table|styles?\/)|^src\/[^/]+\.css$|^tests\/(?:live-turn\/phone-table-layout|e2e\/support\/wagerOwnership)/.test(
+    file
+  );
+
+/** Can the table, or a style that every page shares, look different? */
+export const tableCanLookDifferent = (files) =>
+  files.some(
+    (file) =>
+      movesAllIn(file) ||
+      /^src\/(?:components\/(?:table|cards?|common)\/|styles?\/|pages\/[^/]*Table)|^src\/[^/]+\.css$|^public\/styles\//.test(
+        file
+      ) ||
+      /^tests\/(?:e2e|live-turn)\//.test(file)
+  );
+
+/** Do the Diamond games' own 3D scenes read this? Three machines, ten minutes each. */
+export const playfieldCanChange = (files) =>
+  !files.length ||
+  files.some((file) =>
+    /diamond|plinko|playfield|webgl|three|^src\/(?:styles?\/|App\.|main\.|config\/|components\/common\/)|^(?:package|vite\.config|playwright|tsconfig)|^\.github\/workflows\/ci\.yml$|^scripts\/ci\/(?:change-tier|classify-ci-changes)/i.test(
+      file
+    )
+  );
+
+/** The jobs a simple change needs, as GitHub reads them. */
+export function jobsFor({ complete, paths }, diffOf) {
+  const files = complete ? paths : [];
+  const { tier, why } = tierOf(files, diffOf);
+  return {
+    tier,
+    why,
+    all_in: tier === 'simple' && files.some(movesAllIn),
+    component_shards: tier === 'full' ? null : tableCanLookDifferent(files) ? [1] : [],
+    playfield: tier === 'full' && playfieldCanChange(files),
+    images:
+      !files.length || files.some((file) => /\.(?:png|webp|jpe?g|avif|gif|svg)$|matte/i.test(file)),
+  };
+}
+
+export const changedLinesOf = (cwd, base, head) => (file) =>
+  execFileSync('git', ['diff', '--no-renames', '--unified=0', base, head, '--', file], {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 1 << 28,
+  })
+    .split('\n')
+    .filter((line) => /^[+-](?![+-]{2} )/.test(line))
+    .join('\n');
+
+const COMPONENT_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const result = classifyGitChanges({
+    cwd: process.cwd(),
+    base: testedBaseOfStep(process.cwd()),
+    head: process.env.CI_HEAD_SHA,
+  });
+  const jobs = jobsFor(
+    result,
+    result.complete ? changedLinesOf(process.cwd(), result.mergeBase, result.head) : undefined
+  );
+  console.log(`${jobs.tier}: ${jobs.why}`);
+  if (process.env.GITHUB_OUTPUT)
+    appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      Object.entries({
+        tier: jobs.tier,
+        images: jobs.images,
+        all_in: jobs.all_in,
+        playfield: jobs.playfield,
+        component_shards: JSON.stringify(jobs.component_shards ?? COMPONENT_SHARDS),
+        unit_shards: JSON.stringify(jobs.tier === 'simple' ? [1] : clientUnitShards(result)),
+      })
+        .map(([key, value]) => `${key}=${value}\n`)
+        .join('')
+    );
+}

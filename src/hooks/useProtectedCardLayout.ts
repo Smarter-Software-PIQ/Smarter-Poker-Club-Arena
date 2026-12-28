@@ -114,6 +114,8 @@ export function useProtectedCardLayout(
         width: number;
         height: number;
         translation?: [number, number];
+        /** Last clear position beside the chips, before the flex row collapses. */
+        collectionAnchor?: WagerAnchor;
       }
     >(),
   });
@@ -3261,6 +3263,21 @@ export function useProtectedCardLayout(
       if (isDesktopStage() || !phonePortrait()) {
         clearSeatWagers(scaler);
         settleTable(scaler);
+        // The last collision pass can move the puck independently of the
+        // stack. Preserve that visible point for collection, without feeding
+        // the clearance transform back into the next full-row allocation.
+        for (const puck of scaler.querySelectorAll<HTMLElement>('[data-wager-kind="all-in"]')) {
+          const stored = settled.current.wagers.get(puck);
+          if (!stored?.landed || !stored.translation || !sameWager(puck, stored)) continue;
+          if (!puck.parentElement?.querySelector('[data-wager-kind="chips"]')) continue;
+          const box = puck.getBoundingClientRect();
+          if (box.width && box.height)
+            stored.collectionAnchor = wagerAnchor(
+              box,
+              scaler.getBoundingClientRect(),
+              tableRenderScale(scaler)
+            );
+        }
       }
       if (
         paintReady &&
@@ -3308,6 +3325,33 @@ export function useProtectedCardLayout(
       // Last, once every wager stands: nothing covers a bet's figure.
       if (!isDesktopStage() && phonePortrait()) {
         settleTable(scaler, true);
+        // A crowded phone ring may have no joint solution. The final pass
+        // still gives individual pucks clear slots. Retain those offsets
+        // when the chips leave instead of falling back to the rail.
+        if (artwork.ready() && !artwork.canMove()) {
+          for (const puck of scaler.querySelectorAll<HTMLElement>('[data-wager-kind="all-in"]')) {
+            if (!puck.parentElement?.querySelector('[data-wager-kind="chips"]')) continue;
+            const box = puck.getBoundingClientRect();
+            if (!box.width || !box.height) continue;
+            const stored = settled.current.wagers.get(puck);
+            const offsets = [
+              '--bet-offset-x',
+              '--bet-offset-y',
+              '--collect-dx',
+              '--collect-dy',
+            ].map((name) => puck.style.getPropertyValue(name));
+            settled.current.wagers.set(puck, {
+              ...stored,
+              owner: puck.closest('.seat')?.getAttribute('data-player-id') ?? null,
+              kind: 'all-in',
+              anchor: wagerAnchor(box, scaler.getBoundingClientRect(), tableRenderScale(scaler)),
+              landed: true,
+              width: box.width,
+              height: box.height,
+              offsets,
+            });
+          }
+        }
       }
       // The HUD tiles normalize their visible raster frames to the tile size.
       // Move the row and its hit targets together to the hero's card baseline.
@@ -3463,6 +3507,10 @@ export function useProtectedCardLayout(
         if (!puck) continue;
         const stored = settled.current.wagers.get(puck);
         if (!stored?.landed || !stored.translation || !sameWager(puck, stored)) continue;
+        if (stored.collectionAnchor && !row?.querySelector('[data-wager-kind="chips"]')) {
+          stored.anchor = stored.collectionAnchor;
+          delete stored.collectionAnchor;
+        }
         // Clearance discards the previous row transform on the next pass.
         // Measure without it now so that pass cannot undo half the correction.
         puck.style.removeProperty('transform');

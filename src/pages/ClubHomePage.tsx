@@ -314,8 +314,6 @@ const LazyAcademyFirstTwentyLobbyBanner = lazyWithRetry(() =>
   }))
 );
 
-const LazyPromoExpiryBanner = lazyWithRetry(() => import('../components/promo/PromoExpiryBanner'));
-
 // Shark Club fallback logo — used when DB logo_url is null
 /* Dan 2026-08-20: "replace the old logo image with the new one". v25 was a
    wide CARD graphic being cropped into a square avatar slot, so most of the
@@ -6609,18 +6607,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             one tap opens the same door a Lightning card opens. Renders
             nothing outside the window or when no game is running. */}
           <TriviaLiveBanner signedIn={Boolean(currentUserId)} userId={currentUserId} />
-          {currentUserId && club?.id && (
-            <Suspense fallback={null}>
-              <LazyPromoExpiryBanner
-                clubId={club.id}
-                onPlayNow={() => {
-                  document
-                    .getElementById('lobby-game-section-controls')
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
-              />
-            </Suspense>
-          )}
           {showAcademyFirstTwenty && (
             <Suspense fallback={null}>
               <LazyAcademyFirstTwentyLobbyBanner

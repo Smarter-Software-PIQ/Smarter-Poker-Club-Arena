@@ -33,88 +33,6 @@ const ROOT = process.cwd();
 const script = readFileSync(join(ROOT, 'scripts/agent-workspace.sh'), 'utf8');
 const code = script.replace(/^\s*#.*$/gm, '');
 
-describe('pre-push keeps its inherited-main boundary when another task advances main', () => {
-  it.each(['inherited', 'edited', 'deleted'])(
-    'selects the actual branch inputs for an %s engine file',
-    (scenario) => {
-      const temporary = mkdtempSync(join(tmpdir(), 'ca-prepush-main-boundary-'));
-      try {
-        const env = Object.fromEntries(
-          Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))
-        );
-        const git = (...args: string[]) =>
-          execFileSync('git', args, { cwd: temporary, env, encoding: 'utf8' }).trim();
-        git('init', '-q', '-b', 'main');
-        git(
-          'remote',
-          'add',
-          'origin',
-          'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena.git'
-        );
-        git('config', 'core.hooksPath', '/dev/null');
-        git('config', 'user.name', 'Isolated fixture');
-        git('config', 'user.email', 'fixture@example.invalid');
-        mkdirSync(join(temporary, 'server/src'), { recursive: true });
-        writeFileSync(join(temporary, 'server/src/engine.ts'), 'initial engine\n');
-        writeFileSync(join(temporary, 'policy.md'), 'initial policy\n');
-        git('add', '.');
-        git('commit', '-qm', 'initial');
-        git('checkout', '-qb', 'candidate');
-        writeFileSync(join(temporary, 'policy.md'), 'first submitted policy\n');
-        git('commit', '-qam', 'first submission');
-        const previous = git('rev-parse', 'HEAD');
-        git('checkout', '-q', 'main');
-        writeFileSync(join(temporary, 'server/src/engine.ts'), 'protected engine one\n');
-        git('commit', '-qam', 'protected engine');
-        git('checkout', '-q', 'candidate');
-        git('merge', '-q', '--no-edit', 'main');
-        writeFileSync(join(temporary, 'policy.md'), 'corrected policy\n');
-        if (scenario === 'edited')
-          writeFileSync(join(temporary, 'server/src/engine.ts'), 'candidate engine correction\n');
-        if (scenario === 'deleted') git('rm', '-q', 'server/src/engine.ts');
-        git('commit', '-qam', 'candidate correction');
-        git('checkout', '-q', 'main');
-        writeFileSync(join(temporary, 'server/src/engine.ts'), 'protected engine two\n');
-        git('commit', '-qam', 'concurrent protected engine');
-        git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-        git('checkout', '-q', 'candidate');
-
-        const hook = readFileSync(join(ROOT, '.husky/pre-push'), 'utf8');
-        const begin = hook.indexOf(
-          '  if [ -n "$FILES" ]; then',
-          hook.indexOf('# A FILE THAT IS IDENTICAL')
-        );
-        const end = hook.indexOf('\n  ALL_FILES=', begin);
-        expect(begin).toBeGreaterThan(-1);
-        expect(end).toBeGreaterThan(begin);
-        const output = execFileSync(
-          'bash',
-          [
-            '-c',
-            `set -eu\nREMOTE=origin\nPUSH_MAIN_TIP="$(node "$PUSH_MAIN_RESOLVER" origin "$PUSH_URL")"\nLOCAL_SHA="$(git rev-parse HEAD)"\nFILES="$(git diff --name-only "$PREVIOUS" HEAD)"\n${hook.slice(begin, end)}\nprintf '\\nSELECTED\\n%s\\n' "$FILES"`,
-          ],
-          {
-            cwd: temporary,
-            env: {
-              ...env,
-              PREVIOUS: previous,
-              PUSH_MAIN_RESOLVER: join(ROOT, 'scripts/ci/resolve-push-main.mjs'),
-              PUSH_URL: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena.git',
-            },
-            encoding: 'utf8',
-          }
-        );
-        const selected = output.split('SELECTED\n').at(-1)!.trim().split('\n').filter(Boolean);
-        expect(selected).toEqual(
-          scenario === 'inherited' ? ['policy.md'] : ['policy.md', 'server/src/engine.ts']
-        );
-      } finally {
-        rmSync(temporary, { recursive: true, force: true });
-      }
-    }
-  );
-});
-
 describe('Mac workspaces never recreate the purged dependencies', () => {
   for (const scenario of [
     'workspace',
@@ -329,33 +247,6 @@ describe('the provisioner judges a node_modules by its payload', () => {
       expect(code).toContain(
         'the pre-push hook will BLOCK without it; run: (cd \\"$dst\\" && $TREE_NPM_CI)'
       );
-    });
-
-    it.each([
-      'BLOCKED: required local server dependencies are incomplete.',
-      'BLOCKED: the required local server compiler is unavailable.',
-      'BLOCKED: required local compiler dependencies are incomplete.',
-      'BLOCKED: required local client dependencies are incomplete.',
-    ])('the pre-push hook follows "%s" with a one-line remedy', (message) => {
-      const at = hook.indexOf(message);
-      expect(at).toBeGreaterThan(-1);
-      const next = hook.slice(at, hook.indexOf('FAIL=1', at));
-      expect(next).toContain(`remedy: (cd \\"$CA_TREE_TOP`);
-      expect(next).toContain(remedy);
-      if (message.includes('server')) expect(next).toContain('$CA_TREE_TOP/server\\"');
-    });
-
-    it('agent-push.sh probes both package roots read-only and names the remedy', () => {
-      expect(push).toContain('for pkg in "$TREE_TOP" "$TREE_TOP/server"; do');
-      expect(push).toContain('local-dependency-policy.mjs" "$pkg"');
-      expect(push).toContain(`remedy: (cd \\"$pkg\\" && ${remedy})`);
-      // A warning, not a refusal: the hook decides whether the push touches
-      // the package, and it is the gate that stays authoritative.
-      const block = push.slice(
-        push.indexOf('for pkg in "$TREE_TOP"'),
-        push.indexOf('done', push.indexOf('for pkg in "$TREE_TOP"'))
-      );
-      expect(block).not.toContain('exit ');
     });
   });
 

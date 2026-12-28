@@ -1,0 +1,3 @@
+# server/src/engine/aTournamentTinyBetCallIsNotFolded.law.test.ts
+
+In an Omaha high tournament on one ordinary board, a call priced under 0.15 of the final pot that costs under 0.15 of the Horse's stack is not folded by stack-off premiums or by the facing-bet value rule: the recorded river folds of hands 63596051 (60 into 584) and 63556083 are calls on every seed and folds with `tokenCallPrice` off (2026-12-27); the same call for a fifth of the stack is decided as before; the tournament survival share of the bar is charged whole; cash, Hi-Lo, several boards, bomb pots and prices of 0.15 or more are untouched.

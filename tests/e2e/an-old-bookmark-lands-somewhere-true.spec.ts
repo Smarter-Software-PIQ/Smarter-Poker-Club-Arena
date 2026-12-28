@@ -95,6 +95,31 @@ async function settle(page: Page): Promise<URL> {
   return new URL(page.url());
 }
 
+// World Hub owns /diamonds as public player information, separate from /hub/diamonds.
+test('/diamonds explains play money without reopening the retired Arena', async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(!onProduction(baseURL), 'the World Hub serves this page; this run is not on it');
+  const url = origin(baseURL!) + '/diamonds';
+  const response = await page.goto(url);
+  expect(response?.status()).toBe(200);
+  expect(response?.request().redirectedFrom()).toBeNull();
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', url);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { level: 1, name: /^Diamonds$/i })).toBeVisible();
+  await expect(main.getByText(/Diamonds have no cash value/i)).toBeVisible();
+  const terms = main.getByRole('link', { name: /^Diamonds Terms$/i });
+  await expect(terms).toBeVisible();
+  await expect(terms).toHaveAttribute('href', '/diamonds-terms');
+  await expect(
+    page.locator(
+      'iframe[src*="diamond.smarter.poker"], a[href*="diamond.smarter.poker"], a[href*="/diamond-arena"]'
+    )
+  ).toHaveCount(0);
+  await expect(page).toHaveURL(url);
+});
+
 test.describe('the retired standalone Diamond Arena is a clear not-found', () => {
   test('its six World Hub pages answer 404 and redirect nowhere', async ({ request, baseURL }) => {
     test.skip(!onProduction(baseURL), 'the World Hub serves these pages; this run is not on it');

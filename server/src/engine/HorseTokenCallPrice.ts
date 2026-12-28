@@ -56,13 +56,17 @@ export function tokenCallIsCovered(potOdds: number, beatenByRandom: number | nul
 /**
  * @param potOdds the true price of the call (effective call over the final pot)
  * @param required the committed bar: potOdds plus every premium
+ * @param keptWhole the part of the premiums that is charged in full whatever the price (a tournament's
+ *   survival share, TOURNAMENT TOKEN PRICE below); 0 or absent: every premium shrinks, as in cash
  */
-export function tokenCallRequiredEquity(potOdds: number, required: number): number {
+export function tokenCallRequiredEquity(potOdds: number, required: number, keptWhole = 0): number {
   if (!Number.isFinite(potOdds) || !Number.isFinite(required)) return required;
   if (potOdds < 0 || potOdds >= TOKEN_CALL_PRICE) return required;
   const premiums = required - potOdds;
   if (premiums <= 0) return required;
-  return potOdds + premiums * (potOdds / TOKEN_CALL_PRICE);
+  if (!(keptWhole > 0)) return potOdds + premiums * (potOdds / TOKEN_CALL_PRICE);
+  const kept = Math.min(premiums, keptWhole);
+  return potOdds + kept + (premiums - kept) * (potOdds / TOKEN_CALL_PRICE);
 }
 
 /**
@@ -87,4 +91,61 @@ export function tokenCallPriceApplies(scope: {
     !scope.multiBoard &&
     !scope.bombPot
   );
+}
+
+/**
+ * TOURNAMENT TOKEN PRICE (2026-12-27, hand 63596051; owner: "THIS SHOULD NEVER EVER ... HAPPEN HORSE JUST FOLDED TO
+ * A 1/10 POT SIZED RIVER BET").
+ *
+ * A heads-up PLO4 Sit & Go, river 2h 3s 7c 9c 5c: the opponent bet 60 into 584 and the Horse folded one pair it
+ * valued at 15% against a price of 8.5%. The bar was the price plus the flat 0.02 and the 0.05 scare margin, both
+ * sized for a stack-off; the cash rule above already shrinks them on such a price, and tournaments were left out of
+ * it only because no tournament hand was in the 2026-11-12 evidence. The same node shows the second fold: the
+ * facing-bet value rule (omahaFacingBetEv) prices every bet under 40% of the pot in one size bucket and folded the
+ * call the bar had made.
+ *
+ * Where it applies: an Omaha high tournament or Sit & Go on one ordinary board (no bomb pot), the same boards as the
+ * cash rule, and only when the call is a token of the STACK too: a call that is all in or costs
+ * TOKEN_CALL_PRICE of the stack or more risks the tournament and keeps every premium. The one line, 0.15, is the
+ * rule's own; no number is added.
+ *
+ * What it does: (1) the committed bar shrinks with the price as in cash, except the survival share of it (the
+ * tournament risk inside the multiway commitment bar), which is charged whole; (2) a call the Horse's own bar made
+ * at such a price is not turned into a fold by the facing-bet value rule (the paired-board rule already leaves a
+ * token call to the brain). It can only turn a fold into a call. It never adds a bet or a raise, and it does not
+ * open the counted river call (tokenCallIsCovered), which stays cash-only.
+ */
+export function tokenCallPriceAppliesInTournament(scope: {
+  enabled: boolean;
+  isOmaha: boolean;
+  isHiLo: boolean;
+  tournament: boolean;
+  multiBoard: boolean;
+  bombPot: boolean;
+  /** the price of the call (effective call over the final pot) */
+  potOdds: number;
+  /** what the call costs, and the stack it is paid from */
+  toCall: number;
+  stack: number;
+}): boolean {
+  if (
+    !(
+      scope.enabled &&
+      scope.isOmaha &&
+      !scope.isHiLo &&
+      scope.tournament &&
+      !scope.multiBoard &&
+      !scope.bombPot
+    )
+  )
+    return false;
+  if (
+    !Number.isFinite(scope.potOdds) ||
+    !Number.isFinite(scope.toCall) ||
+    !Number.isFinite(scope.stack)
+  )
+    return false;
+  if (!(scope.potOdds >= 0) || !(scope.potOdds < TOKEN_CALL_PRICE)) return false;
+  if (!(scope.toCall > 0) || !(scope.stack > 0)) return false;
+  return scope.toCall < scope.stack * TOKEN_CALL_PRICE;
 }

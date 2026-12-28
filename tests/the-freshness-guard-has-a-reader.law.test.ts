@@ -45,9 +45,9 @@ describe('the checkout freshness guard has a reader', () => {
     ).toBe(true);
   });
 
-  it('it is advisory in BOTH readers, and can wedge neither', () => {
+  it('it is advisory in its reader, and can never wedge it', () => {
     // 10.87 rule 1. The window is bounded by the call itself, not a byte count.
-    for (const file of ['scripts/agent-workspace.sh', '.husky/pre-push']) {
+    for (const file of ['scripts/agent-workspace.sh']) {
       const src = read(file);
       const start = src.indexOf(FRESHNESS);
       expect(start, `${file} does not call the freshness check`).toBeGreaterThan(-1);

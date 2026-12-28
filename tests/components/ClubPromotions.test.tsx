@@ -350,6 +350,12 @@ it('counts on the lobby button exactly the rewards the page lists, and never a f
       </MemoryRouter>
     );
   pill();
+  expect(
+    screen
+      .getByTestId('club-lobby-promotions-pill')
+      .querySelector('.lobby-icon--gift')
+      ?.getAttribute('aria-hidden')
+  ).toBe('true');
   expect(screen.getByText('View Offers And Bonuses')).toBeTruthy();
   await act(() => vi.advanceTimersByTimeAsync(1600));
   expect(screen.getByText('2 Rewards Ready')).toBeTruthy();
