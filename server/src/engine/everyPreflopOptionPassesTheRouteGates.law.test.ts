@@ -15,7 +15,7 @@
  *      answer after the decision is complete and drop or contradict its record. That list may only shrink, and none of
  *      its options may have a switch row that is on or in shadow;
  *   2. the option changes at least one decision of the grid, so (1) is not vacuous. The options of NO_NODE_YET change
- *      none; that list may only shrink. A NEW preflop option with no node here is red: give it one in NODES.
+ *      none, and the list says why for each. A NEW preflop option with no node here is red, and the message says what to do.
  */
 // The production switch snapshot is read through productionDecideOpts, where no scanner sees it: a change to it runs this test.
 // @reads-docs: docs/horse-option-switch-state.json
@@ -254,9 +254,9 @@ const LISTS = JSON.parse(
     new URL('./everyPreflopOptionPassesTheRouteGates.lists.json', import.meta.url),
     'utf8'
   )
-) as { noNodeYet: string[]; knownRefused: Record<string, string> };
-/** Declared options that may act before the flop and change no decision of this grid yet. It may only shrink. */
-const NO_NODE_YET: ReadonlySet<string> = new Set(LISTS.noNodeYet);
+) as { noNodeYet: Record<string, string>; knownRefused: Record<string, string> };
+/** Declared options that may act before the flop and change no decision of this grid yet, each with the reason. */
+const NO_NODE_YET: ReadonlySet<string> = new Set(Object.keys(LISTS.noNodeYet));
 /** Options whose decisions the live client would refuse, each with the reason. It may only shrink. */
 const KNOWN_REFUSED: ReadonlySet<string> = new Set(Object.keys(LISTS.knownRefused));
 const SWITCH_ROWS = (
@@ -330,7 +330,10 @@ describe('LAW: what an option decides before the flop, the engine accepts', () =
     expect(NODES.length * HANDS.length).toBeGreaterThan(300);
     const names = new Set(OPTIONS.map((d) => d.name));
     expect([...NO_NODE_YET, ...KNOWN_REFUSED].filter((x) => !names.has(x))).toEqual([]);
-    for (const why of Object.values(LISTS.knownRefused)) expect(why.length).toBeGreaterThan(20);
+    // a listed option says why it is listed
+    for (const list of [LISTS.noNodeYet, LISTS.knownRefused])
+      for (const [option, why] of Object.entries(list))
+        expect([option, typeof why === 'string' && why.length > 20]).toEqual([option, true]);
     // an option the live client would refuse is not switched on, nor watched
     expect([...KNOWN_REFUSED].filter((x) => (SWITCH_ROWS[x]?.state ?? 'off') !== 'off')).toEqual(
       []
@@ -374,18 +377,31 @@ describe('LAW: what an option decides before the flop, the engine accepts', () =
       if (changed === 0 && !NO_NODE_YET.has(option.name)) silent.push(option.name);
       if (changed > 0 && NO_NODE_YET.has(option.name)) listedButActs.push(option.name);
     }
-    // one answer for all four, so a run shows everything that is wrong at once
-    expect({
-      refusals,
-      'no node (add one to NODES; an option of later streets says so in shadowStage.streets)':
-        silent,
-      'it has a node now (take it off noNodeYet)': listedButActs,
-      'it is accepted now (take it off knownRefused)': listedButAccepted,
-    }).toEqual({
-      refusals: [],
-      'no node (add one to NODES; an option of later streets says so in shadowStage.streets)': [],
-      'it has a node now (take it off noNodeYet)': [],
-      'it is accepted now (take it off knownRefused)': [],
-    });
+    // one answer for all four, so a run shows everything that is wrong at once, each line saying what to do
+    const LAW = 'server/src/engine/everyPreflopOptionPassesTheRouteGates.law.test.ts';
+    const LIST = 'server/src/engine/everyPreflopOptionPassesTheRouteGates.lists.json';
+    const wrong = [
+      ...refusals.map(
+        (x) =>
+          `REFUSED LIVE: ${x}. The live client would throw this decision away and the seat would fold or check. ` +
+          'If the option moved when a route is asked, move necessaryReferenceRouteGates (HorsePhase6Attribution.ts) with ' +
+          'it, and the copy in horseDecision/replay/independentQualification.ts. Do not list it to get past this.'
+      ),
+      ...silent.map(
+        (x) =>
+          `NO SPOT: ${x} is declared, may act before the flop, and changes no decision of the grid, so nothing here says ` +
+          `the live client accepts it. Do ONE of these. (1) Add a spot where it acts to NODES in ${LAW}. (2) If it never ` +
+          `acts before the flop, say so in server/src/engine/horseOptions/declared/${x}.json: "shadowStage": { "streets": ` +
+          `["flop", "turn", "river"] } (the streets it does act on). (3) If no spot can be typed yet, add this line to ` +
+          `"noNodeYet" in ${LIST}, with your reason: "${x}": "<why it has no spot here, over 20 characters>"`
+      ),
+      ...listedButActs.map(
+        (x) => `IT HAS A SPOT NOW: take the line of ${x} out of "noNodeYet" in ${LIST}.`
+      ),
+      ...listedButAccepted.map(
+        (x) => `IT IS ACCEPTED NOW: take the line of ${x} out of "knownRefused" in ${LIST}.`
+      ),
+    ];
+    expect(wrong.join('\n')).toBe('');
   }, 900_000);
 });
