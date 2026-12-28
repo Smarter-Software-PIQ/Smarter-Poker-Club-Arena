@@ -307,4 +307,90 @@ BEGIN
  EXECUTE src;
  IF md5(pg_get_functiondef('public.fn_messenger_invoice_payment_status(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '6f59dd9bcd97d5784573e31b2d6ae153' THEN RAISE EXCEPTION 'promo_postimage_changed_5'; END IF;
 END $install$;
+CREATE INDEX union_promo_statement_consumed_idx ON smarter_private.union_promo_statement_credits(consumed_by);
+-- @probe-exempt: public.fn_accounting_document_immutable Trigger only, exercised by the native revision fixture on settlement_invoices.
+-- @probe-for: smarter_private.reconcile_union_promo_statement
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM smarter_private.reconcile_union_promo_statement(NULL,'{}'::jsonb);
+    RAISE EXCEPTION 'unexpected acceptance of invalid document';
+  EXCEPTION WHEN no_data_found THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: smarter_private.union_weekly_invoice_body
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM smarter_private.union_weekly_invoice_body(NULL);
+    RAISE EXCEPTION 'unexpected acceptance of invalid document';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_messenger_carry_union_balance
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.fn_messenger_carry_union_balance(NULL,NULL,1);
+    RAISE EXCEPTION 'unexpected acceptance of invalid document';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_messenger_invoice_row
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.fn_messenger_invoice_row(NULL,NULL);
+    RAISE EXCEPTION 'unexpected acceptance of invalid document';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_messenger_weekly_club_details
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.fn_messenger_weekly_club_details(NULL,NULL);
+    RAISE EXCEPTION 'unexpected acceptance of invalid document';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_messenger_invoice_payment_status
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.fn_messenger_invoice_payment_status(NULL,NULL);
+    RAISE EXCEPTION 'unexpected acceptance of invalid document';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_union_issue_weekly_invoices
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub',gen_random_uuid()::text,true);
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'missing probe caller'; END IF;
+  IF (public.fn_union_issue_weekly_invoices(NULL,now()-interval '7 days',now(),false)->>'error') IS DISTINCT FROM 'not authorized' THEN
+    RAISE EXCEPTION 'unauthorized issuance not refused';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 COMMIT;
