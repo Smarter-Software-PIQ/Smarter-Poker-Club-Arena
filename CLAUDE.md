@@ -410,6 +410,13 @@ supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS`, and each
     `tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts`;
     native proof `scripts/ci/test-manual-ddl-is-refused-postgres.py`;
     `docs/changelog/2026-12-17-manual-ddl-is-refused-outside-the-protected-route.md`.
+13. **ONLY A CHANGE THAT TOUCHES THE POKER ENGINE WAITS FOR A CUTOVER (owner order, 2026-12-27).**
+    Dan, verbatim: "THATS ONLY AND I REPEAT ONLY FOR THE ENGINE CUT OVER! YOU NEED TO REMOVE THE RESTRICTIONS FOR
+    NORMAL CLUB ARENA MERGES THAT DO NOT TOUCH THE POKER ENGINE!!" A migration waits for the merge window only when
+    it alters something on `scripts/ci/engine-database-surface.json` (read from `server/src`; refresh it with
+    `node scripts/ci/engine-database-surface.mjs --write` when the engine uses a new name), or when it cannot be read.
+    Everything else merges and installs when it is green. Never go back to a list of harmless names. Pinned by
+    `tests/non-engine-migrations-skip-engine-cutover-wait.law.test.ts`.
 
 ---
 
