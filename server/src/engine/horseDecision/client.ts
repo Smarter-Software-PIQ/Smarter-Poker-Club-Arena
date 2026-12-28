@@ -65,7 +65,8 @@ import {
   horsePlanIssuedBatchDigest,
   type HorsePlanAcceptance,
 } from '../HorsePlanEffectReceipt.js';
-import { horsePhase6AttributionMismatch } from '../HorsePhase6Attribution.js';
+import { reportError } from '../../services/errorReporter.js';
+import { horsePhase6AttributionMismatch, strayOptionRoute } from '../HorsePhase6Attribution.js';
 import { horseDecisionRefusalError } from './refusalContext.js';
 import { Worker } from 'node:worker_threads';
 import { HorseCommittedDecisionTracker } from '../HorseCommittedDecisionTracker.js';
@@ -2613,6 +2614,17 @@ export class LiveHorseDecisionWorkerClient {
           horseDecisionRefusalError(phase6Mismatch, active.request, message.decision, true)
         );
         return;
+      }
+      // The gate admits a route an option COULD have produced (the switch reaches the worker after this request was
+      // built). A route admitted only through an option the decision's own receipts do not name is a stray route: the
+      // decision stands, and it is counted and reported, never passed unseen. Any value above 0 is a fault.
+      const stray = strayOptionRoute(message.decision, active.request, message.optionReceipts);
+      if (stray !== null) {
+        noteFire('phase6_route_admitted_by_an_unnamed_option_seen');
+        reportError(
+          new Error(`route ${stray.route} admitted only through ${stray.option}`),
+          'HorseDecisionClient.phase6_route_admitted_by_an_unnamed_option'
+        );
       }
       // The Phase 7 receipt's sampler and opponents are bound to this request
       // the same way, before the execution witness commits to its evidence.
