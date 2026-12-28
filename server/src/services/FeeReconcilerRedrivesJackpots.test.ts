@@ -70,7 +70,8 @@ function table(
   onUpdate?: (patch: unknown) => void
 ) {
   const chain: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'is', 'lt', 'order', 'limit', 'insert']) chain[m] = () => chain;
+  for (const m of ['select', 'eq', 'in', 'is', 'lt', 'order', 'limit', 'insert'])
+    chain[m] = () => chain;
   chain.update = (patch: unknown) => {
     onUpdate?.(patch);
     return chain;
@@ -379,5 +380,84 @@ describe('a queued jackpot is not re-driven through a maintenance break', () => 
     expect(summary.resolved).toBe(0);
     expect(summary.stillFailing).toBe(0);
     expect(processBBJPayout).not.toHaveBeenCalled();
+  });
+});
+
+describe('Lightning anchor seats are never promoted to on-felt seatedUserIds (2026-12-28)', () => {
+  it('preserves seatedUserIds: [] for a queued Lightning jackpot even when anchor rows exist in table_seats', async () => {
+    const original = from.getMockImplementation()!;
+    from.mockImplementation((name: string) => {
+      if (name === 'pending_fee_distributions') {
+        return table(
+          {
+            data: [{ ...QUEUED_ROW, contributions: { ...PARAMS, seatedUserIds: [] } }],
+            error: null,
+          },
+          (p) => patches.push(p)
+        );
+      }
+      if (name === 'table_seats') {
+        return table({
+          data: [
+            { id: 'anchor-1', user_id: 'bb' },
+            { id: 'anchor-2', user_id: 'hw' },
+          ],
+          error: null,
+        });
+      }
+      return original(name);
+    });
+    processBBJPayout.mockResolvedValue({
+      status: 'paid',
+      result: {
+        totalPayout: 100,
+        loserShare: 50,
+        winnerShare: 25,
+        tableShare: 25,
+        perPlayerShare: 12.5,
+        poolId: 'pool',
+      },
+    });
+    const summary = await reconcilePendingFees();
+    expect(summary).toMatchObject({ scanned: 1, resolved: 1, stillFailing: 0, exhausted: 0 });
+    expect(processBBJPayout).toHaveBeenCalledTimes(1);
+    expect(processBBJPayout.mock.calls[0][0].seatedUserIds).toEqual([]);
+  });
+
+  it('excludes any table_seats row that anchors an open lightning_pool_session even when originally seated', async () => {
+    const original = from.getMockImplementation()!;
+    from.mockImplementation((name: string) => {
+      if (name === 'table_seats') {
+        return table({
+          data: [
+            { id: 'seat-lightning-anchor', user_id: 'bb' },
+            { id: 'seat-regular', user_id: 'hw' },
+          ],
+          error: null,
+        });
+      }
+      if (name === 'lightning_pool_session') {
+        return table({
+          data: [{ anchor_seat_id: 'seat-lightning-anchor' }],
+          error: null,
+        });
+      }
+      return original(name);
+    });
+    processBBJPayout.mockResolvedValue({
+      status: 'paid',
+      result: {
+        totalPayout: 100,
+        loserShare: 50,
+        winnerShare: 25,
+        tableShare: 25,
+        perPlayerShare: 12.5,
+        poolId: 'pool',
+      },
+    });
+    const summary = await reconcilePendingFees();
+    expect(summary).toMatchObject({ scanned: 1, resolved: 1, stillFailing: 0, exhausted: 0 });
+    expect(processBBJPayout).toHaveBeenCalledTimes(1);
+    expect(processBBJPayout.mock.calls[0][0].seatedUserIds).toEqual(['hw']);
   });
 });
