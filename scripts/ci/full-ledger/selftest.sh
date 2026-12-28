@@ -10,6 +10,8 @@
 # 4b. Two self-checks that production refused at its 8 s limit are SLOWER on production's rows, and their bounded fixes
 #     are fine: a function asked of every tournament table (20261218170931) and every invoice joined to the ledger
 #     (20261218141053).
+# 4c. A repair whose own check asks for rows no copy holds is named and is no "could not tell" (PR 14910); the same
+#     refusal without the file's own word for it, or beside a schema change, still is.
 # 5. A path that no longer plays is COULD NOT TELL, not fine.
 # 6. Three copies of one hand save move the chips once; with the per-hand lock taken away the race fails.
 set -euo pipefail
@@ -32,6 +34,13 @@ m load "$TABLE_STATS"
 m paths "$OUT/before.json" > /dev/null
 m paths "$OUT/again.json" > /dev/null
 expect 0 "FINE" "an unchanged copy, measured twice, is fine" m compare "$OUT/before.json" "$OUT/again.json"
+
+# The example must still be on a path, or taking the indexes away proves nothing: from 2026-12-27 to 28 no played path
+# asked fn_ca_net_deposits, and this step failed as if the check were blind (issue 14866).
+if ! jq -e 'any(.[]; .functions.fn_ca_net_deposits)' "$OUT/before.json" > /dev/null; then
+  echo "COULD NOT TELL: no played path asks fn_ca_net_deposits any more, so losing its indexes proves nothing. Name a read a path still makes here and in paths.json (\"asks\")."
+  exit 3
+fi
 
 sql <<'SQL'
 CREATE TABLE fullsize.taken AS SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname IN
@@ -81,6 +90,23 @@ expect 0 "FINE" "their bounded fixes are fine" m compare "$OUT/before.json" "$OU
 printf -- '-- @install-volume-ok: the self-test accepts this whole-table read on purpose\n' | cat - "$OUT/every-invoice.sql" > "$OUT/every-invoice-accepted.sql"
 m install "$OUT/every-invoice-accepted.sql" "$OUT/every-invoice-accepted.json" > /dev/null
 expect 1 "SLOWER: every-invoice-accepted.sql" "an accepted install that still reads too much on this copy is slower" m compare "$OUT/before.json" "$OUT/again.json" "$OUT/every-invoice-accepted.json"
+cat > "$OUT/repair.sql" <<'SQL'
+-- @rehearsal-schema-only-exempt: pays a live winner from a live hand row, which no copy holds.
+BEGIN;
+DO $settle$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.club_members WHERE user_id = '00000000-0000-4000-8000-00000000dead') THEN
+    RAISE EXCEPTION 'the winner is not the member that was read';
+  END IF;
+  UPDATE public.club_members SET chip_balance = chip_balance + 1 WHERE user_id = '00000000-0000-4000-8000-00000000dead';
+END $settle$;
+COMMIT;
+SQL
+grep -v '^-- @' "$OUT/repair.sql" > "$OUT/repair-unsaid.sql"
+sed 's/^BEGIN;$/BEGIN; CREATE FUNCTION public.fullsize_new() RETURNS integer LANGUAGE sql AS $f$ SELECT 1 $f$;/' "$OUT/repair.sql" > "$OUT/repair-and-schema.sql"
+for f in repair repair-unsaid repair-and-schema; do m install "$OUT/$f.sql" "$OUT/$f.json" > /dev/null; done
+expect 0 "NOT INSTALLED   install of repair.sql" "a repair that finds no rows to repair here is named, and the paths are answered" m compare "$OUT/before.json" "$OUT/again.json" "$OUT/repair.json"
+expect 3 "COULD NOT TELL: repair-unsaid.sql" "the same refusal, unexplained, is could not tell" m compare "$OUT/before.json" "$OUT/again.json" "$OUT/repair-unsaid.json"
+expect 3 "COULD NOT TELL: repair-and-schema.sql" "a refusal that hides a schema change is could not tell" m compare "$OUT/before.json" "$OUT/again.json" "$OUT/repair-and-schema.json"
 sql <<'SQL'
 DO $$ DECLARE d text; BEGIN FOR d IN SELECT indexdef FROM fullsize.taken LOOP EXECUTE d; END LOOP; END $$;
 CREATE FUNCTION public.fullsize_reads_everything() RETURNS trigger LANGUAGE plpgsql AS $$

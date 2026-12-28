@@ -150,6 +150,7 @@ describe('heads up rematch, from the card', { timeout: 20_000 }, () => {
     renderHost();
     await publish();
     expect(screen.getByRole('status').textContent).toContain('Your Opponent Wants To Play Again');
+    expect(screen.getByText('Would You Like To Play Again?')).toBeVisible();
     expect(screen.getByText('No Thanks')).toBeTruthy();
 
     db.respond = [

@@ -66,6 +66,7 @@ on:
         options: [sweep, keep]
 
 permissions:
+  actions: read # the last push this workflow answered
   checks: read # a pull request whose required check failed holds no turn
   contents: read
   pull-requests: read

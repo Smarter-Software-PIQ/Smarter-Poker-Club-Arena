@@ -1,0 +1,3 @@
+# server/src/engine/theNutRulesCallAnswersARaise.law.test.ts
+
+In PLO4 and PLO5 the nut rule and the priced raise rule turn a turn or river raise into the call. The check on the decision worker's reply now refuses that call in two cases where neither rule can make it: the node was entered as a fold and the decision's own record shows the fold became the call with no raise on it, or the table did not offer a call. A record that is missing, cut or silent refuses nothing, because a refused reply can cost the seat its hand. `client.test.ts` holds that the live check is handed the record of the same reply.
