@@ -73,11 +73,14 @@ describe('the sibling lookup is scoped the way #1702 made law', () => {
 });
 
 describe('round 12: the mine filter is a join, not a client scan', () => {
-  const loader = sliceEnclosingBlock(RESULTS, 'tournament_players!inner', 0, 2);
+  const loader = sliceEnclosingBlock(RESULTS, 'tournament:tournaments!', 0, 1);
 
   it('pushes the player filter into the query', () => {
-    expect(loader).toContain('tournament_players!inner(user_id)');
-    expect(loader).toContain("query.eq('tournament_players.user_id', user.id)");
+    expect(loader).toContain(".from('tournament_players')");
+    expect(loader).toContain('tournament:tournaments!tournament_players_tournament_id_fkey!inner(');
+    expect(loader).toContain(".order('tournament(ended_at)', { ascending: false })");
+    expect(loader).toContain(".order('tournament(id)', { ascending: false })");
+    expect(loader).toContain(".eq('user_id', user.id)");
   });
 
   it('the paged fetch-every-entry scan is gone', () => {
