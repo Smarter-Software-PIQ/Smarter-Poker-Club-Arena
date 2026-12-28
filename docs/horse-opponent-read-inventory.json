@@ -25,6 +25,7 @@
     "holdemTurnFirstWagerFoldRecordOf",
     "huTightFolderReadOf",
     "isLagBully",
+    "jamRecordOf",
     "limpReraiseOf",
     "multiwayRiverPressureRead",
     "multiwayRiverRead",
@@ -197,8 +198,8 @@
       "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
     },
     "server/src/engine/HorseLogic.ts": {
-      "count": 282,
-      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays"
+      "count": 283,
+      "reason": "present on 2026-12-27, before the shared read reached every game: the shared memory swarm moves it to the shared read or records why it stays; one more since 2026-12-28: jamRecordOf, read by the default-OFF option holdemTournamentAFrequentJammerIsPricedOnHisOwnJamRate, whose counts are not in the shared record that reaches a decision yet (they move there with the record's preflop entry section)"
     },
     "server/src/engine/HorseManiacPressure.test-support.ts": {
       "count": 2,

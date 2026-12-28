@@ -1,6 +1,6 @@
 ---
 group: Process Defects Found On The Way
-options: []
+options: [opponentRecordIsOnePerPlayer]
 kind: process
 guards:
   [
