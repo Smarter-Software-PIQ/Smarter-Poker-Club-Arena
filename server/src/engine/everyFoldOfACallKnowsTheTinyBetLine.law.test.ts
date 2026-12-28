@@ -84,8 +84,8 @@ const WAGER_STAGES: Record<string, [Class, string]> = {
     "omahaFacingBetEvRule returns the bar's call at the token line in an Omaha high tournament",
   ],
   paired_board_fold: [
-    'own-line',
-    'HorsePloPairedBoardFold TOKEN_CALL_REQUIRED_EQUITY: a call needing under 15% is left to the brain',
+    'token-line',
+    'ploPairedBoardMustFold reads tokenCallIsATokenOfPotAndStack on the call the Horse can make (since 2026-12-28)',
   ],
   call_large_river_boat_wager: ['open', OPEN],
   holdem_premium_aggression: ['open', OPEN],
@@ -450,7 +450,8 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
     expect(ev.length).toBeGreaterThan(1000);
     expect(ev).toContain('tokenCallPriceAppliesInTournament({');
     expect(ev).toContain('potOdds: verdict.price');
-    // the paired-board rule's own line
+    // the paired-board rule: its own 15% line on a bet within the stack, the one token line on an all-in call
+    expect(PAIRED).toContain('tokenCallIsATokenOfPotAndStack(callable.price, toCall, stack)');
     expect(PAIRED).toContain('const TOKEN_CALL_REQUIRED_EQUITY = 0.15;');
     expect(PAIRED).toContain('if (requiredEquity < TOKEN_CALL_REQUIRED_EQUITY) return false;');
   });

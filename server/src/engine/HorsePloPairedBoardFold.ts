@@ -22,10 +22,13 @@
  * quarter of the horse's stack, or the call would leave the horse all in.
  * A token call getting better than 5.7:1 (required equity under 15%) is left
  * to the brain, so a horse with three chips behind never folds a flush to a
- * shove for two of them. Hi-lo and multi-board pots are out of scope: half a
- * pot or one board of three is a different question.
+ * shove for two of them. That price is the price of the call the horse can
+ * make (pairedBoardCallablePrice), never of the whole bet faced. Hi-lo and
+ * multi-board pots are out of scope: half a pot or one board of three is a
+ * different question.
  */
 import type { ActionRecord, Card, SeatPlayer } from '../types.js';
+import { tokenCallIsATokenOfPotAndStack } from './HorseTokenCallPrice.js';
 import { omahaDrawQuality, scoreOmahaHiPartial } from './HorseEval.js';
 import {
   omahaStrategyGameInScope,
@@ -49,21 +52,15 @@ export interface PairedBoardFoldInput {
   toCall?: number;
   pot: number;
   v86MultiStreetUnblocked?: boolean;
-  /**
-   * omahaPairedBoardFoldPricesTheCallTheHorseCanMake (default off; only `true` turns it on): the token-call line
-   * (required equity under 15% is left to the brain) reads the call the Horse can make and the pot that call can
-   * win (pairedBoardCallablePrice), not the whole bet faced. Absent or false: exactly as before.
-   */
-  priceTheCallTheHorseCanMake?: boolean;
 }
 
 /**
- * THE PRICE OF THE CALL THE HORSE CAN MAKE (omahaPairedBoardFoldPricesTheCallTheHorseCanMake, 2026-12-25, PLO lead-26
- * worker hupair31; docs/horse-root-causes.d/the-paired-board-fold-priced-a-call-the-horse-could-not-make.md).
+ * THE PRICE OF THE CALL THE HORSE CAN MAKE (hupair31, 2026-12-25, as a default-off option; the rule's own reading since
+ * 2026-12-28, hetiny3; docs/horse-root-causes.d/the-paired-board-fold-priced-a-call-the-horse-could-not-make.md).
  *
  * A Horse with 1.7 big blinds facing a bet of 15 can put in 1.7, and can win only the part of the pot those 1.7 match.
- * The fold below read its price on the whole bet faced (15 over pot + 15), so a call offered at 7% read as 23% and the
- * rule's own under-15% line never saw a short stack. This is that price on the chips that can go in: call = the bet
+ * The fold below used to read its price on the whole bet faced (15 over pot + 15), so a call offered at 7% read as 23%
+ * and the rule's own under-15% line never saw a short stack. This is that price on the chips that can go in: call = the bet
  * faced capped at the Horse's stack; pot = the pot less the part of every other live bet the Horse's call cannot match.
  * When the bet faced is within the stack it is exactly toCall / (pot + toCall). Pure arithmetic on public chip counts:
  * no card, no identity, no random draw.
@@ -117,11 +114,13 @@ export function ploPairedBoardMustFold(i: PairedBoardFoldInput): boolean {
   if (!(category > 0) || category >= FULL_HOUSE) return false;
 
   const pot = Number.isFinite(i.pot) ? Math.max(0, i.pot) : 0;
-  const requiredEquity =
-    i.priceTheCallTheHorseCanMake === true
-      ? pairedBoardCallablePrice({ hero: i.hero, players: i.players, toCall, pot }).price
-      : toCall / (pot + toCall || 1);
+  const requiredEquity = toCall / (pot + toCall || 1);
   if (requiredEquity < TOKEN_CALL_REQUIRED_EQUITY) return false;
+  // The same line on the call the Horse can make (2026-12-28): a bet larger than its stack is not the price it pays.
+  // Within the stack the two prices are one number, so this only ever reads an all-in call (the one token line,
+  // HorseTokenCallPrice). Every test below keeps reading the whole bet faced, as before.
+  const callable = pairedBoardCallablePrice({ hero: i.hero, players: i.players, toCall, pot });
+  if (tokenCallIsATokenOfPotAndStack(callable.price, toCall, stack)) return false;
 
   const bettorAllIn = i.players.some(
     (p) =>
