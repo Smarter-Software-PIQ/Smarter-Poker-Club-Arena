@@ -62,6 +62,7 @@ describe('MTT prestart direct-buy-in hardening invariants', () => {
       msUntilStart: 5 * MIN,
       maxPlayers: null,
       format_contract: 'mtt-v2',
+      guaranteedBounty: false,
       variant: 'freezeout',
       currentPlayers: 350, // 300 sat + 50 direct
       satelliteQualifiers: 300,
@@ -196,6 +197,7 @@ describe('MTT prestart direct-buy-in hardening invariants', () => {
         msUntilStart: 7 * HOUR,
         maxPlayers: null,
         format_contract: 'mtt-v2',
+        guaranteedBounty: false,
         variant,
         currentPlayers: 0,
       });
