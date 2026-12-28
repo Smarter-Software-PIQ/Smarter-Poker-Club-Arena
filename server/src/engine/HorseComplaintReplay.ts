@@ -39,7 +39,13 @@ import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
 import { HORSE_HYBRID_PROFILES } from './HorseHybridProfile.js';
 import { omahaCallClass } from './HorseOmahaBigBetCalls.js';
 import type { ActionType, Card, CardRank, CardSuit, HorseStyle, SeatPlayer } from '../types.js';
-import { RANKS as DECK_RANKS, SUITS as DECK_SUITS } from './PokerEngine.js';
+import {
+  RANKS as DECK_RANKS,
+  SUITS as DECK_SUITS,
+  calculateContestablePot,
+  calculatePots,
+} from './PokerEngine.js';
+import { horseVariantRulesFor } from './VariantRules.js';
 import type { HorsePublicDeductions } from './HorsePublicDeductions.js';
 import { TOURNAMENT_CONTEXT_INCOMPLETE } from './HorseTournamentPreflop.js';
 import {
@@ -434,6 +440,38 @@ export function replayedIncompleteTournamentMarks(
   };
 }
 
+/** Whether the replayed state knows which dealt players sat out: from the decision's record, or not at all. */
+export type ReplaySitOuts = 'recorded' | 'not_recorded';
+
+/**
+ * THE CHIP FIELDS A LIVE TOURNAMENT DECISION IS HANDED AND THE STORED NODE DOES NOT KEEP (2026-12-28, PLO lead-28
+ * bbcall3; docs/horse-root-causes.d/a-replayed-tournament-decision-had-no-pots.md): `pots`, `contestablePot` and
+ * `variantRules`. The prize arbiter runs only on a state with pots, so without them no replayed tournament decision
+ * reached it. All three are the engine's own functions of the public seats (side pots included), as the table sends
+ * them (HandController computeLivePots, getContestablePotForCall). The pots name the seats' ids: whoever renames the
+ * ids makes them again on the new ones (ReplayOpponentMemory.withSeatIds).
+ */
+export function replayedChipFields(
+  players: readonly SeatPlayer[],
+  decidingUserId: string,
+  toCall: unknown,
+  variant: string | null | undefined
+): {
+  pots: ReturnType<typeof calculatePots>;
+  contestablePot: number;
+  variantRules: ReturnType<typeof horseVariantRulesFor>;
+} {
+  const seats = [...players];
+  return {
+    pots: calculatePots(seats).map((pot) => ({
+      ...pot,
+      eligiblePlayers: [...pot.eligiblePlayers],
+    })),
+    contestablePot: calculateContestablePot(seats, decidingUserId, Number(toCall) || 0),
+    variantRules: horseVariantRulesFor(variant),
+  };
+}
+
 /** Retained public state at `node`, with history strictly before it.
  * This is not the original private worker request, memory, RNG or runtime.
  * Missing canonical fields remain missing; never forge original-input custody.
@@ -611,6 +649,9 @@ export function stateAt(
         isFullRaise: a.isFullRaise === true,
         ...(a.dead ? { dead: true } : {}),
       })),
+    ...(pn.mode === 'tournament'
+      ? replayedChipFields(players, heroRow.user_id, pn.toCall, pn.variant ?? hand.variant)
+      : {}),
     ...(pn.mode === 'tournament' && ts
       ? {
           tournament: {
@@ -626,7 +667,10 @@ export function stateAt(
         }
       : {}),
   } as unknown as HorseGameStateV2;
-  return { hero, gs, pn, bounty };
+  // Who sat out: the stored node does not say it, only a decision record does (ReplayLiveDecisionInputs
+  // .withRecordedTournamentContext marks them and says 'recorded'). Without one the state says that it is not known.
+  const sitOuts: ReplaySitOuts = 'not_recorded';
+  return { hero, gs, pn, bounty, sitOuts };
 }
 
 /** fold / check / call / raise / jam. An all-in that cannot raise is a call. */
