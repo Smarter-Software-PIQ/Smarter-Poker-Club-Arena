@@ -52,10 +52,15 @@ export function clearSeatWagers(scaler: HTMLElement) {
     if (!group || getComputedStyle(group).display === 'contents') {
       placed.add(bet);
     } else {
-      placed.add(group);
       if (bet.dataset.wagerKind === 'all-in') {
+        // Collection leaves only the landed marker. The flex row's empty
+        // centre no longer describes its paint. Sliding that row moved the
+        // marker again for a frame on every layout pass. Keep its anchor
+        // and let settleTable check the actual puck against all live bets.
+        if (bet.style.translate && !group.querySelector('[data-wager-kind="chips"]')) continue;
         bet.style.removeProperty('transform');
       }
+      placed.add(group);
     }
   }
   if (!placed.size) return;

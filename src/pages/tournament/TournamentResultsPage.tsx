@@ -705,10 +705,7 @@ export default function TournamentResultsPage() {
     return Number.isNaN(d.getTime()) ? '-' : d.toLocaleTimeString();
   };
 
-  const unitAmount = (n: number) =>
-    normalizeUnitCents(selectedUnitCents) === CHIP_UNIT_CENTS
-      ? formatAmount(n)
-      : formatPrizeAtUnit(n, selectedUnitCents);
+  const unitAmount = (n: number) => formatPrizeAtUnit(n, selectedUnitCents);
 
   const getVariantLabel = (t: CompletedTournament) => {
     if (t.is_xmtt) return 'XMTT';

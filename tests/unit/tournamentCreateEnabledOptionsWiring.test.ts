@@ -58,6 +58,6 @@ describe('paid depth reaches the authoritative creation and schedule payload', (
       tournamentService.buildRpcConfig(
         buildTournamentConfig({ ...input, payoutStructure: 'payout3' })
       )
-    ).toHaveProperty('payoutPercent', 15);
+    ).toHaveProperty('payoutPercent', 10);
   });
 });

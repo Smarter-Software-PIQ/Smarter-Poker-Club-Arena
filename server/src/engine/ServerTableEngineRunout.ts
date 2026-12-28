@@ -203,6 +203,16 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
    * drive the ORDERING without spending the seconds.
    */
   protected allInStreetRevealMs = HAND_COMPLETION.ALL_IN_STREET_REVEAL_MS;
+  protected allInRiverRevealMs = HAND_COMPLETION.ALL_IN_RIVER_REVEAL_MS;
+
+  // Only a newly dealt final card of a single-board runout needs the longer
+  // gate. This precedes final equity and settlement, including insurance.
+  // Multiple runs follow their own board scheduler.
+  private allInStreetRevealMsFor(cards: number): number {
+    return cards === 5 && !this.currentHandBombPot && !this.liveExtraBoards()
+      ? this.allInRiverRevealMs
+      : this.allInStreetRevealMs;
+  }
 
   /**
    * Dan 2026-08-20: the settle beat between a player's action landing and the
@@ -1683,7 +1693,9 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
         //
         // Hold for the reveal FIRST, then let the numbers move.
         if (allInPlayers.length >= 2) {
-          await this.weeklyPayoutContinuation(this.sleepHand(this.allInStreetRevealMs));
+          await this.weeklyPayoutContinuation(
+            this.sleepHand(this.allInStreetRevealMsFor(result.board.length))
+          );
           if (!this.running || this.handController !== controller) break;
           // liveExtraBoards 2026-08-29: dealNextStreet fills boards 2/3 in
           // lockstep but returns only board 1, so this refresh had been
@@ -3859,7 +3871,9 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     // as pacedAllInRunout: the state broadcast above sent the street, the
     // client is still animating it, and moving the percentages now spoils the
     // card that is still turning over (Dan 2026-08-28).
-    await this.weeklyPayoutContinuation(this.sleepHand(this.allInStreetRevealMs));
+    await this.weeklyPayoutContinuation(
+      this.sleepHand(this.allInStreetRevealMsFor(result.board.length))
+    );
     if (this.handController !== controller) return;
     if (result.complete) {
       // No contract is priced once the river is complete, so its final public

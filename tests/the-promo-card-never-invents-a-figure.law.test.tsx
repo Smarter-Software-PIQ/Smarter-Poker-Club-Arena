@@ -92,10 +92,8 @@ describe('the card', () => {
     };
     fireEvent.click(await screen.findByTestId('operator-promo-roi-toggle'));
     expect(says()).not.toMatch(/human|horse/i);
-    fireEvent.click(screen.getByTestId('health-human-expiring-7d'));
-    expect(says()).not.toMatch(/human|horse/i);
     await screen.findByTestId('promo-report-fees-paid');
-    await screen.findByText('No Promo Chips Expire Within 7 Days.');
+    expect(says()).not.toMatch(/expir|unlock/i);
     expect(says()).toContain('Promo Chips Locked');
     expect(says()).toContain('Promo Winnings Locked');
     expect(says()).not.toMatch(/human|horse/i);

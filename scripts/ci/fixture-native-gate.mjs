@@ -38,6 +38,7 @@ export function requireFixtureNativeResult({
   nativeVerified,
   sourceSha,
   nativeSourceSha,
+  changeTier,
 }) {
   // A queued merge group is checked exactly like its pull request (merge queue, 2026-11-11).
   assert.ok(
@@ -60,8 +61,13 @@ export function requireFixtureNativeResult({
   }
   assert.equal(credentialResult, 'success', 'FIXTURE_GATE_CREDENTIAL_SCAN_REQUIRED');
   assert.equal(compileResult, 'success', 'FIXTURE_GATE_COMPILATION_REQUIRED');
-  assert.equal(chipJournalResult, 'success', 'FIXTURE_GATE_CHIP_JOURNAL_REQUIRED');
-  assert.equal(fleetThroughputResult, 'success', 'FIXTURE_GATE_FLEET_THROUGHPUT_REQUIRED');
+  // The two engine probes do not run for a picture, a style or a screen (change-tier.mjs, 2026-12-27).
+  const probe = (result) =>
+    diffResult === 'success' && changeTier === 'simple' && result === 'skipped'
+      ? 'success'
+      : result;
+  assert.equal(probe(chipJournalResult), 'success', 'FIXTURE_GATE_CHIP_JOURNAL_REQUIRED');
+  assert.equal(probe(fleetThroughputResult), 'success', 'FIXTURE_GATE_FLEET_THROUGHPUT_REQUIRED');
   // Only a positively checked, explicitly unaffected diff permits a skip.
   // Missing/failed classification or malformed output requires real native work.
   const required = diffResult !== 'success' || fixtureChanged !== 'false';
@@ -96,6 +102,7 @@ function runFromEnvironment() {
     nativeVerified: process.env.NATIVE_VERIFIED,
     sourceSha: process.env.SOURCE_SHA,
     nativeSourceSha: process.env.NATIVE_SOURCE_SHA,
+    changeTier: process.env.CHANGE_TIER,
   });
 }
 

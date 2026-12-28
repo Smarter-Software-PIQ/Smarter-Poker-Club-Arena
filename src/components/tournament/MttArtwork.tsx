@@ -128,6 +128,7 @@ export function resolveMttTheme(tournament: unknown) {
     if (/^100 chip mystery bounty(?: - 20k gtd)?(?: \(nlh\))?$/.test(name)) return dailyMystery;
     if (name.startsWith('monday knockout')) return MTT_THEMES[10];
     if (name.startsWith('nightly ')) return MTT_THEMES[0];
+    if (/^sunday 10k rebuy \+ add-on(?: \(nlh\))?$/.test(name)) return indexed.get('library-137')!;
     if (name.startsWith('sunday ') && !name.includes('satellite')) return MTT_THEMES[2];
     if (name.startsWith('40 chip bounty freezeout')) return MTT_THEMES[4];
   }

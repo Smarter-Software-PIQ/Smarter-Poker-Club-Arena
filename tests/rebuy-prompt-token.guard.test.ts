@@ -10,6 +10,10 @@ import {
 } from '../src/services/TournamentPurchaseIntent';
 import { platformFrozenMessage, PLATFORM_FROZEN_MESSAGE } from '../src/utils/platformFrozen';
 import { classifyEntryRefusalCode, formatEntryRefusalCopy } from '../src/lib/entryRefusalCopy';
+import {
+  applyConfirmedAddOnStackToPlayers,
+  createConfirmedAddOnStackHold,
+} from '../src/utils/confirmedAddOnStack';
 
 const source = (path: string): string => readFileSync(resolve(process.cwd(), path), 'utf8');
 
@@ -96,6 +100,13 @@ describe('the mounted tournament purchase callbacks preserve unknown outcomes', 
       rebuyProcessing: false,
       rebuyProcessingRef: { current: false },
       addOnPurchasePendingRef: { current: false },
+      confirmedAddOnStackRef: { current: null },
+      peakStackRef: { current: 0 },
+      tableStateRef: { current: { isHandInProgress: false, handNumber: 0 } },
+      applyConfirmedAddOnStackToPlayers,
+      createConfirmedAddOnStackHold,
+      masterBus: { emit: vi.fn() },
+      requestEngineSnapshot: vi.fn(),
       rebuyPurchasePendingRef: { current: false },
       setRebuyProcessing: vi.fn(),
       setRebuyUnconfirmed: vi.fn(),

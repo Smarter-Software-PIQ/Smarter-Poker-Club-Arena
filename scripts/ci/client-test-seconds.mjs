@@ -6,7 +6,7 @@
  * Size says little: they finished between 5.0 and 8.7 minutes. Vitest prints
  * the time of every file, so this reads the last green runs and writes the
  * median, and which files refused a pull request in the last 200 that failed. Two readers: the deal across machines (ui-test-selection.mjs) and the
- * time limit of the pre-push selection (first-try-checks.mjs). Neither uses it
+ * time limit of the folder rules (first-try-checks.mjs). Neither uses it
  * to decide what is required: a stale number costs time and nothing else.
  *
  *   node scripts/ci/client-test-seconds.mjs     about 300 GitHub requests; refresh it about once a month

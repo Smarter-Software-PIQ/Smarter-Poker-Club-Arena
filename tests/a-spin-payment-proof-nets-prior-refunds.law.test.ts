@@ -206,7 +206,7 @@ describe("a Spin's payment proof nets prior pre-start unregistrations", () => {
   });
 
   it('wires the native PostgreSQL 17 proof into the required Incident class proofs workflow', () => {
-    const wf = readFileSync(resolve(ROOT, '.github/workflows/incident-class-proofs.yml'), 'utf8');
+    const wf = readFileSync(resolve(ROOT, '.github/workflows/ci.yml'), 'utf8');
     expect(wf).toContain('scripts/ci/test-spin-entry-net-paid-postgres.py');
     expect(wf).toContain('python3 -B scripts/ci/test-spin-entry-net-paid-postgres.py');
   });

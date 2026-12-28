@@ -76,17 +76,17 @@ describe('prestart ticket entry survives a satisfied ordinary funding quota', ()
     ]);
   });
   it.each(['REGISTERING', 'ANNOUNCED'])(
-    'does not redeem a paid-event ticket before the one-hour window in %s',
+    'does not redeem a paid-event ticket before the eight-hour window in %s',
     async (status) => {
       const { svc, target, entries } = harness();
       target.status = status;
-      target.start_time = new Date(Date.now() + 61 * 60000).toISOString();
+      target.start_time = new Date(Date.now() + 481 * 60000).toISOString();
       expect(await svc.topUpWithHorses(T, 0, { redeemTickets: true })).toBe(0);
       expect(entries()).toEqual([]);
     }
   );
   it.each([
-    { label: 'paid at one hour', amount: 20, minutes: 60, admitted: true },
+    { label: 'paid at eight hours', amount: 20, minutes: 480, admitted: true },
     { label: 'freeroll at a full day', amount: 0, minutes: 1440, admitted: true },
     { label: 'freeroll before a full day', amount: 0, minutes: 1441, admitted: false },
   ])('keeps ticket-only recovery timing for $label', async ({ amount, minutes, admitted }) => {

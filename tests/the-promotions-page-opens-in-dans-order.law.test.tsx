@@ -9,7 +9,7 @@
  * CAN AND WILL APPEAR IN THE FUTURE) BUT ONLY ONE TIME 25%".
  */
 import { readFileSync } from 'node:fs';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import sharp from 'sharp';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -100,7 +100,12 @@ const ready = {
   campaigns: [deposit],
   failed: [],
 };
-let feed: { offers: unknown[]; featured: unknown };
+let feed: {
+  offers: unknown[];
+  featured: unknown;
+  completed?: unknown[];
+  phonePreviews?: unknown[];
+};
 let answer: Record<string, unknown>;
 beforeEach(() => {
   clearClubPromoReady();
@@ -136,14 +141,17 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-const page = () =>
+const page = (view: 'active' | 'all' = 'all', onView = vi.fn(), onInvite = vi.fn()) =>
   render(
     <MemoryRouter>
       <ClubPromotions
         clubId="club"
         userId="me"
         triviaHref={null}
-        onInvite={vi.fn()}
+        view={view}
+        onView={onView}
+        onInvite={onInvite}
+        diamondSpins={<span className="promo-card__name">Diamond Spins</span>}
         tracked
         onTournament={vi.fn()}
       />
@@ -154,14 +162,14 @@ const names = (region: HTMLElement) =>
 const loaded = () =>
   waitFor(() => expect(screen.queryByText('Checking Available Rewards')).toBeNull());
 
-it('opens on Verify Your Phone, the $1 VIP, Refer A Friend, then the survey', async () => {
+it('opens with VIP, deposit, referral and Diamond Spins in that order', async () => {
   page();
   const top = await screen.findByRole('region', { name: 'Start Here' });
   await waitFor(() =>
     expect(names(top)).toEqual([
-      'Verify Your Phone',
-      'Sign Up For VIP',
       'Refer A Friend',
+      'Diamond Spins',
+      'Verify Your Phone',
       'Smarter.Poker Player Survey',
     ])
   );
@@ -172,8 +180,10 @@ it('opens on Verify Your Phone, the $1 VIP, Refer A Friend, then the survey', as
   );
   expect(new Set(art).size).toBe(art.length);
   expect(art.join(' ')).not.toContain('promo-banner-micro-tasks');
-  // The real deposit is the top promo; everything else comes after those four.
+  const vip = screen.getByRole('region', { name: 'VIP Intro' });
+  expect(names(vip)).toEqual(['Sign Up For VIP']);
   const lead = screen.getByRole('region', { name: 'First Deposit Bonus' });
+  expect(vip.compareDocumentPosition(lead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(lead.textContent).toContain('25% First Deposit Bonus');
   expect(lead.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   for (const later of ['Ready For You', 'More Ways To Earn']) {
@@ -181,7 +191,7 @@ it('opens on Verify Your Phone, the $1 VIP, Refer A Friend, then the survey', as
     expect(top.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
   const first = document.querySelector('[hidden] ~ div .club-offers-list, .club-offers-list');
-  expect(first?.getAttribute('aria-label')).toBe('First Deposit Bonus');
+  expect(first?.getAttribute('aria-label')).toBe('VIP Intro');
 });
 
 it('drops the 25% deposit bonus for good once it was used, and shows a later one', async () => {
@@ -191,6 +201,7 @@ it('drops the 25% deposit bonus for good once it was used, and shows a later one
   await loaded();
   expect(screen.queryByRole('region', { name: 'First Deposit Bonus' })).toBeNull();
   expect(screen.queryByText(/First Deposit Bonus/)).toBeNull();
+  expect(screen.getByText('Sign Up For VIP')).toBeTruthy();
   cleanup();
   clearClubPromoReady();
   const reload = {
@@ -207,12 +218,12 @@ it('drops the 25% deposit bonus for good once it was used, and shows a later one
   expect(lead.textContent).not.toContain('25%');
 });
 
-it('closes the rest up when the phone is verified, and leads with the $1 VIP', async () => {
+it('closes the rest up when the phone is verified, and keeps referral and spins first', async () => {
   answer = { ...ready, verify_phone: false };
   page();
   const top = await screen.findByRole('region', { name: 'Start Here' });
-  await waitFor(() => expect(names(top)[0]).toBe('Sign Up For VIP'));
-  expect(names(top)).toEqual(['Sign Up For VIP', 'Refer A Friend', 'Smarter.Poker Player Survey']);
+  await waitFor(() => expect(names(top)[0]).toBe('Refer A Friend'));
+  expect(names(top)).toEqual(['Refer A Friend', 'Diamond Spins', 'Smarter.Poker Player Survey']);
 });
 
 it('never shows the VIP card again once the $1 month was used, or to a member', async () => {
@@ -222,6 +233,7 @@ it('never shows the VIP card again once the $1 month was used, or to a member', 
     await loaded();
     await screen.findByText('Refer A Friend');
     expect(screen.queryByText('Sign Up For VIP'), state).toBeNull();
+    expect(screen.getByRole('region', { name: 'First Deposit Bonus' })).toBeTruthy();
     expect(screen.queryByText('Keep Your VIP'), state).toBeNull();
     expect(screen.queryByText('Update Your Card'), state).toBeNull();
     cleanup();
@@ -320,3 +332,65 @@ it('keeps the crown, chips and gift clear of the "?" key on a phone', async () =
   expect(clear).toBeGreaterThan(4000);
   expect(covered / clear).toBeLessThan(0.06);
 });
+
+it('keeps invitations, survey receipts and phone tasks visible for a staff member without promising another reward', async () => {
+  answer = { ...ready, referral: { offered: false, closed: 'players_only' } };
+  feed = {
+    offers: [],
+    featured: null,
+    completed: [
+      {
+        id: 'smarterpoker:player-survey',
+        provider: 'smarterpoker',
+        status: 'credited',
+        diamonds: 1000,
+      },
+    ],
+    phonePreviews: [
+      {
+        id: 'provider:phone',
+        title: 'Phone Game',
+        payoutDiamonds: 100,
+        devices: ['ios'],
+        deviceMatch: false,
+      },
+    ],
+  };
+  const onView = vi.fn();
+  const onInvite = vi.fn();
+  page('active', onView, onInvite);
+  const invite = (await screen.findByText('Refer A Friend')).closest('button')!;
+  fireEvent.click(invite);
+  expect(onInvite).toHaveBeenCalledOnce();
+  expect(invite?.textContent).toContain('Players Only');
+  expect(invite?.textContent).not.toContain('10 Chips');
+  const receipt = await screen.findByText('Smarter.Poker Player Survey');
+  expect(receipt.closest('button')).toBeNull();
+  expect(await screen.findByText('1,000 Diamonds Credited')).toBeTruthy();
+  const more = screen.getByRole('region', { name: 'More Ways To Earn' });
+  const shortcut = more.querySelector('button');
+  expect(shortcut?.textContent).toContain('Micro Tasks');
+  expect(shortcut?.textContent).toContain('Browse (1)');
+  expect(shortcut?.matches('.promo-card')).toBe(false);
+  expect(receipt.closest('.promo-card')).toBeNull();
+  fireEvent.click(within(more).getByText('Micro Tasks'));
+  expect(onView).toHaveBeenCalledWith('micro');
+});
+
+it.each(['reversed', 'held', undefined])(
+  'never presents an unconfirmed staff survey credit (%s)',
+  async (status) => {
+    answer = { ...ready, referral: { offered: false, closed: 'players_only' } };
+    feed = {
+      offers: [],
+      featured: null,
+      completed: [
+        { id: 'smarterpoker:player-survey', provider: 'smarterpoker', diamonds: 1000, status },
+      ],
+    };
+    page('active');
+    await screen.findByText('Refer A Friend');
+    expect(screen.queryByText('Smarter.Poker Player Survey')).toBeNull();
+    expect(screen.queryByText('1,000 Diamonds Credited')).toBeNull();
+  }
+);
