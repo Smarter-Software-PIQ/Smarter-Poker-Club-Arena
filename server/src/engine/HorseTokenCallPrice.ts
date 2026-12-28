@@ -265,3 +265,31 @@ export function tokenCallNoLadderIsAtStake(stage: {
   if (stage.playersLeft === 2) return true;
   return !stage.payJumpLive;
 }
+
+/**
+ * THE BAR'S CALL STANDS IN OMAHA CASH TOO (2026-12-28; hand 63190585, Dec 22, PLO4 cash: a 164 big-blind river pot, a
+ * bet priced 3.6%, the Horse's estimate 7.2%, its bar cleared at 5.0%, and the facing-bet value rule folded it).
+ *
+ * The tournament repair of 2026-12-27 stopped the facing-bet value rule (omahaFacingBetEv) from folding a call the
+ * Horse's own bar had made at the token line; cash was left for its own change. The cause is the same in cash: the
+ * value rule prices every bet under 40% of the pot in one size bucket, so a bet of a twentieth of the pot is read as
+ * the range of a bet of 39%. Where the cash curve applies (Omaha high cash, one ordinary board, no bomb pot) and the
+ * call is a token of the pot and of the stack (tokenCallIsATokenOfPotAndStack), the bar's call is not turned into a
+ * fold by that rule. Fold to call only. The curve itself is what it was in cash.
+ */
+export function tokenCallBarCallStandsInOmahaCash(scope: {
+  enabled: boolean;
+  isOmaha: boolean;
+  isHiLo: boolean;
+  tournament: boolean;
+  multiBoard: boolean;
+  bombPot: boolean;
+  /** the price of the call (effective call over the final pot) */
+  potOdds: number;
+  /** what the call costs, and the stack it is paid from */
+  toCall: number;
+  stack: number;
+}): boolean {
+  if (!tokenCallPriceApplies(scope)) return false;
+  return tokenCallIsATokenOfPotAndStack(scope.potOdds, scope.toCall, scope.stack);
+}

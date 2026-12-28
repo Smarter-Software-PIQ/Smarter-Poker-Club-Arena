@@ -702,6 +702,7 @@ import {
   TOKEN_CALL_COUNTED_PRICE,
   TOKEN_CALL_PRICE,
   tokenCallIsCovered,
+  tokenCallBarCallStandsInOmahaCash,
   tokenCallFoldKeepsUnderABigBlind,
   tokenCallNoLadderIsAtStake,
   tokenCallPriceApplies,
@@ -23008,20 +23009,24 @@ function omahaFacingBetEvRule(
     // is already one ordinary board, high only, no bomb pot. Fold to call only: an EV call is untouched.
     // 2026-12-28 (hand 63633494): the all-in call at a true price under the line is a token too, and it can arrive
     // here as `all_in` (legacyCall).
+    // 2026-12-28 (hand 63190585): the same in Omaha high cash, where the cash curve applies and the call is a token
+    // of the pot and of the stack (tokenCallBarCallStandsInOmahaCash).
+    const barCallScope = {
+      enabled: opts.tokenCallPrice !== false,
+      isOmaha: true,
+      isHiLo: gs.variantRules?.splitLow8OrBetter === true,
+      tournament: isTournamentMode(gs),
+      multiBoard: (gs.boardCount ?? 1) !== 1,
+      bombPot: gs.bombPot === true,
+      potOdds: verdict.price,
+      toCall,
+      stack,
+    };
     if (
       !evCall &&
       legacyCall &&
-      tokenCallPriceAppliesInTournament({
-        enabled: opts.tokenCallPrice !== false,
-        isOmaha: true,
-        isHiLo: gs.variantRules?.splitLow8OrBetter === true,
-        tournament: isTournamentMode(gs),
-        multiBoard: (gs.boardCount ?? 1) !== 1,
-        bombPot: gs.bombPot === true,
-        potOdds: verdict.price,
-        toCall,
-        stack,
-      })
+      (tokenCallPriceAppliesInTournament(barCallScope) ||
+        tokenCallBarCallStandsInOmahaCash(barCallScope))
     )
       return decision;
     if (tele) noteFire('omaha_facing_bet_ev_changed');
