@@ -3472,6 +3472,13 @@ function LiveTablePage({
 
   // Seat-exit state precedes every snapshot, prefetch and removal consumer.
   const leftSeatPendingRef = useRef(false);
+  /**
+   * Authoritative post-add-on stack returned by `process_tournament_rebuy`.
+   * Kept only while the table remains idle on the same hand so the hero's
+   * stack updates immediately on Accept and cannot be reverted by a stale
+   * pre-add-on idle snapshot before the engine broadcasts the new stack.
+   */
+  const confirmedAddOnStackRef = useRef<ConfirmedAddOnStackHold | null>(null);
 
   /* WHO IS SEATED IS PART OF "EVERYTHING AT ONCE" (Dan 2026-10-15; 2026-12-22).
      The loading cover waited for the pictures alone, so a table whose art was
@@ -6858,13 +6865,6 @@ function LiveTablePage({
   const addOnPresentationEpochRef = useRef(0);
   // A closed offer is not proof that an already submitted purchase failed.
   const addOnPurchasePendingRef = useRef(false);
-  /**
-   * Authoritative post-add-on stack returned by `process_tournament_rebuy`.
-   * Kept only while the table remains idle on the same hand so the hero's
-   * stack updates immediately on Accept and cannot be reverted by a stale
-   * pre-add-on idle snapshot before the engine broadcasts the new stack.
-   */
-  const confirmedAddOnStackRef = useRef<ConfirmedAddOnStackHold | null>(null);
   /**
    * Replays the authoritative persisted add-on window after an engine socket
    * replacement or maintenance thaw. Realtime/engine broadcasts are not
