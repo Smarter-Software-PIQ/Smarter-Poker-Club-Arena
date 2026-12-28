@@ -15,6 +15,7 @@
   "handReceipts": {
     "ruleReceipts": ["pay_jump_push_fold_changed"]
   },
+  "costLaw": "engine/aNashPushFoldIcmIsFast.law.test.ts",
   "secondLookIsNotLive": {
     "calls": {
       "saveFastRandom": [
