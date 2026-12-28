@@ -254,7 +254,20 @@ const LISTS = JSON.parse(
     new URL('./everyPreflopOptionPassesTheRouteGates.lists.json', import.meta.url),
     'utf8'
   )
-) as { noNodeYet: string[]; knownRefused: Record<string, string> };
+) as {
+  noNodeYet: string[];
+  knownRefused: Record<string, string>;
+  /** Refused too, seen on other spots than this grid's; the switch tool refuses them as it refuses knownRefused. */
+  refusedElsewhere: Record<string, string>;
+  /** Accepted, but the decision loses its record; the switch tool refuses these as well. */
+  recordLost: Record<string, string>;
+};
+/** Everything the switch tool gives no row (scripts/ops/horse-option-switch.mjs, check 11g). */
+const BARRED: Record<string, string> = {
+  ...LISTS.knownRefused,
+  ...LISTS.refusedElsewhere,
+  ...LISTS.recordLost,
+};
 /** Declared options that may act before the flop and change no decision of this grid yet. It may only shrink. */
 const NO_NODE_YET: ReadonlySet<string> = new Set(LISTS.noNodeYet);
 /** Options whose decisions the live client would refuse, each with the reason. It may only shrink. */
@@ -329,12 +342,11 @@ describe('LAW: what an option decides before the flop, the engine accepts', () =
     expect(OPTIONS.length).toBeGreaterThan(30);
     expect(NODES.length * HANDS.length).toBeGreaterThan(300);
     const names = new Set(OPTIONS.map((d) => d.name));
-    expect([...NO_NODE_YET, ...KNOWN_REFUSED].filter((x) => !names.has(x))).toEqual([]);
-    for (const why of Object.values(LISTS.knownRefused)) expect(why.length).toBeGreaterThan(20);
+    const barred = Object.keys(BARRED);
+    expect([...NO_NODE_YET, ...barred].filter((x) => !names.has(x))).toEqual([]);
+    for (const why of Object.values(BARRED)) expect(why.length).toBeGreaterThan(20);
     // an option the live client would refuse is not switched on, nor watched
-    expect([...KNOWN_REFUSED].filter((x) => (SWITCH_ROWS[x]?.state ?? 'off') !== 'off')).toEqual(
-      []
-    );
+    expect(barred.filter((x) => (SWITCH_ROWS[x]?.state ?? 'off') !== 'off')).toEqual([]);
   });
 
   it('every decision, with each option on, passes both route gates; each option changes one or is listed', () => {
