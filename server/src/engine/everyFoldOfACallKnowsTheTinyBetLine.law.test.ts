@@ -15,8 +15,10 @@
  *  B. the classes: `token-line` (the rule reads the one token line, tokenCallIsATokenOfPotAndStack, through a scope
  *     function, so it receives the price and the stack share and cannot fold what the curve calls); `own-line` (it has
  *     its own written token line); `folds-no-call` (it returns a standing call unchanged, whatever the price: the guard
- *     that says so is quoted in the census and checked in its function); `open` (not yet reviewed against a token price on 2026-12-28). The `open` set is
- *     FROZEN: nothing may be added to it. A new rule is `token-line`, `own-line` or `folds-no-call`, or it does not land; an `open`
+ *     that says so is quoted in the census and checked in its function); `prices-the-call` (since the reading of
+ *     2026-12-28: it compares what the call itself costs with what it wins, on its own estimate, so it folds a token call
+ *     only when that estimate is under or near the price; the comparison is quoted and checked); `open` (not yet reviewed against a token price on 2026-12-28). The `open` set is
+ *     FROZEN: nothing may be added to it. A new rule is of one of the four reviewed classes, or it does not land; an `open`
  *     rule that is reviewed moves out of the set, and the live counter (docs/horse-root-causes.d/holdem-had-no-price-
  *     curve-for-a-tiny-bet.md, "the counter") names the open rules that fold at a token price, so they are worked
  *     down by evidence.
@@ -30,12 +32,13 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HORSE_DECISION_BRANCHES, HORSE_DECISION_STEPS } from './HorseDecisionBranch.js';
+import { closingRaiseShare, closingRaiseVerdict } from './HorseHoldemClosingRaisePrice.js';
 
 const LOGIC = readFileSync(resolve(__dirname, 'HorseLogic.ts'), 'utf8');
 const TOKEN = readFileSync(resolve(__dirname, 'HorseTokenCallPrice.ts'), 'utf8');
 const PAIRED = readFileSync(resolve(__dirname, 'HorsePloPairedBoardFold.ts'), 'utf8');
 
-type Class = 'token-line' | 'own-line' | 'folds-no-call' | 'open';
+type Class = 'token-line' | 'own-line' | 'folds-no-call' | 'prices-the-call' | 'open';
 const OPEN = 'not reviewed against a token price on 2026-12-28 (frozen set)';
 
 /** Reference exits that fold facing a wager. */
@@ -49,12 +52,18 @@ const REFERENCE_FOLDS: Record<string, [Class, string]> = {
     'token-line',
     "the plain price bar: tokenCallRequiredEquity in Hold'em tournaments (Omaha is priced by the EV rule)",
   ],
-  'f.bet_raised_one_pair_fold': ['open', OPEN],
+  'f.bet_raised_one_pair_fold': [
+    'prices-the-call',
+    'the realised equity against the callable chips: a call worth more than nothing is a call',
+  ],
   'f.block_bet_raised_fold': [
     'own-line',
     'its own condition asks a raise of 0.3 of the pot or more, a price of 0.1875 or more',
   ],
-  'f.committed_no_pair_fold': ['open', OPEN],
+  'f.committed_no_pair_fold': [
+    'prices-the-call',
+    'folds only when neither the call nor the jam is worth more than nothing',
+  ],
   'f.committed_style_fold': ['open', OPEN],
   'f.deep_one_pair_river_fold': [
     'own-line',
@@ -62,13 +71,32 @@ const REFERENCE_FOLDS: Record<string, [Class, string]> = {
   ],
   'f.ev_fold': ['open', OPEN],
   'f.ev_river_fold': ['open', OPEN],
+  // read 2026-12-28: it asks half the stack at stake and NO price; measured before it is changed (6 hands of 20)
   'f.four_flush_low_card_fold': ['open', OPEN],
-  'f.four_flush_priced_fold': ['open', OPEN],
-  'f.mb_dominated_fold': ['open', OPEN],
-  'f.mb_no_scoop_fold': ['open', OPEN],
-  'f.mb_priced_fold': ['open', OPEN],
-  'f.mb_priced_raise_fold': ['open', OPEN],
-  'f.mb_weak_board_fold': ['open', OPEN],
+  'f.four_flush_priced_fold': [
+    'prices-the-call',
+    'the call worth nothing or more is a call; the loss side carries the tournament multiple',
+  ],
+  'f.mb_dominated_fold': [
+    'own-line',
+    'its own condition asks a bet of 0.6 of the pot or more, a price of 0.27 or more',
+  ],
+  'f.mb_no_scoop_fold': [
+    'own-line',
+    'its own condition asks a bet of 0.75 of the pot or more, a price of 0.30 or more',
+  ],
+  'f.mb_priced_fold': [
+    'prices-the-call',
+    'folds only when the call is worth nothing or less over all its boards',
+  ],
+  'f.mb_priced_raise_fold': [
+    'prices-the-call',
+    'folds only when the call is worth nothing or less over all its boards',
+  ],
+  'f.mb_weak_board_fold': [
+    'own-line',
+    'its own condition asks a bet of 0.6 of the pot or more, a price of 0.27 or more',
+  ],
   'f.plan_fold_to_raise': [
     'own-line',
     'its own condition asks a price of 0.15 or more (`potOdds >= 0.15`)',
@@ -87,7 +115,10 @@ const WAGER_STAGES: Record<string, [Class, string]> = {
     'token-line',
     'ploPairedBoardMustFold reads tokenCallIsATokenOfPotAndStack on the call the Horse can make (since 2026-12-28)',
   ],
-  call_large_river_boat_wager: ['open', OPEN],
+  call_large_river_boat_wager: [
+    'folds-no-call',
+    'answers a fold, a raise or a jam with the call; it has no fold to give',
+  ],
   holdem_premium_aggression: ['open', OPEN],
   omaha_big_bet_call_fold: [
     'token-line',
@@ -101,15 +132,40 @@ const WAGER_STAGES: Record<string, [Class, string]> = {
   omaha_owner_ruled_final: ['open', OPEN],
   omaha_reraised_pot_fold: ['open', OPEN],
   omaha_reraised_pot_rules_then_call_vs_raise: ['open', OPEN],
-  omaha_river_medium_bet_strong_hand_calls: ['open', OPEN],
+  omaha_river_medium_bet_strong_hand_calls: [
+    'folds-no-call',
+    'acts on a standing fold only; it answers it with the call',
+  ],
   oop_reraise_range_holds: ['open', OPEN],
-  paired_board_river_check: ['open', OPEN],
-  river_bluff_check_raise: ['open', OPEN],
-  short_all_in_call_floor: ['open', OPEN],
+  paired_board_river_check: [
+    'folds-no-call',
+    'never runs facing a wager: it turns a bet into a check',
+  ],
+  river_bluff_check_raise: [
+    'folds-no-call',
+    'acts on a standing fold only; it answers it with a raise',
+  ],
+  short_all_in_call_floor: [
+    'folds-no-call',
+    'acts on a standing fold only; it answers it with the call',
+  ],
 };
 
 /** Named steps (HORSE_DECISION_STEPS) reviewed so far; every other step of today is in the frozen open set. */
 const STEPS_REVIEWED: Record<string, [Exclude<Class, 'open'>, string]> = {
+  class_cap_floor_keeps_the_call: ['folds-no-call', 'answers a raise or a jam with the call'],
+  full_pot_near_pot_wager: ['folds-no-call', 'acts on a bet or a raise only: it sets its size'],
+  omaha_current_nuts_raise: ['folds-no-call', 'answers a call with a raise or a jam'],
+  river_nuts_raise: ['folds-no-call', 'answers a call or a fold with a raise of the nuts'],
+  tournament_crumbs_call_floor: ['folds-no-call', 'answers a fold with the call'],
+  omaha_strong_hand_value: ['folds-no-call', 'answers a call with the call, a raise or a jam'],
+  omaha_checked_to_bet_is_priced: ['folds-no-call', 'acts on a standing check only'],
+  omaha_strong_hand_slowplay_mix: ['folds-no-call', 'acts on a bet or a raise: it checks or calls'],
+  vpip_floor_call_down: ['folds-no-call', 'answers with the call or hands the decision back'],
+  holdem_closing_raise: [
+    'prices-the-call',
+    'win share against the price with one standard error; the weakest hand it judges folds from a price of 0.37 up',
+  ],
   holdem_multiway_opening_priced: [
     'folds-no-call',
     'acts on a standing check only; it returns a standing call unchanged',
@@ -268,16 +324,119 @@ const CELLS_INSIDE: Record<string, { fn: string; cells: readonly string[] }> = {
 /** The rules a stage's function calls: a cell or a fold by its name. */
 const cellsOf = (body: string): string[] =>
   [...new Set([...body.matchAll(/\b([A-Za-z]\w*(?:Cell|Fold))\(/g)].map((m) => m[1]!))].sort();
+/**
+ * RULES THAT HAVE NO FOLD TO GIVE (read 2026-12-28): the function's own text holds no fold, and the line that says when it
+ * acts, or what it answers, is quoted.
+ */
+const NO_FOLD_IN: Record<string, { file: string; fn: string; quote: string }> = {
+  call_large_river_boat_wager: {
+    file: 'HorseOmahaBigBetCalls.ts',
+    fn: 'callLargeRiverBoatWager',
+    quote: ": { ...decision, action: 'call', amount: paid };",
+  },
+  river_bluff_check_raise: {
+    file: 'HorseLogic.ts',
+    fn: 'riverBluffCheckRaise',
+    quote: "decision.action !== 'fold' ||",
+  },
+  short_all_in_call_floor: {
+    file: 'HorseShortAllInCallFloor.ts',
+    fn: 'shortAllInCallFloor',
+    quote: "if (decision.action !== 'fold') return decision;",
+  },
+  omaha_river_medium_bet_strong_hand_calls: {
+    file: 'HorseLogic.ts',
+    fn: 'omahaRiverMediumBetStrongHandCalls',
+    quote: "|| decision.action !== 'fold') return decision;",
+  },
+  paired_board_river_check: {
+    file: 'HorsePloPairedBoardFold.ts',
+    fn: 'ploPairedBoardRiverMustCheck',
+    quote: 'if (Number.isFinite(i.toCall) && (i.toCall as number) > 0.005) return false;',
+  },
+  class_cap_floor_keeps_the_call: {
+    file: 'HorseOmahaClassCapsRespectEquity.ts',
+    fn: 'classCapFloorKeepsTheCall',
+    quote: "if (decision.action !== 'raise' && decision.action !== 'all_in') return decision;",
+  },
+  full_pot_near_pot_wager: {
+    file: 'HorseRiverNuts.ts',
+    fn: 'fullPotNearPotWager',
+    quote: "(decision.action !== 'bet' && decision.action !== 'raise') ||",
+  },
+  omaha_current_nuts_raise: {
+    file: 'HorseOmahaCurrentNuts.ts',
+    fn: 'omahaCurrentNutsRaise',
+    quote: "if (decision.action !== 'call') return decision;",
+  },
+  river_nuts_raise: {
+    file: 'HorseRiverNuts.ts',
+    fn: 'riverNutsRaise',
+    quote: "if (act !== 'call' && act !== 'fold') return decision;",
+  },
+  tournament_crumbs_call_floor: {
+    file: 'HorseTournamentCrumbsCallFloor.ts',
+    fn: 'tournamentCrumbsCallFloor',
+    quote: "if (decision.action !== 'fold') return decision;",
+  },
+  omaha_strong_hand_value: {
+    file: 'HorseOmahaStrongHandValue.ts',
+    fn: 'omahaStrongHandValueDecision',
+    quote: 'if (!raise.raise) return { decision, priced: true, changed: null, raise };',
+  },
+  omaha_checked_to_bet_is_priced: {
+    file: 'HorseLogic.ts',
+    fn: 'omahaCheckedToBetIsPricedRule',
+    quote: "if (decision.action !== 'check') return same;",
+  },
+  omaha_strong_hand_slowplay_mix: {
+    file: 'HorseLogic.ts',
+    fn: 'omahaStrongHandSlowplayMixRule',
+    quote:
+      "if (decision.action !== 'raise' && decision.action !== 'all_in' && decision.action !== 'bet')",
+  },
+  vpip_floor_call_down: {
+    file: 'HorseLogic.ts',
+    fn: 'vpipFloorCallDown',
+    quote: "return { ...decision, action: 'call', amount:",
+  },
+};
+/** RULES THAT PRICE THE CALL ITSELF: the comparison that decides, quoted from the function that makes it. */
+const PRICED_IN: Record<string, { file: string; fn: string; quote: string }> = {
+  'f.bet_raised_one_pair_fold': {
+    file: 'HorseHoldemV66RaisedOnePairIsPriced.ts',
+    fn: 'v66RaisedOnePairPricedVerdict',
+    quote: "decision: evCall > EPS ? 'call' : 'fold',",
+  },
+  'f.committed_no_pair_fold': {
+    file: 'HorseHoldemCommittedPricing.ts',
+    fn: 'holdemCommittedNoPairPrice',
+    quote: "if (evCall > best) { best = evCall; action = 'call'; }",
+  },
+  'f.four_flush_priced_fold': {
+    file: 'HorseHoldemTournamentAggressionPriced.ts',
+    fn: 'priceHoldemTournamentOneCardFlushCall',
+    quote: "action: evCall >= 0 ? 'call' : 'fold',",
+  },
+  'f.mb_priced_fold': {
+    file: 'HorseMultiBoardNonFreerollPriced.ts',
+    fn: 'priceMultiBoardNonFreerollFacingBet',
+    quote: "if (evCall > EPS) { return { action: 'call',",
+  },
+  'f.mb_priced_raise_fold': { file: 'HorseLogic.ts', fn: '', quote: 'if (priced86.evCall > 0) {' },
+  holdem_closing_raise: {
+    file: 'HorseHoldemClosingRaisePrice.ts',
+    fn: 'closingRaiseVerdict',
+    quote: "return value > margin ? 'call' : value < -margin ? 'fold' : 'stands';",
+  },
+};
 const STEPS_OPEN_FROZEN = [
   'all_in_or_fold_priced',
   'all_in_prize',
   'bluff_priced',
   'checked_to_small_value_bet',
-  'class_cap_floor_keeps_the_call',
-  'full_pot_near_pot_wager',
   'holdem_all_in_call',
   'holdem_change_aware_facing_bet',
-  'holdem_closing_raise',
   'holdem_cash_weak_pair_turn_call',
   'holdem_facing_bet_own_evidence',
   'holdem_facing_bet_two_sided',
@@ -290,13 +449,9 @@ const STEPS_OPEN_FROZEN = [
   'holdem_tournament_postflop_parity',
   'holdem_wager_frequency_priced',
   'hu_postflop_balance',
-  'omaha_checked_to_bet_is_priced',
-  'omaha_current_nuts_raise',
   'omaha_draw_rules',
   'omaha_multiway_is_priced_in_tournaments',
   'omaha_owner_ruled',
-  'omaha_strong_hand_slowplay_mix',
-  'omaha_strong_hand_value',
   'omaha_turn_river_raise_needs_nuts',
   'omaha_value_size_is_unreadable',
   'one_pair',
@@ -307,13 +462,10 @@ const STEPS_OPEN_FROZEN = [
   'plo6_facing_bet_is_priced',
   'plo6_facing_bet_is_priced_v2_then_line_priced',
   'prize_priced',
-  'river_nuts_raise',
-  'tournament_crumbs_call_floor',
   'tournament_shove_discipline',
   'v58_plo6_river_nuts',
   'v59_plo6_river_unpaired_nuts',
   'vpip_floor_by_limp',
-  'vpip_floor_call_down',
   'vpip_floor_limp',
 ];
 
@@ -352,7 +504,7 @@ const OPEN_STAGES_FROZEN: readonly string[] = [
   'river_bluff_check_raise',
   'short_all_in_call_floor',
 ];
-const OPEN_STEPS_FROZEN = 46;
+const OPEN_STEPS_FROZEN = 36;
 
 const sorted = (a: Iterable<string>) => [...a].sort();
 const count = (text: string, needle: string) => text.split(needle).length - 1;
@@ -405,7 +557,9 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
   });
 
   it('B: a rule classed folds-no-call hands a standing call back before it can return anything else', () => {
-    const steps = Object.entries(STEPS_REVIEWED).filter(([, [cls]]) => cls === 'folds-no-call');
+    const steps = Object.entries(STEPS_REVIEWED).filter(
+      ([name, [cls]]) => cls === 'folds-no-call' && !(name in NO_FOLD_IN)
+    );
     expect(sorted(steps.map(([name]) => name))).toEqual(sorted(Object.keys(NO_CALL_FOLDED)));
     const flat = (text: string) =>
       text.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')');
@@ -449,6 +603,70 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
     }
   });
 
+  /** One function's own text, on one line, comments aside. */
+  const functionText = (file: string, fn: string): string => {
+    const src = readFileSync(resolve(__dirname, file), 'utf8');
+    const at = src.search(new RegExp(`\\n(?:export )?function ${fn}\\b`));
+    expect([file, fn, at >= 0]).toEqual([file, fn, true]);
+    return oneLine(src.slice(at, src.indexOf('\n}\n', at)));
+  };
+  const oneLine = (text: string): string =>
+    text
+      .replace(/^\s*\/\/.*$/gm, '')
+      .replace(/\s+/g, ' ')
+      .replace(/\( /g, '(')
+      .replace(/ \)/g, ')');
+
+  it('B: a rule read as having no fold to give holds none, and says when it acts', () => {
+    const named = [...Object.entries(WAGER_STAGES), ...Object.entries(STEPS_REVIEWED)]
+      .filter(([name, [cls]]) => cls === 'folds-no-call' && !(name in NO_CALL_FOLDED))
+      .map(([name]) => name);
+    expect(sorted(named)).toEqual(sorted(Object.keys(NO_FOLD_IN)));
+    for (const [name, { file, fn, quote }] of Object.entries(NO_FOLD_IN)) {
+      const text = functionText(file, fn);
+      expect([name, /action: 'fold'|action = 'fold'/.test(text)]).toEqual([name, false]);
+      expect([name, text.includes(oneLine(quote))]).toEqual([name, true]);
+      expect([name, LOGIC.includes(`${fn}(`)]).toEqual([name, true]);
+    }
+  });
+
+  it('B: a rule read as pricing the call makes that comparison', () => {
+    const named = [
+      ...Object.entries(REFERENCE_FOLDS),
+      ...Object.entries(WAGER_STAGES),
+      ...Object.entries(STEPS_REVIEWED),
+    ]
+      .filter(([, [cls]]) => cls === 'prices-the-call')
+      .map(([name]) => name);
+    expect(sorted(named)).toEqual(sorted(Object.keys(PRICED_IN)));
+    for (const [name, { file, fn, quote }] of Object.entries(PRICED_IN)) {
+      const text = fn ? functionText(file, fn) : oneLine(LOGIC);
+      expect([name, text.includes(oneLine(quote))]).toEqual([name, true]);
+    }
+  });
+
+  it('B: the closing raise cannot fold at a token price: its weakest hands win far more than that', () => {
+    // the weakest hands of a sweep over every distinct flop and turn (2026-12-28); a refit of its range is measured here
+    const card = (t: string) => ({
+      rank: t[0],
+      suit: { h: 'hearts', d: 'diamonds', c: 'clubs', s: 'spades' }[t[1]!],
+    });
+    const cards = (t: string) => t.match(/../g)!.map(card) as never;
+    for (const [hole, board] of [
+      ['6dKd', '3h4h6h'],
+      ['6dKd', '3h5h6h'],
+      ['3h3s', '2d9h9d'],
+      ['2d3d', '2hQdQcQs'],
+      ['2c3s', '2h7d7c7s'],
+    ] as const) {
+      const share = closingRaiseShare(cards(hole), cards(board))!;
+      expect([board, share.percentile >= 0.85]).toEqual([board, true]);
+      expect([board, share.win + share.se > 0.3]).toEqual([board, true]);
+      for (const price of [0.02, 0.05, 0.1, 0.149])
+        expect(closingRaiseVerdict(share, 100, (price * 100) / (1 - price), 0.1)).toBe('call');
+    }
+  });
+
   it('B: the reference folds with an own line can only fold at a price of 0.15 or more', () => {
     const foldOf = (code: string) => {
       const at = LOGIC.indexOf(`return decidedAt('${code}'`);
@@ -467,6 +685,25 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
       ['f.deep_one_pair_river_fold', 0.65],
     ] as const) {
       expect(foldOf(code)).toContain(`potFracAfterPlan87 >= ${f}`);
+      expect(f / (1 + 2 * f)).toBeGreaterThan(0.15);
+    }
+  });
+
+  it('B: the multi-board folds with an own line ask a bet that costs far more than a token', () => {
+    for (const [code, condition, f] of [
+      ['f.mb_dominated_fold', 'if (potFrac36 >= 0.6 && minBoardEq86 < 0.18', 0.6],
+      [
+        'f.mb_weak_board_fold',
+        "if (multiBoard36 && (street === 'turn' || isRiver) && potFrac87 >= 0.6) {",
+        0.6,
+      ],
+      ['f.mb_no_scoop_fold', 'potFrac >= 0.75 &&\n      eq15 < potOdds + 0.08', 0.75],
+    ] as const) {
+      const at = LOGIC.indexOf(`return decidedAt('${code}'`);
+      const asked = LOGIC.lastIndexOf(condition, at);
+      expect([code, at > 0, asked > 0]).toEqual([code, true, true]);
+      // the condition belongs to this exit: no other exit stands between them
+      expect([code, LOGIC.slice(asked, at).includes('decidedAt(')]).toEqual([code, false]);
       expect(f / (1 + 2 * f)).toBeGreaterThan(0.15);
     }
   });
