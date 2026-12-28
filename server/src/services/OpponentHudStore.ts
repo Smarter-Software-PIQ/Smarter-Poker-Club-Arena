@@ -514,17 +514,23 @@ export class OpponentHudStore {
   private horseArmedState = false;
   private playerHudArmedState = false;
   /**
-   * THE ONE OPPONENT RECORD (option opponentRecordIsOnePerPlayer, default off): a third maintenance reason. On, the
-   * profiles are maintained with their per-context sections (applyHudHand), every seat event warms the player's rows
-   * of EVERY family (a first PLO5 hand is read from his PLO4/NLH rows), and decisions carry the record's read. Off:
-   * nothing here changes.
+   * THE ONE OPPONENT RECORD's CARRY (a consumer of OPPONENT_RECORD_CONSUMERS is not off): a third maintenance reason.
+   * On, every seat event warms the player's rows of EVERY family (a first PLO5 hand is read from his PLO4/NLH rows)
+   * and decisions carry the record's read. Off: no decision is handed the record.
+   *
+   * THE RECORD ITSELF IS KEPT WHENEVER THE STORE RUNS (2026-12-27, shared memory swarm, worker shm-store). Its
+   * per-context sections were written only while this reason was on, and the only option behind it failed its grade
+   * on Dec 5 and has had no switch row since: on Dec 27, 0 of 3,957 stored profiles held a section, so the shared
+   * record a reader would be handed was empty for every player
+   * (docs/horse-root-causes.d/the-shared-record-was-kept-only-while-a-dead-option-was-on.md). The sections now follow
+   * the store's own arming (applyArming): any reason that keeps the profiles keeps the record. Nothing reads a
+   * section unless a consumer is on, so no decision changes.
    */
   private recordArmedState = false;
   setRecordReason(on: boolean): void {
     const next = on === true;
     if (next === this.recordArmedState) return;
     this.recordArmedState = next;
-    setOpponentRecordSections(next);
     noteFire(next ? 'opponent_record_reason_on' : 'opponent_record_reason_off');
     this.applyArming();
   }
@@ -658,6 +664,8 @@ export class OpponentHudStore {
     const next = this.horseArmedState || this.playerHudArmedState || this.recordArmedState;
     if (next === this.armedState) return;
     this.armedState = next;
+    // the record is kept whenever the store runs, before the activation applies its first hand (see recordArmedState)
+    setOpponentRecordSections(next);
     if (next) {
       noteFire('opponent_hud_activated');
       void this.activate();
@@ -2287,6 +2295,17 @@ const storeFamilyOf = (variant: unknown): HudFamily | null => storeFamilyForVari
  * started): warm every seated player's profile for every Horse at the table. PLO4/PLO5 cash only; never throws; a
  * no-op before the store is started (tests, scripts) or for any other game.
  */
+/**
+ * THE ONE OPPONENT RECORD's CONSUMERS (2026-12-27, shared memory swarm, worker shm-store). While one of these options
+ * has a switch row that is not off (on, shadow, on_shadow) or is the active split trial AND the store is armed, every
+ * PLO4/PLO5/NLH decision carries {opponentRecord} (opponentRecordSnapshotField) and a seat warms every family of the
+ * player. With none active nothing is attached (the snapshot is byte-identical). A reader of the shared record is
+ * added HERE by name; it reads through engine/opponentRecord/OpponentRecordDecision.ts, never a store of its own.
+ */
+export const OPPONENT_RECORD_CONSUMERS: readonly string[] = [
+  OPPONENT_RECORD_OPTION,
+  'opponentWagerFrequencyPricesTheCall',
+];
 export function warmOpponentHudSeats(
   userIds: readonly string[],
   variant: unknown,
@@ -2600,11 +2619,7 @@ function applyHudConsumerFlags(
   const nlhPreflopOn = isHudConsumerActive(states, HUD_NLH_PREFLOP_CONSUMERS, trialOpt);
   const nlhTourneyOn = isHudConsumerActive(states, HUD_NLH_TOURNAMENT_CONSUMERS, trialOpt);
   const shownJamOn = isHudConsumerActive(states, HUD_SHOWN_JAM_CONSUMERS, trialOpt);
-  const recordOn = isHudConsumerActive(
-    states,
-    [OPPONENT_RECORD_OPTION, 'opponentWagerFrequencyPricesTheCall'],
-    trialOpt
-  );
+  const recordOn = isHudConsumerActive(states, OPPONENT_RECORD_CONSUMERS, trialOpt);
   // Set every consumer flag and record reason BEFORE setArmed so activation prewarmProfiles immediately sees
   // recordOn() || anyNlhConsumer().
   store.setOmahaConsumer(omahaOn);

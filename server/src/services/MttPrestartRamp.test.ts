@@ -17,11 +17,12 @@ const ID = 'ramp-fixture';
 const mttPrestartHorseTarget = (
   opts: Omit<
     Parameters<typeof recordedMttPrestartHorseTarget>[0],
-    'format_contract' | 'tournamentId'
+    'format_contract' | 'tournamentId' | 'guaranteedBounty'
   >
 ) =>
   recordedMttPrestartHorseTarget({
     tournamentId: ID,
+    guaranteedBounty: false,
     ...opts,
     format_contract:
       opts.variant === 'spin' ? 'spin-v1' : opts.variant === 'sng' ? 'sng-v1' : 'mtt-v1',
@@ -296,6 +297,7 @@ describe('prestart clock, format and capacity safety', () => {
   it('honors the persisted MTT contract despite stale SNG spelling', () => {
     expect(
       recordedMttPrestartHorseTarget({
+        guaranteedBounty: false,
         tournamentId: ID,
         msUntilStart: 30 * MIN,
         maxPlayers: null,
@@ -306,6 +308,7 @@ describe('prestart clock, format and capacity safety', () => {
     ).toBeGreaterThan(0);
     expect(() =>
       recordedMttPrestartHorseTarget({
+        guaranteedBounty: false,
         tournamentId: ID,
         msUntilStart: MIN,
         maxPlayers: null,
