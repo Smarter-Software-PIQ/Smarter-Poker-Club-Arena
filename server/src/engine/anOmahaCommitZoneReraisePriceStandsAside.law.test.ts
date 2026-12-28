@@ -15,7 +15,7 @@
  * (tournament-stage-public-v1), and decided by HorseLogic.decide through replayAt. Nothing is typed in the shape the
  * price module reads: the satellite flag reaches it through stateAt's own projection of the recorded stage.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Card, CardRank, CardSuit } from '../types.js';
 import {
   COMPLAINT_SEEDS,
@@ -24,9 +24,14 @@ import {
   stateAt,
   type ComplaintFixture,
 } from './HorseComplaintReplay.js';
+import { disarmBrainTelemetryForTest, drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
+import type { HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import {
+  OMAHA_COMMIT_ZONE_RERAISE_ERROR_CONTEXT,
+  OMAHA_COMMIT_ZONE_RERAISE_ERROR_RECEIPT,
   OMAHA_COMMIT_ZONE_RERAISE_OPTION,
+  omahaCommitZoneEventKindIsKnown,
   omahaCommitZoneReraisePrice,
 } from './HorseOmahaCommitZoneReraisePrice.js';
 
@@ -50,6 +55,8 @@ interface AsideSpot {
   raiserBehind?: number;
   /** what the Horse keeps behind its open to 180 (1,064 in the recorded hand; 360 of it is the call) */
   heroBehind?: number;
+  /** the recorded stage itself, in place of a captured one (null: the node recorded none) */
+  stage?: Record<string, unknown> | null;
 }
 
 /** The stage as the recorder captures it (the fields of a captured Dec 2026 node), a satellite or not. */
@@ -158,7 +165,7 @@ function asideFixture(s: AsideSpot): ComplaintFixture {
           allInOrFold: false,
           fixedBetSize: null,
           wagersCapped: false,
-          tournamentStage: stageOf(s.satelliteSeats ?? 0),
+          tournamentStage: s.stage !== undefined ? s.stage : stageOf(s.satelliteSeats ?? 0),
         },
       },
     ] as ComplaintFixture['actions'],
@@ -257,4 +264,103 @@ describe('omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced: where it stand
       'raise'
     );
   }, 900_000);
+});
+
+/**
+ * THE EVENT'S KIND IS NOT KNOWN (bettor28 for lead-28, 2026-12-27; plohead28's review point Q). The satellite line asked
+ * `satellite === true`, and the engine fills a missing context with `satellite: false`, so a hand whose tournament
+ * context was missing or incomplete was priced in chips as an ordinary event. It stands aside there.
+ *
+ * AN ERROR IS LOUD (review point J). The price ended in `catch { return null; }`: the rollback rule "any engine error
+ * with this rule's name" could never fire. Both tests below fail on the code before 2026-12-27.
+ */
+describe('omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced: an unknown event stands aside, an error is loud', () => {
+  afterEach(() => {
+    HorseMind.reset();
+    vi.restoreAllMocks();
+    disarmBrainTelemetryForTest();
+  });
+
+  const ask = (st: ReturnType<typeof asideStateOf>) => ({
+    raiseTo: st.pn.maxRaiseTo ?? null,
+    riskAdd: 0,
+  });
+
+  it('kind 1: a recorded node with no stage, or a stage that was not captured, is not priced; the decision is the one with the option off', () => {
+    // not vacuous: the same node with its stage captured is priced and its fold changes ("satellite 1" above)
+    expect(asidePriceOf({ hole: HOLE })?.action).toBe('call');
+    const unknown: Array<Record<string, unknown> | null> = [
+      null,
+      { version: 1, status: 'unavailable', reason: 'context_warming' },
+      { version: 1, status: 'unavailable', reason: 'context_stale' },
+      { version: 1, status: 'not_applicable' },
+    ];
+    for (const stage of unknown) {
+      const spot = { hole: HOLE, stage };
+      const st = asideStateOf(spot);
+      expect(st.gs.gameMode).toBe('tournament');
+      expect(omahaCommitZoneEventKindIsKnown(st.gs)).toBe(false);
+      expect(asidePriceOf(spot)).toBeNull();
+      expect(asideRun(spot, ON)).toEqual(asideRun(spot));
+    }
+  }, 240_000);
+
+  it('kind 2: a live context that is not complete is not priced, whatever its satellite field says; complete and not a satellite is', () => {
+    const st = asideStateOf({ hole: HOLE });
+    const live = (over: Record<string, unknown>): HorseGameStateV2 =>
+      ({
+        ...st.gs,
+        tournament: {
+          schemaVersion: 1,
+          contextStatus: 'complete',
+          contextIssues: [],
+          satellite: false,
+          satelliteSeats: 0,
+          ...over,
+        },
+      }) as unknown as HorseGameStateV2;
+    expect(omahaCommitZoneReraisePrice(st.hero, live({}), false, ask(st))?.action).toBe('call');
+    for (const contextStatus of ['incomplete', 'warming', 'stale', undefined])
+      expect(
+        omahaCommitZoneReraisePrice(st.hero, live({ contextStatus }), false, ask(st))
+      ).toBeNull();
+    // the kind must be stated: an absent satellite field is not "an ordinary event"
+    expect(
+      omahaCommitZoneReraisePrice(st.hero, live({ satellite: undefined }), false, ask(st))
+    ).toBeNull();
+    expect(
+      omahaCommitZoneReraisePrice(st.hero, live({ satellite: true }), false, ask(st))
+    ).toBeNull();
+    const none = { ...st.gs, tournament: undefined } as unknown as HorseGameStateV2;
+    expect(omahaCommitZoneReraisePrice(st.hero, none, false, ask(st))).toBeNull();
+  }, 120_000);
+
+  it('loud: an engine error inside the price is reported under the rule name and counted; the bar decides', () => {
+    const st = asideStateOf({ hole: HOLE });
+    const broken = Object.defineProperty({ ...st.gs }, 'actionHistory', {
+      enumerable: true,
+      get() {
+        throw new Error('bettor28: a broken state inside the price');
+      },
+    }) as HorseGameStateV2;
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    enableBrainTelemetry();
+    drainFires();
+    expect(omahaCommitZoneReraisePrice(st.hero, broken, false, ask(st))).toBeNull();
+    expect(OMAHA_COMMIT_ZONE_RERAISE_ERROR_CONTEXT).toContain(OMAHA_COMMIT_ZONE_RERAISE_OPTION);
+    const reported = spy.mock.calls.filter((c) =>
+      String(c[0]).includes(OMAHA_COMMIT_ZONE_RERAISE_ERROR_CONTEXT)
+    );
+    expect(reported).toHaveLength(1);
+    expect(String((reported[0][1] as Error).message)).toContain('a broken state inside the price');
+    const fires = new Map(drainFires().map((r) => [r.feature, r.fires]));
+    expect(fires.get(OMAHA_COMMIT_ZONE_RERAISE_ERROR_RECEIPT)).toBe(1);
+    // a priced node reports nothing and counts nothing
+    spy.mockClear();
+    expect(omahaCommitZoneReraisePrice(st.hero, st.gs, false, ask(st))).not.toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+    expect(drainFires().some((r) => r.feature === OMAHA_COMMIT_ZONE_RERAISE_ERROR_RECEIPT)).toBe(
+      false
+    );
+  }, 120_000);
 });

@@ -273,3 +273,40 @@
   height: 100%;
   flex: 1;
 }
+
+/* Both Arena footers paint to the screen edge, including the home indicator.
+   A document needs one stable reservation even while the bar slides away.
+   The lobby and notifications own that reservation in their flush layouts. */
+body:has(.main.casinoStage):has(nav[data-footer-hidden]) {
+  padding-bottom: 0;
+}
+body:has(nav[data-footer-hidden]) .main.casinoStage {
+  --bottom-nav-clearance: var(--bottom-nav-height, 74px);
+}
+
+/* Legal pages, health and signed-out public routes have no fixed bar.
+   A sliding bar stays mounted, so this cannot change the height on scroll. */
+body:not(:has(nav[data-footer-hidden])) .main.casinoStage:not(.mainFlush) {
+  padding-bottom: 0;
+}
+
+/* The layout already supplies the viewport minimum and main supplies the
+   footer. Only a route's own fixed actions need additional room. Scope this
+   to the outlet root so panels, dialogs and inner scrollports keep their own
+   sizing. Player Management and the measured tournament panel size themselves. */
+.main.casinoStage:not(.mainFlush)
+  > :is(main, article, section, div):not(
+    [role='dialog'],
+    [role='alertdialog'],
+    [role='presentation'],
+    [aria-modal='true'],
+    [data-players-mode],
+    [data-embedded]
+  ) {
+  min-height: 0;
+  padding-bottom: var(--ca-page-end-space, 8px);
+}
+.main.mainFlush > :is(div, main, section) {
+  min-height: 0;
+  flex: 1 0 auto;
+}

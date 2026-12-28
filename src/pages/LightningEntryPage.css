@@ -15,7 +15,7 @@
   width: 100%;
   max-width: 640px;
   margin: 0 auto;
-  padding: 7px 0 calc(var(--bottom-nav-clearance, 74px) + 24px);
+  padding: 7px 0;
 }
 
 .arena-workspace.lightning-entry-page .lightning-entry__case > .arena-section-title small {
