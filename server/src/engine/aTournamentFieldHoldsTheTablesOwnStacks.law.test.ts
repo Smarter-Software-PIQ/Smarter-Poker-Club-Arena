@@ -9,10 +9,13 @@
  *     what deriveContext says of the same event without those players, at every size around every line.
  *  C  JOINED BY ID, all or nothing, once: another player's stack is never taken for a missing one's, a second join
  *     changes nothing, the snapshot is never written to.
- *  D  THE MARK is on the projection and in the record, and moves no strategy draw.
- *  E  SETTLEMENT writes the table's own result (TournamentBountyPotPersistence.test.ts drives the real method).
+ *  D  THE MARK is on the projection and in the record, and moves no strategy draw. THE RECORD holds the corrected field,
+ *     so a replay prices what live priced.
+ *  E  NO READER BEFORE THE JOIN: in the real engine every read of a field figure of the raw snapshot comes from the join
+ *     itself, and no other engine file may start to read the raw snapshot without being named here.
+ *  F  SETTLEMENT writes the table's own result (TournamentBountyPotPersistence.test.ts drives the real method).
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../services/supabase/client.js', () => ({
@@ -28,7 +31,10 @@ vi.mock('../services/supabase/client.js', () => ({
 }));
 vi.mock('../services/errorReporter.js', () => ({ reportError: vi.fn() }));
 import * as brainContext from '../services/TournamentBrainContext.js';
-import { horseTournamentContextRecordOf } from './HorseTournamentContextRecord.js';
+import {
+  horseTournamentContextFromRecord,
+  horseTournamentContextRecordOf,
+} from './HorseTournamentContextRecord.js';
 import { TOURNAMENT_CONTEXT_INCOMPLETE } from './HorseTournamentPreflop.js';
 import { ServerTableEngine } from './ServerTableEngine.js';
 import {
@@ -85,12 +91,12 @@ afterEach(() => {
 function delivered(
   c: Case,
   status: 'complete' | 'incomplete' = 'complete',
-  ctx: Ctx = contextOf(c)
+  ctx: Ctx = freeze(contextOf(c))
 ) {
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
   const issues = status === 'complete' ? [] : [TOURNAMENT_CONTEXT_INCOMPLETE, 'x'];
   vi.spyOn(brainContext, 'getTournamentBrainContextSnapshot').mockReturnValue({
-    context: freeze(ctx),
+    context: ctx,
     status,
     issues,
     ageMs: 10,
@@ -431,5 +437,96 @@ describe('D: the mark', () => {
       decisions: TABLE_STACKS_ALERT_WINDOW,
       byReason: { player_not_in_feed: over / 4, total_differs: (3 * over) / 4 },
     });
+  });
+});
+
+describe('D: the record a replay reads is the corrected field', () => {
+  it.each(cases.filter((c) => c.outcome === 'corrected').map((c) => [c.name, c] as const))(
+    '%s',
+    (_name, c) => {
+      const { t, players } = delivered(c);
+      const record = horseTournamentContextRecordOf(
+        { tournament: t, format: 'mtt', players },
+        players[0]!.user_id
+      );
+      const again = horseTournamentContextFromRecord(
+        JSON.parse(JSON.stringify(record)),
+        players.map((p) => ({ seat: p.seat, userId: p.user_id, stack: p.stack })),
+        players[0]!.seat,
+        TID
+      )!;
+      expect(again.inexact).toEqual([]);
+      const back = again.tournament as Record<string, unknown>;
+      for (const f of [...FIELD_FIGURES, 'tableStacksInField'] as const)
+        expect([f, back[f]]).toEqual([f, t[f]]);
+      for (const p of players)
+        expect((back.stackByUser as Record<string, number>)[p.user_id]).toBe(
+          p.stack + p.totalInvested
+        );
+    }
+  );
+});
+
+/** What the join may change: every one of these on the raw snapshot is this table as it was, not as it is. */
+const FIELD_FIGURES = [
+  'stacks',
+  'stackByUser',
+  'playersLeft',
+  'inMoney',
+  'nearBubble',
+  'finalTable',
+  'handForHandExpected',
+  'avgStackChips',
+  'medianStackChips',
+] as const;
+
+describe('E: no reader before the join', () => {
+  it.each(['corrected', 'already_right', 'total_differs'] as const)(
+    'on a complete snapshot (%s) only the join reads the raw field',
+    (outcome) => {
+      const c = cases.find((x) => x.outcome === outcome)!;
+      const reads: string[] = [];
+      let handedOn = false;
+      const raw = new Proxy(contextOf(c), {
+        get(target, key, receiver) {
+          if ((FIELD_FIGURES as readonly unknown[]).includes(key)) {
+            const byTheJoin = /withTableStacksInField|stageAtPlayersLeft/.test(
+              new Error().stack ?? ''
+            );
+            // where nothing was corrected the snapshot itself goes on, after the join has said so
+            if (byTheJoin) handedOn = true;
+            else if (outcome === 'corrected' || !handedOn) reads.push(String(key));
+          }
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      });
+      delivered(c, 'complete', raw);
+      expect(handedOn).toBe(true);
+      expect(reads).toEqual([]);
+    }
+  );
+  it('the engine files that read the raw snapshot are these, each for a use that prices nothing', () => {
+    const NAMED: Record<string, [calls: number, use: string]> = {
+      'ServerTableEngineTurns.ts': [1, 'the join itself'],
+      'ServerTableEngineDealing.ts': [2, 'the public stage stored with each action'],
+      'ServerTableEngineSettlement.ts': [1, 'the review label of a settled hand'],
+      'ServerTableEngineBase.ts': [1, 'the format word of a table-speed metric'],
+    };
+    const here = new URL('.', import.meta.url);
+    const found = readdirSync(here, { recursive: true })
+      .map(String)
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+      .flatMap((f) => {
+        const code = readFileSync(new URL(f, here), 'utf8').replace(
+          /\/\*[\s\S]*?\*\/|\/\/.*$/gm,
+          ''
+        );
+        const names = /\b(getTournamentBrainContext(Snapshot)?|peekTournamentBrainContext)\b/;
+        const calls = code.match(new RegExp(`${names.source}\\(`, 'g'))?.length ?? 0;
+        return names.test(code) ? [[f, calls]] : [];
+      });
+    expect(Object.fromEntries(found)).toEqual(
+      Object.fromEntries(Object.entries(NAMED).map(([f, [calls]]) => [f, calls]))
+    );
   });
 });
