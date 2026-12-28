@@ -58,6 +58,14 @@ describe('storage backup is encrypted and rides the nightly backup', () => {
       expect(cond).toContain(part);
   });
 
+  it('a push run that only skips never replaces the nightly copy waiting in line', () => {
+    expect(WF_TEXT).not.toMatch(/^concurrency:/m);
+    expect((WF.jobs.copy as { concurrency?: unknown }).concurrency).toEqual({
+      group: 'storage-backup',
+      'cancel-in-progress': false,
+    });
+  });
+
   it('reads its secrets only through the main-only ci-main environment', () => {
     expect(WF.jobs.copy.environment).toBe('ci-main');
   });

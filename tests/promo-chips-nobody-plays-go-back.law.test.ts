@@ -95,7 +95,9 @@ describe('promo chips nobody plays', () => {
         `select promo_unplayed_counts_from at time zone 'America/Chicago' from ca_promo_only_policy;`
       )
     ).toBe('2026-12-28 00:00:00');
-    now.play(sent('early', 25, 9));
+    // Always the day before the rule began: a plain 9 days ago is after it from January 6.
+    const sinceItBegan = (Date.now() - Date.parse('2026-12-28T06:00:00Z')) / 86_400_000;
+    now.play(sent('early', 25, Math.max(9, Math.ceil(sinceItBegan) + 1)));
     job();
     expect([wallet('early'), told('early')]).toEqual([25, []]);
   });
