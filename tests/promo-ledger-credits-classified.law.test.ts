@@ -21,7 +21,7 @@ beforeAll(() => {
 
 const MIGRATION_PATH =
   'supabase/migrations/20261221210000_promo_p2_horse_silence_sweep_priority_leak_watch_and_perf.sql';
-const WORKFLOW_PATH = '.github/workflows/promo-play-through.yml';
+const WORKFLOW_PATH = '.github/workflows/ci.yml';
 const PROOF_PATH = 'scripts/ci/test-promo-p2-db-hardening-and-perf.py';
 const CANARY_PATH = 'scripts/ops/promo-cashout-live-canary.mjs';
 

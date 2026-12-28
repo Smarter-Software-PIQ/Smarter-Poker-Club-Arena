@@ -296,6 +296,27 @@ describe('the tournament dock shows actual paid finishing places', () => {
       place: index + 1,
       percentage: 100 / count,
     }));
+  it('shows the locked payout at each remaining place rather than the next jump', async () => {
+    fx.tournamentAnswer = () =>
+      ok(
+        running({
+          prize_pool_finalized: true,
+          prize_pool: 1000,
+          payout_structure: [
+            { place: 1, percentage: 70 },
+            { place: 2, percentage: 30 },
+          ],
+        })
+      );
+    const { rerender } = await mount({ playersRemaining: 3 });
+    expect(hudBar()).toHaveTextContent('Min Cash 300');
+    expect(hudBar()).not.toHaveTextContent('Current Payout');
+    rerender(<TournamentHUD tournamentId="t1" playersRemaining={2} />);
+    expect(hudBar()).toHaveTextContent('Current Payout 300');
+    rerender(<TournamentHUD tournamentId="t1" playersRemaining={1} />);
+    expect(hudBar()).toHaveTextContent('Current Payout 700');
+  });
+
   it('places the event-specific paid count between Left and Avg and refreshes from the event row', async () => {
     fx.tournamentAnswer = () =>
       ok(running({ prize_pool_finalized: true, payout_structure: JSON.stringify(payouts(11)) }));

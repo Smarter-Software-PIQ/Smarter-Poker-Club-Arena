@@ -275,9 +275,9 @@ export function resolveTriviaValueBadge(
   if (viewer?.seatTicket === true) return 'Free Seat Ticket Ready';
   if (viewer?.firstNightlyFree === true || viewer?.freeEntry === true) return 'First Entry Free';
   if (viewer && (viewer.firstNightlyFree === false || viewer.entered === true)) {
-    return '23,040+ Diamond Prize Pool';
+    return '';
   }
-  if (signedIn && !viewer) return '23,040+ Diamond Prize Pool';
+  if (signedIn && !viewer) return '';
   return 'First Entry Free';
 }
 
@@ -501,6 +501,7 @@ export function evaluateTriviaLiveBanner({
   const clockText = formatTriviaCountdownMmSs(secondsRemaining);
   const valueBadge = resolveTriviaValueBadge(event, signedIn);
 
+  const title = resolved.isLateOpen ? 'Trivia Live Now' : `Trivia Live In ${clockText}`;
   return {
     kind: 'upcoming',
     slot: resolved.slot,
@@ -513,10 +514,8 @@ export function evaluateTriviaLiveBanner({
     secondsRemaining,
     clockText,
     valueBadge,
-    eyebrow: `${resolved.eventLabel} At ${resolved.slotClockLabel}`,
-    headline: resolved.isLateOpen
-      ? `${resolved.eventLabel} Starting Now - ${valueBadge}`
-      : `Trivia Live In ${clockText} - ${valueBadge}`,
+    eyebrow: `${resolved.eventLabel.replace(/^Trivia /, '')} At ${resolved.slotClockLabel}`,
+    headline: valueBadge ? `${title} - ${valueBadge}` : title,
     ctaLabel: resolved.entered ? 'Open My Run' : 'Play',
     href: buildTriviaTournamentsHref(resolved.tournamentId, origin),
   };
