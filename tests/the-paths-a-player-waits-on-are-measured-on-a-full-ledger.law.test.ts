@@ -97,6 +97,15 @@ describe('the answer', () => {
     }
   });
 
+  it('a path that stops making the read the self-test is proven on is said, and never fine', () => {
+    const asks = (yes: boolean) => ({
+      cashout: { ...measured({ a: [1, 1] }), asks: { fn_ca_net_deposits: yes } },
+    });
+    expect(compare(asks(true), asks(true)).code).toBe(0);
+    const gone = compare(asks(true), asks(false));
+    expect([gone.code, gone.says.includes('no longer asks fn_ca_net_deposits')]).toEqual([3, true]);
+  });
+
   it('a slower path is still said when another path could not be told', () => {
     const { code, says } = compare(
       { ...before, rebuy: { error: 'ERROR:  refused' } },
@@ -133,14 +142,15 @@ describe('a migration that needs a live row', () => {
     "BEGIN;\n-- one attempt\nSET LOCAL lock_timeout = '3s';\n" +
     "SELECT public.fn_lift('one', ARRAY['20261125234502_a'], '20261227225832_b');\n" +
     "SELECT public.fn_allow('one', 'shadow', '20261227225832_b');\nCOMMIT;\n";
-  const read_ = (sql: string) => {
+  const read_ = (sql: string, stderr = '') => {
     const run = spawnSync(
       'python3',
       [
         '-B',
         '-c',
-        'import json, sys; sys.path.insert(0, sys.argv[1]); import measure; print(json.dumps(measure.needs_live_rows(sys.stdin.read())))',
+        'import json, sys; sys.path.insert(0, sys.argv[1]); import measure; print(json.dumps(measure.needs_live_rows(sys.stdin.read(), sys.argv[2])))',
         join(ROOT, DIR),
+        stderr,
       ],
       { input: sql, encoding: 'utf8' }
     );
@@ -206,13 +216,40 @@ describe('a migration that needs a live row', () => {
     expect(read_(CALLS)).toBeNull();
   });
 
+  it('a repair of named rows is excused only when its own RAISE refused it and it changes rows alone (#14910)', () => {
+    const RAISED =
+      'psql:<stdin>:46: ERROR:  P0001: hand 1 is not the even hand that was read\n' +
+      'CONTEXT:  PL/pgSQL function inline_code_block line 46 at RAISE\nLOCATION:  exec_stmt_raise, pl_exec.c:3911\n';
+    const REPAIR =
+      LINE +
+      "BEGIN;\nDO $s$ BEGIN\n  IF NOT EXISTS (SELECT 1 FROM public.club_members) THEN RAISE EXCEPTION 'do not drop it'; END IF;\n" +
+      '  UPDATE public.club_members SET chip_balance = chip_balance + 1;\nEND $s$;\nCOMMIT;\n';
+    expect(read_(REPAIR, RAISED)).toBe('lifts one live row by name and refuses without it');
+    expect(read_(REPAIR.replace(LINE, ''), RAISED)).toBeNull();
+    for (const other of [
+      '',
+      RAISED.replace('P0001', '42703'),
+      RAISED.replace('inline_code_block line 46', 'fn_credit_and_log(uuid,numeric) line 9'),
+      RAISED.replace('at RAISE', 'at SQL statement'),
+    ])
+      expect(read_(REPAIR, other), other).toBeNull();
+    for (const own of [
+      'CREATE FUNCTION public.f() RETURNS integer LANGUAGE sql AS $f$ SELECT 1 $f$;',
+      'DROP INDEX public.i;',
+      "DO $e$ BEGIN EXECUTE 'DROP INDEX public.i'; END $e$;",
+      'UPDATE public.ca_promo_only_policy SET promo_only_max_big_blind = 5;',
+      "UPDATE public.club_members SET note = E'\\''; DROP INDEX public.i; --'",
+    ])
+      expect(read_(REPAIR + own, RAISED), own).toBeNull();
+  });
+
   it('declared, it is said to be not installed and does not stop the answer; undeclared, it is could not tell', () => {
     const said = judge({ ...refused, needs_live_rows: 'lifts one live row by name' });
     expect(said.code).toBe(0);
     expect(said.says).toMatch(
       /^NOT INSTALLED {3}install of lift\.sql.*option one is not registered$/m
     );
-    expect(said.says).toContain("What those calls read on production's rows is NOT measured.");
+    expect(said.says).toContain("What it reads on production's rows is NOT measured.");
     const silent = judge(refused);
     expect([silent.code, silent.says.split(':')[0]]).toEqual([3, 'COULD NOT TELL']);
   });
@@ -253,6 +290,27 @@ describe('the wiring', () => {
     expect(JSON.stringify(job)).toContain(`bash ${DIR}/pull-request.sh`);
   });
 
+  it('the capture job checks out every repository file it runs or reads', () => {
+    // column-shape.sql was added on 2026-12-26 and never checked out there, so every capture since then held no shape
+    // and the copy's rows kept every nullable column NULL. The step only warned.
+    const { steps } = jobs.capture;
+    const commands = steps.map((s: any) => (s.run ?? '').replace(/^\s*#.*$/gm, '')).join('\n');
+    const used = [...commands.matchAll(/(?<![\w/])scripts\/[\w./-]+\.(?:sql|py|json|mjs|sh)/g)].map(
+      (m) => m[0]
+    );
+    expect(used).toContain('scripts/ci/sql/column-shape.sql');
+    const checkouts = steps.filter((s: any) => s.with?.['sparse-checkout']);
+    expect(checkouts.length).toBe(2);
+    for (const c of checkouts) {
+      const lines = c.with['sparse-checkout'].trim().split('\n');
+      for (const file of new Set(used))
+        expect(
+          lines.some((l: string) => file === l || file.startsWith(`${l}/`)),
+          file
+        ).toBe(true);
+    }
+  });
+
   it('a required check refuses slower, and only warns when it could not be told', () => {
     expect(jobs.ordinary.needs).toContain('full-ledger');
     expect(jobs.ordinary.if).toBe(
@@ -286,6 +344,13 @@ describe('the wiring', () => {
       'fn_ca_commit_hand_submission',
     ])
       expect(calls).toContain(door);
+    // The door that still asks what a player bought, which selftest.sh takes the indexes away from (issue 14866).
+    const asked = paths.filter((p: any) => p.asks === 'fn_ca_net_deposits');
+    expect(asked.map((p: any) => p.call).join()).toContain('fn_cashout_request_v2');
+    const selftest = read(`${DIR}/selftest.sh`);
+    expect(selftest.indexOf('.functions.fn_ca_net_deposits')).toBeLessThan(
+      selftest.indexOf('DROP INDEX')
+    );
     // The add-on of December 26: the one that pays off a promo.
     expect(paths.some((p: any) => p.ok.includes("close_reason = 'met'"))).toBe(true);
   });
