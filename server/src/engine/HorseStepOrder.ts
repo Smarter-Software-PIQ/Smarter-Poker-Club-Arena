@@ -121,7 +121,7 @@ export const MAY_FOLLOW_A_READ_PRICE: Readonly<Partial<Record<HorseDecisionStep,
     bluff_priced:
       'UNEXAMINED, OFF: every option it needs is off (switch rows of 2026-12-27, release defaults of 2026-12-28); its body was not read, so it is taken to be able to undo a read price once on.',
     omaha_owner_ruled:
-      "UNEXAMINED, LIVE: of its rules only the bare overpair on the flop was read (it prices on this bettor's own record and may fold a call); the others were not.",
+      "READS HIM: its one live rule that may fold a call is the bare overpair out of position on the flop, whose verdict takes this bettor's own record; a whole-stack call is outside it. Its other rules return a call as given (they act on a check or on the Horse's own bet where a check is legal), and its multiway river call rule is off. [read: its whole body and each rule it calls]",
     omaha_draw_rules:
       'CANNOT undo it: a call may become a raise with a big draw; an all-in that raises may become a call; no path folds (omahaPricedPressureRaiseSized, omahaNoDrawRaiseFinal, omahaPricedDrawRaiseRule, omahaBigDrawAggression). [read: its whole body]',
     one_pair:
@@ -133,7 +133,7 @@ export const MAY_FOLLOW_A_READ_PRICE: Readonly<Partial<Record<HorseDecisionStep,
     plo6_facing_bet_is_priced:
       'UNEXAMINED, OFF: every option it needs is off (switch rows of 2026-12-27, release defaults of 2026-12-28); its body was not read, so it is taken to be able to undo a read price once on.',
     omaha_turn_river_raise_needs_nuts:
-      'UNEXAMINED, LIVE: omahaTurnRiverRaiseIsPriced (on) may re-price a call; its body was read only in part. The unpriced rule beside it returns unless the decision raises.',
+      "CANNOT undo it: a call stays a call or becomes a raise priced on the bettor's own record; the one path that could fold it (omahaLateFlattenedCallIsPriced) is off. A raise may become a call or a fold. [read: its whole body]",
     omaha_strong_hand_slowplay_mix:
       'CANNOT: it returns unless the standing decision is a bet, a raise or an all-in, and its changes are slowplay_call and slowplay_check. [read: its whole body]',
     vpip_floor_by_limp:
@@ -148,27 +148,29 @@ export const MAY_FOLLOW_A_READ_PRICE: Readonly<Partial<Record<HorseDecisionStep,
  */
 export const LATER_WAGER_STAGES: Readonly<Record<string, string>> = Object.freeze({
   omaha_made_hand_defense:
-    'UNEXAMINED, LIVE: omahaMadeHandDefenseVsValueLeader (on) is asked only against measured value leaders; what it then does to a call was not read.',
+    'CANNOT: it rules on a raise, or on a bet where a check is legal; a call and an all-in that only calls are returned as given. [read: its whole body]',
   paired_board_fold:
     "OPEN: live; it reads nothing about the bettor and folds a call, an all-in and a raise on a paired board without a full house. The owner's words of 2026-10-25 behind it were rewritten by him on 2026-11-15 (no blanket rules: the hand, the player and the price decide). Its repair is another worker's (hetiny3, 2026-12-28). [read: its whole body]",
   paired_board_river_check:
     'CANNOT: a call is returned as given, and where a bet is faced a check is not legal and the decision is returned. [read: its whole body]',
   omaha_own_bet_rules:
-    "UNEXAMINED, LIVE: by its name and header it rules on the Horse's own bets; its inner rules (checks out of position, the street plan, the card impact) were not read for a standing call.",
+    "CANNOT: each rule in it acts on a check or on the Horse's own bet where nothing is owed; a call is returned as given. [read: its whole body and each rule it calls]",
   omaha_big_bet_call_fold:
-    'UNEXAMINED, LIVE: it folds calls of big bets; some of its cells spare a bettor measured as a postflop over-bluffer, and which do was not read cell by cell.',
+    'READS HIM: each of its four live cells (v81, v84, v86, v87) returns before folding where the bettor is a measured postflop over-bluffer, v86 and v87 also where his measured raising width is wide. A gap: v81 and v84 do not spare a bettor known only by his raising width. [read: the four cells and their caller]',
   omaha_reraised_pot_fold:
     'UNEXAMINED, OFF: omahaReraisedPotDiscipline failed its evaluation on 2026-11-15 and is held off; its body was not read.',
-  omaha_outermost_call_discipline: 'UNEXAMINED, LIVE: the same cells as omaha_big_bet_call_fold.',
+  omaha_outermost_call_discipline:
+    'READS HIM: each of its four live cells (v81, v84, v86, v87) returns before folding where the bettor is a measured postflop over-bluffer, v86 and v87 also where his measured raising width is wide. A gap: v81 and v84 do not spare a bettor known only by his raising width. Its underpair rule is off. [read: the four cells and their caller]',
   omaha_reraised_pot_rules_then_call_vs_raise:
     'READS HIM: the out-of-position range rule returns the call where the raiser has a measured maniac width; the three-way and call-against-raise prices take his own answers to a re-raise; the priced pair behind them is off but for a rule that acts on a fold. [read: its whole body]',
   omaha_river_medium_bet_strong_hand_calls:
     'CANNOT: it returns unless the standing decision is a fold. [read: its opening guard]',
   omaha_facing_bet_ev:
-    "UNEXAMINED, LIVE: SEEN folding a call of the maniac call-down (PLO4 cash flop, 2026-12-23). It takes the bettor's bet record; how much of the maniac read it takes was not read. Examine this one first.",
+    "UNEXAMINED, LIVE: on the turn and river it is not blind (the bluff share takes this bettor's bet-when-checked-to ratio, 0.7 to 1.5 times, and at least 1.3 times for a measured maniac). But the one fold of a read's call seen in play was on a FLOP (PLO4 cash, 2026-12-23), and which of its flop paths made it is not known. Examine this one first: open that decision's record.",
   omaha_draw_rules:
     'CANNOT undo it: a call may become a raise with a big draw; an all-in that raises may become a call; no path folds (omahaPricedPressureRaiseSized, omahaNoDrawRaiseFinal, omahaPricedDrawRaiseRule, omahaBigDrawAggression). [read: its whole body]',
-  omaha_owner_ruled_final: 'UNEXAMINED, LIVE: the same function as the step omaha_owner_ruled.',
+  omaha_owner_ruled_final:
+    "READS HIM: its one live rule that may fold a call is the bare overpair out of position on the flop, whose verdict takes this bettor's own record; a whole-stack call is outside it. Its other rules return a call as given (they act on a check or on the Horse's own bet where a check is legal), and its multiway river call rule is off. [read: its whole body and each rule it calls]",
   holdem_premium_aggression:
     'READS HIM: its one fold of a call (a dominated hand against a big re-raise) is not made where the raiser is a maniac on his own record. [read: that fold and its conditions; not the whole file]',
   oop_reraise_range_holds:
@@ -201,4 +203,4 @@ export const LATER_UNWRAPPED_RULES: Readonly<Record<string, string>> = Object.fr
  */
 export const LATER_RULE_VERDICT =
   /^(?:KEPT: |UNEXAMINED, (?:LIVE|OFF): |(?:CANNOT|CANNOT undo it|READS HIM|STANDS|OPEN): .*\[read: [^\]]+\]$)/s;
-export const LATER_RULES_UNEXAMINED_CEILING = 25;
+export const LATER_RULES_UNEXAMINED_CEILING = 18;
