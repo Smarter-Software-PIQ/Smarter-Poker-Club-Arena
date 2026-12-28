@@ -1,14 +1,14 @@
 /**
  * Authentic presentation-only disconnect simulation for AI Horse profiles on
- * tournament tables.
+ * tournament and cash tables.
  *
  * Owner direction (2026-12-27):
  * - During tournament breaks, 30% of seated AI horse profiles disconnect for a
  *   short amount of time and then reconnect, matching how real humans step away
  *   or background their phones during breaks.
- * - Occasionally during tournament play, a horse may disconnect for 10–15
- *   seconds and then reconnect — NEVER while dealt in / live in a hand, ONLY
- *   after they have folded.
+ * - Occasionally during tournament and cash-game play, a horse may disconnect
+ *   for 10–15 seconds and then reconnect — NEVER while dealt in / live in a
+ *   hand, ONLY after they have folded.
  *
  * Isolation guarantee:
  * - Purely presentation-layer (`is_disconnected` on published snapshots).
