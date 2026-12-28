@@ -752,6 +752,7 @@ import {
 import { horseVariantRulesFor } from './VariantRules.js';
 import { jointPlayersBehind } from './multiway/JointActionModel.js';
 import { horsePolicyDealtPlayers } from './multiway/DealtSeatCensus.js';
+import { headsUpTournamentStackInPlay } from './HorseHeadsUpStackInPlay.js';
 import { payoutWeightOfPools, tournamentSampleEquity } from './HorseTournamentUtility.js';
 import { captureHorseTournamentUtilityObservations } from './HorseTournamentUtilityEvidence.js';
 import {
@@ -28156,17 +28157,10 @@ function omahaHeadsUpCommitZoneStackInPlay(
 ): number | undefined {
   if (opts.omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay !== true) return undefined;
   if (!vi.isOmaha || vi.isHiLo || !(vi.holeCount >= 4 && vi.holeCount <= 6)) return undefined;
-  if (!isTournamentMode(gs) || gs.allInOrFold === true || gs.bombPot === true) return undefined;
-  const tournament = trustedTournamentContext(gs);
-  if (!tournament || tournament.satellite === true) return undefined;
-  if (!(gs.bigBlind > 0) || dealtHorseTableSize(gs, player.seat) !== 2) return undefined;
-  const live = gs.players.filter(
-    (p) => p.seat !== player.seat && !p.is_folded && p.is_sitting_out !== true
-  );
-  if (live.length !== 1) return undefined;
-  const own = player.stack + player.bet;
-  const his = live[0].stack + live[0].bet;
-  return his > 0 && his < own ? his : undefined;
+  if (gs.bombPot === true || !(gs.bigBlind > 0)) return undefined;
+  // the one definition, shared with the check that accepts this route's receipt (HorsePhase6Attribution)
+  const inPlay = headsUpTournamentStackInPlay(player, gs);
+  return inPlay !== null && inPlay < player.stack + player.bet ? inPlay : undefined;
 }
 
 /** Own chips in this hand (dead ante excluded) as a share of the chips the Horse started the hand with. */

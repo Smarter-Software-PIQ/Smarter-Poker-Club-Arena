@@ -24,7 +24,10 @@
  *      re-raised is answered exactly as with that option alone;
  *   4. it stands aside: a satellite, a third player dealt in, an All-In-Or-Fold table, cash, level stacks, the Horse
  *      the short stack;
- *   5. off, absent and a truthy non-boolean decide the same; a Horse and a person in the other seat get the same
+ *   5. THE ENGINE ACCEPTS WHAT THE OPTION DECIDES (2026-12-28): at the re-raised open and in the big blind facing an
+ *      open, every decision passes the live client's route check and the replay's independent copy (a refused receipt
+ *      folds the seat; both checks asked for 40% of the Horse's OWN stack);
+ *   6. off, absent and a truthy non-boolean decide the same; a Horse and a person in the other seat get the same
  *      change; the answer repeats.
  */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -36,7 +39,11 @@ import {
   stateAt,
   type ComplaintFixture,
 } from './HorseComplaintReplay.js';
+import { HorseLogic } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
+import { seedFastRandom } from './HorseEval.js';
+import { horsePhase6AttributionMismatch } from './HorsePhase6Attribution.js';
+import { qualifyHorseDecisionIndependently } from './horseDecision/replay/independentQualification.js';
 
 const OPTION = 'omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay';
 const PRICE = 'omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced';
@@ -173,6 +180,37 @@ function fixture(s: Spot): ComplaintFixture {
     seeds: COMPLAINT_SEEDS,
   };
 }
+/** The Horse in the big blind with the big stack, the button opened to `openTo` out of `inPlay` chips. */
+function bigBlind(hole: string, openTo: number, inPlay: number): ComplaintFixture {
+  const fx = structuredClone(
+    fixture({ hole, heroTotal: BIG, hisTotal: inPlay, reraiseTo: openTo })
+  );
+  const node = fx.actions.find((a) => a.ord === NODE)!;
+  const pn = node.publicNode as unknown as Record<string, unknown>;
+  const behind = inPlay - openTo;
+  const toCall = openTo - 60;
+  const pot = openTo + 60;
+  const maxRaiseTo = Math.min(BIG, openTo + pot + toCall);
+  Object.assign(pn, {
+    pot,
+    toCall,
+    currentBet: openTo,
+    dealerSeat: 1,
+    minRaiseTo: Math.min(maxRaiseTo, 2 * openTo - 60),
+    maxRaiseTo,
+    seats: [
+      [1, behind, openTo, openTo, 0, 0, 0],
+      [HERO, BIG - 60, 60, 60, 0, 0, 0],
+    ],
+  });
+  fx.actions = [
+    { ord: 1, seat: HERO, stage: 'preflop', action: 'bb', amount: 60 },
+    { ord: 2, seat: 1, stage: 'preflop', action: 'sb', amount: 30 },
+    { ord: 3, seat: 1, stage: 'preflop', action: 'raise', amount: openTo, isFullRaise: true },
+    node,
+  ] as ComplaintFixture['actions'];
+  return fx;
+}
 function run(s: Spot, opts: Record<string, unknown> = {}) {
   const fx = fixture(s);
   const st = stateAt(fx, fx.actions.find((a) => a.ord === NODE)!);
@@ -247,6 +285,51 @@ describe('heads-up, the Omaha preflop decision reads the stack in play', () => {
     expect(onFolds * 50).toBeLessThanOrEqual(onSeeds);
     // not vacuous: the fault exists in this build
     expect(fault).toBeGreaterThanOrEqual(5);
+  }, 900_000);
+
+  it('the engine accepts every decision with the option on: the live route check and the replay copy admit it', () => {
+    let priced = 0;
+    const check = (fx: ComplaintFixture, label: string): void => {
+      const st = stateAt(fx, fx.actions.find((a) => a.ord === NODE)!);
+      const live = replayProfiles(st.pn.mode).find((p) => p.live)!;
+      for (const seed of SEEDS) {
+        HorseMind.reset();
+        seedFastRandom(seed);
+        const opts = { mind: false, ...ON } as never;
+        const snapshot = {
+          player: structuredClone(st.hero),
+          gameState: structuredClone(st.gs),
+          opts,
+        };
+        const d = HorseLogic.decide(st.hero, st.gs, live.style, live.mods, opts);
+        const route = d.tournamentPreflopAttribution?.route;
+        if (route === 'variant_price') priced++;
+        expect(horsePhase6AttributionMismatch(d, snapshot as never), `${label} ${route}`).toBe(
+          null
+        );
+        const replayed = qualifyHorseDecisionIndependently({
+          ...snapshot,
+          attribution: d.tournamentPreflopAttribution,
+        } as never);
+        expect(replayed.route.status, `${label} ${route}`).toBe('agreed');
+      }
+    };
+    for (const hole of HOLES) {
+      for (const [reraiseTo, inPlay] of SIZES)
+        check(
+          fixture({ hole, heroTotal: BIG, hisTotal: inPlay, reraiseTo }),
+          `${hole} ${reraiseTo}`
+        );
+      // the big blind, one open: the call is 40% of what is left of the stack in play and under a quarter of its own
+      for (const [openTo, inPlay] of [
+        [180, 340],
+        [180, 300],
+        [150, 270],
+      ] as const)
+        check(bigBlind(hole, openTo, inPlay), `${hole} big blind facing ${openTo} of ${inPlay}`);
+    }
+    // not vacuous: the price's route answered
+    expect(priced).toBeGreaterThanOrEqual(30);
   }, 900_000);
 
   it('one owner per decision: with the commitment-zone price on, its node is answered as with that option alone', () => {

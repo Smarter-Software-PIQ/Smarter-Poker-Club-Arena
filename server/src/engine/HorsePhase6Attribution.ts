@@ -36,7 +36,13 @@ import {
   type TournamentPreflopPolicyInput,
 } from './HorseTournamentPreflop.js';
 import { horsePolicyDealtPlayers } from './multiway/DealtSeatCensus.js';
-import { holeCardCount, isOmahaVariant, isShortDeckVariant } from './VariantRules.js';
+import { headsUpTournamentStackInPlay } from './HorseHeadsUpStackInPlay.js';
+import {
+  holeCardCount,
+  isHiLoVariant,
+  isOmahaVariant,
+  isShortDeckVariant,
+} from './VariantRules.js';
 import { isFixedLimitVariant, isPotLimitVariant } from './BettingStructure.js';
 import { NASH_V2_CALL_MAX_BB } from './HorseNashPushFoldV2.js';
 import {
@@ -488,9 +494,21 @@ export function necessaryReferenceRouteGates(
       call = Math.min(toCall, p.stack);
     if (!raiser) return false;
     // The solverless variants price a shove or a 40%-of-stack wager here.
+    // HEADS-UP OMAHA THE 40% IS OF THE STACK IN PLAY TOO (2026-12-28; omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay).
+    // The switch reaches the worker after this request was built, so the request cannot say whether the option was on: the
+    // question is whether this price COULD have answered, at the Horse's own stack or, in an Omaha high tournament hand
+    // with two dealt in, at what is left of the stack in play. The one definition of that stack is the option's own.
+    const hiLo = s.variantRules
+      ? s.variantRules.splitLow8OrBetter === true
+      : isHiLoVariant(s.gameVariant);
+    const inPlay =
+      omaha && !hiLo && holes >= 4 && holes <= 6 && s.bombPot !== true
+        ? headsUpTournamentStackInPlay(p, s)
+        : null;
+    const shareStack = inPlay === null ? p.stack : Math.max(0, Math.min(p.stack, inPlay - p.bet));
     const variantShape =
       (omaha || short || holes !== 2 || fixed) &&
-      (raiser.is_all_in === true || call >= p.stack * 0.4);
+      (raiser.is_all_in === true || call >= shareStack * 0.4);
     // MANIAC PRESSURE (#7683, 2026-10-22): every variant, hold'em included,
     // prices a maniac's shove, re-raise or quarter-stack raise on this route
     // (HorseLogic maniacPrice38). The maniac read itself is private to

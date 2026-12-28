@@ -545,6 +545,31 @@ export function independentContestablePot(players: Seat[], hero: Seat, toCall: n
   return cents(Math.max(0, cents(eligible) - call));
 }
 
+/**
+ * The stack in play of a heads-up tournament hand (Phase 6 domain, amended 2026-12-28): exactly two dealt in, not a
+ * satellite, not All-In-Or-Fold, the tournament context trusted: the smaller whole stack of the two, in chips; else null.
+ */
+function independentStackInPlay(hero: Seat, gs: GameState): number | null {
+  const t = gs.tournament as
+    | (Tournament & { satellite?: boolean; schemaVersion?: number })
+    | null
+    | undefined;
+  const tournamentHand = gs.gameMode
+    ? gs.gameMode === 'tournament'
+    : t != null || (gs.bigBlind ?? 0) >= 10;
+  if (!tournamentHand || gs.allInOrFold === true || !t || t.satellite === true) return null;
+  if (t.schemaVersion === 1 && t.contextStatus !== 'complete') return null;
+  const dealt =
+    gs.dealtSeatIds === undefined ? gs.players.map((p) => p.seat) : [...gs.dealtSeatIds];
+  if (new Set(dealt).size !== 2) return null;
+  const others = gs.players.filter(
+    (p) => p.seat !== hero.seat && !p.is_folded && !p.is_sitting_out
+  );
+  if (others.length !== 1) return null;
+  const inPlay = Math.min(hero.stack + hero.bet, others[0].stack + others[0].bet);
+  return inPlay > 0 ? inPlay : null;
+}
+
 // The five checks.
 export function qualifyHorseDecisionIndependently(
   input: IndependentQualificationInput
@@ -829,7 +854,21 @@ export function qualifyHorseDecisionIndependently(
       ) {
         const raiser = gs.players.find((x) => x.seat === line.last);
         const callAmount = Math.min(toCall, hero.stack);
-        if (raiser && (raiser.is_all_in === true || callAmount >= hero.stack * 0.4)) {
+        // in an Omaha high tournament hand with two dealt in the 40% may be of what is left of the stack in play (amended 2026-12-28)
+        const highOnly = gs.variantRules
+          ? (gs.variantRules as { splitLow8OrBetter?: boolean }).splitLow8OrBetter !== true
+          : !/8|hi-?lo/.test((gs.gameVariant || '').toLowerCase());
+        const inPlay =
+          omaha &&
+          highOnly &&
+          holes >= 4 &&
+          holes <= 6 &&
+          (gs as { bombPot?: boolean }).bombPot !== true
+            ? independentStackInPlay(hero, gs)
+            : null;
+        const shareStack =
+          inPlay === null ? hero.stack : Math.max(0, Math.min(hero.stack, inPlay - hero.bet));
+        if (raiser && (raiser.is_all_in === true || callAmount >= shareStack * 0.4)) {
           const committed = gs.players.filter(
             (x) =>
               !x.is_folded &&
