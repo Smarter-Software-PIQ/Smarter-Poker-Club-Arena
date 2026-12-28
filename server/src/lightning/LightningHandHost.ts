@@ -2702,7 +2702,7 @@ export class LightningHandHost {
     for (const me of st.players) {
       const userId = me.user_id;
       if (me.is_folded || me.is_all_in || me.seat === st.currentPlayerSeat) continue;
-      if (!(st.currentBet - me.bet > 0.005)) continue;
+      if (!owesALiveOpponent(st, me)) continue;
       if (!this.watching.has(userId)) continue;
       // A FOLD ALREADY ASKED FOR ON A FREE SEAT IS PRICED NOW (2026-11-10, Dan
       // in the big blind: "it didn't move me ... it made me hit fold again").
@@ -3556,7 +3556,7 @@ export class LightningHandHost {
     // release it now without changing the controller or opponents' views.
     // A free-check seat stays reserved until its turn (or a legitimate walk),
     // avoiding an early reservation release followed by a pot award.
-    if (st.currentBet > me.bet) this.afterFold(userId, type);
+    if (owesALiveOpponent(st, me)) this.afterFold(userId, type);
     this.consecutiveTimeouts?.recordVoluntaryAction(this.participants.get(userId)?.poolSessionId);
     return { success: true };
   }
@@ -3654,7 +3654,9 @@ export class LightningHandHost {
       this.consecutiveTimeouts?.recordVoluntaryAction(this.participants.get(userId)?.poolSessionId);
     }
     if (this.decisionOpenFor === userId) this.retractDecision(a === 'fold' ? 'folded' : 'acted');
-    if (a === 'bet' || a === 'raise' || a === 'all_in') this.releasePricedCheckFolds();
+    // A call too: over a short all-in blind, the first caller is who prices the seats behind him.
+    if (a === 'bet' || a === 'raise' || a === 'all_in' || a === 'call')
+      this.releasePricedCheckFolds();
     return { success: true };
   }
 
@@ -4944,6 +4946,21 @@ export class LightningHandHost {
   get stageName(): HandStage | null {
     return this.hc?.getState().stage ?? null;
   }
+}
+
+/**
+ * Has somebody still in the hand put in more than this seat? Only then is the
+ * seat certain to be asked, so only then may an early fold be recorded and its
+ * player released before the turn.
+ *
+ * The bet level alone does not say so. A big blind all in for 0.31 of 1 leaves
+ * the level at 1, so a small blind with 0.50 in looked priced and its fold was
+ * recorded; then everybody else folded, the controller had nothing left to ask
+ * (soleLiveSeatCoversEveryAllIn), ran the board, and the settlement was refused:
+ * fold_type_disagrees_with_the_recorded_fold (hand 63516392, 2026-12-27).
+ */
+export function owesALiveOpponent(st: GameState, me: GameState['players'][number]): boolean {
+  return st.players.some((o) => o.user_id !== me.user_id && !o.is_folded && o.bet > me.bet + 0.005);
 }
 
 /**
