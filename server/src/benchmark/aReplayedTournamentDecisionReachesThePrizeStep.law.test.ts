@@ -32,7 +32,9 @@ import { AsOfOpponentMemory, replayAtWithMemory, withSeatIds } from './ReplayOpp
 
 interface Recorded {
   live: { prizeStepAnswered: boolean; action: string; drawSeed: number; why: string };
-  record: { tc: { h?: { mx?: number[] } } };
+  record: {
+    tc: { h?: { mx?: number[] }; k?: { sa?: number; sp?: number; se?: number; pc?: number[] } };
+  };
   hand: ExtractedHand;
 }
 const FIXTURE = JSON.parse(
@@ -76,6 +78,23 @@ const word = (d: Recorded, kind: string): boolean =>
   (kind === 'jam' && d.live.action === 'all_in') ||
   (kind === 'call' && d.live.action === 'all_in');
 
+/**
+ * Decisions recorded Dec 26-27 before #14897 (`prizeStepPlacesPaid`) refused every satellite with one left-over cash
+ * place as `invalid_input`. Since #14897 those satellites intentionally reach the prize step
+ * (`aSatelliteLeftOverPlaceReachesThePrizeStep.law.test.ts`), while every other recorded refusal stays silent.
+ */
+function expectedAnswered(d: Recorded): boolean {
+  const k = d.record.tc.k;
+  const satelliteLeftOverFixedBy14897 =
+    d.live.why === 'invalid_input' &&
+    k?.sa === 1 &&
+    typeof k.sp === 'number' &&
+    k.sp > 0 &&
+    k.sp === k.se &&
+    k.pc?.length === k.sp + 1;
+  return satelliteLeftOverFixedBy14897 ? true : d.live.prizeStepAnswered;
+}
+
 describe('a replayed tournament decision reaches the prize step', () => {
   it('A: answers and refuses where live did, and takes live’s action on live’s draw', () => {
     const rows = DECISIONS.map((d) => ({ d, r: decide(replayed(d), d.live.drawSeed) }));
@@ -86,7 +105,7 @@ describe('a replayed tournament decision reaches the prize step', () => {
       expect([d.hand.handId, d.live.why, r.answered]).toEqual([
         d.hand.handId,
         d.live.why,
-        d.live.prizeStepAnswered,
+        expectedAnswered(d),
       ]);
     for (const { r } of rows) expect(r.refusal).not.toBe('state_contract');
     const same = rows.filter(({ d, r }) => word(d, r.action)).length;
@@ -98,7 +117,7 @@ describe('a replayed tournament decision reaches the prize step', () => {
   }, 120_000);
 
   it('B: without pots every one is refused; with pots left on the old ids none is answered', () => {
-    for (const d of DECISIONS.filter((x) => x.live.prizeStepAnswered)) {
+    for (const d of DECISIONS.filter((x) => expectedAnswered(x))) {
       const st = replayed(d);
       const { pots: _pots, ...bare } = gsOf(st);
       expect(decide({ ...st, gs: bare } as State, d.live.drawSeed)).toMatchObject({
