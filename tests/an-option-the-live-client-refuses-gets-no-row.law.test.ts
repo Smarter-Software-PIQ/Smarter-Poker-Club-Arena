@@ -17,7 +17,13 @@ const readFile = (p: string): string => readFileSync(join(ROOT, p), 'utf8');
 const CODE = 'DECISIONS_REFUSED_LIVE';
 // a list of this test's own, so the law stands on the day the repaired options leave the real one
 const listed = (p: string): string =>
-  p === LISTS ? JSON.stringify({ knownRefused: { aRefusedOption: 'it loses its receipt' } }) : '';
+  p === LISTS
+    ? JSON.stringify({
+        knownRefused: { aRefusedOption: 'it loses its receipt' },
+        refusedElsewhere: { refusedOffTheGrid: 'it contradicts its record' },
+        recordLost: { losesItsRecord: 'nobody could explain the hand' },
+      })
+    : '';
 const codes = (
   option: string,
   targetState: string,
@@ -35,11 +41,13 @@ const STATES = ['shadow', 'on_shadow', 'on'];
 
 describe('an option the live client refuses gets no row', () => {
   it('on and every watched state are refused, a rollback included; off is always allowed', () => {
-    for (const state of STATES) {
-      expect(codes('aRefusedOption', state, listed), state).toContain(CODE);
-      expect(codes('aRefusedOption', state, listed, { isRollback: true }), state).toContain(CODE);
+    for (const option of ['aRefusedOption', 'refusedOffTheGrid', 'losesItsRecord']) {
+      for (const state of STATES) {
+        expect(codes(option, state, listed), state).toContain(CODE);
+        expect(codes(option, state, listed, { isRollback: true }), state).toContain(CODE);
+      }
+      expect(codes(option, 'off', listed)).not.toContain(CODE);
     }
-    expect(codes('aRefusedOption', 'off', listed)).not.toContain(CODE);
   });
 
   it('an option that is not on the list is not touched', () => {
@@ -54,6 +62,7 @@ describe('an option the live client refuses gets no row', () => {
       },
       () => 'not json',
       () => '{}',
+      () => JSON.stringify({ knownRefused: {} }),
     ];
     for (const read of bad) {
       for (const state of STATES)
@@ -63,7 +72,10 @@ describe('an option the live client refuses gets no row', () => {
   });
 
   it('every option of the real list is refused on this tree', () => {
-    const real = Object.keys(JSON.parse(readFile(LISTS)).knownRefused);
+    const lists = JSON.parse(readFile(LISTS));
+    const real = ['knownRefused', 'refusedElsewhere', 'recordLost'].flatMap((l) =>
+      Object.keys(lists[l])
+    );
     for (const option of real) expect(codes(option, 'on', readFile), option).toContain(CODE);
   });
 

@@ -1393,7 +1393,7 @@ export function evaluatePreflight(input) {
   if (knownRefused?.why && targetState !== 'off')
     failures.push({
       code: 'DECISIONS_REFUSED_LIVE',
-      reason: `the live client would refuse decisions of this option: ${knownRefused.why}. Repair it and take it off knownRefused (everyPreflopOptionPassesTheRouteGates.law.test.ts) first`,
+      reason: `this option's decisions are refused by the live client or lose their record: ${knownRefused.why}. Repair it and take it off everyPreflopOptionPassesTheRouteGates.lists.json first`,
     });
   if (refutedPooling && targetState !== 'off') {
     if (refutedPooling.unreadable)
