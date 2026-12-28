@@ -577,6 +577,7 @@ import {
   omahaTournamentExtensionSpot,
   omahaTournamentIcmPremium,
   omahaTournamentIcmRisk,
+  omahaOutOfPositionCheckHeldShort,
   withOmahaTournamentScope,
 } from './HorseOmahaTournamentScope.js';
 import {
@@ -21891,7 +21892,19 @@ function omahaOopCheckRules(
   opts: HorseDecideOpts
 ): HorseDecision {
   const ruled = omahaOopCheckRulesCore(decision, player, gs, opts);
-  if (ruled !== decision) return ruled;
+  if (ruled !== decision) {
+    // omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine (default off): its receipt fires exactly where the
+    // option is what let the rule turn this bet into a check (HorseOmahaTournamentScope).
+    const heldShort =
+      opts.omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine === true &&
+      ruled.action === 'check' &&
+      omahaOutOfPositionCheckHeldShort(player, gs);
+    if (heldShort && telemetryOn(opts)) {
+      noteFire('omaha_oop_check_held_below_push_fold_line');
+      noteDecisionRuleReceipt('omaha_oop_check_held_below_push_fold_line', decision, ruled);
+    }
+    return ruled;
+  }
   // 2026-11-16 (default off): the river bluff into a measured value leader
   // and the multiway weak-hand bet, after the older owner-ruled checks.
   return omahaDisciplineOwnBetRule(decision, player, gs, opts);
@@ -32558,7 +32571,9 @@ export class HorseLogic {
                   withOmahaTournamentScope(
                     opts.omahaTournamentsExcludeCategoricalRules === true
                       ? { extension: true, icmRisk: risk, excludeCategorical: true }
-                      : { extension: true, icmRisk: risk },
+                      : opts.omahaTournamentOutOfPositionChecksHoldBelowThePushFoldLine === true
+                        ? { extension: true, icmRisk: risk, oopChecksHoldShort: true }
+                        : { extension: true, icmRisk: risk },
                     decideIt
                   )
                 );
