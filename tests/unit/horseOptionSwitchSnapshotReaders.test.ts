@@ -17,6 +17,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   HEAVY_DOCS,
@@ -525,7 +526,7 @@ describe('the step on a fixture repository (real git, real test run, no database
         [
           '--input-type=module',
           '-e',
-          `const m = await import(${JSON.stringify(`file://${tool}`)}); await m.defaultRunSnapshotReaders(${JSON.stringify(
+          `const m = await import(${JSON.stringify(pathToFileURL(tool).href)}); await m.defaultRunSnapshotReaders(${JSON.stringify(
             {
               ...AT,
               repoRoot: repo,
