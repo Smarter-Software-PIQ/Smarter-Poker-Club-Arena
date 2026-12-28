@@ -74,7 +74,7 @@ describe('tournament bounty and freeroll exit summary notices (2026-12-27)', () 
     expect(EXIT_SUMMARY).toContain('Free Chip');
     expect(EXIT_SUMMARY).toContain('In Bounties');
     expect(RAW).toContain(
-      'REVOKE ALL ON FUNCTION smarter_private.notify_tournament_exit_bounty_summary(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;'
+      'REVOKE ALL ON FUNCTION smarter_private.notify_tournament_exit_bounty_summary(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;'
     );
   });
 

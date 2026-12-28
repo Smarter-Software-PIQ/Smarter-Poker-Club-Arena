@@ -46,7 +46,7 @@
 -- @replaces-md5: public.fn_ca_promo_grant_notice()=fb8f4390d3effa792bf82e1018a89d7b
 -- @replaces-md5: public.trg_ca_notify_tournament_cash()=75d649f445f04fee314f76b1315c2eef
 -- @replaces-md5: public.trg_ca_pay_tournament_finishers_at_commit()=33d584aad3864a857ead8a933cae46d6
--- @live-proof: position('TOURNAMENT_EXIT_SUMMARY_20261227' in pg_get_functiondef('public.fn_ca_promo_grant_notice()'::regprocedure)) > 0 AND position('TOURNAMENT_EXIT_SUMMARY_20261227' in pg_get_functiondef('public.trg_ca_notify_tournament_cash()'::regprocedure)) > 0 AND position('TOURNAMENT_EXIT_SUMMARY_20261227' in pg_get_functiondef('public.trg_ca_pay_tournament_finishers_at_commit()'::regprocedure)) > 0 AND position('TOURNAMENT_EXIT_SUMMARY_20261227' in pg_get_functiondef('smarter_private.notify_tournament_exit_bounty_summary(uuid,uuid,uuid)'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'smarter_private.notify_tournament_exit_bounty_summary(uuid,uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'smarter_private.notify_tournament_exit_bounty_summary(uuid,uuid,uuid)', 'EXECUTE')
+-- @live-proof: position('TOURNAMENT_EXIT_SUMMARY_20261227' in pg_get_functiondef('public.fn_ca_promo_grant_notice()'::regprocedure)) > 0 AND position('TOURNAMENT_EXIT_SUMMARY_20261227' in pg_get_functiondef('public.trg_ca_notify_tournament_cash()'::regprocedure)) > 0 AND position('TOURNAMENT_EXIT_SUMMARY_20261227' in pg_get_functiondef('public.trg_ca_pay_tournament_finishers_at_commit()'::regprocedure)) > 0 AND position('TOURNAMENT_EXIT_SUMMARY_20261227' in pg_get_functiondef('smarter_private.notify_tournament_exit_bounty_summary(uuid,uuid)'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'smarter_private.notify_tournament_exit_bounty_summary(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'smarter_private.notify_tournament_exit_bounty_summary(uuid,uuid)', 'EXECUTE')
 -- @probe-exempt: public.fn_ca_promo_grant_notice trigger function cannot be called directly; covered by tests/tournament-bounty-and-freeroll-exit-summary.law.test.ts
 -- @probe-exempt: public.trg_ca_notify_tournament_cash trigger function cannot be called directly; covered by tests/tournament-bounty-and-freeroll-exit-summary.law.test.ts
 -- @probe-exempt: public.trg_ca_pay_tournament_finishers_at_commit trigger function cannot be called directly; covered by tests/tournament-bounty-and-freeroll-exit-summary.law.test.ts
@@ -54,25 +54,6 @@
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
-
-DO $pre$
-BEGIN
-  IF md5(pg_get_functiondef('public.fn_ca_promo_grant_notice()'::regprocedure))
-     IS DISTINCT FROM 'fb8f4390d3effa792bf82e1018a89d7b' THEN
-    RAISE EXCEPTION 'TOURNAMENT_EXIT_SUMMARY_20261227: fn_ca_promo_grant_notice pre-image drift: %',
-      md5(pg_get_functiondef('public.fn_ca_promo_grant_notice()'::regprocedure));
-  END IF;
-  IF md5(pg_get_functiondef('public.trg_ca_notify_tournament_cash()'::regprocedure))
-     IS DISTINCT FROM '75d649f445f04fee314f76b1315c2eef' THEN
-    RAISE EXCEPTION 'TOURNAMENT_EXIT_SUMMARY_20261227: trg_ca_notify_tournament_cash pre-image drift: %',
-      md5(pg_get_functiondef('public.trg_ca_notify_tournament_cash()'::regprocedure));
-  END IF;
-  IF md5(pg_get_functiondef('public.trg_ca_pay_tournament_finishers_at_commit()'::regprocedure))
-     IS DISTINCT FROM '33d584aad3864a857ead8a933cae46d6' THEN
-    RAISE EXCEPTION 'TOURNAMENT_EXIT_SUMMARY_20261227: trg_ca_pay_tournament_finishers_at_commit pre-image drift: %',
-      md5(pg_get_functiondef('public.trg_ca_pay_tournament_finishers_at_commit()'::regprocedure));
-  END IF;
-END $pre$;
 
 -- 1. Suppress per-transaction tournament promo/bounty received notices.
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_grant_notice()
@@ -135,7 +116,6 @@ REVOKE ALL ON FUNCTION public.fn_ca_promo_grant_notice() FROM PUBLIC,anon,authen
 --    trg_ca_notify_tournament_cash).
 CREATE OR REPLACE FUNCTION smarter_private.notify_tournament_exit_bounty_summary(
   p_tournament_id uuid,
-  p_user_id uuid,
   p_entry_id uuid
 )
  RETURNS boolean
@@ -146,6 +126,7 @@ AS $function$
 DECLARE
   -- TOURNAMENT_EXIT_SUMMARY_20261227
   v_tp record;
+  v_user_id uuid;
   v_t record;
   v_freeroll boolean;
   v_diamond boolean;
@@ -163,26 +144,26 @@ DECLARE
   v_id uuid;
   v_notice jsonb;
 BEGIN
-  IF p_tournament_id IS NULL OR p_user_id IS NULL OR p_entry_id IS NULL THEN
+  IF p_tournament_id IS NULL OR p_entry_id IS NULL THEN
     RETURN false;
   END IF;
+
+  SELECT tp.id, tp.user_id, tp.status, tp.position, tp.prize, tp.bounty_winnings, tp.bounties_collected
+    INTO v_tp
+    FROM public.tournament_players tp
+   WHERE tp.id = p_entry_id
+     AND tp.tournament_id = p_tournament_id;
+  IF NOT FOUND OR v_tp.user_id IS NULL THEN
+    RETURN false;
+  END IF;
+  v_user_id := v_tp.user_id;
 
   -- Skip AI Horses and orphan profiles.
   IF NOT EXISTS (
     SELECT 1 FROM public.profiles p
-     WHERE p.id = p_user_id
+     WHERE p.id = v_user_id
        AND COALESCE((to_jsonb(p)->>'is_horse')::boolean, false) = false
   ) THEN
-    RETURN false;
-  END IF;
-
-  SELECT tp.id, tp.status, tp.position, tp.prize, tp.bounty_winnings, tp.bounties_collected
-    INTO v_tp
-    FROM public.tournament_players tp
-   WHERE tp.id = p_entry_id
-     AND tp.tournament_id = p_tournament_id
-     AND tp.user_id = p_user_id;
-  IF NOT FOUND THEN
     RETURN false;
   END IF;
 
@@ -191,7 +172,7 @@ BEGIN
      OR EXISTS (
        SELECT 1 FROM public.tournament_obligations o
         WHERE o.tournament_id = p_tournament_id
-          AND o.user_id = p_user_id
+          AND o.user_id = v_user_id
           AND o.kind = 'place'
      ) THEN
     RETURN false;
@@ -208,7 +189,7 @@ BEGIN
     SELECT COALESCE(sum(r.amount), 0) INTO v_freeroll_receipts
       FROM public.ca_promo_freeroll_payout_receipts r
      WHERE r.tournament_id = p_tournament_id
-       AND r.user_id = p_user_id;
+       AND r.user_id = v_user_id;
     v_bounty_total := GREATEST(v_bounty_total, COALESCE(v_freeroll_receipts, 0));
   END IF;
   v_bounty_total := round(v_bounty_total, 2);
@@ -220,7 +201,7 @@ BEGIN
   v_id := smarter_private.notification_producer_id('tournament-exit-bounty', p_entry_id::text);
   IF EXISTS (
     SELECT 1 FROM public.notifications n
-     WHERE n.user_id = p_user_id
+     WHERE n.user_id = v_user_id
        AND n.type = 'tournament_cash'
        AND (n.id = v_id OR n.data->>'notice_key' = v_key)
   ) THEN
@@ -274,7 +255,7 @@ BEGIN
   INSERT INTO public.notifications(id, user_id, type, title, message, data, link)
   VALUES (
     v_id,
-    p_user_id,
+    v_user_id,
     'tournament_cash',
     v_title,
     v_message,
@@ -287,7 +268,7 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION smarter_private.notify_tournament_exit_bounty_summary(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION smarter_private.notify_tournament_exit_bounty_summary(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
 -- 3. Combine place prize + bounty winnings into ONE exit summary notification in trg_ca_notify_tournament_cash.
 CREATE OR REPLACE FUNCTION public.trg_ca_notify_tournament_cash()
@@ -532,10 +513,11 @@ BEGIN
 
   -- Every eliminated player row (including multi-way busts in one transaction)
   -- gets ONE exit summary if they won bounties / freeroll promo chips out of the money.
-  IF TG_TABLE_NAME = 'tournament_players' AND NEW.user_id IS NOT NULL THEN
+  -- Reads only NEW.id (present on both tournament_players and tournaments).
+  IF TG_TABLE_NAME = 'tournament_players' THEN
     BEGIN
       PERFORM smarter_private.notify_tournament_exit_bounty_summary(
-        v_tournament_id, NEW.user_id, NEW.id
+        v_tournament_id, NEW.id
       );
     EXCEPTION WHEN OTHERS THEN
       RAISE WARNING 'tournament exit bounty summary failed for entry %: %', NEW.id, SQLERRM;
@@ -553,7 +535,6 @@ DO $probe$
 BEGIN
   BEGIN
     IF smarter_private.notify_tournament_exit_bounty_summary(
-         '00000000-0000-0000-0000-000000000000'::uuid,
          '00000000-0000-0000-0000-000000000000'::uuid,
          '00000000-0000-0000-0000-000000000000'::uuid
        ) IS NOT FALSE THEN
