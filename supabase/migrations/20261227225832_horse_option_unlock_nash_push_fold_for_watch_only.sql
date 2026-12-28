@@ -1,4 +1,5 @@
 -- 20261227225832_horse_option_unlock_nash_push_fold_for_watch_only.sql
+-- @rehearsal-schema-only-exempt: lifts the off-only hold of one whitelist row (nashPushFoldIcm) by name and refuses without it; a schema-only restore holds no whitelist rows, so it refuses there by design; run on 2026-12-28 on a throwaway database that holds the rows (the pull request carries the output)
 -- @live-proof: (SELECT count(*) FROM public.ca_horse_option_whitelist WHERE option = 'nashPushFoldIcm' AND NOT off_only AND shadow = 'shadow') = 1
 --
 -- HORSE OPTION SWITCH: THE OFF-ONLY HOLD OF nashPushFoldIcm IS LIFTED BY NAME
