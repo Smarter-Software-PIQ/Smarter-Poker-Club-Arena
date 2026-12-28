@@ -1,0 +1,136 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaTournamentFacingBetPriceReadsTheBettor",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-27 PLO lane worker bettor28 for lead-28 (design option 2 of hupost28; root cause 2 of the audit of one player's heads-up Omaha Sit & Gos). Default off (read === true). PLO4 and PLO5 tournaments, turn and river, a heads-up pot, the Horse facing a wager over 70% of the pot or an all-in: the facing-bet value rule's value region and non-value share are read from THIS bettor's public lifetime record (HorseOmahaTournamentBettorRead.ts): how often he makes the street's first wager beside people's measured rate, and what he showed after his bets of the street beside people's measured strong share, with the shown-hand bias stated and corrected (a turn shown hand counts half; uncalled bets weigh nothing). Both ways: a call can become a fold and a fold a call. With no record of him, or no HUD packet on the decision, the price is the one before exactly. Cash, PLO6, Hi-Lo, Hold'em, the flop, multiway pots, smaller wagers and every decision first to act are untouched.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "omaha_tournament_bettor_read_seen",
+        "consumer": "HorseLogic.omahaFacingBetEvCount (omahaTournamentFacingBetPriceReadsTheBettor)",
+        "note": "default-off: a big wager heads-up in a tournament was priced with the bettor's own record; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "omaha_tournament_bettor_read_changed",
+        "consumer": "HorseLogic facing-bet value rule consumers (omahaTournamentFacingBetPriceReadsTheBettor)",
+        "note": "per-hand rule receipt: the bettor's record moved the value rule's verdict (call to fold or fold to call) and the rule's answer is the decision; fires exactly on every changed decision",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_tournament_bettor_read_changed"]
+  },
+  "omahaBasis": {
+    "kind": "priced",
+    "range": "the value region and the non-value share of the facing-bet value rule, moved by this bettor's public record: his rate of the street's first wager over people's measured rate (bounded one half to two; the extra bets split half non-value, half thinner value) and what he showed after his bets of the street beside people's measured strong share (weight shown / (shown + 8); a turn shown hand counts half). No record of him: the rule's own table. No label of who he is is read",
+    "equity": "the value rule's exact count of every holding on the Horse's own cards against the value region and the non-value region",
+    "realization": "the value rule's own factor for a turn call with chips behind; 1 on the river and when the call ends the betting",
+    "price": "the value rule's one margin: EV(call) must exceed (2% + the tournament survival premium) of the final pot; never a raise"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_tournament_bettor_read_changed": {
+      "kind": "priced",
+      "range": "the value region and the non-value share of the facing-bet value rule, moved by this bettor's public record: his rate of the street's first wager over people's measured rate (bounded one half to two; the extra bets split half non-value, half thinner value) and what he showed after his bets of the street beside people's measured strong share (weight shown / (shown + 8); a turn shown hand counts half). No record of him: the rule's own table. No label of who he is is read",
+      "equity": "the value rule's exact count of every holding on the Horse's own cards against the value region and the non-value region",
+      "realization": "the value rule's own factor for a turn call with chips behind; 1 on the river and when the call ends the betting",
+      "price": "the value rule's one margin: EV(call) must exceed (2% + the tournament survival premium) of the final pot; never a raise"
+    },
+    "omaha_tournament_bettor_read_seen": {
+      "kind": "priced",
+      "range": "the value region and the non-value share of the facing-bet value rule, moved by this bettor's public record: his rate of the street's first wager over people's measured rate (bounded one half to two; the extra bets split half non-value, half thinner value) and what he showed after his bets of the street beside people's measured strong share (weight shown / (shown + 8); a turn shown hand counts half). No record of him: the rule's own table. No label of who he is is read",
+      "equity": "the value rule's exact count of every holding on the Horse's own cards against the value region and the non-value region",
+      "realization": "the value rule's own factor for a turn call with chips behind; 1 on the river and when the call ends the betting",
+      "price": "the value rule's one margin: EV(call) must exceed (2% + the tournament survival premium) of the final pot; never a raise"
+    }
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "tournaments (the facing-bet value rule's price read from the bettor's public record, heads-up pots, big wagers; default OFF)"
+  },
+  "actedReceipts": {
+    "prefixes": ["omaha_tournament_bettor_read_changed"]
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaTournamentBettorRead.ts": "the default-off bettor read of the Omaha tournament facing-bet price (PLO lane bettor28, 2026-12-27, omahaTournamentFacingBetPriceReadsTheBettor): the value region and non-value share of a big wager from the bettor's public bet rate and shown hands; pure arithmetic on counts"
+  },
+  "costLaw": "engine/anOmahaTournamentFacingBetPriceReadsTheBettor.law.test.ts",
+  "league": [
+    {
+      "name": "{variant}_hu_facing_bet_price_reads_the_bettor_15bb",
+      "seats": 2,
+      "stackBB": 15,
+      "context": {
+        "gameMode": "tournament",
+        "format": "spin",
+        "ante": 0,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 2,
+          "spotsPaid": 1,
+          "entrants": 3,
+          "avgStackChips": 30,
+          "medianStackChips": 30,
+          "seatsPerTable": 3,
+          "nearBubble": false,
+          "inMoney": false,
+          "payoutPct": [100],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 0,
+          "anteType": "none",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 0,
+          "nextBlindInMin": 10,
+          "m": {
+            "schemaVersion": 1,
+            "orbitCostChips": 3,
+            "realM": 10.0,
+            "effectiveM": 6.0,
+            "projectedOrbitCostChips": 6,
+            "projectedM": 5.0,
+            "projectedEffectiveM": 3.0,
+            "projectedStackBB": 7.5,
+            "velocityMPerMinute": 0.6,
+            "coveringOpponentM": 10.0,
+            "coveringOpponents": [
+              {
+                "userId": "league-seat-1",
+                "stackChips": 30,
+                "realM": 10.0,
+                "effectiveM": 6.0
+              }
+            ],
+            "zone": "yellow",
+            "previousZone": null
+          },
+          "satellite": false,
+          "satelliteSeats": 0,
+          "stacks": [30, 30],
+          "registrationOpen": false,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false
+        }
+      },
+      "pairs": 4000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "a": {
+        "omahaTournamentFacingBetPriceReadsTheBettor": true,
+        "omahaStrategyInTournaments": true,
+        "omahaFacingBetEv": true
+      },
+      "b": {
+        "omahaStrategyInTournaments": true,
+        "omahaFacingBetEv": true
+      },
+      "variants": ["plo4", "plo5"]
+    }
+  ]
+}
