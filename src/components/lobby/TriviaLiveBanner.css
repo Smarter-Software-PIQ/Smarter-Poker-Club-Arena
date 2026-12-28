@@ -75,12 +75,36 @@
   color: #cbe6ff;
   cursor: pointer;
 }
+.trivia-live-banner__restore {
+  grid-column: 1 / -1;
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  margin: 4px 0;
+  border: 1px solid #789cb9;
+  border-radius: 8px;
+  background: linear-gradient(#173859, #06182d);
+  color: #f4faff;
+  font:
+    700 16px/1.2 'Roboto Condensed',
+    sans-serif;
+  cursor: pointer;
+}
+.trivia-live-banner__restore svg {
+  color: #9fe5ff;
+}
+.trivia-live-banner__restore:active,
 .trivia-live-banner__link:active,
 .trivia-live-banner__dismiss:active,
 .lobby-club-promotions-pill:active {
   opacity: 0.72;
 }
 
+.trivia-live-banner__restore:focus-visible,
 .trivia-live-banner__link:focus-visible,
 .trivia-live-banner__dismiss:focus-visible,
 .lobby-club-promotions-pill:focus-visible {

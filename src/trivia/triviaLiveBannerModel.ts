@@ -88,6 +88,7 @@ export interface TriviaBannerSnapshot {
 export type TriviaBannerViewModel =
   | {
       kind: 'round_open';
+      dismissed: boolean;
       roundNumber: number;
       tournamentId: string;
       dedupeKey: string;
@@ -100,6 +101,7 @@ export type TriviaBannerViewModel =
     }
   | {
       kind: 'upcoming';
+      dismissed: boolean;
       slot: 'matinee' | 'nightly';
       slotClockLabel: string;
       eventLabel: string;
@@ -267,6 +269,26 @@ export function isTriviaRoundDismissed(dedupeKey: string, storage?: StorageLike 
   }
 }
 
+// Clear only this game. Older clients also wrote the unprefixed slot key.
+// Keep the separate round notification receipt so Show never replays it.
+export function restoreTriviaBanner(
+  model: TriviaBannerViewModel,
+  storage = defaultSessionStorage()
+): boolean {
+  if (!storage?.removeItem) return false;
+  try {
+    if (model.kind === 'round_open') {
+      storage.removeItem(`${TRIVIA_ROUND_DISMISSED_PREFIX}${model.dedupeKey}`);
+    } else {
+      storage.removeItem(`${TRIVIA_DISMISS_STORAGE_PREFIX}${model.dismissKey}`);
+      storage.removeItem(model.dismissKey);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function resolveTriviaValueBadge(
   event: TriviaScheduleEvent | null,
   signedIn: boolean
@@ -381,6 +403,7 @@ export function evaluateTriviaLiveBanner({
   myRun = null,
   origin = publicOrigin(),
   storage = undefined,
+  includeDismissed = false,
 }: {
   nowMs: number;
   signedIn?: boolean;
@@ -388,6 +411,7 @@ export function evaluateTriviaLiveBanner({
   myRun?: TriviaMyRunSnapshot | null;
   origin?: string;
   storage?: StorageLike | null;
+  includeDismissed?: boolean;
 }): TriviaBannerViewModel | null {
   if (!Number.isFinite(nowMs)) return null;
 
@@ -418,10 +442,12 @@ export function evaluateTriviaLiveBanner({
       beforeDeadline
     ) {
       const dedupeKey = `${tournamentId}:${roundNumber}`;
-      if (!isTriviaRoundDismissed(dedupeKey, storage)) {
-        const shouldFireTransition = !hasTriviaRoundAlerted(dedupeKey, storage);
+      const dismissed = isTriviaRoundDismissed(dedupeKey, storage);
+      if (includeDismissed || !dismissed) {
+        const shouldFireTransition = !dismissed && !hasTriviaRoundAlerted(dedupeKey, storage);
         return {
           kind: 'round_open',
+          dismissed,
           roundNumber,
           tournamentId,
           dedupeKey,
@@ -495,7 +521,8 @@ export function evaluateTriviaLiveBanner({
   if (!resolved) return null;
 
   const dismissKey = buildTriviaUpcomingDismissKey(resolved.dateKey, resolved.slot);
-  if (isTriviaUpcomingDismissed(dismissKey, storage)) return null;
+  const dismissed = isTriviaUpcomingDismissed(dismissKey, storage);
+  if (dismissed && !includeDismissed) return null;
 
   const secondsRemaining = Math.max(0, Math.ceil((resolved.startMs - nowMs) / 1000));
   const hours = Math.floor(secondsRemaining / 3600);
@@ -506,6 +533,7 @@ export function evaluateTriviaLiveBanner({
   const title = resolved.isLateOpen ? 'Trivia Live Now' : `Trivia Live In ${clockText}`;
   return {
     kind: 'upcoming',
+    dismissed,
     slot: resolved.slot,
     slotClockLabel: resolved.slotClockLabel,
     eventLabel: resolved.eventLabel,
