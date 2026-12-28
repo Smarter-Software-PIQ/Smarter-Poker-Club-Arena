@@ -108,6 +108,28 @@ describe('Referral details', () => {
     expect(screen.queryByText(/5% Of Their Rake/i)).toBeNull();
   });
 
+  it('puts the invitation ahead of tracking and keeps the current rate visible if art fails', async () => {
+    vi.spyOn(ClubReferralRakeService, 'checkClubReferralUnverified').mockResolvedValue(undefined);
+    vi.spyOn(ClubReferralRakeService, 'getMyDownlineRakeback').mockResolvedValue(null);
+    vi.spyOn(ClubReferralRakeService, 'getClubReferralRakeSummary').mockResolvedValue({
+      ...sampleSummary,
+      ratePct: 40,
+      isAgent: true,
+    });
+    const { container } = render(<ReferralModal {...props} clubId={sampleSummary.clubId} />);
+    const share = screen.getByRole('button', { name: 'Share' });
+    expect(
+      share.compareDocumentPosition(screen.getByText('Your Total Referrals')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    await screen.findByText('40% Rake');
+    const banner = container.querySelector('.rfc__gift img') as HTMLImageElement;
+    expect(banner.src).toContain('promo-banner-welcome-back-');
+    fireEvent.error(banner);
+    expect(banner.src).toContain('promo-banner-fallback-');
+    expect(banner.parentElement?.textContent).toContain('40%');
+  });
+
   it('does not invent a zero total when the read is unavailable', () => {
     render(<ReferralModal {...props} totalReferrals={null} />);
     expect(screen.getByText('Unavailable')).toBeTruthy();

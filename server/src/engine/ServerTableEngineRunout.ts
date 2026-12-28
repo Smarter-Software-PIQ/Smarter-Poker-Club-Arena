@@ -205,11 +205,15 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
   protected allInStreetRevealMs = HAND_COMPLETION.ALL_IN_STREET_REVEAL_MS;
   protected allInRiverRevealMs = HAND_COMPLETION.ALL_IN_RIVER_REVEAL_MS;
 
+  private singleBoardRunout(): boolean {
+    return !this.currentHandBombPot && !this.liveExtraBoards();
+  }
+
   // Only a newly dealt final card of a single-board runout needs the longer
   // gate. This precedes final equity and settlement, including insurance.
   // Multiple runs follow their own board scheduler.
   private allInStreetRevealMsFor(cards: number): number {
-    return cards === 5 && !this.currentHandBombPot && !this.liveExtraBoards()
+    return cards === 5 && this.singleBoardRunout()
       ? this.allInRiverRevealMs
       : this.allInStreetRevealMs;
   }
@@ -1617,6 +1621,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     if (!controller) return;
 
     try {
+      let riverGateSpent = false;
       // A beat on the all-in board itself, so the starting percentages that
       // were broadcast when the players got it in are actually readable.
       await this.weeklyPayoutContinuation(this.sleepHand(this.allInFirstPauseMs));
@@ -1693,9 +1698,13 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
         //
         // Hold for the reveal FIRST, then let the numbers move.
         if (allInPlayers.length >= 2) {
-          await this.weeklyPayoutContinuation(
-            this.sleepHand(this.allInStreetRevealMsFor(result.board.length))
-          );
+          const cards = result.board.length;
+          const gate = this.allInStreetRevealMsFor(cards);
+          const single = this.singleBoardRunout();
+          const revealMs =
+            cards === 4 && single ? Math.min(gate, HAND_COMPLETION.ALL_IN_TURN_REVEAL_MS) : gate;
+          await this.weeklyPayoutContinuation(this.sleepHand(revealMs));
+          riverGateSpent = cards === 5 && single;
           if (!this.running || this.handController !== controller) break;
           // liveExtraBoards 2026-08-29: dealNextStreet fills boards 2/3 in
           // lockstep but returns only board 1, so this refresh had been
@@ -1710,9 +1719,9 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
         await this.weeklyPayoutContinuation(this.sleepHand(this.allInStreetPauseMs));
       }
 
-      // Let the final percentages and the completed board sit for a moment
-      // before the hand resolves and the pot ships.
-      if (this.running && this.handController === controller) {
+      // The shared river gate already covers the reveal. The winner and final
+      // percentages remain visible through the normal showdown read.
+      if (!riverGateSpent && this.running && this.handController === controller) {
         await this.weeklyPayoutContinuation(this.sleepHand(this.allInPreShowdownPauseMs));
       }
     } catch (err) {

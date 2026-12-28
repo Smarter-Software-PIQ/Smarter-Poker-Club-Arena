@@ -713,12 +713,40 @@ export async function reconcilePendingFees(): Promise<{
         failureMessage =
           'bbj_payout row is missing its parameters or has an invalid operation identity';
       } else {
-        const { data: seats } = await supabase
-          .from('table_seats')
-          .select('user_id')
-          .eq('table_id', p.tableId)
-          .is('left_at', null);
-        const seatedNow = new Set((seats ?? []).map((s) => s.user_id as string));
+        // Lightning jackpots are queued with seatedUserIds: [] because
+        // Lightning players hold anchor seats across the cluster, never static
+        // table seats (LightningJackpot.ts). Re-querying table_seats blindly
+        // promoted Lightning anchor seats back into seatedUserIds, colliding
+        // with fn_table_seats_lightning_anchor_guard (LIGHTNING_HAND_IN_PROGRESS)
+        // on every retry until all 25 attempts exhausted (2026-12-28 incident).
+        let seatedUserIds: string[] = [];
+        const originallySeated = Array.isArray(p.seatedUserIds) ? p.seatedUserIds : null;
+        if (originallySeated === null || originallySeated.length > 0) {
+          const { data: seats } = await supabase
+            .from('table_seats')
+            .select('id, user_id')
+            .eq('table_id', p.tableId)
+            .is('left_at', null);
+          const activeSeats = (seats ?? []) as Array<{ id?: string; user_id: string }>;
+          const seatIds = activeSeats.map((s) => s.id).filter((id): id is string => Boolean(id));
+          let anchorSeatIds = new Set<string>();
+          if (seatIds.length > 0) {
+            const { data: anchors } = await supabase
+              .from('lightning_pool_session')
+              .select('anchor_seat_id')
+              .in('anchor_seat_id', seatIds)
+              .is('exited_at', null);
+            anchorSeatIds = new Set(
+              ((anchors ?? []) as Array<{ anchor_seat_id?: string }>)
+                .map((a) => a.anchor_seat_id)
+                .filter((id): id is string => Boolean(id))
+            );
+          }
+          const seatedNow = new Set(
+            activeSeats.filter((s) => !s.id || !anchorSeatIds.has(s.id)).map((s) => s.user_id)
+          );
+          seatedUserIds = p.dealtInPlayerIds.filter((id) => seatedNow.has(id));
+        }
         const outcome = await processBBJPayout(
           {
             tableId: p.tableId,
@@ -729,7 +757,7 @@ export async function reconcilePendingFees(): Promise<{
             loserHandName: p.loserHandName || 'Unknown',
             winnerHandName: p.winnerHandName || 'Unknown',
             dealtInPlayerIds: p.dealtInPlayerIds,
-            seatedUserIds: p.dealtInPlayerIds.filter((id) => seatedNow.has(id)),
+            seatedUserIds,
             payoutTotalPercent: p.payoutTotalPercent,
             kind: p.kind,
             tierId: p.tierId,

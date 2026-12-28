@@ -3137,6 +3137,9 @@ export interface HorseGameStateV2 extends HorseGameState {
     /** The busted players whose rebuy prompt has not expired (TournamentBrainContext.pendingRecoveryPlayers; present
      *  only above 0). Data only; read by satelliteDecisionContext alone, under satellite options that are OFF. */
     pendingRecoveryPlayers?: number;
+    /** Whether the field held this table's own stacks (TABLE_STACKS_IN_FIELD, TournamentTableStacksInField.ts). Data
+     *  only: for the record and the replays, read by no decision. */
+    tableStacksInField?: number;
     /** satelliteContextReadsThePlanThePoolFundsNow (default OFF): this context was completed from that plan while entry
      *  is still open, so the field and the seats can both still grow. */
     satelliteEntryStillOpen?: boolean;
@@ -14799,6 +14802,25 @@ export function phase7ShortAllInWagers(
   return player.bet + player.stack <= gs.currentBet + increment + 0.005;
 }
 
+/**
+ * THE PRIZE STEP ASKS HOW MANY PLACES PAY, NOT WHERE THE BUBBLE IS (2026-12-28).
+ *
+ * A satellite's paid line is its last seat (Dan 2026-12-08, satelliteBubbleLines); a left-over smaller than a ticket is
+ * paid to the next place and stays in payoutPct as a small cash place. The step checks one count against the other, so
+ * every satellite with a left-over was refused as invalid input. Exactly that shape, one cash place past the last seat,
+ * is sent as the places that pay. Any other difference is sent as it is, and the step still refuses it.
+ */
+function prizeStepPlacesPaid(tournament: NonNullable<HorseGameStateV2['tournament']>): number {
+  const paidLine = Math.max(0, tournament.spotsPaid ?? 0);
+  const places = tournament.payoutPct?.length ?? 0;
+  const oneLeftOverPlacePastTheSeats =
+    tournament.satellite === true &&
+    paidLine > 0 &&
+    paidLine === tournament.satelliteSeats &&
+    places === paidLine + 1;
+  return oneLeftOverPlacePastTheSeats ? places : paidLine;
+}
+
 function buildPhase7UtilityInput(
   gs: HorseGameStateV2,
   player: SeatPlayer,
@@ -14865,7 +14887,7 @@ function buildPhase7UtilityInput(
       format:
         gs.format === 'spin' || gs.format === 'sng' || gs.format === 'hu_sng' ? gs.format : 'mtt',
       playersLeft: Math.max(0, tournament.playersLeft ?? 0),
-      spotsPaid: Math.max(0, tournament.spotsPaid ?? 0),
+      spotsPaid: prizeStepPlacesPaid(tournament),
       satellite: tournament.satellite === true,
       satelliteSeats: Math.max(0, tournament.satelliteSeats ?? 0),
       // Once the field is already in the money, lower-place prizes
@@ -31766,8 +31788,8 @@ export class HorseLogic {
       }
     }
     // tournamentBubbleNeedsAPrizeBelowFirst (default OFF; TournamentBubbleFromPayout.ts): the whole decision reads the
-    // near-bubble flag the event's payout really has. One paid place, or two players left, has no bubble: the flag the
-    // context computed for it (true on every heads-up hand of a one-prize event) is false for every reader inside this
+    // near-bubble flag the event's payout really has. Two players left for one award (complete context, nothing of any
+    // kind paid below first) have no bubble: the flag the context computed for it is false for every reader inside this
     // decision. An outer frame with its own answer name; entered once (the rewritten state no longer qualifies).
     if (opts.tournamentBubbleNeedsAPrizeBelowFirst === true) {
       const onRealBubble = withBubbleFromPayout(gameState);

@@ -116,6 +116,21 @@ describe('the actual settlement method carries bounty pot evidence', () => {
         perPotAwards: awards,
         winners: [{ userId: A, amount: 600, potIndex: 0 }],
       });
+      // The next hand's prize reads learn this hand's result here, by player id (TournamentTableStacksInField.ts).
+      expect(engine.settledTableHands).toEqual(
+        mode === 'tournament'
+          ? [
+              {
+                handNumber: 1_900_001,
+                stacks: [
+                  { userId: A, dealt: 250, end: 600 },
+                  { userId: B, dealt: 100, end: 0 },
+                  { userId: C, dealt: 250, end: 0 },
+                ],
+              },
+            ]
+          : []
+      );
       if (mode !== 'tournament') {
         expect(backend.commit.mock.calls[0][0].winnersByBoard).toEqual(
           awards.map((a, i) => ({

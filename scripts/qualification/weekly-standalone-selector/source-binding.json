@@ -326,8 +326,8 @@
       "sha256": "aef92500e63a4e1cd6632b8616ec1c1d138f2ff09f464368baeef185ca93fb1b"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 159555,
-      "sha256": "75774236de0fe09b5b590131837b01a756bdcea83ef52b1c8740c427ca8f6049"
+      "bytes": 160373,
+      "sha256": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
@@ -3249,6 +3249,21 @@
         "current": "75774236de0fe09b5b590131837b01a756bdcea83ef52b1c8740c427ca8f6049",
         "previousBytes": 159200,
         "currentBytes": 159555
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aChangeRunsTheTestsItCanBreak_20261228": {
+    "reason": "Reviewed exact diff: ci.yml starts as many client, engine and reader shards as the pull request's own tests fill (scripts/ci/affected-tests.mjs), all of them when no plan exists, and stands the accounting job down only for ordinary engine code no accounting proof reads. No accounting step, command, fixture or image changed.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "75774236de0fe09b5b590131837b01a756bdcea83ef52b1c8740c427ca8f6049",
+        "current": "0d9ae13cdc80480c029a1e5c423932a1e92fb6af6e0883cdb3e972db0eaf1473",
+        "previousBytes": 159555,
+        "currentBytes": 160373
       }
     ],
     "financialRecertification": false,
