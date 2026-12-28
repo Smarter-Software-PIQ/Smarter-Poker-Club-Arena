@@ -1,3 +1,4 @@
+import RiverOutcomeWorker from './riverOutcome.worker.ts?worker';
 import { useEffect, useState } from 'react';
 import type { Card } from '../../components/table/CardImage';
 import type { SeatPlayer } from '../../components/table/SeatSlot';
@@ -44,7 +45,7 @@ export function useRiverOutcomeFixed(key: string | null): boolean {
       worker = undefined;
     };
     try {
-      worker = new Worker(new URL('./riverOutcome.worker.ts', import.meta.url), { type: 'module' });
+      worker = new RiverOutcomeWorker();
       worker.onmessage = ({ data }) => {
         if (worker && data === true) setProof(key);
         stop();
