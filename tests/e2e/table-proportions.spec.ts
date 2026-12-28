@@ -4460,8 +4460,9 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
         import { TournamentHUD } from './src/components/tournament/TournamentHUD';
         function Scene() {
           const [collapsed,setCollapsed] = useState(false);
-          return <div className="table-page table-page--tournament" data-hero="true" data-seats="9" data-tdock={collapsed ? 'collapsed' : 'expanded'}>
-            <TournamentHUD tournamentId="cobalt-narrow" playersRemaining={22} averageStack={13000} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(value => !value)} onClose={() => { (window as any).__cobaltCloseCount = ((window as any).__cobaltCloseCount || 0) + 1; }} />
+          const [closed,setClosed] = useState(false);
+          return <div className="table-page table-page--tournament" data-hero="true" data-seats="9" data-tdock={closed || collapsed ? 'collapsed' : 'expanded'}>
+            <TournamentHUD tournamentId="cobalt-narrow" playersRemaining={22} averageStack={13000} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(value => !value)} closed={closed} onRestore={() => { setCollapsed(false); setClosed(false); }} onClose={() => { setClosed(true); (window as any).__cobaltCloseCount = ((window as any).__cobaltCloseCount || 0) + 1; }} />
           </div>;
         }
         createRoot(document.getElementById('root')).render(<ToastProvider><Scene /></ToastProvider>);
@@ -4718,6 +4719,16 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
   expect(restored.hiddenFigures).toEqual([]);
   await page.locator('.tournament-dock__close').click();
   expect(await page.evaluate(() => (window as any).__cobaltCloseCount || 0)).toBe(1);
+  const show = page.getByRole('button', { name: 'Show Tournament Info' });
+  await expect(page.locator('.tournament-dock')).toBeHidden();
+  await expect(show).toBeVisible();
+  const box = (await show.boundingBox())!;
+  expect(box.height).toBe(44);
+  expect(box.y + box.height).toBeCloseTo(page.viewportSize()!.height, 0);
+  await show.click();
+  await expect(page.locator('.tournament-dock__row')).toBeVisible();
+  await expect(show).toBeHidden();
+  expect((await read()).dock.height).toBe(expanded.dock.height);
   testInfo.annotations.push({
     type: 'cobalt-narrow-typography',
     description: JSON.stringify({ expanded, collapsed, restored }),
