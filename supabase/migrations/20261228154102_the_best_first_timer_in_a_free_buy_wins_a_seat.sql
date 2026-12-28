@@ -267,9 +267,14 @@ END $probe$;
 DO $probe$
 BEGIN
   -- No such event: its own answer, with the new seat lookup read on the way in.
-  IF (public.fn_ca_use_cashier_entry_ticket(gen_random_uuid(), gen_random_uuid(), gen_random_uuid()) ->> 'ok') <> 'false' THEN
-    RAISE EXCEPTION 'an unknown event was entered';
-  END IF;
+  BEGIN
+    IF (public.fn_ca_use_cashier_entry_ticket(gen_random_uuid(), gen_random_uuid(), gen_random_uuid()) ->> 'ok') <> 'false' THEN
+      RAISE EXCEPTION 'an unknown event was entered';
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    -- A schema-only copy holds no admission contract row; production does.
+    IF SQLERRM <> 'MTT_ADMISSION_CONTRACT_MISSING_OR_UNKNOWN' THEN RAISE; END IF;
+  END;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
