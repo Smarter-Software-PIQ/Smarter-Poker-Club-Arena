@@ -601,6 +601,11 @@ export const horseJournalWritersStopped: Gauge = alwaysOnRegistry.gauge(
   'poker_horse_journal_writers_stopped',
   'Horse decision journal writers that are not capturing (paused, failed or starting); 0 when every shard captures or no journal is configured.'
 );
+/** Read by HorseBrainSolverStoreEmpty (alert-rules.yml); horseSolverStoreRows.ts says why it exists. */
+export const horseSolverStoreRows: Gauge = alwaysOnRegistry.gauge(
+  'poker_horse_solver_store_rows',
+  'The fewest rows any READY horse decision worker holds of a solver store (store="charts": push/fold charts, 240 when complete; store="postflop": open-node cells); 0 = the Horses decide without it, -1 = no ready worker has reported.'
+);
 export const horseDecisionWorkerQueueDepth: Gauge = alwaysOnRegistry.gauge(
   'poker_horse_decision_worker_queue_depth',
   'Accepted live horse-decision operations either queued or actively computing in the process-wide FIFO.'
