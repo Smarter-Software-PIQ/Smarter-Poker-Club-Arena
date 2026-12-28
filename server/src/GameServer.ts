@@ -10938,11 +10938,7 @@ export class GameServer {
                     const rampAdded = await this.tournamentRecurring.topUpWithHorses(
                       tournament.id,
                       effectiveRampTarget,
-                      {
-                        pass: topUpPass,
-                        redeemTickets,
-                        ...(prestartUrgent ? { overlayCover: true } : {}),
-                      }
+                      { pass: topUpPass, redeemTickets, overlayCover: prestartUrgent }
                     );
                     if (rampAdded > 0) {
                       console.log(

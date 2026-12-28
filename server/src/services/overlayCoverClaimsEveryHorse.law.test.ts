@@ -97,7 +97,7 @@ describe('overlay cover has first claim on every horse (owner 2026-11-13)', () =
       gs.indexOf('[GameServer] Pre-start ramp:')
     );
     expect(prestartRamp).toContain('msUntilStart <= 5 * 60_000');
-    expect(prestartRamp).toContain('overlayCover: true');
+    expect(prestartRamp).toContain('overlayCover: prestartUrgent');
 
     const guard = read('HorseOverlayGuard.ts');
     const freerolls = guard.slice(
