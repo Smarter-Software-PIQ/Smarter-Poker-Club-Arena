@@ -1112,6 +1112,33 @@ export const horseReferenceAgreementTotal: Counter = alwaysOnRegistry.counter(
   'poker_horse_reference_agreement_total',
   'Live FAST horse decisions whose final policy action equals the reference node action (labels: variant, format=cash|tournament, agreement=exact|action|differ|unrecorded)'
 );
+/**
+ * WHAT A HORSE KNEW AT ITS FIRST DECISION AGAINST A PLAYER (2026-12-27, observability/firstDecisionKnowledge.ts).
+ * Record only. blind = the platform held 20+ hands of the opponent and the deciding Horse held none.
+ */
+export const HORSE_FIRST_DECISION_KNOWLEDGE_STATES = [
+  'blind',
+  'thin',
+  'whole',
+  'new_player',
+  'unmeasured',
+] as const;
+export type HorseFirstDecisionKnowledgeState =
+  (typeof HORSE_FIRST_DECISION_KNOWLEDGE_STATES)[number];
+export const horseFirstDecisionKnowledgeTotal: Counter = alwaysOnRegistry.counter(
+  'poker_horse_first_decision_knowledge_total',
+  'First decisions of a Horse against an opponent at a table, by what the Horse held of the platform record (labels: variant, format=cash|tournament, state=blind|thin|whole|new_player|unmeasured). Record only.'
+);
+/** 1 once the shared memory is switched on for every game (firstDecisionKnowledge SHARED_MEMORY_EXPECTED_LIVE). */
+export const horseSharedMemoryExpected: Gauge = alwaysOnRegistry.gauge(
+  'poker_horse_shared_memory_expected',
+  '1 when the shared opponent memory is expected live, so a blind first decision is a regression and may alert; 0 before.'
+);
+horseSharedMemoryExpected.set(0);
+for (const variant of [...HORSE_POLICY_LEDGER_VARIANTS, 'other'])
+  for (const format of HORSE_POLICY_LEDGER_FORMATS)
+    for (const state of HORSE_FIRST_DECISION_KNOWLEDGE_STATES)
+      horseFirstDecisionKnowledgeTotal.inc(0, { variant, format, state });
 for (const variant of HORSE_POLICY_LEDGER_VARIANTS) {
   for (const outcome of HORSE_POLICY_LEDGER_OUTCOMES)
     horsePolicyDecisionsTotal.inc(0, { variant, outcome });
