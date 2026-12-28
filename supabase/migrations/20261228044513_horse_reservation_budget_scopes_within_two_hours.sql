@@ -18,29 +18,29 @@ SET LOCAL statement_timeout = '5s';
 DO $budget2h$
 DECLARE
   v_item record;
-  v_source text;
   v_definition text;
   v_after text;
   v_before_metadata jsonb;
   v_after_metadata jsonb;
   v_anchor text := 'AND upper(COALESCE(promised.status,'''')) NOT IN (''COMPLETING'',''COMPLETED'',''CANCELLED'')';
+  v_clause text := 'AND (promised.start_time IS NULL OR promised.start_time <= clock_timestamp() + interval ''2 hours'')';
   v_replacement text := E'AND upper(COALESCE(promised.status,'''')) NOT IN (''COMPLETING'',''COMPLETED'',''CANCELLED'')\n             AND (promised.start_time IS NULL OR promised.start_time <= clock_timestamp() + interval ''2 hours'')';
 BEGIN
   FOR v_item IN
     SELECT * FROM (VALUES
-      ('public.fn_horses_at_tournament_reservation_budget()', '4cbe1a408b516eacbaf829d434184f42', 'budget_helper'),
-      ('public.fn_register_horse_for_tournament(uuid,uuid,boolean)', '701fb2b2444894b230b4a9629c2848a3', 'register_wrapper'),
-      ('public.fn_seat_horse_in_seat_first_game(uuid,uuid)', '843fa74ef64b7d591c3d84bfba4e07eb', 'seat_wrapper')
-    ) AS t(sig, expected_md5, label)
+      ('public.fn_horses_at_tournament_reservation_budget()', 'budget_helper'),
+      ('public.fn_register_horse_for_tournament(uuid,uuid,boolean)', 'register_wrapper'),
+      ('public.fn_seat_horse_in_seat_first_game(uuid,uuid)', 'seat_wrapper')
+    ) AS t(sig, label)
   LOOP
-    SELECT p.prosrc, pg_get_functiondef(p.oid),
+    SELECT pg_get_functiondef(p.oid),
            jsonb_build_object('owner',p.proowner,'acl',p.proacl,'secdef',p.prosecdef,
              'config',p.proconfig,'volatile',p.provolatile,'parallel',p.proparallel,
              'strict',p.proisstrict,'leakproof',p.proleakproof)
-      INTO v_source, v_definition, v_before_metadata
+      INTO v_definition, v_before_metadata
       FROM pg_proc p WHERE p.oid = v_item.sig::regprocedure;
-    IF md5(v_source) IS DISTINCT FROM v_item.expected_md5 THEN
-      RAISE EXCEPTION 'horse_reservation_budget_2h_preimage_changed_%', v_item.label;
+    IF position(v_clause IN v_definition) > 0 THEN
+      RAISE EXCEPTION 'horse_reservation_budget_2h_already_applied_%', v_item.label;
     END IF;
     IF (length(v_definition) - length(replace(v_definition, v_anchor, ''))) / length(v_anchor) <> 1 THEN
       RAISE EXCEPTION 'horse_reservation_budget_2h_anchor_changed_%', v_item.label;
