@@ -195,8 +195,10 @@ describe('the live counter sees the wager stages (gate3, 2026-12-28)', () => {
 const RECEIPT_SPEAKS_FOR: Readonly<Record<string, string>> = {
   holdemTournamentAllInCallIsPriced: 'holdem_all_in_call',
   holdem_tournament_hu_open_not_raised_small_fold: 'holdem_tournament_hu_open_not_raised_small',
+  omaha_mw_river_people_prior_changed: 'omaha_facing_bet_ev',
   omaha_people_prior_changed: 'omaha_facing_bet_ev',
   omaha_river_non_nut_raise_fold_restored: 'omahaRiverNutRaiseOnly',
+  omaha_turn_line_prior_changed: 'omaha_facing_bet_ev',
   v58_plo6_river_nuts: 'plo6RiverNutDiscipline',
   v59_plo6_river_unpaired_nuts: 'plo6RiverNutDiscipline',
   v81_river_set_big_bet_fold: 'omaha_big_bet_call_fold',
