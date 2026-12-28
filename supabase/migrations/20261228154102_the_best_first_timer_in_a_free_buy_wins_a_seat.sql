@@ -27,7 +27,7 @@
 --
 -- @replaces-md5: public.fn_ca_use_cashier_entry_ticket(uuid,uuid,uuid)=55f6da4fdfcf969770019086ca6c969e
 -- @replaces-md5: public.fn_ca_union_promo_ticket_play_through()=6ff0ed9a3f9bbc5bcbb7d2750f6c4551
--- @live-proof: SELECT to_regclass('smarter_private.mystery_bounty_seats_won') IS NOT NULL AND pg_get_functiondef('public.fn_ca_use_cashier_entry_ticket(uuid,uuid,uuid)'::regprocedure) LIKE '%mystery_bounty_seats_won%' AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'mystery-bounty-first-timer-seat' AND active)
+-- @live-proof: SELECT to_regclass('smarter_private.mystery_bounty_seats_won') IS NOT NULL AND md5(pg_get_functiondef('public.fn_ca_use_cashier_entry_ticket(uuid,uuid,uuid)'::regprocedure)) = 'af1dcf21ed3f39e81a3adaeff0208b61' AND md5(pg_get_functiondef('public.fn_ca_union_promo_ticket_play_through()'::regprocedure)) = '16d4eeed0cf2b51a1cca3e8545a5d67c' AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'mystery-bounty-first-timer-seat' AND active)
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -197,12 +197,11 @@ $function$;
 REVOKE ALL ON FUNCTION smarter_private.award_mystery_bounty_seats(timestamptz) FROM PUBLIC, anon, authenticated;
 
 DO $patch$
-DECLARE d text; o text;
+DECLARE d text;
 BEGIN
   -- The grant, whichever way the ticket is spent: on its entry or at the close.
   d := pg_get_functiondef('public.fn_ca_union_promo_ticket_play_through()'::regprocedure);
   IF md5(d) <> '6ff0ed9a3f9bbc5bcbb7d2750f6c4551' THEN RAISE EXCEPTION 'unexpected fn_ca_union_promo_ticket_play_through preimage'; END IF;
-  o := d;
   d := replace(d, $old$     LIMIT 1;
 
     IF v_union_id IS NOT NULL THEN$old$, $new$     LIMIT 1;
@@ -219,13 +218,14 @@ BEGIN$old$, $new$  v_redeem_ledger_id uuid;
 BEGIN$new$);
   d := replace(d, $old$        'union_promo_ticket_redeem:' || NEW.id::text,$old$,
     $new$        CASE WHEN v_seat THEN 'promo_ticket_redeem:' ELSE 'union_promo_ticket_redeem:' END || NEW.id::text,$new$);
-  IF length(d) - length(o) <> 344 THEN RAISE EXCEPTION 'fn_ca_union_promo_ticket_play_through was not patched exactly: %', length(d) - length(o); END IF;
   EXECUTE d;
+  IF md5(pg_get_functiondef('public.fn_ca_union_promo_ticket_play_through()'::regprocedure)) IS DISTINCT FROM '16d4eeed0cf2b51a1cca3e8545a5d67c' THEN
+    RAISE EXCEPTION 'unexpected fn_ca_union_promo_ticket_play_through postimage';
+  END IF;
 
   -- The entry is paid by that grant, not by the holder's own chips.
   d := pg_get_functiondef('public.fn_ca_use_cashier_entry_ticket(uuid,uuid,uuid)'::regprocedure);
   IF md5(d) <> '55f6da4fdfcf969770019086ca6c969e' THEN RAISE EXCEPTION 'unexpected fn_ca_use_cashier_entry_ticket preimage'; END IF;
-  o := d;
   d := replace(d, $old$  v_grant uuid;
 $old$, $new$  v_grant uuid;
   v_seat_won boolean := EXISTS (SELECT 1 FROM smarter_private.mystery_bounty_seats_won w WHERE w.ticket_id = p_ticket_id);
@@ -245,8 +245,10 @@ $new$);
   d := replace(d, $old$    'promo_chip_buy_in',v_issue.id IS NOT NULL,
     'wallet_chips_credited',0);$old$, $new$    'promo_chip_buy_in',v_issue.id IS NOT NULL OR v_seat_won,
     'wallet_chips_credited',0);$new$);
-  IF length(d) - length(o) <> 556 THEN RAISE EXCEPTION 'fn_ca_use_cashier_entry_ticket was not patched exactly: %', length(d) - length(o); END IF;
   EXECUTE d;
+  IF md5(pg_get_functiondef('public.fn_ca_use_cashier_entry_ticket(uuid,uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'af1dcf21ed3f39e81a3adaeff0208b61' THEN
+    RAISE EXCEPTION 'unexpected fn_ca_use_cashier_entry_ticket postimage';
+  END IF;
 END $patch$;
 
 -- @probe-for: smarter_private.award_mystery_bounty_seats
@@ -260,6 +262,20 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
+
+-- @probe-for: public.fn_ca_use_cashier_entry_ticket
+DO $probe$
+BEGIN
+  -- No such event: its own answer, with the new seat lookup read on the way in.
+  IF (public.fn_ca_use_cashier_entry_ticket(gen_random_uuid(), gen_random_uuid(), gen_random_uuid()) ->> 'ok') <> 'false' THEN
+    RAISE EXCEPTION 'an unknown event was entered';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-exempt: public.fn_ca_union_promo_ticket_play_through a trigger that runs only as a funded ticket is redeemed; played on PostgreSQL in tests/a-free-buy-first-timer-wins-one-seat.pg.law.test.ts
 
 -- periodic-work: the clock is the product: a prize drawn from the day's Free Buy results at 3:40 PM and 7:40 PM Chicago (8:40 and 9:40 PM when the Afternoon one runs long); nothing upstream failed or is being caught up.
 DO $cron$

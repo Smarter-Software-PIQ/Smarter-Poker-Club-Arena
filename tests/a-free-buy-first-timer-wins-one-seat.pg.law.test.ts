@@ -119,6 +119,7 @@ const WORLD = `
   create function fn_tournament_club_for_user(uuid, uuid, uuid) returns uuid language sql as $$select $3$$;
   create function fn_ca_cashier_ticket_target_state(p uuid) returns jsonb language sql as $$
     select jsonb_build_object('ok', t.status in ('REGISTERING','RUNNING'), 'price', 100, 'entry_prize', 40, 'entry_bounty', 50, 'entry_fee', 10) from tournaments t where t.id=p$$;
+  create function fn_ca_use_cashier_entry_ticket(uuid, uuid, uuid) returns jsonb language sql as $$select '{"ok":false}'::jsonb$$;
   create function fn_ca_promo_play_through_record_grant(uuid, uuid, numeric, text, text, uuid, text, uuid, numeric) returns uuid language sql as $$
     insert into grants values($2, $3, $5, $8) returning gen_random_uuid()$$;`;
 
@@ -138,7 +139,7 @@ const NIGHT = `
   insert into profiles select md5(x)::uuid, x, x like 'horse%' from unnest(array['veteran','entered','excluded','cooling','cert','dumper','left',
     'ann','bob','cat','horseone']) x;
   insert into club_members select id, ${uid('kings')}, case username when 'left' then 'left' else 'active' end, true from profiles;
-  insert into responsible_gaming_limits values(${uid('excluded')},'2027-06-01',null),(${uid('cooling')},null,'2026-12-30');
+  insert into responsible_gaming_limits values(${uid('excluded')},'2027-06-01',null),(${uid('cooling')},null,'2027-06-01');
   insert into tournament_players values(${uid('before')},${uid('veteran')},50,${uid('kings')}),(${uid('event')},${uid('entered')},null,${uid('kings')});
   insert into tournament_players select f.id, p.id, array_position(array['veteran','entered','excluded','cooling','cert','dumper','left','ann','bob','cat','horseone'], p.username), ${uid('kings')}
     from tournaments f, profiles p where f.free_buy;`;

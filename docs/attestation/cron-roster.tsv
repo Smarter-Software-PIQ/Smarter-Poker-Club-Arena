@@ -6,7 +6,7 @@
 # observed_at: 2026-12-16T11:45:00Z
 # active: 213
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
-# 2026-12-28: 211 -> 213. mystery-bounty-invite-330pm (31 20,21 * * *) replaces mystery-bounty-invite-5pm and
+# 2026-12-28: 211 -> 213. mystery-bounty-invite-330pm (31 20,21 * * *) replaces mystery-bounty-invite-5pm (retired by 20261228164351) and
 # mystery-bounty-first-timer-noon (4 17,18 * * *) is added by migration 20261228153507; mystery-bounty-first-timer-seat
 # (40 0-3,20,21 * * *) by migration 20261228154102. An invitation, a note the day after and a daily prize: each clock is the product.
 # 2026-12-27: 210 -> 211. mystery-bounty-invite-5pm (11 22,23 * * *) scheduled by migration

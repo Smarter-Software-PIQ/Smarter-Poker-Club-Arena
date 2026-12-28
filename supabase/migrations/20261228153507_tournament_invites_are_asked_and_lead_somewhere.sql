@@ -26,10 +26,12 @@
 --    reached on a phone, opened it and entered, and who saw the add-on notice
 --    and bought. The first reads rows that exist; the notice was never stored.
 --
+-- The 5 PM job answers nothing from here on (its hour is not 3 PM) and is retired
+-- by 20261228164351.
 -- UNCHANGED: one promotional message a day, bell and phone. No chips move.
 -- COST: each message once a day; under 1 s each on production, December 28. LOCKS: no existing table is altered.
 --
--- @live-proof: SELECT to_regprocedure('public.fn_set_tournament_invites(boolean)') IS NOT NULL AND (SELECT count(*) FROM cron.job WHERE jobname IN ('mystery-bounty-invite-330pm','mystery-bounty-first-timer-noon') AND active) = 2 AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'mystery-bounty-invite-5pm')
+-- @live-proof: SELECT to_regprocedure('public.fn_set_tournament_invites(boolean)') IS NOT NULL AND (SELECT count(*) FROM cron.job WHERE jobname IN ('mystery-bounty-invite-330pm','mystery-bounty-first-timer-noon') AND active) = 2
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -421,11 +423,56 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+-- @probe-for: public.fn_tournament_invites
+-- @probe-for: public.fn_set_tournament_invites
+DO $probe$
+DECLARE v_me uuid := (SELECT p.id FROM public.profiles p WHERE p.is_horse IS NOT TRUE LIMIT 1);
+BEGIN
+  IF (public.fn_tournament_invites() ->> 'ask') <> 'false' THEN
+    RAISE EXCEPTION 'somebody signed out was asked';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', COALESCE(v_me, gen_random_uuid())::text, true);
+  PERFORM public.fn_tournament_invites();
+  IF v_me IS NOT NULL AND ((public.fn_set_tournament_invites(false) ->> 'on') <> 'false'
+                        OR (public.fn_set_tournament_invites(true) ->> 'on') <> 'true') THEN
+    RAISE EXCEPTION 'the choice was not stored';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_mystery_bounty_message_results
+-- @probe-for: public.fn_add_on_heads_up_results
+DO $probe$
+DECLARE v_admin uuid := (SELECT p.id FROM public.profiles p WHERE p.role = 'god' LIMIT 1);
+BEGIN
+  IF v_admin IS NULL THEN
+    -- A copy with no players: a refusal is the only answer to check.
+    BEGIN
+      PERFORM * FROM public.fn_mystery_bounty_message_results(1);
+      RAISE EXCEPTION 'the results were given to nobody in particular';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+    BEGIN
+      PERFORM * FROM public.fn_add_on_heads_up_results(1);
+      RAISE EXCEPTION 'the results were given to nobody in particular';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+  ELSE
+    PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+    PERFORM * FROM public.fn_mystery_bounty_message_results(3);
+    PERFORM * FROM public.fn_add_on_heads_up_results(3);
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 -- periodic-work: the clock is the product: one invitation at 3:31 PM Chicago on the day of the event, and one note at noon the day after a first one; nothing upstream failed or is being caught up.
 DO $cron$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
-    PERFORM cron.unschedule('mystery-bounty-invite-5pm');
     PERFORM cron.schedule(
       'mystery-bounty-invite-330pm',
       '31 20,21 * * *',

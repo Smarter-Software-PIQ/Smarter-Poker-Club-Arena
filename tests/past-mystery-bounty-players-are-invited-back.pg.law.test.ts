@@ -83,7 +83,7 @@ const WORLD = `
   create table push_subscriptions(user_id uuid, is_active boolean);
   create table push_outbox(recipient_user_id uuid, related_entity_id uuid, sent_at timestamptz);
   create table cron.job(jobname text, schedule text, command text, active boolean default true);
-  create table profiles(id uuid primary key, username text, is_horse boolean);
+  create table profiles(id uuid primary key, username text, is_horse boolean, role text);
   create table clubs(id uuid primary key, union_id uuid);
   create table club_members(user_id uuid, club_id uuid, status text, is_active boolean, chip_balance numeric default 0);
   create table tournaments(id uuid primary key, name text, union_id uuid, status text, start_time timestamptz,
@@ -126,7 +126,7 @@ const PEOPLE = `
     (md5('lastsat')::uuid,'Satellite',md5('midway')::uuid,'COMPLETED','2026-12-20 00:00+00',false,false,0,13.5,1.5,md5('last')::uuid),
     (md5('old')::uuid,'100 Chip Mystery Bounty (NLH)',md5('midway')::uuid,'COMPLETED','2026-09-01 03:00+00',true,false,40000,90,10,null),
     (md5('plain')::uuid,'Nightly 35K (NLH)',md5('midway')::uuid,'COMPLETED','2026-12-20 01:00+00',false,false,35000,31.5,3.5,null);
-  insert into profiles select md5(x)::uuid, x, x='horse' from unnest(array['played','satellite','horse','entered','longago',
+  insert into profiles(id, username, is_horse) select md5(x)::uuid, x, x='horse' from unnest(array['played','satellite','horse','entered','longago',
     'neverplayed','outsider','pending','excluded','cooling','limited','muted','nomarketing','noalerts','unsubscribed',
     'cert','fixture','toldtoday','toldtwodays','toldlastweek']) x;
   insert into club_members(user_id, club_id, status, is_active, chip_balance) select id, md5(case username when 'outsider' then 'elsewhere' else 'kings' end)::uuid,
@@ -171,8 +171,7 @@ beforeAll(() => {
   play(
     WORLD +
       `create function cron.schedule(text,text,text) returns void language sql as
-         $$insert into cron.job values($1,$2,$3)$$;
-       create function cron.unschedule(text) returns void language sql as $$delete from cron.job where jobname=$1$$;` +
+         $$insert into cron.job values($1,$2,$3)$$;` +
       // pg_cron is not in the scratch copy: its call is kept, its extension check is not.
       MIGRATION.replace(/IF EXISTS \(SELECT 1 FROM pg_extension[^\n]*THEN/, 'IF true THEN') +
       WIDER +
@@ -394,7 +393,7 @@ it('counts who was told, reached, opened it and entered, for a platform admin on
   play(
     `alter table low_chip_notices alter created_at set default now(); alter table notifications alter created_at set default now()`
   );
-  play(`update low_chip_notices set created_at=now()-interval '40 days'`);
+  play(`update low_chip_notices set created_at=timestamptz '${SENDS}'-interval '40 days'`);
   chips('played', 20);
   invite();
   play(`update notifications set read_at=now() where user_id=${uid('played')};
@@ -435,7 +434,11 @@ it('records that a player saw the add-on notice, once, only for an event he is i
 });
 
 it('each is scheduled once a day in both hours that can be its own, and no browser can send one', () => {
-  expect(play(`select jobname||'|'||schedule from cron.job order by 1`).split('\n')).toEqual([
+  expect(
+    play(
+      `select jobname||'|'||schedule from cron.job where jobname<>'mystery-bounty-invite-5pm' order by 1`
+    ).split('\n')
+  ).toEqual([
     'mystery-bounty-first-timer-noon|4 17,18 * * *',
     'mystery-bounty-invite-330pm|31 20,21 * * *',
   ]);
