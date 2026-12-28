@@ -6,7 +6,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '30s';
+SET LOCAL statement_timeout = '10s';
 
 -- 1. Multi-season league archives & permanent player trophy badges
 CREATE TABLE IF NOT EXISTS public.commander_home_season_archives (
