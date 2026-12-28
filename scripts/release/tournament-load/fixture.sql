@@ -23,7 +23,12 @@ GRANT USAGE ON SCHEMA smarter_private TO anon, authenticated, service_role;
 
 BEGIN;
 -- Only this event plays: no other schedule opens and no cash table is dealt.
+-- The copy reads clubs and schedules moments apart, so a schedule may name a club
+-- the copy does not hold, and the owning-club guard then refused the whole event
+-- (CLUB_NOT_FOUND, seven checks on 2026-12-28).
+ALTER TABLE public.tournament_schedules DISABLE TRIGGER ALL;
 UPDATE public.tournament_schedules SET active = false WHERE active;
+ALTER TABLE public.tournament_schedules ENABLE TRIGGER ALL;
 ALTER TABLE public.tables DISABLE TRIGGER ALL;
 ALTER TABLE public.table_seats DISABLE TRIGGER ALL;
 ALTER TABLE public.cash_games DISABLE TRIGGER ALL;
