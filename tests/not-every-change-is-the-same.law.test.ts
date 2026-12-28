@@ -42,6 +42,7 @@ describe('which changes are simple', () => {
     'src/services/CashierService.ts',
     'src/components/wallet/ClubWallet.tsx',
     'src/components/table/RebuyModal.tsx',
+    'src/components/table/AddOnModal.tsx',
     'src/lib/walletPushPace.ts',
     'src/hooks/useConfirmedAddOnStack.ts',
     'src/pages/marketplace/StoreTab.tsx',
@@ -66,6 +67,16 @@ describe('which changes are simple', () => {
     expect(tier([file], () => "-  await supabase.from('x').insert(y);")).toBe('full');
     expect(tier([file], () => "+  // supabase.rpc('x')")).toBe('simple');
     expect(tierOf([file]).tier).toBe('full');
+  });
+
+  it('an amount beside the call that sends it, and a service that writes, are not (2026-12-28)', () => {
+    const beside =
+      "   await supabase.rpc('fn_agent_wallet_send', {\n-    p_amount: a,\n+    p_amount: b,";
+    expect(tier(['src/pages/ClubHomePage.tsx'], () => beside)).toBe('full');
+    const body = (file: string, text: string) => tierOf([file], plain, () => text).tier;
+    expect(body('src/services/GameServerAPI.ts', 'return engineFetch(url);')).toBe('full');
+    expect(body('src/services/SoundService.ts', '// never supabase.rpc(\nplay();')).toBe('simple');
+    expect(body('src/pages/ClubHomePage.tsx', "supabase.rpc('x')")).toBe('simple');
   });
 
   it('could not tell runs everything', () => {
