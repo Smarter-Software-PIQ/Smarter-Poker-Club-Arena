@@ -725,6 +725,8 @@ export interface ReplayLine {
   tournamentContext?: import('./ReplayLiveDecisionInputs.js').ReplayTournamentContext;
   /** which context the decision read: the recorded one, the rebuilt incomplete form, or the captured stage alone */
   tournamentContextUsed?: import('./ReplayLiveDecisionInputs.js').ReplayTournamentContextUsed;
+  /** the status the read context states of itself (`complete`, `incomplete`, ...); absent on the captured stage alone */
+  tournamentContextStatus?: string;
   /** recorded_inexact only: which recorded input is past a cap or was not storable */
   tournamentContextInexact?: string[];
   /** with a live record: whether the live decision carried an opponent HUD packet (its record's `hi`) */
@@ -1111,6 +1113,9 @@ export function replayJob(
       if (tcPin) {
         line.tournamentContext = tcPin.context;
         line.tournamentContextUsed = replayTournamentContextUsed(tcPin.st.gs, tcPin.context);
+        const status = (tcPin.st.gs as { tournament?: { contextStatus?: unknown } | null })
+          .tournament?.contextStatus;
+        if (typeof status === 'string') line.tournamentContextStatus = status;
         if (tcPin.inexact) line.tournamentContextInexact = [...tcPin.inexact];
       }
       const st = withLiveChipState(
