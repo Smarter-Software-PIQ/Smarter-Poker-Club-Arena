@@ -43,10 +43,7 @@ const OLD = { ...LIVE, tokenCallPrice: false };
 
 type Recorded = ComplaintFixture & { node: number };
 const FIXTURES = JSON.parse(
-  readFileSync(
-    new URL('./aTournamentTokenPriceCallIsNotFolded.fixture.json', import.meta.url),
-    'utf8'
-  )
+  readFileSync(new URL('./aTournamentTinyBetCallIsNotFolded.fixture.json', import.meta.url), 'utf8')
 ) as Record<string, Recorded>;
 
 function run(hand: string, opts: Record<string, unknown>, mutate?: (fx: Recorded) => void) {

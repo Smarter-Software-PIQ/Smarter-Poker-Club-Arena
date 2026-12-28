@@ -1,7 +1,7 @@
 ---
 group: Heads-Up And Commitment (lead-28, 2026-12-27)
 options: []
-guards: [server/src/engine/aTournamentTokenPriceCallIsNotFolded.law.test.ts]
+guards: [server/src/engine/aTournamentTinyBetCallIsNotFolded.law.test.ts]
 ---
 
 ### A tournament call at a token price was folded by two rules (tinybet28, 2026-12-27)
