@@ -68,6 +68,22 @@
       ]
     },
     {
+      "id": "server/src/engine/HorseLogic.ts#holdem_tournament_near_the_money_field_band_fold",
+      "file": "server/src/engine/HorseLogic.ts",
+      "steps": [
+        {
+          "receipts": [
+            "holdem_tournament_near_the_money_field_band_fold",
+            "holdem_tournament_all_in_call_near_the_money_fold"
+          ],
+          "options": [
+            "holdemTournamentNearTheMoneyIsTenPercentOfTheField",
+            "holdemTournamentAllInCallNearTheMoneyWeighsThePrize"
+          ]
+        }
+      ]
+    },
+    {
       "id": "server/src/engine/HorseLogic.ts#holdem_tournament_rejam_precomputed_call",
       "file": "server/src/engine/HorseLogic.ts",
       "steps": [
@@ -544,22 +560,6 @@
         {
           "receipts": ["omaha_limp_reraise_reraised"],
           "options": ["omahaLimpReraiseVsIsoRaiser"]
-        }
-      ]
-    },
-    {
-      "id": "server/src/engine/HorseLogic.ts#holdem_tournament_near_the_money_field_band_fold",
-      "file": "server/src/engine/HorseLogic.ts",
-      "steps": [
-        {
-          "receipts": [
-            "holdem_tournament_near_the_money_field_band_fold",
-            "holdem_tournament_all_in_call_near_the_money_fold"
-          ],
-          "options": [
-            "holdemTournamentNearTheMoneyIsTenPercentOfTheField",
-            "holdemTournamentAllInCallNearTheMoneyWeighsThePrize"
-          ]
         }
       ]
     }
