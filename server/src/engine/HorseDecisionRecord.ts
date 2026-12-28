@@ -250,6 +250,14 @@ export interface HorseDecisionRecordCore {
    * look runs on the same value (its request carries the fast look's). Absent when the worker did not hand one.
    */
   readonly rs?: number;
+  /**
+   * WHAT THE WORKER RECEIVED OF THE SHARED RECORD (2026-12-27, shm-store), record only:
+   * [seat, exact, otherContexts, otherGames] per counted opponent, from the one opponent record's packet on the
+   * decision's request (horseDecision/opponentRecordReceived.ts); -1 = listed cold. Absent when no packet was
+   * attached. Read beside `kh` (what the engine held) and `or` (the deciding Horse's own view). Nothing reads it to
+   * decide; it is in no decision input and no decision key.
+   */
+  readonly rk?: ReadonlyArray<readonly [number, number, number, number]>;
 }
 
 /**
@@ -387,6 +395,8 @@ export interface HorseDecisionRecordEntry {
   readonly so?: number;
   /** THE DRAW SEED THE DECISION RAN ON (2026-12-25, replay35), record only: see HorseDecisionRecordCore `rs`. */
   readonly rs?: number;
+  /** WHAT THE WORKER RECEIVED OF THE SHARED RECORD (2026-12-27), record only: see HorseDecisionRecordCore `rk`. */
+  readonly rk?: Array<[number, number, number, number]>;
   /**
    * THE TOURNAMENT CONTEXT THE DECISION READ (2026-12-25, PLO lead-26 worker tc40). RECORD ONLY; tournament decisions
    * only. The projection the table engine handed the decision (payout curve, field stacks, feed stacks, average stack,
@@ -894,6 +904,8 @@ export function buildHorseDecisionRecordCore(
     opponentRecords?: unknown;
     /** RECORD ONLY: the observer view the decision ran in (observerReads.ts viewNote) */
     observerView?: unknown;
+    /** RECORD ONLY: what the worker received of the shared record (opponentRecordReceivedBySeat of its request) */
+    recordReceived?: unknown;
     /** RECORD ONLY: the equity load governor's scale this decision ran at */
     governorScale?: unknown;
     /** RECORD ONLY: the acted decision's compute time, ms */
@@ -1012,6 +1024,7 @@ export function buildHorseDecisionRecordCore(
       Number.isFinite(scope.computeMs) &&
       scope.computeMs > HORSE_DECISION_SHADOW_ACTED_BUDGET_MS;
     const rs = cleanHorseDecisionRngSeed(scope.rngSeed);
+    const rk = cleanRecordReceived(scope.recordReceived);
     return {
       r,
       ...(rt.length > 0 ? { rt } : {}),
@@ -1023,10 +1036,42 @@ export function buildHorseDecisionRecordCore(
       ...(sk ? { sk: 1 as const } : {}),
       ...(om ? { om } : {}),
       ...(rs !== undefined ? { rs } : {}),
+      ...(rk ? { rk } : {}),
     };
   } catch {
     return { r: 'unrecorded' };
   }
+}
+
+/** What the worker received as the record may hold it: [seat, exact, other, games], one per seat, bounded. */
+function cleanRecordReceived(value: unknown): Array<[number, number, number, number]> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: Array<[number, number, number, number]> = [];
+  const seen = new Set<number>();
+  const hands = (x: unknown): number | null =>
+    typeof x === 'number' && Number.isFinite(x) && x >= 0
+      ? Math.min(HORSE_DECISION_OPPONENT_RECORD_HANDS_MAX, Math.floor(x))
+      : null;
+  for (const e of value) {
+    if (out.length >= HORSE_DECISION_OPPONENT_RECORDS_MAX) break;
+    if (!Array.isArray(e) || e.length !== 4) continue;
+    const seat: unknown = e[0];
+    if (
+      typeof seat !== 'number' ||
+      !Number.isInteger(seat) ||
+      seat < 0 ||
+      seat > HORSE_DECISION_RECORD_SEAT_MAX ||
+      seen.has(seat)
+    )
+      continue;
+    const exact = e[1] === -1 ? -1 : hands(e[1]);
+    const other = hands(e[2]);
+    const games = hands(e[3]);
+    if (exact === null || other === null || games === null) continue;
+    seen.add(seat);
+    out.push(exact === -1 ? [seat, -1, 0, 0] : [seat, exact, other, games]);
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 /** The opponent record sizes as the record may hold them: [seat, hands] pairs, one per seat, bounded; or undefined. */
@@ -1288,6 +1333,7 @@ export function horseDecisionRecordEntry(
     const ov = cleanOwnVpip(node.ownVpip);
     const el = cleanEarlyLookActions(node.earlyLookActions);
     const rs = cleanHorseDecisionRngSeed(c?.rs);
+    const rk = cleanRecordReceived(c?.rk);
     const tc = cleanHorseTournamentContextRecord(node.tournamentContext);
     const kh = cleanOpponentRecords(node.knowledgeHeld);
     const so = cleanSatOutSeats(node.satOutSeats);
@@ -1320,6 +1366,7 @@ export function horseDecisionRecordEntry(
       ...(el !== undefined ? { el } : {}),
       ...(so !== undefined ? { so } : {}),
       ...(rs !== undefined ? { rs } : {}),
+      ...(rk ? { rk } : {}),
       ...(tc !== undefined ? { tc } : {}),
       ...(tr !== undefined ? { tr } : {}),
     };
@@ -1499,6 +1546,7 @@ const ENTRY_FIELD_INPUTS: {
     into.node.satOutSeats = v;
   },
   rs: toCore('rs'),
+  rk: toCore('rk'),
   tc: (v, into) => {
     into.node.tournamentContext = v;
   },
@@ -1552,6 +1600,7 @@ export const HORSE_DECISION_RECORD_FIELD_PRESENCE: {
   el: 'when_it_applies',
   so: 'when_it_applies',
   rs: 'when_it_applies',
+  rk: 'when_it_applies',
   tc: 'when_it_applies',
   tr: 'when_it_applies',
 });

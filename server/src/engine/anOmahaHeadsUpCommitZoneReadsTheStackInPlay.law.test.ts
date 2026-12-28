@@ -42,7 +42,13 @@ import {
 import { HorseLogic } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { seedFastRandom } from './HorseEval.js';
-import { horsePhase6AttributionMismatch } from './HorsePhase6Attribution.js';
+import { horsePhase6AttributionMismatch, strayOptionRoute } from './HorsePhase6Attribution.js';
+import { handOptionReceiptsOf } from './HorseHandOptionReceipts.js';
+import {
+  decisionRuleReceiptsSoFar,
+  enableBrainTelemetry,
+  withDecisionFireScope,
+} from './BrainTelemetry.js';
 import { qualifyHorseDecisionIndependently } from './horseDecision/replay/independentQualification.js';
 
 const OPTION = 'omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay';
@@ -289,19 +295,24 @@ describe('heads-up, the Omaha preflop decision reads the stack in play', () => {
 
   it('the engine accepts every decision with the option on: the live route check and the replay copy admit it', () => {
     let priced = 0;
-    const check = (fx: ComplaintFixture, label: string): void => {
+    let onlyByOption = 0;
+    const check = (fx: ComplaintFixture, label: string, mind = false): void => {
       const st = stateAt(fx, fx.actions.find((a) => a.ord === NODE)!);
       const live = replayProfiles(st.pn.mode).find((p) => p.live)!;
       for (const seed of SEEDS) {
         HorseMind.reset();
         seedFastRandom(seed);
-        const opts = { mind: false, ...ON } as never;
+        const opts = { mind, telemetry: true, ...ON } as never;
         const snapshot = {
           player: structuredClone(st.hero),
           gameState: structuredClone(st.gs),
           opts,
         };
-        const d = HorseLogic.decide(st.hero, st.gs, live.style, live.mods, opts);
+        enableBrainTelemetry();
+        const { d, receipts } = withDecisionFireScope(() => {
+          const made = HorseLogic.decide(st.hero, st.gs, live.style, live.mods, opts);
+          return { d: made, receipts: handOptionReceiptsOf(decisionRuleReceiptsSoFar()) };
+        }).value;
         const route = d.tournamentPreflopAttribution?.route;
         if (route === 'variant_price') priced++;
         expect(horsePhase6AttributionMismatch(d, snapshot as never), `${label} ${route}`).toBe(
@@ -312,24 +323,35 @@ describe('heads-up, the Omaha preflop decision reads the stack in play', () => {
           attribution: d.tournamentPreflopAttribution,
         } as never);
         expect(replayed.route.status, `${label} ${route}`).toBe('agreed');
+        // the wider gate is watched: a route admitted only through the option names it
+        expect(strayOptionRoute(d, snapshot as never, receipts), label).toBe(null);
+        if (strayOptionRoute(d, snapshot as never, undefined)?.option === OPTION) onlyByOption++;
       }
     };
     for (const hole of HOLES) {
       for (const [reraiseTo, inPlay] of SIZES)
-        check(
-          fixture({ hole, heroTotal: BIG, hisTotal: inPlay, reraiseTo }),
-          `${hole} ${reraiseTo}`
-        );
+        for (const mind of [false, true])
+          check(
+            fixture({ hole, heroTotal: BIG, hisTotal: inPlay, reraiseTo }),
+            `${hole} ${reraiseTo} memory ${mind}`,
+            mind
+          );
       // the big blind, one open: the call is 40% of what is left of the stack in play and under a quarter of its own
       for (const [openTo, inPlay] of [
         [180, 340],
         [180, 300],
         [150, 270],
       ] as const)
-        check(bigBlind(hole, openTo, inPlay), `${hole} big blind facing ${openTo} of ${inPlay}`);
+        for (const mind of [false, true])
+          check(
+            bigBlind(hole, openTo, inPlay),
+            `${hole} big blind facing ${openTo} of ${inPlay} memory ${mind}`,
+            mind
+          );
     }
     // not vacuous: the price's route answered
     expect(priced).toBeGreaterThanOrEqual(30);
+    expect(onlyByOption).toBeGreaterThanOrEqual(30);
   }, 900_000);
 
   it('one owner per decision: with the commitment-zone price on, its node is answered as with that option alone', () => {

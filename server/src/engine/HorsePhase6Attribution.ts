@@ -451,13 +451,16 @@ function publicReferencePosition(heroSeat: number, snapshot: Phase6Snapshot) {
  * and successful equity work remain worker observations, never replayed here. */
 export function necessaryReferenceRouteGates(
   route: Phase6ReferenceRoute,
-  snapshot: Phase6Snapshot
+  snapshot: Phase6Snapshot,
+  /** false: as if no option could have moved a line (referenceRouteOnlyByOption asks the difference) */
+  anOptionCouldMoveIt = true
 ): boolean {
   if (route === 'legacy_preflop' || route === 'intent_engine') return true;
   const s = snapshot.gameState,
     p = snapshot.player,
     o = snapshot.opts ?? {};
   const { omaha, short, holes, fixed } = sourceVariantFacts(s);
+  const movedStack = anOptionCouldMoveIt ? headsUpTournamentStackInPlay(p, s) : null;
   const bb = s.bigBlind > 0 ? s.bigBlind : 2,
     toCall = Math.max(0, s.currentBet - p.bet);
   const history = (s.actionHistory || []).filter((a) => a.stage === 'preflop');
@@ -502,9 +505,7 @@ export function necessaryReferenceRouteGates(
       ? s.variantRules.splitLow8OrBetter === true
       : isHiLoVariant(s.gameVariant);
     const inPlay =
-      omaha && !hiLo && holes >= 4 && holes <= 6 && s.bombPot !== true
-        ? headsUpTournamentStackInPlay(p, s)
-        : null;
+      omaha && !hiLo && holes >= 4 && holes <= 6 && s.bombPot !== true ? movedStack : null;
     const shareStack = inPlay === null ? p.stack : Math.max(0, Math.min(p.stack, inPlay - p.bet));
     const variantShape =
       (omaha || short || holes !== 2 || fixed) &&
@@ -544,7 +545,13 @@ export function necessaryReferenceRouteGates(
     return false;
   const position = publicReferencePosition(p.seat, snapshot),
     depth = (p.stack + p.bet) / bb;
-  if (route === 'chart_open_jam')
+  if (route === 'chart_open_jam') {
+    // THE CHART IS ASKED AT THE STACK IN PLAY HEADS-UP (2026-12-28; holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay).
+    // The switch reaches the worker after this request was built, so the request cannot say whether the option was on: the
+    // question is whether the chart COULD have been asked, at the Horse's own stack or, with two dealt in to a
+    // tournament hand, at the stack in play. The one definition of that stack is the option's own.
+    const inPlay = movedStack;
+    const askedAt = inPlay === null ? depth : Math.min(depth, inPlay / bb);
     return (
       raises === 0 &&
       limpers === 0 &&
@@ -552,9 +559,10 @@ export function necessaryReferenceRouteGates(
       !history.some((a) => a.action === 'all_in') &&
       position !== 'bb' &&
       toCall <= bb &&
-      depth > 0 &&
-      depth <= 15
+      askedAt > 0 &&
+      askedAt <= 15
     );
+  }
   // NASH CALL VS JAM IS A chart_bb_defend RETURN (2026-11-09). #10010 made
   // every hold'em seat facing a lone open-jam at NASH_V2_CALL_MAX_BB or less
   // call or fold from the Nash table's caller side (HorseLogic, nash_call_vs_jam)
@@ -602,6 +610,41 @@ export function necessaryReferenceRouteGates(
     effective > 0 &&
     effective <= 25
   );
+}
+/**
+ * THE OPTION A ROUTE WAS ADMITTED THROUGH (2026-12-28). The gates above admit a route an option COULD have produced,
+ * because the switch reaches the worker after the request was built. So a stray route with the option off would pass
+ * them unseen. This names the option where the public state admits the route ONLY because of it, and null everywhere
+ * else; the client counts a decision whose own per-hand receipts do not name that option
+ * (phase6_route_admitted_by_an_unnamed_option_seen) and reports it. Any value above 0 is a fault.
+ */
+export function referenceRouteOnlyByOption(
+  route: Phase6ReferenceRoute,
+  snapshot: Phase6Snapshot
+): string | null {
+  if (
+    !necessaryReferenceRouteGates(route, snapshot) ||
+    necessaryReferenceRouteGates(route, snapshot, false)
+  )
+    return null;
+  return route === 'chart_open_jam'
+    ? 'holdemTournamentHeadsUpPushFoldLineReadsTheStackInPlay'
+    : 'omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay';
+}
+/**
+ * A STRAY ROUTE: the decision's route is admitted only through an option its own per-hand receipts do not name. Null for
+ * every other decision. The client counts and reports it; it refuses nothing.
+ */
+export function strayOptionRoute(
+  decision: Pick<HorseDecision, 'tournamentPreflopAttribution'>,
+  snapshot: Phase6Snapshot,
+  receipts: ReadonlyArray<{ option: string }> | undefined
+): { route: Phase6ReferenceRoute; option: string } | null {
+  const route = decision.tournamentPreflopAttribution?.route;
+  if (route === undefined) return null;
+  const option = referenceRouteOnlyByOption(route, snapshot);
+  if (option === null || (receipts ?? []).some((r) => r.option === option)) return null;
+  return { route, option };
 }
 /** Check only literal returns of the named source route; no equity or draw
  * is repeated. These are raw reference proposals, before legalizer/controller. */

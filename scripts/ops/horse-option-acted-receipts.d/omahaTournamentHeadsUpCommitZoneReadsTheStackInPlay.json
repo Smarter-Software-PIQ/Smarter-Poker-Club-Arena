@@ -9,6 +9,7 @@
       "omaha_tournament_hu_commit_zone_stack_in_play_continued",
       "omaha_tournament_hu_commit_zone_stack_in_play_entered",
       "omaha_tournament_hu_commit_zone_stack_in_play_seen",
+      "omaha_tournament_hu_price_gate_stack_in_play_decided",
       "omaha_tournament_hu_price_gate_stack_in_play_seen"
     ],
     "prefixes": [],

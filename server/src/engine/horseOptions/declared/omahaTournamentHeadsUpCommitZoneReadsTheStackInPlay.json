@@ -29,6 +29,12 @@
         "consumer": "HorseLogic.omahaHeadsUpCommitZoneStackInPlay / HorsePreflop V25 commitment zone (omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay)",
         "note": "default-off occurrence counter: the all-in price (V38) was asked because the call is 40% of what is left of the stack in play, where it is under 40% of the Horse's own stack",
         "since": "Hold'em Strategy"
+      },
+      {
+        "key": "omaha_tournament_hu_price_gate_stack_in_play_decided",
+        "consumer": "HorseLogic.omahaHeadsUpCommitZoneStackInPlay / HorsePreflop V25 commitment zone (omahaTournamentHeadsUpCommitZoneReadsTheStackInPlay)",
+        "note": "per-hand rule receipt: the all-in price answered because its 40% gate was asked at the stack in play (at the Horse's own stack it would not have been asked)",
+        "since": "Hold'em Strategy"
       }
     ]
   },
@@ -134,5 +140,8 @@
   "omahaClass": {
     "cls": "outside",
     "note": "tournaments (heads-up: the commitment zone's shares and the all-in price's gate on the stack in play; default OFF)"
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_tournament_hu_price_gate_stack_in_play_decided"]
   }
 }
