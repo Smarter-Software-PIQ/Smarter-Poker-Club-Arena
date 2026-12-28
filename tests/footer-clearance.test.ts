@@ -179,13 +179,13 @@ describe('phone chrome keeps its larger native artwork and role-specific doors',
     expect((393 * 230) / 1481).toBeGreaterThan(61);
   });
 
-  it('keeps the newer five-door member artwork instead of exposing the operator Data door', () => {
+  it('keeps the four member controls without player management instead of exposing the operator Data door', () => {
     const footer = readFileSync(join(ROOT, 'src/components/club/ClubBottomNav.tsx'), 'utf8');
     const css = readFileSync(join(ROOT, 'src/components/club/ClubBottomNav.module.css'), 'utf8');
     expect(footer).toContain('canSeeData &&');
     expect(footer).toContain('!canSeeData &&');
     expect(footer).toContain('src={APPROVED_PLAYER_FOOTER_ART}');
-    expect(css).toContain('grid-template-columns: 377fr 274fr 244fr 234fr 352fr');
+    expect(css).toContain('grid-template-columns: 377fr 244fr 234fr 352fr');
     expect(css).toMatch(/\.memberArtwork \.diamondArtwork\s*\{[^}]*display: block/);
   });
 });

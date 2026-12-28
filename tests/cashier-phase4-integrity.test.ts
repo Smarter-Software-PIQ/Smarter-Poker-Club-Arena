@@ -20,14 +20,16 @@ const sendGuard = readFileSync(
 
 describe('cashier integrity and wallet launcher', () => {
   it('defaults to an allowed tab without overriding explicit navigation', () => {
-    expect(page).toContain("const [tab, setTab] = useState<TabKey>('trade')");
+    expect(page).toContain("const [tab, setTab] = useState<TabKey>('wallets')");
     expect(page).toContain('if (!visibleTabs.some(([key]) => key === tab))');
+    expect(page).toContain("expanded={walletsFirst && tab === 'wallets'}");
+    expect(cashierStyles).toMatch(/\.page\.simple \.glass > \.hero \{\s*order: -7/);
     expect(page).toContain('setTab(visibleTabs[0][0])');
-    expect(page).toContain("role === 'player' && current === 'trade' ? 'record' : current");
+    expect(page).toContain("role === 'player' && current === 'trade' ? 'wallets' : current");
     expect(page).not.toContain("setTab(role === 'player' ? 'record' : 'trade')");
     expect(page).toContain('initialTabResolvedRef.current = false');
     expect(page).toMatch(
-      /useEffect\(\(\) => \{[\s\S]+?setTab\('trade'\);[\s\S]{0,120}?setRoleResolved\(false\)/
+      /useEffect\(\(\) => \{[\s\S]+?setTab\('wallets'\);[\s\S]{0,220}?setRoleResolved\(false\)/
     );
   });
 

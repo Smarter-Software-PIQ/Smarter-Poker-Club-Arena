@@ -2543,6 +2543,7 @@ export class LiveHorseDecisionWorkerClient {
         {
           player: active.request.player,
           gameState: active.request.gameState,
+          decisionRoute: message.decisionRecord?.rt,
           omahaMathCore: omahaMathCoreGate(
             active.request.opts as Readonly<Record<string, unknown>> | undefined,
             this.deliveredSwitchConfigs.current,

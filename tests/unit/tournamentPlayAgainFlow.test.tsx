@@ -112,12 +112,24 @@ describe('format-specific session report actions', () => {
     'returns a %s finisher to the game lobby without looking for a new seat',
     async (format) => {
       await showCard(format);
+      expect(screen.queryByText('Would You Like To Play Again?')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: /game lobby/i }));
       await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/'));
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(mocks.resolve).not.toHaveBeenCalled();
     }
   );
+  it('asks before replay and lets a losing player decline without looking for another seat', async () => {
+    await showCard();
+    expect(screen.getByText('Would You Like To Play Again?')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Play Again' })).toBeVisible();
+    expect(mocks.query).not.toHaveBeenCalledWith('siblings');
+    const readsBeforeDecline = mocks.query.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'No Thanks' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mocks.query).toHaveBeenCalledTimes(readsBeforeDecline);
+    expect(mocks.resolve).not.toHaveBeenCalled();
+  });
   it('opens the same-club, same-stake Sit & Go without purchasing a seat and deduplicates taps', async () => {
     await showCard();
     await act(async () => {

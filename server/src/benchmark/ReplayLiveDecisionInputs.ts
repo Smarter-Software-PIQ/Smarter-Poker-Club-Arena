@@ -24,8 +24,8 @@
  * live path imports this file.
  */
 import { setGtoCharts, type GtoChartRow } from '../engine/GtoCharts.js';
-import { calculateContestablePot, calculatePots } from '../engine/PokerEngine.js';
-import { horseVariantRulesFor } from '../engine/VariantRules.js';
+import type { SeatPlayer } from '../types.js';
+import { replayedChipFields } from '../engine/HorseComplaintReplay.js';
 import { replaceGtoPostflop, type GtoPostflopRow } from '../engine/GtoPostflop.js';
 import {
   HorseMind,
@@ -314,7 +314,7 @@ export function liveMinimumRaise(gs: Record<string, unknown>): {
  */
 export function withLiveChipState<T extends { hero: { user_id: string }; gs: unknown }>(st: T): T {
   const gs = st.gs as Record<string, unknown> & {
-    players: Parameters<typeof calculatePots>[0];
+    players: SeatPlayer[];
     toCall?: unknown;
     gameVariant?: string | null;
   };
@@ -323,12 +323,7 @@ export function withLiveChipState<T extends { hero: { user_id: string }; gs: unk
     gs: {
       ...gs,
       ...liveMinimumRaise(gs),
-      variantRules: horseVariantRulesFor(gs.gameVariant),
-      pots: calculatePots(gs.players).map((pot) => ({
-        ...pot,
-        eligiblePlayers: [...pot.eligiblePlayers],
-      })),
-      contestablePot: calculateContestablePot(gs.players, st.hero.user_id, Number(gs.toCall) || 0),
+      ...replayedChipFields(gs.players, st.hero.user_id, gs.toCall, gs.gameVariant),
     },
   };
 }
@@ -373,7 +368,8 @@ export function replayTournamentContextUsed(
  * level clock, pools, status and issues), which the decision record now carries as `tc`
  * (engine/HorseTournamentContextRecord.ts). When the node's record holds a block, `gs.tournament` and `gs.format` are
  * REPLACED by the rebuilt projection (never merged with the stage: one source for one decision), keyed by the ids the
- * state's seats carry now, so call it after withSeatIds. A cash state, or a node without a block, is returned as it is.
+ * state's seats carry now, so call it after withSeatIds. The dealt players the record names as sitting out are marked on
+ * the seats, and the pots are made on those seats. A cash state, or a node without a block, is returned as it is.
  */
 export function withRecordedTournamentContext<
   T extends { hero: { user_id: string; seat: number }; gs: unknown },
@@ -407,10 +403,30 @@ export function withRecordedTournamentContext<
         finalizedPrizeLadder: { ...ladder, sourceDigest: horseFinalizedPrizeLadderDigest(ladder) },
       }
     : rebuilt.tournament;
+  // Who sat out is on the live state and not on the stored node; the record keeps the seats (`h.mx`, the decider never
+  // among them). A dealt player who sits out with a bet in keeps live's prize arbiter silent.
+  const out = new Set(
+    ((record.tc as { h?: { mx?: unknown } }).h?.mx as number[] | undefined)?.filter((seat) =>
+      Number.isInteger(seat)
+    ) ?? []
+  );
+  const players = gs.players.map((p) => (out.has(p.seat) ? { ...p, is_sitting_out: true } : p));
   return {
     st: {
       ...st,
-      gs: { ...gs, tournament, ...(rebuilt.format ? { format: rebuilt.format } : {}) },
+      sitOuts: 'recorded' as const,
+      gs: {
+        ...gs,
+        players,
+        ...replayedChipFields(
+          players as unknown as SeatPlayer[],
+          st.hero.user_id,
+          gs.toCall,
+          gs.gameVariant as string | null | undefined
+        ),
+        tournament,
+        ...(rebuilt.format ? { format: rebuilt.format } : {}),
+      },
     },
     context: rebuilt.exact ? 'recorded' : 'recorded_inexact',
     ...(rebuilt.exact ? {} : { inexact: rebuilt.inexact }),
