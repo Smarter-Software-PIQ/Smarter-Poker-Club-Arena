@@ -107,7 +107,7 @@ CREATE OR REPLACE FUNCTION public.fn_union_treasury_selftest()
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
- SET search_path TO 'public'
+ SET search_path TO 'public', 'pg_temp'
  SET statement_timeout TO '60s'
 AS $function$
 DECLARE
@@ -268,6 +268,9 @@ BEGIN
     'breaches', v_breaches, 'bbj_conservation', v_cons, 'settler_lag', v_lag);
 END
 $function$;
+
+REVOKE ALL ON FUNCTION public.fn_union_treasury_selftest() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_union_treasury_selftest() TO service_role;
 
 -- @probe-exempt: public.fn_union_treasury_selftest executes 24h full-table checkpoint scans across union_wallet_transactions and bbj_contributions that exceed the 10s migration statement_timeout
 
