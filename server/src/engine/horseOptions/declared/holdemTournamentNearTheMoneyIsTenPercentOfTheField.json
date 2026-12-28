@@ -32,8 +32,7 @@
   "costLaw": "engine/aHoldemTournamentAllInCallNearTheMoneyWeighsThePrize.law.test.ts",
   "shadowStage": {
     "games": ["nlh_tournament"],
-    "streets": ["preflop"],
-    "companions": ["holdemTournamentAllInCallNearTheMoneyWeighsThePrize"]
+    "streets": ["preflop"]
   },
   "league": [
     {
