@@ -1,7 +1,9 @@
-# Tournament rule pills sit on one row
+# Tournament rule labels sit on one line, never stacked
 
-2026-12-28. Client only. Carried from #12997.
+2026-12-28. Client only. Carried from #12997 and widened. Dan, on the before and after picture: "YES THATS HOW IT SHOULD BE, ONE LINE,
+NEVER STACKED".
 
-On the tournament details page the rule pills (Rebuy, Add-On, XMTT, BB Ante, No Chat) took three rows on a phone, 156px of a
-page that is meant to fit without scrolling. They now sit on one row of about 29px, in 14px to 18px type. An event with more
-rules keeps the same row and scrolls it sideways, by touch or keyboard.
+The rule labels (Rebuy, Add-On, XMTT, BB Ante, No Chat and the rest) wrapped onto three lines on a phone on the tournament details
+page, and could wrap on the lobby and satellite cards. Both now use one shared row, `OneLineLabels`. When there are too many for the
+width, the type gets smaller, down to 11px, then the longest words get shorter: Bubble Protection becomes Bubble, Final Table Deal
+becomes FT Deal, BB Ante becomes BBA, No Chat becomes NC, You Are In becomes In. The full words are kept as the label's title.
