@@ -600,17 +600,21 @@ function CardFace({
           )}
           <SqueezeCard
             back={<CardBack size="lg" style={cardBack} />}
+            // WebKit can paint a mirrored backface through a transformed ancestor.
+            // While held only the enlarged peel may contain the face.
             face={
-              <CardImage
-                card={card}
-                deckStyle={deckStyle}
-                size="lg"
-                isHighlighted={isHighlighted}
-                /* The board is the most-read thing on the felt and is never
+              interactiveHold ? null : (
+                <CardImage
+                  card={card}
+                  deckStyle={deckStyle}
+                  size="lg"
+                  isHighlighted={isHighlighted}
+                  /* The board is the most-read thing on the felt and is never
                  off-screen. See CardImage's `loading` note - lazy cost a beat
                  of empty boxes when a MultiTablePage tab was brought forward. */
-                loading="eager"
-              />
+                  loading="eager"
+                />
+              )
             }
           />
         </>

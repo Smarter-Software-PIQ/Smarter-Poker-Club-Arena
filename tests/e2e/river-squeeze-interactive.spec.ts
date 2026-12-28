@@ -271,6 +271,9 @@ test.describe('the river squeeze, with a real mouse', () => {
     expect(
       await peel.evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--peel')))
     ).toBeCloseTo(1 / 3, 1);
+    // A 0 degree transform alone did not stop WebKit painting a mirrored face.
+    await expect(page.locator(HOST + ' .card-squeeze__face--front')).toBeEmpty();
+    await expect(page.locator(HOST + ' .card-squeeze__face--front')).toBeHidden();
     // Only the pop-up should expose the face.
     expect(Math.abs(await rotationY(page, HOST + ' .card-squeeze'))).toBeLessThan(15);
     // The left side is exposed from top to bottom. The right edge stays covered.

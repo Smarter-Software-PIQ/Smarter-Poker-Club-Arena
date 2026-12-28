@@ -1030,3 +1030,8 @@
     }
   }
 }
+
+/* Keep even the empty front surface out of WebKit's composited stack. */
+.community-cards__card[data-rs-hold='drag'] .card-squeeze__face--front {
+  visibility: hidden;
+}
