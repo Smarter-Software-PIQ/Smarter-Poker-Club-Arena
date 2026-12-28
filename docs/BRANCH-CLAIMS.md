@@ -29,7 +29,9 @@ Two sessions rarely give one piece of work the same name. Before you start, name
 node scripts/agents/who-else.mjs server/src/tournament/TournamentManagerBase.ts
 ```
 
-It lists every other lane's branch, pushed in the last day, that holds unlanded changes to them. The pre-push hook asks the same question for the files you push. It advises and never blocks.
+It lists every other lane's branch, pushed in the last day, that holds unlanded changes to them. The pre-push hook asks the same question for the files you push.
+
+**One answer blocks (2026-12-28).** The first push of a new branch is refused when another lane's branch, pushed in the last day, changes the same lines. Read its pull request. If it is the same work, drop yours and help there. If it is different work, add a commit message line `Coordinated-with: <their branch>` and push again. The same file on other lines never blocks, nor does a later push.
 
 ## Where Claims Live
 

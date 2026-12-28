@@ -4,10 +4,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PGBIN="${PGBIN:-/opt/homebrew/opt/postgresql@17/bin}"
 case "$("$PGBIN/postgres" --version)" in *' 17.'*) ;; *) echo 'PostgreSQL 17 required' >&2;exit 1;;esac
-if [[ -d /Volumes/SmarterWork ]]; then
- [[ "$(df /Volumes/SmarterWork | tail -1 | awk '{print $NF}')" == /Volumes/SmarterWork ]]
- BASE=/Volumes/SmarterWork/agent-work
-elif [[ "$(uname)" == Darwin ]]; then echo 'SSD not mounted' >&2;exit 1
+if [[ "$(uname)" == Darwin ]]; then
+ SSD_WORK=$(python3 /Users/smarter.poker/Documents/ssd-tools/ssd-paths.py work)
+ BASE=${TMPDIR:-}
+ [[ "$BASE" == "$SSD_WORK/"* && -w "$BASE" ]] || BASE="$SSD_WORK"
 else BASE="${RUNNER_TEMP:-${TMPDIR:-/tmp}}";fi
 WORK="$(mktemp -d "$BASE/usprobe.XXXXXX")"
 trap '"$PGBIN/pg_ctl" -D "$WORK/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
@@ -28,6 +28,17 @@ echo 'PASS rollback installation leaves original constraint and no new functions
 if "${PSQL[@]}" -f "$MIG" >"$WORK/replay.log" 2>&1;then echo 'ERROR migration replay unexpectedly passed';exit 1;fi
 grep -q 'original unchanged-stack source preimage differs or already installed' "$WORK/replay.log"
 echo 'PASS exact migration replay refuses; financial originals preserved'
+
+# Exercise the exact nonpaying close block with real late-addition receipts.
+python3 - "$ROOT/supabase/migrations/20261228140533_weekly_books_prove_late_seat_credits.sql" "$F/weekly-late-credit.sql" > "$WORK/weekly.sql" <<'PYTEST'
+import sys
+source = open(sys.argv[1]).read().split('$after$')[1]
+block, check = source.rsplit('            v_postpaid_quality:=', 1)
+assert block.strip().endswith('END;') and check.startswith('public.fn_union_pnl_close_quality(')
+print(open(sys.argv[2]).read().replace('-- INSERT CLOSE BLOCK', block))
+PYTEST
+sed -n '/^CREATE FUNCTION pg_temp.seed_race/,$p' "$OLD/seed.sql" > "$WORK/seed-race.sql"
+"${PSQL[@]}" -f "$ROOT/supabase/migrations/20261109132236_a_late_seat_credit_reads_only_a_dealt_next_hand.sql" -f "$WORK/seed-race.sql" -f "$WORK/weekly.sql"
 
 # Same original components, separate database: actual retained primary records,
 # not synthetic recreations of the three Oct 6 target cases.

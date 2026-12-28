@@ -281,8 +281,15 @@ import type { CardPresentationMode } from '../presentation/cardPresentation';
 import {
   drawingDeadBeforeRiver,
   heroInTabledRunout,
+  liveRunoutViewer,
+  preRiverEquity,
+  visibleStrengthBoard,
   viewerMaySqueeze,
 } from '../presentation/cardPresentation/squeezeEligibility';
+import {
+  riverFieldKey,
+  useRiverOutcomeFixed,
+} from '../presentation/cardPresentation/useRiverOutcome';
 import { useSqueezeSession } from '../hooks/useSqueezeSession';
 import { useHeldValue } from '../hooks/useHeldValue';
 import { useVIPStatus } from '../hooks/useVIP';
@@ -12196,31 +12203,42 @@ function LiveTablePage({
   const { isVIP: viewerIsVip, known: viewerVipKnown } = useVIPStatus();
   /* Without VIP it can be bought for the session (2026-12-24). */
   const squeezeSession = useSqueezeSession(userId, viewerVipKnown && !viewerIsVip);
-  /**
-   * "ALL IN" MEANS IN THE RUN-OUT, NOT ONLY OUT OF CHIPS (audit 2026-09-05).
-   * The engine's ALL_IN_RUNOUT carries `getActivePlayers()` - every live
-   * hand, including the player who CALLED the shove with chips behind. That
-   * player has no more decisions and their money is in the middle exactly
-   * like the shover's, and they are in the equity list the server sends. A
-   * check on `status === 'all_in'` alone would have denied the perk to the
-   * covering player in every heads-up all-in, which is half of them. So:
-   * the hero is a run-out participant if the equity broadcast names them
-   * (by id, or by seat where the entry has no id), or their status says so.
-   */
-  // Standalone equity is a detached worker request. The public runout
-  // snapshot can arrive first, and a card is only admitted once.
-  const tabledRunout =
+  // A covering caller keeps chips. A short stack can have no chips while
+  // others are still betting. Only public tabled cards or this hand's
+  // matching pre-river equity establish that betting has closed.
+  const runoutViewer =
     (tableState.boardStage === 'turn' || tableState.boardStage === 'river') &&
-    heroInTabledRunout(tableState.players, tableState.heroSeat);
-  const heroInRunout =
-    tabledRunout ||
-    (tableState.heroSeat > 0 &&
-      (tableState.players[tableState.heroSeat - 1]?.status === 'all_in' ||
-        allInEquities.some((e) =>
-          e.userId ? e.userId === userId : e.seat === tableState.heroSeat
-        )));
+    tableState.engineStage !== 'showdown' &&
+    tableState.engineStage !== 'waiting' &&
+    !winnerBandActive &&
+    liveRunoutViewer(tableState.players[tableState.heroSeat - 1], userId);
+  const tabledRunout = runoutViewer && heroInTabledRunout(tableState.players, tableState.heroSeat);
+  const priorShare = runoutViewer
+    ? preRiverEquity(tableState.communityCards, tableState.handNumber ?? 0, userId, allInEquities)
+    : undefined;
+  const heroInRunout = tabledRunout || !!priorShare;
+  const riverFixed = useRiverOutcomeFixed(
+    tabledRunout &&
+      (viewerIsVip || squeezeSession) &&
+      v8Settings.all_in_squeeze &&
+      !bombPotActive &&
+      ritRunsThisHand <= 1 &&
+      !tableState.communityCards2.length &&
+      !tableState.communityCards3.length &&
+      (ritResult?.boards?.length ?? 0) <= 1
+      ? riverFieldKey(
+          tableId,
+          tableState.handNumber ?? 0,
+          tableState.handVariant || tableState.gameType,
+          tableState.communityCards,
+          tableState.players,
+          tableState.heroSeat
+        )
+      : null
+  );
   const heroSqueezeEligible = viewerMaySqueeze({
     heroAllIn: heroInRunout,
+    outcomeFixed: riverFixed || (priorShare?.exact === true && priorShare.equity === 100),
     drawingDead:
       heroInRunout &&
       drawingDeadBeforeRiver(
@@ -12260,7 +12278,13 @@ function LiveTablePage({
   // Until this street's exact answer arrives, never label it with the prior
   // street's chance. A viewer still squeezing keeps the intentional prior view.
   const displayedEquities = visibleAllInEquities(
-    heldEquities,
+    // A batched equity + river snapshot can reach the held ref just before
+    // the board's layout effect starts the hold. Never display that result.
+    squeezeHolding
+      ? heldEquities.filter((e) =>
+          preRiverEquity(tableState.communityCards, tableState.handNumber ?? 0, e.userId, [e])
+        )
+      : heldEquities,
     tableState.handNumber ?? 0,
     liveEquityBoardKey,
     squeezeHolding
@@ -12316,7 +12340,10 @@ function LiveTablePage({
     [speakingSeats, seatOwnerIds]
   );
 
-  const seatChatBubbles = useSeatChatBubbles(chatMessages, seatOwnerIds, {
+  // Observers see the normal river. Buffer their messages locally until
+  // this viewer opens the card, preserving the channel and unread state.
+  const visibleChatMessages = useHeldValue(chatMessages, squeezeHolding);
+  const seatChatBubbles = useSeatChatBubbles(visibleChatMessages, seatOwnerIds, {
     enabled: socialFeaturesAllowed && !isChatMuted,
     speakingPlayerIds,
   });
@@ -12548,6 +12575,15 @@ function LiveTablePage({
    * empty-failed the surfaces are looking at.
    */
   const [handHistory, setHandHistory] = useState<HandRecord[]>([]);
+  // The history panel and the detail/replay picker share this viewer's
+  // visibility boundary. Keep pagination and the stored record untouched.
+  const visibleHandHistory = useMemo(
+    () =>
+      squeezeHolding
+        ? handHistory.filter((h) => h.handNumber !== tableState.handNumber)
+        : handHistory,
+    [handHistory, squeezeHolding, tableState.handNumber]
+  );
   const handHistoryRowsRef = useRef(handHistory);
   handHistoryRowsRef.current = handHistory;
   const loadedHandHistoryScopeRef = useRef<string | null>(null);
@@ -27219,8 +27255,9 @@ function LiveTablePage({
     [heroIsLive, hero?.holeCards]
   );
   const heroBoardCards = useMemo(
-    () => (tableState.communityCards || []).filter((c): c is Card => !!c),
-    [tableState.communityCards]
+    () =>
+      visibleStrengthBoard(tableState.communityCards, squeezeHolding).filter((c): c is Card => !!c),
+    [tableState.communityCards, squeezeHolding]
   );
   /* Every board in play (2026-10-25): a double- or triple-board bomb pot deals
      full independent boards, and the label names the hand on each one. */
@@ -37241,7 +37278,7 @@ function LiveTablePage({
       {socialFeaturesAllowed && (
         <TableErrorBoundary componentName="TableChat" subPanel>
           <TableChat
-            messages={chatMessages}
+            messages={visibleChatMessages}
             onSendMessage={handleSendChatMessage}
             onOpenReactions={
               v8Settings.emoji_enabled && tableState.heroSeat > 0
@@ -37450,7 +37487,7 @@ function LiveTablePage({
               hands={
                 handHistoryViewerRef.current === userId &&
                 loadedHandHistoryScopeRef.current === handHistoryScopeRef.current
-                  ? handHistory
+                  ? visibleHandHistory
                   : []
               }
               heroId={userId || ''}
@@ -38457,7 +38494,7 @@ function LiveTablePage({
         onDismissTournamentWinner={handleDismissTournamentWinner}
         // Hand History
         showHandHistory={showHandHistory}
-        handHistory={handHistoryViewerRef.current === userId ? handHistory : []}
+        handHistory={handHistoryViewerRef.current === userId ? visibleHandHistory : []}
         handHistoryState={handHistoryState}
         handHistoryViewerSeated={tableState.heroSeat > 0 || heroSeatRef.current > 0}
         onCloseHandHistory={handleCloseHandHistory}
