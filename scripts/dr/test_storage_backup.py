@@ -536,6 +536,24 @@ class StorageBackupTest(unittest.TestCase):
         self.assertEqual((allowed['restored'], allowed['refused']), (1, 0))
         self.assertEqual(self.store.objects[('academy-voice', 'lesson/clip-1.mp3')]['data'], payload)
 
+    def test_a_copy_with_no_fingerprint_is_read_again_until_a_restore_accepts_it(self):
+        # 2026-12-28: 5,103 recordings were held without one and skipped for sixteen days.
+        self.backup()
+        index = self.target_dir / 'index.json'
+        idx = json.loads(index.read_text(encoding='utf-8'))
+        oid = self.store.objects[('club-logos', 'clubs/abc/logo.png')]['id']
+        for meta in idx['objects'][oid]['versions'].values():
+            del meta['sha256']
+        index.write_text(json.dumps(idx), encoding='utf-8')
+        for mf in (self.target_dir / 'manifests').glob('*.gpg'):
+            mf.unlink()
+        self.assertEqual(self.backup()['copied'], 1)
+        self.assertEqual(self.backup()['copied'], 0)
+        del self.store.objects[('club-logos', 'clubs/abc/logo.png')]
+        back = self.restore(buckets={'club-logos'}, apply=True)
+        self.assertEqual((back['restored'], back['refused']), (1, 0))
+        self.assertEqual(self.store.objects[('club-logos', 'clubs/abc/logo.png')]['data'], PUBLIC_LOGO)
+
     def test_cli_refuses_without_credentials_in_the_environment(self):
         env = {k: v for k, v in os.environ.items() if k not in ('SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY')}
         r = subprocess.run([sys.executable, '-B', str(Path(sb.__file__)), 'restore', '--source', str(self.target_dir)],

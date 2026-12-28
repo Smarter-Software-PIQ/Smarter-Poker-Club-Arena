@@ -1543,6 +1543,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       {showSettings && (
         <Suspense fallback={null}>
           <SettingsPanel
+            tableId={tableId}
             isOpen={showSettings}
             onClose={onCloseSettings}
             settings={{

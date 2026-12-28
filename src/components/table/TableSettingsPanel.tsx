@@ -1,3 +1,4 @@
+import { RiverOptionsPanel } from './RiverOptionsPanel';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  TABLE SETTINGS PANEL — Bible V8 §11.1 Reusable Settings Toggles
@@ -94,6 +95,7 @@ export function announceVipRequired(
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export interface TableSettingsPanelProps {
+  tableId?: string;
   settings: UserTableSettings;
   loading: boolean;
   onToggle: (key: keyof UserTableSettings) => void;
@@ -108,6 +110,7 @@ export interface TableSettingsPanelProps {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export function TableSettingsPanel({
+  tableId,
   settings,
   loading,
   onToggle,
@@ -222,46 +225,50 @@ export function TableSettingsPanel({
             const descriptionId = `table-setting-${String(meta.key)}-description`;
 
             return (
-              <button
-                type="button"
-                key={meta.key}
-                className={`tsp-item ${isEnabled ? 'tsp-item--active' : ''}`}
-                onClick={onClick}
-                role="switch"
-                aria-checked={isEnabled}
-                data-vip-gated={meta.vip ? 'true' : undefined}
-                aria-labelledby={labelId}
-                aria-describedby={descriptionId}
-                style={{
-                  opacity: isVisible ? 1 : 0,
-                  transform: isVisible ? 'translateY(0)' : 'translateY(6px)',
-                  transition: 'opacity 0.3s ease, transform 0.3s ease',
-                }}
-              >
-                <span className="tsp-item__info">
-                  <span className="tsp-item__label" id={labelId}>
-                    {meta.label}
-                  </span>
-                  <span className="tsp-item__desc" id={descriptionId}>
-                    {meta.description}
-                  </span>
-                  {meta.key === 'auto_rabbit_hunt' && rabbitAllowance ? (
-                    <span
-                      className="tsp-item__desc tsp-item__allowance"
-                      data-testid="auto-rabbit-allowance"
-                    >
-                      {rabbitAllowance}
+              <React.Fragment key={meta.key}>
+                <button
+                  type="button"
+                  className={`tsp-item ${isEnabled ? 'tsp-item--active' : ''}`}
+                  onClick={onClick}
+                  role="switch"
+                  aria-checked={isEnabled}
+                  data-vip-gated={meta.vip ? 'true' : undefined}
+                  aria-labelledby={labelId}
+                  aria-describedby={descriptionId}
+                  style={{
+                    opacity: isVisible ? 1 : 0,
+                    transform: isVisible ? 'translateY(0)' : 'translateY(6px)',
+                    transition: 'opacity 0.3s ease, transform 0.3s ease',
+                  }}
+                >
+                  <span className="tsp-item__info">
+                    <span className="tsp-item__label" id={labelId}>
+                      {meta.label}
                     </span>
-                  ) : null}
-                </span>
-                {/* THE STATE IS A WORD, NOT A PILL. The master paints no
+                    <span className="tsp-item__desc" id={descriptionId}>
+                      {meta.description}
+                    </span>
+                    {meta.key === 'auto_rabbit_hunt' && rabbitAllowance ? (
+                      <span
+                        className="tsp-item__desc tsp-item__allowance"
+                        data-testid="auto-rabbit-allowance"
+                      >
+                        {rabbitAllowance}
+                      </span>
+                    ) : null}
+                  </span>
+                  {/* THE STATE IS A WORD, NOT A PILL. The master paints no
                     switch, and a 999px green track with a white thumb is the
                     drawn control the standard exists to delete. `aria-checked`
                     on the row carries the semantics either way. */}
-                <span className="tsp-state" aria-hidden="true">
-                  {isEnabled ? 'On' : 'Off'}
-                </span>
-              </button>
+                  <span className="tsp-state" aria-hidden="true">
+                    {isEnabled ? 'On' : 'Off'}
+                  </span>
+                </button>
+                {meta.key === SQUEEZE_FEATURE && (
+                  <RiverOptionsPanel key={tableId} tableId={tableId} />
+                )}
+              </React.Fragment>
             );
           }
         )}

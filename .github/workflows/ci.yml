@@ -793,9 +793,11 @@ jobs:
             scripts/ci/test-hot-path-no-history-scans.py
             scripts/ci/test-freeroll-winnings-promo-chips.py
             scripts/ci/test-promo-leaderboard-bounty-and-expiry-hardening.py
+            scripts/ci/test-kings-club-rakeback-promo-chips.py
             tests/hot-path-never-scans-promo-history.law.test.ts
             tests/freeroll-winnings-are-promo-chips.law.test.ts
             tests/promo-zero-untracked-leak-and-hardening.law.test.ts
+            tests/kings-club-weekly-rakeback-is-promo-chips.law.test.ts
             tests/promo-play-through-is-a-required-proof.law.test.ts
         shell: bash
         run: |
@@ -991,6 +993,12 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-promo-leaderboard-bounty-and-expiry-hardening.py --output artifacts/promo-leaderboard-bounty-expiry-hardening
+      - name: Kings Club weekly and referral rakeback are tracked as promo chips with notice wording, sub-1-chip silence, leak watchdog, and digest breakdown
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-kings-club-rakeback-promo-chips.py --output artifacts/kings-club-rakeback-promo-chips
       - name: Phase 2 Track B operator cash-out caps, stale TTL, rescue escalation, forensic drawer, farming guard, ROI and presets
         if: steps.relevant.outputs.run == 'true'
         env:
