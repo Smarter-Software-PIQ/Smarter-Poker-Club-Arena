@@ -35,10 +35,22 @@ before the ledger: read the engine log for that variant's worker errors.
 The variant's registered pack refused (out of domain) or could not compute (unavailable)
 far more of this hour's decisions than ever measured (out of domain max 18% a day, 20% per 5
 minutes; unavailable max 0.75% a day, 1.9% per 5 minutes). Those decisions were made by the
-reference brain, so play continued.
+same full brain as every other decision, without the pack's own additions, so play continued.
 
-- Out of domain: compare what is being dealt (seat counts, stacks and antes, bomb pots,
-  multiboard, spins) with the pack's domain. The reason is on each decision's
+What the out-of-domain count does NOT include (2026-12-27): an Omaha decision the pack refused
+for depth (the Horse and the deepest opponent both over 250 big blinds) or for an ante over one
+big blind, at a table dealt more than two seats. A pack can only change a decision at a table
+dealt exactly two seats (the heads-up button open and position bet), so at a fuller table the
+refusal is a label and the decision is the same one. The live counter records it as
+`outcome="reference"` (`classifyHorsePolicyDecision`, pinned by
+`aDepthRefusalAtAFullTableIsTheBrainsOwnDecision.law.test.ts`). Counted as outside it was 12-45%
+of PLO4/PLO6 cash decisions a day and fired this alert 41 times in the week to 2026-12-27 on
+ordinary play. The daily table `horse_brain_telemetry` (`phase15_policy_<variant>_outside_domain`)
+still holds the pack's raw answer, so it reads far higher than the live counter: read the alert's
+share from Prometheus, and the reasons from `phase10_reason_*` / `phase11_<variant>_reason_*`.
+
+- Out of domain: compare what is being dealt (two-seat tables playing over 250 big blinds deep,
+  seat counts over the pack's, antes, spins) with the pack's domain. The reason is on each decision's
   `policyOwnership.reason` in the private journal.
 - Unavailable: the pack's sampler failed or its evidence was missing (or an input was
   refused). Read `policyOwnership.reason` on the decisions in the private journal and the
