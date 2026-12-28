@@ -491,6 +491,7 @@ interface TournamentHUDProps extends TournamentHudExtraOptions {
   /** Tapping the dock asks the page to flip `collapsed`. */
   onToggleCollapsed?: () => void;
   onClose?: () => void;
+  onRestore?: () => void;
   /** Optional structural snapshot callback so DesktopLeftDock shares the exact
    *  same server-authoritative tournament data without issuing duplicate reads. */
   onSnapshot?: (snapshot: TournamentHudSnapshot | null) => void;
@@ -2973,7 +2974,36 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
 
 export function TournamentHUD(props: TournamentHUDProps) {
   const { user } = useAuthUser();
-  return <TournamentHUDInner {...props} userId={user?.id} />;
+  // Keep the HUD mounted for tournament notices and snapshots while closed.
+  return (
+    <>
+      <TournamentHUDInner {...props} userId={user?.id} />
+      {props.closed && !props.hidden && props.onRestore && (
+        <button
+          type="button"
+          className="tournament-dock-restore"
+          onClick={(event) => {
+            event.stopPropagation();
+            props.onRestore?.();
+          }}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="19"
+            height="19"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path d="M2 12Q12 -2 22 12Q12 26 2 12Z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+          Show Tournament Info
+        </button>
+      )}
+    </>
+  );
 }
 
 export default TournamentHUD;
