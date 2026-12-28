@@ -1046,12 +1046,16 @@ export async function keep({ repo, number = null, cadence = declaredCutoverCaden
   }
 }
 
-/** Whether the push changed a migration; a push that cannot be read counts as one that did. */
+// A new rule answers the pull requests already waiting under the old one (2026-12-28: #14936
+// freed two of them at 11:33 AM and their red marks would have stood until 1:10 PM).
+const RULE_PATH = /^scripts\/ci\/(?:non-engine-migration\.mjs|engine-database-surface\.json|migration-merge-window\.mjs)$/;
+
+/** Whether the push changed a migration or the rule that judges them; a push that cannot be read counts as one that did. */
 export function pushBringsMigration(repo, before, after) {
   if (!/^[0-9a-f]{40}$/.test(before ?? '') || !/^[0-9a-f]{40}$/.test(after ?? '')) return true;
   try {
     const files = JSON.parse(gh(['api', `repos/${repo}/compare/${before}...${after}`])).files;
-    return !Array.isArray(files) || files.length >= 300 || files.some((f) => MIGRATION_PATH.test(f.filename));
+    return !Array.isArray(files) || files.length >= 300 || files.some((f) => MIGRATION_PATH.test(f.filename) || RULE_PATH.test(f.filename));
   } catch {
     return true;
   }

@@ -159,6 +159,8 @@ describe('1. the merge window holds a body main changed unseen', () => {
     try {
       expect(answer([{ filename: 'src/x.ts' }])).toBe(false);
       expect(answer([{ filename: `${DIR}/${LATER}` }])).toBe(true);
+      // The rule itself changed: everyone waiting under the old one gets a new answer.
+      expect(answer([{ filename: 'scripts/ci/non-engine-migration.mjs' }])).toBe(true);
       expect(answer(undefined)).toBe(true);
       expect(pushBringsMigration('o/r', '', '')).toBe(true);
     } finally {
