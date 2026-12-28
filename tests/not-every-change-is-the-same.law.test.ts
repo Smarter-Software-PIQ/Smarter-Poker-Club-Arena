@@ -43,7 +43,7 @@ describe('which changes are simple', () => {
     'src/components/wallet/ClubWallet.tsx',
     'src/components/table/RebuyModal.tsx',
     'src/lib/walletPushPace.ts',
-    'src/utils/confirmedAddOnStack.ts',
+    'src/hooks/useConfirmedAddOnStack.ts',
     'src/pages/marketplace/StoreTab.tsx',
     'src/lib/supabase.ts',
     'src/stores/useWalletStore.ts',
