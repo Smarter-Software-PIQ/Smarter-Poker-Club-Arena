@@ -376,7 +376,8 @@ describe('every rule that can fold a call is in the tiny-bet census', () => {
     expect(ev.length).toBeGreaterThan(1000);
     expect(ev).toContain('tokenCallPriceAppliesInTournament({');
     expect(ev).toContain('potOdds: verdict.price');
-    // the paired-board rule's own line
+    // the paired-board rule: its own 15% line on a bet within the stack, the one token line on an all-in call
+    expect(PAIRED).toContain('tokenCallIsATokenOfPotAndStack(callable.price, toCall, stack)');
     expect(PAIRED).toContain('const TOKEN_CALL_REQUIRED_EQUITY = 0.15;');
     expect(PAIRED).toContain('if (requiredEquity < TOKEN_CALL_REQUIRED_EQUITY) return false;');
   });
