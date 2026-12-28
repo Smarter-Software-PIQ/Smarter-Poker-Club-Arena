@@ -80,6 +80,7 @@ import {
   type RecordSpeed,
   recordBetRowsForRead,
   recordPfForRead,
+  recordSectionsHandsFiled,
   recordStyleForRead,
   type RecordStyleRead,
 } from '../engine/opponentRecord/OpponentRecordSections.js';
@@ -2902,7 +2903,7 @@ export function opponentHudReadInstantsBySeat(
 
 /**
  * RECORD ONLY (2026-12-22, adapt25): WHAT THE PLATFORM HELD on each live opponent when a decision was asked, as
- * [seat, lifetime hands] pairs in seat order: the hands of that player's lifetime public profile in this game family,
+ * [seat, lifetime hands] pairs, or [seat, lifetime hands, of them filed by situation], in seat order: the hands of that player's lifetime public profile in this game family,
  * for every opponent whose profile is warm in this engine process. Unlike the read instants above it does not need a
  * packet: it is the measure of what a decision COULD have read (HorseDecisionRecord `kh`, beside `or`, what the deciding
  * Horse's own memory held). A plain map peek: it loads nothing, warms nothing, moves no cache order and counts no
@@ -2918,12 +2919,12 @@ export function opponentKnowledgeHeldBySeat(
     players?: readonly { user_id?: string; seat?: unknown; is_folded?: boolean }[];
   },
   heroId: string
-): Array<[number, number]> | undefined {
+): Array<[number, number] | [number, number, number]> | undefined {
   try {
     if (!shared) return undefined;
     const family = storeFamilyOf(gs.gameVariant);
     if (!family) return undefined;
-    const out: Array<[number, number]> = [];
+    const out: Array<[number, number] | [number, number, number]> = [];
     for (const p of gs.players ?? []) {
       if (
         !p ||
@@ -2934,9 +2935,13 @@ export function opponentKnowledgeHeldBySeat(
         !Number.isInteger(p.seat)
       )
         continue;
-      const hands = shared.profile(p.user_id, family)?.hands;
-      if (typeof hands === 'number' && Number.isFinite(hands) && hands >= 0)
-        out.push([p.seat, hands]);
+      const profile = shared.profile(p.user_id, family);
+      const hands = profile?.hands;
+      if (typeof hands !== 'number' || !Number.isFinite(hands) || hands < 0) continue;
+      // with the record's sections kept, also how many of those hands are filed by situation (`kf`); none filed is the
+      // plain pair, as before the record was kept
+      const filed = profile?.orec ? recordSectionsHandsFiled(profile.orec) : 0;
+      out.push(filed > 0 ? [p.seat, hands, filed] : [p.seat, hands]);
     }
     out.sort((a, b) => a[0] - b[0]);
     return out.length > 0 ? out : undefined;
