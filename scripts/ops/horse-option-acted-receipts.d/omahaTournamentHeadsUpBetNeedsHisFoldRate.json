@@ -1,0 +1,12 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaTournamentHeadsUpBetNeedsHisFoldRate (do not edit by hand)",
+  "option": "omahaTournamentHeadsUpBetNeedsHisFoldRate",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": ["omaha_tournament_hu_bet_fold_rate_checked", "omaha_tournament_hu_bet_fold_rate_seen"],
+    "prefixes": ["omaha_tournament_hu_bet_fold_rate_checked"],
+    "unlessOn": []
+  }
+}

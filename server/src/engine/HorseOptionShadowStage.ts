@@ -809,6 +809,8 @@ export const OPTION_SHADOW_STAGE_UNSTAGED: Readonly<Record<string, string>> = Ob
   omahaTournamentHeadsUpFirstInFoldIsPriced:
     'Omaha tournaments, two dealt and two left: the stage has no Omaha tournament game; the grade replays its decisions',
   // 2026-12-27 PLO lead-28 plocommit28: the stage has no Omaha tournament game (omahaOptionGameOf is PLO4/PLO5 cash)
+  omahaTournamentHeadsUpBetNeedsHisFoldRate:
+    'Omaha tournaments, a rolled turn or river bet heads-up: the stage has no Omaha tournament game; the grade replays its decisions',
   omahaTournamentFacingBetPriceReadsTheBettor:
     'Omaha tournaments, a big wager faced heads-up on the turn or river: the stage has no Omaha tournament game; the grade replays its decisions',
   // 2026-12-27 PLO lead-28 plocommit28: the stage has no Omaha tournament game (omahaOptionGameOf is PLO4/PLO5 cash)
