@@ -939,6 +939,8 @@ export const HORSE_REFERENCE_DECISION_EXCLUDED: Readonly<Record<string, string>>
     'process-level broadcast, cache and persistence telemetry counters; no value a decision reads',
   'src/engine/horseDecisionGravity.ts':
     'shapes think time only (how long to wait), after the action and amount are chosen; never an action or amount',
+  'src/engine/horseObviousCall.ts':
+    'shapes think time only (obvious-call snap timing from public chip counts), after the action and amount are chosen; never an action, amount or random draw',
   'src/engine/HorsePolicyGraph.ts':
     'runs the owners in order and records what each returned; the decision is each step value',
   'src/engine/HorsePhase6Attribution.ts':
