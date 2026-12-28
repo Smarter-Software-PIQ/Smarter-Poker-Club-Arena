@@ -423,6 +423,7 @@
     "fn_enforce_tournament_capacity",
     "fn_enforce_tournament_union_ownership_update",
     "fn_enforce_whole_dollar_buyin",
+    "fn_engine_break_leaves_its_end",
     "fn_engine_f06_lane",
     "fn_engine_hand_off_lease_v1",
     "fn_engine_handed_leases_v1",
