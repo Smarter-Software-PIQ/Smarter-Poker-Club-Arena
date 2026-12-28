@@ -129,8 +129,9 @@ export default function PromoChipRulesPage() {
             <details>
               <summary className="arena-ledger-row">Do My Own Chips Need Fees?</summary>
               <p>
-                No Fees Are Needed On Your Own Chips, Deposits Or Rakeback, And They Are Used First
-                When You Play. If You Have Ever Had Free Chips, Your First Cashout Opens{' '}
+                No. They Are Used First When You Play. But You Cannot Request Any Cashout While Your
+                Free Chips Still Need Fees, Unless You Have Deposited More Than The Free Chips You
+                Received. If You Have Ever Had Free Chips, Your First Cashout Opens{' '}
                 {rules.accountAgeDays} Days After You Signed Up. Your Club's Minimum Cashout Applies
                 To Everyone.
               </p>

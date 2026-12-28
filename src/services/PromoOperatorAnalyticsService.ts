@@ -141,6 +141,8 @@ export interface PromoForecastPlayer {
   playerName: string;
   amount: number;
   feesPaid: number;
+  /** His first cashout is not open yet: the day it opens. Null when he may ask today. */
+  canAskFrom: string | null;
 }
 
 /** What the next payout date may cost the club. */
@@ -150,6 +152,9 @@ export interface PromoPayoutForecast {
   askedTotal: number;
   couldCount: number;
   couldTotal: number;
+  /** Players with enough chips who may not ask until their promo fees are paid. */
+  blockedCount: number;
+  blockedTotal: number;
   /** Every fee these players have paid the club. */
   feesPaid: number;
   /** Players who could ask and have not, largest first. */
@@ -376,6 +381,10 @@ export async function readPromoPayoutForecast(clubId: string): Promise<PromoPayo
         playerName: typeof r.player_name === 'string' && r.player_name ? r.player_name : 'Player',
         amount: money(r.amount),
         feesPaid: money(r.fees_paid),
+        canAskFrom:
+          typeof r.can_ask_from === 'string' && Number.isFinite(Date.parse(r.can_ask_from))
+            ? r.can_ask_from
+            : null,
       });
     }
     return {
@@ -384,6 +393,8 @@ export async function readPromoPayoutForecast(clubId: string): Promise<PromoPayo
       askedTotal: money(res.asked_total),
       couldCount: countInt(res.could_count),
       couldTotal: money(res.could_total),
+      blockedCount: countInt(res.blocked_count),
+      blockedTotal: money(res.blocked_total),
       feesPaid: money(res.fees_paid),
       couldAsk,
     };

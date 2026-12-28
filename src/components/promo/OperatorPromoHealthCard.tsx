@@ -51,6 +51,13 @@ const payoutDate = (iso: string) =>
     year: 'numeric',
   });
 
+const askDay = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-US', {
+    timeZone: 'America/Chicago',
+    month: 'long',
+    day: 'numeric',
+  });
+
 const ROI_BUCKET_LABELS: Readonly<Record<PromoRoiBucketKey, string>> = {
   freeroll: 'Freeroll',
   leaderboard: 'Leaderboard',
@@ -370,10 +377,20 @@ export default function OperatorPromoHealthCard({
               </span>
               <span className="promo-health__figure">
                 <strong>{formatWalletChips(player.amount)} Chips</strong>
-                <small>Has Not Asked Yet</small>
+                <small>
+                  {player.canAskFrom ? `Can Ask From ${askDay(player.canAskFrom)}` : 'Can Ask Now'}
+                </small>
               </span>
             </button>
           ))}
+          {forecast.blockedCount > 0 && (
+            <p data-testid="promo-forecast-blocked">
+              {forecast.blockedCount} More{' '}
+              {forecast.blockedCount === 1 ? 'Player Holds' : 'Players Hold'}{' '}
+              {formatWalletChips(forecast.blockedTotal)} Chips They Cannot Ask For Until Their Promo
+              Fees Are Paid.
+            </p>
+          )}
           {forecast.couldCount > forecast.couldAsk.length && (
             <p>
               Showing The Largest {forecast.couldAsk.length} Of {forecast.couldCount} Players.

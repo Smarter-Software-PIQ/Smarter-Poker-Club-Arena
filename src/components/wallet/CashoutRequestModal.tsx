@@ -46,6 +46,7 @@ import type {
   PlayerCashoutTimeline,
   PromoPlayThroughSummary,
 } from '../../services/PromoPlayThroughService';
+import { promoFeesFirstLine } from '../../utils/cashOutAnswer';
 import { promoPayoutDay, promoPayoutLabel } from '../../utils/promoPayoutGate';
 import { PROMO_CASHOUT_LIMIT_TIMES } from '../legal/promoPlayThroughTerms';
 import { PromoRulesInlineLink } from '../legal/PromoRulesInlineLink';
@@ -627,6 +628,8 @@ function CashoutRequestContent({
     : Number.NaN;
   const accountAgeBlocked =
     Number.isFinite(accountAgeEligibleMs) && accountAgeEligibleMs > Date.now();
+  /** The database refuses any request while this is on; the wallet says the same sentence. */
+  const promoFeesFirst = promoFeesFirstLine(timeline);
   const accountAgeOpensLabel = accountAgeBlocked
     ? new Date(accountAgeEligibleMs).toLocaleDateString()
     : null;
@@ -693,6 +696,7 @@ function CashoutRequestContent({
   const canFillMaxCashable =
     !isSubmitting &&
     !accountAgeBlocked &&
+    !promoFeesFirst &&
     maxCashableFill !== null &&
     maxCashableFill > 0 &&
     !maxFillBelowMin;
@@ -764,13 +768,17 @@ function CashoutRequestContent({
       : null;
   const combinedError = error || requests.error || cancellations.error || requestFormError;
   const canRequest =
-    !isSubmitting && !accountAgeBlocked && !!requests.get('request', 'cashout_request');
+    !isSubmitting &&
+    !accountAgeBlocked &&
+    !promoFeesFirst &&
+    !!requests.get('request', 'cashout_request');
 
   const blockedCount = [
     balanceBlocked,
     cooldownActive,
     hasPendingBlock,
     accountAgeBlocked,
+    promoFeesFirst !== null,
     promoCapRemaining !== null && promoCapRemaining <= 0,
     hasCapsConfigured && !capsPass,
   ].filter(Boolean).length;
@@ -1216,13 +1224,22 @@ function CashoutRequestContent({
                   {!promoSummary
                     ? 'Promo Chips'
                     : hasPromoLocked
-                      ? `${formatWalletChips(promoLocked)} Free Chips Need More Fees First. The Rest Can Be Cashed Out`
+                      ? `${formatWalletChips(promoLocked)} Free Chips Need More Fees First${promoFeesFirst ? '' : '. The Rest Can Be Cashed Out'}`
                       : promoIncomplete
                         ? 'Your Free Chips In Play Still Need Fees'
                         : 'No Promo Fees Left To Pay'}{' '}
                   <PromoRulesInlineLink label="Promo Rules" className="cro-promo-link" />
                 </span>
               </li>
+              {promoFeesFirst && (
+                <li
+                  className="arena-ledger-row cro-checklist__item"
+                  data-testid="checklist-promo-fees-first"
+                >
+                  <span className="cro-checklist__badge cro-ink--red">Blocked</span>
+                  <span className="cro-checklist__text">{promoFeesFirst}</span>
+                </li>
+              )}
               {accountAgeBlocked && accountAgeOpensLabel && (
                 <li
                   className="arena-ledger-row cro-checklist__item"
