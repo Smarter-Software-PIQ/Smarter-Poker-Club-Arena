@@ -179,7 +179,8 @@
             "omaha_facing_bet_tables_per_player_changed",
             "opponent_every_seat_reference_changed",
             "opponent_memory_every_hand_changed",
-            "omaha_bettor_record_changed"
+            "omaha_bettor_record_changed",
+            "pay_jump_push_fold_changed"
           ],
           "options": [
             "omahaBetReadIsLifetime",
@@ -187,7 +188,8 @@
             "omahaFacingBetTablesArePerPlayer",
             "opponentRaiseReferenceCountsEverySeat",
             "opponentMemoryCountsEveryHand",
-            "omahaBettorRecordCoversRaisesAndEveryHand"
+            "omahaBettorRecordCoversRaisesAndEveryHand",
+            "nashPushFoldIcm"
           ]
         }
       ]
@@ -587,9 +589,10 @@
         "omahaFacingBetTablesArePerPlayer",
         "opponentRaiseReferenceCountsEverySeat",
         "opponentMemoryCountsEveryHand",
-        "omahaBettorRecordCoversRaisesAndEveryHand"
+        "omahaBettorRecordCoversRaisesAndEveryHand",
+        "nashPushFoldIcm"
       ],
-      "why": "HorseLogic.decide: each of these options re-runs the decision with itself off and receipts off -> on; they are whole-decision comparisons, not steps of one chain. Order = receipt order in source. Whether one hides another's change is NOT measured (dead24, 2026-12-21). opponentRaiseReferenceCountsEverySeat (identity44, 2026-12-25) is outside opponentMemoryCountsEveryHand's frame and, when both are on, its every-seat reference stands in for that option's added hands."
+      "why": "HorseLogic.decide: each of these options re-runs the decision with itself off and receipts off -> on; they are whole-decision comparisons, not steps of one chain. Order = receipt order in source. Whether one hides another's change is NOT measured (dead24, 2026-12-21). opponentRaiseReferenceCountsEverySeat (identity44, 2026-12-25) is outside opponentMemoryCountsEveryHand's frame and, when both are on, its every-seat reference stands in for that option's added hands. nashPushFoldIcm (nashfin3, 2026-12-28) is last: its frame stands innermost, opens only before the flop and only where the option made its pay-jump read (a No Limit Hold'em tournament push/fold node), so on one decision it never competes with the Omaha frames; inside opponentMemoryCountsEveryHand's frame it compares under whichever memory that frame set."
     },
     "server/src/engine/HorseLogic.ts#omaha_bet_size_elasticity_changed@omaha_bet_size_elasticity_changed": {
       "order": ["omahaBetSizeReadsFoldElasticity", "omahaSeatRelativeAggressionIsPriced"],
