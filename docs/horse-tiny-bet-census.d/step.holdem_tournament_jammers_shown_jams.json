@@ -1,0 +1,6 @@
+{
+  "class": "folds-no-call",
+  "why": "acts on a standing fold before the flop only; it returns a standing call unchanged",
+  "fn": "holdemJammersShownJamsReference",
+  "guard": "if (gs.stage !== 'preflop' || decision.action !== 'fold') return decision;"
+}

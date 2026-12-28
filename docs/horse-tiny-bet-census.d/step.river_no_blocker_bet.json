@@ -1,0 +1,6 @@
+{
+  "class": "folds-no-call",
+  "why": "acts on a standing bet only; it returns a standing call unchanged",
+  "fn": "riverNoBlockerBetRule",
+  "guard": "if (opts.horseRiverNoBlockerBet !== true || decision.action !== 'bet') return decision;"
+}
