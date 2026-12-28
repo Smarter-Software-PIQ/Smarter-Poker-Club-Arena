@@ -94,6 +94,44 @@ describe('the read of what a Horse knew at its first decision', () => {
     expect(m.judge([r], { min: 0, dropBeforeMs: 2_000_000 }).all.first).toBe(0);
   });
 
+  it('E: whole is measured against the hands filed, the filed share is always printed, and every worker is judged', async () => {
+    const m = await import(SCRIPT);
+    const withFiled = (key: string, rk: number, kh: number, kf: number, worker = 0): Row => {
+      const r = row(key, { rk, kh });
+      r[6] = worker;
+      return [...r, kf];
+    };
+    // 40 hands filed of 1,000 ever counted: handed all 40 is whole, handed 30 is not, and nothing hides the 4%
+    const all = Array.from({ length: 300 }, (_, i) => withFiled(`a${i}`, 40, 1000, 40));
+    const p = m.judge(m.mergeSlices([all]), { min: 100 });
+    expect(p.verdict).toBe('PASS');
+    const text: string = m.formatText(p, { sinceMs: 0, untilMs: 1 });
+    expect(text).toContain('not against everything he ever played');
+    expect(text).toContain('Filed hands as a share of his lifetime hands: 4.0%');
+    expect(text).toMatch(/nlh cash ring .* 4\.0% /);
+    const thin = Array.from({ length: 300 }, (_, i) => withFiled(`t${i}`, 30, 1000, 40));
+    expect(m.judge(m.mergeSlices([thin]), { min: 100 }).all.whole).toBe(0);
+    // nothing filed and nothing handed is never "whole"
+    const none = Array.from({ length: 300 }, (_, i) => withFiled(`n${i}`, 0, 1000, 0));
+    expect(m.judge(m.mergeSlices([none]), { min: 100 }).all.whole).toBe(0);
+    // rows from before the field are judged against the lifetime count, and counted
+    const old = Array.from({ length: 300 }, (_, i) => row(`o${i}`, { rk: 40, kh: 1000 }));
+    const o = m.judge(m.mergeSlices([old]), { min: 100 });
+    expect(o.all.whole).toBe(0);
+    expect(o.all.noFiled).toBe(300);
+    // one blind worker fails the read although the total and every game pass
+    const workers = [
+      ...Array.from({ length: 60_000 }, (_, i) => withFiled(`w${i}`, 40, 1000, 40, 1)),
+      ...Array.from({ length: 200 }, (_, i) => withFiled(`x${i}`, 0, 1000, 40, 7)),
+    ];
+    const w = m.judge(m.mergeSlices([workers]), { min: 100 });
+    expect(w.all.blindShare).toBeLessThan(0.005);
+    expect(w.failing).toEqual(['decision worker 7']);
+    expect(w.verdict).toBe('ACT');
+    expect(m.formatText(w, { sinceMs: 0, untilMs: 1 })).toMatch(/decision worker 7 .*FAIL/);
+    expect(w.classes.map((c: { name: string }) => c.name)).toEqual(['nlh cash ring']);
+  });
+
   it('D: the SQL is one read-only SELECT keyed by a salted hash', async () => {
     const m = await import(SCRIPT);
     const sql: string = m.buildSliceSql(
