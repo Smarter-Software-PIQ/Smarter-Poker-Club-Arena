@@ -155,6 +155,25 @@ describe('the squeeze on the board', () => {
     expect(played.filter((p2) => p2 === 'playCommunityCard')).toHaveLength(1);
   });
 
+  it('deals a normal turn, then mounts one private pop-up only on the river', () => {
+    const shared = { ...props(), slowReveal: true, squeezeEligible: true };
+    const holds = vi.fn();
+    const { container, rerender, unmount } = render(
+      <CommunityCards {...shared} cards={BOARD.slice(0, 3)} stage="flop" onSqueezeHold={holds} />
+    );
+    rerender(
+      <CommunityCards {...shared} cards={BOARD.slice(0, 4)} stage="turn" onSqueezeHold={holds} />
+    );
+    expect(turnCard(container)?.dataset.rsHold).toBeUndefined();
+    expect(holds).not.toHaveBeenCalled();
+    expect(document.querySelector('.river-peel')).toBeNull();
+    rerender(<CommunityCards {...shared} cards={BOARD} stage="river" onSqueezeHold={holds} />);
+    expect(document.querySelectorAll('.river-peel')).toHaveLength(1);
+    expect(holds).toHaveBeenCalledWith(true);
+    unmount();
+    expect(document.querySelector('.river-peel')).toBeNull();
+  });
+
   it('an all-in river holds face down for the squeezer, and the snap waits with it', () => {
     // VIP ALL-IN SQUEEZE 2026-09-05: `slowReveal` alone no longer holds the
     // card - that is what every other seat sees, and it is the ordinary
