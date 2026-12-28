@@ -58,7 +58,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'page',
-          environment: 'happy-dom',
+          environment: './tests/environment/page.ts',
           include: everyTest,
           exclude: [...notATest, ...withoutAPage],
           setupFiles: ['tests/setup.ts'],

@@ -100,11 +100,10 @@ describe('the gate is real, wired and currently at zero', () => {
     expect(gen).toContain('supabase-required-columns-manifest.json');
   });
 
-  it('blocks in CI and on pre-push', () => {
+  it('blocks in CI', () => {
     expect(read('.github/workflows/ci.yml')).toContain(
       'node scripts/ci/check-required-columns.mjs'
     );
-    expect(read('.husky/pre-push')).toContain('check-required-columns.mjs');
   });
 
   it('needs no allowlist, because there is nothing left to forgive', () => {

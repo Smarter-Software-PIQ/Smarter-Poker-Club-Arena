@@ -48,7 +48,7 @@ import { subscribeTournamentStandings } from '../../services/tournamentStandings
 import { tournamentChipRanks } from '../../utils/tournamentChipRanks';
 import { reportError } from '../../utils/errorReporter';
 import { money } from '../../utils/buyIn';
-import { compactChips } from '../../utils/format';
+import { compactChips, formatPrizeAtUnit } from '../../utils/format';
 import { SpadeConsole } from '../console/SpadeConsole';
 import {
   tournamentEntryWindow,
@@ -584,7 +584,7 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
                         <td className="tip__num">{pct}%</td>
                         <td className="tip__num">
                           <span className="tip__prize">
-                            {amount === null ? '-' : compactChips(amount)}
+                            {amount === null ? '-' : formatPrizeAtUnit(amount, unitCents)}
                           </span>
                         </td>
                       </tr>

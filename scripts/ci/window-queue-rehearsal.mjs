@@ -39,6 +39,8 @@ import {
 import { matchedByName, supersededBy } from './check-migrations-are-live.mjs';
 import { loadAliases } from './migration-aliases.mjs';
 import { NOT_REHEARSED } from './migration-guards-before-merge.mjs';
+import { splitConcurrentPreamble } from './migration-concurrent-preamble.mjs';
+import { bindMigrationSession } from './migration-session-identity.mjs';
 import { committedVersions, isHeld, TRUNCATED_NAME_LENGTH } from './recorded-as-this-file.mjs';
 
 export const MIGRATION_FILE = /^(\d{14})_[a-z0-9_]+\.sql$/;
@@ -166,6 +168,47 @@ SET LOCAL statement_timeout = '${WINDOW_STATEMENT_TIMEOUT_MS}ms';
   const opened = String(sql).replace(/^([ \t]*BEGIN[ \t]*;)/im, (m) => m + prelude);
   if (opened === sql) throw new Error(`${file}: window transaction has no initial BEGIN`);
   return opened;
+}
+
+/**
+ * Wrap a changed ordinary migration with the real applier's claim + atomic
+ * history row (bindMigrationSession) so CI's throwaway Postgres rehearsal
+ * exercises the REAL production deferred constraint trigger
+ * `ca_migration_applier_claim_is_recorded` (20261119053515). Any dynamic
+ * `EXECUTE 'COMMIT'`, `EXECUTE 'SET CONSTRAINTS ALL IMMEDIATE'`, or helper
+ * function firing the claim check early fails dynamically in CI before merge.
+ */
+export function ordinaryRehearsalSQL(file, sql) {
+  const m = /^(\d{14})_([a-z0-9_]+)\.sql$/.exec(String(file));
+  if (!m) return String(sql);
+  const [, version, slug] = m;
+  const raw = String(sql);
+  const historyTag = '$ca_file_history_' + version + '$';
+  if (
+    raw.includes(historyTag) ||
+    raw.includes('$ca_applier_claim$') ||
+    raw.includes('$ca_rehearsal_history$')
+  ) {
+    return raw;
+  }
+  const shape = splitConcurrentPreamble(raw);
+  if (!shape.ok) return raw;
+  const preambleSql = shape.indexes.map((ix) => ix.statement).join('\n');
+  const txBody = shape.body;
+  const exactLiteral = historyTag + raw + historyTag;
+  const historyBlock =
+    '\nDO $ca_rehearsal_history$ BEGIN' +
+    " IF to_regclass('supabase_migrations.schema_migrations') IS NOT NULL" +
+    " AND to_regprocedure('smarter_private.fn_ca_migration_applier_claim(text,text,text)') IS NOT NULL THEN" +
+    `\nINSERT INTO supabase_migrations.schema_migrations(version,name,statements)\nVALUES ('${version}','${slug}',ARRAY[${exactLiteral}::text]);\n` +
+    'END IF; END $ca_rehearsal_history$;\n';
+  const atomicSQL = txBody.replace(
+    /^([\s\S]*?(?:^|\n)[ \t]*BEGIN[ \t]*;)([\s\S]*?(?:^|\n))[ \t]*COMMIT[ \t]*;[ \t]*(?:--[^\n]*)?(?:\r?\n(?:[ \t]*(?:--[^\n]*)?))*$/i,
+    (_whole, begin, middle) => begin + middle + historyBlock + 'COMMIT;\n'
+  );
+  if (atomicSQL === txBody) return raw;
+  const bound = bindMigrationSession(atomicSQL);
+  return preambleSql ? `${preambleSql}\n${bound}` : bound;
 }
 
 export const REHEARSAL_SCHEMA_ONLY_EXEMPT_RE =
@@ -826,6 +869,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.stdout.write(disarmSessionGuardsSQL());
   } else if (cmd === 'sql') {
     process.stdout.write(rehearsalSQL(a, readFileSync(join(dir, a), 'utf8')));
+  } else if (cmd === 'ordinary-sql') {
+    process.stdout.write(ordinaryRehearsalSQL(a, readFileSync(join(dir, a), 'utf8')));
   } else if (cmd === 'schema-only-exempt') {
     const reason = rehearsalSchemaOnlyExemptReason(readFileSync(join(dir, a), 'utf8'));
     if (reason) process.stdout.write(reason + '\n');

@@ -176,7 +176,9 @@ describe('Prime-Time Phase 7 ordinary migration hygiene, line budgets & CI stati
 });
 
 describe('Prime-Time Phase 7 pool renewal, deterministic addons batch, stall/quiet watch, pacing & crons', () => {
-  it('suppresses PostgREST schema reload during 19:45-22:30 America/Chicago when no triggers_pgrst_reload DDL ran', () => {
+  // History only: 20261227194152 took this exception out again, because the pool outgrew the
+  // host. Law: tests/the-api-pool-is-renewed-in-prime-time.law.test.ts
+  it('suppressed (until 20261227194152) PostgREST schema reload during 19:45-22:30 America/Chicago when no triggers_pgrst_reload DDL ran', () => {
     const poolBlock = extractFunctionBlock(
       MIG1_SQL,
       'CREATE OR REPLACE FUNCTION smarter_private.fn_renew_postgrest_pool()'

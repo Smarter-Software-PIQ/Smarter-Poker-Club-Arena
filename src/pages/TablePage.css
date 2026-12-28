@@ -6445,3 +6445,16 @@ html.reduced-effects .table-page .seat__info,
   .table-container {
   --sp-table-top: calc(96px + var(--sp-page-inset-top));
 }
+
+/* Two seats have no side rails to clear. Balance the portrait avatar
+   overhangs inside the space above the tournament dock. */
+@media (max-width: 768px) and (orientation: portrait) {
+  .table-page.table-page--short-match[data-seats='2'] .table-container {
+    --sp-table-top: calc(var(--sp-page-inset-top) + clamp(124px, 39vw, 250px));
+    --sp-hero-clear: clamp(56px, 16vw, 86px);
+  }
+  .table-page.table-page--short-match[data-seats='2'] .seat-wrapper {
+    /* Enlarge the portrait alone. Wagers and cards use the original slot. */
+    --sp-bust-scale: 1.85;
+  }
+}

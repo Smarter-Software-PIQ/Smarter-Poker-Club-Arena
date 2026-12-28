@@ -7,7 +7,6 @@
  * ~4.5 s wait for the next admission. While the break holds the tables, the
  * remaining field is offered in one pass through a bounded pool instead.
  */
-import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TournamentManagerBase, addOnHorsesOutOfTime } from './TournamentManagerBase.js';
 import {
@@ -19,6 +18,20 @@ import type { GameServer } from '../GameServer.js';
 import { supabase } from '../services/supabase.js';
 import { eventDatabaseBulkhead } from '../services/supabase/eventDatabaseBulkhead.js';
 import { setMaintenanceFrozen } from '../maintenance/freezeState.js';
+import { horsesTakingAddOn } from '../services/FreeBuy.js';
+
+// These cases measure how fast a willing field is served, so `count` horses are
+// all willing: the share is lifted to 1. The draw itself has its own law
+// (onlyEightyPercentOfHorsesAddOn).
+const share = vi.hoisted(() => ({ everyoneWilling: false }));
+vi.mock('../services/FreeBuy.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../services/FreeBuy.js')>();
+  return {
+    ...real,
+    horseAddOnRateFor: (row: Parameters<typeof real.horseAddOnRateFor>[0]) =>
+      share.everyoneWilling ? 1 : real.horseAddOnRateFor(row),
+  };
+});
 
 const eventId = '00000000-0000-4000-8000-000000000188';
 
@@ -68,31 +81,21 @@ afterEach(() => {
   setMaintenanceFrozen(false);
 });
 
-// Owner, December 26, 2026: 80% of the horses, at random, add on outside a
-// Midway Free Buy (ruling change from October 25's every horse).
-function selected(id: string): boolean {
-  return (
-    createHash('sha256').update(`${id}|${eventId}|addon-participation`).digest().readUInt32BE(0) %
-      1000 <
-    800
-  );
-}
-
 function field(
   count: number,
   rpcMs = 300,
   readMs = 0,
   serialized = false,
-  selectedOnly = true,
+  everyoneWilling = true,
   failPage?: string
 ) {
   // Keep the original throughput load: count means this many willing horses,
   // independent of the participation rate. The mixed-field test covers declines.
-  const ids: string[] = [];
-  for (let i = 0; ids.length < count; i++) {
-    const id = `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
-    if (!selectedOnly || selected(id)) ids.push(id);
-  }
+  share.everyoneWilling = everyoneWilling;
+  const ids = Array.from(
+    { length: count },
+    (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
+  );
   const receipts = new Set<string>();
   const load = { inFlight: 0, max: 0, calls: 0, reads: 0 };
   let databaseTail = Promise.resolve();
@@ -398,9 +401,8 @@ it('offers the drawn 80% of the seated horses once, never the rest, and never re
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-27T02:30:42.886Z'));
   const f = field(500, 10, 0, false, false);
-  const expected = f.ids.filter(selected).sort();
-  expect(expected.length).toBeGreaterThan(360);
-  expect(expected.length).toBeLessThan(440);
+  const expected = horsesTakingAddOn(f.ids, eventId).sort();
+  expect(expected).toHaveLength(400);
   const m = new Harness(60_000, 'addon_break');
   for (let offer = 0; offer < 2; offer++) {
     const pass = m.offer();

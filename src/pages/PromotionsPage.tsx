@@ -474,6 +474,16 @@ function PromotionsAccount({
       return true;
     }).length;
 
+  const diamondSpins = (
+    <DiamondsToChipsButton
+      clubId={clubId ?? null}
+      alwaysShow
+      size="large"
+      className="promotions-diamond-games"
+      onGo={(to) => navigate(to)}
+    />
+  );
+
   return (
     <StandardContentLayout className="promotions-page arena-workspace">
       {/* #SmarterDesign (Dan 2026-11-27): the chrome mast with the club's name
@@ -577,6 +587,7 @@ function PromotionsAccount({
       )}
       {user?.id && offerClub?.scope === inviteScope && (
         <ClubPromotions
+          diamondSpins={diamondSpins}
           key={inviteScope}
           clubId={offerClub.id}
           userId={user.id}
@@ -593,22 +604,6 @@ function PromotionsAccount({
           pokerAlias={profileOwner === user.id ? pokerAlias : null}
         />
       )}
-      {user?.id && canWatchTutorial(location.pathname) && (
-        <>
-          <InstallGuideButtons busy={!!guide} onSelect={setGuide} />
-          {guide && (
-            <PokerTutorial
-              club={false}
-              install={guide}
-              onReplayEnd={(unavailable) => {
-                setGuide(undefined);
-                if (unavailable) toast.error('Tutorial Unavailable. Please Try Again.');
-              }}
-            />
-          )}
-        </>
-      )}
-
       {/* Announced events only. An offer a player claims is a promo engine
           campaign above, which pays: the Claim that stood here recorded a row
           and moved no chips. An empty list says nothing under a full page. */}
@@ -750,20 +745,23 @@ function PromotionsAccount({
         </section>
       )}
 
-      {/* THE DIAMOND GAMES (Dan 2026-09-07; restored 2026-09-11). The wheel,
-          the board and the curve are a promotion the club runs, so the door
-          belongs on this page. It went missing when the Rewards Circuit rewrite
-          landed on main and this branch's own copy of the page was replaced by
-          it; the merge put it back on the component every other surface uses,
-          rather than as a second banner that could drift from the rest. One
-          rule decides when it shows, and it lives in DiamondsToChipsButton. */}
-      <DiamondsToChipsButton
-        clubId={clubId ?? null}
-        alwaysShow
-        size="large"
-        className="promotions-diamond-games"
-        onGo={(to) => navigate(to)}
-      />
+      {!(user?.id && offerClub?.scope === inviteScope) && diamondSpins}
+
+      {user?.id && canWatchTutorial(location.pathname) && (
+        <>
+          <InstallGuideButtons busy={!!guide} onSelect={setGuide} />
+          {guide && (
+            <PokerTutorial
+              club={false}
+              install={guide}
+              onReplayEnd={(unavailable) => {
+                setGuide(undefined);
+                if (unavailable) toast.error('Tutorial Unavailable. Please Try Again.');
+              }}
+            />
+          )}
+        </>
+      )}
 
       {/* Referral Modal */}
       <RewardsOverlayPortal>

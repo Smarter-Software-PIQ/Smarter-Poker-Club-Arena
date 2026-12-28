@@ -1,3 +1,4 @@
+import './LobbyIcon.css';
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useWalletStore } from '../../stores/useWalletStore';
@@ -29,19 +30,7 @@ export function LobbyPlayerWalletRow({
 
   return (
     <Link className="lobby-player-wallet" to={withClubContext('/wallet', clubId)}>
-      <svg
-        width="22"
-        height="22"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        aria-hidden="true"
-      >
-        <path d="M3 7V5.5L17 2.8c1-.2 1.5.3 1.5 1.2v3" />
-        <rect x="3" y="7" width="18" height="13" rx="2" />
-        <circle cx="17.5" cy="13.5" r="1" fill="currentColor" />
-      </svg>
+      <span aria-hidden="true" className="lobby-icon lobby-icon--wallet" />
       <span>Player Wallet Balance</span>
       <strong>{formatWalletChips(displayed)}</strong>
       <span aria-hidden="true" className="lobby-player-wallet__chevron">
