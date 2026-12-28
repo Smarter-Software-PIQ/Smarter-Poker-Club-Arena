@@ -102,12 +102,20 @@ const STEPS_REVIEWED: Record<string, [Exclude<Class, 'open'>, string]> = {
     'folds-no-call',
     'acts on a standing fold (which it may turn into the call) or on a standing small raise first in; never on a call',
   ],
+  holdem_tournament_hu_open_not_raised_small: [
+    'folds-no-call',
+    'heads-up first in: acts on a standing small raise only (it may become the all-in, the limp or the fold); nothing has been bet, so no call stands',
+  ],
 };
 /** The function of each `folds-no-call` step, and the guard in it that hands a standing call back unchanged. */
 const NO_CALL_FOLDED: Record<string, { fn: string; guard: string }> = {
   holdem_tournament_opponent_jam_rate: {
     fn: 'holdemOpponentJamRateReference',
     guard: "if (decision.action !== 'fold' && decision.action !== 'raise') return decision;",
+  },
+  holdem_tournament_hu_open_not_raised_small: {
+    fn: 'holdemHeadsUpOpenGivesWay',
+    guard: "if (decision.action !== 'raise') return decision;",
   },
 };
 const STEPS_OPEN_FROZEN = [

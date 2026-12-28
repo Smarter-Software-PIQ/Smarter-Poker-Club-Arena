@@ -28328,6 +28328,15 @@ function holdemHeadsUpOpenNotRaisedSmallScope(
   return price !== null && price.verdict === 'fold';
 }
 
+/** What replaces the Horse's small raise at that node: a standing raise only; every other answer is handed back. */
+function holdemHeadsUpOpenGivesWay(
+  decision: HorseDecision,
+  selected: HorseDecision
+): HorseDecision {
+  if (decision.action !== 'raise') return decision;
+  return selected;
+}
+
 /** Own chips in this hand (dead ante excluded) as a share of the chips the Horse started the hand with. */
 function holdemCommittedShare(player: SeatPlayer): number {
   const own = Number.isFinite(player.totalInvested)
@@ -33913,8 +33922,6 @@ export class HorseLogic {
     // MTTCOST15 (2026-12-05): what the tournament nodes cost the shared ICM clock-population cache, per decision:
     // one count per build, hit and eviction they caused (read before the utility, after the continuation).
     const icmCacheBefore = tele && isTournamentMode(gs) ? icmEstimatorCacheStats() : null;
-    const beforeArbitration = decision;
-    let huOpenGaveWay = false;
     const arbitration = graph.run('tournament_utility', decision, () => {
       let phase8UtilityInput: TournamentUtilityInput | null = null;
       let phase8ReuseUtility: TournamentContinuationRunner | undefined;
@@ -34114,7 +34121,6 @@ export class HorseLogic {
                 if (tele) noteFire('holdem_tourney_short_stack_bounty_reversal_refused_seen');
               } else {
                 if (evaluation.firstInSmallRaiseGaveWayTo !== undefined) {
-                  huOpenGaveWay = true;
                   if (tele) {
                     // each receipt by its literal key: HorseDataLedger.test.ts finds a fired receipt by its literal
                     if (evaluation.firstInSmallRaiseGaveWayTo === 'all_in') {
@@ -34141,7 +34147,14 @@ export class HorseLogic {
                     }
                   }
                 }
-                decision = { ...selected, tournamentUtility: result.ledger };
+                // the decision record names the step where the small raise gave way
+                const given =
+                  evaluation.firstInSmallRaiseGaveWayTo === undefined
+                    ? selected
+                    : namedStep('holdem_tournament_hu_open_not_raised_small', decision, (stepIn) =>
+                        holdemHeadsUpOpenGivesWay(stepIn, selected)
+                      );
+                decision = { ...given, tournamentUtility: result.ledger };
                 if (tele) {
                   noteFire('phase7_tournament_utility');
                   if (phase8UtilityInput.stackScaledMargin === true) {
@@ -34204,9 +34217,6 @@ export class HorseLogic {
       return { decision, phase8UtilityInput, phase8ReuseUtility };
     });
     decision = arbitration.decision;
-    // the decision record names the step that replaced the reference's small raise
-    if (huOpenGaveWay)
-      namedStep('holdem_tournament_hu_open_not_raised_small', beforeArbitration, () => decision);
     const { phase8UtilityInput, phase8ReuseUtility } = arbitration;
     decision = graph.run('tournament_continuation', decision, () => {
       if (opts.phase8PolicyFamily === 'catastrophe_guard_v1') {
