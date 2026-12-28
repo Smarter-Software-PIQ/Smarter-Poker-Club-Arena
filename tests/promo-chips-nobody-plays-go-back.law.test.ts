@@ -97,7 +97,7 @@ describe('promo chips nobody plays', () => {
     ).toBe('2026-12-28 00:00:00');
     // Always the day before the rule began: a plain 9 days ago is after it from January 6.
     const sinceItBegan = (Date.now() - Date.parse('2026-12-28T06:00:00Z')) / 86_400_000;
-    now.play(sent('early', 25, Math.max(9, sinceItBegan + 1)));
+    now.play(sent('early', 25, Math.max(9, Math.ceil(sinceItBegan) + 1)));
     job();
     expect([wallet('early'), told('early')]).toEqual([25, []]);
   });
