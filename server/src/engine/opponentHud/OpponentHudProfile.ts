@@ -32,6 +32,7 @@
 import {
   applyRecordHand,
   emptyRecordSections,
+  mergeRecordSections,
   noteRecordSince,
   recordHandIncrements,
   recordSectionsBytesBound,
@@ -39,6 +40,9 @@ import {
   validRecordSections,
   applyRecordBetRows,
   applyRecordVsl,
+  applyRecordPf,
+  recordPfOfHand,
+  type RecordPfCell,
   applyRecordStyle,
   recordStyleOfHand,
   type RecordStyleHand,
@@ -404,6 +408,8 @@ function betRowsOf(row: unknown): { br?: Record<string, RecordBetRows> } {
 }
 /** R5: one hand's style increments, computed once per hand record for all its players. */
 const styleOfHand = new WeakMap<HudHandRecord, RecordStyleHand>();
+/** The preflop entry counts (section `pf`) of one hand, computed once per hand record for all its players. */
+const pfOfHand = new WeakMap<HudHandRecord, Map<string, RecordPfCell>>();
 /** The public speed of a hand (table | lightning) from its memory domain; absent when the row does not state it. */
 function speedOf(domain: unknown): { speed?: RecordSpeed } {
   const d = obj(domain);
@@ -1621,6 +1627,33 @@ export function applyHudHand(
         inc
       );
   }
+  // PREFLOP ENTRY COUNTERS (2026-12-27): his first voluntary preflop action of this hand into the record's pf cell
+  if (recordSectionsOn && rec.speed) {
+    let pf = pfOfHand.get(rec);
+    if (!pf) {
+      pf = recordPfOfHand(
+        rec.actions.map((a) => ({
+          ...(a.userId ? { userId: a.userId } : {}),
+          stage: a.stage,
+          action: a.action,
+          amount: a.amount,
+        })),
+        rec.bb
+      );
+      pfOfHand.set(rec, pf);
+    }
+    const mine = pf.get(profile.user);
+    if (mine)
+      applyRecordPf(
+        (profile.orec ??= emptyRecordSections()),
+        {
+          mode: rec.tournament ? 'tournament' : 'cash',
+          size: recordSizeOf(rec.seats.length),
+          speed: rec.speed,
+        },
+        mine
+      );
+  }
   // AGGREAD v2: his called, resolved wagers of this hand into the record's vsl cells
   if (recordSectionsOn && d.vsl?.length)
     applyRecordVsl((profile.orec ??= emptyRecordSections()), d.vsl);
@@ -1679,4 +1712,121 @@ export function applyHudHandToProfiles(
 /** Deep copy (the cache hands copies to the packet builder so a later hand never mutates a sent packet). */
 export function cloneHudProfile(p: OpponentHudProfile): OpponentHudProfile {
   return JSON.parse(JSON.stringify(p)) as OpponentHudProfile;
+}
+
+/**
+ * THE MERGE BACKFILL OF THE SHARED RECORD'S SECTIONS (2026-12-27, shared memory swarm, worker shm-store).
+ *
+ * WHY. The by-situation sections of a player's lifetime record (`profile.orec`) were not written before
+ * 2026-12-27 (docs/horse-root-causes.d/the-shared-record-was-kept-only-while-a-dead-option-was-on.md), so a stored
+ * row holds them only for the hands applied since. The whole-row rebuild (opponent-hud-build.ts --apply) cannot
+ * repair that: it keeps every stored row that holds more hands than history can rebuild (every Horse: hands with no
+ * person are purged after 7 days), and where it does write it replaces the WHOLE row and the population rows, which
+ * live decisions read. This merge adds ONLY a player's older hands to ONLY the sections of his stored row:
+ *   - `older` is built by the one writer (applyHudHand, sections kept) from the hands BEFORE the stored sections'
+ *     `since` mark (every hand, when the stored row has no mark yet), so no hand is filed twice;
+ *   - the stored row's every other field is written back exactly as read (hands, watermark, counters, day lists);
+ *   - the write is a compare-and-swap on the row's revision: a row the engine saved meanwhile is refused and left
+ *     for the next run; the engine, refused at its next save, merges its newer hands onto the row as it does after
+ *     any other writer;
+ *   - a row whose mark moved under the read (he played while the hands were being read) is skipped, never guessed;
+ *   - a second run finds the mark at his earliest hand and adds nothing: the merge can be stopped and run again.
+ * It lives in this module because the profile module is one of the three engine files allowed to read a profile's
+ * sections (theOneRecordIsEngineOnly). Pure: no IO, no clock. The script (server/scripts/opponent-hud-build.ts --merge-sections) does the reads and writes.
+ */
+export interface SectionsMergeStoredRow {
+  user_id: string;
+  family: string;
+  version: number;
+  hands: number;
+  wm_ms: number;
+  rev?: number | null;
+  profile: unknown;
+}
+export type SectionsMergeSkip =
+  | 'no_stored_row'
+  | 'stored_invalid'
+  | 'no_revision'
+  | 'nothing_older'
+  | 'moved'
+  | 'merged_invalid';
+export type SectionsMergeOutcome =
+  | {
+      write: {
+        user_id: string;
+        family: string;
+        version: number;
+        hands: number;
+        wm_ms: number;
+        base_rev: number;
+        profile: OpponentHudProfile;
+      };
+    }
+  | { skip: SectionsMergeSkip };
+
+/** The hand time before which a stored row's sections hold nothing: its `since` mark, or null when it has none. */
+export function storedSectionsSince(profile: unknown): number | null {
+  const since = (profile as { orec?: { since?: unknown } } | null | undefined)?.orec?.since;
+  return typeof since === 'number' && Number.isFinite(since) ? since : null;
+}
+
+/** Hands a STORED profile holds filed by situation (its sections' recent hands), 0 when it has none or they are not
+ *  valid: the store's daily read-back of what the database really keeps. */
+export function storedRecordHandsFiled(profile: unknown): number {
+  const orec = (profile as { orec?: unknown } | null | undefined)?.orec;
+  if (!validRecordSections(orec)) return 0;
+  return Object.values(orec.ctx).reduce((n, sec) => n + (sec?.ring.length ?? 0), 0);
+}
+
+/** Does this hand belong to the older set of a stored row with this mark (null: no mark, every hand is older)? */
+export const handIsOlderThanSections = (handAt: number, since: number | null): boolean =>
+  since === null || handAt < since;
+
+const holdsAnything = (p: OpponentHudProfile): boolean => {
+  const o = p.orec;
+  if (!o) return false;
+  return (
+    Object.keys(o.ctx).length > 0 ||
+    !!o.br ||
+    !!o.sty ||
+    !!o.vsl ||
+    (!!o.pf && Object.keys(o.pf.ctx).length > 0)
+  );
+};
+
+/**
+ * What to write for one player: his stored row with the older hands merged into its sections, or why not.
+ * `olderMaxAt` is the newest hand time the older build applied.
+ */
+export function planSectionsMergeRow(
+  stored: SectionsMergeStoredRow | undefined,
+  older: OpponentHudProfile,
+  olderMaxAt: number
+): SectionsMergeOutcome {
+  if (!holdsAnything(older)) return { skip: 'nothing_older' };
+  if (!stored) return { skip: 'no_stored_row' };
+  if (!validHudProfile(stored.profile) || stored.profile.family !== older.family)
+    return { skip: 'stored_invalid' };
+  const rev = typeof stored.rev === 'number' && Number.isSafeInteger(stored.rev) ? stored.rev : -1;
+  if (rev < 0) return { skip: 'no_revision' };
+  // the mark as it is NOW: a hand the older build applied at or after it may already be in the stored sections
+  const since = storedSectionsSince(stored.profile);
+  if (since !== null && olderMaxAt >= since) return { skip: 'moved' };
+  const profile: OpponentHudProfile = {
+    ...stored.profile,
+    orec: mergeRecordSections(stored.profile.orec, older.orec),
+  };
+  if (!validHudProfile(JSON.parse(JSON.stringify(profile)) as unknown))
+    return { skip: 'merged_invalid' };
+  return {
+    write: {
+      user_id: stored.user_id,
+      family: stored.family,
+      version: stored.version,
+      hands: stored.hands,
+      wm_ms: stored.wm_ms,
+      base_rev: rev,
+      profile,
+    },
+  };
 }

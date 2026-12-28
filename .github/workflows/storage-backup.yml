@@ -47,10 +47,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: storage-backup
-  cancel-in-progress: false
-
 env:
   BACKUP_HOST: 49.13.232.218
   BACKUP_HOST_KEY: '49.13.232.218 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIADwK1hOHZuD/E7vHt8xAyruwBv5E/nbwdIhHOCVaYvq'
@@ -64,6 +60,12 @@ jobs:
     # run (many a day) or a fork.
     # A job-token dispatch or re-run never starts it (aJobTokenCannotStartTrustedWork).
     if: ${{ !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/backup-engine.yml' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}
+    # On the job, not the workflow: this workflow starts after every Backup Engine
+    # run, and a push run that only skips would replace the nightly copy waiting
+    # in the same line (run 52112253243, 2026-12-27).
+    concurrency:
+      group: storage-backup
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: ci-main
     timeout-minutes: 300

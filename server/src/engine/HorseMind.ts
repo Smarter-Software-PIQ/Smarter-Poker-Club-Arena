@@ -161,6 +161,9 @@ import {
   looseCallerWidth,
   maniacRaiseWidth,
   withManiacSampleGate,
+  withManiacCredibilityGate,
+  maniacWidthCredibleButWithheld,
+  presumptionDisproofCredibleButWithheld,
   withManiacShrinkage,
   withManiacShortHandedReach,
   mergeExploitRows,
@@ -564,6 +567,12 @@ export interface DecisionReadOptions {
    *  evidence (HorseOpponentExploit.withManiacSampleGate), so maniacRaiseWidth needs 15 decayed hands and PFR credibly
    *  above the size's regular line. Only an explicit true engages; absent, every read is what it was. */
   holdemManiacSampleGate?: boolean;
+  /** A CREDIBLE READ IS NOT WITHHELD ON A HAND COUNT (2026-12-27, HorseDecideOpts.opponentReadIsNotWithheldOnAHandCount,
+   *  default off): where the sample gate is on, its two 0.90 tests decide without its two floors
+   *  (HorseOpponentExploit.withManiacCredibilityGate); the Omaha presumption's 0.90 disproof is asked from the first
+   *  hand; heads-up PLO4/PLO5/PLO6 raises per hand engage over one half (headsUpOmahaRaiseEnvelope). Only an explicit
+   *  true engages; absent, every read is what it was. */
+  opponentReadIsNotWithheldOnAHandCount?: boolean;
   /** SHORT-HANDED MANIAC REACH (2026-11-15, HorseDecideOpts.holdemManiacShortHandedReach): short-handed and heads-up
    *  no-limit hold'em reads may take the maniac width from postflop evidence
    *  (HorseOpponentExploit.withManiacShortHandedReach). Only an explicit true engages. */
@@ -3345,15 +3354,24 @@ export class HorseMind {
     );
     // GEAR SHIFT REACH (2026-11-15, option holdemGearShiftReach, default off): no-limit hold'em only; absent, the
     // fifth argument is undefined and the read is what it was.
+    // opponentReadIsNotWithheldOnAHandCount (2026-12-27, default off): only an explicit true reads the option; absent,
+    // every line below is what it was.
+    const noHandFloor = this.decisionReadOptions.opponentReadIsNotWithheldOnAHandCount === true;
+    const gearShiftReach =
+      this.decisionReadOptions.holdemGearShiftReach === true &&
+      family === 'holdem' &&
+      memoryVariant(this.decisionVariant) === 'nlh';
+    const headsUpRaiseLine = noHandFloor && !oneRecord && scope === 'omaha:hu';
     const ungated = opponentExploitRead(
       readCounters,
       scope,
       this.decisionVariant,
       siblings,
-      this.decisionReadOptions.holdemGearShiftReach === true &&
-        family === 'holdem' &&
-        memoryVariant(this.decisionVariant) === 'nlh'
-        ? { gearShift: true }
+      gearShiftReach || headsUpRaiseLine
+        ? {
+            ...(gearShiftReach ? { gearShift: true } : {}),
+            ...(headsUpRaiseLine ? { headsUpRaiseLine: true } : {}),
+          }
         : undefined
     );
     // MANIAC SAMPLE GATE (2026-11-15, option holdemManiacSampleGate, default off): no-limit hold'em only.
@@ -3371,10 +3389,46 @@ export class HorseMind {
           this.decisionReadOptions.holdemManiacSampleGate === true &&
           family === 'holdem' &&
           memoryVariant(this.decisionVariant) === 'nlh'
-        ? withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)
+        ? noHandFloor
+          ? withManiacCredibilityGate(ungated, readCounters, scope, this.decisionVariant)
+          : withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)
         : ungated;
-    if (gated !== ungated && maniacRaiseWidth(ungated) !== null && maniacRaiseWidth(gated) === null)
+    if (
+      gated !== ungated &&
+      maniacRaiseWidth(ungated) !== null &&
+      maniacRaiseWidth(gated) === null
+    ) {
       noteFire('maniac_sample_gate_withheld_seen');
+      // THE COUNTER THAT MUST READ 0 (gate28): the gate's own 0.90 tests were met and a raw count withheld the read.
+      // With opponentReadIsNotWithheldOnAHandCount on it cannot fire (the floors are not asked).
+      if (
+        !shrunk &&
+        !noHandFloor &&
+        maniacWidthCredibleButWithheld(ungated, gated, readCounters, scope, this.decisionVariant)
+      )
+        noteFire('opponent_read_credible_but_withheld_seen');
+    }
+    // the option acted: its tests gave a width the sample gate's floors would have withheld
+    if (
+      noHandFloor &&
+      gated?.maniacCredibility !== undefined &&
+      maniacRaiseWidth(gated) !== null &&
+      maniacRaiseWidth(withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)) ===
+        null
+    ) {
+      noteFire('opponent_read_not_withheld_seen');
+      this.readNotWithheldInDecision = true;
+    }
+    // the option acted: heads-up PLO raises per hand engaged over one half where the cell's own edge had not
+    if (
+      headsUpRaiseLine &&
+      maniacRaiseWidth(ungated) !== null &&
+      maniacRaiseWidth(opponentExploitRead(readCounters, scope, this.decisionVariant, siblings)) ===
+        null
+    ) {
+      noteFire('opponent_read_heads_up_raise_line_seen');
+      this.readNotWithheldInDecision = true;
+    }
     // SHORT-HANDED MANIAC REACH (2026-11-15, option holdemManiacShortHandedReach, default off): no-limit hold'em,
     // short-handed and heads-up scopes only; absent, the read is what it was.
     const read =
@@ -3414,7 +3468,8 @@ export class HorseMind {
           durableOrLifetime ?? this.exploitCounters.get(`${scope}|${userId}`)
         ),
         scope,
-        this.decisionVariant
+        this.decisionVariant,
+        noHandFloor ? { noHandFloor: true } : undefined
       );
       if (neutral.outcome === 'presumed') noteFire('plo_opponent_neutral_unknown');
       else if (neutral.outcome === 'disproved') noteFire('plo_opponent_presumption_disproved');
@@ -3432,15 +3487,34 @@ export class HorseMind {
       return read;
     }
     if (family === 'omaha') {
+      const presumptionCounters = this.probeAdjusted(
+        userId,
+        durableOrLifetime ?? this.exploitCounters.get(`${scope}|${userId}`)
+      );
       const presumed = presumedAggressorRead(
         read,
-        this.probeAdjusted(
-          userId,
-          durableOrLifetime ?? this.exploitCounters.get(`${scope}|${userId}`)
-        ),
+        presumptionCounters,
         scope,
-        this.decisionVariant
+        this.decisionVariant,
+        noHandFloor ? { noHandFloor: true } : undefined
       );
+      // THE COUNTER THAT MUST READ 0 (gate28): his raising was credibly (0.90) no higher than the average Horse and
+      // only the 15-hand floor kept the presumption on. With the option on it cannot fire.
+      if (
+        !noHandFloor &&
+        presumed.outcome === 'presumed' &&
+        presumptionDisproofCredibleButWithheld(presumptionCounters, scope, this.decisionVariant)
+      )
+        noteFire('opponent_read_credible_but_withheld_seen');
+      // the option acted: disproved under 15 decayed hands
+      if (
+        noHandFloor &&
+        presumed.outcome === 'disproved' &&
+        presumptionDisproofCredibleButWithheld(presumptionCounters, scope, this.decisionVariant)
+      ) {
+        noteFire('opponent_read_presumption_disproved_early_seen');
+        this.readNotWithheldInDecision = true;
+      }
       // THE PRESUMPTION READS HIS RECORD (2026-12-08, omahaPresumptionReadsHisRecord, default off; owner ruling 6:33 PM
       // CST "WHY ARE THEY USING BLANKET RULES, INSTEAD OF USING REAL TIME DATA ON THE PLAYER?!"): where the
       // presumption would supply the raise read, his own preflop raise evidence (lifetime record in the packet, else
@@ -3476,6 +3550,15 @@ export class HorseMind {
    */
   /** omahaPresumptionReadsHisRecord: set where the option withheld the presumption in the decision in flight; read and
    *  cleared once by the outermost decision's per-hand receipt (HorseLogic). Telemetry only. */
+  /** opponentReadIsNotWithheldOnAHandCount: set where the option acted on an opponent read of the decision in flight
+   *  (a width its tests gave under the floors, an early disproof, the heads-up raise line); read and cleared once by
+   *  the outermost decision's per-hand receipt (HorseLogic). Telemetry only. */
+  private static readNotWithheldInDecision = false;
+  static takeReadNotWithheld(): boolean {
+    const v = this.readNotWithheldInDecision;
+    this.readNotWithheldInDecision = false;
+    return v;
+  }
   private static presumptionWithheldInDecision = false;
   static takePresumptionWithheld(): boolean {
     const v = this.presumptionWithheldInDecision;
@@ -4723,6 +4806,7 @@ export class HorseMind {
   /** Test hook: wipe all memory. */
   static reset(): void {
     this.presumptionWithheldInDecision = false;
+    this.readNotWithheldInDecision = false;
     this.bumpStyleMemoEpoch();
     resetWinnerReads();
     this.stats.clear();
