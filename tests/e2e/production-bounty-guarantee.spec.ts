@@ -34,7 +34,7 @@ async function verifyRewards(page: Page) {
     // This completed bounty event has a recorded finisher in every paid place.
     // Compare the exact award separately from bounties and the combined total.
     const placeValue = row.locator(':scope > .rw-award > .rw-pct:first-child');
-    await expect(placeValue).toHaveText(`Place Prize ${award}`);
+    await expect(placeValue).toHaveText(`Place Prize ${award.toFixed(2)}`);
   }
 }
 

@@ -26,6 +26,18 @@ rule of November 19 was a paragraph with no test of its own.
 - Two checks that ran only in the hook moved to GitHub: commit messages that suppress a publish, and the house rules for
   a new migration.
 
+**The first real one, and what it still waited for (#14778, the Kings Club logo, three files).** 29 checks ran and it
+merged 13 minutes after it opened. Two causes were left:
+
+- One machine tested for 12 minutes: `vitest related` follows imports without end, so a logo helper pulled in every page.
+  Now the tests that import the file, and those one step further inside a time limit. The whole suite still reads every
+  merge before it is published.
+- A dozen workflows took a machine on every change to answer "nothing here for me". The promo, incident and weekly payout
+  proofs are jobs of `ci.yml` now and skip a simple change; the three migration checks skip a change with no migration;
+  table access, the migration ledger and the release hold start only for files they read; the pins, the bare stubs and
+  the lint of changed files are steps of the compile job.
+- The lint counted the warnings of all of `src` against one number, so it was red for a file the logo never touched.
+
 **What was given up.** A simple change is not opened in all 19 browser machines before it merges; the daily run of main
 still does that. A mistake a test would have caught is now found by GitHub minutes after the push, not before it.
 

@@ -4,7 +4,7 @@ import { migrationCorpus } from './helpers/migrationCorpus';
 
 describe('Review holds preserve original custody independently of promo targets', () => {
   it('qualifies actual hand acceptance, financial consumers and concurrent review in the existing promo workflow', () => {
-    const workflow = readFileSync('.github/workflows/promo-play-through.yml', 'utf8');
+    const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
     for (const path of [
       'scripts/ci/test-promo-integrity.py',
       'scripts/ci/test-promo-integrity-accepted-hand.py',
