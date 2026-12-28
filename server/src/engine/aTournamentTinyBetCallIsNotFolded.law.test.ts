@@ -110,8 +110,20 @@ describe('a tournament call at a token price is not folded', () => {
     expect(tokenCallPriceAppliesInTournament({ ...base, potOdds: TOKEN_CALL_PRICE })).toBe(false);
     expect(tokenCallPriceAppliesInTournament({ ...base, stack: 400 })).toBe(false); // 60 is 15% of 400
     expect(tokenCallPriceAppliesInTournament({ ...base, stack: 401 })).toBe(true);
-    expect(tokenCallPriceAppliesInTournament({ ...base, stack: 60 })).toBe(false); // all in
-    expect(tokenCallPriceAppliesInTournament({ ...base, stack: 40 })).toBe(false);
+    // DECLARED CHANGE (2026-12-28, hand 63633494; lead-28 ruling). These two lines were `.toBe(false); // all in` and
+    // `.toBe(false)`: an all-in call could never be a token. All in at a true price under 0.15 is a token: when all
+    // in, the stack the fold keeps against the pot it gives up is that price (tokenCallIsATokenOfPotAndStack).
+    expect(tokenCallPriceAppliesInTournament({ ...base, stack: 60 })).toBe(true);
+    expect(tokenCallPriceAppliesInTournament({ ...base, stack: 40 })).toBe(true);
+    // an all-in call at a price of 0.15 or more is still not a token
+    expect(
+      tokenCallPriceAppliesInTournament({ ...base, stack: 60, potOdds: TOKEN_CALL_PRICE })
+    ).toBe(false);
+    expect(tokenCallPriceAppliesInTournament({ ...base, stack: 60, potOdds: 0.3 })).toBe(false);
+    // an all-in call at a token price where the survival share alone exceeds the gap still folds: the hand of
+    // 63633494 (estimate 0.0682, price 0.0521, premiums 0.07) with a survival share of 0.02 has a bar over its estimate
+    expect(tokenCallRequiredEquity(0.0521, 0.1221 + 0.02, 0.02)).toBeGreaterThan(0.0682);
+    expect(tokenCallRequiredEquity(0.0521, 0.1221 + 0.02, 0.02, true)).toBeGreaterThan(0.0682);
     expect(tokenCallPriceAppliesInTournament({ ...base, toCall: 0 })).toBe(false);
     expect(tokenCallPriceAppliesInTournament({ ...base, potOdds: Number.NaN })).toBe(false);
     // the cash rule is what it was: it never answers a tournament

@@ -8,6 +8,7 @@ import {
   mttPostSatelliteDirectBump,
   sortHorsesForTournamentStakes,
 } from './mttHorseArrivalPlan.js';
+import { isGuaranteedBountyMtt, openingDirectGoal } from './bountyFieldCountsEveryPaidEntry.js';
 import { orderHorseTournamentCandidates } from './HorseTournamentCandidateOrder.js';
 import { projectTournamentAdmission } from '../tournament/tournamentAdmission.js';
 import { fixedSngHorseCount } from './FixedSngHorsePlan.js';
@@ -130,6 +131,7 @@ import {
   freeBuySlotsDue,
   freeBuyTournamentRow,
   lateRegLevelsForMinutes,
+  HORSE_ADDON_PARTICIPATION_RATE,
 } from './FreeBuy.js';
 
 /**
@@ -2319,6 +2321,11 @@ export function mttPrestartHorseTarget(opts: {
    * whole number from 1 to the normal goal, leaves the normal goal.
    */
   fieldGoal?: (normalGoal: number) => number;
+  /**
+   * isGuaranteedBountyMtt of the event's row. Required, so no caller can leave
+   * the owner's 55,000 ceiling on the 40K Mystery Bounty out by forgetting it.
+   */
+  guaranteedBounty: boolean;
 }): number {
   const { msUntilStart, maxPlayers } = opts;
   const current = Math.max(0, Number(opts.currentPlayers) || 0);
@@ -2360,10 +2367,21 @@ export function mttPrestartHorseTarget(opts: {
       ? Math.max(scaledGoal, satFloor) + satBump
       : Math.min(seats - 1, Math.max(scaledGoal, satFloor) + satBump);
   const adjusted = opts.fieldGoal ? opts.fieldGoal(normalGoal) : normalGoal;
-  const fieldGoal =
+  const askedGoal =
     Number.isSafeInteger(adjusted) && adjusted >= 1 && adjusted <= normalGoal
       ? adjusted
       : normalGoal;
+  // Last, after every rule that raises the goal: seats already won count first
+  // and direct buy-ins give way, so the pool stays under the owner's ceiling.
+  const fieldGoal = opts.guaranteedBounty
+    ? openingDirectGoal({
+        normalGoal: askedGoal,
+        guarantee: Number(opts.guaranteedPrize) || 0,
+        entryAmount: Number(opts.buyInPrizeShare) || 0,
+        satelliteQualifiers: sat,
+        addOnRate: HORSE_ADDON_PARTICIPATION_RATE,
+      })
+    : askedGoal;
   const elapsed = Math.min(1, (windowMs - msUntilStart) / (windowMs - MTT_PRESTART_TICK_MS));
   const onCurve = mttPrestartArrivalTarget(
     opts.tournamentId,
@@ -8045,7 +8063,7 @@ export class TournamentRecurringService {
       const { data: entryEvent, error: entryEventError } = await supabase
         .from('tournaments')
         .select(
-          'format_contract, tournament_type, variant, max_players, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, status, start_time, current_players, guaranteed_prize, prize_pool, buy_in_amount, buy_in_fee, free_buy, bounty_amount, name, is_pinned'
+          'format_contract, tournament_type, variant, max_players, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, status, start_time, current_players, guaranteed_prize, prize_pool, buy_in_amount, buy_in_fee, free_buy, bounty_amount, name, is_pinned, is_bounty, is_pko, is_mystery_bounty'
         )
         .eq('id', tournamentId)
         .maybeSingle();
@@ -8174,6 +8192,7 @@ export class TournamentRecurringService {
             guaranteedPrize: Number(entryEvent.guaranteed_prize),
             prizePool: Number(entryEvent.prize_pool),
             buyInPrizeShare: mttGuaranteeEntryAmount(entryEvent),
+            guaranteedBounty: isGuaranteedBountyMtt({ ...entryEvent }),
             fieldGoal: (normalGoal) =>
               fieldGoalForDemand({
                 settings: demand,

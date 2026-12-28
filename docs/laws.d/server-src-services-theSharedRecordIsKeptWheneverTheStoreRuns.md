@@ -1,0 +1,3 @@
+# server/src/services/theSharedRecordIsKeptWheneverTheStoreRuns.law.test.ts
+
+The one opponent record's per-context sections are written whenever the engine's opponent store runs (armed for any reason), not only under opponentRecordIsOnePerPlayer; no decision is handed the record while no option of OPPONENT_RECORD_CONSUMERS is active, and the lifetime HUD packet is byte-identical with and without the sections; the decision record field rk carries, by seat, the hands the worker received of the shared record (exact context, other contexts, other games; -1 cold), built from the real packet through the core and the stored entry.

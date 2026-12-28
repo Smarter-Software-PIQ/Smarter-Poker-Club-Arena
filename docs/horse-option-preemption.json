@@ -369,11 +369,13 @@
           "receipts": [
             "omaha_own_record_recency_changed",
             "omaha_river_freq_recency_changed",
+            "omaha_tournament_bettor_read_changed",
             "omaha_river_mucked_bets_record_changed"
           ],
           "options": [
             "omahaOwnRecordIsRecencyWeighted",
             "omahaRiverFreqIsRecencyBlended",
+            "omahaTournamentFacingBetPriceReadsTheBettor",
             "omahaRiverRecordCountsMuckedBets"
           ]
         },
@@ -381,11 +383,13 @@
           "receipts": [
             "omaha_own_record_recency_changed",
             "omaha_river_freq_recency_changed",
+            "omaha_tournament_bettor_read_changed",
             "omaha_river_mucked_bets_record_changed"
           ],
           "options": [
             "omahaOwnRecordIsRecencyWeighted",
             "omahaRiverFreqIsRecencyBlended",
+            "omahaTournamentFacingBetPriceReadsTheBettor",
             "omahaRiverRecordCountsMuckedBets"
           ]
         }
@@ -449,6 +453,7 @@
             "omaha_turn_pot_prior_call",
             "omaha_own_record_recency_changed",
             "omaha_river_freq_recency_changed",
+            "omaha_tournament_bettor_read_changed",
             "omaha_deep_turn_realization_changed",
             "omaha_observed_maniac_bet_changed",
             "omaha_turn_all_in_call_final_changed",
@@ -460,6 +465,7 @@
             "omahaTurnBetPriorIsPotTypeSplit",
             "omahaOwnRecordIsRecencyWeighted",
             "omahaRiverFreqIsRecencyBlended",
+            "omahaTournamentFacingBetPriceReadsTheBettor",
             "omahaDeepTurnRealizationIsDynamic",
             "omahaObservedManiacBetIsPricedOnHisOwnRecord",
             "omahaTurnCallAgainstAnAllInIsFinal",
@@ -472,6 +478,7 @@
           "receipts": [
             "omaha_own_record_recency_changed",
             "omaha_river_freq_recency_changed",
+            "omaha_tournament_bettor_read_changed",
             "omaha_deep_turn_realization_changed",
             "omaha_observed_maniac_bet_changed",
             "omaha_turn_all_in_call_final_changed",
@@ -480,6 +487,7 @@
           "options": [
             "omahaOwnRecordIsRecencyWeighted",
             "omahaRiverFreqIsRecencyBlended",
+            "omahaTournamentFacingBetPriceReadsTheBettor",
             "omahaDeepTurnRealizationIsDynamic",
             "omahaObservedManiacBetIsPricedOnHisOwnRecord",
             "omahaTurnCallAgainstAnAllInIsFinal",
@@ -643,17 +651,19 @@
       "order": [
         "omahaOwnRecordIsRecencyWeighted",
         "omahaRiverFreqIsRecencyBlended",
+        "omahaTournamentFacingBetPriceReadsTheBettor",
         "omahaRiverRecordCountsMuckedBets"
       ],
-      "why": "legs of one computation in omahaFacingBetEvRule / omahaLateFlattenedCallIsPricedRule (own-record recency, river frequency recency, mucked-bet record all feed his measured record): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
+      "why": "legs of one computation in omahaFacingBetEvRule / omahaLateFlattenedCallIsPricedRule (own-record recency, river frequency recency, mucked-bet record all feed his measured record): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21). omahaTournamentFacingBetPriceReadsTheBettor (bettor3, 2026-12-28) is the tournament leg of the same price: it asks isTournamentMode, every other leg of this step asks not a tournament, so on one decision it is never beside another of them and no order among them can hide its change."
     },
     "server/src/engine/HorseLogic.ts#omaha_own_record_recency_changed@omaha_own_record_recency_changed#2": {
       "order": [
         "omahaOwnRecordIsRecencyWeighted",
         "omahaRiverFreqIsRecencyBlended",
+        "omahaTournamentFacingBetPriceReadsTheBettor",
         "omahaRiverRecordCountsMuckedBets"
       ],
-      "why": "legs of one computation in omahaFacingBetEvRule / omahaLateFlattenedCallIsPricedRule (own-record recency, river frequency recency, mucked-bet record all feed his measured record): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
+      "why": "legs of one computation in omahaFacingBetEvRule / omahaLateFlattenedCallIsPricedRule (own-record recency, river frequency recency, mucked-bet record all feed his measured record): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21). omahaTournamentFacingBetPriceReadsTheBettor (bettor3, 2026-12-28) is the tournament leg of the same price: it asks isTournamentMode, every other leg of this step asks not a tournament, so on one decision it is never beside another of them and no order among them can hide its change."
     },
     "server/src/engine/HorseLogic.ts#omaha_tournament_hu_first_in_raise@omaha_tournament_hu_first_in_raise": {
       "order": [
@@ -666,18 +676,20 @@
       "order": [
         "omahaOwnRecordIsRecencyWeighted",
         "omahaRiverFreqIsRecencyBlended",
+        "omahaTournamentFacingBetPriceReadsTheBettor",
         "omahaDeepTurnRealizationIsDynamic",
         "omahaObservedManiacBetIsPricedOnHisOwnRecord",
         "omahaTurnCallAgainstAnAllInIsFinal",
         "omahaRiverRecordCountsMuckedBets"
       ],
-      "why": "legs of one computation in omahaFacingBetEvRule (the changedTo receipts of the record and realization legs): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
+      "why": "legs of one computation in omahaFacingBetEvRule (the changedTo receipts of the record and realization legs): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21). omahaTournamentFacingBetPriceReadsTheBettor (bettor3, 2026-12-28) is the tournament leg of the same price: it asks isTournamentMode, every other leg of this step asks not a tournament, so on one decision it is never beside another of them and no order among them can hide its change."
     },
     "server/src/engine/HorseLogic.ts#omaha_turn_pot_prior_call@omaha_turn_pot_prior_call": {
       "order": [
         "omahaTurnBetPriorIsPotTypeSplit",
         "omahaOwnRecordIsRecencyWeighted",
         "omahaRiverFreqIsRecencyBlended",
+        "omahaTournamentFacingBetPriceReadsTheBettor",
         "omahaDeepTurnRealizationIsDynamic",
         "omahaObservedManiacBetIsPricedOnHisOwnRecord",
         "omahaTurnCallAgainstAnAllInIsFinal",
@@ -685,7 +697,7 @@
         "omahaFacingBetIsDefendedAtIndifference",
         "omahaFacingBetDefenceIsShownStrengthPriced"
       ],
-      "why": "legs of one computation in omahaFacingBetEvRule (the facing-bet EV: priors, records, realization, defence legs): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21)."
+      "why": "legs of one computation in omahaFacingBetEvRule (the facing-bet EV: priors, records, realization, defence legs): each leg's receipt compares the decision with that leg off, computed inside the rule; the legs are inputs of one price, not alternatives tried one after another. Order = receipt order in source. Whether one leg can hide another's change is NOT measured (dead24, 2026-12-21). omahaTournamentFacingBetPriceReadsTheBettor (bettor3, 2026-12-28) is the tournament leg of the same price: it asks isTournamentMode, every other leg of this step asks not a tournament, so on one decision it is never beside another of them and no order among them can hide its change."
     },
     "server/src/engine/HorseLogic.ts#plo6_equity_budget_measured@plo6_equity_budget_measured": {
       "order": [

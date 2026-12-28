@@ -30,8 +30,11 @@
   overflow-x: clip;
 }
 
-.leaderboard-page.has-sticky-prize-bar {
-  padding-bottom: calc(var(--bottom-nav-stack-base, 72px) + 86px);
+@media (max-width: 1023px) {
+  .leaderboard-page.has-sticky-prize-bar {
+    /* Collapsed prize bar, its offset and room above the final standing. */
+    --ca-page-end-space: 64px;
+  }
 }
 
 .leaderboard-page *,
@@ -2260,10 +2263,6 @@
     padding: 4px 10px var(--bottom-nav-clearance, 100px);
   }
 
-  .leaderboard-page.has-sticky-prize-bar {
-    padding-bottom: calc(var(--bottom-nav-stack-base, 72px) + 84px);
-  }
-
   .leaderboard-page .lb-standing-body {
     grid-template-columns: minmax(0, 1.38fr) minmax(116px, 0.84fr);
     gap: 7px;
@@ -2360,10 +2359,6 @@
 @media (min-width: 1024px) {
   .leaderboard-page {
     padding: 16px 24px var(--bottom-nav-clearance, 112px);
-  }
-
-  .leaderboard-page.has-sticky-prize-bar {
-    padding-bottom: var(--bottom-nav-clearance, 112px);
   }
 
   .leaderboard-page .lb-dashboard-grid {
