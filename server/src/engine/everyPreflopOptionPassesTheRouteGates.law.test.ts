@@ -254,7 +254,21 @@ const LISTS = JSON.parse(
     new URL('./everyPreflopOptionPassesTheRouteGates.lists.json', import.meta.url),
     'utf8'
   )
-) as { noNodeYet: Record<string, string>; knownRefused: Record<string, string> };
+) as {
+  /** Declared, may act before the flop, silent on this grid: why. */
+  noNodeYet: Record<string, string>;
+  knownRefused: Record<string, string>;
+  /** Refused too, seen on other spots than this grid's; the switch tool refuses them as it refuses knownRefused. */
+  refusedElsewhere: Record<string, string>;
+  /** Accepted, but the decision loses its record; the switch tool refuses these as well. */
+  recordLost: Record<string, string>;
+};
+/** Everything the switch tool gives no row (scripts/ops/horse-option-switch.mjs, check 11g). */
+const BARRED: Record<string, string> = {
+  ...LISTS.knownRefused,
+  ...LISTS.refusedElsewhere,
+  ...LISTS.recordLost,
+};
 /** Declared options that may act before the flop and change no decision of this grid yet, each with the reason. */
 const NO_NODE_YET: ReadonlySet<string> = new Set(Object.keys(LISTS.noNodeYet));
 /**
@@ -334,17 +348,16 @@ describe('LAW: what an option decides before the flop, the engine accepts', () =
     expect(OPTIONS.length).toBeGreaterThan(30);
     expect(NODES.length * HANDS.length).toBeGreaterThan(300);
     const names = new Set(OPTIONS.map((d) => d.name));
-    expect([...NO_NODE_YET, ...KNOWN_REFUSED].filter((x) => !names.has(x))).toEqual([]);
+    const barred = Object.keys(BARRED);
+    expect([...NO_NODE_YET, ...barred].filter((x) => !names.has(x))).toEqual([]);
     // a listed option says why it is listed
-    for (const list of [LISTS.noNodeYet, LISTS.knownRefused])
+    for (const list of [LISTS.noNodeYet, BARRED])
       for (const [option, why] of Object.entries(list))
         expect([option, typeof why === 'string' && why.length > 20]).toEqual([option, true]);
     const untyped = Object.values(LISTS.noNodeYet).filter((why) => /not been typed yet/.test(why));
     expect(untyped.length).toBeLessThanOrEqual(NOT_TYPED_YET_AT_MOST);
     // an option the live client would refuse is not switched on, nor watched
-    expect([...KNOWN_REFUSED].filter((x) => (SWITCH_ROWS[x]?.state ?? 'off') !== 'off')).toEqual(
-      []
-    );
+    expect(barred.filter((x) => (SWITCH_ROWS[x]?.state ?? 'off') !== 'off')).toEqual([]);
   });
 
   it('every decision, with each option on, passes both route gates; each option changes one or is listed', () => {

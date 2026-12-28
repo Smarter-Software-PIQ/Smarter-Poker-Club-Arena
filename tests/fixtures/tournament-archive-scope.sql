@@ -19,10 +19,16 @@ CREATE POLICY visible ON public.tournaments FOR SELECT TO authenticated USING (
   OR public.fn_poker_can_read_games(coalesce(union_id, club_id)))
 );
 \i :migration
+\i :filters
 INSERT INTO public.clubs SELECT pg_temp.key(i) FROM generate_series(1,16) i;
 -- A large unrelated history should yield nothing for a member of an empty club.
 INSERT INTO public.tournaments (id, club_id, union_id, status, variant, is_xmtt, ended_at)
-SELECT pg_temp.key(i), pg_temp.key(4 + i%13), CASE WHEN i%2=1 THEN pg_temp.key(4 + i%13) END, 'COMPLETED', 'spin', false, now()
+SELECT pg_temp.key(i), pg_temp.key(4 + i%13), CASE WHEN i%2=1 THEN pg_temp.key(4 + i%13) END, 'COMPLETED',
+  -- A skewed history like production, dominated by Spin and Sit & Go.
+  CASE WHEN i%997 = 0 THEN 'freezeout' WHEN i%401 = 0 THEN 'satellite'
+       WHEN i%503 = 0 THEN 'bounty' WHEN i%607 = 0 THEN 'progressive_bounty'
+       WHEN i%701 = 0 THEN 'mystery_bounty' WHEN i%887 = 0 THEN 'rebuy'
+       WHEN i%5 < 2 THEN 'sng' ELSE 'spin' END, i%251 = 0, now()
 FROM generate_series(10001,60000) i;
 ANALYZE public.clubs;
 ANALYZE public.tournaments;
@@ -91,3 +97,34 @@ BEGIN
   THEN RAISE EXCEPTION 'XMTT must use is_xmtt and include older qualifying events'; END IF;
 END $$;
 RESET ROLE;
+-- Most events belong to a different type. A recent-first scan can visit
+-- every one of them before finding an absent type. Check actual execution,
+-- including a reused generic plan, rather than the names of idle branches.
+SET plan_cache_mode = force_generic_plan;
+SET ROLE authenticated;
+SELECT set_config('test.readable', ARRAY[pg_temp.key(4)]::text, false);
+DO $$
+DECLARE
+  body text;
+  plan jsonb;
+  mode text;
+  active text[];
+BEGIN
+  SELECT prosrc INTO STRICT body FROM pg_proc
+  WHERE oid = 'public.fn_ca_tournament_archive_page(text)'::regprocedure;
+  EXECUTE 'PREPARE archive_filtered(text) AS ' || replace(body,'p_type','$1');
+  FOREACH mode IN ARRAY ARRAY['freezeout','xmtt'] LOOP
+    EXECUTE format('EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) EXECUTE archive_filtered(%L)',mode) INTO plan;
+    SELECT array_agg(node->>'Index Name') INTO active
+    FROM jsonb_path_query(plan, 'strict $.** ? (@."Actual Loops" > 0)') AS node
+    WHERE node->>'Index Name' LIKE 'idx_ca_completed_archive_%';
+    IF active IS NULL OR NOT (active @> CASE WHEN mode='xmtt'
+      THEN ARRAY['idx_ca_completed_archive_club_xmtt','idx_ca_completed_archive_union_xmtt']
+      ELSE ARRAY['idx_ca_completed_archive_club_variant','idx_ca_completed_archive_union_variant'] END)
+      OR active && ARRAY['idx_ca_completed_archive_club','idx_ca_completed_archive_union']
+    THEN RAISE EXCEPTION 'Archive % read the wrong history, active indexes %', mode, active; END IF;
+  END LOOP;
+  DEALLOCATE archive_filtered;
+END $$;
+RESET ROLE;
+RESET plan_cache_mode;
