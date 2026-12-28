@@ -39,7 +39,8 @@
  *   npx tsx server/scripts/opponent-hud-build.ts --from-db --merge-sections --dry-run --out FILE
  *   npx tsx server/scripts/opponent-hud-build.ts --from-db --merge-sections --apply [--max-rows N]
  *   npx tsx server/scripts/opponent-hud-build.ts --from-jsonl HANDS --stored-jsonl ROWS --merge-sections --dry-run
- * It refuses to start between 6:45 PM and 10:30 PM Central (the evening guard cancels reads of hand history then).
+ * It refuses to start between 6:45 PM and 10:30 PM Central, and a run still reading at 6:45 PM stops (live play).
+ * With --family F it reads and merges that game alone (plo6 is the smallest: the first bite on a live database).
  */
 import { readFileSync, writeFileSync, createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -284,6 +285,12 @@ async function fromDb(since: string, until: string): Promise<void> {
     limit: HUD_BACKFILL_PAGE_LIMIT,
     pacer,
     fetchPage: async ({ afterAt, afterId, until: u, limit }) => {
+      // a merge run reads for hours: one that is still reading when the evening begins stops itself (nothing is written
+      // before the reading ends, so nothing is lost)
+      if (MERGE && inEvening() && !flag('--allow-evening'))
+        throw new Error(
+          'stopped while reading: 6:45 PM to 10:30 PM Central is live play; start it earlier in the day'
+        );
       const [fn, fnArgs] = pageCall({
         p_after_at: afterAt,
         p_after_id: afterId,
