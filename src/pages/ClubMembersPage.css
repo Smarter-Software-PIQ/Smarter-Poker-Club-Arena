@@ -1502,13 +1502,13 @@
 
 /* The directory owns the player cards, not the standalone record or the
    checkbox-based picklist. The same widths drive the virtual scroll pitch. */
-/* Only the roster scrolls inside a second viewport. Reserve the fixed bar
-   once at the shell, including on phones where body adds a safe inset. */
+/* Keep the page height stable when scrolling hides or reveals the footer.
+   Only the inner list grows into the space vacated by the bar. */
 body:has(.club-members-page[data-players-mode='simple']) {
   padding-bottom: 0;
 }
-#main-content:has(.club-members-page[data-players-mode='simple']) {
-  padding-bottom: var(--ca-bottom-chrome-h, var(--bottom-nav-height, 74px));
+#main-content:has(.club-members-page[data-players-mode='simple'] .members-viewport) {
+  padding-bottom: 0;
 }
 .arena-workspace.club-members-page[data-players-mode='simple'] {
   min-height: 0;
@@ -1550,6 +1550,17 @@ body:has(.club-members-page[data-players-mode='simple']) {
   border: 0;
   background: none;
   gap: 6px;
+}
+.arena-workspace.club-members-page[data-players-mode='simple']
+  .members-list:has(> .members-viewport) {
+  box-sizing: border-box;
+  height: calc(min(696px, 100dvh - 118px) + var(--bottom-nav-height, 74px));
+  padding-bottom: var(--ca-bottom-chrome-h, var(--bottom-nav-height, 74px));
+}
+.club-members-page[data-players-mode='simple'] .members-viewport {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
 }
 .arena-workspace.club-members-page[data-players-mode='simple'] .members-simple-tabs {
   order: -1;
