@@ -13430,6 +13430,9 @@ let styleRespectFoldPending = false;
 /** The maniac raise-width price arithmetic decided this preflop decision; its
  *  journal-only read receipt, attached in decideInternal (PreflopReadReceipt). */
 let maniacPriceReceiptPending: import('./HorsePreflop.js').PreflopReadReceipt | null = null;
+/** THE ORDER OF PRICES (gate28): the decision object the reference's own preflop price made on the raiser's measured
+ *  width in THIS decision, or null; set and cleared inside one decision (HorseStepOrder.ts). */
+let opponentReadPricedExit: HorseDecision | null = null;
 /** Read receipts keep four decimals and at most this many layer names. */
 const READ_RECEIPT_MAX_LAYERS = 16;
 const receipt4 = (x: number | null | undefined): number | null =>
@@ -21108,6 +21111,12 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
   // left (before: none; its off answer is not computed). The decision is returned untouched.
   if (omahaDecideDepth === 1 && HorseMind.takePresumptionWithheld() && telemetryOn(opts)) {
     noteDecisionRuleReceipt('omaha_presumption_measured_decided', null, final);
+  }
+  // opponentReadIsNotWithheldOnAHandCount PER-HAND RECEIPT (gate28 2026-12-27, telemetry only): where the option acted
+  // on an opponent read of the OUTERMOST decision, the receipt names the action the decision left (before: none; its
+  // off answer is not computed). The decision is returned untouched.
+  if (omahaDecideDepth === 1 && HorseMind.takeReadNotWithheld() && telemetryOn(opts)) {
+    noteDecisionRuleReceipt('opponent_read_not_withheld_decided', null, final);
   }
   return final;
 }
@@ -30543,6 +30552,41 @@ function holdemOpponentJamRateReference(
 }
 
 /**
+ * ONE OWNER PER PRICE, AND THE OWNER THAT READ THE PLAYER KEEPS IT (2026-12-27, PLO/NLH lane worker gate28; option
+ * holdemTournamentAllInPriceKeepsTheOpponentReadCall, read === true, default OFF; root cause
+ * docs/horse-root-causes.d/a-hand-count-stood-in-front-of-a-credibility-test-that-was-already-met.md).
+ * Preflop the maniac call-down prices a fold facing a raise against the raiser's OWN measured width (equity against
+ * that range, rake, the prize risk premium, a realisation margin). The all-in call price runs after it and prices the
+ * same call against one fixed width by stack depth, reading nothing about the player; it folded the call again
+ * (owner's match of Dec 27, hands 63565460, 62 and 68 with the read engaged). With the option on, where the call
+ * standing at the all-in call price is the very call the maniac call-down just made (`readCall`) and the all-in call
+ * price would fold it, the read's call stands. Nothing else changes: a fold the read left is priced as before, and a
+ * call the all-in price makes is kept. HorseStepOrder.ts lists which rule reads the player and which does not.
+ */
+function opponentReadCallStands(
+  readCall: HorseDecision | null,
+  fromExit: boolean,
+  stepIn: HorseDecision,
+  opts: HorseDecideOpts,
+  allInCallPrice: () => HorseDecision
+): HorseDecision {
+  const priced = allInCallPrice();
+  if (readCall === null || stepIn !== readCall || priced.action !== 'fold') return priced;
+  if (stepIn.action !== 'call' && stepIn.action !== 'all_in') return priced;
+  if (opts.holdemTournamentAllInPriceKeepsTheOpponentReadCall !== true) {
+    // off: the fold stands as it always did. The overturn of the reference's own priced exit is counted here (an
+    // exit is not a named step, so namedStep cannot see it; the maniac call-down's is counted by namedStep).
+    if (fromExit && telemetryOn(opts)) noteFire('opponent_read_price_changed_by_later_rule_seen');
+    return priced;
+  }
+  if (telemetryOn(opts)) {
+    noteFire('opponent_read_call_kept_over_all_in_price');
+    noteDecisionRuleReceipt('opponent_read_call_kept_over_all_in_price', priced, stepIn);
+  }
+  return stepIn;
+}
+
+/**
  * The end of the reference (holdemTournamentAllInCallIsPriced). Preflop, runs after the reference chooses its
  * action so a raise or raising all-in is never removed and exact Nash V2 / PioSolver chart_bb_defend answers
  * on lone open-jams stay intact; every other in-scope fold or call is answered by its price (clearing any
@@ -31046,6 +31090,10 @@ export class HorseLogic {
       ...(opts.styleTightMethodLine === true ? { styleTightMethodLine: true } : {}),
       // MANIAC SAMPLE GATE (2026-11-15, opponent classifier): plumbing only, key added only when true.
       ...(opts.holdemManiacSampleGate === true ? { holdemManiacSampleGate: true } : {}),
+      // A CREDIBLE READ IS NOT WITHHELD ON A HAND COUNT (2026-12-27, gate28): plumbing only, key added only when true.
+      ...(opts.opponentReadIsNotWithheldOnAHandCount === true
+        ? { opponentReadIsNotWithheldOnAHandCount: true }
+        : {}),
       // SHORT-HANDED MANIAC REACH (2026-11-15): plumbing only, key added only when true.
       ...(opts.holdemManiacShortHandedReach === true ? { holdemManiacShortHandedReach: true } : {}),
       // GEAR SHIFT REACH (2026-11-15, opponent classifier C5): plumbing only, key added only when true.
@@ -33015,6 +33063,7 @@ export class HorseLogic {
     v86NutBlockerBluffPending = false;
     styleRespectFoldPending = false;
     maniacPriceReceiptPending = null;
+    opponentReadPricedExit = null;
     // the VPIP floor's own limp of THIS decision (vpipFloorLimpOnly / lightningVpipFloorLimpOnly): it keeps the seat at
     // a floored table and is not a poker choice, so omahaMathCore never re-decides it (sweepH, 2026-12-25)
     let vpipFloorLimpIsThisDecision = false;
@@ -33058,6 +33107,10 @@ export class HorseLogic {
         maniacPriceReceiptPending = null;
         if (maniacPriceReceipt && decision.preflopReadReceipt === undefined)
           decision = { ...decision, preflopReadReceipt: maniacPriceReceipt };
+        // THE ORDER OF PRICES (gate28, HorseStepOrder.ts): the preflop price just made on the raiser's own measured
+        // width (the reference exit p.price_call; a presumed read never sets the receipt). Named here so the all-in
+        // call price below can be asked whether it folds that very call again.
+        opponentReadPricedExit = maniacPriceReceipt ? decision : null;
         const styleRespectFold = styleRespectFoldPending;
         styleRespectFoldPending = false;
         const beforeCallDown = decision;
@@ -33382,9 +33435,23 @@ export class HorseLogic {
       }
       // MANIAC CALL-DOWN, inside the reference like the floor call-down, so
       // every later owner sees it as the reference's own choice.
+      const beforeManiacCallDown = decision;
       decision = namedStep('maniac_call_down', decision, (stepIn) =>
         maniacCallDown(stepIn, player, gs, vi, opts)
       );
+      // THE ORDER OF PRICES (gate28): the preflop call priced on a read of THIS opponent (his own measured raising
+      // width; a presumed read never gets here): the maniac call-down's just now, else the reference's own price.
+      const opponentReadCall =
+        gs.stage !== 'preflop'
+          ? null
+          : beforeManiacCallDown.action === 'fold' && decision !== beforeManiacCallDown
+            ? decision
+            : decision === opponentReadPricedExit
+              ? decision
+              : null;
+      const opponentReadCallIsTheExit =
+        opponentReadCall !== null && opponentReadCall === opponentReadPricedExit;
+      opponentReadPricedExit = null;
       decision = namedStep('maniac_short_stack_jam', decision, (stepIn) =>
         maniacShortStackJam(stepIn, player, gs, opts)
       );
@@ -33393,7 +33460,9 @@ export class HorseLogic {
       );
       // holdemTournamentAllInCallIsPriced (default OFF): the priced call or fold is the reference's answer.
       decision = namedStep('holdem_all_in_call', decision, (stepIn) =>
-        holdemAllInCallReference(stepIn, player, gs, vi, opts, tele)
+        opponentReadCallStands(opponentReadCall, opponentReadCallIsTheExit, stepIn, opts, () =>
+          holdemAllInCallReference(stepIn, player, gs, vi, opts, tele)
+        )
       );
       // holdemTournamentThreeBettorCallsAllInFourBetOnItsMeasuredRange (default OFF): the 3-bettor's fold to an all-in
       // 4-bet above 25 big blinds, which the price above does not own, is priced on the measured range.
