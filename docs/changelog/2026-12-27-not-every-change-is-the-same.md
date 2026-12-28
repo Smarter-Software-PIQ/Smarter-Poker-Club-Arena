@@ -38,6 +38,11 @@ merged 13 minutes after it opened. Two causes were left:
   the lint of changed files are steps of the compile job.
 - The lint counted the warnings of all of `src` against one number, so it was red for a file the logo never touched.
 
+**The second real one (#14793, the lobby's chip pictures).** The one browser machine had never run: the code that deals
+cases to machines refused to deal to one, so every simple change to the table was refused. And the table's geometry
+alone would have taken it sixteen minutes. It now opens every case a change wrote and an even spread of the rest, about
+four minutes.
+
 **What was given up.** A simple change is not opened in all 19 browser machines before it merges; the daily run of main
 still does that. A mistake a test would have caught is now found by GitHub minutes after the push, not before it.
 

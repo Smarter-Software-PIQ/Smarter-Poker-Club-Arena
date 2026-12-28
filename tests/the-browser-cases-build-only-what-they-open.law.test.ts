@@ -18,7 +18,13 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 // @ts-expect-error ESM CI script tested through its public exports.
-import { deal, parseList, readWeights, weightKey } from '../scripts/ci/css-beat-shards.mjs';
+import {
+  deal,
+  withinTime,
+  parseList,
+  readWeights,
+  weightKey,
+} from '../scripts/ci/css-beat-shards.mjs';
 // @ts-expect-error ESM CI script tested through its public exports.
 import { classifyChangedPaths, cssBeatJobInputs } from '../scripts/ci/classify-ci-changes.mjs';
 
@@ -174,6 +180,23 @@ describe('the deal', () => {
       for (const machine of machines) expect(machine.cases.length).toBeGreaterThan(0);
       expect(deal(cases, total, weights)).toEqual(machines);
     }
+  });
+
+  // #14793, the first simple change that opened a browser: "Cannot deal 282 cases to 1 machines".
+  it('gives a simple change its one machine, whatever kinds of case it holds', () => {
+    for (const some of [cases, cases.slice(0, 30), cases.slice(30, 80)])
+      expect(deal(some, 1, weights)).toMatchObject([{ cases: some }]);
+    expect(deal(cases, 1, weights)[0].workers).toBe(2);
+    expect(() => deal(cases, 0, weights)).toThrow('Cannot deal');
+  });
+
+  it('opens about four minutes for a simple change: its own cases, then some of every file', () => {
+    const chosen = withinTime(cases, ['tests/e2e/mid.spec.ts'], weights, 400);
+    expect(chosen.filter((line: string) => line.includes('mid.spec.ts'))).toHaveLength(50);
+    expect(chosen.some((line: string) => line.includes('slow.spec.ts'))).toBe(true);
+    expect(chosen.some((line: string) => line.includes('new.spec.ts'))).toBe(true);
+    expect(deal(chosen, 1, weights)[0].seconds).toBeLessThan(500);
+    expect(withinTime(cases.slice(30, 40), [], weights, 400)).toHaveLength(10);
   });
 
   it('ends all machines close together, where equal counts did not', () => {

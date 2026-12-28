@@ -116,6 +116,11 @@ describe('what a simple change runs', () => {
     expect(tests.length).toBeLessThan(700);
     const all = ['tests/e2e/hero-card-row.spec.ts', 'tests/e2e/diamond-checkout-mobile.spec.ts'];
     expect(simpleBrowserSpecs(ROOT, ['src/components/table/FeltGlow.tsx'], all)).toEqual([all[0]]);
+    // A case file is run by the spec that imports it, and a lobby change opens no table.
+    const lobby = 'tests/e2e/mobile-lobby-chrome.spec.ts';
+    expect(
+      simpleBrowserSpecs(ROOT, ['tests/e2e/support/gameLobbyCardCases.ts'], [...all, lobby])
+    ).toEqual([lobby]);
   });
 
   it('no merge has zero checks: compiled, opened and built (owner, December 27)', async () => {
