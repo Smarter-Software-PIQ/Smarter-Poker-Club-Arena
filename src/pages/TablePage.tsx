@@ -23223,7 +23223,10 @@ function LiveTablePage({
           // cards. sitting_out/away/disconnected persist untouched.
           const players = prev.players.map((p) => {
             if (!p) return p;
-            const unfolded = p.status === 'folded' ? { ...p, status: 'active' as const } : p;
+            const unfolded =
+              p.status === 'folded'
+                ? { ...p, status: 'active' as const, isDisconnected: undefined }
+                : p;
             if (unfolded.id === userId) {
               return heroCardsAlreadyDealtForThisHand &&
                 unfolded.holeCards &&

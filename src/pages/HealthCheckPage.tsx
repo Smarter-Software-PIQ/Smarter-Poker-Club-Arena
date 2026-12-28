@@ -24,7 +24,6 @@ export default function HealthCheckPage() {
           fontFamily: 'monospace',
           color: '#aaa',
           background: '#111',
-          minHeight: '100vh',
         }}
       >
         <pre>{'{ "Status": "Checking..." }'}</pre>
@@ -42,7 +41,6 @@ export default function HealthCheckPage() {
         fontFamily: 'monospace',
         color: '#ccc',
         background: '#111',
-        minHeight: '100vh',
       }}
     >
       <h1 style={{ color, fontSize: '1.2rem', marginBottom: 16 }}>

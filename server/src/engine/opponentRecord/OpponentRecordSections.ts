@@ -95,6 +95,14 @@ export interface RecordCtxSection {
 }
 export interface OpponentRecordSections {
   v: typeof RECORD_SECTIONS_VERSION;
+  /**
+   * THE EARLIEST HAND THESE SECTIONS HOLD (2026-12-27, shared memory swarm): the smallest hand time (ms) applied to
+   * the profile while the sections were kept. Every hand filed here is at or after it; a hand of his before it was
+   * applied when the sections were not kept and is in none of them. The backfill reads it to add ONLY his older
+   * hands to a live row (never a hand twice). A minimum over the set of hands: order-free like the sections. Absent
+   * on sections written before this field existed.
+   */
+  since?: number;
   ctx: Partial<Record<RecordCtxKey, RecordCtxSection>>;
   /**
    * The bet-read section (RecordBetRead): his lifetime shown-wager rows, derived counts only (SJ17). Omaha rows by
@@ -129,8 +137,44 @@ export const emptyRecordSections = (): OpponentRecordSections => ({
   ctx: {},
 });
 
+/**
+ * SIZE CEILING OF THE SECTIONS (2026-12-27, shared memory swarm). The sections are kept for every player since that
+ * date, so the stored row's size bound (hudProfileBytesBound: the store sizes its save calls with it) must count
+ * them. A ring entry is [13-digit time, 12-character id, at most RECORD_FIELDS.length (index, count) pairs]: at most
+ * 124 bytes of JSON; a context's lifetime counts and its style cell are fixed sets of integers. The bet, shown-wager
+ * and other fixed sections are a fixed set of counters per game. Measured on 4 hours of production public rows
+ * (Dec 10 2026) and pinned by OpponentRecordSections.test.ts "size".
+ */
+export const RECORD_RING_ENTRY_MAX_BYTES = 128;
+export const RECORD_CTX_FIXED_MAX_BYTES = 2_000;
+export const RECORD_OTHER_SECTIONS_MAX_BYTES = 24_000;
+/**
+ * THE LARGEST THE SECTIONS OF ONE ROW CAN EVER BE: every context that exists (modes x sizes x speeds), each with a
+ * full ring. A player who plays every situation for years (a busy Horse) stops here: the rings are capped at
+ * RECORD_RING_HANDS and everything else is a fixed set of counters whose only growth is digits.
+ */
+export const RECORD_SECTIONS_MAX_BYTES =
+  RECORD_OTHER_SECTIONS_MAX_BYTES +
+  RECORD_MODES.length *
+    RECORD_SIZES.length *
+    RECORD_SPEEDS.length *
+    (RECORD_CTX_FIXED_MAX_BYTES + RECORD_RING_ENTRY_MAX_BYTES * RECORD_RING_HANDS);
+export function recordSectionsBytesBound(s: OpponentRecordSections | undefined): number {
+  if (!s) return 0;
+  let n = RECORD_OTHER_SECTIONS_MAX_BYTES;
+  for (const sec of Object.values(s.ctx))
+    n += RECORD_CTX_FIXED_MAX_BYTES + RECORD_RING_ENTRY_MAX_BYTES * (sec?.ring.length ?? 0);
+  return n;
+}
+
 const ringOrder = (a: RecordRingEntry, b: RecordRingEntry): number =>
   a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
+
+/** Note one applied hand's time in the sections' `since` mark (the minimum over every hand applied while kept). */
+export function noteRecordSince(s: OpponentRecordSections, at: number): void {
+  if (!Number.isFinite(at)) return;
+  if (s.since === undefined || at < s.since) s.since = at;
+}
 
 /** Per-user integer increments of one hand (the production exploit learner's definitions, public actions only). */
 export function recordHandIncrements(actions: readonly ExploitHandAction[]): Map<string, number[]> {
@@ -181,6 +225,8 @@ export function validRecordSections(x: unknown): x is OpponentRecordSections {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
   const s = x as OpponentRecordSections;
   if (s.v !== RECORD_SECTIONS_VERSION || !s.ctx || typeof s.ctx !== 'object') return false;
+  if (s.since !== undefined && !(typeof s.since === 'number' && Number.isFinite(s.since)))
+    return false;
   for (const [k, sec] of Object.entries(s.ctx)) {
     if (!parseRecordCtxKey(k) || !sec || typeof sec !== 'object') return false;
     if (

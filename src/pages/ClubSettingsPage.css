@@ -515,6 +515,12 @@
    row where there is room. It rides ABOVE the bottom nav, not under it (Dan
    2026-08-25): on a home-indicator iPhone the nav is ~108px tall with z-index
    1000, and the whole Save/Discard row used to disappear behind it. */
+.club-settings-page:has(> .unsaved-bar) {
+  --ca-page-end-space: 82px;
+}
+.club-settings-page:has(> .conflict-bar) {
+  --ca-page-end-space: 190px;
+}
 .unsaved-bar {
   position: fixed;
   bottom: calc(var(--bottom-nav-stack-base, 74px) + 8px);

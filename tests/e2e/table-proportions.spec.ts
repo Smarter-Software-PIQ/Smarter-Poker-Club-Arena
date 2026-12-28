@@ -3081,6 +3081,19 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
           await expect(page.locator('.seat__cards--revealed .seat__card')).toHaveCount(8);
           await expect(page.locator('.community-cards__card')).toHaveCount(5);
           await expect(page.locator('.table-brand__meta')).toBeVisible();
+          // WebKit can give the slot its full aspect ratio while resolving
+          // the face's percentage height against only its fallback text.
+          const faces = page.locator('.community-cards__card .card-image');
+          await expect(faces).toHaveCount(5);
+          for (const error of await faces.evaluateAll((cards) =>
+            cards.map((card) =>
+              Math.abs(
+                card.closest('.community-cards__card')!.getBoundingClientRect().height -
+                  card.getBoundingClientRect().height
+              )
+            )
+          ))
+            expect(error).toBeLessThan(1);
           const layout = await page.evaluate(async () => {
             const rect = (selector: string) =>
               document.querySelector(selector)!.getBoundingClientRect();
