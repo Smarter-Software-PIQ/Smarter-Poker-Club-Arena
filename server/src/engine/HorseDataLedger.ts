@@ -10579,12 +10579,6 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'Phase6'
   ),
   receipt(
-    'phase6_table_stacks_*',
-    'ServerTableEngineTurns.noteTableStacksInField',
-    "one per live tournament decision on a complete snapshot: the field already held this table as it is now (already_right), was corrected with the table's own stacks (corrected), or was left as read because the total or a name did not agree (player_not_in_feed, total_differs, bust_may_buy_back, feed_not_by_name, hand_for_hand_line_unknown); a window with over 1 in 50 left as read is reported",
-    'Phase6'
-  ),
-  receipt(
     'phase7_unavailable_*',
     'HorseLogic -> HorseTournamentUtility',
     'the bounded fail-closed reason partitions every Phase 7 utility-unavailable receipt for production diagnosis',

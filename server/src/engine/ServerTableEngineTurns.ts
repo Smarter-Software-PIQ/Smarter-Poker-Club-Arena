@@ -351,7 +351,30 @@ export function noteTournamentContextIssues(status: string, issues: readonly str
 const watchTableStacks = tableStacksRefusalWatch();
 /** One receipt per decision on a complete snapshot, and a report when over 1 in 50 of a window were left as read. */
 function noteTableStacksInField(outcome: TableStacksInFieldOutcome, tableId: string): void {
-  noteFire(`phase6_table_stacks_${outcome}`);
+  // each receipt by its literal key: HorseDataLedger.test.ts finds a fired receipt by its literal
+  switch (outcome) {
+    case 'already_right':
+      noteFire('phase6_table_stacks_already_right_seen');
+      break;
+    case 'corrected':
+      noteFire('phase6_table_stacks_corrected_seen');
+      break;
+    case 'player_not_in_feed':
+      noteFire('phase6_table_stacks_player_not_in_feed_seen');
+      break;
+    case 'total_differs':
+      noteFire('phase6_table_stacks_total_differs_seen');
+      break;
+    case 'bust_may_buy_back':
+      noteFire('phase6_table_stacks_bust_may_buy_back_seen');
+      break;
+    case 'feed_not_by_name':
+      noteFire('phase6_table_stacks_feed_not_by_name_seen');
+      break;
+    case 'hand_for_hand_line_unknown':
+      noteFire('phase6_table_stacks_hand_for_hand_line_unknown_seen');
+      break;
+  }
   const over = watchTableStacks(outcome);
   if (over !== null)
     reportError(
