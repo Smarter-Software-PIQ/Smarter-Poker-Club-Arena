@@ -459,66 +459,111 @@ $function$;
 REVOKE ALL ON FUNCTION public.trg_ca_notify_tournament_cash() FROM PUBLIC, anon, authenticated;
 
 -- 4. Read-only regression canary for tournament promo/bounty notification spam.
---    Drives from p_user_id (or idx_tournament_players_registered_at when p_user_id IS NULL)
---    -> idx_notifications_user_type_read -> ca_promo_play_through_grants_pkey (zero Seq Scans).
+--    Uses a direct single-user index lookup on idx_notifications_user_type_read when p_user_id
+--    is supplied (e.g. install probe or targeted check), and drives from
+--    idx_tournament_players_registered_at -> idx_notifications_user_type_read when p_user_id IS NULL.
 CREATE OR REPLACE FUNCTION smarter_private.fn_ca_tournament_notif_spam_canary(
   p_lookback interval DEFAULT interval '24 hours',
   p_user_id uuid DEFAULT NULL
 )
  RETURNS jsonb
- LANGUAGE sql
+ LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
-  WITH recent_users AS (
-    SELECT p_user_id AS user_id
-     WHERE p_user_id IS NOT NULL
-    UNION
-    SELECT DISTINCT tp.user_id
-      FROM public.tournament_players tp
-     WHERE p_user_id IS NULL
-       AND tp.registered_at >= now() - p_lookback - interval '24 hours'
-  )
-  SELECT jsonb_build_object(
+DECLARE
+  v_leaked bigint := 0;
+  v_dups   bigint := 0;
+BEGIN
+  IF p_user_id IS NOT NULL THEN
+    SELECT count(*)
+      INTO v_leaked
+      FROM public.notifications n
+      JOIN public.ca_promo_play_through_grants g
+        ON g.id = CASE
+             WHEN (n.data->>'grant_id') ~ '^[0-9a-f-]{36}$' THEN (n.data->>'grant_id')::uuid
+           END
+       AND g.user_id = p_user_id
+     WHERE n.user_id = p_user_id
+       AND n.type = 'promo_play_through'
+       AND n.created_at >= now() - p_lookback
+       AND n.title = 'Promo Chips Received'
+       AND (
+         g.source_ref LIKE 'free_buy_funding:%'
+         OR g.source_ref LIKE 'freeroll_win:%'
+         OR g.source_ref LIKE 'promo_ticket_redeem:%'
+         OR g.source_ref LIKE 'union_promo_ticket_redeem:%'
+         OR g.source_kind IN ('bounty_prize', 'promo_ticket_redeem')
+       );
+
+    SELECT count(*)
+      INTO v_dups
+      FROM (
+        SELECT n.user_id, n.data->>'tournament_id' AS tid
+          FROM public.notifications n
+         WHERE n.user_id = p_user_id
+           AND n.type = 'tournament_cash'
+           AND n.created_at >= now() - p_lookback
+           AND n.data->>'kind' IN ('place', 'bounty_summary')
+           AND NULLIF(n.data->>'tournament_id', '') IS NOT NULL
+         GROUP BY 1, 2
+        HAVING count(*) > 1
+      ) dup;
+  ELSE
+    WITH recent_users AS (
+      SELECT DISTINCT tp.user_id
+        FROM public.tournament_players tp
+       WHERE tp.registered_at >= now() - p_lookback - interval '24 hours'
+    )
+    SELECT count(*)
+      INTO v_leaked
+      FROM recent_users u
+      JOIN public.notifications n
+        ON n.user_id = u.user_id
+       AND n.type = 'promo_play_through'
+       AND n.created_at >= now() - p_lookback
+      JOIN public.ca_promo_play_through_grants g
+        ON g.id = CASE
+             WHEN (n.data->>'grant_id') ~ '^[0-9a-f-]{36}$' THEN (n.data->>'grant_id')::uuid
+           END
+       AND g.user_id = n.user_id
+     WHERE n.title = 'Promo Chips Received'
+       AND (
+         g.source_ref LIKE 'free_buy_funding:%'
+         OR g.source_ref LIKE 'freeroll_win:%'
+         OR g.source_ref LIKE 'promo_ticket_redeem:%'
+         OR g.source_ref LIKE 'union_promo_ticket_redeem:%'
+         OR g.source_kind IN ('bounty_prize', 'promo_ticket_redeem')
+       );
+
+    WITH recent_users AS (
+      SELECT DISTINCT tp.user_id
+        FROM public.tournament_players tp
+       WHERE tp.registered_at >= now() - p_lookback - interval '24 hours'
+    )
+    SELECT count(*)
+      INTO v_dups
+      FROM (
+        SELECT n.user_id, n.data->>'tournament_id' AS tid
+          FROM recent_users u
+          JOIN public.notifications n
+            ON n.user_id = u.user_id
+           AND n.type = 'tournament_cash'
+           AND n.created_at >= now() - p_lookback
+         WHERE n.data->>'kind' IN ('place', 'bounty_summary')
+           AND NULLIF(n.data->>'tournament_id', '') IS NOT NULL
+         GROUP BY 1, 2
+        HAVING count(*) > 1
+      ) dup;
+  END IF;
+
+  RETURN jsonb_build_object(
     'checked_at', now(),
     'lookback', p_lookback::text,
-    'leaked_per_tx_promo_count', (
-      SELECT count(*)
-        FROM recent_users u
-        JOIN public.notifications n
-          ON n.user_id = u.user_id
-         AND n.type = 'promo_play_through'
-         AND n.created_at >= now() - p_lookback
-        JOIN public.ca_promo_play_through_grants g
-          ON g.id = CASE
-               WHEN (n.data->>'grant_id') ~ '^[0-9a-f-]{36}$' THEN (n.data->>'grant_id')::uuid
-             END
-         AND g.user_id = n.user_id
-       WHERE n.title = 'Promo Chips Received'
-         AND (
-           g.source_ref LIKE 'free_buy_funding:%'
-           OR g.source_ref LIKE 'freeroll_win:%'
-           OR g.source_ref LIKE 'promo_ticket_redeem:%'
-           OR g.source_ref LIKE 'union_promo_ticket_redeem:%'
-           OR g.source_kind IN ('bounty_prize', 'promo_ticket_redeem')
-         )
-    ),
-    'duplicate_tournament_summary_count', (
-      SELECT count(*)
-        FROM (
-          SELECT n.user_id, n.data->>'tournament_id' AS tid
-            FROM recent_users u
-            JOIN public.notifications n
-              ON n.user_id = u.user_id
-             AND n.type = 'tournament_cash'
-             AND n.created_at >= now() - p_lookback
-           WHERE n.data->>'kind' IN ('place', 'bounty_summary')
-             AND NULLIF(n.data->>'tournament_id', '') IS NOT NULL
-           GROUP BY 1, 2
-          HAVING count(*) > 1
-        ) dup
-    )
+    'leaked_per_tx_promo_count', v_leaked,
+    'duplicate_tournament_summary_count', v_dups
   );
+END;
 $function$;
 
 REVOKE ALL ON FUNCTION smarter_private.fn_ca_tournament_notif_spam_canary(interval, uuid) FROM PUBLIC, anon, authenticated;
